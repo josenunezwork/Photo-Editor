@@ -44,10 +44,15 @@ A photo the plain-background separation can answer never asks for the model, so 
 
 **The project page leaves the question out when no photo can need the model** (added by lane mb-s17-a, 2026-12-22, same
 delegation). In a project of at most 24 photos, the page reads each photo on this device with the run's own
-plain-background step. If that step alone finds the product on all of them, and the look and the learned logos leave the
-photos' pixels as they are, the suggested look is tried and applied without the question. This is not a yes: nothing is
-recorded, nothing is fetched early, and the worker still refuses the download. Any doubt, error or a read that takes too
-long asks as before. If a photo of such a run is held for the model after all, the question appears under its results.
+plain-background step. If that step alone finds the product on all of them, with an outline the run would keep on the
+look's own background, and the look and the learned logos leave the photos' pixels as they are, the suggested look is tried
+and applied without the question. This is not a yes: nothing is recorded, nothing is fetched early, and the worker still
+refuses the download. Any doubt, error or a read that takes too long asks as before. If a photo of such a run is held for
+the model after all, the question appears under its results.
+
+The outline is part of it since 2026-12-26 (lane mb-u5-samplecheck). A product photo with a soft shadow at its foot is
+found by the plain-background step, but its quick outline takes some of the shadow in, and there the run wants the model.
+Without that second question such photos were tried and run with no question first, and came back held.
 
 The Not Now before a project-page run is kept in memory only, until the person presses **Download…** or leaves the
 project page. It is never a yes: the run's requests meet the same worker, which still refuses the download.

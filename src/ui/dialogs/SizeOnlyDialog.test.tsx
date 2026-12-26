@@ -67,6 +67,32 @@ describe('Image Size resolution and resampling', () => {
     await user.click(action());
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 6000, sampling: 'nearest', width: 8000 });
   });
+  it('enables Detail by default when enlarging smoothly, omits it when turned off or shrinking', async () => {
+    const { onSubmit, user } = openSize();
+    expect(screen.queryByRole('checkbox', { name: 'Detail' })).toBeNull();
+    await retype(user, 'Width in pixels', '6000');
+    const detailBox = screen.getByRole('checkbox', { name: 'Detail' }) as HTMLInputElement;
+    expect(detailBox.checked).toBe(true);
+    expect(screen.getByRole('slider', { name: 'Detail, from natural to crisp' })).toBeTruthy();
+    await user.click(action());
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ detail: 0.5, height: 4500, width: 6000 });
+
+    await user.click(screen.getByRole('button', { name: 'Reopen' }));
+    await retype(user, 'Width in pixels', '6000');
+    await user.click(screen.getByRole('checkbox', { name: 'Detail' }));
+    expect(screen.queryByRole('slider')).toBeNull();
+    await user.click(action());
+    expect(onSubmit).toHaveBeenLastCalledWith({ height: 4500, width: 6000 });
+
+    // Unlinked mixed-axis resize (grow width, shrink height) hides Detail and omits it on submit.
+    await user.click(screen.getByRole('button', { name: 'Reopen' }));
+    await user.click(screen.getByRole('button', { name: 'Keep proportions' }));
+    await retype(user, 'Width in pixels', '6000');
+    await retype(user, 'Height in pixels', '2000');
+    expect(screen.queryByRole('checkbox', { name: 'Detail' })).toBeNull();
+    await user.click(action());
+    expect(onSubmit).toHaveBeenLastCalledWith({ height: 2000, width: 6000 });
+  });
   it('sets proportional dimensions in one click from common web width presets', async () => {
     const { onSubmit, user } = openSize();
     await user.click(screen.getByRole('radio', { name: 'Set width to 1,080 px' }));

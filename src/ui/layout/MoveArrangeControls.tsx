@@ -171,7 +171,7 @@ export function AlignPopover({ button, refusal, ...props }: AlignReferenceProps 
         <Popover.Content
           align="start"
           aria-label={COPY.menuLabel}
-          className="z-dialog flex flex-col gap-2 rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating outline-none data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-16px)] flex-col gap-2 overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating outline-none data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={8}
           // Focus the panel, not its first control, whose tooltip would open with it and take the first Escape.
           onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement | null)?.focus(); }}

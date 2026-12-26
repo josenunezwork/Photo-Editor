@@ -8,7 +8,7 @@ import {
 } from '@/lib/layer/layerArrange';
 import {
   evenScaleOf, frameCenter, isTranslation, layerSetFrame, layerSetTarget, mapPoint, mappedAreaEffects, mappedFrame, mappedLayer, mappedMaskLayer,
-  mirrorMap, rememberLayerSetFrame, rotationMap, settledMaskLayer, type LayerSetMap, type LayerSetTarget,
+  mappedPlaces, mirrorMap, rememberLayerSetFrame, rotationMap, settledMaskLayer, type LayerSetMap, type LayerSetTarget,
 } from '@/lib/layer/layerSetTransform';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
@@ -151,11 +151,11 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
     changed.set(layer.id, next.quad ? settledMaskLayer(layer) : next);
   }
   for (const layer of target.areas) {
-    const effects = shared ? mappedAreaEffects(layer, shared, target.canvas) : layer.effects.flatMap((node) => {
+    const places = shared ? mappedPlaces(layer, shared, target.canvas) : { effects: layer.effects.flatMap((node) => {
       const map = node.area ? mapOf(layer, node) : null;
       return map ? mappedAreaEffects({ ...layer, effects: [node] }, map, target.canvas) : [node];
-    });
-    changed.set(layer.id, { ...(changed.get(layer.id) ?? layer), effects });
+    }) };
+    changed.set(layer.id, { ...(changed.get(layer.id) ?? layer), ...places });
   }
   if (changed.size === 0) return false;
   // Undo keeps an RGBA8 copy of every rewritten mask. Copies that would fill the whole session limit alone are refused

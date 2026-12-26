@@ -4140,8 +4140,7 @@ export function CanvasView() {
   // An opacity drag publishes ordinary revisions, and no thumbnail shows a layer's opacity.
   const layerOpacityDragging = useEditorStore((state) => state.opacityDraft?.phase === 'active');
   type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string };
-  const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
-  useDocumentTabPreview(compositorRef, document, activeDocumentTabId, documentTabsBusy, thumbnailRefreshNonce, sourceDocumentEditIsActive);
+  useDocumentTabPreview(compositorRef, document, activeDocumentTabId, documentTabsBusy, sourceDocumentEditIsActive);
   const layerThumbnailRetentionRef = useRef<{
     documentId: string | null;
     entries: Map<string, RetainedLayerThumbnail<ThumbnailWitness>>;
@@ -4264,7 +4263,7 @@ export function CanvasView() {
       controller.abort();
       window.cancelAnimationFrame(frame);
     };
-  }, [layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
+  }, [layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
 
   const stopAskAreaAnnouncementRef = useRef<() => void>(() => undefined);
   // Stable, so the memoised picker skips CanvasView's renders while closed.
@@ -4825,7 +4824,6 @@ export function CanvasView() {
     saveInFlightRef,
     documentTabsRef,
     fileInputRef,
-    onSampleLayersHydrated: () => setThumbnailRefreshNonce((n) => n + 1),
     filePickerModeRef,
     finishEditsToLeavePhoto,
     inlineTextEditRef,
@@ -6617,7 +6615,7 @@ export function CanvasView() {
     fitViewportOnAspectChange = false,
     // A caller that names the History step (an Ask Keep) says the outcome itself, so no success toast is shown.
     historyLabel?: string,
-    companion?: GeometryCompanion,
+    companion?: GeometryCompanion, detail?: number,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     const fitViewportOnSizeChange = operation.kind === 'scale-image' || operation.kind === 'crop';
@@ -6670,7 +6668,7 @@ export function CanvasView() {
         planned = planResult;
         work = resourceModule.planDocumentGeometryResources(planned);
         // Large photos stream exact native Undo tiles to local storage instead of retaining full float32 bundles.
-        if (Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000
+        if (detail !== undefined || Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000
           || [...work.beforePlan, ...work.afterPlan].reduce((pixels, entry) => pixels + entry.width * entry.height * (Number(entry.source) + Number(entry.mask)), 0) > 1_000_000) {
           if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize
             || work.afterPlan.some(entry => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
@@ -6678,7 +6676,7 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, companion, fitViewportOnAspectChange, historyLabel,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, companion, detail, fitViewportOnAspectChange, historyLabel,
             currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
@@ -6753,7 +6751,7 @@ export function CanvasView() {
   }, [executeManualDocumentGeometry, showToast]);
 
   const scaleImage = useCallback(
-    ({ width, height, dpi, sampling }: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => {
+    ({ width, height, dpi, sampling, detail }: SizeRequest & { dpi?: number; sampling?: 'nearest'; detail?: number }) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
       const state = useEditorStore.getState();
@@ -6766,7 +6764,7 @@ export function CanvasView() {
         return;
       }
       executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) },
-        dpi === undefined ? undefined : (after) => ({ ...after, dpi }));
+        dpi === undefined ? undefined : (after) => ({ ...after, dpi }), false, undefined, undefined, detail);
     },
     [executeManualDocumentGeometry, showToast],
   );

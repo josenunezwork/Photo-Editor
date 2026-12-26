@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, CircleMinus } from 'lucide-react';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
@@ -2870,11 +2870,11 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
               aria-valuemax={activity.total}
               aria-valuemin={0}
               aria-valuenow={activity.done}
-              className="h-1.5 w-32 overflow-hidden rounded-full bg-control-track"
+              className="flex items-center"
               data-project-method-keep-progress="true"
               role="progressbar"
             >
-              <ProgressFill data-energy-progress="known" percent={(activity.done / Math.max(1, activity.total)) * 100} tone="bg-ask" />
+              <PhotoArches className="max-w-60" done={activity.done} total={activity.total} />
             </div>
             <button
               className={BUTTON}

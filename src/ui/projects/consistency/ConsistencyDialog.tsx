@@ -11,7 +11,7 @@ import { cancelAskSetFix, requestAskSetFix } from '@/lib/shell/askSetFixRequest'
 import { Dialog, Select, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 import { GHOST, TINTED } from '@/ui/projects/projectButtonStyles';
@@ -162,7 +162,7 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
               <button type="button" className={GHOST} data-consistency-stop="true" onClick={() => { stopConsistencyCheck(); onClose(); }}>{COPY.stop}</button>
             </div>
             <SpokenProgress phase="checking" text={COPY.measuring(check.done, check.total)} done={check.done} total={check.total} />
-            <div aria-hidden="true" className="h-1 overflow-hidden rounded-full bg-control-track"><ProgressFill percent={check.total ? check.done * 100 / check.total : 0} /></div>
+            <PhotoArches done={check.done} total={check.total} />
             <p className="text-[12px] text-secondary">{COPY.measuringNote}</p>
           </div> : report.score === null ? <p className="text-[13px] text-secondary">{COPY.tooFew}</p> : <div role="status" data-consistency-score={report.score}>
             <p className="text-[22px] font-semibold leading-7 tabular-nums text-primary">{report.score === 100 ? COPY.allMatch : COPY.score(report.score)}</p>

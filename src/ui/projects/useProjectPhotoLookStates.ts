@@ -119,36 +119,65 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
     jobRevision: string;
     looks: ProjectPhotoLooks | null;
   } | null>(null);
+  const latestJobRevisionRef = useRef(jobRevision);
+  latestJobRevisionRef.current = jobRevision;
+  const inFlightReadRef = useRef<{ readonly key: string; readonly controller: AbortController; dirty: boolean } | null>(null);
+  const readKey = `${project.id}\u0000${project.createdAt}\u0000${headSignature}`;
   useEffect(() => {
-    if (jobRevision === '[]') return;
-    const targetProject = projectRef.current;
+    if (jobRevision === '[]') {
+      inFlightReadRef.current?.controller.abort();
+      inFlightReadRef.current = null;
+      return;
+    }
+    const running = inFlightReadRef.current;
+    if (running && running.key === readKey) {
+      // Let an in-flight read finish so rapid run commits never starve tile states, then re-read once for the latest revision.
+      running.dirty = true;
+      return;
+    }
+    running?.controller.abort();
     const controller = new AbortController();
-    void readProjectPhotoLooks(targetProject, {
-      list: async () => ({ jobs: [...useAutomationJobsStore.getState().jobs], corruptCount: 0 }),
-      listItems: id => automationJobsDatabase.listItems(id),
-    }, controller.signal).then(looks => {
-      if (!controller.signal.aborted) {
-        setSnapshot({
-          projectId: targetProject.id,
-          projectCreatedAt: targetProject.createdAt,
-          headSignature,
-          jobRevision,
-          looks,
-        });
-      }
-    }).catch(() => {
-      if (!controller.signal.aborted) {
-        setSnapshot({
-          projectId: targetProject.id,
-          projectCreatedAt: targetProject.createdAt,
-          headSignature,
-          jobRevision,
-          looks: null,
-        });
-      }
-    });
-    return () => { controller.abort(); };
-  }, [jobRevision, project.id, project.createdAt, headSignature]);
+    const entry = { key: readKey, controller, dirty: false };
+    inFlightReadRef.current = entry;
+    const run = () => {
+      entry.dirty = false;
+      const targetProject = projectRef.current;
+      const targetRevision = latestJobRevisionRef.current;
+      void readProjectPhotoLooks(targetProject, {
+        list: async () => ({ jobs: [...useAutomationJobsStore.getState().jobs], corruptCount: 0 }),
+        listItems: id => automationJobsDatabase.listItems(id),
+      }, controller.signal).then(looks => {
+        if (!controller.signal.aborted) {
+          setSnapshot({
+            projectId: targetProject.id,
+            projectCreatedAt: targetProject.createdAt,
+            headSignature,
+            jobRevision: targetRevision,
+            looks,
+          });
+        }
+      }).catch(() => {
+        if (!controller.signal.aborted) {
+          setSnapshot({
+            projectId: targetProject.id,
+            projectCreatedAt: targetProject.createdAt,
+            headSignature,
+            jobRevision: targetRevision,
+            looks: null,
+          });
+        }
+      }).finally(() => {
+        if (controller.signal.aborted || inFlightReadRef.current !== entry) return;
+        if (entry.dirty && latestJobRevisionRef.current !== '[]') run();
+        else inFlightReadRef.current = null;
+      });
+    };
+    run();
+  }, [jobRevision, readKey, headSignature]);
+  useEffect(() => () => {
+    inFlightReadRef.current?.controller.abort();
+    inFlightReadRef.current = null;
+  }, [readKey]);
   // Keep settled badges across head updates while the background ledger read refreshes, so tile pills do not flash empty.
   const sameProject = snapshot?.projectId === project.id && snapshot.projectCreatedAt === project.createdAt;
   const looks = jobRevision !== '[]' && sameProject ? snapshot.looks : null;

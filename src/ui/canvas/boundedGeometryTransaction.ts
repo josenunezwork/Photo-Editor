@@ -7,15 +7,21 @@ import {
   estimateBoundedGeometrySteps,
   geometryCheckpointControllers,
   type GeometryCheckpoint,
+  type GeometryCheckpointLayer,
 } from '@/engine/boundedDocumentGeometry';
+import { BoundedGeometryCheckpoint } from '@/engine/boundedGeometryCheckpoint';
+import type { AgentDocumentGeometryResourcePlanEntry } from '@/engine/agentDocumentGeometryResources';
 import {
   inverseDocumentGeometryResourceWork,
   planDocumentGeometryResources,
   sliceDocumentGeometryResourceWork,
+  type DocumentGeometryResourceWork,
 } from '@/engine/documentGeometryResources';
+import { rawTileGlY } from '@/engine/gl/rasterTileRects';
 import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import type { Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
@@ -55,6 +61,8 @@ export interface BoundedGeometryHost {
   readonly plan: DocumentGeometryPlan;
   readonly afterTransform?: (after: Document) => Document;
   readonly companion?: GeometryCompanion;
+  /** Image Size's Detail, from 0 (natural) to 1 (crisp), for a step that makes the photo larger. */
+  readonly detail?: number;
   readonly fitViewportOnAspectChange?: boolean;
   /**
    * The History step's name when the caller names it (an Ask Keep); otherwise the operation's own. A named step's
@@ -69,6 +77,50 @@ export interface BoundedGeometryHost {
 
 /** History owns a quarter of device RAM; geometry may use the other two quarters while Undo lives on disk. */
 export function geometryDeviceBudgetBytes(): number { return resolveDeviceHistoryMemoryBudgetBytes() * 3; }
+
+interface DetailLayer {
+  readonly layer: Layer;
+  readonly from: AgentDocumentGeometryResourcePlanEntry;
+  readonly to: AgentDocumentGeometryResourcePlanEntry;
+}
+
+/** The photo layers Detail draws. Masks and every other layer are enlarged in the plain way. */
+function detailLayersOf(work: DocumentGeometryResourceWork, { layers }: Document): DetailLayer[] {
+  return work.beforePlan.flatMap((from, index) => {
+    const to = work.afterPlan[index]!;
+    const layer = layers.find(({ id }) => id === from.layerId);
+    return layer?.type === 'raster' && from.source && layer.text === undefined && layer.vector === undefined
+      && Math.min(from.width, from.height) > 1 && to.width >= from.width && to.height >= from.height && to.width * to.height > from.width * from.height
+      ? [{ layer, from, to }] : [];
+  });
+}
+
+/** The most memory the bands in work take together, whatever the size of the photo. */
+const DETAIL_BANDS_BYTES = 256 * 1024 * 1024;
+
+/** What Detail needs besides: one layer's pixels at a time, and the bands in work. */
+function detailWorkingBytes(layers: readonly DetailLayer[]): number {
+  return Math.max(0, ...layers.map(({ from, to }) => from.width * from.height * 8 + Math.min(DETAIL_BANDS_BYTES, to.width * to.height * 16)));
+}
+
+/**
+ * Draws one layer with Detail and keeps it on this device's storage, as Undo keeps the one before it: Redo lays it down
+ * again, and the larger layer is never whole in memory. `kept` holds it from the start, so a stop can discard it.
+ */
+async function drawDetail(runtime: Compositor, { layer, to }: DetailLayer, crispness: number, signal: AbortSignal, kept: GeometryCheckpointLayer[], onProgress: (share: number) => void): Promise<void> {
+  const photo = await runtime.readLayerHalfPixelsAsync(layer);
+  signal.throwIfAborted();
+  if (!photo) return;
+  const { enlargeWithDetail } = await import('./pixelOps/detailUpscaleClient');
+  const rows = new BoundedGeometryCheckpoint();
+  kept.push({ entry: to, source: rows, mask: null });
+  await enlargeWithDetail({
+    width: photo.width, height: photo.height, pixels: photo.data, targetWidth: to.width, targetHeight: to.height, crispness, signal, onProgress,
+    onBand: ({ top, height, pixels }) => rows.append({
+      role: 'resource-color', storage: 'rgba16f-half', x: 0, y: top, width: to.width, height, glY: rawTileGlY(to.height, top, height), data: pixels,
+    }),
+  });
+}
 
 function resolveReplayAdapter(
   host: BoundedGeometryHost,
@@ -91,6 +143,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   const bridge = initial.resourceBridge;
   if (!before || !bridge) return;
   const work = planDocumentGeometryResources(host.plan);
+  const detailWanted = host.detail === undefined || host.plan.operation.kind !== 'scale-image' ? [] : detailLayersOf(work, before);
   const peak = boundedGeometryPeakBytes(work, host.precision);
   const affectedBefore = work.beforePlan.reduce((sum, entry) => sum + entry.width * entry.height * (Number(entry.source) * 8 + Number(entry.mask) * 4), 0);
   const unaffected = Math.max(0, estimateDocumentRetainedBytes(before) - affectedBefore);
@@ -100,6 +153,8 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   if (!Number.isSafeInteger(predicted) || predicted > budget) {
     host.toast(geometryEditMemoryMessage(...byteSizeAndLimit(predicted, budget)), 'error'); return;
   }
+  // A size this device can make is made: without Detail when Detail alone is too much for it.
+  const detailLayers = host.precision === 'float16' && predicted + detailWorkingBytes(detailWanted) <= budget ? detailWanted : [];
   const adapter = await host.runtime.prepareBoundedDocumentGeometry();
   if (useEditorStore.getState().document !== before || useEditorStore.getState().history !== initial.history || host.isEditing()
     || host.currentRuntime() !== host.runtime) return;
@@ -120,8 +175,12 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   const start = performance.now();
   let lastYield = start;
   let steps = 0;
-  const total = estimateBoundedGeometrySteps(work, needsCheckpoint);
+  const plainSteps = estimateBoundedGeometrySteps(work, needsCheckpoint);
+  // Detail takes nearly all of the time.
+  const detailSteps = detailLayers.length > 0 ? plainSteps * 19 : 0;
+  const total = plainSteps + detailSteps;
   let beforeCheckpoint: GeometryCheckpoint | null = null;
+  const detailed: GeometryCheckpointLayer[] = [];
   let mutated = false;
   let completedLayers = 0;
   let published = false;
@@ -232,14 +291,36 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     }
 
     beforeCheckpoint = await adapter.capture(work.beforePlan, step);
+    const captured = steps;
+    for (const [index, layer] of detailLayers.entries()) {
+      await drawDetail(host.runtime, layer, host.detail!, controller.signal, detailed, share => {
+        steps = captured + detailSteps * (index + share) / detailLayers.length;
+        if (performance.now() - start >= GEOMETRY_PROGRESS_DELAY_MS) publishProgress();
+      });
+      if (!current()) throw new Error('Geometry source changed.');
+    }
     mutated = true;
     await adapter.transform(work, step, count => { completedLayers = count; });
+    for (const { entry, source } of detailed) {
+      await source!.forEachAsync(tile => {
+        controller.signal.throwIfAborted();
+        if (!current()) throw new Error('Geometry source changed.');
+        host.runtime.restoreDrawableTiles(entry.layerId, 'layer', [tile]);
+      });
+    }
     if (!adapter.matchesPlan(work.afterPlan) || !current()) throw new Error('Geometry result could not be verified.');
     controller.signal.throwIfAborted();
     stopProgress();
 
     const retainedBefore = beforeCheckpoint;
-    const baseSpill = geometryCheckpointControllers([retainedBefore]);
+    const baseSpill = geometryCheckpointControllers([retainedBefore, detailed]);
+    const redraw = (redone: DocumentGeometryResourceWork) => {
+      replayAdapter.transformSync(redone);
+      for (const { entry, source } of detailed) {
+        if (redone.afterPlan.some(({ layerId }) => layerId === entry.layerId)) source!.forEach(tile => replayRuntime.restoreDrawableTiles(entry.layerId, 'layer', [tile]));
+      }
+      replayRuntime.finishBoundedDocumentGeometry(redone.afterPlan);
+    };
     let replayRuntime = host.runtime;
     let replayAdapter = adapter;
     const spill = {
@@ -270,8 +351,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       if (host.currentRuntime() !== replayRuntime || replayRuntime.isContextLost() || !replayAdapter.matchesPlan(work.beforePlan)) {
         throw new Error('Geometry history predecessor changed.');
       }
-      replayAdapter.transformSync(work);
-      replayRuntime.finishBoundedDocumentGeometry(work.afterPlan);
+      redraw(work);
       if (!replayAdapter.matchesPlan(work.afterPlan)) throw new Error('Geometry history restore is inexact.');
       verifyReplay = replayAdapter.witness(work.afterPlan);
     };
@@ -296,11 +376,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
 
     const compensateUndoLossy = () => {
       if (host.currentRuntime() !== replayRuntime || replayRuntime.isContextLost()) throw new Error('Geometry recovery renderer changed.');
-      if (undoCompletedLayers > 0) {
-        const partial = sliceDocumentGeometryResourceWork(work, 0, undoCompletedLayers);
-        replayAdapter.transformSync(partial);
-        replayRuntime.finishBoundedDocumentGeometry(partial.afterPlan);
-      }
+      if (undoCompletedLayers > 0) redraw(sliceDocumentGeometryResourceWork(work, 0, undoCompletedLayers));
       if (!replayAdapter.matchesPlan(work.afterPlan)) throw new Error('Geometry recovery is inexact.');
     };
 
@@ -323,7 +399,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         fitViewportOnAspectChange: host.fitViewportOnAspectChange,
         fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image' || host.plan.operation.kind === 'crop',
         spillController: spill,
-        disposeRetainedSnapshots: () => { void disposeGeometryCheckpoint(retainedBefore); },
+        disposeRetainedSnapshots: () => { void disposeGeometryCheckpoint([...retainedBefore, ...detailed]); },
         resourceReplayRecovery: {
           compensateRedo: compensateRedoLossy,
           compensateUndo: compensateUndoLossy,
@@ -338,7 +414,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     host.runtime.finishBoundedDocumentGeometry(work.afterPlan);
     initial.releaseDocumentIsolation(token, () => useEditorStore.getState().document === committed && host.currentRuntime() === host.runtime && verifyInitial());
     released = true;
-    if (host.historyLabel === undefined) showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation), witness);
+    if (host.historyLabel === undefined) showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation, detailLayers.length < detailWanted.length), witness);
     return witness;
   } catch (error) {
     stopProgress();
@@ -366,10 +442,11 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       }
       initial.releaseDocumentIsolation(token, current);
       released = true;
-      if (beforeCheckpoint) await disposeGeometryCheckpoint(beforeCheckpoint);
+      await disposeGeometryCheckpoint([...beforeCheckpoint ?? [], ...detailed]);
       if (!controller.signal.aborted && isQuotaExceededError(error)) {
         const checkpointBytes = work.beforePlan.reduce((bytes, entry) => bytes + entry.width * entry.height *
-          (Number(entry.source) * (host.precision === 'float16' ? 8 : 4) + Number(entry.mask) * 4), 0);
+          (Number(entry.source) * (host.precision === 'float16' ? 8 : 4) + Number(entry.mask) * 4), 0)
+          + detailLayers.reduce((bytes, { to }) => bytes + to.width * to.height * 8, 0);
         host.toast(storageFullMessage(STORAGE_FULL_OPERATION.geometryUndo, checkpointBytes), 'error', {
           label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
         });
@@ -384,8 +461,6 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     stopProgress();
     host.busy(null, null);
     host.pauseRendering(false);
-    if (!released && !published) {
-      if (beforeCheckpoint) await disposeGeometryCheckpoint(beforeCheckpoint);
-    }
+    if (!released && !published) await disposeGeometryCheckpoint([...beforeCheckpoint ?? [], ...detailed]);
   }
 }

@@ -60,7 +60,7 @@ export interface StartSectionProps {
   onOpenSampleTour: (item: EmptyCanvasSampleTourItem) => void;
   /** Jump to the Projects section (its empty state carries the create flow). */
   onOpenProjects: () => void;
-  /** Show Projects just before the drawn sample project is requested there. */
+  /** Show Projects just before the sample project is requested there. */
   onSampleProject?: () => void;
   /** The person's recent files and projects, shown in the sample row's place. */
   recent?: ReactNode;
