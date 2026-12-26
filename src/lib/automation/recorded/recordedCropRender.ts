@@ -11,7 +11,7 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
-import type { RecordedCompiledPlanV1, RecordedFramedPhotoV1, RecordedPhotoBindingV1 } from './recordedCompile';
+import type { RecordedCompiledPlanV1, RecordedFramedPhotoV1, RecordedFrameStepV1, RecordedPhotoBindingV1 } from './recordedCompile';
 import { recordedCanvasOnV1, recordedCropOnV1, type RecordedCropPlaceV1 } from './recordedCrop';
 import { flattenOnto, isRecordedEffectStepV1, type RecordedFrameOnPhotoV1, type RecordedRasterV1 } from './recordedDocumentRender';
 import { recordedHoldsOfV1, type RecordedReplayPlanV1 } from './recordedReplay';
@@ -57,15 +57,21 @@ export interface RecordedCroppedPhotoV1 {
 const onPhotoLayer = (step: RecordedStepV1): boolean => !step.from.producer.endsWith('-adjustment')
   && (step.kind === 'role-layer' || (step.kind === 'document' && isRecordedEffectStepV1(step.literal)));
 
-function partsOf(automation: RecordedAutomationV1, cropIds: readonly string[]): RecordedPartV1[] {
-  const last = cropIds.length;
-  const groups = [0, last].flatMap((on) => [...cropIds, ''].map((_, frame) => ({ frame, on, steps: [] as RecordedStepV1[] })));
+/** Whether none of these cut into the photo they were recorded on. */
+const areAllLarger = (crops: readonly RecordedFrameStepV1[]): boolean => crops.every((step) => 'canvas' in step
+  && step.canvas.width >= step.canvas.of.width && step.canvas.height >= step.canvas.of.height);
+
+function partsOf(automation: RecordedAutomationV1, crops: readonly RecordedFrameStepV1[]): RecordedPartV1[] {
+  const last = crops.length, isSized = [...automation.constraints, ...automation.steps].some(({ kind }) => kind === 'frame' || kind === 'reframe');
+  const groups = [0, last].flatMap((on) => [...crops, null].map((_, frame) => ({ frame, on, steps: [] as RecordedStepV1[] })));
   let frame = 0, isFramed = false;
   for (const step of automation.steps) {
     // A frame step leaves a new photo, so a look after it lies over that one.
     isFramed ||= step.kind === 'reframe';
-    if (step.id === cropIds[frame]) frame += 1;
-    else groups[(onPhotoLayer(step) && !isFramed ? 0 : last + 1) + frame]!.steps.push(step);
+    if (step.id === crops[frame]?.stepId) { frame += 1; continue; }
+    // The size asked for makes another picture around the product: words and logos lie on that one, where it cannot cut them.
+    const isOnLast = isSized && step.kind === 'document' && step.placed !== undefined && areAllLarger(crops.slice(frame));
+    groups[(onPhotoLayer(step) && !isFramed ? 0 : last + 1) + (isOnLast ? last : frame)]!.steps.push(step);
   }
   return groups.flatMap(({ steps, ...at }, index) => {
     // People and products are counted on the photo itself, once.
@@ -283,7 +289,7 @@ export async function recordedCroppedPhotoV1(automation: RecordedAutomationV1, c
   })];
   return {
     frames,
-    parts: partsOf(automation, crops.map(({ stepId }) => stepId)),
+    parts: partsOf(automation, crops),
     joined: (replays) => {
       const preconditions = [...replays.flatMap(({ binding }) => binding.preconditions),
         ...crops.map(({ stepId }, at) => ({ stepId, ok: cuts[at]!.reason === null, reason: cuts[at]!.reason }))];

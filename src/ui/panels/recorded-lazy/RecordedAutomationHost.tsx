@@ -16,7 +16,7 @@ import { endHistoryRecording, historyRecordingStart, keepHistoryRecording, useHi
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 import {
   observeRecordedChangeV1, observeRecordedTransitionV1, recordedBarePhotoV1, recordedContextsOfV1, recordedTextPhotosV1, setRecordedStepAtlasV1,
-  startRecordedContextCaptureV1, type RecordedContextCaptureV1,
+  standingRecordedCaptureV1, startRecordedContextCaptureV1, type RecordedContextCaptureV1,
 } from './recordedContextCapture';
 import { recordedHandsV1, type RecordedHandsV1 } from './recordedHandWork';
 import { RecordedPicturesV1 } from './recordedPictures';
@@ -76,9 +76,9 @@ interface StandingRecording {
 const putOnIds = ({ layers }: RecordedHandsV1): ReadonlySet<string> => new Set(layers.map(({ id }) => id));
 
 /**
- * Finds the product on the photo that each recorded text was put on, as a run finds it: a look moves or hides it, and
- * words pass for a part of it, so on the bare photo. That is drawn when the text is added, because the photo may be
- * cropped or closed by the time the recording stops, and searched when it does.
+ * Finds the product on the photo that each recorded text lies on, as a run finds it: a look moves or hides it, and words
+ * pass for a part of it, so on the bare photo. That is drawn when the text is added and after each crop, because the
+ * photo may be closed by the time the recording stops, and searched when it does.
  */
 function useTextProducts() {
   const [pictures] = useState(() => new Map<string, Promise<RecordedRasterV1 | null>>());
@@ -159,7 +159,7 @@ function LiveRecording({ session }: { session: Session }) {
     keepPictures(hands, hands.drawn.has(entries.length - 1));
     // Words and logos pass for a part of the product: the photo is read without them.
     const isPutOn = hands.said.has(entries.length - 1) || hands.left.has(entries.length - 1);
-    if (isPutOn && actions.drawPhotoVersions && hands.layers.some(({ text }) => text)) drawBarePhoto(document, putOnIds(hands), actions.drawPhotoVersions);
+    if (actions.drawPhotoVersions && hands.layers.some(({ text }) => text)) drawBarePhoto(document, putOnIds(hands), actions.drawPhotoVersions);
     void actions.captureHistoryThumbnail({ entryIndex: currentHistoryIndex(state.history), signal: controller.signal })
       .then((shot) => (shot ? pixelsOfDataUrl(shot.dataUrl) : null))
       .then(async (pixels) => {
@@ -206,7 +206,7 @@ function LiveRecording({ session }: { session: Session }) {
     const { document, undoStack: entries } = last.current;
     const range = { startIndex: historyRecordingStart(session, entries), endIndex: entries.length - 1 };
     if (range.startIndex === entries.length) return null;
-    const kept = { ...capture, atlases: new Map(capture.atlases), contexts: new Map(capture.contexts) };
+    const kept = standingRecordedCaptureV1(capture, entries.length, document);
     const hands = () => recordedHandsV1(entries, range, capture.changes, document, pictures.of);
     return { capture: kept, hands, steps: () => recordedFromHistoryV1(entries, range, recordedContextsOfV1(kept), { document, handWork: hands() }) };
   }, [capture, pictures, session]);

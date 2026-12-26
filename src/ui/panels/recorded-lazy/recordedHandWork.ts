@@ -4,7 +4,7 @@
  * and after each command, so it does not matter which tool or key changed them.
  */
 
-import { historyRecordedWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import { historyRecordedWitnessV1, readHistoryRecipeMintWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { HistoryRecipeRangeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedPlaceV1, type RecordedPutOnV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -42,7 +42,10 @@ interface PutOn {
   readonly id: string;
   /** Null once it was deleted. */
   layer: Layer | null;
-  /** The photo as its last own command left it, and that command's place in History. */
+  /**
+   * The photo as its last own command left it, and that command's place in History; or the photo that a later crop left,
+   * and the place after it, when the crop kept all of the layer. On a photo of another shape the crop could cut it.
+   */
   on: Document;
   index: number;
   /** How many times the photo had been cut or made another size by then. */
@@ -51,6 +54,19 @@ interface PutOn {
 }
 
 const isPicture = (layer: Layer): boolean => layer.type === 'raster' && !layer.text;
+
+/** Whether a command cut into the photo and will do so on others. */
+function isCrop(command: Command, { after, before }: RecordedChangeV1): boolean {
+  const kind = readHistoryRecordedPayloadV1(historyRecordedWitnessV1(command), command)?.payload.kind
+    ?? readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.step.type;
+  return kind === 'crop' || (kind === 'resize-canvas' && (after.width < before.width || after.height < before.height));
+}
+
+/** Whether all that is seen of a layer lies on the photo. */
+function isAllOn(layer: Layer, { height, width }: Document): boolean {
+  const { h, w, x, y } = layerContentBounds(layer);
+  return x >= -0.5 && y >= -0.5 && x + w <= width + 0.5 && y + h <= height + 0.5;
+}
 
 /** The layers a command added, changed or removed, and whether it put the others in another order. */
 function touchedBy({ after, before }: RecordedChangeV1, isOwn: (id: string) => boolean): Readonly<{ ids: readonly string[]; isRestacked: boolean }> {
@@ -158,7 +174,14 @@ export function recordedHandsV1(entries: readonly Command[], { endIndex, startIn
     if (!change) continue;
     const { after, before } = change, payload = readHistoryRecordedPayloadV1(historyRecordedWitnessV1(command), command)?.payload;
     start ??= before;
-    if (payload?.kind === 'crop' || before.width !== after.width || before.height !== after.height) { frame += 1; continue; }
+    if (payload?.kind === 'crop' || before.width !== after.width || before.height !== after.height) {
+      frame += 1;
+      if (isCrop(command, change)) for (const put of own.values()) {
+        const layer = after.layers.find(({ id }) => id === put.id);
+        if (layer && isAllOn(layer, after)) Object.assign(put, { layer, on: after, index: index + 1, frame });
+      }
+      continue;
+    }
     const placed = payload?.kind === 'place-image' ? payload.layerIds : [];
     const isNew = (id: string) => !before.layers.some((layer) => layer.id === id) && after.layers.some((layer) => layer.id === id && (layer.text !== undefined || placed.includes(id)));
     const { ids, isRestacked } = touchedBy(change, (id) => own.has(id));
@@ -206,7 +229,7 @@ export function recordedHandsV1(entries: readonly Command[], { endIndex, startIn
   for (const { entries: of } of all) for (const index of of) if (!left.has(index)) said.add(index);
   // Those on the same frame are drawn together, the lowest layer first, whichever was changed last.
   for (const at of new Set(seen.map((put) => put.frame))) {
-    const here = seen.filter((put) => put.frame === at && saidOf.get(put)), last = here.reduce((most, put) => (put.index > most.index ? put : most), here[0]!);
+    const here = seen.filter((put) => put.frame === at && saidOf.get(put)), last = here.reduce((most, put) => (put.index >= most.index ? put : most), here[0]!);
     if (!last) continue;
     const order = last.on.layers.map(({ id }) => id);
     steps.set(last.index, here.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)).map((put) => ({ historyIndex: put.index, ...saidOf.get(put)! })));
