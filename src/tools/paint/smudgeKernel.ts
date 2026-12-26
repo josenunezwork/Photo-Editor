@@ -258,38 +258,6 @@ export function stampSmudgeDab(state: SmudgeDabState, sample: SmudgeSample, opti
   return false;
 }
 
-function walkSmudgeSegment(
-  distance: number,
-  sinceLast: number,
-  pressureStart: number,
-  pressureEnd: number,
-  pitchFor: (pressure: number) => number,
-  stamp: (t: number) => void,
-): number {
-  const pitch = pitchFor(pressureStart);
-  if (pitch === pitchFor(pressureEnd) && sinceLast < pitch) {
-    let next = pitch - sinceLast;
-    while (next <= distance) {
-      stamp(next / distance);
-      next += pitch;
-    }
-    return (sinceLast + distance) % pitch;
-  }
-  let position = 0, since = sinceLast;
-  for (;;) {
-    const here = pitchFor(pressureStart + (pressureEnd - pressureStart) * (position / distance));
-    if (!(here > 0)) break;
-    let step = Math.max(0, here - since);
-    if (position + step > distance) break;
-    const there = pitchFor(pressureStart + (pressureEnd - pressureStart) * ((position + step) / distance));
-    if (there > 0 && there < here) step = Math.max(0, there - since);
-    position += step;
-    stamp(position / distance);
-    since = 0;
-  }
-  return since + (distance - position);
-}
-
 /**
  * Smudges a flat RGBA buffer in place along `samples` (with transparency locked) without layer geometry or tile-cache imports.
  * Self-contained so worker bundles that only import `smudgeFlatPath` tree-shake `stampSmudgeDab` and LUT caches.
