@@ -8,11 +8,11 @@ import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { capturePhotoAtSave, warmPhotoReads, type PhotoAtSavePorts, type PhotoToSave } from './photoAtSave';
 
 /** How Save takes a photo from this canvas. */
-export function usePhotoAtSave({ activeDocumentTabIdRef, compositorRef, hasDocument, noteMaskLeftOut, showToast, sourceDocumentEditIsActive }: {
+export function usePhotoAtSave({ activeDocumentTabIdRef, compositorRef, hasDocument, noteStoredVersion, showToast, sourceDocumentEditIsActive }: {
   readonly activeDocumentTabIdRef: { readonly current: string };
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly hasDocument: boolean;
-  readonly noteMaskLeftOut: PhotoAtSavePorts['noteMaskLeftOut'];
+  readonly noteStoredVersion: PhotoAtSavePorts['noteStoredVersion'];
   readonly showToast: ShowNotification;
   readonly sourceDocumentEditIsActive: () => boolean;
 }): (document: Document) => PhotoToSave {
@@ -25,12 +25,13 @@ export function usePhotoAtSave({ activeDocumentTabIdRef, compositorRef, hasDocum
     if (!compositor) throw new Error('The WebGL editor is not ready.');
     return capturePhotoAtSave(document, {
       compositor,
+      savedSelections: useEditorStore.getState().savedSelectionsForDocument(document.id),
       tabId: activeDocumentTabIdRef.current,
       holdsUnchanged: (taken) => useEditorStore.getState().document === taken
         ? !sourceDocumentEditIsActive() && !hasPendingRasterCommit()
         : useDocumentTabsStore.getState().tabs.some((tab) => tab.session?.document === taken),
-      noteMaskLeftOut,
+      noteStoredVersion,
       showToast,
     });
-  }, [activeDocumentTabIdRef, compositorRef, noteMaskLeftOut, showToast, sourceDocumentEditIsActive]);
+  }, [activeDocumentTabIdRef, compositorRef, noteStoredVersion, showToast, sourceDocumentEditIsActive]);
 }

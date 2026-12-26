@@ -423,7 +423,7 @@ export class PromptSegmentationRuntime {
       const resident = this.resident;
       if (!resident || resident.sampleKey !== sampleKey || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
       const state = await this.ready(signal);
-      const prompts = mode === 'click' ? points.slice(0, 1) : this.math.strokePoints(points, output.width, output.height);
+      const prompts = mode === 'stroke' ? this.math.strokePoints(points, output.width, output.height) : points.slice(0, 1);
       const decodes: { point: PromptPoint; points: readonly PromptPoint[]; logits: Float32Array; iou: Float32Array }[] = [];
       const started = this.now();
       const decodeOnce = (embedding: Embedding, sparse: Float32Array) => this.runDecoder(state, embedding, sparse, signal);

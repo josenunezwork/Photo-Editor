@@ -211,7 +211,7 @@ async function savePhotoToNewProject({ document, photo: atSave, actions }: Taken
       const recovered = saveRecoveredPolicy(document.id, operation), said = beside ? COPY.savedIn(project.name) : COPY.savedToProjects(project.name);
       if (recovered) actions.showToast(said, 'success', action, undefined, recovered);
       else actions.showToast(said, 'success', action);
-      tellOfUnseenLoss(document, actions.showToast);
+      tellOfUnseenLoss(document, actions.showToast, saved.storedDepth === 16);
       return true;
     } catch (error) {
       quota = error instanceof StorageFullError
