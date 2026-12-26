@@ -99,7 +99,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       // One segmented look everywhere (dialog-language.md "Controls"): a filled track with a 2px inset, and the selected
       // segment raised on `--segment-thumb` with a 1px shadow. `control-segmented` (not `control-track`) keeps the
       // older dark-theme segment overrides in index.css off it.
-      className="control-segmented relative inline-grid auto-cols-fr grid-flow-col gap-0.5 rounded bg-control-fill p-0.5"
+      className="control-segmented relative inline-grid max-w-full min-w-0 auto-cols-[minmax(min-content,1fr)] grid-flow-col gap-0.5 rounded bg-control-fill p-0.5"
       // Roving tabindex is kept here (one tab stop on the selected segment) so the arrow keys, which move the
       // selection, and the tab order can never disagree; Radix's own roving focus only moves focus.
       rovingFocus={false}
