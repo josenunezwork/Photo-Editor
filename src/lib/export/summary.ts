@@ -1,5 +1,6 @@
 import type { ExportFormat } from './exportFormats';
 import { exportExtension, stripExportExtension } from './exportFormats';
+import { fitExportFileName } from './fitExportFileName';
 import { sanitizeFileName } from '@/lib/project/gimpshop';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_CODEC_COPY } from './exportCodecCopy';
@@ -78,7 +79,7 @@ export function exportTargetSizeText(sourceWidth: number | null, sourceHeight: n
 }
 
 export function exportFileNamePreview(fileName: string, format: ExportFormat): ExportFileNamePreview {
-  const downloadName = sanitizeFileName(stripExportExtension(fileName)) + '.' + exportExtension(format);
+  const downloadName = fitExportFileName(sanitizeFileName(stripExportExtension(fileName)), '', '.' + exportExtension(format));
 
   return {
     downloadName,

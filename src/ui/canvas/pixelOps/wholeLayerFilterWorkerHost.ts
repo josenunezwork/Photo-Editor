@@ -1,7 +1,12 @@
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { SelectionEditCoverage } from './coverage';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
-import { NEWER_KERNELS, PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
+import {
+  NEWER_KERNELS,
+  PHOTO_NOISE_METHOD,
+  workerKindForFilterMethod,
+  type WholeLayerFilterWorkerKind,
+} from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterBandSuccess,
@@ -65,7 +70,7 @@ export type WholeLayerFilterWorkerOutcome =
   | { readonly kind: 'failed'; readonly reason: string };
 
 /** The one place a worker is constructed, injected so tests never touch a real thread. */
-export type WholeLayerFilterWorkerFactory = () => Worker;
+export type WholeLayerFilterWorkerFactory = (kind?: WholeLayerFilterWorkerKind) => Worker;
 
 export interface WholeLayerFilterWorkerHostOptions {
   /** Override detected hardware concurrency (primarily for deterministic tests). */
@@ -445,6 +450,9 @@ export class WholeLayerFilterWorkerHost {
   /** Lazily grown worker pool. Index 0 is the primary worker used by single-worker jobs. */
   #workers: Worker[] = [];
 
+  /** Which filter worker script the live `#workers` pool is running, or null when empty. */
+  #workerKind: WholeLayerFilterWorkerKind | null = null;
+
   #generation = 0;
 
   #requestId = 0;
@@ -527,10 +535,12 @@ export class WholeLayerFilterWorkerHost {
     if (refusal) return Promise.resolve(refusal);
 
     const input = { ...request, method: workerMethod(request) };
+    const workerKind = workerKindForFilterMethod(input.method);
     const bandPlan = this.#planBandDispatch(input);
     if (bandPlan) {
       return this.#admitAndPostBands(
         input,
+        workerKind,
         bandPlan,
         activeCoverage,
         input.method === PHOTO_NOISE_METHOD && typeof input.params.noise !== 'string',
@@ -551,6 +561,7 @@ export class WholeLayerFilterWorkerHost {
       input.identity,
       input.width,
       input.height,
+      workerKind,
       payload,
       transfer,
       signal,
@@ -569,7 +580,7 @@ export class WholeLayerFilterWorkerHost {
   }): Promise<string | null> {
     if (this.#checkAdmission(input.identity)) return Promise.resolve(null);
     this.#clearIdleTimer();
-    const worker = this.#ensureWorkers(1)?.[0];
+    const worker = this.#ensureWorkers(1, 'photo')?.[0];
     if (!worker) return Promise.resolve(null);
     return new Promise((resolve) => {
       const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
@@ -657,17 +668,26 @@ export class WholeLayerFilterWorkerHost {
     return null;
   }
 
-  #ensureWorkers(desiredCount: number): Worker[] | null {
+  #ensureWorkers(desiredCount: number, kind: WholeLayerFilterWorkerKind): Worker[] | null {
+    if (this.#workers.length > 0 && this.#workerKind !== kind) {
+      const previous = this.#workers;
+      this.#workers = [];
+      this.#workerKind = null;
+      for (const worker of previous) {
+        try { worker.terminate(); } catch { /* a worker that cannot be terminated is already gone */ }
+      }
+    }
     if (this.#workers.length === 0) {
       try {
-        this.#workers.push(this.#createWorker());
+        this.#workers.push(this.#createWorker(kind));
+        this.#workerKind = kind;
       } catch {
         return null;
       }
     }
     while (this.#workers.length < desiredCount) {
       try {
-        this.#workers.push(this.#createWorker());
+        this.#workers.push(this.#createWorker(kind));
       } catch {
         // Primary worker succeeded, so cap to the workers that actually started instead of failing.
         break;
@@ -742,6 +762,7 @@ export class WholeLayerFilterWorkerHost {
     identity: WholeLayerFilterJobIdentity,
     width: number,
     height: number,
+    workerKind: WholeLayerFilterWorkerKind,
     payload: unknown,
     transfer: Transferable[],
     signal?: AbortSignal,
@@ -750,7 +771,7 @@ export class WholeLayerFilterWorkerHost {
     if (refusal) return Promise.resolve(refusal);
 
     this.#clearIdleTimer();
-    const workers = this.#ensureWorkers(1);
+    const workers = this.#ensureWorkers(1, workerKind);
     if (!workers || workers.length === 0) {
       return Promise.resolve({
         kind: 'failed',
@@ -808,6 +829,7 @@ export class WholeLayerFilterWorkerHost {
 
   #admitAndPostBands(
     input: WholeLayerFilterWorkerRunInput,
+    workerKind: WholeLayerFilterWorkerKind,
     plan: {
       readonly workWidth: number;
       readonly workHeight: number;
@@ -835,7 +857,7 @@ export class WholeLayerFilterWorkerHost {
     };
 
     const initialNeeded = needsMeasureNoise ? 1 : desiredBandWorkerCount();
-    const initialWorkers = this.#ensureWorkers(initialNeeded);
+    const initialWorkers = this.#ensureWorkers(initialNeeded, workerKind);
     if (!initialWorkers || initialWorkers.length === 0) {
       return Promise.resolve({
         kind: 'failed',
@@ -857,6 +879,7 @@ export class WholeLayerFilterWorkerHost {
         input.identity,
         input.width,
         input.height,
+        workerKind,
         payload,
         transfer,
         signal,
@@ -1122,7 +1145,7 @@ export class WholeLayerFilterWorkerHost {
           const measuredPixels = new Uint8ClampedArray(returnedPixels);
           const measuredParams = { ...input.params, noise };
           const needed = desiredBandWorkerCount();
-          const pool = this.#ensureWorkers(needed);
+          const pool = this.#ensureWorkers(needed, workerKind);
           if (!pool || pool.length === 0) {
             this.#failPending(PIXEL_EDIT_FAILURE_COPY.couldNotStart);
             return;
@@ -1244,6 +1267,7 @@ export class WholeLayerFilterWorkerHost {
     this.#detachVisibilityListener();
     const workers = this.#workers;
     this.#workers = [];
+    this.#workerKind = null;
     for (const worker of workers) {
       try { worker.terminate(); } catch { /* a worker that cannot be terminated is already gone */ }
     }

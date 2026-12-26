@@ -368,6 +368,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.edit.change-words-in-photo': { tier: 'reviewed-local', rationale: 'Interactive box selection, replacement typing and corner positioning on the photo.' },
   'editor.edit.clear-history': { tier: 'manual-only', rationale: 'Destructive; discards the undo record the review ladder depends on.' },
   'editor.edit.clear-recent-colors': { tier: 'manual-only', rationale: 'Destructive; discards a stored user artifact.' },
+  'editor.edit.combine-group-photos': { tier: 'reviewed-local', rationale: 'Interactive group-shot chooser; a person picks which shot to take each part from.' },
   'editor.edit.command-palette': { tier: 'reviewed-local', rationale: 'Local instrument for finding a command; the harness has no palette verb.' },
   'editor.edit.content-aware-fill': { tier: 'reviewed-local', rationale: 'Provider-unsafe photo action; a person must define the removal area.' },
   'editor.edit.fill': { tier: 'reviewed-local', rationale: 'Opens the Fill dialog; a person picks what to fill with and sees it on the photo first.' },

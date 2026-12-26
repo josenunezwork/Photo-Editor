@@ -2,6 +2,14 @@ import { constants } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { link, open, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { PROJECT_FILE_EXTENSIONS } from '@/lib/project/projectFileKinds';
+
+/** The editable file a run wrote beside this PNG. One from before the app was renamed has the old ending. */
+export function editableBeside<T extends { readonly path: string }>(png: string, outputs: readonly T[]): T | undefined {
+  const names: readonly unknown[] = PROJECT_FILE_EXTENSIONS.map(ending => png.replace(/\.png$/u, ending));
+  // A journal somebody changed may hold anything in place of an output.
+  return outputs.find((output: T | null) => names.includes(output?.path));
+}
 
 export async function readRegularMethodFile(path: string, maximumBytes: number): Promise<Uint8Array> {
   // Inspect the open descriptor without blocking on a named pipe.

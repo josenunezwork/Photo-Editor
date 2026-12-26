@@ -8,6 +8,7 @@ import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as WORKFLOW } from '@/ui/panels/layerPhotographicMergeWorkflowCopy';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { BusyMark } from '@/ui/primitives/BusyMark';
@@ -82,6 +83,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
       <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(640px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" data-layer-photographic-merge-dialog="true"
+        onKeyDown={pressDialogActionFromChoice}
         onKeyDownCapture={closeTooltip.wake}
         onPointerMove={closeTooltip.wake}
         ref={(node) => { contentRef.current = node; bindContent(node); }}

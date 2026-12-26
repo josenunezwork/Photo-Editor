@@ -6,6 +6,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { openTransformSelection, useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
+import { HANDLE_ACTIVE_FILL } from '@/ui/canvas/overlay/canvasInk';
 import { canvasDraftRedoLabel, canvasDraftUndoLabel, noteCanvasDraft, redoCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { TransformSelection } from './TransformSelection';
 import { TRANSFORM_SELECTION_COPY as COPY } from './transformSelectionCopy';
@@ -109,5 +110,25 @@ describe('Undo and Redo over the Transform Selection box', () => {
     fireEvent.keyDown(box(), { key: '5' });
     window.removeEventListener('keydown', listen);
     expect(heard).toEqual(['z', 'k', 'y']);
+  });
+
+  it('clears the held handle appearance when a drag ends or is cancelled by Escape', () => {
+    const press = (type: string, clientX: number, clientY: number) => fireEvent(box(), Object.assign(
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, buttons: type === 'pointerup' ? 0 : 1 }),
+      { pointerId: 1, pointerType: 'mouse' },
+    ));
+    const heldHandles = () => box().querySelectorAll(`rect[fill="${HANDLE_ACTIVE_FILL}"]`).length;
+    act(() => store().setViewport({ zoom: 1, panX: 0, panY: 0 }));
+    box().setPointerCapture = () => undefined;
+
+    press('pointerdown', 4, 5);
+    expect(heldHandles()).toBe(1);
+    press('pointerup', 4, 5);
+    expect(heldHandles()).toBe(0);
+
+    press('pointerdown', 4, 5);
+    expect(heldHandles()).toBe(1);
+    fireEvent.keyDown(box(), { key: 'Escape' });
+    expect(heldHandles()).toBe(0);
   });
 });

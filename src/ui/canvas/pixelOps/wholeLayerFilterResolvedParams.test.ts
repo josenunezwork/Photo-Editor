@@ -105,7 +105,7 @@ describe('a saved recipe keeps its kernel', () => {
       kernels.push(resolveWholeLayerFilterParams(method, params).savedKernel);
       return { documentRevisionAfter: 2, documentRevisionBefore: 1, sideEffect: 'document', status: 'applied' };
     });
-    for (const method of ['lowPolyImage', 'retinexImage', 'stippleImage'] as const) {
+    for (const method of ['dehazeImage', 'lowPolyImage', 'retinexImage', 'stippleImage'] as const) {
       const { defaults } = WHOLE_LAYER_FILTER_PARAMS[method]!;
       kernels.length = 0;
       await actions[method]();
@@ -113,6 +113,10 @@ describe('a saved recipe keeps its kernel', () => {
       await actions[method](undefined, defaults, 'selection');
       expect(kernels, method).toEqual([1, 1, undefined]);
     }
+    // Headless Dehaze with a negative omega (adding haze) runs the newer kernel because the saved kernel clamps at 0.
+    kernels.length = 0;
+    await actions.dehazeImage(undefined, { patchRadius: 7, omega: -0.35, smoothRadius: 12 }, 'whole');
+    expect(kernels).toEqual([undefined]);
   });
 });
 

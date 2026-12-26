@@ -6,6 +6,7 @@
 // placed into it, and opening a file from Finder must not change the document on screen.
 
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
+import { quotedFileName } from '@/lib/image/imageSubject';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
@@ -22,7 +23,7 @@ export const LAUNCH_WAIT_POLL_MS = 150;
 const NAMES_SHOWN = 3;
 
 function named(names: readonly string[]): string {
-  const shown = names.slice(0, NAMES_SHOWN).map((name) => `“${name}”`).join(', ');
+  const shown = names.slice(0, NAMES_SHOWN).map(quotedFileName).join(', ');
   return names.length > NAMES_SHOWN ? `${shown} and ${(names.length - NAMES_SHOWN).toString()} more` : shown;
 }
 
