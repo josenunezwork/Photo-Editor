@@ -26,11 +26,26 @@ export function InpaintModelAsk({ ask }: { readonly ask: InpaintModelAskState })
   const card = useRef<HTMLDivElement | null>(null);
   const cancelRef = useRef(onCancel);
   cancelRef.current = onCancel;
+  const stageRef = useRef(ask.stage);
+  stageRef.current = ask.stage;
   useEffect(() => {
     const node = card.current;
     const stop = (event: Event) => { event.stopPropagation(); };
     node?.addEventListener('pointerdown', stop);
     return () => { node?.removeEventListener('pointerdown', stop); };
+  }, []);
+  useEffect(() => {
+    // Switching tabs or leaving to Projects while an unanswered prompt is up cancels the prompt first so the click switches cleanly instead of hitting the busy guard.
+    const onPointerDown = (event: PointerEvent) => {
+      if (stageRef.current !== 'ask' && stageRef.current !== 'failed' && stageRef.current !== 'offline') return;
+      const target = event.target;
+      if (!(target instanceof Element) || card.current?.contains(target)) return;
+      if (target.closest('nav[aria-label="Open documents"], [data-document-tab], [role="tab"]')) {
+        cancelRef.current();
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => { window.removeEventListener('pointerdown', onPointerDown, true); };
   }, []);
   useEffect(() => {
     // Handle Escape directly so Healing Brush, Ask and Content-Aware Fill all dismiss/cancel cleanly without leaving selection changes behind.
@@ -63,7 +78,7 @@ export function InpaintModelAsk({ ask }: { readonly ask: InpaintModelAskState })
   return createPortal(
     <div
       aria-label={COPY.label}
-      className="pointer-events-auto absolute left-1/2 top-8 z-[25] w-max max-w-[92%] -translate-x-1/2 rounded border border-border bg-panel px-3 py-2 shadow-lg"
+      className="floating-material pointer-events-auto absolute left-1/2 top-12 z-[25] w-max max-w-[92%] -translate-x-1/2 rounded-floating border border-border px-3 py-2 shadow-raised"
       data-inpaint-model-ask={ask.stage}
       ref={card}
       role="group"

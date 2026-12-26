@@ -49,7 +49,7 @@ export function createLargeHealProgress(
   const render = () => {
     if (disposed || signal.aborted) return;
     const quarter = latestFraction === null ? 0 : Math.min(3, Math.floor(latestFraction * 4));
-    const label = quarter > 0 ? `Healing larger area… · ${quarter * 25}%` : 'Healing larger area…';
+    const label = quarter > 0 ? `Healing… · ${quarter * 25}%` : 'Healing…';
     updateInpaintWorkingProgress(label, latestFraction, cancel);
   };
   const timer = typeof setTimeout === 'function'

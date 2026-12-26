@@ -213,14 +213,3 @@ export async function runMiganGuidedFillInWorker(input: {
     }
   });
 }
-
-export function disposeMiganFillWorker(): void {
-  const active = worker;
-  worker = null;
-  active?.terminate();
-  const pending = [...calls.entries()];
-  calls.clear();
-  for (const [id, call] of pending) {
-    call.settle({ kind: 'guided-fallback', id, cancelled: true, reason: 'failed', message: 'Disposed.' });
-  }
-}

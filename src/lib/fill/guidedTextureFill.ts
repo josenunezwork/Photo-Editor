@@ -8,102 +8,10 @@
 import { evenSeams, FILL_HOLE, FILL_IGNORED, FILL_KNOWN, spanSurface, type FillProgress, type TextureFillImage } from './textureFill';
 import type { TextureFillNative } from './textureFillWasm';
 
-/** Colour-and-energy reach from the hole's immediate ring beyond which a patch belongs to an unrelated foreground object. */
+/** Colour reach from the hole's immediate ring beyond which a patch belongs to an unrelated foreground object. */
 const SURROUND_REACH = 26;
 const SURROUND_RING_RADIUS = 3;
-
-/**
- * Filters clean 7x7 source patches to those whose colour and texture energy resemble the hole's immediate surround
- * (mirroring `surroundSources` in `textureFill.ts`), preventing unrelated foreground objects (e.g. books/bowls
- * elsewhere in the crop) from being pasted into a background fill.
- */
-function filterSurroundSources(
-  ww: number,
-  wh: number,
-  half: number,
-  wState: Uint8Array,
-  wPhoto: Float32Array,
-  wEnergy: Float32Array,
-  clean: Uint8Array,
-): Uint8Array {
-  const ring: number[] = [];
-  for (let y = 0; y < wh; y += 1) {
-    for (let x = 0; x < ww; x += 1) {
-      const p = y * ww + x;
-      if (wState[p] !== FILL_KNOWN) continue;
-      let near = false;
-      for (let j = -SURROUND_RING_RADIUS; j <= SURROUND_RING_RADIUS && !near; j += 1) {
-        const v = y + j;
-        if (v < 0 || v >= wh) continue;
-        for (let i = -SURROUND_RING_RADIUS; i <= SURROUND_RING_RADIUS; i += 1) {
-          const u = x + i;
-          if (u >= 0 && u < ww && wState[v * ww + u] === FILL_HOLE) { near = true; break; }
-        }
-      }
-      if (near) ring.push(p);
-    }
-  }
-  if (ring.length === 0) return clean;
-
-  const across = Math.ceil(256 / SURROUND_REACH) + 2;
-  const cellOf = (p: number): number => ((((wPhoto[p * 3]! / SURROUND_REACH) | 0) + 1) * across * across)
-    + ((((wPhoto[p * 3 + 1]! / SURROUND_REACH) | 0) + 1) * across)
-    + (((wPhoto[p * 3 + 2]! / SURROUND_REACH) | 0) + 1);
-  const cells: number[][] = Array.from({ length: across ** 3 }, () => []);
-  for (const q of ring) cells[cellOf(q)]!.push(q);
-  const around: number[] = [0];
-  for (let r = -1; r <= 1; r += 1) {
-    for (let g = -1; g <= 1; g += 1) {
-      for (let b = -1; b <= 1; b += 1) {
-        const step = r * across * across + g * across + b;
-        if (step !== 0) around.push(step);
-      }
-    }
-  }
-
-  const limit = SURROUND_REACH * SURROUND_REACH;
-  const alike = new Uint8Array(ww * wh);
-  for (let p = 0; p < alike.length; p += 1) {
-    if (wState[p] !== FILL_KNOWN) continue;
-    const own = cellOf(p);
-    const r = wPhoto[p * 3]!;
-    const g = wPhoto[p * 3 + 1]!;
-    const b = wPhoto[p * 3 + 2]!;
-    const e0 = wEnergy[p * 2]!;
-    const e1 = wEnergy[p * 2 + 1]!;
-    let ok = false;
-    for (let a = 0; a < around.length && !ok; a += 1) {
-      const cell = cells[own + around[a]!]!;
-      for (let n = 0; n < cell.length; n += 1) {
-        const q = cell[n]!;
-        const dr = r - wPhoto[q * 3]!;
-        const dg = g - wPhoto[q * 3 + 1]!;
-        const db = b - wPhoto[q * 3 + 2]!;
-        const de0 = e0 - wEnergy[q * 2]!;
-        const de1 = e1 - wEnergy[q * 2 + 1]!;
-        if (dr * dr + dg * dg + db * db + de0 * de0 + de1 * de1 <= limit) { ok = true; break; }
-      }
-    }
-    if (ok) alike[p] = 1;
-  }
-
-  const allowed = new Uint8Array(ww * wh);
-  let count = 0;
-  for (let y = half; y < wh - half; y += 1) {
-    for (let x = half; x < ww - half; x += 1) {
-      const p = y * ww + x;
-      if (!clean[p]) continue;
-      let other = 0;
-      for (let j = -half; j <= half && other <= 2; j += 1) {
-        for (let i = -half; i <= half; i += 1) {
-          if (!alike[p + j * ww + i]) other += 1;
-        }
-      }
-      if (other <= 2) { allowed[p] = 1; count += 1; }
-    }
-  }
-  return count >= 24 ? allowed : clean;
-}
+const PATCH_HALF = 3;
 
 export interface MiganContextRect {
   readonly x: number;
@@ -120,6 +28,42 @@ export interface GuidedTextureFillOptions {
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
+}
+
+/**
+ * Separable 2-pass box blur on an interleaved RGB Float32Array.
+ * Used at matched radius on both the working photo and MI-GAN's guide so fine weave/grain variance
+ * cancels out and textured fabrics/rugs never lose to flat walls of the same mean colour.
+ */
+function lowPassRgb(src: Float32Array, w: number, h: number, radius: number): Float32Array {
+  if (radius <= 0) return new Float32Array(src);
+  const tmp = new Float32Array(src.length);
+  const dst = new Float32Array(src.length);
+  const run1D = (inp: Float32Array, outp: Float32Array, len: number, stride: number, count: number, step: number) => {
+    const inv = 1 / (radius * 2 + 1);
+    for (let line = 0; line < count; line += 1) {
+      const base = line * step;
+      let r = 0, g = 0, b = 0;
+      for (let k = -radius; k <= radius; k += 1) {
+        const o = (base + clamp(k, 0, len - 1) * stride) * 3;
+        r += inp[o]!; g += inp[o + 1]!; b += inp[o + 2]!;
+      }
+      for (let x = 0; x < len; x += 1) {
+        const o = (base + x * stride) * 3;
+        outp[o] = r * inv; outp[o + 1] = g * inv; outp[o + 2] = b * inv;
+        const os = (base + clamp(x - radius, 0, len - 1) * stride) * 3;
+        const oa = (base + clamp(x + radius + 1, 0, len - 1) * stride) * 3;
+        r += inp[oa]! - inp[os]!;
+        g += inp[oa + 1]! - inp[os + 1]!;
+        b += inp[oa + 2]! - inp[os + 2]!;
+      }
+    }
+  };
+  run1D(src, tmp, w, 1, h, w);
+  run1D(tmp, dst, h, w, w, 1);
+  run1D(dst, tmp, w, 1, h, w);
+  run1D(tmp, dst, h, w, w, 1);
+  return dst;
 }
 
 /**
@@ -260,9 +204,419 @@ export function alignGuideToBoundary(
   return out;
 }
 
+interface PyramidLevel {
+  readonly w: number;
+  readonly h: number;
+  readonly photo: Float32Array;
+  readonly photoLow: Float32Array;
+  readonly guideLow: Float32Array;
+  readonly state: Uint8Array;
+  readonly energy: Float32Array;
+  readonly targetEnergy: Float32Array;
+  readonly allowed: Uint8Array;
+  readonly sources: number[];
+  readonly isTarget: Uint8Array;
+  readonly targets: number[];
+}
+
+function buildPyramidLevel(
+  regionW: number,
+  regionH: number,
+  regionData: Uint8ClampedArray,
+  guideData: Uint8ClampedArray,
+  roles: Uint8Array,
+  w: number,
+  h: number,
+): PyramidLevel {
+  const photo = new Float32Array(w * h * 3);
+  const guide = new Float32Array(w * h * 3);
+  const state = new Uint8Array(w * h);
+  const energy = new Float32Array(w * h * 2);
+
+  for (let y = 0; y < h; y += 1) {
+    const sy0 = Math.floor((y * regionH) / h);
+    const sy1 = Math.max(sy0 + 1, Math.min(regionH, Math.ceil(((y + 1) * regionH) / h)));
+    const stepY = Math.max(1, (sy1 - sy0) >> 1);
+    for (let x = 0; x < w; x += 1) {
+      const sx0 = Math.floor((x * regionW) / w);
+      const sx1 = Math.max(sx0 + 1, Math.min(regionW, Math.ceil(((x + 1) * regionW) / w)));
+      const stepX = Math.max(1, (sx1 - sx0) >> 1);
+      let pr = 0, pg = 0, pb = 0, gr = 0, gg = 0, gb = 0, kn = 0, hn = 0;
+      let gx = 0, gy = 0, gn = 0;
+      for (let sy = sy0; sy < sy1; sy += stepY) {
+        for (let sx = sx0; sx < sx1; sx += stepX) {
+          const p = sy * regionW + sx;
+          const st = roles[p];
+          if (st === FILL_HOLE) {
+            hn += 1;
+            gr += guideData[p * 4]!; gg += guideData[p * 4 + 1]!; gb += guideData[p * 4 + 2]!;
+          } else if (st === FILL_KNOWN) {
+            kn += 1;
+            pr += regionData[p * 4]!; pg += regionData[p * 4 + 1]!; pb += regionData[p * 4 + 2]!;
+            gr += regionData[p * 4]!; gg += regionData[p * 4 + 1]!; gb += regionData[p * 4 + 2]!;
+            if (sx + 1 < regionW && sy + 1 < regionH && roles[p + 1] === FILL_KNOWN && roles[p + regionW] === FILL_KNOWN) {
+              const l0 = regionData[p * 4]! + 2 * regionData[p * 4 + 1]! + regionData[p * 4 + 2]!;
+              const lx = regionData[(p + 1) * 4]! + 2 * regionData[(p + 1) * 4 + 1]! + regionData[(p + 1) * 4 + 2]!;
+              const ly = regionData[(p + regionW) * 4]! + 2 * regionData[(p + regionW) * 4 + 1]! + regionData[(p + regionW) * 4 + 2]!;
+              gx += Math.abs(lx - l0) * 0.25;
+              gy += Math.abs(ly - l0) * 0.25;
+              gn += 1;
+            }
+          }
+        }
+      }
+      const q = y * w + x;
+      if (hn > 0) {
+        state[q] = FILL_HOLE;
+        const denom = kn + hn;
+        guide[q * 3] = gr / denom; guide[q * 3 + 1] = gg / denom; guide[q * 3 + 2] = gb / denom;
+        photo[q * 3] = guide[q * 3]!; photo[q * 3 + 1] = guide[q * 3 + 1]!; photo[q * 3 + 2] = guide[q * 3 + 2]!;
+      } else if (kn > 0) {
+        state[q] = FILL_KNOWN;
+        photo[q * 3] = pr / kn; photo[q * 3 + 1] = pg / kn; photo[q * 3 + 2] = pb / kn;
+        guide[q * 3] = photo[q * 3]!; guide[q * 3 + 1] = photo[q * 3 + 1]!; guide[q * 3 + 2] = photo[q * 3 + 2]!;
+        if (gn > 0) {
+          energy[q * 2] = Math.min(12, gx / gn) * 4;
+          energy[q * 2 + 1] = Math.min(12, gy / gn) * 4;
+        }
+      } else {
+        state[q] = FILL_IGNORED;
+      }
+    }
+  }
+
+  // Matched low-pass blur on both photo and guide keeps thin edges crisp while removing fine weave/grain variance.
+  const photoLow = lowPassRgb(photo, w, h, 1);
+  const guideLow = lowPassRgb(guide, w, h, 1);
+
+  const clean = new Uint8Array(w * h);
+  for (let y = PATCH_HALF; y < h - PATCH_HALF; y += 1) {
+    for (let x = PATCH_HALF; x < w - PATCH_HALF; x += 1) {
+      let ok = true;
+      for (let dy = -PATCH_HALF; dy <= PATCH_HALF && ok; dy += 1) {
+        for (let dx = -PATCH_HALF; dx <= PATCH_HALF; dx += 1) {
+          if (state[(y + dy) * w + (x + dx)] !== FILL_KNOWN) { ok = false; break; }
+        }
+      }
+      if (ok) clean[y * w + x] = 1;
+    }
+  }
+
+  // Collect the immediate ring around the hole to exclude unrelated foreground objects and estimate local texture energy.
+  const ring: number[] = [];
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const p = y * w + x;
+      if (state[p] !== FILL_KNOWN) continue;
+      let near = false;
+      for (let j = -SURROUND_RING_RADIUS; j <= SURROUND_RING_RADIUS && !near; j += 1) {
+        const v = y + j;
+        if (v < 0 || v >= h) continue;
+        for (let i = -SURROUND_RING_RADIUS; i <= SURROUND_RING_RADIUS; i += 1) {
+          const u = x + i;
+          if (u >= 0 && u < w && state[v * w + u] === FILL_HOLE) { near = true; break; }
+        }
+      }
+      if (near) ring.push(p);
+    }
+  }
+
+  let allowed = clean;
+  if (ring.length > 0) {
+    const across = Math.ceil(256 / SURROUND_REACH) + 2;
+    const cellOf = (p: number): number => ((((photoLow[p * 3]! / SURROUND_REACH) | 0) + 1) * across * across)
+      + ((((photoLow[p * 3 + 1]! / SURROUND_REACH) | 0) + 1) * across)
+      + (((photoLow[p * 3 + 2]! / SURROUND_REACH) | 0) + 1);
+    const cells: number[][] = Array.from({ length: across ** 3 }, () => []);
+    for (const q of ring) cells[cellOf(q)]!.push(q);
+    const nbrs: number[] = [];
+    for (let r = -1; r <= 1; r += 1) {
+      for (let g = -1; g <= 1; g += 1) {
+        for (let b = -1; b <= 1; b += 1) nbrs.push(r * across * across + g * across + b);
+      }
+    }
+    const limit = SURROUND_REACH * SURROUND_REACH;
+    const alike = new Uint8Array(w * h);
+    for (let p = 0; p < alike.length; p += 1) {
+      if (state[p] !== FILL_KNOWN) continue;
+      const own = cellOf(p);
+      const r = photoLow[p * 3]!, g = photoLow[p * 3 + 1]!, b = photoLow[p * 3 + 2]!;
+      let ok = false;
+      for (let a = 0; a < nbrs.length && !ok; a += 1) {
+        const cell = cells[own + nbrs[a]!]!;
+        for (let n = 0; n < cell.length; n += 1) {
+          const q = cell[n]!;
+          const dr = r - photoLow[q * 3]!, dg = g - photoLow[q * 3 + 1]!, db = b - photoLow[q * 3 + 2]!;
+          if (dr * dr + dg * dg + db * db <= limit) { ok = true; break; }
+        }
+      }
+      if (ok) alike[p] = 1;
+    }
+    const filtered = new Uint8Array(w * h);
+    let count = 0;
+    for (let y = PATCH_HALF; y < h - PATCH_HALF; y += 1) {
+      for (let x = PATCH_HALF; x < w - PATCH_HALF; x += 1) {
+        const p = y * w + x;
+        if (!clean[p]) continue;
+        let bad = 0;
+        for (let j = -PATCH_HALF; j <= PATCH_HALF && bad <= 2; j += 1) {
+          for (let i = -PATCH_HALF; i <= PATCH_HALF; i += 1) {
+            if (!alike[p + j * w + i]) bad += 1;
+          }
+        }
+        if (bad <= 2) { filtered[p] = 1; count += 1; }
+      }
+    }
+    if (count >= 24) allowed = filtered;
+  }
+
+  const sources: number[] = [];
+  for (let p = 0; p < allowed.length; p += 1) {
+    if (allowed[p]) sources.push(p);
+  }
+
+  // Infer expected texture energy inside the hole from nearby colour-similar ring pixels so flat walls never hijack woven surfaces.
+  const targetEnergy = new Float32Array(w * h * 2);
+  const ringStep = Math.max(1, Math.floor(ring.length / 160));
+  const ringSample: number[] = [];
+  for (let i = 0; i < ring.length; i += ringStep) ringSample.push(ring[i]!);
+  for (let p = 0; p < w * h; p += 1) {
+    if (state[p] !== FILL_HOLE) {
+      targetEnergy[p * 2] = energy[p * 2]!;
+      targetEnergy[p * 2 + 1] = energy[p * 2 + 1]!;
+      continue;
+    }
+    if (ringSample.length === 0) continue;
+    const px = p % w, py = (p / w) | 0;
+    const gr = guideLow[p * 3]!, gg = guideLow[p * 3 + 1]!, gb = guideLow[p * 3 + 2]!;
+    let wSum = 0, e0 = 0, e1 = 0;
+    for (let i = 0; i < ringSample.length; i += 1) {
+      const q = ringSample[i]!;
+      const dr = gr - photoLow[q * 3]!, dg = gg - photoLow[q * 3 + 1]!, db = gb - photoLow[q * 3 + 2]!;
+      const dx = px - (q % w), dy = py - ((q / w) | 0);
+      const wt = 1 / (1 + (dr * dr + dg * dg + db * db) / 450 + (dx * dx + dy * dy) / 12000);
+      const wt2 = wt * wt;
+      wSum += wt2;
+      e0 += wt2 * energy[q * 2]!;
+      e1 += wt2 * energy[q * 2 + 1]!;
+    }
+    if (wSum > 0) {
+      targetEnergy[p * 2] = e0 / wSum;
+      targetEnergy[p * 2 + 1] = e1 / wSum;
+    }
+  }
+
+  const isTarget = new Uint8Array(w * h);
+  const targets: number[] = [];
+  for (let y = PATCH_HALF; y < h - PATCH_HALF; y += 1) {
+    for (let x = PATCH_HALF; x < w - PATCH_HALF; x += 1) {
+      let near = false;
+      for (let dy = -2; dy <= 2 && !near; dy += 1) {
+        for (let dx = -2; dx <= 2; dx += 1) {
+          if (state[(y + dy) * w + (x + dx)] === FILL_HOLE) { near = true; break; }
+        }
+      }
+      if (near && state[y * w + x] !== FILL_IGNORED) {
+        const p = y * w + x;
+        isTarget[p] = 1;
+        targets.push(p);
+      }
+    }
+  }
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const p = y * w + x;
+      if (state[p] === FILL_HOLE && !isTarget[p]) { isTarget[p] = 1; targets.push(p); }
+    }
+  }
+
+  return { w, h, photo, photoLow, guideLow, state, energy, targetEnergy, allowed, sources, isTarget, targets };
+}
+
+function matchLevel(
+  lvl: PyramidLevel,
+  rand: () => number,
+  initSrcOf: Int32Array | null,
+  initW: number,
+  initH: number,
+  iters: number,
+  searchCap: number | null,
+  onIterDone?: (iter: number) => void,
+): Int32Array | null {
+  const { w, h, photo, photoLow, guideLow, state, energy, targetEnergy, allowed, sources, isTarget, targets } = lvl;
+  if (sources.length < 16) return null;
+
+  const srcOf = new Int32Array(w * h);
+  const costOf = new Float32Array(w * h).fill(Infinity);
+  const usesW = (w >> 2) + 1;
+  const uses = new Uint16Array(usesW * ((h >> 2) + 1));
+  const cellOf = (s: number): number => (((s / w) | 0) >> 2) * usesW + ((s % w) >> 2);
+
+  for (const p of targets) {
+    let s = -1;
+    if (initSrcOf) {
+      const px = p % w, py = (p / w) | 0;
+      const cx = Math.min(initW - 1, Math.floor((px * initW) / w));
+      const cy = Math.min(initH - 1, Math.floor((py * initH) / h));
+      const cs = initSrcOf[cy * initW + cx]!;
+      const sx = clamp(Math.round(px + ((cs % initW) - cx) * (w / initW)), PATCH_HALF, w - 1 - PATCH_HALF);
+      const sy = clamp(Math.round(py + (((cs / initW) | 0) - cy) * (h / initH)), PATCH_HALF, h - 1 - PATCH_HALF);
+      if (allowed[sy * w + sx]) s = sy * w + sx;
+    }
+    if (s < 0) s = sources[(rand() * sources.length) | 0]!;
+    srcOf[p] = s;
+    uses[cellOf(s)] = uses[cellOf(s)]! + 1;
+  }
+
+  if (initSrcOf) {
+    for (const p of targets) {
+      if (state[p] !== FILL_HOLE) continue;
+      const s = srcOf[p]!;
+      photo[p * 3] = photo[s * 3]!;
+      photo[p * 3 + 1] = photo[s * 3 + 1]!;
+      photo[p * 3 + 2] = photo[s * 3 + 2]!;
+      energy[p * 2] = energy[s * 2]!;
+      energy[p * 2 + 1] = energy[s * 2 + 1]!;
+    }
+  }
+
+  const spatialWeight = 0.03 * ((512 / Math.max(w, h)) ** 2);
+  const maxRad = searchCap ? Math.min(searchCap, Math.max(w, h)) : Math.max(w, h);
+  const fullN = (2 * PATCH_HALF + 1) * (2 * PATCH_HALF + 1);
+
+  const patchCost = (p: number, s: number, gW: number, cW: number, eW: number, cutoff = Infinity): number => {
+    const px = p % w, py = (p / w) | 0;
+    const sx = s % w, sy = (s / w) | 0;
+    const dxp = px - sx, dyp = py - sy;
+    const spatial = spatialWeight * (dxp * dxp + dyp * dyp);
+    if (spatial >= cutoff) return Infinity;
+    const budget = cutoff - spatial;
+    const cWeight = cW > 0 ? cW : 0.35;
+    let sumG = 0, sumE = 0, sumC = 0, n = 0, nC = 0;
+
+    for (let dy = -PATCH_HALF; dy <= PATCH_HALF; dy += 1) {
+      const ty = py + dy;
+      if (ty < 0 || ty >= h) continue;
+      const tRow = ty * w;
+      const sRow = (sy + dy) * w;
+      for (let dx = -PATCH_HALF; dx <= PATCH_HALF; dx += 1) {
+        const tx = px + dx;
+        if (tx < 0 || tx >= w) continue;
+        const tp = tRow + tx;
+        const st = state[tp];
+        if (st === FILL_IGNORED) continue;
+        const sp = sRow + sx + dx;
+        const wt = st === FILL_KNOWN ? 2.5 : 1.0;
+        const tp3 = tp * 3, sp3 = sp * 3;
+        const drG = guideLow[tp3]! - photoLow[sp3]!;
+        const dgG = guideLow[tp3 + 1]! - photoLow[sp3 + 1]!;
+        const dbG = guideLow[tp3 + 2]! - photoLow[sp3 + 2]!;
+        sumG += wt * (drG * drG + dgG * dgG + dbG * dbG);
+        const de0 = targetEnergy[tp * 2]! - energy[sp * 2]!;
+        const de1 = targetEnergy[tp * 2 + 1]! - energy[sp * 2 + 1]!;
+        sumE += wt * (de0 * de0 + de1 * de1);
+        n += wt;
+        if (cW > 0 || st === FILL_KNOWN) {
+          const drC = photo[tp3]! - photo[sp3]!;
+          const dgC = photo[tp3 + 1]! - photo[sp3 + 1]!;
+          const dbC = photo[tp3 + 2]! - photo[sp3 + 2]!;
+          const ce0 = energy[tp * 2]! - energy[sp * 2]!;
+          const ce1 = energy[tp * 2 + 1]! - energy[sp * 2 + 1]!;
+          sumC += wt * (drC * drC + dgC * dgC + dbC * dbC + 0.6 * (ce0 * ce0 + ce1 * ce1));
+          nC += wt;
+        }
+      }
+      if (cutoff < Infinity && n > 0 && (gW * sumG + eW * sumE + cWeight * sumC) / (fullN * 2.5) > budget) {
+        return Infinity;
+      }
+    }
+    if (n <= 0) return Infinity;
+    return gW * (sumG / n) + eW * (sumE / n) + cWeight * (nC > 0 ? sumC / nC : 0) + spatial;
+  };
+
+  for (let iter = 0; iter < iters; iter += 1) {
+    const gW = (!initSrcOf && iter === 0) ? 1.0 : 0.75;
+    const cW = (!initSrcOf && iter === 0) ? 0.0 : iter < 2 ? 0.45 : 0.6;
+    const eW = 0.55;
+    const splitCost = (!initSrcOf && iter === 0) ? 24 : 95;
+    let costSum = 0;
+    for (const p of targets) {
+      costOf[p] = patchCost(p, srcOf[p]!, gW, cW, eW);
+      costSum += costOf[p]!;
+    }
+    const repeatPrice = 0.22 * (costSum / Math.max(1, targets.length)) + 1;
+    const repeatOf = (s: number): number => {
+      const over = uses[cellOf(s)]! / 18 - 1;
+      return over > 0 ? repeatPrice * Math.min(over, 3) : 0;
+    };
+
+    const rev = iter % 2 === 1;
+    const step = rev ? -1 : 1;
+    for (let ti = rev ? targets.length - 1 : 0; ti >= 0 && ti < targets.length; ti += step) {
+      const p = targets[ti]!;
+      const px = p % w, py = (p / w) | 0;
+      let bestS = srcOf[p]!;
+      const splitsFor = (s: number): number => {
+        let sp = 0;
+        const off = s - p;
+        if (px > 0 && isTarget[p - 1] && srcOf[p - 1]! - (p - 1) !== off) sp += 1;
+        if (px + 1 < w && isTarget[p + 1] && srcOf[p + 1]! - (p + 1) !== off) sp += 1;
+        if (py > 0 && isTarget[p - w] && srcOf[p - w]! - (p - w) !== off) sp += 1;
+        if (py + 1 < h && isTarget[p + w] && srcOf[p + w]! - (p + w) !== off) sp += 1;
+        return sp;
+      };
+      let bestC = costOf[p]! + splitCost * splitsFor(bestS) + repeatOf(bestS);
+
+      const dirs = (iter > 0 || initSrcOf) ? [-1, 1, -w, w] : [-step, -step * w];
+      for (const d of dirs) {
+        const q = p + d;
+        if (q < 0 || q >= w * h || !isTarget[q]) continue;
+        const cand = srcOf[q]! - d;
+        if (cand === bestS || cand < 0 || cand >= w * h || !allowed[cand]) continue;
+        const extra = splitCost * splitsFor(cand) + repeatOf(cand);
+        if (extra >= bestC) continue;
+        const rawC = patchCost(p, cand, gW, cW, eW, bestC - extra);
+        if (rawC + extra < bestC) { bestC = rawC + extra; bestS = cand; costOf[p] = rawC; }
+      }
+      const startRad = (!initSrcOf && iter < 2) ? maxRad : Math.min(32, maxRad);
+      const bsx = bestS % w, bsy = (bestS / w) | 0;
+      for (let r = startRad; r >= 1; r >>= 1) {
+        const rx = clamp(bsx + Math.round((rand() * 2 - 1) * r), PATCH_HALF, w - 1 - PATCH_HALF);
+        const ry = clamp(bsy + Math.round((rand() * 2 - 1) * r), PATCH_HALF, h - 1 - PATCH_HALF);
+        const cand = ry * w + rx;
+        if (cand === bestS || !allowed[cand]) continue;
+        const extra = splitCost * splitsFor(cand) + repeatOf(cand);
+        if (extra >= bestC) continue;
+        const rawC = patchCost(p, cand, gW, cW, eW, bestC - extra);
+        if (rawC + extra < bestC) { bestC = rawC + extra; bestS = cand; costOf[p] = rawC; }
+      }
+      if (bestS !== srcOf[p]) {
+        const oldCell = cellOf(srcOf[p]!);
+        const newCell = cellOf(bestS);
+        uses[oldCell] = uses[oldCell]! - 1;
+        srcOf[p] = bestS;
+        uses[newCell] = uses[newCell]! + 1;
+      }
+    }
+
+    for (const p of targets) {
+      if (state[p] !== FILL_HOLE) continue;
+      const s = srcOf[p]!;
+      photo[p * 3] = photo[s * 3]!;
+      photo[p * 3 + 1] = photo[s * 3 + 1]!;
+      photo[p * 3 + 2] = photo[s * 3 + 2]!;
+      energy[p * 2] = energy[s * 2]!;
+      energy[p * 2 + 1] = energy[s * 2 + 1]!;
+    }
+    onIterDone?.(iter);
+  }
+
+  return srcOf;
+}
+
 /**
  * Fills `FILL_HOLE` pixels of `image` using `guideData` (MI-GAN's boundary-aligned layout)
- * to guide patch matching from real known pixels, refines patch seams at full resolution,
+ * to guide two-scale patch matching from real known pixels, refines patch seams at full resolution,
  * and closes perimeter + internal patch seams with the existing Poisson membrane solver.
  */
 export function fillGuidedTexture(
@@ -291,145 +645,13 @@ export function fillGuidedTexture(
   hx1 += 1;
   hy1 += 1;
 
-  // Keep 512 working quality for normal photos; cap to 384 on very large (>6 MP) regions so 24 MP finishes well under 2 s.
+  // Keep 512 working quality for normal photos; cap to 384 on >6 MP regions so 24 MP finishes well under 2 s.
   const longEdge = Math.max(regionW, regionH);
-  const workCap = regionW * regionH > 6_000_000 ? 384 : 512;
+  const isHuge = regionW * regionH > 6_000_000;
+  const workCap = isHuge ? 384 : 512;
   const scale = longEdge > workCap ? workCap / longEdge : 1;
   const ww = Math.max(16, Math.round(regionW * scale));
   const wh = Math.max(16, Math.round(regionH * scale));
-  const half = 3;
-
-  const wPhoto = new Float32Array(ww * wh * 3);
-  const wGuide = new Float32Array(ww * wh * 3);
-  const wState = new Uint8Array(ww * wh);
-  const wEnergy = new Float32Array(ww * wh * 2);
-
-  for (let y = 0; y < wh; y += 1) {
-    const sy0 = Math.floor((y * regionH) / wh);
-    const sy1 = Math.max(sy0 + 1, Math.min(regionH, Math.ceil(((y + 1) * regionH) / wh)));
-    const stepY = Math.max(1, (sy1 - sy0) >> 1);
-    for (let x = 0; x < ww; x += 1) {
-      const sx0 = Math.floor((x * regionW) / ww);
-      const sx1 = Math.max(sx0 + 1, Math.min(regionW, Math.ceil(((x + 1) * regionW) / ww)));
-      const stepX = Math.max(1, (sx1 - sx0) >> 1);
-      let pr = 0, pg = 0, pb = 0, gr = 0, gg = 0, gb = 0, kn = 0, hn = 0;
-      let gx = 0, gy = 0, gn = 0;
-      for (let sy = sy0; sy < sy1; sy += stepY) {
-        for (let sx = sx0; sx < sx1; sx += stepX) {
-          const p = sy * regionW + sx;
-          const st = roles[p];
-          if (st === FILL_HOLE) {
-            hn += 1;
-            gr += guideData[p * 4]!; gg += guideData[p * 4 + 1]!; gb += guideData[p * 4 + 2]!;
-          } else if (st === FILL_KNOWN) {
-            kn += 1;
-            pr += regionData[p * 4]!; pg += regionData[p * 4 + 1]!; pb += regionData[p * 4 + 2]!;
-            gr += regionData[p * 4]!; gg += regionData[p * 4 + 1]!; gb += regionData[p * 4 + 2]!;
-            if (sx + 1 < regionW && sy + 1 < regionH && roles[p + 1] === FILL_KNOWN && roles[p + regionW] === FILL_KNOWN) {
-              const l0 = regionData[p * 4]! + 2 * regionData[p * 4 + 1]! + regionData[p * 4 + 2]!;
-              const lx = regionData[(p + 1) * 4]! + 2 * regionData[(p + 1) * 4 + 1]! + regionData[(p + 1) * 4 + 2]!;
-              const ly = regionData[(p + regionW) * 4]! + 2 * regionData[(p + regionW) * 4 + 1]! + regionData[(p + regionW) * 4 + 2]!;
-              gx += Math.abs(lx - l0) * 0.25;
-              gy += Math.abs(ly - l0) * 0.25;
-              gn += 1;
-            }
-          }
-        }
-      }
-      const q = y * ww + x;
-      if (hn > 0) {
-        wState[q] = FILL_HOLE;
-        const denom = kn + hn;
-        wGuide[q * 3] = gr / denom; wGuide[q * 3 + 1] = gg / denom; wGuide[q * 3 + 2] = gb / denom;
-        wPhoto[q * 3] = wGuide[q * 3]!; wPhoto[q * 3 + 1] = wGuide[q * 3 + 1]!; wPhoto[q * 3 + 2] = wGuide[q * 3 + 2]!;
-      } else if (kn > 0) {
-        wState[q] = FILL_KNOWN;
-        wPhoto[q * 3] = pr / kn; wPhoto[q * 3 + 1] = pg / kn; wPhoto[q * 3 + 2] = pb / kn;
-        wGuide[q * 3] = wPhoto[q * 3]!; wGuide[q * 3 + 1] = wPhoto[q * 3 + 1]!; wGuide[q * 3 + 2] = wPhoto[q * 3 + 2]!;
-        if (gn > 0) {
-          wEnergy[q * 2] = Math.min(12, gx / gn) * 4;
-          wEnergy[q * 2 + 1] = Math.min(12, gy / gn) * 4;
-        }
-      } else {
-        wState[q] = FILL_IGNORED;
-      }
-    }
-  }
-
-  // One gentle smoothing pass aligns high-frequency photo grain (woven rug, linen, sand, wood)
-  // to MI-GAN's smooth 512 px guide without blurring away structural edges like sofa bases or table edges.
-  const smooth3 = (src: Float32Array): Float32Array => {
-    const tmp = new Float32Array(src.length);
-    const dst = new Float32Array(src.length);
-    for (let y = 0; y < wh; y += 1) {
-      const r = y * ww;
-      for (let x = 0; x < ww; x += 1) {
-        const x0 = x > 0 ? x - 1 : 0;
-        const x2 = x + 1 < ww ? x + 1 : ww - 1;
-        const o = (r + x) * 3, o0 = (r + x0) * 3, o2 = (r + x2) * 3;
-        tmp[o] = (src[o0]! + src[o]! * 2 + src[o2]!) * 0.25;
-        tmp[o + 1] = (src[o0 + 1]! + src[o + 1]! * 2 + src[o2 + 1]!) * 0.25;
-        tmp[o + 2] = (src[o0 + 2]! + src[o + 2]! * 2 + src[o2 + 2]!) * 0.25;
-      }
-    }
-    for (let y = 0; y < wh; y += 1) {
-      const y0 = (y > 0 ? y - 1 : 0) * ww;
-      const y1 = y * ww;
-      const y2 = (y + 1 < wh ? y + 1 : wh - 1) * ww;
-      for (let x = 0; x < ww; x += 1) {
-        const o = (y1 + x) * 3, o0 = (y0 + x) * 3, o2 = (y2 + x) * 3;
-        dst[o] = (tmp[o0]! + tmp[o]! * 2 + tmp[o2]!) * 0.25;
-        dst[o + 1] = (tmp[o0 + 1]! + tmp[o + 1]! * 2 + tmp[o2 + 1]!) * 0.25;
-        dst[o + 2] = (tmp[o0 + 2]! + tmp[o + 2]! * 2 + tmp[o2 + 2]!) * 0.25;
-      }
-    }
-    return dst;
-  };
-  const wPhotoSmooth = smooth3(wPhoto);
-  const wGuideSmooth = smooth3(wGuide);
-
-  const clean = new Uint8Array(ww * wh);
-  for (let y = half; y < wh - half; y += 1) {
-    for (let x = half; x < ww - half; x += 1) {
-      let ok = true;
-      for (let dy = -half; dy <= half && ok; dy += 1) {
-        for (let dx = -half; dx <= half; dx += 1) {
-          if (wState[(y + dy) * ww + (x + dx)] !== FILL_KNOWN) { ok = false; break; }
-        }
-      }
-      if (ok) clean[y * ww + x] = 1;
-    }
-  }
-  const allowed = filterSurroundSources(ww, wh, half, wState, wPhoto, wEnergy, clean);
-  const sources: number[] = [];
-  for (let p = 0; p < allowed.length; p += 1) {
-    if (allowed[p]) sources.push(p);
-  }
-  if (sources.length < 16) return null;
-
-  const isTarget = new Uint8Array(ww * wh);
-  const targets: number[] = [];
-  for (let y = half; y < wh - half; y += 1) {
-    for (let x = half; x < ww - half; x += 1) {
-      let near = false;
-      for (let dy = -2; dy <= 2 && !near; dy += 1) {
-        for (let dx = -2; dx <= 2; dx += 1) {
-          if (wState[(y + dy) * ww + (x + dx)] === FILL_HOLE) { near = true; break; }
-        }
-      }
-      if (near && wState[y * ww + x] !== FILL_IGNORED) {
-        const p = y * ww + x;
-        isTarget[p] = 1;
-        targets.push(p);
-      }
-    }
-  }
-  for (let y = 0; y < wh; y += 1) {
-    for (let x = 0; x < ww; x += 1) {
-      const p = y * ww + x;
-      if (wState[p] === FILL_HOLE && !isTarget[p]) { isTarget[p] = 1; targets.push(p); }
-    }
-  }
 
   let seed = (options.seed ?? 1337) | 0;
   const rand = (): number => {
@@ -439,166 +661,27 @@ export function fillGuidedTexture(
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 
-  const usesW = (ww >> 2) + 1;
-  const uses = new Uint16Array(usesW * ((wh >> 2) + 1));
-  const cellOf = (s: number): number => (((s / ww) | 0) >> 2) * usesW + ((s % ww) >> 2);
-  const spatialWeight = 0.008 * ((512 / Math.max(ww, wh)) ** 2);
-
-  const SHIFT_MAX = 12;
-  const SHIFT_PENALTY = 0.6;
-  // Precompute max possible patch weight for exact branch-and-bound early exit (zero change to winning matches).
-  const patchCost = (p: number, s: number, guideWeight: number, cohWeight: number, energyWeight: number, cutoff = Infinity): number => {
-    const px = p % ww;
-    const py = (p / ww) | 0;
-    const sx = s % ww;
-    const sy = (s / ww) | 0;
-    const dxp = px - sx;
-    const dyp = py - sy;
-    const spatial = spatialWeight * (dxp * dxp + dyp * dyp);
-    if (spatial >= cutoff) return Infinity;
-    const cWeight = cohWeight > 0 ? cohWeight : 0.35;
-    const budget = cutoff - spatial;
-    const fullN = (2 * half + 1) * (2 * half + 1);
-    const maxShiftGain = 3 * SHIFT_MAX * SHIFT_MAX;
-    let sumG = 0, r1G = 0, g1G = 0, b1G = 0;
-    let sumC = 0, n = 0, nC = 0;
-    for (let dy = -half; dy <= half; dy += 1) {
-      const ty = py + dy;
-      if (ty < 0 || ty >= wh) continue;
-      const tRow = ty * ww;
-      const sRow = (sy + dy) * ww;
-      for (let dx = -half; dx <= half; dx += 1) {
-        const tx = px + dx;
-        if (tx < 0 || tx >= ww) continue;
-        const tp = tRow + tx;
-        const st = wState[tp];
-        if (st === FILL_IGNORED) continue;
-        const sp = sRow + sx + dx;
-        const w = st === FILL_KNOWN ? 2.5 : 1.0;
-        const tp3 = tp * 3;
-        const sp3 = sp * 3;
-        const drG = wGuideSmooth[tp3]! - wPhotoSmooth[sp3]!;
-        const dgG = wGuideSmooth[tp3 + 1]! - wPhotoSmooth[sp3 + 1]!;
-        const dbG = wGuideSmooth[tp3 + 2]! - wPhotoSmooth[sp3 + 2]!;
-        r1G += w * drG; g1G += w * dgG; b1G += w * dbG;
-        sumG += w * (drG * drG + dgG * dgG + dbG * dbG);
-        n += w;
-        if (cohWeight > 0 || st === FILL_KNOWN) {
-          const drC = wPhoto[tp3]! - wPhoto[sp3]!;
-          const dgC = wPhoto[tp3 + 1]! - wPhoto[sp3 + 1]!;
-          const dbC = wPhoto[tp3 + 2]! - wPhoto[sp3 + 2]!;
-          const de0 = wEnergy[tp * 2]! - wEnergy[sp * 2]!;
-          const de1 = wEnergy[tp * 2 + 1]! - wEnergy[sp * 2 + 1]!;
-          sumC += w * (drC * drC + dgC * dgC + dbC * dbC + energyWeight * (de0 * de0 + de1 * de1));
-          nC += w;
-        }
-      }
-      // Exact safe lower bound: shifting color can reduce distG by at most (r1^2+g1^2+b1^2)/n (bounded by maxShiftGain).
-      if (cutoff < Infinity && n > 0) {
-        const minG = Math.max(0, sumG - Math.min((r1G * r1G + g1G * g1G + b1G * b1G) / n, n * maxShiftGain));
-        const lower = (guideWeight * minG + cWeight * sumC) / (fullN * 2.5);
-        if (lower > budget) return Infinity;
-      }
-    }
-    if (n <= 0) return Infinity;
-    const inv = 1 / (n * (1 + SHIFT_PENALTY));
-    const sr = clamp(r1G * inv, -SHIFT_MAX, SHIFT_MAX);
-    const sg = clamp(g1G * inv, -SHIFT_MAX, SHIFT_MAX);
-    const sb = clamp(b1G * inv, -SHIFT_MAX, SHIFT_MAX);
-    const distG = (sumG - 2 * (sr * r1G + sg * g1G + sb * b1G)) / n + (1 + SHIFT_PENALTY) * (sr * sr + sg * sg + sb * sb);
-    const distC = nC > 0 ? sumC / nC : 0;
-    return guideWeight * distG + cWeight * distC + spatial;
-  };
-
-  const srcOf = new Int32Array(ww * wh);
-  const costOf = new Float32Array(ww * wh).fill(Infinity);
-  for (const p of targets) {
-    const s = sources[(rand() * sources.length) | 0]!;
-    srcOf[p] = s;
-    uses[cellOf(s)] = uses[cellOf(s)]! + 1;
+  progress(0.08);
+  const cw = Math.max(24, ww >> 1);
+  const ch = Math.max(24, wh >> 1);
+  let srcOf: Int32Array | null;
+  if (cw >= 40 && ch >= 40) {
+    const coarseLvl = buildPyramidLevel(regionW, regionH, regionData, guideData, roles, cw, ch);
+    const coarseSrc = matchLevel(coarseLvl, rand, null, 0, 0, isHuge ? 3 : 4, null);
+    progress(0.26);
+    const fineLvl = buildPyramidLevel(regionW, regionH, regionData, guideData, roles, ww, wh);
+    const fineIters = isHuge ? 2 : 3;
+    srcOf = matchLevel(fineLvl, rand, coarseSrc, cw, ch, fineIters, 28, (iter) => {
+      progress(0.26 + ((iter + 1) / fineIters) * 0.40);
+    });
+  } else {
+    const fineLvl = buildPyramidLevel(regionW, regionH, regionData, guideData, roles, ww, wh);
+    const fineIters = 5;
+    srcOf = matchLevel(fineLvl, rand, null, 0, 0, fineIters, null, (iter) => {
+      progress(0.10 + ((iter + 1) / fineIters) * 0.56);
+    });
   }
-
-  progress(0.1);
-  const maxRad = Math.max(ww, wh);
-  const totalIters = regionW * regionH > 6_000_000 ? 4 : 6;
-  for (let iter = 0; iter < totalIters; iter += 1) {
-    const gW = iter < 2 ? 1.0 : iter < 4 ? 0.8 : 0.7;
-    const cW = iter < 2 ? 0.0 : iter < 4 ? 0.35 : 0.45;
-    const eW = iter < 2 ? 0.6 : 0.5;
-    const splitCost = iter < 2 ? 16 : iter < 4 ? 45 : 75;
-    let costSum = 0;
-    for (const p of targets) {
-      costOf[p] = patchCost(p, srcOf[p]!, gW, cW, eW);
-      costSum += costOf[p]!;
-    }
-    const repeatPrice = 0.25 * (costSum / Math.max(1, targets.length)) + 1;
-    const repeatOf = (s: number): number => {
-      const over = uses[cellOf(s)]! / 16 - 1;
-      return over > 0 ? repeatPrice * Math.min(over, 3) : 0;
-    };
-
-    const rev = iter % 2 === 1;
-    const step = rev ? -1 : 1;
-    for (let ti = rev ? targets.length - 1 : 0; ti >= 0 && ti < targets.length; ti += step) {
-      const p = targets[ti]!;
-      const px = p % ww;
-      const py = (p / ww) | 0;
-      let bestS = srcOf[p]!;
-      const splitsFor = (s: number): number => {
-        let sp = 0;
-        const off = s - p;
-        if (px > 0 && isTarget[p - 1] && srcOf[p - 1]! - (p - 1) !== off) sp += 1;
-        if (px + 1 < ww && isTarget[p + 1] && srcOf[p + 1]! - (p + 1) !== off) sp += 1;
-        if (py > 0 && isTarget[p - ww] && srcOf[p - ww]! - (p - ww) !== off) sp += 1;
-        if (py + 1 < wh && isTarget[p + ww] && srcOf[p + ww]! - (p + ww) !== off) sp += 1;
-        return sp;
-      };
-      let bestC = costOf[p]! + splitCost * splitsFor(bestS) + repeatOf(bestS);
-
-      const dirs = iter >= 2 ? [-1, 1, -ww, ww] : [-step, -step * ww];
-      for (const d of dirs) {
-        const q = p + d;
-        if (q < 0 || q >= ww * wh || !isTarget[q]) continue;
-        const cand = srcOf[q]! - d;
-        if (cand === bestS || cand < 0 || cand >= ww * wh || !allowed[cand]) continue;
-        const extra = splitCost * splitsFor(cand) + repeatOf(cand);
-        if (extra >= bestC) continue;
-        const rawC = patchCost(p, cand, gW, cW, eW, bestC - extra);
-        if (rawC + extra < bestC) { bestC = rawC + extra; bestS = cand; costOf[p] = rawC; }
-      }
-      const startRad = iter < 2 ? maxRad : Math.min(48, maxRad);
-      const bsx = bestS % ww;
-      const bsy = (bestS / ww) | 0;
-      for (let r = startRad; r >= 1; r >>= 1) {
-        const rx = clamp(bsx + Math.round((rand() * 2 - 1) * r), half, ww - 1 - half);
-        const ry = clamp(bsy + Math.round((rand() * 2 - 1) * r), half, wh - 1 - half);
-        const cand = ry * ww + rx;
-        if (cand === bestS || !allowed[cand]) continue;
-        const extra = splitCost * splitsFor(cand) + repeatOf(cand);
-        if (extra >= bestC) continue;
-        const rawC = patchCost(p, cand, gW, cW, eW, bestC - extra);
-        if (rawC + extra < bestC) { bestC = rawC + extra; bestS = cand; costOf[p] = rawC; }
-      }
-      if (bestS !== srcOf[p]) {
-        const oldCell = cellOf(srcOf[p]!);
-        const newCell = cellOf(bestS);
-        uses[oldCell] = uses[oldCell]! - 1;
-        srcOf[p] = bestS;
-        uses[newCell] = uses[newCell]! + 1;
-      }
-    }
-
-    for (const p of targets) {
-      if (wState[p] !== FILL_HOLE) continue;
-      const s = srcOf[p]!;
-      wPhoto[p * 3] = wPhoto[s * 3]!;
-      wPhoto[p * 3 + 1] = wPhoto[s * 3 + 1]!;
-      wPhoto[p * 3 + 2] = wPhoto[s * 3 + 2]!;
-      wEnergy[p * 2] = wEnergy[s * 2]!;
-      wEnergy[p * 2 + 1] = wEnergy[s * 2 + 1]!;
-    }
-    progress(0.1 + ((iter + 1) / totalIters) * 0.55);
-  }
+  if (!srcOf) return null;
 
   // Upscale offset field to full resolution, requiring interior 3x3 FILL_KNOWN sources so Poisson gradients never read hole pixels or wrap rows.
   const fullOffset = new Int32Array(regionW * regionH);
@@ -631,8 +714,7 @@ export function fillGuidedTexture(
       const p = y * regionW + x;
       if (roles[p] !== FILL_HOLE) continue;
       const wx = Math.min(ww - 1, Math.floor((x * ww) / regionW));
-      const wp = wy * ww + wx;
-      const ws = srcOf[wp]!;
+      const ws = srcOf[wy * ww + wx]!;
       const sx = clamp(Math.round(x + ((ws % ww) - wx) * invScaleX), 1, Math.max(1, regionW - 2));
       const sy = clamp(Math.round(y + (((ws / ww) | 0) - wy) * invScaleY), 1, Math.max(1, regionH - 2));
       let sp = sy * regionW + sx;
@@ -673,11 +755,9 @@ export function fillGuidedTexture(
   const fHalf = 2;
   const around = [-1, 1, -regionW, regionW] as const;
   const fullPatchErr = (p: number, off: number): number => {
-    const px = p % regionW;
-    const py = (p / regionW) | 0;
+    const px = p % regionW, py = (p / regionW) | 0;
     const s = p + off;
-    const sx = s % regionW;
-    const sy = (s / regionW) | 0;
+    const sx = s % regionW, sy = (s / regionW) | 0;
     if (sx < fHalf || sy < fHalf || sx >= regionW - fHalf || sy >= regionH - fHalf) return Infinity;
     let err = 0, n = 0;
     for (let dy = -fHalf; dy <= fHalf; dy += 1) {
@@ -708,12 +788,10 @@ export function fillGuidedTexture(
   const activeSet = new Uint8Array(regionW * regionH);
   const activeSeams: number[] = [];
   for (const p of seamList) {
-    const px = p % regionW;
-    const py = (p / regionW) | 0;
+    const px = p % regionW, py = (p / regionW) | 0;
     for (let dy = -padBand; dy <= padBand; dy += 1) {
       for (let dx = -padBand; dx <= padBand; dx += 1) {
-        const nx = px + dx;
-        const ny = py + dy;
+        const nx = px + dx, ny = py + dy;
         if (nx < hx0 || nx >= hx1 || ny < hy0 || ny >= hy1) continue;
         const np = ny * regionW + nx;
         if (roles[np] === FILL_HOLE && !activeSet[np]) { activeSet[np] = 1; activeSeams.push(np); }

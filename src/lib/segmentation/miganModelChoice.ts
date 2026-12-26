@@ -8,7 +8,6 @@ export const MIGAN_MODEL_DECLINED_DAY_KEY = 'gimpshop.inpaintModelDeclinedDay.v1
 /** In-memory fallbacks when browser storage is blocked (e.g. private browsing). */
 let allowedThisVisit = false;
 let declinedDayThisVisit: string | null = null;
-const listeners = new Set<() => void>();
 
 /** Local calendar day as YYYY-MM-DD so "no second question that day" resets at midnight local time. */
 export function localCalendarDay(now: Date = new Date()): string {
@@ -17,16 +16,6 @@ export function localCalendarDay(now: Date = new Date()): string {
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
-
-function notify(): void {
-  for (const listener of [...listeners]) listener();
-}
-
-const onStorage = (event: StorageEvent): void => {
-  if (event.key === MIGAN_MODEL_ALLOWED_KEY || event.key === MIGAN_MODEL_DECLINED_DAY_KEY || event.key === null) {
-    notify();
-  }
-};
 
 function storedYes(): boolean {
   try {
@@ -66,7 +55,6 @@ export function rememberMiganModelYes(): void {
     // Unwritable storage only means the question is asked again on the next visit.
   }
   allowedThisVisit = !storedYes();
-  notify();
 }
 
 /** Not Now: takes back any yes and suppresses asking again for the rest of this calendar day. */
@@ -80,7 +68,6 @@ export function declineMiganModelForToday(now: Date = new Date()): void {
   } catch {
     // Unwritable storage keeps the refusal in memory for this visit.
   }
-  notify();
 }
 
 /** Cancel on a running download: withdraws the yes without suppressing a later question. */
@@ -91,16 +78,6 @@ export function withdrawMiganModelYes(): void {
   } catch {
     // Unwritable storage held no yes to remove.
   }
-  notify();
-}
-
-export function subscribeMiganModelChoice(listener: () => void): () => void {
-  if (listeners.size === 0 && typeof window !== 'undefined') window.addEventListener('storage', onStorage);
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
-  };
 }
 
 /** Test seam: clears both stored and in-memory choices. */
@@ -113,5 +90,4 @@ export function resetMiganModelChoiceForTests(): void {
   } catch {
     // Ignore storage errors in tests.
   }
-  notify();
 }

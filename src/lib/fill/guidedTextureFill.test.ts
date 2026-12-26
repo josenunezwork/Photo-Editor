@@ -216,6 +216,44 @@ describe('guided texture fill pixel lock and determinism', () => {
       }
     }
   });
+
+  it('keeps woven surround texture instead of replacing it with a distant flat wall of the same mean colour', () => {
+    const w = 160, h = 160;
+    // Top half: flat smooth wall at (200, 195, 185). Bottom half: woven rug at mean (200, 195, 185) with +-24 weave.
+    const { pixels, state } = makeRegion(
+      w,
+      h,
+      (x, y) => {
+        if (y < 76) return [200, 195, 185, 255];
+        const weave = ((x & 2) === 0 ? 1 : -1) * ((y & 2) === 0 ? 22 : -18);
+        return [200 + weave, 195 + weave, 185 + weave, 255];
+      },
+      (x, y) => x >= 56 && x < 104 && y >= 96 && y < 140,
+    );
+    // Smooth MI-GAN guide inside the rug hole has the exact flat mean (200, 195, 185).
+    const guide = new Uint8ClampedArray(pixels);
+    for (let i = 0; i < state.length; i += 1) {
+      if (state[i] === FILL_HOLE) {
+        guide[i * 4] = 200;
+        guide[i * 4 + 1] = 195;
+        guide[i * 4 + 2] = 185;
+      }
+    }
+    const out = fillGuidedTexture({ width: w, height: h, data: pixels }, guide, state, { seed: 11 })!;
+    // Measure texture gradient inside the interior of the filled hole: must stay woven, never flat zero-gradient wall.
+    let gradSum = 0;
+    let count = 0;
+    for (let y = 100; y < 136; y += 1) {
+      for (let x = 60; x < 100; x += 1) {
+        const p = (y * w + x) * 4;
+        const pr = (y * w + x + 1) * 4;
+        const pd = ((y + 1) * w + x) * 4;
+        gradSum += Math.abs(out[pr]! - out[p]!) + Math.abs(out[pd]! - out[p]!);
+        count += 1;
+      }
+    }
+    expect(gradSum / count).toBeGreaterThan(10);
+  });
 });
 
 describe('MI-GAN model consent and same-day refusal memory', () => {

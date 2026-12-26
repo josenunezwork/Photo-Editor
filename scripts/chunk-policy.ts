@@ -1151,14 +1151,8 @@ export const PERFORMANCE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['performance-hud
 export const CULL_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-mode', 'project-photo-review'] as const);
 /** First-use local image models and their shared LiteRT JavaScript runtime. */
 export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
-  'local-segmentation',
-  'local-upscale',
-  'local-inpaint',
-  'segmentation-worker-math',
-  'objectSegmentation.worker',
-  'promptSegmentation.worker',
-  'migan.worker',
-  'litert-runtime',
+  'local-segmentation', 'local-upscale', 'local-inpaint', 'segmentation-worker-math',
+  'objectSegmentation.worker', 'promptSegmentation.worker', 'migan.worker', 'litert-runtime',
 ] as const);
 /** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */
 export const CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES = Object.freeze([
