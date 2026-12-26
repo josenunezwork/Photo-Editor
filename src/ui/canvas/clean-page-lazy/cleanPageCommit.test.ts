@@ -4,7 +4,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
-import { buildCleanedPagesPdf, commitCleanedPageAsLayer, fitCleanedLayerOnCanvas } from './cleanPageCommit';
+import { commitCleanedPageAsLayer, fitCleanedLayerOnCanvas } from './cleanPageCommit';
 
 function makeBridge() {
   const installed = new Map<string, { width: number; height: number; bytes: number }>();
@@ -139,19 +139,5 @@ describe('cleanPageCommit', () => {
     expect(installed.size).toBe(0);
     expect(useEditorStore.getState().document?.layers).toHaveLength(1);
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
-  });
-
-  it('builds a multi-page PDF in exact page order with requested sheet size and passes pre-encoded JPEGs straight through', async () => {
-    const jpegStub = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9]);
-    const bytes = await buildCleanedPagesPdf([
-      { kind: 'jpeg', data: jpegStub, width: 20, height: 30 },
-      makeSolidPage(30, 20, 240),
-    ], 'letter');
-    const text = new TextDecoder('latin1').decode(bytes);
-    expect(text.startsWith('%PDF-1.7\n')).toBe(true);
-    expect(text).toContain('/Count 2');
-    expect(text).toContain('/Filter /DCTDecode');
-    expect(text).toContain('/MediaBox [0 0 612 792]');
-    expect(text).toContain('/MediaBox [0 0 792 612]');
   });
 });

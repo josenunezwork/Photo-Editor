@@ -1,16 +1,13 @@
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { downloadBlob } from '@/lib/export/exportFormats';
-import {
-  encodePdfPages,
-  PDF_SHEET_A4_PT,
-  PDF_SHEET_LETTER_PT,
-  type PdfImage,
-} from '@/lib/export/pdf';
+import { exportMetadataXmp, fileMetadata } from '@/lib/export/metadata';
+import { encodePdfPages, type PdfImage, type PdfSheet } from '@/lib/export/pdf';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { aiMadeIn } from '@/lib/layer/aiMade';
+import { exportAiMark } from '@/lib/layer/aiMark';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
-import { pickSaveFile, supportsSaveFilePicker, writeFileHandle } from '@/lib/platform/fsAccess';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { addLayer, type Document as EditorDocument } from '@/model/Document';
@@ -18,8 +15,6 @@ import { createRasterLayer } from '@/model/Layer';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
-
-export type CleanPagePdfPaper = 'a4' | 'letter';
 
 /** True when another canvas edit, pending raster commit, or automation isolation blocks adding a layer. */
 export function isCleanPageCommitBlocked(): boolean {
@@ -58,28 +53,20 @@ export async function readOpenDocumentRgba(
 }
 
 function uniqueCleanedLayerName(doc: EditorDocument): string {
-  const existing = new Set(doc.layers.map((layer) => layer.name));
-  if (!existing.has(COPY.layerBaseName)) return COPY.layerBaseName;
-  for (let n = 2; n < 1000; n += 1) {
-    const candidate = `${COPY.layerBaseName} ${n.toString()}`;
-    if (!existing.has(candidate)) return candidate;
-  }
-  return COPY.layerBaseName;
+  const taken = new Set(doc.layers.map((layer) => layer.name));
+  let name: string = COPY.layerBaseName;
+  for (let count = 2; taken.has(name); count += 1) name = `${COPY.layerBaseName} ${String(count)}`;
+  return name;
 }
 
-/**
- * Computes layer display bounds on the document canvas while preserving full native `sourceSize` pixels.
- * Fits proportionally only when the cleaned page exceeds the canvas, otherwise keeps 1:1 native size centered.
- */
+/** The page in the middle of the canvas at its own size, or as large as fits. Its pixels stay as they are. */
 export function fitCleanedLayerOnCanvas(
   pageWidth: number,
   pageHeight: number,
   canvasWidth: number,
   canvasHeight: number,
 ): { readonly width: number; readonly height: number; readonly offset: { readonly x: number; readonly y: number } } {
-  const scale = pageWidth > canvasWidth || pageHeight > canvasHeight
-    ? Math.min(canvasWidth / Math.max(1, pageWidth), canvasHeight / Math.max(1, pageHeight))
-    : 1;
+  const scale = Math.min(1, canvasWidth / Math.max(1, pageWidth), canvasHeight / Math.max(1, pageHeight));
   const width = Math.max(1, Math.round(pageWidth * scale));
   const height = Math.max(1, Math.round(pageHeight * scale));
   return {
@@ -94,16 +81,12 @@ export function fitCleanedLayerOnCanvas(
 
 export type CommitCleanedPageResult =
   | { readonly status: 'kept'; readonly layerId: string }
-  | { readonly status: 'stale' }
-  | { readonly status: 'busy' }
   | { readonly status: 'memory'; readonly message: string }
-  | { readonly status: 'unavailable' }
-  | { readonly status: 'failed' };
+  | { readonly status: 'stale' | 'busy' | 'unavailable' | 'failed' };
 
 /**
- * Installs a cleaned full-resolution page as one new raster layer in the open document with a single History step.
- * Checks memory admission and live edit/isolation guards before allocating GPU textures. One Undo removes the layer
- * and disposes its GPU texture. Cancellation or failure leaves nothing behind.
+ * Keeps the cleaned page as one new layer and one step of History. The room in memory is asked for before anything is
+ * uploaded, and whatever stops it on the way leaves no pixels behind.
  */
 export async function commitCleanedPageAsLayer(
   expectedDocument: EditorDocument,
@@ -113,202 +96,72 @@ export async function commitCleanedPageAsLayer(
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
   if (isCleanPageCommitBlocked()) return { status: 'busy' };
 
-  const store = useEditorStore.getState();
-  const target = store.document;
-  const bridge = store.resourceBridge;
+  const { commitCompletedDocumentResourceCommand, document: target, history, resourceBridge: bridge } = useEditorStore.getState();
   if (!target || target.id !== expectedDocument.id || target.revision !== expectedDocument.revision) {
     return { status: 'stale' };
   }
-  if (!bridge || (!bridge.installLayerPixelsChecked && !bridge.installLayerPixelsCheckedAsync)) {
-    return { status: 'unavailable' };
-  }
+  if (!bridge?.installLayerPixelsCheckedAsync) return { status: 'unavailable' };
 
-  const placed = fitCleanedLayerOnCanvas(image.width, image.height, target.width, target.height);
   const layer = createRasterLayer({
     name: uniqueCleanedLayerName(target),
-    width: placed.width,
-    height: placed.height,
-    offset: placed.offset,
+    ...fitCleanedLayerOnCanvas(image.width, image.height, target.width, target.height),
     sourceSize: { w: image.width, h: image.height },
+    aiMade: aiMadeIn(target),
   });
   const bytes = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength);
   const draft = addLayer(target, layer);
 
-  // Admit both the new raster layer's GPU footprint and its History snapshot bytes before uploading anything to GPU.
   const admission = admitPredictedDocumentByteGrowth({
     beforeDocument: target,
     predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
-    historyBytes: store.history.estimatedMemoryBytes,
+    historyBytes: history.estimatedMemoryBytes,
     additionalCommandHistoryBytes: bytes.byteLength,
-    history: store.history,
+    history,
     afterKeepsLiveSelection:
       target.selection?.data.buffer !== undefined
       && draft.selection?.data.buffer === target.selection.data.buffer,
   });
-  if (!admission.admitted) {
-    return { status: 'memory', message: admission.refusal.message };
-  }
+  if (!admission.admitted) return { status: 'memory', message: admission.refusal.message };
 
-  const installSync = () => {
-    const liveBridge = useEditorStore.getState().resourceBridge;
-    if (!liveBridge || liveBridge.installLayerPixelsChecked?.(layer, image.width, image.height, bytes) !== true) {
+  const drop = () => { useEditorStore.getState().resourceBridge?.disposeLayer(layer.id); };
+  const installAgain = () => {
+    if (!useEditorStore.getState().resourceBridge?.installLayerPixelsChecked?.(layer, image.width, image.height, bytes)) {
       throw new Error(COPY.installFailed);
     }
   };
-  const undo = () => {
-    useEditorStore.getState().resourceBridge?.disposeLayer(layer.id);
-  };
 
-  let installed = false;
-  try {
-    if (bridge.installLayerPixelsCheckedAsync) {
-      installed = await bridge.installLayerPixelsCheckedAsync(layer, image.width, image.height, bytes, {
-        signal,
-        stripRows: 256,
-      });
-    } else {
-      installed = bridge.installLayerPixelsChecked?.(layer, image.width, image.height, bytes) === true;
-    }
-  } catch (error) {
-    try { useEditorStore.getState().resourceBridge?.disposeLayer(layer.id); } catch { /* Best-effort cleanup. */ }
+  const installed = await bridge
+    .installLayerPixelsCheckedAsync(layer, image.width, image.height, bytes, { signal, stripRows: 256 })
+    .catch(() => false);
+  if (!installed || signal?.aborted) {
+    drop();
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
     return { status: 'failed' };
   }
 
-  if (signal?.aborted) {
-    if (installed) {
-      try { useEditorStore.getState().resourceBridge?.disposeLayer(layer.id); } catch { /* Best-effort cleanup. */ }
-    }
-    throw new DOMException('Cancelled', 'AbortError');
-  }
-  if (!installed) {
-    return { status: 'failed' };
+  const live = useEditorStore.getState();
+  const refusal = isCleanPageCommitBlocked() ? 'busy' : live.document !== target || live.resourceBridge !== bridge ? 'stale' : null;
+  if (refusal) {
+    drop();
+    return { status: refusal };
   }
 
-  // Re-check document revision and live edit/isolation guards right before synchronous publication.
-  const liveAfter = useEditorStore.getState();
-  if (isCleanPageCommitBlocked()) {
-    try { bridge.disposeLayer(layer.id); } catch { /* Best-effort cleanup. */ }
-    return { status: 'busy' };
-  }
-  if (
-    liveAfter.resourceBridge !== bridge
-    || !liveAfter.document
-    || liveAfter.document.id !== expectedDocument.id
-    || liveAfter.document.revision !== expectedDocument.revision
-  ) {
-    try { bridge.disposeLayer(layer.id); } catch { /* Best-effort cleanup. */ }
-    return { status: 'stale' };
-  }
-
-  const after: EditorDocument = { ...draft, revision: target.revision };
   try {
-    const witness = liveAfter.commitCompletedDocumentResourceCommand(
-      COPY.historyLabel,
-      target,
-      after,
-      installSync,
-      undo,
-      undefined,
-      bytes.byteLength,
-    );
-    if (witness?.documentId === target.id && witness.revision === target.revision + 1) {
-      return { status: 'kept', layerId: layer.id };
-    }
+    if (commitCompletedDocumentResourceCommand(
+      COPY.historyLabel, target, { ...draft, revision: target.revision }, installAgain, drop, undefined, bytes.byteLength,
+    )) return { status: 'kept', layerId: layer.id };
   } catch {
-    // Fall through to rollback cleanup below.
+    // The pixels go below.
   }
-
-  try { bridge.disposeLayer(layer.id); } catch { /* Best-effort cleanup. */ }
+  drop();
   return { status: 'failed' };
 }
 
-function isPdfImage(item: RgbaImage | PdfImage): item is PdfImage {
-  return 'kind' in item && (item.kind === 'jpeg' || item.kind === 'rgba');
-}
-
-/** Encodes a fallback RGBA image as high-quality JPEG bytes when pages did not arrive pre-encoded from the worker. */
-async function rgbaToPdfImage(image: RgbaImage): Promise<PdfImage> {
-  try {
-    if (typeof OffscreenCanvas !== 'undefined') {
-      const canvas = new OffscreenCanvas(image.width, image.height);
-      const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
-      if (ctx) {
-        ctx.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0);
-        const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        if (bytes.byteLength > 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
-          return { kind: 'jpeg', data: bytes, width: image.width, height: image.height };
-        }
-      }
-    } else if (typeof globalThis.document !== 'undefined') {
-      const canvas = globalThis.document.createElement('canvas');
-      canvas.width = image.width;
-      canvas.height = image.height;
-      const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
-      if (ctx) {
-        ctx.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0);
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-        if (blob) {
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          if (bytes.byteLength > 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
-            return { kind: 'jpeg', data: bytes, width: image.width, height: image.height };
-          }
-        }
-      }
-    }
-  } catch {
-    // Fall through to lossless RGBA embedding.
-  }
-  return {
-    kind: 'rgba',
-    pixels: {
-      width: image.width,
-      height: image.height,
-      data: new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength),
-    },
-  };
-}
-
-/**
- * Builds a single A4 or Letter PDF containing all cleaned pages in their current order.
- * Pre-encoded `PdfImage` items (from `cleanPage.worker.ts`) pass straight through without main-thread canvas work.
- */
-export async function buildCleanedPagesPdf(
-  pages: readonly (RgbaImage | PdfImage)[],
-  paper: CleanPagePdfPaper,
-  signal?: AbortSignal,
-): Promise<Uint8Array> {
-  const pdfImages: PdfImage[] = [];
-  for (const page of pages) {
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    pdfImages.push(isPdfImage(page) ? page : await rgbaToPdfImage(page));
-  }
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  const sheet = paper === 'a4' ? PDF_SHEET_A4_PT : PDF_SHEET_LETTER_PT;
-  return encodePdfPages(pdfImages, {
-    sheetSizePt: { ...sheet, autoOrient: true },
-  });
-}
-
-/** Saves the generated PDF bytes via the native save dialog when available, or browser download otherwise. */
-export async function savePdfFile(bytes: Uint8Array, baseName: string): Promise<boolean> {
-  const cleanStem = sanitizeFileName(baseName.replace(/\.[a-z0-9]{2,8}$/i, '').trim() || 'Cleaned Pages');
-  const fileName = `${cleanStem}.pdf`;
-  const pdfBlob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
-    type: 'application/pdf',
-  });
-
-  if (supportsSaveFilePicker()) {
-    const handle = await pickSaveFile(fileName, [
-      { description: 'PDF Document', accept: { 'application/pdf': ['.pdf'] } },
-    ]);
-    if (!handle) return false;
-    await writeFileHandle(handle, bytes);
-    return true;
-  }
-
-  downloadBlob(pdfBlob, fileName);
-  return true;
+/** Saves the pages in their order as one PDF, each on its sheet of paper. */
+export async function savePagesAsPdf(pages: readonly PdfImage[], sheet: PdfSheet, source: EditorDocument): Promise<void> {
+  const aiMade = exportAiMark(source);
+  const says = aiMade ? fileMetadata(undefined, aiMade) : null;
+  const bytes = await encodePdfPages(pages, { sheet, xmp: says ? new TextEncoder().encode(exportMetadataXmp(says)) : null });
+  const name = sanitizeFileName(source.name.replace(/\.[a-z0-9]{2,8}$/i, '').trim() || COPY.layerBaseName);
+  downloadBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), `${name}.pdf`);
 }

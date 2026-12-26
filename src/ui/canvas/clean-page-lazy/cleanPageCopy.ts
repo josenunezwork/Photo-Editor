@@ -1,42 +1,35 @@
+import type { PdfSheet } from '@/lib/export/pdf';
 import type { CleanPageMode } from '@/lib/pixelOps/pageClean';
-import type { PageMatchedShape, PageShapePreset } from '@/lib/pixelOps/pageGeometry';
+import type { PageMatchedShape } from '@/lib/pixelOps/pageGeometry';
+
+const SHAPE_NAMES: Record<Exclude<PageMatchedShape, null>, string> = { a4: 'A4', letter: 'Letter', card: 'Card' };
+const MODES: readonly { readonly value: CleanPageMode; readonly label: string }[] = [
+  { value: 'color', label: 'Color' },
+  { value: 'gray', label: 'Gray' },
+  { value: 'bw', label: 'Black on White' },
+  { value: 'photo', label: 'Photo' },
+];
+const PAPERS: readonly { readonly value: PdfSheet; readonly label: string }[] = [
+  { value: 'a4', label: 'A4' },
+  { value: 'letter', label: 'Letter' },
+];
 
 /** Plain words for Image ▸ Repair & Detail ▸ Clean Up a Page…. */
 export const CLEAN_PAGE_COPY = {
   title: 'Clean Up a Page',
-  menuLabel: 'Clean Up a Page…',
   historyLabel: 'Clean Up a Page',
   layerBaseName: 'Cleaned Page',
 
   styleLabel: 'Look',
-  modes: [
-    { value: 'color' as CleanPageMode, label: 'Color' },
-    { value: 'gray' as CleanPageMode, label: 'Gray' },
-    { value: 'bw' as CleanPageMode, label: 'Black on White' },
-    { value: 'photo' as CleanPageMode, label: 'Photo' },
-  ],
-
-  shapeLabel: 'Shape',
-  shapes: [
-    { value: 'auto' as PageShapePreset, label: 'Auto' },
-    { value: 'a4' as PageShapePreset, label: 'A4' },
-    { value: 'letter' as PageShapePreset, label: 'Letter' },
-    { value: 'card' as PageShapePreset, label: 'Card' },
-  ],
-  shapeName(matched: PageMatchedShape): string {
-    if (matched === 'a4') return 'A4';
-    if (matched === 'letter') return 'Letter';
-    if (matched === 'card') return 'Card';
-    return 'Custom';
-  },
+  modes: MODES,
+  shapeName: (matched: Exclude<PageMatchedShape, null>) => SHAPE_NAMES[matched],
 
   sourceHeading: 'Corners',
   resultHeading: 'Cleaned page',
-  findCorners: 'Find corners',
-  fullPhoto: 'Full photo',
+  findCorners: 'Find Corners',
+  fullPhoto: 'Whole Photo',
   zoomGroup: 'Preview zoom',
-  zoomActual: '100%',
-  zoomFit: 'Fit',
+  zooms: [{ value: 'fit', label: 'Fit' }, { value: 'actual', label: '100%' }],
   cornerNames: ['Top left corner', 'Top right corner', 'Bottom right corner', 'Bottom left corner'] as const,
   magnifierLabel: 'Zoomed corner',
 
@@ -46,17 +39,14 @@ export const CLEAN_PAGE_COPY = {
   removePage: (index: number) => `Remove page ${(index + 1).toString()}`,
   pageNumber: (index: number) => `Page ${(index + 1).toString()}`,
   pageCount: (count: number) => `${count.toString()} pages`,
-  reorderHint: 'Drag or use arrow keys to change PDF order.',
+  reorderHint: 'Drag to change the order',
 
   pdfPaperLabel: 'PDF paper',
-  pdfPapers: [
-    { value: 'a4' as const, label: 'A4' },
-    { value: 'letter' as const, label: 'Letter' },
-  ],
+  pdfPapers: PAPERS,
   savePdf: 'Save as PDF',
   savingPdf: 'Saving PDF…',
   keep: 'Keep',
-  keepOpenPhoto: 'Keep Open Photo',
+  keepPage: (index: number) => `Keep Page ${(index + 1).toString()}`,
   keeping: 'Cleaning…',
   cancel: 'Cancel',
 
@@ -71,12 +61,12 @@ export const CLEAN_PAGE_COPY = {
   keepingPage: 'Preparing full-size page…',
 
   noPhoto: 'Could not read the open photo.',
-  noCornersFound: 'Could not find the paper edges. Drag the four corners to frame the page.',
+  noCornersFound: 'No paper edges found. Drag the four corners to the page.',
   addFailed: 'Could not read that photo.',
-  documentChanged: 'The open photo changed while the page was being cleaned. Nothing was added.',
-  busyEdit: 'Finish the current edit on the canvas first.',
-  rendererUnavailable: 'The photo canvas is not ready yet.',
-  installFailed: 'Could not add the cleaned page layer.',
+  documentChanged: 'The photo changed while the page was being cleaned. Nothing was added.',
+  busyEdit: 'Finish the edit on the canvas first.',
+  rendererUnavailable: 'The photo is not ready yet. Try again in a moment.',
+  installFailed: 'Could not add the page.',
   pdfFailed: 'Could not save the PDF.',
   pdfSaved: (count: number) => (count === 1 ? 'Saved 1 page as PDF.' : `Saved ${count.toString()} pages as PDF.`),
 } as const;

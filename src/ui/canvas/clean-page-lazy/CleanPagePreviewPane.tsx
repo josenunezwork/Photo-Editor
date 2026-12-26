@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'rea
 import type { RenderedCleanCrop } from '@/lib/pixelOps/cleanPageWorkerClient';
 import type { PageShapeEstimate } from '@/lib/pixelOps/pageGeometry';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
+import { ToggleGroup } from '@/ui/primitives';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 
@@ -201,36 +202,14 @@ export function CleanPagePreviewPane({
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex min-h-8 items-center justify-between gap-2">
         <span className="text-[12px] font-medium text-secondary">{COPY.resultHeading}</span>
-        <div aria-label={COPY.zoomGroup} className="inline-flex rounded bg-control-fill p-0.5" role="group">
-          <button
-            aria-pressed={!actualSize}
-            className={
-              'focus-ring rounded px-2 py-0.5 text-[11px] font-medium transition-colors duration-[var(--mo-hover)] ease-pro disabled:opacity-45 '
-              + (!actualSize ? 'bg-elevated text-primary' : 'text-secondary hover:text-primary')
-            }
-            data-clean-page-zoom-fit=""
-            disabled={!previewOut}
-            onClick={() => { setActualSize(false); setPan({ x: 0, y: 0 }); }}
-            type="button"
-          >
-            {COPY.zoomFit}
-          </button>
-          <button
-            aria-pressed={actualSize}
-            className={
-              'focus-ring rounded px-2 py-0.5 text-[11px] font-medium transition-colors duration-[var(--mo-hover)] ease-pro disabled:opacity-45 '
-              + (actualSize ? 'bg-elevated text-primary' : 'text-secondary hover:text-primary')
-            }
-            data-clean-page-zoom=""
-            disabled={!previewOut}
-            onClick={() => setActualSize(true)}
-            type="button"
-          >
-            {COPY.zoomActual}
-          </button>
-        </div>
+        <ToggleGroup
+          items={COPY.zooms.map((zoom) => ({ ...zoom, disabled: !previewOut }))}
+          label={COPY.zoomGroup}
+          onValueChange={(value) => { setActualSize(value === 'actual'); setPan({ x: 0, y: 0 }); }}
+          value={actualSize ? 'actual' : 'fit'}
+        />
       </div>
 
       <div

@@ -1,7 +1,7 @@
 {
   "$schema": "drive-scenario-v1",
   "name": "project-tour",
-  "description": "The sample project from its suggested look to its export, on this device alone: the six drawn photos need no look model, so nothing asks for a download and any request for one fails the take.",
+  "description": "The sample project from its suggested look to its export, on this device alone: the six photos stand on plain backdrops and need no look model, so nothing asks for a download and any request for one fails the take.",
   "steps": [
     { "step": "seed", "seed": "sampleProject" },
     { "step": "goto", "screen": "project" },

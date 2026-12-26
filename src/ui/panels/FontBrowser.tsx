@@ -60,7 +60,7 @@ export function FontBrowser({ align = 'end', disabled = false, label = 'Font', m
         <Popover.Content
           align={align}
           aria-label="Font browser"
-          className="z-dialog w-[320px] max-w-[calc(100vw-16px)] rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+          className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-[320px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
           collisionPadding={8}
           data-gimpshop-focus-layer="true"
           sideOffset={6}

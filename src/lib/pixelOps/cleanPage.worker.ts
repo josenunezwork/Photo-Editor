@@ -15,7 +15,6 @@ import {
   estimatePageShape,
   warpPagePerspective,
   type PageCorners,
-  type PageShapePreset,
 } from './pageGeometry';
 import type { CleanPageWorkerRequest, CleanPageWorkerResponse } from './cleanPageProtocol';
 import type { RgbaImage } from './rgbaImage';
@@ -62,8 +61,8 @@ function ownedBuffer(data: Uint8ClampedArray): ArrayBuffer {
   return data.slice().buffer;
 }
 
-function geometryKey(corners: PageCorners, shapePreset: PageShapePreset): string {
-  return `${shapePreset}:${corners.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join(';')}`;
+function geometryKey(corners: PageCorners): string {
+  return corners.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join(';');
 }
 
 async function decodeFileToRgba(file: File): Promise<RgbaImage> {
@@ -120,7 +119,7 @@ function handleLoadedImage(
   pages.set(pageId, stored);
 
   const detected = detectPageCorners(previewSrc);
-  const shape = estimatePageShape(detected.corners, full.width, full.height, 'auto', maxEdge ?? 8192);
+  const shape = estimatePageShape(detected.corners, full.width, full.height, maxEdge);
   sendProgress(requestId, 0.58, 'Flattening page…');
 
   const pDim = previewDimensions(shape.width, shape.height);
@@ -130,7 +129,7 @@ function handleLoadedImage(
   const illum = estimatePageIllumination(warped);
   const sharpSample = sampleSharpFullPage(full, detected.corners, shape.width, shape.height);
   const tone = analyzePageTone(sharpSample, illum);
-  stored.previewStats = { key: geometryKey(detected.corners, 'auto'), illum, tone };
+  stored.previewStats = { key: geometryKey(detected.corners), illum, tone };
   const suggestedMode = detectPageMode(sharpSample, illum);
   const cleaned = cleanWarpedPage(warped, suggestedMode, illum, undefined, {
     x: 0,
@@ -168,11 +167,10 @@ function handleLoadedImage(
 function ensurePreviewStats(
   stored: StoredPage,
   corners: PageCorners,
-  shapePreset: PageShapePreset,
   shapeW: number,
   shapeH: number,
 ): CachedPreviewStats {
-  const key = geometryKey(corners, shapePreset);
+  const key = geometryKey(corners);
   if (stored.previewStats && stored.previewStats.key === key) return stored.previewStats;
   const pDim = previewDimensions(shapeW, shapeH);
   const warped = warpPagePerspective(stored.previewSrc, corners, pDim.width, pDim.height);
@@ -188,12 +186,11 @@ function renderFullCleaned(
   requestId: number,
   stored: StoredPage,
   corners: PageCorners,
-  shapePreset: PageShapePreset,
   mode: CleanPageMode,
   maxEdge: number | undefined,
   progressSpan: number,
 ): { readonly shape: ReturnType<typeof estimatePageShape>; readonly cleaned: RgbaImage } {
-  const shape = estimatePageShape(corners, stored.full.width, stored.full.height, shapePreset, maxEdge ?? 8192);
+  const shape = estimatePageShape(corners, stored.full.width, stored.full.height, maxEdge);
   const warpSpan = progressSpan * 0.48;
   const cleanSpan = progressSpan * 0.48;
   sendProgress(requestId, 0.04, 'Flattening page…');
@@ -211,7 +208,6 @@ function renderForPage(
   requestId: number,
   pageId: string,
   corners: PageCorners,
-  shapePreset: PageShapePreset,
   mode: CleanPageMode,
   fullRes: boolean,
   maxEdge: number | undefined,
@@ -223,10 +219,10 @@ function renderForPage(
   }
 
   if (!fullRes) {
-    const shape = estimatePageShape(corners, stored.full.width, stored.full.height, shapePreset, maxEdge ?? 8192);
+    const shape = estimatePageShape(corners, stored.full.width, stored.full.height, maxEdge);
     const pDim = previewDimensions(shape.width, shape.height);
     const warped = warpPagePerspective(stored.previewSrc, corners, pDim.width, pDim.height);
-    const key = geometryKey(corners, shapePreset);
+    const key = geometryKey(corners);
     let stats = stored.previewStats?.key === key ? stored.previewStats : undefined;
     if (!stats && mode !== 'photo') {
       const illum = estimatePageIllumination(warped);
@@ -259,7 +255,7 @@ function renderForPage(
     return;
   }
 
-  const { shape, cleaned } = renderFullCleaned(requestId, stored, corners, shapePreset, mode, maxEdge, 0.94);
+  const { shape, cleaned } = renderFullCleaned(requestId, stored, corners, mode, maxEdge, 0.94);
   const buf = ownedBuffer(cleaned.data);
   reply(
     {
@@ -283,7 +279,7 @@ function renderCropForPage(
     reply({ kind: 'error', requestId: req.requestId, message: 'This page is no longer loaded.' });
     return;
   }
-  const shape = estimatePageShape(req.corners, stored.full.width, stored.full.height, req.shapePreset, req.maxEdge ?? 8192);
+  const shape = estimatePageShape(req.corners, stored.full.width, stored.full.height, req.maxEdge);
   const rx = Math.max(0, Math.min(shape.width - 1, Math.floor(req.cropX)));
   const ry = Math.max(0, Math.min(shape.height - 1, Math.floor(req.cropY)));
   const rw = Math.max(1, Math.min(shape.width - rx, Math.round(req.cropWidth)));
@@ -299,7 +295,7 @@ function renderCropForPage(
   if (req.mode === 'photo') {
     cleaned = warped;
   } else {
-    const stats = ensurePreviewStats(stored, req.corners, req.shapePreset, shape.width, shape.height);
+    const stats = ensurePreviewStats(stored, req.corners, shape.width, shape.height);
     cleaned = cleanWarpedPage(warped, req.mode, stats.illum, undefined, {
       x: rx,
       y: ry,
@@ -358,7 +354,7 @@ async function renderPdfPage(
     reply({ kind: 'error', requestId: req.requestId, message: 'This page is no longer loaded.' });
     return;
   }
-  const { cleaned } = renderFullCleaned(req.requestId, stored, req.corners, req.shapePreset, req.mode, req.maxEdge, 0.84);
+  const { cleaned } = renderFullCleaned(req.requestId, stored, req.corners, req.mode, req.maxEdge, 0.84);
   sendProgress(req.requestId, 0.88, 'Compressing page…');
   const jpegBuf = await encodeImageAsJpegBytes(cleaned);
   if (jpegBuf) {
@@ -403,11 +399,11 @@ workerScope.onmessage = (event: MessageEvent<CleanPageWorkerRequest>) => {
         const full = await decodeFileToRgba(req.file);
         handleLoadedImage(req.requestId, req.pageId, full, req.maxEdge);
       } else if (req.kind === 'render-preview') {
-        renderForPage(req.requestId, req.pageId, req.corners, req.shapePreset, req.mode, false, req.maxEdge);
+        renderForPage(req.requestId, req.pageId, req.corners, req.mode, false, req.maxEdge);
       } else if (req.kind === 'render-crop') {
         renderCropForPage(req);
       } else if (req.kind === 'render-full') {
-        renderForPage(req.requestId, req.pageId, req.corners, req.shapePreset, req.mode, true, req.maxEdge);
+        renderForPage(req.requestId, req.pageId, req.corners, req.mode, true, req.maxEdge);
       } else if (req.kind === 'render-pdf-page') {
         await renderPdfPage(req);
       } else if (req.kind === 'drop-page') {

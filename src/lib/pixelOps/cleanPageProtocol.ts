@@ -1,145 +1,71 @@
 import type { CleanPageMode } from './pageClean';
-import type { PageCorners, PageShapeEstimate, PageShapePreset } from './pageGeometry';
+import type { PageCorners, PageShapeEstimate } from './pageGeometry';
 
-/**
- * Typed request/response protocol for `cleanPage.worker.ts`.
- *
- * Raw RGBA and encoded JPEG buffers move across the boundary as transferred `ArrayBuffer`s so multi-page 12–24 MP
- * sessions avoid double allocation and main-thread stalls.
- */
+/** What the window and `cleanPage.worker.ts` say to each other. Pixels are handed over, never copied. */
+
+interface PageRequest {
+  readonly requestId: number;
+  readonly pageId: string;
+  /** The longest side a cleaned page may have. */
+  readonly maxEdge?: number;
+}
+
+interface PageRenderRequest extends PageRequest {
+  readonly corners: PageCorners;
+  readonly mode: CleanPageMode;
+}
 
 export type CleanPageWorkerRequest =
-  | {
-      readonly kind: 'load-rgba';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly width: number;
-      readonly height: number;
-      readonly rgba: ArrayBuffer;
-      readonly maxEdge?: number;
-    }
-  | {
-      readonly kind: 'load-file';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly file: File;
-      readonly maxEdge?: number;
-    }
-  | {
-      readonly kind: 'render-preview';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly corners: PageCorners;
-      readonly shapePreset: PageShapePreset;
-      readonly mode: CleanPageMode;
-      readonly maxEdge?: number;
-    }
-  | {
-      readonly kind: 'render-crop';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly corners: PageCorners;
-      readonly shapePreset: PageShapePreset;
-      readonly mode: CleanPageMode;
-      readonly cropX: number;
-      readonly cropY: number;
-      readonly cropWidth: number;
-      readonly cropHeight: number;
-      readonly maxEdge?: number;
-    }
-  | {
-      readonly kind: 'render-full';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly corners: PageCorners;
-      readonly shapePreset: PageShapePreset;
-      readonly mode: CleanPageMode;
-      readonly maxEdge?: number;
-    }
-  | {
-      readonly kind: 'render-pdf-page';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly corners: PageCorners;
-      readonly shapePreset: PageShapePreset;
-      readonly mode: CleanPageMode;
-      readonly maxEdge?: number;
-    }
-  | {
-      readonly kind: 'drop-page';
-      readonly requestId: number;
-      readonly pageId: string;
-    };
+  | PageRequest & { readonly kind: 'load-rgba'; readonly width: number; readonly height: number; readonly rgba: ArrayBuffer }
+  | PageRequest & { readonly kind: 'load-file'; readonly file: File }
+  | PageRenderRequest & { readonly kind: 'render-preview' | 'render-full' | 'render-pdf-page' }
+  | PageRenderRequest & {
+    readonly kind: 'render-crop';
+    readonly cropX: number;
+    readonly cropY: number;
+    readonly cropWidth: number;
+    readonly cropHeight: number;
+  }
+  | PageRequest & { readonly kind: 'drop-page' };
+
+interface PageReply {
+  readonly requestId: number;
+  readonly pageId: string;
+}
+
+interface PagePixelsReply extends PageReply {
+  readonly shape: PageShapeEstimate;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: ArrayBuffer;
+}
 
 export type CleanPageWorkerResponse =
-  | {
-      readonly kind: 'progress';
-      readonly requestId: number;
-      readonly fraction: number;
-      readonly step: string;
-    }
-  | {
-      readonly kind: 'page-loaded';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly srcWidth: number;
-      readonly srcHeight: number;
-      readonly previewSrcWidth: number;
-      readonly previewSrcHeight: number;
-      readonly previewSrcRgba: ArrayBuffer;
-      readonly corners: PageCorners;
-      readonly found: boolean;
-      readonly shape: PageShapeEstimate;
-      readonly suggestedMode: CleanPageMode;
-      readonly previewOutWidth: number;
-      readonly previewOutHeight: number;
-      readonly previewOutRgba: ArrayBuffer;
-    }
-  | {
-      readonly kind: 'preview-rendered';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly shape: PageShapeEstimate;
-      readonly width: number;
-      readonly height: number;
-      readonly rgba: ArrayBuffer;
-    }
-  | {
-      readonly kind: 'crop-rendered';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly shape: PageShapeEstimate;
-      readonly cropX: number;
-      readonly cropY: number;
-      readonly width: number;
-      readonly height: number;
-      readonly rgba: ArrayBuffer;
-    }
-  | {
-      readonly kind: 'full-rendered';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly shape: PageShapeEstimate;
-      readonly width: number;
-      readonly height: number;
-      readonly rgba: ArrayBuffer;
-    }
-  | {
-      readonly kind: 'pdf-page-rendered';
-      readonly requestId: number;
-      readonly pageId: string;
-      readonly width: number;
-      readonly height: number;
-      readonly format: 'jpeg' | 'rgba';
-      readonly bytes: ArrayBuffer;
-    }
-  | {
-      readonly kind: 'page-dropped';
-      readonly requestId: number;
-      readonly pageId: string;
-    }
-  | {
-      readonly kind: 'error';
-      readonly requestId: number;
-      readonly message: string;
-    };
+  | { readonly kind: 'progress'; readonly requestId: number; readonly fraction: number; readonly step: string }
+  | PageReply & {
+    readonly kind: 'page-loaded';
+    readonly srcWidth: number;
+    readonly srcHeight: number;
+    readonly previewSrcWidth: number;
+    readonly previewSrcHeight: number;
+    readonly previewSrcRgba: ArrayBuffer;
+    readonly corners: PageCorners;
+    readonly found: boolean;
+    readonly shape: PageShapeEstimate;
+    readonly suggestedMode: CleanPageMode;
+    readonly previewOutWidth: number;
+    readonly previewOutHeight: number;
+    readonly previewOutRgba: ArrayBuffer;
+  }
+  | PagePixelsReply & { readonly kind: 'preview-rendered' }
+  | PagePixelsReply & { readonly kind: 'full-rendered' }
+  | PagePixelsReply & { readonly kind: 'crop-rendered'; readonly cropX: number; readonly cropY: number }
+  | PageReply & {
+    readonly kind: 'pdf-page-rendered';
+    readonly width: number;
+    readonly height: number;
+    readonly format: 'jpeg' | 'rgba';
+    readonly bytes: ArrayBuffer;
+  }
+  | PageReply & { readonly kind: 'page-dropped' }
+  | { readonly kind: 'error'; readonly requestId: number; readonly message: string };

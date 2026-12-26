@@ -475,11 +475,10 @@ describe('Clean Up a Page geometry and cleanup', () => {
     // Top-left and top-right corners (visible inside frame) should match ground truth closely.
     expect(Math.hypot(detPx[0].x - truth[0].x, detPx[0].y - truth[0].y)).toBeLessThan(12);
     expect(Math.hypot(detPx[1].x - truth[1].x, detPx[1].y - truth[1].y)).toBeLessThan(12);
-    // Bottom edge sits cleanly at the photo's bottom border and Auto must NOT distort a cut-off stub to Letter.
+    // The bottom edge sits at the photo's border, and what is left of the page is not pulled to Letter.
     expect(detPx[2].y).toBeGreaterThan(camH - 12);
     expect(detPx[3].y).toBeGreaterThan(camH - 12);
     expect(detected.shape.matched).toBeNull();
-    expect(estimatePageShape(detected.corners, camW, camH, 'letter').matched).toBe('letter');
   });
 
   it('ignores diagonal hand shadows on light oak, off-white, and cool gray desks', () => {

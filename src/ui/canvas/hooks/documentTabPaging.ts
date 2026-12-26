@@ -26,7 +26,7 @@ export async function acquireDocumentResourceVisit(renderer: Compositor): Promis
   return release;
 }
 
-/** Each one read holds a strip of at most 16 MB, and a photo with a few edits has several to read. */
+/** Each one read holds up to two strips of at most 16 MB, and a photo with a few edits has several to read. */
 const PAGES_READ_AT_ONCE = 3;
 
 /** Loads the photo's own layers before the copies History keeps, and returns the copies that did not load. */

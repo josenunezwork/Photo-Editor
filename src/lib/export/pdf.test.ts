@@ -7,8 +7,6 @@ import { normalizeExportMetadata } from './metadata';
 import {
   encodePdf,
   encodePdfPages,
-  PDF_SHEET_A4_PT,
-  PDF_SHEET_LETTER_PT,
   type PdfStreamCompressor,
 } from './pdf';
 
@@ -356,22 +354,24 @@ describe('encodePdf', () => {
     await expect(encodePdfPages([])).rejects.toThrow(/at least one page/i);
   });
 
-  it('fits mixed-aspect pages onto exact A4 and Letter sheets with auto orientation', async () => {
+  it('puts each page on its sheet, turned to the longer side, in the middle and as large as it fits', async () => {
     const jpegPortrait = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x11, 0x22, 0xff, 0xd9]);
     const jpegLandscape = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x33, 0x44, 0xff, 0xd9]);
     const a4Bytes = await encodePdfPages([
       { kind: 'jpeg', data: jpegPortrait, width: 600, height: 1500 },
       { kind: 'jpeg', data: jpegLandscape, width: 1600, height: 900 },
-    ], { sheetSizePt: { ...PDF_SHEET_A4_PT, autoOrient: true } });
+    ], { sheet: 'a4' });
     const a4Text = latin1.decode(a4Bytes);
 
     expect(a4Text).toContain('/MediaBox [0 0 595.2756 841.8898]');
+    expect(a4Text).toContain('336.7559 0 0 841.8898 129.2598 0 cm');
     expect(a4Text).toContain('/MediaBox [0 0 841.8898 595.2756]');
+    expect(a4Text).toContain('841.8898 0 0 473.563 0 60.8563 cm');
     assertClassicXref(a4Bytes, 8);
 
     const letterBytes = await encodePdfPages([
       { kind: 'jpeg', data: jpegPortrait, width: 850, height: 1100 },
-    ], { sheetSizePt: { ...PDF_SHEET_LETTER_PT, autoOrient: true } });
+    ], { sheet: 'letter' });
     expect(latin1.decode(letterBytes)).toContain('/MediaBox [0 0 612 792]');
     assertClassicXref(letterBytes, 5);
   });

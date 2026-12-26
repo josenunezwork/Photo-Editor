@@ -34,7 +34,6 @@ export interface PageWarpRegion {
 /** Normalized corners in TL, TR, BR, BL order (`0..1` of image width/height; may slightly exceed `0..1` for a clipped corner). */
 export type PageCorners = readonly [PagePoint, PagePoint, PagePoint, PagePoint];
 
-export type PageShapePreset = 'auto' | 'a4' | 'letter' | 'card';
 export type PageMatchedShape = 'a4' | 'letter' | 'card' | null;
 
 export interface PageShapeEstimate {
@@ -686,16 +685,15 @@ export function hasClippedBorderSide(corners: PageCorners): boolean {
  * Solving `k1*m1 - k2*m2 + k3*m3 = m0` recovers the relative corner depths independently of focal length `f`, then
  * orthogonality of adjacent edges yields `f^2` in closed form whenever the page has 2-point perspective. Under pure
  * fronto-parallel or 1-point perspective where `f` is under-constrained, a typical smartphone focal length keeps the
- * aspect recovery accurate without blow-up. When a side is cut off by the photo border, `auto` keeps the visible
- * stub's true ratio instead of snapping it to A4, Letter, or Card.
+ * aspect recovery accurate without blow-up. A page that is nearly A4, Letter or a card gets that shape, unless the photo
+ * border cuts a side off: then the visible part keeps its own.
  */
 export function estimatePageShape(
   corners: PageCorners,
   srcWidth: number,
   srcHeight: number,
-  preset: PageShapePreset = 'auto',
   maxEdge = 8192,
-  allowAutoSnap?: boolean,
+  whole = !hasClippedBorderSide(corners),
 ): PageShapeEstimate {
   const quad = denormalizeCorners(corners, srcWidth, srcHeight);
   const [p0, p1, p2, p3] = quad;
@@ -764,26 +762,16 @@ export function estimatePageShape(
   let matched: PageMatchedShape = null;
   let aspect = rawAspect;
 
-  const shouldAutoSnap = allowAutoSnap ?? !hasClippedBorderSide(corners);
-  if (preset === 'auto') {
-    if (shouldAutoSnap) {
-      let bestErr = SHAPE_SNAP_TOLERANCE;
-      for (const std of STANDARD_SHAPES) {
-        const err = Math.abs(Math.log(rawShortOverLong / std.shortOverLong));
-        if (err < bestErr) {
-          bestErr = err;
-          matched = std.id;
-        }
-      }
-      if (matched) {
-        const std = STANDARD_SHAPES.find((s) => s.id === matched)!;
+  if (whole) {
+    let bestErr = SHAPE_SNAP_TOLERANCE;
+    for (const std of STANDARD_SHAPES) {
+      const err = Math.abs(Math.log(rawShortOverLong / std.shortOverLong));
+      if (err < bestErr) {
+        bestErr = err;
+        matched = std.id;
         aspect = portrait ? std.shortOverLong : 1 / std.shortOverLong;
       }
     }
-  } else {
-    matched = preset;
-    const std = STANDARD_SHAPES.find((s) => s.id === preset)!;
-    aspect = portrait ? std.shortOverLong : 1 / std.shortOverLong;
   }
 
   // Size output pixels to preserve full native detail along the nearest (longest) projected edge without inflating unnecessarily.
@@ -1236,7 +1224,7 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
     corners: normalized,
     found: true,
     confidence: Math.min(1, bestScore),
-    shape: estimatePageShape(normalized, img.width, img.height, 'auto', 8192, !hasClippedBorder),
+    shape: estimatePageShape(normalized, img.width, img.height, 8192, !hasClippedBorder),
   };
 }
 

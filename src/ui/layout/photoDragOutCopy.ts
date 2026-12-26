@@ -1,5 +1,6 @@
 export const PHOTO_DRAG_OUT_COPY = {
-  label: 'Export this photo, or drag its picture out to a folder or an email',
+  button: 'Export',
+  label:'Export this photo, or drag its picture out to a folder or an email',
   title: 'Drag your photo out',
   where: 'To the desktop, a folder or an email',
   click: 'Click for Export',

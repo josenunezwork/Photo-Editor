@@ -3,7 +3,7 @@ import type { PdfImage } from '@/lib/export/pdf';
 import CleanPageWorker from './cleanPage.worker?worker';
 import type { CleanPageWorkerRequest, CleanPageWorkerResponse } from './cleanPageProtocol';
 import type { CleanPageMode } from './pageClean';
-import type { PageCorners, PageShapeEstimate, PageShapePreset } from './pageGeometry';
+import type { PageCorners, PageShapeEstimate } from './pageGeometry';
 import type { RgbaImage } from './rgbaImage';
 
 /**
@@ -207,13 +207,12 @@ export class CleanPageWorkerClient {
   async renderPreview(
     pageId: string,
     corners: PageCorners,
-    shapePreset: PageShapePreset,
     mode: CleanPageMode,
     maxEdge?: number,
     signal?: AbortSignal,
   ): Promise<RenderedCleanPage> {
     const reply = await this.send(
-      (requestId) => ({ kind: 'render-preview', requestId, pageId, corners, shapePreset, mode, maxEdge }),
+      (requestId) => ({ kind: 'render-preview', requestId, pageId, corners, mode, maxEdge }),
       'preview-rendered',
       [],
       signal,
@@ -228,7 +227,6 @@ export class CleanPageWorkerClient {
   async renderCrop(
     pageId: string,
     corners: PageCorners,
-    shapePreset: PageShapePreset,
     mode: CleanPageMode,
     crop: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
     maxEdge?: number,
@@ -240,7 +238,6 @@ export class CleanPageWorkerClient {
         requestId,
         pageId,
         corners,
-        shapePreset,
         mode,
         cropX: crop.x,
         cropY: crop.y,
@@ -264,14 +261,13 @@ export class CleanPageWorkerClient {
   async renderPdfPage(
     pageId: string,
     corners: PageCorners,
-    shapePreset: PageShapePreset,
     mode: CleanPageMode,
     maxEdge?: number,
     signal?: AbortSignal,
     onProgress?: (progress: CleanPageProgress) => void,
   ): Promise<PdfImage> {
     const reply = await this.send(
-      (requestId) => ({ kind: 'render-pdf-page', requestId, pageId, corners, shapePreset, mode, maxEdge }),
+      (requestId) => ({ kind: 'render-pdf-page', requestId, pageId, corners, mode, maxEdge }),
       'pdf-page-rendered',
       [],
       signal,
@@ -288,14 +284,13 @@ export class CleanPageWorkerClient {
   async renderFull(
     pageId: string,
     corners: PageCorners,
-    shapePreset: PageShapePreset,
     mode: CleanPageMode,
     maxEdge?: number,
     signal?: AbortSignal,
     onProgress?: (progress: CleanPageProgress) => void,
   ): Promise<RenderedCleanPage> {
     const reply = await this.send(
-      (requestId) => ({ kind: 'render-full', requestId, pageId, corners, shapePreset, mode, maxEdge }),
+      (requestId) => ({ kind: 'render-full', requestId, pageId, corners, mode, maxEdge }),
       'full-rendered',
       [],
       signal,

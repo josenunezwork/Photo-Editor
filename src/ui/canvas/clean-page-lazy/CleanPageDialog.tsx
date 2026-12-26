@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Download, FileImage, Plus } from 'lucide-react';
 
-import type { PdfImage } from '@/lib/export/pdf';
+import type { PdfImage, PdfSheet } from '@/lib/export/pdf';
 import { CleanPageWorkerClient, type RenderedCleanCrop } from '@/lib/pixelOps/cleanPageWorkerClient';
 import type { CleanPageMode } from '@/lib/pixelOps/pageClean';
-import {
-  fullFrameCorners,
-  type PageCorners,
-  type PageShapeEstimate,
-  type PageShapePreset,
-} from '@/lib/pixelOps/pageGeometry';
+import { fullFrameCorners, type PageCorners, type PageShapeEstimate } from '@/lib/pixelOps/pageGeometry';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { closeCleanPage, useCleanPageDialog } from '@/lib/shell/cleanPageState';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -23,12 +18,10 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 import {
-  buildCleanedPagesPdf,
   commitCleanedPageAsLayer,
   isCleanPageCommitBlocked,
   readOpenDocumentRgba,
-  savePdfFile,
-  type CleanPagePdfPaper,
+  savePagesAsPdf,
 } from './cleanPageCommit';
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 import { CleanPageCornerStage } from './CleanPageCornerStage';
@@ -40,6 +33,9 @@ const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
 const PROGRESS_DELAY_MS = 1000;
 const THUMB_MAX_EDGE = 120;
 
+/** The paper most printers hold where this browser's language is spoken. */
+const usualSheet = (): PdfSheet => /-(US|CA|MX|PH|CL|CO)$/i.test(navigator.language) ? 'letter' : 'a4';
+
 interface PageSessionEntry {
   readonly id: string;
   readonly label: string;
@@ -48,7 +44,6 @@ interface PageSessionEntry {
   readonly detectedCorners: PageCorners;
   readonly corners: PageCorners;
   readonly found: boolean;
-  readonly shapePreset: PageShapePreset;
   readonly shape: PageShapeEstimate;
   readonly mode: CleanPageMode;
   readonly previewOut: RgbaImage;
@@ -58,7 +53,6 @@ interface PageSessionEntry {
 interface PreviewJob {
   readonly pageId: string;
   readonly corners: PageCorners;
-  readonly shapePreset: PageShapePreset;
   readonly mode: CleanPageMode;
 }
 
@@ -79,8 +73,8 @@ interface DialogBridgeState {
   readonly subtitle: string;
   readonly isDragging: boolean;
   readonly keepLabel: string;
-  readonly paper: CleanPagePdfPaper;
-  readonly onPaperChange: (paper: CleanPagePdfPaper) => void;
+  readonly paper: PdfSheet;
+  readonly onPaperChange: (paper: PdfSheet) => void;
   readonly onAddPage: () => void;
   readonly onSavePdf: () => void;
   readonly onCancel: () => void;
@@ -107,7 +101,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   const activePageIdRef = useRef<string>('');
   activePageIdRef.current = activePageId;
 
-  const [paper, setPaper] = useState<CleanPagePdfPaper>('a4');
+  const [paper, setPaper] = useState<PdfSheet>(usualSheet);
   const [renderingPreview, setRenderingPreview] = useState(false);
   const [isDraggingCorner, setIsDraggingCorner] = useState(false);
   const [actualViewport, setActualViewport] = useState<ActualCropViewport | null>(null);
@@ -202,7 +196,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           detectedCorners: loaded.corners,
           corners: loaded.corners,
           found: loaded.found,
-          shapePreset: 'auto',
           shape: loaded.shape,
           mode: loaded.suggestedMode,
           previewOut: loaded.previewOut,
@@ -210,7 +203,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         };
         setPages([entry]);
         setActivePageId(entry.id);
-        if (loaded.shape.matched === 'letter') setPaper('letter');
+        if (loaded.shape.matched === 'letter' || loaded.shape.matched === 'a4') setPaper(loaded.shape.matched);
         if (!loaded.found) setInfoText(COPY.noCornersFound);
         stopBusy();
       } catch (error) {
@@ -245,7 +238,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
     setRenderingPreview(true);
 
     void clientRef.current
-      .renderPreview(job.pageId, job.corners, job.shapePreset, job.mode, maxEdge)
+      .renderPreview(job.pageId, job.corners, job.mode, maxEdge)
       .then((rendered) => {
         if (!mountedRef.current) return;
         const thumbUrl = rgbaToDataUrl(rendered.image.data, rendered.image.width, rendered.image.height, THUMB_MAX_EDGE);
@@ -266,8 +259,8 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
       });
   }, [maxEdge]);
 
-  const schedulePreview = useCallback((pageId: string, corners: PageCorners, shapePreset: PageShapePreset, mode: CleanPageMode) => {
-    queuedPreviewsRef.current.set(pageId, { pageId, corners, shapePreset, mode });
+  const schedulePreview = useCallback((job: PreviewJob) => {
+    queuedPreviewsRef.current.set(job.pageId, job);
     flushPreviewQueue();
   }, [flushPreviewQueue]);
 
@@ -279,7 +272,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
     cropBusyRef.current = true;
 
     void clientRef.current
-      .renderCrop(job.pageId, job.corners, job.shapePreset, job.mode, job.viewport, maxEdge)
+      .renderCrop(job.pageId, job.corners, job.mode, job.viewport, maxEdge)
       .then((crop) => {
         if (!mountedRef.current) return;
         if (crop.pageId === activePageIdRef.current) setActualCrop(crop);
@@ -305,7 +298,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
     queuedCropRef.current = {
       pageId: activePage.id,
       corners: activePage.corners,
-      shapePreset: activePage.shapePreset,
       mode: activePage.mode,
       viewport: actualViewport,
     };
@@ -329,17 +321,13 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
     });
   }, []);
 
-  const updateActivePage = useCallback((
-    patch: (entry: PageSessionEntry) => Pick<PageSessionEntry, 'corners' | 'shapePreset' | 'mode'>,
-  ) => {
+  const updateActivePage = useCallback((change: Partial<Pick<PageSessionEntry, 'corners' | 'mode'>>) => {
     if (!activePage || busy.kind !== null) return;
     setErrorText(null);
-    const nextVals = patch(activePage);
+    if (change.corners) setInfoText(null);
     setActualCrop(null);
-    setPages((prev) => prev.map((entry) => (
-      entry.id === activePage.id ? { ...entry, ...nextVals } : entry
-    )));
-    schedulePreview(activePage.id, nextVals.corners, nextVals.shapePreset, nextVals.mode);
+    setPages((prev) => prev.map((entry) => (entry.id === activePage.id ? { ...entry, ...change } : entry)));
+    schedulePreview({ pageId: activePage.id, corners: activePage.corners, mode: activePage.mode, ...change });
   }, [activePage, busy.kind, schedulePreview]);
 
   const handleAddFiles = useCallback(async (files: readonly File[]) => {
@@ -375,7 +363,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           detectedCorners: loaded.corners,
           corners: loaded.corners,
           found: loaded.found,
-          shapePreset: 'auto',
           shape: loaded.shape,
           mode: loaded.suggestedMode,
           previewOut: loaded.previewOut,
@@ -460,7 +447,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
       const rendered = await ensureClient().renderFull(
         openEntry.id,
         openEntry.corners,
-        openEntry.shapePreset,
         openEntry.mode,
         maxEdge,
         controller.signal,
@@ -489,14 +475,15 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   }, [activePage, busy.kind, ensureClient, maxEdge, pages, startBusy, stopBusy, updateBusyProgress]);
 
   const handleSavePdf = useCallback(async () => {
-    if (busy.kind !== null || pages.length === 0) return;
+    const loadedDoc = loadedDocRef.current;
+    if (busy.kind !== null || pages.length === 0 || !loadedDoc) return;
     setErrorText(null);
     const controller = new AbortController();
     activeAbortRef.current = controller;
     startBusy('pdf', COPY.buildingPdfPage(1, pages.length));
 
     try {
-      // Encode each page to compact JPEG inside the worker so multi-page 24 MP PDFs never stall the main thread or hold uncompressed RGBA arrays.
+      // The worker hands each page over as a JPEG, so only one page at a time stands in memory as pixels.
       const encodedPages: PdfImage[] = [];
       for (let i = 0; i < pages.length; i += 1) {
         if (controller.signal.aborted) return;
@@ -504,7 +491,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         const pdfImage = await ensureClient().renderPdfPage(
           page.id,
           page.corners,
-          page.shapePreset,
           page.mode,
           maxEdge,
           controller.signal,
@@ -515,12 +501,8 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
       }
 
       updateBusyProgress(0.94, COPY.writingPdf);
-      const pdfBytes = await buildCleanedPagesPdf(encodedPages, paper, controller.signal);
-      if (controller.signal.aborted || !mountedRef.current) return;
-      const saved = await savePdfFile(pdfBytes, loadedDocRef.current?.name ?? 'Cleaned Pages');
-      if (saved) {
-        actions?.showToast(COPY.pdfSaved(pages.length), 'info');
-      }
+      await savePagesAsPdf(encodedPages, paper, loadedDoc);
+      actions?.showToast(COPY.pdfSaved(pages.length), 'info');
     } catch (error) {
       if (controller.signal.aborted || !mountedRef.current) return;
       if (error instanceof DOMException && error.name === 'AbortError') return;
@@ -530,9 +512,8 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
     }
   }, [actions, busy.kind, ensureClient, maxEdge, pages, paper, startBusy, stopBusy, updateBusyProgress]);
 
-  const keepLabel = pages.length > 1 && activePage && !activePage.isOpenPhoto
-    ? COPY.keepOpenPhoto
-    : COPY.keep;
+  // Only the page of the open photo becomes a layer; the others are there for the PDF.
+  const keepLabel = pages.length > 1 ? COPY.keepPage(pages.findIndex((page) => page.isOpenPhoto)) : COPY.keep;
 
   const subtitle = useMemo(() => {
     if (!activePage) return '';
@@ -577,36 +558,17 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         void handleKeep();
       }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="text-[12px] text-secondary">{COPY.styleLabel}</span>
-          <ToggleGroup
-            coarse="floor"
-            items={COPY.modes.map((m) => ({ label: m.label, value: m.value, disabled: isDisabled }))}
-            label={COPY.styleLabel}
-            onValueChange={(value) => {
-              if (value === 'color' || value === 'gray' || value === 'bw' || value === 'photo') {
-                updateActivePage((entry) => ({ corners: entry.corners, shapePreset: entry.shapePreset, mode: value }));
-              }
-            }}
-            value={activePage?.mode ?? 'color'}
-          />
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <span className="text-[12px] text-secondary">{COPY.shapeLabel}</span>
-          <ToggleGroup
-            coarse="floor"
-            items={COPY.shapes.map((s) => ({ label: s.label, value: s.value, disabled: isDisabled }))}
-            label={COPY.shapeLabel}
-            onValueChange={(value) => {
-              if (value === 'auto' || value === 'a4' || value === 'letter' || value === 'card') {
-                updateActivePage((entry) => ({ corners: entry.corners, shapePreset: value, mode: entry.mode }));
-              }
-            }}
-            value={activePage?.shapePreset ?? 'auto'}
-          />
-        </div>
+      <div className="self-start">
+        <ToggleGroup
+          coarse="floor"
+          items={COPY.modes.map((m) => ({ label: m.label, value: m.value, disabled: isDisabled }))}
+          label={COPY.styleLabel}
+          onValueChange={(value) => {
+            const mode = COPY.modes.find((one) => one.value === value)?.value;
+            if (mode) updateActivePage({ mode });
+          }}
+          value={activePage?.mode ?? 'color'}
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-4">
@@ -617,19 +579,10 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           disabled={isDisabled}
           found={activePage?.found ?? false}
           loadingText={busy.kind === 'load' && busy.step ? busy.step : COPY.loadingOpen}
-          onCornersChange={(next) => {
-            setInfoText(null);
-            updateActivePage((entry) => ({ corners: next, shapePreset: entry.shapePreset, mode: entry.mode }));
-          }}
+          onCornersChange={(corners) => updateActivePage({ corners })}
           onDragActiveChange={setIsDraggingCorner}
-          onFullFrame={() => {
-            setInfoText(null);
-            updateActivePage((entry) => ({ corners: fullFrameCorners(), shapePreset: entry.shapePreset, mode: entry.mode }));
-          }}
-          onResetAuto={() => {
-            setInfoText(null);
-            updateActivePage((entry) => ({ corners: entry.detectedCorners, shapePreset: entry.shapePreset, mode: entry.mode }));
-          }}
+          onFullFrame={() => updateActivePage({ corners: fullFrameCorners() })}
+          onResetAuto={() => updateActivePage({ corners: activePage?.detectedCorners ?? fullFrameCorners() })}
           previewSrc={activePage?.previewSrc ?? null}
         />
 
@@ -693,7 +646,7 @@ export function CleanPageDialog() {
     subtitle: '',
     isDragging: false,
     keepLabel: COPY.keep,
-    paper: 'a4',
+    paper: usualSheet(),
     onPaperChange: () => undefined,
     onAddPage: () => undefined,
     onSavePdf: () => undefined,
