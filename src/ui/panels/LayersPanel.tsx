@@ -59,7 +59,7 @@ import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { LayerBlendModeControl } from './LayerBlendModeControl';
 import { focusFirstLayerRowCell, moveFromLayerRowCell, openRowMenu } from './layerRowKeys';
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
-import { FirstLayerInvite, NewAdjustmentLayerButton } from './LayerAdjustmentMenu';
+import { CutOutPhotoButton, FirstLayerInvite, NewAdjustmentLayerButton } from './LayerAdjustmentMenu';
 import { loadLayerMenuGlyphs } from './LayerContextMenuLabel';
 import { LayerInfoMark } from './LayerInfoMark';
 import { LayerReviewFallback, LayerWorkflowFallback, PanelButton } from './LayerPanelParts';
@@ -751,8 +751,12 @@ export function LayersPanel() {
   );
   const canCreateMask = maskCreateOptions.some((option) => !option.disabled);
   // Offered only when it would work: a lock on the layer or its group refuses the mask.
-  const showSelectionMaskAction = activeLayer && filteredLayerIdSet.has(activeLayer.id)
-    && hasSelection && canCreateLayerMask(activeLayer) && !layerMaskEditLockedReason(document, activeLayer);
+  const canMaskActiveLayer = activeLayer && filteredLayerIdSet.has(activeLayer.id)
+    && canCreateLayerMask(activeLayer) && !layerMaskEditLockedReason(document, activeLayer);
+  const showSelectionMaskAction = canMaskActiveLayer && hasSelection;
+  // Only under a photo placed from a file and in sight: an empty or painted layer has no subject of its own to find.
+  const showCutOutAction = canMaskActiveLayer && !hasSelection && activeLayer.sourceProvenance?.importMode === 'place'
+    && document && document.layers.length > 1 && layerHasVisibleAncestry(document, activeLayer);
   // Said while the mask is being painted, the moment it answers a question; a masked layer at rest needs no standing note.
   const paintingActiveMask = activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer?.id;
   const showMaskBackdropHint = useMemo(
@@ -2063,14 +2067,17 @@ export function LayersPanel() {
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
 
-      {/* One layer is where every photo starts: the space under it offers the two usual next steps. */}
+      {/* One layer is where every photo starts: the space under it offers the usual next steps. */}
       {document?.layers.length === 1 && !layerFilterActive ? (
-        <FirstLayerInvite onAddAdjustment={addAdjustmentLayer} onAddLayer={() => addFromEmptyStack(() => addLayer())} />
+        <FirstLayerInvite onAddAdjustment={addAdjustmentLayer} onAddLayer={() => addFromEmptyStack(() => addLayer())} onAddPhoto={actions?.placeFilePicker} />
       ) : null}
 
       {/* Below the list, so making a selection or a mask never moves the rows. Its button and Mask Properties are one height. */}
-      {showSelectionMaskAction || (activeLayer?.hasMask && document) ? (
+      {showSelectionMaskAction || showCutOutAction || (activeLayer?.hasMask && document) ? (
         <div className="flex shrink-0 flex-col items-start gap-1.5" data-layer-mask-slot="">
+          {showCutOutAction && actions?.cutOutSubject ? (
+            <CutOutPhotoButton onPress={() => actions.cutOutSubject().then((done) => { if (done) focusLayerRow(activeLayer.id); })} />
+          ) : null}
           {showSelectionMaskAction ? (
             <button
               className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 inline-flex items-center gap-1.5 self-start rounded px-2.5 text-[12px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"

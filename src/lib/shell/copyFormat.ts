@@ -101,7 +101,9 @@ export function signedPercentText(percent: number): string {
  * Callers pass the raw name; the full one belongs in the tooltip or the panel that owns it.
  */
 export function shortenName(name: string, max: number = 20): string {
-  if (name.length <= max) {
+  // By character, so that an emoji is never cut in half.
+  const characters = Array.from(name);
+  if (characters.length <= max) {
     return name;
   }
 
@@ -109,7 +111,7 @@ export function shortenName(name: string, max: number = 20): string {
   const head = Math.ceil(kept / 2);
   const tail = kept - head;
 
-  return name.slice(0, head).trimEnd() + '…' + (tail > 0 ? name.slice(name.length - tail).trimStart() : '');
+  return characters.slice(0, head).join('').trimEnd() + '…' + (tail > 0 ? characters.slice(-tail).join('').trimStart() : '');
 }
 
 /** A shared standalone label, joined after a verb such as “Edited” or “Opened”. */
