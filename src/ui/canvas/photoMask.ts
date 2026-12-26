@@ -1,7 +1,7 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { CutoutMendView } from '@/engine/gl/cutoutMendMask';
 import { byteRgbaToHex } from '@/lib/color/color';
-import { layerDocumentBounds, layerDocumentCorners } from '@/lib/layer/layerTransform';
+import { layerDocumentBounds, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import { layerHasPaint } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
@@ -159,6 +159,21 @@ export function groundUnder(document: Document, cutOut: Layer, renderer: Composi
   const photo = photoOnAnother(document, cutOut, [], (under) => under === ground);
   const fills = photo ? frame(ground) === frame(photo) : !ground.rotation && !ground.quad && x <= 0 && y <= 0 && x + w >= width && y + h >= height;
   return { layer: ground, color, fills };
+}
+
+/**
+ * A cut-out as if its mask were still to come and its ground were gone: what a transparent background shows before it is
+ * kept. Null when the graphics card gave nothing back.
+ */
+export async function withoutGround(document: Document, { ground, layer }: PhotoMaskTarget, renderer: Compositor | null): Promise<{ target: PhotoMaskTarget; selection: Selection } | null> {
+  const mask = await renderer?.readEffectiveMaskPixelsSrgbAsync(layer);
+  if (!mask) return null;
+  const { data, height, width } = mask, bare: Layer = { ...layer, hasMask: false };
+  const kept = createSelectionFromNormalizedMask(width, height, Float32Array.from({ length: width * height }, (_, at) => data[at * 4]! / 255));
+  return {
+    target: { layer: bare, document: { ...document, layers: document.layers.map((other) => (other === layer ? bare : other)) }, copiesBelow: ground ? [ground.id] : [] },
+    selection: sourceSelectionToDocument(kept, bare, document),
+  };
 }
 
 /** Past the photo's frame: more than a kept pixel has, so that no stroke changes it there, and drawn like one that is kept. */

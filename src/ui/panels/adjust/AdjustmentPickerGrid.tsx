@@ -8,7 +8,6 @@ import { opDisplayLabel, opFindsItsArea, type OpDefinition } from '@/engine/ops/
 import { opDescription, type OpCategoryGroup } from '@/lib/shell/adjustmentSearch';
 import { hasPhotoLayer, NO_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
-import { activeLayerOf } from '@/model/Layer';
 import { Tooltip } from '@/ui/primitives';
 import { adjustmentPickerNewLayerActionLabel, adjustmentPickerPrimaryActionLabel } from './addPickerCopy';
 import { useAdjustmentPictures, type AdjustmentPictureFrame, type AdjustmentPicturesInput } from './useAdjustmentPictures';

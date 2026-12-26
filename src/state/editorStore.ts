@@ -8279,7 +8279,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const after = taken ? { ...replaced, selection: null } : replaced;
       if (!admitDocumentGrowthOrWarn(source, after)) return false;
       const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
-      const { ground } = target ?? {}, edges = target?.edges?.() ?? [], oldGround = backdrop && ground ? createId('replaced-ground') : null;
+      const { ground } = target ?? {}, edges = target?.edges?.() ?? [], oldGround = ground ? createId('replaced-ground') : null;
       const chosen = layer.id === source.activeLayerId;
       // After Replace or Remove Background the next color or word is for the picture; after Add Mask a person goes on in the mask.
       const afterTarget: ActiveEditTarget | null = coverage ? { kind: label === BACKGROUND_REPLACEMENT_COPY.maskHistory ? 'mask' : 'layer', layerId: layer.id } : chosen ? state.activeEditTarget : null;

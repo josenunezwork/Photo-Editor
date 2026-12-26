@@ -1124,6 +1124,12 @@ describe('editorStore.backgroundReplacement', () => {
     expect(useEditorStore.getState().document).toBe(white);
     expect(edge.restoreDrawableTiles).toHaveBeenCalledWith(photo!.id, 'layer', old);
     expect(edge.replaceLayer).toHaveBeenCalledWith(edge.copyLayer.mock.calls.at(-1)![1], ground!.id);
+    // Transparent takes the ground away alone, and Undo brings it back.
+    expect(useEditorStore.getState().replaceLayerBackground(useEditorStore.getState().document!, resource, null, null, { ...target, document: useEditorStore.getState().document! })).toBe(true);
+    expect(useEditorStore.getState().document!.layers.map(({ id }) => id)).toEqual([photo!.id]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers.map(({ id }) => id)).toEqual([ground!.id, photo!.id]);
+    expect(edge.replaceLayer).toHaveBeenLastCalledWith(edge.copyLayer.mock.calls.at(-1)![1], ground!.id);
     expect(bridge.disposeLayer).toHaveBeenCalledWith(blue.layers[0]!.id);
   });
 

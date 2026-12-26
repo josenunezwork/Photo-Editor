@@ -79,7 +79,7 @@ export function PortraitCanvasOverlay({ leftOut, lineReach, lines, onLine, onPre
             <circle {...ring} stroke="var(--canvas-ink)" strokeDasharray={isOut ? '2 3' : undefined} strokeWidth={isPointed ? 2 : 1.25} />
           </g>;
         }) : null}
-        {isOver ? lines.map((drawn, at) => <polyline {...strokeOf(drawn)} data-touch-up-line="drawn" key={at} strokeOpacity={0.18} />) : null}
+        {isOver ? lines.map((drawn, at) => <polyline {...strokeOf(drawn)} data-touch-up-line="drawn" key={at} strokeOpacity={0.3} />) : null}
         {line ? <polyline {...strokeOf(line)} strokeOpacity={0.4} /> : null}
       </svg>
     </div>,

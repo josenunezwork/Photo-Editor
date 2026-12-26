@@ -7,7 +7,7 @@ import { MendAdd } from '@/ui/icons/glyphs/mend';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
 import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { cutoutDoubtLine } from './cutoutDoubtLine';
-import { PHOTO_SHEET_OVERLAY_CLASS } from '@/ui/dialogs/photoSheet';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { ColorSwatch, Dialog } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
@@ -27,6 +27,8 @@ interface BackdropChoice {
 
 interface Props {
   existingMask: boolean;
+  /** No color at all can be kept. */
+  canClear?: boolean;
   /** The photo is several layers, which go into a group together. */
   grouped: boolean;
   /** The backdrop to open on, for a return from mending. */
@@ -55,12 +57,12 @@ const TRANSPARENT_SWATCH_STYLE: CSSProperties = {
   backgroundSize: '14px 14px',
 };
 
-export function BackgroundReplacementDialog({ existingMask, grouped, startColor = '#ffffff', doubt = null, mend, keep, close, onPreviewChange }: Props) {
+export function BackgroundReplacementDialog({ existingMask, canClear = true, grouped, startColor = '#ffffff', doubt = null, mend, keep, close, onPreviewChange }: Props) {
   const [backdrop, setBackdrop] = useState<BackdropMode>(startColor === null ? 'none' : startColor === '#ffffff' ? 'white' : 'custom');
   const [color, setColor] = useState(startColor === null || startColor === '#ffffff' ? DEFAULT_CUSTOM_BACKDROP : startColor);
   const [answer, setAnswer] = useState<string | null>(null);
   const [keeping, setKeeping] = useState(false);
-  const labelId = useId();
+  const labelId = useId(), seat = usePhotoSheetOverPanels(true);
   const choiceFocusRef = useRef<HTMLButtonElement | null>(null);
   const choiceCards = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -73,8 +75,8 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
   const choices = useMemo<readonly BackdropChoice[]>(() => [
     { value: 'white', label: COPY.white, hint: '#FFFFFF', swatch: '#ffffff' },
     { value: 'custom', label: COPY.color, hint: color.toUpperCase(), swatch: color },
-    ...(!existingMask ? [{ value: 'none' as const, label: 'Transparent', hint: COPY.noFill, swatch: null }] : []),
-  ], [color, existingMask]);
+    ...(canClear ? [{ value: 'none' as const, label: 'Transparent', hint: COPY.noFill, swatch: null }] : []),
+  ], [canClear, color]);
 
   const selectedIndex = choices.findIndex(choice => choice.value === backdrop);
   const tabIndexOwner = selectedIndex >= 0 ? selectedIndex : 0;
@@ -107,9 +109,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
     : backdrop === 'custom'
       ? COPY.color
       : 'Transparent background';
-  const previewDetail = backdrop === 'none'
-    ? `${COPY.noFill} · Mask only`
-    : `${(previewColor ?? '#ffffff').toUpperCase()} · ${existingMask ? COPY.underPhoto : 'Adds a layer below'}`;
+  const previewDetail = backdrop === 'none' ? COPY.noFill : existingMask ? COPY.underPhoto : 'Adds a layer below';
 
   async function keepBackdrop() {
     setKeeping(true);
@@ -130,7 +130,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
       overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       surfaceClassName="!z-[51]"
       surfaceWidthClass="w-[min(400px,calc(100vw-24px))]"
-      surfaceStyle={{ left: 'max(50%, calc(100% - 216px))' }}
+      surfaceStyle={seat ?? { left: 'max(50%, calc(100% - 216px))' }}
       onOpenChange={open => { if (!open) close(); }}
       footer={
         <>
