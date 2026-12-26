@@ -324,7 +324,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-print': [
-    'src/lib/export/printLayout.ts',
     'src/ui/dialogs/PrintDialog.tsx',
     'src/ui/dialogs/PrintSheetPortal.tsx',
     'src/ui/dialogs/printCopy.ts',
