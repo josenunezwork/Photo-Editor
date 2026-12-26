@@ -21,7 +21,7 @@ A stroke has "tool" and "path", and what else it needs:
 
 The tools
 heal     Takes things off. One point on a speck or spot: it finds the spot's size itself. A path along a cable, hair, crease or scratch: only that line goes. "area": true for anything larger.
-lighten  Light. With "even": true it stops by itself once the place matches the same material beside it, color cast included: the best way to take off a shadow. "like": points on the same material that already look right. With "amount" you decide.
+lighten  Light. For a shadow, draw its outline along the middle of its soft rim and set "even": true: the app finds the true rim near your line, measures across it how much light is missing, color cast included, and gives that back. "amount" is then how much of it: 1 is all, 1.2 a fifth more. Without "even", "amount" is in stops and you decide.
 darken   The same for a glare or a place that is too bright, and to give depth.
 tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep.
 paint    Lays on color. For drawing, arrows and writing, with "taper" and points of different width.
@@ -30,4 +30,4 @@ blur, sharpen  Softer or crisper, only there.
 smudge   Drags color along the path, like a finger in wet paint.
 
 Good habits
-Work on small places in close-ups, not on the whole photo at once. One stroke for one thing. Shadows have soft rims: draw the outline along the middle of the rim, and with "amount" give "soft" the whole width over which the shadow fades. Light changes stay under 1 stop unless you were asked for more. Do only what was asked for.`;
+Work on small places in close-ups, not on the whole photo at once. One stroke for one thing. Without "even", give "soft" the whole width over which the light should fade. Light changes stay under 1 stop unless you were asked for more. Do only what was asked for.`;
