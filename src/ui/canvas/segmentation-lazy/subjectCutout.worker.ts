@@ -48,6 +48,42 @@ async function runPeopleCheck(
 }
 
 /**
+ * Runs a single 256×256 multiclass people inference pass in this worker's retained LiteRT runtime
+ * and transfers the raw 256×256×6 logits back to the caller (used for clothing/hair recolor masks).
+ */
+async function runPeopleClasses(
+  data: Extract<SubjectCutoutWorkerRequest, { kind: 'people-classes' }>,
+  signal: AbortSignal,
+): Promise<{ response: SubjectCutoutWorkerResponse; transfer: Transferable[] }> {
+  try {
+    const origin = typeof self.location?.origin === 'string' ? self.location.origin : null;
+    if (origin && new URL(data.wasmUrl).origin !== origin) {
+      throw new Error('Local model assets must be on this device.');
+    }
+    const { LocalSegmentationRuntime: Runtime } = await import('./localSegmentationRuntime');
+    if (signal.aborted) return { response: { id: data.id, ok: false, error: 'cancelled' }, transfer: [] };
+    if (!peopleRuntime || peopleWasmUrl !== data.wasmUrl) {
+      peopleRuntime?.dispose();
+      peopleRuntime = new Runtime({ wasmUrl: data.wasmUrl });
+      peopleWasmUrl = data.wasmUrl;
+    }
+    const logits = await peopleRuntime.classScores(data.rgba256, signal);
+    const transfer = logits.buffer instanceof ArrayBuffer ? [logits.buffer] : [];
+    return { response: { id: data.id, ok: true, kind: 'people-classes', logits }, transfer };
+  } catch (error) {
+    if (!signal.aborted) {
+      peopleRuntime?.dispose();
+      peopleRuntime = null;
+      peopleWasmUrl = null;
+    }
+    return {
+      response: { id: data.id, ok: false, error: error instanceof Error ? error.message : 'people-classes-unavailable' },
+      transfer: [],
+    };
+  }
+}
+
+/**
  * Runs overlapping-tile face detection for Edit ▸ Hide Private Details… off the main thread,
  * reusing this worker's LiteRT selfie runtime and streaming per-tile progress back to the dialog.
  */
@@ -219,6 +255,12 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
     const response = await runPeopleCheck(data);
     jobs.delete(data.id);
     self.postMessage(response);
+    return;
+  }
+  if (data.kind === 'people-classes') {
+    const { response, transfer } = await runPeopleClasses(data, controller.signal);
+    jobs.delete(data.id);
+    self.postMessage(response, { transfer });
     return;
   }
   if (data.kind === 'find-faces') {

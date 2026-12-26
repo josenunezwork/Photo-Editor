@@ -22,6 +22,8 @@ import { subjectBackgroundCapabilityAdmitsV1 } from '@/lib/automation/agent/crea
 import { LOOK_EXCLUSION_SCOPE_WORDS } from '@/lib/automation/agent/creativePartner/regions/lookExclusion';
 import { findSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { isUnsafePersonBodyRequest } from '@/lib/automation/agent/creativePartner/regions/personRecolorParts';
+import { capturePersonSample, focusBoxFromAlpha8, resolvePersonEvidenceForSample, resolvePersonHairRegion } from './creativePartnerPersonRecolor';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -987,7 +989,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         || target.target === 'background' && target.operations.some(operation => operation.kind === 'color-fill')
         || target.target === 'subject' && target.operations.some(operation => operation.kind === 'exposure')
           && !/\bthem\b/iu.test(request.text));
-      if (hasMarkedAskArea && !namesMaskedTarget && !/\b(?:subject|background|faces?)\b/iu.test(request.text)) targets = null;
+      if (hasMarkedAskArea && !namesMaskedTarget && !/\b(?:subject|background|faces?|hair)\b/iu.test(request.text)) targets = null;
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
       const readDraggedAreaAlpha8 = (width: number, height: number): Uint8Array | null => {
         const activeArea = bound ? resolveActiveAskArea(bound.document) : null;
@@ -1115,7 +1117,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (directional && !within && changedScopes.some(scope => scope.kind === 'region' && scope.regionId !== originalRegion)) return refused('needs-clarification');
         // Naming the background, the subject, the face or the whole photo is the person's own area choice and
         // replaces the automatic protection; any other area (a side, the sky) is narrowed by it instead.
-        const explicitArea = draftScope === 'whole-photo' || draftScope === 'subject' || draftScope === 'background' || draftScope === 'face';
+        const explicitArea = draftScope === 'whole-photo' || draftScope === 'subject' || draftScope === 'background' || draftScope === 'face' || draftScope === 'hair';
         const protection = lightBackgroundRegion && !automaticProtectionOff && !explicitArea ? lightBackgroundMask : null;
         const withinProtection = (alpha8: Uint8Array | null, width: number, height: number): Uint8Array | null => {
           if (!alpha8 || !protection) return alpha8;
@@ -1161,6 +1163,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               }, signal);
               if (admitted.code !== 'accepted') return admitted;
               region = admitted.region; subjectBackgroundRegions.set('face', region);
+            } else if (draftScope === 'hair') {
+              const env = bound;
+              const { width, height } = request.attempt.source;
+              const draggedHair = readDraggedAreaAlpha8(width, height);
+              const sample = env ? await capturePersonSample(env.renderer, creativePartnerDocumentWithoutSelectionV1(env.document), width, height, signal) : null;
+              ports.markDirty();
+              const hairRegion = !signal.aborted && sample ? await resolvePersonHairRegion(sample, signal, draggedHair ? focusBoxFromAlpha8(draggedHair, width, height) : null) : null;
+              const rawHair = hairRegion?.alpha8 ?? draggedHair;
+              if (!rawHair) return signal.aborted ? refused('cancelled') : needsAreaInterpretation();
+              const alpha8 = withinProtection(rawHair, width, height);
+              if (!alpha8 || native !== adapter || !environmentCurrent()) return refused(!alpha8 ? 'unsupported' : 'stale-source');
+              const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'hair', alpha8, forKeep: async () => alpha8 }, signal);
+              if (admitted.code !== 'accepted') return admitted;
+              region = admitted.region; subjectBackgroundRegions.set('hair', region);
             } else if (draftScope === 'subject' || draftScope === 'background') {
               const preparation = await loadSubjectBackground();
               const resolved = await preparation.resolvePrepared(draftScope, signal);
@@ -1404,34 +1420,32 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if (target.recolor) {
             // A named part (the cap, a door, the label) needs the person's mark; the subject matte would recolour the whole product.
             if (target.recolor.namesPart && !confirmedTargetAlpha) return needsAreaInterpretation();
-            const subject = confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal, false))?.alpha8;
-            if (signal.aborted) return refused('cancelled');
-            if (!subject) return unsettled || preparation.subjectNeedsPick() ? needsAreaInterpretation() : refused('unsupported');
             const env = bound;
             if (!env || native !== adapter || !environmentCurrent()) return refused('stale-source');
             const { width, height } = request.attempt.source;
-            const sourceDocument = creativePartnerDocumentWithoutSelectionV1(env.document);
-            const maxEdge = Math.max(width, height);
-            const sample = typeof env.renderer.captureCompositeSampleAsync === 'function'
-              ? await env.renderer.captureCompositeSampleAsync(sourceDocument, maxEdge, signal)
-              : env.renderer.captureCompositeSample(sourceDocument, maxEdge);
+            const sample = await capturePersonSample(env.renderer, creativePartnerDocumentWithoutSelectionV1(env.document), width, height, signal);
             ports.markDirty();
             if (signal.aborted) return refused('cancelled');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
-            if (sample?.width !== width || sample.height !== height) return refused('proof-unavailable');
-            const shows = unsettled ? namedRecolorCheckV1((await readSample())?.sample ?? null, subject, request.attempt.source, target.recolor.destinationRgb) : null;
-            const prepared = await askPreparationWorkerClient.prepareRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null);
+            if (!sample) return refused('proof-unavailable');
+            const personEvidence = await resolvePersonEvidenceForSample(sample, signal, confirmedTargetAlpha ? focusBoxFromAlpha8(confirmedTargetAlpha, width, height) : null);
+            if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
+            if (!confirmedTargetAlpha && (target.recolor.personTarget === 'hair' || target.recolor.personPossessive) && !personEvidence?.hasPerson) return needsAreaInterpretation();
+            const subject = confirmedTargetAlpha
+              ?? (target.recolor.personTarget && personEvidence?.hasPerson ? new Uint8Array(width * height) : (await preparation.resolvePrepared('subject', signal, false))?.alpha8);
             if (signal.aborted) return refused('cancelled');
-            if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+            if (!subject) return unsettled || preparation.subjectNeedsPick() ? needsAreaInterpretation() : refused('unsupported');
+            const shows = unsettled ? namedRecolorCheckV1((await readSample())?.sample ?? null, subject, request.attempt.source, target.recolor.destinationRgb) : null;
+            const prepared = await askPreparationWorkerClient.prepareRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null, personEvidence);
+            if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
             if (shows && !shows(prepared)) return needsAreaInterpretation();
             if (!prepared) return refused('unsupported');
-            // Revisions keep the published scope of the draft even if a mark or detected matte has moved.
             if (recolorRevision && prepared.digest !== recolorRevision.region.maskDigest) return needsAreaInterpretation();
             let region = recolorRevision?.region
               ?? request.graph.regions.find(candidate => candidate.provenance === 'local-match' && candidate.maskDigest === prepared.digest);
             if (!region) {
               const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt,
-                target: 'subject', alpha8: prepared.alpha8, precomputed: {
+                target: target.target, alpha8: prepared.alpha8, precomputed: {
                   digest: prepared.digest, flippedFloatMask: prepared.flippedFloatMask, ownedAlpha8: true,
                 } }, signal);
               if (admitted.code !== 'accepted') return admitted;
@@ -1441,7 +1455,25 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (confirmedTargetAlpha) markedObjectRegions.add(region.acceptanceId); else markedObjectRegions.delete(region.acceptanceId);
             const recolorOperation = prepared.operation.kind === 'recolor' && recolorRevision?.amountPermille !== undefined
               ? { ...prepared.operation, amountPermille: recolorRevision.amountPermille } : prepared.operation;
-            bindings.push({ target: 'subject', region, recolorOperation });
+            bindings.push({ target: target.target, region, recolorOperation });
+            continue;
+          }
+          if (target.target === 'hair') {
+            const env = bound;
+            if (!env || native !== adapter || !environmentCurrent()) return refused('stale-source');
+            const { width, height } = request.attempt.source;
+            const sample = await capturePersonSample(env.renderer, creativePartnerDocumentWithoutSelectionV1(env.document), width, height, signal);
+            ports.markDirty();
+            if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
+            const draggedHair = readDraggedAreaAlpha8(width, height);
+            const hairRegion = sample ? await resolvePersonHairRegion(sample, signal, draggedHair ? focusBoxFromAlpha8(draggedHair, width, height) : null) : null;
+            if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
+            const alpha8 = hairRegion?.alpha8 ?? draggedHair;
+            if (!alpha8) return needsAreaInterpretation();
+            const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'hair', alpha8, forKeep: async () => alpha8, ...(hairRegion ? { precomputed: hairRegion.precomputed } : {}) }, signal);
+            if (admitted.code !== 'accepted') return admitted;
+            subjectBackgroundRegions.set('hair', admitted.region);
+            bindings.push({ target: 'hair', region: admitted.region });
             continue;
           }
           const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
@@ -1782,6 +1814,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       productSteps.skippedReasons.clear();
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
+      if (request.attempt.origin === 'local' && isUnsafePersonBodyRequest(request.text)) {
+        refusalCause = 'person-color-only';
+        return refused('unsupported');
+      }
       await yieldForLargePhotoPaint(request.attempt.source.width * request.attempt.source.height);
       if (signal.aborted) return refused('cancelled');
       const correction = request.attempt.origin === 'local' ? readSubjectCorrectionV1(request.text) : null;
@@ -1921,8 +1957,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       || graph.operations.some(op => op.kind === 'mark-removal')
       ? 'local' : provider.composition.getOrigin(),
     getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
-    targetForSubjectBackgroundRegion: region => subjectRecolors.has(region.acceptanceId) ? 'subject' : [...subjectBackgroundRegions].find(([, binding]) =>
-      binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
+    targetForSubjectBackgroundRegion: region => subjectRecolors.has(region.acceptanceId)
+      ? (subjectRecolors.get(region.acceptanceId)?.personTarget === 'hair' ? 'hair' : 'subject')
+      : [...subjectBackgroundRegions].find(([, binding]) =>
+        binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
     withKeptLooks: (graph, like) => graphBeforeKeptLooksV1(graph, like, native?.readKeptLooks?.() ?? []),
     isMarkedObjectRegion: region => markedObjectRegions.has(region.acceptanceId),
     isSubjectBackgroundFeatureless: () => subjectBackground?.isBackgroundFeatureless() ?? false,

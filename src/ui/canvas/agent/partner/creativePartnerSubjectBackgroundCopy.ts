@@ -44,6 +44,7 @@ export const ASK_REFUSAL_CAUSE_COPY = Object.freeze({
   'margins-with-part': 'New margins and a change to one part can’t share a draft. Keep this draft first, then ask for the next change.',
   'crop-with-part': 'A crop, a whole-photo look and a change to one part can’t all share a draft. Keep this draft first, then ask for the next change.',
   'too-many-places': 'This draft already works in three places. Keep this draft first, then ask for the next change.',
+  'person-color-only': 'I can only change the color of clothes or hair, not remove clothing or change a body.',
 });
 
 /** `project`: the project's own instructions block the change, and the project's sentence says so. */

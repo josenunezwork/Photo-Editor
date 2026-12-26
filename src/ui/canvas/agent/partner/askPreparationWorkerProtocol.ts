@@ -10,6 +10,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import type { SubjectRecolorOperation, SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import type { PersonClassEvidence } from '@/lib/automation/agent/creativePartner/regions/personRecolorParts';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -73,6 +74,25 @@ export interface AskPrepRecolorRequest {
   readonly sample: Readonly<{ width: number; height: number; data: Uint8Array }>;
   readonly subject: Uint8Array;
   readonly marked: boolean;
+  readonly personEvidence?: PersonClassEvidence | null;
+}
+
+export interface AskPrepPickPersonClothingRequest {
+  readonly id: number;
+  readonly kind: 'pick-person-clothing';
+  readonly sample: Readonly<{ width: number; height: number; data: Uint8Array }>;
+  readonly docWidth: number;
+  readonly docHeight: number;
+  readonly docX: number;
+  readonly docY: number;
+  readonly evidence: PersonClassEvidence;
+}
+
+export interface AskPrepPersonHairMaskRequest {
+  readonly id: number;
+  readonly kind: 'person-hair-mask';
+  readonly sample: Readonly<{ width: number; height: number; data: Uint8Array }>;
+  readonly evidence: PersonClassEvidence;
 }
 
 export interface AskPrepSetTileRenderRequest {
@@ -87,6 +107,8 @@ export type AskPreparationWorkerRequest =
   | AskPrepExpandMaskRequest
   | AskPrepDigestMaskRequest
   | AskPrepRecolorRequest
+  | AskPrepPickPersonClothingRequest
+  | AskPrepPersonHairMaskRequest
   | AskPrepSetTileAnalyzeRequest
   | AskPrepSetTileRenderRequest
   | Readonly<{ id: number; kind: 'mark-removal'; source: BrandMarkRaster; target: MarkRemovalRequest; markedArea?: Uint8Array | null }>;
@@ -149,6 +171,33 @@ export interface AskPrepRecolorResponse {
   readonly result: AskPrepRecolorResult | null;
 }
 
+export interface AskPrepPickPersonClothingResult {
+  readonly clothingMask: Float32Array | null;
+  readonly skinHairExclude: Uint8Array | null;
+  readonly sampleWidth: number;
+  readonly sampleHeight: number;
+}
+
+export interface AskPrepPickPersonClothingResponse {
+  readonly id: number;
+  readonly ok: true;
+  readonly kind: 'pick-person-clothing';
+  readonly result: AskPrepPickPersonClothingResult | null;
+}
+
+export interface AskPrepPersonHairMaskResult {
+  readonly alpha8: Uint8Array;
+  readonly digest: string;
+  readonly flippedFloatMask: Float32Array;
+}
+
+export interface AskPrepPersonHairMaskResponse {
+  readonly id: number;
+  readonly ok: true;
+  readonly kind: 'person-hair-mask';
+  readonly result: AskPrepPersonHairMaskResult | null;
+}
+
 export interface AskPrepSetTileRenderResponse {
   readonly id: number;
   readonly ok: true;
@@ -168,6 +217,8 @@ export type AskPreparationWorkerResponse =
   | AskPrepExpandMaskResponse
   | AskPrepDigestMaskResponse
   | AskPrepRecolorResponse
+  | AskPrepPickPersonClothingResponse
+  | AskPrepPersonHairMaskResponse
   | AskPrepSetTileAnalyzeResponse
   | AskPrepSetTileRenderResponse
   | Readonly<{ id: number; ok: true; kind: 'mark-removal'; patch: MarkRemovalPatch | null }>
@@ -312,8 +363,34 @@ export async function executeAskPreparationRequest(
   try {
     if (request.kind === 'prepare-recolor') {
       const { prepareSubjectRecolor } = await import('@/lib/automation/agent/creativePartner/regions/subjectRecolor');
-      const { sample, subject, recolor, marked } = request;
-      const prepared = prepareSubjectRecolor(recolor, sample, subject, new AbortController().signal, marked);
+      const { sample, subject, recolor, marked, personEvidence } = request;
+      let effectiveSubject = subject;
+      let personGuard: { readonly clampGuard: Uint8Array; readonly allowMultiHue: boolean } | undefined;
+      if (personEvidence?.hasPerson) {
+        const [{ cutRecolorMaskForPerson }, { refineSubjectCutout }] = await Promise.all([
+          import('@/lib/automation/agent/creativePartner/regions/personRecolorParts'),
+          import('@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement'),
+        ]);
+        const cut = cutRecolorMaskForPerson({
+          sample,
+          subjectAlpha8: marked ? subject : (recolor.personTarget ? null : subject),
+          target: recolor.personTarget ?? 'clothes',
+          garmentRegion: recolor.personGarmentRegion,
+          evidence: personEvidence,
+          refineEdge: refineSubjectCutout,
+        });
+        if (cut) {
+          effectiveSubject = cut.scopedSubject;
+          personGuard = { clampGuard: cut.clampGuard, allowMultiHue: cut.allowMultiHue };
+        } else if (recolor.personTarget) {
+          return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
+        }
+      }
+      const prepared = prepareSubjectRecolor(
+        recolor, sample, effectiveSubject, new AbortController().signal,
+        marked || Boolean(recolor.personTarget && personGuard),
+        personGuard,
+      );
       if (!prepared || !checkAlpha8Support(prepared.alpha8)) {
         return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
       }
@@ -326,6 +403,56 @@ export async function executeAskPreparationRequest(
       const transfer: Transferable[] = [flippedFloatMask.buffer];
       if (alpha8.buffer instanceof ArrayBuffer) transfer.push(alpha8.buffer);
       return { response: { id: request.id, ok: true, kind: request.kind, result: { ...prepared, digest, flippedFloatMask } }, transfer };
+    }
+    if (request.kind === 'pick-person-clothing') {
+      if (!request.evidence.hasPerson) {
+        return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
+      }
+      const [{ pickClickedPersonClothingOrExclude }, { refineSubjectCutout }] = await Promise.all([
+        import('@/lib/automation/agent/creativePartner/regions/personRecolorParts'),
+        import('@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement'),
+      ]);
+      const { sample, docWidth, docHeight, docX, docY, evidence } = request;
+      const outcome = pickClickedPersonClothingOrExclude({
+        sample, docWidth, docHeight, docX, docY, evidence, refineEdge: refineSubjectCutout,
+      });
+      if (!outcome) {
+        return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
+      }
+      const transfer: Transferable[] = [];
+      if (outcome.clothingMask?.buffer instanceof ArrayBuffer) transfer.push(outcome.clothingMask.buffer);
+      if (outcome.skinHairExclude?.buffer instanceof ArrayBuffer) transfer.push(outcome.skinHairExclude.buffer);
+      return {
+        response: {
+          id: request.id, ok: true, kind: request.kind,
+          result: { ...outcome, sampleWidth: sample.width, sampleHeight: sample.height },
+        },
+        transfer,
+      };
+    }
+    if (request.kind === 'person-hair-mask') {
+      if (!request.evidence.hasPerson) {
+        return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
+      }
+      const [{ buildRefinedPersonMasks }, { refineSubjectCutout }] = await Promise.all([
+        import('@/lib/automation/agent/creativePartner/regions/personRecolorParts'),
+        import('@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement'),
+      ]);
+      const { sample, evidence } = request;
+      const { hairMask: alpha8 } = buildRefinedPersonMasks(sample, evidence, refineSubjectCutout, 'hair', false);
+      let covered = 0;
+      for (let i = 0; i < alpha8.length; i += 1) if (alpha8[i]! >= 64) covered += 1;
+      if (covered < 16 || !checkAlpha8Support(alpha8)) {
+        return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
+      }
+      const digest = reviewedSelectionAlpha8DigestV1(sample.width, sample.height, alpha8);
+      if (digest === null) {
+        return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
+      }
+      const flippedFloatMask = buildFlippedFloatMaskFromAlpha8(alpha8, sample.width, sample.height);
+      const transfer: Transferable[] = [flippedFloatMask.buffer];
+      if (alpha8.buffer instanceof ArrayBuffer) transfer.push(alpha8.buffer);
+      return { response: { id: request.id, ok: true, kind: request.kind, result: { alpha8, digest, flippedFloatMask } }, transfer };
     }
     if (request.kind === 'mark-removal') {
       const { prepareMarkRemovalPatch } = await import('@/lib/automation/agent/creativePartner/markRemovalPatch');

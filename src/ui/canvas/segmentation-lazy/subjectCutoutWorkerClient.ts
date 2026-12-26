@@ -21,6 +21,7 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'point-object'; job: PointObjectJobInput }
   | { kind: 'point-object-prepare'; job: Pick<PointObjectJobInput, 'sampleKey' | 'sample' | 'documentId'> }
   | { kind: 'people-check'; frame: { width: number; height: number; rgba: Uint8Array } }
+  | { kind: 'people-classes'; rgba256: Uint8Array }
   | { kind: 'find-faces'; frame: { width: number; height: number; rgba: Uint8Array }; docWidth: number; docHeight: number }
   | { kind: 'finish'; width: number; height: number; preview: PointObjectSample; found: FoundSubject | null }
   | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean }
@@ -31,6 +32,7 @@ export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; kind: 'point-object'; pick: PointObjectJobResult | 'sample-missing' }
   | { ok: true; kind: 'point-object-prepare'; prepared: boolean }
   | { ok: true; kind: 'people-check'; verdict: 'detected' | 'clear' }
+  | { ok: true; kind: 'people-classes'; logits: Float32Array }
   | { ok: true; kind: 'find-faces'; faces: readonly DetectedFaceCandidate[] }
   | { ok: true; kind: 'find-faces-progress'; fraction: number }
   | { ok: true; kind: 'finish'; found: FoundSubject | null }
@@ -420,6 +422,25 @@ export function runPeopleCheckWorker(
     if (!data.ok) reject(new Error(data.error));
     else if (!('kind' in data) || data.kind !== 'people-check') reject(new Error('subject-cutout-unavailable'));
     else resolve(data.verdict);
+  });
+}
+
+/**
+ * Runs one 256×256 multiclass people inference pass in the point worker lane (so it never queues behind
+ * a full-photo background cutout) and returns the raw 256×256×6 logits.
+ */
+export function runPeopleClassesWorker(
+  rgba256: Uint8Array,
+  signal: AbortSignal,
+): Promise<Float32Array> {
+  const bytes = new Uint8Array(rgba256);
+  return post<Float32Array>(pointLane, (id, wasmUrl) => ({
+    request: { id, wasmUrl, kind: 'people-classes', rgba256: bytes },
+    transfer: [bytes.buffer],
+  }), signal, (data, resolve, reject) => {
+    if (!data.ok) reject(new Error(data.error));
+    else if (!('kind' in data) || data.kind !== 'people-classes') reject(new Error('people-classes-unavailable'));
+    else resolve(data.logits);
   });
 }
 

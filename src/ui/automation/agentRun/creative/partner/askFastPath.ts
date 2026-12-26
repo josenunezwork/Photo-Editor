@@ -11,6 +11,7 @@ import {
   type CreativeAssignmentEarlierKeepV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { isUnsafePersonBodyRequest } from '@/lib/automation/agent/creativePartner/regions/personRecolorParts';
 import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import {
@@ -83,6 +84,7 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   if (!words || input.markedArea === true || readMarkRemovalRequest(words) || !singleOpaqueRasterCandidate(input.document)) {
     return { kind: 'admit-first' };
   }
+  if (isUnsafePersonBodyRequest(words)) return { kind: 'admit-first' };
   const { document, photoStatistics } = input;
   if (readSubjectCorrectionV1(words)?.replacement) return { kind: 'admit-first' };
   const compound = readCreativeAssignmentCompoundStepsV1(words, document);
