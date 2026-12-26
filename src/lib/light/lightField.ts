@@ -1,14 +1,13 @@
 /**
- * Pure photographic relighting field and shading-relief math (worker-safe: imports only
- * `@/model/AddedLight` so the worker closure stays tiny).
+ * Where an added light falls on the photo, and how much (worker-safe: imports only `@/model/AddedLight`).
  *
- * Each lamp's mask combines inverse-square softbox falloff, soft confidence-gated relief shading
- * from the photo's own macro lighting gradients, a deep-black contrast anchor, and a strictly
- * monotonic highlight-headroom shoulder `L_out = L * (1 + A) / (1 + A * L^q)` evaluated on each
- * pixel's peak linear channel.
+ * A light's mask holds the light alone: how it falls off with distance, and a little more of it on the sides that face it.
+ * How a tone answers to that light is a curve on the light's layer (`lightTones.ts`), worked out on whatever lies below at
+ * that moment. So a photo that is moved, healed or replaced under a light is lit right, with no trace of what was there.
  */
 import {
   MAX_ADDED_LAMPS,
+  lampReach,
   normalizeAddedLamp,
   type AddedLightLamp,
 } from '@/model/AddedLight';
@@ -21,28 +20,8 @@ const REC709_B = 0.0722;
 export const LIGHT_ANALYSIS_EDGE = 320;
 /** Long edge for instant live-drag preview masks (~390k px; ~5 ms per drag frame even on 24 MP). */
 export const LIGHT_PREVIEW_EDGE = 768;
-/** Highlight shoulder exponent q in (0, 1]: guarantees strict monotonicity and zero channel clipping. */
-const HIGHLIGHT_SHOULDER_Q = 0.85;
-/** Maximum exposure lift at 100% strength, in linear stops. */
-const MAX_LAMP_EXPOSURE_STOPS = 1.55;
-
-/** Exact sRGB [0..255] -> linear [0..1] lookup table. */
-const SRGB8_TO_LINEAR = new Float32Array(256);
-for (let i = 0; i < 256; i += 1) {
-  const s = i / 255;
-  SRGB8_TO_LINEAR[i] = s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-}
-
-/** 1024-entry lookup table for `lMax ** HIGHLIGHT_SHOULDER_Q` and deep-black anchor over [0, 1]. */
-const L_LUT_LAST = 1023;
-const L_POW_LUT = new Float32Array(L_LUT_LAST + 1);
-const BLACK_ANCHOR_LUT = new Float32Array(L_LUT_LAST + 1);
-for (let i = 0; i <= L_LUT_LAST; i += 1) {
-  const l = i / L_LUT_LAST;
-  L_POW_LUT[i] = l > 0 ? l ** HIGHLIGHT_SHOULDER_Q : 0;
-  const t = l <= 0.002 ? 0 : l >= 0.028 ? 1 : (l - 0.002) / (0.028 - 0.002);
-  BLACK_ANCHOR_LUT[i] = 0.48 + 0.52 * (t * t * (3 - 2 * t));
-}
+/** Steps of the table a light's falloff is read from. */
+const FALLOFF_LAST = 1023;
 
 /** Centered 4x4 Bayer ordered dithering offsets in [-0.46875, +0.46875] for banding-free 8-bit masks. */
 const BAYER4 = new Float32Array([
@@ -70,11 +49,9 @@ export interface LightPhotoAnalysis {
   readonly reliefY: Float32Array;
   /** Smoothed macro sRGB luminance [0..1] on the analysis grid (used to place new lamps sensibly). */
   readonly lumaForm: Float32Array;
-  /** Preview-resolution grid dimensions (<= LIGHT_PREVIEW_EDGE on long edge). */
+  /** Size of the quick masks while a light is moved (<= LIGHT_PREVIEW_EDGE on the long edge). */
   readonly previewWidth: number;
   readonly previewHeight: number;
-  /** Peak linear channel max(R_lin, G_lin, B_lin) at preview resolution, top-down. */
-  readonly previewMaxLin: Float32Array;
   /** Suggested starting position for Lamp 1 (normalized 0..1). */
   readonly initialLamp: Readonly<{ x: number; y: number }>;
 }
@@ -84,8 +61,6 @@ export interface ComputeLampMasksInput {
   readonly lamps: readonly AddedLightLamp[];
   readonly targetWidth: number;
   readonly targetHeight: number;
-  /** Exact full-resolution sRGB RGBA when generating Keep/settled masks; omit to use `analysis.previewMaxLin`. */
-  readonly sourceRgba?: Uint8Array | Uint8ClampedArray;
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: number) => void;
 }
@@ -98,13 +73,6 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   if (edge1 <= edge0) return x >= edge1 ? 1 : 0;
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
-}
-
-/** Exposure lift in linear stops for a lamp strength 0..100. */
-export function lampExposureStops(strength: number): number {
-  const s = clamp(strength / 100, 0, 1);
-  if (s <= 0.001) return 0;
-  return MAX_LAMP_EXPOSURE_STOPS * (s ** 0.88);
 }
 
 /**
@@ -214,8 +182,8 @@ export function suggestLampPosition(
 }
 
 /**
- * Computes the soft macro shading-relief field and preview-resolution highlight-headroom buffer
- * once when Add Light opens. Safe to run inside a Web Worker or directly in tests.
+ * Works out once, when Add Light opens, which way things in the photo face and where a new light goes.
+ * Safe to run inside a Web Worker or directly in tests.
  */
 export function analyzePhotoForLight(
   rgba: Uint8Array | Uint8ClampedArray,
@@ -239,20 +207,15 @@ export function analyzePhotoForLight(
   const pw = Math.max(2, Math.round(width * pScale));
   const ph = Math.max(2, Math.round(height * pScale));
 
-  // Stride keeps ~3x3 samples per 768 px preview cell and ~7x7 per 320 px relief cell,
-  // cutting 24 MP open analysis by ~4x while keeping cached full-res RGBA untouched for Keep.
-  const previewMaxLin = new Float32Array(pw * ph);
-  const pSeen = new Float32Array(pw * ph);
-  const psx = Math.max(1, Math.floor(width / pw / 3));
-  const psy = Math.max(1, Math.floor(height / ph / 3));
+  // About 7 x 7 samples for each cell are enough, so a 24-megapixel photo opens as fast as a small one.
+  const stepX = Math.max(1, Math.floor(width / aw / 7));
+  const stepY = Math.max(1, Math.floor(height / ah / 7));
 
-  const xSampleCount = Math.ceil((width - (psx >> 1)) / psx);
+  const xSampleCount = Math.ceil((width - (stepX >> 1)) / stepX);
   const sampleSrcX = new Int32Array(xSampleCount);
-  const samplePx = new Int32Array(xSampleCount);
   const sampleAx = new Int32Array(xSampleCount);
-  for (let i = 0, x = psx >> 1; i < xSampleCount; i += 1, x += psx) {
+  for (let i = 0, x = stepX >> 1; i < xSampleCount; i += 1, x += stepX) {
     sampleSrcX[i] = x;
-    samplePx[i] = Math.min(pw - 1, Math.floor((x * pw) / width));
     sampleAx[i] = Math.min(aw - 1, Math.floor((x * aw) / width));
   }
 
@@ -264,14 +227,12 @@ export function analyzePhotoForLight(
   const aSamples = new Float32Array(aCount);
 
   const reportEvery = Math.max(16, Math.floor(height / 10));
-  for (let y = psy >> 1; y < height; y += psy) {
-    if (y % reportEvery < psy) {
+  for (let y = stepY >> 1; y < height; y += stepY) {
+    if (y % reportEvery < stepY) {
       checkAbort();
       onProgress?.(0.55 * (y / height));
     }
-    const py = Math.min(ph - 1, Math.floor((y * ph) / height));
     const ay = Math.min(ah - 1, Math.floor((y * ah) / height));
-    const pRow = py * pw;
     const aRow = ay * aw;
     const srcRow = y * width;
 
@@ -281,12 +242,6 @@ export function analyzePhotoForLight(
       const rByte = rgba[off]!;
       const gByte = rgba[off + 1]!;
       const bByte = rgba[off + 2]!;
-      const pIdx = pRow + samplePx[sx]!;
-      const maxByte = rByte >= gByte ? (rByte >= bByte ? rByte : bByte) : (gByte >= bByte ? gByte : bByte);
-      if (alphaByte > 0) {
-        previewMaxLin[pIdx]! += SRGB8_TO_LINEAR[maxByte]!;
-        pSeen[pIdx]! += 1;
-      }
 
       const aIdx = aRow + sampleAx[sx]!;
       const aNorm = alphaByte / 255;
@@ -296,10 +251,6 @@ export function analyzePhotoForLight(
       aAlpha[aIdx]! += aNorm;
       aSamples[aIdx]! += 1;
     }
-  }
-
-  for (let i = 0; i < previewMaxLin.length; i += 1) {
-    previewMaxLin[i] = pSeen[i]! > 0 ? previewMaxLin[i]! / pSeen[i]! : 0;
   }
 
   checkAbort();
@@ -421,13 +372,11 @@ export function analyzePhotoForLight(
     lumaForm,
     previewWidth: pw,
     previewHeight: ph,
-    previewMaxLin,
     initialLamp,
   };
 }
 
 interface MaskGridSetup {
-  readonly runningLmax: Float32Array;
   readonly ax0: Int32Array;
   readonly atx: Float32Array;
   readonly uxCoords: Float32Array;
@@ -435,47 +384,7 @@ interface MaskGridSetup {
   readonly aspectY: number;
 }
 
-function prepareMaskGrid(
-  analysis: LightPhotoAnalysis,
-  tw: number,
-  th: number,
-  sourceRgba?: Uint8Array | Uint8ClampedArray,
-): MaskGridSetup {
-  const totalPixels = tw * th;
-  const runningLmax = new Float32Array(totalPixels);
-
-  if (sourceRgba && tw === analysis.sourceWidth && th === analysis.sourceHeight) {
-    for (let i = 0, off = 0; i < totalPixels; i += 1, off += 4) {
-      const r = sourceRgba[off]!;
-      const g = sourceRgba[off + 1]!;
-      const b = sourceRgba[off + 2]!;
-      const mx = r >= g ? (r >= b ? r : b) : (g >= b ? g : b);
-      runningLmax[i] = SRGB8_TO_LINEAR[mx]!;
-    }
-  } else if (tw === analysis.previewWidth && th === analysis.previewHeight) {
-    runningLmax.set(analysis.previewMaxLin);
-  } else {
-    const pw = analysis.previewWidth;
-    const ph = analysis.previewHeight;
-    const src = analysis.previewMaxLin;
-    for (let y = 0; y < th; y += 1) {
-      const fy = clamp(((y + 0.5) * ph) / th - 0.5, 0, ph - 1);
-      const y0 = Math.min(ph - 2, Math.floor(fy));
-      const ty = fy - y0;
-      const r0 = y0 * pw;
-      const r1 = r0 + pw;
-      const dstRow = y * tw;
-      for (let x = 0; x < tw; x += 1) {
-        const fx = clamp(((x + 0.5) * pw) / tw - 0.5, 0, pw - 1);
-        const x0 = Math.min(pw - 2, Math.floor(fx));
-        const tx = fx - x0;
-        const top = src[r0 + x0]! * (1 - tx) + src[r0 + x0 + 1]! * tx;
-        const bot = src[r1 + x0]! * (1 - tx) + src[r1 + x0 + 1]! * tx;
-        runningLmax[dstRow + x] = top * (1 - ty) + bot * ty;
-      }
-    }
-  }
-
+function prepareMaskGrid(analysis: LightPhotoAnalysis, tw: number): MaskGridSetup {
   const aw = analysis.width;
   const ax0 = new Int32Array(tw);
   const atx = new Float32Array(tw);
@@ -491,7 +400,6 @@ function prepareMaskGrid(
 
   const refLen = Math.hypot(analysis.sourceWidth, analysis.sourceHeight) * 0.5;
   return {
-    runningLmax,
     ax0,
     atx,
     uxCoords,
@@ -502,7 +410,6 @@ function prepareMaskGrid(
 
 interface LampEvalParams {
   readonly lamp: AddedLightLamp;
-  readonly aMax: number;
   readonly invRadiusSq: number;
   readonly lampZSq: number;
   readonly reliefGain: number;
@@ -515,15 +422,12 @@ interface LampEvalParams {
 
 function createLampEvalParams(rawLamp: AddedLightLamp): LampEvalParams | null {
   const lamp = normalizeAddedLamp(rawLamp);
-  const ev = lampExposureStops(lamp.strength);
-  if (ev <= 0.001) return null;
+  if (lamp.strength <= 0) return null;
 
-  const baseGain = 2 ** ev;
-  const aMax = baseGain - 1;
   const sz = clamp(lamp.size / 100, 0.1, 1);
   const sf = clamp(lamp.softness / 100, 0, 1);
 
-  const radius = 0.16 + 0.72 * (sz ** 1.1);
+  const radius = lampReach(lamp.size);
   const invRadiusSq = 1 / (radius * radius);
   const falloffExp = 2.05 - 1.10 * sf;
   const lampZ = 0.24 + 0.34 * sf + 0.22 * sz;
@@ -535,12 +439,12 @@ function createLampEvalParams(rawLamp: AddedLightLamp): LampEvalParams | null {
   const tailOuter = radius * (3.9 + sf * 1.6);
   const tailInnerSq = tailInner * tailInner;
 
-  const falloffLut = new Float32Array(L_LUT_LAST + 1);
-  for (let k = 0; k <= L_LUT_LAST; k += 1) {
-    falloffLut[k] = (1 - k / L_LUT_LAST) ** falloffExp;
+  const falloffLut = new Float32Array(FALLOFF_LAST + 1);
+  for (let k = 0; k <= FALLOFF_LAST; k += 1) {
+    falloffLut[k] = (1 - k / FALLOFF_LAST) ** falloffExp;
   }
 
-  return { lamp, aMax, invRadiusSq, lampZSq, reliefGain, hasTailCutoff, tailInner, tailOuter, tailInnerSq, falloffLut };
+  return { lamp, invRadiusSq, lampZSq, reliefGain, hasTailCutoff, tailInner, tailOuter, tailInnerSq, falloffLut };
 }
 
 function evalLampBand(
@@ -554,8 +458,8 @@ function evalLampBand(
   yEnd: number,
 ): void {
   const { width: aw, height: ah, reliefX, reliefY } = analysis;
-  const { runningLmax, ax0, atx, uxCoords, aspectX, aspectY } = setup;
-  const { lamp, aMax, invRadiusSq, lampZSq, reliefGain, hasTailCutoff, tailInner, tailOuter, tailInnerSq, falloffLut } = params;
+  const { ax0, atx, uxCoords, aspectX, aspectY } = setup;
+  const { lamp, invRadiusSq, lampZSq, reliefGain, hasTailCutoff, tailInner, tailOuter, tailInnerSq, falloffLut } = params;
 
   for (let y = yStart; y < yEnd; y += 1) {
     const uy = (y + 0.5) / th;
@@ -578,10 +482,10 @@ function evalLampBand(
 
       const u = r2 * invRadiusSq;
       const t = u / (1 + u);
-      const tf = t * L_LUT_LAST;
+      const tf = t * FALLOFF_LAST;
       const ti = tf | 0;
       const frac = tf - ti;
-      let f = ti >= L_LUT_LAST
+      let f = ti >= FALLOFF_LAST
         ? 0
         : falloffLut[ti]! + (falloffLut[ti + 1]! - falloffLut[ti]!) * frac;
       if (hasTailCutoff && r2 > tailInnerSq) {
@@ -608,41 +512,23 @@ function evalLampBand(
         if (f > 1) f = 1;
       }
 
-      const idx = dstRow + x;
-      const lMax = runningLmax[idx]!;
-      const lf = lMax <= 0 ? 0 : lMax >= 1 ? L_LUT_LAST : lMax * L_LUT_LAST;
-      const li = lf | 0;
-      const lFrac = lf - li;
-      const lPow = li >= L_LUT_LAST ? 1 : L_POW_LUT[li]! + (L_POW_LUT[li + 1]! - L_POW_LUT[li]!) * lFrac;
-      const blackAnchor = li >= L_LUT_LAST
-        ? 1
-        : BLACK_ANCHOR_LUT[li]! + (BLACK_ANCHOR_LUT[li + 1]! - BLACK_ANCHOR_LUT[li]!) * lFrac;
-      const fAnchored = f * blackAnchor;
-      const aLocal = aMax * fAnchored;
-      const maskVal = clamp((fAnchored * (1 - lPow)) / (1 + aLocal * lPow), 0, 1);
-
-      const nextLmax = lMax * (1 + aMax * maskVal);
-      runningLmax[idx] = nextLmax > 1 ? 1 : nextLmax;
-
-      const dither = BAYER4[bayerRow | (x & 3)]!;
-      const q = Math.round(maskVal * 255 + dither);
-      alpha8[idx] = q < 0 ? 0 : q > 255 ? 255 : q;
+      const q = Math.round(f * 255 + BAYER4[bayerRow | (x & 3)]!);
+      alpha8[dstRow + x] = q < 0 ? 0 : q > 255 ? 255 : q;
     }
   }
 }
 
 /**
- * Evaluates all active lamps sequentially onto a target grid (`preview` for instant drag,
- * or full `document.width x document.height` for Keep/settled preview).
+ * The mask of every light at the size asked for: small while one is moved, the photo's own size to keep.
  */
 export function computeLampMasks(input: ComputeLampMasksInput): { readonly alpha8ByLampId: ReadonlyMap<string, Uint8Array> } {
-  const { analysis, lamps, targetWidth: tw, targetHeight: th, sourceRgba, signal, onProgress } = input;
+  const { analysis, lamps, targetWidth: tw, targetHeight: th, signal, onProgress } = input;
   const checkAbort = () => {
     if (signal?.aborted) throw new LightFieldCancelledError();
   };
   checkAbort();
 
-  const setup = prepareMaskGrid(analysis, tw, th, sourceRgba);
+  const setup = prepareMaskGrid(analysis, tw);
   const result = new Map<string, Uint8Array>();
   const activeLamps = lamps.slice(0, MAX_ADDED_LAMPS);
   const lampCount = Math.max(1, activeLamps.length);
@@ -671,8 +557,7 @@ export function computeLampMasks(input: ComputeLampMasksInput): { readonly alpha
 
 /**
  * Cooperative async variant used by `lightField.worker.ts`: yields between row bands so a new
- * cancel message aborts a 24 MP settled refinement within ~20 ms without terminating the worker
- * or discarding the cached full-resolution photo.
+ * cancel message aborts a 24 MP settled refinement within ~20 ms without terminating the worker.
  */
 export async function computeLampMasksAsync(
   input: ComputeLampMasksInput & Readonly<{
@@ -680,13 +565,13 @@ export async function computeLampMasksAsync(
     yieldSlice: () => Promise<void>;
   }>,
 ): Promise<{ readonly alpha8ByLampId: ReadonlyMap<string, Uint8Array> }> {
-  const { analysis, lamps, targetWidth: tw, targetHeight: th, sourceRgba, signal, onProgress, isCancelled, yieldSlice } = input;
+  const { analysis, lamps, targetWidth: tw, targetHeight: th, signal, onProgress, isCancelled, yieldSlice } = input;
   const checkAbort = () => {
     if (signal?.aborted || isCancelled?.()) throw new LightFieldCancelledError();
   };
   checkAbort();
 
-  const setup = prepareMaskGrid(analysis, tw, th, sourceRgba);
+  const setup = prepareMaskGrid(analysis, tw);
   checkAbort();
 
   const result = new Map<string, Uint8Array>();

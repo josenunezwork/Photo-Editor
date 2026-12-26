@@ -39,12 +39,8 @@ export type LightWorkerResponse =
   | { readonly type: 'cancelled'; readonly jobId: number }
   | { readonly type: 'error'; readonly jobId: number; readonly message: string };
 
-let cachedSource: {
-  readonly width: number;
-  readonly height: number;
-  readonly rgba: Uint8ClampedArray;
-  readonly analysis: LightPhotoAnalysis;
-} | null = null;
+/** The photo itself is let go once it is read: the masks need only this. */
+let cachedAnalysis: LightPhotoAnalysis | null = null;
 
 const cancelledJobs = new Set<number>();
 let activeRenderJobId = 0;
@@ -81,24 +77,22 @@ self.onmessage = (event: MessageEvent<LightWorkerRequest>) => {
     cancelledJobs.clear();
     if (activeRenderJobId > 0) cancelledJobs.add(activeRenderJobId);
     try {
-      const rgba = new Uint8ClampedArray(msg.rgbaBuffer);
-      const analysis = analyzePhotoForLight(rgba, msg.width, msg.height, {
+      const analysis = analyzePhotoForLight(new Uint8ClampedArray(msg.rgbaBuffer), msg.width, msg.height, {
         onProgress: (progress) => {
           self.postMessage({ type: 'progress', jobId: msg.jobId, progress } satisfies LightWorkerResponse);
         },
       });
-      cachedSource = { width: msg.width, height: msg.height, rgba, analysis };
+      cachedAnalysis = analysis;
       // Send copies of analysis buffers so the worker keeps its cached analysis for full-res Keep/settled masks.
       const outAnalysis: LightPhotoAnalysis = {
         ...analysis,
         reliefX: analysis.reliefX.slice(),
         reliefY: analysis.reliefY.slice(),
         lumaForm: analysis.lumaForm.slice(),
-        previewMaxLin: analysis.previewMaxLin.slice(),
       };
       self.postMessage(
         { type: 'analyzed', jobId: msg.jobId, analysis: outAnalysis } satisfies LightWorkerResponse,
-        [outAnalysis.reliefX.buffer, outAnalysis.reliefY.buffer, outAnalysis.lumaForm.buffer, outAnalysis.previewMaxLin.buffer],
+        [outAnalysis.reliefX.buffer, outAnalysis.reliefY.buffer, outAnalysis.lumaForm.buffer],
       );
     } catch (error) {
       if (error instanceof LightFieldCancelledError) return;
@@ -122,8 +116,8 @@ self.onmessage = (event: MessageEvent<LightWorkerRequest>) => {
         self.postMessage({ type: 'cancelled', jobId: msg.jobId } satisfies LightWorkerResponse);
         return;
       }
-      const source = cachedSource;
-      if (!source) {
+      const analysis = cachedAnalysis;
+      if (!analysis) {
         self.postMessage({
           type: 'error',
           jobId: msg.jobId,
@@ -133,11 +127,10 @@ self.onmessage = (event: MessageEvent<LightWorkerRequest>) => {
       }
       try {
         const { alpha8ByLampId } = await computeLampMasksAsync({
-          analysis: source.analysis,
+          analysis,
           lamps: msg.lamps,
           targetWidth: msg.targetWidth,
           targetHeight: msg.targetHeight,
-          sourceRgba: source.rgba,
           isCancelled: () => cancelledJobs.has(msg.jobId),
           yieldSlice: yieldWorkerSlice,
           onProgress: (progress) => {

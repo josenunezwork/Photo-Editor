@@ -9,7 +9,7 @@ import {
 import type { LightWorkerRequest, LightWorkerResponse } from './lightField.worker';
 
 export interface LightFieldSession {
-  /** Analyses the composite pixels off the main thread and keeps the pixels in the worker for full-res masks. */
+  /** Reads the photo off the main thread and keeps what the masks need in the worker. */
   analyze(
     rgba: Uint8Array | Uint8ClampedArray,
     width: number,
@@ -23,7 +23,7 @@ export interface LightFieldSession {
   ): Promise<LightPhotoAnalysis>;
   /**
    * Generates full-resolution lamp masks off the main thread for settled 100% preview and Keep.
-   * Cooperative cancellation aborts without terminating the worker so cached full-res pixels remain reusable.
+   * Cooperative cancellation aborts without terminating the worker, so what it read of the photo stays usable.
    */
   renderFullMasks(
     lamps: readonly AddedLightLamp[],
@@ -35,7 +35,7 @@ export interface LightFieldSession {
       terminateOnAbort?: boolean;
     }>,
   ): Promise<ReadonlyMap<string, Uint8Array>>;
-  /** Terminates the worker and releases any retained pixel buffer immediately. */
+  /** Ends the worker and lets go of what it held. */
   dispose(): void;
 }
 
@@ -45,14 +45,13 @@ function canTransferWholeBuffer(view: Uint8Array | Uint8ClampedArray): boolean {
 }
 
 /**
- * Owns one dedicated Web Worker for an open Add Light sheet. Keeping the full-resolution
- * composite inside the worker lets 24 MP analysis, settled preview refinement, and Keep mask
- * generation run off-thread with zero repeated copies.
+ * Owns one Web Worker for an open Add Light sheet, so reading a 24 MP photo and filling full-size masks
+ * never holds up the page.
  */
 export function createLightFieldSession(): LightFieldSession {
   let worker: Worker | null = null;
   let nextJobId = 1;
-  let fallbackCache: { rgba: Uint8ClampedArray; width: number; height: number; analysis: LightPhotoAnalysis } | null = null;
+  let fallbackAnalysis: LightPhotoAnalysis | null = null;
 
   const terminateWorker = () => {
     if (worker) {
@@ -86,10 +85,8 @@ export function createLightFieldSession(): LightFieldSession {
               return;
             }
             try {
-              const copy = new Uint8ClampedArray(rgba);
-              const analysis = analyzePhotoForLight(copy, width, height, options);
-              fallbackCache = { rgba: copy, width, height, analysis };
-              resolve(analysis);
+              fallbackAnalysis = analyzePhotoForLight(rgba, width, height, options);
+              resolve(fallbackAnalysis);
             } catch (error) {
               reject(error);
             }
@@ -159,8 +156,8 @@ export function createLightFieldSession(): LightFieldSession {
 
       const activeWorker = worker;
       if (!activeWorker) {
-        if (!fallbackCache) return Promise.reject(new Error('Light analysis is not ready.'));
-        const cached = fallbackCache;
+        if (!fallbackAnalysis) return Promise.reject(new Error('Light analysis is not ready.'));
+        const analysis = fallbackAnalysis;
         return new Promise<ReadonlyMap<string, Uint8Array>>((resolve, reject) => {
           const timer = globalThis.setTimeout(() => {
             if (signal?.aborted) {
@@ -169,11 +166,10 @@ export function createLightFieldSession(): LightFieldSession {
             }
             try {
               const { alpha8ByLampId } = computeLampMasks({
-                analysis: cached.analysis,
+                analysis,
                 lamps,
                 targetWidth,
                 targetHeight,
-                sourceRgba: cached.rgba,
                 signal,
                 onProgress: options?.onProgress,
               });
@@ -256,7 +252,7 @@ export function createLightFieldSession(): LightFieldSession {
 
     dispose() {
       terminateWorker();
-      fallbackCache = null;
+      fallbackAnalysis = null;
     },
   };
 }

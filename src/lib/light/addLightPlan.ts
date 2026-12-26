@@ -3,7 +3,6 @@
  * Kept separate from `lightField.ts` so `lightField.worker.ts` never pulls `@/engine/ops/registry`,
  * `@/model/Document`, or `@/model/Layer` into the worker bundle.
  */
-import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import {
   admitPredictedDocumentByteGrowth,
   type AdmissionHistoryStacks,
@@ -19,10 +18,8 @@ import {
   type AddedLightContent,
   type AddedLightLamp,
 } from '@/model/AddedLight';
-import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { replaceLayers, type Document } from '@/model/Document';
 import {
-  OPEN_BLEND_IF_RANGE,
   createAdjustmentLayer,
   createGroupLayer,
   createId,
@@ -30,7 +27,7 @@ import {
   type Layer,
 } from '@/model/Layer';
 
-import { lampExposureStops } from './lightField';
+import { LIT_TONES, lightEffects } from './lightTones';
 
 export interface LightMaskPayload {
   readonly layerId: string;
@@ -55,10 +52,6 @@ export interface AddLightPlan {
   readonly addedLight: AddedLightContent;
 }
 
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
-
 export function createInitialLamp(position: Readonly<{ x: number; y: number }>, id = createId('lamp')): AddedLightLamp {
   return normalizeAddedLamp({
     id,
@@ -81,40 +74,6 @@ export function createAddLightLayerIds(lampCount: number, prefix = 'add-light'):
     groupId: createId(`${prefix}-group`),
     lampLayerIds,
   };
-}
-
-/** Builds the ordered adjustment nodes for one lamp (color/vibrance BEFORE linear exposure so HDR never clamps). */
-function buildLampEffects(lamp: AddedLightLamp): AdjustmentNode[] {
-  const ev = lampExposureStops(lamp.strength);
-  if (ev <= 0.001) return [];
-  const s = clamp(lamp.strength / 100, 0, 1);
-  const effects: AdjustmentNode[] = [];
-
-  // 1. Subtle shadow chroma preservation (runs on [0..1] input before exposure).
-  const vibrance = createNewAdjustmentNode('vibrance');
-  vibrance.params = { ...vibrance.params, vibrance: Math.round(0.14 * s * 1000) / 1000, saturation: 0 };
-  effects.push(vibrance);
-
-  // 2. Luminance-preserving warm/cool lamp tint (runs on [0..1] input before exposure).
-  if (Math.abs(lamp.warmth) >= 1) {
-    const tint = createNewAdjustmentNode('photo-filter');
-    const isWarm = lamp.warmth > 0;
-    const density = Math.round(((isWarm ? 0.50 : 0.46) * (Math.abs(lamp.warmth) / 100)) * 1000) / 1000;
-    tint.params = {
-      ...tint.params,
-      color: isWarm ? '#ffae52' : '#7db8ff',
-      density,
-      preserveLuminosity: true,
-    };
-    effects.push(tint);
-  }
-
-  // 3. Pure multiplicative linear-light exposure gain (unclamped RGBA16F output into adjustmentMix).
-  const exposure = createNewAdjustmentNode('exposure');
-  exposure.params = { ...exposure.params, exposure: Math.round(ev * 1000) / 1000, blackLevel: 0 };
-  effects.push(exposure);
-
-  return effects;
 }
 
 /**
@@ -172,7 +131,7 @@ export function buildAddLightPlan(input: Readonly<{
 
   for (let i = 0; i < normalizedLamps.length; i += 1) {
     const lamp = normalizedLamps[i]!;
-    const effects = buildLampEffects(lamp);
+    const effects = lightEffects(lamp);
     if (effects.length === 0) continue;
     const alpha8 = alpha8ByLampId.get(lamp.id);
     if (!alpha8) continue;
@@ -186,11 +145,7 @@ export function buildAddLightPlan(input: Readonly<{
         height: maskHeight,
         effects,
         parentId: group.id,
-        blendIf: {
-          channel: 'gray',
-          thisLayer: OPEN_BLEND_IF_RANGE,
-          underlying: { blackFull: 0, blackFade: 0, whiteFade: 232, whiteFull: 254 },
-        },
+        blendIf: LIT_TONES,
       }),
       hasMask: true,
       maskEnabled: true,
@@ -202,8 +157,7 @@ export function buildAddLightPlan(input: Readonly<{
 
   let nextLayers: Layer[];
   if (existingGroup) {
-    // Only drop the existing group header and its direct lamp adjustment children.
-    // Any non-adjustment layers (e.g. a raster layer manually dragged into the group) stay intact.
+    // Only the group header and the lights' own layers are replaced. What a person put into the group stays.
     const dropIds = new Set<string>([existingGroup.id]);
     for (const candidate of document.layers) {
       if (isReplacedAddedLightChild(candidate, existingGroup.id)) {
@@ -221,7 +175,9 @@ export function buildAddLightPlan(input: Readonly<{
     nextLayers = [...document.layers, group, ...children];
   }
 
-  const after = replaceLayers(document, nextLayers, group.id);
+  // What was chosen stays chosen, so the next brush or look works on the photo and not on the light.
+  const chosen = nextLayers.some((layer) => layer.id === document.activeLayerId) ? document.activeLayerId : group.id;
+  const after = replaceLayers(document, nextLayers, chosen);
   return {
     after,
     groupId: group.id,

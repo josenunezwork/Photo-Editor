@@ -1,287 +1,142 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  buildAddLightPlan,
-  createInitialLamp,
-} from '@/lib/light/addLightPlan';
-import {
-  analyzePhotoForLight,
-  computeLampMasks,
-  computeLampMasksAsync,
-  lampExposureStops,
-  LightFieldCancelledError,
-} from '@/lib/light/lightField';
-import {
-  addedLightEditLocks,
-  addedLightEditRefusalReason,
-  findAddedLightGroup,
-} from '@/lib/shell/addLightState';
-import { assembleGimpshopProject, createGimpshopArchive, readGimpshopManifest } from '@/lib/project/gimpshop';
+import { blendIfRangeReference } from '@/engine/blendReference';
+import { evaluateNormalizedCurve, normalizedPoints } from '@/engine/ops/curveMath';
+import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
+import { planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { buildAddLightPlan, createInitialLamp } from '@/lib/light/addLightPlan';
+import { analyzePhotoForLight, computeLampMasks, computeLampMasksAsync, LightFieldCancelledError } from '@/lib/light/lightField';
+import { LIT_TONES, lightEffects } from '@/lib/light/lightTones';
 import { limitedUnzipSync } from '@/lib/platform/archiveLimits';
+import { assembleGimpshopProject, createGimpshopArchive, readGimpshopManifest } from '@/lib/project/gimpshop';
 import { MANIFEST_PATH } from '@/lib/project/projectArchiveLayout';
-import { createAddedLightContent, parseAddedLight, type AddedLightLamp } from '@/model/AddedLight';
-import { createBlankDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { addedLightEditRefusalReason, findAddedLightGroup, lightToEdit } from '@/lib/shell/addLightState';
+import { parseAddedLight, type AddedLightLamp } from '@/model/AddedLight';
+import type { CurveMap } from '@/model/AdjustmentNode';
+import { createBlankDocument, type Document } from '@/model/Document';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 
-function srgbToLin(byte: number): number {
-  const s = byte / 255;
-  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+const W = 32, H = 24;
+const lamp = (more: Partial<AddedLightLamp> = {}): AddedLightLamp => ({ id: 'light', x: 0.25, y: 0.5, strength: 50, size: 45, warmth: 10, softness: 60, ...more });
+
+function lit(document: Document, lamps: readonly AddedLightLamp[], existingGroupId?: string) {
+  const alpha8ByLampId = new Map(lamps.map(({ id }) => [id, new Uint8Array(W * H).fill(120)]));
+  return buildAddLightPlan({ document, lamps, alpha8ByLampId, maskWidth: W, maskHeight: H, existingGroupId });
 }
 
-describe('Add Light photographic physics & persistence', () => {
-  it('keeps blacks anchored, prevents highlight blowout even with 3 overlapping lamps, and preserves color ratios', () => {
-    const w = 128;
-    const h = 64;
-    const rgba = new Uint8ClampedArray(w * h * 4);
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < w; x += 1) {
-        const off = (y * w + x) * 4;
-        // Row 0..31: neutral tone ramp 0..255; Row 32..63: saturated crimson ramp.
-        const v = Math.round((x / (w - 1)) * 255);
-        if (y < 32) {
-          rgba[off] = v;
-          rgba[off + 1] = v;
-          rgba[off + 2] = v;
-        } else {
-          rgba[off] = v;
-          rgba[off + 1] = Math.round(v * 0.12);
-          rgba[off + 2] = Math.round(v * 0.12);
-        }
-        rgba[off + 3] = 255;
-      }
-    }
+const change = (document: Document, id: string, patch: Partial<Layer>): Document => (
+  { ...document, layers: document.layers.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer)) }
+);
 
-    const analysis = analyzePhotoForLight(rgba, w, h);
-    const lamps: AddedLightLamp[] = [
-      { id: 'l1', x: 0.5, y: 0.5, strength: 100, size: 70, warmth: 0, softness: 65 },
-      { id: 'l2', x: 0.5, y: 0.5, strength: 100, size: 70, warmth: 0, softness: 65 },
-      { id: 'l3', x: 0.5, y: 0.5, strength: 100, size: 70, warmth: 0, softness: 65 },
-    ];
-    const { alpha8ByLampId } = computeLampMasks({
-      analysis,
-      lamps,
-      targetWidth: w,
-      targetHeight: h,
-      sourceRgba: rgba,
+/** A gray photo tone, 0 to 1, right under several lights: what the light's layers make of it, one after the other. */
+function toneUnder(lamps: readonly AddedLightLamp[], tone: number): number[] {
+  return lamps.reduce((below, light) => {
+    const curves = lightEffects(light)[1]!.params.curves as CurveMap;
+    const { blackFull, blackFade, whiteFade, whiteFull } = LIT_TONES.underlying;
+    const gray = 0.2126 * below[0]! + 0.7152 * below[1]! + 0.0722 * below[2]!;
+    const share = blendIfRangeReference([blackFull / 255, blackFade / 255, whiteFade / 255, whiteFull / 255], gray);
+    return (['red', 'green', 'blue'] as const).map((channel, index) => {
+      const over = evaluateNormalizedCurve(normalizedPoints(curves[channel]), below[index]!);
+      return linearToSrgb(srgbToLinear(below[index]!) * (1 - share) + srgbToLinear(over) * share);
     });
+  }, [tone, tone, tone]);
+}
 
-    // Simulate exact linear-light sequential compositing across all 3 lamps on the neutral ramp (y = 16).
-    const outNeutral: number[] = [];
-    for (let x = 0; x < w; x += 1) {
-      let lin = srgbToLin(rgba[(16 * w + x) * 4]!);
-      for (const lamp of lamps) {
-        const mask = alpha8ByLampId.get(lamp.id)![16 * w + x]! / 255;
-        const gain = 2 ** lampExposureStops(lamp.strength);
-        lin = lin * (1 - mask) + lin * gain * mask;
-      }
-      outNeutral.push(lin);
-    }
+function photo(width: number, height: number, tone: (x: number, y: number) => number): Uint8ClampedArray {
+  const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+  for (let i = 0; i < width * height; i += 1) rgba.fill(tone(i % width, Math.floor(i / width)) * 255, i * 4, i * 4 + 3);
+  return rgba;
+}
 
-    // Pure black stays pure black (zero gray veil).
-    expect(outNeutral[0]).toBe(0);
-    // Dark shadow lifts significantly.
-    expect(outNeutral[32]!).toBeGreaterThan(srgbToLin(rgba[(16 * w + 32) * 4]!) * 2.0);
-    // Bright highlights never clip above 1.0 and stay monotonically non-decreasing (allowing 1 LSB dither tolerance).
-    expect(outNeutral[w - 2]!).toBeLessThanOrEqual(1.0);
-    expect(outNeutral[w - 1]!).toBeLessThanOrEqual(1.005);
-    for (let x = 2; x < w; x += 1) {
-      expect(outNeutral[x]!).toBeGreaterThanOrEqual(outNeutral[x - 2]! - 0.015);
+describe('Add Light', () => {
+  it('keeps black black, burns nothing out where three lights meet, and keeps darker things darker', () => {
+    for (const warmth of [-100, 0, 100]) {
+      const lamps = [1, 2, 3].map((n) => lamp({ id: `light-${n}`, strength: 100, warmth }));
+      const tones = Array.from({ length: 256 }, (_, tone) => toneUnder(lamps, tone / 255));
+      expect(tones[0]).toEqual([0, 0, 0]);
+      expect(tones[60]![1]).toBeGreaterThan(90 / 255);
+      expect(Math.max(...tones[250]!)).toBeLessThan(1);
+      const gray = tones.map(([r, g, b]) => 0.2126 * r! + 0.7152 * g! + 0.0722 * b!);
+      gray.slice(1).forEach((tone, index) => { expect(tone).toBeGreaterThan(gray[index]! - 0.002); });
     }
-
-    // Saturated crimson pixel at x=96, y=48 keeps exact linear R/G ratio and never clips R above 1.0.
-    const idx = 48 * w + 96;
-    let r = srgbToLin(rgba[idx * 4]!);
-    let g = srgbToLin(rgba[idx * 4 + 1]!);
-    const ratioBefore = r / Math.max(g, 1e-6);
-    for (const lamp of lamps) {
-      const mask = alpha8ByLampId.get(lamp.id)![idx]! / 255;
-      const gain = 2 ** lampExposureStops(lamp.strength);
-      r = r * (1 - mask) + r * gain * mask;
-      g = g * (1 - mask) + g * gain * mask;
-    }
-    expect(r).toBeLessThanOrEqual(1.005);
-    expect(r / Math.max(g, 1e-6)).toBeCloseTo(ratioBefore, 3);
+    expect(lightEffects(lamp({ strength: 0 }))).toEqual([]);
   });
 
-  it('gives lamp-facing shaded surfaces more light than turned-away surfaces, and leaves flat areas neutral', async () => {
-    const w = 160;
-    const h = 160;
-    const sphere = new Uint8ClampedArray(w * h * 4);
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < w; x += 1) {
-        const dx = (x - 80) / 48;
-        const dy = (y - 80) / 48;
-        const r2 = dx * dx + dy * dy;
-        const lum = r2 < 1 ? 0.25 + 0.50 * Math.sqrt(1 - r2) : 0.25;
-        const v = Math.round(lum * 255);
-        const off = (y * w + x) * 4;
-        sphere[off] = v;
-        sphere[off + 1] = v;
-        sphere[off + 2] = v;
-        sphere[off + 3] = 255;
-      }
-    }
+  it('gives the sides that face a light more of it, and a flat wall the same whatever its tone', async () => {
+    const size = 160;
+    const ball = photo(size, size, (x, y) => 0.25 + 0.5 * Math.sqrt(Math.max(0, 1 - ((x - 80) / 48) ** 2 - ((y - 80) / 48) ** 2)));
+    const maskOf = (rgba: Uint8ClampedArray) => computeLampMasks({
+      analysis: analyzePhotoForLight(rgba, size, size), lamps: [lamp({ x: 0.5 })], targetWidth: size, targetHeight: size,
+    }).alpha8ByLampId.get('light')!;
+    const wall = maskOf(photo(size, size, () => 0.2));
+    expect(maskOf(photo(size, size, () => 0.9))).toEqual(wall);
+    // The light is in the middle of the ball, so its sides turn away from the light and get less than the wall does.
+    const side = 80 * size + 108;
+    expect(maskOf(ball)[side]!).toBeLessThan(wall[side]! - 4);
 
-    const analysis = analyzePhotoForLight(sphere, w, h);
-    const rightSlopeX = Math.floor(analysis.width * 0.65);
-    const leftSlopeX = Math.floor(analysis.width * 0.35);
-    const midY = Math.floor(analysis.height * 0.5);
-    expect(analysis.reliefX[midY * analysis.width + rightSlopeX]!).toBeGreaterThan(0.15);
-    expect(analysis.reliefX[midY * analysis.width + leftSlopeX]!).toBeLessThan(-0.15);
-
-    // Cooperative async path produces byte-identical masks and respects cooperative cancellation.
-    const lamp = createInitialLamp({ x: 0.72, y: 0.45 }, 'lamp-async');
-    const syncMasks = computeLampMasks({ analysis, lamps: [lamp], targetWidth: w, targetHeight: h, sourceRgba: sphere });
-    const asyncMasks = await computeLampMasksAsync({
-      analysis,
-      lamps: [lamp],
-      targetWidth: w,
-      targetHeight: h,
-      sourceRgba: sphere,
-      yieldSlice: () => Promise.resolve(),
-    });
-    expect(asyncMasks.alpha8ByLampId.get(lamp.id)).toEqual(syncMasks.alpha8ByLampId.get(lamp.id));
-    await expect(computeLampMasksAsync({
-      analysis,
-      lamps: [lamp],
-      targetWidth: w,
-      targetHeight: h,
-      sourceRgba: sphere,
-      isCancelled: () => true,
-      yieldSlice: () => Promise.resolve(),
-    })).rejects.toBeInstanceOf(LightFieldCancelledError);
-
-    // On a flat uniform wall, relief must stay zero (unsure -> leave it out).
-    const flat = new Uint8ClampedArray(w * h * 4);
-    for (let i = 0; i < flat.length; i += 4) {
-      flat[i] = 128;
-      flat[i + 1] = 128;
-      flat[i + 2] = 128;
-      flat[i + 3] = 255;
-    }
-    const flatAnalysis = analyzePhotoForLight(flat, w, h);
-    let maxAbsRelief = 0;
-    for (let i = 0; i < flatAnalysis.reliefX.length; i += 1) {
-      maxAbsRelief = Math.max(maxAbsRelief, Math.abs(flatAnalysis.reliefX[i]!), Math.abs(flatAnalysis.reliefY[i]!));
-    }
-    expect(maxAbsRelief).toBeLessThan(1e-4);
+    const input = { analysis: analyzePhotoForLight(ball, size, size), lamps: [lamp()], targetWidth: size, targetHeight: size, yieldSlice: () => Promise.resolve() };
+    expect((await computeLampMasksAsync(input)).alpha8ByLampId).toEqual(computeLampMasks(input).alpha8ByLampId);
+    await expect(computeLampMasksAsync({ ...input, isCancelled: () => true })).rejects.toBeInstanceOf(LightFieldCancelledError);
   });
 
-  it('persists editable lamps in .gimpshop archives without breaking older files, enforces locks, restores hidden group visibility, and preserves non-lamp children', async () => {
-    const doc = createBlankDocument(32, 24, 'Lamp Test');
-    const topLayer = createRasterLayer({ id: 'top-photo', name: 'Top', width: 32, height: 24 });
-    const baseDoc = { ...doc, layers: [...doc.layers, topLayer], activeLayerId: doc.layers[0]!.id };
-
-    const lamp1 = createInitialLamp({ x: 0.3, y: 0.4 }, 'lamp-1');
-    const lamp2: AddedLightLamp = { id: 'lamp-2', x: 0.72, y: 0.61, strength: 60, size: 48, warmth: -25, softness: 80 };
-    const masks = new Map<string, Uint8Array>([
-      [lamp1.id, new Uint8Array(32 * 24).fill(120)],
-      [lamp2.id, new Uint8Array(32 * 24).fill(90)],
-    ]);
-
-    const firstPlan = buildAddLightPlan({
-      document: baseDoc,
-      lamps: [lamp1, lamp2],
-      alpha8ByLampId: masks,
-      maskWidth: 32,
-      maskHeight: 24,
-    });
-
-    const foundFromGroup = findAddedLightGroup(firstPlan.after, firstPlan.groupId);
-    const foundFromChild = findAddedLightGroup(firstPlan.after, firstPlan.masks[0]!.layerId);
-    expect(foundFromGroup?.id).toBe(firstPlan.groupId);
-    expect(foundFromChild?.id).toBe(firstPlan.groupId);
-    expect(foundFromGroup?.addedLight?.lamps).toHaveLength(2);
-
-    // Round-trip through .gimpshop archive.
-    const blankRgba = new Uint8Array(32 * 24 * 4).fill(255);
+  it('opens a saved project with its lights, and an older one without any', async () => {
+    const plain = createGroupLayer({ id: 'plain', name: 'Plain', width: W, height: H });
+    const { after, groupId } = lit({ ...createBlankDocument(W, H, 'Lights'), layers: [plain] }, [lamp(), lamp({ id: 'second', x: 0.7, warmth: -25 })]);
+    const pixels = { width: W, height: H, data: new Uint8Array(W * H * 4).fill(255) };
     const archive = await createGimpshopArchive({
-      document: firstPlan.after,
-      viewport: { zoom: 1, panX: 0, panY: 0 },
-      readLayerPixels: () => ({ width: 32, height: 24, data: blankRgba }),
-      readMaskPixels: () => ({ width: 32, height: 24, data: blankRgba }),
+      document: after, viewport: { zoom: 1, panX: 0, panY: 0 }, readLayerPixels: () => pixels, readMaskPixels: () => pixels,
       encodePixels: async () => new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
     });
-    const unzipped = limitedUnzipSync(archive, 'test');
-    const manifest = readGimpshopManifest(unzipped[MANIFEST_PATH]);
-    const parsed = await assembleGimpshopProject(manifest, unzipped);
-    const reopenedGroup = parsed.document.layers.find((layer) => layer.id === firstPlan.groupId);
-    expect(reopenedGroup?.addedLight).toEqual(createAddedLightContent([lamp1, lamp2]));
+    const files = limitedUnzipSync(archive, 'test');
+    const { document } = await assembleGimpshopProject(readGimpshopManifest(files[MANIFEST_PATH]), files);
+    const saved = (id: string) => document.layers.find((layer) => layer.id === id)?.addedLight;
+    expect(saved(groupId)).toEqual(after.layers.find((layer) => layer.id === groupId)?.addedLight);
+    expect(saved(groupId)?.lamps).toHaveLength(2);
+    expect(saved('plain')).toBeUndefined();
+    expect(parseAddedLight({ version: 99, lamps: [lamp()] })).toBeUndefined();
+  });
 
-    // Older files without `addedLight` parse with `addedLight === undefined`.
-    const plainGroup = createGroupLayer({ id: 'old-group', name: 'Old Group', width: 32, height: 24 });
-    const legacyDoc = { ...doc, layers: [...doc.layers, plainGroup] };
-    const legacyArchive = await createGimpshopArchive({
-      document: legacyDoc,
-      viewport: { zoom: 1, panX: 0, panY: 0 },
-      readLayerPixels: () => ({ width: 32, height: 24, data: blankRgba }),
-      readMaskPixels: () => ({ width: 32, height: 24, data: blankRgba }),
-      encodePixels: async () => new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
-    });
-    const legacyUnzipped = limitedUnzipSync(legacyArchive, 'legacy');
-    const legacyParsed = await assembleGimpshopProject(readGimpshopManifest(legacyUnzipped[MANIFEST_PATH]), legacyUnzipped);
-    expect(legacyParsed.document.layers.find((l) => l.id === 'old-group')?.addedLight).toBeUndefined();
-    expect(parseAddedLight({ version: 99, lamps: [] })).toBeUndefined();
+  it("changes only the lights when it is opened again, and leaves a person's own layers in the group", () => {
+    const first = lit(createBlankDocument(W, H, 'Lights'), [lamp(), lamp({ id: 'second' })]);
+    const box = { width: W, height: H, parentId: first.groupId };
+    const curves = createAdjustmentLayer({ ...box, id: 'my-curves', name: 'Curves', effects: lightEffects(lamp()).slice(1) });
+    const notes = createRasterLayer({ ...box, id: 'my-notes', name: 'Notes' });
+    const opened = change({ ...first.after, layers: [...first.after.layers, curves, notes] }, first.groupId, { visible: false });
+    const again = lit(opened, [lamp({ x: 0.6 })], first.groupId);
+    expect(again.groupId).toBe(first.groupId);
+    expect(again.after.activeLayerId).toBe(opened.activeLayerId);
+    const inside = again.after.layers.filter(({ parentId }) => parentId === first.groupId).map(({ id }) => id);
+    expect(inside).toEqual([again.masks[0]!.layerId, 'my-curves', 'my-notes']);
+    expect(again.after.layers.find(({ id }) => id === first.groupId)).toMatchObject({ visible: true, addedLight: { lamps: [lamp({ x: 0.6 })] } });
+  });
 
-    // Locks on the group itself, a locked parent group, or a locked lamp child refuse Edit Light.
-    const lockedGroupDoc = {
-      ...firstPlan.after,
-      layers: firstPlan.after.layers.map((l) => (l.id === firstPlan.groupId ? { ...l, locked: true } : l)),
+  it('opens the light right over the photo again, unless it cannot be changed', () => {
+    const { after, groupId, masks } = lit(createBlankDocument(W, H, 'Lights'), [lamp()]);
+    const group = after.layers.find(({ id }) => id === groupId)!;
+    expect(findAddedLightGroup(after, masks[0]!.layerId)).toBe(group);
+    expect(lightToEdit(after)).toBe(group);
+    const pasted = createRasterLayer({ id: 'pasted', name: 'Pasted', width: W, height: H });
+    expect(lightToEdit({ ...after, layers: [...after.layers, pasted] })).toBeNull();
+
+    const lockedChild = change(after, masks[0]!.layerId, { locked: true });
+    expect(addedLightEditRefusalReason(lockedChild, group)).toContain('locked');
+    expect(lightToEdit(lockedChild)).toBeNull();
+    const outer = createGroupLayer({ id: 'outer', name: 'Outer', width: W, height: H, visible: false });
+    const inside = change({ ...after, layers: [outer, ...after.layers] }, groupId, { parentId: 'outer' });
+    expect(addedLightEditRefusalReason(inside, inside.layers.find(({ id }) => id === groupId)!)).toContain('Outer');
+  });
+
+  it('keeps every light over the same thing, and as wide, through a crop and a turn', () => {
+    const { after, groupId } = lit(createBlankDocument(400, 200, 'Lights'), [createInitialLamp({ x: 0.5, y: 0.5 }, 'light')]);
+    const lightAfter = (operation: Parameters<typeof planDocumentGeometry>[1]) => {
+      const plan = planDocumentGeometry(after, operation);
+      if (plan.kind !== 'planned') throw new Error('Expected a plan.');
+      return plan.after.layers.find(({ id }) => id === groupId)!.addedLight!.lamps[0]!;
     };
-    const lockedGroup = lockedGroupDoc.layers.find((l) => l.id === firstPlan.groupId)!;
-    expect(addedLightEditLocks(lockedGroupDoc, lockedGroup).map((l) => l.id)).toEqual([firstPlan.groupId]);
-    expect(addedLightEditRefusalReason(lockedGroupDoc, lockedGroup)).toContain('locked');
-
-    const lockedChildId = firstPlan.masks[0]!.layerId;
-    const lockedChildDoc = {
-      ...firstPlan.after,
-      layers: firstPlan.after.layers.map((l) => (l.id === lockedChildId ? { ...l, locked: true } : l)),
-    };
-    expect(addedLightEditLocks(lockedChildDoc, foundFromGroup!).map((l) => l.id)).toEqual([lockedChildId]);
-    expect(addedLightEditRefusalReason(lockedChildDoc, foundFromGroup!)).toContain('locked');
-
-    // Hidden ancestor group refuses Edit Light, while hiding the Add Light group itself stays editable and turns visible on re-edit.
-    const hiddenParent = createGroupLayer({ id: 'outer-hidden', name: 'Outer', width: 32, height: 24, visible: false });
-    const nestedHiddenDoc = {
-      ...firstPlan.after,
-      layers: [
-        hiddenParent,
-        ...firstPlan.after.layers.map((l) => (l.id === firstPlan.groupId ? { ...l, parentId: hiddenParent.id } : l)),
-      ],
-    };
-    expect(addedLightEditRefusalReason(nestedHiddenDoc, nestedHiddenDoc.layers.find((l) => l.id === firstPlan.groupId)!)).toContain('Outer');
-
-    const customRasterChild = createRasterLayer({
-      id: 'user-raster-inside',
-      name: 'Notes',
-      width: 32,
-      height: 24,
-      parentId: firstPlan.groupId,
-    });
-    const hiddenSelfDoc = {
-      ...firstPlan.after,
-      layers: [
-        ...firstPlan.after.layers.map((l) => (l.id === firstPlan.groupId ? { ...l, visible: false } : l)),
-        customRasterChild,
-      ],
-    };
-    expect(addedLightEditRefusalReason(hiddenSelfDoc, hiddenSelfDoc.layers.find((l) => l.id === firstPlan.groupId)!)).toBeUndefined();
-
-    // Re-editing restores visibility on the hidden group, updates lamps, and keeps the user's raster child intact.
-    const movedLamp: AddedLightLamp = { ...lamp1, x: 0.62, y: 0.35, strength: 55, warmth: 30 };
-    const editPlan = buildAddLightPlan({
-      document: hiddenSelfDoc,
-      lamps: [movedLamp],
-      alpha8ByLampId: new Map([[movedLamp.id, new Uint8Array(32 * 24).fill(100)]]),
-      maskWidth: 32,
-      maskHeight: 24,
-      existingGroupId: firstPlan.groupId,
-    });
-    expect(editPlan.groupId).toBe(firstPlan.groupId);
-    const editedGroup = editPlan.after.layers.find((layer) => layer.id === firstPlan.groupId);
-    expect(editedGroup?.visible).toBe(true);
-    expect(editedGroup?.addedLight?.lamps).toEqual([movedLamp]);
-    expect(editPlan.after.layers.filter((l) => l.parentId === firstPlan.groupId && l.type === 'adjustment')).toHaveLength(1);
-    expect(editPlan.after.layers.some((l) => l.id === customRasterChild.id && l.parentId === firstPlan.groupId)).toBe(true);
+    expect(lightAfter({ kind: 'rotate-90-cw' })).toMatchObject({ x: 0.5, y: 0.5, size: 45 });
+    const cut = lightAfter({ kind: 'crop', x: 100, y: 50, width: 200, height: 100 });
+    expect(cut).toMatchObject({ x: 0.5, y: 0.5 });
+    expect(cut.size).toBeGreaterThan(80);
+    expect(lightAfter({ kind: 'crop', x: 150, y: 0, width: 250, height: 200 }).x).toBeCloseTo(0.2, 3);
   });
 });

@@ -1,87 +1,50 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { ADDED_LIGHT_BOUNDS, type AddedLightLamp } from '@/model/AddedLight';
-import { useEditorStore } from '@/state/editorStore';
-import { isOverCanvas, isPhotoSheetBackdrop } from '@/ui/dialogs/photoSheet';
+import { Sun } from 'lucide-react';
 
-import { ADD_LIGHT_COPY as COPY } from './addLightCopy';
+import { lampReach, type AddedLightLamp } from '@/model/AddedLight';
+import { useEditorStore } from '@/state/editorStore';
+import { HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
+import { isOverCanvas, isPhotoSheetBackdrop } from '@/ui/dialogs/photoSheet';
 
 interface LightCanvasOverlayProps {
   readonly lamps: readonly AddedLightLamp[];
   readonly activeLampId: string;
+  /** The light that the arrow keys move at the moment. */
+  readonly keyedLampId: string | null;
   readonly documentWidth: number;
   readonly documentHeight: number;
-  readonly disabled?: boolean;
-  readonly onSelectLamp: (id: string) => void;
+  readonly disabled: boolean;
+  readonly onPressLamp: (id: string) => void;
   readonly onMoveLamp: (id: string, x: number, y: number) => void;
 }
 
-interface WorkspaceRect {
-  readonly left: number;
-  readonly top: number;
-  readonly width: number;
-  readonly height: number;
-}
+interface Point { readonly x: number; readonly y: number }
 
-const LAMP_HIT_RADIUS_PX = 20;
+/** A press this near a pin holds that pin, and one this near the photo still moves the light. */
+const PRESS_REACH_PX = 20;
+/** The ring goes round the bright part: at this share of its reach a soft light has a third less strength than under the pin. */
+const BRIGHT_SHARE = 0.65;
 
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
-
-function readWorkspaceRect(): WorkspaceRect | null {
-  const el = globalThis.document.getElementById('canvas-workspace');
-  if (!el) return null;
-  const r = el.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
-}
+const workspaceBox = (): DOMRect | undefined => globalThis.document.getElementById('canvas-workspace')?.getBoundingClientRect();
 
 /**
- * Interactive draggable lamp pins over the live photo.
- *
- * Keeps visual chrome quiet: monochrome white/dark rings with the single coral token on the active
- * lamp, no blue, no yellow, and no glow. The soft size-guide ring shows only while a lamp is
- * hovered or dragged so the photo stays unobstructed.
+ * The lights as pins on the photo. A pin is one of the app's handles: white with a fine dark edge, and dark with a white
+ * edge while it is held or is the chosen one of several. How far a light reaches shows under the pointer and while the
+ * arrow keys move it. For the keyboard and for screen readers `LightKeys` stands in the window.
  */
-export function LightCanvasOverlay({
-  lamps,
-  activeLampId,
-  documentWidth,
-  documentHeight,
-  disabled = false,
-  onSelectLamp,
-  onMoveLamp,
-}: LightCanvasOverlayProps) {
-  const viewport = useEditorStore((state) => state.viewport);
-  const [rect, setRect] = useState<WorkspaceRect | null>(readWorkspaceRect);
+export function LightCanvasOverlay(props: LightCanvasOverlayProps) {
+  const { activeLampId, disabled, documentHeight, documentWidth, keyedLampId, lamps } = props;
+  const { panX, panY, zoom } = useEditorStore((state) => state.viewport);
+  const [box, setBox] = useState(workspaceBox);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [heldId, setHeldId] = useState<string | null>(null);
+  const live = useRef(props);
+  useLayoutEffect(() => { live.current = props; });
 
-  const latestRef = useRef({
-    lamps,
-    activeLampId,
-    documentWidth,
-    documentHeight,
-    disabled,
-    viewport,
-    onSelectLamp,
-    onMoveLamp,
-  });
-  latestRef.current = {
-    lamps,
-    activeLampId,
-    documentWidth,
-    documentHeight,
-    disabled,
-    viewport,
-    onSelectLamp,
-    onMoveLamp,
-  };
-
-  // Track the canvas workspace box so lamp pins stay locked to the photo across resizes.
   useEffect(() => {
-    const update = () => setRect(readWorkspaceRect());
+    const update = () => setBox(workspaceBox());
     update();
     const workspace = globalThis.document.getElementById('canvas-workspace');
     const observer = workspace && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
@@ -93,266 +56,150 @@ export function LightCanvasOverlay({
     };
   }, []);
 
-  // Capture-phase canvas pointer handling: lets people drag any lamp handle or click-drag directly
-  // on the photo without Radix Dialog interpreting the pointerdown as an outside dismissal.
   useEffect(() => {
-    let activeDrag: {
-      pointerId: number;
-      lampId: string;
-      grabDx: number;
-      grabDy: number;
-    } | null = null;
+    let drag: { readonly from: AddedLightLamp; readonly grab: Point; readonly pointerId: number } | null = null;
 
-    const toLocal = (clientX: number, clientY: number) => {
-      const box = readWorkspaceRect();
-      if (!box) return null;
-      return { x: clientX - box.left, y: clientY - box.top, box };
+    const onPin = (event: MouseEvent) => event.target instanceof Element && event.target.closest('[data-add-light-lamp]') !== null;
+    const onCanvas = (event: MouseEvent) => isPhotoSheetBackdrop(event.target) && isOverCanvas(event.clientX, event.clientY);
+    const inWorkspace = (event: MouseEvent): Point => {
+      const { left, top } = workspaceBox()!;
+      return { x: event.clientX - left, y: event.clientY - top };
     };
-
-    const lampScreenPos = (lamp: AddedLightLamp) => {
-      const { documentWidth: dw, documentHeight: dh, viewport: vp } = latestRef.current;
-      return {
-        x: lamp.x * dw * vp.zoom + vp.panX,
-        y: lamp.y * dh * vp.zoom + vp.panY,
-      };
+    const onScreen = (lamp: AddedLightLamp): Point => {
+      const { viewport } = useEditorStore.getState();
+      return { x: lamp.x * live.current.documentWidth * viewport.zoom + viewport.panX, y: lamp.y * live.current.documentHeight * viewport.zoom + viewport.panY };
     };
-
-    const moveToLocal = (lampId: string, localX: number, localY: number) => {
-      const { documentWidth: dw, documentHeight: dh, viewport: vp, onMoveLamp: move } = latestRef.current;
-      if (dw <= 0 || dh <= 0 || vp.zoom <= 0) return;
-      const docX = (localX - vp.panX) / vp.zoom;
-      const docY = (localY - vp.panY) / vp.zoom;
-      const nx = clamp(docX / dw, ADDED_LIGHT_BOUNDS.x.min, ADDED_LIGHT_BOUNDS.x.max);
-      const ny = clamp(docY / dh, ADDED_LIGHT_BOUNDS.y.min, ADDED_LIGHT_BOUNDS.y.max);
-      move(lampId, Math.round(nx * 10000) / 10000, Math.round(ny * 10000) / 10000);
+    const moveTo = (id: string, at: Point) => {
+      const { viewport } = useEditorStore.getState();
+      live.current.onMoveLamp(
+        id,
+        (at.x - viewport.panX) / viewport.zoom / live.current.documentWidth,
+        (at.y - viewport.panY) / viewport.zoom / live.current.documentHeight,
+      );
     };
+    const nearPhoto = (at: Point) => {
+      const { viewport } = useEditorStore.getState();
+      return at.x >= viewport.panX - PRESS_REACH_PX && at.x <= viewport.panX + live.current.documentWidth * viewport.zoom + PRESS_REACH_PX
+        && at.y >= viewport.panY - PRESS_REACH_PX && at.y <= viewport.panY + live.current.documentHeight * viewport.zoom + PRESS_REACH_PX;
+    };
+    const letGo = () => { drag = null; setHeldId(null); };
 
-    const isInsideDialog = (target: EventTarget | null): boolean =>
-      target instanceof Element && Boolean(target.closest('[role="dialog"]'));
-
-    const onPointerDown = (event: PointerEvent) => {
-      if (latestRef.current.disabled || event.button !== 0 || isInsideDialog(event.target)) return;
-
-      const handleEl = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-add-light-lamp]') : null;
-      const onBackdropCanvas = isPhotoSheetBackdrop(event.target) && isOverCanvas(event.clientX, event.clientY);
-      if (!handleEl && !onBackdropCanvas) return;
-
-      const loc = toLocal(event.clientX, event.clientY);
-      if (!loc) return;
-
-      const { lamps: curLamps, activeLampId: curActive, documentWidth: dw, documentHeight: dh, viewport: vp, onSelectLamp: select } = latestRef.current;
-
-      // 1. Direct hit on a lamp handle button (or within hit radius on the canvas).
-      let hitLamp: AddedLightLamp | null = null;
-      if (handleEl) {
-        const id = handleEl.dataset.addLightLamp;
-        hitLamp = curLamps.find((item) => item.id === id) ?? null;
-      }
-      if (!hitLamp) {
-        let bestDist = LAMP_HIT_RADIUS_PX;
-        for (const item of curLamps) {
-          const pos = lampScreenPos(item);
-          const d = Math.hypot(loc.x - pos.x, loc.y - pos.y);
-          if (d <= bestDist) {
-            bestDist = d;
-            hitLamp = item;
-          }
-        }
-      }
-
-      if (hitLamp) {
-        event.preventDefault();
-        event.stopPropagation();
-        const pos = lampScreenPos(hitLamp);
-        select(hitLamp.id);
-        activeDrag = {
-          pointerId: event.pointerId,
-          lampId: hitLamp.id,
-          grabDx: pos.x - loc.x,
-          grabDy: pos.y - loc.y,
-        };
-        setDraggingId(hitLamp.id);
-        return;
-      }
-
-      // 2. Click directly on the photo itself: move the active lamp there and start dragging it.
-      const docX = (loc.x - vp.panX) / vp.zoom;
-      const docY = (loc.y - vp.panY) / vp.zoom;
-      const overPhoto = docX >= -24 / vp.zoom && docY >= -24 / vp.zoom
-        && docX <= dw + 24 / vp.zoom && docY <= dh + 24 / vp.zoom;
-      if (!overPhoto) return;
-
+    // A press on a pin holds it. A press elsewhere on the photo brings the chosen light there.
+    const press = (event: PointerEvent) => {
+      if (!onPin(event) && !onCanvas(event)) return;
       event.preventDefault();
       event.stopPropagation();
-      const targetLamp = curLamps.find((item) => item.id === curActive) ?? curLamps[0];
-      if (!targetLamp) return;
-      select(targetLamp.id);
-      activeDrag = {
-        pointerId: event.pointerId,
-        lampId: targetLamp.id,
-        grabDx: 0,
-        grabDy: 0,
-      };
-      setDraggingId(targetLamp.id);
-      moveToLocal(targetLamp.id, loc.x, loc.y);
+      if (live.current.disabled || drag || event.button !== 0 || !event.isPrimary) return;
+      const at = inWorkspace(event);
+      const [near] = live.current.lamps
+        .map((lamp) => ({ away: Math.hypot(at.x - onScreen(lamp).x, at.y - onScreen(lamp).y), lamp }))
+        .filter(({ away }) => away <= PRESS_REACH_PX)
+        .sort((a, b) => a.away - b.away);
+      const lamp = near?.lamp ?? (nearPhoto(at) ? live.current.lamps.find(({ id }) => id === live.current.activeLampId) : undefined);
+      if (!lamp) return;
+      const pin = near ? onScreen(lamp) : at;
+      drag = { from: lamp, grab: { x: pin.x - at.x, y: pin.y - at.y }, pointerId: event.pointerId };
+      setHeldId(lamp.id);
+      live.current.onPressLamp(lamp.id);
+      if (!near) moveTo(lamp.id, at);
     };
-
-    const onPointerMove = (event: PointerEvent) => {
-      if (!activeDrag || event.pointerId !== activeDrag.pointerId) return;
-      const loc = toLocal(event.clientX, event.clientY);
-      if (!loc) return;
+    const move = (event: PointerEvent) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      if (event.buttons === 0) { letGo(); return; }
       event.preventDefault();
-      moveToLocal(activeDrag.lampId, loc.x + activeDrag.grabDx, loc.y + activeDrag.grabDy);
+      const at = inWorkspace(event);
+      moveTo(drag.from.id, { x: at.x + drag.grab.x, y: at.y + drag.grab.y });
     };
-
-    const endDrag = (event: PointerEvent) => {
-      if (!activeDrag || event.pointerId !== activeDrag.pointerId) return;
-      activeDrag = null;
-      setDraggingId(null);
+    const release = (event: PointerEvent) => { if (event.pointerId === drag?.pointerId) letGo(); };
+    // Ahead of the window, whose own Escape would close it: the light goes back to where it was.
+    const escape = (event: KeyboardEvent) => {
+      if (!drag || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      live.current.onMoveLamp(drag.from.id, drag.from.x, drag.from.y);
+      letGo();
     };
-
-    // Keep text inputs in the sheet from losing focus when dragging on the backdrop.
-    const onMouseDown = (event: MouseEvent) => {
-      if (isInsideDialog(event.target)) return;
-      if (isPhotoSheetBackdrop(event.target) && isOverCanvas(event.clientX, event.clientY)) {
-        event.preventDefault();
-      }
-    };
-
-    // Allow wheel zoom over the photo while Add Light is open.
-    const onWheel = (event: WheelEvent) => {
-      if (isInsideDialog(event.target)) return;
-      if (!isOverCanvas(event.clientX, event.clientY)) return;
+    // The focus stays in the window, on the pressed light.
+    const keepFocus = (event: MouseEvent) => { if (onPin(event) || onCanvas(event)) event.preventDefault(); };
+    const zoomPhoto = (event: WheelEvent) => {
+      if ((event.target instanceof Element && event.target.closest('[role="dialog"]')) || !isOverCanvas(event.clientX, event.clientY)) return;
       event.preventDefault();
       event.stopPropagation();
       globalThis.document.querySelector('[data-canvas-tool-surface]')?.dispatchEvent(new WheelEvent('wheel', event));
     };
 
-    window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('pointermove', onPointerMove, true);
-    window.addEventListener('pointerup', endDrag, true);
-    window.addEventListener('pointercancel', endDrag, true);
-    window.addEventListener('mousedown', onMouseDown, true);
-    window.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('mousedown', keepFocus, true);
+    window.addEventListener('keydown', escape, true);
+    window.addEventListener('wheel', zoomPhoto, { capture: true, passive: false });
     return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('pointermove', onPointerMove, true);
-      window.removeEventListener('pointerup', endDrag, true);
-      window.removeEventListener('pointercancel', endDrag, true);
-      window.removeEventListener('mousedown', onMouseDown, true);
-      window.removeEventListener('wheel', onWheel, true);
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('mousedown', keepFocus, true);
+      window.removeEventListener('keydown', escape, true);
+      window.removeEventListener('wheel', zoomPhoto, true);
     };
   }, []);
 
-  if (!rect || documentWidth <= 0 || documentHeight <= 0) return null;
+  if (!box || box.width <= 0 || box.height <= 0) return null;
 
-  const refLen = Math.hypot(documentWidth, documentHeight) * 0.5;
-  const multiple = lamps.length > 1;
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, lamp: AddedLightLamp) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const step = event.shiftKey ? 0.05 : 0.01;
-    let dx = 0;
-    let dy = 0;
-    if (event.key === 'ArrowLeft') dx = -step;
-    else if (event.key === 'ArrowRight') dx = step;
-    else if (event.key === 'ArrowUp') dy = -step;
-    else if (event.key === 'ArrowDown') dy = step;
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
-    const nx = clamp(lamp.x + dx, ADDED_LIGHT_BOUNDS.x.min, ADDED_LIGHT_BOUNDS.x.max);
-    const ny = clamp(lamp.y + dy, ADDED_LIGHT_BOUNDS.y.min, ADDED_LIGHT_BOUNDS.y.max);
-    onMoveLamp(lamp.id, Math.round(nx * 10000) / 10000, Math.round(ny * 10000) / 10000);
-  };
+  const halfDiagonal = Math.hypot(documentWidth, documentHeight) * 0.5 * zoom;
+  const several = lamps.length > 1;
+  const pins = lamps.map((lamp, index) => ({
+    held: lamp.id === heldId || lamp.id === keyedLampId,
+    lamp,
+    number: index + 1,
+    x: lamp.x * documentWidth * zoom + panX,
+    y: lamp.y * documentHeight * zoom + panY,
+  }));
 
   return createPortal(
     <div
-      aria-label={COPY.canvasRegion}
+      aria-hidden="true"
       className="pointer-events-none fixed z-dialog overflow-hidden"
       data-add-light-canvas="true"
-      role="group"
-      style={{
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-        height: rect.height,
-      }}
+      style={{ height: box.height, left: box.left, top: box.top, width: box.width }}
     >
-      {/* Subtle monochrome falloff guide shown only while hovering or dragging a lamp. */}
-      <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" fill="none">
-        {lamps.map((lamp) => {
-          const showRing = lamp.id === draggingId || lamp.id === hoveredId;
-          if (!showRing) return null;
-          const cx = lamp.x * documentWidth * viewport.zoom + viewport.panX;
-          const cy = lamp.y * documentHeight * viewport.zoom + viewport.panY;
-          const sz = clamp(lamp.size / 100, 0.1, 1);
-          const radiusPx = (0.16 + 0.72 * (sz ** 1.1)) * refLen * viewport.zoom * 0.65;
+      <svg className="absolute inset-0 h-full w-full" fill="none">
+        {pins.filter(({ held, lamp }) => held || lamp.id === hoveredId).map(({ lamp, x, y }) => {
+          const ring = { cx: x, cy: y, r: Math.max(18, lampReach(lamp.size) * halfDiagonal * BRIGHT_SHARE) };
           return (
             <g key={lamp.id}>
-              <circle
-                cx={cx}
-                cy={cy}
-                r={Math.max(18, radiusPx)}
-                stroke="rgba(14, 14, 16, 0.45)"
-                strokeDasharray="4 4"
-                strokeWidth={2.5}
-              />
-              <circle
-                cx={cx}
-                cy={cy}
-                r={Math.max(18, radiusPx)}
-                stroke="rgba(255, 255, 255, 0.78)"
-                strokeDasharray="4 4"
-                strokeWidth={1}
-              />
+              <circle {...ring} stroke="var(--canvas-ink-casing)" strokeDasharray="6 2" strokeDashoffset={1} strokeWidth={3} />
+              <circle {...ring} stroke="var(--canvas-ink)" strokeDasharray="4 4" strokeWidth={1} />
             </g>
           );
         })}
       </svg>
 
-      {lamps.map((lamp, index) => {
-        const cx = lamp.x * documentWidth * viewport.zoom + viewport.panX;
-        const cy = lamp.y * documentHeight * viewport.zoom + viewport.panY;
-        const isActive = lamp.id === activeLampId;
-        const isDragging = lamp.id === draggingId;
-        const xPct = Math.round(lamp.x * 100);
-        const yPct = Math.round(lamp.y * 100);
-
+      {pins.map(({ held, lamp, number, x, y }) => {
+        const dark = held || (several && lamp.id === activeLampId);
         return (
-          <button
-            aria-label={COPY.lampHandleAria(index, lamps.length, xPct, yPct)}
-            aria-pressed={isActive}
+          <div
             className={
-              'focus-ring pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 touch-none rounded-full transition-transform duration-[var(--mo-hover)] ease-pro motion-reduce:transition-none '
-              + (isDragging ? 'cursor-grabbing motion-safe:scale-110' : 'cursor-grab motion-safe:hover:scale-105')
+              'pointer-events-auto absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 touch-none select-none items-center justify-center rounded-full text-[12px] font-semibold leading-none tabular-nums transition-transform duration-[var(--mo-hover)] ease-pro motion-reduce:transition-none '
+              + (disabled ? 'cursor-default' : held ? 'cursor-grabbing motion-safe:scale-110' : 'cursor-grab motion-safe:hover:scale-110')
             }
             data-add-light-lamp={lamp.id}
-            data-add-light-lamp-active={isActive ? 'true' : 'false'}
+            data-add-light-lamp-active={lamp.id === activeLampId ? 'true' : 'false'}
             key={lamp.id}
-            onClick={(event) => {
-              event.stopPropagation();
-              onSelectLamp(lamp.id);
-            }}
-            onKeyDown={(event) => handleKeyDown(event, lamp)}
             onPointerEnter={() => setHoveredId(lamp.id)}
-            onPointerLeave={() => setHoveredId((cur) => (cur === lamp.id ? null : cur))}
+            onPointerLeave={() => setHoveredId((current) => (current === lamp.id ? null : current))}
             style={{
-              left: cx,
-              top: cy,
-              width: isActive ? 26 : 22,
-              height: isActive ? 26 : 22,
-              backgroundColor: isActive ? 'var(--door)' : 'rgba(24, 24, 27, 0.72)',
-              border: '2px solid #ffffff',
-              boxShadow: '0 0 0 1px rgba(14, 14, 16, 0.72), 0 2px 6px rgba(0, 0, 0, 0.35)',
-              color: '#ffffff',
+              backgroundColor: dark ? HANDLE_ACTIVE_FILL : HANDLE_FILL,
+              boxShadow: `${dark ? `inset 0 0 0 2px ${HANDLE_FILL}, 0 0 0 1px var(--canvas-ink-casing)` : `0 0 0 1px ${HANDLE_EDGE}`}, 0 1px 3px var(--canvas-ink-casing)`,
+              color: dark ? HANDLE_FILL : HANDLE_ACTIVE_FILL,
+              left: x,
+              top: y,
             }}
-            type="button"
           >
-            <span className="flex h-full w-full items-center justify-center text-[11px] font-semibold leading-none tabular-nums">
-              {multiple ? index + 1 : <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-white" />}
-            </span>
-          </button>
+            {several ? number : <Sun className="h-3.5 w-3.5" strokeWidth={2.25} />}
+          </div>
         );
       })}
     </div>,

@@ -7,7 +7,7 @@ import { findLayerById, type Layer } from '@/model/Layer';
 interface AddLightDialogState {
   readonly asked: boolean;
   readonly open: boolean;
-  /** Group layer id to edit in place when reopened from Layers; null checks active layer or creates new. */
+  /** The light asked for in Layers. Without one, `lightToEdit` finds the light, or a new one is made. */
   readonly editGroupId: string | null;
 }
 
@@ -41,9 +41,22 @@ export function findAddedLightGroup(
   return null;
 }
 
-/** True for the lamp adjustment layers managed directly by an Add Light group. */
-export function isReplacedAddedLightChild(layer: Pick<Layer, 'parentId' | 'type'>, groupId: string): boolean {
-  return layer.parentId === groupId && layer.type === 'adjustment';
+/** True for a light's own layer, known by its two adjustments and its mask. Any other layer in the group is the person's. */
+export function isReplacedAddedLightChild(layer: Pick<Layer, 'effects' | 'hasMask' | 'parentId' | 'type'>, groupId: string): boolean {
+  return layer.parentId === groupId && layer.type === 'adjustment' && layer.hasMask
+    && layer.effects[0]?.type === 'vibrance' && layer.effects[1]?.type === 'curves';
+}
+
+/**
+ * The light that Add Light opens again: the one chosen in Layers, or else the one right over the picture, under any words,
+ * shapes and adjustments. None when a photo lies over it, because that photo wants a light of its own.
+ */
+export function lightToEdit(document: Pick<Document, 'activeLayerId' | 'layers'>): Layer | null {
+  const chosen = findAddedLightGroup(document, document.activeLayerId);
+  if (chosen) return chosen;
+  const top = document.layers.filter((layer) => layer.parentId === null && layer.visible
+    && layer.type !== 'adjustment' && !layer.text && !layer.vector).at(-1);
+  return top?.addedLight && !addedLightEditRefusalReason(document, top) ? top : null;
 }
 
 /** Every locked layer that blocks editing an existing Add Light group (the group, its ancestors, or a locked lamp child). */

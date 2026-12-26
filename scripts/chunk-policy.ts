@@ -373,8 +373,11 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/light/addLightPlan.ts',
     'src/lib/light/lightField.ts',
     'src/lib/light/lightFieldWorkerClient.ts',
+    'src/lib/light/lightTones.ts',
     'src/ui/canvas/light-lazy/AddLightDialog.tsx',
     'src/ui/canvas/light-lazy/LightCanvasOverlay.tsx',
+    'src/ui/canvas/light-lazy/LightKeys.tsx',
+    'src/ui/canvas/light-lazy/LightValueRow.tsx',
     'src/ui/canvas/light-lazy/addLightCopy.ts',
   ],
   'menu-rare-find-specks': [

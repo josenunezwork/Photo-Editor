@@ -1,13 +1,15 @@
 import { isRecord } from '@/lib/guards';
 
+import type { Point, Size } from './types';
+
 /** Maximum number of movable lamps stored in one Add Light group. */
 export const MAX_ADDED_LAMPS = 3;
 
 export const ADDED_LIGHT_DEFAULTS = Object.freeze({
-  strength: 42,
-  size: 56,
-  warmth: 8,
-  softness: 72,
+  strength: 50,
+  size: 45,
+  warmth: 10,
+  softness: 60,
 });
 
 export const ADDED_LIGHT_BOUNDS = Object.freeze({
@@ -21,9 +23,9 @@ export const ADDED_LIGHT_BOUNDS = Object.freeze({
 
 export interface AddedLightLamp {
   readonly id: string;
-  /** Horizontal position in document coordinates (0 = left edge, 1 = right edge). */
+  /** Its place across the photo: 0 is the left edge, 1 the right one. */
   readonly x: number;
-  /** Vertical position in document coordinates (0 = top edge, 1 = bottom edge). */
+  /** Its place down the photo: 0 is the top edge, 1 the bottom one. */
   readonly y: number;
   /** Brightness contribution, 0..100. */
   readonly strength: number;
@@ -67,6 +69,29 @@ export function normalizeAddedLamp(lamp: AddedLightLamp): AddedLightLamp {
     warmth: Math.round(Math.min(ADDED_LIGHT_BOUNDS.warmth.max, Math.max(ADDED_LIGHT_BOUNDS.warmth.min, lamp.warmth))),
     softness: Math.round(Math.min(ADDED_LIGHT_BOUNDS.softness.max, Math.max(ADDED_LIGHT_BOUNDS.softness.min, lamp.softness))),
   };
+}
+
+/** How far a light of this size reaches, as a share of half the photo's diagonal. */
+export function lampReach(size: number): number {
+  return 0.16 + 0.72 * (Math.min(100, Math.max(10, size)) / 100) ** 1.1;
+}
+
+/** The size whose light reaches this far. */
+const sizeForReach = (reach: number): number => 100 * (Math.max(0, reach - 0.16) / 0.72) ** (1 / 1.1);
+
+/**
+ * The lights after a crop, a turn, a flip or a new size: each stays over the same thing and reaches as far. One that was
+ * cut away waits at the nearest edge. `move` takes a point of the old photo to the new one.
+ */
+export function moveAddedLight(light: AddedLightContent, move: (point: Point) => Point, from: Size, to: Size): AddedLightContent {
+  const at = (x: number, y: number) => move({ x: x * from.w, y: y * from.h });
+  const origin = at(0, 0), right = at(1, 0), down = at(0, 1);
+  const area = Math.abs((right.x - origin.x) * (down.y - origin.y) - (right.y - origin.y) * (down.x - origin.x));
+  const reachScale = Math.sqrt(area / (from.w * from.h)) * Math.hypot(from.w, from.h) / Math.hypot(to.w, to.h);
+  return createAddedLightContent(light.lamps.map((lamp) => {
+    const { x, y } = at(lamp.x, lamp.y);
+    return { ...lamp, x: x / to.w, y: y / to.h, size: sizeForReach(lampReach(lamp.size) * reachScale) };
+  }));
 }
 
 export function createAddedLightContent(lamps: readonly AddedLightLamp[]): AddedLightContent {

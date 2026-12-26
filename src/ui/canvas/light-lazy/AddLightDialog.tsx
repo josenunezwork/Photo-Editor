@@ -23,18 +23,13 @@ import { createLightFieldSession, type LightFieldSession } from '@/lib/light/lig
 import {
   addedLightEditRefusalReason,
   closeAddLight,
-  findAddedLightGroup,
   isReplacedAddedLightChild,
+  lightToEdit,
   useAddLightDialog,
 } from '@/lib/shell/addLightState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { transientLayerIdIsUncommitted } from '@/lib/shell/transientResourcePlane';
-import {
-  ADDED_LIGHT_DEFAULTS,
-  MAX_ADDED_LAMPS,
-  cloneAddedLightContent,
-  type AddedLightLamp,
-} from '@/model/AddedLight';
+import { MAX_ADDED_LAMPS, cloneAddedLightContent, normalizeAddedLamp, type AddedLightLamp } from '@/model/AddedLight';
 import type { Document } from '@/model/Document';
 import { createId, findLayerById } from '@/model/Layer';
 import {
@@ -47,8 +42,10 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { useBeforePress } from '@/ui/hooks/useBeforePress';
-import { Dialog, DraftNumberInput, Slider, Tooltip } from '@/ui/primitives';
-import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
+import { Dialog, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
+import { BUTTON_GHOST, BUTTON_ICON, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { ClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_RESET_BUTTON_CLASS,
@@ -57,8 +54,9 @@ import {
 
 import { ADD_LIGHT_COPY as COPY } from './addLightCopy';
 import { LightCanvasOverlay } from './LightCanvasOverlay';
+import { LightKeys } from './LightKeys';
+import { LIGHT_VALUES, LightValueRow } from './LightValueRow';
 
-const LABEL_CLASS = 'text-[12px] leading-4 text-secondary';
 /** Idle delay after dragging/adjusting before refining preview masks to full photo resolution in the worker. */
 const SETTLED_REFINE_DELAY_MS = 120;
 
@@ -250,16 +248,9 @@ function installCommittedLightMasks(
   return { redo, undo };
 }
 
+/** The photo without its lights. The group stays, for whatever a person put into it. */
 function buildUnlitDocument(source: Document, existingGroupId: string): Document {
-  const dropIds = new Set<string>([existingGroupId]);
-  for (const candidate of source.layers) {
-    if (isReplacedAddedLightChild(candidate, existingGroupId)) dropIds.add(candidate.id);
-  }
-  return {
-    ...source,
-    layers: source.layers.filter((layer) => !dropIds.has(layer.id)),
-    revision: source.revision,
-  };
+  return { ...source, layers: source.layers.filter((layer) => !isReplacedAddedLightChild(layer, existingGroupId)) };
 }
 
 /** True when zoomed past Fit so `Compositor.prepareAskDraft` may crop to a viewport window. */
@@ -309,6 +300,7 @@ function AddLightSheet() {
   const [prepared, setPrepared] = useState<PreparedLight | null>(null);
   const [lamps, setLamps] = useState<readonly AddedLightLamp[]>([]);
   const [activeLampId, setActiveLampId] = useState<string>('');
+  const [keyedLampId, setKeyedLampId] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(COPY.preparing);
   const [progress, setProgress] = useState<number | null>(null);
   const [keeping, setKeeping] = useState(false);
@@ -330,7 +322,8 @@ function AddLightSheet() {
   const settledCacheRef = useRef<SettledMaskCache | null>(null);
   const settledInFlightRef = useRef<SettledInFlight | null>(null);
   const keepAbortRef = useRef<AbortController | null>(null);
-  const firstFocusRef = useRef<HTMLButtonElement>(null);
+  const firstFocusRef = useRef<HTMLSpanElement>(null);
+  const lampKeysRef = useRef(new Map<string, HTMLButtonElement>());
   const hasShownFirstPreviewRef = useRef(false);
 
   const disposeSettledPreviewMasks = useCallback(() => {
@@ -402,7 +395,7 @@ function AddLightSheet() {
 
     const existingGroup = requestedGroupId
       ? findLayerById(opened.layers, requestedGroupId)
-      : findAddedLightGroup(opened, opened.activeLayerId);
+      : lightToEdit(opened);
     const editingGroup = existingGroup?.type === 'group' && existingGroup.addedLight ? existingGroup : null;
 
     if (editingGroup) {
@@ -434,8 +427,7 @@ function AddLightSheet() {
           return;
         }
 
-        // Read the photo BELOW the existing light group when reopening, so relief and highlights
-        // are measured on the unlit photo underneath rather than compounding old light or top overlays.
+        // What faces which way is read from the photo without its light, and without whatever lies over the light.
         let readDoc = currentDoc;
         if (editingGroup) {
           const groupIndex = currentDoc.layers.findIndex((layer) => layer.id === editingGroup.id);
@@ -799,13 +791,16 @@ function AddLightSheet() {
 
   const updateLamp = useCallback((id: string, patch: Partial<AddedLightLamp>) => {
     setComparingBefore(false);
-    setLamps((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+    setLamps((current) => current.map((item) => (item.id === id ? normalizeAddedLamp({ ...item, ...patch }) : item)));
   }, []);
 
-  const handleMoveLamp = useCallback((id: string, x: number, y: number) => {
-    setComparingBefore(false);
-    setLamps((current) => current.map((item) => (item.id === id ? { ...item, x, y } : item)));
-  }, []);
+  const handleMoveLamp = useCallback((id: string, x: number, y: number) => updateLamp(id, { x, y }), [updateLamp]);
+
+  /** A light pressed on the photo is the chosen one, and the arrow keys move it from then on. */
+  const handlePressLamp = (id: string) => {
+    setActiveLampId(id);
+    lampKeysRef.current.get(id)?.focus({ preventScroll: true });
+  };
 
   const handleAddLamp = () => {
     if (!prepared || keeping || lamps.length >= MAX_ADDED_LAMPS) return;
@@ -828,7 +823,7 @@ function AddLightSheet() {
 
   const isDefault = Boolean(prepared && lampsEqual(lamps, prepared.initialLamps));
   const isBusy = (!prepared && status === COPY.preparing) || keeping;
-  const isWarnStatus = Boolean(status) && !isBusy && status !== COPY.zeroStrength;
+  const isWarnStatus = Boolean(status) && !isBusy;
   const canKeep = Boolean(prepared && hasAnyActiveLight && (previewShown || comparingBefore) && !keeping && !isWarnStatus);
 
   const handleReset = () => {
@@ -1000,7 +995,6 @@ function AddLightSheet() {
           undo,
           [],
           memoryBytes,
-          { selectedLayerIdsAfter: [plan.groupId] },
         );
         if (!witness) {
           disposeLayerIds(bridge, installedIds);
@@ -1048,9 +1042,10 @@ function AddLightSheet() {
           disabled={keeping}
           documentHeight={prepared.source.height}
           documentWidth={prepared.source.width}
+          keyedLampId={keyedLampId}
           lamps={lamps}
           onMoveLamp={handleMoveLamp}
-          onSelectLamp={setActiveLampId}
+          onPressLamp={handlePressLamp}
         />
       ) : null}
 
@@ -1091,56 +1086,43 @@ function AddLightSheet() {
         }
       >
         <div className="flex flex-col gap-4" data-add-light-quality={previewQuality}>
-          {/* Lamp switcher + Add (up to 3) + Before compare */}
+          <LightKeys
+            disabled={keeping}
+            keyedLampId={keyedLampId}
+            keys={lampKeysRef}
+            lamps={lamps}
+            onKeyLamp={setKeyedLampId}
+            onMoveLamp={handleMoveLamp}
+            onSelectLamp={setActiveLampId}
+          />
           <div className="flex items-center justify-between gap-2">
-            <div aria-label={COPY.lightsLabel} className="flex items-center gap-1" role="group">
-              {lamps.map((lamp, index) => {
-                const selected = lamp.id === activeLamp?.id;
-                return (
-                  <button
-                    aria-pressed={selected}
-                    className={
-                      'focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors '
-                      + (selected
-                        ? 'bg-accent-surface-strong text-primary ring-1 ring-inset ring-[var(--door)]'
-                        : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary')
-                    }
-                    disabled={!prepared || keeping}
-                    key={lamp.id}
-                    onClick={() => setActiveLampId(lamp.id)}
-                    ref={index === 0 ? firstFocusRef : undefined}
-                    type="button"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ backgroundColor: selected ? 'var(--door)' : 'var(--text-muted)' }}
-                    />
-                    <span>{COPY.lampLabel(index)}</span>
-                  </button>
-                );
-              })}
+            <div className="flex min-w-0 items-center gap-1">
+              {lamps.length > 1 ? (
+                <ToggleGroup
+                  items={lamps.map((lamp, index) => ({ disabled: keeping, label: COPY.lampLabel(index), value: lamp.id }))}
+                  label={COPY.lightsLabel}
+                  onValueChange={setActiveLampId}
+                  value={activeLamp?.id ?? ''}
+                />
+              ) : null}
               {lamps.length < MAX_ADDED_LAMPS ? (
                 <button
                   aria-label={COPY.addLampAria}
-                  className="focus-ring mo-press inline-flex h-7 items-center gap-1 rounded bg-button-fill px-2 text-[12px] font-medium text-secondary hover:bg-button-fill-hover hover:text-primary disabled:opacity-45"
+                  className={lamps.length > 1 ? BUTTON_GHOST : BUTTON_SECONDARY}
                   disabled={!prepared || keeping}
                   onClick={handleAddLamp}
                   type="button"
                 >
                   <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                  <span>{COPY.addLamp}</span>
+                  {lamps.length > 1 ? COPY.addNext : COPY.addFirst}
                 </button>
               ) : null}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1">
               {lamps.length > 1 && activeLamp ? (
                 <Tooltip content={COPY.removeLampAria(activeIndex)} side="top">
                   <button
                     aria-label={COPY.removeLampAria(activeIndex)}
-                    className="focus-ring mo-press inline-flex h-7 w-7 items-center justify-center rounded text-secondary hover:bg-button-fill hover:text-primary disabled:opacity-45"
-                    disabled={!prepared || keeping}
+                    className={BUTTON_ICON}
+                    disabled={keeping}
                     onClick={() => handleRemoveLamp(activeLamp.id)}
                     type="button"
                   >
@@ -1148,200 +1130,52 @@ function AddLightSheet() {
                   </button>
                 </Tooltip>
               ) : null}
-              <Tooltip content={comparingBefore ? COPY.afterTip : COPY.beforeTip} side="top">
-                <button
-                  aria-disabled={!prepared || !hasAnyActiveLight || keeping || undefined}
-                  aria-pressed={comparingBefore}
-                  className={
-                    'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium aria-disabled:opacity-dim '
-                    + (comparingBefore ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill')
-                  }
-                  data-add-light-compare={comparingBefore ? 'before' : 'after'}
-                  type="button"
-                  {...(prepared && hasAnyActiveLight && !keeping ? beforePress : {})}
-                >
-                  <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                  <span>{COPY.before}</span>
-                </button>
-              </Tooltip>
             </div>
+            <Tooltip content={comparingBefore ? BEFORE_COPY.backTip : BEFORE_COPY.tip} side="top">
+              <button
+                aria-disabled={!prepared || !hasAnyActiveLight || keeping || undefined}
+                aria-pressed={comparingBefore}
+                className={
+                  'focus-ring mo-press inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium aria-disabled:opacity-dim '
+                  + (comparingBefore ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill')
+                }
+                data-add-light-compare={comparingBefore ? 'before' : 'after'}
+                type="button"
+                {...(prepared && hasAnyActiveLight && !keeping ? beforePress : {})}
+              >
+                <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                {BEFORE_COPY.before}
+              </button>
+            </Tooltip>
           </div>
 
-          {/* Strength */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className={LABEL_CLASS}>{COPY.strength}</span>
-              <div className="flex shrink-0 items-center gap-0.5">
-                <DraftNumberInput
-                  aria-label={`${COPY.strength} value`}
-                  disabled={!activeLamp || keeping}
-                  label=""
-                  max={100}
-                  min={0}
-                  onClamp={(typed, committed) => setClampNotice(heldClampNotice(COPY.strength, typed, committed, '%'))}
-                  onCommit={(next) => {
-                    if (!activeLamp) return;
-                    setClampNotice(null);
-                    updateLamp(activeLamp.id, { strength: Math.round(next) });
-                  }}
-                  step={1}
-                  value={activeLamp?.strength ?? ADDED_LIGHT_DEFAULTS.strength}
-                  variant="inline"
-                />
-                <span aria-hidden="true" className="text-[12px] tabular-nums text-muted">%</span>
-              </div>
-            </div>
-            <Slider
-              defaultValue={ADDED_LIGHT_DEFAULTS.strength}
+          {LIGHT_VALUES.map((name) => (
+            <LightValueRow
               disabled={!activeLamp || keeping}
-              label={COPY.strength}
-              max={100}
-              min={0}
-              onChange={(next) => { if (activeLamp) updateLamp(activeLamp.id, { strength: Math.round(next) }); }}
-              onThumbDoubleClick={() => { if (activeLamp) updateLamp(activeLamp.id, { strength: ADDED_LIGHT_DEFAULTS.strength }); }}
-              value={activeLamp?.strength ?? ADDED_LIGHT_DEFAULTS.strength}
-              valueText={`${activeLamp?.strength ?? ADDED_LIGHT_DEFAULTS.strength}%`}
+              key={name}
+              lamp={activeLamp}
+              name={name}
+              onChange={(patch) => { if (activeLamp) updateLamp(activeLamp.id, patch); }}
+              onNotice={setClampNotice}
+              thumbRef={name === 'strength' ? firstFocusRef : undefined}
             />
-          </div>
-
-          {/* Size */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className={LABEL_CLASS}>{COPY.size}</span>
-              <div className="flex shrink-0 items-center gap-0.5">
-                <DraftNumberInput
-                  aria-label={`${COPY.size} value`}
-                  disabled={!activeLamp || keeping}
-                  label=""
-                  max={100}
-                  min={10}
-                  onClamp={(typed, committed) => setClampNotice(heldClampNotice(COPY.size, typed, committed, '%'))}
-                  onCommit={(next) => {
-                    if (!activeLamp) return;
-                    setClampNotice(null);
-                    updateLamp(activeLamp.id, { size: Math.round(next) });
-                  }}
-                  step={1}
-                  value={activeLamp?.size ?? ADDED_LIGHT_DEFAULTS.size}
-                  variant="inline"
-                />
-                <span aria-hidden="true" className="text-[12px] tabular-nums text-muted">%</span>
-              </div>
-            </div>
-            <Slider
-              defaultValue={ADDED_LIGHT_DEFAULTS.size}
-              disabled={!activeLamp || keeping}
-              label={COPY.size}
-              max={100}
-              min={10}
-              onChange={(next) => { if (activeLamp) updateLamp(activeLamp.id, { size: Math.round(next) }); }}
-              onThumbDoubleClick={() => { if (activeLamp) updateLamp(activeLamp.id, { size: ADDED_LIGHT_DEFAULTS.size }); }}
-              value={activeLamp?.size ?? ADDED_LIGHT_DEFAULTS.size}
-              valueText={`${activeLamp?.size ?? ADDED_LIGHT_DEFAULTS.size}%`}
-            />
-          </div>
-
-          {/* Warmth */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className={LABEL_CLASS}>{COPY.warmth}</span>
-              <div className="flex shrink-0 items-center gap-0.5">
-                <DraftNumberInput
-                  aria-label={`${COPY.warmth} value`}
-                  disabled={!activeLamp || keeping}
-                  label=""
-                  max={100}
-                  min={-100}
-                  onClamp={(typed, committed) => setClampNotice(heldClampNotice(COPY.warmth, typed, committed, ''))}
-                  onCommit={(next) => {
-                    if (!activeLamp) return;
-                    setClampNotice(null);
-                    updateLamp(activeLamp.id, { warmth: Math.round(next) });
-                  }}
-                  step={1}
-                  value={activeLamp?.warmth ?? ADDED_LIGHT_DEFAULTS.warmth}
-                  variant="inline"
-                />
-              </div>
-            </div>
-            <Slider
-              defaultValue={ADDED_LIGHT_DEFAULTS.warmth}
-              disabled={!activeLamp || keeping}
-              label={COPY.warmth}
-              max={100}
-              min={-100}
-              onChange={(next) => { if (activeLamp) updateLamp(activeLamp.id, { warmth: Math.round(next) }); }}
-              onThumbDoubleClick={() => { if (activeLamp) updateLamp(activeLamp.id, { warmth: ADDED_LIGHT_DEFAULTS.warmth }); }}
-              value={activeLamp?.warmth ?? ADDED_LIGHT_DEFAULTS.warmth}
-              valueText={`${(activeLamp?.warmth ?? ADDED_LIGHT_DEFAULTS.warmth) > 0 ? '+' : ''}${activeLamp?.warmth ?? ADDED_LIGHT_DEFAULTS.warmth}`}
-            />
-            <div aria-hidden="true" className="flex justify-between text-[11px] leading-3 text-muted">
-              <span>{COPY.warmthCool}</span>
-              <span>{COPY.warmthWarm}</span>
-            </div>
-          </div>
-
-          {/* Softness */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className={LABEL_CLASS}>{COPY.softness}</span>
-              <div className="flex shrink-0 items-center gap-0.5">
-                <DraftNumberInput
-                  aria-label={`${COPY.softness} value`}
-                  disabled={!activeLamp || keeping}
-                  label=""
-                  max={100}
-                  min={0}
-                  onClamp={(typed, committed) => setClampNotice(heldClampNotice(COPY.softness, typed, committed, '%'))}
-                  onCommit={(next) => {
-                    if (!activeLamp) return;
-                    setClampNotice(null);
-                    updateLamp(activeLamp.id, { softness: Math.round(next) });
-                  }}
-                  step={1}
-                  value={activeLamp?.softness ?? ADDED_LIGHT_DEFAULTS.softness}
-                  variant="inline"
-                />
-                <span aria-hidden="true" className="text-[12px] tabular-nums text-muted">%</span>
-              </div>
-            </div>
-            <Slider
-              defaultValue={ADDED_LIGHT_DEFAULTS.softness}
-              disabled={!activeLamp || keeping}
-              label={COPY.softness}
-              max={100}
-              min={0}
-              onChange={(next) => { if (activeLamp) updateLamp(activeLamp.id, { softness: Math.round(next) }); }}
-              onThumbDoubleClick={() => { if (activeLamp) updateLamp(activeLamp.id, { softness: ADDED_LIGHT_DEFAULTS.softness }); }}
-              value={activeLamp?.softness ?? ADDED_LIGHT_DEFAULTS.softness}
-              valueText={`${activeLamp?.softness ?? ADDED_LIGHT_DEFAULTS.softness}%`}
-            />
-          </div>
+          ))}
 
           <ClampNotice
-            text={heldClampText(clampNotice, {
-              [COPY.strength]: activeLamp?.strength ?? ADDED_LIGHT_DEFAULTS.strength,
-              [COPY.size]: activeLamp?.size ?? ADDED_LIGHT_DEFAULTS.size,
-              [COPY.warmth]: activeLamp?.warmth ?? ADDED_LIGHT_DEFAULTS.warmth,
-              [COPY.softness]: activeLamp?.softness ?? ADDED_LIGHT_DEFAULTS.softness,
-            })}
+            text={heldClampText(clampNotice, Object.fromEntries(LIGHT_VALUES.map((name) => [COPY[name], activeLamp?.[name] ?? null])))}
           />
 
           {statusDisplay ? (
             <div
               className={
                 isWarnStatus
-                  ? 'flex flex-wrap items-center justify-between gap-2 rounded-floating border border-[var(--hairline)] bg-control-fill px-3 py-2 text-[12px] leading-4 text-primary'
+                  ? 'flex flex-wrap items-center justify-between gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary'
                   : 'text-[12px] leading-4 text-secondary'
               }
             >
               <p aria-live="polite" role="status">{statusDisplay}</p>
               {status === COPY.occupied ? (
-                <button
-                  className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
-                  onClick={handleTurnOffCompare}
-                  type="button"
-                >
+                <button className={BUTTON_SECONDARY} onClick={handleTurnOffCompare} type="button">
                   {COPY.turnOffCompare}
                 </button>
               ) : null}
