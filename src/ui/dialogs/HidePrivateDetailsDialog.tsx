@@ -26,7 +26,7 @@ import {
   freshRedactionSeed,
   type RgbaImageBuffer,
 } from '@/lib/pixelOps/hidePrivate/redactPixels';
-import { askForPutBehindFinder, usePutBehindFinderAsk, type PutBehindFinderAsk } from '@/lib/shell/putBehindRequest';
+import { askForModel, useAsksForModel, type ModelQuestion } from '@/lib/shell/modelQuestion';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -163,7 +163,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
   const [pickingPoint, setPickingPoint] = useState<{ readonly x: number; readonly y: number } | null>(null);
   const [nothingThere, setNothingThere] = useState(false);
   // The canvas asks the same question while this window is shut.
-  const asking = usePutBehindFinderAsk() !== null && open;
+  const asking = useAsksForModel() && open;
   const [dragRect, setDragRect] = useState<HidePrivateRect | null>(null);
   const [findSummary, setFindSummary] = useState<FindSummary | null>(null);
   const [hoverStatus, setHoverStatus] = useState<'hidden' | 'suggested' | null>(null);
@@ -206,7 +206,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
   /** Ends the look round a click, and the question about the object finder with it. */
   const stopLooking = useCallback(() => {
     clickAbortRef.current?.abort();
-    askForPutBehindFinder(null);
+    askForModel(null);
     setPickingPoint(null);
     setNothingThere(false);
   }, []);
@@ -490,8 +490,8 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
     stopLooking();
     const { signal } = clickAbortRef.current = new AbortController();
     setPickingPoint(point);
-    const ask = (now: Pick<PutBehindFinderAsk, 'progress' | 'stage'>) => askForPutBehindFinder({
-      ...now, over,
+    const ask = (now: Pick<ModelQuestion, 'progress' | 'stage'>) => askForModel({
+      ...now, model: 'finder', over,
       onDownload: () => { hideThingAt(point); },
       onStop: () => { finderDeclined = true; hideThingAt(point); },
     });
