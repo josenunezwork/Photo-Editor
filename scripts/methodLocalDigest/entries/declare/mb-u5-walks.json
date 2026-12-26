@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-walks",
-  "files": [
-    "src/model/Selection.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "invertSelection now finds the bounds and the block summary in one pass. For 400 seeded masks (empty, full, hard, soft, half values, other canvas size) the mask, bounds, feather and block summary hash the same before and after."
-}
