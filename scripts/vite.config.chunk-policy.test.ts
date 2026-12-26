@@ -2102,6 +2102,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportRemainingRevisionCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportRunManifest.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportByteLimitModel.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportByteLimitField.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportByteLimitPanel.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportFormatSetModel.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportFormatSetPanel.tsx' },

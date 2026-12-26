@@ -13,9 +13,9 @@ import {
 } from './pdfProduction';
 import { DEFAULT_EXPORT_DPI, normalizeImageDpi } from './resolution';
 
-export interface PdfJpegImage {
+export interface PdfJpegImage<Data = Uint8Array> {
   kind: 'jpeg';
-  data: Uint8Array;
+  data: Data;
   height: number;
   width: number;
 }
@@ -74,24 +74,31 @@ function ascii(value: string): Uint8Array {
   return textEncoder.encode(value);
 }
 
-function indirectObject(objectNumber: number, body: readonly Uint8Array[]): Uint8Array {
-  return concatenate([
+/** A run of the file: bytes in memory, or a picture's Blob, which is only pointed at. */
+type PdfPart = Uint8Array | Blob;
+
+const partLength = (part: PdfPart) => part instanceof Uint8Array ? part.byteLength : part.size;
+
+function indirectObject(objectNumber: number, body: readonly PdfPart[]): PdfPart[] {
+  return [
     ascii(objectNumber.toString() + ' 0 obj\n'),
     ...body,
     ascii('\nendobj\n'),
-  ]);
+  ];
 }
 
-function streamObject(objectNumber: number, dictionaryEntries: string, stream: Uint8Array): Uint8Array {
+function streamObject(objectNumber: number, dictionaryEntries: string, stream: PdfPart): PdfPart[] {
   return indirectObject(objectNumber, [
-    ascii('<< ' + dictionaryEntries + ' /Length ' + stream.byteLength.toString() + ' >>\nstream\n'),
+    ascii('<< ' + dictionaryEntries + ' /Length ' + partLength(stream).toString() + ' >>\nstream\n'),
     stream,
     ascii('\nendstream'),
   ]);
 }
 
-function jpegLooksValid(bytes: Uint8Array): boolean {
-  return bytes.byteLength >= 4
+async function jpegLooksValid(data: PdfPart): Promise<boolean> {
+  const bytes = data instanceof Uint8Array ? data
+    : new Uint8Array(await new Blob([data.slice(0, 2), data.slice(-2)]).arrayBuffer());
+  return partLength(data) >= 4
     && bytes[0] === 0xff
     && bytes[1] === 0xd8
     && bytes[bytes.byteLength - 2] === 0xff
@@ -230,14 +237,18 @@ async function encodeLosslessStream(
 interface PreparedPdfPage {
   contentObjectNumber: number;
   height: number;
+  imageData: PdfPart;
   imageFilterEntry: string;
   imageObjectNumber: number;
-  imageStream: PdfStream;
   pageObjectNumber: number;
+  pointsPerPixel: number;
   softMaskObjectNumber: number | null;
   softMaskStream: PdfStream | null;
   width: number;
 }
+
+/** Points per pixel at a density: the image always fills the artwork rectangle, so the page boxes and the content matrix carry it. */
+const pointsPerPixelAt = (resolution: number | undefined) => 72 / (normalizeImageDpi(resolution) ?? DEFAULT_EXPORT_DPI);
 
 /**
  * Assemble a dependency-free PDF 1.7 document with one or more pages. Page
@@ -254,6 +265,23 @@ export async function encodePdfPages(
   pages: readonly PdfImage[],
   options: EncodePdfOptions = {},
 ): Promise<Uint8Array> {
+  return concatenate(await pdfParts(pages, options) as Uint8Array[]);
+}
+
+/** A JPEG page that stays where the browser keeps it, with a density of its own. */
+export interface PdfPhotoPage extends PdfJpegImage<Blob> {
+  resolution?: number;
+}
+
+/**
+ * The same document as {@link encodePdfPages}, as a Blob over the pages' own Blobs: none is read into memory, so two
+ * hundred large photos cost no more than one.
+ */
+export async function encodePhotoPdf(pages: readonly PdfPhotoPage[], options: EncodePdfOptions = {}): Promise<Blob> {
+  return new Blob(await pdfParts(pages, options) as BlobPart[], { type: 'application/pdf' });
+}
+
+async function pdfParts(pages: readonly (PdfImage | PdfPhotoPage)[], options: EncodePdfOptions): Promise<PdfPart[]> {
   if (pages.length === 0) {
     throw new Error('PDF requires at least one page.');
   }
@@ -268,7 +296,7 @@ export async function encodePdfPages(
     const height = image.kind === 'jpeg' ? image.height : image.pixels.height;
     checkedRgba8BufferByteLength(width, height, 'PDF image');
 
-    if (image.kind === 'jpeg' && !jpegLooksValid(image.data)) {
+    if (image.kind === 'jpeg' && !await jpegLooksValid(image.data)) {
       throw new Error('PDF JPEG source is not a complete JPEG image.');
     }
 
@@ -278,16 +306,17 @@ export async function encodePdfPages(
       throw new Error('PDF production geometry does not match the image dimensions.');
     }
 
-    let imageStream: PdfStream;
+    let imageData: PdfPart;
     let softMaskStream: PdfStream | null = null;
     let imageFilterEntry: string;
 
     if (image.kind === 'jpeg') {
-      imageStream = { bytes: image.data, decodeParmsEntry: '', filterEntry: '' };
+      imageData = image.data;
       imageFilterEntry = ' /Filter /DCTDecode';
     } else {
       const { alpha, rgb } = splitRgba(image.pixels);
-      imageStream = await encodeLosslessStream(rgb, compressor, { colors: 3, columns: width, rows: height });
+      const imageStream = await encodeLosslessStream(rgb, compressor, { colors: 3, columns: width, rows: height });
+      imageData = imageStream.bytes;
       imageFilterEntry = imageStream.filterEntry + imageStream.decodeParmsEntry;
       if (alpha) {
         softMaskStream = await encodeLosslessStream(alpha, compressor, { colors: 1, columns: width, rows: height });
@@ -303,10 +332,11 @@ export async function encodePdfPages(
     preparedPages.push({
       contentObjectNumber,
       height,
+      imageData,
       imageFilterEntry,
       imageObjectNumber,
-      imageStream,
       pageObjectNumber,
+      pointsPerPixel: pointsPerPixelAt(('resolution' in image ? image.resolution : undefined) ?? options.resolution),
       softMaskObjectNumber,
       softMaskStream,
       width,
@@ -324,21 +354,17 @@ export async function encodePdfPages(
   const colorSpace = profileObjectNumber
     ? '[/ICCBased ' + profileObjectNumber.toString() + ' 0 R]'
     : '/DeviceRGB';
-  // Points per pixel: the image XObject always fills the artwork rectangle, so
-  // the page boxes and the content matrix carry the density and the samples stay
-  // untouched.
-  const pointsPerPixel = 72 / (normalizeImageDpi(options.resolution) ?? DEFAULT_EXPORT_DPI);
   const kidsRefs = preparedPages.map((page) => page.pageObjectNumber.toString() + ' 0 R').join(' ');
 
-  const objects: Uint8Array[] = [
+  const objects: PdfPart[][] = [
     indirectObject(1, [ascii('<< /Type /Catalog /Pages 2 0 R' + (xmpObjectNumber ? ' /Metadata ' + xmpObjectNumber.toString() + ' 0 R' : '') + ' >>')]),
     indirectObject(2, [ascii('<< /Type /Pages /Kids [' + kidsRefs + '] /Count ' + preparedPages.length.toString() + ' >>')]),
   ];
 
   for (const page of preparedPages) {
     const pageGroup = page.softMaskStream ? ' /Group << /S /Transparency /CS ' + colorSpace + ' >>' : '';
-    const pageWidth = pdfNumber(production ? production.artworkWidthPt : page.width * pointsPerPixel);
-    const pageHeight = pdfNumber(production ? production.artworkHeightPt : page.height * pointsPerPixel);
+    const pageWidth = pdfNumber(production ? production.artworkWidthPt : page.width * page.pointsPerPixel);
+    const pageHeight = pdfNumber(production ? production.artworkHeightPt : page.height * page.pointsPerPixel);
     const offsetX = production ? production.artworkOffsetPt[0] : 0;
     const offsetY = production ? production.artworkOffsetPt[1] : 0;
     const cropMarks = production ? pdfCropMarkOperatorsV1(production) : '';
@@ -381,7 +407,7 @@ export async function encodePdfPages(
           + ' >>',
       )]),
       streamObject(page.contentObjectNumber, '', content),
-      streamObject(page.imageObjectNumber, imageDictionary, page.imageStream.bytes),
+      streamObject(page.imageObjectNumber, imageDictionary, page.imageData),
     );
 
     if (page.softMaskStream && page.softMaskObjectNumber) {
@@ -412,17 +438,19 @@ export async function encodePdfPages(
     objects.push(indirectObject(infoObjectNumber, [ascii(infoDictionary)]));
   }
 
-  const chunks: Uint8Array[] = [
+  const chunks: PdfPart[] = [
     ascii('%PDF-1.7\n%'),
     Uint8Array.from([0xe2, 0xe3, 0xcf, 0xd3, 0x0a]),
   ];
   const offsets = [0];
-  let byteLength = chunks[0]!.byteLength + chunks[1]!.byteLength;
+  let byteLength = partLength(chunks[0]!) + partLength(chunks[1]!);
 
   for (const object of objects) {
     offsets.push(byteLength);
-    chunks.push(object);
-    byteLength += object.byteLength;
+    for (const part of object) {
+      chunks.push(part);
+      byteLength += partLength(part);
+    }
   }
 
   const xrefOffset = byteLength;
@@ -445,7 +473,7 @@ export async function encodePdfPages(
     + '\n%%EOF\n';
 
   chunks.push(ascii(xrefRows), ascii(trailer));
-  return concatenate(chunks);
+  return chunks;
 }
 
 /** Single-page convenience wrapper over {@link encodePdfPages}. */

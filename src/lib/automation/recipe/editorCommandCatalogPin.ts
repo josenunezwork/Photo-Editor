@@ -94,6 +94,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Edit', id: 'editor.edit.undo', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Undo' },
   { group: 'Edit', id: 'editor.edit.undo-saved-palette-change', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Undo Saved Palette Change' },
   { group: 'File', id: 'editor.file.close-document', requiresConfirmation: true, requiresInput: false, sideEffect: 'destructive', title: 'Close Photo' },
+  { group: 'File', id: 'editor.file.convert-photos', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Convert Photos' },
   { group: 'File', id: 'editor.file.copy-to-clipboard', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Copy to Clipboard' },
   { group: 'File', id: 'editor.file.copy-to-clipboard-at-25-percent', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Copy to Clipboard at 25%' },
   { group: 'File', id: 'editor.file.copy-to-clipboard-at-50-percent', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Copy to Clipboard at 50%' },

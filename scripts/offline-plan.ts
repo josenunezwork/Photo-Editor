@@ -128,6 +128,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'export-delivery-review-lazy/*': background('the export delivery review'),
   'image-size-pack-lazy/*': background('image size packs'),
   'worker-lazy/codec-worker-pack.js': background('image size packs'),
+  'worker-lazy/convertPhotos.worker.js': background('Convert Photos'),
   'batch-export-review-lazy/*': background('the batch export review'),
   'library-organization-lazy/*': background('organizing the library'),
   'library-version-review-lazy/*': background('reviewing saved versions'),
