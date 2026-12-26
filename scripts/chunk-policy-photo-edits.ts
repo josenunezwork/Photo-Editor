@@ -67,6 +67,17 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/hooks/replaceContentsStage.ts',
   ],
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
+  // File ▸ Export Layered File: its window. What a PSD, OpenRaster or SVG file will not keep of the photo it is made
+  // from stands apart, since all three writers read it.
+  'menu-rare-layered-export': [
+    'src/ui/dialogs/LayeredExportDialog.tsx',
+    'src/ui/dialogs/LayeredExportReportComparison.tsx',
+    'src/ui/dialogs/layeredExportCopy.ts',
+    'src/ui/dialogs/layeredExportLosses.ts',
+    'src/ui/dialogs/layeredExportReportReference.ts',
+    'src/ui/dialogs/useLayeredExportWorkflow.ts',
+  ],
+  'menu-rare-interchange-loss': ['src/lib/project/interchangeLossWarnings.ts'],
   // Edit ▸ Change Words in Photo: its window, and the host of its worker. What finds and reads the letters is in the worker.
   'menu-rare-change-words': [
     'src/lib/text/changeWords/fontOptions.ts',
@@ -89,6 +100,22 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/pickThing.ts',
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
     'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
+  ],
+  // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
+  'menu-rare-words-on-photo': [
+    'src/lib/color/oklab.ts',
+    'src/lib/text/wordsOnPhoto/arrangements.ts',
+    'src/lib/text/wordsOnPhoto/balancedLines.ts',
+    'src/lib/text/wordsOnPhoto/calmMap.ts',
+    'src/lib/text/wordsOnPhoto/makeWordsOnPhotoGroup.ts',
+    'src/lib/text/wordsOnPhoto/setWords.ts',
+    'src/lib/text/wordsOnPhoto/typefaces.ts',
+    'src/lib/text/wordsOnPhoto/wordsInk.ts',
+    'src/ui/dialogs/wordsOnPhoto/WordsDrawing.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsOnCanvas.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsOnPhotoDialog.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsTile.tsx',
+    'src/ui/dialogs/wordsOnPhoto/usePhotoForWords.ts',
   ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],

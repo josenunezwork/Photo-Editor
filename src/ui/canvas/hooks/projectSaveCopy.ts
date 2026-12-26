@@ -74,13 +74,13 @@ export function projectSaveDownloadedCopy(fileName: string): string {
 
 const layersWere = (layers: number): string => `${countNoun(layers, 'layer')} ${layers === 1 ? 'was' : 'were'}`;
 
-/** What a person reads when a file cannot keep a 16-bit photo's depth. The open photo still has it at that moment. */
+/** What a person reads when a file, a project or this device cannot keep a 16-bit photo's depth. */
 export const DOCUMENT_DEPTH_COPY = {
-  deviceEditsIn8Bit: 'This file holds 16 bits per channel, but this device edits in 8. Saving it here keeps 8.',
+  deviceEditsIn8Bit: 'This photo holds 16 bits per channel, but this device edits in 8. Saving it here keeps 8.',
   recoveredIn8Bit: 'The recovery copy held 8 bits per channel for part of this 16-bit photo, so those layers came back in 8.',
   recoveredOn8BitDevice: 'This photo holds 16 bits per channel, but this device edits in 8, so it came back in 8.',
   depthUnusable: (layers: number): string =>
-    `The 16-bit values of ${countNoun(layers, 'layer')} in this file are damaged or do not match its 8-bit pixels, so ${layersWere(layers)} opened in 8 bits.`,
+    `The 16-bit values of ${countNoun(layers, 'layer')} in this photo are damaged or do not match its 8-bit pixels, so ${layersWere(layers)} opened in 8 bits.`,
   duplicateReduced: (layers: number): string =>
     `The copy was too large to keep 16 bits per channel, so ${layersWere(layers)} copied in 8 bits. The original still has 16.`,
   savedReduced: (fileName: string, layers: number): string =>

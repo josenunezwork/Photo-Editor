@@ -9,6 +9,7 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { Compositor } from './Compositor';
 import { paintImageFragmentShader } from './Compositor.shaders';
 import { createDocument } from '@/model/Document';
+import { ALL_CHANNELS_TARGETED } from '@/model/EditorValueTypes';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { createAdjustmentNode } from './ops/registry';
 
@@ -415,6 +416,7 @@ function makePaintImageHarness() {
 
   const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
     gl,
+    channelTarget: ALL_CHANNELS_TARGETED,
     paintImageProgram,
     replaceImageProgram,
     imageRegionTexture: paintTexture,
