@@ -1,6 +1,5 @@
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 
-import { handStandIn } from '@/lib/automation/agent/creativePartner/hand/handStandIn';
 import type { CreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { agentBrowserProviderTurnAvailable } from '@/lib/automation/provider/agentBrowserProviderTurn';
 import { askKeyAction, askKeyEndsBefore } from '@/lib/shell/askKeys';
@@ -37,8 +36,7 @@ function useHandProvider(session: CreativePartnerCanvasSessionV1 | null, writing
     return () => { here = false; };
   }, [session, writing]);
   const chosen = session?.provider.getView().provider;
-  if (!agentBrowserProviderTurnAvailable()) return null;
-  return handStandIn() ? chosen ?? 'gemini' : stored.find((one) => one === chosen) ?? stored[0] ?? null;
+  return stored.find((one) => one === chosen) ?? stored[0] ?? null;
 }
 
 export interface AskHandBinding {

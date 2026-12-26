@@ -6,6 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyMark';
+import { DEFAULT_ROW_CLASS } from '@/ui/primitives/Checkbox';
 import { Slider } from '@/ui/primitives/Slider';
 import { Switch } from '@/ui/primitives/Switch';
 import { AskReply } from './AskConversation';
@@ -13,6 +14,7 @@ import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 import { askHandName, type AskHandControl, type AskHandView } from './askHandControl';
 import { ASK_HAND_COPY as COPY } from './askHandCopy';
+import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { AskResultBar } from './AskResultBar';
 
 const WORKING = energyView('working');
@@ -54,9 +56,10 @@ function AskHandLines({ hand, view }: AskHandPartProps) {
   return <div className="grid min-w-0 gap-2">
     {view.note ? <p role="status" className="break-words text-[13px] leading-5 text-primary">{view.note}</p> : null}
     <ul aria-label={COPY.lines} data-ask-hand-lines="true" className="grid min-w-0 gap-0.5 rounded-panel bg-panel-raised p-1.5" onPointerLeave={() => hand.light(null)}>
-      {rows.map((row, i) => <li key={i} data-ask-hand-line="true" className={`grid min-w-0 grid-cols-[minmax(0,1fr)_84px] items-center gap-3 rounded px-1.5 transition-colors duration-150 ${view.lit === i ? 'bg-button-fill' : ''}`}
-        onPointerEnter={() => hand.light(i)} onFocus={() => hand.light(i)} onBlur={() => hand.light(null)}>
-        <Switch label={<span className={`break-words text-[13px] leading-5 ${row.on ? 'text-primary' : 'text-secondary'}`}>{row.say}</span>} aria-label={COPY.shown(row.say)} checked={row.on}
+      {rows.map((row, i) => <li key={i} data-ask-hand-line="true" className={`grid min-w-0 grid-cols-[minmax(0,1fr)_84px] items-center gap-3 rounded px-1.5 transition-colors duration-[var(--motion-fast)] ${view.lit === i ? 'bg-[var(--control-fill-hover)]' : ''}`}
+        // A line that comes to lie under a resting pointer lights nothing up: first the photo is seen as it is now.
+        onPointerMove={(event) => { if (event.movementX || event.movementY) hand.light(i); }} onFocus={() => hand.light(i)} onBlur={() => hand.light(null)}>
+        <Switch label={<span className={`break-words text-[13px] leading-5 ${row.on ? 'text-primary' : 'text-secondary'}`}>{row.say}</span>} aria-label={COPY.shown(row.say)} checked={row.on} rowClassName={`${DEFAULT_ROW_CLASS} hover:!bg-transparent active:!bg-transparent`}
           onChange={(event) => hand.setOn(i, event.target.checked)} />
         <Slider label={COPY.strength(row.say)} ariaLabel={COPY.strength(row.say)} min={0} max={100} step={1} value={row.amount} valueText={`${row.amount}%`} defaultValue={100} disabled={!row.on}
           onChange={(amount) => hand.setAmount(i, amount)} />
@@ -75,7 +78,7 @@ function AskHandKept({ command, name }: NonNullable<AskHandView['kept']>) {
   const undoTop = useEditorStore((state) => state.history.undoStack.at(-1) === command), redoTop = useEditorStore((state) => state.history.redoStack.at(-1) === command);
   const step = (way: 'undo' | 'redo') => { if (!openTextEditRefusesUndo()) useEditorStore.getState()[way](); };
   return redoTop
-    ? <AskReply line={ASK_COPY.replyUndone} kind="undone" action={<button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={() => step('redo')}>{ASK_COPY.keep}</button>} />
+    ? <AskReply line={ASK_COPY.replyUndone} kind="undone" action={<button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={() => step('redo')}>{ASK_KEPT_PILL_COPY.keepAgain}</button>} />
     : <AskReply line={ASK_COPY.keptReceipt} kind="kept" detail={name} action={undoTop ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={() => step('undo')}>{ASK_COPY.undoKeep}</button> : null} />;
 }
 

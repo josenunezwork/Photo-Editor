@@ -27,12 +27,14 @@ export function placeWithin(place: HandRect, photo: Size): HandRect {
 export function placesOf(strokes: readonly HandStroke[], photo: Size): readonly HandRect[] {
   const places = strokes.flatMap((stroke) => rectAround(stroke.path, Math.max(48, stroke.size + stroke.soft), photo) ?? []);
   while (places.length > 1) {
-    let near: { readonly a: number; readonly b: number; readonly joined: HandRect } | null = null;
+    let near: { readonly a: number; readonly b: number; readonly joined: HandRect; readonly same: boolean } | null = null;
     for (let a = 0; a < places.length; a += 1) for (let b = a + 1; b < places.length; b += 1) {
       const joined = around(places[a]!, places[b]!);
-      if (!near || long(joined) < long(near.joined)) near = { a, b, joined };
+      // Two strokes over the same place are looked at once, however long it is.
+      const same = long(joined) <= Math.max(long(places[a]!), long(places[b]!)) * 1.25;
+      if (!near || (same === near.same ? long(joined) < long(near.joined) : same)) near = { a, b, joined, same };
     }
-    if (!near || (places.length <= HAND_PLACES && long(near.joined) > FULL_SIZE)) break;
+    if (!near || (places.length <= HAND_PLACES && !near.same && long(near.joined) > FULL_SIZE)) break;
     places.splice(near.b, 1);
     places[near.a] = near.joined;
   }
