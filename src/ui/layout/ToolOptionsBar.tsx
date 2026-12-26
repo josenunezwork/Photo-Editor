@@ -506,8 +506,7 @@ export function ToolOptionsBar() {
 
   // Exposure and Strength are how strong these tools are, so they take Opacity's place and Opacity and Flow rest in More.
   const hasOwnStrength = activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
-  const steadyProps = steadySwitchProps(activeTool, options, editingMask, quickMaskActive, updateToolOptions);
-  const steadySwitch = steadyProps ? <OptionSwitchButton {...steadyProps} /> : null;
+  const steadyProps = steadySwitchProps(activeTool, options, editingMask, quickMaskActive, updateToolOptions), steadySwitch = steadyProps ? <OptionSwitchButton {...steadyProps} /> : null;
   const opacityControl = () => isPaintTool && activeTool !== 'smudge' ? group('paint-opacity',
     <SliderField {...toolSliderMeta('brush-opacity')} kind="opacity" unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />,
     hasOwnStrength ? options.brushOpacity !== 100 : undefined,

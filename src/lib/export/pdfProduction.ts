@@ -26,6 +26,8 @@
  * spot colour.
  */
 
+import { concatenateBytes as concatenate } from '@/lib/bytes';
+
 /** PDF user space is 72 units to the inch, by definition. */
 export const PDF_POINTS_PER_INCH = 72 as const;
 
@@ -243,4 +245,28 @@ export function pdfCropMarkOperatorsV1(geometry: PdfProductionGeometryV1): strin
   }
   operators.push('Q');
   return operators.join('\n');
+}
+
+const pdfTextEncoder = new TextEncoder();
+export const pdfAscii = (value: string): Uint8Array => pdfTextEncoder.encode(value);
+export const pdfJpegLooksValid = (b: Uint8Array): boolean =>
+  b.byteLength >= 4 && b[0] === 0xff && b[1] === 0xd8 && b[b.byteLength - 2] === 0xff && b[b.byteLength - 1] === 0xd9;
+export const pdfIndirectObject = (num: number, body: readonly Uint8Array[]): Uint8Array =>
+  concatenate([pdfAscii(`${num.toString()} 0 obj\n`), ...body, pdfAscii('\nendobj\n')]);
+export const pdfStreamObject = (num: number, dict: string, stream: Uint8Array): Uint8Array =>
+  pdfIndirectObject(num, [pdfAscii(`<< ${dict ? `${dict} ` : ''}/Length ${stream.byteLength.toString()} >>\nstream\n`), stream, pdfAscii('\nendstream')]);
+
+/** Classic PDF 1.7 file container assembly with 10-digit xref overflow guard. */
+export function assemblePdfDocument(objects: readonly Uint8Array[], infoObjectNumber?: number | null): Uint8Array {
+  const chunks: Uint8Array[] = [pdfAscii('%PDF-1.7\n%'), Uint8Array.from([0xe2, 0xe3, 0xcf, 0xd3, 0x0a])];
+  const offsets = [0];
+  let byteLength = chunks[0]!.byteLength + chunks[1]!.byteLength;
+  for (const obj of objects) { offsets.push(byteLength); chunks.push(obj); byteLength += obj.byteLength; }
+  const xref = [`xref\n0 ${(objects.length + 1).toString()}\n`, '0000000000 65535 f\r\n', ...offsets.slice(1).map((o) => {
+    if (o > 9_999_999_999) throw new Error('PDF is too large for a classic cross-reference table.');
+    return `${o.toString().padStart(10, '0')} 00000 n\r\n`;
+  })].join('');
+  const info = infoObjectNumber ? ` /Info ${infoObjectNumber.toString()} 0 R` : '';
+  chunks.push(pdfAscii(xref), pdfAscii(`trailer\n<< /Size ${(objects.length + 1).toString()} /Root 1 0 R${info} >>\nstartxref\n${byteLength.toString()}\n%%EOF\n`));
+  return concatenate(chunks);
 }

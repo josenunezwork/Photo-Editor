@@ -173,7 +173,7 @@ remove what moved, and **Less Noise** (four or more shots) to average grain away
 
 The two padlocks under **Layer tools** lock the whole layer, or only its empty parts (`/`), so that paint stays inside
 what is there. **Labels** in the right-click menu colors the row. With the empty parts locked, Gradient, Healing,
-Clone, Blur, Sharpen, Smudge and Liquify change only colors; the soft edges stay as they were.
+Clone, Blur, Sharpen, Smudge, Liquify and photo filters change only colors; the soft edges stay as they were.
 
 ## Find a layer
 

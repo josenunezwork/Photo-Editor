@@ -67,7 +67,6 @@ import {
 import { colorCssTokenText, type ToolbarColorTarget } from '@/lib/shell/toolbarColors';
 import { documentStatusCopyText } from '@/lib/document/documentStats';
 import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
-import { croppedLayerRefusal, layerAlignTargetBounds, layerSetMoveEndRefusal } from '@/lib/layer/layerAlign';
 import { layerUngroupLosses } from '@/lib/layer/layerUngroupLoss';
 import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
@@ -164,7 +163,7 @@ import { layerSetFixedReason } from '@/lib/shell/layerSetFixedReason';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { layerStyleTargetRefusal } from '@/state/slices/layerStyleSlice';
-import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore, type LayerAlignTarget } from '@/state/editorStore';
+import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { closePasteAdjustments, requestPasteAdjustments, useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
@@ -214,6 +213,7 @@ import { useAddFromAnotherPhotoDialog } from '@/ui/layout/menuBar/useAddFromAnot
 import { useCombineGroupPhotosDialog } from '@/ui/layout/menuBar/useCombineGroupPhotosDialog';
 import { useHidePrivateDetailsDialog } from '@/ui/layout/menuBar/useHidePrivateDetailsDialog';
 import { usePanoramaDialog } from '@/ui/layout/menuBar/usePanoramaDialog';
+import { layerCommandBlocks } from '@/ui/layout/menuBar/layerCommandBlocks';
 import { usePrintDialog } from '@/ui/layout/menuBar/usePrintDialog';
 import { usePassportPhotoDialog } from '@/ui/layout/menuBar/usePassportPhotoDialog';
 import { useMovingPictureDialog } from '@/ui/layout/menuBar/useMovingPictureDialog';
@@ -782,17 +782,10 @@ export function MenuBar() {
   const canAlignLayer = activeLayer?.type === 'raster' && !activeLayerHeld;
   const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && !activeLayerHeld;
   const canCropPixelLayer = canFitPixelLayer && !activeLayer.vector;
-  const layerBlocks = useMemo(() => {
-    const crop = (target: LayerAlignTarget) => document && activeLayer && canCropPixelLayer
-      ? croppedLayerRefusal(activeLayer, layerAlignTargetBounds(document, target), target)
-      : null;
-    // Arrange moves the whole selection when the active layer is in it (`moveActiveLayer`), so refuse only when none of it can move.
-    const moving = activeLayer && selectedLayerIds.includes(activeLayer.id)
-      ? (document?.layers ?? []).filter((layer) => selectedLayerIds.includes(layer.id))
-      : activeLayer ? [activeLayer] : [];
-    const move = (direction: -1 | 1) => document && activeLayer ? layerSetMoveEndRefusal(document.layers, moving, direction) : null;
-    return { cropCanvas: crop('canvas'), cropSelection: crop('selection'), moveDown: move(-1), moveUp: move(1) };
-  }, [activeLayer, canCropPixelLayer, document, selectedLayerIds]);
+  const layerBlocks = useMemo(
+    () => layerCommandBlocks(document, activeLayer, selectedLayerIds, canCropPixelLayer),
+    [activeLayer, canCropPixelLayer, document, selectedLayerIds],
+  );
   const canFitViewToSelection = hasDocument && hasSelection;
   const canFitViewToActiveLayer = activeLayer !== null && activeLayer.type !== 'group';
   const canCombineTextWithSelection = canTextToSelection && hasSelection;
@@ -867,7 +860,7 @@ export function MenuBar() {
   }, []);
   // Words still being typed on the photo go into the file, as they do with Save.
   const applyTypedWords = useCallback((): boolean => actions?.finishInlineText?.() !== false, [actions]);
-  const { openPrintDialog, printDialog } = usePrintDialog(applyTypedWords);
+  const { openPrintDialog, printDialog } = usePrintDialog(applyTypedWords, getProjectDocumentLink);
   const { openPassportPhotoDialog, passportPhotoDialog } = usePassportPhotoDialog(applyTypedWords);
   const { openMovingPictureDialog, movingPictureDialog } = useMovingPictureDialog(applyTypedWords);
   const openExportDialog = useCallback(() => {
