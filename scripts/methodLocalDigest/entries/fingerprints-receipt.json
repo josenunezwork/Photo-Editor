@@ -1,16 +1,14 @@
 {
-  "base": "5439fd44719adaaed97d31528a2169729e1ee4a024d4e7542162c7f0b81483b0",
-  "result": "3ac55f89a9b891ca4f86b2508c3c4f9625208887e0514137ebbf1f9de1caff58",
+  "base": "3ac55f89a9b891ca4f86b2508c3c4f9625208887e0514137ebbf1f9de1caff58",
+  "result": "3bf792cf4b16fffdd14d56fed4cd10ede3ddcbf1abd5882298653351eacad3e6",
   "declarations": [
     {
-      "lane": "neon6",
+      "lane": "mb-u5-newname",
       "files": [
-        "src/lib/export/metadata.ts",
-        "src/lib/image/open.ts",
-        "src/lib/library/projectDocuments.ts"
+        "src/lib/automation/recipe/recipeSchemas.ts"
       ],
       "kind": "equivalent",
-      "reason": "Reading and carrying IPTC Digital Source Type XMP AI-mark metadata does not alter any saved Look's rendered pixels, mattes, tones, or holds."
+      "reason": "Only the title of three JSON schemas changes: the app's name in it. In covered code AUTOMATION_RECIPE_SCHEMA is read by methodRecipeSchema.ts alone, for the schema that describes a stored Look; recipeValidation.ts checks a recipe with its own code and never reads it, and a JSON schema checker ignores a title. Measured with the old and the new titles: what the method author is sent has the same SHA-256 for the command line and the browser and for all three recipients, because authoringSchema() replaces that part, and the stored schema has the same SHA-256 once its titles are left out."
     }
   ]
 }
