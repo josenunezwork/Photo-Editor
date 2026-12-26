@@ -67,6 +67,17 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/hooks/replaceContentsStage.ts',
   ],
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
+  // File ▸ Export Layered File: its window. What a PSD, OpenRaster or SVG file will not keep of the photo it is made
+  // from stands apart, since all three writers read it.
+  'menu-rare-layered-export': [
+    'src/ui/dialogs/LayeredExportDialog.tsx',
+    'src/ui/dialogs/LayeredExportReportComparison.tsx',
+    'src/ui/dialogs/layeredExportCopy.ts',
+    'src/ui/dialogs/layeredExportLosses.ts',
+    'src/ui/dialogs/layeredExportReportReference.ts',
+    'src/ui/dialogs/useLayeredExportWorkflow.ts',
+  ],
+  'menu-rare-interchange-loss': ['src/lib/project/interchangeLossWarnings.ts'],
   // Edit ▸ Change Words in Photo: its window, and the host of its worker. What finds and reads the letters is in the worker.
   'menu-rare-change-words': [
     'src/lib/text/changeWords/fontOptions.ts',
@@ -77,8 +88,44 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
   ],
+  // What stands under a press: Put Behind and Add from Another Photo ask it.
+  'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
+  // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
+  'menu-rare-add-from-photo': [
+    'src/lib/photoNoise.ts',
+    'src/ui/dialogs/add-from-photo-lazy/AddFromPhotoDialog.tsx',
+    'src/ui/dialogs/add-from-photo-lazy/addThing.ts',
+    'src/ui/dialogs/add-from-photo-lazy/drawPick.ts',
+    'src/ui/dialogs/add-from-photo-lazy/fitToPlace.ts',
+    'src/ui/dialogs/add-from-photo-lazy/otherPhoto.ts',
+    'src/ui/dialogs/add-from-photo-lazy/pickThing.ts',
+    'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
+    'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
+  ],
+  // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
+  'menu-rare-words-on-photo': [
+    'src/lib/color/oklab.ts',
+    'src/lib/text/wordsOnPhoto/arrangements.ts',
+    'src/lib/text/wordsOnPhoto/balancedLines.ts',
+    'src/lib/text/wordsOnPhoto/calmMap.ts',
+    'src/lib/text/wordsOnPhoto/makeWordsOnPhotoGroup.ts',
+    'src/lib/text/wordsOnPhoto/setWords.ts',
+    'src/lib/text/wordsOnPhoto/typefaces.ts',
+    'src/lib/text/wordsOnPhoto/wordsInk.ts',
+    'src/ui/dialogs/wordsOnPhoto/WordsDrawing.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsOnCanvas.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsOnPhotoDialog.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsTile.tsx',
+    'src/ui/dialogs/wordsOnPhoto/usePhotoForWords.ts',
+  ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
+  // Image ▸ Choose by Eye: its window and what makes the versions.
+  'menu-rare-choose-by-eye': [
+    'src/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog.tsx',
+    'src/ui/canvas/choose-by-eye-lazy/chooseByEyeCopy.ts',
+    'src/ui/canvas/choose-by-eye-lazy/chooseByEyeMath.ts',
+  ],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
   'menu-rare-combine-group': [
     'src/lib/combineGroup/combineGroupProtocol.ts',

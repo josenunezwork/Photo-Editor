@@ -2,7 +2,7 @@
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { OPEN_DOCUMENTS_COPY } from '@/ui/layout/openDocumentsCopy';
-import { DIALOG_WIDTH_LG, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
+import { DIALOG_WIDTH_LG, DIALOG_WIDTH_MD, DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
 
 export const MaskCommandDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MaskCommandDialog')).MaskCommandDialog }), 'Mask Properties', 'dialog', { rows: 2, title: null });
 export const ClearHistoryDialog = retryableLazy(async () => ({
@@ -62,6 +62,7 @@ export const FilterPreviewHost = retryableSurface(async () => ({ default: (await
 export const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });
 // Search Commands and the Shape options ask for it through `badgePanelStore`.
 export const BadgePanel = retryableSurface(async () => ({ default: (await import('@/ui/badges/BadgePanel')).BadgePanel }), 'Badges', 'dialog', { widthClass: 'w-[min(380px,calc(100vw-24px))]', rows: 6 });
+export const WordsOnPhotoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/wordsOnPhoto/WordsOnPhotoDialog')).WordsOnPhotoDialog }), 'Words on Photo', 'dialog', { widthClass: 'w-[min(348px,calc(100vw-24px))]', rows: 8 });
 export const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range', 'dialog', { rows: 6 });
 export const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importSavedSelectionDialog()).SavedSelectionDialog }), 'Saved Selection', 'dialog', { title: null });
 // First-use (`menu-rare-lazy/`, not precached, not idle-warmed): no offline path needs these three, so they load
@@ -74,6 +75,7 @@ export const AboutDialog = retryableSurface(async () => ({ default: (await impor
 export const DocumentInfoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/info/DocumentInfoDialog')).DocumentInfoDialog }), 'Document Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 });
 export const DesignPickerDialog = retryableSurface(async () => ({ default: (await import('@/ui/designs/DesignPickerDialog')).DesignPickerDialog }), 'New from a Design', 'dialog', { widthClass: 'w-[min(1060px,calc(100vw-24px))]', rows: 10, title: null });
 export const PhotoLayoutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoLayoutDialog')).PhotoLayoutDialog }), 'Photo Layout', 'dialog', { widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 8, title: null });
+export const AddFromPhotoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/add-from-photo-lazy/AddFromPhotoDialog')).AddFromPhotoDialog }), 'Add from Another Photo', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 8 });
 export const CombineGroupPhotosDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/CombineGroupPhotosDialog')).CombineGroupPhotosDialog }), 'Combine Group Photos', 'dialog', { widthClass: 'w-[min(680px,calc(100vw-32px))]', rows: 8, title: null });
 export const PrintDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PrintDialog')).PrintDialog }), 'Print', 'dialog', { widthClass: 'w-[min(820px,calc(100vw-24px))]', rows: 8 });
 export const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });

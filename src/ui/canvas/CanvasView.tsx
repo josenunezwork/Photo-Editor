@@ -258,7 +258,7 @@ import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documen
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView, type MaskFill } from '@/model/EditorValueTypes';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
-import { documentIsBeingWritten, documentShowsUnsaved, documentTabHasUnsavedWork, noteSaveLeftMaskOut, recordDocumentWriting, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentIsBeingWritten, documentShowsUnsaved, documentTabHasUnsavedWork, noteStoredVersion, recordDocumentWriting, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
   clearHubOpenTransitionFrame,
@@ -2672,6 +2672,14 @@ export function CanvasView() {
         applySelectionCoverage: (...paint) => compositor.applySelectionCoverageToDrawable(...paint),
         applyGpuBrushDabs: (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs),
         applyGpuCloneDabs: (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs),
+        applyImage: (layerId, kind, width, height, pixels, opacity, replace, paintEncoding) =>
+          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, paintEncoding),
+        applyGradient: (layerId, kind, width, height, spec, opacity, selection) =>
+          compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
+        applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding) =>
+          compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding),
+        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement, dirty) =>
+          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement, dirty),
       }, (paint) => {
         const { channelTarget: target } = useEditorStore.getState(); compositor.setChannelTarget({ ...target, keepAlpha: true });
         try { return paint(); } finally { compositor.setChannelTarget(target); }
@@ -2746,14 +2754,6 @@ export function CanvasView() {
         get applyGpuCloneDabs() {
           return compositor.gpuPaintReady ? applyGpuCloneDabs : undefined;
         },
-        applyImage: (layerId, kind, width, height, pixels, opacity, replace, paintEncoding) =>
-          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, paintEncoding),
-        applyGradient: (layerId, kind, width, height, spec, opacity, selection) =>
-          compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
-        applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding) =>
-          compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding),
-        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement, dirty) =>
-          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement, dirty),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
           compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
         regridLayer: (layer, rect) => compositor.regridLayer(layer, rect),
@@ -7452,7 +7452,7 @@ export function CanvasView() {
     snapshotRgbaToMask,
   });
   const photoAtSave = usePhotoAtSave({ activeDocumentTabIdRef, compositorRef, hasDocument: document !== null,
-    noteMaskLeftOut: noteSaveLeftMaskOut, showToast, sourceDocumentEditIsActive });
+    noteStoredVersion, showToast, sourceDocumentEditIsActive });
   const projectSavePorts = useMemo(() => ({ captureLibrarySnapshot, capturePhotoAtSave: photoAtSave, snapshotComposite, showToast,
     saveProject: projectSaveFeedback.save, readProjectSaveDestination }),
   [captureLibrarySnapshot, photoAtSave, snapshotComposite, showToast, projectSaveFeedback.save, readProjectSaveDestination]);

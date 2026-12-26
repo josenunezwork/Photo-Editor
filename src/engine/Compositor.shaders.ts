@@ -4,7 +4,7 @@
  * under `shaders/ops`; the lazily loaded GPU dab evaluator keeps its own in `gpuPaint.ts`.
  */
 import { layerRimGLSL } from './layerRim';
-import { blendModeGLSL, paintBlendGLSL, paintedUnderGLSL } from './shaders/blend';
+import { blendModeGLSL, paintBlendGLSL, paintedInsideGLSL, paintedUnderGLSL } from './shaders/blend';
 import {
   blendIfGLSL,
   blendIfUniformsGLSL,
@@ -64,6 +64,7 @@ in vec2 vUv;
 uniform sampler2D uSource;
 uniform sampler2D uDisplacement;
 uniform vec2 uGridSize;
+${paintedInsideGLSL}
 out vec4 outColor;
 
 ${bilinearGLSL}
@@ -94,6 +95,11 @@ void main() {
   vec2 uv = clamp(vUv + vec2(offset.x, -offset.y) / uGridSize, vec2(0.0), vec2(1.0));
   // Premultiplied bilinear sampling keeps transparent neighbors' hidden RGB from bleeding into edges.
   outColor = sampleBilinear(uSource, uv, vec2(1.0) / vec2(textureSize(uSource, 0)));
+  if (uKeepAlpha == 1) {
+    // What arrives colors the pixel as far as it covers it; the pixel's own color does the rest.
+    vec4 dst = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0);
+    outColor = paintedInside(dst, outColor, 1.0 / max(dst.a, 1e-6));
+  }
 }
 `;
 
@@ -675,6 +681,7 @@ export const paintImageFragmentShader = [
   'uniform int uPaintOriginY;',
   'uniform float uOpacity;',
   'uniform int uMode;',
+  paintedInsideGLSL,
   'out vec4 outColor;',
   colorManagementGLSL,
   'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
@@ -707,14 +714,14 @@ export const paintImageFragmentShader = [
   '      return;',
   '    }',
   '    vec4 linearPaint = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
-  '    outColor = srcOver(dst, linearPaint, alpha);',
+  '    outColor = uKeepAlpha == 1 ? paintedInside(dst, linearPaint, alpha) : srcOver(dst, linearPaint, alpha);',
   '  } else {',
   '    float alpha = clamp(uOpacity, 0.0, 1.0);',
   '    if (paint.a * alpha <= 0.0) {',
   '      outColor = dst;',
   '      return;',
   '    }',
-  '    outColor = srcOver(dst, paint, alpha);',
+  '    outColor = uKeepAlpha == 1 ? paintedInside(dst, paint, alpha) : srcOver(dst, paint, alpha);',
   '  }',
   '}',
 ].join('\n');
@@ -730,12 +737,15 @@ export const replaceImageFragmentShader = [
   'uniform int uPaintOriginX;',
   'uniform int uPaintOriginY;',
   'uniform int uTargetHeight;',
+  'uniform int uKeepAlpha;',
   'out vec4 outColor;',
   colorManagementGLSL,
   'void main() {',
   '  ivec2 fragPx = ivec2(gl_FragCoord.xy);',
   '  ivec2 paintPx = ivec2(fragPx.x - uPaintOriginX, (uTargetHeight - 1 - fragPx.y) - uPaintOriginY);',
   '  vec4 paint = texelFetch(uPaint, paintPx, 0);',
+  // Locked transparent pixels: a clear one stays whole here, and the caller closes alpha for the others.
+  '  if (uKeepAlpha == 1 && paint.a <= 0.0) discard;',
   '  outColor = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
   '}',
 ].join('\n');
