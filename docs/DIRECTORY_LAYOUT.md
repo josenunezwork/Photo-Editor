@@ -132,6 +132,7 @@ src/
     export/          # raster encoding and Export-for-Web helpers
     fill/            # full-size texture and smooth fills behind the selection fill commands
     referenceImages/ # device-local generated-reference records and database
+    hand/            # brush strokes placed by a model: the edge or line under a path, the stroke itself, and a report of what it did
     history/         # history bookmarks, summaries, and visuals
     hosted/          # optional hosted control-plane and Cloud-backup clients
     image/           # browser image decoding and color-profile inspection
