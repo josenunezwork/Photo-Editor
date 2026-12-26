@@ -5,6 +5,7 @@ import { Grid3x3, Ruler, SeparatorHorizontal, SeparatorVertical, TriangleAlert }
 import { dimensionText, percentText } from '@/lib/shell/copyFormat';
 import { GUIDE_LAYOUT_MAX_PARTS, guideLayoutLines, type GuideLayout, type GuideLine } from '@/lib/shell/guideLayout';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
+import { GUIDE_DASH, casedDashBackground } from '@/ui/canvas/overlay/markPainters';
 import { DialogButtons, Dialog, DraftNumberInput, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { Margins } from '@/ui/icons/glyphs/place';
@@ -107,9 +108,7 @@ function GuidesOnPhoto({ documentHeight, documentWidth, lines }: { documentHeigh
               className="absolute"
               key={orientation + position.toString()}
               style={{
-                background: vertical
-                  ? 'repeating-linear-gradient(180deg, var(--canvas-ink) 0 8px, transparent 8px 12px) center / 1px 100% no-repeat, repeating-linear-gradient(180deg, var(--canvas-ink-casing) 0 9px, transparent 9px 12px) center / 3px 100% no-repeat'
-                  : 'repeating-linear-gradient(90deg, var(--canvas-ink) 0 8px, transparent 8px 12px) center / 100% 1px no-repeat, repeating-linear-gradient(90deg, var(--canvas-ink-casing) 0 9px, transparent 9px 12px) center / 100% 3px no-repeat',
+                background: casedDashBackground(vertical, 1, GUIDE_DASH),
                 ...(vertical
                   ? { height: '100%', left: Math.round(position * viewport.zoom) - 1, top: 0, width: 3 }
                   : { height: 3, left: 0, top: Math.round(position * viewport.zoom) - 1, width: '100%' }),

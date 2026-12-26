@@ -10,6 +10,7 @@ import type { GuideDragSession } from '@/ui/canvas/hooks/interactionTypes';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
 import { GuideDragMarks } from './GuideDragMarks';
+import { GUIDE_DASH, casedDashBackground } from './markPainters';
 import { guideAccessibleLabel } from './overlayPainters';
 import { PhotoPlate } from './PhotoPlate';
 
@@ -146,9 +147,8 @@ export function CanvasGuideStrips({ canvasSize, document, draft, grabbable, sele
               className={'pointer-events-none absolute hidden group-hover:block ' + (vertical ? 'inset-y-0 w-[5px]' : 'inset-x-0 h-[5px]')}
               style={{
                 ...(vertical ? { left: line } : { top: line }),
-                background: vertical
-                  ? 'repeating-linear-gradient(180deg, var(--canvas-ink) 0 8px, transparent 8px 12px) center / 3px 100% no-repeat, repeating-linear-gradient(180deg, var(--canvas-ink-casing) 0 8px, transparent 8px 12px) center / 5px 100% no-repeat'
-                  : 'repeating-linear-gradient(90deg, var(--canvas-ink) 0 8px, transparent 8px 12px) center / 100% 3px no-repeat, repeating-linear-gradient(90deg, var(--canvas-ink-casing) 0 8px, transparent 8px 12px) center / 100% 5px no-repeat',
+                // In step with the painted dashes: those start at the photo's edge, also when that is out of sight.
+                background: casedDashBackground(vertical, 3, GUIDE_DASH, vertical ? viewport.panY - span.top : viewport.panX - span.left),
               }}
             />}
           </button>

@@ -125,7 +125,6 @@ export function InlineTextFrame({ box, onLayoutChange, onScale, overflowing, poi
   const at = (value: number) => (upright ? crispLine(value, ink) : value);
   const outline = 'M' + corners.map(corner => at(corner.x).toString() + ' ' + at(corner.y).toString()).join('L') + 'Z';
   const width = markWidth(ink);
-  const dash = overflowing ? '4 4' : undefined;
   const angle = upright ? 0 : Math.atan2(b.y - a.y, b.x - a.x);
   const across = Math.hypot(b.x - a.x, b.y - a.y), down = Math.hypot(d.x - a.x, d.y - a.y);
   const sides = boxed ? SIDES.filter(({ sx }) => (sx ? down : across) >= SIDE_MARK_PX) : [];
@@ -208,8 +207,8 @@ export function InlineTextFrame({ box, onLayoutChange, onScale, overflowing, poi
   const readoutAt = heldHandle && placeOf(heldHandle);
   return <div className="absolute left-0 top-0" data-inline-text-frame="true" ref={rootRef}>
     <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px overflow-visible" fill="none">
-      <path d={outline} stroke="var(--canvas-ink-casing)" strokeDasharray={dash} strokeWidth={width + 2} />
-      <path d={outline} stroke="var(--canvas-ink)" strokeDasharray={dash} strokeWidth={width} />
+      <path d={outline} stroke="var(--canvas-ink-casing)" strokeDasharray={overflowing ? '6 2' : undefined} strokeDashoffset={1} strokeWidth={width + 2} />
+      <path d={outline} stroke="var(--canvas-ink)" strokeDasharray={overflowing ? '4 4' : undefined} strokeWidth={width} />
     </svg>
     {handles.map((handle) => {
       const place = placeOf(handle);

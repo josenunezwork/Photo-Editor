@@ -362,7 +362,9 @@ the door's coral is `--door`. Ask's spark has the same coral, so a door beside i
 Whatever lies on the photo must be seen on white, on black and on a busy picture. So every line is two lines: the ink,
 and the opposite tone around it.
 
-- **Marks** come from `src/ui/canvas/overlay/markPainters.ts` and use white `--canvas-ink` in a dark `--canvas-ink-casing` in both appearances; guides, snap lines and distances are dashed so they read apart from a layer's solid edge.
+- **Marks** come from `src/ui/canvas/overlay/markPainters.ts` and use white `--canvas-ink` in a dark
+  `--canvas-ink-casing` in both appearances. Guides, snap lines and distances are dashed, to read apart from a layer's
+  solid edge, and the dark edge goes round every dash. An area marked in a window is the coral `AREA_TINT`, see-through.
 - **Handles** are white with a thin dark edge. A square resizes, a diamond on a side stretches, a circle turns or bends.
   Under the pointer a handle grows with a bolder dark edge; held or chosen it fills dark with a white edge.
 - **The crop frame** stands apart by its corner and side grips and the outside shade, marking the edge of the picture.

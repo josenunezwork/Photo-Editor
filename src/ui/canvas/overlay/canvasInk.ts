@@ -40,6 +40,9 @@ export function inkCasing(_ink: CanvasInk, alpha: number): string {
   return `rgba(14,14,16,${alpha.toString()})`;
 }
 
+/** `--ask` as 8-bit channels, for the area a preview in a window marks: a see-through tint, never a line. */
+export const AREA_TINT = [255, 106, 92] as const;
+
 /** Neutral mid-gray wash for translucent fills over the photo, so they read on both white and black without adding color. */
 export function inkVeil(alpha: number): string {
   return `rgba(110,110,122,${alpha.toString()})`;

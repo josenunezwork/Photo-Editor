@@ -1,7 +1,7 @@
 /** Canvas-2D painters for the Move tool: layer outlines and the lines a dragged layer lines up on. */
 import type { SnapGap, SnapLine } from '@/lib/layer/layerSnapLines';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import { inkAlpha, inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { crispLine, markWidth, strokeCased } from '@/ui/canvas/overlay/markPainters';
 import { overlayPulse, overlayPulseLevel } from '@/ui/canvas/overlay/overlayMotion';
 
@@ -33,6 +33,7 @@ export function drawMoveOutlines(
 /** Screen px a line runs past what it joins, so it shows beside a layer's own outline. */
 const SNAP_LINE_OVERHANG = 8;
 
+const SNAP_DASH = [5, 3] as const;
 const SNAP_DOT_RADIUS = 3;
 /** Extra width of a line that has just caught, in the same ink. Even, so it covers whole pixels round the line. */
 const SNAP_LIGHT_WIDTH = 4;
@@ -45,7 +46,6 @@ const snapPulseKey = ({ axis, position }: SnapLine) => 'snap-line:' + axis + pos
 /** Lines a box lines up on: a dot at each end of what the line joins, and a light as it catches that fades once. */
 export function drawSnapLines(context: CanvasRenderingContext2D, toScreen: ToScreen, lines: readonly SnapLine[], canvasInk: CanvasInk): void {
   const painted = new Set<string>();
-  const width = markWidth(canvasInk);
   for (const line of lines) {
     const key = snapPulseKey(line);
     painted.add(key);
@@ -58,21 +58,9 @@ export function drawSnapLines(context: CanvasRenderingContext2D, toScreen: ToScr
     context.beginPath();
     context.moveTo(vertical ? across : from.x - SNAP_LINE_OVERHANG, vertical ? from.y - SNAP_LINE_OVERHANG : across);
     context.lineTo(vertical ? across : to.x + SNAP_LINE_OVERHANG, vertical ? to.y + SNAP_LINE_OVERHANG : across);
-    if (light > 0) {
-      context.setLineDash([5, 3]);
-      context.lineWidth = width + SNAP_LIGHT_WIDTH + 2;
-      context.strokeStyle = inkCasing(canvasInk, 0.55 * light);
-      context.stroke();
-    }
-    strokeCased(context, canvasInk, { dash: [5, 3] });
-    if (light > 0) {
-      // Over the line's own casing, or the lit line would show as three thin ones.
-      context.setLineDash([5, 3]);
-      context.lineWidth = width + SNAP_LIGHT_WIDTH;
-      context.strokeStyle = inkAlpha(canvasInk.ink, light);
-      context.stroke();
-      context.setLineDash([]);
-    }
+    strokeCased(context, canvasInk, { dash: SNAP_DASH });
+    // Over the line's own casing, or the lit line would show as three thin ones.
+    if (light > 0) strokeCased(context, canvasInk, { alpha: light, dash: SNAP_DASH, width: markWidth(canvasInk) + SNAP_LIGHT_WIDTH });
     for (const end of [from, to]) {
       context.beginPath();
       context.arc(vertical ? across : end.x, vertical ? end.y : across, SNAP_DOT_RADIUS, 0, Math.PI * 2);

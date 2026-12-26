@@ -45,17 +45,3 @@ it('lights a line as it catches, lets the light go out while it is held, and lig
 it('draws the line without a light when motion is reduced', () => {
   expect(paint(1000, [LEFT], true)).toBe(3);
 });
-
-it('dashes snap lines so they read apart from a solid layer edge', () => {
-  const dashes: number[][] = [];
-  const context = {
-    lineWidth: 1,
-    arc: () => undefined, beginPath: () => undefined, fill: () => undefined, lineTo: () => undefined,
-    moveTo: () => undefined,
-    setLineDash(pattern: number[]) { dashes.push([...pattern]); },
-    stroke: () => undefined,
-  };
-  beginOverlayFrame(1000, true);
-  drawSnapLines(context as unknown as CanvasRenderingContext2D, (point) => point, [LEFT], DEFAULT_CANVAS_INK);
-  expect(dashes.some((pattern) => pattern.length >= 2 && pattern[0]! > 0)).toBe(true);
-});

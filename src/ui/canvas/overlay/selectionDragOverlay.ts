@@ -5,7 +5,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { inkAlpha, inkCasing, inkVeil, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
-import { READOUT, drawHandle, drawReadout } from '@/ui/canvas/overlay/markPainters';
+import { READOUT, drawHandle, drawReadout, setCasingDash } from '@/ui/canvas/overlay/markPainters';
 import { overlayRepaint } from '@/ui/canvas/overlay/overlayMotion';
 import type { MagneticLassoInteraction } from '@/ui/canvas/hooks/interactionTypes';
 
@@ -39,7 +39,7 @@ function dragCombineMode(): SelectionCombineMode {
 }
 
 interface DragLine {
-  readonly dash: readonly number[];
+  readonly dash: readonly [] | readonly [number, number];
   readonly cap: CanvasLineCap;
   readonly width: number;
   readonly casing: number;
@@ -67,11 +67,15 @@ const HATCH_GAP = 14;
 function strokeDragLine(context: CanvasRenderingContext2D, ink: CanvasInk, line: DragLine, trace: () => void): void {
   context.setLineDash([...line.dash]);
   context.lineCap = line.cap;
+  // A round end carries the casing round itself; a square one needs it longer than the dash.
+  if (line.dash.length === 2 && line.cap === 'butt') setCasingDash(context, line.dash, (line.casing - line.width) / 2);
   context.lineWidth = line.casing;
   context.strokeStyle = inkCasing(ink, 0.8);
   context.beginPath();
   trace();
   context.stroke();
+  context.setLineDash([...line.dash]);
+  context.lineDashOffset = 0;
   context.lineWidth = line.width;
   context.strokeStyle = ink.ink;
   context.beginPath();

@@ -7,7 +7,7 @@ import type { GuideOrientation } from '@/model/Guide';
 import { useEditorStore } from '@/state/editorStore';
 import type { GuideDragSession } from '@/ui/canvas/hooks/interactionTypes';
 
-import { READOUT } from './markPainters';
+import { GUIDE_DASH, READOUT, casedDashBackground } from './markPainters';
 import { RULER_LEFT_WIDTH, RULER_TOP_HEIGHT } from './overlayPainters';
 import { PhotoPlate } from './PhotoPlate';
 
@@ -60,12 +60,11 @@ function LeavingGuide({ canvasSize, document, draft, showRulers, span, viewport 
     const past = at < pan ? pan - at : at - end;
     const room = at < pan ? pan - ruler : (vertical ? canvasSize.width : canvasSize.height) - end;
     style.opacity = draft.moved && draft.discard && past > 0 ? Math.max(0, 1 - past / Math.max(MIN_FADE_PX, room)).toFixed(3) : '0';
-    style.transform = vertical ? `translate(${(Math.round(at) - 1).toString()}px, ${span.top.toString()}px)`
-      : `translate(${span.left.toString()}px, ${(Math.round(at) - 1).toString()}px)`;
-    style.width = `${(vertical ? 3 : span.right - span.left).toString()}px`;
-    style.height = `${(vertical ? span.bottom - span.top : 3).toString()}px`;
-    style.background = `repeating-linear-gradient(${vertical ? '180deg' : '90deg'}, var(--canvas-ink) 0 8px, transparent 8px 12px)`;
-    style.filter = 'drop-shadow(0 0 1px var(--canvas-ink-casing))';
+    style.transform = vertical ? `translate(${(Math.round(at) - 2).toString()}px, ${span.top.toString()}px)`
+      : `translate(${span.left.toString()}px, ${(Math.round(at) - 2).toString()}px)`;
+    style.width = `${(vertical ? 5 : span.right - span.left).toString()}px`;
+    style.height = `${(vertical ? span.bottom - span.top : 5).toString()}px`;
+    style.background = casedDashBackground(vertical, 3, GUIDE_DASH, vertical ? viewport.panY - span.top : viewport.panX - span.left);
   });
   return <span
     aria-hidden="true"
@@ -99,14 +98,9 @@ function GuideMeasure({ canvasSize, document, draft, showRulers, viewport }: {
     const shift = direction < 0 ? '-100%' : '0';
     return <span data-guide-gap={direction < 0 ? 'before' : 'after'} key={direction}>
       <span
-        // Dashed in a crisp 3px dark casing, so a measure reads on white paper and never looks like a solid layer edge.
         className={'absolute left-0 top-0 ' + (vertical ? 'h-[3px]' : 'w-[3px]')}
-        style={{
-          background: vertical
-            ? 'repeating-linear-gradient(90deg, var(--canvas-ink) 0 3px, transparent 3px 6px) center / 100% 1px no-repeat, repeating-linear-gradient(90deg, var(--canvas-ink-casing) 0 4px, transparent 4px 6px) center / 100% 3px no-repeat'
-            : 'repeating-linear-gradient(180deg, var(--canvas-ink) 0 3px, transparent 3px 6px) center / 1px 100% no-repeat, repeating-linear-gradient(180deg, var(--canvas-ink-casing) 0 4px, transparent 4px 6px) center / 3px 100% no-repeat',
-          transform: place(from, cross - 1), [vertical ? 'width' : 'height']: length,
-        }}
+        // It runs across the guide it measures from.
+        style={{ background: casedDashBackground(!vertical, 1, [3, 3]), transform: place(from, cross - 1), [vertical ? 'width' : 'height']: length }}
       />
       <span
         className={'absolute left-0 top-0 bg-canvas-ink shadow-[0_0_0_1px_var(--canvas-ink-casing)] ' + (vertical ? 'h-[9px] w-px' : 'h-px w-[9px]')}
