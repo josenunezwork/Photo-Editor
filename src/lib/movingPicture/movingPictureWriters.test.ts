@@ -497,4 +497,80 @@ describe('gifWriter', () => {
     expect(sumDG / n).toBeGreaterThan(4.0);
     expect(sumDB / n).toBeLessThan(-4.0);
   });
+
+  it('prevents isolated wrong-hue specks on smooth skin and dark hair beside contrasting hues', () => {
+    const width = 96;
+    const height = 64;
+    // Simulates a portrait frame with dark hair next to light pinkish skin, plus a warm golden
+    // backdrop at matching luminance so RGB-only distance would plant yellow specks on skin and
+    // red specks in dark hair.
+    const renderPortrait = (shiftX: number): Uint8ClampedArray => {
+      const rgba = new Uint8ClampedArray(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const p = (y * width + x) * 4;
+          const sx = x + shiftX;
+          if (sx < 28) {
+            // Warm golden-yellow backdrop matching skin luminance
+            rgba[p] = 228 + (y & 3);
+            rgba[p + 1] = 192 + (y & 3);
+            rgba[p + 2] = 128 + ((x + y) & 3);
+          } else if (sx < 54) {
+            // Dark brown-black hair with slight reddish strands
+            const warmStrand = ((x * 7 + y * 5) % 19) === 0;
+            rgba[p] = warmStrand ? 68 : 26 + ((x + y) & 3);
+            rgba[p + 1] = warmStrand ? 30 : 21 + (y & 3);
+            rgba[p + 2] = warmStrand ? 20 : 18 + (x & 3);
+          } else {
+            // Smooth light pinkish forehead skin
+            rgba[p] = 226 + Math.round(((x - 54) / 42) * 8);
+            rgba[p + 1] = 188 + Math.round(((x - 54) / 42) * 7);
+            rgba[p + 2] = 178 + Math.round(((x - 54) / 42) * 7);
+          }
+          rgba[p + 3] = 255;
+        }
+      }
+      return rgba;
+    };
+
+    const frames = [0, 1, 2, 3].map(renderPortrait);
+    const decoded = decodeGif(writeGifStream({
+      width,
+      height,
+      frameCount: frames.length,
+      delayCs: 10,
+      renderFrame: (index) => frames[index]!,
+    }));
+
+    const chroma = (r: number, g: number, b: number): [number, number] => [
+      -0.168736 * r - 0.331264 * g + 0.5 * b,
+      0.5 * r - 0.418688 * g - 0.081312 * b,
+    ];
+
+    let wrongHueSpecks = 0;
+    for (let f = 0; f < frames.length; f += 1) {
+      const src = frames[f]!;
+      const dec = decoded.frames[f]!.rgba;
+      for (let y = 1; y < height - 1; y += 1) {
+        for (let x = 1; x < width - 1; x += 1) {
+          let minR = 255; let maxR = 0; let minG = 255; let maxG = 0; let minB = 255; let maxB = 0;
+          for (let dy = -1; dy <= 1; dy += 1) {
+            for (let dx = -1; dx <= 1; dx += 1) {
+              const q = ((y + dy) * width + (x + dx)) * 4;
+              const r = src[q]!; const g = src[q + 1]!; const b = src[q + 2]!;
+              if (r < minR) minR = r; if (r > maxR) maxR = r;
+              if (g < minG) minG = g; if (g > maxG) maxG = g;
+              if (b < minB) minB = b; if (b > maxB) maxB = b;
+            }
+          }
+          if (maxR - minR > 16 || maxG - minG > 16 || maxB - minB > 16) continue;
+          const p = (y * width + x) * 4;
+          const [scb, scr] = chroma(src[p]!, src[p + 1]!, src[p + 2]!);
+          const [dcb, dcr] = chroma(dec[p]!, dec[p + 1]!, dec[p + 2]!);
+          if (Math.hypot(dcb - scb, dcr - scr) > 14) wrongHueSpecks += 1;
+        }
+      }
+    }
+    expect(wrongHueSpecks).toBe(0);
+  });
 });

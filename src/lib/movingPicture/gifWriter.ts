@@ -23,25 +23,58 @@ const KMEANS_SAMPLE_CAP = 14_000;
 const KMEANS_ITERATIONS = 2;
 const PAIR_NEIGHBOR_COUNT = 20;
 
-// Perceptual RGB weights (redmean-like) favor luminance/green and sky-blue smoothness.
-const WEIGHT_R = 2;
-const WEIGHT_G = 4;
-const WEIGHT_B = 3;
+// YCbCr distance weights: the eye forgives small brightness noise far more than a wrong-hue pixel,
+// so chroma (Cb, Cr) is counted 3× as heavily in distance (9× squared) across palette splitting,
+// dither-pair selection, temporal locking, and lossy LZW matching.
+const CHROMA_WEIGHT = 9;
+const PALETTE_CHROMA_WEIGHT = 9;
 
-// Sub-JND temporal stability deadzone (~4.0 sRGB units against the actual on-canvas pixel)
-// eliminates resampling flicker without ever letting color drift accumulate.
-const TEMPORAL_TOL_SQ = 4.0 * 4.0 * (WEIGHT_R + WEIGHT_G + WEIGHT_B);
+// Integer BT.601 YCbCr lookup tables (Q8 fixed-point, shifted right by 8): zero float math per pixel.
+// Y ∈ [0, 255], Cb ∈ [-128, 127], Cr ∈ [-128, 127].
+const Y_R = new Int32Array(256);
+const Y_G = new Int32Array(256);
+const Y_B = new Int32Array(256);
+const CB_R = new Int32Array(256);
+const CB_G = new Int32Array(256);
+const CB_B = new Int32Array(256);
+const CR_R = new Int32Array(256);
+const CR_G = new Int32Array(256);
+const CR_B = new Int32Array(256);
+for (let i = 0; i < 256; i += 1) {
+  Y_R[i] = Math.round(0.299 * 256 * i);
+  Y_G[i] = Math.round(0.587 * 256 * i);
+  Y_B[i] = Math.round(0.114 * 256 * i);
+  CB_R[i] = Math.round(-0.168736 * 256 * i);
+  CB_G[i] = Math.round(-0.331264 * 256 * i);
+  CB_B[i] = Math.round(0.5 * 256 * i);
+  CR_R[i] = Math.round(0.5 * 256 * i);
+  CR_G[i] = Math.round(-0.418688 * 256 * i);
+  CR_B[i] = Math.round(-0.081312 * 256 * i);
+}
 
-// Contrast-adaptive lossy LZW thresholds: keep smooth skies & skin tight (zero banding or
-// speckle flicker), cap transparent reuse so subtle Before→After edits are never swallowed,
-// and leverage visual masking in textured/high-contrast areas.
-const LOSSY_SMOOTH_SQ = 22 * 22 * 0.45;
-const LOSSY_MEDIUM_SQ = 76 * 76 * 0.45;
-const LOSSY_HIGH_SQ = 98 * 98 * 0.45;
-const LOSSY_TRANS_SQ = 300;
-const LOSSY_ERROR_DAMPING = 0.72;
-const LOSSY_ERROR_CLAMP = 24;
+// Sub-JND temporal stability deadzone (~6.5 Y units, <=2.1 CbCr units against the on-canvas pixel)
+// eliminates resampling flicker without ever letting hue drift accumulate.
+const TEMPORAL_TOL_SQ = 42;
+
+// Contrast-adaptive lossy LZW thresholds in weighted YCbCr² (dY² + 9·(dCb² + dCr²)):
+// tight in smooth skies & skin, moderate brightness slack in textured areas where the eye
+// forgives luminance noise, while hard chroma caps against the true source pixel forbid
+// isolated wrong-hue specks everywhere.
+const LOSSY_SMOOTH_SQ = 64;
+const LOSSY_MEDIUM_SQ = 600;
+const LOSSY_HIGH_SQ = 960;
+const LOSSY_TRANS_SQ = 100;
+const LOSSY_SMOOTH_CHROMA_SQ = 25;
+const LOSSY_MEDIUM_CHROMA_SQ = 64;
+const LOSSY_HIGH_CHROMA_SQ = 81;
+const LOSSY_TRANS_CHROMA_SQ = 25;
+const LOSSY_Y_DAMPING = 0.72;
+const LOSSY_C_DAMPING = 0.35;
+const LOSSY_Y_CLAMP = 22;
+const LOSSY_C_CLAMP = 4;
 const LOSSY_CHILD_SCAN_CAP = 24;
+const PAIR_MAX_SEG_SQ = 650;
+const PAIR_MAX_CHROMA_SQ = 81;
 const PAIR_CACHE_BITS = 17;
 const PAIR_CACHE_SIZE = 1 << PAIR_CACHE_BITS;
 const PAIR_CACHE_MASK = PAIR_CACHE_SIZE - 1;
@@ -66,60 +99,63 @@ const BAYER8 = (() => {
 interface ColorBox {
   start: number;
   end: number;
-  meanR: number;
-  meanG: number;
-  meanB: number;
-  varR: number;
-  varG: number;
-  varB: number;
+  meanY: number;
+  meanCb: number;
+  meanCr: number;
+  varY: number;
+  varCb: number;
+  varCr: number;
   score: number;
 }
 
 function computeBoxStats(
-  samplesR: Uint8Array,
-  samplesG: Uint8Array,
-  samplesB: Uint8Array,
+  samplesY: Int16Array,
+  samplesCb: Int16Array,
+  samplesCr: Int16Array,
   start: number,
   end: number,
 ): ColorBox {
   const count = end - start;
-  let sumR = 0;
-  let sumG = 0;
-  let sumB = 0;
+  let sumY = 0;
+  let sumCb = 0;
+  let sumCr = 0;
   for (let i = start; i < end; i += 1) {
-    sumR += samplesR[i]!;
-    sumG += samplesG[i]!;
-    sumB += samplesB[i]!;
+    sumY += samplesY[i]!;
+    sumCb += samplesCb[i]!;
+    sumCr += samplesCr[i]!;
   }
-  const meanR = sumR / count;
-  const meanG = sumG / count;
-  const meanB = sumB / count;
-  let varR = 0;
-  let varG = 0;
-  let varB = 0;
+  const meanY = sumY / count;
+  const meanCb = sumCb / count;
+  const meanCr = sumCr / count;
+  let varY = 0;
+  let varCb = 0;
+  let varCr = 0;
   for (let i = start; i < end; i += 1) {
-    const dr = samplesR[i]! - meanR;
-    const dg = samplesG[i]! - meanG;
-    const db = samplesB[i]! - meanB;
-    varR += dr * dr;
-    varG += dg * dg;
-    varB += db * db;
+    const dy = samplesY[i]! - meanY;
+    const dcb = samplesCb[i]! - meanCb;
+    const dcr = samplesCr[i]! - meanCr;
+    varY += dy * dy;
+    varCb += dcb * dcb;
+    varCr += dcr * dcr;
   }
-  const score = WEIGHT_R * varR + WEIGHT_G * varG + WEIGHT_B * varB;
-  return { start, end, meanR, meanG, meanB, varR, varG, varB, score };
+  const score = varY + PALETTE_CHROMA_WEIGHT * (varCb + varCr);
+  return { start, end, meanY, meanCb, meanCr, varY, varCb, varCr, score };
 }
 
 function partitionBox(
   samplesR: Uint8Array,
   samplesG: Uint8Array,
   samplesB: Uint8Array,
+  samplesY: Int16Array,
+  samplesCb: Int16Array,
+  samplesCr: Int16Array,
   box: ColorBox,
 ): number {
-  const wr = WEIGHT_R * box.varR;
-  const wg = WEIGHT_G * box.varG;
-  const wb = WEIGHT_B * box.varB;
-  const channel = wg >= wr && wg >= wb ? samplesG : wb >= wr ? samplesB : samplesR;
-  const pivot = wg >= wr && wg >= wb ? box.meanG : wb >= wr ? box.meanB : box.meanR;
+  const wy = box.varY;
+  const wcb = PALETTE_CHROMA_WEIGHT * box.varCb;
+  const wcr = PALETTE_CHROMA_WEIGHT * box.varCr;
+  const channel = wcb >= wy && wcb >= wcr ? samplesCb : wcr >= wy ? samplesCr : samplesY;
+  const pivot = wcb >= wy && wcb >= wcr ? box.meanCb : wcr >= wy ? box.meanCr : box.meanY;
 
   let lo = box.start;
   let hi = box.end - 1;
@@ -130,6 +166,9 @@ function partitionBox(
       const tr = samplesR[lo]!; samplesR[lo] = samplesR[hi]!; samplesR[hi] = tr;
       const tg = samplesG[lo]!; samplesG[lo] = samplesG[hi]!; samplesG[hi] = tg;
       const tb = samplesB[lo]!; samplesB[lo] = samplesB[hi]!; samplesB[hi] = tb;
+      const ty = samplesY[lo]!; samplesY[lo] = samplesY[hi]!; samplesY[hi] = ty;
+      const tcb = samplesCb[lo]!; samplesCb[lo] = samplesCb[hi]!; samplesCb[hi] = tcb;
+      const tcr = samplesCr[lo]!; samplesCr[lo] = samplesCr[hi]!; samplesCr[hi] = tcr;
       lo += 1;
       hi -= 1;
     }
@@ -141,16 +180,24 @@ function partitionBox(
 }
 
 /**
- * Builds a single 255-color global palette sampled across the film at full
- * 8-bit RGB precision via variance-minimizing binary split + Lloyd refinement,
- * streaming one rendered frame at a time so peak RAM stays tiny (~108 KB of samples).
+ * Builds a single 255-color global palette sampled across the film via chroma-weighted
+ * YCbCr variance-minimizing binary split + Lloyd refinement, dedicating finer hue
+ * separation to skin, hair, and smooth skies while streaming one frame at a time.
  */
 function buildGlobalPaletteStream(
   frameCount: number,
   renderFrame: (index: number) => Uint8ClampedArray,
   pixelCount: number,
   onProgress?: (fraction: number) => void,
-): { readonly r: Uint8Array; readonly g: Uint8Array; readonly b: Uint8Array; readonly count: number } {
+): {
+  readonly r: Uint8Array;
+  readonly g: Uint8Array;
+  readonly b: Uint8Array;
+  readonly y: Int16Array;
+  readonly cb: Int16Array;
+  readonly cr: Int16Array;
+  readonly count: number;
+} {
   const sampleFrameCount = Math.min(frameCount, MAX_PALETTE_FRAMES);
   const targetPerFrame = Math.max(128, Math.min(pixelCount, Math.floor(MAX_PALETTE_SAMPLES / sampleFrameCount)));
   const stride = Math.max(1, Math.floor(pixelCount / targetPerFrame));
@@ -162,6 +209,9 @@ function buildGlobalPaletteStream(
   const samplesR = new Uint8Array(estimatedSamples);
   const samplesG = new Uint8Array(estimatedSamples);
   const samplesB = new Uint8Array(estimatedSamples);
+  const samplesY = new Int16Array(estimatedSamples);
+  const samplesCb = new Int16Array(estimatedSamples);
+  const samplesCr = new Int16Array(estimatedSamples);
   let sampleCount = 0;
 
   for (let s = 0; s < sampleFrameCount; s += 1) {
@@ -171,9 +221,15 @@ function buildGlobalPaletteStream(
     const offset = stride > 1 ? (s * 997) % stride : 0;
     for (let p = offset; p < pixelCount && sampleCount < estimatedSamples; p += stride) {
       const at = p * 4;
-      samplesR[sampleCount] = rgba[at]!;
-      samplesG[sampleCount] = rgba[at + 1]!;
-      samplesB[sampleCount] = rgba[at + 2]!;
+      const sr = rgba[at]!;
+      const sg = rgba[at + 1]!;
+      const sb = rgba[at + 2]!;
+      samplesR[sampleCount] = sr;
+      samplesG[sampleCount] = sg;
+      samplesB[sampleCount] = sb;
+      samplesY[sampleCount] = (Y_R[sr]! + Y_G[sg]! + Y_B[sb]! + 128) >> 8;
+      samplesCb[sampleCount] = (CB_R[sr]! + CB_G[sg]! + CB_B[sb]! + 128) >> 8;
+      samplesCr[sampleCount] = (CR_R[sr]! + CR_G[sg]! + CR_B[sb]! + 128) >> 8;
       sampleCount += 1;
     }
     if ((s & 3) === 3 || s === sampleFrameCount - 1) {
@@ -182,13 +238,18 @@ function buildGlobalPaletteStream(
   }
 
   if (sampleCount === 0) {
-    const r = new Uint8Array(256);
-    const g = new Uint8Array(256);
-    const b = new Uint8Array(256);
-    return { r, g, b, count: 1 };
+    return {
+      r: new Uint8Array(256),
+      g: new Uint8Array(256),
+      b: new Uint8Array(256),
+      y: new Int16Array(256),
+      cb: new Int16Array(256),
+      cr: new Int16Array(256),
+      count: 1,
+    };
   }
 
-  const boxes: ColorBox[] = [computeBoxStats(samplesR, samplesG, samplesB, 0, sampleCount)];
+  const boxes: ColorBox[] = [computeBoxStats(samplesY, samplesCb, samplesCr, 0, sampleCount)];
   while (boxes.length < MAX_OPAQUE_COLORS) {
     let bestIdx = -1;
     let bestScore = 0;
@@ -201,52 +262,77 @@ function buildGlobalPaletteStream(
     }
     if (bestIdx < 0) break;
     const box = boxes[bestIdx]!;
-    const mid = partitionBox(samplesR, samplesG, samplesB, box);
-    boxes[bestIdx] = computeBoxStats(samplesR, samplesG, samplesB, box.start, mid);
-    boxes.push(computeBoxStats(samplesR, samplesG, samplesB, mid, box.end));
+    const mid = partitionBox(samplesR, samplesG, samplesB, samplesY, samplesCb, samplesCr, box);
+    boxes[bestIdx] = computeBoxStats(samplesY, samplesCb, samplesCr, box.start, mid);
+    boxes.push(computeBoxStats(samplesY, samplesCb, samplesCr, mid, box.end));
   }
 
   const count = boxes.length;
   const palR = new Float64Array(count);
   const palG = new Float64Array(count);
   const palB = new Float64Array(count);
+  const palY = new Float64Array(count);
+  const palCb = new Float64Array(count);
+  const palCr = new Float64Array(count);
   for (let i = 0; i < count; i += 1) {
-    palR[i] = boxes[i]!.meanR;
-    palG[i] = boxes[i]!.meanG;
-    palB[i] = boxes[i]!.meanB;
+    const box = boxes[i]!;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    const n = box.end - box.start;
+    for (let k = box.start; k < box.end; k += 1) {
+      sumR += samplesR[k]!;
+      sumG += samplesG[k]!;
+      sumB += samplesB[k]!;
+    }
+    palR[i] = sumR / n;
+    palG[i] = sumG / n;
+    palB[i] = sumB / n;
+    palY[i] = box.meanY;
+    palCb[i] = box.meanCb;
+    palCr[i] = box.meanCr;
   }
 
-  // Two fast Lloyd k-means passes tighten cluster centroids across smooth gradients.
+  // Two fast Lloyd k-means passes in chroma-weighted YCbCr tighten cluster centroids.
   const refineStep = Math.max(1, Math.floor(sampleCount / KMEANS_SAMPLE_CAP));
   const accR = new Float64Array(count);
   const accG = new Float64Array(count);
   const accB = new Float64Array(count);
+  const accY = new Float64Array(count);
+  const accCb = new Float64Array(count);
+  const accCr = new Float64Array(count);
   const accN = new Uint32Array(count);
 
   for (let iter = 0; iter < KMEANS_ITERATIONS; iter += 1) {
     accR.fill(0);
     accG.fill(0);
     accB.fill(0);
+    accY.fill(0);
+    accCb.fill(0);
+    accCr.fill(0);
     accN.fill(0);
     for (let i = iter % refineStep; i < sampleCount; i += refineStep) {
-      const sr = samplesR[i]!;
-      const sg = samplesG[i]!;
-      const sb = samplesB[i]!;
+      const sy = samplesY[i]!;
+      const scb = samplesCb[i]!;
+      const scr = samplesCr[i]!;
       let best = 0;
       let bestDist = Infinity;
       for (let c = 0; c < count; c += 1) {
-        const dr = sr - palR[c]!;
-        const dg = sg - palG[c]!;
-        const db = sb - palB[c]!;
-        const d = WEIGHT_R * dr * dr + WEIGHT_G * dg * dg + WEIGHT_B * db * db;
+        const dy = sy - palY[c]!;
+        const dcb = scb - palCb[c]!;
+        const dcr = scr - palCr[c]!;
+        const d = dy * dy + PALETTE_CHROMA_WEIGHT * (dcb * dcb + dcr * dcr);
         if (d < bestDist) {
           bestDist = d;
           best = c;
         }
       }
-      accR[best]! += sr;
-      accG[best]! += sg;
-      accB[best]! += sb;
+      accR[best]! += samplesR[i]!;
+      accG[best]! += samplesG[i]!;
+      accB[best]! += samplesB[i]!;
+      accY[best]! += sy;
+      accCb[best]! += scb;
+      accCr[best]! += scr;
       accN[best]! += 1;
     }
     for (let c = 0; c < count; c += 1) {
@@ -255,6 +341,9 @@ function buildGlobalPaletteStream(
         palR[c] = accR[c]! / n;
         palG[c] = accG[c]! / n;
         palB[c] = accB[c]! / n;
+        palY[c] = accY[c]! / n;
+        palCb[c] = accCb[c]! / n;
+        palCr[c] = accCr[c]! / n;
       }
     }
   }
@@ -262,35 +351,44 @@ function buildGlobalPaletteStream(
   const r = new Uint8Array(256);
   const g = new Uint8Array(256);
   const b = new Uint8Array(256);
+  const y = new Int16Array(256);
+  const cb = new Int16Array(256);
+  const cr = new Int16Array(256);
   for (let c = 0; c < count; c += 1) {
-    r[c] = Math.min(255, Math.max(0, Math.round(palR[c]!)));
-    g[c] = Math.min(255, Math.max(0, Math.round(palG[c]!)));
-    b[c] = Math.min(255, Math.max(0, Math.round(palB[c]!)));
+    const cr8 = Math.min(255, Math.max(0, Math.round(palR[c]!)));
+    const cg8 = Math.min(255, Math.max(0, Math.round(palG[c]!)));
+    const cb8 = Math.min(255, Math.max(0, Math.round(palB[c]!)));
+    r[c] = cr8;
+    g[c] = cg8;
+    b[c] = cb8;
+    y[c] = (Y_R[cr8]! + Y_G[cg8]! + Y_B[cb8]! + 128) >> 8;
+    cb[c] = (CB_R[cr8]! + CB_G[cg8]! + CB_B[cb8]! + 128) >> 8;
+    cr[c] = (CR_R[cr8]! + CR_G[cg8]! + CR_B[cb8]! + 128) >> 8;
   }
-  return { r, g, b, count };
+  return { r, g, b, y, cb, cr, count };
 }
 
 /**
  * Direct-mapped 7-bit RGB lookup cache (128K entries, ~1 MB) returning a packed
- * 2-color dither pair `c0 | (c1 << 8) | (ratioByte << 16)`. Canonical ordering
- * (`c0 <= c1`) keeps Bayer patterns coherent across gradient boundaries without
- * banding or flicker.
+ * 2-color dither pair `c0 | (c1 << 8) | (ratioByte << 16)`. Pair choice separates
+ * brightness and chroma with 3× chroma weight (9× squared) and caps chroma spread
+ * so dithering blends tone smoothly without planting wrong-hue specks.
  */
-function createPairLookup(palR: Uint8Array, palG: Uint8Array, palB: Uint8Array, count: number) {
+function createPairLookup(palY: Int16Array, palCb: Int16Array, palCr: Int16Array, count: number) {
   const neighborCount = Math.min(PAIR_NEIGHBOR_COUNT, count);
   const neighbors = new Uint8Array(count * neighborCount);
   const dists = new Int32Array(count);
   const idxs = new Int32Array(count);
 
   for (let a = 0; a < count; a += 1) {
-    const ra = palR[a]!;
-    const ga = palG[a]!;
-    const ba = palB[a]!;
+    const ya = palY[a]!;
+    const cba = palCb[a]!;
+    const cra = palCr[a]!;
     for (let b = 0; b < count; b += 1) {
-      const dr = ra - palR[b]!;
-      const dg = ga - palG[b]!;
-      const db = ba - palB[b]!;
-      dists[b] = WEIGHT_R * dr * dr + WEIGHT_G * dg * dg + WEIGHT_B * db * db;
+      const dy = ya - palY[b]!;
+      const dcb = cba - palCb[b]!;
+      const dcr = cra - palCr[b]!;
+      dists[b] = dy * dy + CHROMA_WEIGHT * (dcb * dcb + dcr * dcr);
       idxs[b] = b;
     }
     for (let k = 0; k < neighborCount; k += 1) {
@@ -319,13 +417,17 @@ function createPairLookup(palR: Uint8Array, palG: Uint8Array, palB: Uint8Array, 
     const qr = (kr << 1) + 0.5;
     const qg = (kg << 1) + 0.5;
     const qb = (kb << 1) + 0.5;
+    const qy = 0.299 * qr + 0.587 * qg + 0.114 * qb;
+    const qcb = -0.168736 * qr - 0.331264 * qg + 0.5 * qb;
+    const qcr = 0.5 * qr - 0.418688 * qg - 0.081312 * qb;
+
     let c0 = 0;
     let bestD0 = Infinity;
     for (let c = 0; c < count; c += 1) {
-      const dr = qr - palR[c]!;
-      const dg = qg - palG[c]!;
-      const db = qb - palB[c]!;
-      const d = WEIGHT_R * dr * dr + WEIGHT_G * dg * dg + WEIGHT_B * db * db;
+      const dy = qy - palY[c]!;
+      const dcb = qcb - palCb[c]!;
+      const dcr = qcr - palCr[c]!;
+      const d = dy * dy + CHROMA_WEIGHT * (dcb * dcb + dcr * dcr);
       if (d < bestD0) {
         bestD0 = d;
         c0 = c;
@@ -335,29 +437,37 @@ function createPairLookup(palR: Uint8Array, palG: Uint8Array, palB: Uint8Array, 
     let bestC1 = c0;
     let bestT = 0;
     let bestScore = bestD0;
-    const r0 = palR[c0]!;
-    const g0 = palG[c0]!;
-    const b0 = palB[c0]!;
-    const er0 = qr - r0;
-    const eg0 = qg - g0;
-    const eb0 = qb - b0;
+    const y0 = palY[c0]!;
+    const cb0 = palCb[c0]!;
+    const cr0 = palCr[c0]!;
+    const ey0 = qy - y0;
+    const ecb0 = qcb - cb0;
+    const ecr0 = qcr - cr0;
+    const c0ChromaSq = ecb0 * ecb0 + ecr0 * ecr0;
     const nBase = c0 * neighborCount;
 
     for (let k = 1; k < neighborCount; k += 1) {
       const c1 = neighbors[nBase + k]!;
-      const dr = palR[c1]! - r0;
-      const dg = palG[c1]! - g0;
-      const db = palB[c1]! - b0;
-      const segLenSq = WEIGHT_R * dr * dr + WEIGHT_G * dg * dg + WEIGHT_B * db * db;
-      if (segLenSq <= 0 || segLenSq > 4500) continue;
-      const dot = WEIGHT_R * er0 * dr + WEIGHT_G * eg0 * dg + WEIGHT_B * eb0 * db;
+      const dy = palY[c1]! - y0;
+      const dcb = palCb[c1]! - cb0;
+      const dcr = palCr[c1]! - cr0;
+      const segChromaSq = dcb * dcb + dcr * dcr;
+      if (segChromaSq > PAIR_MAX_CHROMA_SQ) continue;
+      const segLenSq = dy * dy + CHROMA_WEIGHT * segChromaSq;
+      if (segLenSq <= 0 || segLenSq > PAIR_MAX_SEG_SQ) continue;
+      const c1cb = qcb - palCb[c1]!;
+      const c1cr = qcr - palCr[c1]!;
+      const c1ChromaSq = c1cb * c1cb + c1cr * c1cr;
+      if (c1ChromaSq > c0ChromaSq && c1ChromaSq > PAIR_MAX_CHROMA_SQ) continue;
+
+      const dot = ey0 * dy + CHROMA_WEIGHT * (ecb0 * dcb + ecr0 * dcr);
       if (dot <= 0) continue;
       let t = dot / segLenSq;
       if (t > 0.5) t = 0.5;
-      const mr = er0 - t * dr;
-      const mg = eg0 - t * dg;
-      const mb = eb0 - t * db;
-      const mixErr = WEIGHT_R * mr * mr + WEIGHT_G * mg * mg + WEIGHT_B * mb * mb;
+      const my = ey0 - t * dy;
+      const mcb = ecb0 - t * dcb;
+      const mcr = ecr0 - t * dcr;
+      const mixErr = my * my + CHROMA_WEIGHT * (mcb * mcb + mcr * mcr);
       // Small visibility penalty keeps solid areas clean and avoids coarse speckling.
       const score = mixErr + 0.08 * t * (1 - t) * segLenSq;
       if (score < bestScore) {
@@ -507,9 +617,9 @@ class GifLossyLzwEncoder {
     subW: number,
     subH: number,
     allowTransparent: boolean,
-    palR: Uint8Array,
-    palG: Uint8Array,
-    palB: Uint8Array,
+    palY: Int16Array,
+    palCb: Int16Array,
+    palCr: Int16Array,
     out: GrowableByteWriter,
   ): void {
     const minCodeSize = 8;
@@ -555,16 +665,16 @@ class GifLossyLzwEncoder {
     firstChild.fill(-1);
     emit(clearCode);
 
-    let errR = 0;
-    let errG = 0;
-    let errB = 0;
+    let errY = 0;
+    let errCb = 0;
+    let errCr = 0;
     let prefix = -1;
 
     for (let ry = 0; ry < subH; ry += 1) {
       // Never propagate lossy error across scanlines.
-      errR = 0;
-      errG = 0;
-      errB = 0;
+      errY = 0;
+      errCb = 0;
+      errCr = 0;
       const rowBase = (minY + ry) * fullWidth;
       const firstAt = (rowBase + minX) * 4;
       let lastR = targetRgba[firstAt]!;
@@ -577,11 +687,31 @@ class GifLossyLzwEncoder {
         const sr = targetRgba[at]!;
         const sg = targetRgba[at + 1]!;
         const sb = targetRgba[at + 2]!;
-        const localDiff = Math.abs(sr - lastR) + Math.abs(sg - lastG) + Math.abs(sb - lastB);
+        const diffLeft = Math.abs(sr - lastR) + Math.abs(sg - lastG) + Math.abs(sb - lastB);
         lastR = sr;
         lastG = sg;
         lastB = sb;
-        const maxErrSq = localDiff <= 8 ? LOSSY_SMOOTH_SQ : localDiff <= 24 ? LOSSY_MEDIUM_SQ : LOSSY_HIGH_SQ;
+        // Take the smoother side across horizontal edges so the first flat pixel after a
+        // sharp hair-to-skin boundary is treated as smooth and never inherits hair error.
+        let localDiff = diffLeft;
+        if (rx + 1 < subW) {
+          const nextAt = at + 4;
+          const diffRight = Math.abs(sr - targetRgba[nextAt]!)
+            + Math.abs(sg - targetRgba[nextAt + 1]!)
+            + Math.abs(sb - targetRgba[nextAt + 2]!);
+          if (rx === 0 || diffRight < localDiff) localDiff = diffRight;
+        }
+        if (diffLeft > 24) {
+          errY = 0;
+          errCb = 0;
+          errCr = 0;
+        }
+        const maxErrSq = localDiff <= 6 ? LOSSY_SMOOTH_SQ : localDiff <= 22 ? LOSSY_MEDIUM_SQ : LOSSY_HIGH_SQ;
+        const maxChromaSq = localDiff <= 6
+          ? LOSSY_SMOOTH_CHROMA_SQ
+          : localDiff <= 22
+            ? LOSSY_MEDIUM_CHROMA_SQ
+            : LOSSY_HIGH_CHROMA_SQ;
 
         const idealIdx = ditheredIndices[p]!;
         const prevIdx = canvasIndices[p]!;
@@ -600,13 +730,16 @@ class GifLossyLzwEncoder {
         let matchedExact = -1;
         let bestChild = -1;
         let bestErr = Math.max(maxErrSq, LOSSY_TRANS_SQ);
-        let bestR = 0;
-        let bestG = 0;
-        let bestB = 0;
+        let bestY = 0;
+        let bestCb = 0;
+        let bestCr = 0;
         let bestSym = -1;
-        const tr = sr + errR;
-        const tg = sg + errG;
-        const tb = sb + errB;
+        const sy = (Y_R[sr]! + Y_G[sg]! + Y_B[sb]! + 128) >> 8;
+        const scb = (CB_R[sr]! + CB_G[sg]! + CB_B[sb]! + 128) >> 8;
+        const scr = (CR_R[sr]! + CR_G[sg]! + CR_B[sb]! + 128) >> 8;
+        const ty = sy + errY;
+        const tcb = scb + errCb;
+        const tcr = scr + errCr;
         let scanned = 0;
 
         while (child >= 0) {
@@ -620,21 +753,27 @@ class GifLossyLzwEncoder {
             scanned += 1;
             const effIdx = sym === TRANSPARENT_INDEX ? (allowTransparent ? prevIdx : -1) : sym;
             if (effIdx >= 0) {
-              const cr = palR[effIdx]!;
-              const cg = palG[effIdx]!;
-              const cb = palB[effIdx]!;
-              const dr = tr - cr;
-              const dg = tg - cg;
-              const db = tb - cb;
-              const d = WEIGHT_R * dr * dr + WEIGHT_G * dg * dg + WEIGHT_B * db * db;
-              const symLimit = sym === TRANSPARENT_INDEX ? LOSSY_TRANS_SQ : maxErrSq;
-              if (d < symLimit && d < bestErr) {
-                bestErr = d;
-                bestChild = child;
-                bestR = cr;
-                bestG = cg;
-                bestB = cb;
-                bestSym = sym;
+              const cy = palY[effIdx]!;
+              const ccb = palCb[effIdx]!;
+              const ccr = palCr[effIdx]!;
+              // Always bound chroma against the true source pixel so diffused error never pulls hue off.
+              const scbDiff = scb - ccb;
+              const scrDiff = scr - ccr;
+              const symChromaLimit = sym === TRANSPARENT_INDEX ? LOSSY_TRANS_CHROMA_SQ : maxChromaSq;
+              if (scbDiff * scbDiff + scrDiff * scrDiff <= symChromaLimit) {
+                const dy = ty - cy;
+                const dcb = tcb - ccb;
+                const dcr = tcr - ccr;
+                const d = dy * dy + CHROMA_WEIGHT * (dcb * dcb + dcr * dcr);
+                const symLimit = sym === TRANSPARENT_INDEX ? LOSSY_TRANS_SQ : maxErrSq;
+                if (d < symLimit && d < bestErr) {
+                  bestErr = d;
+                  bestChild = child;
+                  bestY = cy;
+                  bestCb = ccb;
+                  bestCr = ccr;
+                  bestSym = sym;
+                }
               }
             }
           }
@@ -647,9 +786,9 @@ class GifLossyLzwEncoder {
             canvasIndices[p] = exactSym;
             prevIdealIndices[p] = idealIdx;
           }
-          errR *= 0.5;
-          errG *= 0.5;
-          errB *= 0.5;
+          errY *= 0.5;
+          errCb *= 0.5;
+          errCr *= 0.5;
           continue;
         }
 
@@ -659,9 +798,9 @@ class GifLossyLzwEncoder {
             canvasIndices[p] = bestSym;
             prevIdealIndices[p] = idealIdx;
           }
-          errR = Math.max(-LOSSY_ERROR_CLAMP, Math.min(LOSSY_ERROR_CLAMP, (tr - bestR) * LOSSY_ERROR_DAMPING));
-          errG = Math.max(-LOSSY_ERROR_CLAMP, Math.min(LOSSY_ERROR_CLAMP, (tg - bestG) * LOSSY_ERROR_DAMPING));
-          errB = Math.max(-LOSSY_ERROR_CLAMP, Math.min(LOSSY_ERROR_CLAMP, (tb - bestB) * LOSSY_ERROR_DAMPING));
+          errY = Math.max(-LOSSY_Y_CLAMP, Math.min(LOSSY_Y_CLAMP, (ty - bestY) * LOSSY_Y_DAMPING));
+          errCb = Math.max(-LOSSY_C_CLAMP, Math.min(LOSSY_C_CLAMP, (tcb - bestCb) * LOSSY_C_DAMPING));
+          errCr = Math.max(-LOSSY_C_CLAMP, Math.min(LOSSY_C_CLAMP, (tcr - bestCr) * LOSSY_C_DAMPING));
           continue;
         }
 
@@ -683,9 +822,9 @@ class GifLossyLzwEncoder {
           canvasIndices[p] = exactSym;
           prevIdealIndices[p] = idealIdx;
         }
-        errR = 0;
-        errG = 0;
-        errB = 0;
+        errY = 0;
+        errCb = 0;
+        errCr = 0;
       }
     }
 
@@ -714,7 +853,7 @@ export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
   const pixelCount = width * height;
 
   const palette = buildGlobalPaletteStream(frameCount, renderFrame, pixelCount, onProgress);
-  const pairLookup = createPairLookup(palette.r, palette.g, palette.b, palette.count);
+  const pairLookup = createPairLookup(palette.y, palette.cb, palette.cr, palette.count);
   onProgress?.(0.2);
 
   const out = new GrowableByteWriter(Math.min(6_000_000, pixelCount * Math.max(1, frameCount / 6)));
@@ -747,9 +886,9 @@ export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
   const currIndices = new Uint8Array(pixelCount);
   const prevIdealIndices = new Uint8Array(pixelCount);
   const canvasIndices = new Uint8Array(pixelCount);
-  const palR = palette.r;
-  const palG = palette.g;
-  const palB = palette.b;
+  const palY = palette.y;
+  const palCb = palette.cb;
+  const palCr = palette.cr;
 
   const estimateProbeFrame = frameCount >= 8 ? Math.min(frameCount - 2, Math.max(5, Math.floor(frameCount * 0.38))) : -1;
   const estimateMidFrame = frameCount >= 16 ? Math.floor(frameCount * 0.62) : -1;
@@ -778,12 +917,12 @@ export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
       out.u16LE(height);
       out.u8(0x00);
       lzw.encodeSubRect(
-        rgba, currIndices, canvasIndices, prevIdealIndices, width, 0, 0, width, height, false, palR, palG, palB, out,
+        rgba, currIndices, canvasIndices, prevIdealIndices, width, 0, 0, width, height, false, palY, palCb, palCr, out,
       );
       frame0EndBytes = out.byteLength;
     } else {
       // Unchanged stationary-dither pixels stay locked to what is already on the canvas (zero flicker);
-      // changed pixels keep the on-canvas color when within sub-JND tolerance. `prevIdealIndices` is
+      // changed pixels keep the on-canvas color when within sub-JND YCbCr tolerance. `prevIdealIndices` is
       // only advanced when an opaque pixel is actually emitted in `encodeSubRect` (or already on canvas),
       // so a transparent lossy substitution can never lock a stale pixel across subsequent hold frames.
       for (let p = 0; p < pixelCount; p += 1) {
@@ -793,10 +932,13 @@ export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
           currIndices[p] = prev;
         } else if (ideal !== prev) {
           const at = p * 4;
-          const dr = rgba[at]! - palR[prev]!;
-          const dg = rgba[at + 1]! - palG[prev]!;
-          const db = rgba[at + 2]! - palB[prev]!;
-          if (WEIGHT_R * dr * dr + WEIGHT_G * dg * dg + WEIGHT_B * db * db <= TEMPORAL_TOL_SQ) {
+          const sr = rgba[at]!;
+          const sg = rgba[at + 1]!;
+          const sb = rgba[at + 2]!;
+          const dy = ((Y_R[sr]! + Y_G[sg]! + Y_B[sb]! + 128) >> 8) - palY[prev]!;
+          const dcb = ((CB_R[sr]! + CB_G[sg]! + CB_B[sb]! + 128) >> 8) - palCb[prev]!;
+          const dcr = ((CR_R[sr]! + CR_G[sg]! + CR_B[sb]! + 128) >> 8) - palCr[prev]!;
+          if (dy * dy + CHROMA_WEIGHT * (dcb * dcb + dcr * dcr) <= TEMPORAL_TOL_SQ) {
             currIndices[p] = prev;
           }
         } else {
@@ -849,7 +991,7 @@ export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
         out.u16LE(subH);
         out.u8(0x00);
         lzw.encodeSubRect(
-          rgba, currIndices, canvasIndices, prevIdealIndices, width, minX, minY, subW, subH, true, palR, palG, palB, out,
+          rgba, currIndices, canvasIndices, prevIdealIndices, width, minX, minY, subW, subH, true, palY, palCb, palCr, out,
         );
       }
 
