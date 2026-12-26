@@ -20,7 +20,8 @@ import type { CanvasInteraction } from '@/ui/canvas/hooks/interactionTypes';
 import type { Document as EditorDocument } from '@/model/Document';
 
 import { CircleItCandidateHost } from './CircleItCandidateHost';
-import { CIRCLE_IT_ACCEPT_LABEL, CIRCLE_IT_FIND_MATCH_LABEL } from './circleItCopy';
+import { rankCircleItCandidatesV1, scoreCircleItCandidateV1 } from './circleItCandidateModel';
+import { CIRCLE_IT_ACCEPT_LABEL, CIRCLE_IT_FIND_MATCH_LABEL, CIRCLE_IT_NO_MATCH_MESSAGE } from './circleItCopy';
 import type { LocalSegmentationRuntime } from './localSegmentationRuntime';
 
 /**
@@ -219,5 +220,76 @@ describe('clause 3 — the invariant, driven', () => {
     expect([width, height]).toEqual([8, 8]);
     expect(data[2 * 8 + 2]).toBeGreaterThan(0.9);
     expect(data[5 * 8 + 5]).toBe(0);
+  });
+
+  it('reports no match when background covers the whole ring with no subject inside it', async () => {
+    const user = userEvent.setup();
+    const photo = LIVE_SOURCE();
+    // All pixels are background (channel 0); zero subject pixels exist inside the ring.
+    const logits = new Float32Array(256 * 256 * 6);
+    for (let cell = 0; cell < 256 * 256; cell += 1) logits[cell * 6] = 12;
+    const createRuntime = () => ({
+      initialize: async () => ({ backend: 'wasm' }),
+      segmentSelectionSet: async ({ binding, rgba }: { binding: LocalSegmentationSourceBinding; rgba: Uint8Array }) => [{
+        kind: 'background',
+        candidate: await createLocalSegmentationSelectionCandidate({
+          binding, rgba, logits, kind: 'background', threshold: 0.55, backend: 'wasm', preprocess: createAspectFitPreprocess(binding.width, binding.height),
+        }),
+      }],
+      dispose: () => undefined,
+    }) as unknown as LocalSegmentationRuntime;
+    render(createElement(CircleItCandidateHost, {
+      ...props, onAccept: vi.fn(() => true), createRuntime, sourceNow: () => photo,
+      captureSource: () => ({ ...photo, rgba: new Uint8Array(4 * 4 * 4), rgbaWidth: 4, rgbaHeight: 4 }),
+    }));
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+    await waitFor(() => expect(screen.getByText(CIRCLE_IT_NO_MATCH_MESSAGE)).toBeTruthy());
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+
+  it('excludes unsplit background before ranking so an eligible runner-up wins', () => {
+    const ring = new Uint8Array(100);
+    ring.fill(255, 0, 50);
+    const fullBackground = new Uint8Array(100).fill(255);
+    const sky = new Uint8Array(100);
+    sky.fill(255, 0, 40);
+
+    const bgScore = scoreCircleItCandidateV1('background', ring, fullBackground);
+    const skyScore = scoreCircleItCandidateV1('sky-estimate', ring, sky);
+    expect(bgScore.eligible).toBe(false);
+    expect(skyScore.eligible).toBe(true);
+    expect(rankCircleItCandidatesV1([bgScore, skyScore]).suggested).toBe('sky-estimate');
+  });
+
+  it('hides the radio list on no-match even when an ineligible partial candidate exists', async () => {
+    const user = userEvent.setup();
+    const photo = LIVE_SOURCE();
+    // Only a tiny corner of the ring (below 50% ring coverage, above 0.5%) is subject.
+    const logits = new Float32Array(256 * 256 * 6);
+    for (let y = 0; y < 256; y += 1) {
+      for (let x = 0; x < 256; x += 1) {
+        const isSmallSubject = x >= 64 && x < 100 && y >= 64 && y < 100;
+        logits[(y * 256 + x) * 6 + (isSmallSubject ? 4 : 0)] = 12;
+      }
+    }
+    const createRuntime = () => ({
+      initialize: async () => ({ backend: 'wasm' }),
+      segmentSelectionSet: async ({ binding, rgba }: { binding: LocalSegmentationSourceBinding; rgba: Uint8Array }) => [{
+        kind: 'subject',
+        candidate: await createLocalSegmentationSelectionCandidate({
+          binding, rgba, logits, kind: 'subject', threshold: 0.55, backend: 'wasm', preprocess: createAspectFitPreprocess(binding.width, binding.height),
+        }),
+      }],
+      dispose: () => undefined,
+    }) as unknown as LocalSegmentationRuntime;
+    render(createElement(CircleItCandidateHost, {
+      ...props, onAccept: vi.fn(() => true), createRuntime, sourceNow: () => photo,
+      captureSource: () => ({ ...photo, rgba: new Uint8Array(4 * 4 * 4), rgbaWidth: 4, rgbaHeight: 4 }),
+    }));
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+    await waitFor(() => expect(screen.getByText(CIRCLE_IT_NO_MATCH_MESSAGE)).toBeTruthy());
+    expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 });
