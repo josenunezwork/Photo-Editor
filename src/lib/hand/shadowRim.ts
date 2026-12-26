@@ -122,12 +122,15 @@ const TURNS = 5;
 /** A step below `WEAK` stops has to explain the light better than no step does: by `CLEAR` in the log of what is left over. */
 const WEAK = 0.35, CLEAR = 0.35;
 
+/** Stops beyond which an outside sample around a bright glare belongs to a dark foreign edge (e.g. hair) rather than the same surface. */
+const GLARE_CLIFF = 2.0;
+
 /**
  * Finds rim, softness and step near the rough `mask`. `reach`: how many cells the true rim may lie off the rough one;
  * `room`: how far beyond the grid a very soft rim may run out, so that it does not end in a straight line.
  * Null where nothing along the outline gets darker inwards by about the same step.
  */
-export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, room: Room, known?: Told): ShadowRim | null {
+export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, room: Room, known?: Told, bright = false): ShadowRim | null {
   const { w, h, planes } = light, boundaries = outlinesOf(mask, w, h);
   const arcs: RimArc[] = [];
   for (const b of boundaries) for (const part of b.parts) if (part.kind === 'rim' && part.points.length >= 12) { part.rowIndex = arcs.length; arcs.push(part); }
@@ -139,8 +142,10 @@ export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, roo
     const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1), tx = fx - x0, ty = fy - y0;
     return (plane[y0 * w + x0]! * (1 - tx) + plane[y0 * w + x1]! * tx) * (1 - ty) + (plane[y1 * w + x0]! * (1 - tx) + plane[y1 * w + x1]! * tx) * ty;
   };
+  // Median inside brightness so dark foreign edges (like black hair beside forehead shine) do not poison glare matching.
+  const inLum = bright ? middleOf(Array.from({ length: w * h }, (_, i) => (mask[i] === 1 ? planes[0]![i]! * EYE[0] + planes[1]![i]! * EYE[1] + planes[2]![i]! * EYE[2] : NaN)).filter((v) => v === v)) : 0;
   // Every station's light from `half` cells outside to `half` inside. A sample counts while it is on its own side of the shadow.
-  const rows = arcs.map((arc) => {
+  const sampleRows = (guardCliff: boolean) => arcs.map((arc) => {
     const stations = stationsOf(arc.points, arc.closed), n = stations.length, data = new Float32Array(n * k * 3), use = new Uint8Array(n * k);
     stations.forEach((s, i) => {
       for (const way of [-1, 1]) for (let d = way < 0 ? 0 : 1; d <= half; d++) {
@@ -148,12 +153,25 @@ export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, roo
         if (x < 0 || y < 0 || x >= w || y >= h) break;
         // On the other side of a narrow shadow, or of a gap, begins the other rim: only the near half of the way there counts.
         if (d > EDGE_OFF && (mask[(y | 0) * w + (x | 0)] === 1) !== (way > 0)) { for (let back = d - 1; back > d / 2; back--) use[i * k + half + way * back] = 0; break; }
+        const c0 = at(planes[0]!, x, y), c1 = at(planes[1]!, x, y), c2 = at(planes[2]!, x, y);
+        if (guardCliff && way < 0 && c0 * EYE[0] + c1 * EYE[1] + c2 * EYE[2] - inLum > GLARE_CLIFF) break;
         use[i * k + o] = 1;
-        for (let c = 0; c < 3; c++) data[(i * k + o) * 3 + c] = at(planes[c]!, x, y);
+        data[(i * k + o) * 3] = c0; data[(i * k + o) * 3 + 1] = c1; data[(i * k + o) * 3 + 2] = c2;
       }
     });
     return { stations, closed: arc.closed, n, data, use, rim: new Float32Array(n), soft: new Float32Array(n) };
   });
+  let rows = sampleRows(bright);
+  if (bright) {
+    let usable = 0;
+    for (const row of rows) for (let i = 0; i < row.n; i += 1) {
+      let out = 0, inn = 0;
+      for (let o = 0; o < half; o += 1) if (row.use[i * k + o]) out += 1;
+      for (let o = half + 1; o < k; o += 1) if (row.use[i * k + o]) inn += 1;
+      if (out >= 3 && inn >= 3) usable += 1;
+    }
+    if (usable < 12) rows = sampleRows(false);
+  }
 
   const tall = (s: LightStep) => s[0] * EYE[0] + s[1] * EYE[1] + s[2] * EYE[2];
   /**
@@ -341,14 +359,24 @@ function rendered(boundaries: readonly Boundary[], rows: readonly { stations: re
     cuts.sort((a, b) => a - b);
     for (let c = 0; c + 1 < cuts.length; c += 2) for (let x = Math.max(0, Math.floor(cuts[c]!)); x < Math.min(pw, cuts[c + 1]!); x++) hard[(line / FINE | 0) * pw + x] += Math.max(0, Math.min(x + 1, cuts[c + 1]!) - Math.max(x, cuts[c]!)) / FINE;
   }
-  // The softness of the nearest station, for every cell a blur can reach.
+  // Nearest-station softness via Euclidean sweeps and smoothing eliminates square-box artifacts where rim blur changes.
+  const sx = new Float32Array(w * h), sy = new Float32Array(w * h);
   for (const loop of moved) for (const p of loop) {
-    const px = p.x + room.left, py = p.y + room.top, far = Math.ceil(p.soft * 3.2 + 2);
-    for (let y = Math.max(0, Math.floor(py - far)); y < Math.min(h, py + far); y++) for (let x = Math.max(0, Math.floor(px - far)); x < Math.min(w, px + far); x++) {
-      const d = (x + 0.5 - px) ** 2 + (y + 0.5 - py) ** 2;
-      if (d < near[y * w + x]!) { near[y * w + x] = d; soft[y * w + x] = p.soft; }
-    }
+    const px = p.x + room.left, py = p.y + room.top, ix = Math.min(w - 1, Math.max(0, Math.floor(px))), iy = Math.min(h - 1, Math.max(0, Math.floor(py)));
+    const i = iy * w + ix, d = (ix + 0.5 - px) ** 2 + (iy + 0.5 - py) ** 2;
+    if (d < near[i]!) { near[i] = d; sx[i] = px; sy[i] = py; soft[i] = p.soft; }
   }
+  const relax = (x: number, y: number, qx: number, qy: number) => {
+    if (qx < 0 || qy < 0 || qx >= w || qy >= h) return;
+    const q = qy * w + qx;
+    if (!(near[q]! < Infinity)) return;
+    const i = y * w + x, d = (x + 0.5 - sx[q]!) ** 2 + (y + 0.5 - sy[q]!) ** 2;
+    if (d < near[i]!) { near[i] = d; sx[i] = sx[q]!; sy[i] = sy[q]!; soft[i] = soft[q]!; }
+  };
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { relax(x, y, x - 1, y); relax(x, y, x, y - 1); relax(x, y, x - 1, y - 1); relax(x, y, x + 1, y - 1); }
+  for (let y = h - 1; y >= 0; y -= 1) for (let x = w - 1; x >= 0; x -= 1) { relax(x, y, x + 1, y); relax(x, y, x, y + 1); relax(x, y, x + 1, y + 1); relax(x, y, x - 1, y + 1); }
+  const logSoft = Float32Array.from(soft, (v) => (v > 0 ? Math.log2(v) : 0)), smoothSoft = gauss(logSoft, w, h, 2);
+  for (let i = 0; i < soft.length; i += 1) if (soft[i]! > 0) soft[i] = 2 ** smoothSoft[i]!;
   const stack: Float32Array[] = [], blur = (a: number) => stack[a] ??= gauss(hard, pw, ph, SOFT[a]!);
   const shape = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {

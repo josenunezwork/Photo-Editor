@@ -1,4 +1,4 @@
-import { applyLight, matchLight } from './matchLight';
+import { applyLight, matchLight, rollHighlight } from './matchLight';
 import { changedPatch, cutOut, LINEAR, toByte, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { healBurnt } from './playHeal';
@@ -70,6 +70,14 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
     if (patch) numbers.lighterAfter = rounded(lighterThanAround(photo, cover, patch));
     return { say: `Evened out the light.${lost > WORTH_SAYING ? ' Part of it has burnt out and stays flat: heal that part.' : ''}${note}`, patch, path: line, numbers };
   }
+  // Preserve hue while rolling off highlights above linear 0.65 so sunlit wool, wax and skin never clip flat white.
+  const scaled = (r: number, g: number, b: number, k: number): readonly [number, number, number] => {
+    if (!(k > 1)) return [r * k, g * k, b * k];
+    const peak = Math.max(r, g, b);
+    if (!(peak > 0) || peak * k <= 0.65) return [r * k, g * k, b * k];
+    const ratio = rollHighlight(peak, k) / peak;
+    return [r * ratio, g * ratio, b * ratio];
+  };
   const data = new Uint8ClampedArray(rect.w * rect.h * 4), most = up ? amount : -amount, all = 2 ** most;
   let any = false;
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
@@ -77,10 +85,14 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
     if (!(v > 0.002)) continue;
     const p = ((y + rect.y) * photo.width + x + rect.x) * 4, srcA = photo.data[p + 3]!;
     if (srcA === 0) continue;
-    const shared = srcA === 255 ? mix(i, (own) => [own[0] * all, own[1] * all, own[2] * all], 1) : null;
+    const shared = srcA === 255 ? mix(i, (own) => scaled(own[0], own[1], own[2], all), 1) : null;
     const k = srcA === 255 ? 2 ** (most * v) : all, alpha = srcA === 255 ? 255 : Math.round(v * srcA);
     if (alpha === 0) continue;
-    for (let c = 0; c < 3; c += 1) data[i * 4 + c] = shared ? shared[c]! : toByte(LINEAR[photo.data[p + c]!]! * k);
+    if (shared) for (let c = 0; c < 3; c += 1) data[i * 4 + c] = shared[c]!;
+    else {
+      const out = scaled(LINEAR[photo.data[p]!]!, LINEAR[photo.data[p + 1]!]!, LINEAR[photo.data[p + 2]!]!, k);
+      for (let c = 0; c < 3; c += 1) data[i * 4 + c] = toByte(out[c]!);
+    }
     data[i * 4 + 3] = alpha; any = true;
   }
   if (!any) return { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
