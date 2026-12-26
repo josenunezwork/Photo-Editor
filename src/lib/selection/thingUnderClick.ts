@@ -40,6 +40,8 @@ const MOST_DRAINED = 0.3;
 interface ThingUnderClick {
   readonly width: number;
   readonly height: number;
+  /** The share of the thing's outline that lies on an edge of the photo. */
+  readonly onEdge: number;
   /** 255 inside the thing, 0 outside. */
   readonly seed: Uint8Array;
   /** The same for what the thing stands on or lies in, where that is a thing as well. */
@@ -170,8 +172,8 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
     return whole(on);
   };
   const size = (cells: Uint8Array): number => cells.reduce((sum, v) => sum + Number(v > 0), 0);
-  /** Half of a lampshade ends where the light does, not at an edge, and a wall ends at the photo's rim. */
-  const sound = (cells: Uint8Array): boolean => {
+  /** The share of an outline that lies on an edge of the photo; half of a lampshade ends where the light does, not at one. */
+  const onEdge = (cells: Uint8Array): number => {
     let outline = 0, held = 0;
     for (let i = 0; i < n; i += 1) {
       const gx = i % w, gy = (i - gx) / w;
@@ -179,8 +181,10 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
       outline += 1;
       held += Number(Math.max(step(i - 2, i + 2), step(i - w * 2, i + w * 2)) >= EDGE);
     }
-    return outline > 0 && held >= outline * LEAST_ON_EDGE && rim.reduce((sum, i) => sum + Number(cells[i]! > 0), 0) <= rim.length * MOST_ON_RIM;
+    return held / Math.max(1, outline);
   };
+  /** A wall has edges all round as well, but ends at the photo's rim. */
+  const sound = (cells: Uint8Array): boolean => onEdge(cells) >= LEAST_ON_EDGE && rim.reduce((sum, i) => sum + Number(cells[i]! > 0), 0) <= rim.length * MOST_ON_RIM;
   /**
    * The piece joined to `start` that `within` takes, the mean step along its lines to the ground and to the thing, how much
    * darker than the ground it is there, and how many times as long as its line to the ground that to the thing is. `beyond`
@@ -266,5 +270,5 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
     area = much;
     if (sound(next)) things.push(next);
   }
-  return things[0] ? { width: w, height: h, seed: things[0], larger: things[1] ?? null } : null;
+  return things[0] ? { width: w, height: h, seed: things[0], onEdge: onEdge(things[0]), larger: things[1] ?? null } : null;
 }

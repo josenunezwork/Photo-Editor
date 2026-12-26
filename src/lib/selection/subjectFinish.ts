@@ -21,6 +21,8 @@ export interface FoundSubject {
   readonly byContrast?: boolean;
   /** A face was seen in it, or something the finder took for one. */
   readonly person?: boolean;
+  /** Told by an outline that lies on the photo's edges all round, not by colour alone. */
+  readonly byEdges?: boolean;
 }
 
 export interface SubjectFinishPorts {
@@ -99,10 +101,11 @@ function compare(mask: Uint8Array, width: number, height: number, seed: Uint8Arr
 }
 
 /**
- * The last look at a found subject before a person sees it, for Select Subject and Replace Background alone: Ask, the
- * engine and the batch take the finder's answer as it is, and theirs must not move. Where the finder went by contrast alone or gave
- * up (`found` null), a product in front of a wall and a table is looked for whole; then openings still filled with the old
- * backdrop are cleared. Null when there is still no subject.
+ * The last look at a found subject before a person sees it, for Select Subject and Replace Background: the engine and the
+ * batch take the finder's answer as it is, and theirs must not move; Ask takes this one only for a thing found by contrast
+ * alone (`surelyWhole`). Where the finder went by contrast alone or gave up (`found` null), a product in front of a wall and
+ * a table is looked for whole; then openings still filled with the old backdrop are cleared. Null when there is still no
+ * subject.
  */
 export async function finishFoundSubject(
   found: FoundSubject | null, width: number, height: number, { preview, full, refine }: SubjectFinishPorts,
@@ -145,17 +148,17 @@ export async function finishFoundSubject(
   if (result === found && (!found || found.byContrast)) {
     const whole = findSubjectAcrossSurfaces(small);
     if (whole && (!found || whole.completes(found.alpha, width, height))) {
-      const alpha = await atFullSize(whole.seed, whole.width, whole.height);
-      if (alpha?.length === width * height) result = { alpha, unsure: whole.notched || whole.explained < SURE_EXPLAINED || whole.onEdge < SURE_ON_EDGE };
+      const alpha = await atFullSize(whole.seed, whole.width, whole.height), byEdges = !whole.notched && whole.explained >= SURE_EXPLAINED && whole.onEdge >= SURE_ON_EDGE;
+      if (alpha?.length === width * height) result = { alpha, unsure: !byEdges, byEdges };
     }
   }
   // Contrast lets go of every part that has the colour of the ground anywhere: a dog's shaded forehead, for the sand at its
-  // feet. The thing round the middle of what was found keeps it. Still a guess: a paw that is all sand to the eye stays out.
-  if (result === found && found?.byContrast) {
+  // feet. The thing round the middle of what was found keeps it. Only one that ends at an edge all round is no guess.
+  if (found?.byContrast && result?.unsure) {
     const [x, y] = middleOf(found.alpha, width, height), thing = thingUnderClick(small, x, y);
-    if (thing && compare(found.alpha, width, height, thing.seed, thing.width, thing.height, false) === 'better') {
+    if (thing && thing.onEdge >= SURE_ON_EDGE && compare(found.alpha, width, height, thing.seed, thing.width, thing.height, false) === 'better') {
       const alpha = await atFullSize(thing.seed, thing.width, thing.height);
-      if (alpha?.length === width * height) result = { alpha, unsure: true };
+      if (alpha?.length === width * height) result = { alpha, unsure: false, byEdges: true };
     }
   }
   // White on white: neither colour nor contrast tells the product there, its faint sharp outline does. Always said to be worth a look.
@@ -182,7 +185,7 @@ export async function finishFoundSubject(
   const photo = sameSize ? small : await full();
   if (photo?.width !== width || photo.height !== height) return result;
   const alpha = openings.length ? clearSubjectOpenings(result.alpha, photo, openings, w, h) : result.alpha;
-  return { alpha: settled(alpha, photo, small, outline), unsure: result.unsure || openings.some(opening => opening.doubtful) };
+  return { alpha: settled(alpha, photo, small, outline), unsure: result.unsure || openings.some(opening => opening.doubtful), byEdges: result.byEdges };
 }
 
 /** A thing and what it stands on, cut out at the photo's size, 0 to 255. */
