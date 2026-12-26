@@ -28,6 +28,8 @@ export interface SmallPhotoSource {
   };
   /** A stroke, drag or unfinished edit is live, so pictures wait. */
   readonly isBusy: () => boolean;
+  /** Ends when the graphics card has the photo: drawing before that holds the window still. */
+  readonly caughtUp?: (signal: AbortSignal) => Promise<void>;
 }
 
 /** One change to show on the photo. `key` is the caller's own name for the tile and never reaches the cache. */
@@ -198,8 +200,9 @@ function whenIdle(): Promise<void> {
   });
 }
 
-async function whenHandsOff({ signal, source }: SmallPhotoRequest): Promise<boolean> {
+async function whenHandsOff({ signal, source }: Pick<SmallPhotoRequest, 'signal' | 'source'>): Promise<boolean> {
   await whenIdle();
+  await source.caughtUp?.(signal);
   while (!signal.aborted && source.isBusy()) await new Promise((resolve) => { setTimeout(resolve, 80); });
   return !signal.aborted;
 }
@@ -296,9 +299,7 @@ export function requestAdjustedLayerPicture({ document, layer, longEdge, signal,
   readonly source: SmallPhotoSource;
 }): Promise<SmallPhotoPicture | null> {
   const draw = async () => {
-    await whenIdle();
-    while (!signal.aborted && source.isBusy()) await new Promise((resolve) => { setTimeout(resolve, 80); });
-    if (signal.aborted) return null;
+    if (!(await whenHandsOff({ signal, source }))) return null;
     const { w, h } = layerSourceSize(layer);
     const alone: Document = {
       ...document, width: w, height: h, selection: null, activeLayerId: layer.id, revision: nextTransientRenderRevision(0),

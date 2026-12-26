@@ -25,21 +25,27 @@ import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 export type LocalSegmentationSelectionKind = 'subject' | 'background' | 'sky-estimate';
 
-/** A deliberately narrow Canvas-owned composite readback, invoked only after this host has loaded. */
-export interface LocalSegmentationSourceCapture {
+/** The photo a selection is found on, and its state then. */
+export interface LocalSegmentationSourceNow {
   readonly document: object;
   readonly documentId: string;
   readonly revision: number;
   readonly generation: number;
   readonly width: number;
   readonly height: number;
+}
+
+export interface LocalSegmentationSourceCapture extends LocalSegmentationSourceNow {
   readonly rgba: Uint8Array;
 }
+
+/** A deliberately narrow Canvas-owned composite readback, invoked only after this host has loaded. */
+export type CaptureLocalSegmentationSource = () => LocalSegmentationSourceCapture | null | Promise<LocalSegmentationSourceCapture | null>;
 
 export interface LocalSegmentationSelectionHostProps {
   readonly initialKind: LocalSegmentationSelectionKind;
   readonly onClose: () => void;
-  readonly captureSource: () => LocalSegmentationSourceCapture | null;
+  readonly captureSource: CaptureLocalSegmentationSource;
   /** Applies only this accepted mask; it is not a general mutation callback. */
   readonly publishAcceptedSelection: (
     binding: LocalSegmentationSourceBinding,
@@ -104,10 +110,11 @@ export function LocalSegmentationSelectionHost({
     cancelAttemptRef.current = cancelAttempt;
     setPrepared(null);
     setLoadFailed(false);
-    void runtime.initialize(controller.signal).then(() => {
+    void runtime.initialize(controller.signal).then(async () => {
       if (cancelled) return;
       let source: LocalSegmentationSourceCapture | null;
-      try { source = captureSourceRef.current(); } catch { source = null; }
+      try { source = await captureSourceRef.current(); } catch { source = null; }
+      if (cancelled) return;
       if (!source) {
         preparationFailureRef.current();
         closeRef.current();
