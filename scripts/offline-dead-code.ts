@@ -356,7 +356,7 @@ export const OFFLINE_DEAD_CODE_ALLOWANCES: readonly OfflineDeadCodeAllowance[] =
   { source: 'src/lib/image/encodedDimensions.ts', bytes: 3_900, reason: LOOK_IDENTITY },
   { source: 'src/lib/image/plainPng.ts', bytes: 3_700, reason: LOOK_IDENTITY },
   { source: 'node_modules/fflate/esm/browser.js', bytes: 2_900, reason: 'One package file: tile storage needs its deflate half at start-up, and a file cannot span two chunks.' },
-  { source: 'src/lib/library/libraryDb.ts', bytes: 2_500, reason: 'Owns the library database. Its unreached exports share the private transaction helpers of the reached ones.' },
+  { source: 'src/lib/library/libraryDb.ts', bytes: 2_100, reason: 'Owns the library database. Its unreached exports share the private transaction helpers of the reached ones.' },
   { source: 'src/lib/automation/project/jobs/projectMethodTypes.ts', bytes: 2_100, reason: LOOK_IDENTITY },
   { source: 'src/lib/image/tiffIcc.ts', bytes: 1_600, reason: LOOK_IDENTITY },
   { source: 'src/engine/ops/edgeSafeDetail.ts', bytes: 1_500, reason: LOOK_IDENTITY },
