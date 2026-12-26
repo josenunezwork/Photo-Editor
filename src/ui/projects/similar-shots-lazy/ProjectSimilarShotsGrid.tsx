@@ -3,6 +3,7 @@ import { Check, Layers } from 'lucide-react';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { useLibraryStore } from '@/state/libraryStore';
 import { useProjectSteps } from '@/state/projectUndoStack';
 import { Checkbox, Tooltip } from '@/ui/primitives';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -14,7 +15,7 @@ import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { ProjectUndoButton } from '@/ui/projects/ProjectUndoButton';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 import { commitSimilarShotFlags } from './similarShotFlags';
-import { isHandChosenOrRated, planKeepBestOfEachFlags, planKeepOneInStackFlags, type BestShotReasonCode, type FlagDecision } from './similarShotGrouping';
+import { isHandChosenOrRated, planKeepBestOfEachFlags, planKeepOneInStackFlags, type BestShotReasonCode, type FlagDecision, type SimilarShotStack } from './similarShotGrouping';
 import { SimilarStackReview } from './SimilarStackReview';
 import { useSimilarShots } from './useSimilarShots';
 
@@ -28,14 +29,14 @@ export interface ProjectSimilarShotsGridProps {
   readonly selectedIds: ReadonlySet<string>; readonly selectionMode: boolean; readonly searchHitRefId: string | null;
   readonly tileSize: { readonly width: number; readonly height: number }; readonly square: boolean; readonly working: boolean;
   readonly reserveTurn: () => { readonly current: () => boolean; readonly finish: () => void } | null;
-  readonly onLoadClose: () => void;
+  readonly onCancelGrouping: () => void;
   readonly onActivatePhoto: (photo: LibraryDocumentRef, event: MouseEvent<HTMLButtonElement>, ordered: readonly LibraryDocumentRef[]) => void;
   readonly onToggleCheckPhoto: (photo: LibraryDocumentRef, extend: boolean, ordered: readonly LibraryDocumentRef[]) => void;
   readonly onSelectGroup: (photos: readonly LibraryDocumentRef[], selected: boolean) => void;
   readonly onOpenPhoto: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
   readonly onQuickLookPhoto: (photo: LibraryDocumentRef) => void;
   readonly onFlagPhoto: (photo: LibraryDocumentRef, flag: 'pick' | 'reject' | null) => void;
-  readonly onSingleFlagPhoto: (photo: LibraryDocumentRef, flag: 'pick' | 'reject' | null) => void;
+  readonly onSingleFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject' | null) => void;
   readonly onUndo: (change?: ProjectChange) => Promise<boolean> | boolean | void;
   readonly onRedo: () => Promise<boolean> | boolean | void;
   readonly onUndoFocusLost: () => void;
@@ -58,9 +59,9 @@ function PhotoMarks({ photo }: { readonly photo: LibraryDocumentRef }) {
 const SINGLES_INITIAL = 60;
 
 export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
-  const { projectId, projectCreatedAt, photos, projectPhotos, selectedIds, selectionMode, searchHitRefId, tileSize, square, working, reserveTurn, onLoadClose, onActivatePhoto, onToggleCheckPhoto, onSelectGroup, onOpenPhoto, onQuickLookPhoto, onFlagPhoto, onSingleFlagPhoto, onUndo, onRedo, onUndoFocusLost, onOrderChange, onLayoutReady } = props;
+  const { projectId, projectCreatedAt, photos, projectPhotos, selectedIds, selectionMode, searchHitRefId, tileSize, square, working, reserveTurn, onCancelGrouping, onActivatePhoto, onToggleCheckPhoto, onSelectGroup, onOpenPhoto, onQuickLookPhoto, onFlagPhoto, onUndo, onRedo, onUndoFocusLost, onOrderChange, onLayoutReady } = props;
   const { phase, done, total, grouping, fullGrouping, cancel, retry } = useSimilarShots(projectId, projectCreatedAt, projectPhotos, photos);
-  const [openStackIndex, setOpenStackIndex] = useState<number | null>(null);
+  const [openReview, setOpenReview] = useState<{ readonly stacks: readonly SimilarShotStack[]; readonly index: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ readonly error: boolean; readonly message: string } | null>(null);
   const [lastChange, setLastChange] = useState<ProjectChange | null>(null);
@@ -68,6 +69,7 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
   const [showAllSingles, setShowAllSingles] = useState(false);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const sessionKeptRef = useRef<Set<string>>(new Set());
+  const sessionPicksByChangeRef = useRef<WeakMap<ProjectChange, readonly string[]>>(new WeakMap());
 
   const steps = useProjectSteps(projectId, projectCreatedAt);
   const undoable = lastChange !== null && steps.undo === lastChange ? lastChange : null;
@@ -80,7 +82,17 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
 
   useEffect(() => { onOrderChange?.(ordered); return () => onOrderChange?.(null); }, [onOrderChange, ordered]);
   useEffect(() => { if (phase === 'ready') onLayoutReady?.(); }, [onLayoutReady, phase]);
-  useEffect(() => { setOpenStackIndex(null); setNotice(null); setLastChange(null); setReviewDepth({ undo: 0, redo: 0 }); setShowAllSingles(false); sessionKeptRef.current.clear(); }, [projectId]);
+  useEffect(() => { setOpenReview(null); setNotice(null); setLastChange(null); setReviewDepth({ undo: 0, redo: 0 }); setShowAllSingles(false); sessionKeptRef.current.clear(); }, [projectId]);
+
+  // If every photo in the currently open review stack was removed externally, close cleanly and restore focus.
+  useEffect(() => {
+    if (!openReview) return;
+    const active = openReview.stacks[openReview.index];
+    if (active && active.shots.some(s => docsById.has(s.id))) return;
+    setOpenReview(null);
+    setReviewDepth({ undo: 0, redo: 0 });
+    window.requestAnimationFrame(() => openerRef.current?.focus());
+  }, [docsById, openReview]);
 
   useEffect(() => {
     if (!searchHitRefId || phase !== 'ready') return;
@@ -111,7 +123,9 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
       const res = await commitSimilarShotFlags({ id: projectId, createdAt: projectCreatedAt }, decisions, opts);
       if (!turn.current()) return;
       if (res.status === 'changed' && res.change) {
-        for (const e of res.change.changes) { if (e.after === 'pick') sessionKeptRef.current.add(e.id); else sessionKeptRef.current.delete(e.id); }
+        const pickedIds: string[] = [];
+        for (const e of res.change.changes) { if (e.after === 'pick') { sessionKeptRef.current.add(e.id); pickedIds.push(e.id); } else sessionKeptRef.current.delete(e.id); }
+        sessionPicksByChangeRef.current.set(res.change, pickedIds);
         setLastChange(res.change);
         if (inReview) setReviewDepth(d => ({ undo: d.undo + 1, redo: 0 }));
         setNotice({ error: false, message: onChanged(res.picked, res.rejected) });
@@ -121,13 +135,41 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
     finally { setSaving(false); turn.finish(); }
   }, [projectCreatedAt, projectId, reserveTurn, saving, working]);
 
-  const runHistory = useCallback(async (action: () => Promise<boolean> | boolean | void, delta: -1 | 1 | 0) => {
+  const applySingleFlag = useCallback(async (photo: LibraryDocumentRef, flag: 'pick' | 'reject' | null) => {
+    if (working || saving) return;
+    const turn = reserveTurn();
+    if (!turn) return;
+    setSaving(true);
+    try {
+      const res = await useLibraryStore.getState().setDocumentFlag(projectId, photo.id, flag);
+      if (!turn.current()) return;
+      if (res.receipt) {
+        sessionKeptRef.current.delete(photo.id);
+        setReviewDepth(d => ({ undo: d.undo + 1, redo: 0 }));
+        setNotice(null);
+      } else if (res.status === 'missing') {
+        setNotice({ error: true, message: 'Could not save photo flag. Try again.' });
+      }
+    } catch { if (turn.current()) setNotice({ error: true, message: 'Could not save photo flag. Try again.' }); }
+    finally { setSaving(false); turn.finish(); }
+  }, [projectId, reserveTurn, saving, working]);
+
+  const runHistory = useCallback(async (action: () => Promise<boolean> | boolean | void, delta: -1 | 1 | 0, targetChange: ProjectChange | null) => {
     if (saving) return;
     setSaving(true);
     try {
       if ((await action()) !== false) {
-        if (delta <= 0) sessionKeptRef.current.clear();
-        setNotice(null);
+        const tracked = targetChange ? sessionPicksByChangeRef.current.get(targetChange) : undefined;
+        if (tracked) {
+          if (delta <= 0) {
+            for (const id of tracked) sessionKeptRef.current.delete(id);
+            for (const e of targetChange!.changes) if (e.before === 'pick' && e.after === 'reject') sessionKeptRef.current.add(e.id);
+          } else {
+            for (const id of tracked) sessionKeptRef.current.add(id);
+            for (const e of targetChange!.changes) if (e.after === 'reject') sessionKeptRef.current.delete(e.id);
+          }
+        }
+        setNotice(delta === 0 ? null : { error: false, message: delta < 0 ? 'Undid last mark.' : 'Redid last mark.' });
         if (delta !== 0) setReviewDepth(d => ({ undo: Math.max(0, d.undo + delta), redo: Math.max(0, d.redo - delta) }));
       }
     } finally { setSaving(false); }
@@ -147,23 +189,24 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
             <div className="flex min-w-0 flex-1 items-center gap-3" data-similar-shots-progress="true">
               <ProgressStatus className="numeric text-[12px] text-secondary" done={done} phase="scanning" text={`Grouping similar shots… ${done} of ${total}`} total={total} />
               <div className="h-1.5 w-32 overflow-hidden rounded-full bg-control-track"><div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></div>
-              <button className={BUTTON_SECONDARY} data-similar-shots-cancel="true" onClick={() => { cancel(); onLoadClose(); }} type="button">Cancel</button>
+              <button className={BUTTON_SECONDARY} data-similar-shots-cancel="true" onClick={() => { cancel(); onCancelGrouping(); }} type="button">Cancel</button>
             </div>
           ) : phase === 'cancelled' || phase === 'error' ? (
             <div className="flex items-center gap-3 text-[12px] text-secondary">
               <span>{phase === 'cancelled' ? 'Grouping stopped.' : 'Could not group similar shots. Try again.'}</span>
               <button className={BUTTON_SECONDARY} onClick={retry} type="button">Try Again</button>
+              <button className={BUTTON_SECONDARY} onClick={onCancelGrouping} type="button">Back to Grid</button>
             </div>
           ) : (
             <p className="numeric text-[12px] text-secondary" data-similar-shots-summary="true">
-              {grouping.stacks.length ? `${countNoun(grouping.stacks.length, 'stack')} · ${countNoun(stackedCount, 'shot')}${grouping.singles.length ? ` · ${grouping.singles.length} single` : ''}` : `No similar shots found in ${countNoun(photos.length, 'photo')}.`}
+              {grouping.stacks.length ? `${countNoun(grouping.stacks.length, 'stack')} · ${countNoun(stackedCount, 'shot')}${grouping.singles.length ? ` · ${countNoun(grouping.singles.length, 'single')}` : ''}` : `No similar shots found in ${countNoun(photos.length, 'photo')}.`}
             </p>
           )}
           {notice ? <span className={`text-[12px] ${notice.error ? 'text-danger' : 'text-primary'}`} data-similar-shots-notice="true" role={notice.error ? 'alert' : 'status'}>{notice.message}</span> : null}
         </div>
         {grouping.stacks.length ? (
           <div className="flex shrink-0 items-center gap-2">
-            {undoable && !notice?.error ? <ProjectUndoButton busy={busy} className={BUTTON_SECONDARY} data-similar-shots-undo="true" onFocusLost={onUndoFocusLost} onUndo={() => { void runHistory(() => onUndo(undoable), 0); }}>Undo</ProjectUndoButton> : null}
+            {undoable && !notice?.error ? <ProjectUndoButton busy={busy} className={BUTTON_SECONDARY} data-similar-shots-undo="true" onFocusLost={onUndoFocusLost} onUndo={() => { void runHistory(() => onUndo(undoable), 0, undoable); }}>Undo</ProjectUndoButton> : null}
             <Tooltip content={keepBestPlan.decisions.length ? 'Pick the best shot in each stack and set the others aside. Photos you already picked or rated stay unchanged.' : 'Every stack already has your choice.'} side="bottom">
               <button aria-disabled={keepBestDisabled || undefined} className={BUTTON_SECONDARY} data-similar-keep-best-all="true" onClick={() => {
                 if (keepBestDisabled) return;
@@ -183,14 +226,15 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
             const fullRefs = (fullById.get(stack.id) ?? stack).shots.map(s => docsById.get(s.id)).filter((r): r is LibraryDocumentRef => Boolean(r));
             const cover = refs.find(r => documentFlag(r) === 'pick') ?? refs.find(isHandChosenOrRated) ?? refs[0]!;
             const settled = fullRefs.some(r => documentFlag(r) === 'pick'), manualRated = !settled && fullRefs.some(isHandChosenOrRated);
-            const reason = BEST_SHOT_REASON_LABELS[stack.bestReason], selN = refs.filter(r => selectedIds.has(r.id)).length, allSel = selN === refs.length;
+            const reason = stack.bestReason ? BEST_SHOT_REASON_LABELS[stack.bestReason] : null, selN = refs.filter(r => selectedIds.has(r.id)).length, allSel = selN === refs.length;
+            const statusText = settled ? 'Picked' : manualRated ? 'Rated' : (reason ?? 'Matched');
             return (
               <div className="group relative flex min-w-0 flex-col pt-2" data-similar-stack-card={stack.id} data-similar-stack-count={String(stack.shots.length)} key={stack.id}>
                 <div aria-hidden="true" className="pointer-events-none mx-3 h-1 rounded-t-md border-x border-t border-hairline bg-panel-raised opacity-65 transition-transform duration-150 ease-pro group-hover:-translate-y-0.5 motion-reduce:transition-none" />
                 <div aria-hidden="true" className="pointer-events-none mx-1.5 h-1 rounded-t-md border-x border-t border-hairline bg-panel-raised transition-transform duration-150 ease-pro group-hover:-translate-y-0.5 motion-reduce:transition-none" />
                 <div className={`relative flex min-w-0 flex-col rounded-lg border bg-panel transition-colors duration-150 ease-pro hover:border-control hover:bg-panel-raised ${allSel ? 'border-accent ring-2 ring-accent' : 'border-hairline'}`}>
                   {selectionMode ? <Checkbox aria-label={`Select stack ${cover.title} (${countNoun(stack.shots.length, 'shot')})`} checked={allSel} className="on-photo-check absolute left-1.5 top-1.5 z-10" disabled={working} indeterminate={selN > 0 && !allSel} label="" onChange={() => onSelectGroup(refs, !allSel)} rowClassName="min-h-4" /> : null}
-                  <button aria-label={`${cover.title}, stack of ${countNoun(stack.shots.length, 'shot')}, best guess: ${reason}${settled ? ', picked' : ''}`} className="focus-ring flex min-w-0 flex-col rounded-lg text-left" data-similar-stack-open={stack.id} onClick={e => { openerRef.current = e.currentTarget; setNotice(null); setReviewDepth({ undo: 0, redo: 0 }); setOpenStackIndex(index); }} type="button">
+                  <button aria-label={`${cover.title}, stack of ${countNoun(stack.shots.length, 'shot')}${settled ? ', picked' : manualRated ? ', rated' : reason ? `, best guess: ${reason}` : ''}`} className="focus-ring flex min-w-0 flex-col rounded-lg text-left" data-similar-stack-open={stack.id} onClick={e => { openerRef.current = e.currentTarget; setNotice(null); setReviewDepth({ undo: 0, redo: 0 }); setOpenReview({ stacks: grouping.stacks, index }); }} type="button">
                     <div className={`relative w-full overflow-hidden rounded-t-lg bg-inset ${square ? '' : 'p-1'}`} style={thumbBoxStyle}>
                       <ProjectGridThumbnail photo={cover} projectId={projectId} square={square} />
                       <span className={`numeric pointer-events-none absolute top-1.5 inline-flex items-center gap-1 rounded-full border border-hairline bg-elevated px-2 py-0.5 text-[11px] font-semibold text-primary shadow-sm ${selectionMode ? 'left-7' : 'left-1.5'}`} data-similar-stack-badge={String(stack.shots.length)}><Layers aria-hidden="true" className="h-3 w-3 text-secondary" />{stack.shots.length}</span>
@@ -199,8 +243,8 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
                     <div className="flex min-w-0 flex-col gap-0.5 px-2 py-2">
                       <span className="truncate text-[12px] font-medium leading-[15px] text-primary">{cover.title}</span>
                       <div className="flex items-center gap-1.5 text-[11px] leading-4 text-secondary">
-                        <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: settled || manualRated ? 'var(--text-secondary)' : 'var(--door)' }} />
-                        <span className="truncate" data-similar-stack-reason={stack.bestReason}>{settled ? 'Picked' : manualRated ? 'Rated' : reason}</span>
+                        <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: settled || manualRated || !reason ? 'var(--text-secondary)' : 'var(--door)' }} />
+                        <span className="truncate" data-similar-stack-reason={stack.bestReason ?? 'matched'}>{statusText}</span>
                       </div>
                     </div>
                   </button>
@@ -246,22 +290,18 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
         </div>
       ) : null}
 
-      {openStackIndex !== null && grouping.stacks[openStackIndex] ? (
+      {openReview && openReview.stacks[openReview.index] ? (
         <SimilarStackReview busy={busy} canRedo={reviewDepth.redo > 0 && steps.redo !== null} canUndo={reviewDepth.undo > 0 && steps.undo !== null && !steps.stuck} documentsById={docsById}
-          onChangeStackIndex={i => { setNotice(null); setOpenStackIndex(i); }}
-          onClose={() => { setOpenStackIndex(null); setReviewDepth({ undo: 0, redo: 0 }); window.requestAnimationFrame(() => openerRef.current?.focus()); }}
+          onChangeStackIndex={i => { setNotice(null); setOpenReview(cur => (cur ? { ...cur, index: i } : null)); }}
+          onClose={() => { setOpenReview(null); setReviewDepth({ undo: 0, redo: 0 }); window.requestAnimationFrame(() => openerRef.current?.focus()); }}
           onKeepOne={async (stack, keepId) => {
             const plan = planKeepOneInStackFlags(stack, keepId, docsById, sessionKeptRef.current), keeper = docsById.get(keepId);
             if (keeper) await applyFlags(plan.decisions, { explicitKeepId: keepId, replaceablePickIds: sessionKeptRef.current }, (_, r) => `Kept ${keeper.title}${r ? `, set ${r} aside` : ''}${plan.sparedManualCount ? ` · ${countNoun(plan.sparedManualCount, 'marked photo')} unchanged` : ''}.`, true);
           }}
-          onRedo={() => runHistory(onRedo, 1)}
-          onSingleFlag={async (photo, flag) => {
-            if (flag === 'pick') sessionKeptRef.current.delete(photo.id);
-            if (documentFlag(photo) !== flag) setReviewDepth(d => ({ undo: d.undo + 1, redo: 0 }));
-            onSingleFlagPhoto(photo, flag);
-          }}
-          onUndo={() => runHistory(() => onUndo(), -1)}
-          stackIndex={openStackIndex} stacks={grouping.stacks} statusMessage={notice?.message ?? null} />
+          onRedo={() => runHistory(onRedo, 1, steps.redo)}
+          onSingleFlag={applySingleFlag}
+          onUndo={() => runHistory(() => onUndo(), -1, steps.undo)}
+          stackIndex={openReview.index} stacks={openReview.stacks} statusMessage={notice?.message ?? null} />
       ) : null}
     </section>
   );

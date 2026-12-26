@@ -10,8 +10,10 @@ const ProjectSimilarShotsGrid = retryableSurface(
   'inline',
 );
 
-export type ProjectSimilarShotsSeatProps = ComponentProps<typeof SimilarGridType>;
+export type ProjectSimilarShotsSeatProps = Omit<ComponentProps<typeof SimilarGridType>, 'onCancelGrouping'> & {
+  readonly onLoadClose: () => void;
+};
 
 export function ProjectSimilarShotsSeat(props: ProjectSimilarShotsSeatProps) {
-  return <Suspense fallback={<ProjectGridWait size={props.tileSize} />}><ProjectSimilarShotsGrid {...props} /></Suspense>;
+  return <Suspense fallback={<ProjectGridWait size={props.tileSize} />}><ProjectSimilarShotsGrid {...props} onCancelGrouping={props.onLoadClose} /></Suspense>;
 }

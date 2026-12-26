@@ -289,5 +289,13 @@ describe('similarShotGrouping', () => {
     ], new Map());
     expect(ranked.shots[0]!.id).toBe('sharp');
     expect(ranked.bestReason).toBe('sharpest');
+
+    // Identical shots stay honest: no false "Sharpest" claim when every metric ties.
+    const tied = rankStackShots([
+      { id: 'copy-a', width: 96, height: 72, feature: base },
+      { id: 'copy-b', width: 96, height: 72, feature: base },
+    ], new Map());
+    expect(tied.bestReason).toBeNull();
+    expect(tied.shots[0]!.bestReason).toBeNull();
   });
 });

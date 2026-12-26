@@ -10,7 +10,7 @@ export interface RankedSimilarShot {
   readonly id: string; readonly score: number; readonly isBest: boolean; readonly bestReason: BestShotReasonCode | null;
   readonly runnerUpNote: RunnerUpNoteCode; readonly shiftX: number; readonly shiftY: number; readonly subjectX: number; readonly subjectY: number;
 }
-export interface SimilarShotStack { readonly id: string; readonly shots: readonly RankedSimilarShot[]; readonly bestId: string; readonly bestReason: BestShotReasonCode }
+export interface SimilarShotStack { readonly id: string; readonly shots: readonly RankedSimilarShot[]; readonly bestId: string; readonly bestReason: BestShotReasonCode | null }
 export interface SimilarShotsGrouping { readonly stacks: readonly SimilarShotStack[]; readonly singles: readonly string[] }
 export interface FlagDecision { readonly id: string; readonly flag: 'pick' | 'reject' }
 
@@ -117,7 +117,7 @@ export function compareShotFeatures(a: SimilarShotFeature, b: SimilarShotFeature
 export function rankStackShots(
   members: readonly SimilarShotInput[],
   pairShifts: ReadonlyMap<string, { readonly shiftX: number; readonly shiftY: number }>,
-): { readonly shots: readonly RankedSimilarShot[]; readonly bestReason: BestShotReasonCode } {
+): { readonly shots: readonly RankedSimilarShot[]; readonly bestReason: BestShotReasonCode | null } {
   const sharp = members.map(m => m.feature?.subjectSharpness ?? 0), noise = members.map(m => m.feature?.noise ?? 0);
   const cut = members.map(m => m.feature?.borderCutScore ?? 0), tilt = members.map(m => (m.feature && m.feature.tiltConfidence >= 0.3 ? Math.abs(m.feature.tiltDegrees) : 0));
   const light = members.map(({ feature: f }) => {
@@ -149,7 +149,8 @@ export function rankStackShots(
     { code: 'best-light', s: lWin * 1.2, ok: maxLight - minLight > 0.08 && lWin > 0.07 && light[w.i]! >= maxLight - 0.04 },
     { code: 'most-level', s: tWin * 1.1, ok: maxTilt - minTilt > 2.2 && tWin > 0.2 && tilt[w.i]! <= minTilt + 1.2 },
   ] as const).filter(c => c.ok).sort((a, b) => b.s - a.s);
-  const bestReason: BestShotReasonCode = eligible[0]?.code ?? (sharp[w.i]! < sharp[r.i]!
+  const tied = maxSharp - minSharp <= maxSharp * 0.005 && maxLight - minLight <= 0.02 && maxCut - minCut <= 0.08 && maxTilt - minTilt <= 1.5;
+  const bestReason: BestShotReasonCode | null = eligible[0]?.code ?? (tied ? null : sharp[w.i]! < sharp[r.i]!
     ? (cut[w.i]! <= 0.24 && cut[r.i]! - cut[w.i]! > 0.08 ? 'nobody-cut-off' : light[w.i]! - light[r.i]! > 0.02 ? 'best-light' : tilt[r.i]! - tilt[w.i]! > 1.5 ? 'most-level' : 'sharpest')
     : 'sharpest');
 

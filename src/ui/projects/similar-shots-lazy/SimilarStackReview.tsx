@@ -25,7 +25,7 @@ type ZoomMode = 'fit' | 1 | 2;
 interface Bounds { readonly minX: number; readonly maxX: number; readonly minY: number; readonly maxY: number }
 
 const MAX_PANES = 6;
-const DETAIL_MAX = 1200;
+const DETAIL_MAX = 1600;
 const RUNNER_NOTES: Record<Exclude<RunnerUpNoteCode, null>, string> = { softer: 'Softer', 'cut-off': 'Cut off at edge', 'clipped-light': 'Harsh light', tilted: 'Tilted' };
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -223,7 +223,9 @@ export function SimilarStackReview({ stacks, stackIndex, documentsById, busy, ca
       if (isTextEntryTarget(e.target)) return;
       const hist = documentHistoryShortcut(e);
       if (hist === 'undo' || hist === 'redo') {
-        if (!busy && (hist === 'undo' ? canUndo : canRedo)) { e.preventDefault(); e.stopPropagation(); void (hist === 'undo' ? onUndo() : onRedo()); }
+        e.preventDefault();
+        e.stopPropagation();
+        if (!busy && (hist === 'undo' ? canUndo : canRedo)) void (hist === 'undo' ? onUndo() : onRedo());
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -286,7 +288,7 @@ export function SimilarStackReview({ stacks, stackIndex, documentsById, busy, ca
             {valid.map(({ shot, rank, photo }) => (
               <button className={`focus-ring numeric flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-[11px] font-medium ${focused?.shot.id === shot.id ? 'bg-action text-on-action' : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'}`} key={shot.id} onClick={() => focusAt(rank)} type="button">
                 <span>{rank + 1}</span><span className="max-w-[90px] truncate">{photo.title}</span>
-                {shot.isBest ? <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--door)' }} /> : null}
+                {shot.isBest && shot.bestReason ? <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--door)' }} /> : null}
                 {documentRating(photo) !== null ? <span>{documentRating(photo)}★</span> : null}
                 {documentFlag(photo) === 'pick' ? <Check aria-hidden="true" className="h-3 w-3" /> : null}
               </button>
