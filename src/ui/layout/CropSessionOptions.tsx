@@ -34,7 +34,7 @@ export function cropOrientationLabel(
 function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, invalid }: {
   label: string;
   value: number;
-  onCommit: (value: number) => void;
+  onCommit: (value: number, field: HTMLElement) => void;
   onInvalidChange: (invalid: boolean) => void;
   errorId: string;
   invalid: boolean;
@@ -49,7 +49,7 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
     if (!(next >= MIN_ASPECT && next <= MAX_ASPECT)) { onInvalidChange(true); return; }
     setDraft(null);
     onInvalidChange(false);
-    if (next !== value) onCommit(next);
+    if (next !== value) onCommit(next, input);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -123,7 +123,7 @@ function ShapeGlyph({ ratio, kind, turned }: { ratio: number; kind: 'free' | 'ph
 function CustomAspectFields({ width, height, onCommit }: {
   width: number;
   height: number;
-  onCommit: (patch: { width: number } | { height: number }) => void;
+  onCommit: (patch: { width: number } | { height: number }, field: HTMLElement) => void;
 }) {
   const [invalid, setInvalid] = useState({ width: false, height: false });
   const errorId = useId();
@@ -132,7 +132,7 @@ function CustomAspectFields({ width, height, onCommit }: {
       errorId={errorId}
       invalid={invalid.width}
       label={COPY.customWidth}
-      onCommit={next => onCommit({ width: next })}
+      onCommit={(next, field) => onCommit({ width: next }, field)}
       onInvalidChange={next => setInvalid(current => ({ ...current, width: next }))}
       value={width}
     />
@@ -141,7 +141,7 @@ function CustomAspectFields({ width, height, onCommit }: {
       errorId={errorId}
       invalid={invalid.height}
       label={COPY.customHeight}
-      onCommit={next => onCommit({ height: next })}
+      onCommit={(next, field) => onCommit({ height: next }, field)}
       onInvalidChange={next => setInvalid(current => ({ ...current, height: next }))}
       value={height}
     />
@@ -164,13 +164,17 @@ export function CropOverlaySelect() {
  * The shape of the frame: every ratio drawn as itself, the button that turns it, and the two sides of a custom one.
  * `data-crop-ratio` tells useCropPreviewEntry that a choice made here leaves the focus out of the size fields.
  */
-export function CropSessionOptions({ choose, restart }: { choose: (preset: CropAspectRatioPreset) => void; restart: () => void }) {
+export function CropSessionOptions({ choose, restart }: {
+  choose: (preset: CropAspectRatioPreset) => void;
+  /** `field`: the figure that was just left, whose focus is on its way elsewhere. */
+  restart: (field?: HTMLElement) => void;
+}) {
   const session = useCropSession();
   const preset = useEditorStore((state) => state.toolOptions.cropAspectRatio);
   const photoWidth = useEditorStore((state) => state.document?.width ?? 3);
   const photoHeight = useEditorStore((state) => state.document?.height ?? 2);
   const canFlip = ratioCanFlip(session, preset);
-  const update = (patch: Partial<typeof session>) => { useCropSession.setState(patch); restart(); };
+  const update = (patch: Partial<typeof session>, field?: HTMLElement) => { useCropSession.setState(patch); restart(field); };
   const standing = preset === '9:16';
   const value = session.custom ? 'custom' : standing ? '16:9' : preset;
   const items = SHAPES.map((shape) => {

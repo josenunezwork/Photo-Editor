@@ -116,6 +116,7 @@ afterEach(() => {
   });
   vi.clearAllMocks();
   canvasActionsMock.inlineTextStyle = null;
+  canvasActionsMock.startCropPreview = undefined;
   canvasActionsMock.updateInlineTextStyle = undefined;
   canvasActionsMock.focusInlineText = undefined;
   ResizeObserverMock.callbacks.clear();
@@ -123,6 +124,18 @@ afterEach(() => {
 });
 
 describe('preset and specialist controls', () => {
+  it('starts the crop frame with the canvas action of the press, not the one it drew with', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Crop test'));
+    useEditorStore.getState().setActiveTool('crop');
+    const drawnWith = vi.fn(() => true);
+    const atPress = vi.fn(() => true);
+    canvasActionsMock.startCropPreview = drawnWith;
+    renderBar();
+    canvasActionsMock.startCropPreview = atPress;
+    fireEvent.click(screen.getByRole('button', { name: 'Reset the crop frame' }));
+    expect([drawnWith.mock.calls.length, atPress.mock.calls.length]).toEqual([0, 1]);
+  });
+
   function renderTwoTextLayers() {
     useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Two text layers test'));
     act(() => useEditorStore.getState().addTextLayer({ color: '#336633', content: 'Second', fontSize: 24, letterSpacing: 2 }));

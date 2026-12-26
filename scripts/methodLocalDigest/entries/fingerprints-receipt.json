@@ -1,24 +1,17 @@
 {
-  "base": "f9a4f1a7e6eb411af4a63feb6d285681e9dcb62df7c2d5ed7e6d92f85c5c7d62",
-  "result": "bf6e630fd1970f35395c204fe5683fc11d53c22018fdfeb18bd4090fc9bbac8e",
+  "base": "bf6e630fd1970f35395c204fe5683fc11d53c22018fdfeb18bd4090fc9bbac8e",
+  "result": "5e42f277542f38321b40f8872a9e1962eb52f5d401a5f7bc9d4ec536ddf2bab0",
   "declarations": [
     {
-      "lane": "mb-u5-fixsuggest",
+      "lane": "mb-u5-roomlight",
       "files": [
-        "src/lib/automation/generalImage/methodLocalCloserOutline.ts",
-        "src/lib/automation/generalImage/methodLocalPixels.ts",
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/automation/generalImage/methodLocalSam.ts",
-        "src/lib/automation/project/jobs/projectMethodCandidate.ts",
-        "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
-        "src/lib/marketplace/outlineFromPhoto.ts",
-        "src/lib/segmentation/localObjectSubject.ts",
-        "src/lib/selection/photoSteps.ts",
-        "src/lib/selection/subjectBackgroundFill.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts"
+        "src/engine/ops/areaLevels.ts",
+        "src/engine/ops/areaLightness.ts",
+        "src/engine/ops/registry.ts",
+        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
       ],
-      "kind": "identity-change",
-      "reason": "A photo whose quick outline keeps old background is outlined by the object model before it is held. With an outline that model drew, product in the backdrop's colour is not counted as backdrop where the photo has its edge at the outline, and is not opened as a gap where the model is sure of it, in the draft and in Keep. Photos the quick outline answers, and the count and picture for an outline drawn by colour, are unchanged."
+      "kind": "equivalent",
+      "reason": "Shadows-Highlights gained the hidden setting `stopsAtEdges`, and only a node that carries it takes the new rule of the two added files. No saved Look carries it yet, and `createAdjustmentNode` does not add it. The older rule drew the same bytes before and after on parts of three photos, one of them cut out, at two radii each."
     }
   ]
 }

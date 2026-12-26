@@ -58,7 +58,6 @@ export let traceLivewirePath: CanvasEditing['traceLivewirePath'];
 export let contextReopenAvailable: CanvasEditing['contextReopenAvailable'];
 export let reopenContextFromSources: CanvasEditing['reopenContextFromSources'];
 export let restoreContextFromCheckpoint: CanvasEditing['restoreContextFromCheckpoint'];
-export let keepHistoryBrushPixels: CanvasEditing['keepHistoryBrushPixels'];
 export let brushOptionsForRasterEffect: CanvasEditing['brushOptionsForRasterEffect'];
 export let cloneSessionMachine: CanvasEditing['cloneSessionMachine'];
 export let coalescedDocSamples: CanvasEditing['coalescedDocSamples'];
@@ -95,6 +94,7 @@ export let HealStrokeSpacing: CanvasEditing['HealStrokeSpacing'];
 export let HealStrokeTiles: CanvasEditing['HealStrokeTiles'];
 export let healScratchAgain: CanvasEditing['healScratchAgain'];
 export let HealScratchStroke: CanvasEditing['HealScratchStroke'];
+export let preloadHealScratchRepair: CanvasEditing['preloadHealScratchRepair'];
 export let uploadHealedRect: CanvasEditing['uploadHealedRect'];
 export let HealStrokePixels: CanvasEditing['HealStrokePixels'];
 export let documentPixelsOnLayer: CanvasEditing['documentPixelsOnLayer'];
@@ -136,7 +136,7 @@ export function loadCanvasEditing(): Promise<void> {
       spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceFits, spotHealSourceRegionIsOpaque, calmHealRim, keepToSeenTones,
       DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath,
       livewireRegion, regionContainsPoint, regionExceedsBudget, traceLivewirePath, contextReopenAvailable,
-      reopenContextFromSources, restoreContextFromCheckpoint, keepHistoryBrushPixels, brushOptionsForRasterEffect, cloneSessionMachine,
+      reopenContextFromSources, restoreContextFromCheckpoint, brushOptionsForRasterEffect, cloneSessionMachine,
       coalescedDocSamples, convolveSessionMachine, discardUnchangedFullDrawable, liquifySessionMachine,
       populateCoalescedDocSamples, smudgeSessionMachine, strokeAxisLocker, tileRectsNearCoverage,
       tryScheduleAsyncLayerTileCommit, rasterizeQuickMaskTint, refreshQuickMaskTintRegion, drawLassoDragOverlay,
@@ -144,7 +144,7 @@ export function loadCanvasEditing(): Promise<void> {
       BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction, applyBucketFillToDrawable,
       bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes, computeBucketFillRegion,
       aimHealDab, clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage,
-      HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, HealStrokePixels, healScratchAgain, HealScratchStroke, uploadHealedRect,
+      HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, HealStrokePixels, healScratchAgain, HealScratchStroke, preloadHealScratchRepair, uploadHealedRect,
       documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset,
       healSourcePoint, turnedHealCoverage, turnedHealDabGeometry, createCompatibleRegionTileDiffCommandParts,
       fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects,

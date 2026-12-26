@@ -80,7 +80,7 @@ photo ends that.
 
 **Level a photo.** **Auto** in the bar on the photo finds a horizon or an upright edge by itself. When it cannot tell, press
 **Draw Horizon** beside it and draw along something that should be level. Or drag **Straighten**, or drag outside the
-frame.
+frame. On a scan with room around the paper print, **Auto** levels the print and puts the frame along its edges.
 
 **Exact size.** Type **W** and **H** in the bar; the place is under **⋯**. For a passport photo or a screen, **Custom** takes
 your own proportion.

@@ -361,8 +361,33 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
+  // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
+  'menu-rare-history-brush': [
+    'src/ui/canvas/hooks/historyBrushPixels.ts', 'src/lib/document/layerPixelStory.ts', 'src/state/visitHistoryStep.ts',
+  ],
+  // Apart from it: the mark needs the panels, and the brush must not wait for them.
+  'menu-rare-history-brush-mark': ['src/ui/panels/HistoryBrushMark.tsx'],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
   'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
+  // Runs once a healing stroke has ended. Until it is stored a stroke keeps what its dabs made of it.
+  'menu-rare-heal-scratch': [
+    'src/lib/fill/smoothFill.ts',
+    'src/tools/paint/healScratch.ts',
+    'src/tools/paint/healShade.ts',
+    'src/ui/canvas/pixelOps/healScratchRepair.ts',
+  ],
+  'menu-rare-print-on-bed': ['src/tools/printOnBed.ts'],
+  // Exposure Fusion and Focus Stack, with their worker's host. Every other merge runs in the installed compositor.
+  'menu-rare-photographic-merge': [
+    'src/lib/pixelOps/exposureFusion.ts',
+    'src/lib/pixelOps/filters2Wasm.ts',
+    'src/lib/pixelOps/focusStack.ts',
+    'src/lib/pixelOps/imagePyramid.ts',
+    'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
+    'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
+  ],
+  // Mend Cut-Out, Make Shop-Ready and Replace Background say the same line about a doubtful edge.
+  'menu-rare-cutout-doubt': ['src/ui/canvas/overlay/cutoutDoubtLine.ts'],
 } as const);
 
 /** Small files that start-up reads, and the bridge or the coloring of layers reads some of: unpinned, Rollup splits them into more start-up chunks. */
@@ -392,6 +417,14 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-dialogs', 'src/lib/shell/askPhotoOpenCopy.ts'],
   ['project-record', 'src/lib/automation/project/decide/standingChoices.ts'],
   ['project-automation', 'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts'],
+  ['agent-image-kernels', 'src/engine/ops/areaLevels.ts'],
+  ['agent-leaf', 'src/lib/automation/core/modelOperationRanges.ts'],
+  ['agent-leaf', 'src/lib/platform/host/appPageOrigin.ts'],
+  ['catalogue-check', 'src/lib/hosted/localPrivacy.ts'],
+  ['desktop-host', 'src/lib/platform/keepUnsavedEdits.ts'],
+  ['menu-rare-automation-host', 'src/ui/automation/jobs/automationJobsHealth.ts'],
+  ['menu-rare-model-offer', 'src/ui/projects/away/objectModelAskCopy.ts'],
+  ['project-methods', 'src/lib/automation/project/decide/index.ts'],
 ] as const;
 
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
@@ -468,7 +501,9 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/rimPainter.ts',
   'src/engine/shapeEffectRoom.ts',
   'src/engine/stylePartOnPhoto.ts',
+  'src/engine/ops/areaLightnessPasses.ts',
   'src/engine/ops/guidedPasses.ts',
+  'src/engine/shaders/ops/areaLightness.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
   'src/lib/layer/placedCopySize.ts',
 ] as const);
@@ -486,6 +521,7 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/rawTextureTileSnapshot.ts',
   'src/engine/gl/waitGpuFence.ts',
   'src/engine/histogram.ts',
+  'src/engine/ops/areaLightness.ts',
   'src/engine/ops/curveMath.ts',
   'src/engine/ops/gaussianPyramid.ts',
   'src/engine/ops/opSpatialClass.ts',
@@ -1418,10 +1454,8 @@ export const PROJECT_METHODS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-met
  * The honest cost, stated because it is not a size win: a first Filters use
  * goes from parse-only to fetch-then-parse, and a COLD first open with no
  * network degrades where it previously worked offline. `whole-layer-pixel-ops`
- * keeps the Layer > Merge float-pyramid trio (`exposureFusion`, `focusStack`,
- * `imagePyramid`) and stays install-precached: those reach their own
- * `await import()` at CanvasView's merge call site, not through the registry,
- * so they are not "modules only the registry imports" and do not move.
+ * keeps what healing, resizing and component searches call and stays
+ * install-precached: the registry is not their only importer.
  */
 export const WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['whole-layer-filters'] as const);
 
@@ -1639,7 +1673,7 @@ export function isWholeLayerFiltersOnDemandChunkName(name: string): boolean {
  * deliberately near-neighbours in name and deliberately NOT related by any
  * prefix rule: an unlisted name gets no root and falls through to `assets/`,
  * where the precache and boot guards see it. Matching `whole-layer-pixel-ops`
- * here would silently un-precache the Merge pyramid trio.
+ * here would silently un-precache what healing and resizing call.
  */
 export function wholeLayerFiltersOnDemandChunkRoot(name: string): string | null {
   return isWholeLayerFiltersOnDemandChunkName(name) ? `${name}-lazy` : null;

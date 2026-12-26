@@ -21,7 +21,7 @@ export type LayerPixelMove =
 type PixelMoves = ReadonlyMap<string, LayerPixelMove>;
 
 /** One History step that laid pixels out anew. `applied` outlives the command: a step too old for History still counts. */
-interface PixelStep {
+export interface PixelStep {
   readonly command: WeakRef<Command>;
   readonly moves: PixelMoves;
   applied: boolean;
@@ -33,16 +33,19 @@ interface PixelRecord {
   readonly copies: Map<string, { readonly of: string; readonly steps: readonly PixelStep[] }>;
   /** Layers that began without a pixel. */
   readonly empty: Set<string>;
+  /** History was cleared, or its oldest steps have left. */
+  startMoved: boolean;
 }
 
-const records = new Map<string, PixelRecord>();
+/** By document id. */
+export const pixelRecords = new Map<string, PixelRecord>();
 let publishing = null as PixelMoves | null;
 
 function recordOf(documentId: string): PixelRecord {
-  const known = records.get(documentId);
+  const known = pixelRecords.get(documentId);
   if (known) return known;
-  const record: PixelRecord = { steps: [], copies: new Map(), empty: new Set() };
-  records.set(documentId, record);
+  const record: PixelRecord = { steps: [], copies: new Map(), empty: new Set(), startMoved: false };
+  pixelRecords.set(documentId, record);
   return record;
 }
 
@@ -64,13 +67,14 @@ export function photoPixelMoves({ operation, resourceEntries }: Pick<DocumentGeo
     source ? [[layerId, { kind: 'photo', operation, from: source.from, to: source.to }]] : [])));
 }
 
-/** The canvas calls this for each change of a photo's History, so Undo, Redo and a cleared start are followed. */
-export function followPixelMoves(documentId: string, before: HistoryState, after: HistoryState): void {
+/** The canvas calls this for each change of a photo's History, so Undo, Redo and a new start of History are followed. */
+export function followPixelMoves(documentId: string, before: HistoryState, after: HistoryState, startMoved = false): void {
   const top = after.undoStack.at(-1);
   if (publishing?.size && top && !before.undoStack.includes(top) && !before.redoStack.includes(top)) {
     recordOf(documentId).steps.push({ command: new WeakRef(top), moves: publishing, applied: true });
   }
-  const record = records.get(documentId);
+  if (startMoved) recordOf(documentId).startMoved = true;
+  const record = pixelRecords.get(documentId);
   if (!record) return;
   for (const step of record.steps) {
     const command = step.command.deref();
@@ -81,6 +85,9 @@ export function followPixelMoves(documentId: string, before: HistoryState, after
   }
 }
 
+/** Whether the first state in History is still the one the document opened with. */
+export const historyStartsAtOpening = (documentId: string): boolean => pixelRecords.get(documentId)?.startMoved !== true;
+
 export function noteLayerCopy(documentId: string, sourceId: string, copyId: string): void {
   const record = recordOf(documentId);
   record.copies.set(copyId, { of: sourceId, steps: stepsOf(record, sourceId) });
@@ -90,48 +97,14 @@ export function noteEmptyLayer(documentId: string, layerId: string): void {
   recordOf(documentId).empty.add(layerId);
 }
 
-function stepsOf(record: PixelRecord, layerId: string): readonly PixelStep[] {
+/** The steps that count for a layer now, those its original had been through first. `layerPixelStory.ts` reads them. */
+export function stepsOf(record: PixelRecord, layerId: string): readonly PixelStep[] {
   const own = record.steps.filter((step) => step.applied && step.moves.has(layerId));
   const copy = record.copies.get(layerId);
   return copy ? [...copy.steps, ...own] : own;
 }
 
-export interface LayerPixelStory {
-  /** The layer, then the layers it was copied from, the nearest first. */
-  readonly ids: readonly string[];
-  readonly beganEmpty: boolean;
-  readonly moves: readonly LayerPixelMove[];
-}
-
-/** How the pixels of `layerId` were laid out anew after the step at `after.index` of History, or since it began. */
-export function layerPixelStory(documentId: string, layerId: string, after?: { readonly undoStack: readonly Command[]; readonly index: number }): LayerPixelStory {
-  const record = records.get(documentId);
-  const ids = [layerId];
-  if (!record) return { ids, beganEmpty: false, moves: [] };
-  for (let copy = record.copies.get(layerId); copy && !ids.includes(copy.of); copy = record.copies.get(copy.of)) ids.push(copy.of);
-  const counts = ({ command }: PixelStep) => {
-    const made = command.deref();
-    return !after || (made !== undefined && after.undoStack.indexOf(made) > after.index);
-  };
-  const moves = stepsOf(record, layerId).filter(counts).flatMap((step) => {
-    const id = ids.find((known) => step.moves.has(known));
-    return id === undefined ? [] : [step.moves.get(id)!];
-  });
-  return { ids, beganEmpty: ids.some((id) => record.empty.has(id)), moves };
-}
-
 /** Keeps only open documents. */
 export function prunePixelRecords(liveDocumentIds: ReadonlySet<string>): void {
-  for (const id of [...records.keys()]) if (!liveDocumentIds.has(id)) records.delete(id);
-}
-
-/** The pixel size that `moves` lead to from `size`, or null when they do not fit together. */
-export function sizeAfterMoves(size: Size, moves: readonly LayerPixelMove[]): Size | null {
-  let at = size;
-  for (const move of moves) {
-    if (move.kind === 'mirror') continue;
-    if (move.kind === 'photo' && (move.from.w !== at.w || move.from.h !== at.h)) return null;
-    at = move.to;
-  }
-  return at;
+  for (const id of [...pixelRecords.keys()]) if (!liveDocumentIds.has(id)) pixelRecords.delete(id);
 }

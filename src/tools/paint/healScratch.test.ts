@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findScratch } from './healScratch';
+import { findLine } from './healScratch';
 
 const W = 420;
 const H = 160;
@@ -20,10 +20,9 @@ const lineAt = (x: number) => 60 + x * 0.1;
 /** The hand wavers a few pixels around the scratch. */
 const way = Array.from({ length: 24 }, (_, i) => ({ x: 30 + i * 15.6, y: lineAt(30 + i * 15.6) + Math.sin(i) * 3 }));
 
-describe('findScratch', () => {
+describe('findLine', () => {
   it('finds the whole scratch and little else under a ring four times as wide', () => {
-    const found = findScratch(print(true), way, 16)!;
-    expect(found).not.toBeNull();
+    const found = findLine(print(true), way, 16)!.cover()!;
     const at = (x: number, y: number) => {
       const { rect, cover } = found;
       return x < rect.x || y < rect.y || x >= rect.x + rect.w || y >= rect.y + rect.h ? 0 : cover[(y - rect.y) * rect.w + x - rect.x]!;
@@ -35,30 +34,39 @@ describe('findScratch', () => {
     }
   });
 
+  it('ends with the scratch where the bright rim of a thing goes on from there under the ring', () => {
+    const image = print(true);
+    // The rim leads up to where the scratch begins, at 40, and the stroke begins there too. The ring reaches 24 px further.
+    const rimAt = (x: number) => lineAt(40) + (40 - x) * 0.7;
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < 40; x += 1) if (Math.abs(y - rimAt(x)) < 3) image.data.set([232, 222, 196], (y * W + x) * 4);
+    const { rect } = findLine(image, [{ x: 40, y: lineAt(40) }, ...way.slice(1)], 24)!.cover()!;
+    expect(rect.x).toBeGreaterThan(12);
+  });
+
   it('finds nothing where the stroke runs over clean print, or is too short to show a line', () => {
-    expect(findScratch(print(false), way, 16)).toBeNull();
-    expect(findScratch(print(true), way.slice(5, 7), 16)).toBeNull();
+    expect(findLine(print(false), way, 16)).toBeNull();
+    expect(findLine(print(true), way.slice(5, 7), 16)).toBeNull();
   });
 
   it.each([[24, 0.5], [48, 0.3]])('finds nothing under a ring of %i px on a plain wall that darkens to one side', (radius, slope) => {
     const data = new Uint8Array(W * H * 4);
     for (let y = 0; y < H; y += 1) data.fill(200 - y * slope, y * W * 4, (y + 1) * W * 4);
     for (let i = 3; i < data.length; i += 4) data[i] = 255;
-    expect(findScratch({ width: W, height: H, data }, [80, 200, 340].map((x) => ({ x, y: 80 })), radius)).toBeNull();
+    expect(findLine({ width: W, height: H, data }, [80, 200, 340].map((x) => ({ x, y: 80 })), radius)).toBeNull();
   });
 
-  it('leaves a rail to the brush when only its shine is a line, but not a fold in its soft shade', () => {
-    const beside = (shade: (away: number) => number) => {
+  it('knows the shine on a rail as part of something larger, but not a fold in its soft shade', () => {
+    const partOfMore = (shade: (away: number) => number) => {
       const data = new Uint8Array(W * H * 4);
       for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
         const away = Math.abs(y - lineAt(x));
         data.set([...(away < 2 ? [240, 236, 228] : [170, 180, 185].map((tone) => tone - shade(away))), 255], (y * W + x) * 4);
       }
-      return { width: W, height: H, data };
+      return findLine({ width: W, height: H, data }, way, 16)!.partOfMore;
     };
-    expect(findScratch(beside((away) => (away < 9 ? 100 : 0)), way, 16)).toBeNull();
-    expect(findScratch(beside((away) => (away < 9 ? 22 : 0)), way, 16)).toBeNull();
-    expect(findScratch(beside((away) => Math.max(0, 22 - away * 1.5)), way, 16)).not.toBeNull();
-    expect(findScratch(beside(() => 0), way, 16)).not.toBeNull();
+    expect(partOfMore((away) => (away < 9 ? 100 : 0))).toBe(true);
+    expect(partOfMore((away) => (away < 9 ? 22 : 0))).toBe(true);
+    expect(partOfMore((away) => Math.max(0, 22 - away * 1.5))).toBe(false);
+    expect(partOfMore(() => 0)).toBe(false);
   });
 });
