@@ -125,6 +125,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-smooth-skin': [
     'src/ui/canvas/smooth-skin-lazy/findSkin.ts',
+    'src/ui/canvas/smooth-skin-lazy/findSkinRuntime.ts',
     'src/ui/canvas/smooth-skin-lazy/skinArea.ts',
     'src/ui/canvas/smooth-skin-lazy/smoothSkinCopy.ts',
     'src/ui/canvas/smooth-skin-lazy/smoothSkinRun.ts',

@@ -2202,7 +2202,7 @@ export function ExportDialog({
                       const options = documentWidth && documentHeight ? presetFileOptions(preset) : null;
                       const size = options && exportEncodedSize(documentWidth!, documentHeight!, options);
                       if (size && preset.id === 'print') return paperSizeText(size.width, size.height, printedPpi(preset, size.width, size.height) ?? PRINT_PPI);
-                      return size && dimensionText(size.width, size.height, '');
+                      return size && dimensionText(size.width, size.height);
                     }}
                     fileSize={(id) => choiceSize('preset:' + id)}
                     onPick={(id) => {

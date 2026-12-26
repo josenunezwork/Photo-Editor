@@ -1,5 +1,5 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentScopeV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { COLOR_RANGES, type ColorRange } from '@/lib/automation/agent/creativePartner/colorTreatments';
+import { COLOR_RANGES, selectiveColorKeptRange, type ColorRange } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { signedPercentText } from '@/lib/shell/copyFormat';
 import { ASK_DRAFT_PARTS_COPY as COPY } from './askDraftPartsCopy';
@@ -81,6 +81,8 @@ function describeCurve(op: Extract<CreativeAssignmentOperationV1, { kind: 'curve
 }
 
 function describeColorRange(op: Extract<CreativeAssignmentOperationV1, { kind: 'color-range' }>): string | null {
+  const kept = selectiveColorKeptRange(op);
+  if (kept) return COPY.selectiveColor(kept);
   let bestRange: ColorRange | null = null;
   let bestMag = 0;
   for (const range of COLOR_RANGES) {
