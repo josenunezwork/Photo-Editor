@@ -55,6 +55,8 @@ import { DirectSelectOptions, preloadVectorControls } from './vectorControls';
 import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
+import { useActivePenDraft } from '@/lib/text/activePenDraft';
+import { TextBendHandle, TextBendOption } from './TextBendOption';
 import { useNextShapeLook } from './useNextShapeLook';
 import { CloneSourceArmToggle, CloneSourceStatus } from './CloneSourceControls';
 import { CropFrameActions, GlyphAction, GlyphSegment, MoveAutoSelectControl, OptionSwitchButton, SubjectSelectActions } from './OptionGlyphControls';
@@ -233,6 +235,20 @@ export function ToolOptionsBar() {
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const heldCombineMode = useHeldCombineMode();
   const activeLayer = activeLayerOf(document);
+  const penDraft = useActivePenDraft();
+  const drawnPath = activeTool === 'pen' ? penDraft : null, pathLayer = activeLayer?.vector ? activeLayer : null;
+  const putTextOnPath = () => inlineTextDraftAdmission(actions).runEdit(() => {
+    void import('@/lib/text/textOnPath').then((onPath) => {
+      const path = drawnPath ? drawnPath.read() : pathLayer && onPath.pathOnPhoto(pathLayer);
+      const added = path && onPath.putTextOnPath(path, foregroundColor);
+      if (!added) return;
+      drawnPath?.clear();
+      // Its words are chosen, so typing replaces them.
+      actions?.editActiveTextOnCanvas?.(added.documentId, added.layerId);
+    }, () => actions?.showToast(toolOptionsBarCopy.textOnPath.notLoaded, 'error'));
+  });
+  const textOnPathButton = drawnPath || pathLayer
+    ? <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnPath} title={toolOptionsBarCopy.textOnPath.tooltip} type="button">{toolOptionsBarCopy.textOnPath.label}</button> : null;
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const hasDocument = document !== null;
   const needsVectorControls = activeTool === 'shape' || activeTool === 'pen' || (document?.layers.some((layer) => layer.vector) ?? false);
@@ -416,6 +432,7 @@ export function ToolOptionsBar() {
   // gate) as well as the default for new text. With no text layer selected they set the default only.
   const selectedTextLayer = !inlineTextStyle && activeLayer?.text && document && !layerHasLockedAncestry(document, activeLayer) ? activeLayer : null;
   const selectedText = selectedTextLayer?.text ?? null;
+  const bendingText = inlineTextStyle ?? selectedText;
   const applyToSelectedTextLayer = (patch: Partial<TextContent>) => {
     if (!selectedTextLayer) return;
     inlineTextDraftAdmission(actions).runEdit(() => {
@@ -1241,6 +1258,18 @@ export function ToolOptionsBar() {
             applyToSelectedTextLayer({ fontWeight });
             actions?.focusInlineText?.();
           },
+          bendControl: bendingText ? (
+            <TextBendOption
+              key={inlineTextScope?.layerId ?? selectedTextLayer?.id ?? 'draft'}
+              onChange={(next) => {
+                if (inlineTextStyle) actions?.updateInlineTextStyle?.(next);
+                else if (selectedTextLayer) inlineTextDraftAdmission(actions).runEdit(() => layerEdit.text(selectedTextLayer.id, 'bend', next));
+              }}
+              onCommit={() => { if (!inlineTextStyle) layerEdit.end(); }}
+              onReturnFocus={inlineTextStyle ? () => actions?.focusInlineText?.() : undefined}
+              text={bendingText}
+            />
+          ) : textOnPathButton,
           readableControl: inlineTextStyle || selectedTextLayer
             ? <ReadableTextOption draft={inlineTextStyle !== null} layerId={inlineTextScope?.layerId ?? selectedTextLayer?.id} readable={readable} text={inlineTextStyle ?? selectedTextLayer?.text} /> : null,
           styleMenu: <TextStyleMenu active={textStyleWorn} custom={customTextStylePresets} document={document} layer={selectedTextLayer}
@@ -1391,6 +1420,7 @@ export function ToolOptionsBar() {
           ) : activeTool === 'shape' && options.shapeKind === 'line' && (
             <LineHeadsSegment onChange={(shapeLineHeads) => updateToolOptions({ shapeLineHeads })} value={options.shapeLineHeads} />
           )}
+          {activeTool === 'pen' ? textOnPathButton : null}
           {/* Each paint is one thing: its switch, then its color. A line is always a stroke, so it has no switches. */}
           {drawsLine ? null : (
             <div className="flex items-center gap-2">
@@ -1507,6 +1537,11 @@ export function ToolOptionsBar() {
       ref={optionsBarRef}
     >
       <PhotoOnItsWay place="options" />
+      {activeTool === 'text' && selectedTextLayer ? (
+        <Suspense fallback={null}>
+          <TextBendHandle key={selectedTextLayer.id} layerId={selectedTextLayer.id} runEdit={(edit) => inlineTextDraftAdmission(actions).runEdit(edit)} />
+        </Suspense>
+      ) : null}
       {/* Horizontal scrolling stays as the last resort for a phone-width bar
           whose fixed groups alone do not fit; it has no buttons of its own. */}
       <div
@@ -2048,6 +2083,7 @@ function textToolControls({
   onReturnFocus,
   onWeightChange,
   readableControl,
+  bendControl,
   styleMenu,
   weight,
   weights,
@@ -2085,6 +2121,8 @@ function textToolControls({
   onWeightChange: (weight: number) => void;
   /** Null while there are no words for it to act on. */
   readableControl: ReactNode;
+  /** Bend, for a selected text layer or open text draft. */
+  bendControl: ReactNode;
   styleMenu: ReactNode;
   /** Null when the letters differ. */
   weight: number | null;
@@ -2190,6 +2228,7 @@ function textToolControls({
         step={0.5}
         value={letterSpacing}
       />, letterSpacing !== 0 || mixed.letterSpacing)}
+      {bendControl ? group('text-bend', bendControl) : null}
       {readableControl ? group('text-readable', readableControl) : null}
       {group('text-placeholder', <div className="flex items-center gap-2">
         <span aria-hidden="true" className="shrink-0 text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{textPlacementCopy.newTextDefaults}</span>

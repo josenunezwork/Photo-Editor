@@ -111,8 +111,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Curves', 'Image > Levels', 'Image > Shadows-Highlights'], ['tone', 'tone curve', 'midtones']],
   [['Image > Auto Levels', 'Image > Auto Contrast', 'Image > Auto Color'], ['one click fix', 'one click', 'quick fix', 'one tap', 'fix', 'fix everything', 'auto', 'automatic']],
   [['Filter > Sharpen', 'Filter > Unsharp Mask'], ['unblur', 'deblur', 'remove blur', 'fix blur', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
-  [['Select > Background', 'Filter > Gaussian Blur', 'Filter > Tilt-Shift'], [
-    'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field', 'shallow depth of field', 'out of focus background']],
+  [['Filter > Background Blur', 'Filter > Tilt-Shift', 'Select > Background'], [
+    'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'soft background', 'blur behind', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field',
+    'shallow depth of field', 'out of focus background', 'bokeh', 'lens blur', 'aperture']],
   [['Edit > Hide Private Details', 'Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
     'censor', 'pixelate', 'pixelate face', 'mosaic', 'blur face', 'hide face', 'hide faces', 'cover face',
     'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'hide plate', 'blur plate', 'car plate',
@@ -160,6 +161,10 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],
   [['Layer > Add Contact Shadow', 'Layer Effects Presets > Apply Soft Shadow FX'], ['shadow under product', 'shadow under', 'add shadow', 'shadow', 'product shadow', 'soft shadow', 'floor shadow']],
   [['Layer > Duplicate Layer', 'Layer > Flip Layer Vertical'], ['reflection', 'add reflection', 'mirror reflection', 'water reflection']],
+  // Bend lives in the Text tool's options row; Put Text on This Path sits on the Pen and Text options rows.
+  [['Tools > Text', 'Layer > Add Text Layer'], ['curved text', 'curve text', 'text on curve', 'arc text', 'arched text', 'circular text',
+    'text in circle', 'bend text', 'warp text', 'wavy text', 'round text', 'badge text']],
+  [['Tools > Pen', 'Tools > Text'], ['text on path', 'text along path', 'type on path', 'put text on path', 'put text on this path']],
   [['Tools > Text', 'Layer > Add Text Layer'], ['bold', 'italic', 'change font', 'font size', 'bigger text', 'text size', 'edit text', 'change text', 'emoji', 'add emoji', 'letters', 'words', 'lettering', 'typography', 'underline']],
   [['Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line', 'triangle', 'draw arrow line', 'draw shape']],
   [['Layer > Turn into Shapes'], [
@@ -227,8 +232,6 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
     words: ['animate', 'animated', 'animation', 'gif', 'gifs'] },
   { says: 'There is no code maker. A code saved as a picture can be placed:', nearest: ['File > Place as Layer'], anywhere: true,
     words: ['qr', 'qr code', 'qrcode', 'barcode', 'bar code'] },
-  { says: 'Text cannot follow a curve. Closest:', nearest: ['Tools > Text', 'Layer > Add Text Layer'],
-    words: ['curved text', 'curve text', 'text on curve', 'text on path', 'arc text', 'arched text', 'circular text', 'text in circle', 'bend text', 'warp text', 'wavy text'] },
   { says: 'There is no ready shape for this. Build it from simple ones, or draw it with the Pen:', nearest: ['Tools > Shape', 'Tools > Pen'],
     words: ['speech bubble', 'add speech bubble', 'speech balloon', 'thought bubble', 'heart', 'add heart', 'heart shape'] },
   { says: 'This is not one step here. Its two halves:', nearest: ['Filter > Smooth Skin', 'Filter > High Pass'],

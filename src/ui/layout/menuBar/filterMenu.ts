@@ -1,4 +1,5 @@
 import { opFindsItsArea, type OpCategory } from '@/engine/ops/registry';
+import { openBackgroundBlur } from '@/lib/shell/backgroundBlurState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { REPEAT_LAST_FILTER_COPY, repeatLastFilter, repeatLastFilterLabel, type LastAppliedFilterV1, type useRecentFilters } from '@/lib/shell/repeatLastFilter';
@@ -51,6 +52,7 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
     items: [
       { label: 'All Filters…', commandId: 'editor.filter.all-filters', humanOnly: true, opensDialog: true, sideEffect: 'view', disabled: !canAddEffect, disabledReason: hasDocument ? REPEAT_LAST_FILTER_COPY.noLayer : noDocumentReason, onSelect: () => setFilterGalleryOpen(true) },
       { label: 'Touch Up Portrait…', commandId: 'editor.filter.touch-up-portrait', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openTouchUpPortrait },
+      { label: 'Background Blur…', commandId: 'editor.filter.background-blur', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openBackgroundBlur },
       {
         label: repeatLastFilterLabel(lastFilter),
         commandId: 'editor.filter.repeat-last-filter',
