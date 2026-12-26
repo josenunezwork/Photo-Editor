@@ -26,13 +26,11 @@ export interface HandStroke {
   readonly size: number;
   /** Over how many pixels the work fades out at its rim. */
   readonly soft: number;
-  /** Lighten and darken: stops. Everything else: 0 to 1. */
+  /** Lighten and darken: stops, or with `even` the part of what was measured, 1 being all of it. Everything else: 0 to 1. */
   readonly amount: number;
   readonly color: readonly [number, number, number];
-  /** Lighten and darken: stop once the place matches the same stuff beside it. */
+  /** Lighten and darken: measure across the rim how much light is missing, or too much, and give exactly that back. */
   readonly even: boolean;
-  /** Places that already look the way the stroke should make them look. */
-  readonly like: readonly HandPoint[];
   /** Clone: what the first point of the path copies. */
   readonly from: HandPoint | null;
   /** Share of the path over which the stroke grows from nothing, and over which it thins out again. */
@@ -47,7 +45,7 @@ export interface HandPlan { readonly strokes: readonly HandStroke[] }
 
 interface Size { readonly width: number; readonly height: number }
 
-const FIELDS = ['seen', 'area', 'hold', 'size', 'soft', 'amount', 'color', 'even', 'like', 'from', 'taper', 'corners'] as const;
+const FIELDS = ['seen', 'area', 'hold', 'size', 'soft', 'amount', 'color', 'even', 'from', 'taper', 'corners'] as const;
 const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'smudge']);
 const LIGHT: ReadonlySet<HandTool> = new Set(['lighten', 'darken']);
 const isNumber = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most;
@@ -104,8 +102,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (light && s.amount === undefined && s.even !== true) return wrong('needs "amount" in stops, or "even": true to stop by itself once it matches.');
     const color = typeof s.color === 'string' ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(s.color) : null;
     if ((s.color !== undefined || tool === 'paint' || tool === 'tint') && !color) return wrong('"color" is written "#rrggbb".');
-    const like = s.like === undefined ? [] : readDenseDataArray(s.like, 12)?.map(place), from = s.from === undefined ? null : place(s.from);
-    if (!like || like.includes(null)) return wrong('"like" is a list of up to 12 points inside the picture.');
+    const from = s.from === undefined ? null : place(s.from);
     if ((s.from !== undefined && !from) || (tool === 'clone' && !from)) return wrong('"from" is the point that the first point of the path copies.');
     const taper = s.taper === undefined ? [0, 0] : readDenseDataArray(s.taper, 2);
     if (taper?.length !== 2 || !taper.every((v) => isNumber(v, 0, 1))) return wrong('"taper" is [start, end], each 0 to 1.');
@@ -117,7 +114,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       soft: (s.soft === undefined ? (light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3)) : s.soft as number) * scale,
       amount: s.amount === undefined ? 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
-      even: s.even === true, like: like as HandPathPoint[], from, taper: [taper[0] as number, taper[1] as number], corners: s.corners === true, scale,
+      even: s.even === true, from, taper: [taper[0] as number, taper[1] as number], corners: s.corners === true, scale,
     });
   }
   return { plan: { strokes } };
