@@ -163,6 +163,59 @@ it.each([false, true])('matches GEGL correction, preserves alpha and isolates to
   } finally { await page.close(); }
 }, 120_000);
 
+it('reads the area that stops at edges as the CPU paths do, for a whole picture and for a window of it', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(host.url);
+    const worst = await page.evaluate(async () => {
+      const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }, { areaGrid }, { areaLevels, areaLuminanceAt }, { areaLuminancePasses, areaWindow }] = await Promise.all([
+        (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('./executor')>,
+        (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
+        (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
+        (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
+        (0, eval)('import("/src/engine/ops/areaLightness.ts")') as Promise<typeof import('./areaLightness')>,
+        (0, eval)('import("/src/engine/ops/areaLevels.ts")') as Promise<typeof import('./areaLevels')>,
+        (0, eval)('import("/src/engine/ops/areaLightnessPasses.ts")') as Promise<typeof import('./areaLightnessPasses')>,
+      ]);
+      const gl = document.createElement('canvas').getContext('webgl2', { premultipliedAlpha: false, antialias: false });
+      if (!gl?.getExtension('EXT_color_buffer_float')) throw new Error('Required WebGL2 storage unavailable');
+      gl.disable(gl.BLEND);
+      const formats = { internalFormat: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT };
+      const pool = new FboPool(gl, formats), quad = new FullscreenQuad(gl), executor = new OpExecutor(gl, formats, pool, quad);
+      const tools = (executor as unknown as { passTools: (w: number, h: number) => import('./guidedPasses').PassTools });
+      const fullWidth = 240, fullHeight = 160;
+      // A textured dark wall with a bright window, and a clear corner.
+      const light = (x: number, y: number) => (x >= 80 && x < 160 && y >= 50 && y < 110 ? 0.9 : 0.03 + 0.01 * ((x * 7 + y * 13) % 5));
+      const covers = (x: number, y: number) => (x + y < 60 ? 0 : 1);
+      return [[0, 0, fullWidth, fullHeight], [51, 37, 120, 90]].map(([left, top, width, height]) => {
+        const pixels = new Float32Array(width * height * 4);
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const value = light(left + x, top + y);
+          pixels.set([value, value, value, covers(left + x, top + y)], ((height - 1 - y) * width + x) * 4);
+        }
+        const source = new Texture(gl, { width, height, ...formats });
+        source.uploadPixels(pixels, gl.RGBA, gl.FLOAT);
+        const grid = areaGrid(8, width, height, areaWindow({ glOriginX: left, glOriginY: fullHeight - top - height, fullWidth, fullHeight }, height))!;
+        const levels = areaLevels(grid, width, height, (y, luminance, coverage) => {
+          for (let x = 0; x < width; x++) { luminance[x] = light(left + x, top + y); coverage[x] = covers(left + x, top + y); }
+        });
+        const drawn = areaLuminancePasses((w, h) => tools.passTools(w, h), source, grid);
+        drawn.bind();
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, pixels);
+        pool.release(drawn);
+        source.destroy();
+        let most = 0;
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const expected = areaLuminanceAt(levels, x, y, light(left + x, top + y));
+          if (covers(left + x, top + y)) most = Math.max(most, Math.abs(pixels[((height - 1 - y) * width + x) * 4] / expected - 1));
+        }
+        return most;
+      });
+    });
+    for (const share of worst) expect(share).toBeLessThan(0.02);
+  } finally { await page.close(); }
+}, 60_000);
+
 it.each([false, true])('keeps a neutral node byte-exact through the compositor and cache reset (RGBA8=%s)', async fallback => {
   const page = await browser.newPage();
   try {
