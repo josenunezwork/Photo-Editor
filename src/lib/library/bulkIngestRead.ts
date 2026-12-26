@@ -18,6 +18,7 @@ import { MAX_ARCHIVE_COMPRESSED_BYTES, assertArchiveCompressedSize } from '@/lib
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { ADJUSTMENT_AREA_PROJECT_VERSION, documentWithProjectSelection, parseGimpshopProject } from '@/lib/project/gimpshop';
+import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
 
 import { readCaptureMetadata } from './captureMetadata';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
@@ -36,7 +37,7 @@ export function assertIngestFileSizeWithinLimit(file: File, kind: IngestKind): v
   if (kind === 'openraster') {
     assertArchiveCompressedSize(file.size, 'OpenRaster ZIP archive');
   } else if (kind === 'gimpshop') {
-    assertArchiveCompressedSize(file.size, '.gimpshop ZIP archive');
+    assertArchiveCompressedSize(file.size, 'project file ZIP archive');
   } else if (kind === 'photoshop' && file.size > MAX_ARCHIVE_COMPRESSED_BYTES) {
     throw Object.assign(new Error('PSD file is above the 512 MB import limit.'), { name: 'PhotoshopLimitError', code: 'file-size' });
   }
@@ -393,7 +394,7 @@ async function readOpenRasterSnapshot(file: File): Promise<SnapshotDecode> {
 export function classifyFileName(name: string): IngestKind | null {
   const lower = name.toLowerCase();
 
-  if (lower.endsWith('.gimpshop')) {
+  if (hasProjectFileExtension(lower)) {
     return 'gimpshop';
   }
 

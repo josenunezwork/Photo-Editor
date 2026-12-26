@@ -19,8 +19,8 @@ website, a shop, a print or a friend. You usually do both.
 - **A photo from a project** gets a new version in that project. The older versions stay, see
   [Version history](project-hub.md#version-history).
 - **A photo you just opened** goes into **Projects** on this computer.
-- **A `.gimpshop` file you opened** is written back to that file. Browsers other than Chrome and Edge cannot do that and download a new
-  file instead.
+- **A `.gates` file you opened**, or an older `.gimpshop` one, is written back to that file, under the name it has. Browsers other
+  than Chrome and Edge cannot do that and download a new file instead.
 
 To have a file to keep somewhere else or send on, choose **File ▸ Save Project File**, or **Save Project As…** for a name of
 your own (**Save a Copy as File…** for a photo from a project). **File ▸ Save All** saves every open photo.

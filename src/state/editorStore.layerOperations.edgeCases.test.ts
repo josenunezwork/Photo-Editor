@@ -30,7 +30,7 @@ import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { registerPendingFullResolutionUpgrade, awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { layerContentBounds, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
-import { layerShowsInSelection, photoMaskTarget } from '@/lib/selection/photoLayers';
+import { layerShowsInSelection, photoMaskTarget, topOfPhoto } from '@/lib/selection/photoLayers';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import type { LayerResourceBridge as LayerResourceBridge2 } from './layerResourceBridge';
 import {
@@ -1159,6 +1159,19 @@ describe('editorStore.backgroundReplacement', () => {
       setLayerAlphaReader(null);
       setLayerPixelBoundsReader(null);
     }
+  });
+
+  it('puts a change of a marked thing over all that shows it, not under it on the background, and under words that stand on it', () => {
+    const at = { x: 30, y: 30 }, box = (id: string, width: number, height: number, parentId: string | null = null) => createRasterLayer({ id, name: id, width, height, offset: at, parentId });
+    const group = (id: string) => createGroupLayer({ id, name: id, width: 100, height: 100 });
+    const ground = createRasterLayer({ id: 'ground', name: 'Ground', width: 100, height: 100 }), words = { ...box('words', 6, 6), text: createTextContent(6, 6) };
+    const subject = createSelectionFromMask(100, 100, Float32Array.from({ length: 10_000 }, (_, index) => Number(index % 100 >= 30 && index % 100 < 70 && index >= 3_000 && index < 7_000)));
+    const top = (...layers: Layer[]) => topOfPhoto(createDocument({ name: 'Shop', width: 100, height: 100, layers: [ground, ...layers, words] }), subject)?.id;
+    setLayerAlphaReader(() => 1);
+    try {
+      expect(top(box('mug', 40, 40))).toBe('mug');
+      expect(top(group('cup'), box('body', 40, 40, 'cup'), group('sign'), box('label', 40, 20, 'sign'))).toBe('sign');
+    } finally { setLayerAlphaReader(null); }
   });
 
   it('finds a thin frame in a selection it runs through, though it hugs the edge of its own paint', () => {
