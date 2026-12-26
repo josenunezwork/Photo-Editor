@@ -234,7 +234,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Apart from its layers, which bring the Photoshop reader: the image workers load the decoder too, and no page code.
   'menu-rare-tiff': ['src/lib/image/tiffDecoder.ts'],
   'menu-rare-tiff-layers': ['src/lib/image/tiffLayers.ts'],
-  // Reads a photo's file with its layers: for Revert to Saved, and for work on photos of a project that nobody opens.
   'menu-rare-layered-file': ['src/ui/canvas/hooks/layeredFile.ts'],
   'menu-rare-tool-hint': [
     'src/ui/canvas/editor-coach-lazy/GestureDrawing.tsx',
