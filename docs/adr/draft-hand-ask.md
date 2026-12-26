@@ -61,4 +61,6 @@ key (ADR 0046), under an agreement with fixed limits.
 - In a trial with the real model, 18 wishes took 10 to 42 seconds and about 5 to 8 cents each. Cables, ropes, shadows,
   specks, new colors and handwriting came out clean at full size. Larger crumbs left faint smudges, a patch of light that
   runs off the photo left a rest, and a part of another color inside an outline (a zipper) takes the new color too.
+- A stroke holds 8 bits per color, on a 16-bit photo too. The photo's own layer keeps its 16 bits; the finer steps are lost
+  only where a stroke lies over it. A large healed thing, such as a mug, can leave traces that a person sees.
 - The strokes are painted by the app's own brushes, so a file does not say that an image model painted it (ADR 2126).
