@@ -152,7 +152,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/clean-page-lazy/CleanPageStrip.tsx',
     'src/ui/canvas/clean-page-lazy/cleanPageCommit.ts',
     'src/ui/canvas/clean-page-lazy/cleanPageCopy.ts',
-    'src/ui/canvas/clean-page-lazy/drawShown.ts',
+    'src/ui/canvas/clean-page-lazy/previewStage.ts',
   ],
   // Layer ▸ Turn into Shapes…: its window, what builds the layers, and the host of its worker, which does the drawing.
   'menu-rare-turn-into-shapes': [

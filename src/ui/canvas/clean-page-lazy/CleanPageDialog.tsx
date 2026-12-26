@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEv
 import { Download, FileImage, Plus } from 'lucide-react';
 
 import type { PdfImage, PdfSheet } from '@/lib/export/pdf';
+import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { CleanPageWorkerClient, type RenderedCleanCrop } from '@/lib/pixelOps/cleanPageWorkerClient';
 import type { CleanPageMode } from '@/lib/pixelOps/pageClean';
 import { fullFrameCorners, type PageCorners, type PageShapeEstimate } from '@/lib/pixelOps/pageGeometry';
@@ -166,6 +167,8 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
       }
       startBusy('load', COPY.loadingOpen);
       try {
+        // The window is there first: reading a large photo holds up the page for a moment.
+        await afterImagePaint();
         const read = await readOpenDocumentRgba(initialDocId, controller.signal);
         if (controller.signal.aborted || !mountedRef.current) return;
         if (!read) {

@@ -5,7 +5,7 @@ import type { PageCorners, PagePoint } from '@/lib/pixelOps/pageGeometry';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
-import { canvasOf, drawShown } from './drawShown';
+import { canvasOf, drawShown, useStageSize } from './previewStage';
 
 interface CleanPageCornerStageProps {
   readonly previewSrc: RgbaImage | null;
@@ -67,7 +67,7 @@ export function CleanPageCornerStage({
   const srcCanvasRef = useRef<HTMLCanvasElement>(null);
   const loupeCanvasRef = useRef<HTMLCanvasElement>(null);
   const dragStartCornersRef = useRef<PageCorners | null>(null);
-  const [stageSize, setStageSize] = useState({ width: 460, height: 420 });
+  const stageSize = useStageSize(stageRef);
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
   const [draggingEdge, setDraggingEdge] = useState<{ readonly index: number; readonly startPt: PagePoint; readonly startCorners: PageCorners } | null>(null);
 
@@ -93,21 +93,6 @@ export function CleanPageCornerStage({
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isDragging, onCornersChange]);
-
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 10 && rect.height > 10) {
-        setStageSize({ width: rect.width, height: rect.height });
-      }
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   const imgW = previewSrc?.width ?? 1;
   const imgH = previewSrc?.height ?? 1;

@@ -6,7 +6,7 @@ import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { ToggleGroup } from '@/ui/primitives';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
-import { canvasOf, drawShown } from './drawShown';
+import { canvasOf, drawShown, useStageSize } from './previewStage';
 
 export interface ActualCropViewport {
   readonly x: number;
@@ -44,7 +44,7 @@ export function CleanPagePreviewPane({
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cropCanvasRef = useRef<HTMLCanvasElement>(null);
-  const [stageSize, setStageSize] = useState({ width: 460, height: 420 });
+  const stageSize = useStageSize(stageRef);
   const [actualSize, setActualSize] = useState(false);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ readonly startX: number; readonly startY: number; readonly ox: number; readonly oy: number } | null>(null);
@@ -54,21 +54,6 @@ export function CleanPagePreviewPane({
     setPan({ x: 0, y: 0 });
     dragRef.current = null;
   }, [pageId]);
-
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 10 && rect.height > 10) {
-        setStageSize({ width: rect.width, height: rect.height });
-      }
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   const outW = previewOut?.width ?? 1;
   const outH = previewOut?.height ?? 1;
