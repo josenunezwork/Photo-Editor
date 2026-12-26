@@ -111,7 +111,7 @@ import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import { useHistoryBrushRefusal } from '@/state/historyBrushStore';
+import { useHistoryBrushRefusal, useHistoryBrushStepName } from '@/state/historyBrushStore';
 import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, PickerSampleSize, PickerTarget, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS, type VectorShape } from '@/model/VectorContent';
 import { MAX_ROW_STROKE_WIDTH, isLineShape, nextShapeColors } from '@/lib/vector/nextShapePaint';
@@ -277,6 +277,7 @@ export function ToolOptionsBar() {
     selectionMode: options.selectionMode,
     healSampled: options.healAutomatic === false,
     retouchSourceSet,
+    historyStep: useHistoryBrushStepName(document?.id),
     activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
@@ -1288,10 +1289,14 @@ export function ToolOptionsBar() {
         <>
           <CropSessionOptions
             choose={(preset) => { selectCropPreset(preset, actions?.startCropPreview); }}
-            restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }}
+            restart={(field) => { actions?.startCropPreview?.('canvas', field, true); }}
           />
           <span className="-mx-1 h-6"><Separator orientation="vertical" /></span>
-          <CropFrameActions hasSelection={Boolean(document?.selection?.bounds)} start={actions?.startCropPreview} />
+          <CropFrameActions
+            hasSelection={Boolean(document?.selection?.bounds)}
+            // Read at the press: this bar draws before the canvas, whose action still holds the photo from before the last step.
+            start={actions?.startCropPreview && ((from, opener) => { actions.startCropPreview?.(from, opener); })}
+          />
           <span className="-mx-1 h-6"><Separator orientation="vertical" /></span>
           <CropOverlaySelect />
         </>
