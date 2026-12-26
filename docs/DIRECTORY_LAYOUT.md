@@ -142,7 +142,7 @@ src/
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs
     recent/          # recent files, colors, and commands
-    restoreOldPhoto/ # on-device old-photo fault analysis and non-destructive restoration
+    restoreOldPhoto/ # finding and mending what age did to a photo, for Restore Old Photo
     run/             # what happened in one run, photo by photo, for the app, the command line, and other programs
       contract/      # the versioned run-v1 format: types, reason codes, checks, reader, and writer
         samples/     # one small finished run in that format

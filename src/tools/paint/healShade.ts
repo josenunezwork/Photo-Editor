@@ -260,12 +260,16 @@ function findShade(image: SpotHealImage, line: FoundLine, radius: number): Shade
   };
   const ends = [endOf(-1), endOf(1)] as const;
   fit(...ends);
-  /** The shade itself, the slopes added up, and a straight way across the line. */
+  /** The shade itself, the slopes added up. Each side goes on as it came up to the middle of the line, and there the tone jumps. */
   const shade = new Float32Array(across * 3);
   colors.forEach(({ slopes }, c) => {
     let level = 0;
     slopes.forEach((slope, k) => {
-      if (k === crease) for (let t = reach - core; t <= reach + core; t += 1) shade[t * 3 + c] = level + slope * (t - reach + core + 1) / (core * 2 + 2);
+      if (k === crease) for (let u = -core; u <= core; u += 1) {
+        const left = level + (slopes[k - 1] ?? 0) * (core + 1 + u);
+        const right = level + slope - (slopes[k + 1] ?? 0) * (core + 1 - u);
+        shade[(reach + u) * 3 + c] = u ? (u < 0 ? left : right) : (left + right) / 2;
+      }
       level += slope;
       if (k !== crease) shade[places[k]! * 3 + c] = level;
     });
@@ -371,14 +375,19 @@ export function findFold(image: SpotHealImage, points: readonly Point[], radius:
 } | null {
   const found = findLine(image, points, radius);
   if (!found) return null;
-  const shade = findShade(image, found, radius);
-  if (shade) {
+  /** The photo without the shade beside `line`, and what the line is then. */
+  const without = (line: FoundLine) => {
+    const shade = findShade(image, line, radius);
+    const data = shade && evenOut(image, shade);
+    const bare = data && findLine({ ...image, data }, points, radius);
     // With its shade a fold may look like part of something larger, a spoon or a strap. Without it, it is a plain line.
-    const data = evenOut(image, shade);
-    const bare = findLine({ ...image, data }, points, radius);
-    const line = bare && !bare.partOfMore && bare.cover();
-    if (line) return { line, evened: { rect: shade.rect, data } };
-  }
+    const cover = bare && !bare.partOfMore ? bare.cover() : null;
+    return cover && { bare: bare!, line: cover, evened: { rect: shade!.rect, data: data! } };
+  };
+  const first = without(found);
+  // The lit side of a fold passes for a part of the line. Without its shade the line shows where it is, and from there the shade is found better.
+  const fold = (first && without(first.bare)) ?? first;
+  if (fold) return { line: fold.line, evened: fold.evened };
   const line = found.partOfMore ? null : found.cover();
   return line && { line };
 }

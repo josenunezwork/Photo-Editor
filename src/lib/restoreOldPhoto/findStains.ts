@@ -1,8 +1,7 @@
-import { applyHomography, type Homography } from '@/lib/homography';
+import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
-import type { Point } from '@/model/types';
 
-import type { DetectedStain, RestoreImage } from './restoreTypes';
+import type { RestoreImage, Stain } from './restoreTypes';
 
 /**
  * Finds translucent age stains (coffee/tea rings, water marks, amber damp blotches) on an old print without painting
@@ -18,46 +17,6 @@ import type { DetectedStain, RestoreImage } from './restoreTypes';
 const STAIN_DETECT_EDGE = 320;
 const STAIN_REFINE_EDGE = 800;
 const LOG_LUT = Float32Array.from({ length: 256 }, (_, i) => Math.log(Math.max(10, i)));
-
-function downscaleForStains(source: RestoreImage, maxEdge: number): RestoreImage {
-  const longest = Math.max(source.width, source.height);
-  if (longest <= maxEdge) return source;
-  const scale = maxEdge / longest;
-  const width = Math.max(48, Math.round(source.width * scale));
-  const height = Math.max(48, Math.round(source.height * scale));
-  const data = new Uint8Array(width * height * 4);
-  const sx = source.width / width;
-  const sy = source.height / height;
-  for (let y = 0; y < height; y += 1) {
-    const y0 = Math.floor(y * sy);
-    const y1 = Math.min(source.height, Math.max(y0 + 1, Math.floor((y + 1) * sy)));
-    for (let x = 0; x < width; x += 1) {
-      const x0 = Math.floor(x * sx);
-      const x1 = Math.min(source.width, Math.max(x0 + 1, Math.floor((x + 1) * sx)));
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let a = 0;
-      let n = 0;
-      for (let py = y0; py < y1; py += 1) {
-        for (let px = x0; px < x1; px += 1) {
-          const at = (py * source.width + px) * 4;
-          r += source.data[at]!;
-          g += source.data[at + 1]!;
-          b += source.data[at + 2]!;
-          a += source.data[at + 3]!;
-          n += 1;
-        }
-      }
-      const dst = (y * width + x) * 4;
-      data[dst] = Math.round(r / n);
-      data[dst + 1] = Math.round(g / n);
-      data[dst + 2] = Math.round(b / n);
-      data[dst + 3] = Math.round(a / n);
-    }
-  }
-  return { width, height, data };
-}
 
 function boxBlur(src: Float32Array, w: number, h: number, radius: number): Float32Array {
   const tmp = new Float32Array(w * h);
@@ -219,9 +178,23 @@ function medianOf(values: number[]): number {
   return copy[copy.length >> 1]!;
 }
 
-/** Detect translucent brownish/amber stains (water/coffee rings and damp blotches). */
-export function detectStains(source: RestoreImage): DetectedStain[] {
-  const img = downscaleForStains(source, STAIN_DETECT_EDGE);
+/** An adjustment's area blends light, and light is about this power of a pixel's value. */
+const LIGHT = 2.2;
+
+/** What a density needs: gains for the strongest place, and for each place the share of them that fits all three channels best. */
+function liftOf(density: Float32Array, absorption: readonly [number, number, number]): Pick<Stain, 'cover' | 'gains'> {
+  const most = density.reduce((a, b) => Math.max(a, b), 0), lift = (value: number): number[] => absorption.map((k) => Math.exp(LIGHT * k * value) - 1);
+  const full = lift(most), all = full.reduce((sum, value) => sum + value * value, 0);
+  return {
+    gains: absorption.map((k) => Math.exp(k * most)) as [number, number, number],
+    cover: Uint8Array.from(density, (value) => (value ? Math.round(255 * Math.min(1, lift(value).reduce((sum, part, c) => sum + part * full[c]!, 0) / all)) : 0)),
+  };
+}
+
+/** The see-through brown stains on a print: rings of a cup, blotches of damp. */
+export function findStains(photo: RestoreImage): Stain[] {
+  const source = { width: photo.width, height: photo.height, data: photo.data as Uint8Array };
+  const img = downsamplePixelBuffer(source, STAIN_DETECT_EDGE);
   const { width: w, height: h, data } = img;
   if (Math.min(w, h) < 64) return [];
   const total = w * h;
@@ -247,7 +220,7 @@ export function detectStains(source: RestoreImage): DetectedStain[] {
   // Prepare higher-resolution refinement image lazily only if a stain is actually confirmed.
   let refineImg: RestoreImage | null = null;
   const getRefineImage = (): RestoreImage => {
-    if (!refineImg) refineImg = downscaleForStains(source, STAIN_REFINE_EDGE);
+    if (!refineImg) refineImg = downsamplePixelBuffer(source, STAIN_REFINE_EDGE);
     return refineImg;
   };
 
@@ -256,7 +229,7 @@ export function detectStains(source: RestoreImage): DetectedStain[] {
   const candRing = collectStainCandidates(w, h, data, logY, rg, gb, Math.max(12, Math.round(minDim * 0.10)), 0.085);
   const candWide = collectStainCandidates(w, h, data, logY, rg, gb, Math.max(24, Math.round(minDim * 0.26)), 0.075);
 
-  const stains: DetectedStain[] = [];
+  const stains: Stain[] = [], centers: { cx: number; cy: number; rx: number; ry: number }[] = [];
   const minPixels = Math.max(90, Math.round(total * 0.003));
   const maxPixels = Math.round(total * 0.24);
 
@@ -271,7 +244,7 @@ export function detectStains(source: RestoreImage): DetectedStain[] {
 
       const cxN = (bx + bw * 0.5) / w;
       const cyN = (by + bh * 0.5) / h;
-      if (stains.some((existing) => Math.hypot(existing.cx - cxN, existing.cy - cyN) < Math.max(existing.rx, existing.ry) * 0.9)) {
+      if (centers.some((existing) => Math.hypot(existing.cx - cxN, existing.cy - cyN) < Math.max(existing.rx, existing.ry) * 0.9)) {
         continue;
       }
 
@@ -635,153 +608,13 @@ export function detectStains(source: RestoreImage): DetectedStain[] {
       if (kB <= kG * (isRing ? 1.35 : 1.65)) continue;
       if (!isRing && kB < 0.42) continue;
 
-      stains.push({
-        left: rx0,
-        top: ry0,
-        width: rpw,
-        height: rph,
-        workingWidth: ref.width,
-        workingHeight: ref.height,
-        density: smoothDens,
-        absorption: [kR, kG, kB],
-        cx: cxN,
-        cy: cyN,
-        rx: (bw * 0.56) / w,
-        ry: (bh * 0.56) / h,
-      });
+      centers.push({ cx: cxN, cy: cyN, rx: (bw * 0.56) / w, ry: (bh * 0.56) / h });
+      const across = photo.width / ref.width, down = photo.height / ref.height;
+      stains.push({ x: rx0 * across, y: ry0 * down, width: rpw * across, height: rph * down, columns: rpw, rows: rph, ...liftOf(smoothDens, [kR, kG, kB]) });
     }
   };
 
   evaluateMap(candRing, true);
   evaluateMap(candWide, false);
   return stains.slice(0, 8);
-}
-
-/**
- * Remove stains via Beer-Lambert optical inversion into a sparse RGBA layer:
- * alpha > 0 only where stain density > 0, preserving 100% of underlying grain, faces, and edges.
- * When `printToTarget` & `targetToPrint` are provided (angled print), maps stain density accurately into the
- * active `angleStrength` frame (including unrectified `angleStrength = 0`!).
- */
-export function buildStainsRepairLayer(
-  target: RestoreImage,
-  stains: readonly DetectedStain[],
-  onProgress?: (fraction: number) => void,
-  printToTarget: Homography | null = null,
-  targetToPrint: Homography | null = null,
-): Uint8Array {
-  const { width: w, height: h, data: src } = target;
-  const out = new Uint8Array(w * h * 4);
-  if (stains.length === 0) return out;
-
-  const liftR = new Float32Array(w * h);
-  const liftG = new Float32Array(w * h);
-  const liftB = new Float32Array(w * h);
-  const cover = new Float32Array(w * h);
-
-  stains.forEach((stain, stainIdx) => {
-    const [kR, kG, kB] = stain.absorption;
-    if (printToTarget && targetToPrint) {
-      const u0 = stain.left / stain.workingWidth;
-      const v0 = stain.top / stain.workingHeight;
-      const u1 = (stain.left + stain.width) / stain.workingWidth;
-      const v1 = (stain.top + stain.height) / stain.workingHeight;
-      const corners = [
-        applyHomography(printToTarget, { x: u0, y: v0 }),
-        applyHomography(printToTarget, { x: u1, y: v0 }),
-        applyHomography(printToTarget, { x: u1, y: v1 }),
-        applyHomography(printToTarget, { x: u0, y: v1 }),
-      ].filter((pt): pt is Point => pt !== null);
-      if (corners.length > 0) {
-        let minX = w;
-        let minY = h;
-        let maxX = 0;
-        let maxY = 0;
-        for (const c of corners) {
-          if (c.x < minX) minX = c.x;
-          if (c.x > maxX) maxX = c.x;
-          if (c.y < minY) minY = c.y;
-          if (c.y > maxY) maxY = c.y;
-        }
-        const x0 = Math.max(0, Math.floor(minX));
-        const y0 = Math.max(0, Math.floor(minY));
-        const x1 = Math.min(w, Math.ceil(maxX));
-        const y1 = Math.min(h, Math.ceil(maxY));
-        for (let y = y0; y < y1; y += 1) {
-          for (let x = x0; x < x1; x += 1) {
-            const uv = applyHomography(targetToPrint, { x: x + 0.5, y: y + 0.5 });
-            if (!uv) continue;
-            const fx = uv.x * stain.workingWidth - stain.left - 0.5;
-            const fy = uv.y * stain.workingHeight - stain.top - 0.5;
-            if (fx < -0.5 || fy < -0.5 || fx > stain.width - 0.5 || fy > stain.height - 0.5) continue;
-            const ix0 = Math.max(0, Math.min(stain.width - 1, Math.floor(fx)));
-            const iy0 = Math.max(0, Math.min(stain.height - 1, Math.floor(fy)));
-            const ix1 = Math.min(stain.width - 1, ix0 + 1);
-            const iy1 = Math.min(stain.height - 1, iy0 + 1);
-            const wx = Math.max(0, Math.min(1, fx - ix0));
-            const wy = Math.max(0, Math.min(1, fy - iy0));
-            const d00 = stain.density[iy0 * stain.width + ix0]!;
-            const d10 = stain.density[iy0 * stain.width + ix1]!;
-            const d01 = stain.density[iy1 * stain.width + ix0]!;
-            const d11 = stain.density[iy1 * stain.width + ix1]!;
-            const dens = (d00 * (1 - wx) + d10 * wx) * (1 - wy) + (d01 * (1 - wx) + d11 * wx) * wy;
-            if (dens <= 0.004) continue;
-            const idx = y * w + x;
-            liftR[idx] = liftR[idx]! + kR * dens;
-            liftG[idx] = liftG[idx]! + kG * dens;
-            liftB[idx] = liftB[idx]! + kB * dens;
-            // Smooth alpha ramp only on the ultra-faint outer feather (< 0.025) to avoid double-attenuating the rim skirt!
-            cover[idx] = Math.max(cover[idx]!, Math.min(1, dens / 0.025));
-          }
-        }
-      }
-      onProgress?.((stainIdx + 1) / stains.length);
-      return;
-    }
-
-    const sx = w / stain.workingWidth;
-    const sy = h / stain.workingHeight;
-    const x0 = Math.max(0, Math.floor(stain.left * sx));
-    const y0 = Math.max(0, Math.floor(stain.top * sy));
-    const x1 = Math.min(w, Math.ceil((stain.left + stain.width) * sx));
-    const y1 = Math.min(h, Math.ceil((stain.top + stain.height) * sy));
-
-    for (let y = y0; y < y1; y += 1) {
-      const fy = (y + 0.5) / sy - stain.top - 0.5;
-      const iy0 = Math.max(0, Math.min(stain.height - 1, Math.floor(fy)));
-      const iy1 = Math.min(stain.height - 1, iy0 + 1);
-      const wy = Math.max(0, Math.min(1, fy - iy0));
-      for (let x = x0; x < x1; x += 1) {
-        const fx = (x + 0.5) / sx - stain.left - 0.5;
-        const ix0 = Math.max(0, Math.min(stain.width - 1, Math.floor(fx)));
-        const ix1 = Math.min(stain.width - 1, ix0 + 1);
-        const wx = Math.max(0, Math.min(1, fx - ix0));
-        const d00 = stain.density[iy0 * stain.width + ix0]!;
-        const d10 = stain.density[iy0 * stain.width + ix1]!;
-        const d01 = stain.density[iy1 * stain.width + ix0]!;
-        const d11 = stain.density[iy1 * stain.width + ix1]!;
-        const dens = (d00 * (1 - wx) + d10 * wx) * (1 - wy) + (d01 * (1 - wx) + d11 * wx) * wy;
-        if (dens <= 0.004) continue;
-        const idx = y * w + x;
-        liftR[idx] = liftR[idx]! + kR * dens;
-        liftG[idx] = liftG[idx]! + kG * dens;
-        liftB[idx] = liftB[idx]! + kB * dens;
-        cover[idx] = Math.max(cover[idx]!, Math.min(1, dens / 0.025));
-      }
-    }
-    onProgress?.((stainIdx + 1) / stains.length);
-  });
-
-  for (let i = 0; i < w * h; i += 1) {
-    const cov = cover[i]!;
-    if (cov <= 0.004) continue;
-    const at = i * 4;
-    if (src[at + 3]! < 250) continue;
-    // Apply full optical lift into RGB (alpha fades gently only at the outer feather where dens < 0.16).
-    out[at] = Math.min(255, Math.round(src[at]! * Math.exp(liftR[i]!)));
-    out[at + 1] = Math.min(255, Math.round(src[at + 1]! * Math.exp(liftG[i]!)));
-    out[at + 2] = Math.min(255, Math.round(src[at + 2]! * Math.exp(liftB[i]!)));
-    out[at + 3] = Math.round(cov * 255);
-  }
-  return out;
 }
