@@ -26,7 +26,13 @@ export function createSmartObjectContents(smartObject: { readonly name: string }
 }
 
 /** Writes edited contents over the Smart Object's pixels in its parent document, as one History entry. */
-export function writeSmartObjectContents(layer: Layer, link: SmartObjectContentsEdit, flattened: ReadbackPixels) {
+export function writeSmartObjectContents(
+  parentDocument: EditorDocument,
+  layer: Layer,
+  link: SmartObjectContentsEdit,
+  flattened: ReadbackPixels,
+  aiMade?: AiMade,
+) {
   const sourceSize = layerSourceSize(layer);
 
   if (sourceSize.w !== flattened.width || sourceSize.h !== flattened.height) {
@@ -53,6 +59,25 @@ export function writeSmartObjectContents(layer: Layer, link: SmartObjectContents
   };
 
   apply();
+  if (layer.aiMade !== aiMade) {
+    const afterDocument: EditorDocument = {
+      ...parentDocument,
+      layers: parentDocument.layers.map((candidate) => {
+        if (candidate.id !== layer.id) return candidate;
+        const { aiMade: _previous, ...rest } = candidate;
+        return aiMade ? { ...rest, aiMade } : rest;
+      }),
+    };
+    return useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Commit Smart Object contents',
+      parentDocument,
+      afterDocument,
+      apply,
+      restore,
+      [backupId],
+      sourceSize.w * sourceSize.h * 8,
+    );
+  }
   return useEditorStore.getState().commitCompletedResourceCommand(
     'Commit Smart Object contents',
     apply,

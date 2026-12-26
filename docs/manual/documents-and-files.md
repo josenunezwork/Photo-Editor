@@ -27,8 +27,8 @@ a tab of its own. Project files and several pictures at once always open as tabs
 | SVG | Opens as a shape that stays sharp at any size. A drawing with parts that shapes cannot hold comes in as a picture, and a message says why |
 | PSD, PSB | [Photoshop files](#photoshop-files) |
 | ORA | Layers from GIMP or Krita |
-| `.gimpshop` | A project file of this app, with everything still changeable |
-| `.gimpshoproj` | A whole project with all its photos. It goes to **Projects** |
+| `.gates`, or `.gimpshop` from an earlier version | A project file of this app, with everything still changeable |
+| `.gatesproject`, or `.gimpshoproj` from an earlier version | A whole project with all its photos. It goes to **Projects** |
 
 PDF, Illustrator, EPS and GIMP's own XCF files do not open. Save them as PNG, or XCF as ORA, in the program that made them.
 

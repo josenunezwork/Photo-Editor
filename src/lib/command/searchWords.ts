@@ -61,6 +61,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
   [['File > Place as Layer'], [
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
+  [['Edit > Combine Group Photos'], [
+    'group photo', 'group shot', 'group shots', 'blinking', 'blinked', 'closed eyes', 'open eyes', 'eyes closed', 'swap face', 'swap faces', 'face swap', 'best take', 'everyone smiling', 'everyone looks good', 'merge group', 'combine group']],
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [

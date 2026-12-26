@@ -21,11 +21,11 @@ import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { photosByReason } from '@/ui/projects/photosByReason';
-import { projectEditorSession } from '@/ui/projects/projectEditorSession';
+import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import { projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
 import { refreshProjectPhotoCache, saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
-import { createOffscreenPhotos, opensOffscreen, type OffscreenPhotos } from './offscreenGiveEdit';
+import { createOffscreenPhotos, opensOffscreen, type OffscreenPhoto, type OffscreenPhotos } from './offscreenGiveEdit';
 
 export type GiveEditActions = Pick<CanvasActions, 'captureLibrarySnapshot' | 'snapshotComposite' | 'switchDocumentTab'
   | 'withTransientImageDocument' | 'withTransientLibrarySnapshotDocument'>;
@@ -34,7 +34,32 @@ export type GiveEditActions = Pick<CanvasActions, 'captureLibrarySnapshot' | 'sn
 export interface OpenPhotoStep { readonly tabId: string; readonly command: Command }
 
 /** Says why one photo did not get the edit; the others go on. */
-class PhotoRefused extends Error {}
+export class PhotoRefused extends Error {}
+
+/** Why this one photo is left as it is, or null for a failure that says nothing about it. */
+export const reasonOfPhoto = (error: unknown): string | null => (error instanceof PhotoRefused ? error.message
+  : error instanceof LayersLeftOutError ? COPY.layered : reasonLeftAlone(error));
+
+/** Why a photo cannot get an edit now, or null. */
+export function photoRefusal(project: LibraryProject, ref: LibraryDocumentRef): string | null {
+  if (ref.source.kind === 'placeholder') return COPY.placeholder;
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  const open = projectEditorSession(project.id, ref.id, tabs, activeTabId, useEditorStore.getState().document);
+  return projectSessionHasUnsavedEdit(ref, open) ? COPY.unsaved : null;
+}
+
+/** A photo as its project has it now, and the file it is linked to, if it is. */
+export interface PhotoNow { readonly ref: LibraryDocumentRef; readonly file: File | null }
+
+/** What a run does to each of its photos. */
+export interface PhotosEdit {
+  /** The step's name in Edit > Undo, in each photo's History and in the project's own Undo. */
+  readonly name: string;
+  /** A photo that is in no tab: its document with the edit, whose pixels may be made on the canvas it was opened on. */
+  readonly offscreen: (photo: OffscreenPhoto, now: PhotoNow) => Document | Promise<Document>;
+  /** The photo in the editor's hands: puts the edit there with `commit`, or with a step of the editor's own under the same name. */
+  readonly inEditor: (document: Document, now: PhotoNow, commit: (after: Document) => void) => void | Promise<void>;
+}
 
 export interface GiveEditResult {
   readonly given: readonly ProjectHeadRevertReceipt[];
@@ -45,15 +70,19 @@ export interface GiveEditResult {
   readonly notes: readonly string[];
 }
 
-export interface GiveEditRun {
+export interface PhotosEditRun {
   readonly project: Pick<LibraryProject, 'id' | 'createdAt'>;
   readonly photoIds: readonly string[];
-  readonly items: readonly CopiedAdjustment[];
+  readonly edit: PhotosEdit;
   readonly actions: GiveEditActions;
   readonly signal: AbortSignal;
   /** After each photo: how many are finished, and how many of those did not get the edit. */
   readonly onDone: (done: number, refused: number) => void;
+  /** Three unless told otherwise. An edit that keeps the page or the graphics card busy takes one after another. */
+  readonly atOnce?: number;
 }
+
+export interface GiveEditRun extends Omit<PhotosEditRun, 'edit'> { readonly items: readonly CopiedAdjustment[] }
 
 function withEdit(document: Document, items: readonly CopiedAdjustment[]): Document {
   const edited = documentWithAdjustments(document, items);
@@ -62,26 +91,27 @@ function withEdit(document: Document, items: readonly CopiedAdjustment[]): Docum
 }
 
 /** The save's own words go into the result of the whole run. */
-const quietly = (run: GiveEditRun, notes: Set<string>) => ({ ...run.actions, showToast: (message: string) => { notes.add(message); } });
+const quietly = (run: PhotosEditRun, notes: Set<string>) => ({ ...run.actions, showToast: (message: string) => { notes.add(message); } });
 
 /** Edits a photo that is in no tab on a canvas of its own, so the editor and the page stay calm and the next photo may begin while this one is stored. */
-async function editOffscreen(run: GiveEditRun, photos: OffscreenPhotos, ref: LibraryDocumentRef, file: File | null, notes: Set<string>): Promise<LibraryDocumentRef> {
+async function editOffscreen(run: PhotosEditRun, photos: OffscreenPhotos, ref: LibraryDocumentRef, file: File | null, notes: Set<string>): Promise<LibraryDocumentRef> {
   const opened = await photos.open(ref, file);
   let photo;
-  try { photo = opened.take(withEdit(opened.document, run.items)); } finally { opened.release(); }
+  try { photo = opened.take(await run.edit.offscreen(opened, { ref, file })); } finally { opened.release(); }
   return saveProjectEdit(run.project.id, ref, photo.document, quietly(run, notes), 'editable',
     { photo, expectedHead: projectPhotoHead(ref) ?? undefined, assertMaySave: () => !run.signal.aborted });
 }
 
 /** Edits the photo in the editor's hands and saves it as the project's new version. The version before stays stored. */
-async function editAndSave(run: GiveEditRun, ref: LibraryDocumentRef, notes: Set<string>, isolationToken?: DocumentIsolationToken): Promise<LibraryDocumentRef> {
+async function editAndSave(run: PhotosEditRun, now: PhotoNow, notes: Set<string>, isolationToken?: DocumentIsolationToken): Promise<LibraryDocumentRef> {
+  const { ref } = now;
   const opened = useEditorStore.getState().document;
   if (!opened) throw new PhotoRefused(COPY.missing);
   if (fullResolutionBlockReason(opened.id) !== null) await awaitPendingFullResolutionUpgrade(opened.id);
   const store = useEditorStore.getState();
   const before = store.document;
   if (before?.id !== opened.id) throw new PhotoRefused(COPY.missing);
-  store.commitDocumentChange(COPY.step, before, withEdit(before, run.items), isolationToken ? { isolationToken } : undefined);
+  await run.edit.inEditor(before, now, (edited) => { store.commitDocumentChange(run.edit.name, before, edited, isolationToken ? { isolationToken } : undefined); });
   const after = useEditorStore.getState().document;
   if (!after || after === before) throw new PhotoRefused(COPY.missing);
   const command = store.history === useEditorStore.getState().history ? undefined : useEditorStore.getState().history.undoStack.at(-1);
@@ -97,7 +127,7 @@ async function editAndSave(run: GiveEditRun, ref: LibraryDocumentRef, notes: Set
 }
 
 /** Everything Undo needs is read before the save: the save replaces the stored small picture. */
-async function giveToPhoto(run: GiveEditRun, { inEditor, readFile, offscreen }: GiveEditPlaces, ref: LibraryDocumentRef, steps: Map<string, OpenPhotoStep>, notes: Set<string>): Promise<ProjectHeadRevertReceipt> {
+async function giveToPhoto(run: PhotosEditRun, { inEditor, readFile, offscreen }: GiveEditPlaces, ref: LibraryDocumentRef, steps: Map<string, OpenPhotoStep>, notes: Set<string>): Promise<ProjectHeadRevertReceipt> {
   const { actions, project } = run;
   const beforeThumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
   const { tabs, activeTabId } = useDocumentTabsStore.getState();
@@ -105,21 +135,22 @@ async function giveToPhoto(run: GiveEditRun, { inEditor, readFile, offscreen }: 
   const { source } = ref;
   const linked = source.kind === 'handle' || source.kind === 'folder' ? await readFile(() => readLinkedFile(source, { prompt: true })) : null;
   if (linked && !linked.ok) throw new PhotoRefused(COPY.unreadable);
+  const file = linked?.ok ? linked.file : null;
   const hub = { isolateDocument: true, preserveHubOnOpen: true } as const;
   let saved: LibraryDocumentRef;
   if (open) {
     saved = await inEditor(async () => {
       await actions.switchDocumentTab(open.tabId);
       if (useEditorStore.getState().document !== open.document) throw new PhotoRefused(COPY.unsaved);
-      const kept = await editAndSave(run, ref, notes);
+      const kept = await editAndSave(run, { ref, file }, notes);
       const command = useEditorStore.getState().history.undoStack.at(-1);
-      if (command?.label === COPY.step) steps.set(ref.id, { tabId: open.tabId, command });
+      if (command?.label === run.edit.name) steps.set(ref.id, { tabId: open.tabId, command });
       return kept;
     });
   } else if (linked?.ok && !opensOffscreen(linked.file)) {
-    saved = await inEditor(() => actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, ref, notes, lease.mutationAuthority.isolationToken), hub));
+    saved = await inEditor(() => actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, { ref, file }, notes, lease.mutationAuthority.isolationToken), hub));
   } else if (linked?.ok || source.kind === 'snapshot') {
-    saved = await editOffscreen(run, await offscreen(), ref, linked?.ok ? linked.file : null, notes);
+    saved = await editOffscreen(run, await offscreen(), ref, file, notes);
   } else throw new PhotoRefused(COPY.placeholder);
 
   if (saved.source.kind !== 'snapshot') throw new Error(COPY.missing);
@@ -129,7 +160,6 @@ async function giveToPhoto(run: GiveEditRun, { inEditor, readFile, offscreen }: 
     if (!archived) throw new Error(COPY.missing);
     return { ...common, kind: 'version', archivedVersionId: archived.id, beforeImportedSnapshot: ref.importedSnapshot };
   }
-  const file = linked?.ok ? linked.file : null;
   const original = {
     ...common, keptFidelity: saved.source.fidelity, keptStorageBytes: saved.storageBytes, keptRevision: saved.revisionAtAdd ?? 0,
     beforeWidth: ref.width, beforeHeight: ref.height, beforeLayerCount: ref.layerCount, beforeRevisionAtAdd: ref.revisionAtAdd,
@@ -179,7 +209,7 @@ const PIXELS_AT_ONCE = 160_000_000;
 const pixelsOf = (ref: LibraryDocumentRef | undefined): number => (ref ? ref.width * ref.height * (Math.max(1, ref.layerCount) + 1) : 0);
 
 /** Runs what it is given one after another. */
-function oneAtATime(): <T>(work: () => Promise<T>) => Promise<T> {
+export function oneAtATime(): <T>(work: () => Promise<T>) => Promise<T> {
   let last: Promise<unknown> = Promise.resolve();
   return (work) => {
     const next = last.then(work);
@@ -188,8 +218,8 @@ function oneAtATime(): <T>(work: () => Promise<T>) => Promise<T> {
   };
 }
 
-/** Gives the edit to a few photos at a time. Each is stored on its own; Stop keeps the stored ones and drops the rest. */
-export async function giveEditToPhotos(run: GiveEditRun, createOffscreen: () => Promise<OffscreenPhotos> = createOffscreenPhotos): Promise<GiveEditResult> {
+/** Puts one edit on a few photos at a time. Each is stored on its own; Stop keeps the stored ones and drops the rest. */
+export async function editPhotos(run: PhotosEditRun, createOffscreen: () => Promise<OffscreenPhotos> = createOffscreenPhotos): Promise<GiveEditResult> {
   const given = new Map<string, ProjectHeadRevertReceipt>();
   const steps = new Map<string, OpenPhotoStep>();
   const said = new Map<string, { title: string; notes: ReadonlySet<string> }>();
@@ -220,8 +250,7 @@ export async function giveEditToPhotos(run: GiveEditRun, createOffscreen: () => 
     } catch (error) {
       // Dropped by Stop, not refused.
       if (run.signal.aborted) return;
-      refused.set(photoId, { title, reason: error instanceof PhotoRefused ? error.message
-        : error instanceof LayersLeftOutError ? COPY.layered : reasonLeftAlone(error) ?? projectLinkedFailureMessage(error, COPY.notSaved) });
+      refused.set(photoId, { title, reason: reasonOfPhoto(error) ?? projectLinkedFailureMessage(error, COPY.notSaved) });
     }
     done += 1;
     run.onDone(done, refused.size);
@@ -231,7 +260,7 @@ export async function giveEditToPhotos(run: GiveEditRun, createOffscreen: () => 
   const inMemory = () => [...working.values()].reduce((sum, pixels) => sum + pixels, 0);
   for (const photoId of run.photoIds) {
     const pixels = sizes.get(photoId) ?? 0;
-    while (working.size > 0 && (working.size >= PHOTOS_AT_ONCE || inMemory() + pixels > PIXELS_AT_ONCE)) await Promise.race(working.keys());
+    while (working.size > 0 && (working.size >= (run.atOnce ?? PHOTOS_AT_ONCE) || inMemory() + pixels > PIXELS_AT_ONCE)) await Promise.race(working.keys());
     if (run.signal.aborted) break;
     const work = giveTo(photoId).finally(() => working.delete(work));
     working.set(work, pixels);
@@ -243,6 +272,13 @@ export async function giveEditToPhotos(run: GiveEditRun, createOffscreen: () => 
   return { given: inOrder(given), refused: inOrder(refused), steps,
     notes: photosByReason(inOrder(said).flatMap(({ notes, title }) => [...notes].map((reason) => ({ title, reason })))) };
 }
+
+/** Gives the copied adjustments to photos. */
+export const giveEditToPhotos = ({ items, ...run }: GiveEditRun, createOffscreen?: () => Promise<OffscreenPhotos>): Promise<GiveEditResult> => editPhotos({ ...run, edit: {
+  name: COPY.step,
+  offscreen: ({ document }) => withEdit(document, items),
+  inEditor: (document, _now, commit) => commit(withEdit(document, items)),
+} }, createOffscreen);
 
 /** Where one photo stood when Undo left it, which is what Redo starts from. */
 interface TakenBack {
@@ -257,7 +293,7 @@ const headOf = (ref: LibraryDocumentRef | undefined): string | null => (ref?.sou
 
 /** One step of the project's own Undo for the whole run. */
 export function giveEditChange(project: Pick<LibraryProject, 'id' | 'createdAt'>, receipts: readonly ProjectHeadRevertReceipt[],
-  steps: GiveEditResult['steps'], actions: Pick<GiveEditActions, 'switchDocumentTab'>): ProjectChange {
+  steps: GiveEditResult['steps'], actions: Pick<GiveEditActions, 'switchDocumentTab'>, name: string = COPY.step): ProjectChange {
   const takenBack: TakenBack[] = [];
   const undo = async (): Promise<ProjectChangeUndo> => {
     const none = { restored: 0, changedSince: 0, missing: 0 };
@@ -322,8 +358,8 @@ export function giveEditChange(project: Pick<LibraryProject, 'id' | 'createdAt'>
     }, 'version-eviction', now);
     if (result.status !== 'changed') return null;
     refreshProjectPhotoCache(result.project);
-    return giveEditChange(project, again, new Map(), actions);
+    return giveEditChange(project, again, new Map(), actions, name);
   };
   return { projectId: project.id, createdAt: project.createdAt, field: 'photos',
-    changes: receipts.map(({ refId }) => ({ id: refId, before: null, after: 'given' })), kept: { name: COPY.step, undo, redo } };
+    changes: receipts.map(({ refId }) => ({ id: refId, before: null, after: 'given' })), kept: { name, undo, redo } };
 }

@@ -9,6 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { EffectSettingsReuseOwner, EffectSettingsReuseResult } from '@/ui/panels/adjust/effectSettingsReuseOwner';
 import { reuseOwnsState } from '@/ui/panels/adjust/effectSettingsReuseOwner';
 import { choiceCardLabel } from '@/ui/primitives/choiceCard';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import {
@@ -122,6 +123,7 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
       <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(700px,calc(100vw-24px))]' }) + ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'}
         data-effect-settings-reuse-review={owner.token} data-gimpshop-focus-layer="true"
+        onKeyDown={pressDialogActionFromChoice}
         onKeyDownCapture={closeTooltip.wake}
         onPointerMove={closeTooltip.wake}
         onFocusCapture={(event) => {

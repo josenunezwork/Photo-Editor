@@ -25,6 +25,7 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
 import { isRasterImageFileName } from '@/lib/image/openableImageFile';
+import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -372,7 +373,7 @@ function dropProjectNothingReadNotice(summary: IngestSummary): string {
 function isIngestableFileName(name: string): boolean {
   const lower = name.toLowerCase();
   return (
-    lower.endsWith('.gimpshop')
+    hasProjectFileExtension(lower)
     || lower.endsWith('.ora')
     || lower.endsWith('.psd')
     || lower.endsWith('.psb')
@@ -457,9 +458,17 @@ export function ProjectsSection() {
     // Strict Mode replays mount effects; consume the gesture only after that replay.
     const frame = requestAnimationFrame(() => {
       // An empty screen that leads with Import Folder… has no New Project button; its lead button stands in.
-      const opener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]')
+      const fallbackOpener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]')
         ?? document.querySelector<HTMLButtonElement>('[data-projects-empty] button');
-      if (opener && takeProjectCreationRequest()) creation.begin(opener);
+      if (!fallbackOpener) return;
+      const request = takeProjectCreationRequest();
+      if (!request) return;
+      const opener = request.opener?.isConnected
+        && !request.opener.matches(':disabled')
+        && !request.opener.closest('[hidden], [inert]')
+        ? request.opener
+        : fallbackOpener;
+      creation.begin(opener);
     });
     return () => cancelAnimationFrame(frame);
   }, [hydrated, creation, creationRequests]);
