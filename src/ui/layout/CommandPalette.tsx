@@ -1,11 +1,12 @@
 import { resolvePaletteActionIds } from '@/lib/command/commandPaletteCore';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { clsx } from 'clsx';
 import { ArrowRight, CircleX, CornerDownLeft, Lightbulb, Search, Star, X } from 'lucide-react';
 
 import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
+import { getProjectSimilarShotsCommand, subscribeProjectSimilarShotsCommand } from '@/lib/shell/projectSimilarShotsCommand';
 import {
   COMMAND_PALETTE_PAGE_COPY,
   COMMAND_PALETTE_CONTINUITY_COPY,
@@ -208,8 +209,31 @@ export function CommandPalette({
   const [announcement, setAnnouncement] = useState('');
   const [storedRecentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
   const [storedFavoriteCommandIds, setFavoriteCommandIds] = useState<string[]>(() => loadFavoriteCommands());
-  const recentCommandIds = useMemo(() => resolvePaletteActionIds(commands, storedRecentCommandIds), [commands, storedRecentCommandIds]);
-  const favoriteCommandIds = useMemo(() => resolvePaletteActionIds(commands, storedFavoriteCommandIds), [commands, storedFavoriteCommandIds]);
+  const projectSimilar = useSyncExternalStore(subscribeProjectSimilarShotsCommand, getProjectSimilarShotsCommand);
+  const allCommands = useMemo(() => {
+    const hasHub = commands.some((command) => command.id === 'editor.window.project-hub');
+    if ((!projectSimilar && !hasHub) || commands.some((command) => command.id === 'project.view.group-similar-shots')) {
+      return commands;
+    }
+    return [
+      ...commands,
+      {
+        id: 'project.view.group-similar-shots',
+        group: 'View',
+        title: projectSimilar?.active ? 'Ungroup Similar Shots' : 'Group Similar Shots',
+        aliasTitles: ['Group Similar Shots', 'Similar Shots'],
+        keywords: 'group similar shots stack burst compare shots pick best sharpest duplicates same moment',
+        enabled: projectSimilar ? projectSimilar.canGroup : false,
+        disabledReason: projectSimilar
+          ? (projectSimilar.canGroup ? undefined : 'Add at least 2 photos to group similar shots')
+          : 'Open a project with photos to group similar shots',
+        humanOnly: true,
+        run: () => { projectSimilar?.toggle(); },
+      } satisfies PaletteCommand,
+    ];
+  }, [commands, projectSimilar]);
+  const recentCommandIds = useMemo(() => resolvePaletteActionIds(allCommands, storedRecentCommandIds), [allCommands, storedRecentCommandIds]);
+  const favoriteCommandIds = useMemo(() => resolvePaletteActionIds(allCommands, storedFavoriteCommandIds), [allCommands, storedFavoriteCommandIds]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const composingRef = useRef(false);
@@ -224,8 +248,8 @@ export function CommandPalette({
   // Ranking retains the whole corpus. The page cap is presentation-only: group
   // counts and filters must describe every match, including commands past page one.
   const search = useMemo(
-    () => searchPaletteCommands(commands, query, recentCommandIds, commandPaletteDisplayTitle),
-    [commands, query, recentCommandIds],
+    () => searchPaletteCommands(allCommands, query, recentCommandIds, commandPaletteDisplayTitle),
+    [allCommands, query, recentCommandIds],
   );
   // Words the device serves as typed are a request, not a slip: they go to Ask uncorrected.
   const requestServed = useMemo(
@@ -329,7 +353,7 @@ export function CommandPalette({
   const scopedDisabledCount = scopedMatches.filter((match) => !match.command.enabled).length;
   const footerMeta = commandPaletteFooterMeta(
     displayMatches,
-    commands.length,
+    allCommands.length,
     query,
     activeIndex,
     scopedMatches.length,
@@ -339,17 +363,17 @@ export function CommandPalette({
   const clearMeta = commandPaletteClearQueryMeta(query, experienceMode);
   const closeMeta = commandPaletteCloseMeta(experienceMode);
   const suggestedQueries = useMemo(
-    () => commandPaletteSuggestedQueryItems(commands, experienceMode),
-    [commands, experienceMode],
+    () => commandPaletteSuggestedQueryItems(allCommands, experienceMode),
+    [allCommands, experienceMode],
   );
-  const recentQuickActions = commandPaletteRecentCommandItems(commands, recentCommandIds);
+  const recentQuickActions = commandPaletteRecentCommandItems(allCommands, recentCommandIds);
   const favoriteQuickActions = useMemo(() => {
-    const byId = new Map(commands.map((command) => [command.id, command]));
+    const byId = new Map(allCommands.map((command) => [command.id, command]));
     return favoriteCommandIds
       .map((id) => byId.get(id))
       .filter((command): command is PaletteCommand => Boolean(command))
       .slice(0, 12);
-  }, [commands, favoriteCommandIds]);
+  }, [allCommands, favoriteCommandIds]);
   const hasQuery = query.trim().length > 0;
   const showContextualHome = experienceMode === 'essentials' && !hasQuery && groupFilter === null && !resumedSearch && contextualSuggestions.length > 0;
   const showStarterHome = showContextualHome && !hasDocument;

@@ -503,27 +503,12 @@ export function extractSimilarShotFeature(pixels: ShotPixels): SimilarShotFeatur
   // Comparing fine coherent gradients against coarse blurred gradients over the exact
   // same subject pixels cancels brightness/exposure scaling identically, while noise-floor
   // subtraction and 3x3 vector coherence prevent sensor noise from imitating sharpness.
-  const contrastPx = Math.max(22, lumaContrast * 255);
-  const contrastNormSq = contrastPx * contrastPx;
-
   let subjFine = 0;
   let subjCoarse = 0;
   let subjSharpWeight = 0;
   let globFine = 0;
   let globCoarse = 0;
   let globWeight = 0;
-
-  let subjMeanY = 0;
-  let subjSqY = 0;
-  for (let i = 0; i < SIMILAR_GRID_LEN; i++) {
-    const sw = subjectMask[i];
-    if (sw > 0.05) {
-      subjMeanY += sw * cellY[i];
-      subjSqY += sw * cellY[i] * cellY[i];
-    }
-  }
-  const subjStdPx = Math.sqrt(Math.max(0, subjSqY / subjWeightSum - (subjMeanY / subjWeightSum) ** 2)) * 255;
-  const subjContrastSq = Math.max(24, Math.max(contrastPx * 0.75, subjStdPx * 2.2)) ** 2;
 
   for (let gy = 1; gy < SIMILAR_GRID_SIDE - 1; gy++) {
     for (let gx = 1; gx < SIMILAR_GRID_SIDE - 1; gx++) {
@@ -544,17 +529,15 @@ export function extractSimilarShotFeature(pixels: ShotPixels): SimilarShotFeatur
     }
   }
 
-  const computeSharpnessScore = (fineSum: number, coarseSum: number, wSum: number, _normSq: number): number => {
+  const computeSharpnessScore = (fineSum: number, coarseSum: number, wSum: number): number => {
     if (wSum <= 0) return 0;
-    const meanFine = fineSum / wSum;
-    const meanCoarse = coarseSum / wSum;
     // Pure scale-invariant ratio of unsmoothed coherent edge slope to smoothed coarse edge slope:
     // brightness/exposure scaling cancels identically while even mild defocus blur lowers the ratio.
-    return Math.sqrt(meanFine / (meanCoarse + 0.02));
+    return Math.sqrt((fineSum / wSum) / (coarseSum / wSum + 0.02));
   };
 
-  const subjectSharpness = computeSharpnessScore(subjFine, subjCoarse, subjSharpWeight, subjContrastSq);
-  const globalSharpness = computeSharpnessScore(globFine, globCoarse, globWeight, contrastNormSq);
+  const subjectSharpness = computeSharpnessScore(subjFine, subjCoarse, subjSharpWeight);
+  const globalSharpness = computeSharpnessScore(globFine, globCoarse, globWeight);
 
   // 5. Border cut-off measurement.
   // Detects when a salient, in-focus subject (hair, fur, contour) or a smooth subject on a clean

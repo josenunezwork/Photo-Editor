@@ -203,7 +203,7 @@ import { loadFixes } from './projectMethodFixes';
 import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectPhotoFilterEmpty } from './ProjectPhotoFilterEmpty';
-import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls'; import { ProjectSimilarShotsSeat } from './ProjectSimilarShotsSeat';
+import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls'; import { ProjectSimilarShotsSeat } from './ProjectSimilarShotsSeat'; import { publishProjectSimilarShotsCommand } from '@/lib/shell/projectSimilarShotsCommand';
 import { ProjectAddMenu, type ProjectAddAction } from './ProjectAddMenu';
 import { PHOTOS_IMPORT_COPY, photosImportNotice } from '@/ui/hub/startSectionCopy';
 import { StartMoon } from '@/ui/hub/StartMoon';
@@ -1483,8 +1483,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const undoPorts = useRef({ undo: () => undefined as void, redo: () => undefined as void });
   undoPorts.current = { undo: () => void selection.undoMarks(), redo: () => void selection.redoMarks() };
   // Edit's Undo and Redo for this page; Cull covers the page and has its own.
-  useEffect(() => culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt, busy: undoCovered,
-    undo: () => undoPorts.current.undo(), redo: () => undoPorts.current.redo() }), [culling, project.id, project.createdAt, undoCovered]);
+  useEffect(() => { const stopUndo = culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt, busy: undoCovered, undo: () => undoPorts.current.undo(), redo: () => undoPorts.current.redo() }); const stopSimilar = culling ? undefined : publishProjectSimilarShotsCommand({ active: grid.scope.groupSimilarShots, canGroup: project.documents.length >= 2 && !productsOpen, toggle: () => grid.setGroupSimilarShots(!grid.scope.groupSimilarShots) }); return () => { stopUndo?.(); stopSimilar?.(); }; },
+    [culling, grid, productsOpen, project.createdAt, project.documents.length, project.id, undoCovered]);
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
   const methodJobActive = useAutomationJobsStore(state => Boolean(activeProjectMethodRun(state.jobs, project.id)));

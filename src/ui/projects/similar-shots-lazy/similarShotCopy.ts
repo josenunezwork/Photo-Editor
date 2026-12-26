@@ -5,7 +5,8 @@ export const SIMILAR_SHOT_COPY = {
   regionLabel: 'Similar shots',
   stacksSectionLabel: 'Similar shot stacks',
   singlesSectionLabel: 'Single shots',
-  singlesHeading: (count: number) => `Single shots (${count})`,
+  singlesTitle: 'Single shots',
+  singlesCount: (count: number) => countNoun(count, 'photo'),
   summary: (stacks: number, stackedPhotos: number, singles: number) => {
     const stackWord = countNoun(stacks, 'stack');
     const shotWord = countNoun(stackedPhotos, 'shot');
@@ -23,25 +24,23 @@ export const SIMILAR_SHOT_COPY = {
   keepBestDone: (stacks: number, kept: number, setAside: number, skippedManual: number) => {
     const base = `Kept the best of ${countNoun(stacks, 'stack')} (${kept} picked, ${setAside} set aside).`;
     return skippedManual > 0
-      ? `${base} ${countNoun(skippedManual, 'stack')} with your own picks stayed unchanged.`
+      ? `${base} ${countNoun(skippedManual, 'stack')} you already marked stayed unchanged.`
       : base;
   },
   keepOneDone: (title: string, setAside: number, sparedManual: number) => {
     const aside = setAside > 0 ? `, set ${setAside} aside` : '';
     const spared = sparedManual > 0
-      ? ` · ${countNoun(sparedManual, 'hand-chosen photo', 'hand-chosen photos')} unchanged`
+      ? ` · ${countNoun(sparedManual, 'marked photo')} unchanged`
       : '';
     return `Kept ${title}${aside}${spared}.`;
   },
   flagWriteFailed: 'Could not save photo flags. Try again.',
   undo: 'Undo',
-  stackCount: (count: number) => countNoun(count, 'shot'),
   stackCardLabel: (title: string, count: number, reason: string, settled: boolean) =>
     `${title}, stack of ${countNoun(count, 'shot')}, best guess: ${reason}${settled ? ', picked' : ''}`,
   selectStackLabel: (title: string, count: number) => `Select stack ${title} (${countNoun(count, 'shot')})`,
   settledBadge: 'Picked',
   ratedBadge: 'Rated',
-  bestGuessPrefix: 'Best guess',
   reviewDialogLabel: 'Compare similar shots',
   reviewPosition: (index: number, total: number, shots: number) =>
     `Stack ${index} of ${total} · ${countNoun(shots, 'shot')}`,
@@ -57,19 +56,18 @@ export const SIMILAR_SHOT_COPY = {
   keepThisOneTooltip: 'Pick the outlined shot and set the others aside (K). Photos already picked or rated stay unchanged.',
   closeReview: 'Close',
   shortcutsLabel: 'Keyboard shortcuts',
+  shortcutsTip: 'Keyboard shortcuts (?)',
   shortcutsRows: [
     ['← → ↑ ↓', 'Move between shots'],
-    ['K', 'Keep outlined shot, set others aside'],
-    ['Z', 'Toggle 100% zoom on all shots'],
+    ['K', 'Keep outlined shot'],
+    ['Z', 'Toggle zoom on all shots'],
     ['Drag', 'Pan all shots together'],
-    ['P, X, U', 'Pick, reject, or clear outlined shot'],
+    ['P, X, U', 'Pick, reject, or clear shot'],
     ['[ ]', 'Previous or next stack'],
-    ['⌘Z / ⇧⌘Z', 'Undo or redo last flag change'],
+    ['⌘Z / ⇧⌘Z', 'Undo or redo'],
     ['Esc', 'Close stack'],
   ] as const,
-  reviewDefaultHint: (title: string) =>
-    `${title} · Click a shot to outline, click again or press Z to zoom all · K to keep`,
-  reviewKeysHint: '← → Select · Z Zoom all · K Keep one · Esc Close',
+  reviewKeysHint: '← → Select · Z Zoom · K Keep · Esc Close',
   picked: 'Picked',
   rejected: 'Set aside',
   moreShotsLabel: 'All shots in this stack',

@@ -25,7 +25,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronLeft, ChevronRight, Star, Undo2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Undo2, X } from 'lucide-react';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { withCullDecodeSlot } from '@/lib/library/cull-preview-lazy/cullDecodeQueue';
 import { isAnyLinkedSource } from '@/lib/library/linkedSource';
@@ -39,6 +39,8 @@ import { isTextEntryTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { Keyboard } from '@/ui/icons/moreIcons';
 import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { IconButton } from '@/ui/primitives/IconButton';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { documentFlag, documentRating } from '@/ui/projects/browserModel';
@@ -207,7 +209,7 @@ interface PaneProps {
   readonly focusPoint: SharedFocusPoint;
   readonly previewCacheRef: RefObject<CullPreviewCache | null>;
   readonly onFocus: () => void;
-  readonly onZoomToPoint: (sceneNormX: number, sceneNormY: number, bounds?: FocusBounds) => void;
+  readonly onZoomToPoint: (sceneNormX: number, sceneNormY: number, targetZoom: 1 | 2, bounds?: FocusBounds) => void;
   readonly onPanByNorm: (deltaNormX: number, deltaNormY: number, bounds: FocusBounds) => void;
   readonly onStepZoom: (direction: 1 | -1) => void;
 }
@@ -297,7 +299,8 @@ function SyncedShotPane({
     if (paneW <= 0 || paneH <= 0) {
       return { left: 0, top: 0, width: paneW, height: paneH, scale: 1 };
     }
-    const fitScale = Math.min(paneW / natW, paneH / natH);
+    // Never blur tiny photos (e.g. 300px) by stretching them past 1:1 in Fit; 100% and 200% are true native zoom.
+    const fitScale = Math.min(1, paneW / natW, paneH / natH);
     if (zoomMode === 'fit') {
       const width = natW * fitScale;
       const height = natH * fitScale;
@@ -310,10 +313,7 @@ function SyncedShotPane({
       };
     }
 
-    // At 100% / 200%, guarantee real enlargement even for modest-resolution photos while keeping
-    // true 1:1 / 2:1 native-pixel inspection on full-size 12-24 MP camera originals.
-    const minVisibleScale = zoomMode === 1 ? fitScale * 2.2 : fitScale * 3.6;
-    const scale = Math.max(zoomMode, minVisibleScale);
+    const scale = zoomMode;
     const width = natW * scale;
     const height = natH * scale;
     const targetNormX = clamp(focusPoint.normX + shot.shiftX, 0, 1);
@@ -418,19 +418,19 @@ function SyncedShotPane({
     const localY = clientY - rect.top;
     const shotNormX = clamp((localX - geometry.left) / geometry.width, 0, 1);
     const shotNormY = clamp((localY - geometry.top) / geometry.height, 0, 1);
-    const fitScale = Math.min(paneW / natW, paneH / natH);
-    const zoom1Scale = Math.max(1, fitScale * 2.2);
-    const zoom1W = natW * zoom1Scale;
-    const zoom1H = natH * zoom1Scale;
-    const halfX = zoom1W > paneW ? paneW / (2 * zoom1W) : 0.5;
-    const halfY = zoom1H > paneH ? paneH / (2 * zoom1H) : 0.5;
+    // If the photo already fits at 100% (e.g. a 300px image), clicking enlarges to 200%.
+    const targetZoom: 1 | 2 = natW <= paneW && natH <= paneH ? 2 : 1;
+    const zoomW = natW * targetZoom;
+    const zoomH = natH * targetZoom;
+    const halfX = zoomW > paneW ? paneW / (2 * zoomW) : 0.5;
+    const halfY = zoomH > paneH ? paneH / (2 * zoomH) : 0.5;
     const bounds: FocusBounds = {
       minX: clamp(halfX - shot.shiftX, 0, 1),
       maxX: clamp(1 - halfX - shot.shiftX, clamp(halfX - shot.shiftX, 0, 1), 1),
       minY: clamp(halfY - shot.shiftY, 0, 1),
       maxY: clamp(1 - halfY - shot.shiftY, clamp(halfY - shot.shiftY, 0, 1), 1),
     };
-    onZoomToPoint(clamp(shotNormX - shot.shiftX, 0, 1), clamp(shotNormY - shot.shiftY, 0, 1), bounds);
+    onZoomToPoint(clamp(shotNormX - shot.shiftX, 0, 1), clamp(shotNormY - shot.shiftY, 0, 1), targetZoom, bounds);
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -504,7 +504,7 @@ function SyncedShotPane({
 
   return (
     <section
-      aria-label={`${rank + 1}. ${photo.title}${reasonText ? `, ${COPY.bestGuessPrefix}: ${reasonText}` : ''}`}
+      aria-label={`${rank + 1}. ${photo.title}${reasonText ? `, ${reasonText}` : ''}`}
       className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-canvas transition-colors duration-150 ease-pro ${
         focused ? 'border-[var(--door)] ring-1 ring-[var(--door)]' : 'border-hairline'
       }`}
@@ -551,9 +551,8 @@ function SyncedShotPane({
           </span>
         ) : null}
         {rating !== null ? (
-          <span className="numeric inline-flex shrink-0 items-center gap-0.5 text-secondary">
-            <Star aria-hidden="true" className="h-3 w-3 fill-current" />
-            {rating}
+          <span className="numeric shrink-0 text-secondary">
+            {rating}★
           </span>
         ) : null}
       </header>
@@ -728,12 +727,12 @@ export function SimilarStackReview({
     }
   }, [validShots]);
 
-  const handleZoomToPoint = useCallback((normX: number, normY: number, bounds?: FocusBounds) => {
+  const handleZoomToPoint = useCallback((normX: number, normY: number, targetZoom: 1 | 2, bounds?: FocusBounds) => {
     setFocusPoint({
       normX: clamp(normX, bounds?.minX ?? 0, bounds?.maxX ?? 1),
       normY: clamp(normY, bounds?.minY ?? 0, bounds?.maxY ?? 1),
     });
-    setZoomMode(1);
+    setZoomMode(targetZoom);
   }, []);
 
   const handlePanByNorm = useCallback((deltaNormX: number, deltaNormY: number, bounds: FocusBounds) => {
@@ -751,8 +750,10 @@ export function SimilarStackReview({
   }, []);
 
   const toggleZoom = useCallback(() => {
-    setZoomMode(prev => (prev === 'fit' ? 1 : 'fit'));
-  }, []);
+    const photo = focusedEntry?.photo;
+    const target: 1 | 2 = photo && photo.width <= 500 && photo.height <= 500 ? 2 : 1;
+    setZoomMode(prev => (prev === 'fit' ? target : 'fit'));
+  }, [focusedEntry]);
 
   const columns = visibleEntries.length <= 2 ? 2 : visibleEntries.length === 4 ? 2 : 3;
   const rows = visibleEntries.length <= 3 ? 1 : 2;
@@ -861,14 +862,14 @@ export function SimilarStackReview({
       role="dialog"
       tabIndex={-1}
     >
-      {/* Calm top control bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-elevated px-4">
+      {/* Calm top control bar (sister to CullMode's bg-panel header) */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-panel px-4">
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex items-center gap-1">
             <Tooltip content={`${COPY.prevStack} ([)`} side="bottom">
               <button
                 aria-label={COPY.prevStack}
-                className="btn btn-ghost focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary disabled:opacity-dim"
+                className="btn btn-ghost focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-secondary hover:bg-control-fill-hover hover:text-primary disabled:opacity-dim"
                 data-similar-prev-stack="true"
                 disabled={safeStackIndex <= 0}
                 onClick={() => onChangeStackIndex(safeStackIndex - 1)}
@@ -880,7 +881,7 @@ export function SimilarStackReview({
             <Tooltip content={`${COPY.nextStack} (])`} side="bottom">
               <button
                 aria-label={COPY.nextStack}
-                className="btn btn-ghost focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary disabled:opacity-dim"
+                className="btn btn-ghost focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-secondary hover:bg-control-fill-hover hover:text-primary disabled:opacity-dim"
                 data-similar-next-stack="true"
                 disabled={safeStackIndex >= stacks.length - 1}
                 onClick={() => onChangeStackIndex(safeStackIndex + 1)}
@@ -932,7 +933,7 @@ export function SimilarStackReview({
           {canUndo ? (
             <ProjectUndoButton
               busy={busy}
-              className="btn focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+              className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
               data-similar-review-undo="true"
               onFocusLost={() => rootRef.current?.focus({ preventScroll: true })}
               onUndo={() => { void onUndo(); }}
@@ -944,7 +945,7 @@ export function SimilarStackReview({
           <Tooltip content={COPY.keepThisOneTooltip} side="bottom">
             <button
               aria-disabled={busy || !focusedEntry || undefined}
-              className="btn focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
+              className="btn focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
               data-similar-keep-one="true"
               onClick={() => {
                 if (!busy && focusedEntry) void onKeepOne(stack, focusedEntry.shot.id);
@@ -962,42 +963,57 @@ export function SimilarStackReview({
             </button>
           </Tooltip>
           <Popover.Root onOpenChange={setShortcutsOpen} open={shortcutsOpen}>
-            <Popover.Trigger asChild>
-              <button
-                aria-label={COPY.shortcutsLabel}
-                className="btn btn-ghost focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
-                type="button"
-              >
-                <Keyboard aria-hidden="true" className="h-4 w-4" />
-              </button>
-            </Popover.Trigger>
-            <Popover.Portal>
+            <Tooltip content={COPY.shortcutsTip} open={shortcutsOpen ? false : undefined} side="bottom">
+              <Popover.Trigger asChild>
+                <IconButton
+                  aria-keyshortcuts="?"
+                  className="hover:bg-control-fill-hover aria-expanded:bg-control-fill-hover aria-expanded:text-primary"
+                  data-state={shortcutsOpen ? 'open' : 'closed'}
+                  label={COPY.shortcutsLabel}
+                  size="sm"
+                >
+                  <Keyboard aria-hidden="true" className="h-4 w-4" />
+                </IconButton>
+              </Popover.Trigger>
+            </Tooltip>
+            <Popover.Portal container={rootRef.current ?? undefined}>
               <Popover.Content
                 align="end"
-                className="z-safety w-72 rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating"
-                sideOffset={6}
+                aria-label={COPY.shortcutsLabel}
+                className="z-dialog w-[min(300px,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-3.5 text-primary shadow-floating focus:outline-none"
+                collisionPadding={8}
+                onPointerDown={event => event.stopPropagation()}
+                sideOffset={8}
               >
-                <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.shortcutsLabel}</span>
+                </div>
+                <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
                   {COPY.shortcutsRows.map(([key, desc]) => (
                     <div className="contents" key={key}>
-                      <span className="font-mono text-[11px] font-medium text-primary">{key}</span>
-                      <span className="text-secondary">{desc}</span>
+                      <dt>
+                        <kbd className="inline-flex min-w-6 justify-center rounded bg-control-fill px-1.5 py-0.5 font-sans text-[11px] font-medium tabular-nums text-primary shadow-[inset_0_0_0_1px_var(--hairline)]">
+                          {key}
+                        </kbd>
+                      </dt>
+                      <dd className="text-[12px] text-secondary">{desc}</dd>
                     </div>
                   ))}
-                </div>
+                </dl>
               </Popover.Content>
             </Popover.Portal>
           </Popover.Root>
-          <Tooltip content={`${COPY.closeReview} (Esc)`} side="bottom">
-            <button
-              aria-label={COPY.closeReview}
-              className="btn btn-ghost focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
+          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" />
+          <Tooltip content={COPY.closeReview} shortcut="Esc" side="bottom">
+            <IconButton
+              className="hover:bg-control-fill-hover"
               data-similar-review-close="true"
+              label={COPY.closeReview}
               onClick={onClose}
-              type="button"
+              size="sm"
             >
               <X aria-hidden="true" className="h-4 w-4" />
-            </button>
+            </IconButton>
           </Tooltip>
         </div>
       </header>
@@ -1030,12 +1046,13 @@ export function SimilarStackReview({
       </div>
 
       {/* Filmstrip when stack has more than 6 shots, plus quiet status bar */}
-      <footer className="flex shrink-0 flex-col border-t border-hairline bg-elevated px-4 py-2">
+      <footer className="flex shrink-0 flex-col border-t border-hairline bg-panel px-4 py-2">
         {validShots.length > MAX_SIMULTANEOUS_PANES ? (
           <div aria-label={COPY.moreShotsLabel} className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1" role="group">
             {validShots.map(({ shot, rank, photo }) => {
               const isFocused = focusedEntry?.shot.id === shot.id;
               const flag = documentFlag(photo);
+              const shotRating = documentRating(photo);
               return (
                 <button
                   className={`focus-ring numeric flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-[11px] font-medium transition-colors duration-150 ${
@@ -1056,6 +1073,7 @@ export function SimilarStackReview({
                       style={{ backgroundColor: 'var(--door)' }}
                     />
                   ) : null}
+                  {shotRating !== null ? <span>{shotRating}★</span> : null}
                   {flag === 'pick' ? <Check aria-hidden="true" className="h-3 w-3" /> : null}
                 </button>
               );
@@ -1064,7 +1082,7 @@ export function SimilarStackReview({
         ) : null}
         <div className="flex items-center justify-between gap-4 text-[11px] text-secondary">
           <span aria-live="polite" className="truncate" data-similar-review-status="true" role="status">
-            {statusMessage ?? (focusedEntry ? COPY.reviewDefaultHint(focusedEntry.photo.title) : '')}
+            {statusMessage ?? (focusedEntry ? focusedEntry.photo.title : '')}
           </span>
           <span className="shrink-0 text-muted">{COPY.reviewKeysHint}</span>
         </div>

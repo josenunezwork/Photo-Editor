@@ -281,4 +281,16 @@ describe('similarShotGrouping', () => {
       { id: 'b1', flag: 'reject' },
     ]);
   });
+
+  it('keeps a real modest sharpness lead over sub-degree tilt jitter on narrow frames', () => {
+    const base = extractSimilarShotFeature(makeScene({ bg: [180, 180, 180], fg: [60, 70, 90], accent: [230, 190, 90], shape: 'circle-bars' }));
+    const sharper = { ...base, subjectSharpness: 0.922, globalSharpness: 0.920, tiltDegrees: -1.66, tiltConfidence: 0.55 };
+    const softer = { ...base, subjectSharpness: 0.912, globalSharpness: 0.889, tiltDegrees: -1.37, tiltConfidence: 0.48 };
+    const ranked = rankStackShots([
+      { id: 'soft', width: 450, height: 1800, feature: softer },
+      { id: 'sharp', width: 450, height: 1800, feature: sharper },
+    ], new Map());
+    expect(ranked.shots[0]!.id).toBe('sharp');
+    expect(ranked.bestReason).toBe('sharpest');
+  });
 });

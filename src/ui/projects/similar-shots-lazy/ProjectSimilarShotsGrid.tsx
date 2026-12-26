@@ -19,7 +19,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { Check, Layers, Star } from 'lucide-react';
+import { Check, Layers } from 'lucide-react';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useProjectSteps } from '@/state/projectUndoStack';
@@ -252,6 +252,8 @@ export function ProjectSimilarShotsGrid({
   const [savingFlags, setSavingFlags] = useState(false);
   const [statusNotice, setStatusNotice] = useState<{ readonly error: boolean; readonly message: string } | null>(null);
   const [lastChange, setLastChange] = useState<ProjectChange | null>(null);
+  const [reviewUndoDepth, setReviewUndoDepth] = useState(0);
+  const [reviewRedoDepth, setReviewRedoDepth] = useState(0);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   /** Unrated picks made by K / "Keep the best of each" in this visit so changing your mind with K sets the prior pick aside. */
   const sessionKeptIdsRef = useRef<Set<string>>(new Set());
@@ -259,8 +261,8 @@ export function ProjectSimilarShotsGrid({
   const steps = useProjectSteps(projectId, projectCreatedAt);
   const newestChange = steps.undo;
   const undoable = lastChange !== null && newestChange === lastChange ? lastChange : null;
-  const canUndoInReview = steps.undo !== null && !steps.stuck;
-  const canRedoInReview = steps.redo !== null;
+  const canUndoInReview = reviewUndoDepth > 0 && steps.undo !== null && !steps.stuck;
+  const canRedoInReview = reviewRedoDepth > 0 && steps.redo !== null;
 
   const documentsById = useMemo(
     () => new Map(projectPhotos.map(photo => [photo.id, photo])),
@@ -301,6 +303,8 @@ export function ProjectSimilarShotsGrid({
     setOpenStackIndex(null);
     setStatusNotice(null);
     setLastChange(null);
+    setReviewUndoDepth(0);
+    setReviewRedoDepth(0);
     sessionKeptIdsRef.current.clear();
   }, [projectId]);
 
@@ -408,6 +412,8 @@ export function ProjectSimilarShotsGrid({
           else sessionKeptIdsRef.current.delete(entry.id);
         }
         setLastChange(result.change);
+        setReviewUndoDepth(d => d + 1);
+        setReviewRedoDepth(0);
         setStatusNotice({
           error: false,
           message: COPY.keepOneDone(keeper.title, result.rejected, plan.sparedManualCount),
@@ -431,6 +437,10 @@ export function ProjectSimilarShotsGrid({
       if (undone !== false) {
         sessionKeptIdsRef.current.clear();
         setStatusNotice(null);
+        if (target === undefined) {
+          setReviewUndoDepth(d => Math.max(0, d - 1));
+          setReviewRedoDepth(d => d + 1);
+        }
       }
     } finally {
       setSavingFlags(false);
@@ -444,6 +454,8 @@ export function ProjectSimilarShotsGrid({
       const redone = await onRedo();
       if (redone !== false) {
         setStatusNotice(null);
+        setReviewUndoDepth(d => d + 1);
+        setReviewRedoDepth(d => Math.max(0, d - 1));
       }
     } finally {
       setSavingFlags(false);
@@ -452,6 +464,10 @@ export function ProjectSimilarShotsGrid({
 
   const handleSingleFlagInReview = useCallback(async (photo: LibraryDocumentRef, flag: 'pick' | 'reject' | null) => {
     if (flag === 'pick') sessionKeptIdsRef.current.delete(photo.id);
+    if (documentFlag(photo) !== flag) {
+      setReviewUndoDepth(d => d + 1);
+      setReviewRedoDepth(0);
+    }
     onSingleFlagPhoto(photo, flag);
   }, [onSingleFlagPhoto]);
 
@@ -467,6 +483,8 @@ export function ProjectSimilarShotsGrid({
 
   const closeReview = useCallback(() => {
     setOpenStackIndex(null);
+    setReviewUndoDepth(0);
+    setReviewRedoDepth(0);
     window.requestAnimationFrame(() => {
       openerRef.current?.focus();
     });
@@ -478,12 +496,12 @@ export function ProjectSimilarShotsGrid({
   return (
     <section
       aria-label={COPY.regionLabel}
-      className="mt-2 space-y-4 pb-14"
+      className="mt-2 space-y-3 pb-14"
       data-project-similar-shots-grid="true"
     >
-      {/* Calm top summary and bulk decision bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-hairline bg-panel px-3.5 py-2.5">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+      {/* Calm inline summary and bulk decision strip (sister to By Product's summary row) */}
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           {phase === 'loading' ? (
             <div className="flex min-w-0 flex-1 items-center gap-3" data-similar-shots-progress="true">
               <ProgressStatus
@@ -520,20 +538,30 @@ export function ProjectSimilarShotsGrid({
               </button>
             </div>
           ) : (
-            <p className="numeric text-[12px] font-medium text-primary" data-similar-shots-summary="true">
+            <p className="numeric text-[12px] text-secondary" data-similar-shots-summary="true">
               {grouping.stacks.length > 0
                 ? COPY.summary(grouping.stacks.length, stackedPhotoCount, grouping.singles.length)
                 : COPY.noneFound(photos.length)}
             </p>
           )}
+          {statusNotice ? (
+            <span
+              className={`text-[12px] ${statusNotice.error ? 'text-danger' : 'text-primary'}`}
+              data-similar-shots-notice="true"
+              role={statusNotice.error ? 'alert' : 'status'}
+            >
+              {statusNotice.message}
+            </span>
+          ) : null}
         </div>
 
         {grouping.stacks.length > 0 ? (
           <div className="flex shrink-0 items-center gap-2">
-            {undoable && !statusNotice ? (
+            {undoable && (!statusNotice || !statusNotice.error) ? (
               <ProjectUndoButton
                 busy={busy}
-                className="btn focus-ring inline-flex h-7 items-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                data-similar-shots-undo="true"
                 onFocusLost={onUndoFocusLost}
                 onUndo={() => { void handleUndo(undoable); }}
               >
@@ -543,7 +571,7 @@ export function ProjectSimilarShotsGrid({
             <Tooltip content={keepBestPlan.decisions.length === 0 ? COPY.keepBestNothingToChange : COPY.keepBestOfEachTooltip} side="bottom">
               <button
                 aria-disabled={keepBestDisabled || undefined}
-                className="btn focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover aria-disabled:cursor-default aria-disabled:opacity-dim"
+                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover aria-disabled:cursor-default aria-disabled:opacity-dim"
                 data-similar-keep-best-all="true"
                 onClick={() => { if (!keepBestDisabled) void handleKeepBestOfEach(); }}
                 type="button"
@@ -556,34 +584,13 @@ export function ProjectSimilarShotsGrid({
         ) : null}
       </div>
 
-      {statusNotice ? (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-elevated px-3 py-2 text-[12px]"
-          data-similar-shots-notice="true"
-          role={statusNotice.error ? 'alert' : 'status'}
-        >
-          <span className="text-primary">{statusNotice.message}</span>
-          {undoable && !statusNotice.error ? (
-            <ProjectUndoButton
-              busy={busy}
-              className="btn focus-ring rounded bg-button-fill px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
-              data-similar-shots-undo="true"
-              onFocusLost={onUndoFocusLost}
-              onUndo={() => { void handleUndo(undoable); }}
-            >
-              {COPY.undo}
-            </ProjectUndoButton>
-          ) : null}
-        </div>
-      ) : null}
-
       {/* Stacks grid */}
       {grouping.stacks.length > 0 ? (
         <WindowedTileGrid
           ariaLabel={COPY.stacksSectionLabel}
           dataAttr={{ 'data-similar-stacks-list': 'true' }}
           footerHeight={64}
-          gap={12}
+          gap={8}
           items={grouping.stacks}
           revealIndex={revealTargets.stackIdx}
           square={square}
@@ -653,6 +660,8 @@ export function ProjectSimilarShotsGrid({
                     onClick={event => {
                       openerRef.current = event.currentTarget;
                       setStatusNotice(null);
+                      setReviewUndoDepth(0);
+                      setReviewRedoDepth(0);
                       setOpenStackIndex(index);
                     }}
                     type="button"
@@ -681,9 +690,8 @@ export function ProjectSimilarShotsGrid({
                       </span>
                       {flagLabel ? <ProjectFlagBadge flag={flag} label={flagLabel} /> : null}
                       {rating !== null ? (
-                        <span className="numeric pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-0.5 rounded-full bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-secondary shadow-sm">
-                          <Star aria-hidden="true" className="h-3 w-3 fill-current" />
-                          {rating}
+                        <span className="numeric pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-secondary shadow-sm">
+                          <span aria-hidden="true">{rating}★</span>
                           <span className="sr-only">{ratingLabel(cover)}</span>
                         </span>
                       ) : null}
@@ -700,11 +708,7 @@ export function ProjectSimilarShotsGrid({
                           style={{ backgroundColor: settled || manualRatedCover ? 'var(--text-secondary)' : 'var(--door)' }}
                         />
                         <span className="truncate" data-similar-stack-reason={stack.bestReason}>
-                          {settled
-                            ? `${COPY.settledBadge} · ${COPY.stackCount(stack.shots.length)}`
-                            : manualRatedCover
-                              ? `${COPY.ratedBadge} · ${COPY.stackCount(stack.shots.length)}`
-                              : reasonText}
+                          {settled ? COPY.settledBadge : manualRatedCover ? COPY.ratedBadge : reasonText}
                         </span>
                       </div>
                     </div>
@@ -720,9 +724,10 @@ export function ProjectSimilarShotsGrid({
       {grouping.singles.length > 0 ? (
         <div className="space-y-2 pt-1" data-similar-singles-section="true">
           {grouping.stacks.length > 0 ? (
-            <h3 className="numeric text-[11px] font-semibold uppercase tracking-wide text-secondary">
-              {COPY.singlesHeading(grouping.singles.length)}
-            </h3>
+            <div className="flex items-baseline gap-2">
+              <h3 className="text-[13px] font-semibold text-primary">{COPY.singlesTitle}</h3>
+              <span className="numeric text-[11px] text-secondary">{COPY.singlesCount(grouping.singles.length)}</span>
+            </div>
           ) : null}
           <WindowedTileGrid
             ariaLabel={COPY.singlesSectionLabel}

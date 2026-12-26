@@ -669,10 +669,13 @@ export function rankStackShots(
 
   const scored: ScoredMember[] = members.map((member, index) => {
     const sRatio = sharpVals[index]! / maxSharp;
-    const sharpNorm = sharpSpread > maxSharp * 0.04 ? sRatio : 1.0;
+    // Keep sharpness smooth rather than zeroing small margins: on narrow/tall thumbnails
+    // a 1-3% sharpness lead is still real focus and must not lose to sub-degree tilt jitter.
+    const sharpNorm = sRatio;
     const lightNorm = rawLightQuality[index]!;
     const frameNorm = 1 - cutVals[index]!;
-    const levelNorm = 1 - clamp(tiltVals[index]! / 12, 0, 1);
+    // Deadband tilt under 1.5 deg so slight angle measurement jitter never overrides sharpness.
+    const levelNorm = 1 - clamp(Math.max(0, tiltVals[index]! - 1.5) / 12, 0, 1);
 
     // Nonlinear defect penalties so severely blurry, chopped, badly lit, or tilted frames never sneak into #1.
     // Only apply border-cut defect when at least one shot in the stack actually frames cleanly (minCut <= 0.24).
@@ -729,7 +732,7 @@ export function rankStackShots(
     {
       code: 'sharpest',
       strength: sharpWin * 1.9,
-      eligible: sharpVals[winner.index]! >= sharpVals[runner.index]! * 0.99 && sharpSpread > maxSharp * 0.04,
+      eligible: sharpVals[winner.index]! >= sharpVals[runner.index]! * 0.995 && sharpSpread > maxSharp * 0.005,
     },
     {
       code: 'nobody-cut-off',
@@ -752,8 +755,10 @@ export function rankStackShots(
   let bestReason: BestShotReasonCode = 'sharpest';
   if (eligible.length > 0) {
     bestReason = eligible[0]!.code;
-  } else if (rawLightQuality[winner.index]! > rawLightQuality[runner.index]! + 0.03 && sharpVals[winner.index]! < sharpVals[runner.index]!) {
-    bestReason = 'best-light';
+  } else if (sharpVals[winner.index]! < sharpVals[runner.index]!) {
+    if (cutVals[winner.index]! <= 0.24 && frameLeadRunner > 0.08) bestReason = 'nobody-cut-off';
+    else if (lightLeadRunner > 0.02) bestReason = 'best-light';
+    else if (tiltLeadRunner > 0.15) bestReason = 'most-level';
   }
 
   const winnerId = winner.member.id;
