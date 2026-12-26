@@ -47,7 +47,7 @@ export function ProjectOpenSessionActions({ refId, title, sessions, blocked, wor
           <Popover.Portal>
             <Popover.Content
               aria-label={COPY.choose}
-              className="z-dialog w-[min(360px,calc(100vw-24px))] rounded-floating border border-hairline bg-elevated p-2 text-[12px] text-primary shadow-floating"
+              className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-floating border border-hairline bg-elevated p-2 text-[12px] text-primary shadow-floating"
               collisionPadding={12}
               data-project-open-session-chooser={refId}
               onCloseAutoFocus={event => { event.preventDefault(); workflow.restoreChooserFocus(chooser.visit); }}
@@ -56,9 +56,9 @@ export function ProjectOpenSessionActions({ refId, title, sessions, blocked, wor
               }}
               sideOffset={4}
             >
-              <p className="mb-2 font-medium">{COPY.choose}</p>
-              <p className="mb-2 text-[11px] text-secondary">{COPY.origin}</p>
-              <div className="max-h-64 space-y-1 overflow-y-auto">
+              <p className="mb-2 shrink-0 font-medium">{COPY.choose}</p>
+              <p className="mb-2 shrink-0 text-[11px] text-secondary">{COPY.origin}</p>
+              <div className="min-h-0 flex-1 max-h-64 space-y-1 overflow-y-auto overscroll-contain">
                 {chooser.targets.map(target => (
                   <button
                     aria-current={target.current ? 'page' : undefined}

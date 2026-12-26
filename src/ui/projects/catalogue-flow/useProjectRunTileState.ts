@@ -70,6 +70,20 @@ export function useProjectRunTileState(projectId: string, photoId: string): Proj
   return useSyncExternalStore(subscribeRunTiles, read, read);
 }
 
+/**
+ * The live run's completed count from the same in-flight commit point tiles read (`projectRunTileState`), so the
+ * status strip's "Preparing X of Y photos" and the tiles' Working/settled states never drift apart.
+ */
+export function useProjectRunDone(jobId: string | null, storedCompleted: number | undefined): number | undefined {
+  const read = useCallback(() => {
+    if (!jobId) return storedCompleted;
+    const inFlight = projectMethodInFlight(jobId);
+    if (!inFlight) return storedCompleted;
+    return Math.max(storedCompleted ?? 0, inFlight.nextOrdinal);
+  }, [jobId, storedCompleted]);
+  return useSyncExternalStore(subscribeProjectMethodInFlight, read, read);
+}
+
 /** The newest Look run on this project, live or finished: the run whose results the grid shows. */
 export function projectResultRun(jobs: readonly AutomationJobRecord[], projectId: string): AutomationJobRecord | null {
   let newest = null as AutomationJobRecord | null;

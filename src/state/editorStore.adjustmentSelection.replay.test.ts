@@ -365,6 +365,7 @@ describe('a recording keeps where each look applied', () => {
       id: (l) => l,
       name: (l) => ({ ...l, name: 'Renamed' }),
       aiMade: (l) => ({ ...l, aiMade: 'part' }),
+      addedLight: (l) => ({ ...l, addedLight: { version: 1, lamps: [{ id: 'l1', x: 0.5, y: 0.5, strength: 40, size: 55, warmth: 10, softness: 70 }] } }),
       locked: (l) => ({ ...l, locked: true }),
       transparencyLocked: (l) => ({ ...l, transparencyLocked: !l.transparencyLocked }),
       collapsed: (l) => ({ ...l, collapsed: true }),

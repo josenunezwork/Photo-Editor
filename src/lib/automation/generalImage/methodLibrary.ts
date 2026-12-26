@@ -5,7 +5,8 @@ import { AutomationCoreValidationError, canonicalStableJson } from '@/lib/automa
 import { GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET } from './methodJsonBudgets';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord, type ExactDataRecord } from '@/lib/automation/core/exactData';
-import { readProjectIncarnationV1, runImageMethodTransaction } from '@/lib/library/libraryDb';
+import { runImageMethodTransaction } from '@/lib/library/imageMethodRows';
+import { readProjectIncarnationV1 } from '@/lib/library/libraryDb';
 import { publishLibraryChange } from '@/lib/library/libraryNotifications';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryProject } from '@/lib/library/types';

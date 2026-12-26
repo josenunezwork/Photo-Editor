@@ -25,7 +25,7 @@ import {
   loadProjectDocumentSnapshot,
   saveProjectDocumentSnapshotDetailed,
 } from '@/lib/library/projectDocuments';
-import { snapshotToSyncArchive, syncArchiveToSnapshot } from '@/lib/library/syncArchive';
+import { MAX_SYNC_OBJECT_BYTES, snapshotToSyncArchive, syncArchiveToSnapshot } from '@/lib/library/syncArchive';
 import {
   registerProjectSyncBackend,
   registerProjectSyncBootstrap,
@@ -169,7 +169,8 @@ export default function ProjectSyncController({
           },
           codec: { snapshotToSyncArchive, syncArchiveToSnapshot },
           snapshots: {
-            loadProjectDocumentSnapshot,
+            // 16-bit copies over the size of one backup would only be left out again.
+            loadProjectDocumentSnapshot: (tileDocumentId) => loadProjectDocumentSnapshot(tileDocumentId, MAX_SYNC_OBJECT_BYTES),
             saveProjectDocumentSnapshotDetailed,
             deleteProjectDocumentSnapshot,
           },

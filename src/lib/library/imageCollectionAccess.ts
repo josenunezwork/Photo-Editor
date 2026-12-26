@@ -2,7 +2,7 @@ import { isRecord } from '@/lib/guards';
 import { idbRequestResult, type IndexedDbEnvelope } from '@/lib/platform/indexedDb';
 import { IMAGE_COLLECTION_EDITION_PIXEL_TAG, IMAGE_COLLECTION_STORES, IMAGE_COLLECTION_STORE_NAMES, imageCollectionIdFromKey, imageCollectionProjectIdFromKey, type ImageCollectionRows } from './imageCollectionSchema';
 import { collectionRows, collectionStores, type ImageCollectionTransaction } from './imageCollectionTransactions';
-import { imageCollectionLibrary } from './libraryDb';
+import { onDemandLibrary } from './libraryDb';
 import { SHARED_IMAGE_QUOTA_ID, SHARED_IMAGE_QUOTA_STORE, sharedImageQuotaUsage } from './sharedImageQuota';
 
 /**
@@ -60,7 +60,7 @@ export function purgeRetiredImageSets(db: IndexedDbEnvelope): Promise<void> {
 }
 /** Collection access uses the versioned Library opener; compatibility reads never restore grants. */
 export async function runImageCollectionTransaction<T>(projectId: string, mode: IDBTransactionMode, work: (view: ImageCollectionTransaction) => T): Promise<T> {
-  const { db, incarnationKey, isProject, requireIdb } = imageCollectionLibrary;
+  const { db, incarnationKey, readableProject, requireIdb } = onDemandLibrary;
   requireIdb('access image collections');
   await purgeRetiredImageSets(db);
   return db.transact(['projects', 'imageMethods', SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES], mode, async tx => {
@@ -70,15 +70,15 @@ export async function runImageCollectionTransaction<T>(projectId: string, mode: 
       idbRequestResult(projects.get(incarnationKey(projectId)), 'Failed to read collection project identity.'), collectionRows(stores),
       idbRequestResult(tx.objectStore('imageMethods').getAll(), 'Failed to read collection saved methods.'),
     ]);
-    const incarnation = isProject(project) && isRecord(identity) && typeof identity.incarnation === 'string' ? identity.incarnation : null;
+    const incarnation = readableProject(project) && isRecord(identity) && typeof identity.incarnation === 'string' ? identity.incarnation : null;
     return work({ incarnation, rows, stores, quotaStore, methods: methods as unknown[] });
   });
 }
 
 /** Compatibility inspection reads metadata only; it neither decodes spool pixels nor recreates authority. */
 export async function readImageCollectionCompatibility(projectId: string): Promise<Readonly<{ headers: readonly unknown[]; items: readonly unknown[] }>> {
-  imageCollectionLibrary.requireIdb('read image collection history');
-  return imageCollectionLibrary.db.transact([IMAGE_COLLECTION_STORES.headers, IMAGE_COLLECTION_STORES.items], 'readonly', async tx => {
+  onDemandLibrary.requireIdb('read image collection history');
+  return onDemandLibrary.db.transact([IMAGE_COLLECTION_STORES.headers, IMAGE_COLLECTION_STORES.items], 'readonly', async tx => {
     const [headers, items] = await Promise.all([
       idbRequestResult(tx.objectStore(IMAGE_COLLECTION_STORES.headers).getAll(), 'Failed to read collection history.'),
       idbRequestResult(tx.objectStore(IMAGE_COLLECTION_STORES.items).getAll(), 'Failed to read collection outcomes.'),

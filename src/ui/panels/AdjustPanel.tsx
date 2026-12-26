@@ -67,7 +67,7 @@ import {
   effectStackToggleMeta,
   filterEffectPresets,
 } from '@/lib/effect/effectMeta';
-import { effectName, madeByMatchColor, matchedReference } from '@/lib/effect/effectName';
+import { effectName, madeByMatchColor, madeByPlacedLight, matchedReference } from '@/lib/effect/effectName';
 import { blendIfSummary } from '@/lib/shell/blendIfMeta';
 import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
@@ -162,9 +162,10 @@ import { LEVELS_INLINE_COPY } from './adjust/levelsAndCurvesCopy';
 import { AdjustmentDisclosure } from './adjust/AdjustmentDisclosure';
 import { InspectorMoreFold } from './adjust/InspectorMoreFold';
 import { LevelsReviewLauncher } from './adjust/LevelsReviewLauncher';
+import { MatchAgain } from './adjust/MatchAgain';
 import { ChannelMixerReviewLauncher } from './adjust/ChannelMixerReviewLauncher';
 import { EffectSettingsReuseLauncher } from './adjust/EffectSettingsReuseLauncher';
-import { supportsSettingsReuse } from './adjust/effectSettingsReuseOwner';
+import { supportsSettingsReuse } from './adjust/supportsSettingsReuse';
 import { EffectColorReviewLauncher, type OpenEffectColorReview } from './adjust/EffectColorReviewLauncher';
 import { effectRowDropPosition, useEffectStackDragWorkflow } from './adjust/useEffectStackDragWorkflow';
 import { useLookOnLayer, wearLook } from './adjust/useLookOnLayer';
@@ -178,6 +179,7 @@ import { useSmallPhotoPictures } from './adjust/useSmallPhotoPictures';
 import { AdjustmentsMenu } from './adjust/AdjustmentsMenu';
 import { hasAdjustmentsToCopy } from '@/ui/layout/adjustmentClipboardActions';
 import { LookMoreMenu, type LookMenuAction } from './adjust/LookMoreMenu';
+import { LooksMenuLauncher } from './adjust/LooksMenuLauncher';
 import { LookRenameField } from './adjust/LookRenameField';
 import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './adjust/lookListCopy';
 import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
@@ -889,7 +891,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     };
   }, [stopLookPresetPreview]);
 
-  useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed[0] ?? null);
+  // A thing from another photo opens on its light, which holds Match Again.
+  useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed.find(madeByPlacedLight) ?? listed[0] ?? null);
 
   useAddPickerFocus(addPopoverOpen, visibleOps, activeOpType, setActiveOpType, adjustmentSearchInputRef, activeOpButtonRef);
 
@@ -1278,6 +1281,12 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     const saved = saveLook.show(showSavedLook);
     if (saved) setLookPresetAnnouncement(savedLookText(saved));
   };
+  const applyCreatedLook = (preset: OpPreset) => {
+    showLookStrength(100);
+    if (canAddToLayer) changeLook(preset, savedLookText(preset.label), 'Apply ' + preset.label);
+    else setLookPresetAnnouncement(savedLookText(preset.label));
+    showSavedLook(preset.id);
+  };
 
   // See the empty branch: the layout frame leads only when the document has one.
   const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
@@ -1523,13 +1532,14 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             /> : null}
             {selectedNode.type === 'gradient-map' ? <GradientRampReviewLauncher
               active={active}
-              browser={effectBrowser}
+              admit={effectBrowser.admit}
               documentId={document?.id ?? null}
               key={JSON.stringify(['ramp', document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
               nodeId={selectedNode.id}
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
               sectionRef={effectSectionRef}
+              stack={effectBrowser.reviewStack}
             /> : null}
             {selectedNode.type === 'levels' ? <LevelsReviewLauncher active={active} sectionRef={effectSectionRef} /> : null}
             {selectedNode.type === 'channel-mixer' ? <ChannelMixerReviewLauncher
@@ -1585,7 +1595,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                   {unavailableAdjustmentHelp(selectedNode)}
                 </div>
               ) : <EffectColorReviewLauncher
-                active={active} admit={effectBrowser.admit} dispatch={effectBrowser.applyReviewedColor}
+                active={active} admit={effectBrowser.admit} stack={effectBrowser.reviewStack}
                 documentId={document?.id ?? null} layerId={activeLayer.id} nodeId={selectedNode.id}
                 key={JSON.stringify(['effect', document?.id, activeLayer.id, selectedNode.id])}
                 previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
@@ -1700,7 +1710,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
               value={lookPresetSearch}
             />
             <TooltipIconButton
-              className="-mr-1.5 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               disabled={saveLookMeta.disabled}
               label={saveLookMeta.ariaLabel}
               onClick={saveLook.open}
@@ -1710,6 +1720,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             >
               <SaveLook aria-hidden="true" className="h-4 w-4" />
             </TooltipIconButton>
+            <LooksMenuLauncher active={active} canAddToLayer={canAddToLayer} canSaveCurrent={!saveLookMeta.disabled}
+              documentId={document?.id ?? null} layerId={activeLayer.id} onOpenSaveLook={saveLook.open}
+              onSavedLook={applyCreatedLook} previewLookPreset={previewLookPreset} stopLookPresetPreview={stopLookPresetPreview} />
           </div>
           <LookStrengthRow
             disabled={!canAddToLayer}
@@ -3948,6 +3961,8 @@ function NodeEditor({
   const rangeLayout = rangeAdjustmentLayout(node, definition);
   // Measured from the face when Smooth Skin is added, so few people need it.
   const foldedParam = node.type === 'smooth-skin' ? 'spotSize' : 'space';
+  // The light of a thing from another photo: its strength is all there is to set.
+  const placed = madeByPlacedLight(node);
 
   return (
     <div className="min-h-0"
@@ -3955,7 +3970,13 @@ function NodeEditor({
       onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
       <div className="space-y-3 pb-2">
         {tone.composite ? <div className="text-[11px] text-secondary">{LEVELS_INLINE_COPY.compositeSource}</div> : null}
-        {node.type === '3d-lut' ? (
+        {placed ? (
+          <>
+            <MatchAgain layerId={layerId} />
+            <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
+              setEffectOpacity={setEffectOpacity} />
+          </>
+        ) : node.type === '3d-lut' ? (
           // The LUT reference is set only by importing a file. Its registry params are choices
           // whose one option is "none", so rendering them would offer a one-click unlink.
           <LutFileLine lutAssets={lutAssets} node={node} />
@@ -3980,13 +4001,13 @@ function NodeEditor({
           />
         )}
       </div>
-      <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
+      {placed ? null : <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
         <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
           setEffectOpacity={setEffectOpacity} />
         {definition.params.filter(spec => spec.name === foldedParam).map(spec => <ParamControl
           createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
           setParam={setParam} spec={spec} />)}
-      </AdjustmentDisclosure>
+      </AdjustmentDisclosure>}
     </div>
   );
 }

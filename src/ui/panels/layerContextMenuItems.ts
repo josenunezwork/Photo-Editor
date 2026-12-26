@@ -19,6 +19,7 @@ import { normalizeLayerOperationIds, type LayerAnchor } from '@/state/editorStor
 import { countNoun } from '@/lib/shell/copyFormat';
 import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import { addedLightEditRefusalReason, findAddedLightGroup } from '@/lib/shell/addLightState';
 import { putBehindRefusal } from '@/lib/shell/putBehindRequest';
 import { layerAdjustmentRows } from './layerAdjustmentRows';
 
@@ -633,6 +634,18 @@ export function layerContextMenuItems(
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : lockedReason,
     },
     { label: 'Put Behind…', action: 'put-behind', disabled: putBehindRefusal(document, layer) !== undefined, disabledReason: putBehindRefusal(document, layer) },
+    {
+      label: 'Edit Light…',
+      action: 'edit-light',
+      disabled: (() => {
+        const group = !batchSelection ? findAddedLightGroup(document, layer.id) : null;
+        return Boolean(group && addedLightEditRefusalReason(document, group) !== undefined);
+      })(),
+      disabledReason: (() => {
+        const group = !batchSelection ? findAddedLightGroup(document, layer.id) : null;
+        return group ? addedLightEditRefusalReason(document, group) : undefined;
+      })(),
+    },
     // One layer at a time: Style Selected Layers… adds to several.
     ...(batchSelection ? [] : [
       { label: 'Add Soft Shadow', action: 'style-add-soft-shadow' },
@@ -756,7 +769,10 @@ export function layerContextMenuItems(
     children.length === 0 ? [] : children.length === 1 && !keepSingle ? children : [{ label, children }]
   );
 
+  const isAddedLightTarget = Boolean(!batchSelection && findAddedLightGroup(document, layer.id));
+
   return [
+    ...(isAddedLightTarget ? [...take('edit-light'), { label: '-' }] : []),
     ...layerEdits,
     { label: '-' },
     ...layerState,
