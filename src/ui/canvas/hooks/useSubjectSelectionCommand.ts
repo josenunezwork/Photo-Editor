@@ -9,6 +9,7 @@ import type { SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { SubjectNextStep, SubjectReview, SubjectReviewRequest } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
+import { preloadSelectionOutline } from '@/ui/canvas/overlay/useSelectionOutline';
 
 type Controller = ReturnType<typeof import('@/ui/canvas/segmentation-lazy/subjectSelectionCanvas')['createCanvasSubjectSelectionController']>;
 type Ports = { editIsActive: () => boolean; notify: (message: string, action?: NotificationAction) => void; markDirty: () => void; canWarm: () => boolean };
@@ -104,11 +105,17 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
     const abort = new AbortController(); active.current = abort;
     controller.current?.pause();
     const endBusy = beginBusy(() => abort.abort(), SUBJECT_SELECTION_COPY.progress);
+    // Warm the marching-ants painter while the finder runs so the selection is drawn on the first frame it lands.
+    void preloadSelectionOutline();
     try {
       const service = await load();
       if (abort.signal.aborted || !mounted.current) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
       if (useEditorStore.getState().document !== document) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.stale };
-      return await service.select(target, combineMode, abort.signal, reviewDetachedParts ? openReview : undefined, next);
+      const outcome = await service.select(target, combineMode, abort.signal, reviewDetachedParts ? openReview : undefined, next);
+      if (!next && outcome.status === 'applied') {
+        ports.current.notify(target === 'subject' ? 'Subject selected.' : 'Background selected.');
+      }
+      return outcome;
     } catch (error) {
       const reason = needsConnection(error) ? MODEL_START_COPY.message : SUBJECT_SELECTION_COPY.unavailable;
       ports.current.notify(reason);

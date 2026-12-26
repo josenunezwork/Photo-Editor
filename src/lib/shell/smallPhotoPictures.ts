@@ -234,6 +234,7 @@ async function drawBatch(request: SmallPhotoRequest, waiting: Map<string, SmallP
   }
   if (waiting.size === 0) return 'done';
 
+  let hadMiss = false;
   const interrupted = (): Drawn | null => {
     if (signal.aborted) return 'cancelled';
     return source.isBusy() || photoStateKey(request) !== key ? 'restart' : null;
@@ -259,15 +260,24 @@ async function drawBatch(request: SmallPhotoRequest, waiting: Map<string, SmallP
         if (before) return before;
         const changed = variantDocument(document, layerId, variant, state.adaptation ?? null);
         let picture: SmallPhotoPicture | null = null;
+        let transientMiss = false;
         try {
           const drawn = changed && await sample(sampler, changed, signal);
+          if (changed && !drawn) transientMiss = true;
           picture = drawn && shrink(drawn, longEdge);
         } catch {
           // One effect that cannot be drawn small leaves its own tile with a name; the others go on.
         }
         const after = interrupted();
         if (after) return after;
-        // A failed draw is not filed, so a later request tries it again; a change the photo refuses is.
+        // A null sample (e.g. tab paging or an unsupported effect) stays in `waiting` at the back so healthy tiles
+        // still render right away and the caller retries only the missed tile(s).
+        if (transientMiss) {
+          waiting.delete(variant.key);
+          waiting.set(variant.key, variant);
+          hadMiss = true;
+          continue;
+        }
         if (picture || !changed) state.pictures.set(variantKey(variant), picture);
         state.bytes += picture?.data.byteLength ?? 0;
         publish(variant, picture);
@@ -287,7 +297,7 @@ async function drawBatch(request: SmallPhotoRequest, waiting: Map<string, SmallP
       if (drawn !== 'done') return drawn;
     }
   }
-  return 'done';
+  return hadMiss ? 'unavailable' : 'done';
 }
 
 async function drawInTurn(request: SmallPhotoRequest, waiting: Map<string, SmallPhotoVariant>): Promise<SmallPhotoOutcome> {
