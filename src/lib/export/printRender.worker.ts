@@ -1,3 +1,6 @@
+import { drawPrintedLine } from '@/lib/text/printedLine';
+
+import { encodeBrowserRaster, readBrowserRaster } from './browserRaster';
 import type { PixelBuffer } from './exportFormats';
 import { applyPaperSoftProof, applyPrintShadowLift, renderPrintCellPixels } from './printPixels';
 import { buildPrintPdf, pdfFontCanSpell, printTextBoxMm, printTextKey, type PrintPdfImageAsset } from './printPdf';
@@ -31,45 +34,20 @@ async function compressFlate(bytes: Uint8Array): Promise<{ readonly bytes: Uint8
 
 async function decodeBlob(blob: Blob, maxEdge?: number): Promise<PixelBuffer> {
   // Converted to sRGB, the profile the PDF names: a phone's Display P3 photo would otherwise print dull.
-  const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'default', imageOrientation: 'from-image' });
-  try {
-    const s = maxEdge && Math.max(bmp.width, bmp.height) > maxEdge ? maxEdge / Math.max(bmp.width, bmp.height) : 1;
-    const w = Math.max(1, Math.round(bmp.width * s)), h = Math.max(1, Math.round(bmp.height * s));
-    const ctx = new OffscreenCanvas(w, h).getContext('2d');
-    if (!ctx) throw new Error('Print rendering context is unavailable.');
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bmp, 0, 0, w, h);
-    const img = ctx.getImageData(0, 0, w, h);
-    return { width: img.width, height: img.height, data: new Uint8Array(img.data.buffer) };
-  } finally {
-    bmp.close();
-  }
+  const img = await readBrowserRaster(blob, { colorSpaceConversion: 'default', maxEdge });
+  return { width: img.width, height: img.height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength) };
 }
 
-async function encodeJpeg(pixels: PixelBuffer, quality: number): Promise<Blob> {
-  const canvas = new OffscreenCanvas(pixels.width, pixels.height);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Print encoding context is unavailable.');
-  ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
-  return canvas.convertToBlob({ type: 'image/jpeg', quality });
+function encodeJpeg(pixels: PixelBuffer, quality: number): Promise<Blob> {
+  return encodeBrowserRaster(pixels, 'image/jpeg', quality, false);
 }
 
 /** Draws words the PDF font cannot spell with the device's own letters, at 300 dpi, black on the white sheet. */
 async function drawPrintText(text: string, wMm: number, fontSizePt: number): Promise<PrintPdfImageAsset> {
   const box = printTextBoxMm(wMm, fontSizePt), perMm = PRINT_MAX_DPI / MM_PER_INCH;
   const width = Math.max(1, Math.round(box.w * perMm)), height = Math.max(1, Math.round(box.h * perMm));
-  const canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Print text context is unavailable.');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#2e2e2e';
-  const size = (fontSizePt / 72) * PRINT_MAX_DPI;
-  ctx.font = `${size.toFixed(1)}px Helvetica, Arial, sans-serif`;
-  const letters = [...text];
-  let shown = text;
-  while (letters.length > 1 && ctx.measureText(shown).width > width) { letters.pop(); shown = `${letters.join('').trimEnd()}…`; }
-  ctx.fillText(shown, 0, size * 0.98);
-  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
+  const pixels = drawPrintedLine(text, (fontSizePt / 72) * PRINT_MAX_DPI, width, height);
+  const blob = await encodeBrowserRaster(pixels, 'image/jpeg', 0.95, false);
   return { id: `text|${printTextKey(text, wMm, fontSizePt)}`, jpegBytes: new Uint8Array(await blob.arrayBuffer()), width, height };
 }
 
