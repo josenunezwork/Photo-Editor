@@ -68,9 +68,10 @@ that speck alone. **Clean Specks** does them all in one step.
 
 **A thing.** Select it with a little room around it and choose **Edit ▸ Content-Aware Fill**. It fills the hole from the
 photo around it, on your computer and for free. A skirting board, the edge of a table or a horizon behind the thing goes
-straight on if you can see it on both sides of the selection. **Smooth Fill** suits plain sky or a studio wall. For
-something large, or in front of a busy background, take Clone and work piece by piece. In versions with the
-[image engine](general-image-editing.md), Ask can do it for you; that uses an online service and can cost money.
+straight on if you can see it on both sides of the selection. Where the selection reaches the edge of the photo, one
+side is often enough. **Smooth Fill** suits plain sky or a studio wall. For something large, or in front of a busy
+background, take Clone and work piece by piece. In versions with the [image engine](general-image-editing.md), Ask can
+do it for you; that uses an online service and can cost money.
 
 **A place where nothing fits.** Use Clone: ⌥-click where to copy from, then paint. With **Same spot** every stroke starts
 again from that place; with **Aligned** the source walks along with your brush.

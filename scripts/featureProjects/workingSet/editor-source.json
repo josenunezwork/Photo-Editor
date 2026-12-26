@@ -152,6 +152,7 @@
     "scripts/check-segmentation-lazy-boundary.ts",
     "scripts/check-ui-contract.ts",
     "scripts/check-vendor-bundle-digest.ts",
+    "scripts/chunk-policy-photo-edits.ts",
     "scripts/chunk-policy-shared-edits.ts",
     "scripts/chunk-policy.ts",
     "scripts/image-engine-program-paths.ts",

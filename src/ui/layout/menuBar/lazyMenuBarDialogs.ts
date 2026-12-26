@@ -51,7 +51,7 @@ export const NewGroupDialog = retryableSurface(async () => ({ default: (await im
 export const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).DuplicateLayerDialog }), 'Duplicate Layer', 'inline');
 export const RenameLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }), 'Rename Layer', 'dialog', { rows: 1 });
 export const TextLayerDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).TextLayerDialog }), 'Text Layer', 'dialog', { widthClass: 'w-[min(460px,calc(100vw-24px))]', rows: 5, title: 'Add Text Layer' });
-export const CanvasSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).CanvasSizeDialog }), 'Canvas Size', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
+export const CanvasSizeDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).CanvasSizeDialog }), 'Canvas Size', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
 export const RotateImageDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).RotateImageDialog }), 'Rotate Image', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 4 });
 export const TrimDialog = retryableSurface(async () => ({ default: (await importRareMenuBarDialogs()).TrimDialog }), 'Trim', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
 export const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
