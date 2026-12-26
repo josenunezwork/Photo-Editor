@@ -14,7 +14,6 @@ import {
   useRef,
   useState,
   type DragEvent,
-  type RefObject,
 } from 'react';
 import {
   Calendar,
@@ -86,18 +85,20 @@ import {
   ToggleGroup,
 } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
 import { choiceCard } from '@/ui/primitives/choiceCard';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 import { CALENDAR_COPY as COPY } from './calendarCopy';
 import { CalendarPagePreview } from './CalendarPagePreview';
 
-const WIDTH_CLASS = 'w-[min(940px,calc(100vw-24px))]';
 const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
-const PREVIEW_MAX_W = 472;
+const PREVIEW_MAX_W = 492;
 const PREVIEW_MAX_H = 368;
+/** Poster hides the 13-slot filmstrip + pager (~108 px); expand preview by the same amount so the dialog never jumps. */
+const POSTER_PREVIEW_MAX_H = PREVIEW_MAX_H + 108;
 /** Max concurrent photo decodes when importing up to 13 camera files so 24 MP batches stay responsive. */
 const PREVIEW_DECODE_CONCURRENCY = 3;
 
@@ -202,7 +203,6 @@ interface CalendarBodyProps {
   readonly mode: 'create' | 'edit';
   readonly editCalendarId: string | null;
   readonly formId: string;
-  readonly firstRef: RefObject<HTMLButtonElement>;
   readonly onDone: () => void;
   readonly onSubtitle: (text: string) => void;
   readonly onPrimaryLabel: (label: string) => void;
@@ -216,7 +216,6 @@ function CalendarBody({
   mode,
   editCalendarId,
   formId,
-  firstRef,
   onDone,
   onSubtitle,
   onPrimaryLabel,
@@ -592,7 +591,7 @@ function CalendarBody({
       <div className="flex min-w-0 flex-col gap-2">
         <CalendarPagePreview
           layout={layout}
-          maxHeight={PREVIEW_MAX_H}
+          maxHeight={totalPages === 1 ? POSTER_PREVIEW_MAX_H : PREVIEW_MAX_H}
           maxWidth={PREVIEW_MAX_W}
           onChoosePhoto={() => fileInputRef.current?.click()}
           onDropFiles={(dropped) => addFiles(dropped, spec.design === 'poster' ? 0 : undefined)}
@@ -718,12 +717,11 @@ function CalendarBody({
 
         {/* Photo picker & EXIF date order controls */}
         <div className="flex items-center justify-between gap-2 pt-0.5">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
-              className={DIALOG_CANCEL_BUTTON_CLASS + ' shrink-0'}
+              className={`btn focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded border px-2.5 text-[12px] font-medium transition-colors duration-[var(--motion-fast)] ${BUTTON_FILL.secondary}`}
               data-calendar-choose-photos="true"
               onClick={() => fileInputRef.current?.click()}
-              ref={firstRef}
               type="button"
             >
               {spec.design === 'poster'
@@ -851,7 +849,7 @@ function CalendarBody({
                   );
                 })}
               </div>
-              <div className="flex items-center justify-between pt-1">
+              <div className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-2 pt-1.5">
                 <span className="text-[12px] text-secondary">{COPY.orientation}</span>
                 <ToggleGroup
                   items={[
@@ -860,7 +858,7 @@ function CalendarBody({
                   ]}
                   label={COPY.orientation}
                   onValueChange={(value) => setSpec((prev) => ({ ...prev, orientation: value as CalendarOrientation }))}
-                  value={spec.orientation}
+                  value={canTurn ? spec.orientation : ''}
                 />
               </div>
             </div>
@@ -943,14 +941,10 @@ function CalendarBody({
                     >
                       <span
                         aria-hidden="true"
-                        className="relative grid h-6 w-6 shrink-0 place-items-center rounded-[4px] border border-[var(--control-edge)] text-[10px] font-medium"
+                        className="grid h-6 w-6 shrink-0 place-items-center rounded-[4px] border border-[var(--control-edge)] text-[10px] font-medium"
                         style={{ backgroundColor: preset.colors.paper, color: preset.colors.ink }}
                       >
                         Aa
-                        <span
-                          className="absolute bottom-0.5 right-0.5 h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: preset.colors.accent }}
-                        />
                       </span>
                       <span className="truncate text-[12px] text-primary">{preset.label}</span>
                     </button>
@@ -1009,13 +1003,13 @@ function CalendarBody({
             {/* Typography */}
             <div className="space-y-1.5">
               <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.typography}</div>
-              <div className="grid grid-cols-3 gap-1.5" role="group">
+              <div className="grid grid-cols-2 gap-2" role="group">
                 {CALENDAR_TYPOGRAPHY.map((voice) => {
                   const chosen = spec.typography === voice.id;
                   return (
                     <button
                       aria-pressed={chosen}
-                      className={'flex flex-col items-center gap-0.5 rounded-floating px-2 py-2 ' + choiceCard(chosen)}
+                      className={'flex flex-col items-center gap-0.5 rounded-floating px-2.5 py-2 ' + choiceCard(chosen)}
                       data-calendar-type={voice.id}
                       data-dialog-choice=""
                       key={voice.id}
@@ -1025,19 +1019,23 @@ function CalendarBody({
                       <span className="text-[16px] leading-5 text-primary" style={{ fontFamily: voice.displayFont }}>
                         2027
                       </span>
-                      <span className="max-w-full truncate text-[10.5px] text-secondary">{voice.label}</span>
+                      <span className="max-w-full truncate text-[11px] text-secondary">{voice.label}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Optional cover title */}
+            {/* Optional cover title — jumps preview to Cover so the person sees edits live */}
             <div className="pt-0.5">
               <TextField
                 id={`${formId}-cover-title`}
                 label={COPY.coverTitle}
-                onChange={(event) => setSpec((prev) => ({ ...prev, coverTitle: event.target.value }))}
+                onChange={(event) => {
+                  setActivePageIndex(0);
+                  setSpec((prev) => ({ ...prev, coverTitle: event.target.value }));
+                }}
+                onFocus={() => setActivePageIndex(0)}
                 placeholder={COPY.coverTitlePlaceholder}
                 value={spec.coverTitle ?? ''}
               />
@@ -1186,7 +1184,6 @@ export interface CalendarDialogProps {
 export function CalendarDialog({ open, mode, editCalendarId, onOpenChange }: CalendarDialogProps) {
   const formId = useId();
   const visit = useDialogVisit(open);
-  const firstRef = useRef<HTMLButtonElement>(null);
   const [subtitle, setSubtitle] = useState('');
   const [primaryLabel, setPrimaryLabel] = useState<string>(mode === 'edit' ? COPY.applyAll : COPY.create13);
   const [busy, setBusy] = useState(false);
@@ -1258,11 +1255,10 @@ export function CalendarDialog({ open, mode, editCalendarId, onOpenChange }: Cal
         </div>
       )}
       icon={Calendar}
-      initialFocusRef={firstRef as RefObject<HTMLElement>}
       onOpenChange={handleOpenChange}
       open={open}
       subtitle={subtitle}
-      surfaceWidthClass={WIDTH_CLASS}
+      surfaceWidthClass={DIALOG_WIDTH_XL}
       title={mode === 'edit' ? COPY.editTitle : COPY.createTitle}
       tone="tool"
     >
@@ -1270,7 +1266,6 @@ export function CalendarDialog({ open, mode, editCalendarId, onOpenChange }: Cal
         beginRun={beginRun}
         busy={busy}
         editCalendarId={editCalendarId}
-        firstRef={firstRef}
         formId={formId}
         key={`${mode}-${editCalendarId ?? 'new'}-${String(visit)}`}
         mode={mode}

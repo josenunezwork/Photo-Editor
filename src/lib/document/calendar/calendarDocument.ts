@@ -705,6 +705,7 @@ export async function buildCalendarPageDocument(params: {
   layers.push(frameLayer.layer);
   layerPixels.set(frameLayer.layer.id, frameLayer.pixels);
 
+  let activeLayerId = frameLayer.layer.id;
   if (photo) {
     const placement = coveringPlacement(
       { w: photo.pixels.width, h: photo.pixels.height },
@@ -754,6 +755,7 @@ export async function buildCalendarPageDocument(params: {
     if (keepMask && style?.maskPixels) {
       maskPixels.set(photoLayer.id, style.maskPixels);
     }
+    activeLayerId = photoLayer.id;
   }
 
   // 3. Vector rules (hairlines & grouped desk fold guide) and own-day coral dots.
@@ -858,7 +860,7 @@ export async function buildCalendarPageDocument(params: {
     height,
     dpi,
     layers,
-    activeLayerId: frameLayer.layer.id,
+    activeLayerId,
   });
 
   // Use the real WebGL2 Compositor when any layer carries adjustments, blend modes, styles, or masks.

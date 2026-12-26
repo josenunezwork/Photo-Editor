@@ -263,6 +263,10 @@
     z-index: var(--z-notice);
   }
 
+  .app-chrome[data-hub-open='false']:has([data-calendar-workspace-bar]) > .editor-notice-seat {
+    top: calc(var(--topbar-h) + var(--optionsbar-h) + 4.25rem + 0.75rem + var(--notice-clear, 0px));
+  }
+
   .app-chrome[data-hub-open='false'][data-zen='true'] > .editor-notice-seat {
     top: calc(0.75rem + var(--notice-clear, 0px));
   }

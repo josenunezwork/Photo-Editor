@@ -68,13 +68,17 @@ export function CalendarWorkspaceBar({ identity }: { readonly identity: Calendar
   return (
     <div
       aria-label="Calendar pages and actions"
-      className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-strong bg-panel px-3 text-[12px]"
+      className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-strong bg-panel px-2.5 text-[12px]"
       data-calendar-workspace-bar="true"
       role="region"
     >
-      <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
+      <div className="flex min-w-0 items-center gap-1.5">
         <Calendar aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--door)]" />
-        <div className="flex items-center gap-0.5" role="tablist">
+        <div
+          aria-label="Calendar pages"
+          className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="tablist"
+        >
           {labels.map((entry) => {
             const active = entry.pageIndex === identity.pageIndex;
             const pending = switchingTo === entry.pageIndex;
@@ -82,7 +86,7 @@ export function CalendarWorkspaceBar({ identity }: { readonly identity: Calendar
               <button
                 aria-selected={active}
                 className={
-                  'focus-ring h-6 shrink-0 rounded px-2 text-[11px] font-medium transition-colors duration-[var(--motion-fast)] '
+                  'focus-ring h-6 shrink-0 rounded px-1.5 text-[11px] font-medium transition-colors duration-[var(--motion-fast)] '
                   + (active
                     ? 'bg-accent-surface-strong text-primary'
                     : 'text-secondary hover:bg-button-fill hover:text-primary')
@@ -101,11 +105,13 @@ export function CalendarWorkspaceBar({ identity }: { readonly identity: Calendar
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
         {record.previousDesign ? (
           <button
-            className={`btn focus-ring mo-press inline-flex h-6 items-center gap-1.5 rounded border px-2.5 text-[11.5px] font-medium transition-colors duration-[var(--motion-fast)] ${BUTTON_FILL.secondary}`}
+            aria-label="Undo last calendar design change"
+            className={`btn focus-ring mo-press inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-[var(--motion-fast)] ${BUTTON_FILL.secondary}`}
             data-calendar-bar-undo="true"
+            title="Undo last design change"
             type="button"
             {...busyRefusal(undoing || switchingTo !== null, () => { void handleUndoDesign(); })}
           >
@@ -114,7 +120,7 @@ export function CalendarWorkspaceBar({ identity }: { readonly identity: Calendar
           </button>
         ) : null}
         <button
-          className={`btn focus-ring mo-press inline-flex h-6 items-center gap-1.5 rounded border px-2.5 text-[11.5px] font-medium transition-colors duration-[var(--motion-fast)] ${BUTTON_FILL.secondary}`}
+          className={`btn focus-ring mo-press inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-[var(--motion-fast)] ${BUTTON_FILL.secondary}`}
           data-calendar-bar-design="true"
           type="button"
           {...busyRefusal(undoing, () => openEditCalendarDialog(record.calendarId))}
@@ -123,7 +129,7 @@ export function CalendarWorkspaceBar({ identity }: { readonly identity: Calendar
           {COPY.barDesign}
         </button>
         <button
-          className={`btn focus-ring mo-press inline-flex h-6 items-center gap-1.5 rounded border px-2.5 text-[11.5px] font-medium transition-colors duration-[var(--motion-fast)] ${BUTTON_FILL.secondary}`}
+          className={`btn focus-ring mo-press inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-[var(--motion-fast)] ${BUTTON_FILL.secondary}`}
           data-calendar-bar-export="true"
           type="button"
           {...busyRefusal(undoing, () => openExportCalendarDialog(record.calendarId))}

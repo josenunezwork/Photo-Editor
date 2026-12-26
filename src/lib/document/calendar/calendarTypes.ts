@@ -10,7 +10,7 @@ import { defaultCalendarPaper, type CalendarOrientation, type CalendarPaperId } 
 
 export type CalendarDesignId = 'strip' | 'grid' | 'poster' | 'desk';
 export type CalendarPaletteId = 'warm-paper' | 'gallery-white' | 'graphite' | 'stone' | 'custom';
-export type CalendarTypographyId = 'sans' | 'serif' | 'grotesk';
+export type CalendarTypographyId = 'sans' | 'serif';
 export type CalendarPhotoOrderMode = 'date-taken' | 'chosen' | 'manual';
 
 export interface CalendarColors {
@@ -94,12 +94,6 @@ export const CALENDAR_TYPOGRAPHY: readonly CalendarTypographyPreset[] = [
     displayFont: 'Georgia, "Iowan Old Style", "Times New Roman", serif',
     bodyFont: 'Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif',
   },
-  {
-    id: 'grotesk',
-    label: 'Swiss Grotesk',
-    displayFont: '"Helvetica Neue", Helvetica, Arial, sans-serif',
-    bodyFont: '"Helvetica Neue", Helvetica, Arial, sans-serif',
-  },
 ];
 
 export interface CalendarDesignOption {
@@ -113,25 +107,25 @@ export const CALENDAR_DESIGNS: readonly CalendarDesignOption[] = [
   {
     id: 'strip',
     name: 'Photo & strip',
-    description: 'Large photo with a thin row of days',
+    description: 'Large photo, day strip',
     pageCount: 13,
   },
   {
     id: 'grid',
     name: 'Photo & grid',
-    description: 'Photo above a clean monthly grid',
+    description: 'Photo & monthly grid',
     pageCount: 13,
   },
   {
     id: 'poster',
     name: 'Year poster',
-    description: 'All twelve months around one photo',
+    description: '12 months, one photo',
     pageCount: 1,
   },
   {
     id: 'desk',
     name: 'Desk tent',
-    description: 'Folded card calendar for a desk',
+    description: 'Foldable desk card',
     pageCount: 13,
   },
 ];

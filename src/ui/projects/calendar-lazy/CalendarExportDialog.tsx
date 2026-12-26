@@ -140,15 +140,18 @@ export function CalendarExportDialog({ open, calendarId, onOpenChange }: Calenda
           void handleExport();
         }}
       >
-        <ToggleGroup
-          items={[
-            { label: COPY.exportPdf, value: 'pdf' },
-            { label: COPY.exportPictures, value: 'pictures' },
-          ]}
-          label="Export type"
-          onValueChange={(value) => setKind(value as 'pdf' | 'pictures')}
-          value={kind}
-        />
+        <div className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-2">
+          <span className="text-[12px] text-secondary">Output</span>
+          <ToggleGroup
+            items={[
+              { label: COPY.exportPdf, value: 'pdf' },
+              { label: COPY.exportPictures, value: 'pictures' },
+            ]}
+            label="Export type"
+            onValueChange={(value) => setKind(value as 'pdf' | 'pictures')}
+            value={kind}
+          />
+        </div>
 
         {kind === 'pdf' ? (
           <div className="space-y-3.5">
@@ -176,10 +179,10 @@ export function CalendarExportDialog({ open, calendarId, onOpenChange }: Calenda
               />
             </div>
 
-            <p className="rounded bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary">
+            <p className="text-[11px] leading-4 text-secondary">
               {bleedMm > 0
-                ? `Writes real ${bleedMm.toString()} mm bleed pixels, trim and bleed boxes, and an sRGB profile for a print shop.`
-                : 'Writes trimmed pages at print resolution with an sRGB profile.'}
+                ? `Includes ${bleedMm.toString()} mm bleed and an sRGB color profile for a print shop.`
+                : 'Trimmed pages at print resolution with an sRGB color profile.'}
             </p>
           </div>
         ) : (

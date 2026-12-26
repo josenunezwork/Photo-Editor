@@ -965,16 +965,17 @@ function layoutPosterPage(
   }
   const hasFooter = posterFooterEntries.length > 0;
   const approxPosterFooterChars = posterFooterEntries.reduce((sum, entry) => sum + entry.monthName.length + entry.label.length + 8, 0);
-  const posterFooterTwoLines = approxPosterFooterChars > (width > height ? 105 : 78);
-  const footSize = Math.max(8.5, Math.round(shortEdge * (posterFooterTwoLines ? 0.0096 : 0.0104)));
-  const footerH = hasFooter ? Math.round(footSize * (posterFooterTwoLines ? 3.25 : 2.3)) : 0;
+  const charsPerFooterLine = width > height ? 105 : 78;
+  const posterFooterLines = !hasFooter ? 0 : approxPosterFooterChars > charsPerFooterLine * 2 ? 3 : approxPosterFooterChars > charsPerFooterLine ? 2 : 1;
+  const footSize = Math.max(8.5, Math.round(shortEdge * (posterFooterLines >= 3 ? 0.0092 : posterFooterLines === 2 ? 0.0098 : 0.0106)));
+  const footerH = hasFooter ? Math.round(footSize * (posterFooterLines * 1.38 + 0.95)) : 0;
 
   // 4 × 4 Swiss poster grid: center 2 × 2 is the hero photo, outer 12 cells are the 12 months.
   const gridTop = topRuleY + Math.round(shortEdge * 0.022);
   const gridW = width - 2 * margin;
   const gridH = Math.max(200, height - margin - footerH - gridTop);
   const colGap = Math.round(shortEdge * 0.024);
-  const rowGap = Math.round(shortEdge * 0.022);
+  const rowGap = Math.round(shortEdge * 0.024);
   const cellW = (gridW - 3 * colGap) / 4;
   const cellH = (gridH - 3 * rowGap) / 4;
 
@@ -1003,10 +1004,20 @@ function layoutPosterPage(
     [0, 3], [1, 3], [2, 3], [3, 3],
   ];
 
+  // Crisp Swiss tabular monospace keeps every mini-month in ONE live text layer
+  // (32 layers total instead of 186+) with pixel-exact column & dot alignment.
+  const posterGridFont = 'Menlo, "SF Mono", Monaco, Consolas, ui-monospace, monospace';
+  const prefixChars = spec.showWeekNumbers ? 4 : 0;
+  const totalColsChars = prefixChars + 20;
   const miniTitleSize = Math.max(10, Math.round(Math.min(cellW * 0.092, cellH * 0.095)));
-  const miniWdSize = Math.max(8, Math.round(Math.min(cellW * 0.064, cellH * 0.068)));
-  const miniDaySize = Math.max(8.5, Math.round(Math.min(cellW * 0.072, cellH * 0.078)));
-  const miniDotR = Math.max(2, Math.round(miniDaySize * 0.16));
+  const maxDayFontByWidth = Math.floor(cellW / (totalColsChars * 0.618));
+  const miniDaySize = Math.max(8, Math.min(maxDayFontByWidth, Math.round(cellH * 0.074)));
+  const charAdvance = miniDaySize * 0.602;
+  const miniDotR = Math.max(2, Math.round(miniDaySize * 0.145));
+  const formatWdToken = (raw: string): string => {
+    const ch = Array.from(raw)[0] ?? ' ';
+    return (ch.codePointAt(0) ?? 0) > 0x2e7f ? ch : ` ${ch}`;
+  };
 
   months.forEach((mRef, idx) => {
     const [col, row] = monthPositions[idx]!;
@@ -1034,151 +1045,134 @@ function layoutPosterPage(
     });
 
     const mRuleY = box.y + Math.round(miniTitleSize * 1.4);
-    rules.push({
-      id: `poster-m-${idx.toString()}-rule`,
-      x1: box.x,
-      y1: mRuleY,
-      x2: box.x + box.w,
-      y2: mRuleY,
-      width: Math.max(1, lineW * 0.8),
-      color: rule,
-    });
+    rules.push({ id: `poster-m-${idx.toString()}-rule`, x1: box.x, y1: mRuleY, x2: box.x + box.w, y2: mRuleY, width: Math.max(1, lineW * 0.8), color: rule });
 
-    const wkColW = spec.showWeekNumbers ? Math.round(box.w * 0.13) : 0;
-    const dayColW = (box.w - wkColW) / 7;
-    const wdY = mRuleY + Math.round(miniTitleSize * 0.38);
-    const daysTop = wdY + Math.round(miniWdSize * 1.65);
-    const daysAvailH = Math.max(24, box.y + box.h - daysTop);
-    // Fixed 6-row cadence keeps every mini-month aligned cleanly across the poster.
-    const miniRowH = daysAvailH / 6;
+    const tableTop = mRuleY + Math.round(miniTitleSize * 0.36);
+    const tableAvailH = Math.max(36, box.y + box.h - tableTop - Math.round(miniDotR * 2));
+    // Fixed 7-line cadence (1 weekday header + 6 week rows) keeps every mini-month aligned cleanly.
+    const miniRowH = tableAvailH / 7;
 
-    if (spec.showWeekNumbers && wkColW > 0) {
-      const wkSize = Math.max(7, Math.round(miniDaySize * 0.78));
-      texts.push({
-        id: `poster-m-${idx.toString()}-wk`,
-        name: `${mName} weeks`,
-        group: 'days',
-        content: grid.weeks.map((week) => week.weekNumber.toString().padStart(2, '0')).join('\n'),
-        x: box.x,
-        y: Math.round(daysTop + (miniDaySize - wkSize) * 0.2),
-        boxWidth: Math.max(8, wkColW - 2),
-        fontFamily: typo.bodyFont,
-        fontSize: wkSize,
-        fontWeight: 400,
-        color: muted,
-        align: 'left',
-        letterSpacing: 0,
-        lineHeight: miniRowH / wkSize,
-      });
-    }
+    const lines: string[] = [];
+    const runs: TextRun[] = [];
+    let cursor = 0;
 
+    // Row 0: weekday headers.
+    const wdChunks: string[] = [];
+    if (spec.showWeekNumbers) { wdChunks.push('    '); cursor += 4; }
     for (let c = 0; c < 7; c += 1) {
+      if (c > 0) { wdChunks.push(' '); cursor += 1; }
       const dow = grid.weekdayOrder[c]!;
-      const cx = box.x + wkColW + c * dayColW;
-      const isWeekend = dow === 0 || dow === 6;
-
-      texts.push({
-        id: `poster-m-${idx.toString()}-wd-${c.toString()}`,
-        name: `${mName} ${narrowWeekdays[dow] ?? ''}`,
-        group: 'days',
-        content: narrowWeekdays[dow] ?? '',
-        x: Math.round(cx),
-        y: wdY,
-        boxWidth: Math.max(8, Math.round(dayColW)),
-        fontFamily: typo.bodyFont,
-        fontSize: miniWdSize,
-        fontWeight: 500,
-        color: isWeekend ? accent : muted,
-        align: 'center',
-        letterSpacing: 0,
-        lineHeight: 1.15,
-      });
-
-      const colLines = grid.weeks.map((week) => {
-        const d = week.cells[c]!.day;
-        return d === null ? ' ' : d.toString();
-      });
-      texts.push({
-        id: `poster-m-${idx.toString()}-c-${c.toString()}`,
-        name: `${mName} col ${(c + 1).toString()}`,
-        group: 'days',
-        content: colLines.join('\n'),
-        x: Math.round(cx),
-        y: daysTop,
-        boxWidth: Math.max(8, Math.round(dayColW)),
-        fontFamily: typo.bodyFont,
-        fontSize: miniDaySize,
-        fontWeight: isWeekend ? 400 : 500,
-        color: isWeekend ? muted : ink,
-        align: 'center',
-        letterSpacing: 0,
-        lineHeight: miniRowH / miniDaySize,
-      });
-
-      for (let r = 0; r < grid.weeks.length; r += 1) {
-        const day = grid.weeks[r]!.cells[c]!.day;
-        if (day === null) continue;
-        const hasOwn = ownByDay.has(day);
-        const hasHol = holByDay.has(day);
-        if (hasOwn || hasHol) {
-          dots.push({
-            id: `poster-m-${idx.toString()}-dot-${day.toString()}`,
-            cx: Math.round(cx + dayColW * 0.8),
-            cy: Math.round(daysTop + r * miniRowH + miniDaySize * 0.22),
-            radius: hasOwn ? miniDotR : Math.max(1.5, Math.round(miniDotR * 0.72)),
-            color: hasOwn ? accent : muted,
-          });
-        }
-      }
+      const token = formatWdToken(narrowWeekdays[dow] ?? '');
+      wdChunks.push(token);
+      runs.push({ start: cursor, end: cursor + token.length, style: { color: dow === 0 || dow === 6 ? accent : muted, fontWeight: 500 } });
+      cursor += token.length;
     }
+    lines.push(wdChunks.join(''));
+    cursor += 1; // '\n'
+
+    // Rows 1..N: week numbers (optional) + 7 day columns.
+    for (let r = 0; r < grid.weeks.length; r += 1) {
+      const week = grid.weeks[r]!;
+      const rowChunks: string[] = [];
+      if (spec.showWeekNumbers) {
+        const wkToken = `${week.weekNumber.toString().padStart(2, '0')}  `;
+        rowChunks.push(wkToken);
+        runs.push({ start: cursor, end: cursor + 2, style: { color: muted, fontWeight: 400 } });
+        cursor += wkToken.length;
+      }
+
+      for (let c = 0; c < 7; c += 1) {
+        if (c > 0) { rowChunks.push(' '); cursor += 1; }
+        const dow = grid.weekdayOrder[c]!;
+        const isWeekend = dow === 0 || dow === 6;
+        const day = week.cells[c]!.day;
+        const token = day === null ? '  ' : day.toString().padStart(2, ' ');
+        rowChunks.push(token);
+
+        if (day !== null) {
+          const hasOwn = ownByDay.has(day);
+          const hasHol = holByDay.has(day);
+          if (hasOwn) runs.push({ start: cursor, end: cursor + 2, style: { color: ink, fontWeight: 700 } });
+          else if (isWeekend) runs.push({ start: cursor, end: cursor + 2, style: { color: muted, fontWeight: 400 } });
+          if (hasOwn || hasHol) {
+            // Center the marker dot cleanly underneath the day numeral so it never touches any digit.
+            const centerChar = prefixChars + c * 3 + (day < 10 ? 1.5 : 1.0);
+            dots.push({
+              id: `poster-m-${idx.toString()}-dot-${day.toString()}`,
+              cx: Math.round(box.x + centerChar * charAdvance),
+              cy: Math.round(tableTop + (r + 1) * miniRowH + miniDaySize * 1.26),
+              radius: hasOwn ? miniDotR : Math.max(1.5, Math.round(miniDotR * 0.72)),
+              color: hasOwn ? accent : muted,
+            });
+          }
+        }
+        cursor += token.length;
+      }
+      lines.push(rowChunks.join(''));
+      cursor += 1; // '\n'
+    }
+
+    texts.push({
+      id: `poster-m-${idx.toString()}-grid`,
+      name: `${mName} dates`,
+      group: 'days',
+      content: lines.join('\n'),
+      x: box.x, y: tableTop, boxWidth: box.w,
+      fontFamily: posterGridFont, fontSize: miniDaySize, fontWeight: 500,
+      color: ink, align: 'left', letterSpacing: 0, lineHeight: miniRowH / miniDaySize, runs,
+    });
   });
 
   if (hasFooter) {
-    const footBoxH = Math.round(footSize * 1.25 * 2 + footSize * 0.25);
-    const footY = height - margin - (posterFooterTwoLines ? Math.round(footSize * 2.55) : Math.round(footSize * 1.3));
+    // Pack entries onto balanced lines so a holiday or birthday never splits mid-phrase across lines.
+    const lineGroups: (typeof posterFooterEntries[number])[][] = [[]];
+    let currentLen = 0;
+    const maxLineChars = width > height ? 112 : 84;
+    for (const entry of posterFooterEntries) {
+      const entryLen = entry.monthName.length + entry.label.length + 7 + (entry.isOwnDay ? 2 : 0);
+      const sepLen = currentLen > 0 ? 5 : 0;
+      if (currentLen > 0 && currentLen + sepLen + entryLen > maxLineChars && lineGroups.length < posterFooterLines) {
+        lineGroups.push([entry]);
+        currentLen = entryLen;
+      } else {
+        lineGroups[lineGroups.length - 1]!.push(entry);
+        currentLen += sepLen + entryLen;
+      }
+    }
+
+    const actualLines = lineGroups.length;
+    const footBoxH = Math.round(footSize * 1.32 * actualLines + footSize * 0.3);
+    const footY = height - margin - Math.round(footSize * (actualLines * 1.32));
     const parts: string[] = [];
     const runs: TextRun[] = [];
     let cursor = 0;
-    posterFooterEntries.forEach((entry, index) => {
-      if (index > 0) {
-        const sep = '  ·  ';
-        parts.push(sep);
-        runs.push({ start: cursor, end: cursor + sep.length, style: { color: muted } });
-        cursor += sep.length;
-      }
-      if (entry.isOwnDay) {
-        const mark = '● ';
-        parts.push(mark);
-        runs.push({ start: cursor, end: cursor + mark.length, style: { color: accent } });
-        cursor += mark.length;
-      }
-      const chunk = `${entry.monthName} ${entry.day.toString()} ${entry.label}`;
-      parts.push(chunk);
-      runs.push({
-        start: cursor,
-        end: cursor + chunk.length,
-        style: { color: entry.isOwnDay ? ink : muted, fontWeight: entry.isOwnDay ? 500 : 400 },
+    lineGroups.forEach((group, lineIdx) => {
+      if (lineIdx > 0) { parts.push('\n'); cursor += 1; }
+      group.forEach((entry, index) => {
+        if (index > 0) {
+          parts.push('  ·  ');
+          runs.push({ start: cursor, end: cursor + 5, style: { color: muted } });
+          cursor += 5;
+        }
+        if (entry.isOwnDay) {
+          parts.push('● ');
+          runs.push({ start: cursor, end: cursor + 2, style: { color: accent } });
+          cursor += 2;
+        }
+        const chunk = `${entry.monthName} ${entry.day.toString()} ${entry.label}`;
+        parts.push(chunk);
+        runs.push({ start: cursor, end: cursor + chunk.length, style: { color: entry.isOwnDay ? ink : muted, fontWeight: entry.isOwnDay ? 500 : 400 } });
+        cursor += chunk.length;
       });
-      cursor += chunk.length;
     });
     texts.push({
       id: 'poster-own-footer',
       name: spec.holidayCountry ? 'Own Days & Holidays' : 'Own Days',
       group: 'annotations',
       content: parts.join(''),
-      x: margin,
-      y: footY,
-      boxWidth: width - 2 * margin,
-      boxHeight: footBoxH,
-      fontFamily: typo.bodyFont,
-      fontSize: footSize,
-      fontWeight: 400,
-      color: ink,
-      align: 'center',
-      letterSpacing: 0,
-      lineHeight: 1.25,
-      runs,
-      overflow: 'clip',
+      x: margin, y: footY, boxWidth: width - 2 * margin, boxHeight: footBoxH,
+      fontFamily: typo.bodyFont, fontSize: footSize, fontWeight: 400,
+      color: ink, align: 'center', letterSpacing: 0, lineHeight: 1.32, runs, overflow: 'clip',
     });
   }
 

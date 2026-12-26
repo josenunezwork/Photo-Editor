@@ -7,15 +7,17 @@
 import { Suspense, useMemo } from 'react';
 
 import { findCalendarPageIdentity, useCalendarUiState } from '@/lib/shell/calendarState';
+import { tabInFront, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
 
 const CalendarHost = retryableSurface(
   async () => ({ default: (await import('@/ui/projects/calendar-lazy/CalendarHost')).CalendarHost }),
   'Calendar',
   'dialog',
-  { widthClass: 'w-[min(940px,calc(100vw-24px))]', rows: 8, title: null },
+  { widthClass: DIALOG_WIDTH_XL, rows: 8, title: null },
 );
 
 const CalendarWorkspaceBar = retryableSurface(
@@ -36,7 +38,15 @@ export function CalendarHostSeat() {
 
 export function CalendarBarSeat() {
   const document = useEditorStore((state) => state.document);
-  const identity = useMemo(() => findCalendarPageIdentity(document), [document]);
+  const frontTabId = useDocumentTabsStore(tabInFront);
+  const activeTabId = useDocumentTabsStore((state) => state.activeTabId);
+  const identity = useMemo(() => {
+    if (frontTabId && frontTabId !== activeTabId) {
+      const targetTab = useDocumentTabsStore.getState().tabs.find((tab) => tab.id === frontTabId);
+      return findCalendarPageIdentity(targetTab?.session?.document);
+    }
+    return findCalendarPageIdentity(document);
+  }, [activeTabId, document, frontTabId]);
   if (!identity) return null;
   return (
     <Suspense fallback={null}>
