@@ -722,6 +722,28 @@ describe('HostedAccessGateImpl account action wiring', () => {
     expect(screen.queryByText('Project sync active')).toBeNull();
   });
 
+  it('has words of its own for a deletion the app stopped waiting for, and keeps the session', async () => {
+    const user = userEvent.setup();
+    installClient({ data: { session: signedInSession }, error: null });
+    hostedMocks.accessSession.mockResolvedValue(accessGrant());
+    const fails = (code: string) => hostedMocks.deleteHostedAccount.mockRejectedValueOnce(
+      new HostedApiError({ code, message: `General words for ${code}.`, status: 0 }),
+    );
+    fails('request_timeout');
+    fails('network_unavailable');
+
+    renderGate(<GateActionProbe />);
+
+    await screen.findByText('Project sync active');
+    await user.click(screen.getByRole('button', { name: 'Delete through gate' }));
+    expect((await screen.findByRole('alert')).textContent).not.toContain('General words');
+    expect(hostedMocks.clearProjectSyncConsentsV1).not.toHaveBeenCalled();
+    expect(screen.getByText('Project sync active')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Delete through gate' }));
+    expect(await screen.findByText('General words for network_unavailable.')).toBeTruthy();
+  });
+
   /*
    * R61 regression guard. `renderGate` supplies no `TooltipProvider`, matching
    * `App.tsx`, where the gate sits above the `AppShell` that mounts one. The

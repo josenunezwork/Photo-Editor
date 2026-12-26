@@ -691,7 +691,14 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       }
       return true;
     } catch (error) {
-      if (sessionIdentityMatches(currentIdentity(), expected)) setBillingError(displayError(error).message);
+      if (sessionIdentityMatches(currentIdentity(), expected)) {
+        // The app stopped waiting, the service may not have: whether the account is still there is unknown here.
+        // Signing in creates an account where there is none, so it is no way to find out.
+        setBillingError(error instanceof HostedApiError && error.code === 'request_timeout'
+          ? 'This takes longer than usual and may still finish. If you are asked to sign in again in the next few minutes, '
+            + 'your account is gone. Signing in then would make a new one.'
+          : displayError(error).message);
+      }
       return false;
     } finally {
       operation.finish();
