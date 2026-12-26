@@ -15,6 +15,8 @@ const LAKE = { x: 77.5, y: 48.5, width: 1125 };
 /** A photo at Fit with a little air, and closer than that. */
 const PHOTO = { x: 44, y: 124, width: 952 };
 const CLOSE = { x: 84, y: 156, width: 872 };
+/** As close, from the photo's upper edge on: above it hangs the note that the words stand behind the mountain. */
+const PEAK = { x: 84, y: 168, width: 872 };
 const HAIR = { x: 290, y: 176, width: 640 };
 /** The shoe and the words about it, and then the shoe alone. */
 const ASK = { x: 250, y: 181, width: 990 };
@@ -27,7 +29,7 @@ const RUN = { x: 90, y: 100, width: 1110 };
 export const clips: Record<string, Clip> = {
   /** Hard cuts, and its end is its beginning: the word rises to where it stands in the first picture. */
   hero: { file: 'hero.webp', width: 1280, fps: 25, quality: 80, backdrop: true, segments: [
-    ...under('Words behind a mountain', 'glyphs/PutBehind', [{ take: 'peak', from: 'clear+0.4', to: 'clear+1.6', view: CLOSE }]),
+    ...under('Words behind a mountain', 'glyphs/PutBehind', [{ take: 'peak', from: 'clear+0.4', to: 'clear+1.6', view: PEAK }]),
     ...under('Looks, live on your photo', 'glyphs/Look', [{ take: 'looks', from: 'Cool Cinematic-0.4', to: 'Teal & Orange+0.35', seconds: 2.1 }]),
     ...under('Old prints, restored', 'tools/Bandage', [{ take: 'heal', from: 'restored+0.75', to: 'before+0.9', view: CLOSE }]),
     ...under('Curls, cut out', 'glyphs/RefineEdge', [
@@ -45,8 +47,8 @@ export const clips: Record<string, Clip> = {
       { take: 'shop', from: 'grid', to: 'grid+1.1', view: GRID },
     ]),
     ...under('Words behind a mountain', 'glyphs/PutBehind', [
-      { take: 'peak', from: 'raise-0.1', to: 'raised+0.1', seconds: 1.5, view: CLOSE },
-      { take: 'peak', from: 'clear', to: 'clear+0.4', view: CLOSE },
+      { take: 'peak', from: 'raise-0.1', to: 'raised+0.1', seconds: 1.5, view: PEAK },
+      { take: 'peak', from: 'clear', to: 'clear+0.4', view: PEAK },
     ]),
   ] },
 
