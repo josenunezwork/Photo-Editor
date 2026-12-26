@@ -23,9 +23,6 @@ const OWN_RIM = 0.6;
 const MOST_SHADING = 1.6;
 /** Regularization strength when inverting I = a*F + (1-a)*B in linear light on soft strands: prevents noise blow-up as a -> 0. */
 const SOFT_LAMBDA = 0.04;
-/** Maximum BFS propagation distance across wide fur/curl bands to carry nearest core/background colors into thin strands. */
-const PROP_MAX = 64;
-
 const DIRECTIONS: readonly (readonly [number, number, number])[] = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
   [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2],
@@ -52,101 +49,10 @@ interface CutoutEdgeColors {
   readonly rgb: Float32Array;
 }
 
-/** Propagates nearest sure linear RGB colors across rim pixels inside their bounding box by 8-connected BFS up to `PROP_MAX` steps. */
-function propagateEdgeColors(
-  rgba: Uint8Array | Uint8ClampedArray,
-  kept: Uint8Array,
-  depth: Uint8Array,
-  rim: Int32Array,
-  rimSlot: Int32Array,
-  rx0: number,
-  ry0: number,
-  rw: number,
-  width: number,
-  height: number,
-  wantCore: boolean,
-): Float32Array {
-  const count = rim.length;
-  const out = new Float32Array(count * 4); // r, g, b, dist (0 = unset)
-  const queue = new Int32Array(count);
-  let head = 0, tail = 0;
-
-  const isSource = (p: number, strict: boolean): boolean => {
-    if (rgba[p * 4 + 3] === 0) return false;
-    if (wantCore) return strict ? depth[p] === 255 : kept[p]! >= SOLID;
-    if (kept[p]! > CLEAR) return false;
-    if (!strict) return true;
-    const x = p % width, y = (p - x) / width;
-    return (x > 0 && kept[p - 1]! <= CLEAR) || (x < width - 1 && kept[p + 1]! <= CLEAR)
-      || (y > 0 && kept[p - width]! <= CLEAR) || (y < height - 1 && kept[p + width]! <= CLEAR);
-  };
-
-  const seed = (strict: boolean) => {
-    for (let n = 0; n < count; n += 1) {
-      if (out[n * 4 + 3]! > 0) continue;
-      const at = rim[n]!, x = at % width, y = (at - x) / width;
-      let r = 0, g = 0, b = 0, hits = 0;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= height) continue;
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = x + dx;
-          if ((dx === 0 && dy === 0) || nx < 0 || nx >= width) continue;
-          const nb = ny * width + nx;
-          if (!isSource(nb, strict)) continue;
-          r += LINEAR[rgba[nb * 4]!]!;
-          g += LINEAR[rgba[nb * 4 + 1]!]!;
-          b += LINEAR[rgba[nb * 4 + 2]!]!;
-          hits += 1;
-        }
-      }
-      if (hits > 0) {
-        out[n * 4] = r / hits;
-        out[n * 4 + 1] = g / hits;
-        out[n * 4 + 2] = b / hits;
-        out[n * 4 + 3] = 1;
-        queue[tail++] = n;
-      }
-    }
-  };
-
-  const drain = () => {
-    while (head < tail) {
-      const n = queue[head++]!;
-      const dist = out[n * 4 + 3]!;
-      if (dist >= PROP_MAX) continue;
-      const at = rim[n]!, x = at % width, y = (at - x) / width;
-      const r = out[n * 4]!, g = out[n * 4 + 1]!, b = out[n * 4 + 2]!;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= height) continue;
-        const rowOff = (ny - ry0) * rw - rx0;
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = x + dx;
-          if ((dx === 0 && dy === 0) || nx < 0 || nx >= width) continue;
-          const m = rimSlot[rowOff + nx]!;
-          if (m < 0 || out[m * 4 + 3]! > 0) continue;
-          out[m * 4] = r;
-          out[m * 4 + 1] = g;
-          out[m * 4 + 2] = b;
-          out[m * 4 + 3] = dist + 1;
-          queue[tail++] = m;
-        }
-      }
-    }
-  };
-
-  seed(true);
-  if (tail === 0) seed(false);
-  drain();
-  if (tail < count) { seed(false); drain(); }
-  return out;
-}
-
 /**
- * Unmixes one soft-alpha edge pixel (`CLEAR < kept < SOLID`) in linear light using fast adaptive-step compass rays
- * plus optional BFS-propagated fallbacks when a wide fur/curl band exceeds ray reach.
- * Returns `1` if unmixed into `outRgb`, `0` if unchanged, or `-1` if either foreground or background was out of reach.
+ * Unmixes one soft-alpha edge pixel (`CLEAR < kept < SOLID`) in linear light: the pair of
+ * colors, one of the thing and one of the background, that explains it best, looked for in eight directions.
+ * Returns whether its own color is now in `outRgb`.
  */
 function unmixSoft(
   rgba: Uint8Array | Uint8ClampedArray,
@@ -155,13 +61,10 @@ function unmixSoft(
   width: number,
   height: number,
   at: number,
-  propF: Float32Array | null,
-  propB: Float32Array | null,
-  slot: number,
   fgCands: Float32Array,
   bgCands: Float32Array,
   outRgb: Float32Array,
-): -1 | 0 | 1 {
+): boolean {
   const x = at % width, y = (at - x) / width;
   const ir = LINEAR[rgba[at * 4]!]!, ig = LINEAR[rgba[at * 4 + 1]!]!, ib = LINEAR[rgba[at * 4 + 2]!]!;
   const alpha = kept[at]! / 255;
@@ -238,13 +141,7 @@ function unmixSoft(
 
   if (fgMeanW > 0) fgCount = pushUnique(fgCands, fgCount, fgMeanR / fgMeanW, fgMeanG / fgMeanW, fgMeanB / fgMeanW, 1, 4);
   if (bgMeanW > 0) bgCount = pushUnique(bgCands, bgCount, bgMeanR / bgMeanW, bgMeanG / bgMeanW, bgMeanB / bgMeanW, 1, 4);
-  if (propF && propF[slot * 4 + 3]! > 0) {
-    fgCount = pushUnique(fgCands, fgCount, propF[slot * 4]!, propF[slot * 4 + 1]!, propF[slot * 4 + 2]!, propF[slot * 4 + 3]! + 4, 5);
-  }
-  if (propB && propB[slot * 4 + 3]! > 0) {
-    bgCount = pushUnique(bgCands, bgCount, propB[slot * 4]!, propB[slot * 4 + 1]!, propB[slot * 4 + 2]!, propB[slot * 4 + 3]! + 4, 5);
-  }
-  if (fgCount === 0 || bgCount === 0) return propF ? 0 : -1;
+  if (fgCount === 0 || bgCount === 0) return false;
 
   let bestScore = Infinity;
   let bestFr = 0, bestFg = 0, bestFb = 0, bestBr = 0, bestBg = 0, bestBb = 0;
@@ -277,16 +174,16 @@ function unmixSoft(
       }
     }
   }
-  if (bestSep < SAME_COLOR) return 0;
+  if (bestSep < SAME_COLOR) return false;
 
   const dr = bestFr - bestBr, dg = bestFg - bestBg, db = bestFb - bestBb;
   const lr = ir - (bestBr + bestProj * dr), lg = ig - (bestBg + bestProj * dg), lb = ib - (bestBb + bestProj * db);
   const lineErr = lr * lr + lg * lg + lb * lb;
   const onLine = lineErr <= 0.04 * bestSep;
   // A pixel already at the foreground color (already unmixed or slightly underestimated alpha on a hard edge) must not overshoot past F.
-  if (onLine && bestProj >= 0.96) return 0;
+  if (onLine && bestProj >= 0.96) return false;
   // An off-line pixel with its own distinct color (highlight or trim on a high-alpha edge) is left intact.
-  if (lineErr > 0.25 * bestSep && alpha > 0.65) return 0;
+  if (lineErr > 0.25 * bestSep && alpha > 0.65) return false;
   let a = alpha;
   if (bestProj > alpha) a = onLine ? bestProj : Math.min(1, 0.5 * (alpha + bestProj));
   else if (onLine && alpha > 0.7 && bestProj < alpha) a = 0.5 * (alpha + bestProj);
@@ -294,9 +191,9 @@ function unmixSoft(
   const cr = Math.min(1, Math.max(0, (a * (ir - (1 - a) * bestBr) + SOFT_LAMBDA * bestFr) / denom));
   const cg = Math.min(1, Math.max(0, (a * (ig - (1 - a) * bestBg) + SOFT_LAMBDA * bestFg) / denom));
   const cb = Math.min(1, Math.max(0, (a * (ib - (1 - a) * bestBb) + SOFT_LAMBDA * bestFb) / denom));
-  if (Math.abs(cr - ir) + Math.abs(cg - ig) + Math.abs(cb - ib) < 0.002) return 0;
+  if (Math.abs(cr - ir) + Math.abs(cg - ig) + Math.abs(cb - ib) < 0.002) return false;
   outRgb[0] = cr; outRgb[1] = cg; outRgb[2] = cb;
-  return 1;
+  return true;
 }
 
 /** What each edge pixel of a cut-out looks like without the old background in it, or null when nothing is mixed in. */
@@ -312,7 +209,6 @@ function cutoutEdgeColors({ width, height, rgba, kept }: CutoutEdgePhoto): Cutou
   const share = new Float32Array(count).fill(-1), change = new Float32Array(count * 3);
   const softRgb = hasSoft ? new Float32Array(count * 3) : null;
   const softOk = hasSoft ? new Uint8Array(count) : null;
-  const missed: number[] = [];
   const slot = new Map<number, number>();
   // Which of the hard-rim pixels could be told (1) and which could not (-1).
   const told = new Int8Array(kept.length);
@@ -323,16 +219,9 @@ function cutoutEdgeColors({ width, height, rgba, kept }: CutoutEdgePhoto): Cutou
     const at = rim[n]!;
     if (rgba[at * 4 + 3]! === 0) continue;
     if (kept[at]! < SOLID && softRgb && softOk) {
-      const status = unmixSoft(rgba, kept, depth, width, height, at, null, null, n, fgCands, bgCands, tmpRgb);
-      if (status === 1) {
-        softOk[n] = 1;
-        softRgb[n * 3] = tmpRgb[0]!; softRgb[n * 3 + 1] = tmpRgb[1]!; softRgb[n * 3 + 2] = tmpRgb[2]!;
-        told[at] = 1;
-      } else if (status === -1) {
-        missed.push(n);
-      } else {
-        told[at] = -1;
-      }
+      const read = unmixSoft(rgba, kept, depth, width, height, at, fgCands, bgCands, tmpRgb);
+      told[at] = read ? 1 : -1;
+      if (read) { softOk[n] = 1; softRgb.set(tmpRgb, n * 3); }
       continue;
     }
     const mix = unmixHard(rgba, kept, depth, width, height, at, reach);
@@ -343,41 +232,11 @@ function cutoutEdgeColors({ width, height, rgba, kept }: CutoutEdgePhoto): Cutou
     if (depth[at] === depths) slot.set(at, n);
   }
 
-  // Only run BFS color propagation when some soft pixel in a wide fur/curl band could not reach core or background by rays.
-  if (missed.length > 0 && softRgb && softOk) {
-    let rx0 = width, ry0 = height, rx1 = 0, ry1 = 0;
-    for (let n = 0; n < count; n += 1) {
-      const at = rim[n]!, x = at % width, y = (at - x) / width;
-      if (x < rx0) rx0 = x; if (x > rx1) rx1 = x;
-      if (y < ry0) ry0 = y; if (y > ry1) ry1 = y;
-    }
-    rx0 = Math.max(0, rx0 - 1); ry0 = Math.max(0, ry0 - 1);
-    rx1 = Math.min(width - 1, rx1 + 1); ry1 = Math.min(height - 1, ry1 + 1);
-    const rw = rx1 - rx0 + 1, rh = ry1 - ry0 + 1;
-    const rimSlot = new Int32Array(rw * rh).fill(-1);
-    for (let n = 0; n < count; n += 1) {
-      const at = rim[n]!, x = at % width, y = (at - x) / width;
-      rimSlot[(y - ry0) * rw + (x - rx0)] = n;
-    }
-    const propF = propagateEdgeColors(rgba, kept, depth, rim, rimSlot, rx0, ry0, rw, width, height, true);
-    const propB = propagateEdgeColors(rgba, kept, depth, rim, rimSlot, rx0, ry0, rw, width, height, false);
-    for (let k = 0; k < missed.length; k += 1) {
-      const n = missed[k]!, at = rim[n]!;
-      const status = unmixSoft(rgba, kept, depth, width, height, at, propF, propB, n, fgCands, bgCands, tmpRgb);
-      if (status === 1) {
-        softOk[n] = 1;
-        softRgb[n * 3] = tmpRgb[0]!; softRgb[n * 3 + 1] = tmpRgb[1]!; softRgb[n * 3 + 2] = tmpRgb[2]!;
-        told[at] = 1;
-      } else {
-        told[at] = -1;
-      }
-    }
-  }
-
   const found: number[] = [], colors: number[] = [];
   for (let n = 0; n < count; n += 1) {
     const at = rim[n]!;
     if (softOk?.[n]) {
+      if (isOwnRim(slot, share, at, width, depths + 2)) continue;
       found.push(at);
       colors.push(softRgb![n * 3]!, softRgb![n * 3 + 1]!, softRgb![n * 3 + 2]!);
       continue;
