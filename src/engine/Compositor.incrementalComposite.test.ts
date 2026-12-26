@@ -30,7 +30,7 @@ import {
   type RegionRect,
 } from './compositeDirtyRegion';
 import { changedPhotoPart, entryReach } from './entryPhotoPart';
-import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
+import { passThroughGroupEligibility, passThroughGroupIsolationReasons, passThroughGroupNeedsMix } from './groupCompositing';
 import { createAdjustmentNode as createAdjustmentNode2 } from '@/engine/ops/registry';
 import { homographyFromRect, invertHomography, type QuadCorners } from '@/lib/homography';
 
@@ -1144,23 +1144,30 @@ describe('groupCompositing', () => {
       expect(passThroughGroupEligibility(group)).toEqual({ eligible: true, reason: 'pass-through' });
     });
 
-    it('keeps aggregate group modifiers on the isolated compositing path', () => {
-      expect(passThroughGroupEligibility(createGroupLayer({
+    it('keeps opacity and mask on the pass-through mix path without forcing isolation', () => {
+      const faded = createGroupLayer({
         name: 'Opacity',
         width: 10,
         height: 10,
         blendMode: 'pass-through',
         opacity: 0.5,
-      })).reason).toBe('has-opacity');
+      });
+      expect(passThroughGroupEligibility(faded)).toEqual({ eligible: true, reason: 'pass-through' });
+      expect(passThroughGroupNeedsMix(faded)).toBe(true);
 
-      expect(passThroughGroupEligibility(createGroupLayer({
+      const masked = createGroupLayer({
         name: 'Mask',
         width: 10,
         height: 10,
         blendMode: 'pass-through',
         hasMask: true,
         maskEnabled: true,
-      })).reason).toBe('has-mask');
+      });
+      expect(passThroughGroupEligibility(masked)).toEqual({ eligible: true, reason: 'pass-through' });
+      expect(passThroughGroupNeedsMix(masked)).toBe(true);
+
+      const plain = createGroupLayer({ name: 'Plain', width: 10, height: 10, blendMode: 'pass-through' });
+      expect(passThroughGroupNeedsMix(plain)).toBe(false);
 
       const effectGroup = createGroupLayer({ name: 'Effect', width: 10, height: 10, blendMode: 'pass-through' });
       effectGroup.effects = [createAdjustmentNode('brightness-contrast')];
@@ -1181,7 +1188,7 @@ describe('groupCompositing', () => {
       })).reason).toBe('has-transform');
     });
 
-    it('reports every aggregate modifier that isolates pass-through output', () => {
+    it('reports only modifiers that still isolate pass-through output', () => {
       const group = createGroupLayer({
         name: 'Modified',
         width: 10,
@@ -1196,8 +1203,6 @@ describe('groupCompositing', () => {
       group.offset = { x: 2, y: 0 };
 
       expect(passThroughGroupIsolationReasons(group)).toEqual([
-        'has-opacity',
-        'has-mask',
         'has-effects',
         'has-styles',
         'has-transform',
@@ -1496,6 +1501,8 @@ describe('the part of the photo two layer lists differ in', () => {
     const blur = { effects: [createAdjustmentNode('gaussian-blur')] };
     const changed = (before: ReturnType<typeof drawn>) => changedPhotoPart(before, drawn('now', {}), { width: 900, height: 900 });
     expect(changed(drawn('before', {}))).not.toBeNull();
+    expect(changed(drawn('before', { opacity: 0.5 }))).toBeNull();
+    expect(changedPhotoPart(drawn('before', { opacity: 0.5, hasMask: true, maskEnabled: true }), drawn('now', { opacity: 0.5 }), { width: 900, height: 900 })).toBeNull();
     for (const before of [drawn('before', blur), drawn('before', {}, blur), drawn('before', { hasMask: true, maskEnabled: true }), drawn('before', {}, { blendMode: 'legacy-dissolve' })]) {
       expect(changed(before)).toBeNull();
     }

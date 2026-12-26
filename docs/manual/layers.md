@@ -56,9 +56,9 @@ area out of the photo and onto its own layer.
   inside.
 - The small arrow folds a group. ⌥-click it to fold or open all of them.
 
-A new group is **Pass-through**: its layers mix with the photo as if there were no group. Choose **Normal** for the
-group and its layers mix only with each other. A group with a mask, a style, an adjustment or less than full opacity
-always works that way.
+A new group is **Pass-through**: its layers mix with the photo as if there were no group, and lowering the group's
+opacity or adding a mask fades or limits that result over what lies below. Choose **Normal** for the group and its
+layers mix only with each other; a group with a style or adjustment of its own also works that way.
 
 ## Opacity and blend modes
 

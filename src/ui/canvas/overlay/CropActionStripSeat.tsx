@@ -37,7 +37,7 @@ export function CropActionStripSeat({
   interactionRef, setInteraction, updateCropPreviewRect,
 }: CropActionStripSeatProps) {
   const actions = useCanvasActions();
-  const canRevealAll = useMemo(() => (document ? revealAllOperation(document) !== null : false), [document]);
+  const canRevealAll = useMemo(() => (cropStripSeated && document ? revealAllOperation(document) !== null : false), [cropStripSeated, document]);
   const isTurning = Boolean(cropPreview && (cropPreview.turning || cropPreview.turn));
   const wasTurningRef = useRef(false);
   useLayoutEffect(() => {

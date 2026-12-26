@@ -31,7 +31,7 @@ vi.mock('./layerMaskReviewConfirm', async () => {
 function review(extra: Partial<LayerMaskReview['facts']> = {}): LayerMaskReview {
   return { visit: {}, documentId: 'document', layerId: 'product', phase: 'review', message: null,
     facts: { layerName: 'Product', documentName: 'Scene', path: '1. “Product”', kind: 'raster', enabled: true,
-      effects: 0, styles: 0, passThrough: false, dependents: 0, base: null, ...extra },
+      effects: 0, styles: 0, dependents: 0, base: null, ...extra },
     origin: { opener: null, panel: null, query: null, color: null, filterKey: null } };
 }
 beforeEach(() => { vi.clearAllMocks(); useLayerMaskReviewStore.setState({ review: review() }); });
