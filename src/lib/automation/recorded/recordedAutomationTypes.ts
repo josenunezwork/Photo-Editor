@@ -36,6 +36,7 @@ export const RECORDED_AUTOMATION_LIMITS = Object.freeze({
   maxAnswerSayChars: 80,
   maxAnswerValueKeys: 8,
   maxLayerStyles: 16,
+  maxLookParts: 16,
   /** Base64 of every picture put on the photo, together: the rest of the automation has to fit beside them. */
   maxPictureChars: 150_000,
   /** The longest side a canvas may have, as in the editor (MAX_PROJECT_DIMENSION). */
@@ -173,6 +174,20 @@ export type RecordedPutOnV1 = RecordedPlacedTextV1 | RecordedPictureV1;
 
 export const isRecordedPictureV1 = (placed: RecordedPutOnV1 | undefined): placed is RecordedPictureV1 => placed !== undefined && 'png' in placed;
 
+/** A part of a Look that is not as the Look sets it, by its place in the Look. */
+export interface RecordedLookPartV1 {
+  readonly at: number;
+  /** Only the settings a person changed; null when the part was taken or switched off. */
+  readonly node: Extract<RoleLayer, { kind: 'adjust' }>['node'] | null;
+}
+
+/** Beside an `apply-look-preset`: how a person left the Look. The rest of it is fitted to each photo. */
+export interface RecordedLookLeftV1 {
+  /** Its strength, below 1; absent at full strength. */
+  readonly strength?: number;
+  readonly parts?: readonly RecordedLookPartV1[];
+}
+
 export type RecordedStepStatusV1 = 'decided' | 'needs-decision' | 'cannot-repeat';
 
 interface RecordedStepBaseV1 {
@@ -190,7 +205,7 @@ export type RecordedStepV1 =
   | (RecordedStepBaseV1 & Readonly<{ kind: 'role-layer'; literal: RoleLayer }>)
   | (RecordedStepBaseV1 & Readonly<{ kind: 'reframe'; literal: RoleReframeSpec }>)
   /** Automations saved before `placed` have none: their texts are set in the app's own font. */
-  | (RecordedStepBaseV1 & Readonly<{ kind: 'document'; literal: AutomationRecipeStep; placed?: RecordedPutOnV1 }>)
+  | (RecordedStepBaseV1 & Readonly<{ kind: 'document'; literal: AutomationRecipeStep; placed?: RecordedPutOnV1; look?: RecordedLookLeftV1 }>)
   | (RecordedStepBaseV1 & Readonly<{ kind: 'crop'; literal: RecordedCropV1 }>)
   | (RecordedStepBaseV1 & Readonly<{ kind: 'canvas'; literal: RecordedCanvasV1 }>);
 
@@ -227,6 +242,7 @@ export interface RecordedDocumentStepV1 {
   readonly step: AutomationRecipeStep;
   readonly binding: RecordedBindingV1;
   readonly placed?: RecordedPutOnV1;
+  readonly look?: RecordedLookLeftV1;
 }
 
 /** The stored answer of the one compile turn: a choice index per undecided step. */

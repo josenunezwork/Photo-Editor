@@ -12,6 +12,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 
+import type { RecordedLookLeftV1, RecordedLookPartV1 } from './recordedAutomationTypes';
 import type { RecordedEffectPainterV1, RecordedEffectStepV1, RecordedLayerPainterV1, RecordedRasterV1 } from './recordedDocumentRender';
 
 /** A run draws photo after photo on one renderer; its graphics memory is given back this long after the last one. */
@@ -26,14 +27,27 @@ function release(): void {
   renderer = null;
 }
 
+/** The Look's `nodes` with what a person changed about them; none when this Look has no such part any more. */
+function asLeft(nodes: readonly AdjustmentNode[], parts: readonly RecordedLookPartV1[]): AdjustmentNode[] {
+  const partAt = new Map(parts.map(({ at, node }) => [at, node]));
+  if (parts.some(({ at, node }) => !nodes[at] || (node !== null && node.type !== nodes[at].type))) return [];
+  return nodes.flatMap((node, index): AdjustmentNode[] => {
+    const part = partAt.get(index);
+    if (part === undefined) return [node];
+    return part === null ? [] : [{ ...node, params: { ...node.params, ...structuredClone(part.params) } as AdjustmentNode['params'], opacity: part.opacity ?? node.opacity }];
+  });
+}
+
 /** The step's adjustments as the editor puts them on a photo; a Look is fitted to the photo it lands on. */
-async function nodesOf(step: RecordedEffectStepV1, gl: Compositor, photo: Document): Promise<AdjustmentNode[]> {
+async function nodesOf(step: RecordedEffectStepV1, gl: Compositor, photo: Document, look: RecordedLookLeftV1 | undefined): Promise<AdjustmentNode[]> {
   if (step.type === 'apply-look-preset') {
     const preset = getPreset(step.presetId);
     if (!preset) return [];
     const { lookPhotoAdaptation } = await loadLookPhotoAdaptation();
     // One key for every photo, so grain and other chance patterns are the same each time a photo is drawn.
-    return instantiateOpPresetNodes(preset, opPresetInstanceKey('recorded', 0, 'photo', preset.id), lookPhotoAdaptation(gl.captureCompositeSample(photo, 256)));
+    const nodes = instantiateOpPresetNodes(preset, opPresetInstanceKey('recorded', 0, 'photo', preset.id),
+      lookPhotoAdaptation(gl.captureCompositeSample(photo, 256)), look?.strength);
+    return look?.parts ? asLeft(nodes, look.parts) : nodes;
   }
   if (!hasOp(step.op)) return [];
   const node = createAdjustmentNode(step.op);
@@ -85,14 +99,14 @@ async function drawnBy(source: RecordedRasterV1, over: Readonly<{ layer: Layer; 
   }
 }
 
-export const drawRecordedEffectV1: RecordedEffectPainterV1 = async (source, step, photoSize) => {
+export const drawRecordedEffectV1: RecordedEffectPainterV1 = async (source, step, photoSize, look) => {
   if (photoSize && photoSize.width !== source.width) {
     // Blocks, blurs and grain are sized in the photo's pixels, so a small copy is drawn at the photo's size and shrunk again.
-    const drawn = await drawRecordedEffectV1(resized(source, photoSize), step);
+    const drawn = await drawRecordedEffectV1(resized(source, photoSize), step, undefined, look);
     return drawn && resized(drawn, source);
   }
   return drawnBy(source, null, async (photo, gl) => {
-    const effects = await nodesOf(step, gl, photo);
+    const effects = await nodesOf(step, gl, photo, look);
     return effects.length > 0 ? [{ ...photo.layers[0]!, effects }] : null;
   });
 };

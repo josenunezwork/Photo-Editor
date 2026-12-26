@@ -10,7 +10,7 @@
 import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { subjectProductsV1 } from '@/lib/automation/generalImage/roleProgram';
 import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, recordedHoldSentenceV1, recordedTextHoldSentenceV1 } from './recordedAutomationCopy';
-import type { RecordedAutomationV1 } from './recordedAutomationTypes';
+import type { RecordedAutomationV1, RecordedDocumentStepV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { recordedBatchRouteV1, recordedProjectRunHoldsV1 } from './recordedBatch';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
@@ -143,7 +143,7 @@ function matte(expr: MatteExpr, atlas: RecordedMasksV1, n: number, rectAlpha: Re
 }
 
 /** A Look or filter of the recording, and the program layers (or the frame step) recorded after it: it is drawn before the first of them. */
-interface RecordedEffectTurnV1 { readonly stepId: string; readonly step: RecordedEffectStepV1; readonly before: ReadonlySet<string> }
+interface RecordedEffectTurnV1 extends Pick<RecordedDocumentStepV1, 'look'> { readonly stepId: string; readonly step: RecordedEffectStepV1; readonly before: ReadonlySet<string> }
 /** What could not be drawn on this photo: a document step, as its hold, or the role tier (null). */
 class NotDrawn extends Error {
   readonly hold: RecordedReplayHoldV1 | null;
@@ -158,8 +158,8 @@ function effectTurnsV1(automation: RecordedAutomationV1, compiled: RecordedCompi
   const order = automation.steps.map((step) => step.id);
   return recipe.steps.flatMap((step, index) => {
     if (!isRecordedEffectStepV1(step)) return [];
-    const { stepId } = compiled.documentSteps[index]!;
-    return [{ stepId, step, before: new Set(order.slice(order.indexOf(stepId) + 1).flatMap((id) => layerOf.get(id) ?? [])) }];
+    const { look, stepId } = compiled.documentSteps[index]!;
+    return [{ stepId, step, ...(look ? { look } : {}), before: new Set(order.slice(order.indexOf(stepId) + 1).flatMap((id) => layerOf.get(id) ?? [])) }];
   });
 }
 
@@ -338,9 +338,9 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
     const { effects } = documents[index]!;
     let drawn = raster;
     while (effects.length > 0 && (before === null || effects[0]!.before.has(before))) {
-      const { stepId, step } = effects.shift()!;
+      const { look, stepId, step } = effects.shift()!;
       signal?.throwIfAborted();
-      const next = await (options.effectPainter ?? (await import('./recordedEffectRender')).drawRecordedEffectV1)(drawn, step, size ?? undefined);
+      const next = await (options.effectPainter ?? (await import('./recordedEffectRender')).drawRecordedEffectV1)(drawn, step, size ?? undefined, look);
       if (!next) throw new NotDrawn({ stepId, reason: 'needs-the-app' });
       drawn = next;
     }
