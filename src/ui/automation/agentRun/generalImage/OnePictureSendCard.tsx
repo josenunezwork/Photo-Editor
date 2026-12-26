@@ -52,7 +52,7 @@ export function OnePictureSendCard({ picture, worker, photoUrl, areaOverlayUrl, 
 }>) {
   const id = useId();
   const cardRef = useRef<HTMLElement>(null);
-  const holdFocus = useSendCardSeat(cardRef, worker !== null);
+  const holdFocus = useSendCardSeat(cardRef, [worker !== null, marked, picture.none, picture.tooLarge].join());
   const { another } = picture;
   // Words in Ask's box opened it over the picture that waits: it takes the keyboard from the box as a first card does.
   useEffect(() => { if (another) focusUnlessTyping(cardRef.current); }, [another]);

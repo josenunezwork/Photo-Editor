@@ -77,10 +77,11 @@ async function chosenPart(document: Document, says: keyof typeof WORDS, feathere
   return result.current;
 }
 
+const cardOf = (picture: OnePicture, onSend = vi.fn()) => <TooltipProvider><OnePictureSendCard picture={picture} worker={worker} photoUrl="data:," areaOverlayUrl={null} marked={picture.marked}
+  limitMicros={2_000_000} onLimitChange={vi.fn()} sending={false} blockedReason={null} onSend={onSend} onFillHere={vi.fn()} onBack={vi.fn()} /></TooltipProvider>;
 function showCard(picture: OnePicture) {
   const onSend = vi.fn();
-  render(<TooltipProvider><OnePictureSendCard picture={picture} worker={worker} photoUrl="data:," areaOverlayUrl={null} marked={picture.marked} limitMicros={2_000_000} onLimitChange={vi.fn()}
-    sending={false} blockedReason={null} onSend={onSend} onFillHere={vi.fn()} onBack={vi.fn()} /></TooltipProvider>);
+  render(cardOf(picture, onSend));
   return onSend;
 }
 
@@ -194,6 +195,28 @@ it('asks for a mark where only a mark says what goes, and offers the picture onc
   fireEvent.click(screen.getByRole('button', { name: ASK_THREAD_COPY.point }));
   expect(getAskAreaRawState().toolMode).toBe('point');
   setAskAreaToolMode('idle');
+});
+
+// Left where it was, the card's lower half slid under Ask's box, and the "Latest" button lay over "Only this part".
+it('brings what goes and its button into view again when a mark makes the open card taller', async () => {
+  const shown: (() => void)[] = [];
+  vi.stubGlobal('IntersectionObserver', class { constructor(report: (entries: { isIntersecting: boolean }[]) => void) { shown.push(() => { report([{ isIntersecting: true }]); }); } observe() { /* fired by hand */ } disconnect() { /* nothing to end */ } });
+  try {
+    const { document } = openPhoto(WIDTH, HEIGHT), placed = (picture: OnePicture) => <div data-testid="thread" style={{ overflowY: 'auto' }}><div data-general-image-body="true">{cardOf(picture)}</div></div>;
+    const view = render(placed(await offeredFor('Remove', document))), thread = screen.getByTestId('thread'), before = shown.length;
+    let room = 300;
+    Object.defineProperties(thread, { scrollHeight: { value: 700 }, clientHeight: { get: () => room } });
+    view.rerender(placed(await offeredFor('Remove', document, mark(document, 0.1, 0.5, 0.5))));
+    expect(shown.length).toBeGreaterThan(before);
+    Object.defineProperty(thread.querySelector('[data-one-picture-goes]'), 'offsetTop', { value: 150 });
+    Object.defineProperties(thread.querySelector('[data-general-image-send-primary]'), { offsetTop: { value: 400 }, offsetHeight: { value: 28 } });
+    shown.at(-1)!();
+    expect(thread.scrollTop).toBe(136);
+    // Where both do not fit, the line that says what goes is not scrolled away.
+    room = 200;
+    shown.at(-1)!();
+    expect(thread.scrollTop).toBe(142);
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('adds room to a mark only once', () => {
