@@ -1,6 +1,7 @@
 import { readBlobAiMark } from '@/lib/export/blobAiMark';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import { ARCHIVE_LABEL, MANIFEST_PATH, MAX_PROJECT_MANIFEST_BYTES } from '@/lib/project/projectArchiveLayout';
+import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
 import { createDocument } from '@/model/Document';
 import type { AiMade } from '@/model/Layer';
 
@@ -39,7 +40,7 @@ export async function readProjectFileAiMark(file: File): Promise<AiMade | undefi
       return undefined;
     }
   }
-  if (lower.endsWith('.gates') || lower.endsWith('.gimpshop')) {
+  if (hasProjectFileExtension(lower)) {
     try {
       const [{ openOversizedArchive }, { readGimpshopManifest }] = await Promise.all([
         import('@/lib/project/oversizedArchive'),

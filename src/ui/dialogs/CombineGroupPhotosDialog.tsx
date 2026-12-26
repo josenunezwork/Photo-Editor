@@ -15,7 +15,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 
 import { CombineGroupInspector, type ShotDisplay, type SpotThumbItem } from './CombineGroupInspector';
 import {
-  CombineGroupPickStage, MAX_SHOTS, MIN_SHOTS, shortName, type ChosenPhoto,
+  CombineGroupPickStage, MAX_SHOTS, MIN_SHOTS, ShotLine, shortName, type ChosenPhoto,
 } from './CombineGroupPickStage';
 import {
   basePointToRef, openCombinedGroupDocument, prepareGroupPhotoFile, refSpotToBase, rgbaToDataUrl,
@@ -874,7 +874,7 @@ function CombineGroupBody({
             </button>
             <button
               aria-label={COPY.undo}
-              className={DIALOG_CANCEL_BUTTON_CLASS + ' gap-1'}
+              className={DIALOG_CANCEL_BUTTON_CLASS + ' inline-flex items-center gap-1.5'}
               disabled={!canUndo}
               onClick={undo}
               title={COPY.undo}
@@ -885,7 +885,7 @@ function CombineGroupBody({
             </button>
             <button
               aria-label={COPY.redo}
-              className={DIALOG_CANCEL_BUTTON_CLASS + ' gap-1'}
+              className={DIALOG_CANCEL_BUTTON_CLASS + ' inline-flex items-center gap-1.5'}
               disabled={!canRedo}
               onClick={redo}
               title={COPY.redo}
@@ -1175,7 +1175,7 @@ function CombineGroupBody({
                 <button
                   aria-label={COPY.partNumber(idx + 1)}
                   className={
-                    'focus-ring absolute -translate-x-1/2 -translate-y-1/2 grid h-5 w-5 place-items-center rounded-full text-[10px] font-semibold shadow-floating transition-transform duration-[var(--mo-hover)] ease-pro '
+                    'focus-ring absolute -translate-x-1/2 -translate-y-1/2 grid h-5 w-5 place-items-center rounded-full text-[11px] font-semibold shadow-floating transition-transform duration-[var(--mo-hover)] ease-pro '
                     + (isSelected ? 'bg-[var(--ask)] text-white scale-110' : 'bg-elevated text-primary opacity-85 hover:opacity-100')
                   }
                   key={pick.id}
@@ -1242,9 +1242,7 @@ function CombineGroupBody({
                       type="button"
                     >
                       <img alt="" className="block h-[60px] w-[60px] rounded-[2px] object-cover" draggable={false} src={thumb.url} />
-                      <span className="w-full truncate text-center text-[10px] text-primary">
-                        {thumb.covered ? shortName(thumb.name) : COPY.outsideShot}
-                      </span>
+                      <ShotLine covered={thumb.covered} name={thumb.name} />
                     </button>
                   );
                 })}

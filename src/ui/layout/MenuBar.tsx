@@ -2543,7 +2543,7 @@ export function MenuBar() {
           <>
             {hasDocument && !hubOpen ? (
               // It keeps its place while it loads, so nothing beside it moves. On a phone it would push Search off the row.
-              <span className="flex min-w-10 shrink-0 max-[425px]:hidden"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
+              <span className="flex min-w-10 shrink-0 max-[425px]:hidden lg:min-w-[92px]"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
             ) : null}
             {AskTopBarButton && !hubOpen ? (
               <Suspense fallback={null}>

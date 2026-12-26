@@ -560,6 +560,17 @@ describe('importProjectArchive', () => {
     expect(sink.ingested[0]?.file.name).toBe('Portrait.png');
   });
 
+  it('keeps the " (2)" suffix inside the 200-character limit when an imported 200-character name is already taken', async () => {
+    const longName = 'A'.repeat(200);
+    const archive = await buildProjectArchive(makeProject({ name: longName, documents: [] }), buildDeps());
+    const parsed = await openBytes(archive);
+    const sink = { added: [] as LibraryDocumentRef[], created: [] as string[], ingested: [] as IngestSource[] };
+    await importProjectArchive(parsed, importDeps([longName], sink));
+    expect(sink.created).toHaveLength(1);
+    expect(sink.created[0]).toHaveLength(200);
+    expect(sink.created[0]?.endsWith(' (2)')).toBe(true);
+  });
+
   it('reports manifest exclusions as skipped', async () => {
     const project = makeProject({
       documents: [

@@ -4,6 +4,7 @@
  * writes it to the document.
  */
 import { invertHomography } from '@/lib/homography';
+import { moveAddedLight } from '@/model/AddedLight';
 import {
   composeHomography, layerUnitMap, rebaseAdjustmentAreas, remapAdjustmentAreas, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL,
 } from '@/model/AdjustmentArea';
@@ -123,7 +124,7 @@ export interface LayerSetTarget {
   readonly members: readonly Layer[];
   /** Groups and adjustment layers whose linked mask lies on the canvas and goes along. */
   readonly masks: readonly Layer[];
-  /** Groups and adjustment layers with adjustments in an area of the canvas, which goes along. Some are in `masks` too. */
+  /** Groups and adjustment layers with a place on the canvas that goes along: an adjustment's area, or added lights. Some are in `masks` too. */
   readonly areas: readonly Layer[];
   readonly canvas: { readonly width: number; readonly height: number };
   /** Layers left where they are. */
@@ -159,7 +160,7 @@ export function layerSetTarget(document: Document | null, activeLayerId: string 
     if (layer.type !== 'raster') {
       if (isLocked || isHidden) continue;
       if (layer.hasMask && layer.maskLinked !== false) masks.push(layer);
-      if (layer.effects.some((node) => node.area)) areas.push(layer);
+      if (keepsPlaces(layer)) areas.push(layer);
     } else if (isLocked) locked += 1;
     else if (isHidden) hidden += 1;
     else members.push(layer);
@@ -299,13 +300,21 @@ export function mappedAreaEffects(layer: Layer, map: LayerSetMap, { width, heigh
   return back ? rebaseAdjustmentAreas(layer.effects, before, composeHomography(back, before)) : layer.effects;
 }
 
+/** Whether a group or an adjustment layer keeps a place on the canvas: an area for an adjustment, or the lights of Add Light. */
+const keepsPlaces = (layer: Layer): boolean => Boolean(layer.addedLight) || layer.effects.some((node) => node.area);
+
+/** Those places where the map puts that part of the picture. */
+export function mappedPlaces(layer: Layer, map: LayerSetMap, canvas: LayerSetTarget['canvas']): Pick<Layer, 'addedLight' | 'effects'> {
+  const effects = mappedAreaEffects(layer, map, canvas), size = { w: canvas.width, h: canvas.height };
+  return layer.addedLight ? { effects, addedLight: moveAddedLight(layer.addedLight, (point) => mapPoint(map, point), size, size) } : { effects };
+}
+
 /**
  * A group or adjustment layer that goes along with a picture. Every action that moves such a layer with its picture asks
  * here; a pixel layer comes back as it is, because its adjustments already move with its pixels.
  */
 export function layerWithMappedAreas(layer: Layer, map: LayerSetMap, canvas: LayerSetTarget['canvas']): Layer {
-  if (layer.type === 'raster' || !layer.effects.some((node) => node.area)) return layer;
-  return { ...layer, effects: mappedAreaEffects(layer, map, canvas) };
+  return layer.type === 'raster' || !keepsPlaces(layer) ? layer : { ...layer, ...mappedPlaces(layer, map, canvas) };
 }
 
 /** Every changed layer by id, or null when one of them could not be drawn, so the set never moves in part. */
@@ -321,6 +330,6 @@ export function mappedLayerSet(target: LayerSetTarget, map: LayerSetMap): Readon
     if (!mapped) return null;
     next.set(layer.id, mapped);
   }
-  for (const layer of target.areas) next.set(layer.id, { ...(next.get(layer.id) ?? layer), effects: mappedAreaEffects(layer, map, target.canvas) });
+  for (const layer of target.areas) next.set(layer.id, { ...(next.get(layer.id) ?? layer), ...mappedPlaces(layer, map, target.canvas) });
   return next;
 }

@@ -1,4 +1,4 @@
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -100,6 +100,7 @@ import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles'
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
 import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
+import { useObjectModelAsk } from '@/ui/projects/away/objectModelAsk';
 import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
@@ -213,7 +214,7 @@ function ProjectMethodStepTrail({ current }: { current: number }) {
         </span>
         <span className="grid min-w-0">
           <span className={`truncate text-[13px] ${state === 'upcoming' ? 'font-medium text-secondary' : 'font-semibold text-primary'}`} data-project-method-step-label="true">{step}</span>
-          <span className="truncate text-[11px] text-muted">{TRAIL_COPY.captions[index]}</span>
+          <span className="text-[11px] text-muted">{TRAIL_COPY.captions[index]}</span>
         </span>
         {state === 'done' ? <span className="sr-only">{` (${COPY.stepDone})`}</span> : null}
       </li>;
@@ -255,11 +256,11 @@ function MuchSmallerResultNotice({ photos, size, onSelect }: {
   </div> : null;
 }
 
-/** The slim bar beside a step's own count. The count next to it is the live text, so the bar adds no second announcement. */
+/** The arches beside a step's own count. The count next to them is the live text, so they add no second announcement. */
 function StepProgressBar({ done, total, label }: { readonly done: number; readonly total: number; readonly label: string }) {
   return <div aria-label={label} aria-valuemax={total} aria-valuemin={0} aria-valuenow={done}
-    className="h-1.5 w-32 overflow-hidden rounded-full bg-control-track" data-project-method-step-progress="true" role="progressbar">
-    <ProgressFill percent={(done / Math.max(1, total)) * 100} />
+    className="flex items-center" data-project-method-step-progress="true" role="progressbar">
+    <PhotoArches className="max-w-44" done={done} total={total} />
   </div>;
 }
 
@@ -909,6 +910,11 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
   }, [project.id, live]);
   // The line belongs to the try it stopped; back in the list or the samples it is over.
   const { clear: clearTrialNeed, leave: leaveTrialNeed } = trialNeed;
+  const modelAsk = useObjectModelAsk();
+  const downloadPromptOpen = trialNeed.photos > 0
+    && modelAsk.state !== 'on-device'
+    && modelAsk.state !== 'allowed'
+    && (!trialNeed.skipped || modelAsk.state === 'downloading');
   useEffect(() => {
     if (view === 'list' || view === 'samples') clearTrialNeed();
     return leaveTrialNeed;
@@ -2173,7 +2179,8 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
               onAccept={button => { focusAcceptedCount(button); void acceptSamples([trial]); }} onReject={() => rejectSample(trial)}
               onReplace={sampleChangeLabel ? () => replaceSample(trial.refId) : undefined} replaceLabel={sampleChangeLabel ?? undefined}
               photo={documentById.get(trial.refId)} rejected={decisions.get(trial.refId) === 'rejected'} previousSettings={previousTrials.includes(trial.refId)}
-              fix={cardFix} substitute={substitute} targetSize={methodSize(version)} trial={trial} />;
+              fix={cardFix} substitute={substitute} targetSize={methodSize(version)} trial={trial}
+              waitingForDownload={downloadPromptOpen && trial.reason === COPY.sampleNeedsModel} />;
           })}
         </ul>
       </section> : null}

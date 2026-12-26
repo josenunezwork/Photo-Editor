@@ -8,6 +8,7 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { cutOutOn, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
+import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { registerShopReadyPort, type ShopReadyCutout } from '@/lib/shell/shopReadyState';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
@@ -125,11 +126,18 @@ export function useBackgroundReplacement({
     };
   }, [compositorRef, reviewBackdrop, showToast]);
 
-  const openBackgroundReplacement = useCallback(async () => {
+  /** The open photo, or null while another edit is under way or its full size is still loading, which is said. */
+  const photoToCut = useCallback((): EditorDocument | null => {
     const { document: source } = useEditorStore.getState();
-    if (!source || editIsActive() || hasPendingRasterCommit()) return;
+    if (!source || editIsActive() || hasPendingRasterCommit()) return null;
     const pending = fullResolutionBlockReason(source.id);
-    if (pending) { showToast(pending, 'info'); return; }
+    if (pending) showToast(pending, 'info');
+    return pending ? null : source;
+  }, [editIsActive, showToast]);
+
+  const openBackgroundReplacement = useCallback(async () => {
+    const source = photoToCut();
+    if (!source) return;
     try {
       const { findCutOutPhoto, groundUnder } = await import('@/ui/canvas/photoMask');
       const accept = await receive(WHITE);
@@ -143,7 +151,29 @@ export function useBackgroundReplacement({
       if (source.selection?.bounds) accept(source, source.selection, null, null);
       else await selectSubject('subject', 'replace', true, { accept, action: BACKGROUND_REPLACEMENT_COPY.continue, backdrop: WHITE });
     } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
-  }, [compositorRef, editIsActive, receive, reviewBackdrop, selectSubject, showToast]);
+  }, [compositorRef, editIsActive, photoToCut, receive, reviewBackdrop, selectSubject, showToast]);
+
+  /** Layers ▸ Cut out subject: the same cut-out, kept at once and with nothing put behind it. */
+  const cutOutSubject = useCallback(async (): Promise<boolean> => {
+    const source = photoToCut(), { resourceBridge: bridge } = useEditorStore.getState();
+    if (!source || !bridge) return false;
+    const found: Selection[] = [];
+    try {
+      await selectSubject('subject', 'replace', false, { action: BACKGROUND_REPLACEMENT_COPY.cutOut, backdrop: null, accept: (_source, subject) => found.push(subject) > 0 });
+      const [subject] = found;
+      if (!subject) return false;
+      const { findPhotoMaskTarget } = await import('@/ui/canvas/photoMask');
+      const target = findPhotoMaskTarget(source, subject, compositorRef.current, showToast);
+      if (!target) return false;
+      await target.readyEdges?.();
+      const kept = !editIsActive() && useEditorStore.getState().replaceLayerBackground(source, bridge, subject, null, target, BACKGROUND_REPLACEMENT_COPY.cutOut);
+      if (!kept) showToast(SUBJECT_SELECTION_COPY.stale, 'info');
+      return kept;
+    } catch {
+      showToast(SUBJECT_SELECTION_COPY.unavailable, 'error');
+      return false;
+    }
+  }, [compositorRef, editIsActive, photoToCut, selectSubject, showToast]);
 
   // With the Move tool, a double-click on the plain ground under a cut-out opens its color.
   useEffect(() => {
@@ -219,5 +249,5 @@ export function useBackgroundReplacement({
     renderer: () => compositorRef.current,
   }), [compositorRef, dirtyRef, editIsActive, mend, selectSubject, showToast]);
 
-  return { backdropReview, closeBackdropReview, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor };
+  return { backdropReview, closeBackdropReview, cutOutSubject, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor };
 }

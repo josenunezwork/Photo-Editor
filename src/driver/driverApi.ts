@@ -98,7 +98,7 @@ export interface DriverGotoOptions {
 export type DriverAnchorId = string;
 
 export interface DriverSeed {
-  /** The built-in "Sample products" project, through the same path as the hub button. */
+  /** The built-in "Sample project", through the same path as Start's tile. */
   sampleProject(): Promise<{ projectId: string }>;
   project(p: { name: string; files: readonly DriverFile[] | 'sample'; colorLabel?: ColorLabelId }): Promise<{ projectId: string }>;
   openImage(f: DriverFile, o?: { as?: 'document' | 'layer' }): Promise<{ documentId: string }>;
