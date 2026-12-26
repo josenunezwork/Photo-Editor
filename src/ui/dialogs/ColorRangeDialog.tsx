@@ -421,7 +421,7 @@ export function ColorRangeDialog({
       overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       subtitle={subtitle}
       surfaceStyle={sheetStyle}
-      surfaceWidthClass="w-[min(340px,calc(100vw-24px))]"
+      surfaceWidthClass="w-[min(400px,calc(100vw-24px))]"
       title={COPY.title}
       tone="tool"
     >

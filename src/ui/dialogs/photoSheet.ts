@@ -8,30 +8,55 @@ export const PHOTO_SHEET_OVERLAY_CLASS = 'photo-sheet-backdrop !bg-transparent !
 const EDGE_GAP = 12;
 /** Below this the canvas has no side to stand at, so the sheet stays a centred dialog. */
 const MIN_CANVAS_WIDTH = 480;
+/** Below this canvas width, a 400 px sheet seated inside the canvas covers the photo; seat it over the right panel instead. */
+const ROOMY_CANVAS_WIDTH = 960;
+/** Enough right-side panel width (dock or Ask rail) to host a sheet beside the photo. */
+const MIN_RIGHT_PANEL_WIDTH = 160;
+/** Minimum window width where seating a sheet over the right panel leaves the photo readable. */
+const MIN_PANEL_SEAT_WINDOW = 820;
+/** Widest photo sheet; when the right panel is narrower, a seated sheet reaches the canvas bottom-right zoom bar. */
+const MAX_PHOTO_SHEET_WIDTH = 420;
 /** The strips CanvasView draws inside the workspace; the sheet stands clear of the top one. */
 export const PHOTO_RULER_TOP = 24;
 export const PHOTO_RULER_LEFT = 28;
+/** The document tabs' row, which a sheet over the panels may stand beside. */
+const TAB_ROW = 32;
 
 function photoWorkspace(): HTMLElement | null {
   return globalThis.document.getElementById('canvas-workspace');
 }
 
+function canvasBottomBar(): HTMLElement | null {
+  return globalThis.document.querySelector<HTMLElement>('[data-canvas-bottom-controls]');
+}
+
 /** "right,top,maxHeight" in client pixels, or '' for the centred place. A string, so an unchanged box is no render. */
-function measurePlace(): string {
+function measurePlace(overPanels = false): string {
   const box = photoWorkspace()?.getBoundingClientRect();
-  if (!box || box.width < MIN_CANVAS_WIDTH) return '';
-  const top = Math.max(0, box.top) + EDGE_GAP + (useEditorStore.getState().showRulers ? PHOTO_RULER_TOP : 0);
+  if (!box) return '';
+  const rightPanel = Math.max(0, window.innerWidth - box.right);
+  const seatOverPanels = overPanels
+    ? window.innerWidth >= MIN_PANEL_SEAT_WINDOW
+    : box.width < ROOMY_CANVAS_WIDTH && rightPanel >= MIN_RIGHT_PANEL_WIDTH && window.innerWidth >= MIN_PANEL_SEAT_WINDOW;
+  if (!seatOverPanels && box.width < MIN_CANVAS_WIDTH) return '';
+  const baseTop = Math.max(0, box.top) + EDGE_GAP + (useEditorStore.getState().showRulers ? PHOTO_RULER_TOP : 0);
+  const top = seatOverPanels ? Math.max(EDGE_GAP, baseTop - TAB_ROW) : baseTop;
+  const barBox = canvasBottomBar()?.getBoundingClientRect();
+  const clearBottomBar = barBox !== undefined && barBox.height > 0 && (!seatOverPanels || rightPanel < MAX_PHOTO_SHEET_WIDTH + EDGE_GAP);
+  const bottom = clearBottomBar ? Math.min(window.innerHeight, box.bottom, barBox.top) : Math.min(window.innerHeight, box.bottom);
   return [
-    Math.max(0, window.innerWidth - box.right) + EDGE_GAP,
+    seatOverPanels ? EDGE_GAP : rightPanel + EDGE_GAP,
     top,
-    Math.min(window.innerHeight, box.bottom) - top - EDGE_GAP,
+    Math.max(200, bottom - top - EDGE_GAP),
   ].map(Math.round).join(',');
 }
 
 function watchPlace(changed: () => void): () => void {
   const workspace = photoWorkspace();
-  const observer = workspace && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(changed) : null;
+  const bar = canvasBottomBar();
+  const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(changed) : null;
   if (workspace) observer?.observe(workspace);
+  if (bar) observer?.observe(bar);
   window.addEventListener('resize', changed);
   const stopStore = useEditorStore.subscribe((next, previous) => { if (next.showRulers !== previous.showRulers) changed(); });
   return () => {
@@ -43,17 +68,12 @@ function watchPlace(changed: () => void): () => void {
 
 const watchNothing = () => () => undefined;
 
-/**
- * Seats a dialog surface at the top right of the canvas. The surface keeps its shared -50%/-50% centring transform,
- * because its enter and exit keyframes restate it; the separate `translate` property undoes the shift, so the corner
- * is pinned at any height and the motion is the shared one. Swapping the transform instead makes the sheet jump.
- */
-export function usePhotoSheetStyle(open: boolean): CSSProperties | undefined {
+function useMeasuredPhotoSheet(open: boolean, overPanels: boolean): CSSProperties | undefined {
   const lastRef = useRef('');
   const place = useSyncExternalStore(
     open ? watchPlace : watchNothing,
     // While it animates out the sheet holds its last seat.
-    useCallback(() => (open ? measurePlace() : lastRef.current), [open]),
+    useCallback(() => (open ? measurePlace(overPanels) : lastRef.current), [open, overPanels]),
   );
   lastRef.current = place;
   if (!place) return undefined;
@@ -61,16 +81,21 @@ export function usePhotoSheetStyle(open: boolean): CSSProperties | undefined {
   return { left: 'auto', maxHeight, right, top, translate: '50% 50%' };
 }
 
-/** The document tabs' row, which a sheet over the panels may stand beside. */
-const TAB_ROW = 32;
+/**
+ * Seats a dialog surface at the top right of the canvas (or over the right panel on smaller viewports so it never covers
+ * the photo). The surface keeps its shared -50%/-50% centring transform, because its enter and exit keyframes restate it;
+ * the separate `translate` property undoes the shift, so the corner is pinned at any height and the motion is the shared one.
+ */
+export function usePhotoSheetStyle(open: boolean): CSSProperties | undefined {
+  return useMeasuredPhotoSheet(open, false);
+}
 
 /**
  * The same seat moved over the panels, which wait while a sheet is open, so the whole photo stays in sight. The sheet
  * starts level with the panels' own top.
  */
 export function usePhotoSheetOverPanels(open: boolean): CSSProperties | undefined {
-  const seat = usePhotoSheetStyle(open);
-  return seat && { ...seat, maxHeight: Number(seat.maxHeight) + TAB_ROW, right: EDGE_GAP, top: Number(seat.top) - TAB_ROW };
+  return useMeasuredPhotoSheet(open, true);
 }
 
 /** The document point under a client point, in pixels; null off the photo or outside the canvas. */

@@ -98,12 +98,12 @@ export function ExportEncodingComparisonOwner({ visit, viewControls, unavailable
     );
   };
 
-  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2" ref={wrapperRef}>
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 [container-type:inline-size]" ref={wrapperRef}>
     {open ? <load.Surface {...props} onClose={close} /> : <>
       <div className={EXPORT_PREVIEW_SEAT_CLASS}>{children}</div>
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1">
         {viewControls}
-        <button aria-disabled={load.phase === 'loading' || unavailable !== null || undefined} className={BUTTON_SECONDARY}
+        <button aria-disabled={load.phase === 'loading' || unavailable !== null || undefined} className={BUTTON_SECONDARY + ' !px-2.5'}
           onClick={launch} ref={launcherRef} title={unavailable ?? undefined} type="button">{load.phase === 'failed' ? COPY.retry : COPY.launch}</button>
       </div>
       <p className={load.phase === 'failed' ? 'text-[11px] leading-4 text-secondary' : 'sr-only'} role="status">{load.phase === 'loading' ? COPY.loading : load.phase === 'failed' ? COPY.failed : null}</p>

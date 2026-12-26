@@ -4378,7 +4378,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   {/* The label reads inside the control ("Sort: Added"); the trigger's name stays "Sort photos" (or "Sort documents" in a mixed project). */}
                   <span aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 z-[1] -translate-y-1/2 text-[12px] font-medium text-secondary">{PROJECT_DETAIL_COPY.sortPrefix}</span>
                   <Select
-                    className="h-7 gap-1 pl-[38px] font-medium text-primary [&:not(:focus-visible)]:!shadow-none !border-transparent !bg-transparent hover:!bg-hover data-[state=open]:!bg-hover [@media(pointer:coarse)]:min-h-11"
+                    className="h-7 gap-1 pl-[2.75rem] font-medium text-primary [&:not(:focus-visible)]:!shadow-none !border-transparent !bg-transparent hover:!bg-hover data-[state=open]:!bg-hover [@media(pointer:coarse)]:min-h-11"
                     label={PROJECT_DETAIL_COPY.sortName(photosOnly)}
                     onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); writeProjectGridView(project.id, { sort: value as DocumentSortOrder }); grid.setSort(value as DocumentSortOrder); }}
                     options={DOCUMENT_SORT_OPTIONS}

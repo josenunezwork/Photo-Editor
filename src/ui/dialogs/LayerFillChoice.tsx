@@ -5,11 +5,11 @@ import { useEditorStore } from '@/state/editorStore';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 
 /**
- * The four segments with their swatches measure about 357 px at 12 px type. A 420 px surface leaves
- * 306 px beside the 72 px label column and squeezes them, so both dialogs that host the choice are
- * 480 px wide (366 px for the group).
+ * The four segments with their swatches measure about 357 px at 12 px type and grow with browser text
+ * scaling (rem padding/gaps at 125%). A 520 px surface keeps breathing room beside the label column in
+ * both New Layer and New Canvas without squeezing Foreground and Background together.
  */
-export const LAYER_FILL_DIALOG_WIDTH_CLASS = 'w-[min(480px,calc(100vw-24px))]';
+export const LAYER_FILL_DIALOG_WIDTH_CLASS = 'w-[min(520px,calc(100vw-24px))]';
 
 /** A small grey-and-white check, so "Transparent" reads as transparency even at 12 px. */
 export const TRANSPARENT_SWATCH: CSSProperties = {

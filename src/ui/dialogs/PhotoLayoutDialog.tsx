@@ -23,7 +23,7 @@ import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
 import { PHOTO_LAYOUT_COPY as COPY } from './photoLayoutCopy';
 import { useDialogVisit } from './useDialogVisit';
 
-const WIDTH_CLASS = 'w-[min(760px,calc(100vw-24px))]';
+const WIDTH_CLASS = 'w-[min(780px,calc(100vw-24px))]';
 const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
 /** The room for the preview; the canvas is fitted into it. */
 const PREVIEW: Size = { w: 392, h: 392 };
@@ -331,7 +331,7 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
   const hint = extra > 0 ? COPY.tooMany(extra) : pictures.length === 0 ? COPY.drop : null;
 
   return (
-    <form className="grid grid-cols-[minmax(0,1fr)_272px] gap-5" id={formId} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form className="grid grid-cols-[minmax(0,1fr)_292px] gap-5" id={formId} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div className="flex min-w-0 flex-col gap-2">
         <LayoutPreview
           background={background}

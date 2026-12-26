@@ -213,7 +213,7 @@ function ProjectMethodStepTrail({ current }: { current: number }) {
         </span>
         <span className="grid min-w-0">
           <span className={`truncate text-[13px] ${state === 'upcoming' ? 'font-medium text-secondary' : 'font-semibold text-primary'}`} data-project-method-step-label="true">{step}</span>
-          <span className="truncate text-[11px] text-muted">{TRAIL_COPY.captions[index]}</span>
+          <span className="text-[11px] leading-4 text-muted">{TRAIL_COPY.captions[index]}</span>
         </span>
         {state === 'done' ? <span className="sr-only">{` (${COPY.stepDone})`}</span> : null}
       </li>;

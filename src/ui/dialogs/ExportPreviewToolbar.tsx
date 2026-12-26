@@ -1,9 +1,9 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
-import { Minus, Plus } from 'lucide-react';
+import { Eye, Minus, Plus } from 'lucide-react';
 
 import { Compare } from '@/ui/icons/glyphs/correct';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { TooltipIconButton } from '@/ui/primitives';
+import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { EXPORT_FLOW_COPY as COPY } from './exportFlowCopy';
 import type { ExportPreviewView } from './exportPreviewView';
@@ -21,7 +21,7 @@ export function ExportPreviewToolbar({ view, actualPixelsUnavailable, original, 
   const state = useSyncExternalStore(view.subscribe, view.get);
   const zoom = useSyncExternalStore(view.subscribe, view.getZoom);
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
       <ToggleGroup coarse="floor" label={COPY.previewMode}
         items={[{ value: 'fit', label: COPY.fit }, { value: 'actual', label: COPY.actualPixels,
           disabled: actualPixelsUnavailable !== null, disabledReason: actualPixelsUnavailable ?? undefined }]}
@@ -31,7 +31,7 @@ export function ExportPreviewToolbar({ view, actualPixelsUnavailable, original, 
         <TooltipIconButton label={COPY.zoomOut} onClick={() => view.zoomBy(-1)} side="top" size="sm" tooltip={COPY.zoomOut}>
           <Minus aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <output aria-label={COPY.zoom} className="numeric w-11 text-center text-[12px] tabular-nums text-secondary">{Math.round(zoom * 100)}%</output>
+        <output aria-label={COPY.zoom} className="numeric w-10 text-center text-[12px] tabular-nums text-secondary">{Math.round(zoom * 100)}%</output>
         <TooltipIconButton label={COPY.zoomIn} onClick={() => view.zoomBy(1)} side="top" size="sm" tooltip={COPY.zoomIn}>
           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
@@ -41,9 +41,13 @@ export function ExportPreviewToolbar({ view, actualPixelsUnavailable, original, 
         onPointerEnter={original.prepare} side="top" size="sm" tooltip={COPY.compareOriginal}>
         <Compare aria-hidden="true" className="h-4 w-4" />
       </TooltipIconButton> : null}
-      {original ? <button
+      {original ? <Tooltip
+        content={original.disabledReason ?? COPY.holdOriginal}
+        detail={original.disabledReason ? undefined : COPY.holdOriginalHint}
+        side="top"
+      ><button
         aria-disabled={original.disabledReason !== null || undefined}
-        className={BUTTON_SECONDARY}
+        className={BUTTON_SECONDARY + ' !px-2 [@container(min-width:42rem)]:!px-2.5'}
         onBlur={() => original.hold(false)}
         onFocus={original.prepare}
         onKeyDown={(event) => {
@@ -64,9 +68,11 @@ export function ExportPreviewToolbar({ view, actualPixelsUnavailable, original, 
         }}
         onPointerEnter={original.prepare}
         onPointerUp={() => original.hold(false)}
-        title={original.disabledReason ?? COPY.holdOriginalHint}
         type="button"
-      >{COPY.holdOriginal}</button> : null}
+      >
+        <Eye aria-hidden="true" className="h-3.5 w-3.5 [@container(min-width:42rem)]:hidden" />
+        <span className="sr-only [@container(min-width:42rem)]:not-sr-only">{COPY.holdOriginal}</span>
+      </button></Tooltip> : null}
     </div>
   );
 }
