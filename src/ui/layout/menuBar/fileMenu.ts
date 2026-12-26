@@ -35,6 +35,7 @@ export interface FileMenuContext extends Pick<EditorState,
   openLayeredExport: (mode: LayeredExportMode) => void;
   openNewDialog: () => void;
   openNewFromPhotos: () => void;
+  openPanorama: () => void;
   openPassportPhotoDialog: () => void;
   openPrintDialog: () => void;
   openSampleTourCommand: (item: EmptyCanvasSampleTourItem) => Promise<void>;
@@ -60,7 +61,7 @@ export interface FileMenuContext extends Pick<EditorState,
 export function fileMenu(context: FileMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-    openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openPassportPhotoDialog, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+    openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
     PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
     setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     setRecentDialogOpen,
@@ -77,6 +78,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
       ] satisfies DropdownItem[] : []),
       { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
       { label: MENU_ROW_NAMES.newFromPhotos + '…', commandId: 'editor.file.new-from-photos', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openNewFromPhotos },
+      { label: 'Join into a Panorama…', commandId: 'editor.file.join-panorama', sideEffect: 'external', opensDialog: true, onSelect: openPanorama },
       // Native file pickers never mount a React Dialog using useDialogFocusRestore,
       // so clear the opener captured by withRememberedDialogOpener to avoid hijacking
       // focus return of the next unrelated dialog.
