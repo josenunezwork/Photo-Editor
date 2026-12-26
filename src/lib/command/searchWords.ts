@@ -41,7 +41,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'sharp', 'sharper', 'crisper', 'clearer', 'more sharp', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus', 'focus']],
   // "Blurry" alone complains; "make it blurry" asks.
   [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'softer', 'too sharp']],
-  [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur face', 'hide face', 'blur part']],
+  [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur part']],
   [['Image > Dehaze'], ['remove haze', 'remove fog', 'less hazy', 'less foggy', 'hazy', 'foggy', 'too hazy']],
   [['Image > Add Light'], ['add light', 'lamp', 'relight', 'fill light', 'brighten corner', 'dark corner', 'face in shade', 'backlit', 'against the window', 'studio light']],
   [['Image > Sky'], ['change sky', 'better sky', 'blue sky', 'bluer sky', 'gray sky', 'dull sky', 'dark sky', 'dramatic sky', 'evening', 'sunset', 'golden hour', 'dusk', 'clouds']],
@@ -110,12 +110,14 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Curves', 'Image > Levels', 'Image > Shadows-Highlights'], ['tone', 'tone curve', 'midtones']],
   [['Image > Auto Levels', 'Image > Auto Contrast', 'Image > Auto Color'], ['one click fix', 'one click', 'quick fix', 'one tap', 'fix', 'fix everything', 'auto', 'automatic']],
   [['Filter > Sharpen', 'Filter > Unsharp Mask'], ['unblur', 'deblur', 'remove blur', 'fix blur', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
-  [['Filter > Background Blur', 'Filter > Tilt-Shift', 'Select > Background'], [
+  [['Filter > Background Blur','Filter > Tilt-Shift', 'Select > Background'], [
     'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'soft background', 'blur behind', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field',
     'shallow depth of field', 'out of focus background', 'bokeh', 'lens blur', 'aperture']],
-  [['Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
-    'censor', 'pixelate', 'pixelate face', 'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'blur text', 'hide text', 'redact', 'anonymize', 'black out',
-    'privacy', 'private', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide email', 'hide number', 'hide data', 'hide private data', 'blur out']],
+  [['Edit > Hide Private Details', 'Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
+    'censor', 'pixelate', 'pixelate face', 'mosaic', 'blur face', 'hide face', 'hide faces', 'cover face',
+    'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'hide plate', 'blur plate', 'car plate',
+    'blur text', 'hide text', 'redact', 'anonymize', 'black out',
+    'privacy', 'private', 'private details', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide label', 'hide email', 'hide number', 'hide data', 'hide private data', 'blur out']],
   // An old print: what the years did to it, and the paper it goes back on.
   [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
     'torn', 'tear', 'rip', 'ripped', 'fold', 'folded', 'crease', 'creased', 'crack', 'cracked', 'damage', 'damaged',

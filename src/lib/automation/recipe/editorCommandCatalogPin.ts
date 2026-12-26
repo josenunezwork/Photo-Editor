@@ -73,6 +73,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Edit', id: 'editor.edit.fill', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Fill' },
   { group: 'Edit', id: 'editor.edit.find-specks', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Find Specks' },
   { group: 'Edit', id: 'editor.edit.free-transform', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Free Transform' },
+  { group: 'Edit', id: 'editor.edit.hide-private-details', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Hide Private Details' },
   { group: 'Edit', id: 'editor.edit.paste-into', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Paste Into Selection' },
   { group: 'Edit', id: 'editor.edit.paste-place-image', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Paste Photo' },
   { group: 'Edit', id: 'editor.edit.paste-saved-palette', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Paste Saved Palette' },
