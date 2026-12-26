@@ -16,8 +16,9 @@ export function useAdjustmentHistogram(active: boolean, layerId: string, type: s
   const capturedOwner = useRef<string | null>(null);
   const owner = JSON.stringify([documentId, replacementEpoch, layerId]);
   const composite = adjustment && (type === 'levels' || type === 'curves');
-  // The threshold track draws the photo's tones too, so those ops sample the composite the same way.
-  const sampled = composite || (adjustment && opUsesThresholdTrack(type));
+  // Curves and Levels read their own pre-node input histogram via `useCurveInput`; only
+  // threshold-track adjustments consume `tone.histogram` from the composite sample.
+  const sampled = adjustment && opUsesThresholdTrack(type);
   // Only a sampled composite follows the revision; elsewhere a drag tick must not re-render the node editor.
   const revision = useEditorStore(state => sampled && state.document ? heldRenderRevision(state.document.revision) : undefined);
   useEffect(() => {

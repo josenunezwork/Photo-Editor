@@ -225,11 +225,11 @@ describe('settling missing masks', () => {
     expect(photo.masks.size).toBe(0);
   });
 
-  it('keeps a pass-through group drawn on its own once its mask is gone', async () => {
+  it('keeps a pass-through group pass-through once its mask is gone', async () => {
     const photo = open(null);
     const group = (id: string, maskEnabled: boolean): Layer => ({ ...createGroupLayer({ id, name: id, width: size, height: size }), blendMode: 'pass-through', hasMask: true, maskEnabled });
     const { document } = await settle(photo, { ...photo.document(), layers: [group('masked', true), group('mask off', false)] });
-    expect(document.layers.map(layer => [layer.hasMask, layer.blendMode])).toEqual([[false, 'normal'], [false, 'pass-through']]);
+    expect(document.layers.map(layer => [layer.hasMask, layer.blendMode])).toEqual([[false, 'pass-through'], [false, 'pass-through']]);
   });
 
   it('plans a crop or resize without a lost mask, for the live document', async () => {
