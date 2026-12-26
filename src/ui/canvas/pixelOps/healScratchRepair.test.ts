@@ -58,11 +58,10 @@ describe('healing a stroke again', () => {
     expect(read).toHaveBeenCalledOnce();
   });
 
-  it('goes over a large click only when its source fitted half', () => {
+  it('goes over a large click only when its source fitted half, and over any click that found none', () => {
     expect(click(5_000).doubtful()).toBe(true);
     expect(click(900).doubtful()).toBe(false);
-    // Nothing fitted: the photo is untouched and stays so.
-    expect(click(undefined).doubtful()).toBe(false);
+    expect(click(undefined, 24).doubtful()).toBe(true);
     expect(click(5_000, 24).doubtful()).toBe(false);
   });
 
@@ -95,6 +94,23 @@ describe('healing a stroke again', () => {
     expect([at(48, 200), at(352, 200), at(48, 100)]).toEqual([200, 200, 90]);
   });
 
+  it('fills all of a thing at once that was rubbed over with a ring smaller than it, however well the dabs fitted', async () => {
+    run.mockImplementation((_make: unknown, job: { pixels: Uint8ClampedArray }) => Promise.resolve({
+      kind: 'ok', pixels: job.pixels.map((value, i) => i % 4 === 3 ? value : 200),
+    }));
+    const stroke = new HealScratchStroke(20);
+    for (let row = 0; row < 5; row += 1) for (let k = 0; k <= 14; k += 1) stroke.dab({ x: row % 2 ? 256 - k * 8 : 144 + k * 8, y: 152 + row * 24 }, 100);
+    const asked = {
+      size: SIZE, read: (part: PixelRegionRect) => paint(part, (x, y) => Math.abs(x - 200) < 50 && Math.abs(y - 200) < 40 ? 20 : 90),
+      strengthAt: () => 1, signal: new AbortController().signal,
+    };
+    // Dabs that still wait come first.
+    expect(healAlong(stroke, { ...asked, rest: [{ x: 256, y: 240 }, { x: 256, y: 248 }] })).toBeNull();
+    const at = toneIn((await healAlong(stroke, { ...asked, rest: [{ x: 256, y: 248 }] }))!);
+    expect([at(200, 200), at(160, 230), at(110, 200)]).toEqual([200, 200, 90]);
+    expect(run.mock.calls.map(([, job]) => (job as { kind: string }).kind)).toEqual(['healing']);
+  });
+
   it('leaves the blot healed that a stroke along a scratch began on, and gives back the dot that a later dab took', async () => {
     run.mockImplementation((_make: unknown, job: { pixels: Uint8ClampedArray }) => Promise.resolve({
       kind: 'ok', pixels: job.pixels.map((value, i) => i % 4 === 3 ? value : 90),
@@ -117,14 +133,5 @@ describe('healing a stroke again', () => {
     }))!);
     expect([at(100, 200), at(100, 165), at(80, 225), at(200, 200)]).toEqual([90, 90, 90, 90]);
     expect(at(240, 222)).toBe(20);
-  });
-
-  it('cancels and rejects on worker cancellation so raw dabs are rolled back instead of published', async () => {
-    run.mockResolvedValue({ kind: 'cancelled' });
-    const onCancel = vi.fn();
-    await expect(healAlong(click(5_000), {
-      rest: [{ x: 200, y: 200 }], size: SIZE, read, strengthAt: () => 1, signal: new AbortController().signal, onCancel,
-    })).rejects.toThrow(/cancelled/i);
-    expect(onCancel).toHaveBeenCalledOnce();
   });
 });

@@ -131,7 +131,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   recordProjectDocumentCommit(document, result.project, installed);
   refreshProjectPhotoCache(result.project);
   askToKeepProjectsAfterSave();
-  tellOfUnseenLoss(document, actions.showToast);
+  tellOfUnseenLoss(document, actions.showToast, saved.storedDepth === 16);
   return installed;
 }
 
