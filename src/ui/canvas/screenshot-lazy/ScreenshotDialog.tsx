@@ -20,9 +20,9 @@ import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { BUTTON_SECONDARY, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { analyzeScreenshot, type ScreenshotAnalysis } from './screenshotDetect';
+import { analyzeScreenshot, tightenTrim, type PixelBuf, type ScreenshotAnalysis } from './screenshotDetect';
 import {
-  buildScreenshotPlan, DEFAULT_LOOK, loadLastLook, loadSavedBackdrop, PLAIN_SWATCHES, saveBackdrop, saveLastLook, SIZE_PRESETS,
+  buildScreenshotPlan, DEFAULT_LOOK, loadLastLook, loadSavedBackdrop, PLAIN_SWATCHES, saveBackdrop, saveLastLook, screenshotRefusal, SIZE_PRESETS,
   type BackgroundMode, type FrameKind, type ScreenshotLayout, type ScreenshotLook, type ShadowMode, type SizePreset, type StoredBackdrop,
 } from './screenshotPlan';
 import { commitScreenshotPlan, decodeLocalBackdropPhoto, disposeScreenshotLayerIds, installScreenshotPlanResources } from './screenshotResources';
@@ -38,8 +38,8 @@ function SliderRow({ defaultValue, label, max, onChange, value }: { readonly def
   return (
     <div className="grid grid-cols-[54px_minmax(0,1fr)_42px] items-center gap-x-2">
       <span className="text-[12px] text-secondary">{label}</span>
-      <Slider defaultValue={defaultValue} label={label} max={max} min={0} onChange={onChange} value={value} valueText={`${value} px`} />
-      <span className="numeric text-right text-[12px] text-primary">{value} px</span>
+      <Slider defaultValue={defaultValue} label={label} max={max} min={0} onChange={onChange} value={value} />
+      <span className="numeric text-right text-[12px] text-primary">{value}</span>
     </div>
   );
 }
@@ -57,7 +57,7 @@ function ScreenshotSheet() {
   const actions = useCanvasActions(), docId = useEditorStore((s) => s.document?.id ?? null), sheetStyle = usePhotoSheetOverPanels(true);
   const [prepared, setPrepared] = useState<{ source: Document; analysis: ScreenshotAnalysis } | null>(null);
   const [look, setLook] = useState<ScreenshotLook>(loadLastLook), [backdropPhoto, setBackdropPhoto] = useState<StoredBackdrop | null>(null);
-  const [status, setStatus] = useState('Reading screenshot…'), [commitError, setCommitError] = useState('');
+  const [status, setStatus] = useState('Reading screenshot…'), [commitError, setCommitError] = useState(''), [photoError, setPhotoError] = useState('');
   const [keeping, setKeeping] = useState(false), [comparingBefore, setComparingBefore] = useState(false);
   const [previewLayout, setPreviewLayout] = useState<ScreenshotLayout | null>(null), [retry, setRetry] = useState(0);
   const [ownerToken] = useState(() => createId('screenshot-studio'));
@@ -80,6 +80,8 @@ function ScreenshotSheet() {
     const { automationDocumentIsolationActive, automationIsolationQuarantine } = useEditorStore.getState();
     if (!port || !opened) { setStatus(ERR_READ); return; }
     if (port.editIsActive() || hasPendingRasterCommit() || automationDocumentIsolationActive || Boolean(automationIsolationQuarantine)) { setStatus('Finish the current edit before opening Screenshot.'); return; }
+    const refusal = screenshotRefusal(opened);
+    if (refusal) { setStatus(refusal); return; }
     const abort = new AbortController();
     setStatus('Reading screenshot…');
     void (async () => {
@@ -94,7 +96,11 @@ function ScreenshotSheet() {
         if (abort.signal.aborted) return;
         if (!raw || useEditorStore.getState().document !== doc) { setStatus(raw ? ERR_CHANGED : ERR_READ); return; }
         const data = raw.data instanceof Uint8Array ? raw.data : new Uint8Array(raw.data);
-        setPrepared({ source: doc, analysis: analyzeScreenshot({ width: raw.width, height: raw.height, data }, doc) });
+        const analysis = await tightenTrim(analyzeScreenshot({ width: raw.width, height: raw.height, data }, doc), Math.max(raw.width, raw.height),
+          (rect) => renderer.readCompositeRegionPixelsSrgbAsync(doc, rect, abort.signal) as Promise<PixelBuf | null>);
+        if (abort.signal.aborted) return;
+        if (useEditorStore.getState().document !== doc) { setStatus(ERR_CHANGED); return; }
+        setPrepared({ source: doc, analysis });
         setStatus('');
       } catch { if (!abort.signal.aborted) setStatus(ERR_READ); }
     })();
@@ -133,7 +139,7 @@ function ScreenshotSheet() {
 
   const handleClose = useCallback(() => { genRef.current += 1; clearPreview(); closeScreenshotStudio(); }, [clearPreview]);
   useEffect(() => { if (docId !== openedDocIdRef.current) handleClose(); }, [docId, handleClose]);
-  const updateLook = (patch: Partial<ScreenshotLook>) => { setComparingBefore(false); setCommitError(''); setLook((c) => ({ ...c, ...patch })); };
+  const updateLook = (patch: Partial<ScreenshotLook>) => { setComparingBefore(false); setCommitError(''); setPhotoError(''); setLook((c) => ({ ...c, ...patch })); };
 
   const commitCurrent = (andCopy: boolean) => {
     if (!prepared || keeping || !actions) return;
@@ -154,7 +160,7 @@ function ScreenshotSheet() {
   const beforePress = useBeforePress({ showing: comparingBefore, onChange: setComparingBefore });
   const isAtDefault = JSON.stringify(look) === JSON.stringify(DEFAULT_LOOK);
   const isBusy = (!prepared && status === 'Reading screenshot…') || keeping;
-  const notice = commitError || status, canCommit = Boolean(prepared && previewLayout && !keeping && !(status && !isBusy));
+  const notice = commitError || status || photoError, canCommit = Boolean(prepared && previewLayout && !keeping && !(status && !isBusy));
 
   return (
     <Dialog
@@ -202,7 +208,7 @@ function ScreenshotSheet() {
               <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0 truncate text-[12px] text-secondary">{backdropPhoto ? backdropPhoto.name : 'Pick a local photo. Nothing is uploaded.'}</span>
                 <button className={clsx(BUTTON_SECONDARY, 'inline-flex shrink-0 items-center gap-1.5')} data-screenshot-choose-photo="true" onClick={() => fileRef.current?.click()} type="button"><ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />{backdropPhoto ? 'Change Photo…' : 'Choose Photo…'}</button>
-                <input accept="image/*" className="sr-only" onChange={(e) => { const f = e.currentTarget.files?.[0] ?? null; e.currentTarget.value = ''; if (f) void decodeLocalBackdropPhoto(f).then((p) => { if (!p) { setStatus('Could not read that photo.'); return; } backdropDirtyRef.current = true; setBackdropPhoto(p); updateLook({ backgroundMode: 'photo' }); }); }} ref={fileRef} type="file" />
+                <input accept="image/*" className="sr-only" onChange={(e) => { const f = e.currentTarget.files?.[0] ?? null; e.currentTarget.value = ''; if (f) void decodeLocalBackdropPhoto(f).then((p) => { if (!p) { setPhotoError('That photo could not be read. Try another one.'); return; } setPhotoError(''); backdropDirtyRef.current = true; setBackdropPhoto(p); updateLook({ backgroundMode: 'photo' }); }); }} ref={fileRef} type="file" />
               </div>
               {backdropPhoto ? <SliderRow defaultValue={DEFAULT_LOOK.photoBlur} label="Blur" max={100} onChange={(photoBlur) => updateLook({ photoBlur })} value={look.photoBlur} /> : null}
             </div>

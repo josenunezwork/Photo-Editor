@@ -11,12 +11,12 @@ vi.mock('@/lib/text/text', async (orig) => ({
 
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
-import { analyzeScreenshot, detectEmptyRim, looksLikeScreenshot, type PixelBuf } from './screenshotDetect';
+import { analyzeScreenshot, detectEmptyRim, looksLikeScreenshot, tightenTrim, type PixelBuf, type Rect } from './screenshotDetect';
 import {
-  buildScreenshotPlan, computeScreenshotLayout, DEFAULT_LOOK, loadLastLook, normalizeLook, saveLastLook, SIZE_PRESETS, type ScreenshotLook,
+  buildScreenshotPlan, computeScreenshotLayout, DEFAULT_LOOK, loadLastLook, normalizeLook, saveLastLook, screenshotRefusal, SIZE_PRESETS, type ScreenshotLook,
 } from './screenshotPlan';
 import { commitScreenshotPlan } from './screenshotResources';
 
@@ -115,5 +115,39 @@ describe('screenshot detection, rim trim, live-layer framing, and 1-step Undo', 
     expect(useEditorStore.getState().document?.width).toBe(640);
     expect(useEditorStore.getState().document?.layers.map((l) => l.id)).toEqual(['orig']);
     expect(disposed).toEqual(expect.arrayContaining([...plan.vectorIds, ...plan.textIds]));
+  });
+
+  it('trims a large screenshot to the exact pixel, though it was measured on a small sample', async () => {
+    const width = 1920, height = 1280, card: Rect = { x: 201, y: 133, w: 1502, h: 1007 };
+    const big = new Uint8Array(width * height * 4), small = new Uint8Array(480 * 320 * 4);
+    fill(big, width, height, 0, 0, width, height, [205, 205, 205, 255]);
+    fill(big, width, height, card.x, card.y, card.w, card.h, [30, 30, 30, 255]);
+    for (let y = 0; y < 320; y += 1) for (let x = 0; x < 480; x += 1) small.set(big.subarray((y * 4 * width + x * 4) * 4, (y * 4 * width + x * 4) * 4 + 4), (y * 480 + x) * 4);
+    const read = async (rect: Rect): Promise<PixelBuf> => {
+      const data = new Uint8Array(rect.w * rect.h * 4);
+      for (let y = 0; y < rect.h; y += 1) data.set(big.subarray(((rect.y + y) * width + rect.x) * 4, ((rect.y + y) * width + rect.x + rect.w) * 4), y * rect.w * 4);
+      return { width: rect.w, height: rect.h, data };
+    };
+    const rough = analyzeScreenshot({ width: 480, height: 320, data: small }, { width, height });
+    expect(rough.trimRect).not.toEqual(card);
+    expect((await tightenTrim(rough, 480, read)).trimRect).toEqual(card);
+  });
+
+  it('takes layers, guides and notes along, and refuses what it could not move', () => {
+    const turned = { ...createRasterLayer({ id: 'badge', name: 'Badge', width: 100, height: 50 }), offset: { x: 300, y: 200 }, rotation: 0.5 };
+    const before = {
+      ...createDocument({ name: 'Two', width: 640, height: 400, layers: [createRasterLayer({ id: 'shot', name: 'Shot', width: 640, height: 400 }), turned] }),
+      guides: [{ id: 'g', orientation: 'vertical' as const, position: 320 }], annotations: [{ id: 'n', x: 10, y: 20, text: 'Look', createdAt: 1 }],
+    };
+    const analysis = analyzeScreenshot(makeShot(480, 320), { width: 640, height: 400 });
+    const plan = buildScreenshotPlan({ before, analysis, look: { ...DEFAULT_LOOK, sizePreset: 'slide', trimEmptyRim: false }, backdropPhoto: null, maxTextureSize: 8192, idPrefix: 'two' });
+    const { scale, screenRect } = plan.layout, badge = plan.after.layers.find(({ id }) => id === 'badge')!;
+    expect(scale).toBeGreaterThan(1);
+    expect(badge.rotation).toBeCloseTo(0.5);
+    expect(badge.offset.x + badge.size.w / 2).toBeCloseTo(screenRect.x + 350 * scale);
+    expect(plan.after.guides[0]!.position).toBeCloseTo(screenRect.x + 320 * scale);
+    expect(plan.after.annotations[0]!.y).toBeCloseTo(screenRect.y + 20 * scale);
+    expect(screenshotRefusal(before)).toBeNull();
+    expect(screenshotRefusal({ ...before, layers: [...before.layers, { ...createGroupLayer({ id: 'm', name: 'Masked', width: 640, height: 400 }), hasMask: true }] })).not.toBeNull();
   });
 });

@@ -10,7 +10,10 @@ export interface ScreenshotAnalysis {
   readonly hasEmptyRim: boolean;
   readonly chromeTone: 'light' | 'dark';
   readonly softenedOptions: readonly SoftenedTone[];
+  /** Whether a pixel belongs to the empty rim. */
+  readonly isRim: RimTest | null;
 }
+type RimTest = (data: ArrayLike<number>, at: number) => boolean;
 
 const SCREEN_WIDTHS = new Set([
   360, 375, 390, 393, 412, 414, 428, 430, 640, 720, 768, 800, 820, 834, 900, 960, 1024, 1080, 1170, 1179,
@@ -123,17 +126,18 @@ export function looksLikeScreenshot(sample: PixelBuf, src: { readonly width: num
 }
 
 /** Cuts away a uniform or transparent outer rim while keeping tall mobile viewports intact. */
-export function detectEmptyRim(data: Uint8Array, w: number, h: number): { readonly rect: Rect; readonly trimmed: boolean } {
-  const full: Rect = { x: 0, y: 0, w, h };
-  if (w < 64 || h < 64) return { rect: full, trimmed: false };
+export function detectEmptyRim(data: Uint8Array, w: number, h: number): { readonly rect: Rect; readonly trimmed: boolean; readonly isRim: RimTest | null } {
+  const full: Rect = { x: 0, y: 0, w, h }, whole = { rect: full, trimmed: false, isRim: null };
+  if (w < 64 || h < 64) return whole;
   const corners = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]].map(([x, y]) => {
     const i = (y! * w + x!) * 4;
     return [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!] as const;
   });
   const transparent = corners.filter((c) => c[3] <= 8).length >= 3;
   const rim = transparent ? corners[0]! : corners.find((c) => corners.filter((o) => Math.abs(o[0] - c[0]) <= 6 && Math.abs(o[1] - c[1]) <= 6 && Math.abs(o[2] - c[2]) <= 6 && Math.abs(o[3] - c[3]) <= 8).length >= 3);
-  if (!rim) return { rect: full, trimmed: false };
-  const isRim = (at: number) => transparent ? data[at + 3]! <= 8 : Math.abs(data[at]! - rim[0]) <= 6 && Math.abs(data[at + 1]! - rim[1]) <= 6 && Math.abs(data[at + 2]! - rim[2]) <= 6 && Math.abs(data[at + 3]! - rim[3]) <= 10;
+  if (!rim) return whole;
+  const rimTest: RimTest = (from, at) => transparent ? from[at + 3]! <= 8 : Math.abs(from[at]! - rim[0]) <= 6 && Math.abs(from[at + 1]! - rim[1]) <= 6 && Math.abs(from[at + 2]! - rim[2]) <= 6 && Math.abs(from[at + 3]! - rim[3]) <= 10;
+  const isRim = (at: number) => rimTest(data, at);
   const rowRim = (y: number) => { for (let x = 0; x < w; x += 1) if (!isRim((y * w + x) * 4)) return false; return true; };
   const colRim = (x: number, t: number, b: number) => { for (let y = t; y <= b; y += 1) if (!isRim((y * w + x) * 4)) return false; return true; };
   let top = 0, bottom = h - 1, left = 0, right = w - 1;
@@ -142,15 +146,40 @@ export function detectEmptyRim(data: Uint8Array, w: number, h: number): { readon
   while (left < w - 1 && colRim(left, top, bottom)) left += 1;
   while (right > left && colRim(right, top, bottom)) right -= 1;
   const rawW = right - left + 1, rawH = bottom - top + 1;
-  if (Math.max(top, left, h - 1 - bottom, w - 1 - right) < 4 || rawW < Math.max(64, w * 0.25) || rawH < Math.max(64, h * 0.25)) return { rect: full, trimmed: false };
+  if (Math.max(top, left, h - 1 - bottom, w - 1 - right) < 4 || rawW < Math.max(64, w * 0.25) || rawH < Math.max(64, h * 0.25)) return whole;
   if (!transparent) {
-    if (top < h * 0.1 && left < w * 0.1 && w - 1 - right < w * 0.1 && h - 1 - bottom > Math.max(top * 3, h * 0.18)) return { rect: full, trimmed: false };
+    if (top < h * 0.1 && left < w * 0.1 && w - 1 - right < w * 0.1 && h - 1 - bottom > Math.max(top * 3, h * 0.18)) return whole;
     let hits = 0;
     for (let x = left; x <= right; x += 1) if (!isRim((top * w + x) * 4)) hits += 1;
     if (hits / Math.max(1, rawW) < 0.6) { const keep = Math.min(20, Math.round(Math.min(w, h) * 0.02)); top = Math.max(0, top - keep); left = Math.max(0, left - keep); bottom = Math.min(h - 1, bottom + keep); right = Math.min(w - 1, right + keep); }
   }
   const rect: Rect = { x: left, y: top, w: right - left + 1, h: bottom - top + 1 };
-  return { rect, trimmed: left > 0 || top > 0 || rect.w < w || rect.h < h };
+  return { rect, trimmed: left > 0 || top > 0 || rect.w < w || rect.h < h, isRim: rimTest };
+}
+
+/** The trim to the exact pixel: a small sample can be a few pixels off on a large screenshot. Reads one thin strip along each side. */
+export async function tightenTrim(analysis: ScreenshotAnalysis, sampleEdge: number, read: (rect: Rect) => Promise<PixelBuf | null>): Promise<ScreenshotAnalysis> {
+  const { hasEmptyRim, isRim, sourceHeight, sourceWidth, trimRect: t } = analysis;
+  const reach = Math.ceil(Math.max(sourceWidth, sourceHeight) / Math.max(1, sampleEdge)) + 1;
+  if (!hasEmptyRim || !isRim || reach <= 2) return analysis;
+  /** Where the picture begins, looking inwards from outside; the edge stays where it is when the strip is all rim. */
+  const edge = async (at: number, limit: number, across: boolean, inwards: 1 | -1): Promise<number> => {
+    const from = Math.max(0, at - reach), to = Math.min(limit, at + reach);
+    if (inwards === 1 ? at <= 0 : at >= limit) return at;
+    const strip = await read(across ? { x: from, y: t.y, w: to - from, h: t.h } : { x: t.x, y: from, w: t.w, h: to - from });
+    if (!strip) return at;
+    const lines = to - from, along = across ? t.h : t.w;
+    for (let step = 0; step < lines; step += 1) {
+      const line = inwards === 1 ? step : lines - 1 - step;
+      for (let i = 0; i < along; i += 1) {
+        if (!isRim(strip.data, ((across ? i * strip.width + line : line * strip.width + i)) * 4)) return inwards === 1 ? from + line : from + line + 1;
+      }
+    }
+    return at;
+  };
+  const left = await edge(t.x, sourceWidth, true, 1), right = await edge(t.x + t.w, sourceWidth, true, -1);
+  const top = await edge(t.y, sourceHeight, false, 1), bottom = await edge(t.y + t.h, sourceHeight, false, -1);
+  return right - left < 16 || bottom - top < 16 ? analysis : { ...analysis, trimRect: { x: left, y: top, w: right - left, h: bottom - top } };
 }
 
 /** Measures empty rim, chrome tone, and calm softened studio tones from a GPU sample. */
@@ -174,13 +203,13 @@ export function analyzeScreenshot(sample: PixelBuf, src: { readonly width: numbe
     const maxC = Math.max(r, g, b), minC = Math.min(r, g, b), sat = maxC ? (maxC - minC) / maxC : 0, lum = (maxC + minC) / 510;
     if (sat > 0.18 && lum > 0.18 && lum < 0.85) { const s = sat * (1 - Math.abs(lum - 0.52) * 1.4); if (s > bestScore) { bestScore = s; accent = [r, g, b]; } }
   }
-  const avg: [number, number, number] = sumN ? [sumR / sumN, sumG / sumN, sumB / sumN] : [235, 235, 238];
+  const avg: [number, number, number] = sumN ? [sumR / sumN, sumG / sumN, sumB / sumN] : [236, 236, 236];
   const chromeTone: 'light' | 'dark' = (topN ? topLuma / topN : srgbLuma709(avg[0], avg[1], avg[2])) < 122 ? 'dark' : 'light';
   const ac = accent ?? avg;
   const softenedOptions: SoftenedTone[] = [
-    { id: 'own', name: 'Softened', angleDeg: 135, from: rgbHex(soften(ac, chromeTone === 'dark' ? [224, 224, 230] : [236, 237, 242], 0.73)), to: rgbHex(soften(avg, chromeTone === 'dark' ? [186, 188, 198] : [206, 209, 218], 0.76)) },
+    { id: 'own', name: 'Softened', angleDeg: 135, from: rgbHex(soften(ac, chromeTone === 'dark' ? [226, 226, 226] : [240, 240, 240], 0.73)), to: rgbHex(soften(avg, chromeTone === 'dark' ? [190, 190, 190] : [212, 212, 212], 0.76)) },
     { id: 'warm', name: 'Warm Stone', angleDeg: 135, from: rgbHex(soften(ac, [244, 239, 232], 0.84)), to: rgbHex(soften(avg, [220, 213, 204], 0.84)) },
-    { id: 'dark', name: 'Graphite', angleDeg: 145, from: rgbHex(soften(ac, [50, 51, 58], 0.82)), to: rgbHex(soften(avg, [24, 25, 30], 0.88)) },
+    { id: 'dark', name: 'Graphite', angleDeg: 145, from: rgbHex(soften(ac, [54, 54, 54], 0.82)), to: rgbHex(soften(avg, [26, 26, 26], 0.88)) },
   ];
-  return { sourceWidth: src.width, sourceHeight: src.height, trimRect, hasEmptyRim: rim.trimmed, chromeTone, softenedOptions };
+  return { sourceWidth: src.width, sourceHeight: src.height, trimRect, hasEmptyRim: rim.trimmed, chromeTone, softenedOptions, isRim: rim.isRim };
 }
