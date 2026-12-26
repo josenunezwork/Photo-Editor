@@ -48,7 +48,7 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
   const now = { width: photo.width, height: photo.height, data: photo.data.slice() }, works: HandWork[] = [];
   for (const [index, stroke] of plan.strokes.entries()) {
     signal.throwIfAborted();
-    const { say, patch, path, numbers = {} } = await FAMILIES[stroke.tool]({ photo: now, stroke, scale: plan.scale, ports, signal });
+    const { say, patch, path, numbers = {} } = await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal });
     const work = { patch, report: { tool: stroke.tool, done: patch !== null, say, path, numbers } };
     if (patch) layPatch(now, patch);
     works.push(work);
