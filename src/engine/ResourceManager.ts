@@ -274,9 +274,16 @@ export class ResourceManager {
     if (!page) return;
     const hydration = (async () => {
       // Every step from here asks the card whether it had room, and the answer waits for all the card still has to do. So the
-      // page goes on until the card has caught up: once before the first of them, which makes the empty textures, and again
-      // before each strip. A hidden window goes without: its timers run once a second or less, and nobody sees it stand.
-      const cardReady = async () => { if (!globalThis.document?.hidden) await whenGpuCaughtUp(this.gl); };
+      // page goes on until the card has caught up: always before the first of them, which makes the empty textures, and before a
+      // strip only while the card is behind, because a wait costs a few milliseconds even when the card has nothing to do.
+      // A hidden window goes without: its timers run once a second or less, and nobody sees it stand.
+      let behind = true;
+      const cardReady = async () => {
+        if (!behind || globalThis.document?.hidden) return;
+        const from = performance.now();
+        await whenGpuCaughtUp(this.gl);
+        behind = performance.now() - from > 12;
+      };
       await cardReady();
       // A full graphics card says so only when asked, and an empty texture in the photo's place would show as a black photo.
       const { source, mask } = page;
@@ -288,8 +295,12 @@ export class ResourceManager {
         })); }) };
       try {
         if (mask) next.mask = makeWholeTexture(this.gl, (keep) => { keep(this.createRgba8Texture(mask.width, mask.height)); });
-        await page.restore((kind, tile) => requireGraphicsMemory(this.gl, () => restoreRawTextureTiles(this.gl, kind === 'layer' ? next.texture : next.mask!,
-          kind === 'layer' ? 'resource-color' : 'resource-mask', [tile])), cardReady);
+        await page.restore((kind, tile) => {
+          const from = performance.now();
+          requireGraphicsMemory(this.gl, () => restoreRawTextureTiles(this.gl, kind === 'layer' ? next.texture : next.mask!,
+            kind === 'layer' ? 'resource-color' : 'resource-mask', [tile]));
+          if (performance.now() - from > 16) behind = true;
+        }, cardReady);
         if (this.pagingSuspended || this.gl.isContextLost() || this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
         this.resources.set(id, next);
       } catch (error) { next.texture.destroy(); next.mask?.destroy(); throw error; }
