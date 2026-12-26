@@ -315,4 +315,25 @@ describe('Coloring Page & Paint by Numbers', () => {
     expect(legend.colW).toBeGreaterThanOrEqual(108);
     expect(legend.items).toHaveLength(24);
   });
+
+  it('rejects unaligned auto-cutouts on high-contrast scenes while honoring explicit user picks', () => {
+    const { rgba } = makeSyntheticScene(160, 120);
+    // An arbitrary diagonal half-mask cutting across uniform sky and meadow has low edge alignment.
+    const badAuto = new Uint8Array(160 * 120);
+    for (let y = 0; y < 120; y += 1) {
+      for (let x = 0; x < 160; x += 1) {
+        if (x + y < 110) badAuto[y * 160 + x] = 255;
+      }
+    }
+    const autoCache = prepareColoringPageSource(rgba, 160, 120, { subjectAlpha: badAuto, width: 160, height: 120 });
+    expect(autoCache.hasSubject).toBe(false);
+
+    const pickedCache = prepareColoringPageSource(rgba, 160, 120, {
+      subjectAlpha: badAuto,
+      userPicked: true,
+      width: 160,
+      height: 120,
+    });
+    expect(pickedCache.hasSubject).toBe(true);
+  });
 });

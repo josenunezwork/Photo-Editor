@@ -245,14 +245,14 @@ export function* rollingGuidanceSmoothSteps(
   if (signal?.aborted) throw new ColoringPageCancelledError();
   yield 0.15;
 
-  // Keep verified faces AND high-contrast compact dark features inside subjects (dog eyes/nose/mouth,
-  // dark mug interior rim) gently smoothed so they never dissolve before bilateral recovery.
-  const needsGentle = Boolean(protectMask) || Boolean(preserveSubjectDarkFeatures && thingWall);
+  // Keep verified faces AND compact high-contrast dark anatomical/object features (dog eyes, black nose,
+  // dark mouth, mug rim shadow) gently smoothed so they stay sharp instead of dissolving in the coarse blur.
+  const needsGentle = Boolean(protectMask) || Boolean(preserveSubjectDarkFeatures);
   if (needsGentle) {
     const gentleL = new Float32Array(n);
     const gentleA = new Float32Array(n);
     const gentleB = new Float32Array(n);
-    const smallSigma = Math.max(1.2, Math.min(2.0, sigmaSpatial * 0.38));
+    const smallSigma = Math.max(1.0, Math.min(1.5, sigmaSpatial * 0.34));
     gaussianBlurPlane(L, tmp, gentleL, width, height, smallSigma);
     gaussianBlurPlane(a, tmp, gentleA, width, height, smallSigma);
     gaussianBlurPlane(b, tmp, gentleB, width, height, smallSigma);
@@ -261,10 +261,12 @@ export function* rollingGuidanceSmoothSteps(
         curL[i] = gentleL[i]!;
         curA[i] = gentleA[i]!;
         curB[i] = gentleB[i]!;
-      } else if (preserveSubjectDarkFeatures && thingWall && thingWall[i]! > 0) {
-        // Only preserve genuine dark cavities/eyes/noses/rims markedly darker than local blur, not mid-tone fur.
+      } else if (preserveSubjectDarkFeatures) {
         const darkDip = curL[i]! - gentleL[i]!;
-        if (gentleL[i]! < 0.34 && darkDip > 0.11) {
+        const inWall = thingWall ? thingWall[i]! > 0 : false;
+        const dipMin = inWall ? 0.11 : 0.16;
+        const lMax = inWall ? 0.34 : 0.28;
+        if (gentleL[i]! < lMax && darkDip > dipMin) {
           curL[i] = gentleL[i]!;
           curA[i] = gentleA[i]!;
           curB[i] = gentleB[i]!;
@@ -390,19 +392,11 @@ export function* rollingGuidanceSmoothSteps(
   return { width, height, L: curL, a: curA, b: curB, alpha };
 }
 
-export function rollingGuidanceSmooth(img: OklabImage, options: RollingGuidanceOptions): OklabImage {
-  const gen = rollingGuidanceSmoothSteps(img, options);
-  while (true) {
-    const step = gen.next();
-    if (step.done) return step.value;
-  }
-}
-
-/** Perceptual OKLab squared distance with balanced chroma weighting. */
+/** Perceptual OKLab squared distance with balanced chroma weighting so muted hues (sage green, pale blue) stay distinct from neutral tans. */
 export function oklabDistSq(l1: number, a1: number, b1: number, l2: number, a2: number, b2: number): number {
   const dL = l1 - l2;
-  const da = (a1 - a2) * 2.1;
-  const db = (b1 - b2) * 2.1;
+  const da = (a1 - a2) * 2.45;
+  const db = (b1 - b2) * 2.45;
   return dL * dL + da * da + db * db;
 }
 
@@ -435,7 +429,7 @@ export function* quantizeOklabPaletteSteps(
       if (activeMask && !activeMask[idx]) continue;
       const chroma = Math.hypot(a[idx]!, b[idx]!);
       const isSub = subjectMask ? (subjectMask[idx]! >= 128 ? 1 : 0) : 0;
-      const weight = (1 + isSub * 1.7) * (1 + Math.min(1.6, chroma * 6.5));
+      const weight = (1 + isSub * 1.4) * (1 + Math.min(2.2, chroma * 9.0));
       sampleIdx.push(idx);
       sampleW.push(weight);
     }
@@ -629,23 +623,6 @@ export function* quantizeOklabPaletteSteps(
   return { labels, palette };
 }
 
-export function quantizeOklabPalette(
-  smoothed: OklabImage,
-  requestedColors: number,
-  options: Readonly<{
-    activeMask: Uint8Array | null;
-    subjectMask: Uint8Array | null;
-    enforceDistinct: boolean;
-    signal?: AbortSignal;
-  }>,
-): { readonly labels: Int32Array; readonly palette: PaletteColorLab[] } {
-  const gen = quantizeOklabPaletteSteps(smoothed, requestedColors, options);
-  while (true) {
-    const step = gen.next();
-    if (step.done) return step.value;
-  }
-}
-
 /** Natural painter synonym pools so duplicate base names from `colorName` become distinct artist paint names. */
 const PAINT_NAME_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   brown: ['Mocha', 'Walnut', 'Umber', 'Cocoa', 'Sienna', 'Chestnut', 'Hazel', 'Espresso'],
@@ -673,7 +650,7 @@ const PAINT_NAME_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
  * assigning natural lightness qualifiers ("Pale brown", "Deep brown") and painter synonyms ("Mocha", "Walnut")
  * so every swatch in the key has a distinct, plain color name.
  */
-export function deduplicatePaintNames(
+function deduplicatePaintNames(
   hexes: readonly string[],
   baseNameFn: (hex: string) => string,
 ): string[] {

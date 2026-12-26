@@ -1,6 +1,6 @@
 export const COLORING_PAGE_COPY = {
   title: 'Coloring Page',
-  subtitle: 'Clean vector lines on white paper, ready to print or edit',
+  subtitle: (paper: string, landscape: boolean) => `${paper} · ${landscape ? 'Landscape' : 'Portrait'}`,
   kindLabel: 'Kind',
   kindColoring: 'Coloring page',
   kindPaintByNumbers: 'Paint by numbers',
@@ -19,7 +19,6 @@ export const COLORING_PAGE_COPY = {
   paperA4: 'A4',
   paperLetter: 'Letter',
   savePdf: (paper: string) => `Save ${paper} PDF`,
-  pbnPdfNote: 'Save PDF includes the color list and finished picture.',
   viewFit: 'Fit page',
   viewPrint: '100% print',
   before: 'Before',

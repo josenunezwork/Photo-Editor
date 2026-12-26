@@ -18,7 +18,7 @@ import { ColoringPageCancelledError, type ColoringPageResult } from './coloringP
 
 export interface ColoringPageGroupPlan {
   readonly group: Layer;
-  /** Child vector layers ordered bottom-to-top (`Paper`, optional `Finished colors`, `Inner lines`/`Field lines`, `Outlines`/`Numbers`). */
+  /** Child vector layers ordered bottom-to-top (`Paper`, `Inner lines`/`Field lines`, `Outlines`/`Numbers`). */
   readonly vectorLayers: readonly Layer[];
   readonly after: Document;
   readonly historyLabel: string;
@@ -109,8 +109,6 @@ export function buildColoringPageGroupPlan(input: Readonly<{
   document: Document;
   result: ColoringPageResult;
   maxTextureSize: number;
-  /** Whether to include the optional hidden `Finished colors` vector layer in Paint by Numbers. */
-  includeFinishedColors?: boolean;
 }>): ColoringPageGroupPlan | null {
   const { document, result, maxTextureSize } = input;
   const docSize = { width: document.width, height: document.height };
@@ -136,22 +134,13 @@ export function buildColoringPageGroupPlan(input: Readonly<{
   pushVectorLayer('Paper', createWhitePaperContent(document.width, document.height), true);
 
   if (result.kind === 'paint-by-numbers') {
-    // 2. Optional hidden finished color fills layer (toggle visibility in Layers to preview the painted result).
-    if (input.includeFinishedColors !== false && result.colorFills.shapes.length > 0) {
-      pushVectorLayer(
-        'Finished colors',
-        scaleVectorContentToDocument(result.colorFills, result.width, result.height, document.width, document.height),
-        false,
-      );
-    }
-
-    // 3. Crisp closed field lines (each contour is its own VectorShape for individual editing).
+    // 2. Crisp closed field lines (each contour is its own VectorShape for individual editing).
     const scaledInner = scaleVectorContentToDocument(result.innerLines, result.width, result.height, document.width, document.height);
     const scaledOuter = scaleVectorContentToDocument(result.outerLines, result.width, result.height, document.width, document.height);
     const mergedLines: VectorContent = { shapes: [...scaledInner.shapes, ...scaledOuter.shapes] };
     pushVectorLayer('Field lines', mergedLines, true);
 
-    // 4. Vector numbers layer (each number is its own VectorShape so it can be moved or deleted individually).
+    // 3. Vector numbers layer (each number is its own VectorShape so it can be moved or deleted individually).
     if (result.numberLines.shapes.length > 0) {
       pushVectorLayer(
         'Numbers',
@@ -296,42 +285,21 @@ export async function commitColoringPageGroup(
     return { ok: false, reason: 'The photo changed while the coloring page was being made.' };
   }
 
-  let plan = buildColoringPageGroupPlan({
+  const plan = buildColoringPageGroupPlan({
     document: before,
     result,
     maxTextureSize,
-    includeFinishedColors: true,
   });
   if (!plan) {
     return { ok: false, reason: 'There were no outlines to keep for this photo.' };
   }
 
-  let admission = admitDocumentByteGrowth({
+  const admission = admitDocumentByteGrowth({
     beforeDocument: before,
     afterDocument: plan.after,
     historyBytes: store.history.estimatedMemoryBytes,
     history: store.history,
   });
-  if (!admission.admitted && result.kind === 'paint-by-numbers') {
-    const compactPlan = buildColoringPageGroupPlan({
-      document: before,
-      result,
-      maxTextureSize,
-      includeFinishedColors: false,
-    });
-    if (compactPlan) {
-      const compactAdmission = admitDocumentByteGrowth({
-        beforeDocument: before,
-        afterDocument: compactPlan.after,
-        historyBytes: store.history.estimatedMemoryBytes,
-        history: store.history,
-      });
-      if (compactAdmission.admitted) {
-        plan = compactPlan;
-        admission = compactAdmission;
-      }
-    }
-  }
   if (!admission.admitted) {
     return { ok: false, reason: admission.refusal.message };
   }

@@ -278,7 +278,7 @@ export function computePaintLegendLayout(
       height: drawH,
       labelYTop: drawYTop - 4,
     };
-    paletteStartX = drawX + drawW + 14;
+    paletteStartX = drawX + Math.max(drawW, 64) + 14;
   }
 
   const availW = Math.max(120, margin + usableW - paletteStartX);

@@ -161,7 +161,6 @@ function labelConnectedRegions(
   labelMap: Int32Array,
   thingMap: Uint8Array,
   smoothed: OklabImage,
-  protectMask: Uint8Array | null,
 ): { readonly regionMap: Int32Array; readonly regions: RegionInfo[] } {
   const { width, height, L, a, b } = smoothed;
   const n = width * height;
@@ -189,7 +188,6 @@ function labelConnectedRegions(
     let maxX = 0;
     let minY = height;
     let maxY = 0;
-    let protectedHits = 0;
     let touchesFrame = false;
 
     while (head < tail) {
@@ -205,7 +203,6 @@ function labelConnectedRegions(
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
       if (x === 0 || y === 0 || x === width - 1 || y === height - 1) touchesFrame = true;
-      if (protectMask?.[p]) protectedHits += 1;
 
       if (x > 0) {
         const q = p - 1;
@@ -229,14 +226,12 @@ function labelConnectedRegions(
     const bboxW = maxX - minX + 1;
     const bboxH = maxY - minY + 1;
     const compactness = pixels / Math.max(1, bboxW * bboxH);
-    const inFaceOrSubject = protectedHits > pixels * 0.35 || tid > 0;
     const isKeyFeature =
-      inFaceOrSubject
-      && !touchesFrame
-      && meanL < 0.34
+      !touchesFrame
+      && meanL < 0.31
       && compactness > 0.24
       && pixels >= Math.max(10, Math.round(n * 0.00004))
-      && pixels <= Math.round(n * 0.035);
+      && pixels <= Math.round(n * 0.025);
 
     regions.push({
       id,
@@ -394,7 +389,7 @@ export function printPointsPerWorkPx(
 }
 
 /**
- * Strict floor radius (in working px) required so a readable 6.2 pt 2-digit Paint-by-Numbers numeral
+ * Strict floor radius (in working px) required so a readable 7.2 pt 2-digit Paint-by-Numbers numeral
  * sits cleanly inside the region without touching its stroked boundary.
  */
 export function strictMinNumberRadiusPx(
@@ -407,9 +402,9 @@ export function strictMinNumberRadiusPx(
   const t = Math.max(0, Math.min(1, detail / 100));
   const outerStrokePx = Math.max(1.0, Math.max(width, height) * (0.0032 - t * 0.0010));
   const outerStrokePt = Math.max(0.95, Math.min(3.4, outerStrokePx * ptPerPx));
-  // 6.2 pt 2-digit glyph needs ~4.7 pt half-diagonal + half stroke width + 1.3 pt breathing room.
-  const neededRadiusPt = 6.2 * 0.76 + outerStrokePt * 0.55 + 1.3;
-  return Math.max(5.2, neededRadiusPt / Math.max(1e-4, ptPerPx));
+  // 7.2 pt 2-digit glyph needs ~5.3 pt half-diagonal + half stroke width + 1.5 pt breathing room.
+  const neededRadiusPt = 7.2 * 0.74 + outerStrokePt * 0.55 + 1.5;
+  return Math.max(6.8, neededRadiusPt / Math.max(1e-4, ptPerPx));
 }
 
 /**
@@ -554,7 +549,7 @@ function trySplitLargestRegionForColorFloor(
 
     // Smooth the newly introduced split gently inside `reg` so the cut follows natural smooth contours.
     const smoothedTrial = smoothLabelMap(trial, width, height, thingMap, activeMask, 2, 1);
-    const checkLabeled = labelConnectedRegions(smoothedTrial, thingMap, smoothed, null);
+    const checkLabeled = labelConnectedRegions(smoothedTrial, thingMap, smoothed);
     computeRegionPoles(checkLabeled.regionMap, width, height, checkLabeled.regions);
 
     // Keep only if the new color forms at least one clean readable region >= minStrictRad,
@@ -720,8 +715,9 @@ function placePaintByNumbersFieldNumbers(
     const lobeSepMin = Math.max(strictRad * 2.0, 14);
 
     for (const lobe of lobes) {
-      // Every visually enclosed pinched lobe gets numbered; skip tiny slivers unless it is the only lobe.
-      if (placedInRegion.length > 0 && (lobe.radius < strictRad * 0.85 || lobe.pixels < 20)) continue;
+      // Every visually enclosed pinched lobe that can fit a readable print numeral gets numbered;
+      // never sprinkle microscopic digits into tiny corner slivers.
+      if (placedInRegion.length > 0 && (lobe.radius < strictRad * 0.96 || lobe.pixels < 36)) continue;
       const tooClose = placedInRegion.some((p) => Math.hypot(p.x - lobe.x, p.y - lobe.y) < lobeSepMin);
       if (tooClose) continue;
       placedInRegion.push({
@@ -792,6 +788,171 @@ function placePaintByNumbersFieldNumbers(
   return numbers;
 }
 
+/**
+ * Builds a leak-free Marker-Controlled Watershed partition directly on the RGF edge gradient `grad`.
+ * Seeds sit strictly inside low-gradient interiors split by `(initialColorMap, thingMap)`, then flood
+ * in O(N) via a 256-bucket priority queue so every boundary lands cleanly on the 1-pixel gradient ridge
+ * (100% closed regions, zero double lines, zero artificial cuts across smooth gradients).
+ */
+function buildGradientWatershedLabels(
+  initialColorMap: Int32Array,
+  grad: Float32Array,
+  width: number,
+  height: number,
+  thingMap: Uint8Array,
+  activeMask: Uint8Array | null,
+  seedFloor = 0.024,
+): Int32Array {
+  const n = width * height;
+  const isSeed = new Uint8Array(n);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const i = row + x;
+      if (activeMask && !activeMask[i]) continue;
+      if (initialColorMap[i]! < 0) continue;
+      const g = grad[i]!;
+      if (g < seedFloor) {
+        isSeed[i] = 1;
+      } else if (
+        x > 0 && y > 0 && x + 1 < width && y + 1 < height && g < 0.065
+        && g <= grad[i - 1]! && g <= grad[i + 1]! && g <= grad[i - width]! && g <= grad[i + width]!
+        && g <= grad[i - width - 1]! && g <= grad[i - width + 1]! && g <= grad[i + width - 1]! && g <= grad[i + width + 1]!
+      ) {
+        isSeed[i] = 1;
+      }
+    }
+  }
+
+  const labels = new Int32Array(n).fill(-1);
+  const queue = new Int32Array(n);
+  let nextBasin = 0;
+
+  for (let start = 0; start < n; start += 1) {
+    if (!isSeed[start] || labels[start] !== -1) continue;
+    const col = initialColorMap[start]!;
+    const tid = thingMap[start]!;
+    const bid = nextBasin++;
+    let head = 0;
+    let tail = 0;
+    labels[start] = bid;
+    queue[tail++] = start;
+    while (head < tail) {
+      const p = queue[head++]!;
+      const x = p % width;
+      const y = (p - x) / width;
+      if (x > 0) {
+        const q = p - 1;
+        if (isSeed[q] && labels[q] === -1 && initialColorMap[q] === col && thingMap[q] === tid) {
+          labels[q] = bid; queue[tail++] = q;
+        }
+      }
+      if (x + 1 < width) {
+        const q = p + 1;
+        if (isSeed[q] && labels[q] === -1 && initialColorMap[q] === col && thingMap[q] === tid) {
+          labels[q] = bid; queue[tail++] = q;
+        }
+      }
+      if (y > 0) {
+        const q = p - width;
+        if (isSeed[q] && labels[q] === -1 && initialColorMap[q] === col && thingMap[q] === tid) {
+          labels[q] = bid; queue[tail++] = q;
+        }
+      }
+      if (y + 1 < height) {
+        const q = p + width;
+        if (isSeed[q] && labels[q] === -1 && initialColorMap[q] === col && thingMap[q] === tid) {
+          labels[q] = bid; queue[tail++] = q;
+        }
+      }
+    }
+  }
+
+  if (nextBasin === 0) return initialColorMap.slice();
+
+  // O(N) 256-bucket watershed flood respecting activeMask and thingMap walls.
+  const headB = new Int32Array(256).fill(-1);
+  const tailB = new Int32Array(256).fill(-1);
+  const nextN = new Int32Array(n).fill(-1);
+  const inQ = new Uint8Array(n);
+  const bucketOf = (g: number) => Math.max(0, Math.min(255, Math.round(g * 900)));
+  const push = (idx: number): number => {
+    inQ[idx] = 1;
+    const b = bucketOf(grad[idx]!);
+    if (headB[b] === -1) {
+      headB[b] = idx;
+      tailB[b] = idx;
+    } else {
+      nextN[tailB[b]!] = idx;
+      tailB[b] = idx;
+    }
+    return b;
+  };
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const i = row + x;
+      if (labels[i] !== -1 || (activeMask && !activeMask[i]) || initialColorMap[i]! < 0) continue;
+      const tid = thingMap[i]!;
+      const hasSeedNb =
+        (x > 0 && labels[i - 1]! !== -1 && thingMap[i - 1] === tid)
+        || (x + 1 < width && labels[i + 1]! !== -1 && thingMap[i + 1] === tid)
+        || (y > 0 && labels[i - width]! !== -1 && thingMap[i - width] === tid)
+        || (y + 1 < height && labels[i + width]! !== -1 && thingMap[i + width] === tid);
+      if (hasSeedNb) push(i);
+    }
+  }
+
+  let curB = 0;
+  while (curB < 256) {
+    if (headB[curB] === -1) {
+      curB += 1;
+      continue;
+    }
+    const p = headB[curB]!;
+    headB[curB] = nextN[p]!;
+    if (headB[curB] === -1) tailB[curB] = -1;
+
+    const x = p % width;
+    const y = (p - x) / width;
+    const tid = thingMap[p]!;
+    let chosen = -1;
+    let bestG = Infinity;
+    const consider = (q: number) => {
+      if (labels[q]! !== -1 && thingMap[q] === tid && grad[q]! < bestG) {
+        bestG = grad[q]!;
+        chosen = labels[q]!;
+      }
+    };
+    if (x > 0) consider(p - 1);
+    if (x + 1 < width) consider(p + 1);
+    if (y > 0) consider(p - width);
+    if (y + 1 < height) consider(p + width);
+    if (chosen === -1) continue;
+
+    labels[p] = chosen;
+    const tryPush = (q: number) => {
+      if (labels[q] === -1 && !inQ[q] && (!activeMask || activeMask[q]) && initialColorMap[q]! >= 0 && thingMap[q] === tid) {
+        const b = push(q);
+        if (b < curB) curB = b;
+      }
+    };
+    if (x > 0) tryPush(p - 1);
+    if (x + 1 < width) tryPush(p + 1);
+    if (y > 0) tryPush(p - width);
+    if (y + 1 < height) tryPush(p + width);
+  }
+
+  // Fallback for any isolated unseeded active pixel (e.g. an active component with no flat seed).
+  for (let i = 0; i < n; i += 1) {
+    if (labels[i] === -1 && (!activeMask || activeMask[i]) && initialColorMap[i]! >= 0) {
+      labels[i] = nextBasin + initialColorMap[i]!;
+    }
+  }
+  return labels;
+}
+
 export interface CleanRegionPartitionInput {
   readonly smoothed: OklabImage;
   readonly original: OklabImage;
@@ -843,39 +1004,49 @@ export function* buildCleanRegionPartitionSteps(
   if (signal?.aborted) throw new ColoringPageCancelledError();
   yield 0.08;
 
-  // Both modes start from edge-preserving RGF-smoothed OKLab quantized labels so boundaries never leak
-  // across faint horizons or shatter furniture rooms into floating bits.
-  let labelMap = smoothLabelMap(
-    initialColorMap,
-    width,
-    height,
-    thingMap,
-    activeMask,
-    kind === 'paint-by-numbers' ? (t < 0.3 ? 3 : 2) : (t < 0.3 ? 2 : 1),
-    kind === 'paint-by-numbers' && t < 0.2 ? 2 : 1,
-  );
+  // Coloring Page starts from Marker-Controlled Watershed directly on the RGF edge gradient so every
+  // boundary lands on the exact 1-pixel object edge ridge (100% closed, zero wall lines, crisp dog/mug/sofa/sneaker).
+  // Paint by Numbers starts from smoothed OKLab palette labels so every field maps to its exact named color.
+  let labelMap = kind === 'paint-by-numbers'
+    ? smoothLabelMap(
+      smoothLabelMap(initialColorMap, width, height, thingMap, activeMask, t < 0.35 ? 2 : 1, 2),
+      width,
+      height,
+      thingMap,
+      activeMask,
+      2,
+      1,
+    )
+    : smoothLabelMap(
+      buildGradientWatershedLabels(initialColorMap, grad, width, height, thingMap, activeMask, 0.018),
+      width,
+      height,
+      thingMap,
+      activeMask,
+      1,
+      1,
+    );
 
-  // Coloring page prunes specks by area & thin 1.5-2.9 px slivers (preserving mug rims, shoe soles, table legs!);
+  // Coloring page prunes specks by area & thin slivers (preserving mug rims, shoe soles, table legs, dog eyes);
   // Paint by Numbers enforces the exact physical print radius so every field comfortably holds its number.
   const minAreaShare = kind === 'coloring'
-    ? 0.0024 * Math.pow(0.18, t) // 0.24% kids -> 0.043% grown-ups
+    ? 0.0018 * Math.pow(0.20, t) // 0.18% kids -> 0.036% grown-ups
     : 0.0046 * Math.pow(0.095, t); // 0.46% kids -> 0.044% grown-ups
   const minAreaPx = Math.max(22, Math.round(n * minAreaShare));
 
   const strictPbnRad = strictMinNumberRadiusPx(width, height, paperSize, detail);
   const minRadiusPx = kind === 'paint-by-numbers'
     ? minReadableNumberRadiusPx(width, height, paperSize, detail)
-    : 1.5 + (1 - t) * 1.4;
+    : 1.5 + (1 - t) * 1.6;
 
-  const strongEdgeThresh = kind === 'coloring' ? (0.072 - t * 0.018) : (0.032 - t * 0.010);
-  // Keep background / full-scene thresholds conservative so room furniture, windows & horizons never dissolve;
-  // allow gentler internal shading suppression inside an isolated subject (`thingId > 0`: fur, shirt folds, hair).
-  const bgSmoothGradMax = kind === 'coloring' ? (0.044 - t * 0.015) : (0.014 - t * 0.005);
-  const bgSmoothChromaMax = kind === 'coloring' ? (0.032 - t * 0.008) : 0.022;
-  const bgSmoothLumaMax = kind === 'coloring' ? (0.16 - t * 0.045) : 0.08;
-  const subSmoothGradMax = kind === 'coloring' ? (0.070 - t * 0.020) : (0.014 - t * 0.005);
-  const subSmoothChromaMax = kind === 'coloring' ? (0.052 - t * 0.012) : 0.022;
-  const subSmoothLumaMax = kind === 'coloring' ? (0.26 - t * 0.06) : 0.08;
+  const strongEdgeThresh = kind === 'coloring' ? (0.068 - t * 0.018) : (0.032 - t * 0.010);
+  // Edge-guided smooth-ramp thresholds for Coloring Page: dissolve flat lighting gradients on walls,
+  // skies, and smooth cylinders (where local border gradient is near zero) while strictly preserving
+  // real object edges (portrait face oval, sofa cushions, window, painting frame, mug rim, sneaker sole).
+  const smoothRampGradMax = kind === 'coloring' ? (0.043 - t * 0.013) : (0.014 - t * 0.005);
+  const smoothRampStrongMax = kind === 'coloring' ? (0.18 - t * 0.04) : 0.14;
+  const smoothRampChromaMax = kind === 'coloring' ? (0.028 - t * 0.006) : 0.022;
+  const smoothRampLumaMax = kind === 'coloring' ? (0.15 - t * 0.03) : 0.08;
 
   const regionFaceShare = (reg: RegionInfo, rMap: Int32Array): number => {
     if (!protectMask) return 0;
@@ -899,7 +1070,7 @@ export function* buildCleanRegionPartitionSteps(
   for (let round = 0; round < maxRounds; round += 1) {
     if (signal?.aborted) throw new ColoringPageCancelledError();
 
-    const labeled = labelConnectedRegions(labelMap, thingMap, smoothed, protectMask);
+    const labeled = labelConnectedRegions(labelMap, thingMap, smoothed);
     regionMap = labeled.regionMap;
     regions = labeled.regions;
     if (regions.length <= 1) break;
@@ -933,7 +1104,7 @@ export function* buildCleanRegionPartitionSteps(
             }
           }
         }
-        if (maxNbL - rL < 0.14) reg.isKeyFeature = false;
+        if (maxNbL - rL < 0.18) reg.isKeyFeature = false;
       }
     }
 
@@ -1024,8 +1195,8 @@ export function* buildCleanRegionPartitionSteps(
         const nB = cSumB[rootN]! / Math.max(1, cPixels[rootN]!);
         const cDist = oklabDistSq(rL, rA, rB, nL, nA, nB);
         const meanGrad = edge.gradSum / Math.max(1, edge.len);
-        const borderBias = 1 / (1 + edge.len * 0.05);
-        const score = (cDist + meanGrad * 0.7) * borderBias + (sameThing ? 0 : 0.85);
+        const borderBias = 1 / (1 + edge.len * 0.04);
+        const score = (cDist * (kind === 'paint-by-numbers' ? 1.5 : 1.0) + meanGrad * 0.55) * borderBias + (sameThing ? 0 : 0.85);
         if (score < bestScore) {
           bestScore = score;
           bestTarget = rootN;
@@ -1041,14 +1212,13 @@ export function* buildCleanRegionPartitionSteps(
       }
     }
 
-    // Pass B (Coloring Page): Non-cascading smooth-ramp / shading-band suppression.
-    // Merges adjacent same-thing lighting bands in order of softest border first, using stricter thresholds
-    // in full scenes (`thingId === 0`: preserves windows, sofa, table, painting, horizon) and gentler
-    // internal shading suppression inside detected subjects (`thingId > 0`: removes fur/shirt/hair stripes).
-    if (kind === 'coloring' && round <= 3) {
+    // Pass B (Coloring Page): Edge-guided smooth-ramp & shading-band dissolution.
+    // Merges adjacent lighting bands along boundaries with weak local edge gradient (wiping blank wall
+    // vignettes, curved mug shading, and sky bands) while keeping crisp real object edges intact.
+    if (kind === 'coloring' && round <= 4) {
       const pairs: Array<{
         u: number; v: number; edge: AdjEdge; score: number;
-        inFace: boolean; maxChroma: number; maxLuma: number;
+        inFace: boolean; isFlatRamp: boolean;
       }> = [];
       for (const [u, nb] of adj) {
         for (const [v, edge] of nb) {
@@ -1069,49 +1239,48 @@ export function* buildCleanRegionPartitionSteps(
           const lumaJump = Math.abs(uL - vL);
 
           // Inside a verified portrait face, merge warm skin-tone shading bands cleanly into one open face
-          // while NEVER merging dark hair (L < 0.34) or collar into skin!
+          // while NEVER merging dark hair (L < 0.34) or collar into skin.
           const uFace = (faceShares?.[u] ?? 0) >= 0.45;
           const vFace = (faceShares?.[v] ?? 0) >= 0.45;
           const bothWarmSkin =
             uFace && vFace
             && uL > 0.36 && vL > 0.36
-            && chromaJump < 0.048
-            && lumaJump < 0.24
+            && chromaJump < 0.052
+            && lumaJump < 0.28
             && meanGrad < 0.095;
 
-          const inSubject = ru.thingId > 0;
-          const gradMax = inSubject ? subSmoothGradMax : bgSmoothGradMax;
-          const chromaMax = inSubject ? subSmoothChromaMax : bgSmoothChromaMax;
-          const lumaMax = inSubject ? subSmoothLumaMax : bgSmoothLumaMax;
+          // Truly zero-edge lighting/vignette gradient (blank studio walls, smooth skies):
+          // local border gradient is flat (`meanGrad < 0.022`, almost zero strong edge pixels) — merge
+          // flat walls cleanly while keeping transitive live-color guards so hair/objects never fuse!
+          const isZeroEdgeWall =
+            meanGrad < 0.022
+            && strongShare <= 0.06
+            && chromaJump < 0.026
+            && lumaJump < 0.30;
 
-          // Protect crisp long scene edges (horizon, sofa edge, painting frame) while still cleaning
-          // ultra-soft vignette lines on flat walls (strongShare < 0.14).
-          const longEdgeScale = !inSubject && edge.len >= 48 ? 0.68 : 1.0;
-          const effGrad = gradMax * longEdgeScale;
-          // Ultra-soft wall lighting vignettes (low gradient, nearly zero strong pixels, near-identical hue) merge
-          // even along long borders without ever touching real furniture edges or horizons.
-          const isUltraSoftWallVignette =
-            !inSubject
-            && meanGrad < 0.032
-            && strongShare < 0.08
-            && chromaJump < 0.022
-            && lumaJump < 0.13;
+          // Gentle wall shadow / curved surface gradient (e.g. soft sunlit wall arch behind a painting).
+          const isSoftWallShadow =
+            meanGrad < 0.032
+            && strongShare <= 0.14
+            && chromaJump < 0.016
+            && lumaJump < 0.11;
+
+          // Gentle shading band between tones of the same surface/object.
+          const longEdgeScale = edge.len >= 56 ? 0.82 : 1.0;
           const isSmoothRamp =
-            isUltraSoftWallVignette
-            || (meanGrad < effGrad
-              && strongShare < (inSubject ? 0.28 : 0.20)
-              && chromaJump < chromaMax
-              && lumaJump < lumaMax);
+            meanGrad < smoothRampGradMax * longEdgeScale
+            && strongShare < smoothRampStrongMax
+            && chromaJump < smoothRampChromaMax
+            && lumaJump < smoothRampLumaMax;
 
-          if (!bothWarmSkin && !isSmoothRamp) continue;
+          if (!bothWarmSkin && !isZeroEdgeWall && !isSoftWallShadow && !isSmoothRamp) continue;
           pairs.push({
             u,
             v,
             edge,
             inFace: bothWarmSkin,
-            maxChroma: chromaMax,
-            maxLuma: lumaMax,
-            score: (bothWarmSkin ? -1 : 0) + meanGrad + chromaJump * 1.4 + lumaJump * 0.25,
+            isFlatRamp: isZeroEdgeWall || isSoftWallShadow,
+            score: (bothWarmSkin ? -3 : isZeroEdgeWall ? -2 : isSoftWallShadow ? -1 : 0) + meanGrad + chromaJump * 1.4 + lumaJump * 0.22,
           });
         }
       }
@@ -1121,7 +1290,7 @@ export function* buildCleanRegionPartitionSteps(
         const ru = find(pair.u);
         const rv = find(pair.v);
         if (ru === rv) continue;
-        // Re-check live merged cluster color jump so transitive chains stop before crossing distinct objects!
+        // Re-check live merged cluster color jump so transitive chains stop before crossing distinct objects.
         const uL = cSumL[ru]! / Math.max(1, cPixels[ru]!);
         const uA = cSumA[ru]! / Math.max(1, cPixels[ru]!);
         const uB = cSumB[ru]! / Math.max(1, cPixels[ru]!);
@@ -1130,11 +1299,68 @@ export function* buildCleanRegionPartitionSteps(
         const vB = cSumB[rv]! / Math.max(1, cPixels[rv]!);
         const liveChroma = Math.hypot(uA - vA, uB - vB);
         const liveLuma = Math.abs(uL - vL);
-        if (!pair.inFace && (liveChroma >= pair.maxChroma * 1.15 || liveLuma >= pair.maxLuma * 1.15)) continue;
+        const maxLiveChroma = pair.isFlatRamp ? 0.038 : smoothRampChromaMax * 1.25;
+        const maxLiveLuma = pair.isFlatRamp ? 0.34 : smoothRampLumaMax * 1.25;
+        if (!pair.inFace && (liveChroma >= maxLiveChroma || liveLuma >= maxLiveLuma)) continue;
 
         if (cPixels[ru]! >= cPixels[rv]!) mergeInto(rv, ru);
         else mergeInto(ru, rv);
         merges += 1;
+      }
+    }
+
+    // Pass B2 (Coloring Page): Eliminate bokeh / anti-aliasing double-line halo ribbons!
+    // A thin elongated region sandwiched between a dark neighbor A and bright neighbor B whose
+    // lightness lies strictly between L_A and L_B is a transition blur halo (e.g. hair vs wall,
+    // mug edge, shoulder outline), never a real dark/bright object feature.
+    if (kind === 'coloring' && round <= 4) {
+      const haloMaxRad = 7.8 - t * 1.4;
+      for (const rid of order) {
+        const reg = regions[rid]!;
+        if (find(rid) !== rid || reg.isKeyFeature || reg.inscribedRadius > haloMaxRad || reg.pixels > n * 0.032) continue;
+        const nb = adj.get(rid);
+        if (!nb || nb.size < 2) continue;
+
+        let totalPerim = 0;
+        for (const [, edge] of nb) totalPerim += edge.len;
+        // Only elongated thin ribbons (`perimeter / sqrt(area) > 4.6`), never compact circles/eyes/rims.
+        if (totalPerim / Math.sqrt(Math.max(1, reg.pixels)) < 4.6) continue;
+
+        const rL = cSumL[rid]! / Math.max(1, cPixels[rid]!);
+        const rA = cSumA[rid]! / Math.max(1, cPixels[rid]!);
+        const rB = cSumB[rid]! / Math.max(1, cPixels[rid]!);
+
+        // Find the two longest-border same-thing neighbors larger than this ribbon.
+        const largeNbs: Array<{ root: number; len: number; L: number; A: number; B: number }> = [];
+        const seenRoots = new Set<number>();
+        for (const [nid, edge] of nb) {
+          const rootN = find(nid);
+          if (rootN === rid || seenRoots.has(rootN)) continue;
+          const nReg = regions[rootN]!;
+          if (nReg.thingId !== reg.thingId || cPixels[rootN]! <= cPixels[rid]! * 1.35) continue;
+          seenRoots.add(rootN);
+          largeNbs.push({
+            root: rootN,
+            len: edge.len,
+            L: cSumL[rootN]! / cPixels[rootN]!,
+            A: cSumA[rootN]! / cPixels[rootN]!,
+            B: cSumB[rootN]! / cPixels[rootN]!,
+          });
+        }
+        if (largeNbs.length < 2) continue;
+        largeNbs.sort((x, y) => y.len - x.len);
+        const na = largeNbs[0]!;
+        const nb2 = largeNbs[1]!;
+        const loL = Math.min(na.L, nb2.L);
+        const hiL = Math.max(na.L, nb2.L);
+        if (hiL - loL < 0.14) continue;
+        // Strictly intermediate lightness between the two flanking surfaces (transition/blur halo).
+        if (rL > loL + 0.02 && rL < hiL - 0.02) {
+          const dA = oklabDistSq(rL, rA, rB, na.L, na.A, na.B);
+          const dB = oklabDistSq(rL, rA, rB, nb2.L, nb2.A, nb2.B);
+          mergeInto(rid, dA <= dB ? na.root : nb2.root);
+          merges += 1;
+        }
       }
     }
 
@@ -1216,7 +1442,7 @@ export function* buildCleanRegionPartitionSteps(
   const purgeUnreadablePbnRegions = () => {
     for (let cleanRound = 0; cleanRound < 14; cleanRound += 1) {
       if (signal?.aborted) throw new ColoringPageCancelledError();
-      const labeled = labelConnectedRegions(labelMap, thingMap, smoothed, protectMask);
+      const labeled = labelConnectedRegions(labelMap, thingMap, smoothed);
       regionMap = labeled.regionMap;
       regions = labeled.regions;
       if (regions.length <= 1) break;
@@ -1250,7 +1476,7 @@ export function* buildCleanRegionPartitionSteps(
           const nReg = regions[rootN]!;
           const cDist = oklabDistSq(rL, rA, rB, nReg.sumL / nReg.pixels, nReg.sumA / nReg.pixels, nReg.sumB / nReg.pixels);
           const sameThing = nReg.thingId === reg.thingId;
-          const score = cDist / (1 + edge.len * 0.04) + (sameThing ? 0 : 0.4);
+          const score = (cDist * 1.45) / (1 + edge.len * 0.03) + (sameThing ? 0 : 0.4);
           if (score < bestScore) { bestScore = score; bestTarget = rootN; }
         }
         if (bestTarget >= 0) {
@@ -1279,7 +1505,7 @@ export function* buildCleanRegionPartitionSteps(
     let splitAdded = false;
     for (let attempt = 0; attempt < PAINT_COLORS_MIN; attempt += 1) {
       if (signal?.aborted) throw new ColoringPageCancelledError();
-      const check = labelConnectedRegions(labelMap, thingMap, smoothed, protectMask);
+      const check = labelConnectedRegions(labelMap, thingMap, smoothed);
       const usedColors = new Set<number>();
       for (const r of check.regions) if (r.colorIndex >= 0) usedColors.add(r.colorIndex);
       if (usedColors.size >= PAINT_COLORS_MIN) break;
@@ -1301,12 +1527,16 @@ export function* buildCleanRegionPartitionSteps(
       splitAdded = true;
     }
     if (splitAdded) purgeUnreadablePbnRegions();
+    // Final gentle boundary smoothing pass after merging eliminates tiny corner bumps & jagged teeth,
+    // followed by one more unreadable-region sweep so nothing tiny survives.
+    labelMap = smoothLabelMap(labelMap, width, height, thingMap, activeMask, 1, 2);
+    purgeUnreadablePbnRegions();
   }
 
   yield 0.85;
 
   // Final connected-component pass & exact Poles of Inaccessibility.
-  const finalLabeled = labelConnectedRegions(labelMap, thingMap, smoothed, protectMask);
+  const finalLabeled = labelConnectedRegions(labelMap, thingMap, smoothed);
   regionMap = finalLabeled.regionMap;
   regions = finalLabeled.regions;
   const finalDistSq = computeRegionPoles(regionMap, width, height, regions);
@@ -1345,14 +1575,6 @@ export function* buildCleanRegionPartitionSteps(
     numbers,
     quality,
   };
-}
-
-export function buildCleanRegionPartition(input: CleanRegionPartitionInput): SegmentedPage {
-  const gen = buildCleanRegionPartitionSteps(input);
-  while (true) {
-    const step = gen.next();
-    if (step.done) return step.value;
-  }
 }
 
 function assessPageQuality(input: Readonly<{

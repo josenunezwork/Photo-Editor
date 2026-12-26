@@ -6,7 +6,7 @@ import type {
   VectorSubpath,
 } from '@/model/VectorContent';
 
-import { oklabDistSq, type OklabImage, type PaletteColorLab } from './coloringPageColor';
+import { oklabDistSq, type OklabImage } from './coloringPageColor';
 import { computeOklabGradient, type SegmentedPage } from './coloringPageRegions';
 import { ColoringPageCancelledError, type ColoringPageKind, type FieldNumberPlacement } from './coloringPageTypes';
 
@@ -39,7 +39,6 @@ export interface TracedColoringVectors {
   readonly outerLines: VectorContent;
   readonly innerLines: VectorContent;
   readonly numberLines: VectorContent;
-  readonly colorFills: VectorContent;
   readonly outerStrokeWidth: number;
   readonly innerStrokeWidth: number;
 }
@@ -50,7 +49,7 @@ function extractBoundaryChains(
   smoothed: OklabImage,
   grad: Float32Array,
   signal?: AbortSignal,
-): { readonly chains: BoundaryChain[]; readonly regionLoops: Map<number, Array<Array<{ chainId: number; reverse: boolean }>>> } {
+): BoundaryChain[] {
   const { width, height, regionMap, thingMap, regions } = page;
   const strideV = width + 1;
   const numVerts = strideV * (height + 1);
@@ -286,92 +285,9 @@ function extractBoundaryChains(
     registerChain(list, true);
   }
 
-  // Reconstruct directed closed boundary loops per region for exact gap-free Paint-by-Numbers fills.
-  // For each region `rid`, collect every directed half-edge having `halfLeft(h) === rid`.
-  const regionLoops = new Map<number, Array<Array<{ chainId: number; reverse: boolean }>>>();
-  const dirAngle = (h: number): number => {
-    const u = halfFrom(h);
-    const v = halfTo(h);
-    const ux = u % strideV;
-    const uy = (u - ux) / strideV;
-    const vx = v % strideV;
-    const vy = (v - vx) / strideV;
-    // Cardinal direction index: E=0, S=1, W=2, N=3
-    if (vx > ux) return 0;
-    if (vy > uy) return 1;
-    if (vx < ux) return 2;
-    return 3;
-  };
-
-  const regionHalfVisited = new Uint8Array(numCracks * 2);
-  // Pre-group outgoing half-edges by `(vertex, leftRegion)` for fast planar face walking.
-  const outByVert = (v: number, rid: number, incomingDir: number): number => {
-    const s = offset[v]!;
-    const e = offset[v + 1]!;
-    // Turn sharpest left relative to incoming direction so nested holes stay cleanly separated.
-    let bestH = -1;
-    let bestTurn = 99;
-    const backDir = (incomingDir + 2) & 3;
-    for (let k = s; k < e; k += 1) {
-      const h = adjOut[k]!;
-      if (regionHalfVisited[h] || halfLeft(h) !== rid) continue;
-      const d = dirAngle(h);
-      const turn = (d - backDir + 4) & 3;
-      // Order of preference from backDir (clockwise sweep from left): 1 (sharp left), 2 (straight), 3 (right).
-      const rank = turn === 0 ? 4 : turn;
-      if (rank < bestTurn) {
-        bestTurn = rank;
-        bestH = h;
-      }
-    }
-    return bestH;
-  };
-
-  for (let h0 = 0; h0 < numCracks * 2; h0 += 1) {
-    if (regionHalfVisited[h0]) continue;
-    const rid = halfLeft(h0);
-    if (rid < 0) continue;
-
-    const loopChains: Array<{ chainId: number; reverse: boolean }> = [];
-    let curH = h0;
-    let guard = 0;
-    while (curH >= 0 && !regionHalfVisited[curH] && guard < numCracks * 2 + 4) {
-      guard += 1;
-      const e = curH >> 1;
-      const cid = chainOfEdge[e]!;
-      const ch = chains[cid]!;
-      const forward = ((curH & 1) === 0 ? 1 : -1) === chainForward[e]!;
-      loopChains.push({ chainId: cid, reverse: !forward });
-
-      // Mark every half-edge of this chain traversal and jump to its end vertex.
-      const stepCount = ch.points.length - (ch.closed ? 0 : 1);
-      let lastH = curH;
-      for (let s = 0; s < stepCount; s += 1) {
-        regionHalfVisited[curH] = 1;
-        lastH = curH;
-        const dest = halfTo(curH);
-        if (ch.closed) {
-          curH = nextHalf[curH]!;
-        } else if (isJunction[dest]) {
-          break;
-        } else {
-          curH = nextHalf[curH]!;
-        }
-      }
-      if (ch.closed) break;
-      const endV = halfTo(lastH);
-      curH = outByVert(endV, rid, dirAngle(lastH));
-    }
-    if (loopChains.length > 0) {
-      let loops = regionLoops.get(rid);
-      if (!loops) { loops = []; regionLoops.set(rid, loops); }
-      loops.push(loopChains);
-    }
-  }
-
   void smoothed;
   void thingMap;
-  return { chains, regionLoops };
+  return chains;
 }
 
 /**
@@ -664,15 +580,6 @@ function fitChainToCubics(pts: readonly Pt[], closed: boolean, tol: number): Fit
   return out;
 }
 
-function reverseSegments(segs: readonly FittedCubic[]): FittedCubic[] {
-  const out: FittedCubic[] = [];
-  for (let i = segs.length - 1; i >= 0; i -= 1) {
-    const s = segs[i]!;
-    out.push({ p0: s.p3, c1: s.c2, c2: s.c1, p3: s.p0 });
-  }
-  return out;
-}
-
 function round2(v: number): number {
   return Math.round(v * 100) / 100 || 0;
 }
@@ -716,11 +623,10 @@ function segmentsToSubpath(segs: readonly FittedCubic[], closed: boolean): Vecto
 
 /**
  * Extracts crisp 1-pixel-thinned facial expression lines (eyes, eyebrows, nose tip, smile)
- * ONLY inside verified portrait faces (`protectMask`, gated on `portraitEvidence === true`)
- * and strictly far from region outlines (`boundDist >= minBound`) so they NEVER create
- * double lines along jawlines/collars/sleeves or disjoint dashes outside faces.
+ * strictly inside verified portrait faces (`protectMask`, gated on `portraitEvidence === true`)
+ * and clear of closed jawline/hairline borders (`boundDist >= minBound`, zero double lines!).
  */
-function extractFacialFeatureLines(
+function extractFacialExpressionLines(
   original: OklabImage,
   page: SegmentedPage,
   protectMask: Uint8Array | null,
@@ -734,12 +640,13 @@ function extractFacialFeatureLines(
   const { regionMap } = page;
   const n = width * height;
   const t = Math.max(0, Math.min(1, detail / 100));
-  // Strict clearance from jawline/hairline outline prevents double lines while allowing eyes, nose & smile to draw cleanly.
-  const minBound = Math.max(10, Math.min(16, Math.round(outerStrokeWidth * 3.1)));
+  const faceMinBound = Math.max(10, Math.min(16, Math.round(outerStrokeWidth * 3.1)));
 
+  const mask = new Uint8Array(n);
+  const strengthMap = new Float32Array(n);
+  const valleyThresh = 0.062 - t * 0.012;
   const srcL = original.L;
 
-  // Fast box-blur helper for Difference-of-Gaussians dark valley detector.
   const boxBlur = (input: Float32Array, r: number): Float32Array => {
     const tmp = new Float32Array(n);
     const out = new Float32Array(n);
@@ -770,20 +677,15 @@ function extractFacialFeatureLines(
 
   const smallL = boxBlur(srcL, 1);
   const largeL = boxBlur(srcL, 5);
-
-  // Dark crease response strictly inside verified face skin, far from jawline/hairline borders.
-  const mask = new Uint8Array(n);
-  const valleyMap = new Float32Array(n);
-  const valleyThresh = 0.052 - t * 0.012;
   for (let y = 3; y < height - 3; y += 1) {
     const row = y * width;
     for (let x = 3; x < width - 3; x += 1) {
       const i = row + x;
-      if (!protectMask[i] || regionMap[i]! < 0 || boundDist[i]! < minBound) continue;
+      if (!protectMask[i] || regionMap[i]! < 0 || boundDist[i]! < faceMinBound) continue;
       const valley = largeL[i]! - smallL[i]!;
-      valleyMap[i] = valley;
       if (valley >= valleyThresh && smallL[i]! < 0.72) {
         mask[i] = 1;
+        strengthMap[i] = valley / valleyThresh;
       }
     }
   }
@@ -847,13 +749,14 @@ function extractFacialFeatureLines(
     return c;
   };
 
-  const rawPaths: Array<{ pts: Pt[]; peakValley: number }> = [];
+  const rawPaths: Array<{ pts: Pt[]; peak: number; inFace: boolean }> = [];
   const traceFrom = (sx: number, sy: number) => {
     const startIdx = sy * width + sx;
     if (visited[startIdx]) return;
     const pts: Pt[] = [{ x: sx + 0.5, y: sy + 0.5 }];
     visited[startIdx] = 1;
-    let peakValley = valleyMap[startIdx]!;
+    let peak = strengthMap[startIdx]!;
+    let faceHits = protectMask?.[startIdx] ? 1 : 0;
 
     let cx = sx;
     let cy = sy;
@@ -874,12 +777,13 @@ function extractFacialFeatureLines(
       const ni = nextY * width + nextX;
       visited[ni] = 1;
       pts.push({ x: nextX + 0.5, y: nextY + 0.5 });
-      if (valleyMap[ni]! > peakValley) peakValley = valleyMap[ni]!;
+      if (strengthMap[ni]! > peak) peak = strengthMap[ni]!;
+      if (protectMask?.[ni]) faceHits += 1;
       cx = nextX;
       cy = nextY;
       if (neighborCount(cx, cy) >= 3 && pts.length >= 4) break;
     }
-    rawPaths.push({ pts, peakValley });
+    rawPaths.push({ pts, peak, inFace: faceHits > pts.length * 0.5 });
   };
 
   for (let y = 2; y < height - 2; y += 1) {
@@ -898,11 +802,11 @@ function extractFacialFeatureLines(
   }
 
   const minDim = Math.min(width, height);
-  const minPts = Math.max(6, Math.round(minDim * 0.012));
-  const minArcLen = Math.max(7, minDim * 0.014);
+  const minPts = Math.max(7, Math.round(minDim * 0.016));
+  const minArcLen = Math.max(9, minDim * 0.018);
   const out: VectorSubpath[] = [];
-  for (const { pts, peakValley } of rawPaths) {
-    if (pts.length < minPts || peakValley < valleyThresh * 1.18) continue;
+  for (const { pts, peak } of rawPaths) {
+    if (pts.length < minPts || peak < 1.18) continue;
     let arcLen = 0;
     for (let i = 1; i < pts.length; i += 1) {
       arcLen += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
@@ -911,7 +815,7 @@ function extractFacialFeatureLines(
 
     const first = pts[0]!;
     const last = pts[pts.length - 1]!;
-    const closed = pts.length >= 8 && Math.hypot(last.x - first.x, last.y - first.y) <= 2.8;
+    const closed = pts.length >= 8 && Math.hypot(last.x - first.x, last.y - first.y) <= 3.0;
     const sm = taubinSmoothPolyline(pts, closed, 2);
     const cubics = fitChainToCubics(sm, closed, tol * 0.85);
     const sub = segmentsToSubpath(cubics, closed);
@@ -957,185 +861,6 @@ function computeBoundaryDistanceField(regionMap: Int32Array, width: number, heig
     if (y + 1 < height && boundDist[p + width]! > nd) { boundDist[p + width] = nd; queue[tail++] = p + width; }
   }
   return boundDist;
-}
-
-/**
- * Extracts a tiny, carefully curated set of flowing illustrator strokes inside strongly textured areas
- * (hair, grass, knit) for medium/grown-up Coloring Pages — strictly far inside large regions (`boundDist >= 14`)
- * so beaches, walls, shirts, and outlines stay completely clean and free of double lines. Omitted for Small children.
- */
-function extractChosenTextureStrokes(
-  original: OklabImage,
-  smoothed: OklabImage,
-  page: SegmentedPage,
-  protectMask: Uint8Array | null,
-  boundDist: Uint8Array,
-  detail: number,
-  tol: number,
-): VectorSubpath[] {
-  if (detail < 42) return [];
-  const { width, height, L } = original;
-  const { regionMap, regions, thingMap } = page;
-  const n = width * height;
-
-  const gxx = new Float32Array(n);
-  const gxy = new Float32Array(n);
-  const gyy = new Float32Array(n);
-  const texMag = new Float32Array(n);
-  for (let y = 1; y < height - 1; y += 1) {
-    const row = y * width;
-    for (let x = 1; x < width - 1; x += 1) {
-      const i = row + x;
-      const gx = (L[i + 1]! - L[i - 1]!) * 0.5;
-      const gy = (L[i + width]! - L[i - width]!) * 0.5;
-      gxx[i] = gx * gx;
-      gxy[i] = gx * gy;
-      gyy[i] = gy * gy;
-      texMag[i] = Math.abs(L[i]! - smoothed.L[i]!);
-    }
-  }
-
-  const tensorAt = (cx: number, cy: number): { readonly tx: number; readonly ty: number; readonly coherence: number; readonly energy: number } => {
-    let sxx = 0;
-    let sxy = 0;
-    let syy = 0;
-    let sTex = 0;
-    let cnt = 0;
-    const r = 4;
-    const x0 = Math.max(1, cx - r);
-    const x1 = Math.min(width - 2, cx + r);
-    const y0 = Math.max(1, cy - r);
-    const y1 = Math.min(height - 2, cy + r);
-    for (let y = y0; y <= y1; y += 1) {
-      const row = y * width;
-      for (let x = x0; x <= x1; x += 1) {
-        const i = row + x;
-        sxx += gxx[i]!;
-        sxy += gxy[i]!;
-        syy += gyy[i]!;
-        sTex += texMag[i]!;
-        cnt += 1;
-      }
-    }
-    const trace = sxx + syy;
-    const diff = sxx - syy;
-    const disc = Math.sqrt(diff * diff + 4 * sxy * sxy);
-    const coherence = trace > 1e-5 ? disc / trace : 0;
-    const gradAngle = 0.5 * Math.atan2(2 * sxy, diff);
-    const tangAngle = gradAngle + Math.PI * 0.5;
-    return {
-      tx: Math.cos(tangAngle),
-      ty: Math.sin(tangAngle),
-      coherence,
-      energy: sTex / Math.max(1, cnt),
-    };
-  };
-
-  const t = (detail - 42) / 58;
-  const maxStrokes = Math.round(2 + t * 3); // 2..5 sparse chosen strokes total
-  const spacing = Math.max(34, Math.round(Math.min(width, height) * (0.10 - t * 0.025)));
-  const minRegionArea = Math.round(n * 0.032);
-  const candidates: Array<{ x: number; y: number; score: number; rid: number }> = [];
-
-  for (let y = 20; y < height - 20; y += 14) {
-    for (let x = 20; x < width - 20; x += 14) {
-      const i = y * width + x;
-      if (protectMask?.[i]) continue;
-      const rid = regionMap[i]!;
-      if (rid < 0 || boundDist[i]! < 20) continue;
-      const reg = regions[rid]!;
-      if (reg.pixels < minRegionArea) continue;
-      const st = tensorAt(x, y);
-      // Only fire inside genuinely dense directional texture (curly hair, foliage, grass) — never walls/sleeves.
-      const minEnergy = thingMap[i]! > 0 ? 0.095 : 0.115;
-      if (st.coherence < 0.62 || st.energy < minEnergy) continue;
-      candidates.push({ x, y, score: st.coherence * st.energy, rid });
-    }
-  }
-  candidates.sort((a, b) => b.score - a.score);
-
-  const occupied = new Uint8Array(n);
-  const strokesPerRegion = new Map<number, number>();
-  const out: VectorSubpath[] = [];
-  const stepSize = 2.5;
-  const maxSteps = Math.round(14 + t * 14);
-
-  for (const cand of candidates) {
-    if (out.length >= maxStrokes) break;
-    const perReg = strokesPerRegion.get(cand.rid) ?? 0;
-    if (perReg >= 3) continue;
-    const cIdx = cand.y * width + cand.x;
-    if (occupied[cIdx]) continue;
-
-    const traceDir = (sign: 1 | -1): Pt[] => {
-      const pts: Pt[] = [];
-      let px = cand.x;
-      let py = cand.y;
-      let prevTx = 0;
-      let prevTy = 0;
-      for (let s = 0; s < maxSteps; s += 1) {
-        const ix = Math.round(px);
-        const iy = Math.round(py);
-        if (ix < 4 || iy < 4 || ix >= width - 4 || iy >= height - 4) break;
-        const idx = iy * width + ix;
-        if (protectMask?.[idx] || regionMap[idx] !== cand.rid || boundDist[idx]! < 14 || occupied[idx]) break;
-        const st = tensorAt(ix, iy);
-        if (st.coherence < 0.34 || st.energy < 0.03) break;
-        let tx = st.tx * sign;
-        let ty = st.ty * sign;
-        if (s > 0 && tx * prevTx + ty * prevTy < 0) {
-          tx = -tx;
-          ty = -ty;
-        }
-        if (s > 0 && tx * prevTx + ty * prevTy < 0.72) break;
-        prevTx = tx;
-        prevTy = ty;
-        px += tx * stepSize;
-        py += ty * stepSize;
-        pts.push({ x: px, y: py });
-      }
-      return pts;
-    };
-
-    const back = traceDir(-1).reverse();
-    const fwd = traceDir(1);
-    const full: Pt[] = [...back, { x: cand.x, y: cand.y }, ...fwd];
-    if (full.length < 9) continue;
-
-    let length = 0;
-    for (let i = 1; i < full.length; i += 1) {
-      length += Math.hypot(full[i]!.x - full[i - 1]!.x, full[i]!.y - full[i - 1]!.y);
-    }
-    if (length < Math.max(36, Math.min(width, height) * 0.072)) continue;
-
-    const smoothedPts = taubinSmoothPolyline(full, false, 2);
-    const cubics = fitChainToCubics(smoothedPts, false, tol * 1.15);
-    const sub = segmentsToSubpath(cubics, false);
-    if (!sub) continue;
-
-    out.push(sub);
-    strokesPerRegion.set(cand.rid, perReg + 1);
-
-    const markR = Math.round(spacing * 0.6);
-    for (const p of full) {
-      const cx = Math.round(p.x);
-      const cy = Math.round(p.y);
-      const y0 = Math.max(0, cy - markR);
-      const y1 = Math.min(height - 1, cy + markR);
-      const x0 = Math.max(0, cx - markR);
-      const x1 = Math.min(width - 1, cx + markR);
-      for (let yy = y0; yy <= y1; yy += 1) {
-        const row = yy * width;
-        for (let xx = x0; xx <= x1; xx += 1) {
-          if ((xx - cx) * (xx - cx) + (yy - cy) * (yy - cy) <= markR * markR) {
-            occupied[row + xx] = 1;
-          }
-        }
-      }
-    }
-  }
-
-  return out;
 }
 
 /**
@@ -1214,26 +939,54 @@ export function buildVectorNumberShapes(numbers: readonly FieldNumberPlacement[]
   return { shapes };
 }
 
+/** True when a real boundary chain hugs the detected subject's outer silhouette. */
+function chainFollowsSubjectSilhouette(
+  points: readonly Pt[],
+  subjectHint: Uint8Array | null,
+  width: number,
+  height: number,
+): boolean {
+  if (!subjectHint || points.length < 10) return false;
+  let hits = 0;
+  const step = Math.max(1, Math.floor(points.length / 28));
+  let samples = 0;
+  for (let i = 0; i < points.length; i += step) {
+    const px = Math.max(2, Math.min(width - 3, Math.round(points[i]!.x)));
+    const py = Math.max(2, Math.min(height - 3, Math.round(points[i]!.y)));
+    samples += 1;
+    let hasFg = false;
+    let hasBg = false;
+    for (let dy = -2; dy <= 2; dy += 2) {
+      const row = (py + dy) * width;
+      for (let dx = -2; dx <= 2; dx += 2) {
+        if (subjectHint[row + px + dx]! >= 128) hasFg = true;
+        else hasBg = true;
+      }
+    }
+    if (hasFg && hasBg) hits += 1;
+  }
+  return samples > 0 && hits / samples >= 0.45;
+}
+
 /**
  * Generator stepper tracing the segmented page into clean, closed, hand-drawn vector curves:
  * - Strong outer contours (`outerLines`, one `VectorShape` per contour for individual move/delete)
  * - Thinner interior lines + sparse chosen strokes (`innerLines`, one `VectorShape` per stroke)
  * - Vector numbers (`numberLines`, one `VectorShape` per field number)
- * - Exact shared-edge filled color regions (`colorFills`, Paint by Numbers only)
  */
 export function* traceColoringPageVectorsSteps(input: Readonly<{
   page: SegmentedPage;
   original: OklabImage;
   smoothed: OklabImage;
-  palette: readonly PaletteColorLab[];
   protectMask: Uint8Array | null;
+  subjectHint?: Uint8Array | null;
   kind: ColoringPageKind;
   detail: number;
   subjectOnly: boolean;
   signal?: AbortSignal;
 }>): Generator<number, TracedColoringVectors, void> {
-  const { page, original, smoothed, palette, protectMask, kind, detail, subjectOnly, signal } = input;
-  const { width, height, regions } = page;
+  const { page, original, smoothed, protectMask, subjectHint = null, kind, detail, subjectOnly, signal } = input;
+  const { width, height } = page;
   const t = Math.max(0, Math.min(1, detail / 100));
   const longSide = Math.max(width, height);
 
@@ -1244,17 +997,17 @@ export function* traceColoringPageVectorsSteps(input: Readonly<{
   );
   const innerStrokeWidth = round2(
     kind === 'coloring'
-      ? Math.max(0.75, outerStrokeWidth * 0.54)
+      ? Math.max(0.75, outerStrokeWidth * 0.52)
       : Math.max(0.65, outerStrokeWidth * 0.68),
   );
 
   const grad = computeOklabGradient(smoothed);
-  const { chains, regionLoops } = extractBoundaryChains(page, smoothed, grad, signal);
+  const chains = extractBoundaryChains(page, smoothed, grad, signal);
   if (signal?.aborted) throw new ColoringPageCancelledError();
   yield 0.35;
 
-  const fitTol = 1.5 - t * 0.55;
-  const smoothPasses = t < 0.35 ? 4 : 3;
+  const fitTol = kind === 'paint-by-numbers' ? (1.7 - t * 0.5) : (1.5 - t * 0.55);
+  const smoothPasses = kind === 'paint-by-numbers' ? (t < 0.35 ? 6 : 5) : (t < 0.35 ? 4 : 3);
 
   for (const chain of chains) {
     if (chain.isFrameEdge) {
@@ -1274,7 +1027,7 @@ export function* traceColoringPageVectorsSteps(input: Readonly<{
     .map((c) => c.meanGrad * 0.65 + Math.sqrt(c.colorJumpSq) * 0.35)
     .sort((a, b) => a - b);
   const strongThreshold = interiorGrads.length > 4
-    ? Math.max(0.095, interiorGrads[Math.floor(interiorGrads.length * 0.72)]!)
+    ? Math.max(0.095, interiorGrads[Math.floor(interiorGrads.length * 0.70)]!)
     : 0.11;
 
   const outerSubpaths: VectorSubpath[] = [];
@@ -1286,7 +1039,10 @@ export function* traceColoringPageVectorsSteps(input: Readonly<{
     if (!sub) continue;
 
     const salience = chain.meanGrad * 0.65 + Math.sqrt(chain.colorJumpSq) * 0.35;
-    const isOuter = chain.isThingBorder || (salience >= strongThreshold && chain.points.length >= 14);
+    const hugsSubject = !chain.isThingBorder
+      && salience >= 0.06
+      && chainFollowsSubjectSilhouette(chain.points, subjectHint, width, height);
+    const isOuter = chain.isThingBorder || hugsSubject || (salience >= strongThreshold && chain.points.length >= 14);
     if (isOuter) outerSubpaths.push(sub);
     else innerSubpaths.push(sub);
   }
@@ -1305,14 +1061,11 @@ export function* traceColoringPageVectorsSteps(input: Readonly<{
     });
   }
 
-  // Add crisp facial expression strokes strictly inside verified portraits (wide boundary clearance)
-  // plus sparse flowing strokes only in genuinely textured hair/grass/knit regions.
-  if (kind === 'coloring') {
+  // Add crisp 1-px facial expression strokes strictly inside verified portraits (zero floating dashes elsewhere).
+  if (kind === 'coloring' && protectMask) {
     const boundDist = computeBoundaryDistanceField(page.regionMap, width, height);
-    const facialStrokes = extractFacialFeatureLines(original, page, protectMask, boundDist, outerStrokeWidth, detail, fitTol);
+    const facialStrokes = extractFacialExpressionLines(original, page, protectMask, boundDist, outerStrokeWidth, detail, fitTol);
     for (const stroke of facialStrokes) innerSubpaths.push(stroke);
-    const chosenStrokes = extractChosenTextureStrokes(original, smoothed, page, protectMask, boundDist, detail, fitTol);
-    for (const stroke of chosenStrokes) innerSubpaths.push(stroke);
   }
   if (signal?.aborted) throw new ColoringPageCancelledError();
   yield 0.85;
@@ -1347,63 +1100,11 @@ export function* traceColoringPageVectorsSteps(input: Readonly<{
 
   const numberLines = kind === 'paint-by-numbers' ? buildVectorNumberShapes(page.numbers) : { shapes: [] };
 
-  const colorFills: VectorContent = { shapes: [] };
-  if (kind === 'paint-by-numbers') {
-    const subpathsByColor = new Map<number, VectorSubpath[]>();
-    for (const reg of regions) {
-      const loops = regionLoops.get(reg.id);
-      if (!loops || loops.length === 0) continue;
-      let bucket = subpathsByColor.get(reg.colorIndex);
-      if (!bucket) { bucket = []; subpathsByColor.set(reg.colorIndex, bucket); }
-      for (const loop of loops) {
-        const segs: FittedCubic[] = [];
-        for (const step of loop) {
-          const ch = chains[step.chainId]!;
-          const part = step.reverse ? reverseSegments(ch.segments) : ch.segments;
-          for (const s of part) segs.push(s);
-        }
-        const sub = segmentsToSubpath(segs, true);
-        if (sub) bucket.push(sub);
-      }
-    }
-    const fillShapes: VectorShape[] = [];
-    for (let c = 0; c < palette.length; c += 1) {
-      const subs = subpathsByColor.get(c);
-      if (!subs || subs.length === 0) continue;
-      fillShapes.push({
-        id: `pbn-fill-${(c + 1).toString()}`,
-        path: { subpaths: subs },
-        fill: { color: palette[c]!.hex, alpha: 1, enabled: true },
-        stroke: { color: palette[c]!.hex, alpha: 0, width: 0, enabled: false },
-      });
-    }
-    colorFills.shapes.push(...fillShapes);
-  }
-
   return {
     outerLines,
     innerLines,
     numberLines,
-    colorFills,
     outerStrokeWidth,
     innerStrokeWidth,
   };
-}
-
-export function traceColoringPageVectors(input: Readonly<{
-  page: SegmentedPage;
-  original: OklabImage;
-  smoothed: OklabImage;
-  palette: readonly PaletteColorLab[];
-  protectMask: Uint8Array | null;
-  kind: ColoringPageKind;
-  detail: number;
-  subjectOnly: boolean;
-  signal?: AbortSignal;
-}>): TracedColoringVectors {
-  const gen = traceColoringPageVectorsSteps(input);
-  while (true) {
-    const step = gen.next();
-    if (step.done) return step.value;
-  }
 }

@@ -36,6 +36,8 @@ export interface ColoringPageSubjectGuide {
   readonly thingMasks?: readonly Uint8Array[];
   /** Optional face bounding boxes in normalized 0..1 image coordinates to protect facial features. */
   readonly faceBoxes?: readonly { readonly x: number; readonly y: number; readonly width: number; readonly height: number }[];
+  /** True when the person explicitly clicked a thing (so its outline should be kept even in Whole photo mode). */
+  readonly userPicked?: boolean;
   readonly width: number;
   readonly height: number;
 }
@@ -95,8 +97,6 @@ export interface ColoringPageResult {
   readonly innerLines: VectorContent;
   /** Paint-by-numbers vector numeral strokes (empty for plain Coloring page). */
   readonly numberLines: VectorContent;
-  /** Paint-by-numbers filled color shapes for optional reference layer (empty for plain Coloring page). */
-  readonly colorFills: VectorContent;
   /** Exact Paint-by-Numbers palette (8..24 entries for Paint by Numbers; empty for Coloring page). */
   readonly palette: readonly PaintPaletteEntry[];
   /** Number placements for crisp PDF text rendering and layout verification. */

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import {
   computeColoringPagePdfLayout,
@@ -46,6 +46,9 @@ export function ColoringPagePreview({
   onPickPoint,
 }: ColoringPagePreviewProps) {
   const originalCanvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const panStateRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
+  const [panning, setPanning] = useState(false);
   const [thumbDataUrl, setThumbDataUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -102,11 +105,11 @@ export function ColoringPagePreview({
 
   if (showBefore || pickMode) {
     return (
-      <div className="relative flex h-full w-full items-center justify-center overflow-auto rounded-floating bg-inset p-4">
+      <div className="relative flex h-full w-full items-center justify-center overflow-auto rounded-floating bg-canvas p-4">
         <div className="relative flex max-h-full max-w-full items-center justify-center">
           <canvas
             className={
-              'max-h-[540px] max-w-full rounded object-contain shadow-floating '
+              'max-h-[410px] max-w-full rounded object-contain shadow-floating '
               + (pickMode ? 'cursor-crosshair ring-2 ring-accent' : '')
             }
             data-coloring-preview-photo=""
@@ -125,11 +128,36 @@ export function ColoringPagePreview({
 
   if (!result || !layout) {
     return (
-      <div className="flex h-full w-full items-center justify-center rounded-floating bg-inset p-6 text-[12px] text-secondary">
+      <div className="flex h-full w-full items-center justify-center rounded-floating bg-canvas p-6 text-[12px] text-secondary">
         {COPY.preparing}
       </div>
     );
   }
+
+  const handlePanStart = (event: PointerEvent<HTMLDivElement>) => {
+    if (!printZoom || event.button !== 0 || !stageRef.current) return;
+    panStateRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      scrollLeft: stageRef.current.scrollLeft,
+      scrollTop: stageRef.current.scrollTop,
+    };
+    setPanning(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handlePanMove = (event: PointerEvent<HTMLDivElement>) => {
+    const pan = panStateRef.current;
+    if (!pan || !stageRef.current) return;
+    stageRef.current.scrollLeft = pan.scrollLeft - (event.clientX - pan.x);
+    stageRef.current.scrollTop = pan.scrollTop - (event.clientY - pan.y);
+  };
+
+  const handlePanEnd = () => {
+    if (!panStateRef.current) return;
+    panStateRef.current = null;
+    setPanning(false);
+  };
 
   // Exact CSS pixels for 100% print scale (96 CSS px per 72 PDF pt = 1.3333x).
   const cssPrintW = Math.round((layout.pageWidthPt * 96) / 72);
@@ -143,10 +171,17 @@ export function ColoringPagePreview({
   return (
     <div
       className={
-        'flex h-full w-full rounded-floating bg-inset p-4 '
-        + (printZoom ? 'items-start justify-start overflow-auto' : 'items-center justify-center overflow-hidden')
+        'flex h-full w-full rounded-floating bg-canvas p-4 '
+        + (printZoom
+          ? `items-start justify-start overflow-auto select-none ${panning ? 'cursor-grabbing' : 'cursor-grab'}`
+          : 'items-center justify-center overflow-hidden')
       }
       data-coloring-paper-stage={paperSize}
+      onPointerCancel={handlePanEnd}
+      onPointerDown={handlePanStart}
+      onPointerMove={handlePanMove}
+      onPointerUp={handlePanEnd}
+      ref={stageRef}
     >
       <div
         className="relative shrink-0 overflow-hidden rounded-[2px] bg-[#ffffff] text-[#141416] shadow-floating"

@@ -8,7 +8,7 @@ import {
   rollingGuidanceSmoothSteps,
   type OklabImage,
 } from './coloringPageColor';
-import { buildCleanRegionPartitionSteps } from './coloringPageRegions';
+import { buildCleanRegionPartitionSteps, computeOklabGradient } from './coloringPageRegions';
 import {
   ColoringPageCancelledError,
   type ColoringPageOptions,
@@ -26,6 +26,37 @@ export interface ColoringPageAnalysisCache {
   readonly thingMapBase: Uint8Array;
   readonly protectMask: Uint8Array | null;
   readonly hasSubject: boolean;
+  readonly userPicked: boolean;
+}
+
+/** Measures what share of a subject mask's non-frame perimeter lies near a genuine visual edge. */
+function subjectMaskEdgeAlignment(mask: Uint8Array, grad: Float32Array, width: number, height: number): number {
+  let borderCount = 0;
+  let alignedCount = 0;
+  for (let y = 2; y < height - 2; y += 1) {
+    const row = y * width;
+    for (let x = 2; x < width - 2; x += 1) {
+      const i = row + x;
+      if (mask[i]! < 128) continue;
+      if (
+        mask[i - 1]! >= 128
+        && mask[i + 1]! >= 128
+        && mask[i - width]! >= 128
+        && mask[i + width]! >= 128
+      ) continue;
+      borderCount += 1;
+      let maxG = 0;
+      for (let dy = -2; dy <= 2; dy += 1) {
+        const nr = (y + dy) * width + x;
+        for (let dx = -2; dx <= 2; dx += 1) {
+          const g = grad[nr + dx]!;
+          if (g > maxG) maxG = g;
+        }
+      }
+      if (maxG >= 0.045) alignedCount += 1;
+    }
+  }
+  return borderCount > 0 ? alignedCount / borderCount : 0;
 }
 
 /**
@@ -46,6 +77,7 @@ export function* prepareColoringPageSourceSteps(
   const { width, height } = original;
   const n = width * height;
 
+  const userPicked = Boolean(guide?.userPicked);
   let subjectMask: Uint8Array | null = null;
   let hasSubject = false;
 
@@ -57,8 +89,23 @@ export function* prepareColoringPageSourceSteps(
     }
     const share = fgCount / Math.max(1, n);
     if (share >= 0.015 && share <= 0.94) {
-      subjectMask = resampled;
-      hasSubject = true;
+      // Reject noisy automatic landscape cutouts whose perimeter slices across smooth sky/background
+      // in a high-contrast scene (explicit user clicks and dark/flat photos with a provided mask stay valid).
+      let valid = true;
+      if (!userPicked) {
+        const origGrad = computeOklabGradient(original);
+        let gradMean = 0;
+        for (let i = 0; i < n; i += 4) gradMean += origGrad[i]!;
+        gradMean /= Math.max(1, n / 4);
+        if (gradMean >= 0.015) {
+          const align = subjectMaskEdgeAlignment(resampled, origGrad, width, height);
+          if (align < 0.52) valid = false;
+        }
+      }
+      if (valid) {
+        subjectMask = resampled;
+        hasSubject = true;
+      }
     }
   }
 
@@ -124,7 +171,7 @@ export function* prepareColoringPageSourceSteps(
     }
   }
 
-  return { original, subjectMask, thingMapBase, protectMask, hasSubject };
+  return { original, subjectMask, thingMapBase, protectMask, hasSubject, userPicked };
 }
 
 export function prepareColoringPageSource(
@@ -152,7 +199,7 @@ export function* buildColoringPageFromCacheSteps(
   hooks: Readonly<{ signal?: AbortSignal; onProgress?: (progress: number) => void }> = {},
 ): Generator<number, ColoringPageResult, void> {
   const { signal, onProgress } = hooks;
-  const { original, subjectMask, thingMapBase, protectMask, hasSubject } = cache;
+  const { original, subjectMask, thingMapBase, protectMask, hasSubject, userPicked } = cache;
   const { width, height } = original;
   const n = width * height;
   const detail = Math.max(0, Math.min(100, Number.isFinite(options.detail) ? options.detail : 50));
@@ -176,7 +223,12 @@ export function* buildColoringPageFromCacheSteps(
     }
   }
 
-  const thingMap = thingMapBase.slice();
+  // Only enforce `thingMap` as a hard partition wall when isolating the subject or when the person
+  // explicitly picked a thing (`userPicked`). In Whole photo mode, partial saliency masks (e.g. half
+  // of a sunlit dog or half of a white sneaker) must NEVER draw fake walls across real objects; instead
+  // `subjectMask` acts softly to boost outline weight on real image edges.
+  const useHardThingWall = subjectOnly || userPicked;
+  const thingMap = useHardThingWall ? thingMapBase.slice() : new Uint8Array(n);
   if (subjectOnly && activeMask) {
     for (let i = 0; i < n; i += 1) {
       if (!activeMask[i]) thingMap[i] = 0;
@@ -184,17 +236,19 @@ export function* buildColoringPageFromCacheSteps(
   }
 
   // 1. Rolling Guidance Filter (yielding per pass).
+  // Coloring Page uses a tighter edge-preserving radius so fine texture (grass, knit, fur) vanishes
+  // while eyes, dog noses, mug rims, shoe soles, and furniture seams stay crisp.
   const sigmaSpatial = options.kind === 'coloring'
-    ? 6.6 - t * 3.4
+    ? 4.6 - t * 2.2
     : 5.8 - t * 2.8;
   const sigmaRange = options.kind === 'coloring'
-    ? 0.105 - t * 0.032
+    ? 0.078 - t * 0.022
     : 0.095 - t * 0.025;
   const rgfGen = rollingGuidanceSmoothSteps(original, {
     sigmaSpatial,
     sigmaRange,
     iterations: 3,
-    thingWall: hasSubject ? thingMap : null,
+    thingWall: useHardThingWall && hasSubject ? thingMap : null,
     protectMask,
     preserveSubjectDarkFeatures: options.kind === 'coloring',
     signal,
@@ -208,9 +262,11 @@ export function* buildColoringPageFromCacheSteps(
   }
 
   // 2. Harmonious OKLab quantization (yielding across Lloyd refinement).
+  // Coloring Page starts with 12..24 tonal building blocks so distinct objects (blue sole, dog vs sand,
+  // mug dark interior, green sofa vs wood table) separate along real edges before smooth-ramp merging.
   const requestedColors = options.kind === 'paint-by-numbers'
     ? clampPaintColorCount(options.colorCount)
-    : Math.round(5 + t * 7); // Coloring page: 5..12 clean tonal/hue groups before smooth-ramp suppression
+    : Math.round(12 + t * 12);
 
   const quantGen = quantizeOklabPaletteSteps(smoothed, requestedColors, {
     activeMask,
@@ -296,13 +352,13 @@ export function* buildColoringPageFromCacheSteps(
     });
     const namedPalette = buildNamedPaintPalette(finalPalette, areaShares);
 
-    // 4. Trace closed smooth cubic Bezier curves + numbers + fills (yielding per stage).
+    // 4. Trace closed smooth cubic Bezier curves + numbers (yielding per stage).
     const traceGen = traceColoringPageVectorsSteps({
       page: { ...segmented, palette: finalPalette, regions: finalRegions, numbers: finalNumbers, colorMap: colorMapForThumb },
       original,
       smoothed,
-      palette: finalPalette,
       protectMask,
+      subjectHint: subjectMask,
       kind: options.kind,
       detail,
       subjectOnly,
@@ -327,7 +383,6 @@ export function* buildColoringPageFromCacheSteps(
       outerLines: traced.outerLines,
       innerLines: traced.innerLines,
       numberLines: traced.numberLines,
-      colorFills: traced.colorFills,
       palette: namedPalette,
       numbers: finalNumbers,
       referenceImage,
@@ -342,8 +397,8 @@ export function* buildColoringPageFromCacheSteps(
     page: segmented,
     original,
     smoothed,
-    palette: finalPalette,
     protectMask,
+    subjectHint: subjectMask,
     kind: 'coloring',
     detail,
     subjectOnly,
@@ -367,7 +422,6 @@ export function* buildColoringPageFromCacheSteps(
     outerLines: traced.outerLines,
     innerLines: traced.innerLines,
     numberLines: { shapes: [] },
-    colorFills: { shapes: [] },
     palette: [],
     numbers: [],
     referenceImage: null,

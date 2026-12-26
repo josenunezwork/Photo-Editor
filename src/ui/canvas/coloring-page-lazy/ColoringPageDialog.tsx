@@ -38,10 +38,40 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { COLORING_PAGE_COPY as COPY } from './coloringPageCopy';
 import { ColoringPagePreview } from './ColoringPagePreview';
 
-const DIALOG_WIDTH_CLASS = 'w-[min(940px,calc(100vw-24px))]';
+const DIALOG_WIDTH_CLASS = 'w-[min(880px,calc(100vw-24px))]';
 const READBACK_MAX_EDGE = 1280;
-const DEBOUNCE_MS = 65;
+const SLIDER_DEBOUNCE_MS = 65;
 const PROGRESS_DELAY_MS = 950;
+
+/**
+ * When a person runs Coloring Page a second time on top of an already-kept Coloring Page group,
+ * hide the prior Coloring Page vector group(s) during source capture so the real underlying photo
+ * is read cleanly instead of double-outlining existing black lines.
+ */
+function documentWithoutPriorColoringGroups(doc: Document): Document {
+  const coloringGroupIds = new Set<string>();
+  for (const layer of doc.layers) {
+    if (layer.type !== 'group' || !layer.visible) continue;
+    const children = doc.layers.filter((c) => c.parentId === layer.id);
+    if (children.length < 2 || !children.every((c) => c.vector !== undefined)) continue;
+    const hasPaper = children.some((c) => c.name === 'Paper');
+    const hasLines = children.some((c) => c.name === 'Outlines' || c.name === 'Field lines');
+    if (hasPaper && hasLines) coloringGroupIds.add(layer.id);
+  }
+  if (coloringGroupIds.size === 0) return doc;
+  const hasVisibleUnderneath = doc.layers.some(
+    (l) => l.visible && l.type !== 'group' && !coloringGroupIds.has(l.id) && (!l.parentId || !coloringGroupIds.has(l.parentId)),
+  );
+  if (!hasVisibleUnderneath) return doc;
+  return {
+    ...doc,
+    layers: doc.layers.map((l) => (
+      coloringGroupIds.has(l.id) || (l.parentId && coloringGroupIds.has(l.parentId))
+        ? { ...l, visible: false }
+        : l
+    )),
+  };
+}
 
 interface CapturedPhoto {
   readonly document: Document;
@@ -121,6 +151,24 @@ function ColoringPageSheet() {
   const userPickedGuideRef = useRef(false);
   const hasResultRef = useRef(false);
   hasResultRef.current = result !== null;
+  const lastDiscreteKeyRef = useRef('');
+  const initialFocusRef = useRef<HTMLButtonElement | null>(null);
+  const attachKindFocus = useCallback((node: HTMLDivElement | null) => {
+    initialFocusRef.current = node?.querySelector<HTMLButtonElement>('[role="radio"][tabindex="0"]') ?? null;
+  }, []);
+
+  // First Escape exits "Click a thing" pick mode cleanly without closing the dialog.
+  useEffect(() => {
+    if (!pickMode) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPickMode(false);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [pickMode]);
 
   const clearTimers = useCallback(() => {
     if (debounceRef.current !== null) {
@@ -205,7 +253,8 @@ function ColoringPageSheet() {
           return;
         }
 
-        const sample = await renderer.captureCompositeSampleAsync(currentDoc, READBACK_MAX_EDGE, abort.signal);
+        const captureDoc = documentWithoutPriorColoringGroups(currentDoc);
+        const sample = await renderer.captureCompositeSampleAsync(captureDoc, READBACK_MAX_EDGE, abort.signal);
         if (abort.signal.aborted) return;
         if (!sample || sample.width <= 0 || sample.height <= 0) {
           setWorking(false);
@@ -345,10 +394,16 @@ function ColoringPageSheet() {
       paperSize: workerPaperSize,
     };
 
+    const discreteKey = `${options.kind}|${options.scope}|${workerPaperSize}|${guideVersion.toString()}`;
+    const isDiscreteChange = !hasResultRef.current || discreteKey !== lastDiscreteKeyRef.current;
+    lastDiscreteKeyRef.current = discreteKey;
+
+    // Mark working immediately (before any debounce timer) so Keep / Save PDF can never commit a stale result.
+    setWorking(true);
+    setProgress(null);
+
     const run = () => {
       if (abort.signal.aborted) return;
-      setWorking(true);
-      setProgress(null);
       const startedAt = Date.now();
       progressTimerRef.current = window.setTimeout(() => {
         if (!abort.signal.aborted) {
@@ -391,10 +446,10 @@ function ColoringPageSheet() {
       );
     };
 
-    if (!hasResultRef.current) {
+    if (isDiscreteChange) {
       run();
     } else {
-      debounceRef.current = window.setTimeout(run, DEBOUNCE_MS);
+      debounceRef.current = window.setTimeout(run, SLIDER_DEBOUNCE_MS);
     }
 
     return () => {
@@ -442,6 +497,7 @@ function ColoringPageSheet() {
         const nextGuide: ColoringPageSubjectGuide = {
           subjectAlpha: pickedAlpha,
           ...(baseGuideRef.current?.faceBoxes ? { faceBoxes: baseGuideRef.current.faceBoxes } : {}),
+          userPicked: true,
           width: pixels.width,
           height: pixels.height,
         };
@@ -536,6 +592,8 @@ function ColoringPageSheet() {
     ? `${actualPaintColors.toString()} of ${options.colorCount.toString()}`
     : options.colorCount.toString();
   const paperLabel = options.paperSize === 'a4' ? COPY.paperA4 : COPY.paperLetter;
+  const isLandscape = source ? source.pixels.width > source.pixels.height : (document ? document.width > document.height : true);
+  const subtitle = COPY.subtitle(paperLabel, isLandscape);
   const canKeep = Boolean(source && result && !working && !keeping);
   const statusLine = progress !== null
     ? `${status || COPY.drawing} ${Math.round(progress * 100).toString()}%`
@@ -543,10 +601,12 @@ function ColoringPageSheet() {
 
   return (
     <Dialog
+      escapeDismissable={!pickMode}
       icon={PenTool}
+      initialFocusRef={initialFocusRef}
       onOpenChange={(open) => { if (!open) handleClose(); }}
       open
-      subtitle={COPY.subtitle}
+      subtitle={subtitle}
       surfaceWidthClass={DIALOG_WIDTH_CLASS}
       title={COPY.title}
       tone="tool"
@@ -574,9 +634,9 @@ function ColoringPageSheet() {
         </>
       }
     >
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_284px]" data-coloring-dialog-body="">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_272px]" data-coloring-dialog-body="">
         {/* Left: live A4 / Letter print-page sheet preview */}
-        <div className="flex h-[540px] flex-col gap-2">
+        <div className="flex h-[440px] flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <ToggleGroup
               items={[
@@ -633,7 +693,7 @@ function ColoringPageSheet() {
         <div className="flex flex-col justify-between gap-4">
           <div className="flex flex-col gap-4">
             {/* Kind: Coloring page vs Paint by numbers */}
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5" ref={attachKindFocus}>
               <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.kindLabel}</span>
               <ToggleGroup
                 items={[
@@ -761,9 +821,6 @@ function ColoringPageSheet() {
                 value={options.paperSize}
               />
             </div>
-            {options.kind === 'paint-by-numbers' ? (
-              <p className="text-[11px] leading-4 text-muted">{COPY.pbnPdfNote}</p>
-            ) : null}
             <button
               aria-disabled={!canKeep || undefined}
               className={`${BUTTON_SECONDARY} w-full justify-center`}
