@@ -75,6 +75,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [
     'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks']],
+  [['File > Export Moving Picture'], [
+    'moving picture', 'animate', 'animated', 'animation', 'gif', 'gifs', 'mp4', 'film clip', 'short film', 'loop', 'looping', 'slow zoom', 'before and after video', 'before and after gif', 'export video', 'save as video', 'export mp4', 'export gif', 'save as mp4', 'save as gif', 'boomerang', 'ken burns', 'timelapse', 'time lapse']],
   [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edit', 'apply to all', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
   [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
   [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original', 'restore photo', 'restore original', 'reset', 'revert']],
@@ -110,8 +112,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Curves', 'Image > Levels', 'Image > Shadows-Highlights'], ['tone', 'tone curve', 'midtones']],
   [['Image > Auto Levels', 'Image > Auto Contrast', 'Image > Auto Color'], ['one click fix', 'one click', 'quick fix', 'one tap', 'fix', 'fix everything', 'auto', 'automatic']],
   [['Filter > Sharpen', 'Filter > Unsharp Mask'], ['unblur', 'deblur', 'remove blur', 'fix blur', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
-  [['Select > Background', 'Filter > Gaussian Blur', 'Filter > Tilt-Shift'], [
-    'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field', 'shallow depth of field', 'out of focus background']],
+  [['Filter > Background Blur', 'Filter > Tilt-Shift', 'Select > Background'], [
+    'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'soft background', 'blur behind', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field',
+    'shallow depth of field', 'out of focus background', 'bokeh', 'lens blur', 'aperture']],
   [['Edit > Hide Private Details', 'Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
     'censor', 'pixelate', 'pixelate face', 'mosaic', 'blur face', 'hide face', 'hide faces', 'cover face',
     'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'hide plate', 'blur plate', 'car plate',
@@ -130,6 +133,11 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Color Temperature', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],
   [['Image > Auto Color', 'Image > Auto White Balance', 'Image > Color Temperature'], ['neutral', 'neutral colors', 'neutral tones', 'faded colors', 'faded photo']],
   [['Tool Options > Straighten', 'Tools > Crop'], ['scan', 'scanned', 'scanner']],
+  [['Image > Clean Up a Page'], [
+    'clean up page', 'clean up a page', 'clean page', 'clean document', 'photographed page', 'document', 'document scan',
+    'scan document', 'scan page', 'scan receipt', 'receipt', 'letter', 'notes', 'handwriting', 'page', 'pdf',
+    'whiteboard', 'flatten page', 'straighten page', 'whiten paper', 'white paper', 'paper shadow', 'desk shadow',
+    'remove shadow from paper', 'save as pdf', 'multi page pdf']],
   [['File > Export Image', 'Tool Options > Crop: 13 × 18 cm (18:13)'], ['13×18', '18×13', '13×18 cm']],
   [['File > Export Image', 'Tool Options > Crop: 3:2'], ['10×15', '10×15 cm', '4×6']],
   [['File > Export Image', 'Tools > Crop'], ['5×7', '8×10', 'a4', 'a3', 'paper', 'print size']],
@@ -158,6 +166,10 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],
   [['Layer > Add Contact Shadow', 'Layer Effects Presets > Apply Soft Shadow FX'], ['shadow under product', 'shadow under', 'add shadow', 'shadow', 'product shadow', 'soft shadow', 'floor shadow']],
   [['Layer > Duplicate Layer', 'Layer > Flip Layer Vertical'], ['reflection', 'add reflection', 'mirror reflection', 'water reflection']],
+  // Bend lives in the Text tool's options row; Put Text on This Path sits on the Pen and Text options rows.
+  [['Tools > Text', 'Layer > Add Text Layer'], ['curved text', 'curve text', 'text on curve', 'arc text', 'arched text', 'circular text',
+    'text in circle', 'bend text', 'warp text', 'wavy text', 'round text', 'badge text']],
+  [['Tools > Pen', 'Tools > Text'], ['text on path', 'text along path', 'type on path', 'put text on path', 'put text on this path']],
   [['Tools > Text', 'Layer > Add Text Layer'], ['bold', 'italic', 'change font', 'font size', 'bigger text', 'text size', 'edit text', 'change text', 'emoji', 'add emoji', 'letters', 'words', 'lettering', 'typography', 'underline']],
   [['Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line', 'triangle', 'draw arrow line', 'draw shape']],
   [['Layer > Turn into Shapes'], [
@@ -219,12 +231,8 @@ const absent = (what: string, words: string, ...nearest: string[]) => ({ says: `
  * so a person is never led to a command that only sounds right. `words` match a whole search; `anywhere` also inside one.
  */
 export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nearest: readonly string[]; readonly words: readonly string[]; readonly anywhere?: true }> = [
-  { says: 'Only still photos here: there is no video editing. Closest:', nearest: ['File > Open', 'File > Export Image'], anywhere: true,
-    words: ['video', 'videos', 'movie', 'film clip', 'mp4', 'slideshow', 'slide show', 'music'] },
-  { says: 'Nothing here can move: a photo is saved as a still picture. Closest:', nearest: ['File > Export Image', 'File > Open'], anywhere: true,
-    words: ['animate', 'animated', 'animation', 'gif', 'gifs'] },
-  { says: 'Text cannot follow a curve. Closest:', nearest: ['Tools > Text', 'Layer > Add Text Layer'],
-    words: ['curved text', 'curve text', 'text on curve', 'text on path', 'arc text', 'arched text', 'circular text', 'text in circle', 'bend text', 'warp text', 'wavy text'] },
+  { says: 'There is no video editing here; a photo can be exported as a short moving picture. Closest:', nearest: ['File > Export Moving Picture', 'File > Export Image'], anywhere: true,
+    words: ['video', 'videos', 'movie', 'slideshow', 'slide show', 'music'] },
   { says: 'There is no ready shape for this. Build it from simple ones, or draw it with the Pen:', nearest: ['Tools > Shape', 'Tools > Pen'],
     words: ['speech bubble', 'add speech bubble', 'speech balloon', 'thought bubble', 'heart', 'add heart', 'heart shape'] },
   { says: 'This is not one step here. Its two halves:', nearest: ['Filter > Smooth Skin', 'Filter > High Pass'],

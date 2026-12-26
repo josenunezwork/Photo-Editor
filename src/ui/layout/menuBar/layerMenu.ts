@@ -388,7 +388,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
             checked: activeLayer.adjustmentScope === 'clipping-base',
             disabled: !activeLayerCanClip || activeLayer.adjustmentScope === 'clipping-base',
             disabledReason: !activeLayerCanClip
-              ? 'Place the adjustment above a raster layer or group first'
+              ? 'Place the adjustment above a pixel layer or group first'
               : activeLayer.adjustmentScope === 'clipping-base'
                 ? 'Current scope'
                 : undefined,
@@ -716,7 +716,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
                     : activeLayer.text || activeLayer.vector
                       ? 'Text and shape layers already re-draw from their own contents'
                       : activeLayer.type !== 'raster'
-                        ? 'Only raster layers can become Smart Objects'
+                        ? 'Only pixel layers can become Smart Objects'
                         : activeLayer.locked ? 'This layer is locked' : heldRow.disabledReason,
                 onSelect: () => activeLayer && convertToSmartObject(activeLayer.id),
               },

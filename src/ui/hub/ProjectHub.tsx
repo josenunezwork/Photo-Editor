@@ -913,7 +913,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const askProjectId = inProjectDetail ? hubProjectId : null;
   const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
-    : hasLiveDocument
+    : hasLiveDocument || hasOpenDocument
       ? ASK_ENTRY_COPY.hubDestination
       : ASK_ENTRY_COPY.hubEmptyDestination;
   const openHubAsk = () => {

@@ -481,7 +481,7 @@ describe('panelDockBadgeMeta', () => {
 
   it('summarizes the active layer effect stack', () => {
     expect(panelDockBadgeMeta('properties', baseInput)).toEqual({
-      ariaLabel: 'Raster layer Retouch, 2 adjustments and 1 layer style',
+      ariaLabel: 'Pixel layer Retouch, 2 adjustments and 1 layer style',
       label: '2',
       tone: 'active',
       tooltip: 'Retouch · 2 adjustments and 1 layer style',
@@ -498,7 +498,7 @@ describe('panelDockBadgeMeta', () => {
       tone: 'active',
     });
     expect(panelDockBadgeMeta('properties', { ...baseInput, effectCount: 0, styleCount: 0 })).toEqual({
-      ariaLabel: 'Raster layer Retouch, 0 adjustments',
+      ariaLabel: 'Pixel layer Retouch, 0 adjustments',
       label: '0',
       tone: 'muted',
       tooltip: 'Retouch · 0 adjustments',

@@ -1,7 +1,7 @@
 import { createElement, type ReactElement } from 'react';
 
 import {
-  Blend, CircleDashed, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Folder,
+  Aperture, Blend, CircleDashed, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Film, Folder,
   FolderOpen, Frame, Grid3x3, Grip, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PencilLine, Pipette, Printer, QrCode, Redo2, Repeat2,
   RotateCw, Save, Scaling, Scissors, Search, Settings, Shapes, SquareDashed, SquareDashedMousePointer, SquarePlus, Sun, Triangle, Type,
   Undo2, UserRound, WandSparkles, Waves,
@@ -23,6 +23,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'File/Place as Layer…': ImagePlus,
   'File/editor.file.save-project': Save,
   'File/editor.file.export-as': Download,
+  'File/editor.file.export-moving-picture': Film,
   'File/editor.file.print': Printer,
   'File/editor.file.passport-photo': UserRound,
   'Edit/editor.edit.undo': Undo2,
@@ -69,6 +70,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'Select/editor.select.replace-background': Blend,
   'Filter/editor.filter.all-filters': WandSparkles,
   'Filter/editor.filter.touch-up-portrait': UserRound,
+  'Filter/editor.filter.background-blur': Aperture,
   'Filter/editor.filter.repeat-last-filter': Repeat2,
   'Filter/Blur': Droplet,
   'Filter/Sharpen': Triangle,

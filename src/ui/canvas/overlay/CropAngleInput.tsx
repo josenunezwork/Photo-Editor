@@ -26,7 +26,7 @@ export function CropAngleInput({ angle, onAngle, onClamp, onEnter, onReset }: Cr
   return (
     <DraftNumberInput
       aria-label={cropActionStripCopy.straightenField}
-      className="!w-16"
+      className="!w-14"
       label={cropActionStripCopy.straighten}
       labelReset={{ edited: shownDegrees(angle) !== 0, help: cropActionStripCopy.resetAngle, onReset: () => { setBefore(null); onReset(); } }}
       max={45}

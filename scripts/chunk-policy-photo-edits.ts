@@ -128,7 +128,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeCopy.ts',
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeMath.ts',
   ],
-  // Choosing the photos and opening the result, for Combine Group Photos and Join into a Panorama.
+  // Choosing the photos and opening the result, for Combine Group Photos and Join into a Panorama. Clean Up a Page reads
+  // its further pages with it.
   'menu-rare-multi-photo-shared': [
     'src/ui/dialogs/MultiPhotoPickStage.tsx',
     'src/ui/dialogs/multiPhotoDocument.ts',
@@ -166,15 +167,44 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/codes/readCodeLogo.ts',
     'src/ui/dialogs/codes/useCodeCheck.ts',
   ],
-  // File ▸ Passport or ID Photo…: its window, the rules of each country, what looks at the photo and what draws the file.
+  // File ▸ Passport or ID Photo…: its window, and what looks at the photo.
   'menu-rare-passport': [
     'src/lib/export/passportChecks.ts',
     'src/lib/export/passportDetect.ts',
-    'src/lib/export/passportRender.ts',
-    'src/lib/export/passportRules.ts',
     'src/ui/dialogs/PassportPhotoDialog.tsx',
     'src/ui/dialogs/PassportPhotoStage.tsx',
     'src/ui/dialogs/passportCopy.ts',
+  ],
+  // The sizes of prints and what draws the passport file. The export worker reads them, so they stand apart from any window.
+  'menu-rare-print-sizes': [
+    'src/lib/export/passportRender.ts',
+    'src/lib/export/passportRules.ts',
+    'src/lib/export/printLayout.ts',
+  ],
+  // File ▸ Export Moving Picture…: its window, what draws the frames, and the host of its worker, which writes the file.
+  'menu-rare-moving-picture': [
+    'src/lib/movingPicture/frameRenderer.ts',
+    'src/lib/movingPicture/mainSubjectFocus.ts',
+    'src/lib/movingPicture/movingPictureEncode.ts',
+    'src/lib/movingPicture/movingPicturePlan.ts',
+    'src/lib/movingPicture/mp4Support.ts',
+    'src/ui/dialogs/MovingPictureDialog.tsx',
+    'src/ui/dialogs/movingPictureCopy.ts',
+    'src/ui/dialogs/movingPictureSources.ts',
+  ],
+  // Image ▸ Repair & Detail ▸ Clean Up a Page: its window, and the host of its worker.
+  'menu-rare-clean-page': [
+    'src/lib/pixelOps/cleanPageProtocol.ts',
+    'src/lib/pixelOps/cleanPageWorkerClient.ts',
+    'src/lib/pixelOps/pageClean.ts',
+    'src/lib/pixelOps/pageGeometry.ts',
+    'src/ui/canvas/clean-page-lazy/CleanPageCornerStage.tsx',
+    'src/ui/canvas/clean-page-lazy/CleanPageDialog.tsx',
+    'src/ui/canvas/clean-page-lazy/CleanPagePreviewPane.tsx',
+    'src/ui/canvas/clean-page-lazy/CleanPageStrip.tsx',
+    'src/ui/canvas/clean-page-lazy/cleanPageCommit.ts',
+    'src/ui/canvas/clean-page-lazy/cleanPageCopy.ts',
+    'src/ui/canvas/clean-page-lazy/previewStage.ts',
   ],
   // Where the faces are, for Hide Private Details: loaded by the worker that holds the model of a person (`subjectCutout.worker.ts`).
   'menu-rare-hide-private-faces': ['src/lib/pixelOps/hidePrivate/findPrivateFaces.ts'],
@@ -208,10 +238,23 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/touch-up-portrait-lazy/touchUpLayers.ts',
     'src/ui/canvas/touch-up-portrait-lazy/touchUpPortraitCopy.ts',
   ],
-  // Reads the photo with its adjustments and keeps new pixel layers: for Restore Old Photo and Touch Up Portrait.
+  // Filter ▸ Background Blur: its window, the line on the photo, and the host of its worker.
+  'menu-rare-background-blur': [
+    'src/ui/canvas/background-blur-lazy/BackgroundBlur.tsx',
+    'src/ui/canvas/background-blur-lazy/GroundLineOverlay.tsx',
+    'src/ui/canvas/background-blur-lazy/backgroundBlurCopy.ts',
+    'src/ui/canvas/background-blur-lazy/blurOnPhoto.ts',
+    'src/ui/canvas/background-blur-lazy/whatStaysSharp.ts',
+  ],
+  // Reads the photo with its adjustments, shows new layers over it and keeps them, and the parts their windows have in
+  // common: for Restore Old Photo, Touch Up Portrait and Background Blur.
   'menu-rare-seen-photo': [
     'src/ui/canvas/restore-old-photo-lazy/keptPixels.ts',
+    'src/ui/canvas/restore-old-photo-lazy/layersOverPhoto.ts',
     'src/ui/canvas/restore-old-photo-lazy/photoAsSeen.ts',
+    'src/ui/canvas/restore-old-photo-lazy/readOpenPhoto.ts',
+    'src/ui/dialogs/PhotoSheetParts.tsx',
+    'src/ui/dialogs/photoPress.ts',
   ],
   // Fills small marks from what is round them: for Find Specks and Touch Up Portrait.
   'menu-rare-fill-specks': [
@@ -294,8 +337,9 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/panels/navigatorViewMemoryModel.ts',
     'src/ui/panels/useNavigatorViewMemory.ts',
   ],
-  // Compare: the photo as it was opened, and the even pixels every comparison is drawn with.
+  // Compare: the photo as it was opened, and the even pixels every comparison is drawn with. Moving Picture reads it too.
   'menu-rare-opened-photo': [
+    'src/lib/effect/openedPhotoPicture.ts',
     'src/lib/effect/openedPhotoPlacement.ts',
     'src/ui/canvas/overlay/OpenedPhotoBefore.tsx',
     'src/ui/canvas/overlay/evenPhotoPixels.ts',

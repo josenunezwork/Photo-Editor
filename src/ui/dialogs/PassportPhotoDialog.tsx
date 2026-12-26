@@ -114,10 +114,7 @@ function readWorkingPixelsFromUrl(url: string, maxEdge: number): Promise<PixelBu
       const scale = Math.min(1, maxEdge / Math.max(nw, nh));
       const width = Math.max(1, Math.round(nw * scale));
       const height = Math.max(1, Math.round(nh * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
       if (!ctx) { resolve(null); return; }
       // Flatten transparency over white so checks and on-device outline detection match exported output.
       ctx.fillStyle = '#ffffff';

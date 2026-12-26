@@ -141,7 +141,7 @@ function passThroughGroupHasOnlyModifierIsolation(layer: Layer): boolean {
     && layer.offset.y === 0;
 }
 
-function validLayerMap(document: Document): Map<string, Layer> {
+export function validLayerMap(document: Document): Map<string, Layer> {
   const duplicateIds = new Set<string>();
   const layers = new Map<string, Layer>();
 
@@ -160,7 +160,7 @@ function validLayerMap(document: Document): Map<string, Layer> {
   return layers;
 }
 
-function isEffectivelyVisible(layer: Layer, layers: ReadonlyMap<string, Layer>): boolean {
+export function isEffectivelyVisible(layer: Layer, layers: ReadonlyMap<string, Layer>): boolean {
   const visited = new Set<string>();
   let current: Layer | undefined = layer;
 
@@ -186,7 +186,7 @@ function isEffectivelyVisible(layer: Layer, layers: ReadonlyMap<string, Layer>):
   return false;
 }
 
-function groupHasEffectivelyVisibleContent(group: Layer, layers: ReadonlyMap<string, Layer>): boolean {
+export function groupHasEffectivelyVisibleContent(group: Layer, layers: ReadonlyMap<string, Layer>): boolean {
   if (group.type !== 'group') {
     return false;
   }

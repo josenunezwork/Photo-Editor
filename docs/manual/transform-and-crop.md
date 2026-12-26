@@ -76,15 +76,15 @@ outline of a rectangle, an ellipse or a star keeps its width.
 
 ![A 4:5 frame with lines at the thirds around a dog on a beach; the rest of the photo is dark, and the bar has Straighten, Auto and Apply](../screenshots/crop.webp)
 
-What you cut off is still there: enlarge the canvas later, or use **Image ▸ Reveal All**, and it comes back. Flattening the
+What you cut off is still there: press **Reveal All** in the Crop bar, enlarge the canvas later, or use **Image ▸ Reveal All**, and it comes back. Flattening the
 photo ends that.
 
 **Level a photo.** **Auto** in the bar on the photo finds a horizon or an upright edge by itself. When it cannot tell, press
 **Horizon** beside it and draw along something that should be level. Or drag **Straighten**, or drag outside the
 frame. On a scan with room around the paper print, **Auto** levels the print and puts the frame along its edges.
 
-**Exact size.** Type **W** and **H** in the bar; the place is under **⋯**. For a screen, **Custom** takes your own
-proportion. For a passport or visa photo, use **File ▸ Passport or ID Photo…**.
+**Exact size.** Type **W** and **H** in the bar; **X** and **Y** are under **⋯**. For a screen, **Custom** takes
+your own proportion. For a passport photo, use **File ▸ Passport or ID Photo…**.
 
 **Overlay** draws thirds, a grid, diagonals or the golden ratio over the frame to help you place things.
 

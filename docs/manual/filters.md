@@ -41,6 +41,7 @@ photo filters always work on the whole layer, and their window says so.
 | Less haze in the distance | **Dehaze…**; slide left to add soft haze |
 | Another light in the sky, with its own clouds | **Repair & Detail ▸ Sky…**. It stays a group of adjustments you can change; choose it again later for another mood |
 | A photo that is bright on one side and dark on the other | **Even Out Lighting…** |
+| A photographed letter, receipt, drawing or whiteboard | **Clean Up a Page…**; drag corners, pick a look, keep as a layer or save as PDF |
 | More detail in flat, gray places | **Local Contrast…** |
 | Smooth surfaces with sharp edges | **Surface Blur…** or **Edge-Preserving Smooth…** |
 | Single wrong pixels | **Remove Specks…** |
@@ -71,7 +72,11 @@ Sharpen last, at 100% zoom, after you have made the photo its final size. Halos 
 | Everything soft | **Gaussian Blur** |
 | Movement | **Motion Blur** for a direction, **Radial Blur** for turning or rushing towards you |
 | A street like a toy town | **Tilt-Shift** |
-| A soft background behind a person | Select the **Background**, then **Gaussian Blur** |
+| A soft background behind a person or a thing | **Filter ▸ Background Blur…** |
+
+**Background Blur** finds what stays sharp by itself, or takes what is selected. The line on the photo is where it touches the
+ground: drag it if it lies wrong, or set **Ground Line** to 0 when there is no ground. The blur is a layer of its own; erase on it
+and the photo is sharp there again.
 
 ### Give it a look
 
