@@ -2,6 +2,7 @@ import type { AiMade } from '@/lib/aiMadeType';
 import type { MaskProperties } from '@/lib/layer/maskProperties';
 import { isEmbeddedSourceId } from './EmbeddedSource';
 import { isRecord } from '@/lib/guards';
+import type { AddedLightContent } from './AddedLight';
 import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
 import type { VectorContent } from './VectorContent';
@@ -1195,35 +1196,6 @@ export interface SmartObjectContent {
   readonly name: string;
 }
 
-/**
- * Editable parameters for a non-destructive Background Blur layer.
- * Additive optional metadata with no format version bump: older readers drop it and render the
- * layer's raster pixels identically.
- */
-export interface BackgroundBlurLayerMeta {
-  readonly version: 1;
-  readonly sourceLayerId: string;
-  readonly aperture: number;
-  readonly focus: number;
-  readonly groundY: number;
-  readonly hasGround: boolean;
-}
-
-/** Parses persisted Background Blur metadata, dropping malformed records rather than repairing them. */
-export function normalizeBackgroundBlurMeta(value: unknown): BackgroundBlurLayerMeta | undefined {
-  if (!isRecord(value)) return undefined;
-  if (value.version !== 1) return undefined;
-  const sourceLayerId = typeof value.sourceLayerId === 'string' ? value.sourceLayerId.trim() : '';
-  if (!sourceLayerId || sourceLayerId.length > 200) return undefined;
-  const aperture = boundedNumber(value.aperture, 0, 1);
-  const focus = boundedNumber(value.focus, 0, 1);
-  const groundY = boundedNumber(value.groundY, 0.05, 0.99);
-  if (aperture === undefined || focus === undefined || groundY === undefined || typeof value.hasGround !== 'boolean') {
-    return undefined;
-  }
-  return { version: 1, sourceLayerId, aperture, focus, groundY, hasGround: value.hasGround };
-}
-
 export function isSmartObjectLayer(layer: Pick<Layer, 'smartObject' | 'type'> | null | undefined): boolean {
   return Boolean(layer && layer.type === 'raster' && layer.smartObject);
 }
@@ -1273,8 +1245,6 @@ export interface Layer {
   sourceProvenance?: RasterSourceProvenance;
   /** Present when these pixels came from an image model; an exported file then says so. See `lib/layer/aiMark.ts`. */
   aiMade?: AiMade;
-  /** Present on a non-destructive Background Blur layer so Undo, Redo and saved projects keep its lens settings. */
-  backgroundBlur?: BackgroundBlurLayerMeta;
   hasMask: boolean;
   maskEnabled: boolean;
   maskLinked: boolean;
@@ -1301,6 +1271,8 @@ export interface Layer {
    * ("rasterize") detaches the geometry and keeps the pixels.
    */
   vector?: VectorContent;
+  /** The lights of Add Light, so they can be changed later: all of them on their group, and each one on its own layer. */
+  addedLight?: AddedLightContent;
   parentId: string | null;
   /** Clips this layer to the alpha of the nearest unclipped sibling below it. */
   clipToBelow: boolean;
@@ -1379,7 +1351,6 @@ export interface RasterLayerOptions {
   sourceSize?: Size;
   sourceProvenance?: RasterSourceProvenance;
   aiMade?: AiMade;
-  backgroundBlur?: BackgroundBlurLayerMeta;
 }
 
 export interface GroupLayerOptions {
@@ -1401,6 +1372,7 @@ export interface GroupLayerOptions {
   clipToBelow?: boolean;
   blendIf?: BlendIf;
   sourceSize?: Size;
+  addedLight?: AddedLightContent;
 }
 
 export interface AdjustmentLayerOptions {
@@ -1471,7 +1443,6 @@ export function createRasterLayer({
   sourceSize = { w: width, h: height },
   sourceProvenance,
   aiMade,
-  backgroundBlur,
 }: RasterLayerOptions): Layer {
   return {
     id,
@@ -1487,7 +1458,6 @@ export function createRasterLayer({
     size: { w: width, h: height },
     ...(sourceProvenance ? { sourceProvenance } : {}),
     ...(aiMade ? { aiMade } : {}),
-    ...(backgroundBlur ? { backgroundBlur } : {}),
     hasMask,
     maskEnabled,
     maskLinked,
@@ -1521,6 +1491,7 @@ export function createGroupLayer({
   clipToBelow = false,
   blendIf,
   sourceSize = { w: width, h: height },
+  addedLight,
 }: GroupLayerOptions): Layer {
   return {
     id,
@@ -1539,6 +1510,7 @@ export function createGroupLayer({
     maskLinked,
     effects: [],
     styles: [],
+    ...(addedLight ? { addedLight } : {}),
     parentId,
     clipToBelow,
     ...(blendIf && !isDefaultBlendIf(blendIf) ? { blendIf } : {}),

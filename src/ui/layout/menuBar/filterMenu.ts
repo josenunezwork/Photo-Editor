@@ -1,8 +1,8 @@
 import type { OpCategory } from '@/engine/ops/registry';
-import { requestBackgroundBlur } from '@/lib/shell/backgroundBlurRequest';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { REPEAT_LAST_FILTER_COPY, repeatLastFilter, repeatLastFilterLabel, type LastAppliedFilterV1, type useRecentFilters } from '@/lib/shell/repeatLastFilter';
+import { openTouchUpPortrait } from '@/lib/shell/touchUpPortraitState';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NO_MENU_ICON } from '@/ui/layout/menuBar/useMenuIcons';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
@@ -43,6 +43,7 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
     // palette and search still find it from anywhere.
     items: [
       { label: 'All Filters…', commandId: 'editor.filter.all-filters', humanOnly: true, opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setFilterGalleryOpen(true) },
+      { label: 'Touch Up Portrait…', commandId: 'editor.filter.touch-up-portrait', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openTouchUpPortrait },
       {
         label: repeatLastFilterLabel(lastFilter),
         commandId: 'editor.filter.repeat-last-filter',
@@ -61,19 +62,7 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
         onSelect: () => { repeatLastFilter(actions, filter); },
       })),
       { label: '-' },
-      ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']).map((item): DropdownItem => {
-        if (item.label !== 'Blur' || !item.children) return item;
-        const backgroundBlurItem: DropdownItem = {
-          label: 'Background Blur…',
-          commandId: 'editor.filter.background-blur',
-          humanOnly: true,
-          sideEffect: 'reversible-edit',
-          disabled: !hasDocument || bakedFilterAvailability.disabled,
-          disabledReason: !hasDocument ? noDocumentReason : bakedFilterRefusal ?? REPEAT_LAST_FILTER_COPY.noPhotoLayer,
-          onSelect: requestBackgroundBlur,
-        };
-        return { ...item, children: [backgroundBlurItem, ...item.children] };
-      }),
+      ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
     ],
   };
 }

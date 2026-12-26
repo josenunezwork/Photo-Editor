@@ -67,7 +67,7 @@ import {
   effectStackToggleMeta,
   filterEffectPresets,
 } from '@/lib/effect/effectMeta';
-import { effectName, madeByMatchColor, matchedReference } from '@/lib/effect/effectName';
+import { effectName, madeByMatchColor, madeByPlacedLight, matchedReference } from '@/lib/effect/effectName';
 import { blendIfSummary } from '@/lib/shell/blendIfMeta';
 import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
@@ -162,6 +162,7 @@ import { LEVELS_INLINE_COPY } from './adjust/levelsAndCurvesCopy';
 import { AdjustmentDisclosure } from './adjust/AdjustmentDisclosure';
 import { InspectorMoreFold } from './adjust/InspectorMoreFold';
 import { LevelsReviewLauncher } from './adjust/LevelsReviewLauncher';
+import { MatchAgain } from './adjust/MatchAgain';
 import { ChannelMixerReviewLauncher } from './adjust/ChannelMixerReviewLauncher';
 import { EffectSettingsReuseLauncher } from './adjust/EffectSettingsReuseLauncher';
 import { supportsSettingsReuse } from './adjust/effectSettingsReuseOwner';
@@ -178,6 +179,7 @@ import { useSmallPhotoPictures } from './adjust/useSmallPhotoPictures';
 import { AdjustmentsMenu } from './adjust/AdjustmentsMenu';
 import { hasAdjustmentsToCopy } from '@/ui/layout/adjustmentClipboardActions';
 import { LookMoreMenu, type LookMenuAction } from './adjust/LookMoreMenu';
+import { LooksMenuLauncher } from './adjust/LooksMenuLauncher';
 import { LookRenameField } from './adjust/LookRenameField';
 import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './adjust/lookListCopy';
 import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
@@ -204,7 +206,7 @@ import { TextStylePresetWorkspace } from './adjust/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './adjust/stylePresetCopy';
 import { LAYER_STYLE_EDITOR_COPY } from './adjust/layerStyleEditorCopy';
 import { useLayerStyleCards } from './adjust/useLayerStyleCards';
-import { QuickAdjustments } from './adjust/QuickAdjustments';
+import { QuickAdjustments, QuickLightButtons } from './adjust/QuickAdjustments';
 import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookChangedText, savedLookText } from './adjust/saveLookCopy';
 import { Hidden, SaveLook, ShowOnlyThis, Shown } from '@/ui/icons/glyphs/correct';
 import { QUICK_STYLE_GLYPHS } from '@/ui/icons/glyphs/extra-slim-adjust';
@@ -889,7 +891,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     };
   }, [stopLookPresetPreview]);
 
-  useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed[0] ?? null);
+  // A thing from another photo opens on its light, which holds Match Again.
+  useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed.find(madeByPlacedLight) ?? listed[0] ?? null);
 
   useAddPickerFocus(addPopoverOpen, visibleOps, activeOpType, setActiveOpType, adjustmentSearchInputRef, activeOpButtonRef);
 
@@ -992,6 +995,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     );
   }
 
+  const quickAdd = (type: AdjustmentOpType) => addAndOpen(() => { if (canAddToLayer) addEffectToActiveLayer(type); else addAdjustmentLayer(type); });
   const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
     actions?.previewLookPreset({ kind: 'clear' });
     addAndOpen(() => {
@@ -1277,6 +1281,12 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     const saved = saveLook.show(showSavedLook);
     if (saved) setLookPresetAnnouncement(savedLookText(saved));
   };
+  const applyCreatedLook = (preset: OpPreset) => {
+    showLookStrength(100);
+    if (canAddToLayer) changeLook(preset, savedLookText(preset.label), 'Apply ' + preset.label);
+    else setLookPresetAnnouncement(savedLookText(preset.label));
+    showSavedLook(preset.id);
+  };
 
   // See the empty branch: the layout frame leads only when the document has one.
   const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
@@ -1408,7 +1418,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             <AdjustmentsMenu canCopy={hasAdjustmentsToCopy(document)} showToast={actions?.showToast} />
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
-            <QuickAdjustments inTitleRow={!designLayer} onAdd={(type) => addAndOpen(() => { if (canAddToLayer) addEffectToActiveLayer(type); else addAdjustmentLayer(type); })} />
+            {listedCount > 0 || designLayer ? <QuickAdjustments inTitleRow={!designLayer} onAdd={quickAdd} /> : null}
             <AddPopover
               contentClassName="z-dialog w-[404px] max-w-[calc(100vw-16px)] rounded-floating border border-hairline bg-panel-raised p-2 text-[12px] text-primary shadow-floating"
               iconClassName={designLayer ? 'h-4 w-4' : 'h-3.5 w-3.5'}
@@ -1663,6 +1673,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             ))}
           </div>
         )}
+        {listedCount === 0 && !designLayer ? <QuickLightButtons onAdd={quickAdd} /> : null}
         <InspectorInlineDisclosure
           id="looks"
           onOpenChange={(open) => {
@@ -1698,7 +1709,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
               value={lookPresetSearch}
             />
             <TooltipIconButton
-              className="-mr-1.5 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               disabled={saveLookMeta.disabled}
               label={saveLookMeta.ariaLabel}
               onClick={saveLook.open}
@@ -1708,6 +1719,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             >
               <SaveLook aria-hidden="true" className="h-4 w-4" />
             </TooltipIconButton>
+            <LooksMenuLauncher active={active} canAddToLayer={canAddToLayer} canSaveCurrent={!saveLookMeta.disabled}
+              documentId={document?.id ?? null} layerId={activeLayer.id} onOpenSaveLook={saveLook.open}
+              onSavedLook={applyCreatedLook} previewLookPreset={previewLookPreset} stopLookPresetPreview={stopLookPresetPreview} />
           </div>
           <LookStrengthRow
             disabled={!canAddToLayer}
@@ -3946,6 +3960,8 @@ function NodeEditor({
   const rangeLayout = rangeAdjustmentLayout(node, definition);
   // Measured from the face when Smooth Skin is added, so few people need it.
   const foldedParam = node.type === 'smooth-skin' ? 'spotSize' : 'space';
+  // The light of a thing from another photo: its strength is all there is to set.
+  const placed = madeByPlacedLight(node);
 
   return (
     <div className="min-h-0"
@@ -3953,7 +3969,13 @@ function NodeEditor({
       onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
       <div className="space-y-3 pb-2">
         {tone.composite ? <div className="text-[11px] text-secondary">{LEVELS_INLINE_COPY.compositeSource}</div> : null}
-        {node.type === '3d-lut' ? (
+        {placed ? (
+          <>
+            <MatchAgain layerId={layerId} />
+            <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
+              setEffectOpacity={setEffectOpacity} />
+          </>
+        ) : node.type === '3d-lut' ? (
           // The LUT reference is set only by importing a file. Its registry params are choices
           // whose one option is "none", so rendering them would offer a one-click unlink.
           <LutFileLine lutAssets={lutAssets} node={node} />
@@ -3978,13 +4000,13 @@ function NodeEditor({
           />
         )}
       </div>
-      <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
+      {placed ? null : <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
         <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
           setEffectOpacity={setEffectOpacity} />
         {definition.params.filter(spec => spec.name === foldedParam).map(spec => <ParamControl
           createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
           setParam={setParam} spec={spec} />)}
-      </AdjustmentDisclosure>
+      </AdjustmentDisclosure>}
     </div>
   );
 }

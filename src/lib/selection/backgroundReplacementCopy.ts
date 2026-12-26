@@ -1,5 +1,6 @@
 export const BACKGROUND_REPLACEMENT_COPY = {
   menu: 'Replace Background…',
+  hint: 'Puts white or another color behind the subject.',
   title: 'Replace Background',
   history: 'Replace background',
   layer: 'Backdrop',
@@ -16,6 +17,9 @@ export const BACKGROUND_REPLACEMENT_COPY = {
   mend: 'Mend Cut-Out',
   /** The group made when the photo is several layers together. */
   group: 'Photo',
+  /** Under a photo placed on another, and its step in History. */
+  cutOut: 'Cut out subject',
+  cuttingOut: 'Cutting out…',
   removeHistory: 'Remove background',
   maskHistory: 'Add mask from selection',
   photoMasked: (photo: string, empty: string, inSelection: boolean) =>

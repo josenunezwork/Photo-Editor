@@ -100,6 +100,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/library/libraryVersionActions.ts',
   'src/lib/library/projectDocuments.ts',
   'src/lib/library/projectPhotoOpenLock.ts',
+  'src/lib/library/projectSnapshotExtras.ts',
   'src/lib/library/projectStats.ts',
   'src/lib/library/storageUsage.ts',
   'src/lib/library/thumbnailSizing.ts',
@@ -249,13 +250,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/layout/StatusPopovers.tsx',
     'src/ui/layout/toolGestureRows.ts',
   ],
-  'menu-rare-layered-export': [
-    'src/ui/dialogs/LayeredExportDialog.tsx',
-    'src/ui/dialogs/LayeredExportReportComparison.tsx',
-    'src/ui/dialogs/layeredExportCopy.ts',
-    'src/ui/dialogs/layeredExportReportReference.ts',
-    'src/ui/dialogs/useLayeredExportWorkflow.ts',
-  ],
   // The top bar holds the seat; the picture in it arrives after the photo.
   'menu-rare-drag-out': [
     'src/ui/canvas/hooks/dragOutFile.ts',
@@ -372,12 +366,10 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-find-specks': [
     'src/lib/specks/speckAmount.ts',
-    'src/lib/specks/speckPatches.ts',
     'src/ui/canvas/find-specks-lazy/FindSpecks.tsx',
     'src/ui/canvas/find-specks-lazy/commitCleanedSpecks.ts',
     'src/ui/canvas/find-specks-lazy/findSpecksCopy.ts',
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
-    'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
   // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
   'menu-rare-history-brush': [
@@ -439,6 +431,9 @@ const STRAY_SOURCE_HOMES = [
   // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
+  ['promptSegmentation.worker', 'src/lib/segmentation/photoWholes.ts'],
+  // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.
+  ['worker-codec-core', 'src/lib/library/deepHalfPixelPack.ts'],
 ] as const;
 
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
@@ -602,7 +597,8 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
-  'src/lib/shell/backgroundBlurRequest.ts',
+  'src/lib/shell/addLightState.ts',
+  'src/lib/shell/skyMoodState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   'src/engine/gl/rasterTileRects.ts',
@@ -751,6 +747,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/model/SavedSelection.ts',
   'src/model/Selection.ts',
   'src/model/VectorContent.ts',
+  'src/model/AddedLight.ts',
   'src/model/projectColorTags.ts',
   'src/model/toolRegistry.ts',
   'src/state/documentTabsStore.ts',
@@ -769,7 +766,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/parkedTabCommands.ts',
   'src/state/savedSelectionHistory.ts',
   'src/state/selectionMemoryBilling.ts',
-  'src/state/slices/annotationSlice.ts',
+  'src/state/slices/addFromAnotherPhoto.ts', 'src/state/slices/annotationSlice.ts',
   'src/state/slices/brushTipSlice.ts',
   'src/state/slices/channelsSlice.ts',
   'src/state/slices/colorSamplerSlice.ts',
@@ -1246,6 +1243,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportRemainingRevisionCopy.ts',
   'src/ui/dialogs/ExportRunManifest.tsx',
   'src/ui/dialogs/exportByteLimitModel.ts',
+  'src/ui/dialogs/ExportByteLimitField.tsx',
   'src/ui/dialogs/ExportByteLimitPanel.tsx',
   'src/ui/dialogs/exportFormatSetModel.ts',
   'src/ui/dialogs/ExportFormatSetPanel.tsx',
@@ -1265,6 +1263,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/ExportDialog.tsx',
   'src/ui/dialogs/ExportMetadataSection.tsx',
   'src/ui/dialogs/ExportAiMark.tsx',
+  'src/lib/project/tiffExportLoss.ts',
+  'src/ui/dialogs/TiffExportLossNotice.tsx',
   'src/ui/dialogs/exportScopeFallback.ts',
   'src/ui/dialogs/ExportPreviewToolbar.tsx',
   'src/ui/dialogs/ExportPreviewViewport.tsx',

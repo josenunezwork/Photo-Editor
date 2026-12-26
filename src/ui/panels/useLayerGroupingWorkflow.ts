@@ -1,7 +1,7 @@
 import { useRef, useState, type RefObject } from 'react';
 
 import type { ShowNotification } from '@/lib/platform/notifications';
-import { setDocumentForLayerMutation } from '@/state/layerStateHelpers';
+import { layerCountHistoryLabel, setDocumentForLayerMutation } from '@/state/layerStateHelpers';
 import { isOnScreen, sameEditTarget, sameIds } from './layerEditOwner';
 import { LAYER_GROUPING_WORKFLOW_COPY as COPY } from './layerGroupingWorkflowCopy';
 import { useLayerReview } from './useLayerReview';
@@ -23,7 +23,7 @@ export function useLayerGroupingWorkflow(panelRef: RefObject<HTMLDivElement>, fi
     let before: Parameters<typeof setDocumentForLayerMutation>[1] | null = null;
     let selected: readonly string[] = [];
     commit(visit, {
-      label: 'Group layer',
+      label: layerCountHistoryLabel('Group', now.review.roots.length),
       message: (after) => COPY.applied(after.document?.layers.find((layer) => layer.id === after.activeLayerId)?.name ?? name),
       run: (state) => { before = state; selected = state.selectedLayerIds; state.groupActiveLayer(true, name); },
       matches: (next) => module.groupingSuccessorMatches(document, next, selected, name),

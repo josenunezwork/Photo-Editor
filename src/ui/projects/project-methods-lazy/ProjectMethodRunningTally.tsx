@@ -1,19 +1,13 @@
 import { useLayoutEffect, useRef } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
 import type { ProjectMethodRunningReason } from './ProjectMethodRunningView';
 
 /** The view passes its own limit; this default only keeps the type-only import from the view cycle-free. */
 const DEFAULT_REASON_LIMIT = 4;
 const MIN_REASON_BAR_PX = 8;
-
-interface Segment {
-  readonly key: 'ready' | 'needsCheck' | 'settled' | 'remaining';
-  readonly count: number;
-  readonly className: string;
-  readonly style?: string;
-}
 
 /**
  * Re-orders rows with a FLIP translate and fades a new row in. Layout is read once per render and only
@@ -46,8 +40,8 @@ function useRankMotion(keys: readonly string[], reduced: boolean) {
 }
 
 /**
- * The run's one progress bar, split into ready, need a check and remaining, with a legend. It carries the progressbar
- * role for the whole run; segment share is each segment's flex-grow, so a count change moves the bar without touching width.
+ * The run's arches and legend for ready, need a check and remaining photos. The wrapper carries the progressbar role
+ * for the whole run, and `PhotoArches` caps the arches at forty so large runs stay calm.
  */
 export function ProjectMethodRunningSplit({ completed, total, ready, needsCheck, retried, remaining }: {
   readonly completed: number;
@@ -57,30 +51,18 @@ export function ProjectMethodRunningSplit({ completed, total, ready, needsCheck,
   readonly retried: number;
   readonly remaining: number;
 }) {
-  const reduced = usePrefersReducedMotion();
-  // Done rows that are neither ready nor held (kept, undone, made with an older Look) so the filled share equals `completed`.
+  // Done rows that are neither ready nor held (kept, undone, made with an older Look).
   const settled = Math.max(0, completed - ready - needsCheck);
-  const segments: readonly Segment[] = [
-    { key: 'ready', count: ready, className: 'bg-success' },
-    { key: 'needsCheck', count: needsCheck, className: 'bg-warn' },
-    { key: 'settled', count: settled, className: 'bg-muted' },
-    { key: 'remaining', count: remaining, className: '', style: 'var(--control-track-fill)' },
-  ];
-  const drawn = segments.filter(segment => segment.count > 0);
   return <div className="grid gap-1.5" data-project-method-running-tally="true">
     <div aria-label={COPY.progressLabel} aria-valuemax={total} aria-valuemin={0} aria-valuenow={completed}
-      className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full" data-project-method-running-split="true" role="progressbar">
-      {drawn.map(segment => <div className={`h-full min-w-0 rounded-full ${segment.className}`} data-project-method-running-segment={segment.key}
-        key={segment.key} style={{
-          flexGrow: segment.count, flexBasis: 0, background: segment.style,
-          transition: reduced ? 'none' : `flex-grow ${MOTION_MS.arrive}ms ${MOTION_EASE.settle}`,
-        }} />)}
+      className="flex w-full items-center" data-project-method-running-split="true" role="progressbar">
+      <PhotoArches atWork={remaining > 0} done={completed} failed={needsCheck} total={total} />
     </div>
     <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-secondary" data-project-method-running-legend="true">
-      <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-success" />{COPY.ready(ready)}</li>
+      <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-primary" />{COPY.ready(ready)}</li>
       <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-warn" />{COPY.needsCheck(needsCheck)}</li>
-      {settled ? <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-muted" />{COPY.settled(settled)}</li> : null}
-      {/* Retried is not a share of the bar, so it carries no swatch: a grey one matched the remaining track. */}
+      {/* Settled shares the done ink and retried is not a share of the arches, so neither carries a separate swatch. */}
+      {settled ? <li>{COPY.settled(settled)}</li> : null}
       {retried ? <li data-project-method-running-retried="true">{COPY.retried(retried)}</li> : null}
     </ul>
   </div>;

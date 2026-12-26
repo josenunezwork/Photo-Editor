@@ -6,11 +6,15 @@
 import { Suspense, useEffect, useRef, type ComponentProps } from 'react';
 
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
+import { useAddLightDialog } from '@/lib/shell/addLightState';
 import { useAnotherSizeDialog, useSizeQuestions } from '@/lib/shell/anotherSizeState';
-import { useBackgroundBlurRequestCount } from '@/lib/shell/backgroundBlurRequest';
+import { useChooseByEyeDialog } from '@/lib/shell/chooseByEyeState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
+import { useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
+import { useSkyMoodDialog } from '@/lib/shell/skyMoodState';
 import { registerSmoothSkin } from '@/lib/shell/smoothSkinRequest';
+import { useTouchUpPortraitDialog } from '@/lib/shell/touchUpPortraitState';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { countAsWork } from '@/ui/canvas/hooks/saveAfterWork';
@@ -22,10 +26,14 @@ const ViewBar = retryableSurface(async () => ({ default: (await importEditorChro
 const GuideStrips = retryableSurface(async () => ({ default: (await importEditorChrome()).CanvasGuideStrips }), 'Guides', 'corner', false, { group: editingTools });
 const Selection = retryableSurface(async () => ({ default: (await importEditorChrome()).SelectionBar }), 'Selection Controls', 'corner', false, { group: editingTools });
 const NextSteps = retryableSurface(async () => ({ default: (await importEditorChrome()).NextStepsStripMount }), 'Next Steps', 'corner', false, { group: editingTools });
-const BackgroundBlur = retryableSurface(async () => ({ default: (await import('@/ui/canvas/background-blur-lazy/BackgroundBlurOverlay')).BackgroundBlurOverlay }), 'Background Blur', 'corner', false);
 const ShopReady = retryableSurface(async () => ({ default: (await import('@/ui/canvas/shop-ready-lazy/ShopReadyCard')).ShopReadyCard }), 'Make Shop-Ready', 'corner', false);
 const PutBehind = retryableSurface(async () => ({ default: (await import('@/ui/canvas/put-behind-lazy/PutBehind')).PutBehind }), 'Put Behind', 'corner', false);
 const AnotherSize = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/AnotherSizeDialog')).AnotherSizeDialog }), 'Same in Another Size', 'dialog', { rows: 4 });
+const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/canvas/light-lazy/AddLightDialog')).AddLightDialog }), 'Add Light', 'dialog', { rows: 4 });
+const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog')).RestoreOldPhotoDialog }), 'Restore Old Photo', 'dialog', { rows: 5 });
+const SkyMood = retryableSurface(async () => ({ default: (await import('@/ui/canvas/sky-lazy/SkyMoodDialog')).SkyMoodDialog }), 'Sky', 'dialog', { rows: 4 });
+const ChooseByEye = retryableSurface(async () => ({ default: (await import('@/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog')).ChooseByEyeDialog }), 'Choose by Eye', 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-24px))]', rows: 6 });
+const TouchUpPortrait = retryableSurface(async () => ({ default: (await import('@/ui/canvas/touch-up-portrait-lazy/TouchUpPortraitDialog')).TouchUpPortraitDialog }), 'Touch Up Portrait', 'dialog', { rows: 4 });
 const SizeQuestions = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/SizeQuestionsDialog')).SizeQuestionsDialog }), 'Update Sizes', 'dialog', { rows: 2 });
 const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
 
@@ -69,10 +77,14 @@ function useSizeWatch(): void {
 
 export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const strip = useOnceNeeded(props.visible);
-  const backgroundBlur = useBackgroundBlurRequestCount() > 0;
   const shopReady = useShopReadyRequests() > 0;
   const behind = usePutBehindRequest();
   const anotherSize = useAnotherSizeDialog((state) => state.asked);
+  const addLight = useAddLightDialog((state) => state.asked);
+  const restoreOldPhoto = useRestoreOldPhotoDialog((state) => state.asked);
+  const skyMood = useSkyMoodDialog((state) => state.asked);
+  const chooseByEye = useChooseByEyeDialog((state) => state.asked);
+  const touchUpPortrait = useTouchUpPortraitDialog((state) => state.asked);
   const answer = useSizeQuestions((state) => state.answer), asksWhich = useOnceNeeded(answer !== null);
   useSizeWatch();
   useEffect(() => registerSmoothSkin((settings) => { void countAsWork(import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin(settings),
@@ -80,10 +92,14 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   return (
     <>
       {strip ? <Suspense fallback={null}><NextSteps {...props} /></Suspense> : null}
-      {backgroundBlur ? <Suspense fallback={null}><BackgroundBlur /></Suspense> : null}
       {shopReady ? <Suspense fallback={null}><ShopReady /></Suspense> : null}
       {behind ? <Suspense fallback={null}><PutBehind key={behind.layerId} request={behind} /></Suspense> : null}
       {anotherSize ? <Suspense fallback={null}><AnotherSize /></Suspense> : null}
+      {addLight ? <Suspense fallback={null}><AddLight /></Suspense> : null}
+      {restoreOldPhoto ? <Suspense fallback={null}><RestoreOldPhoto /></Suspense> : null}
+      {skyMood ? <Suspense fallback={null}><SkyMood /></Suspense> : null}
+      {chooseByEye ? <Suspense fallback={null}><ChooseByEye /></Suspense> : null}
+      {touchUpPortrait ? <Suspense fallback={null}><TouchUpPortrait /></Suspense> : null}
       {asksWhich ? <Suspense fallback={null}><SizeQuestions onLoadClose={() => answer?.(null)} /></Suspense> : null}
     </>
   );

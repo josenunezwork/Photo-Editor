@@ -113,7 +113,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       {items.map((item) => {
         const itemLabel = toggleGroupItemAriaLabel(item);
         const itemClassName = clsx(
-          'focus-ring control-segment mo-press relative inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] hover:text-primary',
+          'focus-ring control-segment mo-press relative inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] hover:text-primary [&_svg]:shrink-0',
           // Read from the value, not `data-state`: a segment's Tooltip writes its own open/closed state there.
           item.value === value ? 'text-primary' : 'text-secondary hover:bg-control-fill-hover',
           coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,

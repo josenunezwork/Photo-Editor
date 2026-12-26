@@ -154,6 +154,9 @@ function batchReason({ name, reason }: OpenBatchFailure): OpenFailureReason {
   return isVectorFile({ name, type: '' }) ? 'drawing' : reason;
 }
 
+/** Why one file of several did not open, as a few words to stand beside its name. */
+export const openFailureWords = (failure: OpenBatchFailure): string => OPEN_FAILURE_REASON[batchReason(failure)];
+
 const OPEN_BATCH_NAMES_SHOWN = 3;
 
 function namedList(names: readonly string[]): string {
@@ -170,7 +173,7 @@ function namedList(names: readonly string[]): string {
 export function openBatchFailureMessage(failures: readonly OpenBatchFailure[], smallerCopies: readonly string[] = []): string {
   const clauses: string[] = [];
   if (failures.length > 0) {
-    const list = namedList(failures.map((failure) => `${failure.name} (${OPEN_FAILURE_REASON[batchReason(failure)]})`));
+    const list = namedList(failures.map((failure) => `${failure.name} (${openFailureWords(failure)})`));
     clauses.push(`${countNoun(failures.length, 'file')} ${failures.length === 1 ? 'was' : 'were'} not opened: ${list}.`);
   }
   if (smallerCopies.length > 0) {

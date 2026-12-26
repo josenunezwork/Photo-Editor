@@ -16,7 +16,6 @@ import {
   toolQuietsNextStepsStrip,
 } from '@/lib/shell/nextStepsStrip';
 import { badgeSteps, pixelLayerSteps, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
-import { useBackgroundBlurOpen } from '@/lib/shell/backgroundBlurRequest';
 import { requestShopReady, useShopReadyOpen } from '@/lib/shell/shopReadyState';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -103,7 +102,6 @@ export function NextStepsStripMount({
   const askOpen = useAgentWorkspaceStore(state => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
   const draftOnPhoto = useCanvasDraftPresent();
   const cutoutMending = useCutoutMending();
-  const backgroundBlurOpen = useBackgroundBlurOpen();
   const shopReadyOpen = useShopReadyOpen();
   const productPhoto = useUntouchedProductPhoto(visible);
   // Photo corrections are offered for pixels; some pixels are no photo, or are one that has yet to find its place.
@@ -200,7 +198,7 @@ export function NextStepsStripMount({
     }
   }, []);
 
-  if (!portal || !visible || draftOnPhoto || cutoutMending || backgroundBlurOpen || shopReadyOpen || askOpen || typingOnCanvas) {
+  if (!portal || !visible || draftOnPhoto || cutoutMending || shopReadyOpen || askOpen || typingOnCanvas) {
     return null;
   }
 

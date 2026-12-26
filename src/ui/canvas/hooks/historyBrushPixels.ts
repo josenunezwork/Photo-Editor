@@ -147,12 +147,6 @@ async function readOpenedLayer(compositor: Compositor, { source, index, size }: 
       if (!layer) throw new Error('The opened file no longer has this layer.');
       const model = { ...layer.model, hasMask: false };
       installPreparedReopen({ ...prepared, layers: [{ ...layer, model, mask: null }] }, { ...prepared.document, layers: [{ ...model, id }] }, compositor);
-    } else if (prepared.kind === 'sample') {
-      const layer = prepared.model.document.layers[index];
-      const raster = prepared.model.rasterLayers.find((entry) => entry.layer.id === layer?.id);
-      if (!raster) throw new Error('The sample has no such layer.');
-      prepared.sample.uploadSampleLayer(compositor.resources, (layerId, picture) => { compositor.uploadImageToLayer(layerId, picture); },
-        { ...raster, layer: { ...raster.layer, id } });
     } else {
       installPreparedReopen(prepared, onlyLayer('', id, size), compositor);
     }

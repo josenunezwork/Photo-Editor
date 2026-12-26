@@ -67,6 +67,8 @@ async function loadSnapshotSource(renderer: Compositor, tileId: string, target: 
   title: string, ownedIds: string[]): Promise<{ before: Document; pixels: PixelBuffer } | null> {
   const header = await loadProjectDocumentSnapshotHeader(tileId);
   if (!header || target.revisionAtAdd !== null && header.document.revision !== target.revisionAtAdd) return null;
+  // This worker stores 8 bits and no named selections; the editor keeps both.
+  if (header.document.bitDepth === 16 || header.savedSelections?.length) return null;
   assertDocumentFitsTextureLimit(header.document, renderer.caps.maxTextureSize);
   const source = projectMethodSource(target);
   const pixels = await loadProjectDocumentSnapshotResource(tileId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);

@@ -1,8 +1,12 @@
 import type { OpCategory } from '@/engine/ops/registry';
+import { openAddLight } from '@/lib/shell/addLightState';
 import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
+import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
+import { openSkyMood } from '@/lib/shell/skyMoodState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
+import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 import type { Layer } from '@/model/Layer';
@@ -95,6 +99,7 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
     label: 'Image',
     items: [
       { label: 'Make Shop-Ready', commandId: 'editor.image.make-shop-ready', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: requestShopReady },
+      { label: 'Choose by Eye…', commandId: 'editor.image.choose-by-eye', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openChooseByEye },
       { label: '-' },
       ...menuFamily('Auto Corrections', [
         { label: 'Auto Levels', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'levels' }, 'Auto Levels', applyAutoLevels) },
@@ -107,8 +112,31 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
       {
         label: 'Repair & Detail',
         children: [
+          { label: 'Restore Old Photo…', commandId: 'editor.image.restore-old-photo', opensDialog: true, sideEffect: 'reversible-edit',
+            disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
+            disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
+            onSelect: openRestoreOldPhoto },
+          { label: '-' },
           { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
           { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'dehazeImage', 'Dehaze') },
+          {
+            label: 'Sky…',
+            commandId: 'editor.image.sky',
+            sideEffect: 'reversible-edit',
+            opensDialog: true,
+            disabled: !hasDocument,
+            disabledReason: noDocumentReason,
+            onSelect: openSkyMood,
+          },
+          {
+            label: 'Add Light…',
+            commandId: 'editor.image.add-light',
+            sideEffect: 'reversible-edit',
+            opensDialog: true,
+            disabled: !hasDocument,
+            disabledReason: noDocumentReason,
+            onSelect: () => openAddLight(),
+          },
           { label: MATCH_COLOR_COPY.menu, commandId: 'editor.image.match-color-to-reference', sideEffect: 'reversible-edit', opensDialog: true,
             disabled: !canCutPixels || !hasMatchColorReference,
             disabledReason: !canCutPixels ? paletteDisabledReason('Image', 'Match Color to Layer Below') : !hasMatchColorReference ? MATCH_COLOR_COPY.needsReference : undefined,

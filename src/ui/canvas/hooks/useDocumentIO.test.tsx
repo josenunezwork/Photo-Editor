@@ -3127,6 +3127,29 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     expect(() => useEditorStore.getState().setLayerOpacity(secondDoc.layers[0]!.id, 0.5)).toThrow(FULL_RESOLUTION_COPY.failed);
     forgetFullResolutionUpgrade(secondDoc.id);
   });
+
+  it('puts the full-size photo on the canvas when it is decoded before its document is open', async () => {
+    useEditorStore.getState().setDocument(null, { dirty: false });
+    const emptyTab = createEmptyDocumentTab('hub-tab');
+    useDocumentTabsStore.getState().publish([emptyTab], emptyTab.id);
+    const uploadImageToLayer = vi.fn();
+    const ports = lifecyclePorts(createBlankDocument(8, 8, 'Unused'));
+    ports.compositorRef.current = {
+      caps: { maxTextureSize: 8192 }, resources: {}, isContextLost: () => false,
+      uploadImageToLayer, uploadScaledImageToLayer: vi.fn(), disposeLayerResource: vi.fn(),
+    } as never;
+    const opened = createBlankDocument(4800, 3200, 'Mountain');
+    const full = { layerId: opened.layers[0]!.id, bitmap: { width: 4800, height: 3200 } as ImageBitmap, close: vi.fn() };
+    vi.mocked(decodeToDocument).mockResolvedValueOnce({
+      document: opened, warning: null, fullResolutionReady: Promise.resolve(full),
+    } as never);
+
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const file = new File(['jpeg'], 'mountain.jpg', { type: 'image/jpeg' });
+    await expect(result.current.openImageInDocumentTab(file, 'open')).resolves.toBe(true);
+    await waitFor(() => expect(full.close).toHaveBeenCalledOnce());
+    expect(uploadImageToLayer).toHaveBeenCalledWith(full.layerId, full.bitmap);
+  });
 });
 
 /**

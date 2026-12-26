@@ -27,17 +27,11 @@ export interface ShopReadyMend {
   readonly back: () => void;
 }
 
-export interface ShopReadyFindOptions {
-  readonly signal?: AbortSignal;
-  /** Suppress the shared canvas busy bar when the caller already shows its own progress UI. */
-  readonly quiet?: boolean;
-}
-
 /** What the canvas lends the command. */
 export interface ShopReadyPort {
   readonly editIsActive: () => boolean;
   /** Finds the product on this device. Null when that was stopped or could not run, which has then been said. */
-  readonly find: (options?: ShopReadyFindOptions) => Promise<ShopReadyCutout | null>;
+  readonly find: () => Promise<ShopReadyCutout | null>;
   readonly markDirty: () => void;
   readonly mend: (request: ShopReadyMend) => Promise<void>;
   readonly notify: ShowNotification;
