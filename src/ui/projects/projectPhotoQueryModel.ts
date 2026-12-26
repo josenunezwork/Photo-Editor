@@ -101,7 +101,7 @@ function capturedTime(ref: LibraryDocumentRef): number | null {
   return value !== null && Number.isFinite(new Date(value).getTime()) ? value : null;
 }
 
-const IMAGE_EXTENSION_RE = /\.(?:jpe?g|png|webp|gif|bmp|tiff?|avif|psd|psb|ora|gimpshop)$/iu;
+const IMAGE_EXTENSION_RE = /\.(?:jpe?g|png|webp|gif|bmp|tiff?|avif|psd|psb|ora|gates|gimpshop)$/iu;
 const SEARCH_TOKEN_SPLIT_RE = /[,\t\r\n]+/u;
 
 export interface ProjectPhotoListMatchResult {

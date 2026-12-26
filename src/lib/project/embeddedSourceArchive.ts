@@ -5,7 +5,7 @@ import type { Layer } from '@/model/Layer';
 
 export interface EmbeddedSourceManifest { id: string; size: number; digest: string; asset: string }
 export const EMBEDDED_SOURCE_PREFIX = 'embedded-sources/';
-const invalid = () => new Error('This .gimpshop file contains invalid or missing embedded source data.');
+const invalid = () => new Error('This project file contains invalid or missing embedded source data.');
 
 export function parseEmbeddedSourceManifests(value: unknown): EmbeddedSourceManifest[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > EMBEDDED_SOURCES_MAX_ASSETS) throw invalid();

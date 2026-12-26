@@ -32,8 +32,8 @@ async function runFolders(options: MethodArtifactOptions) {
   });
 }
 
-export async function openMethodArtifactInput(options: MethodArtifactOptions, extension: string) {
-  if (!options.file.toLowerCase().endsWith(extension)) throw new Error(`--file must end in ${extension}.`);
+export async function openMethodArtifactInput(options: MethodArtifactOptions, ...endings: readonly [string, ...string[]]) {
+  if (!endings.some(ending => options.file.toLowerCase().endsWith(ending))) throw new Error(`--file must end in ${endings[0]}.`);
   const requested = resolve(options.file);
   const file = join(await realpath(dirname(requested)), basename(requested));
   const input = await realpath(options.input);

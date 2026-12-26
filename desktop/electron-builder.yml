@@ -1,7 +1,7 @@
 # Desktop packaging. Unsigned in the Apple sense: the app is signed ad hoc ("-") so arm64 will run
 # it on this Mac, and nothing is notarised or published. Every path is relative to `desktop/`.
 appId: app.gimpshop.desktop
-productName: GIMPshop
+productName: Creative Gates
 asar: true
 # Use the Electron build already installed under desktop/node_modules; nothing is downloaded.
 electronDist: node_modules/electron/dist
@@ -40,16 +40,17 @@ mac:
   icon: icon.png
   # Shown by macOS only if the app ever asks for Photos library access; the picker itself needs none.
   extendInfo:
-    NSPhotoLibraryUsageDescription: GIMPshop opens only the photos you pick, to import them into your project.
+    NSPhotoLibraryUsageDescription: Creative Gates opens only the photos you pick, to import them into your project.
 # Document types the app can open from Finder, as src/openableFiles.ts lists them. Rank Alternate: it appears in
-# "Open With" and never becomes anyone's default viewer unasked. Its own two kinds it owns.
+# "Open With" and never becomes anyone's default viewer unasked. Its own two kinds it owns, under the endings of files it
+# saved before the app was renamed too.
 fileAssociations:
-  - ext: gimpshop
-    name: GIMPshop project file
+  - ext: [gates, gimpshop]
+    name: Creative Gates project file
     role: Editor
     rank: Owner
-  - ext: gimpshoproj
-    name: GIMPshop project archive
+  - ext: [gatesproject, gimpshoproj]
+    name: Creative Gates project archive
     role: Editor
     rank: Owner
   - ext: [jpg, jpeg, jpe]

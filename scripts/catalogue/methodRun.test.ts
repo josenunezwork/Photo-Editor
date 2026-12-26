@@ -98,13 +98,13 @@ it('executes identical method bytes through the command parser and CLI with veri
   await runMethodFiles({ ...jsFixture, method: JSON.parse(methodJson) });
   expect(await readFile(join(jsFixture.out, '0001-product.png-result.png'))).toEqual(browserBytes);
   vi.unstubAllEnvs();
-  const native = unzipSync(await readFile(join(fixture.out, '0001-product.png-result.gimpshop')));
+  const native = unzipSync(await readFile(join(fixture.out, '0001-product.png-result.gates')));
   const manifest = JSON.parse(new TextDecoder().decode(native['manifest.json']));
   expect(manifest.layers).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'source', visible: false, hasMask: true })]));
   expect(JSON.parse(new TextDecoder().decode(native['method.json']))).toEqual(fixture.method);
   expect((await decodeRgba8Png(native['layers/source.png']!)).data).toEqual(fixture.source.rgba);
-  const archiveBytes = await readFile(join(fixture.out, '0001-product.png-result.gimpshop'));
-  const parsedProject = await parseGimpshopProject(new File([Uint8Array.from(archiveBytes).buffer], 'result.gimpshop'));
+  const archiveBytes = await readFile(join(fixture.out, '0001-product.png-result.gates'));
+  const parsedProject = await parseGimpshopProject(new File([Uint8Array.from(archiveBytes).buffer], 'result.gates'));
   expect(parsedProject.document.layers.map(layer => layer.id)).toEqual(['result', 'source']);
   expect(parsedProject.document.layers[1]!.quad).toEqual(manifest.layers[1].quad);
   expect(parsedProject.document.layers[1]!.sourceSize).toEqual({ w: fixture.source.width, h: fixture.source.height });
@@ -465,7 +465,7 @@ it('keeps the picture of a small photo that its answer fitted and a later check 
     const run = await runMethodFiles({ ...fixture, method, brandMarks: 'off', keepCaptions: true, answers: { smallPhotos: 'finish' } });
     expect(run).toMatchObject({ written: 0, needsCheck: 1, rows: [{ status: 'needs-check', verdict: 'held', failures: ['product-body-altered'],
       fallback: 'limited-enlargement', outputWidth: 160, outputHeight: 160 }] });
-    expect(run.rows[0]!.outputs.map(output => output.path)).toEqual([expect.stringMatching(/^needs-check\/.*\.png$/), expect.stringMatching(/^needs-check\/.*\.gimpshop$/)]);
+    expect(run.rows[0]!.outputs.map(output => output.path)).toEqual([expect.stringMatching(/^needs-check\/.*\.png$/), expect.stringMatching(/^needs-check\/.*\.gates$/)]);
     expect(run.rows[0]).not.toHaveProperty('smallPhoto');
     expect(run).not.toHaveProperty('notes');
   } finally { altered.mockRestore(); }
@@ -630,7 +630,7 @@ it('mirrors nested product folders and creates a missing destination parent recu
   const result = await runMethodFiles({ ...fixture, out });
   const row = result.rows.find(row => row.source === 'product/detail/photo.png')!;
   expect(row.status).toBe('written');
-  expect(row.outputs.map(output => output.path)).toEqual(['product/detail/0001-photo.png-result.png', 'product/detail/0001-photo.png-result.gimpshop']);
+  expect(row.outputs.map(output => output.path)).toEqual(['product/detail/0001-photo.png-result.png', 'product/detail/0001-photo.png-result.gates']);
   for (const output of row.outputs) expect(hash(await readFile(join(out, output.path)))).toBe(output.sha256);
 });
 it('writes failed-check drafts only into needs-check and includes them in a sorted contact sheet', async () => {

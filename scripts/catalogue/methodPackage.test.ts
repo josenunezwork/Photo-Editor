@@ -596,7 +596,7 @@ describe('catalogue:package', () => {
     const unpackedSidecars = unzipSync(await readFile(zipWithProjects));
     expect(Object.keys(unpackedSidecars).sort()).toEqual(['a.jpg', 'b.gimpshop', 'b.png', 'c.gimpshop', 'c.png']);
     expect(Buffer.from(unpackedSidecars['b.gimpshop']!).toString('utf8')).toBe('gimpshop:b.jpg');
-    expect(formatCataloguePackageSummary(withSidecars)).toContain('2 gimpshop; 1 held; exit 2');
+    expect(formatCataloguePackageSummary(withSidecars)).toContain('2 editable; 1 held; exit 2');
   });
 
   it('packages a recursive release-tree.json preserving relative subfolders into both --dir and --file', async () => {

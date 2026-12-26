@@ -446,3 +446,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2124 | [Draft ADR: a Look asks the object model before it holds a plain photo for old background](2124-draft-adr-a-look-asks-the-object-model-before-it-holds-a.md) |
 | 2125 | [Shadows-Highlights goes by an area that stops at strong edges](2125-shadows-highlights-goes-by-an-area-that-stops-at-strong.md) |
 | 2126 | [A file says when an image model painted a part of the picture](2126-a-file-says-when-an-image-model-painted-a-part-of-the.md) |
+| 2127 | [A new file ends in .gates or .gatesproject, and every file keeps the ending it has](2127-a-new-file-ends-in-gates-or-gatesproject-and-every-file.md) |

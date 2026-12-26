@@ -1,7 +1,8 @@
 /**
- * Portable one-file project codec (IMP9 pillar 5). A `.gimpshoproj` file is an
- * outer fflate ZIP holding a `manifest.json` plus, per document, either a
- * full-fidelity `.gimpshop` archive (snapshot sources) or the original file
+ * Portable one-file project codec (IMP9 pillar 5). A `.gatesproject` file (older
+ * ones end in `.gimpshoproj`) is an outer fflate ZIP holding a `manifest.json`
+ * plus, per document, either a full-fidelity project file (snapshot sources; its
+ * entry name ends in `.gimpshop` in every version) or the original file
  * bytes verbatim (handle sources). It is a separate, local-first transfer
  * format: no account or cloud service is required, and a whole project
  * (culling metadata included) moves between devices as one file within the
@@ -61,7 +62,7 @@ import {
   type ProjectArchiveUnread,
 } from '@/lib/project/projectArchiveDetails';
 import { archiveRecordOf, remapArchiveRecord } from '@/lib/project/projectArchiveRecord';
-import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
+import { PROJECT_ARCHIVE_MIME } from '@/lib/project/projectFileKinds';
 import { snapshotToSyncArchive, type SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import type { LoadedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type {
@@ -81,8 +82,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 const ARCHIVE_FORMAT = 'gimpshop-project';
 const ARCHIVE_VERSION = 1;
 const MANIFEST_PATH = 'manifest.json';
-const ARCHIVE_LABEL = `${PROJECT_ARCHIVE_EXTENSION} archive`;
-const PROJECT_ARCHIVE_MIME = 'application/x-gimpshop-project';
+const ARCHIVE_LABEL = 'project archive';
 
 /**
  * Bounds per-document import work independently from ZIP entry-count limits.
@@ -129,7 +129,7 @@ const UNWRITABLE_DOCUMENT_REASONS = {
 class ProjectArchiveDocumentLimitError extends Error {
   constructor(count: number) {
     super(
-      `This .gimpshoproj manifest declares ${countNoun(count, 'document')}, above the ${MAX_PROJECT_ARCHIVE_DOCUMENTS.toLocaleString('en-US')}-document limit.`,
+      `This project archive’s manifest declares ${countNoun(count, 'document')}, above the ${MAX_PROJECT_ARCHIVE_DOCUMENTS.toLocaleString('en-US')}-document limit.`,
     );
     this.name = 'ProjectArchiveDocumentLimitError';
   }
@@ -163,7 +163,7 @@ export interface ProjectArchiveExclusion {
   reason: string;
 }
 
-/** The `manifest.json` at the root of a `.gimpshoproj` archive. */
+/** The `manifest.json` at the root of a project archive. */
 export interface ProjectArchiveManifest {
   format: typeof ARCHIVE_FORMAT;
   version: typeof ARCHIVE_VERSION;
@@ -192,7 +192,7 @@ export interface BuildProjectArchiveDeps {
    * gone; the document is then excluded and reported.
    */
   resolveHandleFile: (ref: LibraryDocumentRef) => Promise<File | null>;
-  /** Test/host encode seam threaded into the per-document `.gimpshop` writer. */
+  /** Test/host encode seam threaded into the per-document project file writer. */
   encodePixels?: (pixels: ReadbackPixels) => Promise<Uint8Array>;
 }
 
@@ -214,7 +214,7 @@ export interface BuildProjectArchiveOptions {
 
 /** The archive and manifest produced by one archive build, without a re-parse. */
 export interface BuiltProjectArchive {
-  /** The finished `.gimpshoproj`; a Blob so a large project need not sit in memory. */
+  /** The finished file; a Blob so a large project need not sit in memory. */
   archive: Blob;
   manifest: ProjectArchiveManifest;
 }
@@ -267,12 +267,12 @@ function finishProjectArchive(
 }
 
 /**
- * Packs an entire project into a portable `.gimpshoproj` byte array. Each
- * document is exported at full fidelity — snapshot sources as a `.gimpshop`
- * archive (per-layer pixels, independent of cloud-object limits), handle sources as their
+ * Packs an entire project into a portable project archive. Each
+ * document is exported at full fidelity — snapshot sources as a project file
+ * (per-layer pixels, independent of cloud-object limits), handle sources as their
  * original bytes verbatim — and placeholder or unreadable documents are
  * excluded and recorded in `manifest.excluded`. A document read failure, or a
- * document too large for a `.gimpshop` file of its own, is an exclusion, but an archive policy limit rejects the entire export: silently
+ * document too large for a project file of its own, is an exclusion, but an archive policy limit rejects the entire export: silently
  * dropping a readable document because the project budget is full would produce
  * an incomplete portable project. The returned bytes always meet the supplied
  * parser limits.
@@ -395,7 +395,7 @@ export interface OpenedProjectArchive {
 }
 
 /**
- * Opens and validates a `.gimpshoproj` archive without inflating its
+ * Opens and validates a project archive without inflating its
  * documents. The central directory is checked against the archive limits
  * before anything is inflated, every entry is checked against its declared
  * size and checksum when it is read, and the manifest is validated strictly
@@ -411,20 +411,20 @@ export async function openProjectArchive(
   for (const name of reader.entries.keys()) {
     // A restore writes nothing to disk by name, but a name that climbs out was made for a reader that does.
     if (/^[\\/]|^[a-z]:|(?:^|[\\/])\.\.(?:[\\/]|$)|\0/iu.test(name)) {
-      throw new Error('This .gimpshoproj file holds an entry whose name points outside it, so nothing was restored.');
+      throw new Error('This project archive holds an entry whose name points outside it, so nothing was restored.');
     }
   }
   const manifestBytes = await reader.read(MANIFEST_PATH, MAX_MANIFEST_BYTES);
 
   if (!manifestBytes) {
-    throw new Error('This .gimpshoproj file is missing manifest.json.');
+    throw new Error('This project archive is missing manifest.json.');
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(strFromU8(manifestBytes));
   } catch {
-    throw new Error('This .gimpshoproj file has a damaged manifest.json.');
+    throw new Error('This project archive has a damaged manifest.json.');
   }
   return { ...parseManifest(parsed), readEntry: reader.read };
 }
@@ -643,11 +643,6 @@ export async function importProjectArchive(
   return { projectId: project.id, added, total, addedDocuments, skipped, details };
 }
 
-/** `.gimpshoproj` sniff, mirroring `isGimpshopProjectFile` (gimpshop.ts). */
-export function isProjectArchiveFile(file: File): boolean {
-  return file.name.toLowerCase().endsWith(PROJECT_ARCHIVE_EXTENSION) || file.type === PROJECT_ARCHIVE_MIME;
-}
-
 async function importSnapshotDocument(
   entry: ProjectArchiveDocumentEntry,
   refId: string,
@@ -803,15 +798,15 @@ function messageOf(error: unknown): string {
 
 function parseManifest(value: unknown): { manifest: ProjectArchiveManifest; unread: ProjectArchiveUnread } {
   if (!isRecord(value)) {
-    throw new Error('This .gimpshoproj file has an invalid manifest.');
+    throw new Error('This project archive has an invalid manifest.');
   }
 
   if (value.format !== ARCHIVE_FORMAT || value.version !== ARCHIVE_VERSION) {
-    throw new Error('This is not a supported .gimpshoproj project archive.');
+    throw new Error('This is not a supported project archive.');
   }
 
   if (!isRecord(value.project)) {
-    throw new Error('This .gimpshoproj manifest is missing its project record.');
+    throw new Error('This project archive’s manifest is missing its project record.');
   }
 
   const project = value.project;
@@ -846,11 +841,11 @@ function parseDocuments(value: unknown, unread: ProjectArchiveUnread): ProjectAr
 
   for (const document of parsed) {
     if (ids.has(document.id)) {
-      throw new Error(`This .gimpshoproj manifest contains duplicate document id "${document.id}".`);
+      throw new Error(`This project archive’s manifest contains duplicate document id "${document.id}".`);
     }
 
     if (entries.has(document.entry)) {
-      throw new Error(`This .gimpshoproj manifest contains duplicate document entry path "${document.entry}".`);
+      throw new Error(`This project archive’s manifest contains duplicate document entry path "${document.entry}".`);
     }
 
     ids.add(document.id);
@@ -868,13 +863,13 @@ function assertProjectArchiveDocumentCount(count: number): void {
 
 function parseDocumentEntry(value: unknown, unread: ProjectArchiveUnread): ProjectArchiveDocumentEntry {
   if (!isRecord(value)) {
-    throw new Error('This .gimpshoproj manifest has an invalid document entry.');
+    throw new Error('This project archive’s manifest has an invalid document entry.');
   }
 
   const sourceKind = value.sourceKind;
 
   if (sourceKind !== 'snapshot' && sourceKind !== 'handle') {
-    throw new Error('This .gimpshoproj manifest has an unknown document source kind.');
+    throw new Error('This project archive’s manifest has an unknown document source kind.');
   }
   if ((value.rating !== undefined && !isRating(value.rating))
     || (value.flag !== undefined && value.flag !== 'pick' && value.flag !== 'reject')) unread.marks += 1;
@@ -901,18 +896,18 @@ function safeArchiveEntryPath(value: string, label: string): string {
   // Only NUL is refused among control characters: sanitizePathSegment keeps other control characters in a handle
   // file's name, so archives this app already wrote can hold a tab in an entry name.
   if (value.startsWith('/') || value.includes('\\') || value.includes('\u0000')) {
-    throw new Error(`This .gimpshoproj manifest field "${label}" contains an unsafe archive path.`);
+    throw new Error(`This project archive’s manifest field "${label}" contains an unsafe archive path.`);
   }
   const segments = value.split('/');
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
-    throw new Error(`This .gimpshoproj manifest field "${label}" contains an unsafe archive path.`);
+    throw new Error(`This project archive’s manifest field "${label}" contains an unsafe archive path.`);
   }
   return value;
 }
 
 function parseExclusion(value: unknown): ProjectArchiveExclusion {
   if (!isRecord(value)) {
-    throw new Error('This .gimpshoproj manifest has an invalid exclusion entry.');
+    throw new Error('This project archive’s manifest has an invalid exclusion entry.');
   }
 
   return {
@@ -923,7 +918,7 @@ function parseExclusion(value: unknown): ProjectArchiveExclusion {
 
 function parseArray(value: unknown, label: string): unknown[] {
   if (!Array.isArray(value)) {
-    throw new Error(`This .gimpshoproj manifest field "${label}" must be an array.`);
+    throw new Error(`This project archive’s manifest field "${label}" must be an array.`);
   }
 
   return value;
@@ -931,7 +926,7 @@ function parseArray(value: unknown, label: string): unknown[] {
 
 function requiredString(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`This .gimpshoproj manifest field "${label}" must be a non-empty string.`);
+    throw new Error(`This project archive’s manifest field "${label}" must be a non-empty string.`);
   }
 
   return value;
@@ -944,7 +939,7 @@ function titleText(value: unknown, label: string): string {
 
 function finiteNumber(value: unknown, label: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`This .gimpshoproj manifest field "${label}" must be a finite number.`);
+    throw new Error(`This project archive’s manifest field "${label}" must be a finite number.`);
   }
 
   return value;
@@ -952,7 +947,7 @@ function finiteNumber(value: unknown, label: string): number {
 
 function archiveTime(value: unknown, label: string): number {
   const time = finiteNumber(value, label);
-  if (Math.abs(time) > MAX_ARCHIVE_TIME) throw new Error(`This .gimpshoproj manifest field "${label}" is not a date.`);
+  if (Math.abs(time) > MAX_ARCHIVE_TIME) throw new Error(`This project archive’s manifest field "${label}" is not a date.`);
   return time;
 }
 

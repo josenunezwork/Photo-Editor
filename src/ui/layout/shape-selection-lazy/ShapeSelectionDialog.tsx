@@ -9,6 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { SHAPE_SELECTION_COPY as COPY } from '@/ui/layout/shapeSelectionCopy';
 import type { ShapeSelectionSource, ShapeSelectionVisit } from '@/ui/layout/useShapeSelectionWorkflow';
 import { choiceCardLabel } from '@/ui/primitives/choiceCard';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
@@ -90,6 +91,7 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
       <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content id={visit.token} data-gimpshop-focus-layer="true"
         className={dialogSurfaceClass({ widthClass: 'w-[min(460px,calc(100vw-24px))]', className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out' })}
+        onKeyDown={pressDialogActionFromChoice}
         onOpenAutoFocus={event => {
           event.preventDefault();
           if (present(visit)) { xRef.current?.focus(); xRef.current?.select(); }
