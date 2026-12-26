@@ -154,11 +154,11 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // File ▸ Export Moving Picture…: its window, what draws the frames, and the host of its worker, which writes the file.
   'menu-rare-moving-picture': [
-    'src/lib/export/movingPicture/frameRenderer.ts',
-    'src/lib/export/movingPicture/mainSubjectFocus.ts',
-    'src/lib/export/movingPicture/movingPictureEncode.ts',
-    'src/lib/export/movingPicture/movingPicturePlan.ts',
-    'src/lib/export/movingPicture/mp4Support.ts',
+    'src/lib/movingPicture/frameRenderer.ts',
+    'src/lib/movingPicture/mainSubjectFocus.ts',
+    'src/lib/movingPicture/movingPictureEncode.ts',
+    'src/lib/movingPicture/movingPicturePlan.ts',
+    'src/lib/movingPicture/mp4Support.ts',
     'src/ui/dialogs/MovingPictureDialog.tsx',
     'src/ui/dialogs/movingPictureCopy.ts',
     'src/ui/dialogs/movingPictureSources.ts',

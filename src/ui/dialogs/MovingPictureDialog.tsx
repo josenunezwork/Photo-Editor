@@ -16,8 +16,9 @@ import { useStore } from 'zustand';
 import { effectComparisonSummary } from '@/lib/effect/effectComparison';
 import { formatExportBytes } from '@/lib/export/exportByteText';
 import { downloadBlob } from '@/lib/export/exportFormats';
-import { createMovingPictureRenderer, type MovingPictureFrameRenderer } from '@/lib/export/movingPicture/frameRenderer';
-import { encodeMovingPicture } from '@/lib/export/movingPicture/movingPictureEncode';
+import { AI_MARK_COPY, aiMadeInExport, aiMarkChoice, chooseAiMark } from '@/lib/layer/aiMark';
+import { createMovingPictureRenderer, type MovingPictureFrameRenderer } from '@/lib/movingPicture/frameRenderer';
+import { encodeMovingPicture } from '@/lib/movingPicture/movingPictureEncode';
 import {
   clampFocus,
   computeCropRect,
@@ -36,9 +37,8 @@ import {
   type MovingPictureFormat,
   type MovingPictureKind,
   type MovingPictureSize,
-} from '@/lib/export/movingPicture/movingPicturePlan';
-import { pickAvcConfig } from '@/lib/export/movingPicture/mp4Support';
-import { AI_MARK_COPY, aiMadeInExport, aiMarkChoice, chooseAiMark } from '@/lib/layer/aiMark';
+} from '@/lib/movingPicture/movingPicturePlan';
+import { pickAvcConfig } from '@/lib/movingPicture/mp4Support';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';

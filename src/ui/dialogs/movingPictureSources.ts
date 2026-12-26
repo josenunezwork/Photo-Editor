@@ -15,10 +15,10 @@ import {
   type OpenedPhotoPicture,
 } from '@/lib/effect/openedPhotoPicture';
 import { openedPhotoPlacement } from '@/lib/effect/openedPhotoPlacement';
-import type { MovingPictureFrameSet, RgbaFrame } from '@/lib/export/movingPicture/frameRenderer';
-import { detectMainSubjectFocus } from '@/lib/export/movingPicture/mainSubjectFocus';
-import { MAX_BUILT_UP_STAGES, type FocalPoint } from '@/lib/export/movingPicture/movingPicturePlan';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import type { MovingPictureFrameSet, RgbaFrame } from '@/lib/movingPicture/frameRenderer';
+import { detectMainSubjectFocus } from '@/lib/movingPicture/mainSubjectFocus';
+import { MAX_BUILT_UP_STAGES, type FocalPoint } from '@/lib/movingPicture/movingPicturePlan';
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';
@@ -211,15 +211,9 @@ async function renderPlacedPicture(
       }
     }
 
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
+    const canvas = new OffscreenCanvas(targetW, targetH);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) {
-      canvas.width = 0;
-      canvas.height = 0;
-      return null;
-    }
+    if (!ctx) return null;
 
     try {
       ctx.imageSmoothingEnabled = true;

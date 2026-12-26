@@ -1,4 +1,4 @@
-import type { MovingPictureFormat, MovingPictureSize } from '@/lib/export/movingPicture/movingPicturePlan';
+import type { MovingPictureFormat, MovingPictureSize } from '@/lib/movingPicture/movingPicturePlan';
 
 export const MOVING_PICTURE_COPY = {
   menu: 'Export Moving Picture…',
