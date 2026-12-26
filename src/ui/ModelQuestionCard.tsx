@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
-import { FILL_MODEL_BYTES, fillModelYes, putOffFillModel } from '@/lib/segmentation/fillModelChoice';
+import { FILL_MODEL_BYTES, fillModelYes } from '@/lib/segmentation/fillModelChoice';
 import { PROMPT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/promptObjectModelChoice';
 import type { ModelQuestion } from '@/lib/shell/modelQuestion';
 import { OBJECT_FINDER_STARTS } from '@/lib/shell/statusHintText';
@@ -33,7 +33,7 @@ const MODELS = {
     starts: 'Starting…',
     bytes: FILL_MODEL_BYTES,
     yes: fillModelYes.remember,
-    no: () => { fillModelYes.withdraw(); putOffFillModel(); },
+    no: fillModelYes.withdraw,
   },
 } as const;
 

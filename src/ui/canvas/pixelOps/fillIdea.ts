@@ -1,4 +1,4 @@
-import { fillModelPutOffToday, fillModelYes } from '@/lib/segmentation/fillModelChoice';
+import { fillModelYes } from '@/lib/segmentation/fillModelChoice';
 import { askForModel, type ModelQuestion } from '@/lib/shell/modelQuestion';
 import { promptSegmentationClient } from '@/ui/canvas/segmentation-lazy/promptSegmentationClient';
 
@@ -11,13 +11,29 @@ export type FillIdeaUse = 'ask' | 'if-here';
 /** This computer's graphics cannot run the model: found out once a visit. */
 let isTooMuch = false;
 
+const PUT_OFF_KEY = 'gimpshop.fillModelPutOff.v1';
+/** The day somebody last said Not Now or Cancel, when this browser would not store it. */
+let putOffOn = '';
+const today = (): string => new Date().toDateString();
+
+/** The question comes back on another day. */
+function putOff(): void {
+  putOffOn = today();
+  try { globalThis.localStorage?.setItem(PUT_OFF_KEY, putOffOn); } catch { /* Kept for this visit. */ }
+}
+
+function isPutOff(): boolean {
+  if (putOffOn === today()) return true;
+  try { return globalThis.localStorage?.getItem(PUT_OFF_KEY) === today(); } catch { return false; }
+}
+
 /** Shows the question and waits: whether they pressed Download. Another question in its place is a no for this fill only. */
 function wantsDownload(stage: ModelQuestion['stage'], signal: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
     const answer = (yes: boolean): void => { signal.removeEventListener('abort', close); resolve(yes); };
     const close = (): void => { answer(false); askForModel(null); };
     signal.addEventListener('abort', close, { once: true });
-    askForModel({ model: 'fill', stage, onDownload: () => { answer(true); }, onStop: close, onReplaced: () => { answer(false); } });
+    askForModel({ model: 'fill', stage, onDownload: () => { answer(true); }, onStop: () => { putOff(); close(); }, onReplaced: () => { answer(false); } });
   });
 }
 
@@ -30,7 +46,7 @@ export async function fillIdea(view: Uint8Array<ArrayBuffer>, use: FillIdeaUse, 
   const mayAsk = use === 'ask';
   if (isTooMuch || !('gpu' in navigator)) return null;
   for (let hasPressed = false; ; hasPressed = true) {
-    if (!fillModelYes.allowed() && (!mayAsk || fillModelPutOffToday())) return null;
+    if (!fillModelYes.allowed() && (!mayAsk || isPutOff())) return null;
     const run = new AbortController(), stop = (): void => { run.abort(); };
     signal.addEventListener('abort', stop, { once: true });
     let downloads = false;
@@ -39,7 +55,9 @@ export async function fillIdea(view: Uint8Array<ArrayBuffer>, use: FillIdeaUse, 
       // A model that is here already reports every byte as loaded at once.
       onProgress: (progress) => {
         downloads ||= progress.loaded < progress.total;
-        if (downloads && !run.signal.aborted) askForModel({ model: 'fill', stage: 'downloading', progress, onDownload: () => undefined, onStop: stop });
+        if (downloads && !run.signal.aborted) {
+          askForModel({ model: 'fill', stage: 'downloading', progress, onDownload: () => undefined, onStop: () => { putOff(); stop(); } });
+        }
       },
     });
     signal.removeEventListener('abort', stop);

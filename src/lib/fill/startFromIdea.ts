@@ -66,6 +66,12 @@ function softened(px: Float32Array, width: number, height: number): Float32Array
   return from;
 }
 
+/** How far two places' softened colors are apart, squared. */
+function apartIn(soft: Float32Array, p: number, q: number): number {
+  const r = soft[p * 3]! - soft[q * 3]!, g = soft[p * 3 + 1]! - soft[q * 3 + 1]!, b = soft[p * 3 + 2]! - soft[q * 3 + 2]!;
+  return r * r + g * g + b * b;
+}
+
 /** How much texture belongs at each place: in the hole that of the pixels around it which look like the idea there. */
 function textureOf({ width, height, state, px }: TextureFillLevel, soft: Float32Array): Float32Array {
   const out = new Float32Array(width * height * 2), ring: number[] = [];
@@ -84,9 +90,8 @@ function textureOf({ width, height, state, px }: TextureFillLevel, soft: Float32
   for (let p = state.indexOf(FILL_HOLE); p >= 0; p = state.indexOf(FILL_HOLE, p + 1)) {
     let sum = 0, a = 0, b = 0;
     for (const q of asked) {
-      const r = soft[p * 3]! - soft[q * 3]!, g = soft[p * 3 + 1]! - soft[q * 3 + 1]!, c = soft[p * 3 + 2]! - soft[q * 3 + 2]!;
       const dx = (p % width) - (q % width), dy = ((p / width) | 0) - ((q / width) | 0);
-      const weight = 1 / (1 + (r * r + g * g + c * c) / 450 + (dx * dx + dy * dy) / 12_000) ** 2;
+      const weight = 1 / (1 + apartIn(soft, p, q) / 450 + (dx * dx + dy * dy) / 12_000) ** 2;
       sum += weight; a += weight * out[q * 2]!; b += weight * out[q * 2 + 1]!;
     }
     if (sum > 0) { out[p * 2] = a / sum; out[p * 2 + 1] = b / sum; }
@@ -132,13 +137,12 @@ function drawIdea(level: TextureFillLevel, idea: Float32Array, { targets, allowe
         const t = p + j * width + i, q = s + j * width + i, role = state[t];
         if (role === FILL_IGNORED) continue;
         const known = role === FILL_KNOWN, weight = known ? KNOWN_WEIGHT : 1;
-        let r = soft[t * 3]! - soft[q * 3]!, g = soft[t * 3 + 1]! - soft[q * 3 + 1]!, b = soft[t * 3 + 2]! - soft[q * 3 + 2]!;
-        looks += weight * (r * r + g * g + b * b);
-        r = texture[t * 2]! - px[q * CHANNELS + 3]!; g = texture[t * 2 + 1]! - px[q * CHANNELS + 4]!;
-        feels += weight * (r * r + g * g);
+        looks += weight * apartIn(soft, t, q);
+        const v = texture[t * 2]! - px[q * CHANNELS + 3]!, w = texture[t * 2 + 1]! - px[q * CHANNELS + 4]!;
+        feels += weight * (v * v + w * w);
         n += weight;
         if (!known && suits === 0) continue;
-        r = now[t * CHANNELS]! - px[q * CHANNELS]!; g = now[t * CHANNELS + 1]! - px[q * CHANNELS + 1]!; b = now[t * CHANNELS + 2]! - px[q * CHANNELS + 2]!;
+        const r = now[t * CHANNELS]! - px[q * CHANNELS]!, g = now[t * CHANNELS + 1]! - px[q * CHANNELS + 1]!, b = now[t * CHANNELS + 2]! - px[q * CHANNELS + 2]!;
         const e = now[t * CHANNELS + 3]! - px[q * CHANNELS + 3]!, f = now[t * CHANNELS + 4]! - px[q * CHANNELS + 4]!;
         joins += weight * (r * r + g * g + b * b + 0.6 * (e * e + f * f));
         m += weight;
@@ -155,14 +159,11 @@ function drawIdea(level: TextureFillLevel, idea: Float32Array, { targets, allowe
     for (const p of targets) { cost[p] = unlike(p, source[p]!, suits, Infinity); sum += cost[p]!; }
     const again = OFTEN_PRICE * (sum / targets.length) + 1, step = round % 2 === 0 ? 1 : -1;
     for (let n = step > 0 ? 0 : targets.length - 1; n >= 0 && n < targets.length; n += step) {
-      const p = targets[n]!, x = p % width, y = (p / width) | 0;
+      const p = targets[n]!;
       /** What it costs to leave the neighbours' pieces, and to use one place over and over. */
       const extra = (s: number): number => {
         let left = 0;
-        if (x > 0 && isTarget[p - 1] && source[p - 1]! - s !== -1) left += 1;
-        if (x < width - 1 && isTarget[p + 1] && source[p + 1]! - s !== 1) left += 1;
-        if (y > 0 && isTarget[p - width] && source[p - width]! - s !== -width) left += 1;
-        if (y < height - 1 && isTarget[p + width] && source[p + width]! - s !== width) left += 1;
+        for (const d of beside) if (isTarget[p + d] && source[p + d]! - s !== d) left += 1;
         const over = uses[cellOf(s)]! / OFTEN - 1;
         return apart * left + (over > 0 ? again * Math.min(over, 3) : 0);
       };

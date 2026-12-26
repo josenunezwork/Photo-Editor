@@ -589,14 +589,19 @@ class LevelSearch {
     this.uses[now] = this.uses[now]! + 1;
   }
 
+  /** Gives a target its first source. */
+  private give(p: number, s: number): void {
+    const c = this.cell(s);
+    this.source[p] = s;
+    this.uses[c] = this.uses[c]! + 1;
+  }
+
   /** Starts from these sources instead, as they are. */
   take(from: Int32Array): void {
     this.uses.fill(0);
     for (const p of this.targets) {
-      const s = from[p]!, c = this.cell(s);
-      this.source[p] = s;
-      this.uses[c] = this.uses[c]! + 1;
-      if (this.level.state[p] === FILL_HOLE) this.paint(p, s);
+      this.give(p, from[p]!);
+      if (this.level.state[p] === FILL_HOLE) this.paint(p, from[p]!);
     }
   }
 
@@ -619,7 +624,7 @@ class LevelSearch {
     const stride = Math.max(1, Math.floor(this.sources.length / samples));
     const peeled = this.native?.peel(this.arrays(), { depth, sources: this.sources, stride, thorough }, this.rand) ?? false;
     if (!peeled) this.peelHere(depth, stride, thorough);
-    for (const p of this.targets) { const c = this.cell(this.source[p]!); this.uses[c] = this.uses[c]! + 1; }
+    for (const p of this.targets) this.give(p, this.source[p]!);
     return thorough;
   }
 
@@ -692,9 +697,7 @@ class LevelSearch {
         }
       }
       if (!this.allowed[s]) s = this.sources[(this.rand.next() * this.sources.length) | 0]!;
-      this.source[p] = s;
-      const c = this.cell(s);
-      this.uses[c] = this.uses[c]! + 1;
+      this.give(p, s);
       for (let k = 0; k < 3; k += 1) this.shift[p * 3 + k] = coarse.shift[q * 3 + k]!;
       if (state[p] === FILL_HOLE) this.paint(p, s);
     }

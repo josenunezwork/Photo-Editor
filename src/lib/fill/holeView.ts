@@ -1,5 +1,5 @@
 /** What a small model is shown of a photo with a hole in it, so that it can say what may have stood there. */
-import { FILL_HOLE, FILL_KNOWN, type TextureFillImage } from './textureFill';
+import { FILL_IGNORED, FILL_KNOWN, type TextureFillImage } from './textureFill';
 
 /** The model looks at squares of so many pixels, whatever part of the photo they show. */
 export const VIEW_SIZE = 512;
@@ -20,24 +20,27 @@ export function viewOf(width: number, height: number, hole: { readonly x0: numbe
 }
 
 /** The view's pixels, each the mean of the photo's that it covers, with what stands in the hole now; clear where it covers any of the hole. */
-export function pictureOf({ width, height, data }: TextureFillImage, roles: Uint8Array, view: HoleView): Uint8ClampedArray<ArrayBuffer> {
+export function pictureOf({ width, data }: TextureFillImage, roles: Uint8Array, view: HoleView): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(VIEW_SIZE * VIEW_SIZE * 4);
-  const spans = (from: number, length: number, all: number): (readonly [number, number])[] => Array.from({ length: VIEW_SIZE }, (_, n) => {
-    const start = Math.min(all - 1, Math.floor(from + (n * length) / VIEW_SIZE));
-    return [start, Math.min(all, Math.max(start + 1, Math.ceil(from + ((n + 1) * length) / VIEW_SIZE)))] as const;
+  /** The first of the photo's pixels that each of the view's covers along one side, and the one after the last. */
+  const covered = (from: number, length: number): (readonly [number, number])[] => Array.from({ length: VIEW_SIZE }, (_, n) => {
+    const at = from + (n * length) / VIEW_SIZE;
+    return [Math.floor(at), Math.ceil(at + length / VIEW_SIZE)] as const;
   });
-  const across = spans(view.x, view.w, width), down = spans(view.y, view.h, height);
-  for (let j = 0, k = 0; j < VIEW_SIZE; j += 1) for (let i = 0; i < VIEW_SIZE; i += 1, k += 4) {
-    let r = 0, g = 0, b = 0, n = 0, whole = true;
-    for (let y = down[j]![0]; y < down[j]![1]; y += 1) for (let x = across[i]![0]; x < across[i]![1]; x += 1) {
-      const p = y * width + x, role = roles[p];
-      if (role !== FILL_KNOWN) whole = false;
-      if (role !== FILL_KNOWN && role !== FILL_HOLE) continue;
+  const across = covered(view.x, view.w);
+  let k = 0;
+  for (const [top, bottom] of covered(view.y, view.h)) for (const [left, right] of across) {
+    let r = 0, g = 0, b = 0, n = 0;
+    out[k + 3] = 255;
+    for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) {
+      const p = y * width + x;
+      if (roles[p] !== FILL_KNOWN) out[k + 3] = 0;
+      if (roles[p] === FILL_IGNORED) continue;
       r += data[p * 4]!; g += data[p * 4 + 1]!; b += data[p * 4 + 2]!;
       n += 1;
     }
     if (n > 0) { out[k] = r / n; out[k + 1] = g / n; out[k + 2] = b / n; }
-    out[k + 3] = whole ? 255 : 0;
+    k += 4;
   }
   return out;
 }
