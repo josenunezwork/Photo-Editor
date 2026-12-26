@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useRef, type PointerEvent as ReactPointer
 import { clsx } from 'clsx';
 import { Blend, Brush, Eye, EyeOff } from 'lucide-react';
 
-import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/channelsMeta';
+import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/channelRows';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import type { ScopeSource } from '@/lib/shell/scopes';
 import { altKeyName, shortcutDisplayLabel, shortcutGestureLabel } from '@/lib/shell/shortcutLabels';

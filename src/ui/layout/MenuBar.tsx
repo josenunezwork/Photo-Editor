@@ -210,6 +210,7 @@ import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
 import { useAddFromAnotherPhotoDialog } from '@/ui/layout/menuBar/useAddFromAnotherPhotoDialog';
 import { useCombineGroupPhotosDialog } from '@/ui/layout/menuBar/useCombineGroupPhotosDialog';
 import { useHidePrivateDetailsDialog } from '@/ui/layout/menuBar/useHidePrivateDetailsDialog';
+import { usePanoramaDialog } from '@/ui/layout/menuBar/usePanoramaDialog';
 import { usePrintDialog } from '@/ui/layout/menuBar/usePrintDialog';
 import { ConvertPhotosMount } from './menuBar/ConvertPhotosMount';
 import { personCommands } from './menuBar/personCommands';
@@ -503,6 +504,7 @@ export function MenuBar() {
   const { addFromAnotherPhotoDialog, openAddFromAnotherPhoto } = useAddFromAnotherPhotoDialog();
   const { openCombineGroupPhotos, combineGroupPhotosDialog } = useCombineGroupPhotosDialog();
   const { openHidePrivateDetails, hidePrivateDetailsDialog } = useHidePrivateDetailsDialog();
+  const { openPanorama, panoramaDialog } = usePanoramaDialog();
   const [brandKitsOpen, setBrandKitsOpen] = useState(false);
   const [brandKitsMounted, setBrandKitsMounted] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
@@ -1817,7 +1819,7 @@ export function MenuBar() {
     const menus: WorkspaceMenu[] = [
       fileMenu({
         actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-        openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+        openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openPanorama, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
         PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
         setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
         setRecentDialogOpen,
@@ -2151,7 +2153,7 @@ export function MenuBar() {
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAddFromAnotherPhoto, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, cropToSelection,
     deleteLayer, openDeleteLayerMaskDialog, deleteSelectedLayers, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
-    openExportDialog, quickExportLast, openLayeredExport, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromPhotos, openPhotoLayout, hasPhotoLayout, openPrintDialog, openCombineGroupPhotos, openHidePrivateDetails, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
+    openExportDialog, quickExportLast, openLayeredExport, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromPhotos, openPanorama, openPhotoLayout, hasPhotoLayout, openPrintDialog, openCombineGroupPhotos, openHidePrivateDetails, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     showOpenDocuments,
@@ -2860,6 +2862,7 @@ export function MenuBar() {
       {addFromAnotherPhotoDialog}
       {combineGroupPhotosDialog}
       {hidePrivateDetailsDialog}
+      {panoramaDialog}
       {printDialog}
       {brandKitsMounted ? (
         <Suspense fallback={null}>
