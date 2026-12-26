@@ -32,16 +32,21 @@ const SHAPE_ITEMS = [{ value: 'square', label: 'Square' }, { value: '3:2', label
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
 
 function buildThumb(p: AnalyzedPhotoResult): StageThumbnail {
-  let canvas: HTMLCanvasElement | null = null;
+  let canvas: OffscreenCanvas | null = null;
   let url: string | null | undefined;
   const getCanvas = () => {
     if (canvas) return canvas;
-    canvas = document.createElement('canvas');
-    canvas.width = p.thumbWidth; canvas.height = p.thumbHeight;
+    canvas = new OffscreenCanvas(p.thumbWidth, p.thumbHeight);
     canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' })?.putImageData(new ImageData(new Uint8ClampedArray(p.thumbRgba), p.thumbWidth, p.thumbHeight), 0, 0);
     return canvas;
   };
-  return { photoId: p.photoId, width: p.thumbWidth, height: p.thumbHeight, getCanvas, getDataUrl: () => (url !== undefined ? url : (url = getCanvas().toDataURL('image/jpeg', 0.82))) };
+  const drawUrl = () => {
+    const page = document.createElement('canvas');
+    page.width = p.thumbWidth; page.height = p.thumbHeight;
+    page.getContext('2d', { colorSpace: 'srgb' })?.drawImage(getCanvas(), 0, 0);
+    return page.toDataURL('image/jpeg', 0.82);
+  };
+  return { photoId: p.photoId, width: p.thumbWidth, height: p.thumbHeight, getCanvas, getDataUrl: () => (url !== undefined ? url : (url = drawUrl())) };
 }
 
 function TileInspector({ onClose, onRestore, onSwap, photos, plan, sourcesById, thumbnailsById, tileIndex }: {

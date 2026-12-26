@@ -19,6 +19,7 @@ import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NEW_WORK_OPEN_OPTIONS } from '@/ui/canvas/hooks/documentIoContracts';
+import { blobToDataUrl } from '@/ui/canvas/snapshot/snapshotEncode';
 import { preparePhotoFile } from '@/ui/dialogs/multiPhotoDocument';
 
 export const MOSAIC_PHOTO_ACCEPT = ['image/*', ...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS].join(',');
@@ -65,7 +66,7 @@ async function normalizeFile(file: File, signal?: AbortSignal): Promise<Blob> {
   return (await preparePhotoFile(file, sig)).file;
 }
 
-function finalizeTargetCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, name: string, width: number, height: number): MosaicTargetImage {
+async function finalizeTargetCanvas(canvas: OffscreenCanvas, ctx: OffscreenCanvasRenderingContext2D, name: string, width: number, height: number): Promise<MosaicTargetImage> {
   const aw = canvas.width, ah = canvas.height;
   const raw = ctx.getImageData(0, 0, aw, ah).data;
   let hasAlpha = false, lumaSum = 0, opaque = 0;
@@ -80,7 +81,7 @@ function finalizeTargetCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingCon
     ctx.globalCompositeOperation = 'source-over';
   }
   const analysisRgba = new Uint8Array(ctx.getImageData(0, 0, aw, ah).data);
-  return { name, width, height, previewUrl: canvas.toDataURL('image/jpeg', 0.9), analysisWidth: aw, analysisHeight: ah, analysisRgba };
+  return { name, width, height, previewUrl: await blobToDataUrl(await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 })), analysisWidth: aw, analysisHeight: ah, analysisRgba };
 }
 
 export async function decodeTargetImage(
@@ -95,12 +96,11 @@ export async function decodeTargetImage(
     const outW = overrideDims?.width ?? width, outH = overrideDims?.height ?? height;
     const s = Math.min(1, 960 / Math.max(width, height));
     const aw = Math.max(16, Math.round(width * s)), ah = Math.max(16, Math.round(height * s));
-    const canvas = document.createElement('canvas');
-    canvas.width = aw; canvas.height = ah;
+    const canvas = new OffscreenCanvas(aw, ah);
     const ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
     if (!ctx) throw new Error('Could not prepare the main picture.');
     ctx.drawImage(bitmap, 0, 0, aw, ah);
-    return finalizeTargetCanvas(canvas, ctx, name, outW, outH);
+    return await finalizeTargetCanvas(canvas, ctx, name, outW, outH);
   } finally { try { bitmap.close(); } catch { /* closed */ } }
 }
 
@@ -119,8 +119,7 @@ export async function loadActiveTabTarget(actions: CanvasActions | null, signal?
       const sample = await renderer.captureCompositeSampleAsync(liveDoc, 960, signal, undefined, true).catch(() => null);
       if (signal?.aborted) return null;
       if (sample && sample.width > 0 && sample.height > 0) {
-        const canvas = document.createElement('canvas');
-        canvas.width = sample.width; canvas.height = sample.height;
+        const canvas = new OffscreenCanvas(sample.width, sample.height);
         const ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
         if (ctx) {
           const copy = new Uint8ClampedArray(sample.width * sample.height * 4);
