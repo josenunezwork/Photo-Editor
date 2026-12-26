@@ -117,8 +117,7 @@ import {
 } from '@/model/selectionBlockSummary';
 import type { BlendMode } from '@/model/types';
 import { nextShapePaint } from '@/lib/vector/nextShapePaint';
-import { armedReadyShapePath, rememberReadyShapeValues } from '@/ui/layout/readyShapeArm';
-import { commitShapeGripTransform, stepShapeGripTransform } from '@/ui/canvas/useMadeFrame';
+import { addPickedReadyShape, commitShapeGripTransform, stepShapeGripTransform } from '@/ui/canvas/useMadeFrame';
 import { commandPublishedForWitness, flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
 import { refreshMaskTokens } from '@/state/maskOrigins';
 import {
@@ -3950,12 +3949,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? { ...style.line, ...(toolOptions.shapeLineHeads === 'none' ? {} : { heads: toolOptions.shapeLineHeads }) }
       : style.stroke;
 
-    const picked = toolOptions.shapeKind === 'line' ? null : armedReadyShapePath(rect);
-    if (picked) {
-      const { name, ...drawn } = picked;
-      useEditorStore.getState().addVectorLayer({ shapes: [{ id: createId('shape'), ...drawn, fill: style.fill, stroke: style.stroke }] }, name, 'Add shape layer');
-      return;
-    }
+    if (toolOptions.shapeKind !== 'line' && addPickedReadyShape(rect, style)) return;
     useEditorStore.getState().addShapeLayer(
       toolOptions.shapeKind,
       { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
@@ -6941,13 +6935,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // The single commit door: it validates all-or-nothing, refuses locked
           // layers, and re-rasterizes on both the do and the undo hook, so one
           // drag is exactly one named History entry.
-          const ready = interaction.ref.subpathIndex === -1 ? interaction.previewContent.shapes[interaction.ref.shapeIndex]?.ready : undefined;
           store.updateVectorContent(
             interaction.layerId,
             interaction.previewContent,
-            ready ? 'Edit shape' : interaction.kind === 'radius' ? 'Edit corner radius' : interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
+            interaction.ref.subpathIndex === -1 ? 'Edit shape' : interaction.kind === 'radius' ? 'Edit corner radius' : interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
           );
-          if (ready) rememberReadyShapeValues(ready.key, ready.values);
         }
 
         setInteraction(null);

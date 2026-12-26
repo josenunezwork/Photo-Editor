@@ -6,11 +6,12 @@ import type { ShowNotification } from '@/lib/platform/notifications';
 import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import { readyShapeDrawings, useReadyShapeDrawings } from '@/lib/vector/readyShapeDrawings';
 import type { Document as EditorDocument } from '@/model/Document';
-import { findLayerById, type Layer } from '@/model/Layer';
+import { createId, findLayerById, type Layer } from '@/model/Layer';
+import type { RectShape } from '@/model/Selection';
 import type { ToolId } from '@/model/toolRegistry';
-import type { VectorContent } from '@/model/VectorContent';
+import type { VectorContent, VectorShape } from '@/model/VectorContent';
 import { flushPendingRasterCommit, useEditorStore, type EditorState } from '@/state/editorStore';
-import { rememberReadyShapeValues } from '@/ui/layout/readyShapeArm';
+import { armedReadyShapePath, rememberReadyShapeValues } from '@/ui/layout/readyShapeArm';
 
 import { showDocumentEditSuccess } from './documentEditNotifications';
 import { cursorClassForTransformHandle, type LocalPoint } from './geometry/rectTransform';
@@ -31,6 +32,15 @@ interface MadeFrameInput {
   readonly spacePressedRef: RefObject<boolean>;
   readonly tabOperationBusyRef: RefObject<boolean>;
   readonly viewport: EditorState['viewport'];
+}
+
+/** Adds the ready shape picked for the next drag; false where a plain kind is to be drawn. */
+export function addPickedReadyShape(rect: RectShape, { fill, stroke }: Pick<VectorShape, 'fill' | 'stroke'>): boolean {
+  const picked = armedReadyShapePath(rect);
+  if (!picked) return false;
+  const { name, ...drawn } = picked;
+  useEditorStore.getState().addVectorLayer({ shapes: [{ id: createId('shape'), ...drawn, fill, stroke }] }, name, 'Add shape layer');
+  return true;
 }
 
 /** One move of a ready shape's handle. Only the overlay draws it; the layer is made again when the pull ends. */
