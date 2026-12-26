@@ -13,9 +13,7 @@ import {
 import { MM_PER_INCH, type PrintDocumentPlan, type PrintPagePlan, type RectMm } from './printPlan';
 import { srgbIccProfile } from './srgbProfile';
 
-/** Exact PDF points per millimetre (`72 / 25.4`). */
 export const PDF_PT_PER_MM = PDF_POINTS_PER_INCH / MM_PER_INCH;
-/** Exact millimetres per PDF point (`25.4 / 72`). */
 export const PDF_MM_PER_PT = MM_PER_INCH / PDF_POINTS_PER_INCH;
 
 export interface PrintPdfImageAsset {
@@ -27,265 +25,94 @@ export interface PrintPdfImageAsset {
 
 export interface BuildPrintPdfInput {
   readonly plan: PrintDocumentPlan;
-  /** Prepared JPEG image bytes for each cell (keyed by `cell.cellId`, or shared via `cellAssetId`). */
   readonly assets: readonly PrintPdfImageAsset[];
-  /** Maps `cell.cellId` to `asset.id` so identical copies reuse one embedded JPEG XObject. */
   readonly cellAssetMap: Readonly<Record<string, string>>;
-  /** Optional sRGB ICC profile bytes; defaults to the built-in deterministic sRGB profile. */
   readonly colorProfile?: Uint8Array | null;
-  /** True when `colorProfile` is already Flate (zlib) compressed so `/Filter /FlateDecode` is declared. */
   readonly colorProfileFlate?: boolean;
 }
 
-function round4(value: number): number {
-  return Math.round(value * 10_000) / 10_000;
-}
+const r4 = (v: number): number => Math.round(v * 10_000) / 10_000;
+export const mmToPdfPt = (mm: number): number => r4(mm * PDF_PT_PER_MM);
+export const pdfPtToMm = (pt: number): number => pt * PDF_MM_PER_PT;
+export const rectMmToPdfBox = (r: RectMm, mediaH: number): PdfBoxV1 =>
+  [mmToPdfPt(r.x), mmToPdfPt(mediaH - (r.y + r.h)), mmToPdfPt(r.x + r.w), mmToPdfPt(mediaH - r.y)];
 
-export function mmToPdfPt(mm: number): number {
-  return round4(mm * PDF_PT_PER_MM);
-}
-
-export function pdfPtToMm(pt: number): number {
-  return pt * PDF_MM_PER_PT;
-}
-
-/** Converts a top-left-origin mm rectangle into a PDF bottom-left `[x0, y0, x1, y1]` box in points. */
-export function rectMmToPdfBox(rect: RectMm, mediaHeightMm: number): PdfBoxV1 {
-  const x0 = mmToPdfPt(rect.x);
-  const y0 = mmToPdfPt(mediaHeightMm - (rect.y + rect.h));
-  const x1 = mmToPdfPt(rect.x + rect.w);
-  const y1 = mmToPdfPt(mediaHeightMm - rect.y);
-  return [x0, y0, x1, y1];
-}
-
-/** Sanitizes text for PDF WinAnsi Helvetica strings and truncates cleanly so captions never collide. */
-function pdfCaptionString(raw: string, maxWidthPt: number, fontSizePt: number): string {
-  let clean = '';
-  for (const ch of raw.trim()) {
+function pdfCaption(raw: string, maxW: number, fontPt: number): string {
+  let clean = raw.trim().replace(/[–—]/gu, '-').replace(/…/gu, '...').replace(/[^\x20-\x7e\xa0-\xff]/gu, ' ').replace(/\s+/gu, ' ').trim();
+  const maxChars = Math.max(4, Math.floor(maxW / Math.max(1, fontPt * 0.54)));
+  if (clean.length > maxChars) clean = `${clean.slice(0, Math.max(1, maxChars - 3)).trimEnd()}...`;
+  return [...clean].map((ch) => {
     const code = ch.charCodeAt(0);
-    if (code >= 32 && code <= 126) {
-      clean += ch;
-    } else if (code >= 160 && code <= 255) {
-      clean += ch;
-    } else if (ch === '–' || ch === '—') {
-      clean += '-';
-    } else if (ch === '…') {
-      clean += '...';
-    } else {
-      clean += ' ';
-    }
-  }
-  clean = clean.replace(/\s+/g, ' ').trim();
-  const approxCharWidth = fontSizePt * 0.54;
-  const maxChars = Math.max(4, Math.floor(maxWidthPt / Math.max(1, approxCharWidth)));
-  if (clean.length > maxChars) {
-    clean = `${clean.slice(0, Math.max(1, maxChars - 3)).trimEnd()}...`;
-  }
-  // Emit pure 7-bit ASCII: escape PDF specials and encode WinAnsi bytes 160..255 as octal
-  // so UTF-8 TextEncoder never splits them into multi-byte mojibake (e.g. "Â·").
-  let escaped = '';
-  for (const ch of clean) {
-    const code = ch.charCodeAt(0);
-    if (ch === '\\' || ch === '(' || ch === ')') {
-      escaped += `\\${ch}`;
-    } else if (code >= 160 && code <= 255) {
-      escaped += `\\${code.toString(8).padStart(3, '0')}`;
-    } else {
-      escaped += ch;
-    }
-  }
-  return escaped;
+    if (ch === '\\' || ch === '(' || ch === ')') return `\\${ch}`;
+    return code >= 160 && code <= 255 ? `\\${code.toString(8).padStart(3, '0')}` : ch;
+  }).join('');
 }
 
-function buildPageContentStream(
-  page: PrintPagePlan,
-  assetNameById: ReadonlyMap<string, string>,
-  cellAssetMap: Readonly<Record<string, string>>,
-): { readonly content: Uint8Array; readonly usedAssets: readonly string[]; readonly usesFont: boolean } {
-  const ops: string[] = [];
-  const usedAssets = new Set<string>();
+function buildPageStream(page: PrintPagePlan, names: ReadonlyMap<string, string>, cellAssetMap: Readonly<Record<string, string>>) {
+  const ops: string[] = [], used = new Set<string>();
   let usesFont = false;
-
-  // 1. Draw every photo cell clipped cleanly to its exact bleedRect (or trimRect when bleed is off).
   for (const cell of page.cells) {
-    const assetId = cellAssetMap[cell.cellId];
-    const xObjectName = assetId ? assetNameById.get(assetId) : undefined;
-    if (!assetId || !xObjectName) {
-      throw new Error(`Missing print PDF image asset for cell ${cell.cellId}.`);
-    }
-    usedAssets.add(assetId);
-
-    const [bx0, by0, bx1, by1] = rectMmToPdfBox(cell.bleedRect, page.mediaHeightMm);
-    const bw = round4(bx1 - bx0);
-    const bh = round4(by1 - by0);
-
-    ops.push(
-      'q',
-      `${pdfRealV1(bx0)} ${pdfRealV1(by0)} ${pdfRealV1(bw)} ${pdfRealV1(bh)} re W n`,
-      `${pdfRealV1(bw)} 0 0 ${pdfRealV1(bh)} ${pdfRealV1(bx0)} ${pdfRealV1(by0)} cm`,
-      `/${xObjectName} Do`,
-      'Q',
-    );
+    const id = cellAssetMap[cell.cellId], xName = id ? names.get(id) : undefined;
+    if (!id || !xName) throw new Error(`Missing print PDF image asset for cell ${cell.cellId}.`);
+    used.add(id);
+    const [x0, y0, x1, y1] = rectMmToPdfBox(cell.bleedRect, page.mediaHeightMm);
+    const w = r4(x1 - x0), h = r4(y1 - y0);
+    ops.push('q', `${pdfRealV1(x0)} ${pdfRealV1(y0)} ${pdfRealV1(w)} ${pdfRealV1(h)} re W n`, `${pdfRealV1(w)} 0 0 ${pdfRealV1(h)} ${pdfRealV1(x0)} ${pdfRealV1(y0)} cm`, `/${xName} Do`, 'Q');
   }
-
-  // 2. Draw hairline cutting lines / crop marks in neutral black DeviceGray.
   if (page.cutMarks.length > 0) {
     ops.push('q', '0 G', `${pdfRealV1(PDF_CROP_MARK_WIDTH_PT)} w`, '0 J');
-    for (const mark of page.cutMarks) {
-      const x1 = mmToPdfPt(mark.x1);
-      const y1 = mmToPdfPt(page.mediaHeightMm - mark.y1);
-      const x2 = mmToPdfPt(mark.x2);
-      const y2 = mmToPdfPt(page.mediaHeightMm - mark.y2);
-      ops.push(`${pdfRealV1(x1)} ${pdfRealV1(y1)} m ${pdfRealV1(x2)} ${pdfRealV1(y2)} l S`);
+    for (const m of page.cutMarks) {
+      ops.push(`${pdfRealV1(mmToPdfPt(m.x1))} ${pdfRealV1(mmToPdfPt(page.mediaHeightMm - m.y1))} m ${pdfRealV1(mmToPdfPt(m.x2))} ${pdfRealV1(mmToPdfPt(page.mediaHeightMm - m.y2))} l S`);
     }
     ops.push('Q');
   }
-
-  // 3. Draw page header and contact-sheet photo captions using built-in Type1 Helvetica.
-  if (page.header) {
+  const drawText = (gray: string, text: string, x: number, y: number, w: number, pt: number, drop: number) => {
     usesFont = true;
-    const xPt = mmToPdfPt(page.header.x);
-    const wPt = mmToPdfPt(page.header.w);
-    const baselineY = mmToPdfPt(page.mediaHeightMm - page.header.y) - page.header.fontSizePt;
-    const label = pdfCaptionString(page.header.text, wPt, page.header.fontSizePt);
-    ops.push(
-      'q',
-      '0.22 g',
-      'BT',
-      `/F1 ${pdfRealV1(page.header.fontSizePt)} Tf`,
-      `1 0 0 1 ${pdfRealV1(xPt)} ${pdfRealV1(baselineY)} Tm`,
-      `(${label}) Tj`,
-      'ET',
-      'Q',
-    );
-  }
-
-  for (const cell of page.cells) {
-    if (!cell.caption) continue;
-    usesFont = true;
-    const xPt = mmToPdfPt(cell.caption.x);
-    const wPt = mmToPdfPt(cell.caption.w);
-    const baselineY = mmToPdfPt(page.mediaHeightMm - cell.caption.y) - cell.caption.fontSizePt * 0.85;
-    const label = pdfCaptionString(cell.caption.text, wPt, cell.caption.fontSizePt);
-    ops.push(
-      'q',
-      '0.18 g',
-      'BT',
-      `/F1 ${pdfRealV1(cell.caption.fontSizePt)} Tf`,
-      `1 0 0 1 ${pdfRealV1(xPt)} ${pdfRealV1(baselineY)} Tm`,
-      `(${label}) Tj`,
-      'ET',
-      'Q',
-    );
-  }
-
-  return {
-    content: pdfAscii(`${ops.join('\n')}\n`),
-    usedAssets: [...usedAssets],
-    usesFont,
+    const by = mmToPdfPt(page.mediaHeightMm - y) - pt * drop;
+    ops.push('q', `${gray} g`, 'BT', `/F1 ${pdfRealV1(pt)} Tf`, `1 0 0 1 ${pdfRealV1(mmToPdfPt(x))} ${pdfRealV1(by)} Tm`, `(${pdfCaption(text, mmToPdfPt(w), pt)}) Tj`, 'ET', 'Q');
   };
+  if (page.header) drawText('0.22', page.header.text, page.header.x, page.header.y, page.header.w, page.header.fontSizePt, 1);
+  for (const c of page.cells) if (c.caption) drawText('0.18', c.caption.text, c.caption.x, c.caption.y, c.caption.w, c.caption.fontSizePt, 0.85);
+  return { content: pdfAscii(`${ops.join('\n')}\n`), usedAssets: [...used], usesFont };
 }
 
-/**
- * Assembles a multi-page, print-shop-ready PDF 1.7 document on-device with exact `/MediaBox`,
- * `/BleedBox`, `/TrimBox`, and `/ArtBox` entries, shared DCTDecode JPEG XObjects tagged with the
- * sRGB ICC profile, crisp vector crop/cutting marks, and Helvetica contact-sheet captions.
- */
-export function buildPrintPdf(input: BuildPrintPdfInput): Uint8Array {
-  const { plan, assets, cellAssetMap } = input;
-  if (plan.pages.length === 0) {
-    throw new Error('Print PDF requires at least one page.');
-  }
+/** Assembles a multi-page print-shop PDF 1.7 with exact Media/Bleed/Trim/Art boxes, shared JPEG XObjects, ICC profile, crop marks, and captions. */
+export function buildPrintPdf({ assets, cellAssetMap, colorProfile, colorProfileFlate, plan }: BuildPrintPdfInput): Uint8Array {
+  if (plan.pages.length === 0) throw new Error('Print PDF requires at least one page.');
+  for (const a of assets) if (!pdfJpegLooksValid(a.jpegBytes)) throw new Error(`Print PDF image asset ${a.id} is not a valid JPEG.`);
 
-  for (const asset of assets) {
-    if (!pdfJpegLooksValid(asset.jpegBytes)) {
-      throw new Error(`Print PDF image asset ${asset.id} is not a valid JPEG.`);
-    }
-  }
-
-  const profileBytes = input.colorProfile === null
-    ? null
-    : (input.colorProfile ?? srgbIccProfile());
-  const profileFilter = input.colorProfileFlate && input.colorProfile ? ' /Filter /FlateDecode' : '';
-
-  // Object numbering:
-  // 1: Catalog
-  // 2: Pages
-  // 3..: ICC profile (optional), shared Image XObjects, Font (optional), then (Page + Content) per page.
+  const profileBytes = colorProfile === null ? null : (colorProfile ?? srgbIccProfile());
   let nextObj = 3;
   const profileObj = profileBytes && profileBytes.byteLength > 0 ? nextObj++ : null;
   const colorSpace = profileObj ? `[/ICCBased ${profileObj.toString()} 0 R]` : '/DeviceRGB';
+  const names = new Map<string, string>(), assetObjs = new Map<string, number>();
+  assets.forEach((a, i) => { names.set(a.id, `Im${i.toString()}`); assetObjs.set(a.id, nextObj++); });
 
-  const assetNameById = new Map<string, string>();
-  const assetObjById = new Map<string, number>();
-  let imgIndex = 0;
-  for (const asset of assets) {
-    assetNameById.set(asset.id, `Im${imgIndex.toString()}`);
-    assetObjById.set(asset.id, nextObj++);
-    imgIndex += 1;
-  }
+  const built = plan.pages.map((page) => ({ page, ...buildPageStream(page, names, cellAssetMap) }));
+  const fontObj = built.some((p) => p.usesFont) ? nextObj++ : null;
+  const entries = built.map((b) => ({ ...b, pageObj: nextObj++, contentObj: nextObj++ }));
+  const kids = entries.map((e) => `${e.pageObj.toString()} 0 R`).join(' ');
 
-  const builtPages = plan.pages.map((page) => ({
-    page,
-    ...buildPageContentStream(page, assetNameById, cellAssetMap),
-  }));
-  const needsFont = builtPages.some((p) => p.usesFont);
-  const fontObj = needsFont ? nextObj++ : null;
-
-  const pageObjectEntries = builtPages.map((built) => {
-    const pageObj = nextObj++;
-    const contentObj = nextObj++;
-    return { ...built, pageObj, contentObj };
-  });
-
-  const kidsRefs = pageObjectEntries.map((p) => `${p.pageObj.toString()} 0 R`).join(' ');
-  const objects: { readonly num: number; readonly bytes: Uint8Array }[] = [
-    { num: 1, bytes: pdfIndirectObject(1, [pdfAscii('<< /Type /Catalog /Pages 2 0 R >>')]) },
-    { num: 2, bytes: pdfIndirectObject(2, [pdfAscii(`<< /Type /Pages /Kids [${kidsRefs}] /Count ${pageObjectEntries.length.toString()} >>`)]) },
+  const objects: Uint8Array[] = [
+    pdfIndirectObject(1, [pdfAscii('<< /Type /Catalog /Pages 2 0 R >>')]),
+    pdfIndirectObject(2, [pdfAscii(`<< /Type /Pages /Kids [${kids}] /Count ${entries.length.toString()} >>`)]),
   ];
-
   if (profileObj && profileBytes) {
-    objects.push({ num: profileObj, bytes: pdfStreamObject(profileObj, `/N 3${profileFilter}`, profileBytes) });
+    objects.push(pdfStreamObject(profileObj, `/N 3${colorProfileFlate && colorProfile ? ' /Filter /FlateDecode' : ''}`, profileBytes));
   }
-
-  for (const asset of assets) {
-    const num = assetObjById.get(asset.id)!;
-    const dict = `/Type /XObject /Subtype /Image /Width ${asset.width.toString()} /Height ${asset.height.toString()} /ColorSpace ${colorSpace} /BitsPerComponent 8 /Filter /DCTDecode`;
-    objects.push({ num, bytes: pdfStreamObject(num, dict, asset.jpegBytes) });
+  for (const a of assets) {
+    objects.push(pdfStreamObject(assetObjs.get(a.id)!, `/Type /XObject /Subtype /Image /Width ${a.width.toString()} /Height ${a.height.toString()} /ColorSpace ${colorSpace} /BitsPerComponent 8 /Filter /DCTDecode`, a.jpegBytes));
   }
+  if (fontObj) objects.push(pdfIndirectObject(fontObj, [pdfAscii('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')]));
 
-  if (fontObj) {
-    objects.push({
-      num: fontObj,
-      bytes: pdfIndirectObject(fontObj, [pdfAscii('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')]),
-    });
+  for (const { page, content, usedAssets, usesFont, pageObj, contentObj } of entries) {
+    const media: PdfBoxV1 = [0, 0, mmToPdfPt(page.mediaWidthMm), mmToPdfPt(page.mediaHeightMm)];
+    const bleed = rectMmToPdfBox(page.bleedBox, page.mediaHeightMm);
+    const trim = rectMmToPdfBox(page.trimBox, page.mediaHeightMm);
+    const xObjs = usedAssets.map((id) => `/${names.get(id)!} ${assetObjs.get(id)!.toString()} 0 R`).join(' ');
+    const font = usesFont && fontObj ? ` /Font << /F1 ${fontObj.toString()} 0 R >>` : '';
+    const dict = `<< /Type /Page /Parent 2 0 R ${pdfBoxEntryV1('MediaBox', media)} ${pdfBoxEntryV1('BleedBox', bleed)} ${pdfBoxEntryV1('TrimBox', trim)} ${pdfBoxEntryV1('ArtBox', trim)} /Resources << /XObject << ${xObjs} >>${font} >> /Contents ${contentObj.toString()} 0 R >>`;
+    objects.push(pdfIndirectObject(pageObj, [pdfAscii(dict)]), pdfStreamObject(contentObj, '', content));
   }
-
-  for (const entry of pageObjectEntries) {
-    const { page, content, usedAssets, usesFont, pageObj, contentObj } = entry;
-    const mediaBox: PdfBoxV1 = [0, 0, mmToPdfPt(page.mediaWidthMm), mmToPdfPt(page.mediaHeightMm)];
-    const bleedBox = rectMmToPdfBox(page.bleedBox, page.mediaHeightMm);
-    const trimBox = rectMmToPdfBox(page.trimBox, page.mediaHeightMm);
-    const artBox = trimBox;
-
-    const xObjects = usedAssets
-      .map((id) => `/${assetNameById.get(id)!} ${assetObjById.get(id)!.toString()} 0 R`)
-      .join(' ');
-    const fontEntry = usesFont && fontObj ? ` /Font << /F1 ${fontObj.toString()} 0 R >>` : '';
-    const pageDict = '<< /Type /Page /Parent 2 0 R '
-      + `${pdfBoxEntryV1('MediaBox', mediaBox)} `
-      + `${pdfBoxEntryV1('BleedBox', bleedBox)} `
-      + `${pdfBoxEntryV1('TrimBox', trimBox)} `
-      + `${pdfBoxEntryV1('ArtBox', artBox)} `
-      + `/Resources << /XObject << ${xObjects} >>${fontEntry} >> `
-      + `/Contents ${contentObj.toString()} 0 R >>`;
-
-    objects.push(
-      { num: pageObj, bytes: pdfIndirectObject(pageObj, [pdfAscii(pageDict)]) },
-      { num: contentObj, bytes: pdfStreamObject(contentObj, '', content) },
-    );
-  }
-
-  objects.sort((a, b) => a.num - b.num);
-  return assemblePdfDocument(objects.map((o) => o.bytes));
+  return assemblePdfDocument(objects);
 }

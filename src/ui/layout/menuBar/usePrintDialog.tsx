@@ -7,65 +7,32 @@ import { SeparateSuspense } from '@/ui/layout/LazySurfaceBoundary';
 
 import { PrintDialog } from './lazyMenuBarDialogs';
 
-export interface PrintOpenProjectLink {
-  readonly projectId: string;
-  readonly refId: string;
-  readonly projectCreatedAt?: number;
-}
+export interface PrintOpenProjectLink { readonly projectId: string; readonly refId: string; readonly projectCreatedAt?: number; }
 
-/** True when a project open in the Hub (or with chosen photos) has printable photos on this device. */
+/** True when an open Hub project (or chosen project photos) can be printed on this device. */
 export function hasPrintableProjectPhotos(): boolean {
   const { hubProjectId, projects } = useLibraryStore.getState();
-  if (hubProjectId) {
-    const active = projects.find((project) => project.id === hubProjectId);
-    if (active?.documents.some((ref) => ref.source.kind !== 'placeholder')) return true;
-  }
-  return anyProjectPhotoSelected();
+  const active = hubProjectId ? projects.find((p) => p.id === hubProjectId) : undefined;
+  return Boolean(active?.documents.some((r) => r.source.kind !== 'placeholder')) || anyProjectPhotoSelected();
 }
 
-/** Lazy mount host for File ▸ Print… so the print layout and dialog load only when opened. */
-export function usePrintDialog(
-  applyTypedWords: () => boolean,
-  readOpenProjectLink?: () => PrintOpenProjectLink | undefined,
-) {
-  const [dialog, setDialog] = useState<{
-    readonly mounted: boolean;
-    readonly open: boolean;
-    readonly openProjectLink: PrintOpenProjectLink | null;
-  }>({ mounted: false, open: false, openProjectLink: null });
-  const hasHubPrintableProject = useLibraryStore((state) => {
-    if (!state.hubProjectId) return false;
-    const active = state.projects.find((project) => project.id === state.hubProjectId);
-    return active?.documents.some((ref) => ref.source.kind !== 'placeholder') ?? false;
-  });
-  const hasSelectedProjectPhotos = useSyncExternalStore(
-    subscribeProjectPhotoSelection,
-    anyProjectPhotoSelected,
-    () => false,
-  );
-  const canPrintProject = hasHubPrintableProject || hasSelectedProjectPhotos;
+/** Lazy mount host for File ▸ Print… so the print dialog loads only when opened. */
+export function usePrintDialog(applyTypedWords: () => boolean, readOpenProjectLink?: () => PrintOpenProjectLink | undefined) {
+  const [dialog, setDialog] = useState<{ readonly mounted: boolean; readonly open: boolean; readonly openProjectLink: PrintOpenProjectLink | null }>({ mounted: false, open: false, openProjectLink: null });
+  const hasHubProject = useLibraryStore((s) => Boolean(s.hubProjectId && s.projects.find((p) => p.id === s.hubProjectId)?.documents.some((r) => r.source.kind !== 'placeholder')));
+  const hasSelected = useSyncExternalStore(subscribeProjectPhotoSelection, anyProjectPhotoSelected, () => false);
 
   const openPrintDialog = useCallback(() => {
     const { document, hubOpen } = useEditorStore.getState();
     if (!hubOpen && !applyTypedWords()) return;
-    if (!document && !canPrintProject && !hasPrintableProjectPhotos()) return;
+    if (!document && !hasHubProject && !hasSelected && !hasPrintableProjectPhotos()) return;
     const link = readOpenProjectLink?.();
-    setDialog({
-      mounted: true,
-      open: true,
-      openProjectLink: link
-        ? { projectId: link.projectId, refId: link.refId, projectCreatedAt: link.projectCreatedAt }
-        : null,
-    });
-  }, [applyTypedWords, canPrintProject, readOpenProjectLink]);
+    setDialog({ mounted: true, open: true, openProjectLink: link ? { projectId: link.projectId, refId: link.refId, projectCreatedAt: link.projectCreatedAt } : null });
+  }, [applyTypedWords, hasHubProject, hasSelected, readOpenProjectLink]);
 
   const printDialog = dialog.mounted ? (
     <SeparateSuspense>
-      <PrintDialog
-        onOpenChange={(open) => setDialog((shown) => ({ ...shown, open }))}
-        open={dialog.open}
-        openProjectLink={dialog.openProjectLink}
-      />
+      <PrintDialog onOpenChange={(open) => setDialog((shown) => ({ ...shown, open }))} open={dialog.open} openProjectLink={dialog.openProjectLink} />
     </SeparateSuspense>
   ) : null;
   return { openPrintDialog, printDialog };

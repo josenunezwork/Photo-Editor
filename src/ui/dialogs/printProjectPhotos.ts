@@ -1,4 +1,5 @@
-import { renderPaperProofPreviewsInWorker } from '@/lib/export/printRenderClient';
+import type { PrintPhotoItem } from '@/lib/export/printPlan';
+import { runPrintWorker } from '@/lib/export/printRenderClient';
 import { isLibraryThumbnailReference, storedThumbnailMimeType } from '@/lib/library/documentThumbnailStore';
 import { readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 import { isAnyLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
@@ -7,231 +8,104 @@ import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import type { PrintPhotoItem } from '@/lib/export/printPlan';
 
-export interface OpenProjectLinkRef {
-  readonly projectId: string;
-  readonly refId: string;
-  readonly projectCreatedAt?: number;
-}
-
+export interface OpenProjectLinkRef { readonly projectId: string; readonly refId: string; readonly projectCreatedAt?: number; }
 export interface PrintableProjectContext {
   readonly project: LibraryProject;
-  /** Chosen photos in the project (empty when nothing specific is chosen). */
   readonly chosenRefs: readonly LibraryDocumentRef[];
-  /** Every printable (non-placeholder) photo in the project. */
   readonly allRefs: readonly LibraryDocumentRef[];
-  /** Ref id matching the open editor document when the open photo belongs to this project. */
   readonly openDocRefId: string | null;
 }
 
-/**
- * Discovers the project that Print should offer alongside the open photo:
- * 1. The project open in Project Hub when a hub project is active,
- * 2. The project linked to the currently open document (by ref identity, surviving crops/resizes),
- * 3. Any project that currently has chosen photos.
- */
-export function resolvePrintableProjectContext(
-  openDocLink?: OpenProjectLinkRef | null,
-): PrintableProjectContext | null {
-  const library = useLibraryStore.getState();
+/** Discovers the Hub project, open-document linked project, or selected-photos project for Print. */
+export function resolvePrintableProjectContext(openDocLink?: OpenProjectLinkRef | null): PrintableProjectContext | null {
+  const { hubProjectId, projects } = useLibraryStore.getState();
   const openDoc = useEditorStore.getState().document;
-
-  const projectMatchesLink = (candidate: LibraryProject, link: OpenProjectLinkRef): boolean =>
-    candidate.id === link.projectId
-    && (link.projectCreatedAt === undefined || candidate.createdAt === link.projectCreatedAt);
-
-  const matchingRefIn = (candidate: LibraryProject): LibraryDocumentRef | undefined => {
-    if (openDocLink && projectMatchesLink(candidate, openDocLink)) {
-      return candidate.documents.find(
-        (ref) => ref.source.kind !== 'placeholder' && ref.id === openDocLink.refId,
-      );
-    }
-    if (!openDoc) return undefined;
-    return candidate.documents.find(
-      (ref) => ref.source.kind !== 'placeholder' && ref.id === openDoc.id,
-    );
+  const linkMatches = (p: LibraryProject, l: OpenProjectLinkRef) =>
+    p.id === l.projectId && (l.projectCreatedAt === undefined || p.createdAt === l.projectCreatedAt);
+  const matchingRef = (p: LibraryProject) => {
+    if (openDocLink && linkMatches(p, openDocLink)) return p.documents.find((r) => r.source.kind !== 'placeholder' && r.id === openDocLink.refId);
+    return openDoc ? p.documents.find((r) => r.source.kind !== 'placeholder' && r.id === openDoc.id) : undefined;
   };
-
-  let project: LibraryProject | undefined;
-  if (library.hubProjectId) {
-    project = library.projects.find((p) => p.id === library.hubProjectId);
-  }
-  if (!project && openDocLink) {
-    project = library.projects.find((p) => projectMatchesLink(p, openDocLink));
-  }
-  if (!project) {
-    project = library.projects.find((p) => projectPhotoSelection(p.id).length > 0);
-  }
-  if (!project && openDoc) {
-    project = library.projects.find((p) => Boolean(matchingRefIn(p)));
-  }
+  const project = (hubProjectId ? projects.find((p) => p.id === hubProjectId) : undefined)
+    ?? (openDocLink ? projects.find((p) => linkMatches(p, openDocLink)) : undefined)
+    ?? projects.find((p) => projectPhotoSelection(p.id).length > 0)
+    ?? (openDoc ? projects.find((p) => Boolean(matchingRef(p))) : undefined);
   if (!project) return null;
-
-  const printable = project.documents.filter((ref) => ref.source.kind !== 'placeholder');
-  if (printable.length === 0) return null;
-
-  const selectedIds = new Set(projectPhotoSelection(project.id));
-  const chosenRefs = selectedIds.size > 0
-    ? printable.filter((ref) => selectedIds.has(ref.id))
-    : [];
-  const openDocRefId = matchingRefIn(project)?.id ?? null;
-
-  return { project, chosenRefs, allRefs: printable, openDocRefId };
+  const allRefs = project.documents.filter((r) => r.source.kind !== 'placeholder');
+  if (allRefs.length === 0) return null;
+  const selected = new Set(projectPhotoSelection(project.id));
+  return { project, chosenRefs: selected.size > 0 ? allRefs.filter((r) => selected.has(r.id)) : [], allRefs, openDocRefId: matchingRef(project)?.id ?? null };
 }
 
-export function projectRefsToPrintItems(refs: readonly LibraryDocumentRef[]): readonly PrintPhotoItem[] {
-  return refs.map((ref) => ({
-    id: ref.id,
-    name: ref.title,
-    widthPx: Math.max(1, ref.width),
-    heightPx: Math.max(1, ref.height),
-  }));
-}
+export const projectRefsToPrintItems = (refs: readonly LibraryDocumentRef[]): readonly PrintPhotoItem[] =>
+  refs.map((r) => ({ id: r.id, name: r.title, widthPx: Math.max(1, r.width), heightPx: Math.max(1, r.height) }));
 
-/** Decodes a local `data:...;base64,...` thumbnail URL into a Blob purely in memory (zero network). */
+/** Decodes a local `data:` URL in memory (zero network). */
 export function dataUrlToBlob(dataUrl: string): Blob | null {
-  if (!dataUrl.startsWith('data:')) return null;
-  const comma = dataUrl.indexOf(',');
+  const comma = dataUrl.startsWith('data:') ? dataUrl.indexOf(',') : -1;
   if (comma < 0) return null;
-  const header = dataUrl.slice(5, comma);
-  const payload = dataUrl.slice(comma + 1);
-  const isBase64 = header.endsWith(';base64');
-  const mime = (isBase64 ? header.slice(0, -7) : header) || 'image/png';
+  const header = dataUrl.slice(5, comma), payload = dataUrl.slice(comma + 1), isB64 = header.endsWith(';base64');
+  const mime = (isB64 ? header.slice(0, -7) : header) || 'image/png';
   try {
-    if (isBase64) {
-      const bin = atob(payload);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      return new Blob([bytes], { type: mime });
-    }
-    return new Blob([decodeURIComponent(payload)], { type: mime });
+    if (!isB64) return new Blob([decodeURIComponent(payload)], { type: mime });
+    const bin = atob(payload), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
   } catch {
     return null;
   }
 }
 
-/**
- * Resolves stored project thumbnails into local Blobs on-device.
- * Handles both inline `data:` URLs (legacy rows) and `gimpshop-library-thumbnail:`
- * references stored in the `documentThumbnails` IndexedDB store in one batched read.
- */
-export async function resolveProjectThumbnailBlobs(
-  refs: readonly LibraryDocumentRef[],
-): Promise<Readonly<Record<string, Blob>>> {
-  const result: Record<string, Blob> = {};
-  const idbRefs: { readonly id: string; readonly reference: string }[] = [];
-
-  for (const ref of refs) {
-    if (!ref.thumbnail) continue;
-    if (ref.thumbnail.startsWith('data:')) {
-      const blob = dataUrlToBlob(ref.thumbnail);
-      if (blob) result[ref.id] = blob;
-    } else if (isLibraryThumbnailReference(ref.thumbnail)) {
-      idbRefs.push({ id: ref.id, reference: ref.thumbnail });
-    }
-  }
-
-  if (idbRefs.length > 0) {
-    const records = await readLibraryThumbnailRecords(idbRefs.map((entry) => entry.reference)).catch(() => null);
-    if (records) {
-      for (const entry of idbRefs) {
-        const record = records.get(entry.reference);
-        if (record) {
-          result[entry.id] = new Blob([record.bytes], { type: storedThumbnailMimeType(record) });
-        }
-      }
-    }
-  }
-
-  return result;
-}
-
-/** Reads a project photo into a local Blob on-device, honouring cancellation (never uploads or prompts network). */
-export async function resolveProjectPhotoBlob(
-  ref: LibraryDocumentRef,
-  options?: { readonly signal?: AbortSignal; readonly prompt?: boolean },
-): Promise<Blob | null> {
+/** Reads a project photo into a local Blob on-device, honouring cancellation. */
+export async function resolveProjectPhotoBlob(ref: LibraryDocumentRef, options?: { readonly signal?: AbortSignal; readonly prompt?: boolean }): Promise<Blob | null> {
   const signal = options?.signal;
   if (signal?.aborted) return null;
   if (isAnyLinkedSource(ref.source)) {
-    const read = await readLinkedFile(ref.source, {
-      prompt: options?.prompt ?? true,
-      ...(signal ? { stillWanted: () => !signal.aborted } : {}),
-    });
-    if (signal?.aborted || !read.ok) return null;
-    return read.file;
+    const read = await readLinkedFile(ref.source, { prompt: options?.prompt ?? true, ...(signal ? { stillWanted: () => !signal.aborted } : {}) });
+    return !signal?.aborted && read.ok ? read.file : null;
   }
-  if (ref.source.kind === 'snapshot') {
-    const mod = await loadProjectDocuments();
-    if (signal?.aborted) return null;
-    const file = await mod.projectDocumentToFile(ref);
-    if (signal?.aborted) return null;
-    return file;
-  }
-  return null;
+  if (ref.source.kind !== 'snapshot') return null;
+  const mod = await loadProjectDocuments();
+  if (signal?.aborted) return null;
+  const file = await mod.projectDocumentToFile(ref);
+  return signal?.aborted ? null : file;
 }
 
-/**
- * Loads preview blobs for a batch of project refs on-device: stored IndexedDB / inline
- * thumbnails first (delivered immediately via `onBatch`), falling back off-thread to bounded
- * photo decodes when a ref has no thumbnail.
- */
+/** Resolves stored IndexedDB/inline thumbnails immediately, then falls back off-thread for thumbnail-less refs. */
 export async function loadProjectPreviewBlobs(
   refs: readonly LibraryDocumentRef[],
-  options: {
-    readonly maxEdge: number;
-    readonly signal: AbortSignal;
-    readonly onBatch?: (batch: Readonly<Record<string, Blob>>) => void;
-  },
+  { maxEdge, onBatch, signal }: { readonly maxEdge: number; readonly signal: AbortSignal; readonly onBatch?: (batch: Readonly<Record<string, Blob>>) => void },
 ): Promise<{ readonly blobs: Readonly<Record<string, Blob>>; readonly failedIds: readonly string[] }> {
-  const { maxEdge, onBatch, signal } = options;
-  const blobs: Record<string, Blob> = {};
-  const failedIds: string[] = [];
+  const blobs: Record<string, Blob> = {}, failedIds: string[] = [];
   if (refs.length === 0 || signal.aborted) return { blobs, failedIds };
 
-  const thumbBlobs = await resolveProjectThumbnailBlobs(refs);
-  if (signal.aborted) return { blobs, failedIds };
-
-  const missingThumbRefs: LibraryDocumentRef[] = [];
-  const immediateBatch: Record<string, Blob> = {};
-  for (const ref of refs) {
-    const thumb = thumbBlobs[ref.id];
-    if (thumb) {
-      blobs[ref.id] = thumb;
-      immediateBatch[ref.id] = thumb;
-    } else {
-      missingThumbRefs.push(ref);
-    }
+  const idbRefs: { readonly id: string; readonly ref: string }[] = [];
+  for (const r of refs) {
+    if (!r.thumbnail) continue;
+    if (r.thumbnail.startsWith('data:')) { const b = dataUrlToBlob(r.thumbnail); if (b) blobs[r.id] = b; }
+    else if (isLibraryThumbnailReference(r.thumbnail)) idbRefs.push({ id: r.id, ref: r.thumbnail });
   }
-  if (Object.keys(immediateBatch).length > 0) onBatch?.(immediateBatch);
-  if (missingThumbRefs.length === 0) return { blobs, failedIds };
-
-  const loadedItems: { readonly photoId: string; readonly blob: Blob }[] = [];
-  for (const ref of missingThumbRefs) {
+  if (idbRefs.length > 0) {
+    const records = await readLibraryThumbnailRecords(idbRefs.map((e) => e.ref)).catch(() => null);
     if (signal.aborted) return { blobs, failedIds };
-    const blob = await resolveProjectPhotoBlob(ref, { signal, prompt: false }).catch(() => null);
+    if (records) for (const e of idbRefs) { const rec = records.get(e.ref); if (rec) blobs[e.id] = new Blob([rec.bytes], { type: storedThumbnailMimeType(rec) }); }
+  }
+  if (Object.keys(blobs).length > 0) onBatch?.({ ...blobs });
+
+  const missing = refs.filter((r) => !blobs[r.id]);
+  if (missing.length === 0 || signal.aborted) return { blobs, failedIds };
+  const items: { readonly photoId: string; readonly blob: Blob }[] = [];
+  for (const r of missing) {
     if (signal.aborted) return { blobs, failedIds };
-    if (blob) loadedItems.push({ photoId: ref.id, blob });
-    else failedIds.push(ref.id);
+    const blob = await resolveProjectPhotoBlob(r, { signal, prompt: false }).catch(() => null);
+    if (signal.aborted) return { blobs, failedIds };
+    if (blob) items.push({ photoId: r.id, blob }); else failedIds.push(r.id);
   }
-  if (signal.aborted || loadedItems.length === 0) return { blobs, failedIds };
-
-  const resized = await renderPaperProofPreviewsInWorker({
-    items: loadedItems,
-    maxEdge,
-    paperProof: false,
-    shadowLift: false,
-    paperStock: 'matt',
-    signal,
-  }).catch(() => null);
+  if (items.length === 0 || signal.aborted) return { blobs, failedIds };
+  const reply = await runPrintWorker({ kind: 'proof-previews', items, maxEdge, paperProof: false, shadowLift: false, paperStock: 'matt' }, 'previews-ready', signal).catch(() => null);
   if (signal.aborted) return { blobs, failedIds };
-
-  if (resized) {
-    for (const [photoId, blob] of Object.entries(resized)) blobs[photoId] = blob;
-    if (Object.keys(resized).length > 0) onBatch?.(resized);
-  } else {
-    for (const item of loadedItems) failedIds.push(item.photoId);
-  }
+  if (reply) { Object.assign(blobs, reply.blobs); if (Object.keys(reply.blobs).length > 0) onBatch?.(reply.blobs); }
+  else for (const item of items) failedIds.push(item.photoId);
   return { blobs, failedIds };
 }

@@ -59,9 +59,7 @@ export const PRINT_COPY = {
   pdfSaved: (name: string) => `Saved ${name}`,
   singlePrint: (size: string) => `Prints at ${size}`,
   multiPrint: (count: number, size: string, sheets: number) =>
-    sheets > 1
-      ? `${count.toString()} prints, ${size} each · ${sheets.toString()} sheets`
-      : `${count.toString()} prints, ${size} each`,
+    sheets > 1 ? `${count.toString()} prints, ${size} each · ${sheets.toString()} sheets` : `${count.toString()} prints, ${size} each`,
   contactSummary: (count: number, cols: number, rows: number, sheets: number) =>
     `${count.toString()} ${count === 1 ? 'photo' : 'photos'} · ${cols.toString()} × ${rows.toString()} · ${sheets.toString()} ${sheets === 1 ? 'sheet' : 'sheets'}`,
   pageOf: (page: number, total: number) => `Sheet ${page.toString()} of ${total.toString()}`,

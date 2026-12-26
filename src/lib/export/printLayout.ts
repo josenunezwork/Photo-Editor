@@ -13,7 +13,6 @@ export const MM_PER_CM = 10;
 /** `gimpshop:` prefix so Erase Local Data clears it without any extra wiring. */
 export const PRINT_LAST_USED_STORAGE_KEY = 'gimpshop:print-last-used:v1';
 
-/** Last print choices kept on this device; orientation still turns with each photo. */
 export interface PrintLastUsed {
   readonly paper: PrintPaperId;
   readonly mode: PrintFitMode;
@@ -26,47 +25,37 @@ export interface PrintLastUsed {
   readonly unit?: PrintUnit;
 }
 
-/** First-time default on a fresh device: Letter in Letter regions, A4 elsewhere, Fit with its margin. */
-export function defaultPrintChoice(language?: string): PrintLastUsed {
-  return {
-    paper: defaultExportPaper(language),
-    mode: 'fit',
-    copies: 1,
-    cutMarks: false,
-  };
+export interface PrintCutMark {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
 }
 
-function isValidCopies(value: unknown): value is PrintCopies {
-  return value === 'fill-sheet' || (typeof value === 'number' && PRINT_COPIES_OPTIONS.includes(value as PrintCopies));
+export function defaultPrintChoice(language?: string): PrintLastUsed {
+  return { paper: defaultExportPaper(language), mode: 'fit', copies: 1, cutMarks: false };
 }
+
+const finiteIn = (v: unknown, lo: number, hi: number): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : undefined;
 
 function parsePrintLastUsed(value: unknown): PrintLastUsed | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
-  if (typeof record.paper !== 'string' || !Object.hasOwn(EXPORT_PAPERS, record.paper)) return null;
-  if (record.mode !== 'fill' && record.mode !== 'fit' && record.mode !== 'exact') return null;
-  if (!isValidCopies(record.copies)) return null;
-  if (typeof record.cutMarks !== 'boolean') return null;
-
-  const marginMm = typeof record.marginMm === 'number' && Number.isFinite(record.marginMm) && record.marginMm >= 0 && record.marginMm <= 150
-    ? record.marginMm
-    : undefined;
-  const exactWidthMm = typeof record.exactWidthMm === 'number' && Number.isFinite(record.exactWidthMm) && record.exactWidthMm >= 5 && record.exactWidthMm <= 2000
-    ? record.exactWidthMm
-    : undefined;
-  const exactHeightMm = typeof record.exactHeightMm === 'number' && Number.isFinite(record.exactHeightMm) && record.exactHeightMm >= 5 && record.exactHeightMm <= 2000
-    ? record.exactHeightMm
-    : undefined;
-  const exactPresetId = typeof record.exactPresetId === 'string' && record.exactPresetId.length > 0 && record.exactPresetId.length <= 40
-    ? record.exactPresetId
-    : undefined;
-  const unit = record.unit === 'cm' || record.unit === 'in' ? record.unit : undefined;
-
+  const r = value as Record<string, unknown>;
+  if (typeof r.paper !== 'string' || !Object.hasOwn(EXPORT_PAPERS, r.paper)) return null;
+  if (r.mode !== 'fill' && r.mode !== 'fit' && r.mode !== 'exact') return null;
+  if (r.copies !== 'fill-sheet' && (typeof r.copies !== 'number' || !PRINT_COPIES_OPTIONS.includes(r.copies as PrintCopies))) return null;
+  if (typeof r.cutMarks !== 'boolean') return null;
+  const marginMm = finiteIn(r.marginMm, 0, 150);
+  const exactWidthMm = finiteIn(r.exactWidthMm, 5, 2000);
+  const exactHeightMm = finiteIn(r.exactHeightMm, 5, 2000);
+  const exactPresetId = typeof r.exactPresetId === 'string' && r.exactPresetId.length > 0 && r.exactPresetId.length <= 40 ? r.exactPresetId : undefined;
+  const unit = r.unit === 'cm' || r.unit === 'in' ? r.unit : undefined;
   return {
-    paper: record.paper as PrintPaperId,
-    mode: record.mode,
-    copies: record.copies,
-    cutMarks: record.cutMarks,
+    paper: r.paper as PrintPaperId,
+    mode: r.mode,
+    copies: r.copies as PrintCopies,
+    cutMarks: r.cutMarks,
     ...(marginMm !== undefined ? { marginMm } : {}),
     ...(exactWidthMm !== undefined ? { exactWidthMm } : {}),
     ...(exactHeightMm !== undefined ? { exactHeightMm } : {}),
@@ -75,16 +64,14 @@ function parsePrintLastUsed(value: unknown): PrintLastUsed | null {
   };
 }
 
-/** Reads the last print choice saved on this device, falling back cleanly to regional defaults when absent or invalid. */
+/** Reads the last print choice saved on this device, falling back to regional defaults when absent or invalid. */
 export function loadLastPrintChoice(language?: string): PrintLastUsed {
   try {
     const raw = localStorage.getItem(PRINT_LAST_USED_STORAGE_KEY);
-    if (raw) {
-      const parsed = parsePrintLastUsed(JSON.parse(raw));
-      if (parsed) return parsed;
-    }
+    const parsed = raw ? parsePrintLastUsed(JSON.parse(raw)) : null;
+    if (parsed) return parsed;
   } catch {
-    // Missing, corrupt, or blocked storage falls back cleanly to regional defaults.
+    // Missing, corrupt, or blocked storage falls back cleanly.
   }
   return defaultPrintChoice(language);
 }
@@ -101,61 +88,27 @@ export function saveLastPrintChoice(choice: PrintLastUsed): boolean {
   }
 }
 
-/** One thin corner cut mark segment in sheet millimetres. */
-export interface PrintCutMark {
-  readonly x1: number;
-  readonly y1: number;
-  readonly x2: number;
-  readonly y2: number;
-}
+export const unitToMm = (value: number, unit: PrintUnit): number => value * (unit === 'cm' ? MM_PER_CM : MM_PER_INCH);
+export const mmToUnit = (mm: number, unit: PrintUnit): number => mm / (unit === 'cm' ? MM_PER_CM : MM_PER_INCH);
+export const paperUnit = (paper: PrintPaperId): PrintUnit => (EXPORT_PAPERS[paper].perInch === CM ? 'cm' : 'in');
 
-export function unitToMm(value: number, unit: PrintUnit): number {
-  return unit === 'cm' ? value * MM_PER_CM : value * MM_PER_INCH;
-}
-
-export function mmToUnit(mm: number, unit: PrintUnit): number {
-  return unit === 'cm' ? mm / MM_PER_CM : mm / MM_PER_INCH;
-}
-
-/** Natural measurement unit for a paper entry in `EXPORT_PAPERS`. */
-export function paperUnit(paper: PrintPaperId): PrintUnit {
-  return EXPORT_PAPERS[paper].perInch === CM ? 'cm' : 'in';
-}
-
-/** Exact sheet dimensions in millimetres for a paper size and orientation. */
 export function paperSizeMm(paper: PrintPaperId, orientation: PrintOrientation): { readonly widthMm: number; readonly heightMm: number } {
   const { perInch, sides: [short, long] } = EXPORT_PAPERS[paper];
-  const factor = perInch === CM ? MM_PER_CM : MM_PER_INCH;
-  const shortMm = Math.round(short * factor * 1000) / 1000;
-  const longMm = Math.round(long * factor * 1000) / 1000;
-  return orientation === 'landscape'
-    ? { widthMm: longMm, heightMm: shortMm }
-    : { widthMm: shortMm, heightMm: longMm };
+  const f = perInch === CM ? MM_PER_CM : MM_PER_INCH;
+  const s = Math.round(short * f * 1000) / 1000;
+  const l = Math.round(long * f * 1000) / 1000;
+  return orientation === 'landscape' ? { widthMm: l, heightMm: s } : { widthMm: s, heightMm: l };
 }
 
-/**
- * Turns the paper to match the photo. For 2 on one sheet, flips the sheet so each half keeps the
- * photo's own shape (for example, two landscape photos stacked on portrait A4).
- */
+/** Turns the paper to match the photo; flips for 2-up so each half keeps the photo's shape. */
 export function defaultPrintOrientation(photoWidthPx: number, photoHeightPx: number, copies: PrintCopies = 1): PrintOrientation {
-  const photoLandscape = photoWidthPx > photoHeightPx;
-  if (copies === 2) {
-    return photoLandscape ? 'portrait' : 'landscape';
-  }
-  return photoLandscape ? 'landscape' : 'portrait';
+  const landscape = photoWidthPx > photoHeightPx;
+  return (copies === 2 ? !landscape : landscape) ? 'landscape' : 'portrait';
 }
 
-/** Default margin in mm for Fit mode: 10 mm for metric papers, 0.5 in (12.7 mm) for inch papers. */
-export function defaultMarginMm(paper: PrintPaperId): number {
-  return paperUnit(paper) === 'cm' ? 10 : 0.5 * MM_PER_INCH;
-}
+export const defaultMarginMm = (paper: PrintPaperId): number => (paperUnit(paper) === 'cm' ? 10 : 0.5 * MM_PER_INCH);
+export const maxMarginMm = (w: number, h: number): number => Math.max(0, Math.floor(Math.min(w, h) * 0.25));
 
-/** Largest sensible margin in mm for the current sheet so the printable area stays usable. */
-export function maxMarginMm(sheetWidthMm: number, sheetHeightMm: number): number {
-  return Math.max(0, Math.floor(Math.min(sheetWidthMm, sheetHeightMm) * 0.25));
-}
-
-/** Formats a physical size pair like "10 × 15 cm" or "4 × 6 in" with at most one decimal place. */
 export function formatPhysicalSize(widthMm: number, heightMm: number, unit: PrintUnit): string {
   const fmt = (mm: number) => {
     const val = Math.round(mmToUnit(mm, unit) * 10) / 10;
@@ -164,49 +117,17 @@ export function formatPhysicalSize(widthMm: number, heightMm: number, unit: Prin
   return `${fmt(widthMm)} × ${fmt(heightMm)} ${unit}`;
 }
 
-/** Exact `@page` and `@media print` rules so browsers print only the multi-page sheet(s) at their true paper size. */
+/** Exact `@page` and `@media print` rules so browsers print only the physical sheet(s) at true paper size. */
 export function buildPrintPageCss(sheetWidthMm: number, sheetHeightMm: number): string {
   const w = `${sheetWidthMm.toFixed(2)}mm`;
   const h = `${sheetHeightMm.toFixed(2)}mm`;
-  return `@page {
-  size: ${w} ${h};
-  margin: 0;
-}
-@media screen {
-  [data-print-sheet="true"] {
-    display: none !important;
-  }
-}
+  return `@page { size: ${w} ${h}; margin: 0; }
+@media screen { [data-print-sheet="true"] { display: none !important; } }
 @media print {
-  html, body {
-    margin: 0 !important;
-    padding: 0 !important;
-    background: #ffffff !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-  body > :not([data-print-sheet="true"]) {
-    display: none !important;
-  }
-  [data-print-sheet="true"] {
-    display: block !important;
-    position: static !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    background: #ffffff !important;
-  }
-  [data-print-page] {
-    position: relative !important;
-    width: ${w} !important;
-    height: ${h} !important;
-    overflow: hidden !important;
-    background: #ffffff !important;
-    page-break-after: always !important;
-    break-after: page !important;
-  }
-  [data-print-page]:last-child {
-    page-break-after: avoid !important;
-    break-after: avoid !important;
-  }
+  html, body { margin: 0 !important; padding: 0 !important; background: #ffffff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body > :not([data-print-sheet="true"]) { display: none !important; }
+  [data-print-sheet="true"] { display: block !important; position: static !important; margin: 0 !important; padding: 0 !important; background: #ffffff !important; }
+  [data-print-page] { position: relative !important; width: ${w} !important; height: ${h} !important; overflow: hidden !important; background: #ffffff !important; page-break-after: always !important; break-after: page !important; }
+  [data-print-page]:last-child { page-break-after: avoid !important; break-after: avoid !important; }
 }`;
 }
