@@ -7,17 +7,21 @@ const W = 320, H = 400, BACKDROP: Rgb = [255, 255, 255], BLUE: Rgb = [20, 90, 13
 const WHITE: Rgb = [255, 255, 255], LIGHT_GREY: Rgb = [242, 242, 242], DARK: Rgb = [47, 72, 88], BLACK: Rgb = [0, 0, 0];
 const at = (x: number, y: number) => y * W + x;
 
-/** A cabinet (x 60-259, y 60-339) the outline covers fully, on a white studio backdrop; `paint` recolours pixels inside it. */
-function render(background: Rgb, paint: (x: number, y: number) => Rgb | null, body: Rgb = BLUE, outline = (x: number, y: number) => x >= 60 && x < 260 && y >= 60 && y < 340) {
+/**
+ * A cabinet (x 60-259, y 60-339) the outline covers fully, on a white studio backdrop; `paint` recolours pixels inside it.
+ * `unsure`: the object model drew the outline, and these pixels of it are not sure of product.
+ */
+function render(background: Rgb, paint: (x: number, y: number) => Rgb | null, body: Rgb = BLUE, outline = (x: number, y: number) => x >= 60 && x < 260 && y >= 60 && y < 340,
+  unsure?: (x: number, y: number) => boolean) {
   const rgba = new Uint8Array(W * H * 4).fill(255), subjectAlpha = new Uint8Array(W * H);
   for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
     const covered = outline(x, y);
-    subjectAlpha[at(x, y)] = covered ? 255 : 0;
+    subjectAlpha[at(x, y)] = !covered ? 0 : unsure?.(x, y) ? 230 : 255;
     rgba.set(covered ? paint(x, y) ?? body : BACKDROP, at(x, y) * 4);
   }
   const sweep = estimateStudioSweepField({ width: W, height: H, data: rgba });
   expect(sweep).not.toBeNull();
-  return { rgba, ...decontaminateSubjectForeground({ width: W, height: H, rgba, subjectAlpha, background, sweep, glassBodyOnlyWhenRecognised: true }) };
+  return { rgba, ...decontaminateSubjectForeground({ width: W, height: H, rgba, subjectAlpha, background, sweep, glassBodyOnlyWhenRecognised: true, outlineFound: Boolean(unsure) }) };
 }
 const pixel = (plane: Uint8Array, x: number, y: number) => [...plane.slice(at(x, y) * 4, at(x, y) * 4 + 3)];
 const box = (x0: number, y0: number, w: number, h: number) => (x: number, y: number) => x >= x0 && x < x0 + w && y >= y0 && y < y0 + h;
@@ -241,4 +245,13 @@ describe('how much old backdrop would show at the edge', () => {
     expect(render(DARK, x => x < 90 && x % 4 < 2 ? [232, 236, 238] : null).backdropAtEdge).toBeUndefined();
     expect(render(DARK, () => null, [246, 246, 245]).backdropAtEdge).toBeUndefined();
   });
+});
+
+it('goes by an outline the object model drew: shade at the product\'s own edge and a pale patch in it are product, a strip of backdrop is not', () => {
+  const sure = () => false, shade = (x: number, y: number): Rgb | null => box(60, 100, 4, 200)(x, y) && y % 50 < 4 ? [205, 232, 245] : null;
+  expect([render(DARK, shade).backdropAtEdge! > 100, render(DARK, shade, BLUE, undefined, sure).backdropAtEdge]).toEqual([true, undefined]);
+  const strip = render(DARK, x => x < 60 ? WHITE : null, BLUE, box(48, 60, 212, 280), sure);
+  expect(strip.backdropAtEdge!).toBeGreaterThan(100);
+  const patch = box(120, 120, 60, 50), inIt = (unsure: (x: number, y: number) => boolean) => render(DARK, (x, y) => patch(x, y) ? WHITE : null, BLUE, undefined, unsure).alpha[at(150, 145)];
+  expect([inIt(sure), inIt(patch)]).toEqual([1, 0]);
 });

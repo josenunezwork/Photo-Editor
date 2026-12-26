@@ -1,4 +1,4 @@
-import { THING_PLANE, chooseThings, distinctThings, readThingAnswer, scoreThings, thingCell, thingGrid, unseenPeople, type PeopleMap, type ThingAnswer } from '@/lib/segmentation/photoThings';
+import { THING_PLANE, besideWords, chooseThings, distinctThings, readThingAnswer, scoreThings, thingCell, thingGrid, unseenPeople, type PeopleMap, type PhotoBox, type ThingAnswer } from '@/lib/segmentation/photoThings';
 import { deepestPoint, maskBounds } from '@/lib/segmentation/sam2EdgeRefine';
 import { finishPromptMask } from '@/lib/segmentation/sam2MaskSelection';
 import type { LocalSegmentationRuntime } from './localSegmentationRuntime';
@@ -64,7 +64,7 @@ export function thingPicture(frame: PromptFrame, alpha: Uint8Array, box: { x: nu
 let stopped = null as { readonly key: string; readonly progress: PhotoThingsProgress } | null;
 
 /** The look on the finder's resident photo, its turns taken from the finder's queue and stopped by `signal`. */
-export async function lookForPhotoThings(finder: PromptSegmentationRuntime, people: LocalSegmentationRuntime, sampleKey: string, signal: AbortSignal): Promise<PromptThings> {
+export async function lookForPhotoThings(finder: PromptSegmentationRuntime, people: LocalSegmentationRuntime, sampleKey: string, words: readonly PhotoBox[], signal: AbortSignal): Promise<PromptThings> {
   const { width, height } = finder.residentFrame(sampleKey);
   if (stopped?.key !== sampleKey) stopped = { key: sampleKey, progress: newPhotoThingsProgress() };
   const { progress } = stopped;
@@ -72,13 +72,13 @@ export async function lookForPhotoThings(finder: PromptSegmentationRuntime, peop
     frame: () => finder.residentFrame(sampleKey),
     decode: (points, read) => finder.decodeMany(sampleKey, points, width, height, read, signal),
     people: async (square) => { signal.throwIfAborted(); return people.classScores(square, signal); },
-  }, progress);
+  }, progress, words);
   stopped = null;
   return found;
 }
 
-/** The photo's things, the likeliest first. `progress` is filled as the look goes, so an abort loses nothing. */
-export async function lookForThings(host: PhotoThingsHost, progress: PhotoThingsProgress): Promise<PromptThings> {
+/** The photo's things, the likeliest first; none of the `words` laid on it. `progress` is filled as the look goes, so an abort loses nothing. */
+export async function lookForThings(host: PhotoThingsHost, progress: PhotoThingsProgress, words: readonly PhotoBox[] = []): Promise<PromptThings> {
   const frame = host.frame();
   const { width, height } = frame;
   const points = thingGrid(width, height);
@@ -98,7 +98,7 @@ export async function lookForThings(host: PhotoThingsHost, progress: PhotoThings
   const choose = (answers: readonly ThingAnswer[]) => {
     const things = distinctThings(answers, points.map((p) => thingCell(p.x, p.y)));
     scoreThings(things, progress.people, colours);
-    return chooseThings(things);
+    return chooseThings(besideWords(things, words));
   };
   let chosen = choose(progress.answers);
   const more = unseenPeople(progress.people, chosen);

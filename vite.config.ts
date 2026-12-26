@@ -1624,7 +1624,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/automationJobNarration.ts' },
   // The hosted sign-in gate reads the focus trap at start-up, so that build leaves it shared.
   { chunk: 'review-viewport', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/ui/primitives/modalFocusTrap.ts' },
-  ...(['groundedContactShadow', 'keptShadowTears', 'areaAverage', 'sourceAlphaCoverage'] as const)
+  ...(['groundedContactShadow', 'keptShadowTears', 'areaAverage', 'sourceAlphaCoverage', 'photoSteps'] as const)
     .map((name): ManualChunkSourcePin => ({ chunk: 'set-photo-math', match: 'exact', path: `src/lib/selection/${name}.ts` })),
   ...([
     'src/state/projectPhotoKeepHistory.ts',
@@ -1943,7 +1943,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx',
     'src/ui/automation/agentRun/creative/partner/askProjectRestState.ts',
     'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx', 'src/ui/automation/agentRun/creative/partner/area/AskAreaThingsRow.tsx', 'src/ui/automation/agentRun/creative/partner/area/askAreaThings.ts',
-    'src/ui/automation/agentRun/creative/partner/area/askAreaAnchor.ts', 'src/ui/automation/agentRun/creative/partner/area/useAskAreaThingsLook.ts',
+    'src/ui/automation/agentRun/creative/partner/area/askAreaAnchor.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaLayerJobs.ts', 'src/ui/automation/agentRun/creative/partner/area/useAskAreaThingsLook.ts',
     // The engine door's body, its view and the worker's abilities: drawn when a person opens the door or a status
     // shows the engine needs something; GeneralImageConnectionStatus, GeneralImageReconnect and GeneralImageSetup
     // reach it through `import()`.
@@ -2119,9 +2119,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodCapabilitySessions.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalRunner.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSam.ts' },
-  // Only methodLocalSam reads the smooth-backdrop route; on the generalImage/ prefix it made project-method import agent-image-task back.
+  // Only methodLocalSam reads these; on the generalImage/ prefix one made project-method import agent-image-task back.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalPrintedPanel.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCloserOutline.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },

@@ -9,6 +9,7 @@ import type { Rect, Size } from '@/lib/marketplace/types';
 import { buildRebuiltShadowField } from './groundedContactShadow';
 import { islandsWithin, leaveStitches } from './backdropPatchShapes';
 import { evenedLuma, keptShadowIsTorn } from './keptShadowTears';
+import { photoStepsBeside } from './photoSteps';
 import { solidSourceAlpha } from './sourceAlphaCoverage';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
@@ -78,6 +79,11 @@ export interface SubjectBackgroundFillOptions {
    * model's cells. Defaults to false so Ask and other callers keep their exact pixels.
    */
   readonly glassBodyOnlyWhenRecognised?: boolean;
+  /**
+   * The object model drew the outline, not these colours. Product in the backdrop's colour is then not counted as backdrop left in where
+   * the photo steps at the outline too, and no gap is opened where the outline is sure of product.
+   */
+  readonly outlineFound?: boolean;
 }
 
 /** What a render found that a caller may hold the photo for. */
@@ -779,7 +785,7 @@ function clearFloating(blob: readonly number[], width: number, height: number, a
  */
 function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, foreground: Uint8Array,
   alpha: Float32Array, sweep: StudioSweepField, targetLin: ArrayLike<number>, box: CoverageBox,
-  patches: Uint8Array | null, depth: Uint8Array | null): number {
+  patches: Uint8Array | null, depth: Uint8Array | null, found = false): number {
   const target = linearRgbToLab(targetLin[0]!, targetLin[1]!, targetLin[2]!);
   const band = edgeBackdropBand(width, height), bandSq = band * band, reach = Math.ceil(band) + 1;
   const depthSq = depth ?? subjectRimDepthSq(width, height, subjectAlpha, band, box);
@@ -845,6 +851,7 @@ function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8A
     for (const i of blob) tone += distance.get(i)! / blob.length;
     if (sum < outline * EDGE_BACKDROP_MIN_BLOB || (tone > EDGE_BACKDROP_OWN_TONE && Math.max(x1 - x0, y1 - y0) >= 4 * band)) continue;
     if (tone <= EDGE_BACKDROP_CLEAR && sum <= outline * EDGE_BACKDROP_MAX_SHARE && clearFloating(blob, width, height, alpha)) continue;
+    if (found && photoStepsBeside(blob, { width, height, rgba }, subjectAlpha)) continue;
     // Shape is read from the whole blob: where part of a lit edge does not show, the rest is still a lit edge.
     seen += shown;
     for (const i of blob) if (!unseen.has(i)) for (let c = 0; c < 3; c += 1) {
@@ -899,6 +906,7 @@ export function decontaminateSubjectForeground(input: {
   readonly glassBodyOnlyWhenRecognised?: boolean;
   /** Only `backdropAtEdge` is wanted: the steps after it are left out. */
   readonly edgeOnly?: boolean;
+  readonly outlineFound?: boolean;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean; backdropAtEdge?: number; backdropInOpenings?: number } {
   const { width, height, rgba, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
   let subjectAlpha = input.subjectAlpha;
@@ -926,7 +934,7 @@ export function decontaminateSubjectForeground(input: {
   const subjectBox = frameFastPaths ? coverageBounds(subjectAlpha, width, height, 1, 0) : fullBox(width, height);
   const background = input.background ?? WHITE;
   const enclosedBackdrop = normalizeGlass && input.glassBodyOnlyWhenRecognised && !refractiveTrimap
-    ? searchEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth), subjectBox,
+    ? searchEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth), subjectBox, outlineFound: input.outlineFound,
         shows: studioSweepContrast(sweep, background, EDGE_BACKDROP_MIN_VISIBLE) > 0 }) : null;
   const targetLin = linearBackground(background);
   const backdropInOpenings = !enclosedBackdrop?.includes(PATCH_DOUBT) || !sweep ? 0
@@ -1237,7 +1245,7 @@ export function decontaminateSubjectForeground(input: {
   }
 
   const backdropAtEdge = Math.max(backdropInOpenings, measuresEdge
-    ? clearAndMeasureEdgeBackdrop(width, height, rgba, subjectAlpha, foreground, alpha, sweep, targetLin, subjectBox, enclosedBackdrop, edgeDepthSq) : 0);
+    ? clearAndMeasureEdgeBackdrop(width, height, rgba, subjectAlpha, foreground, alpha, sweep, targetLin, subjectBox, enclosedBackdrop, edgeDepthSq, input.outlineFound) : 0);
 
   if (input.edgeOnly) return { foreground, alpha, backdropAtEdge };
 
@@ -1659,6 +1667,11 @@ export function addSubjectContactShadow(
 
 // ── 6. Enclosed Backdrop ────────────────────────────────────────────────────
 
+/**
+ * From this coverage the object model is sure of product. Over real gaps it hardly ever is, however narrow (drawn racks with gaps of 6 to
+ * 40 px: 0 to 7 % of their pixels); over stone, knit and glaze in the backdrop's colour it always was.
+ */
+const FOUND_SURE = 250;
 /** Share of a patch's surround that must be product, clearly unlike the backdrop, for the patch to be a see-through gap. */
 const ENCLOSED_BACKDROP_CONTRAST = 0.75;
 /** Share of a patch's surround that may lie outside the outline before it stops counting as enclosed. */
@@ -1814,6 +1827,7 @@ function searchEnclosedBackdrop(input: {
   readonly subjectBox?: CoverageBox;
   /** The backdrop would show on the new background: a grey knit's stitches are then no gaps (`leaveStitches`). */
   readonly shows?: boolean;
+  readonly outlineFound?: boolean;
 }): Uint8Array | null {
   const { width, height, rgba, subjectAlpha, sweep, reach } = input;
   // Fast path: a patch is seeded only where the matte is at least 200, so only the subject's box is measured and seeded.
@@ -1910,6 +1924,11 @@ function searchEnclosedBackdrop(input: {
   }
   const verdict = judgeBackdropPatches({ w: ww, h: wn / ww, threshold, productArea, reach, diff, label, dist, queue, tail, seeds, ring, open, product, size });
   if (input.shows) leaveStitches(verdict, size, PATCH_SMALL_GAP, PATCH_PRODUCT);
+  if (input.outlineFound) {
+    const sure = new Int32Array(labels + 1);
+    for (let i = 0; i < wn; i += 1) if (dist[i] === 0) sure[label[i]!]! += subjectAlpha[(Math.floor(i / ww) + wy0) * width + i % ww + wx0]! >= FOUND_SURE ? 1 : -1;
+    for (let l = 1; l <= labels; l += 1) if (sure[l]! > 0) verdict[l] = PATCH_PRODUCT;
+  }
   let enclosed = null as Uint8Array | null;
   for (let i = 0; i < wn; i += 1) {
     const l = label[i]!;
@@ -1933,7 +1952,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   const n = width * height;
   const { foreground, alpha, bodyAltered, backdropAtEdge } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
     refractiveTrimap: options.refractiveTrimap, sourceHasStraightAlpha: options.sourceHasStraightAlpha,
-    sourceAlphaCutout: options.sourceAlphaCutout, glassBodyOnlyWhenRecognised: options.glassBodyOnlyWhenRecognised });
+    sourceAlphaCutout: options.sourceAlphaCutout, glassBodyOnlyWhenRecognised: options.glassBodyOnlyWhenRecognised, outlineFound: options.outlineFound });
   const bgLin = linearBackground(background);
   const out = new Uint8Array(n * 4);
 
@@ -2082,6 +2101,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     refractiveTrimap: input.refractiveTrimap,
     preserveOpaqueInterior: input.preserveFramingDetail,
     glassBodyOnlyWhenRecognised: input.glassBodyOnlyWhenRecognised,
+    outlineFound: input.outlineFound,
   });
 
   const { width: dw, height: dh } = targetSize;

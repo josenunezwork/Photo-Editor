@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { THING_PLANE, chooseThings, distinctThings, hasCell, readThingAnswer, scoreThings, thingCell, thingGrid, unseenPeople, type PeopleMap, type ThingAnswer } from './photoThings';
+import { THING_PLANE, besideWords, chooseThings, distinctThings, hasCell, readThingAnswer, scoreThings, thingCell, thingGrid, unseenPeople, type PeopleMap, type PhotoBox, type ThingAnswer } from './photoThings';
 
 const CELLS = THING_PLANE * THING_PLANE;
 type Box = readonly [left: number, top: number, right: number, bottom: number];
@@ -37,6 +37,13 @@ describe('the things a photo shows', () => {
     const chosen = choose(answers, cells);
     expect(chosen).toHaveLength(1);
     expect(covers(chosen[0], MUG)).toBe(true);
+  });
+
+  it('takes what lies where a word stands for a letter, but keeps the mug a word runs across', () => {
+    const things = distinctThings(answers, cells);
+    const mugsBeside = (word: PhotoBox) => besideWords(things, [word]).filter((thing) => covers(thing, MUG) && thing.sides === 0).length;
+    expect(mugsBeside({ left: 0.3, top: 0.5, width: 0.6, height: 0.1 })).toBe(2);
+    expect(mugsBeside({ left: 0.45, top: 0.35, width: 0.4, height: 0.45 })).toBe(0);
   });
 
   it('asks again where the people map shows a walker no grid point met, and offers him too', () => {
