@@ -151,8 +151,8 @@ export function useMadeFrame(input: MadeFrameInput) {
       type: 'transform',
       mode: kind === 'body' ? 'quad-move' : kind,
       distort: false,
-      // A shape resizes the way it was drawn, freely, with Shift for even; words keep their proportions.
-      lockAspect: Boolean(layer.text),
+      // A shape resizes the way it was drawn: a plain one freely, with Shift for even, a ready one the other way round. Words keep their proportions.
+      lockAspect: Boolean(layer.text || layer.vector?.shapes.some((shape) => shape.ready)),
       layerId: layer.id,
       before: store.document,
       start: point,

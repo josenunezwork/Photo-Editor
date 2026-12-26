@@ -3,7 +3,7 @@ import type { Layer } from '@/model/Layer';
 import type { Point } from '@/model/types';
 import type { VectorAnchor, VectorContent, VectorPath, VectorShape, VectorSubpath } from '@/model/VectorContent';
 import { READY_SHAPE_KEYS, READY_SHAPE_NAMES, type ReadyShapeGroup, type ReadyShapeKey } from '@/lib/vector/readyShapeNames';
-import { closedPolygon, ellipseSubpath, holeIn, KAPPA, roundedPolygon, scallopRing, starRingPoints } from '@/lib/vector/shapeOutlines';
+import { closedPolygon, ellipseSubpath, holeIn, KAPPA, roundedPolygon, starRingPoints } from '@/lib/vector/shapeOutlines';
 import { parseSvgPathData } from '@/lib/vector/svgPathData';
 
 export interface ReadyShapeKnob {
@@ -230,6 +230,14 @@ function ticketFrame([round = 8]: readonly number[]): VectorSubpath[] {
     + `H${2 + r}A${r} ${r} 0 0 1 2 ${98 - r}V64A14 14 0 0 0 2 36V${2 + r}A${r} ${r} 0 0 1 ${2 + r} 2Z`);
 }
 
+/** Round lobes that meet in clean points, as on a wax seal. Each is a piece of a circle, equally round at any count. */
+function rosette([lobes = 14]: readonly number[]): VectorSubpath[] {
+  const half = Math.PI / lobes, height = 0.8, valley = 50 / (Math.cos(half) + height * Math.sin(half));
+  const r = (valley * Math.sin(half) * (1 + height * height)) / (2 * height);
+  const at = (index: number) => `${50 + Math.sin(half * (2 * index - 1)) * valley} ${50 - Math.cos(half * (2 * index - 1)) * valley}`;
+  return svg(`M${at(0)}${Array.from({ length: lobes }, (_, index) => `A${r} ${r} 0 0 1 ${at((index + 1) % lobes)}`).join('')}Z`);
+}
+
 /** A strip with closed sprocket holes along its top and bottom. */
 function film(): VectorSubpath[] {
   const outer = roundedPolygon(rectPoints(0, 0, 140, 100), 3), step = 140 / 8;
@@ -323,7 +331,7 @@ const DRAWN: Readonly<Record<ReadyShapeKey, readonly [width: number, outline: Dr
   burst: [100, ([points = 16, depth = 24]) => [closedPolygon(starFitted(points, depth, 100).points)],
     [POINTS(16, 8, 32, 'burst'), DEPTH(24, 'burst', 60)],
     starHandles(100, { pointsIndex: 0, depthIndex: 1 })],
-  rosette: [100, ([points = 14]) => [scallopRing({ x: 50, y: 50 }, 50, points, 0.88)],
+  rosette: [100, rosette,
     [POINTS(14, 8, 24, 'rosette')], [{
       knobIndex: 0,
       at: ([points = 14]) => { const a = -Math.PI / 2 + TAU / points; return { x: 50 + Math.cos(a) * 50, y: 50 + Math.sin(a) * 50 }; },
@@ -352,7 +360,7 @@ const DRAWN: Readonly<Record<ReadyShapeKey, readonly [width: number, outline: Dr
     const [outer] = svg('M38 98C18 72 2 56 2 36 2 16 18 2 38 2S74 16 74 36C74 56 58 72 38 98Z');
     return outer ? [outer, holeIn(outer, ellipseSubpath(38, 36, 13, 13))] : [];
   }],
-  moon: [80, 'M50 2C24 7 6 28 6 52 6 78 28 98 54 98 64 98 72 95 78 90 74 91 70 91 66 91 42 91 22 72 22 47 22 30 33 13 50 2Z'],
+  moon: [100, 'M40.9 2.9A40 40 0 1 0 97.1 59.1A48 48 0 1 1 40.9 2.9Z'],
   drop: [72, 'M36 2S2 44 2 64C2 84 17 98 36 98S70 84 70 64C70 44 36 2 36 2Z'],
   cloud: [150, 'M36 96C17 96 2 82 2 64 2 46 17 33 35 34 40 15 57 2 78 2 101 2 119 18 122 40 138 42 148 54 148 68 148 84 135 96 118 96Z'],
   sun: [100, sun],

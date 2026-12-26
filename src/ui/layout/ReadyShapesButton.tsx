@@ -8,11 +8,10 @@ import { useReadyShapeArm } from './readyShapeArm';
 // The menu and its drawings load the first time it opens; the options row only carries this button.
 const ReadyShapesMenu = retryableSurface(() => import('./ReadyShapesMenu'), 'Ready Shapes', 'inline');
 
-/** A heart and a bubble. No spark: that one is Ask's. */
+/** A heart and a bubble, solid as in the menu. No spark: that one is Ask's. */
 const ReadyShapesGlyph = createIcon('ready-shapes', [
-  ['path', { d: 'M5.5 14.5C3 12.6 1.25 11 1.25 8.9 1.25 7.4 2.35 6.3 3.7 6.3 4.5 6.3 5.15 6.75 5.5 7.4 5.85 6.75 6.5 6.3 7.3 6.3 8.65 6.3 9.75 7.4 9.75 8.9 9.75 11 8 12.6 5.5 14.5Z', ...SOLID }],
-  ['path', { d: 'M9.5 1.75h3.75a1.25 1.25 0 0 1 1.25 1.25v2.25a1.25 1.25 0 0 1-1.25 1.25h-.5v1.75L11 6.5' }],
-  ['path', { d: 'M9.5 1.75A1.25 1.25 0 0 0 8.25 3v.75' }],
+  ['path', { d: 'M4.6 15C2.3 13.2.8 11.9.8 10 .8 8.6 1.8 7.6 3 7.6 3.7 7.6 4.3 8 4.6 8.6 4.9 8 5.5 7.6 6.2 7.6 7.4 7.6 8.4 8.6 8.4 10 8.4 11.9 6.9 13.2 4.6 15Z', ...SOLID }],
+  ['path', { d: 'M8.5 1h5.25a1.5 1.5 0 0 1 1.5 1.5v2.75a1.5 1.5 0 0 1-1.5 1.5v2.5l-2.75-2.5H8.5A1.5 1.5 0 0 1 7 5.25V2.5A1.5 1.5 0 0 1 8.5 1Z', ...SOLID }],
 ]);
 
 /** Hearts, bubbles, arrows, badges, signs and frames for the Shape tool, behind one button in its options row. */
@@ -23,7 +22,7 @@ export function ReadyShapesButton() {
     <Popover.Root onOpenChange={setOpen} open={open}>
       <Tooltip content="Ready shapes" detail={armedName ? `Drawing: ${armedName}` : 'Hearts, bubbles, arrows, badges and more.'} open={open ? false : undefined} side="bottom">
         <Popover.Trigger asChild>
-          <IconButton aria-pressed={armedName !== null} label="Ready shapes" size="sm">
+          <IconButton active={armedName !== null} label="Ready shapes" size="sm">
             <ReadyShapesGlyph aria-hidden="true" size={16} />
           </IconButton>
         </Popover.Trigger>

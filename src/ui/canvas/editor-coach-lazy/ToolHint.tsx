@@ -9,6 +9,7 @@ import { TOOL_LABELS } from '@/model/toolRegistry';
 import { useEditorStore } from '@/state/editorStore';
 import { BUTTON_CHIP_GHOST, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { moveToolHoldsSelectedPixels } from '@/ui/canvas/hooks/useSelectedPixelsMove';
+import { useReadyShapeArm } from '@/ui/layout/readyShapeArm';
 import { MOTION_MS, usePresence } from '@/ui/primitives/motion';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
@@ -135,9 +136,10 @@ export function ToolHint() {
   const { mounted, leaving } = usePresence(teaching || farewell, MOTION_MS.exit);
   if (!leaving && mounted && (said.tool !== tool || said.farewell !== farewell)) setSaid({ tool, farewell });
   const movesSelection = useMovesSelection(mounted && said.tool === 'move');
+  const readyShape = useReadyShapeArm((state) => state.armed !== null);
   if (!mounted) return null;
 
-  const lesson = toolLesson(said.tool, options, movesSelection);
+  const lesson = toolLesson(said.tool, options, movesSelection, readyShape);
   const finished = done === said.tool || (leaving && learned.includes(said.tool));
   return (
     <div
