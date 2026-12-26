@@ -80,6 +80,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos',
     'before and after', 'collage maker', 'picture collage', 'photos side by side', 'two photos side by side', 'pictures side by side', 'photos next to each other', 'two photos next to each other', 'pictures next to each other']],
   [['File > New Collage from Photos', 'View > Show Before and After'], ['before after', 'before and after photo', 'before and after picture', 'comparison photo']],
+  [['File > New Photo Mosaic'], ['photo mosaic', 'photomosaic', 'mosaic', 'picture made of pictures', 'picture mosaic', 'portrait mosaic', 'tile mosaic', 'family photos mosaic']],
   [['Layer > New Rectangle Frame', 'Layer > New Rounded Frame', 'Layer > New Circle Frame'], ['frame', 'photo frame', 'picture frame', 'add frame', 'placeholder', 'image frame']],
   [['Layer > New Circle Frame'], ['round photo', 'circle photo', 'photo in circle', 'photo in shape', 'round frame']],
   // Below: what people ask of a photo in words no menu uses.

@@ -8,7 +8,7 @@ import type { DesktopMenu } from '@/lib/platform/host/desktopBridgeContract';
 export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly string[])[]>> = {
   File: [
     ['new-project', 'import-folder'],
-    ['new', 'new-from-photos', 'open', 'open-recent', 'Open Recent', 'open-folder', 'Samples'],
+    ['new', 'new-from-photos', 'new-photo-mosaic', 'open', 'open-recent', 'Open Recent', 'open-folder', 'Samples'],
     ['place-as-layer', 'replace-contents'],
     ['save-project', 'save-all', 'save-project-file', 'save-project-as', 'revert-to-saved'],
     ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File', 'print', 'share'],
@@ -70,5 +70,5 @@ export const SYSTEM_MENU_OMITS: ReadonlySet<string> = new Set(['editor.edit.pref
 /** Commands only a person has carry no word of whether they ask something first; these do, so their row ends in "…". */
 export const SYSTEM_MENU_ASKS: ReadonlySet<string> = new Set([
   'editor.person.file.new-project', 'editor.person.file.import-folder', 'editor.file.brand-kits', 'editor.file.document-info',
-  'editor.file.new-from-photos', 'editor.layer.change-photo-layout', 'editor.file.review-recovery-checkpoints', 'editor.image.rotate-by-angle',
+  'editor.file.new-from-photos', 'editor.file.new-photo-mosaic', 'editor.layer.change-photo-layout', 'editor.file.review-recovery-checkpoints', 'editor.image.rotate-by-angle',
 ]);
