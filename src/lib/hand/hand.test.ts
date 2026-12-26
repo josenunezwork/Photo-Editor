@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { coverOfCable } from './cableCover';
 import { readHandPlan } from './contract';
 import { feelFor } from './feel';
+import { findThingInPhoto } from './findThing';
 import { lookAt } from './look';
 import { applyLight, matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
@@ -373,5 +374,53 @@ describe('what a program may ask', () => {
     expect(cov.data[(42 - cov.rect.y) * cov.rect.w + (25 - cov.rect.x)]).toBeGreaterThan(0.8);
     const { works } = await playHand({ width: S, height: S, data }, plan([{ tool: 'clone', size: 10, from: [-15, -15], path: [[20, 20]] }], { width: S, height: S }), ports);
     expect(works[0]!.patch).toBeNull();
+  });
+
+  it('preserves highlight folds under light tint, keeps brightness on #808080 B&W, and avoids double-tinting overlaps', async () => {
+    // A sunlit patch whose brightness rises smoothly from midtone (130) to bright highlight (235), beside a saturated strip.
+    const lit = picture((x, y) => (y < 100 ? [130 + (x / W) * 105, 130 + (x / W) * 105, 125 + (x / W) * 105] : [220, 140, 80]));
+    const box = [[20, 10], [300, 10], [300, 90], [20, 90]];
+    const { photo: yellow } = await playHand(lit, plan([{ tool: 'tint', color: '#f2ece1', area: true, corners: true, path: box }]), ports);
+    const luma = (p: HandPhoto, x: number, y: number) => { const i = (y * W + x) * 4; return p.data[i]! * 0.2126 + p.data[i + 1]! * 0.7152 + p.data[i + 2]! * 0.0722; };
+    // Mid-highlight (x=220) and peak highlight (x=290) stay distinct rather than both clipping flat to 255.
+    expect(luma(yellow, 290, 50) - luma(yellow, 220, 50)).toBeGreaterThan(4);
+    expect(luma(yellow, 220, 50)).toBeLessThan(252);
+    // Neutral #808080 removes chroma while keeping the original brightness of both bright and colored pixels.
+    const { photo: bw } = await playHand(lit, plan([{ tool: 'tint', color: '#808080', area: true, corners: true, path: [[20, 10], [300, 10], [300, 190], [20, 190]] }]), ports);
+    const px = (p: HandPhoto, x: number, y: number) => Array.from(p.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 3));
+    expect(Math.max(...px(bw, 160, 150)) - Math.min(...px(bw, 160, 150))).toBeLessThanOrEqual(2);
+    expect(Math.abs(luma(bw, 260, 50) - luma(lit, 260, 50))).toBeLessThan(6);
+    // Two overlapping tint strokes of the same color produce the same pixel as a single stroke where they overlap.
+    const { photo: once } = await playHand(lit, plan([{ tool: 'tint', color: '#1c1c1e', size: 28, path: [[80, 150], [200, 150]] }]), ports);
+    const { photo: twice } = await playHand(lit, plan([
+      { tool: 'tint', color: '#1c1c1e', size: 28, path: [[80, 150], [160, 150]] },
+      { tool: 'tint', color: '#1c1c1e', size: 28, path: [[120, 150], [200, 150]] },
+    ]), ports);
+    expect(Math.abs(luma(twice, 140, 150) - luma(once, 140, 150))).toBeLessThan(3);
+  });
+
+  it('pins out-of-frame border edges in snapToEdge without pulling them inward or diluting sure', () => {
+    // Top half (y < 120) is sky, with a faint interior seam at y=16; border polygon extends to y=-10.
+    const photo = picture((_x, y) => (y < 120 ? (y < 16 ? [180, 200, 230] : [165, 190, 225]) : [70, 65, 60]));
+    const rough = [[-10, -10], [W + 10, -10], [W + 10, 114], [-10, 114]].map(([x, y]) => ({ x: x!, y: y! }));
+    const { points, sure } = snapToEdge(photo, rough, { closed: true, reach: 20 });
+    expect(sure).toBeGreaterThan(0.5);
+    const topPts = points.filter((p) => p.x > 20 && p.x < W - 20 && p.y < 40), horizonPts = points.filter((p) => p.x > 20 && p.x < W - 20 && p.y > 80);
+    expect(Math.max(...topPts.map((p) => p.y))).toBeLessThan(0);
+    expect(horizonPts.reduce((s, p) => s + Math.abs(p.y - 120), 0) / horizonPts.length).toBeLessThan(1.5);
+  });
+
+  it('finds a touched thing on-device, preserves its hole, rejects a disconnected twin, and honors not', () => {
+    // Two identical rings (left at x=85, right at x=235) with open holes, plus a dark strip at the bottom of the left ring.
+    const ring = (x: number, y: number, cx: number) => { const r = Math.hypot(x - cx, y - 100); return r < 52 && r > 18; };
+    const photo = picture((x, y) => (ring(x, y, 85) ? (y > 125 ? [30, 30, 35] : [210, 70, 60]) : ring(x, y, 235) ? [210, 70, 60] : [220, 220, 215]));
+    const found = findThingInPhoto(photo, { thing: [{ x: 85, y: 65 }, { x: 52, y: 100 }], not: [{ x: 85, y: 138 }], path: [], size: 110 });
+    expect(found).not.toBeNull();
+    const cover = found!.on[0]!;
+    const at = (x: number, y: number) => (x >= cover.rect.x && y >= cover.rect.y && x < cover.rect.x + cover.rect.w && y < cover.rect.y + cover.rect.h ? cover.data[(y - cover.rect.y) * cover.rect.w + x - cover.rect.x]! : 0);
+    expect(at(85, 65)).toBe(1);
+    expect(at(85, 100)).toBe(0); // interior hole stays open
+    expect(at(85, 138)).toBe(0); // excluded `not` part stays out
+    expect(at(235, 65)).toBe(0); // identical right twin stays untouched
   });
 });

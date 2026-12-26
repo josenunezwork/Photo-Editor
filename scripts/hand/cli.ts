@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import jpeg from 'jpeg-js';
 import { readHandPlan } from '@/lib/hand/contract';
+import { findThingsInPhoto } from '@/lib/hand/findThing';
 import { HAND_GUIDE } from '@/lib/hand/guide';
 import { lookAt } from '@/lib/hand/look';
 import { layPatch } from '@/lib/hand/patch';
@@ -33,7 +34,9 @@ else if (task === 'look' && rest.length >= 2) {
   const photo = load(rest[0]!), read = readHandPlan(JSON.parse(readFileSync(rest[1]!, 'utf8')), photo);
   if ('wrong' in read) stop(read.wrong);
   let last = performance.now();
-  const { photo: now, works } = await playHand(photo, read.plan, ports, { onStroke: ({ report }, i) => {
+  // Resolve `thing` and `not` touches locally on-device with zero downloads.
+  const things = findThingsInPhoto(photo, read.plan);
+  const { photo: now, works } = await playHand(photo, read.plan, ports, { things, onStroke: ({ report }, i) => {
     const at = performance.now();
     console.log(JSON.stringify({ stroke: i + 1, tool: report.tool, done: report.done, say: report.say, ...report.numbers, ms: Math.round(at - last) }));
     last = at;

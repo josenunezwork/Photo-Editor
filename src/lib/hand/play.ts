@@ -55,11 +55,11 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
   readonly onStroke?: (work: HandWork, index: number) => void;
 } = {}): Promise<{ readonly works: readonly HandWork[]; readonly photo: HandPhoto }> {
   let now: HandPhoto = photo, copied = false;
-  const pending: HandPatch[] = [], works: HandWork[] = [];
+  const pending: { readonly patch: HandPatch; readonly tint: string | null }[] = [], works: HandWork[] = [];
   const flush = (): HandPhoto => {
     if (pending.length) {
       if (!copied) { now = { width: photo.width, height: photo.height, data: photo.data.slice() }; copied = true; }
-      for (const patch of pending) layPatch(now, patch);
+      for (const { patch } of pending) layPatch(now, patch);
       pending.length = 0;
     }
     return now;
@@ -67,14 +67,16 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
   for (const [index, stroke] of plan.strokes.entries()) {
     signal.throwIfAborted();
     const found = things[index] ?? null, whole = !stroke.path.length, place = strokeReadRect(stroke, now, found);
-    if (place && pending.some((patch) => rectsOverlap(patch.rect, place))) flush();
+    const tintKey = stroke.tool === 'tint' ? stroke.color.join(',') : null;
+    // Overlapping tint strokes of the same color read the untouched photo so overlaps do not double-darken or clip.
+    if (place && pending.some(({ patch, tint }) => rectsOverlap(patch.rect, place) && (!tintKey || tint !== tintKey))) flush();
     const { say: did, patch: all, path, numbers = {} } = !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }
       : !place ? { say: OUTSIDE, patch: null, path: stroke.path }
       : await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal, thing: whole ? found : null });
     const patch = all && found && !whole ? confined(now, all, found, stroke) : all;
     const say = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did === OUTSIDE ? outsideStroke(index) : did;
     const work = { patch, report: { tool: stroke.tool, done: patch !== null, say, path, numbers } };
-    if (patch && stroke.tool !== 'select') pending.push(patch);
+    if (patch && stroke.tool !== 'select') pending.push({ patch, tint: tintKey });
     works.push(work);
     onStroke?.(work, index);
   }
