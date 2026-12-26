@@ -128,7 +128,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeCopy.ts',
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeMath.ts',
   ],
-  // Choosing the photos and opening the result, for Combine Group Photos and Join into a Panorama.
+  // Choosing the photos and opening the result, for Combine Group Photos and Join into a Panorama. Clean Up a Page reads
+  // its further pages with it.
   'menu-rare-multi-photo-shared': [
     'src/ui/dialogs/MultiPhotoPickStage.tsx',
     'src/ui/dialogs/multiPhotoDocument.ts',
@@ -150,6 +151,20 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // Image ▸ Repair & Detail ▸ Clean Up a Page: its window, and the host of its worker.
+  'menu-rare-clean-page': [
+    'src/lib/pixelOps/cleanPageProtocol.ts',
+    'src/lib/pixelOps/cleanPageWorkerClient.ts',
+    'src/lib/pixelOps/pageClean.ts',
+    'src/lib/pixelOps/pageGeometry.ts',
+    'src/ui/canvas/clean-page-lazy/CleanPageCornerStage.tsx',
+    'src/ui/canvas/clean-page-lazy/CleanPageDialog.tsx',
+    'src/ui/canvas/clean-page-lazy/CleanPagePreviewPane.tsx',
+    'src/ui/canvas/clean-page-lazy/CleanPageStrip.tsx',
+    'src/ui/canvas/clean-page-lazy/cleanPageCommit.ts',
+    'src/ui/canvas/clean-page-lazy/cleanPageCopy.ts',
+    'src/ui/canvas/clean-page-lazy/previewStage.ts',
   ],
   // Where the faces are, for Hide Private Details: loaded by the worker that holds the model of a person (`subjectCutout.worker.ts`).
   'menu-rare-hide-private-faces': ['src/lib/pixelOps/hidePrivate/findPrivateFaces.ts'],
