@@ -1,6 +1,4 @@
 import { type Compositor } from '@/engine/Compositor';
-import { type LayerResourceSnapshot } from '@/engine/ResourceManager';
-import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { graphicsMemoryJustRefused, TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { fittedStepLabels, fittedTakenOffText, withoutFittedSteps } from '@/lib/effect/fittedSteps';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
@@ -14,13 +12,13 @@ import type { Size } from '@/model/types';
 import { type Layer, findLayerById, type layerSourceSize } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForWitness, useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
-import { HistoryStepOverLimitError } from '@/state/memoryLimitNotice';
+import { HistoryStepOverLimitError, memoryLimitNotice } from '@/state/memoryLimitNotice';
 import { showDocumentEditSuccess, undoNotificationAction } from '@/ui/canvas/documentEditNotifications';
 import { FileOpenRefusal, MemoryLimitRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { REPLACE_CONTENTS_COPY } from '@/ui/canvas/hooks/replaceContentsCopy';
 import { findOldCutOut, rememberSwapCutsOut, stageCutOut, swapCutsOut, type NewCutOut } from '@/ui/canvas/hooks/replaceContentsCutOut';
 import { replacementMemoryReservation } from '@/ui/canvas/hooks/replaceContentsMemory';
-import { stageReplaceContents } from '@/ui/canvas/hooks/replaceContentsStage';
+import { closeOpenedPicture, heldContentsIdList, heldContentsIds, holdContents, releaseHeldContents, showHeldContents, stageReplaceContents, type HeldContents } from '@/ui/canvas/hooks/replaceContentsStage';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
 import { type MutableRefObject } from 'react';
 
@@ -35,11 +33,14 @@ export interface ReplaceContentsRun {
   readonly initial: ReturnType<typeof useEditorStore.getState>;
   readonly compositor: Compositor;
   readonly compositorRef: MutableRefObject<Compositor | null>;
-  readonly methods: { readonly compare: Compositor['layerResourceSnapshotMatchesChecked'] };
+  readonly methods: { readonly proof: Compositor['captureLayerHistoryResourceProof'] };
   readonly showToast: ShowNotification;
   /** Replaces the layer with the same file once more, after this step was undone. */
   readonly again: () => void;
 }
+
+/** The two pictures a replacement exchanges: one shows in the layer, the other is held for Undo or Redo. */
+type Side = 'old' | 'new';
 
 /** Where the new picture sits, and which part of the old mask (in the old picture's pixels) now lies over it. */
 type ReplacedPlace = Pick<Layer, 'offset' | 'size'> & Partial<Pick<Layer, 'quad'>> & { readonly maskRect?: { x: number; y: number; w: number; h: number } };
@@ -99,59 +100,60 @@ export async function executeReplaceContents({
     layers: currentDocument.layers.map((layer) => layer === target ? replaced : layer),
   });
   let after = documentWith(afterLayer);
-  const oldArea = originalSize.w * originalSize.h;
-  const newArea = nextSource.width * nextSource.height;
-  const optimized = !old && !target.hasMask && originalSize.w === nextSource.width && originalSize.h === nextSource.height
-    && nextSource.source?.width === nextSource.width && nextSource.source?.height === nextSource.height;
-  const reservation = replacementMemoryReservation(originalSize.w, originalSize.h, nextSource.width, nextSource.height, optimized, file.size);
+  const newSize = { w: nextSource.width, h: nextSource.height };
+  const reservation = replacementMemoryReservation({ ...originalSize, mask: target.hasMask }, { ...newSize, mask: afterLayer.hasMask }, nextSource.source ?? nextSource, Boolean(old));
   const retainedBytes = reservation.retained;
   const workingBytes = reservation.initial;
   const tabs = useDocumentTabsStore.getState();
+  const otherPhotosBytes = documentTabsMemoryBytes(tabs.tabs, tabs.activeTabId ?? undefined);
   const admission = admitPredictedDocumentByteGrowth({
     beforeDocument: currentDocument,
-    predictedAfterRetainedBytes: estimateDocumentRetainedBytes(after) + workingBytes
-      + documentTabsMemoryBytes(tabs.tabs, tabs.activeTabId ?? undefined),
+    predictedAfterRetainedBytes: estimateDocumentRetainedBytes(after) + workingBytes + otherPhotosBytes,
     historyBytes: initial.history.estimatedMemoryBytes,
     additionalCommandHistoryBytes: retainedBytes,
   });
-  if (!admission.admitted) throw new MemoryLimitRefusal(admission.refusal);
+  if (!admission.admitted) throw new MemoryLimitRefusal(memoryLimitNotice(admission.refusal, initial.history, currentDocument, undefined, otherPhotosBytes));
   if (![originalSize.w, originalSize.h, nextSource.width, nextSource.height].every(value => Number.isSafeInteger(value) && value > 0)
-    || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes) || !Number.isSafeInteger(reservation.replay)
-    || oldArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES
-    || newArea * (afterLayer.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
+    || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes) || !Number.isSafeInteger(reservation.replay)) {
     throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.tooLarge);
   }
   const opened = await openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
-  let beforeSnapshot: LayerResourceSnapshot | null = null;
-  let afterSnapshot: LayerResourceSnapshot | null = null;
+  const oldContents = heldContentsIds('replaced-contents', target.hasMask);
+  let newContents = heldContentsIds('replacing-contents', target.hasMask);
+  let publishing = false;
   try {
-    assertOwner();
-    beforeSnapshot = compositor.captureLayerResourceSnapshot(target.id, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-    if (!beforeSnapshot || beforeSnapshot.id !== target.id || beforeSnapshot.source.width !== originalSize.w
-      || beforeSnapshot.source.height !== originalSize.h || Boolean(beforeSnapshot.mask) !== target.hasMask) {
-      throw new Error(REPLACE_CONTENTS_COPY.sourceNotRetained);
-    }
     assertOwner();
     let outcome: NewCutOut | null = null;
     if (old) {
       const cutOut = swapCutsOut();
       if (cutOut) showToast(REPLACE_CONTENTS_COPY.cuttingOut, 'info', undefined, undefined, { ...operationNotificationPolicy(currentDocument.id, 'info'), replaceKey: 'document-edit-undo' });
       const staged = await stageCutOut({ target, old, cutOut, compositor, opened, afterLayer: { ...afterLayer, hasMask: target.hasMask }, assertOwner });
-      afterSnapshot = staged.snapshot;
+      newContents = staged.held;
       afterLayer = staged.layer;
       after = documentWith(afterLayer);
       outcome = staged.outcome;
     } else {
-      afterSnapshot = stageReplaceContents(compositor, target, beforeSnapshot, opened, nextSource.width, nextSource.height, assertOwner, maskRect);
+      stageReplaceContents(compositor, target, newContents, opened, newSize.w, newSize.h, assertOwner, maskRect);
     }
     assertOwner();
+    // History holds the picture that does not show, never both.
+    const contents: Readonly<Record<Side, HeldContents>> = { old: oldContents, new: newContents };
+    let shown = 'old' as Side;
+    let stillShows: (() => boolean) | null = null;
+    const show = (runtime: Compositor, side: Side): void => {
+      showHeldContents(runtime, target.id, contents[side]);
+      shown = side;
+      const size = side === 'old' ? originalSize : newSize;
+      stillShows = runtime.captureLayerHistoryResourceProof(target.id, size.w, size.h);
+      if (!stillShows) throw new Error(REPLACE_CONTENTS_COPY.historyVerifyFailed);
+    };
     const captureReplayOwner = () => {
       const runtime = compositorRef.current;
       return {
         state: new WeakRef(useEditorStore.getState()),
         runtime: runtime ? new WeakRef(runtime) : null,
-        restoreMethod: runtime?.restoreLayerResourceSnapshotChecked,
-        compareMethod: runtime?.layerResourceSnapshotMatchesChecked,
+        restoreMethod: runtime?.returnLayerFromBackup,
+        copyMethod: runtime?.copyLayerForUndo,
       };
     };
     type ReplayOwner = ReturnType<typeof captureReplayOwner>;
@@ -164,17 +166,16 @@ export async function executeReplaceContents({
       if (!refusedUntouched) restorePixels();
       refusedUntouched = false;
     };
-    const restore = (snapshot: LayerResourceSnapshot | null, expectedLayer: Layer, owner: ReplayOwner | null): void => {
+    const restore = (side: Side, expectedLayer: Layer, owner: ReplayOwner | null): void => {
       refusedUntouched = false;
-      if (!snapshot) throw new Error(REPLACE_CONTENTS_COPY.historyRetired);
       if (!owner) throw new Error(REPLACE_CONTENTS_COPY.historyOwnerLost);
       const state = owner.state.deref();
       const runtime = owner.runtime?.deref();
       const restoreMethod = owner.restoreMethod;
-      const compareMethod = owner.compareMethod;
+      const copyMethod = owner.copyMethod;
       const bridge = state?.resourceBridge;
       const current = useEditorStore.getState();
-      if (!state || !runtime || !bridge || !restoreMethod || !compareMethod || runtime.restoreLayerResourceSnapshotChecked !== restoreMethod || runtime.layerResourceSnapshotMatchesChecked !== compareMethod
+      if (!state || !runtime || !bridge || !restoreMethod || !copyMethod || runtime.returnLayerFromBackup !== restoreMethod || runtime.copyLayerForUndo !== copyMethod
         || compositorRef.current !== runtime || current.document !== state.document
         || current.history !== state.history || current.documentReplacementEpoch !== state.documentReplacementEpoch
         || current.resourceBridge !== bridge || current.activeLayerId !== state.activeLayerId
@@ -183,7 +184,8 @@ export async function executeReplaceContents({
         || findLayerById(state.document.layers, target.id) !== expectedLayer) {
         throw new Error(REPLACE_CONTENTS_COPY.historyOwnerLost);
       }
-      // Reserve both restore directions plus the model and cursor readback checks.
+      // Stopped before the exchange: the layer never changed.
+      if (shown === side) return;
       const replayTabs = useDocumentTabsStore.getState();
       const replayAdmission = admitPredictedDocumentByteGrowth({
         beforeDocument: state.document,
@@ -201,69 +203,74 @@ export async function executeReplaceContents({
         if (compositorRef.current !== runtime || latest.document !== state.document || latest.history !== state.history
           || latest.documentReplacementEpoch !== state.documentReplacementEpoch || latest.resourceBridge !== bridge
           || latest.activeLayerId !== state.activeLayerId || latest.selectedLayerIds !== state.selectedLayerIds
-          || latest.activeEditTarget !== state.activeEditTarget || runtime.restoreLayerResourceSnapshotChecked !== restoreMethod || runtime.layerResourceSnapshotMatchesChecked !== compareMethod)
+          || latest.activeEditTarget !== state.activeEditTarget || runtime.returnLayerFromBackup !== restoreMethod || runtime.copyLayerForUndo !== copyMethod)
           throw new Error(REPLACE_CONTENTS_COPY.historyOwnerChanged);
       };
       assertReplayOwner();
+      const leaving = contents[shown];
       try {
-        restoreMethod.call(runtime, snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        holdContents(runtime, target.id, leaving);
       } catch (error) {
         if (!(error instanceof TextureRefusedError) && !graphicsMemoryJustRefused()) throw error;
         assertReplayOwner();
-        // The checked restore lets go of the shown pixels only once the new ones are proven, so they should still be there.
-        const shown = snapshot === beforeSnapshot ? afterSnapshot : beforeSnapshot;
-        refusedUntouched = shown !== null && compareMethod.call(runtime, shown, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        // Only a copy was refused; the layer still shows what it did.
+        refusedUntouched = true;
         throw error instanceof TextureRefusedError ? error : new TextureRefusedError('No graphics memory for the layer of this History step.');
+      }
+      try {
+        show(runtime, side);
+      } catch (error) {
+        if (shown !== side) releaseHeldContents(runtime, leaving);
+        throw error;
       }
       assertReplayOwner();
     };
-    const verify = (snapshot: LayerResourceSnapshot | null): void => {
+    const verify = (side: Side): void => {
       const runtime = compositorRef.current;
       const state = useEditorStore.getState();
-      if (!runtime || !snapshot || !state.resourceBridge || runtime.layerResourceSnapshotMatchesChecked !== methods.compare) throw new Error(REPLACE_CONTENTS_COPY.historyUnavailable);
-      const compare = runtime.layerResourceSnapshotMatchesChecked;
-      const matches = compare.call(runtime, snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      if (!runtime || !state.resourceBridge || runtime.captureLayerHistoryResourceProof !== methods.proof) throw new Error(REPLACE_CONTENTS_COPY.historyUnavailable);
+      const matches = shown === side && stillShows !== null && stillShows();
       const latest = useEditorStore.getState();
-      if (compositorRef.current !== runtime || runtime.layerResourceSnapshotMatchesChecked !== compare
+      if (compositorRef.current !== runtime || runtime.captureLayerHistoryResourceProof !== methods.proof
         || latest.document !== state.document || latest.history !== state.history
         || latest.documentReplacementEpoch !== state.documentReplacementEpoch || latest.resourceBridge !== state.resourceBridge
         || !matches) {
         throw new Error(REPLACE_CONTENTS_COPY.historyVerifyFailed);
       }
     };
-    let installed = false;
     let witness: DocumentCommitWitness | null;
     try {
-      compositor.restoreLayerResourceSnapshotChecked(afterSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-      installed = true;
+      holdContents(compositor, target.id, oldContents);
+      show(compositor, 'new');
       assertOwner(false);
+      publishing = true;
       witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
         'Replace contents', currentDocument, after,
-        () => { redoOwner = captureReplayOwner(); restore(afterSnapshot, target, redoOwner); },
-        () => { undoOwner = captureReplayOwner(); restore(beforeSnapshot, afterLayer, undoOwner); },
-        undefined, retainedBytes,
+        () => { redoOwner = captureReplayOwner(); restore('new', target, redoOwner); },
+        () => { undoOwner = captureReplayOwner(); restore('old', afterLayer, undoOwner); },
+        [...heldContentsIdList(oldContents), ...heldContentsIdList(newContents)], retainedBytes,
         {
-          onRetire: () => { beforeSnapshot = null; afterSnapshot = null; redoOwner = null; undoOwner = null; },
+          onRetire: () => { stillShows = null; redoOwner = null; undoOwner = null; },
           resourceReplayRecovery: {
-            compensateRedo: () => putBack(() => restore(beforeSnapshot, target, redoOwner)),
-            compensateUndo: () => putBack(() => restore(afterSnapshot, afterLayer, undoOwner)),
-            verifyPublishedRedo: () => verify(afterSnapshot),
-            verifyPublishedUndo: () => verify(beforeSnapshot),
+            compensateRedo: () => putBack(() => restore('old', target, redoOwner)),
+            compensateUndo: () => putBack(() => restore('new', afterLayer, undoOwner)),
+            verifyPublishedRedo: () => verify('new'),
+            verifyPublishedUndo: () => verify('old'),
           },
         },
       );
       if (!witness) throw new Error(REPLACE_CONTENTS_COPY.publicationFailed);
     } catch (error) {
-      if (installed && beforeSnapshot) {
+      if (shown !== 'old') {
         let ownerIsCurrent = false;
         try { assertOwner(false); ownerIsCurrent = true; } catch { /* A replacement owner must not receive old pixels. */ }
-        if (ownerIsCurrent) compositor.restoreLayerResourceSnapshotChecked(beforeSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        if (ownerIsCurrent) show(compositor, 'old');
       }
       throw error;
     }
-    const command = outcome && commandPublishedForWitness(witness), shown = useEditorStore.getState();
-    if (outcome && command && shown.document) {
-      const undo = undoNotificationAction(shown.document, shown.documentReplacementEpoch, command);
+    const command = outcome && commandPublishedForWitness(witness), now = useEditorStore.getState();
+    if (outcome && command && now.document) {
+      const undo = undoNotificationAction(now.document, now.documentReplacementEpoch, command);
       const cutNext = outcome === 'whole';
       showToast(told(REPLACE_CONTENTS_COPY.cutOut[outcome](target.name)), 'success', outcome === 'not-found' ? undo : { ...undo, second: {
         label: cutNext ? REPLACE_CONTENTS_COPY.cutOutToo : REPLACE_CONTENTS_COPY.showWhole,
@@ -278,7 +285,13 @@ export async function executeReplaceContents({
       return;
     }
     showDocumentEditSuccess(showToast, told(target.smartObject?.originalSourceId ? smartObjectPreviewCopy.replacedOriginal : REPLACE_CONTENTS_COPY.success(target.name)), witness);
+  } catch (error) {
+    // A step that is in History owns both, and frees them when it goes.
+    if (!publishing || useEditorStore.getState().history === initial.history) {
+      for (const held of [oldContents, newContents]) releaseHeldContents(compositor, held);
+    }
+    throw error;
   } finally {
-    if (typeof ImageBitmap !== 'undefined' && opened.bitmap instanceof ImageBitmap) opened.bitmap.close();
+    closeOpenedPicture(opened);
   }
 }
