@@ -8,7 +8,7 @@ const OWN_WORDS: Readonly<Record<HandTool, readonly [one: string, several: strin
   tint: ['Colored a place', 'Colored some places'], paint: ['Drew a stroke', 'Drew the strokes'],
   blur: ['Softened a place', 'Softened some places'], sharpen: ['Sharpened a place', 'Sharpened some places'], smudge: ['Smoothed a place', 'Smoothed some places'],
 };
-const ownWords = (stroke: HandStroke, count: number) => (stroke.even ? 'Evened out the light' : OWN_WORDS[stroke.tool][count > 1 ? 1 : 0]);
+const ownWords = (stroke: HandStroke, count: number) => (stroke.even ? 'Evened out the light' : stroke.drawn === 'write' ? 'Wrote by hand' : stroke.drawn ? 'Drew a sign' : OWN_WORDS[stroke.tool][count > 1 ? 1 : 0]);
 
 /** One line on the card, and the strokes that its slider and switch move. */
 export interface HandRow { readonly say: string; readonly strokes: readonly number[] }

@@ -1,5 +1,8 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import type { PressedPoint } from './shape';
+import { HAND_SIGNS, signPath } from './signs';
 import type { HandPoint } from './snapPath';
+import { HANDWRITINGS, missingLetters, writtenPath } from './write';
 
 /**
  * What a program may ask the app's hand to do. An AI looks at a picture, points at places in it and says what should
@@ -9,15 +12,23 @@ import type { HandPoint } from './snapPath';
 export const HAND_TOOLS = ['paint', 'tint', 'lighten', 'darken', 'heal', 'clone', 'blur', 'sharpen', 'smudge'] as const;
 export type HandTool = (typeof HAND_TOOLS)[number];
 
-export const HAND_LIMITS = { strokes: 64, points: 400, allPoints: 4000 } as const;
+/** What a stroke is drawn with; `fine` is even and clean. */
+export const HAND_PENS = ['fine', 'brush', 'marker', 'chalk'] as const;
+export type HandPen = (typeof HAND_PENS)[number];
 
-/** One point of a stroke; `press` thins the brush there, 1 is its full width. */
-export interface HandPathPoint extends HandPoint { readonly press: number }
+export const HAND_LIMITS = { strokes: 64, points: 400, allPoints: 4000, letters: 80 } as const;
+
+/** One point of a stroke. */
+export interface HandPathPoint extends PressedPoint { readonly press: number }
 
 /** One stroke in pixels of the photo, checked. */
 export interface HandStroke {
   readonly tool: HandTool;
+  /** Where it runs. Words and signs have become the strokes that make them. */
   readonly path: readonly HandPathPoint[];
+  readonly pen: HandPen;
+  /** The path is a word or a sign. */
+  readonly drawn: 'write' | 'sign' | null;
   /** The path is an outline, and the work is done inside it. */
   readonly area: boolean;
   /** Move the path onto the nearest edge, or onto the nearest thin line, before starting. */
@@ -45,10 +56,15 @@ export interface HandPlan { readonly strokes: readonly HandStroke[] }
 
 interface Size { readonly width: number; readonly height: number }
 
-const FIELDS = ['seen', 'area', 'hold', 'size', 'soft', 'amount', 'color', 'even', 'from', 'taper', 'corners'] as const;
+const FIELDS = ['seen', 'area', 'hold', 'size', 'soft', 'amount', 'color', 'even', 'from', 'taper', 'corners', 'pen', 'write', 'hand', 'sign'] as const;
 const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'smudge']);
+/** What can lay on a word, a sign or the mark of a pen. */
+const DRAWS: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'lighten', 'darken']);
 const LIGHT: ReadonlySet<HandTool> = new Set(['lighten', 'darken']);
 const isNumber = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most;
+
+/** How much broader than a fine one each pen writes. */
+const WIDER: Readonly<Record<HandPen, number>> = { fine: 1, brush: 1.12, marker: 1.5, chalk: 1.3 };
 
 /** The picture a program was shown: which part of the photo, and how large. */
 interface Seen { readonly box: readonly [number, number, number, number]; readonly size: readonly [number, number] }
@@ -93,10 +109,23 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (points > HAND_LIMITS.allPoints) return { wrong: `All strokes together may have ${HAND_LIMITS.allPoints} points.` };
     for (const name of ['area', 'even', 'corners'] as const) if (s[name] !== undefined && typeof s[name] !== 'boolean') return wrong(`"${name}" is true or false.`);
     if (s.hold !== undefined && s.hold !== 'edge' && s.hold !== 'line' && s.hold !== 'none') return wrong('"hold" is "edge", "line" or "none".');
-    const area = s.area === true, light = LIGHT.has(tool);
+    const drawn = s.write !== undefined ? 'write' as const : s.sign !== undefined ? 'sign' as const : null, area = s.area === true && !drawn, light = LIGHT.has(tool);
+    if ((drawn || s.pen !== undefined) && !DRAWS.has(tool)) return wrong(`"pen", "write" and "sign" are for ${[...DRAWS].join(', ')}.`);
+    const pen = s.pen === undefined ? 'fine' : HAND_PENS.find((name) => name === s.pen), hand = s.hand === undefined ? 'friendly' : HANDWRITINGS.find((name) => name === s.hand);
+    if (!pen) return wrong(`"pen" is one of ${HAND_PENS.join(', ')}.`);
+    if (!hand) return wrong(`"hand" is one of ${HANDWRITINGS.join(', ')}.`);
+    if (drawn === 'write') {
+      if (typeof s.write !== 'string' || !s.write.trim() || s.write.length > HAND_LIMITS.letters) return wrong(`"write" is one line of 1 to ${HAND_LIMITS.letters} letters.`);
+      const missing = missingLetters(s.write, hand);
+      if (missing.length) return wrong(`this hand cannot write ${missing.slice(0, 8).join(' ')}, only Latin letters, digits and the usual signs.`);
+      if (path.length < 2 && s.size === undefined) return wrong('"write" needs the line it stands on, from its first to its last point, or one point and "size", the height of a capital.');
+    }
+    const sign = drawn === 'sign' ? HAND_SIGNS.find((name) => name === s.sign) : undefined;
+    if (drawn === 'sign' && !sign) return wrong(`"sign" is one of ${HAND_SIGNS.join(', ')}.`);
+    if (sign && path.length < 2) return wrong('"sign" needs two points: where an arrow or an underline begins and ends, or two opposite corners of the box around everything else.');
     if (area && path.length < 3) return wrong('an area needs at least 3 points.');
     if (s.size !== undefined && !isNumber(s.size, 0.5, 4000)) return wrong('"size" is the width of the brush in pixels of the picture.');
-    if (s.size === undefined && !area && (NEEDS_SIZE.has(tool) || (light && path.length > 0))) return wrong('needs "size", the width of the brush in pixels of the picture.');
+    if (s.size === undefined && !area && !drawn && (NEEDS_SIZE.has(tool) || (light && path.length > 0))) return wrong('needs "size", the width of the brush in pixels of the picture.');
     if (s.soft !== undefined && !isNumber(s.soft, 0, 2000)) return wrong('"soft" is the number of pixels over which the work fades out at its rim.');
     if (s.amount !== undefined && !(light ? isNumber(s.amount, 0.02, 3) : isNumber(s.amount, 0.02, 1))) return wrong(light ? '"amount" is in stops, 0.02 to 3.' : '"amount" is 0.02 to 1.');
     if (light && s.amount === undefined && s.even !== true) return wrong('needs "amount" in stops, or "even": true to stop by itself once it matches.');
@@ -106,15 +135,17 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if ((s.from !== undefined && !from) || (tool === 'clone' && !from)) return wrong('"from" is the point that the first point of the path copies.');
     const taper = s.taper === undefined ? [0, 0] : readDenseDataArray(s.taper, 2);
     if (taper?.length !== 2 || !taper.every((v) => isNumber(v, 0, 1))) return wrong('"taper" is [start, end], each 0 to 1.');
-    const size = s.size === undefined ? 0 : s.size as number;
+    const asked = s.size === undefined ? 0 : (s.size as number) * scale, rough = path as HandPathPoint[];
+    const own = drawn === 'write' ? writtenPath((s.write as string).trim(), hand, rough, asked) : sign ? signPath(sign, rough, asked) : null;
+    const size = own ? own.pen * (sign && asked ? 1 : WIDER[pen]) : asked;
     strokes.push({
-      tool, area, path: path as HandPathPoint[],
-      hold: s.hold ?? (tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'),
-      size: size * scale,
-      soft: (s.soft === undefined ? (light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3)) : s.soft as number) * scale,
+      tool, area, pen, drawn, path: own ? own.path.map((p) => ({ ...p, press: p.press ?? 1 })) : rough,
+      hold: own ? 'none' : s.hold ?? (tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size,
+      // What is drawn has a clean rim; light and blur fade out.
+      soft: s.soft !== undefined ? (s.soft as number) * scale : tool === 'paint' || own ? 0 : light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3 * scale),
       amount: s.amount === undefined ? 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
-      even: s.even === true, from, taper: [taper[0] as number, taper[1] as number], corners: s.corners === true, scale,
+      even: s.even === true && !own, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale,
     });
   }
   return { plan: { strokes } };

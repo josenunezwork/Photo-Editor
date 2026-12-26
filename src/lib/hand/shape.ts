@@ -5,22 +5,43 @@ export interface HandRect { readonly x: number; readonly y: number; readonly w: 
 export interface HandCover { readonly rect: HandRect; readonly data: Float32Array }
 
 interface Size { readonly width: number; readonly height: number }
-interface PressedPoint extends HandPoint { readonly press?: number }
+/** `press` thins a stroke at this point, 1 is its full width. `lifted`: the pen came here through the air. */
+export interface PressedPoint extends HandPoint { readonly press?: number; readonly lifted?: boolean }
 
 export function rectAround(points: readonly HandPoint[], margin: number, { width, height }: Size): HandRect | null {
-  const x = Math.max(0, Math.floor(Math.min(...points.map((p) => p.x)) - margin)), y = Math.max(0, Math.floor(Math.min(...points.map((p) => p.y)) - margin));
-  const w = Math.min(width, Math.ceil(Math.max(...points.map((p) => p.x)) + margin)) - x, h = Math.min(height, Math.ceil(Math.max(...points.map((p) => p.y)) + margin)) - y;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const p of points) { left = Math.min(left, p.x); top = Math.min(top, p.y); right = Math.max(right, p.x); bottom = Math.max(bottom, p.y); }
+  const x = Math.max(0, Math.floor(left - margin)), y = Math.max(0, Math.floor(top - margin)), w = Math.min(width, Math.ceil(right + margin)) - x, h = Math.min(height, Math.ceil(bottom + margin)) - y;
   return w > 0 && h > 0 ? { x, y, w, h } : null;
+}
+
+/** Chance that stays the same for the same words and place, so that nothing changes when a stroke is drawn again. */
+export function diceFor(text: string, { x, y }: HandPoint): () => number {
+  let seed = Math.round(x) * 7919 + Math.round(y);
+  for (const letter of text) seed = Math.imul(seed ^ letter.codePointAt(0)!, 16777619);
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let v = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v;
+    return ((v ^ (v >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The lines of a path between two lifts of the pen. */
+export function linesOf<T extends PressedPoint>(path: readonly T[]): T[][] {
+  const lines: T[][] = [];
+  for (const p of path) { if (!lines.length || p.lifted) lines.push([]); lines.at(-1)!.push(p); }
+  return lines;
 }
 
 /**
  * One smooth curve through a few points, the way a hand would draw it: no kink at a point, no loop where two points lie
  * close together (centripetal Catmull-Rom). `step` is the longest piece of the result.
  */
-export function curveThrough(points: readonly PressedPoint[], closed: boolean, step = 2): Required<PressedPoint>[] {
+export function curveThrough(points: readonly PressedPoint[], closed: boolean, step = 2): (HandPoint & { readonly press: number })[] {
   const line = points.map((p) => ({ x: p.x, y: p.y, press: p.press ?? 1 })).filter((p, i, all) => i === 0 || Math.hypot(p.x - all[i - 1]!.x, p.y - all[i - 1]!.y) > 0.01);
   if (line.length < 3) return line;
-  const n = line.length, at = (i: number) => (closed ? line[((i % n) + n) % n]! : line[i] ?? mirror(i)), out: Required<PressedPoint>[] = [];
+  const n = line.length, at = (i: number) => (closed ? line[((i % n) + n) % n]! : line[i] ?? mirror(i)), out: (HandPoint & { readonly press: number })[] = [];
   // Past an open end the curve goes on as it came.
   const mirror = (i: number) => { const end = i < 0 ? line[0]! : line[n - 1]!, before = i < 0 ? line[1]! : line[n - 2]!; return { x: 2 * end.x - before.x, y: 2 * end.y - before.y, press: end.press }; };
   for (let i = 0; i < (closed ? n : n - 1); i += 1) {
@@ -41,7 +62,7 @@ export function curveThrough(points: readonly PressedPoint[], closed: boolean, s
 }
 
 /** The same path with its ends thinned out: `start` and `end` are the shares of its length that they take. */
-export function thinEnds(path: readonly Required<PressedPoint>[], [start, end]: readonly [number, number]): Required<PressedPoint>[] {
+export function thinEnds<T extends HandPoint & { readonly press: number }>(path: readonly T[], [start, end]: readonly [number, number]): T[] {
   if (!(start > 0 || end > 0) || path.length < 2) return [...path];
   const at = [0];
   for (let i = 1; i < path.length; i += 1) at.push(at[i - 1]! + Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.y - path[i - 1]!.y));
@@ -49,23 +70,25 @@ export function thinEnds(path: readonly Required<PressedPoint>[], [start, end]: 
   return path.map((p, i) => ({ ...p, press: p.press * (start > 0 ? ease(at[i]! / all / start) : 1) * (end > 0 ? ease((1 - at[i]! / all) / end) : 1) }));
 }
 
-/** Everything within half of `size` of a line, fading out over `soft` pixels around that rim. */
-export function coverAlong(line: readonly PressedPoint[], size: number, soft: number, photo: Size): HandCover | null {
-  const fade = Math.max(1, soft), reach = size / 2 + fade / 2, rect = rectAround(line, reach + 1, photo);
+/** Everything within half of `size` of a line, fading out over `soft` pixels around that rim. Where a stroke crosses itself it covers no more. */
+export function coverAlong(path: readonly PressedPoint[], size: number, soft: number, photo: Size): HandCover | null {
+  const fade = Math.max(1, soft), widest = path.reduce((most, p) => Math.max(most, p.press ?? 1), 0), rect = rectAround(path, (size * widest + fade) / 2 + 1, photo);
   if (!rect) return null;
-  const spaced = line.length > 1 ? evenPoints(line, Math.max(1.5, size / 14), false) : line, data = new Float32Array(rect.w * rect.h);
-  // Presses are looked up on the line itself: evening out the points drops them.
-  const pressAt = (p: HandPoint) => { let near = Infinity, press = 1; for (const q of line) { const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2; if (d < near) { near = d; press = q.press ?? 1; } } return press; };
-  const pressed = line.some((p) => (p.press ?? 1) !== 1) ? spaced.map(pressAt) : null;
-  for (let i = 0; i < Math.max(1, spaced.length - 1); i += 1) {
-    const a = spaced[i]!, b = spaced[i + 1] ?? a, half = size / 2 * (pressed?.[i] ?? 1), more = size / 2 * (pressed?.[i + 1] ?? pressed?.[i] ?? 1) - half, far = half + Math.max(0, more) + fade / 2;
-    const dx = b.x - a.x, dy = b.y - a.y, long = dx * dx + dy * dy;
-    const x0 = Math.max(rect.x, Math.floor(Math.min(a.x, b.x) - far)), x1 = Math.min(rect.x + rect.w, Math.ceil(Math.max(a.x, b.x) + far) + 1);
-    const y0 = Math.max(rect.y, Math.floor(Math.min(a.y, b.y) - far)), y1 = Math.min(rect.y + rect.h, Math.ceil(Math.max(a.y, b.y) + far) + 1);
-    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {
-      const px = x + 0.5 - a.x, py = y + 0.5 - a.y, t = long > 0 ? Math.min(1, Math.max(0, (px * dx + py * dy) / long)) : 0;
-      const u = Math.min(1, Math.max(0, (half + more * t + fade / 2 - Math.hypot(px - dx * t, py - dy * t)) / fade)), v = u * u * (3 - 2 * u), at = (y - rect.y) * rect.w + x - rect.x;
-      if (v > data[at]!) data[at] = v;
+  const data = new Float32Array(rect.w * rect.h);
+  for (const line of linesOf(path)) {
+    const spaced = evenPoints(line, Math.max(1.5, size / 14), false);
+    for (let i = 0; i < Math.max(1, spaced.length - 1); i += 1) {
+      const a = spaced[i]!, b = spaced[i + 1] ?? a, half = size / 2 * a.press, more = size / 2 * b.press - half, far = half + Math.max(0, more) + fade / 2;
+      const dx = b.x - a.x, dy = b.y - a.y, long = dx * dx + dy * dy;
+      const x0 = Math.max(rect.x, Math.floor(Math.min(a.x, b.x) - far)), x1 = Math.min(rect.x + rect.w, Math.ceil(Math.max(a.x, b.x) + far) + 1);
+      const y0 = Math.max(rect.y, Math.floor(Math.min(a.y, b.y) - far)), y1 = Math.min(rect.y + rect.h, Math.ceil(Math.max(a.y, b.y) + far) + 1);
+      for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {
+        const px = x + 0.5 - a.x, py = y + 0.5 - a.y, t = long > 0 ? Math.min(1, Math.max(0, (px * dx + py * dy) / long)) : 0, own = half + more * t;
+        const u = Math.min(1, Math.max(0, (own + fade / 2 - Math.hypot(px - dx * t, py - dy * t)) / fade)), at = (y - rect.y) * rect.w + x - rect.x;
+        // A hard rim is the share of the pixel that is covered, and a line thinner than a pixel never fills one.
+        const v = Math.min(1, 2 * own) * (fade > 1.5 ? u * u * (3 - 2 * u) : u);
+        if (v > data[at]!) data[at] = v;
+      }
     }
   }
   return { rect, data };

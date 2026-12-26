@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readHandPlan } from './contract';
 import { lookAt } from './look';
 import { playHand, type HandPorts } from './play';
+import { rectAround } from './shape';
 import { snapToLine } from './snapLine';
 import { snapToEdge, snapToSpot, type HandPhoto } from './snapPath';
 
@@ -108,6 +109,28 @@ describe('the hand plays strokes', () => {
   });
 });
 
+describe('the hand draws', () => {
+  it('writes words on their line and in their room, and the same words the same way every time', () => {
+    const line = [[20, 120], [160, 100], [300, 120]], word = () => plan([{ tool: 'paint', write: 'mine & yours', path: line, color: '#1d1c1a' }]).strokes[0]!;
+    const { path, size } = word(), rect = rectAround(path, size / 2, { width: W, height: H })!, above = (x: number) => 120 - 20 * Math.sin((x - 20) / 280 * Math.PI);
+    expect(rect.x).toBeGreaterThan(8);
+    expect(rect.x + rect.w).toBeLessThan(312);
+    // Most of it stands on the line; nothing hangs far below it.
+    expect(path.filter((p) => p.y < above(p.x) + 4).length / path.length).toBeGreaterThan(0.85);
+    expect(word().path).toEqual(path);
+    expect(new Set(path.map((p) => p.press)).size).toBeGreaterThan(20);
+  });
+  it('lays on no more where a stroke crosses itself, and marks printed words without covering them', async () => {
+    const photo = picture((x) => (x > 150 && x < 170 ? [22, 22, 22] : [235, 235, 232]));
+    const at = (of: HandPhoto, x: number, y: number) => of.data[(y * W + x) * 4 + 2]!;
+    const { photo: crossed } = await playHand(photo, plan([{ tool: 'paint', path: [[60, 60], [120, 120], [90, 150], [60, 120], [120, 60]], corners: true, size: 12, color: '#202020', amount: 0.5 }]), ports);
+    expect(Math.abs(at(crossed, 90, 90) - at(crossed, 72, 72))).toBeLessThan(3);
+    const { photo: marked } = await playHand(photo, plan([{ tool: 'paint', pen: 'marker', path: [[90, 100], [160, 100], [240, 100]], size: 30, color: '#ffe14a' }]), ports);
+    expect(at(marked, 110, 100)).toBeLessThan(140);
+    expect(at(marked, 160, 100)).toBeLessThan(26);
+  });
+});
+
 describe('what a program may ask', () => {
   it('reads points of a close-up as places in the photo', () => {
     const read = readHandPlan({ seen: { box: [100, 50, 80, 40], size: [800, 400] }, strokes: [{ tool: 'paint', path: [[400, 200]], size: 20, color: '#ffffff' }] }, { width: W, height: H });
@@ -127,7 +150,7 @@ describe('what a program may ask', () => {
   });
   it.each([
     [{ tool: 'erase', path: [[1, 1]] }, /"tool" is one of/], [{ tool: 'heal', path: [[1, 900]] }, /point 1 is not/], [{ tool: 'lighten', path: [[1, 1]], size: 9 }, /"amount" in stops/],
-    [{ tool: 'heal', path: [[1, 1]], run: 'code' }, /nothing else/], [{ tool: 'clone', path: [[1, 1]], size: 9 }, /"from"/],
+    [{ tool: 'heal', path: [[1, 1]], run: 'code' }, /nothing else/], [{ tool: 'paint', path: [[1, 9], [90, 9]], write: '你好', color: '#000000' }, /only Latin letters/], [{ tool: 'clone', path: [[1, 1]], size: 9 }, /"from"/],
   ])('refuses %j in words a program can act on', (stroke, words) => {
     const read = readHandPlan({ strokes: [stroke] }, { width: W, height: H });
     expect('wrong' in read && read.wrong).toMatch(words);

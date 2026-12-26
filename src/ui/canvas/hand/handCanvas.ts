@@ -2,7 +2,7 @@ import { readHandPlan, type HandPlan, type HandStroke } from '@/lib/hand/contrac
 import { LOOK_EDGE, type HandLook } from '@/lib/hand/look';
 import type { HandPatch } from '@/lib/hand/patch';
 import type { HandReport, HandWork } from '@/lib/hand/play';
-import type { HandRect } from '@/lib/hand/shape';
+import { rectAround, type HandRect } from '@/lib/hand/shape';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
@@ -44,11 +44,9 @@ const AROUND_LEAST = 220;
 interface StrokeLayer { readonly layer: Layer; readonly patch: HandPatch; readonly index: number }
 
 /** The part of the photo that all strokes of a plan may read. */
-function placeOf(plan: HandPlan, { width, height }: { readonly width: number; readonly height: number }): HandRect {
-  const points = plan.strokes.flatMap((s) => [...s.path, ...(s.from ? [s.from] : [])]), widest = Math.max(...plan.strokes.map((s) => s.size + s.soft));
-  const xs = points.map((p) => p.x), ys = points.map((p) => p.y), margin = Math.ceil(Math.max(AROUND_LEAST, widest * 1.5, Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.75));
-  const x = Math.max(0, Math.floor(Math.min(...xs)) - margin), y = Math.max(0, Math.floor(Math.min(...ys)) - margin);
-  return { x, y, w: Math.max(1, Math.min(width, Math.ceil(Math.max(...xs)) + margin) - x), h: Math.max(1, Math.min(height, Math.ceil(Math.max(...ys)) + margin) - y) };
+function placeOf(plan: HandPlan, photo: { readonly width: number; readonly height: number }): HandRect {
+  const points = plan.strokes.flatMap((s) => [...s.path, ...(s.from ? [s.from] : [])]), widest = Math.max(...plan.strokes.map((s) => s.size + s.soft)), own = rectAround(points, 1, photo);
+  return rectAround(points, Math.max(AROUND_LEAST, widest * 1.5, own ? Math.min(own.w, own.h) * 0.75 : 0), photo) ?? { x: 0, y: 0, w: 1, h: 1 };
 }
 
 const moved = <T extends HandPoint>(p: T, dx: number, dy: number): T => ({ ...p, x: p.x + dx, y: p.y + dy });

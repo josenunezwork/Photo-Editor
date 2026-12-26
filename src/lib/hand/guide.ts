@@ -18,13 +18,16 @@ A stroke has "tool" and "path", and what else it needs:
 "size"  width of the brush. "soft"  over how many pixels the work fades out at its rim. Both in pixels of the picture you were shown.
 "amount"  for lighten and darken in stops (0.2 is hardly seen, 0.5 clear, 1 strong); for the others 0 to 1.
 "taper": [start, end]  shares of the path over which the stroke grows from nothing and thins out. "corners": true  straight lines instead of a curve. A third number in a point, 0 to 1, thins the brush there.
+"pen"  what it is drawn with: "fine" (even), "brush" (swells in bends, comes apart in hairs at a fast end), "marker" (broad, see-through), "chalk".
+"write": "mine"  the app writes these words by hand on the line "path": they begin at its first point, fill it up to its last, and bend where it bends. "size" is then the height of a capital at most. "hand": "friendly", "quick" (slanted, joined) or "caps".
+"sign"  the app draws it by hand: "arrow" and "underline" run along the path; "circle", "box", "check", "cross", "star", "heart" and "sparkle" fill the box between two opposite corners.
 
 The tools
 heal     Takes things off. One point on a speck or spot: it finds the spot's size itself. A path along a cable, hair, crease or scratch: only that line goes. "area": true for anything larger.
 lighten  Light. For a shadow, draw its outline along the middle of its soft rim and set "even": true: the app finds the true rim near your line, measures across it how much light is missing, color cast included, and gives that back. "amount" is then how much of it: 1 is all, 1.2 a fifth more. Without "even", "amount" is in stops and you decide.
 darken   The same for a glare or a place that is too bright, and to give depth.
-tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep.
-paint    Lays on color. For drawing, arrows and writing, with "taper" and points of different width.
+tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep. With "write" or "sign" it looks printed on the thing.
+paint    Lays on color: words, signs, or lines of your own with "taper" and points of different width. The report says when the color hardly shows there.
 clone    Copies from elsewhere: "from" is what the first point of the path copies. The same material takes on the light of its new place by itself; anything else stays as it is.
 blur, sharpen  Softer or crisper, only there.
 smudge   Drags color along the path, like a finger in wet paint.

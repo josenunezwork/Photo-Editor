@@ -41,19 +41,19 @@ function eyeColor(photo: HandPhoto, x: number, y: number, out: Float32Array, at:
 }
 
 /** The same line with points `spacing` apart. */
-export function evenPoints(line: readonly HandPoint[], spacing: number, closed: boolean): HandPoint[] {
-  const source = closed && line.length > 2 ? [...line, line[0]!] : line;
-  if (source.length < 2) return [...source];
+export function evenPoints(line: readonly (HandPoint & { readonly press?: number })[], spacing: number, closed: boolean): (HandPoint & { readonly press: number })[] {
+  const source = (closed && line.length > 2 ? [...line, line[0]!] : line).map(({ x, y, press = 1 }) => ({ x, y, press }));
+  if (source.length < 2) return source;
   const at = [0];
   for (let i = 1; i < source.length; i++) at.push(at[i - 1]! + Math.hypot(source[i]!.x - source[i - 1]!.x, source[i]!.y - source[i - 1]!.y));
   const total = at.at(-1)!;
   if (!(total > 0)) return [source[0]!];
-  const steps = Math.max(closed ? 8 : 1, Math.round(total / spacing)), out: HandPoint[] = [];
+  const steps = Math.max(closed ? 8 : 1, Math.round(total / spacing)), out: (HandPoint & { readonly press: number })[] = [];
   for (let k = 0, i = 1; k < (closed ? steps : steps + 1); k++) {
     const want = total * k / steps;
     while (i < source.length - 1 && at[i]! < want) i++;
-    const span = at[i]! - at[i - 1]!, t = span > 0 ? (want - at[i - 1]!) / span : 0;
-    out.push({ x: source[i - 1]!.x + (source[i]!.x - source[i - 1]!.x) * t, y: source[i - 1]!.y + (source[i]!.y - source[i - 1]!.y) * t });
+    const span = at[i]! - at[i - 1]!, t = span > 0 ? (want - at[i - 1]!) / span : 0, a = source[i - 1]!, b = source[i]!;
+    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, press: a.press + (b.press - a.press) * t });
   }
   return out;
 }

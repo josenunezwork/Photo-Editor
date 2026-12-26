@@ -1,8 +1,10 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { OpenAiAutomationFunctionTool } from '@/lib/automation/provider/responsesProtocol';
-import { HAND_LIMITS, readHandPlan, type HandField, type HandPlan, type HandTool } from '@/lib/hand/contract';
+import { HAND_LIMITS, HAND_PENS, readHandPlan, type HandField, type HandPlan, type HandTool } from '@/lib/hand/contract';
 import type { HandLook } from '@/lib/hand/look';
 import type { HandRect } from '@/lib/hand/shape';
+import { HAND_SIGNS } from '@/lib/hand/signs';
+import { HANDWRITINGS } from '@/lib/hand/write';
 import { HAND_PLACES, placeWithin } from './handPlaces';
 
 /**
@@ -49,6 +51,7 @@ const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true
 const FIELDS: Readonly<Record<HandField, object | null>> = {
   seen: SEEN, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
   amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
+  pen: { type: 'string', enum: HAND_PENS }, write: { type: 'string', maxLength: HAND_LIMITS.letters }, hand: { type: 'string', enum: HANDWRITINGS }, sign: { type: 'string', enum: HAND_SIGNS },
 };
 const given = <T>(list: Readonly<Record<string, T | null>>) => Object.entries(list).filter((one): one is [string, T] => one[1] !== null);
 const GIVEN_TOOLS: readonly unknown[] = given(TOOLS).map(([tool]) => tool);
