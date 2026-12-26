@@ -66,9 +66,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edits', 'same edit', 'apply to all', 'apply to all photos', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
   [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
   [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original', 'restore photo', 'restore original']],
-  [['Tools > History Brush', 'File > Revert to Saved'], ['bring back', 'restore', 'undo here', 'undo one place', 'undo part', 'undo brush', 'paint back']],
+  [['Tools > History Brush', 'File > Revert to Saved'], ['bring back', 'undo here', 'undo one place', 'undo part', 'undo brush', 'paint back']],
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
-  [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
+  [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'look like old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
   [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
   [['File > New from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
     'collage', 'make collage', 'photo collage', 'photo grid', 'grid', 'grid of photos', 'layout', 'photo layout', 'layouts', 'template', 'templates', 'mood board', 'moodboard',
@@ -100,6 +100,21 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
     'censor', 'pixelate', 'pixelate face', 'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'blur text', 'hide text', 'redact', 'anonymize', 'black out',
     'privacy', 'private', 'unreadable', 'illegible', 'hide name', 'hide names', 'blur name', 'blur names', 'hide address', 'blur address', 'hide email', 'hide number', 'hide numbers', 'hide data', 'hide private data', 'blur out']],
+  // An old print: what the years did to it, and the paper it goes back on.
+  [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
+    'torn', 'tear', 'tears', 'rip', 'ripped', 'fold', 'folds', 'folded', 'crease', 'creases', 'creased', 'crack', 'cracks', 'cracked', 'damage', 'damaged',
+    'remove tear', 'remove fold', 'remove folds', 'remove crease', 'remove creases', 'remove crack', 'remove cracks', 'fix tear', 'fix fold', 'fix crease']],
+  [['Edit > Content-Aware Fill', 'Tools > Clone', 'Tools > Crop'], ['torn corner', 'torn edge', 'torn edges', 'missing corner', 'missing piece', 'missing part']],
+  [['Tools > Healing Brush', 'Image > Auto Color', 'Looks > Browse Looks'], [
+    'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
+  [['Tools > History Brush', 'File > Revert to Saved', 'Tools > Healing Brush'], ['restore']],
+  [['Window > Go to History Panel', 'Tools > History Brush', 'File > Revert to Saved'], ['earlier', 'earlier version', 'previous version', 'older version']],
+  [['Image > Color Temperature', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],
+  [['Image > Auto Color', 'Image > Auto White Balance', 'Image > Color Temperature'], ['neutral', 'neutral colors', 'neutral tones', 'faded colors', 'faded photo']],
+  [['Tool Options > Straighten', 'Tools > Crop'], ['scan', 'scanned', 'scanned photo', 'scanner']],
+  [['Tool Options > Crop: 13 × 18 cm (18:13)', 'File > Export Image'], ['13x18', '13 x 18', '18x13', '13x18 cm']],
+  [['Tool Options > Crop: 3:2', 'File > Export Image'], ['10x15', '10 x 15', '4x6', '4 x 6']],
+  [['File > Export Image', 'Tools > Crop'], ['5x7', '5 x 7', '8x10', '8 x 10', 'a4', 'a3', 'paper', 'paper size', 'print size']],
   // The marks on a picture that explains something: a numbered step, a pointer, a frame round the place.
   [['Layer > Add Badge', 'Tool Options > Draw Arrow', 'Layer > Add Text Layer'], [
     'number', 'numbers', 'step', 'steps', 'step number', 'step numbers', 'numbered step', 'numbered steps', 'add number', 'add numbers', 'numbered circle', 'numbered circles', 'circle with number', 'number in circle',
