@@ -433,6 +433,7 @@ const STRAY_SOURCE_HOMES = [
   // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
+  ['promptSegmentation.worker', 'src/lib/segmentation/photoWholes.ts'],
 ] as const;
 
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */

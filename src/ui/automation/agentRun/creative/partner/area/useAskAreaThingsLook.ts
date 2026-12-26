@@ -46,7 +46,7 @@ export function useAskAreaThingsLook(photo: Pick<Document, 'id' | 'revision' | '
       const found = await promptSegmentationClient().things({ sampleKey, words: photoRef.current ? wordsOn(photoRef.current) : [], signal });
       if (signal.aborted) return false;
       if (found.ok) setAskAreaThings({ documentId: id, revision, docWidth: width, docHeight: height, width: found.value.width, height: found.value.height,
-        list: nameAskAreaThings(found.value.things, found.value.width, found.value.height) });
+        list: nameAskAreaThings(found.value.things) });
       return true;
     };
     const pause = () => { window.clearTimeout(timer); running?.abort(); running = null; };
