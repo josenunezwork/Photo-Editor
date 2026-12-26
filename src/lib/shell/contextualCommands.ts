@@ -330,7 +330,7 @@ const TEXT_LAYER: readonly Candidate[] = [
     id: 'editor.window.focus-properties-panel',
     label: 'Edit Text',
     edits: 'text',
-    rationale: 'Edit the text, its font, and its color in the Adjust panel.',
+    rationale: 'Edit the text right on the photo.',
   },
   {
     id: 'editor.layer.fit-text-to-canvas',

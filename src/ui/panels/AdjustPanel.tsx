@@ -2759,7 +2759,7 @@ function TextEditorSection({
         }}
         ref={(node) => { inputSplices.ref(node); contentTextAreaRef.current = node; }}
         spellCheck={false}
-        value={contentDraft?.session.current.currentText.content ?? text.content}
+        value={contentDraft?.session.current.currentText.content ?? typeStyle.text?.content ?? text.content}
       />
       <p aria-live="polite" className="text-[11px] text-secondary empty:sr-only" role="status">{selectedTextFormatting.notice}</p>
       {selectedTextFormatting.review ? <Dialog open title={SELECTED_TEXT_FORMAT_COPY.title}
@@ -2879,8 +2879,11 @@ function TextEditorSection({
               onChange={readableText.setStrength} onCommit={readableText.end} value={readable.strength} valueText={readable.strength.toString() + '%'} />
           </div> : null}
         </div>
+        {readableText.notNeeded
+          ? <p className="text-[11px] leading-4 text-secondary">{READABLE_TEXT_COPY.notNeeded}</p>
+          : null}
         {text.align === 'justify' && !text.boxWidth
-          ? <p className="text-[11px] leading-4 text-warn">Justify needs a text box width. Until then, lines align left.</p>
+          ? <p className="text-[11px] leading-4 text-ask">Justify needs a text box width. Until then, lines align left.</p>
           : null}
         {restFolded ? null : fineSettings}
       </div>
