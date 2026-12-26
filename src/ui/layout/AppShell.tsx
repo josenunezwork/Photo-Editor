@@ -86,7 +86,7 @@ import {
   AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH,
   AGENT_WORKSPACE_SHARED_MIN_WIDTH,
   AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH,
-  TOOL_RAIL_WIDTH,
+  readToolRailWidth,
   agentWorkspaceDockPresentationChanged,
   agentWorkspaceLeavesDockShown,
   agentWorkspaceSeating,
@@ -644,9 +644,10 @@ export function AppShell() {
   const askSeatForSendingRun = useAskSeatForSendingRun();
   const agentWorkspaceMounted =
     AskPanel !== null && (agentWorkspaceOpen || agentWorkspaceRetained || askSeatForSendingRun);
+  const [toolRailWidth] = useState(readToolRailWidth);
   const photoEligible = __AGENT_RUNS__ && !zenMode && showPanels && agentDockBesideAsk
     && !agentSheetViewport && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
-      toolbarWidth: TOOL_RAIL_WIDTH, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null;
+      toolbarWidth: toolRailWidth, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null;
   const photoReserved = pendingPhotoId !== null && photoEligible;
   useLayoutEffect(() => {
     if (!photoReserved || hubOpen || photoDocumentId !== pendingPhotoId) return;
@@ -674,7 +675,7 @@ export function AppShell() {
         && editor.showPanels && ask.dockBesideAsk && !useCreativeStudioLayoutStore.getState().open
         && !agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight)
         && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
-          toolbarWidth: TOOL_RAIL_WIDTH, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null) ask.revealPhoto(pendingPhotoId);
+          toolbarWidth: readToolRailWidth(), dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null) ask.revealPhoto(pendingPhotoId);
       else if (ask.pendingPhotoId === pendingPhotoId) ask.reservePhoto(null);
     });
     return () => {
@@ -700,8 +701,8 @@ export function AppShell() {
   const agentManualPanelsActive = !effectiveHubOpen && agentWorkspaceActive && agentEditorPanelsVisible;
   // Ask reserves only the panel rail on entry. A person may spend that room on a full panel.
   const askDockWidth = askDockExpanded ? panelWidth : ASK_PANEL_RAIL_WIDTH;
-  const agentRailRowMaxWidth = useAgentSharedRowMaxWidth(TOOL_RAIL_WIDTH, ASK_PANEL_RAIL_WIDTH);
-  const agentDockRowMaxWidth = useAgentSharedRowMaxWidth(TOOL_RAIL_WIDTH, askDockWidth);
+  const agentRailRowMaxWidth = useAgentSharedRowMaxWidth(toolRailWidth, ASK_PANEL_RAIL_WIDTH);
+  const agentDockRowMaxWidth = useAgentSharedRowMaxWidth(toolRailWidth, askDockWidth);
   const agentSharedRowMaxWidth = agentRailRowMaxWidth === null ? null
     : agentDockRowMaxWidth ?? AGENT_WORKSPACE_SHARED_MIN_WIDTH;
   const agentWorkspaceSeat = agentWorkspaceSeating({
@@ -1539,7 +1540,7 @@ export function AppShell() {
                       onWidthChange={agentSharedRowActive
                         // Beside Ask the dock may widen only while the canvas keeps its 640 px.
                         ? (width) => setPanelWidth(Math.min(width, Math.max(panelWidth,
-                          window.innerWidth - TOOL_RAIL_WIDTH - 8 - agentWorkspaceWidth - AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH)))
+                          window.innerWidth - toolRailWidth - 8 - agentWorkspaceWidth - AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH)))
                         : setPanelWidth}
                       panelWidth={panelWidth}
                     />
