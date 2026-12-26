@@ -87,7 +87,7 @@ const NOT_A_NEW_PICTURE = [
 
 /** The other ways also read `isRemovalRequest`, which knows neither "take the lamp away" nor "make him disappear". */
 const TAKES_OUT = [
-  /^take\s+\S.*\saway\b/u,
+  /^take\s+(?:\S.*\saway\b|away\s+\S)/u,
   /^make\s+\S.*\s(?:disappear|vanish|gone|go(?: away)?|out|off (?:the|his|her|its|my|our|their|this|that) \S+)$/u,
   /^(?:make|cut|leave|edit|photoshop)\s+\S.*\bout of (?:the |this |my )?(?:photo|image|picture|shot|frame|scene)\b/u,
   new RegExp(`^(?:lose|hide|ditch) ${THE} \\S+|^(?:edit|photoshop|airbrush|paint) out \\S+`, 'u'),

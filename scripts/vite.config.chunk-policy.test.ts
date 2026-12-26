@@ -1506,6 +1506,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/neutralOverlayGrounding.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/newPictureRequest.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/noChangeRequest.ts': ['agent-leaf', 'agent-image-core'],
+  'src/lib/automation/generalImage/serviceRequest.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/objectShadowGrounding.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/operationPlanRunner.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/operationRegistry.ts': ['project-method-contracts', 'agent-image-core'],
