@@ -1,4 +1,5 @@
 import { discardStaleGlErrors } from './glErrorPolicy';
+import { noteDeletedHandle } from './keptGlState';
 import { assertValidTextureDimensions, Texture, type TextureOptions } from './texture';
 import { incompleteTargetError } from './textureRefusedError';
 
@@ -76,6 +77,7 @@ export class Framebuffer {
     if (this.destroyed) return;
     this.destroyed = true;
     this.gl.deleteFramebuffer(this.handle);
+    noteDeletedHandle(this.handle);
 
     if (this.ownsTexture) {
       this.texture.destroy();
