@@ -20,8 +20,10 @@ import { expandLightBackgroundMask } from '@/lib/automation/agent/creativePartne
 import { creativeAssignmentGraphsLookAlikeV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
+import { noteAskAreaFill } from '@/ui/automation/agentRun/creative/partner/area/askAreaFill';
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
+import { fillMarkedAreaV1 } from './creativePartnerAreaFill';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import { createCreativePartnerKeptLookCompilerV1, createCreativePartnerKeptLookMemoryV1, idsInPlaceV1, keptLookFitsV1, keptLookModelV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
@@ -349,6 +351,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       && photo.hasMask && photo.maskEnabled && above.every(layer => layer.type === 'adjustment');
   })();
   const admittedTier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0';
+  const refusesLayeredPhoto = (split: SplitCreativeAssignmentGraphV1) => admittedTier === 'S4'
+    && !split.layerFromArea && !split.crop && !split.straighten && !split.markRemoval;
   // What the photo is now. A Keep that replaces its pixels can leave a look, or a layer larger than the canvas, where there was one plain photo.
   let tier: CreativeAssignmentSourceV1['sourceTier'] = admittedTier;
   // The immutable source is the photo without the selection; `sourceModel` still binds the live one.
@@ -1115,9 +1119,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     inspectAcceptedRegion: reviewedInspection.inspect,
     async prepareMarkRemoval(attempt, target, signal, markedArea = null) {
       if (!target.supported || attempt.origin !== 'local' || !anchorCurrent() || signal.aborted
-        // An editor selection is refused unless it is the marked area itself: then the patch is built inside it.
-        || !same(attempt.source, source) || anchor.document.selection !== null && markedArea === null || anchor.document.layers.length !== 1
-        || !(simpleSource || streamedSourceShape)) return 'unavailable';
+        || !same(attempt.source, source)
+        // Without a marked area one plain photo is searched for the mark. An area says where it is, and the patch, made
+        // from the picture as it shows, goes on top of whatever layers and kept looks there are.
+        || markedArea === null && (anchor.document.selection !== null || anchor.document.layers.length !== 1 || !(simpleSource || streamedSourceShape))) return 'unavailable';
       const expectedSource = source;
       const expectedDocument = anchor.document;
       const sample = await renderer.readCompositePixelsSrgbAsync(expectedDocument, signal);
@@ -1125,16 +1130,27 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (sample.width < 32 || sample.height < 32) return 'unavailable';
       // The marked area must cover the exact pixels the patch is built from.
       if (markedArea && markedArea.length !== sample.width * sample.height) return 'unavailable';
-      const patch = await askPreparationWorkerClient.prepareMarkRemoval(
+      // The worker keeps the pixels and the area it is handed; a fill needs the area once more.
+      const areaToFill = target.red || target.corner ? null : markedArea?.slice() ?? null;
+      let patch = await askPreparationWorkerClient.prepareMarkRemoval(
         { width: sample.width, height: sample.height, rgba: sample.data }, target, signal, markedArea,
       );
       if (patch === undefined || signal.aborted || !anchorCurrent() || source !== expectedSource) return 'unavailable';
+      // A thing in the marked area that cannot be told from its ground: fill the area. Words that name a red mark or a
+      // corner say what should be there, and it is not.
+      const fills = patch === null && areaToFill !== null;
+      if (fills) {
+        const photo = await renderer.readCompositePixelsSrgbAsync(expectedDocument, signal);
+        patch = photo && !signal.aborted ? await fillMarkedAreaV1(photo, areaToFill, signal) : null;
+        if (signal.aborted || !anchorCurrent() || source !== expectedSource) return 'unavailable';
+      }
       if (patch === null) return 'not-isolated';
       // Only the graph instance minted for this observation may use the patch. New observations
       // cannot replace the bytes owned by a displayed or retained draft.
       const instanceId = `owned-${attempt.intentRevision}-0`;
       if (markPatches.has(instanceId)) return 'unavailable';
       markPatches.set(instanceId, { source, patch });
+      if (fills) noteAskAreaFill(attempt.assignmentId, instanceId);
       for (const [id] of markPatches) {
         if (id !== instanceId && ![...candidates.values()].some(candidate => candidate.split.markRemoval?.instanceId === id)) markPatches.delete(id);
       }
@@ -1162,8 +1178,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const subjectFrameContext = hasSubjectFrame ? ports.resolveSubjectFrameContext?.(draft.graph) ?? null : null;
         // A new layer from the area reads only the bottom photo layer, so a layered source (a kept transparent
         // background) may lift from it. A crop or a straighten is the editor's own document geometry, which carries every
-        // layer and mask along or refuses (`geometryKeepPlan`). Every other destructive edit still refuses S4.
-        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea && !split.crop && !split.straighten || draft.graph.protection !== null
+        // layer and mask along or refuses (`geometryKeepPlan`). A removal only adds its patch on top (`prepareMarkRemoval`
+        // says when it may). Every other destructive edit still refuses S4.
+        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || refusesLayeredPhoto(split) || draft.graph.protection !== null
           || ((split.crop !== null || split.straighten !== null) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
           || (hasSubjectFrame && (!subjectFrameContext || productEditBlock(split) !== null))
           || (split.denoise !== null && (split.crop !== null || split.straighten !== null)))) {
@@ -1477,7 +1494,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (split.markRemoval && (!resolveMarkPatch(split.markRemoval) || draft.graph.operations.length !== 1)) return refused('unsupported');
       if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
-      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea && !split.crop && !split.straighten || draft.graph.protection !== null
+      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || refusesLayeredPhoto(split) || draft.graph.protection !== null
         || ((split.crop !== null || split.straighten !== null) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
         || (hasSubjectFrame && (productEditBlock(split) !== null || !ports.resolveSubjectFrameContext?.(draft.graph)))
         || (split.denoise !== null && (split.crop !== null || split.straighten !== null)))) {
