@@ -104,13 +104,18 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     const after = useEditorStore.getState().document;
     return !!after && after.id === state.document?.id && after.revision !== source.revision && after.selection !== null;
   };
+  /** Right after an edit the graphics card is still drawing it, and the first question put to it holds the window until it has: the read waits for that first. */
+  const readOnceDrawn = async (renderer: NonNullable<ReturnType<typeof readRenderer>>, document: Document, edge: number, signal: AbortSignal, current: () => boolean) => {
+    await renderer.whenGpuIdle?.(signal);
+    return signal.aborted || !current() ? null : renderer.captureCompositeSampleAsync(document, edge, signal);
+  };
   /** What a last look needs of the page: the photo as `photo` names it, for as long as it does, and the GPU. */
   const lookPorts = (photo: () => Document | null, size: { readonly width: number; readonly height: number }, signal: AbortSignal): SubjectFinishPorts => {
     const sample = async (edge: number) => {
       const renderer = readRenderer(), document = photo();
       if (signal.aborted || !renderer || !document) return null;
       const read = typeof renderer.captureCompositeSampleAsync === 'function'
-        ? await renderer.captureCompositeSampleAsync(document, edge, signal) : renderer.captureCompositeSample(document, edge);
+        ? await readOnceDrawn(renderer, document, edge, signal, () => photo() !== null) : renderer.captureCompositeSample(document, edge);
       markDirty();
       return signal.aborted ? null : read;
     };
@@ -147,7 +152,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         return sample.data;
       }
       // Same full-size exact-texel read as `capture`, through PBO + fence instead of a synchronous readPixels.
-      const sample = await renderer.captureCompositeSampleAsync(withoutSelection(document), Math.max(source.width, source.height), signal);
+      const sample = await readOnceDrawn(renderer, withoutSelection(document), Math.max(source.width, source.height), signal, () => useEditorStore.getState().document === source.identity);
       if (!sample || signal.aborted || useEditorStore.getState().document !== source.identity
         || sample.width !== source.width || sample.height !== source.height) return null;
       // The async read restores GL state; idle warming must not trip its own frame-activity guard.
@@ -178,7 +183,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         }
         return sample;
       }
-      const sample = await renderer.captureCompositeSampleAsync(withoutSelection(document), 1500, signal);
+      const sample = await readOnceDrawn(renderer, withoutSelection(document), 1500, signal, () => useEditorStore.getState().document === source.identity);
       if (!sample || signal.aborted || useEditorStore.getState().document !== source.identity) return null;
       if (!warming) {
         renderer.warmSubjectCutoutGpuRefiner();

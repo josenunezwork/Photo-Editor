@@ -12,16 +12,18 @@ function inputWithDomain(bytes: Uint8Array, domain: string | undefined): Uint8Ar
   // in place: a copy here would only double the memory of a photo-sized buffer. WebCrypto refuses a
   // view over a SharedArrayBuffer, so that one is still copied.
   if (domain === undefined && bytes.buffer instanceof ArrayBuffer) return bytes as Uint8Array<ArrayBuffer>;
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  if (domain === undefined) return copy;
+  if (domain === undefined) {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return copy;
+  }
   // A NUL-delimited prefix is only unambiguous if domains cannot contain the
   // delimiter. Existing consumers use fixed ASCII domains, so rejecting NUL
   // is version-safe and keeps their persisted digests stable.
   if (domain.includes('\u0000')) throw new TypeError('SHA-256 digest domains cannot contain NUL.');
   const prefix = new TextEncoder().encode(`${domain}\u0000`);
-  const output = new Uint8Array(prefix.length + copy.length);
-  output.set(prefix); output.set(copy, prefix.length);
+  const output = new Uint8Array(prefix.length + bytes.length);
+  output.set(prefix); output.set(bytes, prefix.length);
   return output;
 }
 
