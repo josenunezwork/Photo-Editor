@@ -611,7 +611,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts' },
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/photoThingsLook.ts' },
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/photoPeople.ts' },
-  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/lib/segmentation/photoThings.ts' },
+  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/sameThingLook.ts' },
+  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/lib/segmentation/sameThing.ts' },
+  // Its outlines are read on the page too, beside the client.
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/photoThings.ts' },
   // Shared by three on-demand features; in `look-photo-analysis` every install carried it for the hash compare alone.
   { chunk: 'menu-rare-photo-measurements', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoHashDistance.ts' },
@@ -1537,6 +1540,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // `imagePyramid`, `lutCube` and `pixelProvenance` (pinned to chunks of their
   // own above), and `lut3d`. A prefix rule would take those with it.
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/wholeLayerFilterCoreRegistry.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/photoLayerFilterRegistry.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/anisotropic.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/bilateral.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/canny.ts' },
@@ -1559,7 +1564,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/stipple.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/totalVariation.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/xdog.ts' },
-  ...['evenLighting', 'lowPolyDetail', 'stippleDots'].map((name) => ({ chunk: 'whole-layer-filters' as const, match: 'exact' as const, path: `src/lib/pixelOps/${name}.ts` as const })),
+  ...['evenLighting', 'lowPolyDetail', 'photoDehaze', 'scalarFieldFilter', 'stippleDots'].map((name) => ({ chunk: 'whole-layer-filters' as const, match: 'exact' as const, path: `src/lib/pixelOps/${name}.ts` as const })),
   // What healing, resizing and component searches share stays installed, in `assets/`. The prefix has no on-demand
   // route and follows the exact pins of the filters above and of Exposure Fusion and Focus Stack
   // (`menu-rare-photographic-merge` in scripts/chunk-policy.ts).
