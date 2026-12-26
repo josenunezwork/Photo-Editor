@@ -42,6 +42,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.select.toggle-quick-mask': g.QuickMask,
 
   'editor.filter.all-filters': g.Look,
+  'editor.filter.touch-up-portrait': g.SelectSubject,
 
   'editor.image.crop-to-selection': g.CropToSelection,
   'editor.image.auto-levels': g.AutoLevels,

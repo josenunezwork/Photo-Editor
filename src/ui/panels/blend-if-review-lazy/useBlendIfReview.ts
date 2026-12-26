@@ -4,7 +4,7 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useEditorStore } from '@/state/editorStore';
 import type { BlendIfReviewProps } from '@/ui/panels/blend-if-review-lazy/BlendIfReview';
 import { applyBlendIfReview, captureBlendIfReview, blendIfOwnsState, type BlendIfApplyResult, type BlendIfReviewOwner } from './blendIfReviewOwner';
-import { BLEND_IF_REVIEW_COPY as COPY } from './blendIfReviewCopy';
+import { BLEND_IF_REVIEW_COPY as COPY } from '@/ui/panels/adjust/blendIfReviewCopy';
 import {
   PROPERTIES_REVIEW_PREVIEW_ATTRIBUTES,
   drawerDeparted,
@@ -12,7 +12,7 @@ import {
   panelPresented,
   presentationDeparted,
   previewDeparted,
-} from './propertiesReviewPresentation';
+} from '@/ui/panels/adjust/propertiesReviewPresentation';
 
 export interface BlendIfReviewContext {
   readonly active: boolean;

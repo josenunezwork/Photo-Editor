@@ -5,6 +5,8 @@ import { loadProjectStrict, readProjectIncarnationV1, refsWithLibraryThumbnailDa
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '@/lib/library/projectPhotoNames';
 import { automationProjectExportNames } from './automationProjectExportNames';
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import { automationSourceImageFileFromDataUrl } from '@/lib/automation/recipe/sourceImage';
 import { materializeProjectDocuments, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import { parseProjectManagementRequest, projectPhotoSourceKind, type ProjectPhotoSourceKind, type ProjectLookCommand, type ProjectLookCommandResults, type ProjectManagementCommand, type ProjectManagementPanelCommand, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
@@ -321,11 +323,9 @@ export async function automationProjectSelection(
     options: { requestHandlePermission: false }) => Promise<import('@/ui/automation/applyRecordedSteps/projectAutomationModel').ProjectAutomationJobReceipt>,
 ) {
   const request = parseProjectManagementRequest('run-project-selection', input);
-  const { automationExecutionGate } = await import('@/lib/automation/recipe/executionGate');
   automationExecutionGate.assertAvailable();
   const project = await requireProject(request.projectId);
   const refs = requireProjectDocuments(project, request.documentIds);
-  const { parseAutomationRecipeJson } = await import('@/lib/automation/recipe/recipeValidation');
   const recipe = parseAutomationRecipeJson(request.recipe);
   if (!recipe.recipe) throw new Error(recipe.errors.join('\n'));
   const { validateProjectAutomationPlan, projectAutomationSubmission } = await import('@/ui/automation/applyRecordedSteps/projectAutomationModel');

@@ -2,10 +2,12 @@
  * Recipe parameters: defaults, the variables/variant-queue parsers, and binding.
  */
 
-import type { AutomationRecipe, AutomationRecipeBinding, AutomationRecipeVariables, AutomationVariantJob } from './recipeTypes';
-import { PARAMETER_ID_PATTERN, cloneAutomationRecipe, recipeTokenIds, replaceRecipeTokens, stringValue, validateAutomationRecipe } from './recipeValidation';
+import type { AutomationRecipe, AutomationRecipeBinding, AutomationRecipeVariables, AutomationRecipeVariableValue, AutomationVariantJob } from './recipeTypes';
+import { PARAMETER_ID_PATTERN, cloneAutomationRecipe, validateAutomationRecipe } from './recipeValidation';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
+
+const PARAMETER_TOKEN_PATTERN = /{{\s*([a-z][a-z0-9._-]*)\s*}}/gi;
 
 export function automationRecipeDefaultVariables(recipe: Pick<AutomationRecipe, 'parameters'>): AutomationRecipeVariables {
   const variables: AutomationRecipeVariables = {};
@@ -164,6 +166,67 @@ export function parseAutomationVariantQueueJson(text: string): { errors: string[
   }).filter((job): job is AutomationVariantJob => job !== null);
 
   return { errors, jobs: errors.length === 0 ? jobs : [] };
+}
+
+function stringValue(value: AutomationRecipeVariableValue): string {
+  return String(value);
+}
+
+function collectRecipeTokenIds(value: unknown, ids: Set<string>): void {
+  if (typeof value === 'string') {
+    for (const match of value.matchAll(PARAMETER_TOKEN_PATTERN)) {
+      if (match[1]) {
+        ids.add(match[1]);
+      }
+    }
+    return;
+  }
+
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectRecipeTokenIds(item, ids));
+    return;
+  }
+
+  if (isRecord(value)) {
+    Object.values(value).forEach((item) => collectRecipeTokenIds(item, ids));
+  }
+}
+
+function recipeTokenIds(recipe: AutomationRecipe): string[] {
+  const ids = new Set<string>();
+
+  collectRecipeTokenIds(recipe, ids);
+
+  return Array.from(ids).sort((a, b) => a.localeCompare(b));
+}
+
+function replaceRecipeTokens(value: unknown, variables: Record<string, string>, missingIds: Set<string>): unknown {
+  if (typeof value === 'string') {
+    return value.replace(PARAMETER_TOKEN_PATTERN, (_token, id: string) => {
+      if (!Object.prototype.hasOwnProperty.call(variables, id)) {
+        missingIds.add(id);
+        return '';
+      }
+
+      return variables[id] ?? '';
+    });
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => replaceRecipeTokens(item, variables, missingIds));
+  }
+
+  if (isRecord(value)) {
+    const next: Record<string, unknown> = {};
+
+    Object.entries(value).forEach(([key, item]) => {
+      next[key] = replaceRecipeTokens(item, variables, missingIds);
+    });
+
+    return next;
+  }
+
+  return value;
 }
 
 export function bindAutomationRecipeParameters(

@@ -1,14 +1,14 @@
 {
-  "base": "d055e4e7ab883ca0833bc239b9f6300b34dfdb5c9ce74bf7922989631cf005fb",
-  "result": "1d0e5098432341ebe7bb62559a47a11a434500c2eebe1e0c2216d6119ec61cb3",
+  "base": "1d0e5098432341ebe7bb62559a47a11a434500c2eebe1e0c2216d6119ec61cb3",
+  "result": "df37e6bcb41570c7c535d967c615ab5f98d0c5cd86a4d6366b880a5f78b7a5cd",
   "declarations": [
     {
-      "lane": "mb-u5-neon55",
+      "lane": "mb-u5-neon14a",
       "files": [
-        "src/lib/image/isobmffColorProfile.ts"
+        "src/lib/automation/recipe/recipeValidation.ts"
       ],
       "kind": "equivalent",
-      "reason": "The word export was put before readBoxHeader, so that Convert Photos can read the camera data of a HEIC file with it. Not a line of the function or of its callers changed."
+      "reason": "Token and id helpers moved out unchanged, to recipeVariables.ts and uniqueRecipeId.ts. No tone, method or program code called them; the method protocol reads only parseAutomationRecipeJson, which did not change."
     }
   ]
 }

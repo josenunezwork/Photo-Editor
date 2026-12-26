@@ -2,12 +2,11 @@ import { useCallback, useLayoutEffect, useRef, useState, type ComponentType, typ
 
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useEditorStore } from '@/state/editorStore';
-import type { EffectColorReviewProps } from '@/ui/panels/effect-color-review-lazy/EffectColorReview';
-import { getOpDefinition, hasOp, opDisplayLabel } from '@/engine/ops/registry';
+import type { ChannelMixerReviewProps } from '@/ui/panels/channel-mixer-review-lazy/ChannelMixerReview';
 import { findLayerById } from '@/model/Layer';
-import { captureEffectStackDrag } from './effectStackDragModel';
-import { captureEffectColorSources, storedEffectColor, effectColorOwnsState, type EffectColorApplyResult, type EffectColorReviewOwner, type EffectColorSource } from './effectColorReviewOwner';
-import { EFFECT_COLOR_REVIEW_COPY as COPY } from './effectColorReviewCopy';
+import { captureEffectStackDrag } from '@/ui/panels/adjust/effectStackDragModel';
+import { captureChannelMixerRecipe, channelMixerOwnsState, type ChannelMixerApplyResult, type ChannelMixerReviewOwner } from './channelMixerReviewOwner';
+import { CHANNEL_MIXER_REVIEW_COPY as COPY } from '@/ui/panels/adjust/channelMixerReviewCopy';
 import {
   PROPERTIES_REVIEW_PREVIEW_ATTRIBUTES,
   drawerDeparted,
@@ -15,22 +14,19 @@ import {
   panelPresented,
   presentationDeparted,
   previewDeparted,
-} from './propertiesReviewPresentation';
+} from '@/ui/panels/adjust/propertiesReviewPresentation';
 
-export interface EffectColorReviewContext {
+export interface ChannelMixerReviewContext {
   readonly active: boolean;
   readonly documentId: string | null;
   readonly layerId: string;
   readonly nodeId: string;
-  readonly admit: () => boolean;
-  readonly dispatch: (owner: EffectColorReviewOwner, candidate: string, presented: () => boolean) => EffectColorApplyResult;
   readonly sectionRef: RefObject<HTMLDivElement>;
   readonly previewConflict: () => boolean;
 }
 interface Visit {
-  readonly owner: EffectColorReviewOwner;
-  readonly original: EffectColorReviewProps['original'];
-  readonly sources: readonly EffectColorSource[];
+  readonly owner: ChannelMixerReviewOwner;
+  readonly original: ChannelMixerReviewProps['original'];
   readonly panel: WeakRef<HTMLDivElement>;
   readonly opener: WeakRef<HTMLElement>;
   retired: boolean;
@@ -45,16 +41,16 @@ interface Observation {
 }
 interface ReviewState {
   readonly visit: Visit | null;
-  readonly Body: ComponentType<EffectColorReviewProps> | null;
+  readonly Body: ComponentType<ChannelMixerReviewProps> | null;
   readonly message: string;
 }
 
 function ownReview(token?: string): HTMLElement | undefined {
-  return ownReviewElement('data-effect-color-review', 'effectColorReview', token);
+  return ownReviewElement('data-channel-mixer-review', 'channelMixerReview', token);
 }
 
-/** Admission captures only settled native state; previews and active numeric drafts refuse the visit. */
-function settleEffectColorAdmission(context: EffectColorReviewContext, opener: WeakRef<HTMLElement>, parameter: string): Visit | null {
+/** See channelMixerReviewOwner for native admission; presentation and unfinished text also refuse a visit. */
+function settleChannelMixerAdmission(context: ChannelMixerReviewContext, opener: WeakRef<HTMLElement>): Visit | null {
   const panel = context.sectionRef.current;
   const target = opener.deref();
   if (!context.active || context.previewConflict() || !panel || !target?.isConnected || !panel.contains(target)
@@ -63,18 +59,19 @@ function settleEffectColorAdmission(context: EffectColorReviewContext, opener: W
   const state = useEditorStore.getState();
   if (state.document?.id !== context.documentId || state.activeLayerId !== context.layerId) return null;
   const base = captureEffectStackDrag(state, context.nodeId);
-  const node = findLayerById(state.document?.layers, context.layerId)?.effects.find((entry) => entry.id === context.nodeId);
-  const definition = node && hasOp(node.type) ? getOpDefinition(node.type) : null;
-  const spec = definition?.params.find((entry) => entry.name === parameter && entry.kind === 'color');
-  const original = node?.params[parameter];
-  const owner = base && node && spec && definition && typeof original === 'string' && storedEffectColor(original)
-    ? { ...base, node: new WeakRef(node), parameter, label: spec.label, effectLabel: opDisplayLabel(definition.type), original } : null;
-  if (!owner || !effectColorOwnsState(owner, useEditorStore.getState())) return null;
-  return { owner, original: owner.original, sources: captureEffectColorSources(state), panel: new WeakRef(panel), opener,
-    retired: false, applying: false, consumed: false, presented: false };
+  const layer = findLayerById(state.document?.layers, context.layerId);
+  const node = layer?.effects.find((entry) => entry.id === context.nodeId);
+  const original = node && captureChannelMixerRecipe(node.params);
+  const owner = base && layer && node && original
+    ? { ...base, node: new WeakRef(node), layer: new WeakRef(layer), original,
+      bridge: state.resourceBridge ? new WeakRef(state.resourceBridge) : null,
+      begin: new WeakRef(state.beginEffectParamChange), preview: new WeakRef(state.previewEffectParam),
+      commit: new WeakRef(state.commitEffectParamChange) } : null;
+  if (!owner || !channelMixerOwnsState(owner, useEditorStore.getState())) return null;
+  return { owner, original: owner.original, panel: new WeakRef(panel), opener, retired: false, applying: false, consumed: false, presented: false };
 }
 
-function observeEffectColorVisit(visit: Visit, closeLoadingRef: RefObject<HTMLButtonElement>, validate: () => void, retire: () => void): Observation {
+function observeChannelMixerVisit(visit: Visit, closeLoadingRef: RefObject<HTMLButtonElement>, validate: () => void, retire: () => void): Observation {
   const drawerElement = visit.panel.deref()?.closest('[data-narrow-panel-sheet]');
   const drawer = drawerElement ? new WeakRef(drawerElement) : null;
   const observer = new MutationObserver((records) => {
@@ -90,14 +87,14 @@ function observeEffectColorVisit(visit: Visit, closeLoadingRef: RefObject<HTMLBu
     const target = event.target;
     const review = ownReview(visit.owner.token);
     if (target === visit.opener.deref()
-      || (target === closeLoadingRef.current && closeLoadingRef.current?.dataset.effectColorLoadingVisit === visit.owner.token)
+      || (target === closeLoadingRef.current && closeLoadingRef.current?.dataset.channelMixerLoadingVisit === visit.owner.token)
       || (target instanceof Element && review
       && (target.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)?.contains(review) || target.hasAttribute('data-radix-focus-guard')))) return;
     retire();
   };
   const unsubscribe = useEditorStore.subscribe((next, previous) => {
-    if (!visit.applying && !visit.consumed && (!effectColorOwnsState(visit.owner, previous)
-      || !effectColorOwnsState(visit.owner, next) || !effectColorOwnsState(visit.owner, useEditorStore.getState()))) retire();
+    if (!visit.applying && !visit.consumed && (!channelMixerOwnsState(visit.owner, previous)
+      || !channelMixerOwnsState(visit.owner, next) || !channelMixerOwnsState(visit.owner, useEditorStore.getState()))) retire();
     validate();
   });
   const stop = () => {
@@ -126,7 +123,7 @@ function observeEffectColorVisit(visit: Visit, closeLoadingRef: RefObject<HTMLBu
 }
 
 /** One settled effect owns one detached review; departure permanently retires the visit, including late loading. */
-export function useEffectColorReview(context: EffectColorReviewContext) {
+export function useChannelMixerReview(context: ChannelMixerReviewContext) {
   const contextRef = useRef(context);
   contextRef.current = context;
   const visitRef = useRef<Visit | null>(null);
@@ -146,7 +143,7 @@ export function useEffectColorReview(context: EffectColorReviewContext) {
     const visit = visitRef.current;
     const ownedPendingFocus = visit && !visit.presented && (globalThis.document.activeElement === visit.opener.deref()
       || (globalThis.document.activeElement === closeLoadingRef.current
-        && closeLoadingRef.current?.dataset.effectColorLoadingVisit === visit.owner.token));
+        && closeLoadingRef.current?.dataset.channelMixerLoadingVisit === visit.owner.token));
     if (visit) visit.retired = true;
     visitRef.current = null;
     stopObservation();
@@ -169,7 +166,7 @@ export function useEffectColorReview(context: EffectColorReviewContext) {
   }, [stopObservation]);
   const retire = useCallback(() => {
     const visit = visitRef.current;
-    if (!visit || visit.consumed) return;
+    if (!visit || (visit.consumed && !visit.applying)) return;
     visit.retired = true;
     stopObservation();
     setReview((previous) => previous.visit === visit && (previous.message !== COPY.retired || (!visit.presented && previous.Body !== null))
@@ -191,13 +188,13 @@ export function useEffectColorReview(context: EffectColorReviewContext) {
   const validate = useCallback(() => {
     const visit = visitRef.current;
     if (visit && !visit.consumed && !visit.applying
-      && (!presented(visit) || !effectColorOwnsState(visit.owner, useEditorStore.getState()))) retire();
+      && (!presented(visit) || !channelMixerOwnsState(visit.owner, useEditorStore.getState()))) retire();
   }, [presented, retire]);
-  const present = useCallback((owner: EffectColorReviewOwner): boolean => {
+  const present = useCallback((owner: ChannelMixerReviewOwner): boolean => {
     const visit = visitRef.current;
     const opener = visit?.opener.deref();
     if (!visit || visit.owner !== owner || visit.consumed || !presented(visit)
-      || !effectColorOwnsState(owner, useEditorStore.getState())
+      || !channelMixerOwnsState(owner, useEditorStore.getState())
       || (!visit.presented && (!opener?.isConnected || !visit.panel.deref()?.contains(opener)
         || globalThis.document.activeElement !== opener))) {
       if (visit?.owner === owner) retire();
@@ -214,19 +211,11 @@ export function useEffectColorReview(context: EffectColorReviewContext) {
     if (focusFrameRef.current !== null) { cancelAnimationFrame(focusFrameRef.current); focusFrameRef.current = null; }
   }, [stopObservation]);
 
-  const open = useCallback(async (parameter: string, opener: WeakRef<HTMLElement>) => {
+  const open = useCallback(async (opener: WeakRef<HTMLElement>) => {
     if (openingRef.current || visitRef.current) return;
     openingRef.current = true;
     let visit: Visit | null = null;
-    try {
-      const current = contextRef.current;
-      const target = opener.deref();
-      if (current.active && !current.previewConflict() && target?.isConnected && current.sectionRef.current?.contains(target)
-        && current.admit()) {
-        target.focus({ preventScroll: true });
-        visit = settleEffectColorAdmission(current, opener, parameter);
-      }
-    }
+    try { visit = settleChannelMixerAdmission(contextRef.current, opener); }
     catch { visit = null; }
     finally { openingRef.current = false; }
     if (!visit) { setReview({ visit: null, Body: null, message: COPY.unavailable }); return; }
@@ -234,13 +223,13 @@ export function useEffectColorReview(context: EffectColorReviewContext) {
     visitRef.current = visit;
     const ownedVisit = visit;
     try {
-      observationRef.current = observeEffectColorVisit(ownedVisit, closeLoadingRef, validate, retire);
+      observationRef.current = observeChannelMixerVisit(ownedVisit, closeLoadingRef, validate, retire);
       setReview({ visit: ownedVisit, Body: null, message: COPY.loading });
-      const loaded = await import('@/ui/panels/effect-color-review-lazy/EffectColorReview');
+      const loaded = await import('@/ui/panels/channel-mixer-review-lazy/ChannelMixerReview');
       validate();
       if (visitRef.current !== ownedVisit || ownedVisit.retired) return;
       if (globalThis.document.activeElement !== ownedVisit.opener.deref()) { retire(); return; }
-      setReview({ visit: ownedVisit, Body: loaded.EffectColorReview, message: '' });
+      setReview({ visit: ownedVisit, Body: loaded.ChannelMixerReview, message: '' });
     } catch {
       if (visitRef.current !== ownedVisit) return;
       ownedVisit.retired = true;
@@ -250,19 +239,20 @@ export function useEffectColorReview(context: EffectColorReviewContext) {
     }
   }, [retire, stopObservation, validate]);
 
-  const dispatch = useCallback<EffectColorReviewProps['dispatch']>((owner, candidate) => {
+  const dispatch = useCallback<ChannelMixerReviewProps['dispatch']>((owner, candidate, apply) => {
     const visit = visitRef.current;
     if (!visit || visit.owner !== owner || visit.consumed || visit.applying) return 'refused';
-    if (!presented(visit) || !effectColorOwnsState(owner, useEditorStore.getState())) {
+    if (!presented(visit) || !channelMixerOwnsState(owner, useEditorStore.getState())) {
       visit.retired = true;
       visit.consumed = true;
       stopObservation();
       setReview((previous) => previous.visit === visit ? { ...previous, message: COPY.refused } : previous);
       return 'refused';
     }
+    visit.consumed = true;
     visit.applying = true;
-    let result: EffectColorApplyResult = 'unconfirmed';
-    try { result = contextRef.current.dispatch(owner, candidate, () => presented(visit)); }
+    let result: ChannelMixerApplyResult = 'unconfirmed';
+    try { result = apply(owner, candidate, () => presented(visit)); }
     catch { result = 'unconfirmed'; }
     finally {
       visit.applying = false;
