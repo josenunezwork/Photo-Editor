@@ -96,6 +96,12 @@ describe('the hand plays strokes', () => {
     expect(Math.max(...left)).toBeLessThan(7);
   });
 
+  it('does not let a soft area fade out where the photo ends', async () => {
+    const { photo: after } = await playHand(picture(() => null), plan([{ tool: 'darken', amount: 0.5, area: true, corners: true, soft: 60, path: [[0, 0], [W, 0], [W, 60], [0, 60]] }]), ports);
+    const row = (y: number) => { let s = 0; for (let x = 0; x < W; x++) s += after.data[(y * W + x) * 4]!; return s / W; };
+    expect(Math.abs(row(1) - row(20))).toBeLessThan(3);
+    expect(row(150) - row(1)).toBeGreaterThan(15);
+  });
   it('gives a copy of the same wall the light of its new place, and leaves a copy of something else as it is', async () => {
     // The wall is a third darker on the left; a piece of orange cloth hangs on the right.
     const photo = picture((x, y, under) => (x > 270 ? [230, 120, 40] : [under, under, under * 0.94].map((v) => v * (0.7 + 0.3 * Math.min(1, x / 200)))));

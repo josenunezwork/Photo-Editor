@@ -61,9 +61,10 @@ function readSeen(raw: unknown): Seen | null {
   return w! > 0 && h! > 0 ? { box: [x!, y!, w!, h!], size: [width!, height!] } : null;
 }
 
+/** A line may run out of the picture and an outline around its border, by half the picture at most: further off, the point belongs to another picture. */
 function placed(raw: unknown, { box, size }: Seen): HandPathPoint | null {
   const p = readDenseDataArray(raw, 3);
-  if (!p || p.length < 2 || !isNumber(p[0], -2, size[0] + 2) || !isNumber(p[1], -2, size[1] + 2) || (p.length === 3 && !isNumber(p[2], 0, 1))) return null;
+  if (!p || p.length < 2 || !isNumber(p[0], -size[0] / 2, size[0] * 1.5) || !isNumber(p[1], -size[1] / 2, size[1] * 1.5) || (p.length === 3 && !isNumber(p[2], 0, 1))) return null;
   return { x: box[0] + p[0] * box[2] / size[0], y: box[1] + p[1] * box[3] / size[1], press: p.length === 3 ? p[2] as number : 1 };
 }
 
@@ -88,7 +89,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (!tool) return wrong(`"tool" is one of ${HAND_TOOLS.join(', ')}.`);
     const path = readDenseDataArray(s.path, HAND_LIMITS.points)?.map(place);
     if (!path?.length) return wrong(`"path" is a list of 1 to ${HAND_LIMITS.points} points [x, y].`);
-    if (path.includes(null)) return wrong(`point ${path.indexOf(null) + 1} is not [x, y] inside the picture (${shown[0]} by ${shown[1]}). A third number, 0 to 1, thins the brush there.`);
+    if (path.includes(null)) return wrong(`point ${path.indexOf(null) + 1} is not [x, y] in the picture (${shown[0]} by ${shown[1]}). A third number, 0 to 1, thins the brush there.`);
     points += path.length;
     if (points > HAND_LIMITS.allPoints) return { wrong: `All strokes together may have ${HAND_LIMITS.allPoints} points.` };
     for (const name of ['area', 'even', 'corners'] as const) if (s[name] !== undefined && typeof s[name] !== 'boolean') return wrong(`"${name}" is true or false.`);
