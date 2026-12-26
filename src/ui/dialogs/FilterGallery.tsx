@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
+import { effectivelyVisibleLayers } from '@/lib/stampVisible';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -129,7 +130,12 @@ export function FilterGallery({ menus, onOpenChange, open }: {
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
 }) {
-  const layerName = useEditorStore((state) => activeLayerOf(state.document)?.name);
+  const subtitle = useEditorStore((state) => {
+    const layer = activeLayerOf(state.document);
+    if (!layer) return undefined;
+    const hidden = Boolean(state.document && !effectivelyVisibleLayers(state.document).some((item) => item.id === layer.id));
+    return `On ${layer.name}${hidden ? ' (hidden)' : ''}`;
+  });
   const surface = useRef<HTMLDivElement | null>(null);
   const wall = useMemo(() => ({ get current() { return surface.current?.querySelector<HTMLElement>('[data-filter-wall]') ?? null; } }), []);
   // The picked filter opens its own settings and puts the keyboard there.
@@ -143,7 +149,7 @@ export function FilterGallery({ menus, onOpenChange, open }: {
       open={open}
       restoreFocusToOpener={!picked}
       scrollHint
-      subtitle={layerName ? 'On ' + layerName : undefined}
+      subtitle={subtitle}
       surfaceWidthClass="w-[min(820px,calc(100vw-24px))]"
       title="All Filters"
     >

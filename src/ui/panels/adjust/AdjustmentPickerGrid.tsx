@@ -119,7 +119,7 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
                 <button
                   aria-current={active ? 'true' : undefined}
                   aria-label={needsPhoto ? `${label}. ${SELECT_PHOTO_LAYER_REASON}` : adjustmentPickerPrimaryActionLabel(label, layerName, opDescription(op), canAddToLayer)}
-                  className="group/face mo-press block w-full min-w-0 text-left outline-none disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-dim"
+                  className="group/face mo-press block w-full min-w-0 text-left outline-none disabled:pointer-events-none disabled:opacity-dim"
                   disabled={disabled}
                   onClick={() => onSubmit(op, false)}
                   ref={active ? activeRef : undefined}
