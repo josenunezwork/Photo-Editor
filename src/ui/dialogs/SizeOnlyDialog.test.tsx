@@ -93,4 +93,10 @@ describe('Image Size resolution and resampling', () => {
     await user.click(action());
     expect(onSubmit).toHaveBeenLastCalledWith({ height: 2000, width: 6000 });
   });
+  it('sets proportional dimensions in one click from common web width presets', async () => {
+    const { onSubmit, user } = openSize();
+    await user.click(screen.getByRole('radio', { name: 'Set width to 1,080 px' }));
+    await user.click(action());
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 810, width: 1080 });
+  });
 });

@@ -60,6 +60,7 @@ export function SizeOnlyDialog(props: SizeOnlyDialogProps) {
 }
 
 const SCALE_PERCENTS = [25, 50, 75, 100, 150, 200];
+const WEB_WIDTHS_PX = [1080, 1920, 2048] as const;
 
 function scaledSize(size: FrameSize, percent: string): FrameSize {
   const side = (px: number) => Math.max(1, Math.round((px * Number.parseFloat(percent)) / 100));
@@ -262,6 +263,26 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
                   return scaled.width === shown.size.width && scaled.height === shown.size.height;
                 }) ?? ''}
               /></div>
+            ) : null}
+            {kind === 'image' && resamples && unit === 'px' ? (
+              <div className="flex items-center gap-2">
+                <span className="shrink-0 text-[11px] text-secondary">Web width</span>
+                <div className="grid flex-1"><ToggleGroup
+                  items={WEB_WIDTHS_PX.map((px) => ({
+                    ariaLabel: `Set width to ${px.toLocaleString('en-US')} px`,
+                    disabled: px > maxPx,
+                    disabledReason: `This device allows up to ${maxPx.toLocaleString('en-US')} px a side`,
+                    label: `${String(px)} px`,
+                    value: String(px),
+                  }))}
+                  label="Common web widths"
+                  onValueChange={(next) => {
+                    const width = Number(next);
+                    if (Number.isFinite(width) && width > 0) commit('width', width);
+                  }}
+                  value={WEB_WIDTHS_PX.map(String).find((value) => Number(value) === shown.size.width) ?? ''}
+                /></div>
+              </div>
             ) : null}
             {kind === 'image' ? (
               <div className="w-[200px]"><DraftNumberInput
