@@ -1,0 +1,10 @@
+{
+  "lane": "mb-u5-samplecheck",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalSam.ts",
+    "src/lib/marketplace/outlineFromPhoto.ts",
+    "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The question a run asks of a quick outline moved, whole, from a closure in methodLocalSam.ts to quickOutlineAnswer in outlineFromPhoto.ts: the same conditions, the same mendOutline call, the same answer kept beside the outline. mendOutline is unchanged. The sample checking worker asks it too, only when a request names a background; the picker's requests name none and get the recorded bytes of projectMethodSampleSubject.worker.test.ts. methodLocalSam.freeStanding, methodLocalSam.person, methodLocalRunner.heldPicture, methodLocalRunner.leftOutBackdrop and localMethodSubject pass unchanged, so no saved Look can come out or be held differently."
+}
