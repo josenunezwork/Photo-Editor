@@ -34,7 +34,7 @@ export const clips: Record<string, Clip> = {
       { take: 'cutout', from: 'start+0.1', to: 'start+0.7', view: HAIR },
       { take: 'cutout', from: 'kept+0.7', to: 'kept+1.8', view: HAIR },
     ]),
-    ...under('“Make it blue”', 'ask/Mark',[{ take: 'recolour', from: 'turn', to: 'compared+0.4', seconds: 1.3, view: SHOE }]),
+    ...under('“Make it blue”', 'ask/Mark', [{ take: 'recolour', from: 'turn', to: 'compared+0.4', seconds: 1.3, view: SHOE }]),
     ...under('One poster, every size', 'glyphs/ImageSizes', [
       { take: 'sizes', from: 'banner', to: 'banner+0.55' },
       { take: 'sizes', from: 'square', to: 'square+0.55' },
