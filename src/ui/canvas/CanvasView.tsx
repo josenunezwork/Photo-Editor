@@ -6907,7 +6907,7 @@ export function CanvasView() {
       publishCutoutMending(review !== null);
     }, []));
   const { mend: mendCutout, select: selectSubject } = subjectSelection;
-  const { backdropReview, closeBackdropReview, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
+  const { backdropReview, closeBackdropReview, cutOutSubject, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
     backdropPreviewRef, canvasGeneration, compositorRef, dirtyRef, editIsActive: guideWorkflowEditIsActive, mend: mendCutout, selectSubject, showToast,
   });
   const mendSelection = useCallback(() => {
@@ -7820,6 +7820,7 @@ export function CanvasView() {
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openBackgroundReplacement: () => void openBackgroundReplacement(),
+      cutOutSubject,
       mendSelection,
       maskPhotoInstead,
       addContactShadow,
