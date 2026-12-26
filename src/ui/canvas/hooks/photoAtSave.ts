@@ -8,6 +8,7 @@ import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { ShowNotification } from '@/lib/platform/notifications';
+import { PhotoLeftAloneError, TOO_LARGE_MESSAGE } from '@/lib/project/layersLeftOut';
 import type { Document } from '@/model/Document';
 import { createId, layerSourceSize } from '@/model/Layer';
 import { reportLostMasks, settleMissingMasks, type SettledMasks } from '@/ui/canvas/missingLayerMasks';
@@ -53,6 +54,8 @@ function readBytes(document: Document): number {
     return bytes + w * h * 4 * ((layer.type === 'raster' ? 1 : 0) + (layer.hasMask ? 1 : 0));
   }, document.width * document.height * 4);
 }
+
+const isTooLargeToRead = (document: Document): boolean => readBytes(document) > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES;
 
 function readThumbnail(compositor: Compositor, document: Document): PixelBuffer | null {
   try {
@@ -100,7 +103,7 @@ export function capturePhotoAtSave(document: Document, { compositor, tabId, hold
   const isWhole = fullResolutionBlockReason(document.id) === null
     && !document.layers.some((layer) => layer.hasMask && compositor.maskIsGone(layer));
   // `store` refuses this size with its own words; reading it first could exhaust memory.
-  const isTooLarge = readBytes(document) > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES;
+  const isTooLarge = isTooLargeToRead(document);
   const readLater = async (): Promise<{ thumbnail: PixelBuffer | null; pixels: PhotoPixels }> => {
     // Never store a progressive open's 2048 px preview as the full-size layer. The pixels are not here to take yet, so
     // this one kind of save needs the photo left alone until they are.
@@ -143,14 +146,23 @@ export function capturePhotoAtSave(document: Document, { compositor, tabId, hold
   };
 }
 
+/** The same for a photo on a canvas nobody sees. One that is too large is left alone. */
+export function captureOffscreenPhoto(document: Document, compositor: Compositor): PhotoToSave {
+  if (isTooLargeToRead(document)) throw new PhotoLeftAloneError(TOO_LARGE_MESSAGE);
+  return capturePhotoAtSave(document, { compositor, tabId: '', holdsUnchanged: () => true, noteMaskLeftOut: () => undefined, showToast: () => undefined });
+}
+
 /** Refuses a snapshot this device has no room for; an editable one never silently becomes a flattened one. */
 export async function assertSnapshotFits(
   library: { assessProjectSnapshotCapacity: typeof assessProjectSnapshotCapacity; ProjectSnapshotCapacityError: typeof ProjectSnapshotCapacityError },
   document: Document, fidelity: SnapshotFidelity,
 ): Promise<void> {
-  const capacity = await library.assessProjectSnapshotCapacity(document, fidelity);
-  if (capacity.decision === 'save-requested') return;
-  throw new library.ProjectSnapshotCapacityError(capacity.decision === 'offer-flattened' ? SNAPSHOT_CAPACITY_COPY.offerFlattened
-    : capacity.decision === 'storage-unavailable' ? SNAPSHOT_CAPACITY_COPY.storageUnavailable()
-      : capacity.blockedMessage ?? 'There isn’t room on this device to save this version. Free space on this device, or use Save Project As to keep it as a file.');
+  const { blockedMessage, decision, requested } = await library.assessProjectSnapshotCapacity(document, fidelity);
+  if (decision === 'save-requested') return;
+  if (decision === 'storage-unavailable') throw new library.ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.storageUnavailable());
+  const message = decision === 'offer-flattened' ? SNAPSHOT_CAPACITY_COPY.offerFlattened : blockedMessage
+    ?? 'There isn’t room on this device to save this version. Free space on this device, or use Save Project As to keep it as a file.';
+  // One picture would still fit, or no device would take this photo: a run leaves it out, because smaller ones can be saved.
+  const isOwnSize = decision === 'offer-flattened' || requested.transientLimitExceeded || requested.recordLimitExceeded;
+  throw new library.ProjectSnapshotCapacityError(message, isOwnSize ? { cause: new PhotoLeftAloneError(TOO_LARGE_MESSAGE) } : undefined);
 }

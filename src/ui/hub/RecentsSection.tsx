@@ -15,6 +15,7 @@ import type { LibraryProject, RecentAsset } from '@/lib/library/types';
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
@@ -196,7 +197,7 @@ function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: 
           </span>
           <span className="flex w-full min-w-0 flex-col gap-0.5 px-1 pb-1 pt-2.5">
             <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-primary">
-              {work.kind === 'unsaved' ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" /> : null}
+              {work.kind === 'unsaved' ? <DoorMark className="shrink-0" /> : null}
               <span className="min-w-0 truncate">{work.name}</span>
             </span>
             <span className="numeric min-w-0 truncate text-[11px] text-secondary" data-recent-card-meta={work.id} id={`${id}-when`}>

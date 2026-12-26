@@ -1,6 +1,7 @@
 import { Check, CircleCheck, TriangleAlert } from 'lucide-react';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 import type { ExtractedPaletteReviewModel } from './extractedPaletteModel';
 import { choiceCardLabel } from '@/ui/primitives/choiceCard';
 import { EXTRACTED_PALETTE_REVIEW_COPY as COPY } from './extractedPaletteCopy';
@@ -9,7 +10,7 @@ export { allExtractedColorsMask, buildExtractedPaletteReview, detachedImagePalet
 
 const LINK = DIALOG_CANCEL_BUTTON_CLASS + ' !min-h-7 px-2 text-[12px]';
 
-/** The Saved palette as a strip of swatches, in order; new colors carry a dot, each swatch names its place and HEX. */
+/** The Saved palette as a strip of swatches, in order; new colors carry the small door, each swatch names its place and HEX. */
 function SwatchStrip({ colors, label, marked, tone }: { colors: readonly string[]; label: string; marked?: ReadonlySet<string>; tone?: 'danger' }) {
   return <section aria-label={label} className="min-w-0 space-y-2">
     <h3 className={DIALOG_SECTION_LABEL_CLASS + (tone === 'danger' ? ' !text-ai-error-raised' : '')}>{label}</h3>
@@ -19,7 +20,7 @@ function SwatchStrip({ colors, label, marked, tone }: { colors: readonly string[
         return <li aria-label={COPY.swatch(index, color, isNew)} className="relative" key={index} title={color.toUpperCase()}>
           <span aria-hidden="true" className={'block h-7 w-7 rounded shadow-[inset_0_0_0_1px_var(--control-edge)]' + (tone === 'danger' ? ' opacity-70' : '')}
             style={{ backgroundColor: color }} />
-          {isNew ? <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-accent ring-2 ring-[var(--bg-elevated)]" /> : null}
+          {isNew ? <DoorMark onPhoto width={9} height={10.4} className="absolute -right-0.5 -top-0.5" /> : null}
         </li>;
       })}
     </ol>
