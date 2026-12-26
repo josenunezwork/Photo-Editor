@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-import { MOTION_EASE, MOTION_EXIT_DROP_PX, MOTION_LOOP_DUR, MOTION_MS, MOTION_RISE_PX, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_EXIT_DROP_PX, MOTION_MS, MOTION_RISE_PX } from '@/ui/primitives/motion';
+import { MOTION_LOOP_DUR, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/svgLoops';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { generalImageRailStep } from './generalImageStageTiming';
