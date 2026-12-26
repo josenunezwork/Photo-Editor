@@ -34,7 +34,7 @@ export const clips: Record<string, Clip> = {
       { take: 'cutout', from: 'start+0.1', to: 'start+0.7', view: HAIR },
       { take: 'cutout', from: 'kept+0.7', to: 'kept+1.8', view: HAIR },
     ]),
-    ...under('“Make it blue”', 'start/Sparkles', [{ take: 'recolour', from: 'turn', to: 'compared+0.4', seconds: 1.3, view: SHOE }]),
+    ...under('“Make it blue”', 'ask/Mark', [{ take: 'recolour', from: 'turn', to: 'compared+0.4', seconds: 1.3, view: SHOE }]),
     ...under('One poster, every size', 'glyphs/ImageSizes', [
       { take: 'sizes', from: 'banner', to: 'banner+0.55' },
       { take: 'sizes', from: 'square', to: 'square+0.55' },
@@ -83,7 +83,7 @@ export const clips: Record<string, Clip> = {
     ]),
 
     ...under('Click a thing', 'glyphs/PickLayer', [{ take: 'recolour', from: 'marked-1', to: 'marked+0.7' }]),
-    ...under('Say what you want', 'start/Sparkles', [
+    ...under('Say what you want', 'ask/Mark', [
       { take: 'recolour', from: 'type+0.15', to: 'send+0.2', view: ASK },
       { take: 'recolour', from: 'draft-0.3', to: 'draft+0.7', view: ASK },
     ]),
