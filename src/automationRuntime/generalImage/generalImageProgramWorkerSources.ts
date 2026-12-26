@@ -1,6 +1,7 @@
 import { isPersonSuppliedGeneralImageReference } from '@/lib/automation/generalImage/layerProgramContract';
 import { deterministicWorkerRefusal, TileSourceRefusedError } from '@/lib/automation/generalImage/layerProgramRunner';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
+import { notePaidResultDoubt, paidResultDoubtBits } from '@/lib/automation/generalImage/paidResultDoubt';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -63,8 +64,9 @@ interface ProgramWorkerSources {
   readonly onWorkerSourceOutcome?: (outcome: Readonly<{
     kind: string; refused: boolean; removalMethod?: number; textureTiles?: number; summary: string;
   }>) => void;
+  /** `showDoubts`: the reply is the layer's own picture, so one a check doubts comes back with its doubt (`paidResultDoubtBits`). */
   readonly dispatchGenerativeSource: (
-    request: Parameters<NonNullable<SourceExecutionContext['runGenerative']>>[0],
+    request: Parameters<NonNullable<SourceExecutionContext['runGenerative']>>[0] & { readonly showDoubts?: true },
     frame: NonNullable<Parameters<RunSourceFn>[4]>['frame'],
     stageRaster?: Raster | null,
   ) => ReturnType<NonNullable<SourceExecutionContext['runGenerative']>>;
@@ -987,7 +989,13 @@ function workerSourcesForStage(
       ...(dispatchWorkerGroundComposite ? { runWorkerGroundComposite: dispatchWorkerGroundComposite } : {}),
       ...(dispatchUpscale ? { runUpscale: dispatchUpscale } : {}),
       // A source that can finish locally can also have a paid fallback. Competition has no authority to trigger it.
-      ...(allowGenerative ? { runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null, stage?.raster ?? null) } : {}),
+      ...(allowGenerative ? { runGenerative: async request => {
+        // A print or a clean plate is one ingredient of its layer: it has its own checks, and none of them reads a doubt.
+        const shown = 'generative' in src;
+        const reply = await dispatchGenerativeSource(shown ? { ...request, showDoubts: true } : request, stage?.frame ?? null, stage?.raster ?? null);
+        if (shown) notePaidResultDoubt(src, paidResultDoubtBits(reply));
+        return reply;
+      } } : {}),
       ...(input.allowGraphicPrint === true ? { allowGraphicPrint: true as const } : {}),
       noteGraphicPrint: (note, used) => {
         if (used) modelPainted = true;

@@ -243,7 +243,7 @@ function SkyMoodSheet() {
   const sheetStyle = usePhotoSheetOverPanels(true);
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
-  const [first] = useState(() => keptSkyMood(document)?.choice ?? FIRST_SKY_MOOD);
+  const [first, setFirst] = useState(() => keptSkyMood(document)?.choice ?? FIRST_SKY_MOOD);
   const [mood, setMood] = useState(first.mood);
   const [strength, setStrength] = useState(percent(first.strength));
   const [landLight, setLandLight] = useState(percent(first.landLight));
@@ -299,6 +299,11 @@ function SkyMoodSheet() {
       // Handled by the pending-commit check below.
     }
     const opened = useEditorStore.getState().document;
+    const initialChoice = keptSkyMood(opened)?.choice ?? FIRST_SKY_MOOD;
+    setFirst(initialChoice);
+    setMood(initialChoice.mood);
+    setStrength(percent(initialChoice.strength));
+    setLandLight(percent(initialChoice.landLight));
     if (!port || !opened) {
       setStatus(COPY.unavailable);
       return undefined;
@@ -397,7 +402,7 @@ function SkyMoodSheet() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount cleanup uses the latest lease ref.
   }, [ownerToken]);
 
-  const planFor = (found: PreparedSky, ids: SkyMoodLayerIds) => buildSkyMoodPlan({
+  const planFor = (found: PreparedSky, ids: SkyMoodLayerIds, preview: boolean) => buildSkyMoodPlan({
     document: found.source,
     mood,
     strength: strength / 100,
@@ -406,6 +411,7 @@ function SkyMoodSheet() {
     land8: found.land8,
     ids,
     kept: found.kept,
+    preview,
   });
   // At 0% there is nothing to add. A mood that is there already can go down to 0%.
   const canShow = Boolean(prepared && (strength > 0 || prepared.kept));
@@ -431,7 +437,7 @@ function SkyMoodSheet() {
 
     const gen = previewGenRef.current + 1;
     previewGenRef.current = gen;
-    const plan = planFor(prepared, previewIds);
+    const plan = planFor(prepared, previewIds, true);
 
     const shown = actions.previewTransientDocument({
       kind: 'show',
@@ -512,7 +518,7 @@ function SkyMoodSheet() {
       setStatus(COPY.changed);
       return;
     }
-    const plan = planFor(prepared, createSkyMoodLayerIds('sky'));
+    const plan = planFor(prepared, createSkyMoodLayerIds('sky'), false);
     const memoryBytes = plan.masks.reduce((sum, item) => sum + item.alpha8.byteLength, 0);
     const admission = admitSkyMoodKeep({
       beforeDocument: prepared.source,

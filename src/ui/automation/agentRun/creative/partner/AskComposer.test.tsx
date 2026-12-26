@@ -635,68 +635,50 @@ describe('AskComposer keys', () => {
     document.body.innerHTML = '';
   });
 
-  it("puts the caret in the field on '/' only from a target that takes no typing", () => {
-    render(<><button type="button">Canvas</button><input aria-label="Name" /><AskComposer {...props()} /></>);
+  it("leaves '/' alone so Lock Transparent Pixels keeps it, while printable keys inside Ask focus the box", () => {
+    render(<><button type="button">Canvas</button><input aria-label="Name" /><div data-ask-experience="true"><button type="button">Idea</button><AskComposer {...props()} /></div></>);
     const plain = screen.getByRole('button', { name: 'Canvas' });
     plain.focus();
-    expect(fireEvent.keyDown(plain, { key: '/' })).toBe(false);
-    expect(document.activeElement).toBe(field());
+    expect(fireEvent.keyDown(plain, { key: '/' })).toBe(true);
+    expect(document.activeElement).toBe(plain);
+
+    const idea = screen.getByRole('button', { name: 'Idea' });
+    idea.focus();
+    expect(fireEvent.keyDown(idea, { key: '/' })).toBe(true);
+    expect(document.activeElement).toBe(idea);
 
     const other = screen.getByRole('textbox', { name: 'Name' });
     other.focus();
-    expect(fireEvent.keyDown(other, { key: '/' })).toBe(true);
+    expect(fireEvent.keyDown(other, { key: 'a' })).toBe(true);
     expect(document.activeElement).toBe(other);
 
-    plain.focus();
+    idea.focus();
     for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {
-      fireEvent.keyDown(plain, { key: '/', ...modifier });
-      expect(document.activeElement, JSON.stringify(modifier)).toBe(plain);
+      fireEvent.keyDown(idea, { key: 'a', ...modifier });
+      expect(document.activeElement, JSON.stringify(modifier)).toBe(idea);
     }
-    fireEvent.keyDown(plain, { key: '/', keyCode: 229 });
-    expect(document.activeElement).toBe(plain);
+    fireEvent.keyDown(idea, { key: 'a', keyCode: 229 });
+    expect(document.activeElement).toBe(idea);
+
+    expect(fireEvent.keyDown(idea, { key: 'a' })).toBe(false);
+    expect(document.activeElement).toBe(field());
   });
 
-  it("leaves '/' alone while a dialog or menu is open, or the hub is showing", () => {
-    render(<><button type="button">Canvas</button><AskComposer {...props()} /></>);
-    const plain = screen.getByRole('button', { name: 'Canvas' });
+  it('leaves printable keys on Ask alone while a dialog or menu is open, or the hub is showing', () => {
+    render(<div data-ask-experience="true"><button type="button">Idea</button><AskComposer {...props()} /></div>);
+    const idea = screen.getByRole('button', { name: 'Idea' });
     const menu = document.createElement('div');
     menu.setAttribute('role', 'menu');
     document.body.appendChild(menu);
-    plain.focus();
-    fireEvent.keyDown(plain, { key: '/' });
-    expect(document.activeElement).toBe(plain);
+    idea.focus();
+    fireEvent.keyDown(idea, { key: 'a' });
+    expect(document.activeElement).toBe(idea);
     menu.remove();
     act(() => useEditorStore.setState({ hubOpen: true }));
-    fireEvent.keyDown(plain, { key: '/' });
-    expect(document.activeElement).toBe(plain);
+    fireEvent.keyDown(idea, { key: 'a' });
+    expect(document.activeElement).toBe(idea);
     act(() => useEditorStore.setState({ hubOpen: false }));
-    fireEvent.keyDown(plain, { key: '/' });
-    expect(document.activeElement).toBe(field());
-  });
-
-  it("prefers a live '#general-image-direction' field on '/', and falls back when disabled or hidden", () => {
-    const rendered = render(<><button type="button">Canvas</button><input id="general-image-direction" aria-label="Engine direction" /><AskComposer {...props()} /></>);
-    const plain = screen.getByRole('button', { name: 'Canvas' });
-    const direction = screen.getByLabelText('Engine direction') as HTMLInputElement;
-    plain.focus();
-    expect(fireEvent.keyDown(plain, { key: '/' })).toBe(false);
-    expect(document.activeElement).toBe(direction);
-
-    // Disabled or hidden direction inputs fall back to Ask's composer.
-    direction.disabled = true;
-    plain.focus();
-    fireEvent.keyDown(plain, { key: '/' });
-    expect(document.activeElement).toBe(field());
-
-    direction.disabled = false;
-    direction.hidden = true;
-    plain.focus();
-    fireEvent.keyDown(plain, { key: '/' });
-    expect(document.activeElement).toBe(field());
-
-    rendered.rerender(<><button type="button">Canvas</button><AskComposer {...props()} /></>);
-    plain.focus();
-    fireEvent.keyDown(plain, { key: '/' });
+    fireEvent.keyDown(idea, { key: 'a' });
     expect(document.activeElement).toBe(field());
   });
 
@@ -876,7 +858,7 @@ describe('AskComposer quiet box', () => {
   }
   const field = () => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer]')!;
 
-  it('leaves a letter pressed on the photo to the editor tool keys, and takes the caret on /', () => {
+  it("leaves letters and '/' pressed on the photo to the editor tool keys", () => {
     const toolKeys = vi.fn();
     window.addEventListener('keydown', toolKeys);
     try {
@@ -885,10 +867,9 @@ describe('AskComposer quiet box', () => {
       photo.focus();
       fireEvent.keyDown(photo, { key: 'w' });
       fireEvent.keyDown(screen.getByRole('button', { name: 'Layer' }), { key: 'b' });
-      expect(toolKeys).toHaveBeenCalledTimes(2);
-      expect(document.activeElement).toBe(photo);
       fireEvent.keyDown(photo, { key: '/' });
-      expect(document.activeElement).toBe(field());
+      expect(toolKeys).toHaveBeenCalledTimes(3);
+      expect(document.activeElement).toBe(photo);
       expect(field().value).toBe('');
     } finally { window.removeEventListener('keydown', toolKeys); }
   });

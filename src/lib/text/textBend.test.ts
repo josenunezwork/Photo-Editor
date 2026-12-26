@@ -111,4 +111,85 @@ describe('text bend', () => {
     };
     expect(Math.hypot(end5.x - start6.x, end5.y - start6.y)).toBeLessThan(1.5);
   });
+
+  it('steps letters cleanly over a sharp inner corner (heart cleft) without crowding or overlapping', () => {
+    // Heart from readyShapes scaled to 300 px; cleft sits at (150, 52.8) at start = 0.5.
+    const s = 300 / 108;
+    const pt = (x: number, y: number) => ({ x: x * s, y: y * s });
+    const heartPath: VectorPath = {
+      subpaths: [{
+        closed: true,
+        anchors: [
+          { ...pt(54, 98), hIn: pt(84, 76), hOut: pt(24, 76) },
+          { ...pt(4, 34), hIn: pt(4, 58), hOut: pt(4, 16) },
+          { ...pt(32, 4), hIn: pt(17, 4), hOut: pt(42, 4) },
+          { ...pt(54, 19), hIn: pt(50, 10), hOut: pt(58, 10) },
+          { ...pt(76, 4), hIn: pt(66, 4), hOut: pt(91, 4) },
+          { ...pt(104, 34), hIn: pt(104, 16), hOut: pt(104, 58) },
+        ],
+      }],
+    };
+    const fontSize = 28;
+    const letterWidth = 18;
+    const capH = fontSize * 0.72;
+    const [places] = placeTextOnPath({ style: 'path', path: heartPath, start: 0.5 }, [line(10, letterWidth)], { x: 0, y: 0 }, fontSize);
+    const tops = places!.map(({ x, y, angle }) => ({ x: x + capH * Math.sin(angle), y: y - capH * Math.cos(angle) }));
+    // Every consecutive pair of letter tops stays well separated (no crowding or crossing in the cleft).
+    for (let i = 1; i < tops.length; i += 1) {
+      const dist = Math.hypot(tops[i]!.x - tops[i - 1]!.x, tops[i]!.y - tops[i - 1]!.y);
+      expect(dist).toBeGreaterThan(letterWidth * 0.7);
+    }
+    // No letter sits buried inside the cleft point itself.
+    for (const place of places!) {
+      expect(Math.hypot(place.x - 150, place.y - 52.8)).toBeGreaterThan(fontSize * 0.45);
+    }
+  });
+
+  it('leaves gentle Bezier curves and smooth circles unchanged (no inner-corner jump)', () => {
+    const gentleCurve: VectorPath = {
+      subpaths: [{
+        closed: false,
+        anchors: [
+          { x: 0, y: 120, hOut: { x: 140, y: 170 } },
+          { x: 420, y: 120, hIn: { x: 280, y: 170 } },
+        ],
+      }],
+    };
+    const fontSize = 24;
+    const width = 18;
+    const middle = fontSize * 0.35;
+    const [gentlePlaces] = placeTextOnPath({ style: 'path', path: gentleCurve, start: 0.5 }, [line(10, width)], { x: 0, y: 0 }, fontSize);
+    const gentleMiddles = gentlePlaces!.map(({ x, y, angle }) => ({ x: x + middle * Math.sin(angle), y: y - middle * Math.cos(angle) }));
+    const gentleGaps = gentleMiddles.slice(1).map((p, i) => Math.hypot(p.x - gentleMiddles[i]!.x, p.y - gentleMiddles[i]!.y));
+    // Every consecutive gap matches the requested glyph width without any sudden jump.
+    for (const gap of gentleGaps) {
+      expect(Math.abs(gap - width)).toBeLessThan(0.35);
+    }
+    // Symmetric curve centered at start = 0.5 stays exactly symmetric about x = 210.
+    expect(gentlePlaces![0]!.x + gentlePlaces!.at(-1)!.x).toBeCloseTo(420, 1);
+
+    // Smooth closed circle (radius 180, cubic kappa = 0.55228475).
+    const r = 180;
+    const k = r * 0.55228475;
+    const circlePath: VectorPath = {
+      subpaths: [{
+        closed: true,
+        anchors: [
+          { x: r, y: 0, hIn: { x: r, y: -k }, hOut: { x: r, y: k } },
+          { x: 0, y: r, hIn: { x: k, y: r }, hOut: { x: -k, y: r } },
+          { x: -r, y: 0, hIn: { x: -r, y: k }, hOut: { x: -r, y: -k } },
+          { x: 0, y: -r, hIn: { x: -k, y: -r }, hOut: { x: k, y: -r } },
+        ],
+      }],
+    };
+    // Both upright (outer) and flipped (inner concave side) on a smooth circle stay perfectly evenly spaced.
+    for (const flip of [false, true]) {
+      const [circlePlaces] = placeTextOnPath({ style: 'path', path: circlePath, start: 0.5, flip }, [line(14, width)], { x: 200, y: 200 }, fontSize);
+      const middles = circlePlaces!.map(({ x, y, angle }) => ({ x: x + middle * Math.sin(angle), y: y - middle * Math.cos(angle) }));
+      const gaps = middles.slice(1).map((p, i) => Math.hypot(p.x - middles[i]!.x, p.y - middles[i]!.y));
+      for (const gap of gaps) {
+        expect(Math.abs(gap - width)).toBeLessThan(0.4);
+      }
+    }
+  });
 });

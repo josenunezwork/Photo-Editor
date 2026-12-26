@@ -569,6 +569,7 @@ async function reconcileSidewaysSnapshot(
     document: snap.document,
     composite,
     readLayerPixels: snap.readLayerPixels,
+    ...(snap.readLayerDeepPixels ? { readLayerDeepPixels: snap.readLayerDeepPixels } : {}),
     readMaskPixels: snap.readMaskPixels,
   }, createId('library-doc'));
   const provisioning = freshProjectSnapshotProvisioning(saved);

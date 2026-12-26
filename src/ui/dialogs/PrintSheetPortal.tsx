@@ -1,102 +1,65 @@
 import { useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 
-import { buildPrintPageCss, type PrintLayout } from '@/lib/export/printLayout';
+import { buildPrintPageCss } from '@/lib/export/printLayout';
+import type { PrintPagePlan, PrintPlacedCell } from '@/lib/export/printPlan';
 
-interface PrintSheetPortalProps {
-  readonly imageUrl: string;
-  readonly layout: PrintLayout;
-  readonly imagePixels: { readonly width: number; readonly height: number };
+/** What a page needs to be printed; Print and the passport sheet both hand in these. */
+export interface PrintablePage extends Pick<PrintPagePlan, 'pageIndex' | 'mediaWidthMm' | 'mediaHeightMm' | 'cutMarks' | 'header'> {
+  readonly cells: readonly Pick<PrintPlacedCell, 'cellId' | 'bleedRect' | 'caption'>[];
 }
 
-const mm = (value: number): string => `${value.toFixed(4)}mm`;
+const mm = (v: number): string => `${v.toFixed(4)}mm`;
+const labelStyle = (x: number, y: number, w: number, fontSizePt: number, color: string): React.CSSProperties => ({
+  position: 'absolute', left: mm(x), top: mm(y), width: mm(w), fontFamily: 'Helvetica, Arial, sans-serif',
+  fontSize: `${fontSizePt.toString()}pt`, lineHeight: 1.2, color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+});
 
-/**
- * Renders the physical millimetre-accurate print sheet on `document.body`, hidden on screen and sole visible surface
- * under `@media print`. Mounted only once the full-size print bitmap for the current layout is ready, and cleans up
- * both the `@page` stylesheet and DOM node on layout change or dialog close so an outside print never picks up a
- * low-resolution preview.
- */
-export function PrintSheetPortal({ imagePixels, imageUrl, layout }: PrintSheetPortalProps) {
+/** Millimetre-accurate multi-page print surface on `document.body`, sole visible layer under `@media print`. */
+export function PrintSheetPortal({ cellImageUrls, imagePixels, pages }: {
+  readonly pages: readonly PrintablePage[]; readonly cellImageUrls: Readonly<Record<string, string>>;
+  readonly imagePixels?: { readonly width: number; readonly height: number };
+}) {
+  const w = pages[0]?.mediaWidthMm ?? 0, h = pages[0]?.mediaHeightMm ?? 0;
+
   useLayoutEffect(() => {
     const style = document.createElement('style');
     style.setAttribute('data-print-page-style', '');
-    style.textContent = buildPrintPageCss(layout.sheetWidthMm, layout.sheetHeightMm);
+    style.textContent = buildPrintPageCss(w, h);
     document.head.appendChild(style);
-    return () => {
-      style.remove();
-    };
-  }, [layout.sheetHeightMm, layout.sheetWidthMm]);
+    return () => { style.remove(); };
+  }, [h, w]);
 
-  if (typeof document === 'undefined') return null;
+  if (typeof document === 'undefined' || pages.length === 0) return null;
 
   return createPortal(
-    <div
-      aria-hidden="true"
-      data-print-height={imagePixels.height}
-      data-print-ready="full"
-      data-print-sheet="true"
-      data-print-width={imagePixels.width}
-      style={{
-        position: 'fixed',
-        left: 0,
-        top: 0,
-        width: mm(layout.sheetWidthMm),
-        height: mm(layout.sheetHeightMm),
-        background: '#ffffff',
-        overflow: 'hidden',
-      }}
-    >
-      {layout.cells.map((cell, index) => (
+    <div aria-hidden="true" data-print-height={imagePixels?.height} data-print-pages={pages.length} data-print-ready="full" data-print-sheet="true" data-print-width={imagePixels?.width}>
+      {pages.map((page) => (
         <div
-          data-print-cell={index}
-          key={index}
-          style={{
-            position: 'absolute',
-            left: mm(cell.clipX),
-            top: mm(cell.clipY),
-            width: mm(cell.clipW),
-            height: mm(cell.clipH),
-            overflow: 'hidden',
-          }}
+          data-print-page={page.pageIndex}
+          key={page.pageIndex}
+          style={{ position: 'relative', width: mm(page.mediaWidthMm), height: mm(page.mediaHeightMm), background: '#ffffff', overflow: 'hidden' }}
         >
-          <img
-            alt=""
-            decoding="sync"
-            src={imageUrl}
-            style={{
-              position: 'absolute',
-              left: mm(cell.imgX - cell.clipX),
-              top: mm(cell.imgY - cell.clipY),
-              width: mm(cell.imgW),
-              height: mm(cell.imgH),
-              maxWidth: 'none',
-              maxHeight: 'none',
-              display: 'block',
-            }}
-          />
+          {page.header ? <div style={labelStyle(page.header.x, page.header.y, page.header.w, page.header.fontSizePt, '#333333')}>{page.header.text}</div> : null}
+          {page.cells.map((cell, index) => {
+            const url = cellImageUrls[cell.cellId];
+            if (!url) return null;
+            return (
+              <div key={cell.cellId}>
+                <div data-print-cell={index} style={{ position: 'absolute', left: mm(cell.bleedRect.x), top: mm(cell.bleedRect.y), width: mm(cell.bleedRect.w), height: mm(cell.bleedRect.h), overflow: 'hidden' }}>
+                  <img alt="" decoding="sync" src={url} style={{ display: 'block', width: '100%', height: '100%', objectFit: 'fill' }} />
+                </div>
+                {cell.caption ? <div style={labelStyle(cell.caption.x, cell.caption.y, cell.caption.w, cell.caption.fontSizePt, '#222222')}>{cell.caption.text}</div> : null}
+              </div>
+            );
+          })}
+          {page.cutMarks.length > 0 ? (
+            <svg height={mm(page.mediaHeightMm)} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', display: 'block' }} viewBox={`0 0 ${page.mediaWidthMm.toFixed(4)} ${page.mediaHeightMm.toFixed(4)}`} width={mm(page.mediaWidthMm)}>
+              {page.cutMarks.map((m, i) => <line key={i} stroke="#333333" strokeWidth={0.2} x1={m.x1} x2={m.x2} y1={m.y1} y2={m.y2} />)}
+            </svg>
+          ) : null}
         </div>
       ))}
-      {layout.cutMarks.length > 0 ? (
-        <svg
-          height={mm(layout.sheetHeightMm)}
-          style={{ position: 'absolute', inset: 0, pointerEvents: 'none', display: 'block' }}
-          viewBox={`0 0 ${layout.sheetWidthMm.toFixed(4)} ${layout.sheetHeightMm.toFixed(4)}`}
-          width={mm(layout.sheetWidthMm)}
-        >
-          {layout.cutMarks.map((mark, index) => (
-            <line
-              key={index}
-              stroke="#555555"
-              strokeWidth={0.2}
-              x1={mark.x1}
-              x2={mark.x2}
-              y1={mark.y1}
-              y2={mark.y2}
-            />
-          ))}
-        </svg>
-      ) : null}
     </div>,
     document.body,
   );

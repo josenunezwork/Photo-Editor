@@ -24,7 +24,6 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   /** Only once the document moved on from the saved edit; right after a save the file matches. */
   historical: (savedRevision: number, currentRevision: number | null | undefined): string | null =>
     currentRevision === savedRevision ? null : 'This describes an earlier save. Edits made since then are not in that file.',
-  noAttempt: 'This document has not been saved yet.',
   /** An opened project file already has a saved version, so "not saved yet" would be untrue. */
   noAttemptOpened: 'Not saved since you opened it.',
   /** Header line under the title: the file and where its save stands. */

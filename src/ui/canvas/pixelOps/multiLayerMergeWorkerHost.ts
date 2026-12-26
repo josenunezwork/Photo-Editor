@@ -1,9 +1,10 @@
 import {
   MULTI_LAYER_MERGE_MAX_INPUTS,
-  MULTI_LAYER_MERGE_MIN_INPUTS,
+  multiLayerMergeMinInputs,
   type MultiLayerMergeKind,
 } from '@/lib/multiLayerMerge';
 import type {
+  AlignedLayerOutcome,
   MultiLayerMergeJobIdentity,
   MultiLayerMergeWorkerRequest,
   MultiLayerMergeWorkerResponse,
@@ -30,12 +31,28 @@ export interface MultiLayerMergeWorkerRunInput {
   readonly kind: MultiLayerMergeKind;
   readonly width: number;
   readonly height: number;
+  /** When true, line up shots before merging (default false for direct pre-aligned calls). */
+  readonly align?: boolean;
+  /** Optional progress observer for long 24 MP multi-shot runs. */
+  readonly onProgress?: (fraction: number, step: string) => void;
   /** `N` fresh isolated-layer readbacks. Full unique backing buffers are transferred zero-copy. */
   readonly inputs: readonly Uint8ClampedArray[];
 }
 
+export interface MultiLayerMergeAlignInput {
+  readonly identity: MultiLayerMergeJobIdentity;
+  readonly kind: 'align' | 'realign';
+  readonly width: number;
+  readonly height: number;
+  readonly referenceIndex: number;
+  readonly skipIndices?: readonly number[];
+  readonly inputs?: readonly Uint8ClampedArray[];
+  readonly onProgress?: (fraction: number, step: string) => void;
+}
+
 export type MultiLayerMergeWorkerOutcome =
-  | { readonly kind: 'ok'; readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
+  | { readonly kind: 'ok'; readonly width: number; readonly height: number; readonly data: Uint8ClampedArray; readonly notice?: string }
+  | { readonly kind: 'aligned'; readonly alignments: readonly AlignedLayerOutcome[] }
   | { readonly kind: 'cancelled'; readonly reason: string }
   | { readonly kind: 'failed'; readonly reason: string };
 
@@ -67,15 +84,25 @@ function isWorkerResponse(value: unknown): value is MultiLayerMergeWorkerRespons
   if (typeof identity.requestId !== 'number' || typeof identity.generation !== 'number') return false;
   if (typeof identity.documentId !== 'string' || typeof identity.revision !== 'number') return false;
   if (candidate.kind === 'failed') return typeof candidate.reason === 'string';
+  if (candidate.kind === 'progress') {
+    const prog = candidate as Partial<Extract<MultiLayerMergeWorkerResponse, { kind: 'progress' }>>;
+    return typeof prog.fraction === 'number' && typeof prog.step === 'string';
+  }
+  if (candidate.kind === 'aligned') {
+    const al = candidate as Partial<Extract<MultiLayerMergeWorkerResponse, { kind: 'aligned' }>>;
+    return Array.isArray(al.alignments);
+  }
   if (candidate.kind !== 'ok') return false;
   const ok = candidate as Partial<Extract<MultiLayerMergeWorkerResponse, { kind: 'ok' }>>;
-  return Number.isInteger(ok.width) && Number.isInteger(ok.height) && ok.pixels instanceof ArrayBuffer;
+  return Number.isInteger(ok.width) && Number.isInteger(ok.height) && ok.pixels instanceof ArrayBuffer
+    && (ok.notice === undefined || typeof ok.notice === 'string');
 }
 
 interface PendingMergeJob {
   readonly identity: MultiLayerMergeJobIdentity;
   readonly width: number;
   readonly height: number;
+  readonly onProgress?: (fraction: number, step: string) => void;
   readonly settle: (outcome: MultiLayerMergeWorkerOutcome) => void;
   readonly detach: () => void;
   settled: boolean;
@@ -143,10 +170,11 @@ export class MultiLayerMergeWorkerHost {
         reason: 'The multi-layer merge was canceled.',
       });
     }
+    const minInputs = multiLayerMergeMinInputs(input.kind);
     if (
       !Number.isInteger(input.width) || input.width <= 0
       || !Number.isInteger(input.height) || input.height <= 0
-      || input.inputs.length < MULTI_LAYER_MERGE_MIN_INPUTS
+      || input.inputs.length < minInputs
       || input.inputs.length > MULTI_LAYER_MERGE_MAX_INPUTS
     ) {
       return Promise.resolve({
@@ -187,18 +215,54 @@ export class MultiLayerMergeWorkerHost {
       identity: input.identity,
       width: input.width,
       height: input.height,
+      ...(input.align ? { align: true } : {}),
       inputs: inputBuffers,
     };
 
+    return this.#dispatch(worker, input.identity, input.width, input.height, payload, inputBuffers, input.onProgress, signal);
+  }
+
+  /** Aligns 2–8 layers (or realigns cached session with a new base) on the same background worker. */
+  runAlign(input: MultiLayerMergeAlignInput, signal?: AbortSignal): Promise<MultiLayerMergeWorkerOutcome> {
+    if (this.#pending || input.identity.generation !== this.#generation || signal?.aborted) {
+      return Promise.resolve({ kind: signal?.aborted ? 'cancelled' : 'failed', reason: 'Alignment could not run.' });
+    }
+    const worker = this.#ensureWorker();
+    if (!worker) return Promise.resolve({ kind: 'failed', reason: 'This browser could not start the background worker.' });
+    const seen = new Set<ArrayBuffer>();
+    const buffers: ArrayBuffer[] = (input.inputs ?? []).map((layer) => {
+      const own = layer.buffer instanceof ArrayBuffer && layer.byteOffset === 0 && layer.byteLength === layer.buffer.byteLength && !seen.has(layer.buffer);
+      const buf = own ? layer.buffer : layer.slice().buffer;
+      seen.add(buf);
+      return buf;
+    });
+    const payload: MultiLayerMergeWorkerRequest = {
+      kind: input.kind, identity: input.identity, width: input.width, height: input.height,
+      referenceIndex: input.referenceIndex, ...(input.skipIndices?.length ? { skipIndices: input.skipIndices } : {}), inputs: buffers,
+    };
+    return this.#dispatch(worker, input.identity, input.width, input.height, payload, buffers, input.onProgress, signal);
+  }
+
+  #dispatch(
+    worker: Worker,
+    identity: MultiLayerMergeJobIdentity,
+    width: number,
+    height: number,
+    payload: MultiLayerMergeWorkerRequest,
+    transfer: ArrayBuffer[],
+    onProgress?: (fraction: number, step: string) => void,
+    signal?: AbortSignal,
+  ): Promise<MultiLayerMergeWorkerOutcome> {
     return new Promise<MultiLayerMergeWorkerOutcome>((resolve) => {
       const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
       const onError = (): void => { this.#failPending('Could not merge the selected layers.'); };
       const onAbort = (): void => { this.cancel('The multi-layer merge was canceled.'); };
 
       const pending: PendingMergeJob = {
-        identity: input.identity,
-        width: input.width,
-        height: input.height,
+        identity,
+        width,
+        height,
+        onProgress,
         settled: false,
         settle: resolve,
         detach: () => {
@@ -216,7 +280,7 @@ export class MultiLayerMergeWorkerHost {
       signal?.addEventListener('abort', onAbort, { once: true });
 
       try {
-        worker.postMessage(payload, inputBuffers);
+        worker.postMessage(payload, transfer);
       } catch {
         this.#failPending('Could not merge the selected layers.');
       }
@@ -286,9 +350,19 @@ export class MultiLayerMergeWorkerHost {
     if (response.identity.generation !== this.#generation) return;
     if (!identityMatches(pending.identity, response.identity)) return;
 
+    if (response.kind === 'progress') {
+      pending.onProgress?.(response.fraction, response.step);
+      return;
+    }
+
     pending.settled = true;
     pending.detach();
     this.#pending = null;
+
+    if (response.kind === 'aligned') {
+      pending.settle({ kind: 'aligned', alignments: response.alignments });
+      return;
+    }
 
     if (response.kind === 'failed') {
       pending.settle({
@@ -313,6 +387,7 @@ export class MultiLayerMergeWorkerHost {
       width: response.width,
       height: response.height,
       data: new Uint8ClampedArray(response.pixels),
+      ...(response.notice ? { notice: response.notice } : {}),
     });
   }
 }
