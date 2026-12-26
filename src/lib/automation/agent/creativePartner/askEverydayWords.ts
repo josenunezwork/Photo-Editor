@@ -12,7 +12,7 @@ const ADJECTIVES = 'dark|bright|light|warm|cold|cool|yellow|blue|orange|green|pi
 const DEGREE = '(?:a bit|a little|slightly|kinda|bit)';
 /** A whole-clause rewrite still matches with a trailing "please": readers strip it only after repairing. */
 const POLITE_END = String.raw`(?=,?\s*(?:please|pls|thanks|thank you)?\s*[.!]?$)`;
-const lookOf = (words: string) => new RegExp(`^(?:make it |turn it into |make it look )?(?:like )?(?:a |an )?(?:${words})(?: look| style)?${POLITE_END}`, 'iu');
+const lookOf = (words: string) => new RegExp(`^(?:(?:can|could|would) you )?(?:please )?(?:make it |turn it into |make it look )?(?:like )?(?:a |an )?(?:${words})(?: look| style)?${POLITE_END}`, 'iu');
 
 type Rewrite = readonly [RegExp, string | ((match: string, ...groups: string[]) => string)];
 
@@ -24,6 +24,11 @@ const EVERYDAY: readonly Rewrite[] = [
   [/^((?:a bit|a little|kinda|slightly|too|so|really|very|bit|still)\s+)?(blurry|out of focus)(?=$|\s*[,.]|\s+(?:and|can|could|pls|please|fix)\b)/iu, "it's $1$2"],
   // The amount stays: "a bit out of focus" sharpens gently, as "a bit blurry" does.
   [/\bout of focus\b/giu, 'blurry'],
+  [/\b(?:too much|lots of|a lot of) (?:noise|grain)\b/giu, 'too noisy'],
+  [new RegExp(`^underexposed(?:,?\\s*(?:fix it|can you fix(?: it)?))?${POLITE_END}`, 'iu'), "it's underexposed"],
+  [new RegExp(`\\bfix the light${POLITE_END}`, 'giu'), 'fix the lighting'],
+  [/\bmake (?:the )?whites? white\b/giu, 'fix the white balance'],
+  [/\bmake (?:it|this|the (?:photo|image|picture)) nicer\b/giu, 'make it better'],
   [new RegExp(`^(?:a )?soft(?:er)? (?:look|feel|vibe)${POLITE_END}`, 'iu'), 'softer'],
   // A bare "soft" is a wish for the look; "a bit soft" may be a complaint about focus, so it is left unread.
   [new RegExp(`^soft${POLITE_END}`, 'iu'), 'softer'],
@@ -81,7 +86,7 @@ const QUALITY_FAMILIES: readonly RegExp[] = [
   /\b(?:contrast|contrasty|harsh)\b/iu,
   /\b(?:sharp|sharper|crisp|crunchy)\b/iu,
 ];
-const RESTRAINT = /^(?<wish>.+?),?\s+but\s+(?:not|don'?t (?:make it|go|get)|without (?:making it|going|getting))\s+(?:too|so|overly|that)\s+(?<quality>[a-z]+(?: [a-z]+)?)\s*[.!]?$/iu;
+const RESTRAINT = /^(?<wish>.+?)(?:,?\s+but\s+|,\s+)(?:not|don'?t (?:make it|go|get)|without (?:making it|going|getting))\s+(?:too|so|overly|that)\s+(?<quality>[a-z]+(?: [a-z]+)?)\s*[.!]?$/iu;
 
 /**
  * Wording that changes how a message splits into wishes, read before it is split. "Brighter but not too warm" is a

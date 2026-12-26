@@ -14,7 +14,8 @@ import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { describeImageEngineFallback } from './imageEngineFallbackCopy';
-import { describeNearestOnDeviceV1 } from './nearestOnDeviceReply';
+import { describeNearestOnDeviceV1, NEAREST_ON_DEVICE_COPY } from './nearestOnDeviceReply';
+export { describeNearestOnDeviceV1 } from './nearestOnDeviceReply';
 import { quoteCreativeAssignmentWorkingExamplesV1 } from './workingExamples';
 import {
   findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1, readCropToAreaIntentV1,
@@ -694,10 +695,13 @@ export function describeAskQuestionV1(wording: string): string | null {
   return null;
 }
 
-/** Whether a hint names the editor command that does the job, so the command's button can stand under it. */
+/** Whether a hint names the editor command or on-device alternative that does the job, so it beats the generic refusal. */
 export function isNearestToolReplyV1(text: string): boolean {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
-  return ([copy.nearestSize, copy.nearestLogo, copy.nearestExport, copy.nearestResize, copy.nearestCrop] as readonly string[]).includes(text);
+  return ([
+    copy.nearestSize, copy.nearestLogo, copy.nearestExport, copy.nearestResize, copy.nearestCrop,
+    ...Object.values(NEAREST_ON_DEVICE_COPY),
+  ] as readonly string[]).includes(text);
 }
 
 /**

@@ -543,6 +543,8 @@ describe('everyday wording', () => {
     ['high-contrast b&w', 'brightness-contrast.contrastPermille>0 vibrance.saturationPermille<0'],
     ['more contrast less saturation', 'brightness-contrast.contrastPermille>0 vibrance.saturationPermille<0'],
     ['brighter but not too warm', 'exposure.exposureMilliEv>0'], ['warmer but not too bright', 'temperature.temperaturePermille>0'],
+    ['make it warmer, not too orange', 'temperature.temperaturePermille>0'], ['too much noise', 'denoise'],
+    ['underexposed, fix it', 'exposure.exposureMilliEv>0'],
     ['soft, please', 'brightness-contrast.contrastPermille<0 clarity.amountPermille<0'], ['square for insta', 'crop'],
     ['more detail please', 'clarity'], ['get rid of the noise', 'denoise'],
   ] as const)('%s', (text, expected) => {
@@ -564,7 +566,9 @@ describe('everyday wording', () => {
     expect(canDraftCreativeAssignmentInRegionV1('cut out the product to a new layer')).toBe(true);
     expect(readStraightenIntentV1('its crooked')).toEqual({ kind: 'auto' });
     expect(readCreativeAssignmentCompoundStepsV1('a bit brighter but keep the sky').exclusion?.target).toBe('non-sky');
-    for (const wording of ['get rid of the red eyes', 'make me smile', 'swap the sky for a sunset']) {
+    for (const wording of ['get rid of the red eyes', 'make me smile', 'swap the sky for a sunset', 'can you add snow', 'put it on a marble table']) {
+      const interpreted = interpretCreativeAssignmentLocallyV1(request(wording));
+      expect(interpreted.code === 'interpreted' && interpreted.brief.clauses.every(c => c.support !== 'needs-target')).toBe(true);
       expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording }])).not.toMatchObject({ reason: 'needs-area' });
     }
   });
