@@ -152,6 +152,16 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/clean-page-lazy/CleanPageStrip.tsx',
     'src/ui/canvas/clean-page-lazy/cleanPageCommit.ts',
     'src/ui/canvas/clean-page-lazy/cleanPageCopy.ts',
+    'src/ui/canvas/clean-page-lazy/drawShown.ts',
+  ],
+  // Layer ▸ Turn into Shapes…: its window, what builds the layers, and the host of its worker, which does the drawing.
+  'menu-rare-turn-into-shapes': [
+    'src/lib/vector/shapesTracer.ts',
+    'src/lib/vector/traceTypes.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/TurnIntoShapesDialog.tsx',
+    'src/ui/dialogs/turn-into-shapes-lazy/keepShapes.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/pictureToTrace.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/turnIntoShapesCopy.ts',
   ],
   // Filter ▸ Touch Up Portrait: its window, what finds spots, shine and shade, and the layers it keeps.
   'menu-rare-touch-up-portrait': [

@@ -16,12 +16,14 @@ import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState'
 import { useSkyMoodDialog } from '@/lib/shell/skyMoodState';
 import { registerSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import { useTouchUpPortraitDialog } from '@/lib/shell/touchUpPortraitState';
+import { useTurnIntoShapesDialog } from '@/lib/shell/turnIntoShapesState';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { countAsWork } from '@/ui/canvas/hooks/saveAfterWork';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { editingTools, importEditorChrome } from '@/ui/layout/editorChromeImport';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
 
 const ViewBar = retryableSurface(async () => ({ default: (await importEditorChrome()).CanvasViewBar }), 'View Controls', 'corner', false, { group: editingTools });
 const GuideStrips = retryableSurface(async () => ({ default: (await importEditorChrome()).CanvasGuideStrips }), 'Guides', 'corner', false, { group: editingTools });
@@ -34,6 +36,7 @@ const CleanPage = retryableSurface(async () => ({ default: (await import('@/ui/c
 const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/canvas/light-lazy/AddLightDialog')).AddLightDialog }), 'Add Light', 'dialog', { rows: 4 });
 const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog')).RestoreOldPhotoDialog }), 'Restore Old Photo', 'dialog', { rows: 5 });
 const SkyMood = retryableSurface(async () => ({ default: (await import('@/ui/canvas/sky-lazy/SkyMoodDialog')).SkyMoodDialog }), 'Sky', 'dialog', { rows: 4 });
+const TurnIntoShapes = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/turn-into-shapes-lazy/TurnIntoShapesDialog')).TurnIntoShapesDialog }), 'Turn into Shapes', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 5 });
 const ChooseByEye = retryableSurface(async () => ({ default: (await import('@/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog')).ChooseByEyeDialog }), 'Choose by Eye', 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-24px))]', rows: 6 });
 const TouchUpPortrait = retryableSurface(async () => ({ default: (await import('@/ui/canvas/touch-up-portrait-lazy/TouchUpPortraitDialog')).TouchUpPortraitDialog }), 'Touch Up Portrait', 'dialog', { rows: 4 });
 const SizeQuestions = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/SizeQuestionsDialog')).SizeQuestionsDialog }), 'Update Sizes', 'dialog', { rows: 2 });
@@ -86,6 +89,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const addLight = useAddLightDialog((state) => state.asked);
   const restoreOldPhoto = useRestoreOldPhotoDialog((state) => state.asked);
   const skyMood = useSkyMoodDialog((state) => state.asked);
+  const turnIntoShapes = useTurnIntoShapesDialog((state) => state.asked);
   const chooseByEye = useChooseByEyeDialog((state) => state.asked);
   const touchUpPortrait = useTouchUpPortraitDialog((state) => state.asked);
   const answer = useSizeQuestions((state) => state.answer), asksWhich = useOnceNeeded(answer !== null);
@@ -102,6 +106,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {addLight ? <Suspense fallback={null}><AddLight /></Suspense> : null}
       {restoreOldPhoto ? <Suspense fallback={null}><RestoreOldPhoto /></Suspense> : null}
       {skyMood ? <Suspense fallback={null}><SkyMood /></Suspense> : null}
+      {turnIntoShapes ? <Suspense fallback={null}><TurnIntoShapes /></Suspense> : null}
       {chooseByEye ? <Suspense fallback={null}><ChooseByEye /></Suspense> : null}
       {touchUpPortrait ? <Suspense fallback={null}><TouchUpPortrait /></Suspense> : null}
       {asksWhich ? <Suspense fallback={null}><SizeQuestions onLoadClose={() => answer?.(null)} /></Suspense> : null}

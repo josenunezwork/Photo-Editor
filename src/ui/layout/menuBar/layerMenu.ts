@@ -13,6 +13,7 @@ import type { GroupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { openNewAdjustmentLayer } from '@/lib/shell/toneAdjustmentEntry';
+import { openTurnIntoShapes } from '@/lib/shell/turnIntoShapesState';
 import type { StampVisibleActionMeta } from '@/lib/stampVisible';
 import type { TextLayerClipboardFormat } from '@/lib/text/textCss';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -333,6 +334,15 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
       { label: 'Words on Photo…', opensDialog: true, disabled: !hasDocument, onSelect: () => useWordsOnPhotoStore.getState().setOpen(true) },
       { label: 'Add Badge…', opensDialog: true, disabled: !hasDocument, onSelect: () => useBadgePanelStore.getState().setOpen(true) },
+      {
+        commandId: 'editor.layer.turn-into-shapes',
+        label: 'Turn into Shapes…',
+        opensDialog: true,
+        sideEffect: 'reversible-edit',
+        disabled: !hasDocument,
+        disabledReason: !hasDocument ? noDocumentReason : undefined,
+        onSelect: () => openTurnIntoShapes(),
+      },
       ...photoFrameRows({ hasDocument, hasPhotoLayout, noDocumentReason, openPhotoLayout }),
       { label: '-' },
       { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
