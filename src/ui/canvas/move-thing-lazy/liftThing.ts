@@ -1,5 +1,4 @@
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
-import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { aiMadeIn } from '@/lib/layer/aiMade';
@@ -31,6 +30,9 @@ const FADE = 0.15;
 const SEEN = 0.02;
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
+
+/** On a large photo each step of the work takes a while; between two of them the page gets its turn. */
+const pageGoesOn = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 
 /** The open photo, held so that things can be found in it and cut out of it. */
 export interface PhotoHere {
@@ -127,8 +129,7 @@ function thingWithShadow({ h, w, x: left, y: top }: PixelBox, whole: Document, c
 export async function liftThing({ at, below, document, parentId, photo, renderer }: PhotoHere, mark: Float32Array, signal: AbortSignal): Promise<boolean> {
   const cut = await photo.cut(mark);
   if (!cut || signal.aborted) return false;
-  // On a large photo each of these steps takes a while; the page goes on between them.
-  await yieldPixelSlice();
+  await pageGoesOn();
   const { height, width } = document, beside = darkBeside(photo, cut, width), rim = Math.max(2, Math.round(Math.max(width, height) * RIM));
   const zoom = beside?.zoom ?? 1, found = beside && boxOf(beside.width, beside.height, (i) => beside.mask[i]! > 0);
   const left = Math.min(cut.at.x, found ? Math.floor(found.x * zoom) : Infinity), top = Math.min(cut.at.y, found ? Math.floor(found.y * zoom) : Infinity);
@@ -150,15 +151,15 @@ export async function liftThing({ at, below, document, parentId, photo, renderer
   const pixels = await renderer.readCompositeRegionPixelsSrgbAsync(below, round, signal);
   shopReadyPort()?.markDirty();
   if (!pixels) return false;
-  await yieldPixelSlice();
+  await pageGoesOn();
   const own = ensureFeatheredAreaMask(Float32Array.from(dilate(thing, w, h, rim * 2)), w, h, { featherRadiusPx: rim });
   /** The ground without the thing and without `shade`, clear where nothing was drawn. */
   const groundWithout = async (shade: Uint8Array | null) => {
     const around = shade && shadePlace(shade, cells), taken = around ? own.map((share, i) => Math.max(share, around[i]!)) : own, hole = new Float32Array(round.w * round.h);
     for (let y = 0; y < h; y += 1) hole.set(taken.subarray(y * w, (y + 1) * w), (y + here.y) * round.w + here.x);
-    await yieldPixelSlice();
+    await pageGoesOn();
     const drawn = await groundBehind(pixels, hole, here, signal);
-    await yieldPixelSlice();
+    await pageGoesOn();
     if (drawn) for (let i = 0; i < taken.length; i += 1) if (!taken[i]) drawn[i * 4 + 3] = 0;
     return drawn;
   };
@@ -166,9 +167,9 @@ export async function liftThing({ at, below, document, parentId, photo, renderer
   const bare = dark && await groundWithout(dark), shadow = bare && dark && shadowIn(dark, covered, partOf(pixels, here), bare, cells);
   const ground = shadow?.all ? bare : await groundWithout(shadow && shadow.mask);
   if (!ground) return false;
-  await yieldPixelSlice();
+  await pageGoesOn();
   const moved = thingWithShadow(place, document, cut, shadow?.strength);
-  await yieldPixelSlice();
+  await pageGoesOn();
   if (signal.aborted || useEditorStore.getState().document !== document) return false;
 
   /** The handles of a layer lie close round what is seen of it. */
