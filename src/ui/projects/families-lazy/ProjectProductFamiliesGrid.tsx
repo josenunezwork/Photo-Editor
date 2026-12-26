@@ -102,7 +102,7 @@ export interface ProjectProductFamiliesGridProps {
   ) => void;
   /** An arrow key moved to `photo`; `from` is the photo a Shift range grows from, or null for a plain move. */
   readonly onMoveSelection?: (photo: LibraryDocumentRef, from: string | null, orderedPhotos: readonly LibraryDocumentRef[]) => void;
-  readonly onOpenPhoto: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
+  readonly onOpenPhoto: (photo: LibraryDocumentRef, opener: HTMLButtonElement, withSelection?: boolean) => void;
   readonly onQuickLookPhoto: (photo: LibraryDocumentRef) => void;
   readonly onInfoPhoto?: (photo: LibraryDocumentRef) => void;
   readonly onRenamePhoto: (photo: LibraryDocumentRef) => void;
@@ -920,7 +920,7 @@ export function ProjectProductFamiliesGrid({
     } else if (key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      if (photo.source.kind !== 'placeholder') onOpenPhoto(photo, event.currentTarget);
+      if (photo.source.kind !== 'placeholder') onOpenPhoto(photo, event.currentTarget, true);
     } else if (key === 'F2') {
       event.preventDefault();
       event.stopPropagation();

@@ -15,7 +15,7 @@ export function AskTopBarButton({ onOpen, disabled = false }: { onOpen: () => vo
   const askShowing = useAgentWorkspaceStore(state => state.open && !state.editorPanelsVisible);
   const energy = askButtonEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent(), askShowing });
   const [engaged, setEngaged] = useState(false);
-  // The spark and the words say the same thing as the light: working, or a draft waiting behind this button.
+  // The words say what the mark shows: working, or a draft waiting behind this button.
   const stateLine = disabled ? null : askEntryStateLine({ working: energy === 'working', waiting: energy === 'waiting' });
   return (
     <Tooltip

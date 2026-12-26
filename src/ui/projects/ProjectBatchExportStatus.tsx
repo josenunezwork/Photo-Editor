@@ -1,4 +1,4 @@
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { useThrottledLiveAnnouncement, type ThrottledLiveAnnouncementOptions } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { isExportFinishing } from './projectBatchExportPace';
 import { GHOST } from './projectButtonStyles';
@@ -99,9 +99,7 @@ export function ProjectBatchExportStatus({
           {onDismiss ? <button className={GHOST} onClick={onDismiss} type="button">{COPY.dismiss}</button> : null}
         </span>}
     </div>
-    {pending && view.total > 0 ? <div aria-hidden="true" className="h-1 w-full overflow-hidden rounded-full bg-control-track">
-      <ProgressFill percent={(view.processed / view.total) * 100} />
-    </div> : null}
+    {pending ? <PhotoArches done={view.processed} failed={view.failed} total={view.total} /> : null}
     <p className="min-w-0 max-w-full break-words">{pending ? view.phase === 'running' ? projectBatchExportPendingLine(view, true) : `${COPY[view.phase]} · ${projectBatchExportPendingLine(view, false)}`
       : view.phase === 'unconfirmed' ? projectBatchExportUnconfirmedDetail(view.delivery) : COPY.result(view.requested, view.failed, view.unrequested)}</p>
     {view.phase === 'running' && !isExportFinishing(view.pace) && view.current?.title ? <p className="min-w-0 max-w-full break-words text-muted">{COPY.preparing(view.current.title)}</p> : null}

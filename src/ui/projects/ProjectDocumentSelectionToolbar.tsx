@@ -21,7 +21,6 @@ import { matchPhotosFromList } from './projectPhotoQueryModel';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
-import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_EDITOR_NOT_READY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
@@ -96,7 +95,7 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button"><span className={RESERVE_LABEL} data-reserve={COPY.selectPhotos}>{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</span></button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onOpenOne, onRemove, onRating, onFlag, onClearProductDetails, onBackToOriginal, onShopReady, onRename, onAskSet, onMakeConsistent, onCheckConsistency, leaveAlone }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpen, onRemove, onRating, onFlag, onClearProductDetails, onBackToOriginal, onShopReady, onRename, onAskSet, onMakeConsistent, onCheckConsistency, leaveAlone }: {
   /** The look's own action on the selected photos, drawn by the look's lazy module. */
   leaveAlone?: ReactNode;
   onRename: () => void;
@@ -115,9 +114,8 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
   onSelectShown: () => void; onClear: () => void; onReveal: () => void;
   onCull: () => void; onExport: () => void; onCreateProject: (opener: HTMLButtonElement) => void; onRemove: (opener: HTMLButtonElement) => void;
-  onOpenSelected: (opener: HTMLButtonElement) => void;
-  /** Set while exactly one photo that can open is selected: the same open as a double click or Enter on it. */
-  onOpenOne?: (opener: HTMLButtonElement) => void;
+  /** Set while a photo that can open is selected: the same open as Enter on it. Several open each in a tab of its own. */
+  onOpen?: (opener: HTMLButtonElement) => void;
   onAddToProject: (opener: HTMLButtonElement) => void;
   onRating: (value: number | null) => void; onFlag: (value: 'pick' | 'reject' | null) => void;
 }) {
@@ -127,7 +125,6 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const suppressCloseFocusRef = useRef(false);
   const methodsReasonId = useId();
-  const openReasonId = useId();
   const countId = useId();
   const unavailable = busy || total === 0;
   const busyTitle = busy && total > 0 ? COPY.busyWaiting : undefined;
@@ -196,8 +193,8 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         <button className={GHOST} data-project-selection-select-shown="true" {...refusedProps(selectShownRefusal)}
           aria-describedby={!busy && selectShownRefusal !== null ? selectShownId : undefined}
           onClick={() => { if (!busy && selectShownRefusal === null) onSelectShown(); }} type="button">{narrowed ? COPY.selectShown : COPY.selectAll}</button>
-        {onOpenOne ? <button className={SECONDARY_LIFTED} data-project-selection-open-one="true" {...refusedProps(null)}
-          onClick={event => { if (!busy) onOpenOne(event.currentTarget); }} type="button">{PROJECT_GRID_COPY.menu.open}</button> : null}
+        {onOpen ? <button className={SECONDARY_LIFTED} {...(total === 1 ? { 'data-project-selection-open-one': 'true' } : { 'data-project-selection-open': 'true' })} {...refusedProps(exportRefusal)}
+          onClick={event => { if (!busy && exportRefusal === null) onOpen(event.currentTarget); }} type="button">{PROJECT_GRID_COPY.menu.open}</button> : null}
         {/* One solid button on the bar: Ask where this build has it, else Export. */}
         {onAskSet && !awaitingSelection ? <button className={BUTTON_ASK} data-project-selection-ask="true" {...refusedProps(selectionRefusal)}
           onClick={() => { if (!busy && selectionRefusal === null) onAskSet(); }} type="button"><AskMark size={14} tone="current" />{COPY.ask}</button> : null}
@@ -259,13 +256,6 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 onSelect={() => runOverlayAction(() => onCheckConsistency())}>
                 <RowLabel>{PROJECT_DETAIL_COPY.checkConsistency}</RowLabel>
               </SelectionMenuRow> : null}
-              <SelectionMenuRow data-project-selection-open="true" disabled={busy} refusedBy={noneSelected ?? (canExport ? undefined : openReasonId)}
-                onSelect={() => runOverlayAction(onOpenSelected)}>
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <RowLabel>{PROJECT_SNAPSHOT_OPEN_COPY.launch}</RowLabel>
-                  {total > 0 && !canExport ? <span className="text-[11px] text-secondary" id={openReasonId}>{PROJECT_EDITOR_NOT_READY_REFUSAL}</span> : null}
-                </span>
-              </SelectionMenuRow>
               <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(() => onCull())}>
                 <RowLabel>{COPY.cull}</RowLabel>
               </SelectionMenuRow>

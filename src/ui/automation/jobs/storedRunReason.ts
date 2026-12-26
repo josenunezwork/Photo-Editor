@@ -10,6 +10,7 @@
  */
 
 import { APP_SHORT_NAME } from '@/lib/brand';
+import { LAYERS_LEFT_OUT_MESSAGE, TOO_LARGE_MESSAGE } from '@/lib/project/layersLeftOut';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 
 /**
@@ -79,6 +80,8 @@ export const AS_STORED: readonly string[] = [
   'None of the selected photos could be read on this device.',
   'Prepared result removed to free space. Run the look again to prepare this photo.',
   // Already plain: steps, saving and storage.
+  LAYERS_LEFT_OUT_MESSAGE,
+  TOO_LARGE_MESSAGE,
   'The selected layer in this photo is locked or can’t take these steps.',
   'This photo already has one of these changes, so it was left alone.',
   'These steps changed nothing in this photo, so it was left alone.',
