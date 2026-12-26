@@ -1,8 +1,5 @@
-/**
- * On-device QR Code encoder implementing ISO/IEC 18004 for Versions 1 to 20
- * across all four error correction levels (L, M, Q, H). Pure TypeScript, no
- * external library.
- */
+// Makes QR codes of versions 1 to 20 at every level, after ISO/IEC 18004.
+
 /** How many spare dots a code carries, from few (L) to many (H). */
 export type QrEcLevel = 'L' | 'M' | 'Q' | 'H';
 

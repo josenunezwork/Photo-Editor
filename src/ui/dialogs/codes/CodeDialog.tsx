@@ -19,6 +19,7 @@ import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { Switch } from '@/ui/primitives/Switch';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
+import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { useBrandKitColors } from '@/ui/primitives/useBrandKitColors';
@@ -102,6 +103,7 @@ function CodeWindow({ document, layer, onClose }: { readonly document: Document;
   const [place, setPlace] = useState(() => (layer?.vector ? codePlaceOf(layer.vector) : null) ?? placeFor(draft.kind, document));
   const [changed, setChanged] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+  const [clamped, setClamped] = useState<HeldClampNotice | null>(null);
   const firstField = useRef<HTMLInputElement>(null);
   const logoFile = useRef<HTMLInputElement>(null);
   const seat = usePhotoSheetOverPanels(true);
@@ -266,14 +268,16 @@ function CodeWindow({ document, layer, onClose }: { readonly document: Document;
                 aria-label={COPY.width}
                 className="!h-7 w-28 !text-[12px]"
                 label=""
-                max={document.width}
+                max={Math.floor(Math.min(document.width, document.height / drawing.tall))}
                 min={SMALLEST_CODE}
+                onClamp={(typed, kept) => setClamped(heldClampNotice(COPY.width, typed, kept, 'px'))}
                 onCommit={(value) => stand(sizedPlace(place, drawing.tall, layer, value, document))}
                 unit="px"
                 value={Math.round(width)}
               />
               <span className="numeric text-[11px] text-secondary">{`${Math.round((width / document.dpi) * 25.4).toString()} mm at ${document.dpi.toString()} ppi`}</span>
             </Row>
+            <ClampNotice text={heldClampText(clamped, { [COPY.width]: Math.round(width) })} />
           </div>
 
           <div aria-live="polite" className="flex min-h-7 items-center justify-between gap-3 border-t border-border pt-3 text-[12px] text-primary" data-code-check={hint ? 'typing' : problem ? 'problem' : problem === null ? 'scans' : 'reading'}>
