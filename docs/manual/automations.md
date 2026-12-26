@@ -13,7 +13,8 @@ See it: [a short film of recording an edit and running it on a project](../readm
 2. Make the edit. The panel counts the steps.
 3. Press **Stop**. A window lists the steps and says where each one will go on other photos, for example "On every photo:
    the product" or "Same spot every time: bottom right of the photo". Click such a line to change it.
-4. If you want, add a rule in words, such as "skip photos with people".
+4. If you want, add a rule in words, such as "skip photos with people" or "square, 1600 px, never make photos bigger".
+   With a size, the photo's own plain background is carried on into the new room, and a photo that was left small says so.
 5. Try it on a few photos, give it a name, and press **Save as Automation**.
 
 What can be repeated: looks, effects and adjustments, also when you made them inside a selection; a layer's opacity and

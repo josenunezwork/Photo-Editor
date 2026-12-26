@@ -35,12 +35,15 @@ import { recordedNeedsEditorRendererV1 } from './recordedCompile';
 import { sayRecordedCanvasV1, sayRecordedCropV1 } from './recordedCrop';
 import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, recordedResizeOffsetV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
 
-/** A text or a picture a person put on the photo, as the last command that changed it left it. */
+/**
+ * A text or a picture a person put on the photo, as the last command that changed it left it, or a crop that kept all of
+ * it. It lies on the photo as that was before the command at `historyIndex`; one past the last is the photo as it is now.
+ */
 export type RecordedHandStepV1 = Readonly<{ historyIndex: number; literal: AutomationRecipeStep; placed: RecordedPutOnV1 }>;
 
 /** What a person put on the photo by hand; the recording panel reads it from the layers (`recordedHandWork.ts`). */
 export interface RecordedHandWorkV1 {
-  /** By the command they take their turn at, the lowest layer first. */
+  /** By the command they take their turn before, one past the last for the end; the lowest layer first. */
   readonly steps: ReadonlyMap<number, readonly RecordedHandStepV1[]>;
   /** The commands those steps speak for, or that left nothing behind. */
   readonly said: ReadonlySet<number>;
@@ -241,6 +244,16 @@ export function recordedFromHistoryV1(
     lastSupersessionOffset.set(key, offset);
   });
 
+  /** What was put on by hand and takes its turn before this command, each on the photo as it lay before `at`. */
+  const putOn = (turn: number): void => {
+    for (const { historyIndex: at, literal, placed } of handWork?.steps.get(turn) ?? []) {
+      const id = nextId(), producer = isRecordedPictureV1(placed) ? 'operator-place-image' : 'operator-add-text';
+      steps.push(...documentStepOk(literal)
+        ? generalizeRecordedV1([{ id, say: historyStepSay(literal), from: { historyIndex: at, producer }, kind: 'document', literal, placed, binding: { kind: 'literal' }, status: 'decided' }], contexts)
+        : [cannotRepeat(id, at, producer)]);
+    }
+  };
+
   commands.forEach((command, offset) => {
     const historyIndex = range.startIndex + offset;
     if (seen.has(command)) {
@@ -248,12 +261,7 @@ export function recordedFromHistoryV1(
       return;
     }
     seen.add(command);
-    for (const { historyIndex: at, literal, placed } of handWork?.steps.get(historyIndex) ?? []) {
-      const id = nextId(), producer = isRecordedPictureV1(placed) ? 'operator-place-image' : 'operator-add-text';
-      steps.push(documentStepOk(literal)
-        ? { id, say: historyStepSay(literal), from: { historyIndex: at, producer }, kind: 'document', literal, placed, binding: { kind: 'literal' }, status: 'decided' }
-        : cannotRepeat(id, at, producer));
-    }
+    putOn(historyIndex);
     if (handWork?.said.has(historyIndex)) return;
     if (handWork?.left.has(historyIndex)) {
       unrecorded.push({ historyIndex, label: command.label });
@@ -353,6 +361,7 @@ export function recordedFromHistoryV1(
         return;
     }
   });
+  putOn(range.endIndex + 1);
 
   // A layer change replays on the active layer. Without its look, that is some other layer, such as the photo itself.
   steps.forEach((step, index) => {
@@ -362,7 +371,10 @@ export function recordedFromHistoryV1(
   });
 
   const truncated = steps.length > RECORDED_AUTOMATION_LIMITS.maxSteps;
-  const generalized = generalizeRecordedV1(steps.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteps), stepContexts).map((step) => drawnByEditorV1(step, commands[step.from.historyIndex - range.startIndex]));
+  // What was put on by hand has its place already.
+  const generalized = steps.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteps)
+    .flatMap((step) => (step.kind === 'document' && step.placed ? [step] : generalizeRecordedV1([step], stepContexts)))
+    .map((step) => drawnByEditorV1(step, commands[step.from.historyIndex - range.startIndex]));
   return {
     steps: generalized,
     contexts: stepContexts,

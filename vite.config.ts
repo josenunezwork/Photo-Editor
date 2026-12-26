@@ -720,6 +720,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/screenedPoissonBlend.ts',
     'src/lib/automation/generalImage/seamContourColour.ts',
     'src/lib/automation/generalImage/selectiveCropBackdrop.ts',
+    'src/lib/marketplace/backdropSampler.ts',
     'src/lib/automation/generalImage/sources/fillSource.ts',
     'src/lib/automation/generalImage/sources/railExtrusion.ts',
     'src/lib/automation/generalImage/sources/removalDraftSignals.ts',

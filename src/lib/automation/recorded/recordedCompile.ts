@@ -483,8 +483,8 @@ export interface RecordedBoxPlacementV1 {
 export interface RecordedFramedPhotoV1 {
   readonly width: number;
   readonly height: number;
-  /** The photo's top-left on the output, and its scale. */
-  readonly photo: Readonly<{ x: number; y: number; scale: number }>;
+  /** The photo's top-left on the output, and its scale. `isKeptSmall`: that is all it may be made bigger, and the size asks for more. */
+  readonly photo: Readonly<{ x: number; y: number; scale: number; isKeptSmall?: true }>;
   /** What shows past the photo's edges. */
   readonly padding: FrameSpec['padding'];
 }
@@ -621,7 +621,7 @@ function partBoxV1(expr: MatteExpr | undefined, atlas: PartAtlas, size: Recorded
  * the same frame bound to the photo. Null when the subject is not one part that this photo has, so a part placement holds
  * rather than guess.
  */
-function framedPhotoV1(frame: FrameSpec, largest: number, compiled: LayerProgram['reframe'], { atlas, context }: RecordedPhotoFactsV1): RecordedDocumentCanvasV1['photo'] {
+function framedPhotoV1(frame: FrameSpec, largest: number, compiled: LayerProgram['reframe'], { atlas, context }: RecordedPhotoFactsV1): RecordedFramedPhotoV1['photo'] | null {
   // No subject frames the product, as `compileRoleProgramToLayerProgram` compiles it; the whole photo is always there.
   const expr = frame.subject ?? { role: 'subject' as const };
   const role = 'role' in expr && expr.role !== 'capability-mask' ? expr.role : null;
@@ -632,12 +632,13 @@ function framedPhotoV1(frame: FrameSpec, largest: number, compiled: LayerProgram
   const margin = frame.marginPixels !== null && !(frame.marginPixels === 0 && frame.margin !== null) ? frame.marginPixels
     : frame.margin !== null ? frame.margin * shortEdge : 0.075 * shortEdge;
   const inset = Math.min(margin, 0.49 * shortEdge);
-  let scale = Math.min(largest, Math.max(1, frame.width - 2 * inset) / subject.width, Math.max(1, frame.height - 2 * inset) / subject.height);
+  const asked = Math.min(Math.max(1, frame.width - 2 * inset) / subject.width, Math.max(1, frame.height - 2 * inset) / subject.height);
+  let scale = Math.min(largest, asked);
   if (Math.abs(scale - 1) < 1e-4) scale = 1;
   let x = frame.width / 2 - (subject.x + subject.width / 2) * scale;
   let y = frame.height / 2 - (subject.y + subject.height / 2) * scale;
   if (scale === 1) { x = Math.round(x); y = Math.round(y); }
-  return { x, y, scale };
+  return { x, y, scale, ...(asked > largest + 1e-4 ? { isKeptSmall: true as const } : {}) };
 }
 
 /**

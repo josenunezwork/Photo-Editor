@@ -18,7 +18,7 @@ import type * as RecordedReplayPlan from '@/lib/automation/recorded/recordedRepl
 import type * as RecordedWholePhoto from '@/lib/automation/recorded/recordedWholePhoto';
 import type * as RecordedProjectRun from '@/lib/automation/recorded/recordedProjectRun';
 import type { RecordedProjectPhotoReaderV1, RecordedProjectRunRowV1 } from '@/lib/automation/recorded/recordedProjectRun';
-import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, type RecordedHoldReasonKeyV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
+import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, recordedKeptSizeCopyV1, type RecordedHoldReasonKeyV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import { ProjectRunAutomationRefusal, StepRailV1 } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
 import {
   PROJECT_RUN_AUTOMATION_COPY as RUN_COPY, PROJECT_RUN_RAIL_COPY, PROJECT_RUN_SHORT_COPY as SHORT, projectRunRailV1, type ProjectRunRailKeyV1,
@@ -783,6 +783,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     // Try on One Photo made this one row, and it is still the only one: it is shown large, not as a list of one.
     const trial = tried && resume && recipeReady.length === 1 && recipeRows.length === 1 ? recipeReady[0]! : null;
     const trialThumbs = trial ? recipeThumbs.current.get(trial) : undefined;
+    const keptCount = recipeReady.filter(({ keptAt }) => keptAt === 1).length;
+    const keptSize = ({ keptAt }: RecordedProjectRunRowV1) => keptAt !== undefined ? <span className="shrink-0 text-secondary">{recordedKeptSizeCopyV1(keptAt)}</span> : null;
     // Stays mounted (aria-disabled) while it exports, so keyboard focus stays on it.
     const exportButton = recipeReady.length && !running ? <button className={finished ? PRIMARY : BUTTON} type="button" aria-disabled={busy || heldAfterStop || undefined}
       key="export" ref={finished ? primaryButton : undefined}
@@ -826,7 +828,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
               : null}</span>
             <span aria-hidden="true" className="text-secondary">{COPY[side]}</span>
           </span>)}</span>)}
-        <p className="truncate text-secondary" title={title(trial.photoId)}>{title(trial.photoId)}</p>
+        <p className="flex gap-3 text-secondary"><span className="min-w-0 truncate" title={title(trial.photoId)}>{title(trial.photoId)}</span>{keptSize(trial)}</p>
       </div> : null}
       {recipeHeld.length ? <div className="grid gap-1">
         <h4 className="sr-only">{COPY.held}</h4>
@@ -864,14 +866,15 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         </div> : null}
       </div> : null}
       {recipeReady.length && !trial ? <details className="group text-[12px]" open>
-        <summary className={`${SUMMARY} text-primary`}><SummaryChevron /><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${recipeReady.length})`}>{SHORT.readyTitle} · {recipeReady.length}</Short></summary>
+        <summary className={`${SUMMARY} text-primary`}><SummaryChevron /><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${recipeReady.length})`}>{SHORT.readyTitle} · {recipeReady.length}</Short>
+          {keptCount > 0 ? <span className="text-secondary">· {RUN_COPY.keptSize(keptCount)}</span> : null}</summary>
         <WindowedRoleList
           items={recipeReady}
           {...READY_TILE}
           dataList="recipe-ready"
           renderItem={row => <li key={row.photoId} className="grid gap-1 rounded bg-control-fill p-1.5">
             {inspectButton(row.photoId, recipeReady.map(item => item.photoId), loadRecipe, rowThumbPair(row.photoId, recipeThumbs.current.get(row) ?? { before: null, after: null }))}
-            <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
+            <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>{keptSize(row)}
             <Tooltip content={COPY.exportCopy} side="top"><button aria-label={COPY.exportCopy} aria-description={title(row.photoId)} className={ICON_BUTTON} type="button" disabled={busy} onClick={() => void exportCopy(row.photoId,
               () => reproduceRecordedProjectOutputV1(automation, row, readRecorded, { wholePhoto }))}><Download {...GLYPH} /></button></Tooltip></span>
           </li>}

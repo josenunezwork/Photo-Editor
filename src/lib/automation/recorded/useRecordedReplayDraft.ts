@@ -93,6 +93,7 @@ export interface RecordedReplayDraftPhotoV1 {
   readonly before: RecordedRoleSampleV1;
   readonly after: { width: number; height: number; data: Uint8Array } | null;
   readonly steps: readonly RecordedReplayDraftStepV1[];
+  readonly keptAt?: RecordedTryOnRenderV1['keptAt'];
 }
 
 /** `a - b`, floored at 0, into a new mask (`a` may be an atlas mask, never written). */
@@ -254,6 +255,8 @@ export interface RecordedTryOnRenderV1 {
   readonly roleTier: 'rendered' | 'unrendered' | 'not-tried';
   /** Holds from the document renderer: `[]` when it drew every document step, null when it was not run. */
   readonly documentHolds: readonly RecordedReplayHoldV1[] | null;
+  /** The scale the photo was kept at because it may not be made as large as its size asks. */
+  readonly keptAt?: number;
 }
 
 /** What the plans recorded on one frame are bound to on another photo, and the masks they are drawn with on its small copy. */
@@ -318,7 +321,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   if (replay.status === 'held' || replay.status === 'nothing') return { replay, after: null, roleTier: 'not-tried', documentHolds: null };
 
   const own: RecordedRasterV1 = { width: pixels.width, height: pixels.height, data: recordedBytesOfV1(pixels.data) };
-  let picture = own, at = 0, roleTier: RecordedTryOnRenderV1['roleTier'] = 'not-tried';
+  let picture = own, at = 0, roleTier: RecordedTryOnRenderV1['roleTier'] = 'not-tried', kept: Pick<RecordedTryOnRenderV1, 'keptAt'> = {};
   const cutTo = (frame: number) => {
     if (cropped && at < frame) picture = cropped.cut(picture, at, frame);
     at = frame;
@@ -372,6 +375,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
       signal?.throwIfAborted();
     }
     cutTo(last);
+    const bare = picture;
     for (const [index, { frame }] of parts.entries()) {
       if (frame === last || documents[index]!.inTurn.length === 0) continue;
       const { photoSize, pixels: { width, height } } = frames[frame]!, { inTurn } = documents[index]!;
@@ -387,7 +391,9 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
       if (layerProgram?.reframe) {
         if (!framed || frame !== last) throw new NotDrawn(null);
         const { previewAtlas } = facts.get(frame)!;
-        const { raster, carry } = await (await import('./recordedCropRender')).recordedFramedPictureV1(picture, framed, size);
+        const { raster, carry } = await (await import('./recordedCropRender')).recordedFramedPictureV1(picture, framed, size, bare,
+          previewAtlas.getMask({ part: 'subject' }, 'working'));
+        if (framed.photo.isKeptSmall) kept = { keptAt: framed.photo.scale };
         size = size && { width: framed.width, height: framed.height };
         const masks: RecordedMasksV1 = { workingSize: { width: raster.width, height: raster.height }, listParts: () => previewAtlas.listParts(),
           getMask: (part, resolution) => { const mask = previewAtlas.getMask(part, resolution); return mask && carry(mask); } };
@@ -402,7 +408,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   }
   // Never the photo's own bytes.
   return { replay, after: picture.data === own.data ? { ...own, data: own.data.slice() } : picture, roleTier,
-    documentHolds: documents.some(({ recipe }) => recipe) ? [] : null };
+    documentHolds: documents.some(({ recipe }) => recipe) ? [] : null, ...kept };
 }
 
 /** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be drawn. */
@@ -419,7 +425,7 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
   }
   // Little of a thumbnail is left after a crop or inside another size, so such a photo is drawn on the larger copy.
   const isResized = compiled.crops || compiled.roleProgram?.reframe || compiled.documentSteps.some(({ step }) => step.type === 'resize-canvas');
-  const { replay, after, roleTier, documentHolds } = await recordedTryOnRenderV1(automation, isResized ? working ?? pixels : pixels,
+  const { replay, after, roleTier, documentHolds, keptAt } = await recordedTryOnRenderV1(automation, isResized ? working ?? pixels : pixels,
     { ...options, compiled, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}),
       ...(judge ?? working ? { judgeOn: judge ?? working } : {}) });
   const failed = new Map<string, string>();
@@ -446,5 +452,5 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
     const reason = whole ?? failed.get(step.id) ?? null;
     return { stepId: step.id, say: step.say, ok: reason === null, reason };
   });
-  return { photoId: input.photoId, name: input.name, before: pixels, after: refusal ? null : after, steps };
+  return { photoId: input.photoId, name: input.name, before: pixels, after: refusal ? null : after, steps, ...(keptAt !== undefined && !refusal ? { keptAt } : {}) };
 }
