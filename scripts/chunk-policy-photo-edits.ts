@@ -57,7 +57,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/restore-old-photo-lazy/RestoreMarksOverlay.tsx',
     'src/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog.tsx',
     'src/ui/canvas/restore-old-photo-lazy/keepRestoredPhoto.ts',
-    'src/ui/canvas/restore-old-photo-lazy/photoAsSeen.ts',
     'src/ui/canvas/restore-old-photo-lazy/restoreOldPhotoCopy.ts',
     'src/ui/canvas/restore-old-photo-lazy/restorePreview.ts',
     'src/ui/canvas/restore-old-photo-lazy/restoreWorkerHost.ts',
@@ -104,9 +103,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
     'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
   ],
+  // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
+  'menu-rare-oklab': ['src/lib/color/oklab.ts'],
   // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
   'menu-rare-words-on-photo': [
-    'src/lib/color/oklab.ts',
     'src/lib/text/wordsOnPhoto/arrangements.ts',
     'src/lib/text/wordsOnPhoto/balancedLines.ts',
     'src/lib/text/wordsOnPhoto/calmMap.ts',
@@ -137,6 +137,26 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // Filter ▸ Touch Up Portrait: its window, what finds spots, shine and shade, and the layers it keeps.
+  'menu-rare-touch-up-portrait': [
+    'src/ui/canvas/touch-up-portrait-lazy/PortraitCanvasOverlay.tsx',
+    'src/ui/canvas/touch-up-portrait-lazy/TouchUpPortraitDialog.tsx',
+    'src/ui/canvas/touch-up-portrait-lazy/portraitSpots.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/portraitTones.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/readPortrait.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/touchUpLayers.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/touchUpPortraitCopy.ts',
+  ],
+  // Reads the photo with its adjustments and keeps new pixel layers: for Restore Old Photo and Touch Up Portrait.
+  'menu-rare-seen-photo': [
+    'src/ui/canvas/restore-old-photo-lazy/keptPixels.ts',
+    'src/ui/canvas/restore-old-photo-lazy/photoAsSeen.ts',
+  ],
+  // Fills small marks from what is round them: for Find Specks and Touch Up Portrait.
+  'menu-rare-fill-specks': [
+    'src/lib/specks/speckPatches.ts',
+    'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
   // The writer of a ZIP of any size, for Convert Photos and for the export of many projects.
   'menu-rare-stored-zip': ['src/lib/export/storedZip.ts'],

@@ -48,9 +48,8 @@ function areaRecord(photo: SkinPhoto, skin: Float32Array | null, document: Docum
 const samePixels = (a: SkinPhoto, b: SkinPhoto): boolean =>
   a === b || (a.width === b.width && a.height === b.height && a.data.every((value, index) => value === b.data[index]));
 
-/** The photos being looked at. They share one model, so each look waits for the one before. */
+/** The photos being looked at. */
 const looking = new Set<string>();
-let lastLook: Promise<unknown> = Promise.resolve();
 
 /** Finds the skin on the photo in hand and puts Smooth Skin on it: one live filter, one step. Says why when it cannot. */
 export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void> {
@@ -94,9 +93,7 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
     const photo = read(asked.layer);
     if (!photo) { say(COPY.failed, 'error'); return; }
     say(COPY.finding, 'info');
-    const look = lastLook.then(() => findSkin(photo, asked.document));
-    lastLook = look.catch(() => null);
-    const skin = await look;
+    const skin = await findSkin(photo, asked.document);
     const now = inHand();
     // A selection made, a layer moved, an adjustment added meanwhile: the skin lies where it was found, and the step goes
     // on with the photo as it is. Only other pixels would make it wrong.
