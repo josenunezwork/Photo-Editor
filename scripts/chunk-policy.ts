@@ -433,9 +433,7 @@ const STRAY_SOURCE_HOMES = [
   // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
-  ['promptSegmentation.worker', 'src/lib/segmentation/photoWholes.ts'],
-  ...(['fill/holeView', 'segmentation/fillModel'] as const).map((name) => ['promptSegmentation.worker', `src/lib/${name}.ts`] as const),
-  ['promptSegmentation.worker', 'src/ui/canvas/segmentation-lazy/behindHole.ts'],
+  ...(['lib/segmentation/photoWholes', 'lib/segmentation/fillModel', 'lib/fill/holeView', 'ui/canvas/segmentation-lazy/behindHole'] as const).map((name) => ['promptSegmentation.worker', `src/${name}.ts`] as const),
   // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.
   ['worker-codec-core', 'src/lib/library/deepHalfPixelPack.ts'],
 ] as const;
