@@ -61,11 +61,11 @@
   --action-hover: #e5e5ea;
   --action-border: #d1d1d6;
   --on-action: #1c1c1e;
-  /* Marks drawn over the photo (handles, region boxes, the navigator's view) stay blue: they must read on any photo. */
-  --canvas-ink: #54a7ff;
+  /* Marks drawn over the photo (handles, frames, guides, region boxes) are white in a dark casing, so they read on any photo in either appearance. */
+  --canvas-ink: #ffffff;
   /* Under a dark paint in the brush pictures, in either appearance. */
   --brush-ground-light: #ececf0;
-  --canvas-ink-casing: rgba(14, 14, 16, 0.6);
+  --canvas-ink-casing: rgba(14, 14, 16, 0.55);
   --danger: #ff453a;
   --danger-action: #bd3028;
   --danger-action-hover: #c43128;
@@ -248,8 +248,8 @@
   --action-hover: #48484a;
   --action-border: #2c2c2e;
   --on-action: #ffffff;
-  --canvas-ink: #1d4ed8;
-  --canvas-ink-casing: rgba(255, 255, 255, 0.6);
+  --canvas-ink: #ffffff;
+  --canvas-ink-casing: rgba(14, 14, 16, 0.55);
   --danger: #b91c1c;
   --danger-action: #b91c1c;
   --danger-action-hover: #c62828;
@@ -320,7 +320,7 @@
   --control-track: rgba(0, 0, 0, 0.12);
   --slider-track: var(--control-edge);
   --control-edge: rgba(0, 0, 0, 0.46);
-  --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 24px 48px -12px rgba(16, 24, 40, 0.22);
+  --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 24px 48px -12px rgba(0, 0, 0, 0.22);
   --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 0, 0, 0.46);
 }
 

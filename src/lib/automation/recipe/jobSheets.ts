@@ -1,3 +1,4 @@
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { automationVariablesFromUnknown } from './recipeVariables';
@@ -67,7 +68,7 @@ export interface AutomationJobSheetIndex {
 
 export const AUTOMATION_JOB_SHEET_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'GIMPshop Automation Job Sheet',
+  title: `${APP_SHORT_NAME} Automation Job Sheet`,
   description: 'A compact queue of designer-loop task-pack jobs that can emit one validated handoff bundle per row.',
   type: 'object',
   additionalProperties: false,
@@ -411,7 +412,7 @@ export function automationJobSheetReadme(sheet: AutomationJobSheet, run: Automat
   return [
     '# ' + sheet.title,
     '',
-    sheet.description ?? 'Validated GIMPshop Web automation handoff bundles for repeatable designer loops.',
+    sheet.description ?? `Validated ${APP_NAME} automation handoff bundles for repeatable designer loops.`,
     '',
     '- Jobs: ' + run.manifest.jobCount.toString(),
     '- Bundles: ' + run.manifest.bundleCount.toString(),

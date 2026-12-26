@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { APP_SLUG } from '@/lib/brand';
 import { clearDiagnostics, DIAGNOSTIC_MESSAGES, getDiagnostics } from '@/lib/platform/errorLog';
 import { AppErrorBoundary, APP_ERROR_BOUNDARY_COPY } from '@/ui/AppErrorBoundary';
 
@@ -88,7 +89,7 @@ describe('AppErrorBoundary', () => {
     }
   });
 
-  it('downloads gimpshop-diagnostics.json and announces it when clipboard and execCommand fail', async () => {
+  it('downloads the diagnostics and announces it when clipboard and execCommand fail', async () => {
     const writeText = vi.fn().mockRejectedValue(new DOMException('Denied'));
     const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -109,7 +110,7 @@ describe('AppErrorBoundary', () => {
       expect(createObjectURL).toHaveBeenCalledOnce();
       expect(revokeObjectURL).toHaveBeenCalledWith('blob:boundary-diagnostics');
       expect(click).toHaveBeenCalledOnce();
-      expect(downloadName).toBe('gimpshop-diagnostics.json');
+      expect(downloadName).toBe(`${APP_SLUG}-diagnostics.json`);
     } finally {
       Reflect.deleteProperty(document, 'execCommand');
       if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);

@@ -1,6 +1,6 @@
-# GIMPshop desktop shell
+# Creative Gates desktop shell
 
-An Electron shell around the GIMPshop editor. It serves the same agentic web build from a private
+An Electron shell around the Creative Gates editor. It serves the same agentic web build from a private
 `gimpshop://app` origin and adds a small, checked bridge for folders and the local image engine.
 
 ## Build and run locally
@@ -12,7 +12,7 @@ From the repository root, with dependencies installed (`npm ci` at the root and
 npm --prefix desktop run package   # web build, shell build, package, fuse check, smoke
 ```
 
-The app is written to `.tmp/desktop-out/mac-arm64/GIMPshop.app`; `.tmp/` is git-ignored. The script
+The app is written to `.tmp/desktop-out/mac-arm64/Creative Gates.app`; `.tmp/` is git-ignored. The script
 stops at the first step that fails and prints the fuse readout, the smoke result, the app size and
 the free disk.
 
@@ -89,7 +89,7 @@ The packaged app carries the local image engine: `scripts/buildEngine.mjs` (part
 `npm --prefix desktop run build`) bundles `scripts/generalImageWorker/engine.ts` into one ES module and
 copies the tracked, non-test helper files it reads beside it into `.tmp/desktop-engine`, which the app
 holds as `Contents/Resources/engine` (about 5 MB: a 4 MB bundle and under 1 MB of helpers). **Start
-Engine** starts it as an Electron utility process ("GIMPshop Image Engine") that ends with the app; it
+Engine** starts it as an Electron utility process ("Creative Gates Image Engine") that ends with the app; it
 never starts on its own. It sees only `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, a system
 `PATH` and `GIMPSHOP_ENGINE_SETTINGS`, which points at `engine-settings.json` in the app's data folder,
 so it never reads `~/.config/gimpshop/engine.json` or an inherited provider key. Stop is one SIGTERM;

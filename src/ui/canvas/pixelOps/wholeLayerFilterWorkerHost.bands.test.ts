@@ -12,6 +12,7 @@ import {
 import { NEWER_KERNELS } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterJobIdentity,
+  WholeLayerFilterWorkerKind,
   WholeLayerFilterWorkerResponse,
 } from './wholeLayerFilterWorkerProtocol';
 
@@ -121,7 +122,7 @@ function makeSyntheticRaster(
  * filter awaits `loadFiltersWasm()` asynchronously before calling `scope.postMessage`.
  */
 async function loadRealWorkerHandler(): Promise<{
-  dispatch: (data: unknown, reply: (msg: unknown) => void) => void;
+  dispatch: (kind: WholeLayerFilterWorkerKind | undefined, data: unknown, reply: (msg: unknown) => void) => void;
   setWasmEnabled: (enabled: boolean) => void;
   cleanup: () => void;
 }> {
@@ -142,17 +143,20 @@ async function loadRealWorkerHandler(): Promise<{
   vi.resetModules();
   const workerWasm = await import('@/lib/pixelOps/filtersWasm');
   await import('./wholeLayerFilter.worker');
+  const wholeListener = listener;
+  listener = null;
+  await import('./photoLayerFilter.worker');
+  const photoListener = listener;
 
-  if (!listener) {
+  if (!wholeListener || !photoListener) {
     if (origAdd === undefined) delete scope.addEventListener; else scope.addEventListener = origAdd;
     if (origPost === undefined) delete scope.postMessage; else scope.postMessage = origPost;
-    throw new Error('wholeLayerFilter.worker did not register a message listener');
+    throw new Error('filter worker did not register a message listener');
   }
-  const onMessage = listener;
   return {
-    dispatch: (data: unknown, reply: (msg: unknown) => void) => {
+    dispatch: (kind: WholeLayerFilterWorkerKind | undefined, data: unknown, reply: (msg: unknown) => void) => {
       replyQueue.push(reply);
-      onMessage({ data });
+      (kind === 'photo' ? photoListener : wholeListener)({ data });
     },
     setWasmEnabled: (enabled: boolean) => { workerWasm.setFiltersWasmEnabled(enabled); },
     cleanup: () => {
@@ -288,8 +292,8 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
       ) => {
         const workers: InProcessRealWorker[] = [];
         const host = new WholeLayerFilterWorkerHost(
-          () => {
-            const w = new InProcessRealWorker(workerEnv.dispatch);
+          (kind) => {
+            const w = new InProcessRealWorker((data, reply) => workerEnv.dispatch(kind, data, reply));
             workers.push(w);
             return w as unknown as Worker;
           },
@@ -537,7 +541,7 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
         coverage?: { readonly rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }; readonly bytes: Uint8Array | null },
       ) => {
         const host = new WholeLayerFilterWorkerHost(
-          () => new InProcessRealWorker(workerEnv.dispatch) as unknown as Worker,
+          (kind) => new InProcessRealWorker((data, reply) => workerEnv.dispatch(kind, data, reply)) as unknown as Worker,
           { hardwareConcurrency, minBandPixels: 100 },
         );
         const outcome = await host.run({
@@ -639,7 +643,7 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
         coverage?: { readonly rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }; readonly bytes: Uint8Array | null },
       ) => {
         const host = new WholeLayerFilterWorkerHost(
-          () => new InProcessRealWorker(workerEnv.dispatch) as unknown as Worker,
+          (kind) => new InProcessRealWorker((data, reply) => workerEnv.dispatch(kind, data, reply)) as unknown as Worker,
           { hardwareConcurrency, minBandPixels: 100 },
         );
         const outcome = await host.run({

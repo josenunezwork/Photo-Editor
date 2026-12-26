@@ -74,19 +74,21 @@ export interface AskAreaTagPlacement {
 /**
  * The tag's place in the workspace for an anchor in document px: centred 10 px above it, under it when the anchor
  * is within 36 px of the workspace top, and kept 8 px inside the workspace. A workspace with no size (not laid out
- * yet) does not clamp.
+ * yet) does not clamp. `lateWidth` is how much of the pill came after it was shown: it is centred without that, so
+ * that nothing moves under the pointer.
  */
 export function askAreaTagPlacement(
   anchor: AskAreaAnchor,
   viewport: Readonly<{ zoom: number; panX: number; panY: number }>,
   workspace: Readonly<{ width: number; height: number }>,
   pillWidth: number,
+  lateWidth = 0,
 ): AskAreaTagPlacement {
   const sx = viewport.panX + anchor.x * viewport.zoom;
   const sy = viewport.panY + anchor.y * viewport.zoom;
   const below = sy < FLIP_WITHIN;
   const seatTop = below ? sy + SEAT_GAP : sy - SEAT_GAP - ASK_AREA_TAG_HEIGHT;
-  const seatLeft = sx - pillWidth / 2;
+  const seatLeft = sx - (pillWidth - lateWidth) / 2;
   const maxLeft = workspace.width > 0 ? Math.max(INSET, workspace.width - pillWidth - INSET) : Infinity;
   const maxTop = workspace.height > 0 ? Math.max(INSET, workspace.height - ASK_AREA_TAG_HEIGHT - INSET) : Infinity;
   const left = Math.round(workspace.width > 0 ? Math.min(maxLeft, Math.max(INSET, seatLeft)) : seatLeft);
