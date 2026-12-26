@@ -2094,11 +2094,13 @@ describe('how a stroke feels under the hand', () => {
     hook.unmount();
   });
 
-  it('Spot Healing on an empty layer offers All layers beside its own refusal', () => {
+  it('Spot Healing on an empty layer offers All layers beside its own refusal', async () => {
     const { env, hook, click, showToast } = setup('heal');
     act(() => useEditorStore.getState().addLayer({ name: 'Retouch' }));
     env.fillLayer(useEditorStore.getState().document!.activeLayerId!, [0, 0, 0, 0]);
     click(100, 120);
+    // A click that found nothing is gone over once more before it says so.
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalled());
     const [message, , action] = showToast.mock.calls.at(-1)!;
     expect(message).toBe(paintStrokeCopy.healBoundedSourceRefusal);
     expect((action as { label: string }).label).toBe(paintStrokeCopy.sampleAllLayers);
