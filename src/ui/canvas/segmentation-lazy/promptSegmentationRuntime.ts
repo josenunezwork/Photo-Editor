@@ -50,20 +50,20 @@ type FileName = keyof PromptFiles;
 const FILE_NAMES: readonly FileName[] = ['encoder', 'decoder', 'promptConst'];
 type CacheLike = Pick<Cache, 'match' | 'put' | 'delete'>;
 
-export interface PromptModelLoadOptions {
+interface ModelLoadOptions {
   readonly fetch?: typeof fetch;
   readonly caches?: Pick<CacheStorage, 'open'> | null;
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: PromptDownloadProgress) => void;
-  readonly files?: PromptFiles;
   /** The person's yes to the download. Without it only the cache is read, also when a cached file is damaged. */
   readonly mayDownload?: boolean;
 }
+export interface PromptModelLoadOptions extends ModelLoadOptions { readonly files?: PromptFiles }
 
-function cacheStorage(option: PromptModelLoadOptions['caches']): Pick<CacheStorage, 'open'> | null {
+function cacheStorage(option: ModelLoadOptions['caches']): Pick<CacheStorage, 'open'> | null {
   return option === undefined ? (typeof caches === 'undefined' ? null : caches) : option;
 }
-async function openCache(option: PromptModelLoadOptions['caches']): Promise<CacheLike | null> {
+async function openCache(option: ModelLoadOptions['caches']): Promise<CacheLike | null> {
   const storage = cacheStorage(option);
   try { return storage ? await storage.open(LOCAL_MODEL_CACHE) : null; } catch { return null; }
 }
@@ -89,29 +89,34 @@ async function readBody(response: Response, file: PromptObjectModelFile, onBytes
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (offset + value.byteLength > out.byteLength) { await reader.cancel().catch(() => undefined); throw new PromptSegmentationUnavailableError('download-failed', 'The object selector model is larger than its pinned size.'); }
+    if (offset + value.byteLength > out.byteLength) { await reader.cancel().catch(() => undefined); throw new PromptSegmentationUnavailableError('download-failed', 'The model file is larger than its pinned size.'); }
     out.set(value, offset); offset += value.byteLength; onBytes(value.byteLength);
   }
   return offset === out.byteLength ? out : out.subarray(0, offset);
 }
 
+/** The object finder's three files, by {@link loadModelFiles}. */
+export function loadPromptModelFiles({ files = PROMPT_OBJECT_MODEL.files, ...options }: PromptModelLoadOptions = {}): Promise<Record<FileName, Uint8Array>> {
+  return loadModelFiles(files, options);
+}
+
 /**
- * The three model files: from Cache Storage when intact, otherwise downloaded from their pinned URLs with no
- * credentials, no referrer and nothing about any photograph. Progress counts cached files as already loaded and
- * never decreases. Bytes that fail length or SHA-256 are never cached; a cached copy that fails is deleted.
+ * The files of a model that is not part of the app: from Cache Storage when intact, otherwise downloaded from their
+ * pinned URLs with no credentials, no referrer and nothing about any photograph. Progress counts cached files as already
+ * loaded and never decreases. Bytes that fail length or SHA-256 are never cached; a cached copy that fails is deleted.
  */
-export async function loadPromptModelFiles(options: PromptModelLoadOptions = {}): Promise<Record<FileName, Uint8Array>> {
-  const files = options.files ?? PROMPT_OBJECT_MODEL.files;
-  const total = FILE_NAMES.reduce((sum, name) => sum + files[name].byteLength, 0);
+export async function loadModelFiles<Name extends string>(files: Readonly<Record<Name, PromptObjectModelFile>>, options: ModelLoadOptions): Promise<Record<Name, Uint8Array>> {
+  const names = Object.keys(files) as Name[];
+  const total = names.reduce((sum, name) => sum + files[name].byteLength, 0);
   const cache = await openCache(options.caches);
-  const result: Partial<Record<FileName, Uint8Array>> = {};
-  const missing: FileName[] = [];
+  const result: Partial<Record<Name, Uint8Array>> = {};
+  const missing: Name[] = [];
   let loaded = 0, reported = -1;
   const report = () => {
     const value = Math.min(total, loaded);
     if (value > reported) { reported = value; options.onProgress?.({ loaded: value, total }); }
   };
-  for (const name of FILE_NAMES) {
+  for (const name of names) {
     const file = files[name];
     const hit = cache ? await cache.match(file.url).catch(() => undefined) : undefined;
     if (hit) {
@@ -123,7 +128,7 @@ export async function loadPromptModelFiles(options: PromptModelLoadOptions = {})
   }
   if (missing.length > 0 && options.mayDownload !== true) throw new PromptSegmentationUnavailableError('not-allowed');
   report();
-  if (missing.length === 0) return result as Record<FileName, Uint8Array>;
+  if (missing.length === 0) return result as Record<Name, Uint8Array>;
   options.signal?.throwIfAborted();
   if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new PromptSegmentationUnavailableError('offline');
   // One failed file stops the others, so a refused download does not keep 80 MB streaming in the background.
@@ -141,9 +146,9 @@ export async function loadPromptModelFiles(options: PromptModelLoadOptions = {})
         // fetch rejects only when no response arrived at all: no network, DNS, or a blocked origin.
         throw new PromptSegmentationUnavailableError('offline', error instanceof Error ? error.message : undefined);
       }
-      if (!response.ok) throw new PromptSegmentationUnavailableError('download-failed', `The object selector model could not be downloaded (${response.status}).`);
+      if (!response.ok) throw new PromptSegmentationUnavailableError('download-failed', `The model file could not be downloaded (${response.status}).`);
       const bytes = await readBody(response, file, count => { loaded += count; report(); });
-      if (!await intact(bytes, file)) throw new PromptSegmentationUnavailableError('download-failed', 'The object selector model failed its integrity check.');
+      if (!await intact(bytes, file)) throw new PromptSegmentationUnavailableError('download-failed', 'The model file failed its integrity check.');
       result[name] = bytes;
       // A full quota only costs the next session another download; the verified bytes are still used now.
       if (cache) await cache.put(file.url, new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => undefined);
@@ -154,7 +159,7 @@ export async function loadPromptModelFiles(options: PromptModelLoadOptions = {})
   } finally {
     options.signal?.removeEventListener('abort', abort);
   }
-  return result as Record<FileName, Uint8Array>;
+  return result as Record<Name, Uint8Array>;
 }
 
 export interface PromptSegmentationRuntimeOptions {

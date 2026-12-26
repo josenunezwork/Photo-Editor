@@ -6,10 +6,10 @@ import { assertAdaptiveEnvelopeFingerprint, assertProjectBatchProjectCurrent, bu
 import { fingerprintAdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 import { decodeAutomationJobPlan } from './types';
 import { utf8AutomationBytes } from './types';
-import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/captureLookPresetSnapshot';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { PROJECT_BATCH_ACTION_POLICY_ERROR, PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from '@/lib/automation/project/projectBatchActionPolicy';
-import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
+import { createProjectMissionScopeV1 } from '@/lib/automation/project/validateProjectMissionScope';
 
 const recipe: AutomationRecipe = {
   id: 'watermark', name: 'Watermark', description: 'Add a reviewed mark.', loop: 'watermark-branding', tags: ['test'],
