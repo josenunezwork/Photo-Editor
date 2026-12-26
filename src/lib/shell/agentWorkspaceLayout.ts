@@ -64,8 +64,15 @@ const AGENT_WORKSPACE_LEDGER_KEY = 'gimpshop:agentWorkspaceLedgerOpen';
 const AGENT_WORKSPACE_SHARED_WIDTH_KEY = 'gimpshop:agentWorkspaceSharedWidth';
 const AGENT_WORKSPACE_DOCK_BESIDE_ASK_KEY = 'gimpshop:agentWorkspaceDockBesideAsk';
 
-/** Script twin of `--toolbar-w`; the same in Essentials and Pro. */
+/** Script twin of `--toolbar-w` (`3.25rem`) at 16 px root text; the same in Essentials and Pro. */
 export const TOOL_RAIL_WIDTH = 52;
+
+/** Live pixel width of `--toolbar-w`, scaling with the browser's root text size. */
+export function readToolRailWidth(): number {
+  if (typeof document === 'undefined') return TOOL_RAIL_WIDTH;
+  const rootSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return Number.isFinite(rootSize) && rootSize > 0 ? Math.round((TOOL_RAIL_WIDTH / 16) * rootSize) : TOOL_RAIL_WIDTH;
+}
 
 /*
  * Ask and the panel dock share a desktop row when the photo keeps a usable width:

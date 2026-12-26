@@ -1103,7 +1103,7 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
               aria-keyshortcuts={inProjectDetail ? undefined : '/'}
               autoComplete="off"
-              className={FIELD_CLASS.panel + ' w-[168px] pl-7 pr-7 placeholder-shown:pr-2 focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:pr-12'}
+              className={FIELD_CLASS.panel + ' w-[10.5rem] pl-7 pr-7 placeholder-shown:pr-2 focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[17.5rem] [@media(pointer:coarse)]:pr-12'}
               data-hub-search
               onChange={(event) => {
                 setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);

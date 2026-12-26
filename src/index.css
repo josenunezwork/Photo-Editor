@@ -55,7 +55,7 @@
      Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. Classes
      are matched as attributes: Tailwind copies a rule with a `.bg-elevated` onto `::after` wherever `after:bg-elevated`
      is used, which put an empty outlined box at the end of every filled control. */
-  :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre):is([class~='bg-panel'], [class~='bg-panel-raised'], [class~='bg-elevated'], [class~='bg-inset'], [class~='bg-control-fill']):is([class~='rounded'], [class~='rounded-floating'], [class~='rounded-panel'], [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], [class~='focus-ring'], [class~='btn'], [class~='control-field']) {
+  :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre):is([class~='bg-panel'], [class~='bg-panel-raised'], [class~='bg-elevated'], [class~='bg-inset'], [class~='bg-input'], [class~='bg-control-fill']):is([class~='rounded'], [class~='rounded-lg'], [class~='rounded-floating'], [class~='rounded-panel'], [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], [class~='focus-ring'], [class~='btn'], [class~='control-field']) {
     outline: 1px solid var(--border-control);
     outline-offset: -1px;
   }
@@ -123,7 +123,7 @@
     background: var(--bg-app);
     color: var(--text-primary);
     font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif;
-    font-size: 13px;
+    font-size: 0.8125rem;
     line-height: 1.35;
     font-synthesis: none;
     text-rendering: geometricPrecision;
@@ -727,7 +727,7 @@
     background-repeat: no-repeat;
     background-size: 14px 14px;
     color: var(--text-primary);
-    font-size: 12px;
+    font-size: 0.75rem;
     cursor: pointer;
     transition: background-color var(--motion-fast) var(--ease-out);
   }
@@ -1179,11 +1179,6 @@ main:has(> [data-open-panels='drawer']) {
   }
 
   @media (prefers-contrast: more) {
-    /* The dark track is quiet by default; with more contrast asked for, a slider shows its whole length in both themes. */
-    :root:root {
-      --slider-track: var(--border-control);
-    }
-
     /* A quiet filled field (bg-control-fill, no border of its own) gets its outline back under increased contrast. The
        inset ring yields to the keyboard ring and to the invalid and warning edges. */
     :root :is(input, textarea, select, .control-field, .focus-ring-within).bg-control-fill:not(:focus-visible, :focus-within, [aria-invalid='true'], .border-danger) {
@@ -1524,9 +1519,9 @@ main:has(> [data-open-panels='drawer']) {
 
 /* The band's Details popover reads as one quiet list: the same row padding, hairlines between rows, no inner cards. */
 [data-catalogue-band-details-panel] [data-catalogue-band-detail] + [data-catalogue-band-detail] { border-top: 1px solid var(--border); }
-[data-catalogue-band-details-panel] [data-detail-body] { font-size: 12px; line-height: 1.4; }
+[data-catalogue-band-details-panel] [data-detail-body] { font-size: 0.75rem; line-height: 1.4; }
 [data-catalogue-band-details-panel] [data-detail-body] :is(section, [role="group"], [data-project-delivery-receipt]) {
-  margin: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; font-size: 12px;
+  margin: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; font-size: 0.75rem;
   outline: 0 !important; /* The increased-contrast card edge would frame a part that is no card here. */
 }
 [data-catalogue-band-details-panel] [data-detail-body] button:not(:hover):not([data-state="open"]) { background: transparent; border-color: transparent; color: var(--text-secondary); }
@@ -1746,5 +1741,90 @@ main:has(> [data-open-panels='drawer']) {
   /* Muted words on the grey fill measure 3.97:1 on the app surface; secondary measures 4.94:1. */
   :root[data-theme='light'] button:is(.bg-input, .border-control)[class~='text-muted']:not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)) {
     color: var(--text-secondary);
+  }
+}
+
+/* Controls authored with fixed px heights beside rem padding/thumbnails scale with rem text instead of clipping or overlapping. */
+textarea[data-ask-composer] {
+  min-height: 2.125rem;
+  max-height: 8.375rem;
+  field-sizing: content;
+}
+[data-ask-composer-tools] {
+  height: auto;
+  min-height: 2rem;
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+[data-ask-composer-tools] > :last-child {
+  margin-left: auto;
+}
+[data-ask-job-thumb='split'] {
+  max-width: 45%;
+}
+[data-ask-composer-band='true']:has([data-ask-job-list-seat='true'] [data-ask-job-row]) {
+  flex-shrink: 1;
+}
+[data-ask-job-list-seat='true'] {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 50dvh;
+  overflow-y: auto;
+}
+[data-ask-job-row] {
+  height: auto;
+  min-height: 3.25rem;
+  padding-block: 0.25rem;
+}
+[data-ask-job-row][data-ask-job-hero='true'] {
+  min-height: 6.5rem;
+}
+@media (max-height: 820px) {
+  [data-ask-job-row][data-ask-job-hero='true'] {
+    min-height: 3.25rem;
+  }
+}
+[data-ask-header-secondary='true'] {
+  container-type: inline-size;
+}
+@container (max-width: 14rem) {
+  [data-ask-header-secondary='true'] .control-segmented {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  [data-ask-header-secondary='true'] .control-segment {
+    flex: 1 1 auto;
+  }
+}
+[data-export-encoded-bytes] {
+  width: auto;
+  min-width: 5.5rem;
+}
+@media (min-width: 768px) {
+  #export-completion-details:has(> [data-export-column]) {
+    grid-template-columns: minmax(0, 1fr) min(24.75rem, 48%);
+  }
+}
+
+/* Light theme: waiting placeholders sit recessed against pale panels rather than white-on-white. */
+:root[data-theme='light'] [data-ask-job-thumb].bg-panel-raised {
+  background-color: var(--field-fill);
+}
+:root[data-theme='light'] :is(.bg-inset, .bg-panel-raised):has(> [data-skeleton-sheen]),
+:root[data-theme='light'] [data-catalogue-look-proposal-working] {
+  background-color: var(--bg-inset-on-raised);
+}
+
+@media (prefers-contrast: more) {
+  [data-ask-composer-surface]:not(:has(textarea:focus)) {
+    box-shadow: 0 0 0 1px var(--border-control);
+  }
+  :root [data-project-card-cover-frame] {
+    outline: 1px solid var(--border-control);
+    outline-offset: -1px;
+  }
+  :root button[class~='bg-control-fill']:not([class~='btn'], :focus-visible, [aria-invalid='true'], [class~='border-danger']) {
+    box-shadow: inset 0 0 0 1px var(--border-control);
   }
 }
