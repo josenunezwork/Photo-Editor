@@ -48,11 +48,12 @@ export function askAreaHintText(
 }
 /** What a drag does with each effect brush, whichever of its modes is on. */
 function effectBrushAction(tool: ToolIdInFamily<'effect-brush'>, platform: string): string {
+  const swap = ' (' + altKeyName(platform) + ' swaps them)';
   switch (tool) {
-    case 'blurSharpen': return 'Drag to blur or sharpen (' + altKeyName(platform) + ' swaps them), Shift-click for a line';
-    case 'dodgeBurn': return 'Drag to lighten or darken, Shift-click for a line';
+    case 'blurSharpen': return 'Drag to blur or sharpen' + swap + ', Shift-click for a line';
+    case 'dodgeBurn': return 'Drag to lighten or darken' + swap + ', Shift-click for a line';
     case 'smudge': return 'Drag to smear color, Shift-click for a line';
-    case 'sponge': return 'Drag to add or remove color, Shift-click for a line';
+    case 'sponge': return 'Drag to add or remove color' + swap + ', Shift-click for a line';
   }
 }
 /** The `maskState` of a layer's own mask: a disabled mask shows no stroke. */
