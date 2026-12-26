@@ -19,6 +19,9 @@ apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller;
 
 To change words that are part of a photograph, choose **Edit ▸ Change Words in Photo…**, drag a box over them and type the new ones.
 
+For a title that looks designed, choose **Layer ▸ Words on Photo…**, type it and pick one of eight arrangements. The words find a
+calm part of the photo and a color that can be read there; drag them to move them. Once added they are ordinary text layers in one group.
+
 ### Read them on any photo
 
 **Readable**, in the tool's settings and in the **Adjust** panel, puts a soft shade around the letters, dark or light, only as

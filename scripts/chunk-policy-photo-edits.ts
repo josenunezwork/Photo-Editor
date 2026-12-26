@@ -77,6 +77,22 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
   ],
+  // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
+  'menu-rare-words-on-photo': [
+    'src/lib/color/oklab.ts',
+    'src/lib/text/wordsOnPhoto/arrangements.ts',
+    'src/lib/text/wordsOnPhoto/balancedLines.ts',
+    'src/lib/text/wordsOnPhoto/calmMap.ts',
+    'src/lib/text/wordsOnPhoto/makeWordsOnPhotoGroup.ts',
+    'src/lib/text/wordsOnPhoto/setWords.ts',
+    'src/lib/text/wordsOnPhoto/typefaces.ts',
+    'src/lib/text/wordsOnPhoto/wordsInk.ts',
+    'src/ui/dialogs/wordsOnPhoto/WordsDrawing.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsOnCanvas.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsOnPhotoDialog.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsTile.tsx',
+    'src/ui/dialogs/wordsOnPhoto/usePhotoForWords.ts',
+  ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
