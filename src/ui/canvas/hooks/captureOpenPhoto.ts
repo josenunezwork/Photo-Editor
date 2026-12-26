@@ -44,7 +44,7 @@ export async function captureOpenPhoto(document: Document, { compositor, fidelit
   // The capacity gate deliberately comes before *any* readback. In particular,
   // an editable request must never silently become a flattened one just because
   // the exact capture would exceed this device's snapshot limits.
-  const roomLeft = await assertSnapshotFits(library, document, fidelity);
+  await assertSnapshotFits(library, document, fidelity);
 
   const stored = await settleMissingMasks({ document, tabId, masks: compositor, isCurrent });
 
@@ -55,7 +55,7 @@ export async function captureOpenPhoto(document: Document, { compositor, fidelit
   const saveSnapshot = ownedFresh
     ? (input: Parameters<typeof saveProjectDocumentSnapshotDetailed>[0]) => saveProjectDocumentSnapshotAtIdV1(input, createId('library-doc'))
     : saveProjectDocumentSnapshotDetailed;
-  const saved = await saveSnapshot(snapshotOf(pixels, fidelity, savedSelections, roomLeft));
+  const saved = await saveSnapshot(snapshotOf(pixels, fidelity, savedSelections));
 
   try { assertCaptureStillMatches(); }
   catch (error) {

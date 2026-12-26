@@ -34,6 +34,7 @@ import {
   normalizeSnapshotSavedSelections,
   projectSnapshotLayerDeepResourceId,
   snapshotSavedSelectionsBytes,
+  withoutDeepCopies,
 } from './projectSnapshotExtras';
 import type { SavedSelection } from '@/model/SavedSelection';
 import {
@@ -718,6 +719,17 @@ function scopedStoredHashes(scope: ProjectSnapshotHashScope, relist = false): Pr
   return scope.stored;
 }
 
+/** The 16-bit copies are never why a version cannot be stored: where there is no room for them, it holds 8 bits. */
+async function persistWithDepthIfItFits(prepared: PreparedProjectDocumentSnapshot,
+  tileDocumentId: string, createOnly: boolean): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  try {
+    return await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly);
+  } catch (error) {
+    if (prepared.storedDepth !== 16 || !(error instanceof ProjectSnapshotCapacityError || error instanceof StorageFullError)) throw error;
+    return persistPreparedProjectDocumentSnapshot(withoutDeepCopies(prepared), tileDocumentId, createOnly);
+  }
+}
+
 async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSnapshotInput,
   tileDocumentId: string, createOnly: boolean, hashScope?: ProjectSnapshotHashScope): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   if (!idbAvailable()) {
@@ -725,7 +737,7 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
   }
   if (!hashScope) {
     const knownHashes = await listProjectSnapshotCasHashes();
-    return persistPreparedProjectDocumentSnapshot(await prepareProjectDocumentSnapshotOffThread(input, knownHashes), tileDocumentId, createOnly);
+    return persistWithDepthIfItFits(await prepareProjectDocumentSnapshotOffThread(input, knownHashes), tileDocumentId, createOnly);
   }
   let prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope));
   const written = new Set(prepared.casWrites.map(entry => entry.contentHash));
@@ -736,7 +748,7 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
       prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope, true));
     }
   }
-  const saved = await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly);
+  const saved = await persistWithDepthIfItFits(prepared, tileDocumentId, createOnly);
   const stored = await hashScope.stored?.catch(() => undefined);
   if (stored) for (const ref of Object.values(prepared.resourceRefs)) stored.add(ref.contentHash);
   return saved;

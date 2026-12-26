@@ -358,5 +358,11 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     expect(smallest.savedSelections).toBeUndefined();
     expect(smallest.layerPixels).toEqual(restored.layerPixels);
     await expect(fitted(plain / 2)).rejects.toBeInstanceOf(SyncArchiveTooLargeError);
+
+    const unreadable = new Map(snapshot.layerDeepPixels);
+    unreadable.get = () => { throw new Error('No memory for the 16-bit copy.'); };
+    const withoutDepth = await syncArchiveToSnapshot(await snapshotToSyncArchive({ ...snapshot, layerDeepPixels: unreadable }));
+    expect(withoutDepth.layerPixels).toEqual(restored.layerPixels);
+    expect(withoutDepth.savedSelections).toHaveLength(1);
   });
 });

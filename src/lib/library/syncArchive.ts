@@ -124,7 +124,8 @@ function toReadbackPixels(pixels: PixelBuffer): ReadbackPixels {
  * `composite.png` entry. Throws a descriptive error when the resulting archive
  * exceeds {@link MAX_SYNC_OBJECT_BYTES} so the caller can skip the document with
  * a visible notice. The 16-bit copies, then the saved selections, are left out
- * first: a photo is never refused for what earlier backups did not hold.
+ * first, whether they are too large or cannot be packed: a photo is never
+ * refused for what earlier backups did not hold.
  */
 export async function snapshotToSyncArchive(
   snapshot: LoadedProjectDocumentSnapshot,
@@ -157,9 +158,11 @@ export async function snapshotToSyncArchive(
 
   const maxObjectBytes = options.maxObjectBytes ?? MAX_SYNC_OBJECT_BYTES;
   const { layerDeepPixels, savedSelections } = snapshot;
-  let archive = await pack(snapshot);
-  if (archive.byteLength > maxObjectBytes && layerDeepPixels) archive = await pack({ savedSelections });
-  if (archive.byteLength > maxObjectBytes && savedSelections?.length) archive = await pack({});
+  for (const extras of [...(layerDeepPixels ? [snapshot] : []), ...(savedSelections?.length ? [{ savedSelections }] : [])]) {
+    const archive = await pack(extras).catch(() => null);
+    if (archive && archive.byteLength <= maxObjectBytes) return archive;
+  }
+  const archive = await pack({});
 
   if (archive.byteLength > maxObjectBytes) {
     throw new SyncArchiveTooLargeError(archive.byteLength, maxObjectBytes);

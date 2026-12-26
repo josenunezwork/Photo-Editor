@@ -31,14 +31,15 @@ let document: Document;
 
 /** The app's two saves over a card that refuses every area. `small`: the project's small picture is refused too. */
 function app() {
-  const card = { refuses: true, small: true, refuses16Bits: false };
+  const card = { refuses: true, small: true, refuses16Bits: false, edits: 0 };
   const compositorRef = { current: {
-    readCompositePixelsSrgb: () => { if (card.refuses) throw new AdjustmentAreaRefusedError(); return pixels(149); },
-    readLayerPixelsSrgb: () => pixels(71),
+    readCompositePixelsSrgb: () => { if (card.refuses) throw new AdjustmentAreaRefusedError(); return pixels(149 + card.edits); },
+    readLayerPixelsSrgb: () => pixels(71 + card.edits),
     readMaskPixelsSrgb: () => null,
     readLayerHalfPixels: () => {
       if (card.refuses16Bits) throw new Error('No memory for half floats.');
-      return { width: 2, height: 2, data: new Uint16Array(16).fill(0x3555) };
+      // Without a pattern, so that compressing them saves nothing.
+      return { width: 2, height: 2, data: Uint16Array.from({ length: 16 }, (_, at) => Math.imul(1 + at + 16 * card.edits, 0x9e3779b1) >>> 18) };
     },
   } as unknown as Compositor };
   const showToast = vi.fn();
@@ -142,13 +143,14 @@ it.each(['card', 'device'])('keeps the 16 bits of a photo, and saves it in 8 wit
   expect(await stored()).toEqual({ bitDepth: 16, layersIn16Bits: 1 });
   expect(showToast).not.toHaveBeenCalledWith(COPY.savedIn8Bit, 'info');
 
+  card.edits += 1;
   const next = { ...photo, revision: photo.revision + 1 };
   if (which === 'card') card.refuses16Bits = true;
   else {
     const disk = { quota: 2 ** 30, usage: 0 };
     vi.stubGlobal('navigator', { userAgent: navigator.userAgent, storage: { estimate: async () => ({ ...disk }) } });
-    // One byte less than its 16-bit copy needs beside the photo in 8.
-    disk.usage = (await projectSnapshotStorageHeadroom())! - estimateProjectSnapshotBytes(next, 'editable') - 31;
+    // Room for the photo in 8 bits, and for no more.
+    disk.usage = (await projectSnapshotStorageHeadroom())! - estimateProjectSnapshotBytes(next, 'editable');
   }
   useEditorStore.setState({ document: next });
   expect(await save()).toBe(true);
