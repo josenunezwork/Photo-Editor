@@ -35,7 +35,7 @@ photo filters always work on the whole layer, and their window says so.
 | --- | --- |
 | Less grain in a dark photo | **Repair & Detail ▸ Denoise…**; start with **Light** |
 | Skin that looks rested, with its pores | **Filter ▸ Blur ▸ Smooth Skin** |
-| Light retouch on a portrait (spots, skin, under eyes, teeth, eyes) | **Filter ▸ Touch Up Portrait…** |
+| A portrait without spots, shine and tired eyes | **Filter ▸ Touch Up Portrait…** |
 | Dust and small scratches | **Edit ▸ Find Specks…** ([how](painting.md#take-something-away)) |
 | Light on a dark corner or a face in the shade | **Repair & Detail ▸ Add Light…**; drag on the photo to move the light. Choose it again later to change that light |
 | Less haze in the distance | **Dehaze…**; slide left to add soft haze |
@@ -48,9 +48,10 @@ photo filters always work on the whole layer, and their window says so.
 | A photo in the colors of another one | **Match Color to Reference…**, with the other photo open |
 
 **Smooth Skin** finds the skin by itself and leaves eyes, brows, lips and hair alone. Set **Smoothing** and **Spot size**; if it finds
-no skin, select the place and choose it again. Take away single spots with the Healing Brush instead.
+no skin, select the place and choose it again. Take away single spots with **Touch Up Portrait** instead.
 
-**Touch Up Portrait…** gathers five quiet retouch steps — **Spots**, **Skin**, **Under the eyes**, **Teeth**, and **Eyes** — in one window with no face finder, putting each step on its own adjustable layer inside one group in a single Undo step. It never changes the shape of anything: no slimming, no larger eyes, and no changed smile.
+**Touch Up Portrait** marks the spots it finds. Click one to leave it, or click another to add it, and draw a line under each eye
+to lighten the shade there. The shape of the face stays as it is. Each touch-up is a layer you can fade or delete later.
 
 ### Sharpen
 

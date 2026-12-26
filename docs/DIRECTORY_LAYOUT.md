@@ -25,7 +25,6 @@ src/
     slices/          # focused editor-store state and action slices
   tools/             # brush, eraser, bucket, gradient, marquee, lasso, wand, crop, transform
     paint/           # reusable paint-path algorithms and helpers
-    portrait/        # Touch Up Portrait skin, spots, under-eyes, teeth, eyes kernels and worker
     select/          # selection-tool algorithms and geometry
   ui/                # React components
     layout/          # AppShell, MenuBar, ToolOptionsBar, Toolbar, StatusBar, PanelDock

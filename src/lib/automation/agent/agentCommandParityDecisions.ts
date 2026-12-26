@@ -480,7 +480,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.filter.sketch': { tier: 'agent-run', rationale: 'Scalar effect op sketch, reachable through manage_effect.' },
   'editor.filter.spread': { tier: 'reviewed-local', rationale: 'Seed-injected procedural op held out of the agent effect vocabulary.' },
   'editor.filter.tilt-shift': { tier: 'agent-run', rationale: 'Scalar effect op tilt-shift, reachable through manage_effect.' },
-  'editor.filter.touch-up-portrait': { tier: 'reviewed-local', rationale: 'Interactive portrait retouch window; a person clicks spots, eyes, teeth and under-eye areas with no face finder.' },
+  'editor.filter.touch-up-portrait': { tier: 'reviewed-local', rationale: 'Interactive portrait window; a person clicks the spots and draws the lines under the eyes.' },
   'editor.filter.twirl': { tier: 'agent-run', rationale: 'Scalar effect op twirl, reachable through manage_effect.' },
   'editor.filter.unsharp-mask': { tier: 'agent-run', rationale: 'Scalar effect op unsharp-mask, reachable through manage_effect.' },
   'editor.filter.vignette': { tier: 'agent-run', rationale: 'Scalar effect op vignette, reachable through manage_effect.' },

@@ -2,6 +2,7 @@ import type { OpCategory } from '@/engine/ops/registry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { REPEAT_LAST_FILTER_COPY, repeatLastFilter, repeatLastFilterLabel, type LastAppliedFilterV1, type useRecentFilters } from '@/lib/shell/repeatLastFilter';
+import { openTouchUpPortrait } from '@/lib/shell/touchUpPortraitState';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NO_MENU_ICON } from '@/ui/layout/menuBar/useMenuIcons';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
@@ -14,7 +15,6 @@ export interface FilterMenuContext {
   canAddEffect: boolean;
   hasDocument: boolean;
   opItemsForCategories: (categories: OpCategory[]) => DropdownItem[];
-  openTouchUpPortrait: () => void;
   recentFilters: ReturnType<typeof useRecentFilters>;
   setFilterGalleryOpen: (open: boolean) => void;
 }
@@ -25,7 +25,7 @@ export interface FilterMenuContext {
  */
 export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
   const {
-    actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, openTouchUpPortrait, recentFilters, setFilterGalleryOpen,
+    actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters, setFilterGalleryOpen,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
 
@@ -43,7 +43,7 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
     // palette and search still find it from anywhere.
     items: [
       { label: 'All Filters…', commandId: 'editor.filter.all-filters', humanOnly: true, opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setFilterGalleryOpen(true) },
-      { label: 'Touch Up Portrait…', commandId: 'editor.filter.touch-up-portrait', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: openTouchUpPortrait },
+      { label: 'Touch Up Portrait…', commandId: 'editor.filter.touch-up-portrait', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openTouchUpPortrait },
       {
         label: repeatLastFilterLabel(lastFilter),
         commandId: 'editor.filter.repeat-last-filter',

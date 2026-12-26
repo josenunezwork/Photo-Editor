@@ -165,7 +165,6 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/restoreOldPhoto.worker': 47 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   'worker-lazy/selectionFill.worker': 29 * KB,
-  'worker-lazy/touchUpPortrait.worker': 32 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/tileEncode.worker': 8 * KB,
   'worker-lazy/upscale.worker': 23 * KB,

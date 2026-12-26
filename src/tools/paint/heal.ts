@@ -241,7 +241,7 @@ export function healRegion(
   return out;
 }
 
-export const HEAL_LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+const HEAL_LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
 /** Exact inverse rounding thresholds: byte `k` is chosen once `linear >= threshold[k - 1]`. */
 const HEAL_ENCODE_THRESHOLDS = Float64Array.from({ length: 255 }, (_, i) => srgbToLinearChannel((i + 0.5) / 255));
 /**
@@ -264,7 +264,7 @@ function healEncodeLut(): Uint8Array {
 }
 
 /** Exact linear-to-sRGB8 encoding via the shared threshold table; avoids `Math.pow` per pixel. */
-export function encodeHealLinear(linear: number): number {
+function encodeHealLinear(linear: number): number {
   if (linear <= 0) return 0;
   if (linear >= 1) return 255;
   const lo = healEncodeLut()[(linear * HEAL_ENCODE_LUT_SIZE) | 0]!;

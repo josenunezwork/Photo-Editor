@@ -317,7 +317,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | `src/model/` | Document, layers, adjustments, selection, tools |
 | `src/engine/` | Drawing with WebGL2: `gl/` the thin layer over the browser, `ops/` the effects, `shaders/` their programs |
 | `src/state/` | The stores and History; `slices/` the parts of the editor's store |
-| `src/tools/` | The math of tools: `paint/`, `portrait/` and `select/`; cropping beside them |
+| `src/tools/` | The math of tools: `paint/` and `select/`; cropping beside them |
 
 **Shared code, `src/lib/`**
 

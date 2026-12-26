@@ -55,7 +55,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/restore-old-photo-lazy/RestoreMarksOverlay.tsx',
     'src/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog.tsx',
     'src/ui/canvas/restore-old-photo-lazy/keepRestoredPhoto.ts',
-    'src/ui/canvas/restore-old-photo-lazy/photoAsSeen.ts',
     'src/ui/canvas/restore-old-photo-lazy/restoreOldPhotoCopy.ts',
     'src/ui/canvas/restore-old-photo-lazy/restorePreview.ts',
     'src/ui/canvas/restore-old-photo-lazy/restoreWorkerHost.ts',
@@ -136,13 +135,25 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
-  // Filter ▸ Touch Up Portrait: its window, single-Undo group commit, and worker host.
+  // Filter ▸ Touch Up Portrait: its window, what finds spots, shine and shade, and the layers it keeps.
   'menu-rare-touch-up-portrait': [
-    'src/tools/portrait/touchUpPortraitProtocol.ts',
-    'src/tools/portrait/touchUpPortraitWorkerClient.ts',
-    'src/ui/dialogs/TouchUpPortraitDialog.tsx',
-    'src/ui/dialogs/touchUpPortraitCommit.ts',
-    'src/ui/dialogs/touchUpPortraitCopy.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/PortraitCanvasOverlay.tsx',
+    'src/ui/canvas/touch-up-portrait-lazy/TouchUpPortraitDialog.tsx',
+    'src/ui/canvas/touch-up-portrait-lazy/portraitSpots.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/portraitTones.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/readPortrait.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/touchUpLayers.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/touchUpPortraitCopy.ts',
+  ],
+  // Reads the photo with its adjustments and keeps new pixel layers: for Restore Old Photo and Touch Up Portrait.
+  'menu-rare-seen-photo': [
+    'src/ui/canvas/restore-old-photo-lazy/keptPixels.ts',
+    'src/ui/canvas/restore-old-photo-lazy/photoAsSeen.ts',
+  ],
+  // Fills small marks from what is round them: for Find Specks and Touch Up Portrait.
+  'menu-rare-fill-specks': [
+    'src/lib/specks/speckPatches.ts',
+    'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
   // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
   'menu-rare-look-from-photos': [
