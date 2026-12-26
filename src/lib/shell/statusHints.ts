@@ -63,6 +63,8 @@ export interface StatusHintContext {
   healSampled?: boolean;
   /** This document has a Clone and Healing source. Absent describes how to set one. */
   retouchSourceSet?: boolean;
+  /** The step marked for the History Brush. Absent describes the photo as it was opened, the default. */
+  historyStep?: string | null;
   /**
    * Ask's Point or Brush marking mode, as the Ask area state names it. While it
    * is armed the canvas sends every click or drag to Ask whatever the active

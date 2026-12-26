@@ -14,6 +14,7 @@ import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
+import { useHistoryBrushStore } from '@/state/historyBrushStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentShowsUnsaved, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentsAtOpen, useProjectDocumentLinkStore, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
@@ -63,6 +64,8 @@ export function pruneSavedRevertFiles(liveDocumentIds: ReadonlySet<string>): voi
   prunePixelRecords(liveDocumentIds);
   const chosen = chosenBefore.getState().chosen;
   if (chosen && !liveDocumentIds.has(chosen.documentId)) chosenBefore.setState({ chosen: null });
+  const { marked } = useHistoryBrushStore.getState();
+  if (marked && !liveDocumentIds.has(marked.documentId)) useHistoryBrushStore.setState({ marked: null });
 }
 
 export function savedRevertSource(document: Document, projects: readonly LibraryProject[]): SavedRevertSource | 'none' | 'changed-in-project' {
