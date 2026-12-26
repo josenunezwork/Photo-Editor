@@ -81,7 +81,7 @@ import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { keepGlState } from './gl/keptGlState';
 import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
-import { waitGpuFenceAsync } from './gl/waitGpuFence';
+import { whenGpuCaughtUp } from './gl/waitGpuFence';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
   DISPLAY_PYRAMID_MIN_EDGE,
@@ -2318,6 +2318,11 @@ export class Compositor {
           return null;
         }
         const scaled = scaleAskDraftDocument(variant, scale);
+        // Without the file that names the programs the draw makes them ready itself, and the page waits for it.
+        const preparation = await import('./gl/idleProgramWarmup').catch(() => null);
+        // Given up meanwhile: this renderer has let go of its programs, and nothing would free new ones.
+        if (samplerDisposed || this.disposed || this.isContextLost() || signal?.aborted) return null;
+        await preparation?.linkProgramsFor(this.gl, child.ops.programCache, scaled.layers.flatMap(layer => layer.effects.filter(effect => effect.enabled)), scaled.width, scaled.height, signal);
         const sampled = await child.captureCompositeSampleAsync(
           scaled,
           Math.max(scaled.width, scaled.height),
@@ -6680,16 +6685,7 @@ export class Compositor {
 
   /** Waits, without blocking the page, for everything drawn so far; a stopped wait simply resolves. */
   async whenGpuIdle(signal?: AbortSignal): Promise<void> {
-    const gl = this.gl;
-    if (signal?.aborted || this.disposed || this.isContextLost() || typeof gl.fenceSync !== 'function') return;
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    if (!sync) return;
-    gl.flush();
-    try {
-      await waitGpuFenceAsync(gl, sync, signal);
-    } finally {
-      gl.deleteSync(sync);
-    }
+    if (!this.disposed && !this.isContextLost()) await whenGpuCaughtUp(this.gl, signal);
   }
 
   /**

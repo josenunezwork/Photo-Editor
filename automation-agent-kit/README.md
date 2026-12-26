@@ -1,6 +1,6 @@
-# GIMPshop Web Automation Agent Kit
+# Creative Gates Automation Agent Kit
 
-This folder is a local, offline handoff for LLMs and browser agents working with GIMPshop Web automation.
+This folder is a local, offline handoff for LLMs and browser agents working with Creative Gates automation.
 
 Read AGENT_RULES.md first for local batch work. Run npm run automation:agent-preflight, then use prompts/headless-codex.md or prompts/headless-antigravity.md with the shared prompts/headless-task.md. These coding-agent recipes run the same offline pipelines.
 
