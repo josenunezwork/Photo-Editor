@@ -1360,13 +1360,27 @@ export function AskAreaCanvasOverlay({
     };
   }, [host, liveDocId, liveDocRevision, liveMode, readPick]);
 
+  // Any zoom or pan (wheel, keyboard, pinch, zoom bar, or hand drag) invalidates the live hover outline under the cursor.
+  useEffect(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    hoverAbortRef.current?.abort();
+    hoverAbortRef.current = null;
+    setHoverMask(null);
+    setAskAreaLitThing(null);
+  }, [viewport.zoom, viewport.panX, viewport.panY]);
+
   if (!visible || !host || !openDocument) return null;
 
+  // Position via transform rather than left/top so zooming and panning run on the compositor without layout shifts.
   const frame = {
-    left: viewport.panX,
-    top: viewport.panY,
+    left: 0,
+    top: 0,
     width: openDocument.width * viewport.zoom,
     height: openDocument.height * viewport.zoom,
+    transform: `translate3d(${viewport.panX}px, ${viewport.panY}px, 0)`,
   };
   const screenRadiusPx = brushScreenRadiusPx;
   const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));
