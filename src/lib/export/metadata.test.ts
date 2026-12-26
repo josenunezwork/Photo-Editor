@@ -522,7 +522,7 @@ describe('the AI mark', () => {
       if (entryName.startsWith('data/')) expect(readFileAiMark(entryBytes), entryName).toBeUndefined();
     }
 
-    // Streamed ZIP mark reads for `.ora` and `.gimpshop` respect layer visibility without full decompression.
+    // Streamed ZIP mark reads for `.ora` and our own files, new ending or old, respect layer visibility without full decompression.
     const { readProjectFileAiMark } = await import('@/lib/library/projectFileAiMark');
     const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
     const visibleGimpshop = await createGimpshopArchive({
@@ -539,7 +539,9 @@ describe('the AI mark', () => {
     });
     expect(await readProjectFileAiMark(new File([ora.archive as BlobPart], 'shelf.ora'))).toBe('part');
     expect(await readProjectFileAiMark(new File([hiddenOra.archive as BlobPart], 'hidden.ora'))).toBeUndefined();
-    expect(await readProjectFileAiMark(new File([visibleGimpshop as BlobPart], 'shelf.gimpshop'))).toBe('part');
+    for (const name of ['shelf.gates', 'shelf.gimpshop']) {
+      expect(await readProjectFileAiMark(new File([visibleGimpshop as BlobPart], name)), name).toBe('part');
+    }
     expect(await readProjectFileAiMark(new File([hiddenGimpshop as BlobPart], 'hidden.gimpshop'))).toBeUndefined();
 
     // PNG chunk scanner handles >256 IDAT chunks before trailing XMP and >256 KB pre-IDAT ancillary chunks in Blobs.

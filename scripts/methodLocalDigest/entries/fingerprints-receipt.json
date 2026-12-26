@@ -1,16 +1,16 @@
 {
-  "base": "5439fd44719adaaed97d31528a2169729e1ee4a024d4e7542162c7f0b81483b0",
-  "result": "3ac55f89a9b891ca4f86b2508c3c4f9625208887e0514137ebbf1f9de1caff58",
+  "base": "3bf792cf4b16fffdd14d56fed4cd10ede3ddcbf1abd5882298653351eacad3e6",
+  "result": "c259d6757c5298ef9cd903e64e62ec43c057386245e72eea59eb56d03e08e2bf",
   "declarations": [
     {
-      "lane": "neon6",
+      "lane": "mb-u5-samplecheck",
       "files": [
-        "src/lib/export/metadata.ts",
-        "src/lib/image/open.ts",
-        "src/lib/library/projectDocuments.ts"
+        "src/lib/automation/generalImage/methodLocalSam.ts",
+        "src/lib/marketplace/outlineFromPhoto.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "Reading and carrying IPTC Digital Source Type XMP AI-mark metadata does not alter any saved Look's rendered pixels, mattes, tones, or holds."
+      "reason": "The question a run asks of a quick outline moved, whole, from a closure in methodLocalSam.ts to quickOutlineAnswer in outlineFromPhoto.ts: the same conditions, the same mendOutline call, the same answer kept beside the outline. mendOutline is unchanged. The sample checking worker asks it too, only when a request names a background; the picker's requests name none and get the recorded bytes of projectMethodSampleSubject.worker.test.ts. methodLocalSam.freeStanding, methodLocalSam.person, methodLocalRunner.heldPicture, methodLocalRunner.leftOutBackdrop and localMethodSubject pass unchanged, so no saved Look can come out or be held differently."
     }
   ]
 }

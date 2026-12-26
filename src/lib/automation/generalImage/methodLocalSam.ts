@@ -2,7 +2,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
-import { mendOutline, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
+import { quickOutlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { notCloser } from './methodLocalCloserOutline';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
@@ -603,16 +603,6 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     return tryPostSubjectCapability((!last.evidence.alpha && freeStandingOutline(object?.attempt.measures)) || last, excludedMasks);
   };
   /**
-   * What the run will say of the quick outline, asked where the object model could draw a closer one. The quick routes
-   * separate by colour, so on a graded backdrop they take shadow and backdrop in, and the run would hold the photo.
-   */
-  const quickOutlineAnswer = (alpha: Uint8Array): OutlineAnswer | null => {
-    if (!getObjectModel || classical.hasAlpha || (initial.route !== 'plain-background' && initial.route !== 'contrast')
-      || !artifact.helpers.some(helper => helper.op === 'background-fill')) return null;
-    const background = parseHexBackgroundColor(artifact.targetProfile.background), found = mendOutline(cleanSource, alpha, background);
-    return found && { alpha, background, mask: found.mask, held: found.held };
-  };
-  /**
    * The object model's outline of the product the quick outline found, or null when it is not plainly that product drawn closer.
    * Without the model the photo waits for it: that is what helps, not another background.
    */
@@ -635,7 +625,9 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';
   const explicitSelection = subjectOverride && !GENERIC_NOUNS.has(subjectOverride.toLowerCase());
   if (initial.alpha && !classicalReason) {
-    const answer = quickOutlineAnswer(initial.alpha);
+    // Asked only where the object model could draw a closer one.
+    const answer = getObjectModel && artifact.helpers.some(helper => helper.op === 'background-fill')
+      ? quickOutlineAnswer(cleanSource, classical, parseHexBackgroundColor(artifact.targetProfile.background)) : null;
     return tryPostSubjectCapability((answer?.held && await closerOutline()) || admitClassical(initial, answer));
   }
   if (anchorClipped && classicalReason === 'more-than-one-product') {

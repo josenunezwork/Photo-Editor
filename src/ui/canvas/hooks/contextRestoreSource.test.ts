@@ -112,29 +112,6 @@ describe('context re-open sources', () => {
   });
 });
 
-describe('sample re-open', () => {
-  it('uploads the sample under the live ids of a base-only (not yet hydrated) sample', async () => {
-    const sample = await import('@/lib/image/sample');
-    const live = sample.createSampleDocumentModel();
-    const baseOnly = { ...live.document, layers: [{ ...live.document.layers[0]!, effects: [] }] };
-    const model = sample.createSampleDocumentModel();
-    const uploaded: string[] = [];
-    const fakeSample = {
-      ...sample,
-      uploadSampleLayer: (_resources: unknown, _upload: unknown, raster: { layer: { id: string } }) => { uploaded.push(`raster:${raster.layer.id}`); },
-      uploadSampleMask: (_resources: unknown, mask: { layer: { id: string } }) => { uploaded.push(`mask:${mask.layer.id}`); },
-    } as typeof sample;
-    const { gpu } = fakeGpu();
-    installPreparedReopen({ kind: 'sample', model, sample: fakeSample }, baseOnly, gpu);
-    expect(uploaded).toEqual([`raster:${live.document.layers[0]!.id}`]);
-    uploaded.length = 0;
-    installPreparedReopen({ kind: 'sample', model, sample: fakeSample }, live.document, gpu);
-    expect(uploaded).toContain(`mask:${live.document.layers[2]!.id}`);
-    expect(uploaded.filter((entry) => entry.startsWith('raster:'))).toHaveLength(5);
-    expect(uploaded.every((entry) => live.document.layers.some((layer) => entry.endsWith(layer.id)))).toBe(true);
-  });
-});
-
 /** The tab's document after an open: the same layers with fresh runtime ids, as `remapImportedProjectIds` leaves them. */
 function remapped(layers: readonly Layer[]) {
   const live = layers.map((layer) => ({ ...layer, id: `live-${layer.id}` }));

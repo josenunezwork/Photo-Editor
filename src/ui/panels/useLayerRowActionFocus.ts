@@ -4,6 +4,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { Document } from '@/model/Document';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { commandPublishedForDocument, useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
+import { isLayerCountHistoryLabel } from '@/state/layerStateHelpers';
 import type { Command, HistoryState } from '@/state/history';
 
 export type LayerRowLockAction = 'lock' | 'unlock' | 'unlock-transparent-pixels';
@@ -20,6 +21,12 @@ function rowActionLabel(action: LayerRowFocusAction, document: Document, layerId
   if (action === 'lock' || action === 'unlock' || action === 'unlock-transparent-pixels') return ROW_ACTION_LABELS[action];
   if (action !== 'mask-toggle') return null;
   return document.layers.find((layer) => layer.id === layerId)?.maskEnabled ? 'Disable layer mask' : 'Enable layer mask';
+}
+
+function rowActionLabelMatches(claim: LayerRowActionFocusClaim, label: string): boolean {
+  if (claim.action === 'lock') return isLayerCountHistoryLabel(label, 'Lock');
+  if (claim.action === 'unlock') return isLayerCountHistoryLabel(label, 'Unlock');
+  return label === claim.label;
 }
 
 interface LayerRowSelection {
@@ -115,7 +122,7 @@ function captureRowActionFocus(
 function rowActionPublication(claim: LayerRowActionFocusClaim, history: HistoryState): Command | HistoryState | null {
   if (claim.label === null) return history === claim.history ? history : null;
   const command = commandPublishedForDocument(claim.postDocument);
-  if (!command || command.label !== claim.label
+  if (!command || !rowActionLabelMatches(claim, command.label)
     || history.undoStack[history.undoStack.length - 1] !== command) return null;
   const previous = new Set([...claim.history.undoStack, ...claim.history.redoStack]);
   if (previous.has(command)) return null;
