@@ -83,7 +83,7 @@ function boundsOf(pieces: Int16Array, line: PixelRegionRect, piece: number, marg
 }
 
 /** `healed` is the photo from before the stroke. The spot the stroke began on, wider than its path, stays healed there. */
-function keepStart({ start, radius }: HealScratchStroke, healed: Uint8Array, rect: PixelRegionRect, way: readonly HealPoint[]): void {
+function keepStart({ start, radius }: Pick<HealScratchStroke, 'start' | 'radius'>, healed: Uint8Array, rect: PixelRegionRect, way: readonly HealPoint[]): void {
   if (!start) return;
   const { rect: dab, data, shares } = start;
   let [all, outside] = [0, 0];
@@ -102,7 +102,7 @@ function keepStart({ start, radius }: HealScratchStroke, healed: Uint8Array, rec
 }
 
 /** Where a click healed: its disc, and what it reached beyond that to hold the whole spot. */
-function clickCover({ way, kept, radius }: HealScratchStroke, rect: PixelRegionRect, now: Uint8Array, before: Uint8Array): ScratchCover {
+function clickCover({ way, kept, radius }: Pick<HealScratchStroke, 'way' | 'kept' | 'radius'>, rect: PixelRegionRect, now: Uint8Array, before: Uint8Array): ScratchCover {
   const center = way[0]!;
   const { rect: dab } = kept[0]!;
   const cover = new Float32Array(dab.w * dab.h);
@@ -119,7 +119,7 @@ function clickCover({ way, kept, radius }: HealScratchStroke, rect: PixelRegionR
  * The layer around the stroke now and with only its scratch or its click filled, or its stain taken off. Null at once
  * when nothing of the kind was found, null later when it could not be filled.
  */
-export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, strengthAt, signal }: {
+export function healAlong(stroke: Pick<HealScratchStroke, 'way' | 'kept' | 'start' | 'radius' | 'clicked'>, { draft, rest, size, read, strengthAt, signal, fillHere }: {
   /** Shows a first repair, in the tones beside the scratch, while the full one is worked out. */
   readonly draft?: (rect: PixelRegionRect, now: Uint8Array, healed: Uint8Array) => void;
   /** The way after the last dab, to where the pointer came up. */
@@ -129,6 +129,8 @@ export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, 
   /** Brush opacity and selection at a layer pixel. */
   readonly strengthAt: (x: number, y: number) => number;
   readonly signal: AbortSignal;
+  /** Fills a piece where the caller runs, instead of in a worker of its own. */
+  readonly fillHere?: (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number) => Promise<Uint8ClampedArray | null>;
 }): Promise<{ readonly rect: PixelRegionRect; readonly now: Uint8Array; readonly healed: Uint8Array } | null> | null {
   const { kept, radius } = stroke;
   const clicked = stroke.clicked && rest.length < 2;
@@ -224,14 +226,15 @@ export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, 
     filled.set(ground);
   }
   const fill = async () => {
-    const engine = await import('./selectionFillWorkerFactory').catch(() => null);
-    if (!engine || signal.aborted) return null;
+    const engine = fillHere ? null : await import('./selectionFillWorkerFactory').catch(() => null);
+    if ((!engine && !fillHere) || signal.aborted) return null;
     /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
     const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<boolean> => {
       const { own, state, pixels, put } = pieceAt(piece, margin, (other) => !done(other));
-      const result = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind: 'texture', region: own, pixels, state }, { signal });
-      if (result.kind !== 'ok' || signal.aborted) return false;
-      put(result.pixels);
+      const result = engine ? await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind: 'texture', region: own, pixels, state }, { signal }) : null;
+      const pixelsNow = result ? (result.kind === 'ok' ? result.pixels : null) : await fillHere!(pixels, state, own.w, own.h);
+      if (!pixelsNow || signal.aborted) return false;
+      put(pixelsNow);
       return true;
     };
     // Every other piece first, side by side; the ones between them then join filled ground at both ends.
