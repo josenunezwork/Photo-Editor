@@ -109,5 +109,6 @@ export function fadeOver(shape: Float32Array, w: number, h: number, soft: number
     [from, to] = [to, from === shape ? new Float32Array(shape.length) : from];
   };
   for (let round = 0; round < 3; round += 1) { run(w, h, (line, i) => line * w + i); run(h, w, (line, i) => i * w + line); }
-  return from.map((v) => Math.min(1, Math.max(0, v)));
+  // The last traces of a rim change nothing that is seen, and a fill would take each such pixel for unknown.
+  return from.map((v) => (v < 0.002 ? 0 : Math.min(1, v)));
 }
