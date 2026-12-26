@@ -100,10 +100,13 @@ describe('healing a stroke again', () => {
     }));
     const stroke = new HealScratchStroke(20);
     for (let row = 0; row < 5; row += 1) for (let k = 0; k <= 14; k += 1) stroke.dab({ x: row % 2 ? 256 - k * 8 : 144 + k * 8, y: 152 + row * 24 }, 100);
-    const at = toneIn((await healAlong(stroke, {
-      rest: [{ x: 256, y: 248 }], size: SIZE, read: (part) => paint(part, (x, y) => Math.abs(x - 200) < 50 && Math.abs(y - 200) < 40 ? 20 : 90),
+    const asked = {
+      size: SIZE, read: (part: PixelRegionRect) => paint(part, (x, y) => Math.abs(x - 200) < 50 && Math.abs(y - 200) < 40 ? 20 : 90),
       strengthAt: () => 1, signal: new AbortController().signal,
-    }))!);
+    };
+    // Dabs that still wait come first.
+    expect(healAlong(stroke, { ...asked, rest: [{ x: 256, y: 240 }, { x: 256, y: 248 }] })).toBeNull();
+    const at = toneIn((await healAlong(stroke, { ...asked, rest: [{ x: 256, y: 248 }] }))!);
     expect([at(200, 200), at(160, 230), at(110, 200)]).toEqual([200, 200, 90]);
     expect(run.mock.calls.map(([, job]) => (job as { kind: string }).kind)).toEqual(['healing']);
   });

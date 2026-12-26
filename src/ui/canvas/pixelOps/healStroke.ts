@@ -175,9 +175,9 @@ export class HealStrokeDabs {
     const { again } = this;
     if (this.complete && again && !(this.asked && this.pending)) {
       this.asked = true;
-      if (!this.pending) this.again = null;
       const working = new AbortController();
       const work = again(working.signal, this.points.slice(this.next));
+      if (work || !this.pending) this.again = null;
       if (work) { this.goOver(work, working); return; }
     }
     if (this.pending) return;

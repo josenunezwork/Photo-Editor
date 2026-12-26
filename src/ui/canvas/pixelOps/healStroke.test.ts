@@ -254,6 +254,12 @@ describe('healing dab scheduling', () => {
       end.done();
       await Promise.resolve();
       expect(trace).toEqual(['commit']);
+      // Taken over while dabs still waited: nobody goes on with it afterwards, for History has it.
+      const early = queue(), signals: AbortSignal[] = [];
+      early.tasks.shift()!();
+      early.dabs.release(() => { early.trace.push('commit'); }, (given) => { signals.push(given); return new Promise<void>(() => undefined); });
+      early.dabs.settleSync();
+      expect(signals.map(({ aborted }) => aborted)).toEqual([true]);
     });
   });
 

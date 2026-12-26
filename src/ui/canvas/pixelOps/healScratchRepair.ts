@@ -35,7 +35,9 @@ const DRAFT_SURROUND = 20;
 const LARGEST_FILL = 2_500_000;
 const LARGEST_STROKE = 9_000_000;
 /** More than this is not filled in passing, for something to be seen at once. */
-const LARGEST_DRAFT = 100_000;
+const LARGEST_DRAFT = 250_000;
+/** Under a ring of a smaller radius the dabs are quick and mostly good: none is skipped. */
+const SMALL_RING = 32;
 /** A long scratch is filled in pieces of about this length, a wide stroke in pieces of so many radii; so many at once. */
 const PIECE = 200;
 const WIDE_PIECE = 8;
@@ -323,14 +325,17 @@ export function healAlong(stroke: HealScratchStroke, asked: Asked): Promise<Repa
     stroke.searched = true;
     if (healed || !stroke.poor) return healed;
   }
+  // Dabs still to come are skipped only where a first repair is shown in their place: the next press keeps no more than what is shown.
+  const early = rest.length > 1;
+  if (early && radius < SMALL_RING) return null;
   const surround = Math.max(SURROUND, Math.min(Math.ceil(radius * WIDE_SURROUND), roomAround(stroke, way)));
   // A dab that grew to hold a whole spot reaches further than the ring: all it changed must lie inside.
   const under = layerUnder(stroke, way, surround, surround, LARGEST_FILL, asked);
   if (!under) return null;
   const cover = ringCover(under, radius), pieceOf = piecesAlong(cover, followed ? under.way.filter((_, index) => index % 3 === 0) : under.way.slice(0, 1), radius * WIDE_PIECE);
-  // Where the dabs left nothing, or not all of it, something is shown at once.
-  const bare = stroke.kept.length === 0 || rest.length > 1;
-  return fillUnder(under, { cover, pieceOf, ground: under.before, evened: under.before, kind: 'healing', surround }, signal, bare && pieceOf.reduce((sum, piece) => sum + (piece < 0 ? 0 : 1), 0) < LARGEST_DRAFT ? asked.draft : undefined);
+  const quick = pieceOf.reduce((sum, piece) => sum + (piece < 0 ? 0 : 1), 0) < LARGEST_DRAFT;
+  if (early && !quick) return null;
+  return fillUnder(under, { cover, pieceOf, ground: under.before, evened: under.before, kind: 'healing', surround }, signal, quick && (early || stroke.kept.length === 0) ? asked.draft : undefined);
 }
 
 /** Heals the stroke of `session` again and shows it. See `healScratchAgain`, which calls it. */
