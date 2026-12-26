@@ -12,6 +12,8 @@ export interface EdgePhoto { readonly width: number; readonly height: number; re
 export type LinearColor = readonly [number, number, number];
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
+/** How much a neighbour counts whose three channels lie this many levels off, added up. */
+const ALIKE = Float64Array.from({ length: 766 }, (_, change) => Math.exp(-change / 24));
 const GROUND = 0, THING = 1, OPEN = 2;
 /** The outline may be off by this share of the photo's long side. */
 const REACH = 0.0048;
@@ -176,7 +178,11 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
   const pairs = new Float32Array(open.length * 6), share = new Float32Array(open.length), trust = new Float32Array(open.length);
   const longest = reach * 7;
   const found = new Float32Array(RAYS * 2 * 4);
-  let r = 0, g = 0, b = 0;
+  let r = 0, g = 0, b = 0, rootR = 0, rootG = 0, rootB = 0;
+  const lookAt = (i: number) => {
+    r = LINEAR[rgb[i * 4]!]!; g = LINEAR[rgb[i * 4 + 1]!]!; b = LINEAR[rgb[i * 4 + 2]!]!;
+    rootR = Math.sqrt(r); rootG = Math.sqrt(g); rootB = Math.sqrt(b);
+  };
   /** How badly a pair explains the pixel (r, g, b); its share goes to `mixed`. */
   let mixed = 0, apart = 0;
   const misfit = (from: Float32Array, thing: number, ground: number): number => {
@@ -184,7 +190,9 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
     const dr = from[thing]! - br, dg = from[thing + 1]! - bg, db = from[thing + 2]! - bb;
     apart = dr * dr + dg * dg + db * db;
     mixed = apart < 1e-5 ? 0.5 : Math.max(0, Math.min(1, ((r - br) * dr + (g - bg) * dg + (b - bb) * db) / apart));
-    return Math.hypot(Math.sqrt(r) - Math.sqrt(br + mixed * dr), Math.sqrt(g) - Math.sqrt(bg + mixed * dg), Math.sqrt(b) - Math.sqrt(bb + mixed * db));
+    // Not Math.hypot, which takes many times as long: this runs a hundred million times on a large photo.
+    const offR = rootR - Math.sqrt(br + mixed * dr), offG = rootG - Math.sqrt(bg + mixed * dg), offB = rootB - Math.sqrt(bb + mixed * db);
+    return Math.sqrt(offR * offR + offG * offG + offB * offB);
   };
   const colorAt = (i: number, side: number, at: number, steps: number) => {
     let n = 0, sr = 0, sg = 0, sb = 0;
@@ -196,21 +204,27 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
     }
     found[at] = sr / n; found[at + 1] = sg / n; found[at + 2] = sb / n; found[at + 3] = steps;
   };
+  // So far no such pixel can be: a line skips what lies between.
+  const toThing = stepsTo(kind, THING, width, height, 255), toGround = stepsTo(kind, GROUND, width, height, 255);
+  const ways = Array.from({ length: RAYS * TURNS }, (_, at) => (Math.floor(at / TURNS) + (at % TURNS) / TURNS) * 2 * Math.PI / RAYS);
+  const across = ways.map(Math.cos), down = ways.map(Math.sin);
   for (let at = 0; at < open.length; at += 1) {
     if (at % 40_000 === 39_999) await breathe();
     const i = open[at]!, x = i % width, y = (i - x) / width;
-    r = LINEAR[rgb[i * 4]!]!; g = LINEAR[rgb[i * 4 + 1]!]!; b = LINEAR[rgb[i * 4 + 2]!]!;
+    lookAt(i);
     let things = 0, grounds = 0;
-    const turn = ((x % 3) + (y % 3) * 3) / TURNS;
+    const turn = (x % 3) + (y % 3) * 3;
     for (let ray = 0; ray < RAYS; ray += 1) {
-      const angle = (ray + turn) * 2 * Math.PI / RAYS, dx = Math.cos(angle), dy = Math.sin(angle);
-      let wantThing = true, wantGround = true;
-      for (let step = 1; step <= longest && (wantThing || wantGround); step += 1) {
+      const dx = across[ray * TURNS + turn]!, dy = down[ray * TURNS + turn]!;
+      let wantThing = true, wantGround = true, free = Math.min(toThing[i]!, toGround[i]!);
+      // One step goes at most 1.4143 city blocks, and rounding at either end hides up to two.
+      for (let step = Math.max(1, Math.ceil((free - 2) / 1.4143)); step <= longest && (wantThing || wantGround); step += Math.max(1, Math.ceil((free - 2) / 1.4143))) {
         const px = Math.round(x + dx * step), py = Math.round(y + dy * step);
         if (px < 0 || py < 0 || px >= width || py >= height) break;
         const p = py * width + px, side = kind[p]!;
         if (side === THING && wantThing) { wantThing = false; colorAt(p, THING, things * 4, step); things += 1; }
         else if (side === GROUND && wantGround) { wantGround = false; colorAt(p, GROUND, (RAYS + grounds) * 4, step); grounds += 1; }
+        free = Math.min(wantThing ? toThing[p]! : 255, wantGround ? toGround[p]! : 255);
       }
     }
     let best = Infinity;
@@ -235,7 +249,7 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
   for (let at = 0; at < open.length; at += 1) {
     if (at % 40_000 === 39_999) await breathe();
     const i = open[at]!, x = i % width, y = (i - x) / width;
-    r = LINEAR[rgb[i * 4]!]!; g = LINEAR[rgb[i * 4 + 1]!]!; b = LINEAR[rgb[i * 4 + 2]!]!;
+    lookAt(i);
     const held = mask[(y + top) * fullWidth + x + left]!;
     let c0 = Infinity, c1 = Infinity, c2 = Infinity, a0 = -1, a1 = -1, a2 = -1;
     for (let n = 0; n < near.length; n += 2) {
@@ -275,7 +289,7 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
     for (let yy = Math.max(0, y - 2); yy <= Math.min(height - 1, y + 2); yy += 1) for (let xx = Math.max(0, x - 2); xx <= Math.min(width - 1, x + 2); xx += 1) {
       const p = yy * width + xx, other = slot[p]!;
       const change = Math.abs(rgb[p * 4]! - rgb[i * 4]!) + Math.abs(rgb[p * 4 + 1]! - rgb[i * 4 + 1]!) + Math.abs(rgb[p * 4 + 2]! - rgb[i * 4 + 2]!);
-      const weight = (p === i ? 2 : 1) * (other < 0 ? 1 : sure[other]!) * Math.exp(-change / 24);
+      const weight = (p === i ? 2 : 1) * (other < 0 ? 1 : sure[other]!) * ALIKE[change]!;
       sum += weight * (other < 0 ? kind[p]! : settled[other]!); weights += weight;
     }
     const value = weights > 0 ? sum / weights : settled[at]!;
