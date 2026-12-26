@@ -1476,9 +1476,10 @@ export function documentMatchesHistoryCheckpoint(document: Document | null, targ
   return checkpoint !== undefined && documentHistoryCheckpoints.get(document) === checkpoint;
 }
 
-/** Whether a recovery copy of `captured` holds `document`: an eye press keeps the History checkpoint, so the shown layers must match too. */
+/** Whether a recovery copy of `captured` holds `document`: an eye press and sizes made from it keep the History checkpoint, so those must match too. */
 export function recoveryCopyHoldsDocument(document: Document, captured: Document): boolean {
-  return documentMatchesHistoryCheckpoint(document, captured) && showsSameLayers(document, captured);
+  return documentMatchesHistoryCheckpoint(document, captured) && showsSameLayers(document, captured)
+    && document.sizeLink?.family === captured.sizeLink?.family;
 }
 
 function linkPublishedDocuments(command: Command, published: Document, exactPredecessor?: Document): void {
