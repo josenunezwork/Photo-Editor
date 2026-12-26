@@ -2,7 +2,7 @@
 
 ## Purpose and boundary
 
-GIMPshop Web is still a client-side image editor. The optional hosted database
+Creative Gates is still a client-side image editor. The optional hosted database
 is a compact **identity, admission, billing, and operations control plane**. It
 answers these questions:
 

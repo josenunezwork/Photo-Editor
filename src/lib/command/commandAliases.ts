@@ -13,6 +13,7 @@
  * titles do not collide.
  */
 
+import { APP_NAME } from '@/lib/brand';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 function normalizeTitle(title: string): string {
@@ -352,7 +353,8 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy workspace summary': 'workspace summary layout panels dock width collapsed expanded focused single panel reset drift defaults rulers pixel grid handoff copy clipboard',
   'reset workspace': 'default layout panels docks restore panel defaults scopes navigator collapse reset performance hud overlay',
   'keyboard shortcuts': 'keybindings hotkeys keys cheatsheet help',
-  'about gimpshop web': 'version info credits license licence',
+  // The old name still finds it: a person who knew the app by it looks for it here.
+  [`about ${APP_NAME.toLowerCase()}`]: 'version info credits license licence gimpshop web',
 
   // Tools
   move: 'arrange position select',

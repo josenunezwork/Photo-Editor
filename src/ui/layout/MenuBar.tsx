@@ -22,6 +22,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
+import { APP_SLUG } from '@/lib/brand';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
@@ -1442,7 +1443,7 @@ export function MenuBar() {
   const downloadAutomationRecipePack = useCallback(() => {
     void importRecipePackText()
       .then(({ recipePackText }) => {
-        saveTextFile('gimpshop-automation-recipes.json', recipePackText());
+        saveTextFile(`${APP_SLUG}-automation-recipes.json`, recipePackText());
         actions?.showToast('Downloaded recipes', 'success');
       })
       .catch(() => {

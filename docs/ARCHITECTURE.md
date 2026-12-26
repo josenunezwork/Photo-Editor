@@ -21,7 +21,7 @@ code disagree, the code is right: please correct the page.
 
 ## In short
 
-GIMPshop Web is a photo editor that runs in the browser: React for the screens, Zustand for the state, WebGL2 for the
+Creative Gates is a photo editor that runs in the browser: React for the screens, Zustand for the state, WebGL2 for the
 pixels, strict TypeScript for all of it. The standard version has no server of its own. Six decisions explain most of the code:
 
 1. **Photos stay on the device.** Only two things can send one away: a request to a model that the person starts, and Cloud
