@@ -9,6 +9,7 @@ import {
 import { Compositor } from './Compositor';
 import type { GLTextureFormats } from './gl/context';
 import { Texture } from './gl/texture';
+import { TextureRefusedError } from './gl/textureRefusedError';
 import { checkedRawTextureSnapshotByteLength, HALF_BITS_OF_BYTE, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
 import { CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES } from '@/ui/canvas/snapshot/snapshotEncode';
 import { planRegionTileHistoryFromRects } from '@/ui/canvas/pixelOps/regionTileHistory';
@@ -1030,6 +1031,32 @@ describe('lossless local photo paging', () => {
       expect(resources.captureLayerResourceSnapshot('photo', 1024)).toEqual(snapshot);
       expect(resources.allocationStats().textures).toBe(1);
       expect(harness.createTexture.mock.calls.length - vi.mocked(gl.deleteTexture).mock.calls.length).toBe(1);
+    } finally {
+      resources.disposeAll();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['texImage2D', 'texSubImage2D'] as const)('keeps the stored photo when the graphics card has no room at %s, and loads it whole once there is room', async (call) => {
+    await localStorage();
+    const { createTexture, gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    try {
+      resources.createLayerTexture('photo', 3, 2).uploadPixels(Float32Array.from({ length: 24 }, (_, index) => index / 32), gl.FLOAT);
+      resources.createMaskTexture('photo', 3, 2);
+      const original = resources.captureLayerResourceSnapshot('photo', 1024);
+      await resources.pageLayerResource('photo');
+      // The card takes the call and tells of the refusal only when asked.
+      let owed = 0;
+      vi.mocked(gl.getError).mockImplementation(() => { const error = owed; owed = 0; return error; });
+      vi.mocked(gl[call] as (...args: unknown[]) => void).mockImplementationOnce(() => { owed = 0x0505; });
+
+      await expect(resources.hydrateLayerResource('photo')).rejects.toBeInstanceOf(TextureRefusedError);
+      expect(resources.isLayerResourcePaged('photo')).toBe(true);
+      expect(createTexture.mock.calls.length).toBe(vi.mocked(gl.deleteTexture).mock.calls.length);
+
+      await resources.hydrateLayerResource('photo');
+      expect(resources.captureLayerResourceSnapshot('photo', 1024)).toEqual(original);
     } finally {
       resources.disposeAll();
       vi.unstubAllGlobals();
