@@ -2,7 +2,7 @@
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { OPEN_DOCUMENTS_COPY } from '@/ui/layout/openDocumentsCopy';
-import { DIALOG_WIDTH_LG, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
+import { DIALOG_WIDTH_LG, DIALOG_WIDTH_MD, DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
 
 export const MaskCommandDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MaskCommandDialog')).MaskCommandDialog }), 'Mask Properties', 'dialog', { rows: 2, title: null });
 export const ClearHistoryDialog = retryableLazy(async () => ({
@@ -74,7 +74,7 @@ export const AboutDialog = retryableSurface(async () => ({ default: (await impor
 export const DocumentInfoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/info/DocumentInfoDialog')).DocumentInfoDialog }), 'Document Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 });
 export const PhotoLayoutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoLayoutDialog')).PhotoLayoutDialog }), 'Photo Layout', 'dialog', { widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 8, title: null });
 export const CombineGroupPhotosDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/CombineGroupPhotosDialog')).CombineGroupPhotosDialog }), 'Combine Group Photos', 'dialog', { widthClass: 'w-[min(680px,calc(100vw-32px))]', rows: 8, title: null });
-export const HidePrivateDetailsDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/HidePrivateDetailsDialog')).HidePrivateDetailsDialog }), 'Hide Private Details', 'dialog', { widthClass: 'w-[min(1040px,calc(100vw-32px))]', rows: 8 });
+export const HidePrivateDetailsDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/HidePrivateDetailsDialog')).HidePrivateDetailsDialog }), 'Hide Private Details', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 8 });
 export const PrintDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PrintDialog')).PrintDialog }), 'Print', 'dialog', { widthClass: 'w-[min(820px,calc(100vw-24px))]', rows: 8 });
 export const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
 export const PasteAdjustmentsDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PasteAdjustmentsDialog')).PasteAdjustmentsDialog }), 'Paste Adjustments', 'dialog', { widthClass: DIALOG_WIDTH_LG, rows: 8 });

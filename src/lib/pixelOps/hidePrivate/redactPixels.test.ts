@@ -144,6 +144,51 @@ describe('hidePrivate/redactPixels', () => {
     expect(patchA!.rgba).not.toEqual(patchB!.rgba);
   });
 
+  it('keeps neutral gray labels neutral under block disorder and matches block grids between preview and 24 MP full size', () => {
+    const neutral = makeSolidBuffer(120, 60, 220, 220, 220);
+    const patch = renderHiddenDetailsPatch(neutral, [makeRegion({ kind: 'text', rect: { x: 10, y: 10, w: 100, h: 40 }, seed: 77 })], 'blocks');
+    expect(patch).not.toBeNull();
+    for (let i = 0; i < patch!.rgba.length; i += 4) {
+      if (patch!.rgba[i + 3] === 0) continue;
+      expect(patch!.rgba[i]).toBe(patch!.rgba[i + 1]);
+      expect(patch!.rgba[i + 1]).toBe(patch!.rgba[i + 2]);
+    }
+
+    // 480x300 box on a 6000x4000 (24 MP) photo must have the same column/row transitions at 1600px preview and full size.
+    const docW = 6000;
+    const docH = 4000;
+    const region = makeRegion({ kind: 'box', rect: { x: 200, y: 200, w: 480, h: 300 }, seed: 123 });
+    const countTransitions = (patchImg: { width: number; height: number; rgba: Uint8Array }) => {
+      let cols = 1;
+      let rows = 1;
+      const midY = Math.floor(patchImg.height / 2);
+      for (let x = 1; x < patchImg.width; x += 1) {
+        if (patchImg.rgba[(midY * patchImg.width + x) * 4] !== patchImg.rgba[(midY * patchImg.width + x - 1) * 4]) cols += 1;
+      }
+      const midX = Math.floor(patchImg.width / 2);
+      for (let y = 1; y < patchImg.height; y += 1) {
+        if (patchImg.rgba[(y * patchImg.width + midX) * 4] !== patchImg.rgba[((y - 1) * patchImg.width + midX) * 4]) rows += 1;
+      }
+      return { cols, rows };
+    };
+    const makeGradient = (w: number, h: number): RgbaImageBuffer => {
+      const data = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const off = (y * w + x) * 4;
+          data[off] = Math.round((x / w) * 255);
+          data[off + 1] = Math.round((y / h) * 255);
+          data[off + 2] = 128;
+          data[off + 3] = 255;
+        }
+      }
+      return { width: w, height: h, data };
+    };
+    const prevPatch = renderHiddenDetailsPatch(makeGradient(1600, 1067), [region], 'blocks', docW, docH)!;
+    const fullPatch = renderHiddenDetailsPatch(makeGradient(docW, docH), [region], 'blocks', docW, docH)!;
+    expect(countTransitions(prevPatch)).toEqual(countTransitions(fullPatch));
+  });
+
   it('emits compact disjoint tiles for opposite-corner regions on a 24 MP photo instead of a giant dense union buffer', () => {
     const W = 6000;
     const H = 4000;

@@ -31,17 +31,25 @@ import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { PromptDownloadProgress } from '@/ui/canvas/segmentation-lazy/promptSegmentationProtocol';
 import { Dialog, Switch, ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import {
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_RESET_BUTTON_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_SUBMIT_REASON_CLASS,
+  DIALOG_WIDTH_XL,
+} from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { commitHiddenDetailsToDocument, findFacesOnDevice, pickThingAtClick } from './hidePrivateDetailsCommit';
 import { HIDE_PRIVATE_COPY as COPY } from './hidePrivateDetailsCopy';
 import { useDialogVisit } from './useDialogVisit';
 
-const WIDTH_CLASS = 'w-[min(1040px,calc(100vw-32px))]';
 const PREVIEW_MAX_EDGE = 1600;
 const PROGRESS_DELAY_MS = 1000;
 const DRAG_THRESHOLD_PX = 6;
+const ZOOM_MIN_PREVIEW_W = 580;
+const ZOOM_MIN_PREVIEW_H = 440;
 
 type ZoomMode = 'fit' | 'actual';
 
@@ -131,14 +139,9 @@ const STYLE_ITEMS: ToggleGroupItem[] = [
   { value: 'solid', label: COPY.styleSolid },
 ];
 
-const ZOOM_ITEMS: ToggleGroupItem[] = [
-  { value: 'fit', label: COPY.fitView },
-  { value: 'actual', label: COPY.actualView },
-];
-
 interface HidePrivateBodyProps {
   readonly findButtonRef: RefObject<HTMLButtonElement>;
-  readonly onBusyChange: (busy: boolean) => void;
+  readonly onInFlightChange: (inFlight: boolean) => void;
   readonly onCancel: () => void;
   readonly onDone: () => void;
   readonly onSubtitle: (text: string) => void;
@@ -147,7 +150,7 @@ interface HidePrivateBodyProps {
 
 function HidePrivateBody({
   findButtonRef,
-  onBusyChange,
+  onInFlightChange,
   onCancel,
   onDone,
   onSubtitle,
@@ -246,14 +249,38 @@ function HidePrivateBody({
   const suggestedRegions = useMemo(() => regions.filter((r) => r.status === 'suggested'), [regions]);
   const hiddenCount = hiddenRegions.length;
   const suggestedCount = suggestedRegions.length;
+  const inFlight = busy !== null || dragRect !== null || pickingPoint !== null || downloadProgress !== null;
+
+  const canZoom = Boolean(preview && (preview.width > ZOOM_MIN_PREVIEW_W || preview.height > ZOOM_MIN_PREVIEW_H));
+  const zoomItems: ToggleGroupItem[] = useMemo(() => [
+    { value: 'fit', label: COPY.fitView },
+    { value: 'actual', label: preview && preview.width < docW ? COPY.zoomView : COPY.actualView },
+  ], [docW, preview]);
 
   useEffect(() => {
-    onSubtitle(COPY.subtitle(hiddenCount, suggestedCount));
-  }, [hiddenCount, onSubtitle, suggestedCount]);
+    if (hiddenCount === 0 && suggestedCount === 0 && doc) {
+      const label = doc.name.replace(/\.[^.]+$/, '') || doc.name;
+      onSubtitle(`${label} · ${docW.toString()} × ${docH.toString()}`);
+    } else {
+      onSubtitle(COPY.subtitle(hiddenCount, suggestedCount));
+    }
+  }, [doc, docH, docW, hiddenCount, onSubtitle, suggestedCount]);
 
   useEffect(() => {
-    onBusyChange(busy !== null);
-  }, [busy, onBusyChange]);
+    onInFlightChange(inFlight);
+  }, [inFlight, onInFlightChange]);
+
+  // Center the scroll viewport on the middle of the photo when switching into zoomed view.
+  useEffect(() => {
+    if (zoomMode !== 'actual') return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      const el = stageFrameRef.current;
+      if (!el) return;
+      el.scrollLeft = Math.max(0, Math.round((el.scrollWidth - el.clientWidth) / 2));
+      el.scrollTop = Math.max(0, Math.round((el.scrollHeight - el.clientHeight) / 2));
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [zoomMode]);
 
   // Re-render the live preview canvas off-main-thread whenever hidden regions or style change.
   useEffect(() => {
@@ -429,27 +456,55 @@ function HidePrivateBody({
     }
   }, [actions, busy, doc, getWorker, hiddenCount, onDone, preview, regions, removeFromProject, startBusy, stopBusy, style]);
 
-  // Keyboard Escape during active work cancels the running task cleanly without leaving anything behind.
+  // Keyboard Escape during active work, box dragging, or click-picking cancels that action without closing the dialog.
   useEffect(() => {
-    if (!busy) return undefined;
+    if (!inFlight) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (dragStateRef.current || dragRect) {
+        dragStateRef.current = null;
+        setDragRect(null);
+      } else if (downloadProgress) {
+        downloadProgress.cancel();
+        setDownloadProgress(null);
+        clickAbortRef.current?.abort();
+        setPickingPoint(null);
+      } else if (pickingPoint) {
+        clickAbortRef.current?.abort();
+        setPickingPoint(null);
+      } else if (busy) {
         cancelActiveOp();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [busy, cancelActiveOp]);
+  }, [busy, cancelActiveOp, downloadProgress, dragRect, inFlight, pickingPoint]);
 
-  // Register pinned dialog footer actions.
+  // Register pinned dialog footer actions: Clear on the far left, Cancel + one filled Keep on the right.
   useEffect(() => {
     const busyKeeping = busy?.kind === 'keep';
+    const needsSelection = hiddenCount === 0 && busy === null && Boolean(preview);
     registerFooter(
       <div className="flex w-full items-center justify-between gap-3">
-        <div className="min-w-0 flex-1 text-[12px] text-danger" role="alert">
-          {errorText ?? ''}
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          {regions.length > 0 ? (
+            <button
+              className={DIALOG_RESET_BUTTON_CLASS}
+              data-hide-private-clear=""
+              disabled={busy !== null}
+              onClick={handleClear}
+              type="button"
+            >
+              {COPY.clearButton}
+            </button>
+          ) : null}
+          {errorText ? (
+            <div className="min-w-0 truncate text-[12px] text-danger" role="alert">
+              {errorText}
+            </div>
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
@@ -460,10 +515,12 @@ function HidePrivateBody({
             {COPY.cancel}
           </button>
           <button
-            className={DIALOG_SUBMIT_BUTTON_CLASS}
+            aria-disabled={needsSelection ? 'true' : undefined}
+            className={needsSelection ? `${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}` : DIALOG_SUBMIT_BUTTON_CLASS}
             data-hide-private-keep=""
-            disabled={hiddenCount === 0 || busy !== null || !preview}
-            onClick={() => void handleKeep()}
+            disabled={busy !== null || !preview}
+            onClick={needsSelection ? (event) => event.preventDefault() : () => void handleKeep()}
+            title={needsSelection ? COPY.keepDisabledReason : undefined}
             type="button"
           >
             {busyKeeping ? COPY.keeping : COPY.keep}
@@ -471,7 +528,7 @@ function HidePrivateBody({
         </div>
       </div>,
     );
-  }, [busy, cancelActiveOp, errorText, handleKeep, hiddenCount, onCancel, preview, registerFooter]);
+  }, [busy, cancelActiveOp, errorText, handleClear, handleKeep, hiddenCount, onCancel, preview, regions.length, registerFooter]);
 
   const clientToDoc = useCallback((clientX: number, clientY: number): { readonly x: number; readonly y: number } | null => {
     const canvas = canvasRef.current;
@@ -611,39 +668,59 @@ function HidePrivateBody({
     ? 'cursor-pointer'
     : 'cursor-crosshair';
 
+  const progressBanner = downloadProgress
+    ? {
+      label: COPY.downloadingObjectFinder(
+        (downloadProgress.loaded / (1024 * 1024)).toFixed(1),
+        downloadProgress.total > 0 ? (downloadProgress.total / (1024 * 1024)).toFixed(0) : '',
+      ),
+      percent: Math.round(Math.max(0.04, Math.min(1, downloadProgress.total > 0 ? downloadProgress.loaded / downloadProgress.total : 0.1)) * 100),
+      onCancel: () => { downloadProgress.cancel(); setDownloadProgress(null); },
+    }
+    : busy?.showBar
+      ? {
+        label: busy.step,
+        percent: Math.max(4, Math.min(100, Math.round(busy.fraction * 100))),
+        onCancel: cancelActiveOp,
+      }
+      : null;
+
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_272px]">
-      {/* Left: interactive photo stage with header toolbar outside the photo and thin white-and-dark edges shown only in this window */}
-      <div className="relative flex h-[min(62vh,540px)] min-h-[360px] flex-col overflow-hidden rounded-floating border border-hairline bg-canvas">
-        <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-hairline bg-elevated px-3" data-hide-private-stage-bar="">
-          <span className="numeric text-[11px] text-muted">
-            {`${docW.toString()} × ${docH.toString()} px`}
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_272px]">
+      {/* Left: frameless toolbar above the rounded photo stage, matching Combine Group Photos and Print */}
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-h-7 items-center justify-between gap-2" data-hide-private-stage-bar="">
+          <span className="truncate text-[12px] text-secondary">
+            {hiddenCount > 0 ? COPY.stageHintHidden : COPY.stageHintIdle}
           </span>
-          <ToggleGroup
-            items={ZOOM_ITEMS}
-            label="Preview zoom"
-            onValueChange={(value) => { if (value === 'fit' || value === 'actual') setZoomMode(value); }}
-            value={zoomMode}
-          />
+          {canZoom ? (
+            <ToggleGroup
+              items={zoomItems}
+              label="Preview zoom"
+              onValueChange={(value) => { if (value === 'fit' || value === 'actual') setZoomMode(value); }}
+              value={zoomMode}
+            />
+          ) : null}
         </div>
 
-        <div
-          className={`relative flex min-h-0 flex-1 w-full select-none ${zoomMode === 'actual' ? 'overflow-auto' : 'items-center justify-center overflow-hidden'} p-4`}
-          ref={stageFrameRef}
-        >
-          {preview ? (
-            <div
-              className={`relative inline-block touch-none leading-none ${stageCursorClass}`}
-              data-hide-private-stage=""
-              onPointerCancel={handleStagePointerCancel}
-              onPointerDown={handleStagePointerDown}
-              onPointerLeave={() => setHoverStatus(null)}
-              onPointerMove={handleStagePointerMove}
-              onPointerUp={handleStagePointerUp}
-              style={zoomMode === 'actual'
-                ? { width: preview.width, height: preview.height, flexShrink: 0 }
-                : { maxWidth: '100%', maxHeight: '100%', aspectRatio: `${docW.toString()} / ${docH.toString()}` }}
-            >
+        <div className="relative flex h-[clamp(340px,calc(100vh-240px),520px)] w-full flex-col overflow-hidden rounded-floating bg-canvas">
+          <div
+            className={`relative flex min-h-0 flex-1 w-full select-none p-3 ${zoomMode === 'actual' ? 'overflow-auto' : 'items-center justify-center overflow-hidden'}`}
+            ref={stageFrameRef}
+          >
+            {preview ? (
+              <div
+                className={`relative inline-block touch-none leading-none ${zoomMode === 'actual' ? 'm-auto shrink-0' : ''} ${stageCursorClass}`}
+                data-hide-private-stage=""
+                onPointerCancel={handleStagePointerCancel}
+                onPointerDown={handleStagePointerDown}
+                onPointerLeave={() => setHoverStatus(null)}
+                onPointerMove={handleStagePointerMove}
+                onPointerUp={handleStagePointerUp}
+                style={zoomMode === 'actual'
+                  ? { width: preview.width, height: preview.height }
+                  : { maxWidth: '100%', maxHeight: '100%', aspectRatio: `${docW.toString()} / ${docH.toString()}` }}
+              >
               <canvas
                 className="block h-full w-full rounded-[2px]"
                 data-hide-private-canvas=""
@@ -721,149 +798,102 @@ function HidePrivateBody({
         </div>
 
         {/* Calm progress strip for long operations (after 1 s) or consented object-finder model downloads, with Cancel */}
-        {(busy && busy.showBar) || downloadProgress ? (
+        {progressBanner ? (
           <div className="absolute inset-x-3 bottom-3 z-20 rounded-inner border border-hairline bg-elevated px-3.5 py-2.5 shadow-floating">
-            {downloadProgress ? (() => {
-              const frac = downloadProgress.total > 0 ? Math.max(0.04, Math.min(1, downloadProgress.loaded / downloadProgress.total)) : 0.1;
-              const loadedMb = (downloadProgress.loaded / (1024 * 1024)).toFixed(1);
-              const totalMb = downloadProgress.total > 0 ? (downloadProgress.total / (1024 * 1024)).toFixed(0) : '';
-              return (
-                <>
-                  <div className="flex items-center justify-between gap-3 text-[12px]">
-                    <span className="text-primary">{COPY.downloadingObjectFinder(loadedMb, totalMb)}</span>
-                    <div className="flex items-center gap-2.5">
-                      <span className="numeric text-secondary">{Math.round(frac * 100)}%</span>
-                      <button
-                        className="rounded-inner bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
-                        onClick={() => { downloadProgress.cancel(); setDownloadProgress(null); }}
-                        type="button"
-                      >
-                        {COPY.cancel}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-control-track" role="progressbar" aria-valuenow={Math.round(frac * 100)} aria-valuemin={0} aria-valuemax={100}>
-                    <div
-                      className="h-full rounded-full bg-action transition-[width] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none"
-                      style={{ width: `${Math.round(frac * 100).toString()}%` }}
-                    />
-                  </div>
-                </>
-              );
-            })() : busy ? (
-              <>
-                <div className="flex items-center justify-between gap-3 text-[12px]">
-                  <span className="text-primary">{busy.step}</span>
-                  <div className="flex items-center gap-2.5">
-                    <span className="numeric text-secondary">{Math.max(4, Math.min(100, Math.round(busy.fraction * 100)))}%</span>
-                    <button
-                      className="rounded-inner bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
-                      onClick={cancelActiveOp}
-                      type="button"
-                    >
-                      {COPY.cancel}
-                    </button>
-                  </div>
-                </div>
-                <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-control-track" role="progressbar" aria-valuenow={Math.round(busy.fraction * 100)} aria-valuemin={0} aria-valuemax={100}>
-                  <div
-                    className="h-full rounded-full bg-action transition-[width] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none"
-                    style={{ width: `${Math.max(4, Math.min(100, Math.round(busy.fraction * 100))).toString()}%` }}
-                  />
-                </div>
-              </>
-            ) : null}
+            <div className="flex items-center justify-between gap-3 text-[12px]">
+              <span className="text-primary">{progressBanner.label}</span>
+              <div className="flex items-center gap-2.5">
+                <span className="numeric text-secondary">{progressBanner.percent}%</span>
+                <button
+                  className="rounded-inner bg-button-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-button-fill-hover"
+                  onClick={progressBanner.onCancel}
+                  type="button"
+                >
+                  {COPY.cancel}
+                </button>
+              </div>
+            </div>
+            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-control-track" role="progressbar" aria-valuenow={progressBanner.percent} aria-valuemin={0} aria-valuemax={100}>
+              <div
+                className="h-full rounded-full bg-action transition-[width] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none"
+                style={{ width: `${progressBanner.percent.toString()}%` }}
+              />
+            </div>
           </div>
         ) : null}
+        </div>
       </div>
 
-      {/* Right: calm, uncluttered controls */}
-      <div className="flex flex-col justify-between gap-4">
-        <div className="space-y-4">
-          <p className="text-[12px] leading-relaxed text-secondary">
-            {COPY.instructions}
-          </p>
-
-          <div className="space-y-2.5 border-t border-hairline pt-3.5">
-            <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.findSection}</div>
-            <div className="flex flex-wrap items-center gap-2">
+      {/* Right: calm, uncluttered controls matching Print and Combine Group Photos */}
+      <div className="flex min-w-0 flex-col gap-5">
+        <div className="space-y-2.5">
+          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.findSection}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              className={BUTTON_SECONDARY}
+              data-hide-private-find=""
+              disabled={busy !== null || !preview}
+              onClick={() => void handleFind()}
+              ref={findButtonRef}
+              type="button"
+            >
+              <Search className="h-3.5 w-3.5" />
+              {busy?.kind === 'find' ? COPY.findingButton : COPY.findButton}
+            </button>
+            {suggestedCount > 0 ? (
               <button
-                className="mo-press focus-ring inline-flex h-8 items-center gap-1.5 rounded-inner bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:opacity-50"
-                data-hide-private-find=""
-                disabled={busy !== null || !preview}
-                onClick={() => void handleFind()}
-                ref={findButtonRef}
+                className={BUTTON_SECONDARY}
+                data-hide-private-hide-all=""
+                disabled={busy !== null}
+                onClick={handleHideAll}
                 type="button"
               >
-                <Search className="h-3.5 w-3.5" />
-                {busy?.kind === 'find' ? COPY.findingButton : COPY.findButton}
+                {COPY.hideAllButton}
               </button>
-              {suggestedCount > 0 ? (
-                <button
-                  className="mo-press focus-ring inline-flex h-8 items-center rounded-inner bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover disabled:opacity-50"
-                  data-hide-private-hide-all=""
-                  disabled={busy !== null}
-                  onClick={handleHideAll}
-                  type="button"
-                >
-                  {COPY.hideAllButton}
-                </button>
-              ) : null}
-              {regions.length > 0 ? (
-                <button
-                  className="mo-press focus-ring ml-auto inline-flex h-8 items-center rounded-inner px-2 text-[12px] text-secondary hover:bg-control-fill hover:text-primary disabled:opacity-50"
-                  data-hide-private-clear=""
-                  disabled={busy !== null}
-                  onClick={handleClear}
-                  type="button"
-                >
-                  {COPY.clearButton}
-                </button>
-              ) : null}
-            </div>
-            {findSummary ? (
-              <p className="text-[12px] text-secondary" data-hide-private-find-summary="">
-                {findSummary.faces + findSummary.plates + findSummary.lines > 0
-                  ? `${COPY.foundCounts(findSummary.faces, findSummary.plates, findSummary.lines)}${findSummary.faceUnavailable ? ` ${COPY.faceFinderUnavailablePartial}` : ''}`
-                  : findSummary.faceUnavailable
-                    ? COPY.faceFinderUnavailable
-                    : COPY.nothingFound}
-              </p>
             ) : null}
-            <p className="text-[12px] font-medium text-primary" data-hide-private-disclaimer="">
-              {COPY.checkYourself}
+          </div>
+          {findSummary ? (
+            <p className="text-[12px] leading-4 text-secondary" data-hide-private-find-summary="">
+              {findSummary.faces + findSummary.plates + findSummary.lines > 0
+                ? `${COPY.foundCounts(findSummary.faces, findSummary.plates, findSummary.lines)}${findSummary.faceUnavailable ? ` ${COPY.faceFinderUnavailablePartial}` : ''}`
+                : findSummary.faceUnavailable
+                  ? COPY.faceFinderUnavailable
+                  : COPY.nothingFound}
             </p>
-          </div>
-
-          <div className="space-y-2 border-t border-hairline pt-3.5">
-            <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.styleSection}</div>
-            <ToggleGroup
-              coarse="floor"
-              items={STYLE_ITEMS}
-              label={COPY.styleSection}
-              onValueChange={(value) => {
-                if (value === 'blocks' || value === 'blur' || value === 'solid') setStyle(value);
-              }}
-              value={style}
-            />
-          </div>
-
-          <div className="space-y-2.5 border-t border-hairline pt-3.5">
-            <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.projectSection}</div>
-            <p className="text-[12px] leading-relaxed text-secondary">
-              {COPY.projectBelowNote}
-            </p>
-            <Switch
-              checked={removeFromProject}
-              data-hide-private-remove-project=""
-              disabled={busy !== null}
-              label={COPY.removeFromProjectLabel}
-              onChange={(event) => setRemoveFromProject(event.target.checked)}
-            />
-          </div>
+          ) : null}
+          <p className="text-[12px] leading-4 text-primary" data-hide-private-disclaimer="">
+            {COPY.checkYourself}
+          </p>
         </div>
 
-        <p className="border-t border-hairline pt-3 text-[11px] leading-relaxed text-muted">
+        <div className="space-y-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.styleSection}</div>
+          <ToggleGroup
+            coarse="floor"
+            items={STYLE_ITEMS}
+            label={COPY.styleSection}
+            onValueChange={(value) => {
+              if (value === 'blocks' || value === 'blur' || value === 'solid') setStyle(value);
+            }}
+            value={style}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.projectSection}</div>
+          <p className="text-[12px] leading-4 text-secondary">
+            {COPY.projectBelowNote}
+          </p>
+          <Switch
+            checked={removeFromProject}
+            data-hide-private-remove-project=""
+            disabled={busy !== null}
+            label={COPY.removeFromProjectLabel}
+            onChange={(event) => setRemoveFromProject(event.target.checked)}
+          />
+        </div>
+
+        <p className="mt-auto text-[11px] leading-4 text-muted">
           {COPY.privacyFooter}
         </p>
       </div>
@@ -881,33 +911,35 @@ export function HidePrivateDetailsDialog({
 }) {
   const visit = useDialogVisit(open);
   const findButtonRef = useRef<HTMLButtonElement>(null);
-  const [subtitle, setSubtitle] = useState<string>(COPY.subtitle(0, 0));
-  const [busy, setBusy] = useState(false);
+  const [subtitle, setSubtitle] = useState<string>('');
+  const [inFlight, setInFlight] = useState(false);
   const [footer, setFooter] = useState<React.ReactNode>(null);
 
   return (
     <Dialog
-      dismissable={!busy}
-      escapeDismissable={!busy}
+      dismissable={!inFlight}
+      escapeDismissable={!inFlight}
       footer={footer}
       icon={EyeOff}
       initialFocusRef={findButtonRef as RefObject<HTMLElement>}
       onOpenChange={onOpenChange}
       open={open}
       subtitle={subtitle}
-      surfaceWidthClass={WIDTH_CLASS}
+      surfaceWidthClass={DIALOG_WIDTH_XL}
       title={COPY.title}
       tone="tool"
     >
-      <HidePrivateBody
-        findButtonRef={findButtonRef}
-        key={visit}
-        onBusyChange={setBusy}
-        onCancel={() => onOpenChange(false)}
-        onDone={() => onOpenChange(false)}
-        onSubtitle={setSubtitle}
-        registerFooter={setFooter}
-      />
+      {open ? (
+        <HidePrivateBody
+          findButtonRef={findButtonRef}
+          key={visit}
+          onCancel={() => onOpenChange(false)}
+          onDone={() => onOpenChange(false)}
+          onInFlightChange={setInFlight}
+          onSubtitle={setSubtitle}
+          registerFooter={setFooter}
+        />
+      ) : null}
     </Dialog>
   );
 }

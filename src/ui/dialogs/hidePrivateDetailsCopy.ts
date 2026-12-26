@@ -14,14 +14,15 @@ export const HIDE_PRIVATE_COPY = {
     }
     return 'Click a thing to hide it, or drag a box';
   },
-  instructions: 'Click a thing to hide it, or drag a box. Click a hidden thing to show it again.',
+  stageHintIdle: 'Click a thing to hide it, or drag a box',
+  stageHintHidden: 'Click a hidden area to show it again',
   findSection: 'Find on this device',
   findButton: 'Find',
   findingButton: 'Finding…',
   hideAllButton: 'Hide All',
   clearButton: 'Clear',
   checkYourself: 'Look for yourself. It can miss some.',
-  nothingFound: 'Nothing found automatically. Click or drag over anything you want to hide.',
+  nothingFound: 'Nothing found. Click or drag over anything you want to hide.',
   faceFinderUnavailable: 'Face finder could not start on this device. Click or drag over any faces.',
   faceFinderUnavailablePartial: 'Face finder could not start; click or drag over any faces.',
   downloadingObjectFinder: (loadedMb: string, totalMb: string): string => (
@@ -32,7 +33,7 @@ export const HIDE_PRIVATE_COPY = {
     if (faces > 0) parts.push(faces === 1 ? '1 face' : `${faces.toString()} faces`);
     if (plates > 0) parts.push(plates === 1 ? '1 plate' : `${plates.toString()} plates`);
     if (lines > 0) parts.push(lines === 1 ? '1 line' : `${lines.toString()} lines`);
-    return parts.length > 0 ? `Found ${parts.join(', ')}.` : 'Nothing found automatically.';
+    return parts.length > 0 ? `Found ${parts.join(', ')}.` : 'Nothing found.';
   },
   styleSection: 'Style',
   styleBlocks: 'Blocks',
@@ -44,9 +45,11 @@ export const HIDE_PRIVATE_COPY = {
   privacyFooter: 'Nothing leaves this computer. Finds where faces are, never whose.',
   fitView: 'Fit',
   actualView: '100%',
+  zoomView: 'Zoom',
   cancel: 'Cancel',
   keep: 'Keep',
   keeping: 'Applying…',
+  keepDisabledReason: 'Click or drag over something to hide first',
   loadingPhoto: 'Reading photo…',
   findingFaces: 'Looking for faces…',
   findingWriting: 'Looking for plates and writing…',
@@ -57,6 +60,6 @@ export const HIDE_PRIVATE_COPY = {
   commitFailed: 'Could not apply hidden details.',
   keptToast: (count: number, removedBelow: boolean): string => {
     const base = count === 1 ? 'Hid 1 area on "Hidden details"' : `Hid ${count.toString()} areas on "Hidden details"`;
-    return removedBelow ? `${base} and removed it from layers below` : base;
+    return removedBelow ? `${base} and removed ${count === 1 ? 'it' : 'them'} from layers below` : base;
   },
 } as const;

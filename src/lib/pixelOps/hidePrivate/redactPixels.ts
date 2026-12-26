@@ -121,30 +121,45 @@ export function clipRectToBounds(
   return { x0, y0, x1, y1 };
 }
 
+interface RegionAlphaCoverage {
+  /** Binary core mask (`1` where original detail is 100% replaced and erased below). */
+  readonly core: Uint8Array;
+  /** Output alpha (`0..255`), equal to `255` across all of `core`, with an optional smooth outward feather for organic Blur. */
+  readonly alpha: Uint8Array;
+}
+
 /**
- * Builds a hard binary coverage mask (`0` or `1`) at `(rw × rh)` from an optional region mask, dilating slightly
- * so feathered boundaries never leak original pixels through partial transparency.
+ * Builds a smooth, dilated coverage mask at `(rw × rh)` from an optional region mask:
+ * - Dilates outward and smooths away coarse 256-grid stair-stepping so organic face/object silhouettes look clean.
+ * - Every pixel in `core` has `alpha = 255` (zero original bits ever show through).
+ * - For organic Blur masks, adds a subtle outward-only feather strictly outside `core` so the blurred oval melts cleanly
+ *   into surrounding hair or background instead of looking like a hard sticker.
  */
-function buildRegionHardMask(
+function buildRegionCoverage(
   region: HidePrivateRegion,
+  style: HidePrivateStyle,
   rw: number,
   rh: number,
   fullRectX0: number,
   fullRectY0: number,
   fullRectW: number,
   fullRectH: number,
-): Uint8Array {
-  const out = new Uint8Array(rw * rh);
+): RegionAlphaCoverage {
+  const n = rw * rh;
+  const core = new Uint8Array(n);
+  const alphaOut = new Uint8Array(n);
   const src = region.mask;
   if (!src || src.width < 1 || src.height < 1 || src.alpha.length < src.width * src.height) {
-    out.fill(1);
-    return out;
+    core.fill(1);
+    alphaOut.fill(255);
+    return { core, alpha: alphaOut };
   }
 
   const mw = src.width;
   const mh = src.height;
   const denomW = Math.max(1e-6, fullRectW);
   const denomH = Math.max(1e-6, fullRectH);
+  const sampled = new Float32Array(n);
   for (let y = 0; y < rh; y += 1) {
     const v = ((fullRectY0 + y + 0.5) / denomH) * mh - 0.5;
     const sy0 = Math.max(0, Math.min(mh - 1, Math.floor(v)));
@@ -160,14 +175,13 @@ function buildRegionHardMask(
       const fx = Math.max(0, Math.min(1, u - sx0));
       const top = src.alpha[row0 + sx0]! * (1 - fx) + src.alpha[row0 + sx1]! * fx;
       const bot = src.alpha[row1 + sx0]! * (1 - fx) + src.alpha[row1 + sx1]! * fx;
-      const alpha = top * (1 - fy) + bot * fy;
-      if (alpha >= 64) out[dstRow + x] = 1;
+      sampled[dstRow + x] = (top * (1 - fy) + bot * fy) >= 64 ? 1 : 0;
     }
   }
 
-  // Dilate by 1-3 px so soft object/face boundaries are 100% covered with zero original pixel bleed.
-  const dilate = Math.max(1, Math.min(3, Math.round(Math.min(rw, rh) * 0.015)));
-  const temp = new Uint8Array(rw * rh);
+  // Dilate outward so soft face/object boundaries are 100% covered with zero original pixel bleed.
+  const dilate = Math.max(1, Math.min(4, Math.round(Math.min(rw, rh) * 0.015)));
+  const temp = new Uint8Array(n);
   for (let y = 0; y < rh; y += 1) {
     const row = y * rw;
     for (let x = 0; x < rw; x += 1) {
@@ -175,11 +189,12 @@ function buildRegionHardMask(
       const lx0 = Math.max(0, x - dilate);
       const lx1 = Math.min(rw - 1, x + dilate);
       for (let lx = lx0; lx <= lx1; lx += 1) {
-        if (out[row + lx]) { on = 1; break; }
+        if (sampled[row + lx]! > 0.5) { on = 1; break; }
       }
       temp[row + x] = on;
     }
   }
+  const dilatedFloat = new Float32Array(n);
   for (let y = 0; y < rh; y += 1) {
     const ly0 = Math.max(0, y - dilate);
     const ly1 = Math.min(rh - 1, y + dilate);
@@ -189,10 +204,52 @@ function buildRegionHardMask(
       for (let ly = ly0; ly <= ly1; ly += 1) {
         if (temp[ly * rw + x]) { on = 1; break; }
       }
-      out[dstRow + x] = on;
+      dilatedFloat[dstRow + x] = on;
     }
   }
-  return out;
+
+  // Smooth the coarse upscaled mask contour so circular/oval edges lose 256-grid stair-stepping while keeping 100%
+  // of the original un-dilated mask strictly inside `core`.
+  const smoothR = Math.max(1, Math.min(8, Math.round(Math.min(rw, rh) * 0.025)));
+  const smoothed = smoothR >= 2 && rw >= 16 && rh >= 16
+    ? boxBlurSeparable(boxBlurSeparable(dilatedFloat, rw, rh, smoothR), rw, rh, smoothR)
+    : dilatedFloat;
+
+  for (let i = 0; i < n; i += 1) {
+    const inside = sampled[i]! > 0.5 || smoothed[i]! >= 0.45;
+    if (inside) {
+      core[i] = 1;
+      alphaOut[i] = 255;
+    }
+  }
+
+  if (style === 'blur' && rw >= 24 && rh >= 24) {
+    // Outward-only soft edge strictly outside `core`: every pixel in `core` remains 255 (100% opaque).
+    const featherR = Math.max(2, Math.min(10, Math.round(Math.min(rw, rh) * 0.028)));
+    const coreFloat = new Float32Array(n);
+    for (let i = 0; i < n; i += 1) coreFloat[i] = core[i]!;
+    const soft = boxBlurSeparable(boxBlurSeparable(coreFloat, rw, rh, featherR), rw, rh, featherR);
+    for (let i = 0; i < n; i += 1) {
+      if (core[i]) {
+        alphaOut[i] = 255;
+      } else {
+        // Map soft falloff (0..0.5 outside the core edge) to 0..255 so the transition meets `core` seamlessly.
+        const a = Math.min(1, soft[i]! * 2);
+        alphaOut[i] = a > 0.02 ? clampByte(a * 255) : 0;
+      }
+    }
+  } else if (style === 'solid' && rw >= 24 && rh >= 24) {
+    // 1 px outward anti-alias on curved Solid silhouettes so edges look crisp without stair-stepping.
+    const coreFloat = new Float32Array(n);
+    for (let i = 0; i < n; i += 1) coreFloat[i] = core[i]!;
+    const aa = boxBlurSeparable(coreFloat, rw, rh, 1);
+    for (let i = 0; i < n; i += 1) {
+      if (core[i]) alphaOut[i] = 255;
+      else if (aa[i]! > 0.08) alphaOut[i] = clampByte(Math.min(1, aa[i]! * 2) * 255);
+    }
+  }
+
+  return { core, alpha: alphaOut };
 }
 
 /** 3-pass separable box blur over the disordered RGB blocks using shared `boxBlurSeparable` (never reads source pixels). */
@@ -237,33 +294,45 @@ function renderRegionIntoPatch(
   const fullTop = region.rect.y * scaleY;
   const fullW = region.rect.w * scaleX;
   const fullH = region.rect.h * scaleY;
-  const regMask = buildRegionHardMask(region, rw, rh, x0 - fullLeft, y0 - fullTop, fullW, fullH);
+  const { core: regMask, alpha: regAlpha } = buildRegionCoverage(region, style, rw, rh, x0 - fullLeft, y0 - fullTop, fullW, fullH);
 
   if (style === 'solid') {
-    const [sr, sg, sb, sa] = HIDE_PRIVATE_SOLID_RGBA;
+    const [sr, sg, sb] = HIDE_PRIVATE_SOLID_RGBA;
     for (let y = 0; y < rh; y += 1) {
       const mRow = y * rw;
       const pRow = (y0 + y - patchY) * patchW + (x0 - patchX);
       for (let x = 0; x < rw; x += 1) {
-        if (!regMask[mRow + x]) continue;
+        const a = regAlpha[mRow + x]!;
+        if (a === 0) continue;
         const pi = pRow + x;
-        patchMask[pi] = 255;
+        if (regMask[mRow + x]) patchMask[pi] = 255;
         const off = pi * 4;
-        patchRgba[off] = sr;
-        patchRgba[off + 1] = sg;
-        patchRgba[off + 2] = sb;
-        patchRgba[off + 3] = sa;
+        if (a >= patchRgba[off + 3]!) {
+          patchRgba[off] = sr;
+          patchRgba[off + 1] = sg;
+          patchRgba[off + 2] = sb;
+          patchRgba[off + 3] = a;
+        }
       }
     }
     return;
   }
 
-  // Stage 1: Information bottleneck — reduce each coarse block strictly to its mean RGB.
-  const blockSize = options.blockSizeOverride !== undefined
-    ? Math.max(1, Math.round(options.blockSizeOverride))
-    : blockSizeForRegion({ x: x0, y: y0, w: rw, h: rh }, region.kind);
-  const cols = Math.max(1, Math.ceil(rw / blockSize));
-  const rows = Math.max(1, Math.ceil(rh / blockSize));
+  // Stage 1: Information bottleneck — derive block grid counts from document-space `region.rect` so the 1600 px
+  // preview and full 24 MP result always share the exact same `(cols × rows)` grid.
+  const docW = Math.max(1, Math.ceil(region.rect.w));
+  const docH = Math.max(1, Math.ceil(region.rect.h));
+  let cols: number;
+  let rows: number;
+  if (options.blockSizeOverride !== undefined) {
+    const bs = Math.max(1, Math.round(options.blockSizeOverride));
+    cols = Math.max(1, Math.ceil(rw / bs));
+    rows = Math.max(1, Math.ceil(rh / bs));
+  } else {
+    const docBlock = blockSizeForRegion(region.rect, region.kind);
+    cols = Math.max(1, Math.min(rw, Math.ceil(docW / docBlock)));
+    rows = Math.max(1, Math.min(rh, Math.ceil(docH / docBlock)));
+  }
   const blockCount = cols * rows;
   const meanR = new Float64Array(blockCount);
   const meanG = new Float64Array(blockCount);
@@ -276,11 +345,11 @@ function renderRegionIntoPatch(
   let fallbackCount = 0;
 
   for (let by = 0; by < rows; by += 1) {
-    const py0 = by * blockSize;
-    const py1 = Math.min(rh, py0 + blockSize);
+    const py0 = Math.floor((by * rh) / rows);
+    const py1 = Math.max(py0 + 1, Math.floor(((by + 1) * rh) / rows));
     for (let bx = 0; bx < cols; bx += 1) {
-      const px0 = bx * blockSize;
-      const px1 = Math.min(rw, px0 + blockSize);
+      const px0 = Math.floor((bx * rw) / cols);
+      const px1 = Math.max(px0 + 1, Math.floor(((bx + 1) * rw) / cols));
       let sumR = 0;
       let sumG = 0;
       let sumB = 0;
@@ -366,10 +435,14 @@ function renderRegionIntoPatch(
         b = b * (1 - mix) + meanB[ni]! * mix;
       }
 
-      const dl = (rng() * 2 - 1) * 11;
-      const dr = (rng() * 2 - 1) * 7;
-      const dg = (rng() * 2 - 1) * 7;
-      const db = (rng() * 2 - 1) * 7;
+      // Luminance disorder plus chroma-scaled color jitter so neutral white labels and screens stay calm neutral
+      // gray/cream instead of picking up artificial green/magenta blocks, while staying strictly a function of block means.
+      const dl = (rng() * 2 - 1) * 12;
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      const chromaScale = Math.min(1, chroma / 42);
+      const dr = (rng() * 2 - 1) * 6 * chromaScale;
+      const dg = (rng() * 2 - 1) * 6 * chromaScale;
+      const db = (rng() * 2 - 1) * 6 * chromaScale;
       blockR[bi] = clampByte(r + dl + dr);
       blockG[bi] = clampByte(g + dl + dg);
       blockB[bi] = clampByte(b + dl + db);
@@ -379,11 +452,11 @@ function renderRegionIntoPatch(
   // Rasterize disordered blocks into a tight `rw × rh` RGB buffer.
   const gridRgb = new Uint8Array(rw * rh * 3);
   for (let py = 0; py < rh; py += 1) {
-    const by = Math.min(rows - 1, Math.floor(py / blockSize));
+    const by = Math.min(rows - 1, Math.floor((py * rows) / rh));
     const bRow = by * cols;
     const dstRow = py * rw * 3;
     for (let px = 0; px < rw; px += 1) {
-      const bi = bRow + Math.min(cols - 1, Math.floor(px / blockSize));
+      const bi = bRow + Math.min(cols - 1, Math.floor((px * cols) / rw));
       const dst = dstRow + px * 3;
       gridRgb[dst] = blockR[bi]!;
       gridRgb[dst + 1] = blockG[bi]!;
@@ -392,8 +465,9 @@ function renderRegionIntoPatch(
   }
 
   // Blur is strictly laid over the disordered blocks, never over the original photo pixels.
+  const approxCell = Math.max(rw / cols, rh / rows);
   const finalRgb = style === 'blur'
-    ? blurDisorderedBlocksRgb(gridRgb, rw, rh, Math.max(2, Math.round(blockSize * 0.85)))
+    ? blurDisorderedBlocksRgb(gridRgb, rw, rh, Math.max(2, Math.round(approxCell * 0.85)))
     : gridRgb;
 
   for (let y = 0; y < rh; y += 1) {
@@ -401,15 +475,18 @@ function renderRegionIntoPatch(
     const gRow = y * rw * 3;
     const pRow = (y0 + y - patchY) * patchW + (x0 - patchX);
     for (let x = 0; x < rw; x += 1) {
-      if (!regMask[mRow + x]) continue;
+      const a = regAlpha[mRow + x]!;
+      if (a === 0) continue;
       const pi = pRow + x;
-      patchMask[pi] = 255;
+      if (regMask[mRow + x]) patchMask[pi] = 255;
       const pOff = pi * 4;
       const gOff = gRow + x * 3;
-      patchRgba[pOff] = finalRgb[gOff]!;
-      patchRgba[pOff + 1] = finalRgb[gOff + 1]!;
-      patchRgba[pOff + 2] = finalRgb[gOff + 2]!;
-      patchRgba[pOff + 3] = 255;
+      if (a >= patchRgba[pOff + 3]!) {
+        patchRgba[pOff] = finalRgb[gOff]!;
+        patchRgba[pOff + 1] = finalRgb[gOff + 1]!;
+        patchRgba[pOff + 2] = finalRgb[gOff + 2]!;
+        patchRgba[pOff + 3] = a;
+      }
     }
   }
 }
@@ -577,13 +654,23 @@ export function renderRedactedComposite(
       const srcRow = y * tile.width;
       const dstRow = (tile.y + y) * source.width + tile.x;
       for (let x = 0; x < tile.width; x += 1) {
-        if (!tile.mask[srcRow + x]) continue;
         const sOff = (srcRow + x) * 4;
+        const a = tile.rgba[sOff + 3]!;
+        if (a === 0) continue;
         const dOff = (dstRow + x) * 4;
-        out[dOff] = tile.rgba[sOff]!;
-        out[dOff + 1] = tile.rgba[sOff + 1]!;
-        out[dOff + 2] = tile.rgba[sOff + 2]!;
-        out[dOff + 3] = 255;
+        if (a === 255) {
+          out[dOff] = tile.rgba[sOff]!;
+          out[dOff + 1] = tile.rgba[sOff + 1]!;
+          out[dOff + 2] = tile.rgba[sOff + 2]!;
+          out[dOff + 3] = 255;
+        } else {
+          const t = a / 255;
+          const inv = 1 - t;
+          out[dOff] = clampByte(out[dOff]! * inv + tile.rgba[sOff]! * t);
+          out[dOff + 1] = clampByte(out[dOff + 1]! * inv + tile.rgba[sOff + 1]! * t);
+          out[dOff + 2] = clampByte(out[dOff + 2]! * inv + tile.rgba[sOff + 2]! * t);
+          out[dOff + 3] = 255;
+        }
       }
     }
   }

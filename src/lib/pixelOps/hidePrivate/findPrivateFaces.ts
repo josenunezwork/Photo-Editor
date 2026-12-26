@@ -187,18 +187,30 @@ export function extractFacesFromTileLogits(
 
   const { components, labels } = labelComponents(active, MODEL_EDGE, MODEL_EDGE, 4);
   const results: DetectedFaceCandidate[] = [];
-  const minCells = Math.max(12, Math.ceil(validArea * 0.00055));
+  const minCells = Math.max(48, Math.ceil(validArea * 0.0012));
   const scaleDocX = docWidth / Math.max(1, workWidth);
   const scaleDocY = docHeight / Math.max(1, workHeight);
 
   for (const comp of components) {
     if (comp.pixels < minCells || comp.pixels > validArea * 0.72) continue;
     const { x: minX, y: minY, width: fw, height: fh } = comp.box;
+    if (fw < 8 || fh < 10) continue;
     const maxX = minX + fw - 1;
     const maxY = minY + fh - 1;
     const aspect = fw / Math.max(1, fh);
     const fill = comp.pixels / Math.max(1, fw * fh);
-    if (aspect < 0.35 || aspect > 2.1 || fill < 0.28) continue;
+    const minFill = tileRect.fineness >= 2 ? 0.40 : 0.34;
+    if (aspect < 0.42 || aspect > 1.85 || fill < minFill) continue;
+
+    // Overlapping tiles cover every interior seam; discard fragments cut by an interior sub-tile edge so a close
+    // portrait is never shredded into partial cheek/chin detections.
+    const clippedEdge = tileRect.fineness > 1 && (
+      (tileRect.x > 0 && minX <= x0 + 2)
+      || (tileRect.x + tileRect.w < workWidth && maxX >= x1 - 3)
+      || (tileRect.y > 0 && minY <= y0 + 2)
+      || (tileRect.y + tileRect.h < workHeight && maxY >= y1 - 3)
+    );
+    if (clippedEdge) continue;
 
     let peak = 0;
     let probSum = 0;
@@ -212,9 +224,11 @@ export function extractFacesFromTileLogits(
       }
     }
     const meanProb = probSum / comp.pixels;
-    if (peak < 0.62 || meanProb < 0.52) continue;
+    const minPeak = tileRect.fineness >= 2 ? 0.88 : 0.78;
+    const minMean = tileRect.fineness >= 2 ? 0.74 : 0.64;
+    if (peak < minPeak || meanProb < minMean) continue;
 
-    // Check hair above (class 1) or body/clothes below (classes 2 & 4) so warm cardboard/wood/food is rejected.
+    // Check hair above (class 1) or body/clothes below (classes 2 & 4) so warm food, wood, and hair gaps are rejected.
     let contextCells = 0;
     const cy0 = Math.max(y0, minY - Math.ceil(fh * 0.45));
     const cy1 = Math.min(y1, maxY + Math.ceil(fh * 0.9) + 1);
@@ -228,8 +242,11 @@ export function extractFacesFromTileLogits(
         }
       }
     }
-    const hasPersonContext = contextCells >= comp.pixels * 0.14;
-    if (!hasPersonContext && (meanProb < 0.78 || peak < 0.88 || fill < 0.44)) continue;
+    const hasPersonContext = contextCells >= comp.pixels * 0.16;
+    if (tileRect.fineness >= 2 && !hasPersonContext) continue;
+    if (!hasPersonContext && (meanProb < 0.82 || peak < 0.92 || fill < 0.46)) continue;
+    const score = meanProb * 0.65 + peak * 0.35 + (hasPersonContext ? 0.15 : 0);
+    if (score < (tileRect.fineness >= 2 ? 0.96 : 0.90)) continue;
 
     // Pad slightly so forehead/eyes/chin are covered cleanly, then fill enclosed holes (eyes, glasses, mouth).
     const padX = Math.max(1, Math.round(fw * 0.12));
@@ -302,14 +319,7 @@ export function extractFacesFromTileLogits(
       w: Math.max(4, docRight - docLeft),
       h: Math.max(4, docBottom - docTop),
     };
-    const clippedEdge = tileRect.fineness > 1 && (
-      (tileRect.x > 0 && minX <= x0 + 2)
-      || (tileRect.x + tileRect.w < workWidth && maxX >= x1 - 3)
-      || (tileRect.y > 0 && minY <= y0 + 2)
-      || (tileRect.y + tileRect.h < workHeight && maxY >= y1 - 3)
-    );
-    const score = meanProb * 0.65 + peak * 0.35 + (hasPersonContext ? 0.15 : 0);
-    results.push({ rect, mask: { width: bw, height: bh, alpha }, score, fineness: tileRect.fineness, clippedEdge });
+    results.push({ rect, mask: { width: bw, height: bh, alpha }, score, fineness: tileRect.fineness });
   }
   return results;
 }
@@ -357,7 +367,7 @@ export function deduplicateFaceCandidates(
     return finerInside.length < 2;
   });
 
-  const rank = (c: DetectedFaceCandidate) => c.score + c.fineness * 0.08 - (c.clippedEdge ? 0.45 : 0);
+  const rank = (c: DetectedFaceCandidate) => c.score + c.fineness * 0.015 - (c.clippedEdge ? 0.45 : 0);
   const sorted = [...filtered].sort((a, b) => rank(b) - rank(a));
   const kept: DetectedFaceCandidate[] = [];
   for (const cand of sorted) {
