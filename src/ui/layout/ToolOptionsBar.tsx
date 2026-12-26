@@ -118,7 +118,7 @@ import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, Dodg
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS, type VectorShape } from '@/model/VectorContent';
 import { MAX_ROW_STROKE_WIDTH, isLineShape, nextShapeColors } from '@/lib/vector/nextShapePaint';
 import { maxCornerRadius, rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
-import { framedLayer } from '@/ui/canvas/madeFrame';
+import { clearDetachedShapeFrame, detachShapeFrame, framedLayer, useDetachedShapeFrame } from '@/ui/canvas/madeFrame';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
 import { useCanvasActions, useInlineTextScope, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
@@ -270,6 +270,8 @@ export function ToolOptionsBar() {
   const [layerEdit] = useState(createOneStepLayerEdit);
   // The shape in its frame is what the paint, width and radius here show and change, and the next shape follows it. A
   // layer of several shapes has no one style to show; the Adjust panel edits those one by one.
+  const detachedShape = useDetachedShapeFrame();
+  useEffect(() => { clearDetachedShapeFrame(); }, [activeTool, activeLayer?.id]);
   const layerInFrame = useEditorStore(framedLayer);
   const framedShape = activeTool === 'shape' && layerInFrame?.vector?.shapes.length === 1 ? layerInFrame.vector.shapes[0]! : null;
   const framedRect = framedShape ? roundedRectOf(framedShape.path) : null;
@@ -296,7 +298,7 @@ export function ToolOptionsBar() {
     healSampled: options.healAutomatic === false,
     retouchSourceSet,
     historyStep: useHistoryBrushStepName(document?.id),
-    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
+    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) && !(activeTool === 'shape' && detachedShape?.layerId === activeLayer.id) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument,
@@ -970,12 +972,14 @@ export function ToolOptionsBar() {
                 onChange={value => updateToolOptions({ brushPressure: value as BrushPressureMode })} />
             </div>
           ), (options.brushPressure ?? 'size-and-flow') !== 'size-and-flow') : null}
-          {activeTool !== 'heal' ? group('paint-spacing', <CompactNumber
-            {...compactToolNumberMeta('paint-spacing')}
+          {activeTool !== 'heal' ? group('paint-spacing', <SliderField
+            ariaLabel={compactToolNumberMeta('paint-spacing').ariaLabel}
+            defaultValue={10}
+            label={compactToolNumberMeta('paint-spacing').label}
             max={200}
             min={1}
-            fieldUnit="%"
-            onValue={(brushSpacing) => updateToolOptions({ brushSpacing })}
+            onChange={(brushSpacing) => updateToolOptions({ brushSpacing })}
+            tooltip={compactToolNumberMeta('paint-spacing').tooltip}
             unit="%"
             value={options.brushSpacing}
           />, options.brushSpacing !== 10) : null}
@@ -1344,7 +1348,12 @@ export function ToolOptionsBar() {
             <GlyphSegment glyphs={SHAPE_ICONS}
               items={shapeKindToggleItems()}
               label="Shape kind"
-              onValueChange={(value) => updateToolOptions(shapeListOptions(value))}
+              onValueChange={(value) => {
+                const currentChoice = shapeListChoice(options);
+                if (layerInFrame && value !== currentChoice) detachShapeFrame(layerInFrame.id, currentChoice);
+                else if (detachedShape && value === detachedShape.kind) clearDetachedShapeFrame();
+                updateToolOptions(shapeListOptions(value));
+              }}
               value={shapeListChoice(options)}
             />
           ) : null}

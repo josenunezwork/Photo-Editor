@@ -13,7 +13,7 @@ export type AutoEnhanceHistogramRefusalReason = 'unavailable' | 'empty';
 
 /** The photo is neutral already, or shows no gray to go by. */
 export const NO_COLOR_CAST_FOUND = 'Auto White Balance found no color cast it is sure of, so nothing changed. '
-  + 'If a color looks off, open White Balance in the Image menu and press something gray or white with its eyedropper.';
+  + 'Add White Balance in Adjust (or Image ▸ Color) and click something gray or white with its picker.';
 
 export const HISTOGRAM_COPY = {
   title: 'Histogram',

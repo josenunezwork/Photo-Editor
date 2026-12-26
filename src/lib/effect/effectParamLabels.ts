@@ -14,6 +14,8 @@ const DISPLAY_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>>
   glitch: { blockSize: 'Block size', rgbShift: 'RGB shift' },
   'lens-correction': { main: 'Curvature', edge: 'Edge curvature', xShift: 'X shift', yShift: 'Y shift', caRed: 'Red fringe', caBlue: 'Blue fringe' },
   'lens-distortion': { main: 'Curvature', edge: 'Edge curvature' },
+  'noise-hsv': { holdness: 'Softness', valueDistance: 'Brightness' },
+  pixelize: { ratioX: 'Tile fill X', ratioY: 'Tile fill Y' },
 };
 
 export function effectParamDisplayLabel(opType: string, spec: Pick<ParamSpec, 'name' | 'label'>): string {

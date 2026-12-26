@@ -1069,18 +1069,33 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
     };
   }, []);
   const sectionTarget = useRef<HTMLElement | null>(null);
-  const reviewKeepStatus = useRef<HTMLParagraphElement>(null);
+  const reviewKeepStatus = useRef<HTMLParagraphElement | null>(null);
+  const reviewActivityStatus = useRef<HTMLSpanElement | null>(null);
+  const statusFocusHandoff = useRef<'activity' | 'keep' | null>(null);
   const keepStopButton = useRef<HTMLButtonElement | null>(null);
   const focusKeepStop = useRef(false);
+  const bindReviewKeepStatus = useCallback((el: HTMLParagraphElement | null) => {
+    const prev = reviewKeepStatus.current; reviewKeepStatus.current = el;
+    if (!el && prev && prev === prev.ownerDocument.activeElement) statusFocusHandoff.current = 'activity';
+    else if (el && statusFocusHandoff.current === 'keep') { statusFocusHandoff.current = null; el.focus({ preventScroll: true }); }
+  }, []);
+  const bindActivityStatus = useCallback((el: HTMLSpanElement | null) => {
+    const prev = reviewActivityStatus.current; reviewActivityStatus.current = el;
+    if (!el && prev && prev === prev.ownerDocument.activeElement) {
+      if (reviewKeepStatus.current) reviewKeepStatus.current.focus({ preventScroll: true });
+      else { statusFocusHandoff.current = 'keep'; runStatusRef.current?.focus({ preventScroll: true }); }
+    } else if (el && statusFocusHandoff.current === 'activity') { statusFocusHandoff.current = null; el.focus({ preventScroll: true }); }
+  }, []);
   const bindKeepStop = useCallback((button: HTMLButtonElement | null) => {
-    const previous = keepStopButton.current;
-    keepStopButton.current = button;
-    const status = reviewKeepStatus.current;
-    const active = status?.ownerDocument.activeElement;
-    if (!button && previous && previous === active) status?.focus({ preventScroll: true });
+    const previous = keepStopButton.current; keepStopButton.current = button;
+    const active = (button ?? previous)?.ownerDocument.activeElement;
+    if (!button && previous && previous === active) {
+      const next = reviewKeepStatus.current ?? reviewActivityStatus.current;
+      if (next) next.focus({ preventScroll: true }); else statusFocusHandoff.current = 'keep';
+    }
     if (button && focusKeepStop.current) {
       focusKeepStop.current = false;
-      if (active === status) button.focus({ preventScroll: true });
+      if (active === reviewKeepStatus.current || active === reviewActivityStatus.current) button.focus({ preventScroll: true });
     }
   }, []);
   const setSectionTarget = useCallback((element: HTMLElement | null) => { sectionTarget.current = element; }, []);
@@ -1560,8 +1575,10 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
     }
   }, [keepSettled, revealPreparedCard]);
   const focusReviewStatus = (owner: HTMLButtonElement) => {
-    if (owner.ownerDocument.activeElement !== owner || !reviewKeepStatus.current) return false;
-    reviewKeepStatus.current.focus();
+    if (owner.ownerDocument.activeElement !== owner) return false;
+    const target = reviewKeepStatus.current ?? reviewActivityStatus.current ?? runStatusRef.current;
+    if (!target) return false;
+    target.focus({ preventScroll: true });
     return true;
   };
   const keep = async (
@@ -2181,7 +2198,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
   // The footer's right group is More, Proof Sheet, Close and the one forward action; the rest of what a state adds lives in More.
   // One undone photo does not take Export's seat: Keep Again leads only once nothing kept is left to export.
   const exportKeptPrimary = terminal && !showKeepAllReady && keptIds.length > 0 && Boolean(onExportKept);
-  const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain && !exportKeptPrimary;
+  const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain && !exportKeptPrimary && !(job && (paused || resumeStopped) && runControlMode);
   // Export Kept Photos… arrives in Keep All Ready's seat when a Keep ends: held under the pointer that pressed Keep, as the band's Export is.
   const exportKeptHeld = useExportHeldUnderPointer(exportKeptPrimary ? 'export' : showKeepAllReady || showKeepAgain ? 'keep-ready' : undefined);
   // Run in Background gives its seat to Keep All Ready when the run ends; a late press on it must not keep or export.
@@ -2852,7 +2869,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
         onClick={event => requestRunControl('cancel', event.currentTarget)} type="button"><SteadyLabel busy={cancelling} rest={CONTROL_COPY.cancelRun} working={CONTROL_COPY.cancelling} /></button> : null}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         {activity ? <div className="flex flex-wrap items-center gap-2" data-project-method-activity={activity.kind}>
-          <span className="text-[12px] tabular-nums text-secondary" role="status">{activity.kind === 'undo'
+          <span className="focus-ring rounded text-[12px] tabular-nums text-secondary" ref={bindActivityStatus} role="status" tabIndex={-1}>{activity.kind === 'undo'
             ? COPY.undoing
             : activity.kind === 'save-look' ? COPY.savingMarginTextForLook
             : activity.kind === 'group-resolve'
@@ -2903,7 +2920,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
           {REVIEW_COPY.undoDifferingStopped(putBackCount, undoAllSummary.ordinals.length - putBackCount)}
         </p> : null}
         {/* One status line, 12 px at full contrast: kept, held and need-a-check read as one sentence. */}
-        {terminal ? <p className="focus-ring rounded text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>
+        {terminal && !(paused && keptCounts.total === 0) && activity?.kind !== 'keep' ? <p className="focus-ring rounded text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={bindReviewKeepStatus} role="status" tabIndex={-1}>
           {keepStatus}
         </p> : null}
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
@@ -2941,7 +2958,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
       </div>
     </div>, footerHost) : null}
     {undoAllPhase ? <ProjectMethodUndoAllDialog phase={undoAllPhase} onConfirm={() => void undoAll(keptOrdinals)}
-      returnFocusFallback={() => undoAllSummaryFocus.current ?? reviewKeepStatus.current}
+      returnFocusFallback={() => undoAllSummaryFocus.current ?? reviewKeepStatus.current ?? runStatusRef.current}
       onStop={() => {
         stopUndoAll.current = true;
         setUndoAllPhase(phase => phase?.kind === 'running' ? { ...phase, stopping: true } : phase);
