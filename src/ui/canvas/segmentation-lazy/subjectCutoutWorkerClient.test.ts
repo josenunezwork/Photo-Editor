@@ -201,6 +201,25 @@ it('answers what the last look asks on the way, and ends with what it found', as
   expect(alpha).toHaveLength(4);
 });
 
+it('puts the whole thing in place of a piece found by contrast only where the last look tells it by its edges', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { surelyWhole } = await import('./subjectCutoutWorkerClient');
+  const rgba = new Uint8Array(16), piece = { alpha: Uint8Array.of(0, 255, 0, 0), method: 'contrast' as const }, alpha = Uint8Array.of(0, 255, 255, 0);
+  const looked = async (how: { unsure: boolean; byEdges?: boolean }) => {
+    const answer = surelyWhole(piece, { width: 2, height: 2 }, rgba, new AbortController().signal);
+    await vi.waitFor(() => expect(FakeWorker.instances.at(-1)?.postMessage).toHaveBeenCalled());
+    const worker = FakeWorker.instances.at(-1)!, [{ id }, moved] = worker.postMessage.mock.lastCall as unknown as [SubjectCutoutWorkerRequest, Transferable[]];
+    // The photo is still read after this: only a copy may go away.
+    expect(moved).not.toContain(rgba.buffer);
+    worker.postMessage.mockClear();
+    worker.onmessage!({ data: { id, ok: true, kind: 'finish', found: { alpha, ...how } } } as MessageEvent);
+    return answer;
+  };
+  expect(await looked({ unsure: false })).toBe(piece);
+  expect(await looked({ unsure: true, byEdges: true })).toBe(piece);
+  expect(await looked({ unsure: false, byEdges: true })).toEqual({ alpha, seedAlpha: alpha, method: 'plain-background', byEdges: true });
+});
+
 it("takes the photo along for a cut-out's edge, and leaves the document its selection", async () => {
   vi.stubGlobal('Worker', FakeWorker);
   const { runCutoutEdgeWorker } = await import('./subjectCutoutWorkerClient');
