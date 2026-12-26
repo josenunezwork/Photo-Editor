@@ -15,7 +15,7 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
 import { usePhotoPressFocus } from './usePhotoPressFocus';
-import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
+import { loadAskAtIdle, preloadAskOnProjectSelection, warmAskOnStart } from '@/lib/shell/askPhotoOpen';
 import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
 import {
   Suspense,
@@ -197,6 +197,7 @@ const warmEditorChrome = (): void => {
     DocumentTabStrip.preload(),
     StatusBar.preload(),
     PanelDock.preload(),
+    AskPanelFrame.preload(),
   ]);
 };
 
@@ -266,6 +267,11 @@ const AskPanel = __AGENT_RUNS__
       ).AskPanel,
     }))
   : null;
+/** Rejects when Ask's code cannot be had; once it resolves, Ask draws in the same frame instead of its loading surface. */
+const loadAskPanel = () => importAskWorkspace().then(() => AskPanel?.preload());
+const AskPanelFrame = retryableSurface(async () => ({
+  default: (await importEditorChrome()).AskPanelFrame,
+}), 'Ask', 'corner', false, { group: editingTools });
 const CreativeStudioRoot = retryableSurface(async () => ({
   default: (await import('@/ui/creativeStudio/CreativeStudioRoot')).CreativeStudioRoot,
 }), 'Creative Studio', 'dialog', false);
@@ -656,6 +662,7 @@ export function AppShell() {
     if (rect) useEditorStore.getState().setCanvasSize({ width: rect.width, height: rect.height, dpr: window.devicePixelRatio || 1 });
   }, [photoReserved, hubOpen, photoDocumentId, pendingPhotoId]);
   useEffect(() => (__AGENT_RUNS__ ? preloadAskOnProjectSelection(importAskForSelection) : undefined), []);
+  useEffect(() => (__AGENT_RUNS__ && hubOpen ? warmAskOnStart(loadAskPanel, editorWarmupShouldSkip) : undefined), [hubOpen]);
   useEffect(() => {
     if (!pendingPhotoId) return;
     const state = useAgentWorkspaceStore.getState();
@@ -669,7 +676,7 @@ export function AppShell() {
       });
       return;
     }
-    const cancel = loadAskAtIdle(importAskWorkspace, available => {
+    const cancel = loadAskAtIdle(loadAskPanel, available => {
       const editor = useEditorStore.getState();
       const ask = useAgentWorkspaceStore.getState();
       if (available && editor.document?.id === pendingPhotoId && !editor.hubOpen && !editor.zenMode
@@ -1449,7 +1456,9 @@ export function AppShell() {
                     data-agent-workspace-modal-layer="backdrop"
                   />
                 ) : null}
-                {photoReserved && !agentWorkspaceOpen ? <div aria-hidden="true" style={{ gridColumn: 4 }} /> : null}
+                {photoReserved && !agentWorkspaceOpen && !effectiveHubOpen ? (
+                  <Suspense fallback={<div aria-hidden="true" style={{ gridColumn: 4 }} />}><AskPanelFrame onClose={closeAgentWorkspace} /></Suspense>
+                ) : null}
                 {agentWorkspaceMounted && AskPanel ? (
                   // Keep the run component mounted while Hub or Zen temporarily
                   // owns the stage. Unmounting would discard the in-memory run,

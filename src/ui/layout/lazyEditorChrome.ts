@@ -20,6 +20,7 @@ export { CanvasGuideStrips } from '@/ui/canvas/overlay/CanvasGuideStrips';
 export { CanvasViewBar } from '@/ui/canvas/overlay/CanvasViewBar';
 export { NextStepsStripMount } from '@/ui/canvas/overlay/NextStepsStripMount';
 export { CloseDocumentDialog } from '@/ui/dialogs/CloseDocumentDialog';
+export { AskPanelFrame } from '@/ui/layout/AskPanelFrame';
 export { DocumentTabStrip } from '@/ui/layout/DocumentTabStrip';
 export { PanelDock } from '@/ui/layout/PanelDock';
 export { StatusBar } from '@/ui/layout/StatusBar';
