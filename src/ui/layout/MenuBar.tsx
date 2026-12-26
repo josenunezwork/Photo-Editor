@@ -88,7 +88,7 @@ import { activeLayerOf, DEFAULT_TEXT_CONTENT, findLayerById, textLayerNameDraft,
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
-import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { revealEditorDockFromAsk, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -568,20 +568,14 @@ export function MenuBar() {
     const { document, hubOpen, zenMode } = useEditorStore.getState();
     const layer = activeLayerOf(document);
     if (!document || !layer) return;
-    if (__AGENT_RUNS__ && !hubOpen && !zenMode) {
-      const ask = useAgentWorkspaceStore.getState();
-      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
-    }
+    revealEditorDockFromAsk({ hubOpen, zenMode });
     goToPanel('properties', { kind: 'disclosure', id: 'histogram', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
   const openLooks = useCallback(() => {
     const { document, hubOpen, zenMode } = useEditorStore.getState();
     const layer = activeLayerOf(document);
     if (!document || !layer) return;
-    if (__AGENT_RUNS__ && !hubOpen && !zenMode) {
-      const ask = useAgentWorkspaceStore.getState();
-      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
-    }
+    revealEditorDockFromAsk({ hubOpen, zenMode });
     goToPanel('properties', { kind: 'disclosure', id: 'looks', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
   const menuRowViewportRef = useRef<HTMLElement>(null);
@@ -1721,6 +1715,8 @@ export function MenuBar() {
     if (!state.showPanels) {
       state.togglePanels();
     }
+
+    revealEditorDockFromAsk(state);
 
     dispatchAutomationPanelCommand(focus ? 'focus' : 'show');
   }, [actions]);

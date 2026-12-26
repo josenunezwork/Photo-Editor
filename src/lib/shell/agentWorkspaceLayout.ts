@@ -692,3 +692,10 @@ export function openAgentWorkspace(): boolean {
 export function closeAgentWorkspace(): void {
   useAgentWorkspaceStore.getState().closeWorkspace();
 }
+
+/** Reveals the panel dock when Ask is covering it, leaving Hub and Zen untouched when editor state is passed. */
+export function revealEditorDockFromAsk(state?: Readonly<{ hubOpen?: boolean; zenMode?: boolean }>): void {
+  if (!__AGENT_RUNS__ || state?.hubOpen || state?.zenMode) return;
+  const ask = useAgentWorkspaceStore.getState();
+  if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
+}

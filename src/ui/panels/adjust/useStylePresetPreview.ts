@@ -5,6 +5,7 @@ import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { StylePresetPreviewFrame } from './stylePresetPreviewFrame';
+import { useScrollRestPointer } from '@/ui/primitives/useScrollRestPointer';
 
 /** The first rest matches the Looks grid; once one shows, its neighbours follow almost at once. */
 const FIRST_REST_MS = 120;
@@ -157,17 +158,28 @@ export function useStylePresetPreview<Preset extends { id: string }>(draw: (pres
     };
   }, [leave, stop, watching]);
 
+  const hasPointerMoved = useScrollRestPointer(
+    true,
+    () => { if (watch.current?.point) stop(); },
+    () => watch.current?.tile ?? null,
+  );
+
   useEffect(() => stop, [stop]);
+
+  const handleMovedPointer = (preset: Preset, event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'touch' || event.buttons !== 0) return;
+    if (watch.current?.presetId === preset.id) return;
+    if (!hasPointerMoved(event.clientX, event.clientY)) return;
+    rest(preset, event.currentTarget, { x: event.clientX, y: event.clientY });
+  };
 
   const tileProps = (preset: Preset) => ({
     onBlur: () => leave(preset.id),
     onFocus: (event: FocusEvent<HTMLElement>) => {
       if (event.currentTarget.matches(':focus-visible')) rest(preset, event.currentTarget, null);
     },
-    onPointerEnter: (event: PointerEvent<HTMLElement>) => {
-      if (event.pointerType === 'touch' || event.buttons !== 0) return;
-      rest(preset, event.currentTarget, { x: event.clientX, y: event.clientY });
-    },
+    onPointerEnter: (event: PointerEvent<HTMLElement>) => handleMovedPointer(preset, event),
+    onPointerMove: (event: PointerEvent<HTMLElement>) => handleMovedPointer(preset, event),
     onPointerLeave: () => leave(preset.id),
   });
   return { stop, tileProps };

@@ -1,4 +1,6 @@
 import {
+  memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -48,6 +50,50 @@ import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 
 const SPIN_WORKING = energyView('working');
+
+const AutomationSourceRow = memo(function AutomationSourceRow({
+  refId,
+  title,
+  thumbnail,
+  checked,
+  disabled,
+  note,
+  onToggle,
+}: {
+  readonly refId: string;
+  readonly title: string;
+  readonly thumbnail: string | null | undefined;
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly note: string | null;
+  readonly onToggle: (refId: string, checked: boolean) => void;
+}) {
+  return (
+    <li className="py-1">
+      <Checkbox
+        aria-describedby={note === null ? undefined : `project-automation-photo-${refId}`}
+        checked={checked}
+        className="w-full"
+        disabled={disabled}
+        label={(
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="h-10 w-10 shrink-0 overflow-hidden rounded-[4px] bg-control-fill">
+              <LibraryThumbnailImage alt="" className="h-full w-full object-contain" decoding="async" fallback={null} value={thumbnail} />
+            </span>
+            <span className="min-w-0 truncate" title={title}>{title}</span>
+          </span>
+        )}
+        onChange={(event) => onToggle(refId, event.target.checked)}
+        rowClassName="min-h-8 min-w-0 [@media(pointer:coarse)]:min-h-11"
+      />
+      {note === null ? null : (
+        <p className="pb-1 pl-6 text-[11px] leading-4 text-secondary" id={`project-automation-photo-${refId}`}>
+          {note}
+        </p>
+      )}
+    </li>
+  );
+});
 
 export interface ProjectAutomationWorkspaceProps {
   /** A project may disappear while this surface is open; that state stays actionable. */
@@ -194,14 +240,24 @@ export function ProjectAutomationWorkspace({
   useEffect(() => clearRecordedStepsSource(), []);
   const chosenIds = useMemo(() => {
     if (!storeProject) return [];
-    if (pickedIds !== null) return usableIds.filter(id => pickedIds.includes(id));
+    if (pickedIds !== null) {
+      const pickedSet = new Set(pickedIds);
+      return usableIds.filter(id => pickedSet.has(id));
+    }
     // A stale selection keeps its missing ids, so the plan refuses instead of running on fewer photos unasked.
     const scope = projectAutomationSelection(storeProject, scopeIds);
     const unusable = new Set(sources.filter(source => source.status === 'skipped').map(source => source.refId));
     const usable = scope.filter(id => !unusable.has(id));
     return usable.length > 0 ? usable.filter(id => id !== recordedOnId) : scope;
   }, [storeProject, pickedIds, usableIds, scopeIds, sources, recordedOnId]);
-  const chosen = new Set(chosenIds.filter(id => usableIds.includes(id)));
+  const chosen = useMemo(() => {
+    const usableSet = new Set(usableIds);
+    return new Set(chosenIds.filter(id => usableSet.has(id)));
+  }, [chosenIds, usableIds]);
+  const chosenRef = useRef(chosen);
+  chosenRef.current = chosen;
+  const usableIdsRef = useRef(usableIds);
+  usableIdsRef.current = usableIds;
 
   const planValidation = useMemo(() => {
     if (!storeProject) return { errors: [PROJECT_AUTOMATION_LOCAL_COPY.projectGone], plan: null };
@@ -307,12 +363,19 @@ export function ProjectAutomationWorkspace({
     announce(PROJECT_AUTOMATION_LOCAL_COPY.stepsChanged);
   };
 
-  const pickPhotos = (ids: readonly string[] | null) => {
+  const pickPhotos = useCallback((ids: readonly string[] | null) => {
     if (enqueueInFlight.current) return;
     setPickedIds(ids);
     setError(null);
     setEnqueueInvocationId(null);
-  };
+  }, []);
+
+  const toggleSourcePhoto = useCallback((refId: string, checked: boolean) => {
+    const current = chosenRef.current;
+    pickPhotos(checked
+      ? usableIdsRef.current.filter((id) => id === refId || current.has(id))
+      : usableIdsRef.current.filter((id) => id !== refId && current.has(id)));
+  }, [pickPhotos]);
 
   const showAllPhotos = () => {
     if (enqueueInFlight.current) return;
@@ -611,31 +674,16 @@ export function ProjectAutomationWorkspace({
                   {sources.length > 0 ? (
                     <ul className="mt-3 grid max-h-60 gap-x-4 overflow-y-auto rounded-floating bg-control-fill px-3 py-1 sm:grid-cols-2">
                       {sources.map((source) => (
-                        <li className="py-1" key={source.refId}>
-                          <Checkbox
-                            aria-describedby={noteFor(source) === null ? undefined : `project-automation-photo-${source.refId}`}
-                            checked={chosen.has(source.refId)}
-                            className="w-full"
-                            disabled={source.status === 'skipped'}
-                            label={(
-                              <span className="flex min-w-0 items-center gap-2">
-                                <span className="h-10 w-10 shrink-0 overflow-hidden rounded-[4px] bg-control-fill">
-                                  <LibraryThumbnailImage alt="" className="h-full w-full object-contain" decoding="async" fallback={null} value={thumbnailById.get(source.refId)} />
-                                </span>
-                                <span className="min-w-0 truncate" title={source.title}>{source.title}</span>
-                              </span>
-                            )}
-                            onChange={(event) => pickPhotos(event.target.checked
-                              ? usableIds.filter((id) => id === source.refId || chosen.has(id))
-                              : usableIds.filter((id) => id !== source.refId && chosen.has(id)))}
-                            rowClassName="min-h-8 min-w-0 [@media(pointer:coarse)]:min-h-11"
-                          />
-                          {noteFor(source) === null ? null : (
-                            <p className="pb-1 pl-6 text-[11px] leading-4 text-secondary" id={`project-automation-photo-${source.refId}`}>
-                              {noteFor(source)}
-                            </p>
-                          )}
-                        </li>
+                        <AutomationSourceRow
+                          checked={chosen.has(source.refId)}
+                          disabled={source.status === 'skipped'}
+                          key={source.refId}
+                          note={noteFor(source)}
+                          onToggle={toggleSourcePhoto}
+                          refId={source.refId}
+                          thumbnail={thumbnailById.get(source.refId)}
+                          title={source.title}
+                        />
                       ))}
                     </ul>
                   ) : null}

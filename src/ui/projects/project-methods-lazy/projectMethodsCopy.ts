@@ -318,12 +318,19 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   smallerPhotos: (count: number, width: number, height: number) =>
     `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} smaller than ${dimensionText(width, height)}. Check ${count === 1 ? 'its result' : 'their results'}, or make a second look for ${count === 1 ? 'it' : 'them'}.`,
   selectSmallerPhotos: 'Select Those Photos',
-  smallerThanOriginal: (originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) =>
-    `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))})`,
-  smallerThanOriginalPhotos: (count: number, originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) =>
-    count === 1
-      ? `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))}).`
-      : `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))}) for ${countNoun(count, 'photo')}.`,
+  smallerThanOriginal: (originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) => {
+    const label = originalWidth !== originalHeight && targetWidth !== targetHeight && (originalWidth < originalHeight) !== (targetWidth < targetHeight)
+      ? (targetWidth > targetHeight ? 'Smaller in a landscape frame' : 'Smaller in a portrait frame')
+      : 'Smaller than the original';
+    return `${label} (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))})`;
+  },
+  smallerThanOriginalPhotos: (count: number, originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) => {
+    const label = originalWidth !== originalHeight && targetWidth !== targetHeight && (originalWidth < originalHeight) !== (targetWidth < targetHeight)
+      ? (targetWidth > targetHeight ? 'Smaller in a landscape frame' : 'Smaller in a portrait frame')
+      : 'Smaller than the original';
+    const sizing = `${label} (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))})`;
+    return count === 1 ? `${sizing}.` : `${sizing} for ${countNoun(count, 'photo')}.`;
+  },
   selectLargerPhotos: 'Select Larger Photos',
   squareSize: (edge: number) => `Square · ${edge}`,
   portraitSize: (width: number, height: number) => `Portrait 4:5 · ${dimensionText(width, height, '')}`,

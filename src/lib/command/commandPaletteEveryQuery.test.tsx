@@ -188,6 +188,20 @@ describe('sixty things a person types into Search Commands', () => {
     }
   });
 
+  it('answers cut piece out, mix colors, mail merge, and puts Show Before and After first even on an untouched photo', () => {
+    expect(rows('cut piece out').slice(0, 3).map((match) => named(match.command))).toEqual(['Tools > Lasso', 'Select > Subject', 'Tools > Crop']);
+    expect(named(rows('mix colors')[0]!.command)).toBe('Image > Channel Mixer');
+    const mailMerge = searchPaletteCommands(commands, 'mail merge', [], commandPaletteDisplayTitle);
+    expect(mailMerge.note).toMatch(/no mail merge/i);
+    expect(named(mailMerge.matches[0]!.command)).toBe('Window > Project Hub');
+    const untouched = commands.map((command) => command.group === 'View' && command.title === 'Show Before and After'
+      ? { ...command, enabled: false, disabledReason: 'Nothing has changed since the photo was opened' }
+      : command);
+    const beforeAfter = rows('before and after', untouched).map((match) => named(match.command));
+    expect(beforeAfter[0]).toBe('View > Show Before and After');
+    expect(beforeAfter).toContain('File > New Collage from Photos');
+  });
+
   it('sends every search-only phrase to a command the menus register', () => {
     const known = new Set(commands.flatMap((command) => [command.title, ...(command.aliasTitles ?? [])].map((title) => searchPhraseKey(command.group, title))));
     const targets = Object.values(SEARCH_ONLY_PHRASES).flat().map((target) => searchPhraseKey(...target.split(' > ') as [string, string]));

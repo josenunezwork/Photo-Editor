@@ -1559,6 +1559,7 @@ export function ToolOptionsBar() {
                 aria-label={toolOptionsBarCopy.moreGroupLabels[entry.id]}
                 className="flex min-h-8 items-center gap-3"
                 data-options-group={entry.id}
+                data-options-more-own-label={toolOptionsBarCopy.moreRowsWithOwnLabel.has(entry.id) ? '' : undefined}
                 key={entry.id}
                 role="group"
               >

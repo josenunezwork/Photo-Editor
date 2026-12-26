@@ -113,6 +113,6 @@ export function Checkbox({ indeterminate = false, inputRef, ...props }: Checkbox
   }, [inputRef]);
   useLayoutEffect(() => {
     if (own.current) own.current.indeterminate = indeterminate;
-  });
+  }, [indeterminate]);
   return <ChoiceControl {...props} inputRef={setRef} type="checkbox" />;
 }

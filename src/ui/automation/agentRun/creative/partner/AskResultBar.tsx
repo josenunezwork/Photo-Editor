@@ -353,8 +353,9 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
   };
 
   if (isSettled) {
+    // Anchored to the start of the seat, opposite Keep on the right, so Undo clears the pointer even on narrow draft bars.
     return <div ref={setRoot} data-ask-result-bar="settled" {...rootProps} style={style}
-      className={`pointer-events-none flex items-end justify-end ${className}`}>{settled}</div>;
+      className={`pointer-events-none flex items-end justify-start ${className}`}>{settled}</div>;
   }
 
   const keepOff = !keep.canKeep || before.showing;

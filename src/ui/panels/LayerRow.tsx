@@ -545,8 +545,8 @@ export const LayerRow = memo(function LayerRow({
                 */}
                 {layer.type === 'group' && groupHasChildren && !forceExpanded ? (
                   // Hangs in the gutter: in the flow it pushed a group's name further right than its children's names,
-                  // and its 24px made group rows taller than the rest.
-                  <span className="relative z-10 -my-0.5 -ml-2 -mr-2.5 shrink-0">
+                  // and its 24px made group rows taller than the rest. Beside a mask's active ring it yields 4 px.
+                  <span className={clsx('relative z-10 -my-0.5 shrink-0', layer.hasMask ? '-ml-1 -mr-1.5' : '-ml-2 -mr-2.5')}>
                   <Tooltip content={(groupVisuallyExpanded ? 'Collapse group' : 'Expand group') + ' (' + altKeyName() + '-click: all groups)'} side="left">
                     <button
                       aria-label={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'}
@@ -616,7 +616,7 @@ export const LayerRow = memo(function LayerRow({
                 `bg-active`); a resting row takes `text-secondary` (6.24 on
                 panel, 5.11 on hover).
               */}
-              <div style={layer.type === 'group' && groupHasChildren && !forceExpanded ? { paddingLeft: GROUP_META_INSET_PX } : undefined}
+              <div style={layer.type === 'group' && groupHasChildren && !forceExpanded ? { paddingLeft: GROUP_META_INSET_PX + (layer.hasMask ? 4 : 0) } : undefined}
                 className={clsx('truncate pl-1 text-[11px] leading-[14px]', !active && !selected && 'text-secondary')}>
                 {editTargetLabel ? (
                   <><span className="font-medium">{editTargetLabel}</span>{rowMeta ? <span aria-hidden="true">{' · '}</span> : null}</>

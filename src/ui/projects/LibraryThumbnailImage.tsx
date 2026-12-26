@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from 'react';
 import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 
@@ -43,7 +43,7 @@ export function useLibraryThumbnailVisibility<T extends HTMLElement>() {
  * A Library thumbnail that reads its stored bytes only when near the screen.
  * The wrapper fills its parent by default, so it drops into a sized thumbnail box.
  */
-export function LibraryThumbnailImage({ value, fallback, wrapperClassName = 'block h-full w-full', ...image }: ImageProps & {
+export const LibraryThumbnailImage = memo(function LibraryThumbnailImage({ value, fallback, wrapperClassName = 'block h-full w-full', ...image }: ImageProps & {
   value: string | null | undefined;
   fallback: ReactNode;
   wrapperClassName?: string;
@@ -55,4 +55,4 @@ export function LibraryThumbnailImage({ value, fallback, wrapperClassName = 'blo
       {source ? <img alt="" {...image} src={source} /> : pending ? <span className="wait-quiet block h-full w-full"><WaitBlock className="h-full" /></span> : fallback}
     </span>
   );
-}
+});

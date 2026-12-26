@@ -67,7 +67,7 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
 
   const state = kind === 'discarded' ? 'discarded' : undone ? 'undone' : 'kept';
   const word = ASK_KEPT_PILL_COPY[state];
-  // The pill arrives where Keep and Discard were pressed, and its own answers swap in place: the second click of a
+  // The pill settles inside the bar's seat, and its own answers swap in place: the second click of a
   // double click must not reverse the choice just made.
   const swapHeld = useHeldAfterSwap(state, true);
 
@@ -162,7 +162,7 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
   </div>;
 
   if (placement === 'inline') return pill;
-  // The seat is the bar's own box, so the pill rests at its end, where Keep and Discard were pressed.
+  // Anchored to the start of the bar's seat, opposite Keep on the right, so Undo never lands under a second click on Keep.
   return <div ref={seatRef} data-ask-kept-pill-seat="true" style={SEAT_STYLE}
-    className="pointer-events-none absolute z-[9] flex -translate-x-1/2 items-end justify-end">{pill}</div>;
+    className="pointer-events-none absolute z-[9] flex -translate-x-1/2 items-end justify-start">{pill}</div>;
 }

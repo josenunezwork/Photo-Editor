@@ -168,6 +168,7 @@ import { supportsSettingsReuse } from './adjust/effectSettingsReuseOwner';
 import { EffectColorReviewLauncher, type OpenEffectColorReview } from './adjust/EffectColorReviewLauncher';
 import { effectRowDropPosition, useEffectStackDragWorkflow } from './adjust/useEffectStackDragWorkflow';
 import { useLookOnLayer, wearLook } from './adjust/useLookOnLayer';
+import { useLookHoverPreview } from './adjust/useLookHoverPreview';
 import { useSaveLookWorkflow } from './adjust/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './adjust/SaveLookWorkspace';
 import { STEP_KEY_RUN_HANDLERS } from '@/lib/history/stepKeyRun';
@@ -272,7 +273,6 @@ const TextStylePictures = retryableSurface(async () => ({ default: (await import
 
 const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
 const EFFECT_SOLO_HELP_ID = 'effect-solo-preview-help';
-const LOOK_PRESET_HOVER_DELAY_MS = 120;
 const LOOK_MOVE_KEYS: readonly string[] = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
 const TEXT_HANDOFF_FORMAT_OPTIONS: Array<{ value: TextLayerClipboardFormat; label: string }> = [
   { value: 'text', label: 'Text' },
@@ -481,14 +481,12 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const previewingLookPresetIdRef = useRef<string | null>(null);
   const previewingLookPresetRef = useRef<OpPreset | null>(null);
   const previewingLookLayerIdRef = useRef<string | null>(null);
-  const pendingLookPresetIdRef = useRef<string | null>(null);
-  const pendingLookPresetRef = useRef<OpPreset | null>(null);
-  const lookPreviewTimerRef = useRef<number | null>(null);
-  const hoveredLookPresetIdRef = useRef<string | null>(null);
   const focusedLookPresetIdRef = useRef<string | null>(null);
   const focusedLookPresetRef = useRef<OpPreset | null>(null);
   const suppressLookFocusPreviewRef = useRef(false);
   const lookPressPointRef = useRef('');
+  const startLookPresetPreviewRef = useRef<(preset: OpPreset) => boolean>(() => false);
+  const stopLookPresetPreviewRef = useRef<(presetId?: string) => boolean>(() => false);
   const [lookStrengthPercent, setLookStrengthPercent] = useState(100);
   const lookStrengthPercentRef = useRef(100);
   const showLookStrength = (percent: number) => { lookStrengthPercentRef.current = percent; setLookStrengthPercent(percent); };
@@ -675,18 +673,31 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     }
   }, [active, activeLayerId, disclosureFocus, documentId, setInspectorDisclosureOpen]);
 
-  const cancelPendingLookPreview = useCallback(() => {
-    if (lookPreviewTimerRef.current !== null) {
-      window.clearTimeout(lookPreviewTimerRef.current);
-      lookPreviewTimerRef.current = null;
-    }
-
-    pendingLookPresetIdRef.current = null;
-    pendingLookPresetRef.current = null;
-  }, []);
+  const {
+    hoveredIdRef: hoveredLookPresetIdRef,
+    pendingIdRef: pendingLookPresetIdRef,
+    pendingPresetRef: pendingLookPresetRef,
+    cancelLeave: cancelPendingLookLeave,
+    cancelPending: cancelPendingLookPreview,
+    stopHoverWatch: stopLookHoverWatch,
+    schedulePreview: scheduleLookPresetPreview,
+    endHover: endLookPresetHover,
+    watchHover: watchLookPresetHover,
+    hasPointerMoved: hasLookPointerMoved,
+  } = useLookHoverPreview({
+    enabled: active && inspectorDisclosures.looks,
+    containerRef: effectSectionRef,
+    getPreviewingId: () => previewingLookPresetIdRef.current,
+    getFocusedId: () => focusedLookPresetIdRef.current,
+    getFocusedPreset: () => focusedLookPresetRef.current,
+    onStartPreview: (preset) => startLookPresetPreviewRef.current(preset),
+    onStopPreview: (presetId) => stopLookPresetPreviewRef.current(presetId),
+    onClearSuppressFocus: () => { suppressLookFocusPreviewRef.current = false; },
+  });
 
   const previewLookPreset = actions?.previewLookPreset;
   const stopLookPresetPreview = useCallback((presetId?: string) => {
+    cancelPendingLookLeave();
     const currentPresetId = previewingLookPresetIdRef.current;
     const pendingPresetId = pendingLookPresetIdRef.current;
     const currentMatches = !presetId || currentPresetId === presetId;
@@ -719,7 +730,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     previewingLookLayerIdRef.current = null;
     setPreviewingLookPresetId(null);
     return true;
-  }, [previewLookPreset, cancelPendingLookPreview]);
+  }, [previewLookPreset, cancelPendingLookLeave, cancelPendingLookPreview, pendingLookPresetIdRef]);
 
   useEffect(() => {
     const resetAuxiliaryLayout = () => {
@@ -734,11 +745,15 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const startLookPresetPreview = useCallback((preset: OpPreset) => {
     const strength = lookStrengthPercentRef.current / 100;
     // The look already on the photo, as strong as it is, is what the photo shows.
-    if (!active || !actions || !activeLayer || !canAddToLayer || validOpPresetNodeCount(preset) === 0
-      || (wornLook?.preset.id === preset.id && wornLook.strength === strength)) {
+    if (!active || !actions || !activeLayer || !canAddToLayer || validOpPresetNodeCount(preset) === 0) {
+      return false;
+    }
+    if (wornLook?.preset.id === preset.id && wornLook.strength === strength) {
+      stopLookPresetPreview();
       return false;
     }
 
+    cancelPendingLookLeave();
     cancelPendingLookPreview();
     actions.previewEffectSolo(null);
     const shown = actions.previewLookPreset({ kind: 'show', layerId: activeLayer.id, preset, strength });
@@ -754,71 +769,10 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     previewingLookLayerIdRef.current = activeLayer.id;
     setPreviewingLookPresetId(preset.id);
     return true;
-  }, [active, actions, activeLayer, canAddToLayer, cancelPendingLookPreview, wornLook]);
+  }, [active, actions, activeLayer, canAddToLayer, cancelPendingLookLeave, cancelPendingLookPreview, stopLookPresetPreview, wornLook]);
 
-  const scheduleLookPresetPreview = useCallback((preset: OpPreset) => {
-    cancelPendingLookPreview();
-    pendingLookPresetIdRef.current = preset.id;
-    pendingLookPresetRef.current = preset;
-    lookPreviewTimerRef.current = window.setTimeout(() => {
-      lookPreviewTimerRef.current = null;
-
-      if (hoveredLookPresetIdRef.current === preset.id) {
-        startLookPresetPreview(preset);
-      } else {
-        pendingLookPresetIdRef.current = null;
-        pendingLookPresetRef.current = null;
-      }
-    }, LOOK_PRESET_HOVER_DELAY_MS);
-  }, [cancelPendingLookPreview, startLookPresetPreview]);
-
-  // A chip the layout moves out from under a still pointer gets no pointerleave, so a hover
-  // preview checks each frame that its chip is still under the pointer's last position.
-  const lookHoverWatchRef = useRef<{ frame: number; x: number; y: number; move: (event: { clientX: number; clientY: number }) => void } | null>(null);
-  const stopLookHoverWatch = useCallback(() => {
-    const watch = lookHoverWatchRef.current;
-    if (!watch) return;
-    window.cancelAnimationFrame(watch.frame);
-    window.removeEventListener('pointermove', watch.move, true);
-    lookHoverWatchRef.current = null;
-  }, []);
-  useEffect(() => stopLookHoverWatch, [stopLookHoverWatch]);
-  const endLookPresetHover = useCallback((presetId: string) => {
-    stopLookHoverWatch();
-    suppressLookFocusPreviewRef.current = false;
-
-    if (hoveredLookPresetIdRef.current === presetId) {
-      hoveredLookPresetIdRef.current = null;
-    }
-
-    if (focusedLookPresetIdRef.current !== presetId) {
-      const wasPreviewing = previewingLookPresetIdRef.current === presetId;
-      const focusedPreset = focusedLookPresetRef.current;
-      stopLookPresetPreview(presetId);
-
-      if (wasPreviewing && focusedPreset && focusedPreset.id !== presetId) {
-        startLookPresetPreview(focusedPreset);
-      }
-    } else if (pendingLookPresetIdRef.current === presetId) {
-      cancelPendingLookPreview();
-    }
-  }, [cancelPendingLookPreview, startLookPresetPreview, stopLookHoverWatch, stopLookPresetPreview]);
-  const watchLookPresetHover = useCallback((chip: HTMLElement, presetId: string, x: number, y: number) => {
-    stopLookHoverWatch();
-    const watch = { frame: 0, x, y, move: (event: { clientX: number; clientY: number }) => { watch.x = event.clientX; watch.y = event.clientY; } };
-    const check = () => {
-      const box = chip.getBoundingClientRect();
-      // The browser hit-tests whole pixels and chips sit on half ones, so an entry can report a point just outside the box.
-      if (chip.isConnected && watch.x >= box.left - 1 && watch.x <= box.right + 1 && watch.y >= box.top - 1 && watch.y <= box.bottom + 1) {
-        watch.frame = window.requestAnimationFrame(check);
-      } else {
-        endLookPresetHover(presetId);
-      }
-    };
-    watch.frame = window.requestAnimationFrame(check);
-    window.addEventListener('pointermove', watch.move, true);
-    lookHoverWatchRef.current = watch;
-  }, [endLookPresetHover, stopLookHoverWatch]);
+  startLookPresetPreviewRef.current = startLookPresetPreview;
+  stopLookPresetPreviewRef.current = stopLookPresetPreview;
 
   /*
     The look slot is shared: the contextual Next strip auditions through it too
@@ -833,7 +787,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     if (previewingLookPresetIdRef.current !== null || pendingLookPresetIdRef.current !== null) {
       stopLookPresetPreview();
     }
-  }, [stopLookPresetPreview]);
+  }, [pendingLookPresetIdRef, stopLookPresetPreview]);
 
   const cancelLookStrengthFrame = useCallback(() => {
     if (lookStrengthFrameRef.current !== null) window.cancelAnimationFrame(lookStrengthFrameRef.current);
@@ -854,7 +808,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     focusedLookPresetIdRef.current = null;
     focusedLookPresetRef.current = null;
     stopOwnLookPresetPreview();
-  }, [active, activeLayerId, document?.id, document?.revision, stopOwnLookPresetPreview]);
+  }, [active, activeLayerId, document?.id, document?.revision, hoveredLookPresetIdRef, stopOwnLookPresetPreview]);
 
   useEffect(() => {
     triedLookPresetRef.current = null;
@@ -870,7 +824,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     if (previewId && !visibleLookPresetIds.has(previewId)) {
       stopLookPresetPreview(previewId);
     }
-  }, [stopLookPresetPreview, visibleLookPresetIds]);
+  }, [pendingLookPresetIdRef, stopLookPresetPreview, visibleLookPresetIds]);
 
   useEffect(() => {
     const clearTransientLook = () => stopLookPresetPreview();
@@ -1068,8 +1022,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   };
   const handleLookPresetPointerMove = (preset: OpPreset, event: PointerEvent<HTMLButtonElement>) => {
     if (hoveredLookPresetIdRef.current === preset.id) return;
-    // On a move, not on entering: a tile that slides under a still hand (the gallery closes, the list scrolls, Undo) is no hover.
-    if ((event.pointerType !== 'mouse' && event.pointerType !== 'pen') || event.buttons !== 0 || lookPressPointRef.current === `${event.clientX},${event.clientY}`) {
+    // On a real move, not on a still pointer: a tile that slides under a still hand (scrolling, closing a sheet, Undo) is no hover.
+    if ((event.pointerType !== 'mouse' && event.pointerType !== 'pen') || event.buttons !== 0
+      || lookPressPointRef.current === `${event.clientX},${event.clientY}` || !hasLookPointerMoved(event.clientX, event.clientY)) {
       return;
     }
 
