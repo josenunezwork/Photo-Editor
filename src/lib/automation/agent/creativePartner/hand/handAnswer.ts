@@ -174,8 +174,9 @@ export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, wis
   for (const [index, one] of list.entries()) {
     const own = one !== null && typeof one === 'object' ? one as Record<string, unknown> : {}, seen = seenOf(own.seen ?? outer.seen, shown, photo);
     if (!GIVEN_TOOLS.includes(own.tool) || !Object.keys(own).every((name) => Object.hasOwn(STROKE.properties, name))) return { wrong: `Stroke ${index + 1} goes beyond what you may use. ${HAND_GIVEN}` };
-    const path = readDenseDataArray(own.path, MOST_POINTS);
-    if (!path?.length) return { wrong: `Stroke ${index + 1}: "path" is a list of 1 to ${MOST_POINTS} points [x, y].` };
+    // Allow "thing" without "path" as guide.ts and contract.ts promise, while still capping "path" at MOST_POINTS when given.
+    const path = own.path === undefined ? [] : readDenseDataArray(own.path, MOST_POINTS), hasThing = readDenseDataArray(own.thing, MOST_POINTS)?.length;
+    if (!path || (!path.length && !hasThing)) return { wrong: `Stroke ${index + 1}: needs "path" (1 to ${MOST_POINTS} points [x, y]), or "thing" for all of a thing.` };
     if (!seen) return { wrong: `Stroke ${index + 1}: "seen" does not fit the photo. Copy it from the picture that you read its points from.` };
     strokes.push({ ...own, seen });
   }

@@ -168,6 +168,32 @@ describe('the hand draws', () => {
     expect(at(marked, 110, 100)).toBeLessThan(140);
     expect(at(marked, 160, 100)).toBeLessThan(26);
   });
+  it('closes circles and boxes cleanly, keeps marker diagonals balanced, keeps brush loops intact, separates rn, and closes outline loops', async () => {
+    const circle = plan([{ tool: 'paint', sign: 'circle', color: '#ffffff', size: 6, path: [[60, 30], [240, 170]] }]).strokes[0]!;
+    const cx = 150, cy = 100, sectors = new Set(circle.path.map((p) => Math.floor(((Math.atan2(p.y - cy, p.x - cx) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 6))));
+    expect(sectors.size).toBe(12);
+    const box = plan([{ tool: 'paint', sign: 'box', color: '#ffffff', size: 4, path: [[20, 20], [300, 180]] }]).strokes[0]!;
+    expect(Math.hypot(box.path[0]!.x - box.path.at(-1)!.x, box.path[0]!.y - box.path.at(-1)!.y)).toBeLessThan(8);
+    // Marker cross: rising "/" stroke stays at least 45% as thick as falling "\" stroke.
+    const blank = picture(() => [240, 240, 240]);
+    const { works: crossWorks } = await playHand(blank, plan([{ tool: 'paint', sign: 'cross', pen: 'marker', color: '#202020', size: 14, path: [[100, 40], [220, 160]] }]), ports);
+    const cp = crossWorks[0]!.patch!, inkedAt = (x: number, y: number) => (cp.data[((y - cp.rect.y) * cp.rect.w + x - cp.rect.x) * 4 + 3] ?? 0) > 100;
+    const countDisk = (mx: number, my: number) => { let n = 0; for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) if (inkedAt(mx + dx, my + dy)) n++; return n; };
+    expect(countDisk(190, 70) / Math.max(1, countDisk(130, 70))).toBeGreaterThan(0.45);
+    // Closed brush loop keeps solid ink through its closing quarter instead of fading out.
+    const loopPts = Array.from({ length: 13 }, (_, i) => { const a = i / 12 * Math.PI * 2; return [160 + Math.cos(a) * 60, 100 + Math.sin(a) * 60]; });
+    const { works: loopWorks } = await playHand(blank, plan([{ tool: 'paint', pen: 'brush', color: '#202020', size: 10, path: loopPts }]), ports);
+    const lp = loopWorks[0]!.patch!, alphaAt = (x: number, y: number) => lp.data[((Math.round(y) - lp.rect.y) * lp.rect.w + Math.round(x) - lp.rect.x) * 4 + 3] ?? 0;
+    expect(alphaAt(160 + Math.cos(-Math.PI / 4) * 60, 100 + Math.sin(-Math.PI / 4) * 60)).toBeGreaterThan(200);
+    // "rn" in "morning" lifts the pen between r and n instead of bridging them into an "m".
+    const rn = plan([{ tool: 'paint', write: 'rn', hand: 'friendly', color: '#111111', size: 60, path: [[40, 140], [220, 140]] }]).strokes[0]!;
+    expect(rn.path.filter((p) => p.lifted).length).toBeGreaterThanOrEqual(2);
+    // Non-area closed outline with hold:"edge" closes cleanly with zero seam gap.
+    const disk = picture((x, y) => (Math.hypot(x - 160, y - 100) < 50 ? [50, 90, 160] : null));
+    const ring = Array.from({ length: 13 }, (_, i) => { const a = (i % 12) / 12 * Math.PI * 2, r = 50 + (i % 2 ? 4 : -3); return { x: 160 + Math.cos(a) * r, y: 100 + Math.sin(a) * r, press: 1 }; });
+    const felt = feelFor(disk, { hold: 'edge', area: false, corners: false, path: ring }, 1);
+    expect(Math.hypot(felt.line[0]!.x - felt.line.at(-1)!.x, felt.line[0]!.y - felt.line.at(-1)!.y)).toBeLessThan(0.01);
+  });
 });
 
 describe('the hand moves an edge', () => {

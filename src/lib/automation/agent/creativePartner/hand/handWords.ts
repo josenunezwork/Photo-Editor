@@ -30,7 +30,9 @@ const SPOT_HEAL_EXTRA = new RegExp(
   `^(?:remove|erase|heal|clean(?: up)?|fix|repair|retouch|touch up|get rid of|take (?:out|off|away)) (?:(?:the|this|these|those|a|all|some|small|tiny|little|few|dark|pale|light|bright|visible|sensor|lens|water|dust|skin|face|facial|${COLOR_NAME}) )+(?:spots?|specks?|blemish(?:es)?)(?: (?:on|off|from|in) (?:(?![,;.!?&]|\\b(?:and|then|also|but|while)\\b).)+)?$`,
   'u',
 );
-const DRAWS = /^(?:(?:write|hand-?write|draw(?! (?:attention|the eye|focus|interest)\b)|sketch|doodle|scribble|scrawl|sign|circle|underline|cross out)\b|(?:add|put|place)\b.*\b(?:arrow|circle|ring around|underline|scribble|doodle|signature|handwriting|handwritten)\b)/u;
+const DRAWS = /^(?:(?:write|hand-?write|draw(?! (?:attention|the eye|focus|interest)\b)|sketch|doodle|scribble|scrawl|sign|circle|underline|cross out|number|connect\b.+\bwith a line)\b|(?:add|put|place)\b.*\b(?:arrow|circle|ring around|underline|scribble|doodle|signature|handwriting|handwritten|check ?mark|heart|speech bubble|dotted line|thin frame|outline around)\b|(?:a|an) (?:hand-?drawn|dotted|dashed|thin|white|black|red)? ?(?:arrow|circle|heart|check ?mark|speech bubble|dotted line|frame around|outline around|sun in)\b)/u;
+/** Local edge pushes (not whole-photo straighten or resize) stay with the hand. */
+const PUSHES = /^(?:(?:push|nudge|tuck|pull)\b.+\b(?:in|out|up|down|over|back|straight)\b|stretch\b.+\bto the\b|make the edge of\b.+\bstraight\b|fill the gap in\b|the (?:horizon|sole|edge|hem|strap)\b.+\b(?:smooth|even|straight)\b)/u;
 /** Words about writing that ask for a text, not for a pen. */
 const TEXT_ONLY = /\b(?:caption|description|alt text|story|poem|e-?mail|post|title|subtitle|text layer|headline|heading)\b/u;
 
@@ -44,6 +46,7 @@ export function readHandWork(words: string): { readonly first: boolean } | null 
   if (!said || said.length > 500) return null;
   if (BY_HAND.test(said)) return { first: true };
   if (DRAWS.test(said)) return TEXT_ONLY.test(said) ? null : { first: false };
+  if (PUSHES.test(said) && !WHOLE_GRADE.test(said)) return { first: false };
   // Small marks are healed on the device with a click on each; that stays the first way.
   if (isSpotHealRequest(said) || SPOT_HEAL_EXTRA.test(said)) return null;
   if (TAKES_AWAY.test(said) && (THIN.test(said) || SMALL.test(said))) return { first: false };

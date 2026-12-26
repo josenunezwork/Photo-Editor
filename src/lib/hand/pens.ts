@@ -22,17 +22,19 @@ function brushed(raw: Line, size: number): PressedPoint[] {
     const bend = l && m ? Math.acos(Math.min(1, Math.max(-1, ((p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)) / (l * m)))) / ((l + m) / 2) : 0;
     return (0.18 + 0.82 / (1 + 1.85 * bend * size) * (0.45 + 0.55 * smooth(0, Math.min(long * 0.16, size * 1.8), i * step))) * (0.35 + 0.65 * smooth(size * 1.4, size * 5.5, long));
   }), near), near);
-  const flick = raw.at(-1)!.press > 0.9 ? smooth(size * 2.8, size * 7, long) * smooth(5, 12, size) : 0, last = Math.round(n * (1 - 0.16 * flick));
+  // Never flick or fade out a closed loop, and keep open brush strokes solid until their final tip.
+  const loop = Math.hypot(line[0]!.x - line.at(-1)!.x, line[0]!.y - line.at(-1)!.y) <= Math.max(size * 3, long * 0.12);
+  const flick = !loop && raw.at(-1)!.press > 0.9 ? smooth(size * 2.8, size * 7, long) * smooth(5, 12, size) : 0, last = Math.round(n * (1 - 0.08 * flick));
   const wide = line.map((p, i) => {
     const a = at(i - near), b = at(i + near), down = (b.y - a.y) / (Math.hypot(b.x - a.x, b.y - a.y) || 1), t = i / (n - 1);
-    const ends = raw.at(-1)!.press > 0.9 ? (0.62 + 0.38 * smooth(0, 0.08, t)) * (0.16 + 0.84 * smooth(0, 0.14 + 0.14 * fast[i]!, (last - i) / n) ** 0.75) : 1;
+    const ends = !loop && raw.at(-1)!.press > 0.9 ? (0.62 + 0.38 * smooth(0, 0.08, t)) * (0.28 + 0.72 * smooth(0, 0.1 + 0.1 * fast[i]!, (last - i) / n) ** 0.75) : 1;
     return p.press * (1.28 - 0.68 * fast[i]!) * (1 + 0.15 * down) * (flick ? (0.62 + 0.38 * smooth(0, 0.08, t)) * (i >= last ? 0 : 1) : ends);
   });
   if (!flick) return started(line.map((p, i) => ({ ...p, press: wide[i]! })));
   // The hairs leave the full brush one after another, the outer ones first.
-  const dice = diceFor('hairs', line[0]!), hairs = Math.round(Math.min(15, 5 + size / 3)), full = wide[Math.max(0, Math.round(last * 0.8) - 1)]!, out: PressedPoint[] = [];
+  const dice = diceFor('hairs', line[0]!), hairs = Math.round(Math.min(15, 5 + size / 3)), full = wide[Math.max(0, Math.round(last * 0.88) - 1)]!, out: PressedPoint[] = [];
   for (let k = 0; k < hairs; k += 1) {
-    const across = (k + 0.5) / hairs * 2 - 1 + (dice() - 0.5) * 0.6 / hairs, from = Math.round(n * (0.5 + 0.1 * dice())), to = Math.round(n * (0.8 + 0.2 * dice() * (1 - across * across) + 0.02 * dice()));
+    const across = (k + 0.5) / hairs * 2 - 1 + (dice() - 0.5) * 0.6 / hairs, from = Math.round(n * (0.76 + 0.06 * dice())), to = Math.round(n * (0.9 + 0.1 * dice() * (1 - across * across) + 0.01 * dice()));
     const hair: PressedPoint[] = [];
     for (let i = from; i < to; i += 1) {
       const a = at(i - 2), b = at(i + 2), l = Math.hypot(b.x - a.x, b.y - a.y) || 1, t = (i - from) / Math.max(1, to - from), off = across * size / 2 * full * (1 - 0.35 * t);
@@ -40,12 +42,12 @@ function brushed(raw: Line, size: number): PressedPoint[] {
     }
     out.push(...started(hair));
   }
-  const body = Math.round(n * 0.64);
+  const body = Math.round(n * 0.86);
   return [...started(line.slice(0, body).map((p, i) => ({ ...p, press: wide[i]! }))), ...out];
 }
 
-/** The broad flat tip of a marker, held at an angle: round lines side by side, so close that their rims are one straight line. */
-const TIP = 0.24, TIP_ANGLE = -0.63;
+/** The broad flat tip of a marker, held at an angle: kept broad enough that rising diagonals stay legible in crosses and checks. */
+const TIP = 0.5, TIP_ANGLE = -0.63;
 function broad(line: Line, size: number): PressedPoint[] {
   const lines = 1 + Math.max(4, Math.ceil(size * (1 - TIP) / Math.sqrt(size * TIP))), out: PressedPoint[] = [];
   for (let k = 0; k < lines; k += 1) {

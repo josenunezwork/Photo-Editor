@@ -78,8 +78,9 @@ function laidOut(text: string, hand: Handwriting, dice: () => number): { readonl
       return stroke.map((curve) => curve.map((p, i) => placed(p, dx, dy, i === 0 || i === curve.length - 1 ? 0.45 : 1)));
     });
     const from: PressedPoint | undefined = open?.at(-1)?.at(-1), to = own[0]![0]![0]!;
-    // Only a quick hand climbs to the top of a t.
-    if (open && from && leaves && flags & TAKES && (to.y < 9 || hand === 'quick') && dice() < joins && to.x - from.x > -1.2 && to.x - from.x < 6.5) {
+    // Never draw a high bridge from r into a stem letter (n, m, i, r, u, p) so "rn" never reads as "m".
+    const blurs = last === 'r' && leaves === LEAVES_HIGH && 'nmirup'.includes(base);
+    if (open && from && leaves && !blurs && flags & TAKES && (to.y < 9 || hand === 'quick') && dice() < joins && to.x - from.x > -1.2 && to.x - from.x < 6.5) {
       const over = leaves === LEAVES_HIGH ? { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 0.65 } : { x: from.x + (to.x - from.x) * 0.55, y: from.y + (to.y - from.y) * 0.36 };
       open.push([{ ...from, press: joined }, { ...over, press: joined }, { ...to, press: joined }], ...own[0]!);
     } else strokes.push(open = own[0]!);
