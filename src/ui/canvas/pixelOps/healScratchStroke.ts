@@ -2,6 +2,7 @@ import type { Compositor } from '@/engine/Compositor';
 import type { Layer } from '@/model/Layer';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
 import { commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
+import { keepPixelCoverage } from './keepCoverage';
 import { healStrokeTileRects, type HealPoint } from './healStroke';
 import { healReadableLayer } from './healTurnedLayer';
 import type { PixelRegionRect } from './regionTileHistory';
@@ -69,6 +70,8 @@ export class HealScratchStroke {
  */
 export function uploadHealedRect(session: HealSession, compositor: Compositor, rect: PixelRegionRect, before: Uint8Array, healed: Uint8Array): void {
   const { bridge, document, target } = session;
+  // Lock Transparent Pixels: the healed colors keep the old coverage; `healed` changes in place so the stroke's scratch agrees.
+  if (target.layer.transparencyLocked) keepPixelCoverage(before, healed);
   const original = session.pixels.keepHidden(rect, before);
   const data = session.pixels.keepHidden(rect, healed);
   const id = target.layer.id;

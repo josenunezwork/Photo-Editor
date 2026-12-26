@@ -59,14 +59,6 @@ const QUICK_MASK_PAINT: ReadonlySet<ToolId> = new Set(toolsInFamily('basic-paint
  */
 const MASK_REFUSING_TOOLS: ReadonlySet<ToolId> = new Set(toolsInFamily('layer-pixels-only'));
 
-/** These write whole pixels, so they cannot leave a locked transparency alone. */
-const TRANSPARENCY_WRITING_TOOLS: ReadonlySet<ToolId> = new Set(['gradient', 'heal', 'blurSharpen', 'smudge', 'liquify']);
-
-/** A press of `tool` on `layer`'s pixels that its locked transparent pixels refuse. */
-export function transparencyLockRefuses(tool: ToolId, layer: Layer): boolean {
-  return layer.transparencyLocked === true && TRANSPARENCY_WRITING_TOOLS.has(tool);
-}
-
 /**
  * What the canvas press handler would refuse before it starts, read ahead of the
  * press so the cursor can say so. It answers only the refusals the press makes
@@ -103,7 +95,6 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
   if (layer.smartObject) return block('smart-object');
   if (layer.text) return block('text');
   if (layer.vector) return block('shape');
-  if (!sourcePress && !(activeTool === 'heal' && spotPointArmed) && transparencyLockRefuses(activeTool, layer)) return block('transparency-locked');
   // The clone session refuses a press without a source only once the stroke
   // begins (`cloneSessionMachine.prepareBegin`); a source press sets one instead.
   // Sampled healing refuses the same way; a press that marks Ask's spot is not a stroke.

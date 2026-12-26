@@ -5141,7 +5141,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const lock = settingSource || (activeTool === 'heal' && ports.askSpotPointActive?.() === true) ? null
-        : paintLockRefusal(document, activeTool, activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === document.activeLayerId);
+        : paintLockRefusal(document);
       if (lock) {
         straightPaintGesture?.retire();
         showToast(lock.message, 'refused', lock.action);

@@ -9,6 +9,7 @@ import type { GradientStop } from '@/model/ToolValueTypes';
 import { documentToSourcePoint } from '@/lib/layer/layerTransform';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { keepCoverageFromBackup } from '@/ui/canvas/pixelOps/keepCoverage';
 import { fullLayerHistoryBytes } from '@/ui/canvas/lazyCanvasEditing';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 
@@ -271,6 +272,8 @@ export function useGradientEdit(ports: GradientEditPorts) {
       staged = true;
     };
     const outcome = paint(target, next, false, stage);
+    // Lock Transparent Pixels: the ramp colors what is there and leaves the coverage as it was.
+    if (outcome === 'painted' && target.layer.transparencyLocked) keepCoverageFromBackup(target, backupId, null);
     if (outcome !== 'painted') {
       if (!session) {
         if (preview) {

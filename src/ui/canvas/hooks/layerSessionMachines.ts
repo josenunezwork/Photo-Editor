@@ -48,6 +48,7 @@ import { historyBrushPixelsFor, useHistoryBrushStore } from '@/state/historyBrus
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { keepCoverageFromBackup } from '@/ui/canvas/pixelOps/keepCoverage';
 import { fadedStrokePixels } from '@/ui/canvas/pixelOps/fadedStrokePixels';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import {
@@ -853,6 +854,8 @@ interface LayerSessionMachineDefinition<
     ...args: BeginArguments
   ) => LayerSessionBeginPlan<Session>;
   readonly motion: LayerSessionMotion<Session, FramePorts, ContinuePorts>;
+  /** Where the stroke wrote, so a layer with Lock Transparent Pixels gets its coverage back there (`keepCoverage.ts`). */
+  readonly touchedRect?: (session: Session) => PixelRegionRect | null;
   readonly planFinish: (
     ports: FinishPorts,
     session: Session,
@@ -1034,6 +1037,11 @@ function createLayerSessionMachine<
       if (!session.smoother || !session.lastRaw) throw new Error('Smoothed session state is unavailable.');
       const trailing = flushSmoother(session.smoother, session.lastRaw);
       if (trailing) definition.motion.applySample(ports, session, target, trailing);
+    }
+    if (target.layer.transparencyLocked && definition.touchedRect) {
+      const whole = (session as { wholeDrawableRewrite?: boolean }).wholeDrawableRewrite === true;
+      const rect = whole ? null : definition.touchedRect(session);
+      if (whole || rect) keepCoverageFromBackup(target, session.backupId, rect);
     }
     const plan = definition.planFinish(ports, session, target);
     settle(sessionRef, ports, session, target, plan);
@@ -1258,6 +1266,7 @@ export const cloneSessionMachine = createLayerSessionMachine<
   CloneContinuePorts,
   CloneFinishPorts
 >({
+  touchedRect: (session) => strokeDirtyRect(session.stroke),
   publishPoint: 'before-initial-apply',
   continueExtent: 'identity',
   prepareBegin: (ports, _sessionRef, getTarget, event, docPoint, mode = 'clone') => {
@@ -1409,6 +1418,7 @@ export const convolveSessionMachine = createLayerSessionMachine<
   ConvolveContinuePorts,
   ConvolveFinishPorts
 >({
+  touchedRect: (session) => strokeDirtyRect(session.stroke),
   publishPoint: 'before-initial-apply',
   continueExtent: 'identity',
   prepareBegin: (ports, _sessionRef, getTarget, event, docPoint) => {
@@ -1498,6 +1508,7 @@ export const smudgeSessionMachine = createLayerSessionMachine<
   SmudgeContinuePorts,
   SmudgeFinishPorts
 >({
+  touchedRect: (session) => smudgeStrokeDirtyRect(session.stroke),
   publishPoint: 'before-initial-apply',
   continueExtent: 'identity',
   prepareBegin: (ports, _sessionRef, getTarget, event, docPoint) => {
@@ -1573,6 +1584,7 @@ export const liquifySessionMachine = createLayerSessionMachine<
   LiquifyContinuePorts,
   LiquifyFinishPorts
 >({
+  touchedRect: (session) => liquifyFieldPixelBounds(session.field, session.width, session.height),
   publishPoint: 'after-initial-apply',
   continueExtent: 'identity-and-size',
   prepareBegin: (ports, sessionRef, getTarget, event, docPoint) => {

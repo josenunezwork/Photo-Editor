@@ -2,11 +2,10 @@ import { locksOn, locksOnMove } from '@/lib/layer/layerLocks';
 import type { NotificationAction, ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
-import type { ToolId } from '@/model/toolRegistry';
 import { useEditorStore } from '@/state/editorStore';
 import { unlockTransparentPixels } from '@/state/transparencyLock';
 
-import { layersMovedWith, moveCarriesMaskAlone, transparencyLockRefuses } from './hooks/toolPressBlock';
+import { layersMovedWith, moveCarriesMaskAlone } from './hooks/toolPressBlock';
 
 export const lockRefusalCopy = {
   layer: (name: string) => `“${name}” is locked.`,
@@ -69,12 +68,13 @@ export function transparentPixelsRefusal(document: Document, layer: Layer): Lock
   };
 }
 
-/** What a press of a painting tool on the photo is refused for, as far as it is a lock. */
-export function paintLockRefusal(document: Document, tool: ToolId, onMask: boolean): LockRefusal | null {
+/**
+ * What a press of a painting tool on the photo is refused for, as far as it is a lock. Lock Transparent Pixels refuses
+ * no painting tool: each keeps the coverage (`paintWithinTransparencyLock`, `keepCoverage.ts`).
+ */
+export function paintLockRefusal(document: Document): LockRefusal | null {
   const layer = activeLayerOf(document);
-  if (!layer) return null;
-  return lockRefusal(document, layer)
-    ?? (!onMask && transparencyLockRefuses(tool, layer) ? transparentPixelsRefusal(document, layer) : null);
+  return layer ? lockRefusal(document, layer) : null;
 }
 
 /**
