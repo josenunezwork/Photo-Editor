@@ -5,6 +5,7 @@ import { Sun } from 'lucide-react';
 
 import { lampReach, type AddedLightLamp } from '@/model/AddedLight';
 import { useEditorStore } from '@/state/editorStore';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
 import { isOverCanvas, isPhotoSheetBackdrop } from '@/ui/dialogs/photoSheet';
 
@@ -133,7 +134,7 @@ export function LightCanvasOverlay(props: LightCanvasOverlayProps) {
     window.addEventListener('pointerup', release, true);
     window.addEventListener('pointercancel', release, true);
     window.addEventListener('mousedown', keepFocus, true);
-    window.addEventListener('keydown', escape, true);
+    const stopEscape = addCanvasKeyListener(window, 'keydown', escape, { capture: true });
     window.addEventListener('wheel', zoomPhoto, { capture: true, passive: false });
     return () => {
       window.removeEventListener('pointerdown', press, true);
@@ -141,7 +142,7 @@ export function LightCanvasOverlay(props: LightCanvasOverlayProps) {
       window.removeEventListener('pointerup', release, true);
       window.removeEventListener('pointercancel', release, true);
       window.removeEventListener('mousedown', keepFocus, true);
-      window.removeEventListener('keydown', escape, true);
+      stopEscape();
       window.removeEventListener('wheel', zoomPhoto, true);
     };
   }, []);
