@@ -449,13 +449,13 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     {
       label: 'Layer Bounds to Selection',
       disabled: !canLayerBoundsToSelection,
-      disabledReason: !hasDocument ? noDocumentReason : 'Select a non-group layer before selecting its bounds',
+      disabledReason: !hasDocument ? noDocumentReason : 'Select a non-group layer first',
       onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id),
     },
     {
       label: 'Add Layer Bounds to Selection',
       disabled: !canLayerBoundsToSelection,
-      disabledReason: !hasDocument ? noDocumentReason : 'Select a non-group layer before adding its bounds to the selection',
+      disabledReason: !hasDocument ? noDocumentReason : 'Select a non-group layer first',
       onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'add'),
     },
     {
@@ -465,7 +465,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
         ? noDocumentReason
         : !hasSelection
           ? 'Make a selection before subtracting layer bounds from it'
-          : 'Select a non-group layer before subtracting its bounds from the selection',
+          : 'Select a non-group layer first',
       onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'subtract'),
     },
     {
@@ -475,7 +475,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
         ? noDocumentReason
         : !hasSelection
           ? 'Make a selection before intersecting layer bounds with it'
-          : 'Select a non-group layer before intersecting its bounds with the selection',
+          : 'Select a non-group layer first',
       onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'intersect'),
     },
   ];

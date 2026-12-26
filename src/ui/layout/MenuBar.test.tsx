@@ -2034,7 +2034,7 @@ describe('disabled selection and mask commands name their own blocker', () => {
     const row = menuRow('Select', ['Luminosity']);
 
     expect(row.disabled).toBe(true);
-    expect(row.disabledReason).toBe('Select a pixel layer before selecting its luminosity');
+    expect(row.disabledReason).toBe('Select a pixel layer first');
     expect(row.disabledReason).not.toContain('Open or create a document');
   });
 
@@ -2731,7 +2731,7 @@ describe('enabled rows that cannot work are disabled with a reason', () => {
     try {
       const row = capturedMenu('File').find(item => item.label === 'Replace Contents…');
       expect(row?.disabled).toBe(true);
-      expect(row?.disabledReason).toBe('Rasterize the text or shape layer before replacing its contents');
+      expect(row?.disabledReason).toBe('Rasterize the text or shape layer first');
     } finally {
       restore();
     }
