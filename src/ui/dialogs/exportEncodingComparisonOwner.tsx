@@ -98,7 +98,7 @@ export function ExportEncodingComparisonOwner({ visit, viewControls, unavailable
     );
   };
 
-  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2" ref={wrapperRef}>
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 [container-type:inline-size]" ref={wrapperRef}>
     {open ? <load.Surface {...props} onClose={close} /> : <>
       <div className={EXPORT_PREVIEW_SEAT_CLASS}>{children}</div>
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">

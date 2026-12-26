@@ -23,7 +23,6 @@ import type { ContextReopenSource } from './contextReopenSources';
 /** A source decoded off the GPU, ready to upload. Nothing is on the context yet. */
 export type PreparedContextReopen =
   | { readonly kind: 'image'; readonly bitmap: TexImageSource; readonly deepPixels?: DeepDecodedPixels; readonly width: number; readonly height: number; readonly close: () => void }
-  | { readonly kind: 'sample'; readonly model: import('@/lib/image/sample').SampleDocumentModel; readonly sample: typeof import('@/lib/image/sample') }
   | { readonly kind: 'blank'; readonly width: number; readonly height: number; readonly fill: readonly [number, number, number, number] }
   | PreparedReopenLayers;
 
@@ -187,8 +186,9 @@ export async function prepareContextReopen(
 ): Promise<PreparedContextReopen> {
   if (source.kind === 'blank') return { kind: 'blank', width: source.width, height: source.height, fill: source.fill };
   if (source.kind === 'sample') {
-    const sample = await import('@/lib/image/sample');
-    return { kind: 'sample', model: sample.createSampleDocumentModel(), sample };
+    const { readSampleDocument } = await import('@/lib/image/sample');
+    const { document, layers } = await readSampleDocument();
+    return preparedLayers(document, layers, options.maxTextureSize);
   }
   if (source.kind === 'drawing') {
     return preparedLayers(source.document, source.document.layers.map((model): PreparedReopenLayer => {
@@ -263,34 +263,7 @@ export function installPreparedReopen(prepared: PreparedContextReopen, document:
     gpu.clearLayer(layer.id, prepared.fill);
     return;
   }
-  if (prepared.kind === 'layers') {
-    installLayers(prepared.layers, document, gpu);
-    return;
-  }
-  // The sample lands as its base layer and hydrates the rest a moment later,
-  // so the live document is a positional prefix of the sample model.
-  const modelLayers = prepared.model.document.layers;
-  if (document.layers.length === 0 || document.layers.length > modelLayers.length) {
-    throw new Error('The reopened sample does not match the open document.');
-  }
-  const liveAt = new Map<string, Layer>();
-  document.layers.forEach((live, index) => {
-    const model = modelLayers[index]!;
-    const modelSize = layerSourceSize(model);
-    if (live.type !== model.type || !sameSourceSize(live, modelSize.w, modelSize.h) || live.size.w !== model.size.w || live.size.h !== model.size.h) {
-      throw new Error('The reopened sample does not match the open document.');
-    }
-    liveAt.set(model.id, live);
-  });
-  const upload = (layerId: string, source: TexImageSource) => gpu.uploadImageToLayer(layerId, source);
-  for (const raster of prepared.model.rasterLayers) {
-    const live = liveAt.get(raster.layer.id);
-    if (live) prepared.sample.uploadSampleLayer(gpu.resources, upload, { ...raster, layer: live });
-  }
-  for (const mask of prepared.model.maskLayers) {
-    const live = liveAt.get(mask.layer.id);
-    if (live?.hasMask) prepared.sample.uploadSampleMask(gpu.resources, { ...mask, layer: live });
-  }
+  installLayers(prepared.layers, document, gpu);
 }
 
 /**
