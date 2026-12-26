@@ -21,13 +21,13 @@ export function stripMenuCommandTitle(label: string): string {
  * on the PM-first landing surface, so only the rendered menu is filtered — every
  * command stays registered in the palette/bridge.
  */
-export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New Project', 'Import Folder', 'New', 'New from Photos', 'Open', 'Open Recent', 'Review Recovery Copies', 'Open Folder in Tabs', 'Prepare Image Sizes', 'Make Marketplace-Ready Images', 'Brand Kits'];
+export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New Project', 'Import Folder', 'New', 'New Collage from Photos', 'Open', 'Open Recent', 'Review Recovery Copies', 'Open Folder in Tabs', 'Prepare Image Sizes', 'Make Marketplace-Ready Images', 'Brand Kits'];
 /** The hub's own two actions, which open File on the Hub and are set apart from the rows below by one rule. */
 export const HUB_FILE_ENTRY_COMMAND_TITLES: readonly string[] = ['New Project', 'Import Folder'];
 /** The open project page's own two actions, which open Edit on the Hub. Their rows print the change they act on. */
 export const HUB_EDIT_ENTRY_COMMAND_TITLES: readonly string[] = ['Undo Project Change', 'Redo Project Change'];
 const HUB_FILE_PALETTE_COMMAND_TITLES: readonly string[] = ['Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff'];
-const HUB_EDIT_PALETTE_COMMAND_TITLES: readonly string[] = ['Paste Photo'];
+const HUB_EDIT_PALETTE_COMMAND_TITLES: readonly string[] = ['Paste Photo', 'Combine Group Photos'];
 export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace', 'Switch to Dark Theme', 'Switch to Light Theme', 'System', 'Light', 'Dark'];
 export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub', 'Open Documents', 'Next Photo', 'Previous Photo', 'Ask'];
 

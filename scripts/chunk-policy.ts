@@ -341,6 +341,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-photo-layout': [
     'src/lib/layer/photoLayouts.ts',
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
+    'src/ui/dialogs/collagePhotoFit.ts',
+    'src/ui/dialogs/collageShapes.ts',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-print': [
@@ -874,11 +876,13 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/agentPolicyFeedback.ts',
   'src/lib/automation/agent/agentRunProtocol.ts',
   'src/lib/automation/agent/agentToolSurface.ts',
+  'src/lib/automation/agent/creativePartner/askEverydayWords.ts',
   'src/lib/automation/agent/creativePartner/assignmentValidation.ts',
   'src/lib/automation/agent/creativePartner/colorTreatments.ts',
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts',
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts',
   'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts',
+  'src/lib/automation/agent/creativePartner/nearestOnDeviceReply.ts',
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
   'src/lib/automation/agent/creativePartner/providerTypes.ts',

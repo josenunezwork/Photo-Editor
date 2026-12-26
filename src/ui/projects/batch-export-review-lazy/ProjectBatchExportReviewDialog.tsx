@@ -1219,6 +1219,7 @@ export function ProjectBatchExportReviewDialog({
             <button
               className={`${DIALOG_SUBMIT_BUTTON_CLASS} whitespace-nowrap`}
               data-batch-export-confirm="true"
+              data-dialog-form-submit=""
               disabled={picking || !mayExport}
               aria-describedby={severalActive
                 ? (severalPlan?.problem ? `${formId}-several-problem` : undefined)

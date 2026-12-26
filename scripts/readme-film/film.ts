@@ -109,12 +109,12 @@ async function cutClip(name: string, clip: Clip, { out, media }: Folders, only?:
 
 async function makeOpening({ out, media }: Folders): Promise<string> {
   const svg = join(media, `${INTRO}.svg`);
-  await makeIntro(out, svg);
+  await makeIntro(out, svg, join(media, `${INTRO}-light.svg`));
   const picture = join(out, INTRO, 'still.png');
   await stillIntro(svg, picture);
   ffmpeg(['-i', picture, '-c:v', 'libwebp', '-q:v', '92', join(media, `${INTRO}-still.webp`)]);
   await filmIntro(out, svg);
-  return `${svg}, ${((await stat(svg)).size / 1024).toFixed(0)} kB, and its still`;
+  return `${svg}, ${((await stat(svg)).size / 1024).toFixed(0)} kB, the same on a light ground, and its still`;
 }
 
 /** Does one part, prints one line about it, and says whether it went well. */

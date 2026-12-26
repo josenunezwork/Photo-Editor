@@ -43,7 +43,7 @@ function usage(): string {
     '  OPENAI_API_KEY=... npm run automation:ai-edit -- --live --provider openai --allow-remote-content --instruction "Denoise this image"',
     '  npm run automation:ai-edit -- --mock --queue ./ai-edit-queue.json --out-dir ./ai-edit-runs',
     '',
-    'Runs either a local mock or an explicit Node-side Gemini-first handoff with the GIMPshop automation tool manifest and prints validated Agent Command JSON.',
+    'Runs either a local mock or an explicit Node-side Gemini-first handoff with the app’s automation tool manifest and prints validated Agent Command JSON.',
     '--live defaults to Gemini (GEMINI_API_KEY, then GOOGLE_API_KEY) and model ' + GEMINI_AUTOMATION_DEFAULT_MODEL + '. Missing Gemini credentials fail closed; use --provider openai to select OpenAI explicitly.',
     '--mock uses a deterministic local payload, chooses a photo action from instruction keywords, and does not require a provider key.',
     'Use the returned agentCommandJsons in the visible Agent Command inbox or browser automation bridge.',

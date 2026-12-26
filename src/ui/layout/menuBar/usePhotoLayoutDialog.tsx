@@ -6,7 +6,7 @@ import { SeparateSuspense } from '@/ui/layout/LazySurfaceBoundary';
 
 import { PhotoLayoutDialog } from './lazyMenuBarDialogs';
 
-/** The one dialog behind New from Photos and Change Photo Layout, loaded the first time either is chosen. */
+/** The one dialog behind New Collage from Photos and Change Photo Layout, loaded the first time either is chosen. */
 export function usePhotoLayoutDialog() {
   const [dialog, setDialog] = useState({ change: false, mounted: false, open: false });
   const openNewFromPhotos = useCallback(() => setDialog({ change: false, mounted: true, open: true }), []);
