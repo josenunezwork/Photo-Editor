@@ -91,6 +91,7 @@ import {
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { countOps, filterOpCategories, firstOp, flattenOps, opDescription, adjustmentSearchEmptyState } from '@/lib/shell/adjustmentSearch';
 import { type InspectorDisclosureId, type InspectorDisclosurePrefs, PANEL_DOCK_AUXILIARY_RESET_EVENT } from '@/lib/shell/panelDock';
 import {
@@ -232,6 +233,7 @@ import {
   LUT_IMPORT_FAILED,
   LUT_IMPORT_INPUT_LABEL,
   LUT_IMPORT_UNAVAILABLE_TOOLTIP,
+  lutImportedMessage,
   lutImportFailedMessage,
   addPickerActiveOptionAnnouncement,
   adjustmentPickerActiveOptionAnnouncement,
@@ -577,8 +579,10 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       actions?.showToast(LUT_IMPORT_UNAVAILABLE_ERROR, 'refused');
       return;
     }
+    const lutOp = `lut-import:${expected.documentId}`;
+    const lutErrorPolicy = { ...operationNotificationPolicy(expected.documentId, 'error', lutOp), replaceKey: 'lut-import' } as const;
     if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) {
-      actions?.showToast(LUT_IMPORT_SIZE_ERROR, 'error');
+      actions?.showToast(LUT_IMPORT_SIZE_ERROR, 'error', undefined, undefined, lutErrorPolicy);
       return;
     }
     try {
@@ -590,18 +594,19 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       try {
         asset = await importLocalLutAsset(file, createId('lut'));
       } catch (error) {
-        actions?.showToast(lutImportFailedMessage(mapLocalLutImportReason(error)), 'error');
+        actions?.showToast(lutImportFailedMessage(mapLocalLutImportReason(error)), 'error', undefined, undefined, lutErrorPolicy);
         return;
       }
       let added = false;
       addAndOpen(() => { added = Boolean(addLutEffect(asset, expected)); });
       if (!added) {
-        actions?.showToast(LUT_IMPORT_CHANGED_ERROR, 'error');
+        actions?.showToast(LUT_IMPORT_CHANGED_ERROR, 'error', undefined, undefined, lutErrorPolicy);
         return;
       }
+      actions?.showToast(lutImportedMessage(asset.title), 'success', undefined, undefined, { ...operationNotificationPolicy(expected.documentId, 'success', lutOp), quiet: true });
       closeAddPopover();
     } catch {
-      actions?.showToast(LUT_IMPORT_FAILED, 'error');
+      actions?.showToast(LUT_IMPORT_FAILED, 'error', undefined, undefined, lutErrorPolicy);
     }
   }, [actions, activeLayer, addAndOpen, addLutEffect, canAddToLayer, closeAddPopover, document]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
@@ -1785,7 +1790,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
         id="histogram"
         onOpenChange={(open) => setInspectorDisclosureOpen('histogram', open)}
         open={inspectorDisclosures.histogram}
-        summary={histogramUnavailable?.summary ?? (histogram ? histogram.sampleCount.toLocaleString() + ' samples' : '')}
+        summary={histogramUnavailable?.summary ?? ''}
         title={HISTOGRAM_COPY.title}
       >
         {histogramUnavailable ? (
@@ -3956,9 +3961,13 @@ function NodeEditor({
       <div className="space-y-3 pb-2">
         {tone.composite ? <div className="text-[11px] text-secondary">{LEVELS_INLINE_COPY.compositeSource}</div> : null}
         {node.type === '3d-lut' ? (
-          // The LUT reference is set only by importing a file. Its registry params are choices
-          // whose one option is "none", so rendering them would offer a one-click unlink.
-          <LutFileLine lutAssets={lutAssets} node={node} />
+          // The LUT reference is set only by importing a file. Strength sits directly below it so
+          // fading a LUT needs no extra disclosure.
+          <>
+            <LutFileLine lutAssets={lutAssets} node={node} />
+            <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
+              setEffectOpacity={setEffectOpacity} />
+          </>
         ) : definition.params.length === 0 ? (
           <p className="py-2 text-[11px] text-secondary">
             {ADJUSTMENT_LIST_COPY.noSettings}
@@ -3980,13 +3989,15 @@ function NodeEditor({
           />
         )}
       </div>
-      <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
-        <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
-          setEffectOpacity={setEffectOpacity} />
-        {definition.params.filter(spec => spec.name === foldedParam).map(spec => <ParamControl
-          createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
-          setParam={setParam} spec={spec} />)}
-      </AdjustmentDisclosure>
+      {node.type === '3d-lut' ? null : (
+        <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
+          <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
+            setEffectOpacity={setEffectOpacity} />
+          {definition.params.filter(spec => spec.name === foldedParam).map(spec => <ParamControl
+            createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
+            setParam={setParam} spec={spec} />)}
+        </AdjustmentDisclosure>
+      )}
     </div>
   );
 }

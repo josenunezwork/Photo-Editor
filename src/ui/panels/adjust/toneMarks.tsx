@@ -35,7 +35,7 @@ function ChannelGlyph({ channel, edited }: { channel: ToneChannel; edited: boole
         <circle cx="8" cy="7" fill="none" r="4.25" stroke="currentColor" strokeWidth="1.25" />
         <path d="M8 2.75A4.25 4.25 0 0 0 3.75 7H8ZM8 7H12.25A4.25 4.25 0 0 1 8 11.25Z" fill="currentColor" />
       </> : <circle cx="8" cy="7" fill={graphColorForChannel(channel)} r="4.75" />}
-      <circle className="tone-channel-mark" cx="8" cy="15" data-on={edited ? '' : undefined} fill="currentColor" r="1.25" />
+      <circle className="tone-channel-mark" cx="8" cy="14.5" data-on={edited ? '' : undefined} fill="currentColor" r="1.75" />
     </svg>
   );
 }
