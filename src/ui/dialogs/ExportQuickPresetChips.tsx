@@ -68,11 +68,11 @@ export function ExportQuickPresetChips({ active, disabled, dimensions, fileSize,
               <span className="shrink-0 font-medium text-primary">{chip.label}</span>
               {chipDims ? <span className="numeric truncate text-[11px] tabular-nums text-muted">{chipDims}</span> : null}
             </span>
-            {size ? <span className={clsx('numeric shrink-0 animate-fade-in text-[10.5px] tabular-nums text-secondary', size.stale && 'opacity-50')}>{presetSizeText(size.size)}</span> : null}
+            {size ? <span className={clsx('numeric shrink-0 animate-fade-in text-[11px] tabular-nums text-secondary', size.stale && 'opacity-50')}>{presetSizeText(size.size)}</span> : null}
           </> : <>
-            <span className="flex w-full items-baseline justify-between gap-1.5 text-[12px] leading-4">
+            <span className="flex w-full items-baseline justify-between gap-1 text-[12px] leading-4">
               <span className="truncate font-medium text-primary">{chip.label}</span>
-              {size ? <span className={clsx('numeric shrink-0 animate-fade-in text-[10.5px] tabular-nums text-secondary', size.stale && 'opacity-50')}>{presetSizeText(size.size)}</span> : null}
+              {size ? <span className={clsx('numeric shrink-0 animate-fade-in text-[11px] tabular-nums text-secondary', size.stale && 'opacity-50')}>{presetSizeText(size.size)}</span> : null}
             </span>
             <span className="numeric h-4 w-full truncate text-[11px] leading-4 tabular-nums text-muted">{chipDims}</span>
           </>}

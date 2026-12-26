@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
 import { createTextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { useScrollRestPointer } from '@/ui/primitives/useScrollRestPointer';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './useLayerStylePresetWorkflow';
 import { useTextStylePresetWorkflow } from './useTextStylePresetWorkflow';
 import { LayerStylePresetWorkspace } from './LayerStylePresetWorkspace';
@@ -268,4 +269,28 @@ it('uses plain preset words with no storage mention', () => {
   expect(STYLE_PRESET_COPY.typeFields.fontFamily).toBe('Font');
   expect(stylePresetPosition(0)).toBe('Style 1');
   expect(savedStylePresetText('Glow')).toBe('Saved “Glow”.');
+});
+
+it('blocks sub-pixel and micro-jitter pointer moves after wheel scroll until the pointer moves at least 4 px', () => {
+  const container = document.createElement('div');
+  const other = document.createElement('div');
+  document.body.append(container, other);
+  const onScrollRest = vi.fn();
+  const view = renderHook(() => useScrollRestPointer(true, onScrollRest, { current: container }));
+  try {
+    expect(view.result.current(100, 100)).toBe(true);
+    // Wheel on an unrelated surface (e.g. canvas) does not fire this container's scroll-rest callback.
+    act(() => { other.dispatchEvent(new WheelEvent('wheel', { bubbles: true, clientX: 100, clientY: 100 })); });
+    expect(onScrollRest).not.toHaveBeenCalled();
+    // Wheel on the list itself triggers scroll-rest and blocks half-pixel / 2px jitter until >= 4px travel.
+    act(() => { container.dispatchEvent(new WheelEvent('wheel', { bubbles: true, clientX: 100, clientY: 100 })); });
+    expect(onScrollRest).toHaveBeenCalledOnce();
+    expect(view.result.current(100.5, 100.5)).toBe(false);
+    expect(view.result.current(102, 101)).toBe(false);
+    expect(view.result.current(104, 100)).toBe(true);
+  } finally {
+    view.unmount();
+    container.remove();
+    other.remove();
+  }
 });

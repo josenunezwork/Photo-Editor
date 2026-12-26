@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { useScrollRestPointer } from '@/ui/primitives/useScrollRestPointer';
 import { ASK_LIFT_CLASS } from './askConversationStyle';
 import type { AskJobRow } from './askJobRows';
@@ -8,8 +9,8 @@ import type { AskStarterThumbnailsView } from './askPresentationTypes';
 export type AskLooksStripHandle = Readonly<{ focusFirst: () => boolean }>;
 
 const TILE = 'button[data-ask-look-tile]';
-/** Long enough to cross the gap between two tiles without flashing the untouched photo. */
-const LEAVE_MS = 60;
+/** Long enough to glide across the gap between two tiles without flashing the untouched photo. */
+const LEAVE_MS = 120;
 
 /**
  * The mood looks as one horizontal filmstrip of 72 px tiles, opened in place under the job list's Looks row. One tab
@@ -96,8 +97,8 @@ export function AskLooksStrip({ looks, thumbnails = null, onPick, onPreview, onC
         onPointerMove={event => previewOnMove(look, event)}
         onPointerLeave={() => scheduleLeave(look.id)}
         onClick={() => { clearPreviewNow(); onPick(look); }}>
-        <span aria-hidden="true" className={`${ASK_LIFT_CLASS} block size-[72px] overflow-hidden rounded ${url ? 'bg-canvas' : 'bg-panel-raised'}`}>
-          {url ? <img src={url} alt="" decoding="async" draggable={false} className="size-full object-cover" /> : null}
+        <span aria-hidden="true" className={`${ASK_LIFT_CLASS} relative block size-[72px] overflow-hidden rounded ${url ? 'bg-canvas' : 'bg-button-fill'}`}>
+          {url ? <img src={url} alt="" decoding="async" draggable={false} className="size-full object-cover" /> : <SkeletonSheen index={index} />}
         </span>
         <span className="block h-4 truncate text-[11px] leading-4 text-secondary transition-colors duration-150 group-hover:text-primary group-focus-visible:text-primary">{look.name}</span>
       </button>;

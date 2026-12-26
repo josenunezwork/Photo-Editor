@@ -566,17 +566,15 @@ export function MenuBar() {
     actions?.documentTabs ?? NO_DOCUMENT_TABS);
   const goToPanel = usePanelNavigation(actions?.showToast, windowMenuTriggerRef);
   const openHistogram = useCallback(() => {
-    const { document, hubOpen, zenMode } = useEditorStore.getState();
+    const { document } = useEditorStore.getState();
     const layer = activeLayerOf(document);
     if (!document || !layer) return;
-    revealEditorDockFromAsk({ hubOpen, zenMode });
     goToPanel('properties', { kind: 'disclosure', id: 'histogram', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
   const openLooks = useCallback(() => {
-    const { document, hubOpen, zenMode } = useEditorStore.getState();
+    const { document } = useEditorStore.getState();
     const layer = activeLayerOf(document);
     if (!document || !layer) return;
-    revealEditorDockFromAsk({ hubOpen, zenMode });
     goToPanel('properties', { kind: 'disclosure', id: 'looks', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
   const menuRowViewportRef = useRef<HTMLElement>(null);

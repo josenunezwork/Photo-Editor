@@ -4,8 +4,8 @@ import { useScrollRestPointer } from '@/ui/primitives/useScrollRestPointer';
 
 const LOOK_PRESET_HOVER_DELAY_MS = 120;
 const LOOK_PRESET_NEXT_HOVER_DELAY_MS = 40;
-/** Long enough to cross the gap between two Look tiles without flashing the untouched photo. */
-const LOOK_PRESET_LEAVE_DELAY_MS = 60;
+/** Long enough to glide across a gap or tile caption between Looks without flashing the untouched photo. */
+const LOOK_PRESET_LEAVE_DELAY_MS = 120;
 
 export interface LookHoverPreviewOptions {
   readonly enabled: boolean;

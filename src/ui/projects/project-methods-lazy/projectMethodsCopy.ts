@@ -35,6 +35,13 @@ function formatPercent(percent: number): string {
 
 const EDITOR_UPDATED_LOOK = 'The editor was updated after this look was saved. Try it on samples again to keep using it.';
 
+function smallerThanOriginalHeading(originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number): string {
+  if (originalWidth !== originalHeight && targetWidth !== targetHeight && (originalWidth < originalHeight) !== (targetWidth < targetHeight)) {
+    return targetWidth > targetHeight ? 'Smaller in a landscape frame' : 'Smaller in a portrait frame';
+  }
+  return 'Smaller than the original';
+}
+
 export const PROJECT_METHODS_COPY = Object.freeze({
   title: 'Looks',
   description: 'Try a look on a few photos, then apply it to the rest. Nothing changes until you keep it.',
@@ -318,17 +325,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   smallerPhotos: (count: number, width: number, height: number) =>
     `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} smaller than ${dimensionText(width, height)}. Check ${count === 1 ? 'its result' : 'their results'}, or make a second look for ${count === 1 ? 'it' : 'them'}.`,
   selectSmallerPhotos: 'Select Those Photos',
-  smallerThanOriginal: (originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) => {
-    const label = originalWidth !== originalHeight && targetWidth !== targetHeight && (originalWidth < originalHeight) !== (targetWidth < targetHeight)
-      ? (targetWidth > targetHeight ? 'Smaller in a landscape frame' : 'Smaller in a portrait frame')
-      : 'Smaller than the original';
-    return `${label} (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))})`;
-  },
+  smallerThanOriginal: (originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) =>
+    `${smallerThanOriginalHeading(originalWidth, originalHeight, targetWidth, targetHeight)} (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))})`,
   smallerThanOriginalPhotos: (count: number, originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) => {
-    const label = originalWidth !== originalHeight && targetWidth !== targetHeight && (originalWidth < originalHeight) !== (targetWidth < targetHeight)
-      ? (targetWidth > targetHeight ? 'Smaller in a landscape frame' : 'Smaller in a portrait frame')
-      : 'Smaller than the original';
-    const sizing = `${label} (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))})`;
+    const sizing = `${smallerThanOriginalHeading(originalWidth, originalHeight, targetWidth, targetHeight)} (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))})`;
     return count === 1 ? `${sizing}.` : `${sizing} for ${countNoun(count, 'photo')}.`;
   },
   selectLargerPhotos: 'Select Larger Photos',

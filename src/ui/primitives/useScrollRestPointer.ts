@@ -12,6 +12,10 @@ interface ScrollRestSubscriber {
  * Keeps at most one passive capture listener triplet across all mounted preview lists
  * and compares raw coordinates with no per-move string allocations.
  */
+
+/** Minimum real pointer travel (px) to leave scroll-rest mode; absorbs HiDPI rounding and wheel micro-jitter. */
+const MOVE_THRESHOLD_PX = 4;
+
 const subscribers = new Set<ScrollRestSubscriber>();
 let hasPointer = false;
 let lastX = 0;
@@ -19,6 +23,10 @@ let lastY = 0;
 let scrollRest = false;
 let restX = Number.NaN;
 let restY = Number.NaN;
+
+function pointerMovedFrom(x: number, y: number, fromX: number, fromY: number): boolean {
+  return Math.abs(x - fromX) >= MOVE_THRESHOLD_PX || Math.abs(y - fromY) >= MOVE_THRESHOLD_PX;
+}
 
 function eventAffectsContainer(target: EventTarget | null, container: HTMLElement | null | undefined): boolean {
   if (!container) return true;
@@ -58,7 +66,7 @@ function handlePointerMove(event: globalThis.PointerEvent): void {
   lastX = event.clientX;
   lastY = event.clientY;
   hasPointer = true;
-  if (scrollRest && (event.clientX !== restX || event.clientY !== restY)) {
+  if (scrollRest && pointerMovedFrom(event.clientX, event.clientY, restX, restY)) {
     scrollRest = false;
   }
 }
@@ -125,7 +133,7 @@ export function useScrollRestPointer(
         hasPointer = true;
         return false;
       }
-      if (clientX === restX && clientY === restY) return false;
+      if (!pointerMovedFrom(clientX, clientY, restX, restY)) return false;
       scrollRest = false;
     }
     lastX = clientX;
