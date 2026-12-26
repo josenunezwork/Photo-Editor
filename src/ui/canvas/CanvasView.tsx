@@ -4137,8 +4137,7 @@ export function CanvasView() {
   // An opacity drag publishes ordinary revisions, and no thumbnail shows a layer's opacity.
   const layerOpacityDragging = useEditorStore((state) => state.opacityDraft?.phase === 'active');
   type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string };
-  const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
-  useDocumentTabPreview(compositorRef, document, activeDocumentTabId, documentTabsBusy, thumbnailRefreshNonce, sourceDocumentEditIsActive);
+  useDocumentTabPreview(compositorRef, document, activeDocumentTabId, documentTabsBusy, sourceDocumentEditIsActive);
   const layerThumbnailRetentionRef = useRef<{
     documentId: string | null;
     entries: Map<string, RetainedLayerThumbnail<ThumbnailWitness>>;
@@ -4261,7 +4260,7 @@ export function CanvasView() {
       controller.abort();
       window.cancelAnimationFrame(frame);
     };
-  }, [layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
+  }, [layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
 
   const stopAskAreaAnnouncementRef = useRef<() => void>(() => undefined);
   // Stable, so the memoised picker skips CanvasView's renders while closed.
@@ -4822,7 +4821,6 @@ export function CanvasView() {
     saveInFlightRef,
     documentTabsRef,
     fileInputRef,
-    onSampleLayersHydrated: () => setThumbnailRefreshNonce((n) => n + 1),
     filePickerModeRef,
     finishEditsToLeavePhoto,
     inlineTextEditRef,

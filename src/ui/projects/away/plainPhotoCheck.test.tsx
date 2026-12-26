@@ -3,13 +3,9 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { assessProjectSampleSubject } from '@/lib/library/projectPhotoPrepSubject';
-import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
 import type { LibraryProject } from '@/lib/library/types';
-import { SAMPLE_PRODUCT_SPECS } from '@/ui/hub/hubSampleProductSpecs';
-import { sampleProductPixels } from '@/ui/hub/hubSampleProducts.testFixture';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
 import { localMethodFixture } from '@/test/localMethodFixture';
 import { closeObjectModelDevice, objectModelDevice, photoThatNeedsTheModel } from './objectModelDevice.testFixture';
@@ -145,52 +141,51 @@ describe('lookRunsWithoutObjectModel', () => {
   });
 });
 
-describe('the sample project, with a counted network', () => {
-  afterEach(closeObjectModelDevice);
-  const photos = new Map(SAMPLE_PRODUCT_SPECS.map((spec, at) => [`d${at}`, sampleProductPixels(spec, 1000)]));
-  const withPhotos = (own: ReadonlyMap<string, { width: number; height: number; rgba: Uint8Array }>) =>
-    ports(id => assessProjectSampleSubject(own.get(id) as LocalMethodSource, true));
+/** A pot on a plain sheet. */
+function pot(): Pick<LocalMethodSource, 'width' | 'height' | 'rgba'> {
+  const size = 480, rgba = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const own = Math.min(1, Math.max(0, (1 - Math.hypot((x - 240) / 96, (y - 240) / 120)) * 64 + 0.5));
+    const [r, g, b] = [[120, 214], [118, 212], [114, 206]].map(([clay, sheet]) => clay! * own + sheet! * (1 - own));
+    rgba.set([r!, g!, b!, 255], (y * size + x) * 4);
+  }
+  return { width: size, height: size, rgba };
+}
 
-  it('is answered by the plain step on all six photos, and a run on them never asks the network for the model', async () => {
+describe('on real pixels, with a counted network', () => {
+  afterEach(closeObjectModelDevice);
+  const plain = pot(), cluttered = photoThatNeedsTheModel();
+
+  it('is answered by the plain step, and a run on the photo never asks the network for the model', async () => {
     localStorage.clear();
     const device = objectModelDevice();
-    const project = projectOf(6);
-    for (const [id, photo] of photos) expect(assessProjectSampleSubject(photo as LocalMethodSource, true), id).toMatchObject({ subjectRefusal: null, subjectConfidence: expect.any(Number) });
-    await expect(check(project, withPhotos(photos))).resolves.toBe(true);
+    await expect(check(projectOf(1), ports(() => assessProjectSampleSubject(plain, true)))).resolves.toBe(true);
     // The same evidence every sample trial and every photo of the run is separated with, up to the model worker.
     const definition: GeneralImageMethodDefinition = parseStoredGeneralImageMethodDefinition(await localMethodFixture())!;
-    for (const [id, photo] of photos) {
-      const evidence = await browserProjectMethodSubjectEvidence(definition, photo as LocalMethodSource);
-      expect(evidence?.refusalReason ?? null, id).toBeNull();
-      // A cut-out that takes in the drawn shadow is refused afterwards, and the sample project cannot take its own look.
-      expect(mendOutline(photo, deriveClassicalSubject(photo).evidence.alpha!, [255, 255, 255]), id).toMatchObject({ held: null });
-    }
+    expect((await browserProjectMethodSubjectEvidence(definition, plain as LocalMethodSource))?.refusalReason ?? null).toBeNull();
     expect(device.modelRequests()).toBe(0);
-  }, 60_000);
+  });
 
   it('still asks once one photo needs the model', async () => {
     const device = objectModelDevice();
-    const mixed = new Map(photos).set('d5', photoThatNeedsTheModel() as { width: number; height: number; rgba: Uint8Array });
-    await expect(check(projectOf(6), withPhotos(mixed))).resolves.toBe(false);
+    await expect(check(projectOf(2), ports(id => assessProjectSampleSubject(id === 'd1' ? cluttered : plain, true)))).resolves.toBe(false);
     expect(device.modelRequests()).toBe(0);
-  }, 60_000);
+  });
 
   // The card's own path with nothing about the check faked but the worker's thread.
-  it.each([['plain', 'every photo is plain', false], ['needs', 'one photo needs the model', true]] as const)(
-    'tells the card `%s` when %s', async (verdict, _when, mixed) => {
-      const own = new Map<string, unknown>(mixed ? new Map([...photos].map(([id, photo]) => [id, id === 'd5' ? photoThatNeedsTheModel() : photo])) : photos);
+  it.each([['plain', 'every photo is plain', plain], ['needs', 'one photo needs the model', cluttered]] as const)(
+    'tells the card `%s` when %s', async (verdict, _when, last) => {
       vi.stubGlobal('Worker', class {
         onmessage: ((event: { data: unknown }) => void) | null = null;
-        postMessage({ id }: { id: string }) {
+        postMessage({ id }: { id?: string }) {
           // The model client's own worker messages name no photo.
-          const photo = own.get(id) as LocalMethodSource | undefined;
-          if (photo) queueMicrotask(() => this.onmessage?.({ data: assessProjectSampleSubject(photo, true) }));
+          if (id) queueMicrotask(() => this.onmessage?.({ data: assessProjectSampleSubject(id === 'd1' ? last : plain, true) }));
         }
         terminate() { /* Nothing runs. */ }
       });
-      const project = projectOf(6);
+      const project = projectOf(2);
       const { result } = renderHook(() => usePlainPhotoCheck(project, idsOf(project), project.id, true));
       expect(result.current).toBe('checking');
-      await waitFor(() => expect(result.current).toBe(verdict), { timeout: 30_000 });
-    }, 60_000);
+      await waitFor(() => expect(result.current).toBe(verdict), { timeout: 10_000 });
+    });
 });

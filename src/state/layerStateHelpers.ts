@@ -3,6 +3,7 @@ import { noteLayerCopy } from '@/lib/document/layerPixelRecord';
 import { effectComparisonSummary } from '@/lib/effect/effectComparison';
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
+import { findAddedLightGroup } from '@/lib/shell/addLightState';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import {
@@ -206,10 +207,13 @@ function sameLayerIdsOrNext(current: string[], next: string[]): string[] {
   return current.length === next.length && current.every((id, index) => id === next[index]) ? current : next;
 }
 
-/** A shape with its words, as a badge is, stays one thing: what is made while it is chosen goes above it, not between its halves. */
+/**
+ * A shape with its words, as a badge is, stays one thing, and so does a light: what is made while it is chosen goes above
+ * it, not inside.
+ */
 function wholeChosen(document: Document): Layer | null {
   const active = activeLayerOf(document);
-  return active ? wholeShapeWithWords(document, active) : null;
+  return active ? findAddedLightGroup(document, active.id) ?? wholeShapeWithWords(document, active) : null;
 }
 
 /** The group the active layer lies in, for what goes beside it. */

@@ -35,6 +35,18 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/pixelOps/detailUpscaleClient.ts',
     'src/ui/canvas/pixelOps/detailUpscaleWorkerFactory.ts',
   ],
+  // Image ▸ Repair & Detail ▸ Add Light…: its window, and the light's own code with the host of its worker.
+  'menu-rare-add-light': [
+    'src/lib/light/addLightPlan.ts',
+    'src/lib/light/lightField.ts',
+    'src/lib/light/lightFieldWorkerClient.ts',
+    'src/lib/light/lightTones.ts',
+    'src/ui/canvas/light-lazy/AddLightDialog.tsx',
+    'src/ui/canvas/light-lazy/LightCanvasOverlay.tsx',
+    'src/ui/canvas/light-lazy/LightKeys.tsx',
+    'src/ui/canvas/light-lazy/LightValueRow.tsx',
+    'src/ui/canvas/light-lazy/addLightCopy.ts',
+  ],
   'menu-rare-replace-contents': [
     'src/ui/canvas/hooks/replaceContentsCutOut.ts',
     'src/ui/canvas/hooks/replaceContentsMemory.ts',

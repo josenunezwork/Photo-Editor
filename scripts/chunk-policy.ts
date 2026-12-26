@@ -602,6 +602,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
+  'src/lib/shell/addLightState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   'src/engine/gl/rasterTileRects.ts',
@@ -750,6 +751,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/model/SavedSelection.ts',
   'src/model/Selection.ts',
   'src/model/VectorContent.ts',
+  'src/model/AddedLight.ts',
   'src/model/projectColorTags.ts',
   'src/model/toolRegistry.ts',
   'src/state/documentTabsStore.ts',

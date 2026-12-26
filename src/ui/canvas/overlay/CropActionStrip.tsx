@@ -270,7 +270,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       <p className="sr-only" id={statusId} role="status">{status}</p>
       {idle ? null : <Popover.Root onOpenChange={setMoreOpen} open={moreOpen}>
         <LeaveWithTheBox strip={stripRef} />
-        <div className={'pointer-events-none absolute right-2 flex max-w-[calc(100%-1rem)] animate-slide-up-fade flex-col items-start gap-1 motion-reduce:animate-none ' + (showRulers ? 'top-9' : 'top-2')}>
+        <div className={'pointer-events-none absolute right-[calc(0.5rem+var(--open-panels-w,0px))] flex max-w-[calc(100%-1rem-var(--open-panels-w,0px))] animate-slide-up-fade flex-col items-start gap-1 motion-reduce:animate-none ' + (showRulers ? 'top-9' : 'top-2')}>
           <div
             className="floating-material pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1 p-1 pl-2 text-[12px] shadow-xl shadow-black/25 ring-1 ring-inset ring-border"
             data-crop-bar="true"
@@ -383,7 +383,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         <Popover.Content
           align="end"
           aria-label={cropActionStripCopy.more}
-          className="z-dialog flex w-[212px] flex-col gap-2 rounded-floating border border-hairline bg-elevated p-2.5 text-[12px] text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-[212px] max-w-[calc(100vw-16px)] flex-col gap-2 overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-2.5 text-[12px] text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={8}
           sideOffset={8}
         >

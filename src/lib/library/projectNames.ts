@@ -1,17 +1,11 @@
-/** As long as the server takes a project's name: `projects_name_length` in the project sync migration. */
-export const MAX_PROJECT_NAME_CHARS = 200;
+import { fittingProjectName, MAX_PROJECT_NAME_CHARS } from '@/model/projectName';
+
+export { fittingProjectName, MAX_PROJECT_NAME_CHARS };
 
 /** The line under a name field once the name is as long as it can be. */
 export function projectNameLimitNote(name: string): string | undefined {
   return name.length < MAX_PROJECT_NAME_CHARS ? undefined
     : `A name can have up to ${MAX_PROJECT_NAME_CHARS.toString()} characters. This has ${name.length.toString()}.`;
-}
-
-/** A name the app makes itself, such as a folder's or a copy's: cut where it must be, so that it still gets its ending. */
-export function fittingProjectName(base: string, ending = ''): string {
-  if (base.length + ending.length <= MAX_PROJECT_NAME_CHARS) return base + ending;
-  // The cut can fall between the two halves of one character, and half a character is no text.
-  return base.slice(0, MAX_PROJECT_NAME_CHARS - ending.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + ending;
 }
 
 export function availableProjectName(base: string, taken: ReadonlySet<string>): string {
