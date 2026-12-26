@@ -3,7 +3,8 @@ import { fillSmooth } from '@/lib/fill/smoothFill';
 import { FILL_HOLE, FILL_IGNORED } from '@/lib/fill/textureFill';
 import { documentToSourcePoint, prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Layer } from '@/model/Layer';
-import { findScratch, type ScratchCover } from '@/tools/paint/healScratch';
+import type { ScratchCover } from '@/tools/paint/healScratch';
+import { findFold } from '@/tools/paint/healShade';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
 import { commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
 import { selectionValue } from './coverage';
@@ -16,7 +17,8 @@ import type { PixelRegionRect } from './regionTileHistory';
  * A stroke along a scratch, healed once more when the pointer comes up. Dab by dab, each patch under the ring comes
  * from somewhere else: a railing smears, a pattern stains, and bits of the scratch still to come are copied along. The
  * scratch itself is thin: with its line known, only that line is filled, from the photo without it, and all else under
- * the ring is as it was before the stroke. A stroke that shows no line keeps its dabs.
+ * the ring is as it was before the stroke. Beside a fold lies a soft shade, and that is evened out in the same stroke.
+ * A stroke that shows no line keeps its dabs.
  *
  * A single large click is healed again too where its source fitted only half: such a source brings what lies in its
  * middle along, letters or a whole motif, and the fill continues the surroundings instead.
@@ -204,26 +206,32 @@ export class HealScratchStroke {
       }
     }
     if (!clicked) this.keepStart(healed, rect, way);
-    const scratch = clicked ? this.clickCover(rect, now, healed) : findScratch({ width: rect.w, height: rect.h, data: healed }, way.map((point) => ({ x: point.x - rect.x, y: point.y - rect.y })), this.radius);
+    const fold = clicked ? null : findFold({ width: rect.w, height: rect.h, data: healed }, way.map((point) => ({ x: point.x - rect.x, y: point.y - rect.y })), this.radius);
+    const scratch = clicked ? this.clickCover(rect, now, healed) : fold?.line;
     if (!scratch) return null;
     const { rect: line, cover } = scratch;
     const near = clicked ? this.way : way.map((point) => ({ x: point.x - rect.x - line.x, y: point.y - rect.y - line.y }));
     const pieceOf = piecesAlong(scratch, near);
-    const filled = healed.slice();
+    /** What the scratch is filled from: the photo without the shade beside it. */
+    const ground = fold?.evened?.data ?? healed;
+    const filled = ground.slice();
     const pieces = [...new Set(pieceOf)].filter((piece) => piece >= 0).sort((a, b) => a - b);
-    /** The photo with `filled` where the scratch was, as strongly as the brush and the selection allow. */
-    const blended = (): Uint8Array => {
-      const out = healed.slice();
-      for (let i = 0; i < cover.length; i += 1) {
-        const px = line.x + i % line.w;
-        const py = line.y + Math.floor(i / line.w);
+    /** Puts `from` on `to` where `part` says, as strongly as the brush and the selection allow. */
+    const blend = (to: Uint8Array, from: Uint8Array, part: PixelRegionRect, share?: Float32Array): Uint8Array => {
+      for (let i = 0; i < part.w * part.h; i += 1) {
+        const px = part.x + i % part.w;
+        const py = part.y + Math.floor(i / part.w);
         const offset = (py * rect.w + px) * 4;
-        if (!(cover[i]! > 0) || healed[offset + 3] === 0) continue;
-        const strength = cover[i]! * strengthAt(rect.x + px, rect.y + py);
-        for (let c = 0; c < 3; c += 1) out[offset + c] = Math.round(healed[offset + c]! + (filled[offset + c]! - healed[offset + c]!) * strength);
+        const same = from[offset] === to[offset] && from[offset + 1] === to[offset + 1] && from[offset + 2] === to[offset + 2];
+        if (same || share?.[i] === 0 || healed[offset + 3] === 0) continue;
+        const strength = (share?.[i] ?? 1) * strengthAt(rect.x + px, rect.y + py);
+        for (let c = 0; c < 3; c += 1) to[offset + c] = Math.round(to[offset + c]! + (from[offset + c]! - to[offset + c]!) * strength);
       }
-      return out;
+      return to;
     };
+    const evened = fold?.evened ? blend(healed.slice(), ground, fold.evened.rect) : healed;
+    /** The photo with `filled` where the scratch was. */
+    const blended = (): Uint8Array => blend(evened.slice(), filled, line, cover);
     /** One piece with its surroundings; the pieces `left` out are neither filled nor copied from. */
     const pieceAt = (piece: number, margin: number, left: (other: number) => boolean) => {
       const own = rectOnImage(boundsOf(pieceOf, line, piece, margin), { width: rect.w, height: rect.h })!;
@@ -255,7 +263,7 @@ export class HealScratchStroke {
       const first = blended();
       draft(rect, now, first);
       shownNow = first;
-      filled.set(healed);
+      filled.set(ground);
     }
     const fill = async () => {
       const engine = await import('./selectionFillWorkerFactory').catch(() => null);
