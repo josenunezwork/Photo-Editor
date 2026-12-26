@@ -49,7 +49,8 @@ export async function createOffscreenPhotos(): Promise<OffscreenPhotos> {
         maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true,
         uploadDeepToLayer: colorBufferFloat ? (id, pixels) => { own(id); renderer.uploadDeepPixelsToLayer(id, pixels); } : undefined,
       });
-      rememberReducedBits(opened, warning);
+      const extraNotes = await (await import('@/lib/image/openDiagnosis')).openedImageNotes(file);
+      rememberReducedBits(opened, warning, extraNotes);
       return { document: opened };
     }
     if (ref.source.kind !== 'snapshot') throw new Error('A linked photo needs its file.');

@@ -225,6 +225,8 @@ export const PROJECT_FOOTER_COPY = {
   timesOpened: 'Times opened',
   browserStorage: `${APP_SHORT_NAME} storage`,
   desktopStorage: `${APP_SHORT_NAME} on this Mac`,
+  onlyOnThisMac: 'Only on this Mac',
+  onlyOnThisDevice: 'Only on this device',
   storageUsage: (used: string, quota: string) => `${used} of ${quota}`,
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;
