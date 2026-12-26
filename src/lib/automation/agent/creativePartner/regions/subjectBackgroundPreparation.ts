@@ -44,6 +44,19 @@ export interface SubjectBackgroundPreparationPorts {
   refineFull?(width: number, height: number, rgba: Uint8Array, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
   refineFullFromSource?(source: SubjectBackgroundSource, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
   cutout(source: SubjectBackgroundSource, rgba: Uint8Array, signal: AbortSignal): Promise<Uint8Array | SubjectBackgroundCutoutResult | null>;
+  /**
+   * Optional Ask-side cutout finish and outline chooser. Runs on demand (never during idle preparation)
+   * to apply Select Subject's finish pass and choose between the finder and classical plain-wall outlines.
+   */
+  finishReplacementCutout?(input: Readonly<{
+    source: SubjectBackgroundSource;
+    working: WorkingSubjectCutout | null;
+    workingPixels: Readonly<{ width: number; height: number; data: Uint8Array }>;
+    hasFace: boolean;
+    refusalReason: SubjectCutoutRefusalReason | null;
+    finderUnavailable: boolean;
+    signal: AbortSignal;
+  }>): Promise<Readonly<{ width: number; height: number; alpha: Uint8Array; roughRim?: boolean }> | null>;
 }
 
 export interface WorkingSubjectCutout {
@@ -280,6 +293,9 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let refusalReason: SubjectCutoutRefusalReason | null = null;
   let fullMask: Uint8Array | null = null;
   let replacementBackgroundMask: Uint8Array | null = null;
+  let finishedReplacement: Readonly<{ width: number; height: number; alpha: Uint8Array; roughRim: boolean; sourceAlphaCutout?: boolean; guidedByRegion?: boolean }> | null = null;
+  let finishedFullMask: Uint8Array | null = null;
+  let roughRim = false;
   let fullPending: Promise<void> | null = null;
   let backgroundFeatureless = false;
   let lowConfidence = false;
@@ -296,7 +312,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       : a.identity === b.identity && a.revision === b.revision);
 
   function invalidate() {
-    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; refusalReason = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; ambiguousReplacementSubject = false; status = 'idle'; offlineStart = false;
+    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; refusalReason = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; finishedReplacement = null; finishedFullMask = null; roughRim = false; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; ambiguousReplacementSubject = false; status = 'idle'; offlineStart = false;
   }
 
   function prepare() {
@@ -552,6 +568,141 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     });
   }
 
+  async function waitForPrepared(signal: AbortSignal): Promise<SubjectBackgroundSource | null> {
+    if (disposed || signal.aborted) return null;
+    prepare();
+    const held = pending, expected = source;
+    let cancel: () => void = () => undefined;
+    const cancelled = new Promise<void>(resolve => { cancel = resolve; signal.addEventListener('abort', cancel, { once: true }); });
+    try { await Promise.race([held, cancelled]); }
+    finally { signal.removeEventListener('abort', cancel); }
+    if (signal.aborted || disposed || !expected || !matches(expected, source) || !matches(source, ports.read())) return null;
+    return expected;
+  }
+
+  async function ensureFinishedReplacement(signal: AbortSignal): Promise<Readonly<{
+    width: number; height: number; alpha: Uint8Array; roughRim: boolean; sourceAlphaCutout?: boolean; guidedByRegion?: boolean;
+  }> | null> {
+    const finishPort = ports.finishReplacementCutout;
+    if (!finishPort) return null;
+    const expected = await waitForPrepared(signal);
+    const current = () => !signal.aborted && !disposed && !!expected && matches(expected, source) && matches(source, ports.read());
+    if (!expected || !current()) return null;
+    if (status === 'ready' && working && (working.sourceAlphaCutout || working.guidedByRegion)) {
+      return {
+        width: working.width, height: working.height, alpha: working.alpha, roughRim: false,
+        sourceAlphaCutout: working.sourceAlphaCutout, guidedByRegion: working.guidedByRegion,
+      };
+    }
+    if (status === 'ready' && ambiguousReplacementSubject) return null;
+    if (status === 'too-large' || status === 'unsupported' || status === 'translucent') return null;
+    if (status === 'unavailable' && offlineStart) return null;
+    if (finishedReplacement) return finishedReplacement;
+
+    const large = !regionGridIsAdmittedV1(expected.width, expected.height);
+    const usePreview = Boolean(
+      (working && (working.width !== expected.width || working.height !== expected.height))
+      || large || expected.sourceTier === 'S1',
+    );
+    let workingPixels: Readonly<{ width: number; height: number; data: Uint8Array }> | null = null;
+    if (usePreview) {
+      const preview = ports.capturePreviewAsync
+        ? await ports.capturePreviewAsync(expected, signal)
+        : ports.capturePreview?.(expected) ?? null;
+      if (preview && preview.data.length === preview.width * preview.height * 4) workingPixels = preview;
+    } else {
+      const data = ports.captureAsync ? await ports.captureAsync(expected, signal) : ports.capture(expected);
+      if (data && data.length === expected.width * expected.height * 4) {
+        workingPixels = { width: expected.width, height: expected.height, data };
+      } else {
+        const preview = ports.capturePreviewAsync
+          ? await ports.capturePreviewAsync(expected, signal)
+          : ports.capturePreview?.(expected) ?? null;
+        if (preview && preview.data.length === preview.width * preview.height * 4) workingPixels = preview;
+      }
+    }
+    if (!current() || !workingPixels) return null;
+
+    const baseWorking: WorkingSubjectCutout | null = status === 'ready' && working
+      && working.width === workingPixels.width && working.height === workingPixels.height
+      ? {
+          width: working.width, height: working.height, alpha: working.alpha,
+          guidedByRegion: working.guidedByRegion, byContrast: working.byContrast,
+          sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless,
+        }
+      : null;
+
+    const finished = await finishPort({
+      source: expected,
+      working: baseWorking,
+      workingPixels,
+      hasFace: faceGrid !== null,
+      refusalReason: status === 'ready' ? null : refusalReason,
+      finderUnavailable: status === 'unavailable',
+      signal,
+    });
+    if (!current() || !finished || finished.alpha.length !== finished.width * finished.height) return null;
+    if (!regionMaskIsAdmittedV1(finished.alpha, finished.width, finished.height)) return null;
+
+    const next = {
+      width: finished.width,
+      height: finished.height,
+      alpha: finished.alpha,
+      roughRim: finished.roughRim === true,
+    };
+    finishedReplacement = next;
+    roughRim = next.roughRim;
+    if (status !== 'ready') {
+      working = { width: next.width, height: next.height, alpha: next.alpha };
+      refusalReason = null;
+      status = 'ready';
+    }
+    return next;
+  }
+
+  async function refineFinishedFullSubject(
+    expected: SubjectBackgroundSource,
+    finished: Readonly<{ width: number; height: number; alpha: Uint8Array; sourceAlphaCutout?: boolean }>,
+    signal: AbortSignal,
+  ): Promise<Uint8Array | null> {
+    const current = () => !signal.aborted && !disposed && matches(expected, source) && matches(source, ports.read());
+    if (finished.sourceAlphaCutout) {
+      const full = await preparation.forKeep('subject', 'local', signal);
+      return full && current() ? full : upsampleAlpha8Bilinear(finished.alpha, finished.width, finished.height, expected.width, expected.height);
+    }
+    if (finished.width === expected.width && finished.height === expected.height) {
+      return finished.alpha.slice();
+    }
+    if (finishedFullMask && finishedFullMask.length === expected.width * expected.height) {
+      return finishedFullMask.slice();
+    }
+    const grid = { width: finished.width, height: finished.height };
+    let refined: Uint8Array | null = null;
+    if (ports.refineFullFromSource) {
+      refined = await ports.refineFullFromSource(expected, finished.alpha.slice(), grid, signal).catch(() => null);
+      if (!current()) return null;
+    }
+    if (!refined) {
+      const rgba = ports.captureAsync ? await ports.captureAsync(expected, signal) : ports.capture(expected);
+      if (!current()) return null;
+      if (rgba && rgba.length === expected.width * expected.height * 4) {
+        let opaque = true;
+        for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) { opaque = false; break; }
+        if (opaque) {
+          const refine = ports.refineFull ?? (await import('./subjectCutoutFull')).refineFullSubjectCutout;
+          refined = await refine(expected.width, expected.height, rgba, finished.alpha.slice(), grid, signal).catch(() => null);
+          if (!current()) return null;
+        }
+      }
+    }
+    const full = refined && refined.length === expected.width * expected.height
+      ? refined
+      : upsampleAlpha8Bilinear(finished.alpha, finished.width, finished.height, expected.width, expected.height);
+    if (!current() || !regionMaskIsAdmittedV1(full, expected.width, expected.height, Number.MAX_SAFE_INTEGER)) return null;
+    finishedFullMask = full;
+    return full.slice();
+  }
+
   const preparation = {
     prepare,
     invalidate,
@@ -559,6 +710,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     getRefusalReason(): SubjectCutoutRefusalReason | null { if (!matches(source, ports.read())) invalidate(); return refusalReason; },
     /** True while the photo is 'unavailable' because its model could not start. */
     needsConnection(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'unavailable' && offlineStart; },
+    /** True when the last Ask replacement cutout used the plain-wall fallback without the subject finder. */
+    isRoughRim(): boolean { if (!matches(source, ports.read())) invalidate(); return roughRim; },
     hasFace(): boolean { if (!matches(source, ports.read())) invalidate(); return faceGrid !== null; },
     isSubjectLowConfidence(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && lowConfidence; },
     /**
@@ -734,14 +887,57 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       if (signal.aborted || disposed) return null;
       return preparation.forKeep(target, 'local', signal);
     },
-    async getReplacementBackgroundDraft(signal: AbortSignal): Promise<Readonly<{ width: number; height: number; alpha: Uint8Array; floorShadow: FloorShadowParams | null }> | null> {
+    async getFinishedWorking(signal: AbortSignal): Promise<WorkingSubjectCutout | null> {
+      if (ports.finishReplacementCutout) {
+        const finished = await ensureFinishedReplacement(signal);
+        if (finished) {
+          return {
+            width: finished.width,
+            height: finished.height,
+            alpha: finished.alpha,
+            guidedByRegion: finished.guidedByRegion,
+            sourceAlphaCutout: finished.sourceAlphaCutout,
+            backgroundFeatureless,
+          };
+        }
+        if (status === 'no-subject' || status === 'unavailable' || status === 'too-large' || status === 'unsupported' || status === 'translucent') {
+          return null;
+        }
+      }
+      return preparation.getWorking(signal);
+    },
+    async forKeepFinished(target: SubjectBackgroundTarget, signal: AbortSignal): Promise<Uint8Array | null> {
+      if (ports.finishReplacementCutout && target !== 'face') {
+        const finished = await ensureFinishedReplacement(signal);
+        const expected = source;
+        if (finished && expected) {
+          const subjectFull = await refineFinishedFullSubject(expected, finished, signal);
+          if (subjectFull) return target === 'subject' ? subjectFull : regionComplementMaskV1(subjectFull);
+        }
+      }
+      return preparation.forKeep(target, 'local', signal);
+    },
+    async getReplacementBackgroundDraft(signal: AbortSignal, options?: Readonly<{ transparent?: boolean }>): Promise<Readonly<{ width: number; height: number; alpha: Uint8Array; floorShadow: FloorShadowParams | null; roughRim?: boolean }> | null> {
+      if (ports.finishReplacementCutout) {
+        const finished = await ensureFinishedReplacement(signal);
+        const expected = source;
+        const current = () => !signal.aborted && !disposed && !!expected && matches(expected, source) && matches(expected, ports.read());
+        if (!finished || !expected || !current() || preparation.replacementNeedsSubjectConfirmation()) return null;
+        const { width, height } = finished;
+        if (width === expected.width && height === expected.height) {
+          const alpha = await preparation.getReplacementBackground(signal, options);
+          return alpha && current() ? { width, height, alpha, floorShadow: null, roughRim: finished.roughRim } : null;
+        }
+        const alpha = regionComplementMaskV1(finished.alpha);
+        return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha, floorShadow: null, roughRim: finished.roughRim } : null;
+      }
       const work = await preparation.getWorking(signal);
       const expected = source;
       const current = () => !signal.aborted && !disposed && matches(expected, source) && matches(expected, ports.read());
       if (!work || !expected || !current() || preparation.replacementNeedsSubjectConfirmation()) return null;
       const { width, height } = work;
       if (width === expected.width && height === expected.height) {
-        const alpha = await preparation.getReplacementBackground(signal);
+        const alpha = await preparation.getReplacementBackground(signal, options);
         return alpha && current() ? { width, height, alpha, floorShadow: replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
       }
       let subject = work.alpha;
@@ -754,12 +950,27 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         const { tightened, shadow, most, least } = await replacementMatteDetails(work, pixels, faceGrid !== null);
         if (!current() || least === 'unsure') return null;
         subject = keepParts(releaseBackdrop(limitReplacementSpill(work.alpha, tightened), most), least);
-        if (shadow) groundSubject(subject, shadow);
+        if (shadow && !options?.transparent) groundSubject(subject, shadow);
       }
       const alpha = regionComplementMaskV1(subject);
-      return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha, floorShadow: replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
+      return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha, floorShadow: options?.transparent ? null : replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
     },
-    async getReplacementBackground(signal: AbortSignal): Promise<Uint8Array | null> {
+    async getReplacementBackground(signal: AbortSignal, options?: Readonly<{ transparent?: boolean }>): Promise<Uint8Array | null> {
+      if (ports.finishReplacementCutout) {
+        const finished = await ensureFinishedReplacement(signal);
+        const expected = source;
+        if (!finished || !expected || signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
+        if (preparation.replacementNeedsSubjectConfirmation()) return null;
+        if (replacementBackgroundMask && replacementBackgroundMask.length === expected.width * expected.height) {
+          return replacementBackgroundMask.slice();
+        }
+        const subjectFull = await refineFinishedFullSubject(expected, finished, signal);
+        if (!subjectFull || signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
+        const bgMask = regionComplementMaskV1(subjectFull);
+        if (!regionMaskIsAdmittedV1(bgMask, expected.width, expected.height, Number.MAX_SAFE_INTEGER)) return null;
+        replacementBackgroundMask = bgMask;
+        return bgMask.slice();
+      }
       const work = await preparation.getWorking(signal);
       const expected = source;
       if (!work || !expected || signal.aborted || disposed || !matches(expected, ports.read())) return null;
@@ -789,7 +1000,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       subjectFull = subjectFull ? limitReplacementSpill(subjectFull, tightenedFull) : tightenedFull;
       releaseBackdrop(subjectFull, most && upsampleAlpha8Bilinear(most, work.width, work.height, expected.width, expected.height));
       keepParts(subjectFull, least && upsampleAlpha8Bilinear(least, work.width, work.height, expected.width, expected.height));
-      if (shadow) groundSubject(subjectFull, upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height));
+      if (shadow && !options?.transparent) groundSubject(subjectFull, upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height));
       const bgMask = regionComplementMaskV1(subjectFull);
       if (!regionMaskIsAdmittedV1(bgMask, expected.width, expected.height, Number.MAX_SAFE_INTEGER)) return null;
       replacementBackgroundMask = bgMask;

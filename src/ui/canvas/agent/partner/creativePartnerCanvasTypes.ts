@@ -40,6 +40,8 @@ export interface CreativePartnerSubjectBackgroundControls {
   /** What stopped a request answered with plain `unsupported`, when known. It only words the answer. */
   getRefusalCause?(): AskRefusalCause | null;
   hasDraft?(): boolean;
+  /** True when the active cutout fell back to the plain-wall outline without the subject finder. */
+  isRoughRim?(): boolean;
   /** Schedules local inference; never accepts a region or changes the document. */
   prepare(): Promise<SubjectBackgroundStatus>;
   /** Warms the private working cutout concurrently with source admission without publishing a region. */

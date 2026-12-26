@@ -25,6 +25,7 @@ import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { srgbToLinear } from '@/lib/color/color';
+import { executeLocalPhotoFrame, localPhotoFrameFactsFromOutline } from '@/lib/automation/generalImage/localFrameRunner';
 import { addSubjectContactShadow, buildRebuiltShadowField, encodeLinearFrameFast, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
@@ -548,7 +549,46 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
   };
   try {
     if (frameSubject) {
-      const targetFill = Math.max(0.3, Math.min(0.96, 1 - 2 * (frameSubject.marginPermille / 1000)));
+      const margin = Math.max(0.02, Math.min(0.35, frameSubject.marginPermille / 1000));
+      if ((replaceBackdrop || seeThrough) && !floorShadow) {
+        const framedByLocal = executeLocalPhotoFrame(
+          {
+            frame: true,
+            square: frameSubject.square === 1,
+            ratio: null,
+            size: { width: targetWidth, height: targetHeight },
+            margin,
+            marginPixels: null,
+            background: seeThrough
+              ? { kind: 'transparent', rgb: [0, 0, 0], label: 'Transparent', isWhiteStudio: false }
+              : { kind: 'solid', rgb: background, label: 'Background', isWhiteStudio: background[0] === 255 && background[1] === 255 && background[2] === 255 },
+          },
+          { width, height, data: rgba },
+          { width: targetWidth, height: targetHeight },
+          localPhotoFrameFactsFromOutline({ width, height, data: rgba }, subjectAlpha, sourceAlphaCutout),
+          { subjectOutline: subjectAlpha, exactOutput: true },
+        );
+        if (framedByLocal) {
+          const { transform } = framedByLocal.frame;
+          const translateX = targetWidth / 2 - transform.centerX * transform.scale;
+          const translateY = targetHeight / 2 - transform.centerY * transform.scale;
+          const moved: LayoutTransform = {
+            scale: transform.scale,
+            translateX,
+            translateY,
+            canvas: { width: targetWidth, height: targetHeight },
+            mode: 'centre',
+            placedBox: {
+              left: translateX,
+              top: translateY,
+              right: width * transform.scale + translateX,
+              bottom: height * transform.scale + translateY,
+            },
+          };
+          return { width: targetWidth, height: targetHeight, rgba: framedByLocal.rgba, moved };
+        }
+      }
+      const targetFill = Math.max(0.3, Math.min(0.96, 1 - 2 * margin));
       if (seeThrough) return frameSeeThrough(targetFill);
       const framed = frameSubjectOnBackground({
         width,
@@ -704,6 +744,8 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
   const framedLayer = {
     ...baseLayer,
     ...compiledLayer,
+    hasMask: false,
+    maskEnabled: false,
     effects: scaleAdjustmentEffectsForPreview(inFrame(compiledLayer ?? baseLayer).effects, effectScale),
     id: previewLayerId,
     size: { w: targetDocWidth, h: targetDocHeight },

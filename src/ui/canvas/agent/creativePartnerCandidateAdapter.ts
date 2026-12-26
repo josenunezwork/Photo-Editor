@@ -963,6 +963,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     epoch += 1;
     keptLooks.rebase(sourceDocument, creativePartnerDocumentWithoutSelectionV1(published), prior => keptLooksAfterV1({ prior, graph: c.split.mappedGraph, ids: commitIds,
       masks: [...c.masks, ...c.keepMasks ?? []], source: sourceDocument, automatic: isAutomaticProduct }));
+    if (published.layers.some(layer => layer.hasMask && layer.maskEnabled)) photoSeeThrough = true;
     original = published;
     sourceDocument = structuredClone(creativePartnerDocumentWithoutSelectionV1(published));
     sourceModel = creativePartnerDocumentModelV1(published);
@@ -997,8 +998,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
 
   // Keep, the native Keep and its ports are in `creativePartnerKeepCommits.ts`, in Ask's own chunk. They read the adapter through this object; what a Keep rebases is read and
   // written through its accessors.
+  let photoSeeThrough = singleLayerCutoutCandidate || ownMaskHides || cutoutOverHiddenPhoto;
   const keepAdapter: CreativePartnerAdapterKeepV1 = { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear,
-    localMaskedCrop, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, photoSeeThrough: singleLayerCutoutCandidate || ownMaskHides || cutoutOverHiddenPhoto,
+    localMaskedCrop, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage,
+    get photoSeeThrough() { return photoSeeThrough; },
     reviews, refinedMasks, keptTransparentBackdrop, ports, denoiseRunner, initialDocumentEpoch: initial.documentEpoch, initialContextGeneration,
     rebaseGeometryKeep, get sourceDocument() { return sourceDocument; }, get source() { return source; }, get recovery() { return recovery; },
     get committedResources() { return committedResources; },

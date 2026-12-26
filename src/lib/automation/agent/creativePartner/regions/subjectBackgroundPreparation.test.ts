@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { modelStartError } from '@/lib/segmentation/modelStart';
 import { createSubjectBackgroundPreparation, type SubjectBackgroundSource } from './subjectBackgroundPreparation';
 import { createSubjectPortrait } from './subjectPortrait.testFixture';
 
@@ -626,4 +627,44 @@ it('drafts a low-confidence single subject instead of asking for a click first',
   expect(cache.subjectNeedsPick()).toBe(false);
   expect(cache.replacementNeedsSubjectConfirmation()).toBe(false);
   cache.dispose();
+});
+
+it('falls back to a rough plain-wall outline when the finder fails, and keeps offline connection notice intact', async () => {
+  const width = 120, height = 100;
+  const rgba = new Uint8Array(width * height * 4).fill(255);
+  const wallAlpha = new Uint8Array(width * height);
+  for (let y = 20; y < 80; y += 1) for (let x = 30; x < 90; x += 1) {
+    rgba.set([160, 70, 55, 255], (y * width + x) * 4);
+    wallAlpha[y * width + x] = 255;
+  }
+  const source = { identity: {}, width, height, revision: 1, sourceTier: 'S0' as const };
+  const fallback = createSubjectBackgroundPreparation({
+    read: () => source,
+    capture: () => rgba,
+    cutout: async () => { throw new Error('worker crashed'); },
+    finishReplacementCutout: async ({ finderUnavailable }) => (
+      finderUnavailable ? { width, height, alpha: wallAlpha, roughRim: true } : null
+    ),
+  });
+  const pending = fallback.getReplacementBackgroundDraft(new AbortController().signal, { transparent: true });
+  await vi.runAllTimersAsync();
+  const draft = await pending;
+  expect(draft?.roughRim).toBe(true);
+  expect(fallback.isRoughRim()).toBe(true);
+  expect(draft?.alpha[50 * width + 60]).toBe(0);
+  expect(draft?.alpha[5 * width + 5]).toBe(255);
+  fallback.dispose();
+
+  const offline = createSubjectBackgroundPreparation({
+    read: () => source,
+    capture: () => rgba,
+    cutout: async () => { throw modelStartError('offline', 'Failed to fetch'); },
+    finishReplacementCutout: async () => ({ width, height, alpha: wallAlpha, roughRim: true }),
+  });
+  const offlinePending = offline.getReplacementBackgroundDraft(new AbortController().signal, { transparent: true });
+  await vi.runAllTimersAsync();
+  expect(await offlinePending).toBeNull();
+  expect(offline.needsConnection()).toBe(true);
+  expect(offline.isRoughRim()).toBe(false);
+  offline.dispose();
 });

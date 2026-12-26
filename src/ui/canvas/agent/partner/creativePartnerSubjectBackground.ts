@@ -160,9 +160,10 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     propose,
     resolve,
     resolvePrepared,
-    async resolveReplacementBackground(signal: AbortSignal): Promise<(ResolvedSubjectBackgroundMask & {
+    async resolveReplacementBackground(signal: AbortSignal, options?: Readonly<{ transparent?: boolean }>): Promise<(ResolvedSubjectBackgroundMask & {
       forKeep: (signal: AbortSignal) => Promise<Uint8Array | null>;
       floorShadow: FloorShadowParams | null;
+      roughRim?: boolean;
     }) | null> {
       failure = null;
       if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
@@ -173,7 +174,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         return !disposed && ports.isLocal() && admitted() && live?.identity === source.identity && live.revision === source.revision
           && live.versionKey === source.versionKey;
       };
-      const draft = await cache.getReplacementBackgroundDraft(signal);
+      const draft = await cache.getReplacementBackgroundDraft(signal, options);
       if (disposed || signal.aborted || !ports.isLocal()) return null;
       if (!current()) {
         failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
@@ -186,10 +187,10 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       }
       const forKeep = async (keepSignal: AbortSignal) => {
         if (keepSignal.aborted || !current()) return null;
-        const alpha = await cache.getReplacementBackground(keepSignal);
+        const alpha = await cache.getReplacementBackground(keepSignal, options);
         return !keepSignal.aborted && current() ? alpha : null;
       };
-      if (draft.width === source.width && draft.height === source.height) return { alpha8: draft.alpha, forKeep, floorShadow: draft.floorShadow };
+      if (draft.width === source.width && draft.height === source.height) return { alpha8: draft.alpha, forKeep, floorShadow: draft.floorShadow, roughRim: draft.roughRim };
       // The admitted region still uses the document grid. Generate that carrier off-thread while
       // the full edge refinement stays behind the explicit Keep action.
       const expanded = await askPreparationWorkerClient.expandAndDigestMask({
@@ -197,7 +198,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         width: source.width, height: source.height, complement: false, buildFlippedFloatMask: true, signal,
       });
       if (!expanded?.admitted || !expanded.digest || signal.aborted || !current()) return null;
-      return { alpha8: expanded.alpha8, forKeep, floorShadow: draft.floorShadow, precomputed: {
+      return { alpha8: expanded.alpha8, forKeep, floorShadow: draft.floorShadow, roughRim: draft.roughRim, precomputed: {
         digest: expanded.digest, flippedFloatMask: expanded.flippedFloatMask, ownedAlpha8: true,
       } };
     },
@@ -205,9 +206,11 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
     async prepareProductMatte(signal: AbortSignal) {
       if (disposed || !ports.isLocal() || !admitted()) return null;
-      const working = await cache.getWorking(signal);
+      const working = await cache.getFinishedWorking(signal);
       return working && !cache.subjectNeedsPick() ? working : null;
     },
+    forKeepProduct: (signal: AbortSignal) => cache.forKeepFinished('subject', signal),
+    isRoughRim: () => cache.isRoughRim(),
     getStatus: () => cache.getStatus(),
     missingProductCause,
     getRefusalReason: () => cache.getRefusalReason(),

@@ -66,7 +66,7 @@ export function readProductFramingRequestV1(wording: string): ProductFramingInte
     : null;
 
   if (
-    /^(?:(?:extend|pad|expand)(?: (?:it|this|that|the (?:photo|image|picture|canvas|frame|background|backdrop|product|subject)))? (?:to|into) (?:a )?(?:square|1\s*:\s*1)|fit(?: (?:it|this|that|the (?:photo|image|product|subject|item)))? (?:in|into) (?:a )?(?:square|1\s*:\s*1)(?: frame| canvas)?)$/u.test(text)
+    /^(?:(?:extend|pad|expand)(?: (?:it|this|that|the (?:photo|image|picture|canvas|frame|background|backdrop|product|subject)))? (?:to|into) (?:a )?(?:square|1\s*:\s*1)|fit(?: (?:it|this|that|the (?:photo|image|product|subject|item)))? (?:in|into) (?:a )?(?:square|1\s*:\s*1)(?: frame| canvas)?)(?: (?:with|and) (?:an? )?\d{1,2}\s*%\s*margins?)?$/u.test(text)
   ) {
     return Object.freeze({ kind: 'frame-subject', marginPermille: explicitMargin ?? 75, square: 1 });
   }
@@ -172,4 +172,107 @@ export function describeRequestedFillV1(
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
   return describeColorFillLabelV1(redByte, greenByte, blueByte, transparentPermille);
+}
+
+export interface BackgroundFrameCompoundV1 {
+  readonly backgroundWording: string;
+  readonly frameWording: string;
+}
+
+const BARE_SQUARE = /^(?:a )?(?:square|1\s*:\s*1)(?: (?:frame|canvas|format|crop))?$/u;
+const BARE_MARGIN = /^(?:(?:with|add|leave) )?(\d{1,2})\s*%\s*(?:even |equal |uniform )?(?:margins?|padding)$/u;
+const SQUARE_WITH_MARGIN = /^(?:(?:a )?(?:square|1\s*:\s*1)(?: (?:frame|canvas))? )?(?:with |and )?(\d{1,2})\s*%\s*(?:margins?|padding)$/u;
+const SIZE_ON_COLOR = /^(?:(?:make|frame|fit|resize|set) (?:it|this|the (?:photo|image|product|subject)) )?(\d{1,4})\s*[x×]\s*(\d{1,4})(?:\s*(?:px|pixels?))?(?:\s+square)?(?:\s+on\s+(?:a |an )?([a-z -]+?)(?:\s+(?:background|backdrop))?)?(?:\s+(?:with|and)\s+(?:an? )?(\d{1,2})\s*%\s*(?:margins?|padding))?$/u;
+
+/**
+ * Recognizes combined background + frame requests such as "white background, square",
+ * "white background, square, 10 % margin", or "Make it 1000 × 1000 on white with 10% margins"
+ * and rewrites them into Ask's standard frame + background steps. Bare "square" alone returns null.
+ */
+export function readBackgroundFrameCompoundV1(wording: string): BackgroundFrameCompoundV1 | null {
+  if (typeof wording !== 'string' || wording.length > 2000) return null;
+  const cleaned = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
+  if (!cleaned) return null;
+
+  const sized = SIZE_ON_COLOR.exec(cleaned);
+  if (sized) {
+    const w = Number(sized[1]), h = Number(sized[2]);
+    const colorName = sized[3]?.trim();
+    const margin = sized[4] ? Number(sized[4]) : null;
+    if (w === h && w >= 1 && w <= 8192 && colorName) {
+      const resolved = resolveBackgroundColourName(colorName);
+      if (resolved && (margin === null || (margin >= 2 && margin <= 35))) {
+        const marginPart = margin !== null ? ` with ${margin}% margin` : '';
+        return {
+          frameWording: `center the product on pure white at ${w} x ${w}${marginPart}`,
+          backgroundWording: resolved.isWhiteStudio ? 'white background' : `${colorName} background`,
+        };
+      }
+    }
+  }
+
+  const parts = cleaned.split(/\s*,\s*|\s+(?:and|with)\s+/u).map(part => part.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+
+  let backgroundWording: string | null = null;
+  let square = false;
+  let squarePixels: number | null = null;
+  let marginPercent: number | null = null;
+  let hasFrame = false;
+
+  for (const part of parts) {
+    if (!backgroundWording && readBackgroundReplacementRequestV1(part)) {
+      backgroundWording = part;
+      continue;
+    }
+    const framing = readProductFramingRequestV1(part);
+    if (framing) {
+      hasFrame = true;
+      if (framing.square === 1) square = true;
+      if (/\d\s*%/u.test(part)) marginPercent = Math.round(framing.marginPermille / 10);
+      continue;
+    }
+    if (BARE_SQUARE.test(part)) {
+      hasFrame = true;
+      square = true;
+      continue;
+    }
+    const marginOnly = BARE_MARGIN.exec(part) ?? SQUARE_WITH_MARGIN.exec(part);
+    if (marginOnly) {
+      const pct = Number(marginOnly[1]);
+      if (pct < 2 || pct > 35) return null;
+      hasFrame = true;
+      marginPercent = pct;
+      if (/\bsquare|1\s*:\s*1\b/u.test(part)) square = true;
+      continue;
+    }
+    const dim = /^(\d{1,4})\s*[x×]\s*(\d{1,4})(?:\s*(?:px|pixels?))?$/u.exec(part);
+    if (dim && Number(dim[1]) === Number(dim[2]) && Number(dim[1]) >= 1 && Number(dim[1]) <= 8192) {
+      hasFrame = true;
+      square = true;
+      squarePixels = Number(dim[1]);
+      continue;
+    }
+    return null;
+  }
+
+  if (!backgroundWording || !hasFrame) return null;
+  if (squarePixels !== null) {
+    const marginPart = marginPercent !== null ? ` with ${marginPercent}% margin` : '';
+    return {
+      backgroundWording,
+      frameWording: `center the product on pure white at ${squarePixels} x ${squarePixels}${marginPart}`,
+    };
+  }
+  if (square) {
+    const marginPart = marginPercent !== null ? ` with ${marginPercent}% margin` : '';
+    return {
+      backgroundWording,
+      frameWording: `extend to a square${marginPart}`,
+    };
+  }
+  return {
+    backgroundWording,
+    frameWording: marginPercent !== null ? `center the product with ${marginPercent}% margin` : 'center the product',
+  };
 }
