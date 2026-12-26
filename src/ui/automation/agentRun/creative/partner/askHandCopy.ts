@@ -27,7 +27,7 @@ const ENDED: Readonly<Record<AskHandEnding, (service: string) => string>> = {
   'invalid-request': () => 'This photo couldn’t be made ready, so nothing was sent.',
   'invalid-response': (service) => `The answer from ${service} was no use here. Try again, or say where it is in the photo.`,
   useless: (service) => `The answer from ${service} was no use here. Try again, or say where it is in the photo.`,
-  unfit: () => 'Strokes can’t do this one: it needs a new picture.',
+  unfit: () => 'Strokes can’t do this one.',
   'not-shown': () => 'The strokes couldn’t be shown on this photo. Close other large photos, then try again.',
   'not-loaded': () => 'Ask couldn’t get ready for this. Check your connection, then try again.',
   'not-kept': () => 'The strokes couldn’t be kept. They are still on your photo: try Keep again.',

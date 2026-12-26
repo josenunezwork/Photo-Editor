@@ -30,7 +30,7 @@ const kept = vi.fn(), now = () => useEditorStore.getState();
 let turns = 0, unoffer = (): void => undefined;
 const host: AskHandHost = {
   record: () => `turn-${++turns}`, settle: () => undefined, clearBox: () => undefined, say: () => undefined,
-  deviceServes: () => false, placeMarked: () => false, draftOpen: () => false, onKept: kept,
+  deviceServes: () => false, placeMarked: () => false, draftOpen: () => false, openEngine: () => undefined, onKept: kept,
 };
 
 beforeEach(() => {

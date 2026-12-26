@@ -94,8 +94,9 @@ export function AskHandTurn({ hand, view, waits }: AskHandTurnProps) {
   if (view.show === 'card') return <AskHandCard key={view.turn.id} hand={hand} view={view} waits={waits} />;
   if (view.show === 'strokes' && view.rows) return <AskHandLines hand={hand} view={view} />;
   if (view.show === 'kept' && view.kept) return <AskHandKept {...view.kept} />;
-  return view.show === 'ended' && view.note
-    ? <AskReply line={view.note.line} action={view.note.retry ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={hand.retry}>{COPY.again}</button> : null} /> : null;
+  if (view.show !== 'ended' || !view.note) return null;
+  const { line, retry, engine } = view.note, [act, says] = engine ? [hand.toEngine, ASK_COPY.engineOneLineLink('')] : [hand.retry, COPY.again];
+  return <AskReply line={line} action={retry || engine ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={act}>{says}</button> : null} />;
 }
 
 /** On the photo: the bar with Before, Discard and Keep, and the place of the line under the pointer. */

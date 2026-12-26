@@ -2340,7 +2340,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const hand = useAskHand({ session, photo: conversation, messages, setMessages, onePhoto: currentDocumentId !== null && !projectScopeId && !generalImageOpen, writing: draft.text.trim() !== '',
     record: (words, id) => { retireInitialRequest(); setInstantUnserved(null); recordMessage(words, id); }, changed: view?.sourceStatus === 'changed', takeUpPhoto: () => { void admitSource(); },
     host: { say: setFailure, clearBox: () => changeDraft({ text: '', context: null }), deviceServes: onDeviceServes, placeMarked: () => resolveActiveAskArea(useEditorStore.getState().document).hasArea,
-      draftOpen: () => view !== null && view.currentDraft !== null && view.publication !== 'committed' } });
+      draftOpen: () => view !== null && view.currentDraft !== null && view.publication !== 'committed',
+      openEngine: words => { void generalImageConnection.discover(); handOffToEngine(reviewedHandOff(engineHandOffFor(words)), 'person', 'recorded'); } } });
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();
     // Words that mean an added image, with none to go, stay in the box.

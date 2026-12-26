@@ -89,7 +89,9 @@ export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<Hand
   const away = (tell: (parked: AskHandParked) => void): void => { if (open) { const waiting = { photo, on, earlier }; close(); tell(waiting); } };
   const park = (): void => away(events.onParked);
   const lose = (): void => away(useEditorStore.getState().document?.id === photo.id ? events.onLost : events.onParked);
-  const drawn = openHandCanvas(port, { ...copy, get name() { return copy.name(on?.rows ?? []); } }, handCanvasPorts, () => lose());
+  /** The lines that show: one that is switched off is not kept, so nothing is named after it. */
+  const shown = (): readonly HandRow[] => { const { rows, draft } = on ?? {}; return rows?.filter((row) => row.strokes.some((n) => draft?.strengths[n] !== 0)) ?? []; };
+  const drawn = openHandCanvas(port, { ...copy, get name() { return copy.name(shown()); } }, handCanvasPorts, () => lose());
   if (!drawn) return null;
   const canvas = drawn;
   const samePhoto = () => open && useEditorStore.getState().document === photo;

@@ -7,6 +7,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import type { HandRect } from '@/lib/hand/shape';
 import type { Command } from '@/state/history';
 import type { AskHandParked, AskHandSession, AskHandStrokes } from '@/ui/canvas/agent/askHandSession';
+import { ASK_ENGINE_TURN_COPY } from './askEngineTurnCopy';
 import { ASK_HAND_COPY as COPY, type AskHandEnding } from './askHandCopy';
 import type { AskMessage } from './askPresentationTypes';
 
@@ -36,8 +37,8 @@ export interface AskHandView {
   /** The line whose place is lit on the photo. */
   readonly lit: number | null;
   readonly provider: CreativePartnerProviderV1 | null;
-  /** One plain sentence about what came of the turn, where that is not plain to see; `retry`: the same press can be tried again. */
-  readonly note: Readonly<{ line: string; retry: boolean }> | null;
+  /** One plain sentence about what came of the turn, where that is not plain to see; `retry`: the same press can be tried again; `engine`: strokes are not the way, and the image engine may be. */
+  readonly note: Readonly<{ line: string; retry: boolean; engine?: boolean }> | null;
   readonly kept: Readonly<{ command: Command; name: string }> | null;
 }
 
@@ -55,6 +56,8 @@ export interface AskHandHost {
   readonly placeMarked: () => boolean;
   /** A draft of Ask's own waits for Keep: nothing is sent before that is decided. */
   readonly draftOpen: () => boolean;
+  /** Opens the image engine's own card with the words of the turn. It asks before anything is sent. */
+  readonly openEngine: (words: string) => void;
   /** The strokes are in History as one step. */
   readonly onKept: (command: Command) => void;
 }
@@ -67,9 +70,10 @@ const TAKES_BACK = /^(?:(?:discard|scrap|forget|cancel|ditch|remove)(?: (?:it|th
 /** Words that only ask for less or more of what is there move the sliders; nothing needs to be sent for them. */
 const LESS_OR_MORE: Readonly<Partial<Record<string, number>>> = { less: 0.7, 'much-less': 0.45, half: 0.5, more: 1.4, 'much-more': 2, double: 2 };
 
-export const askHandName = (rows: readonly Pick<AskHandRow, 'say'>[]): string =>
-  (rows.length === 0 ? COPY.name : rows.length === 1 ? rows[0]!.say : COPY.more(rows[0]!.say, rows.length - 1));
+const named = (rows: readonly Pick<AskHandRow, 'say'>[]): string => (rows.length === 0 ? COPY.name : rows.length === 1 ? rows[0]!.say : COPY.more(rows[0]!.say, rows.length - 1));
 const showing = (rows: readonly AskHandRow[]): readonly AskHandRow[] => rows.filter((row) => row.on && row.amount > 0);
+/** Named after what shows, because only that is kept; with every line switched off, after all of them. */
+export const askHandName = (rows: readonly AskHandRow[]): string => named(showing(rows).length ? showing(rows) : rows);
 
 /** The strokes' shares as the canvas takes them, one for each stroke. */
 const sharesOf = (rows: readonly AskHandRow[]): readonly number[] => {
@@ -100,7 +104,7 @@ export function createAskHand(hostNow: () => AskHandHost) {
   const end = (why: AskHandEnding): void => {
     const { turn, provider, rows } = view;
     if (!turn || !provider) return;
-    const said = COPY.ended(why, provider), itself = why === 'lost' || why === 'off' || why === 'stale-request' || why === 'stale-context' || why === 'unfit' || why === 'not-kept';
+    const said = COPY.ended(why, provider), itself = why === 'lost' || why === 'off' || why === 'stale-request' || why === 'stale-context' || why === 'not-kept';
     if (rows) {
       const nothingNew = !turns.includes(turn);
       set({ show: 'strokes', stage: null, again: false, note: { line: itself ? said : `${said} ${COPY.still}`, retry: nothingNew && why !== 'unfit' } });
@@ -111,7 +115,7 @@ export function createAskHand(hostNow: () => AskHandHost) {
     session = null;
     const line = itself ? said : `${said} ${COPY.untouched}`;
     // Strokes that are gone with the photo they were made on: the next press asks for all that they were.
-    set({ show: 'ended', stage: null, again: false, note: { line, retry: why !== 'unfit' }, before: false, lit: null, ...(why === 'lost' || why === 'off' ? { asks: wish } : {}) });
+    set({ show: 'ended', stage: null, again: false, note: { line, retry: why !== 'unfit', engine: why === 'unfit' }, before: false, lit: null, ...(why === 'lost' || why === 'off' ? { asks: wish } : {}) });
     patch([turn], { reply: line, replyDrafted: false, unkept: false });
   };
 
@@ -157,7 +161,7 @@ export function createAskHand(hostNow: () => AskHandHost) {
   };
 
   const open = (from: Awaited<ReturnType<typeof load>>, provider: CreativePartnerProviderV1): AskHandSession | null =>
-    from.openAskHand(provider, { name: askHandName, strokeName: (_, index) => COPY.strokeName(index), presentation: COPY.canvas }, {
+    from.openAskHand(provider, { name: named, strokeName: (_, index) => COPY.strokeName(index), presentation: COPY.canvas }, {
       onStage: (stage) => set({ stage }),
       onStrokes: strokesArrived,
       // Other words may stand in the thread by now; how the press before them ended is no answer to those.
@@ -266,6 +270,14 @@ export function createAskHand(hostNow: () => AskHandHost) {
     },
     /** The press that brought nothing, once more: its card again. */
     retry(): void { if (view.note?.retry) set({ show: 'card', note: null, lit: null }); },
+    /** Strokes are not the way: the words of this turn go on to the image engine, and the turn is its own from now on. */
+    toEngine(): void {
+      const { turn, asks, note } = view;
+      if (!turn || !note?.engine) return;
+      patch([turn], { reply: ASK_ENGINE_TURN_COPY.line.engine, engine: { on: 'engine', routed: true } });
+      set(NOTHING);
+      hostNow().openEngine(asks);
+    },
     /** Back to the strokes before the last change; the first ones go altogether. */
     undo(): void {
       if (view.earlier && view.show === 'strokes') void session?.undo(); else if (view.rows) control.discard();
@@ -280,8 +292,10 @@ export function createAskHand(hostNow: () => AskHandHost) {
       keeping = false;
       if (session !== from) return;
       if (!command) { end('not-kept'); return; }
-      const name = askHandName(showing(now().rows ?? rows));
+      const name = askHandName(rows), all = `${named(rows)}.`, of = turns;
       session = null;
+      // The thread, too, tells only what was kept.
+      hostNow().settle((messages) => messages.map((message) => (message.reply === all && of.some((turn) => turn.id === message.id) ? { ...message, reply: `${name}.` } : message)));
       hostNow().onKept(command);
       turns = [];
       set({ show: 'kept', stage: null, rows: null, earlier: false, again: false, before: false, lit: null, note: null, kept: { command, name } });

@@ -15,6 +15,8 @@ key (ADR 0046), under an agreement with fixed limits.
 - **What the hand takes.** A wish for one place that strokes do better than Ask's other edits: thin things and marks to
   take away, light and color of one place, drawing and writing. Where an edit on this device serves the wish well, that
   one goes first and nothing is sent. Words that only ask for less or more move the sliders, and nothing is sent either.
+  Where the model says that strokes cannot do it, the person can go on to the image engine from there; its own card asks
+  before anything is sent to it.
 - **One press, one photo, one service, at most four requests.** Before the press the card shows the photo as it goes and
   the person's words, names the service, and says that close-ups of the same photo follow and how many requests there can
   be at most. The requests are: the whole photo, to place the strokes; close-ups, when the model asks to see places
