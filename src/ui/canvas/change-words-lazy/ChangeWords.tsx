@@ -29,6 +29,7 @@ import { textCssMatrix3d } from '@/lib/text/textGeometry';
 import type { Document } from '@/model/Document';
 import type { Point } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { closeChangeWords, setChangeWordsFound } from '@/ui/canvas/changeWordsState';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { panWithinReach } from '@/ui/canvas/hooks/canvasNavigation';
@@ -267,12 +268,12 @@ function ChangeWordsOverlay({ showToast, sourceDoc }: { readonly showToast: Show
     const up = (event: KeyboardEvent) => {
       if (event.code === 'Space') releaseSpace();
     };
-    window.addEventListener('keydown', down, true);
-    window.addEventListener('keyup', up, true);
+    const removeDown = addCanvasKeyListener(window, 'keydown', down, { capture: true });
+    const removeUp = addCanvasKeyListener(window, 'keyup', up, { capture: true, runsBehindHub: 'lets go of a held Space; changes nothing' });
     window.addEventListener('blur', releaseSpace);
     return () => {
-      window.removeEventListener('keydown', down, true);
-      window.removeEventListener('keyup', up, true);
+      removeDown();
+      removeUp();
       window.removeEventListener('blur', releaseSpace);
       workRef.current?.abort();
     };
