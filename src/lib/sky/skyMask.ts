@@ -234,8 +234,12 @@ export function computeSkyMask(
     if (L >= 0.75 && g >= r * 0.72 && b >= r * 0.45 && chroma <= 0.14) {
       return 'warm';
     }
-    // Bright neutral overcast sky.
-    if (L >= 0.78 && chroma <= 0.06) {
+    // Smooth low-gradient golden-hour / sunset sky (including photos already graded with Sky — Golden).
+    if (L >= 0.58 && r > g && g > b && chroma <= 0.18 && localTex[idx]! <= 0.016 && grad[idx]! <= 0.042) {
+      return 'warm';
+    }
+    // Bright or smooth mid-tone neutral overcast sky.
+    if ((L >= 0.78 && chroma <= 0.06) || (L >= 0.55 && chroma <= 0.045 && localTex[idx]! <= 0.015 && grad[idx]! <= 0.036)) {
       return 'overcast';
     }
     // Dark night / rainy / stormy sky (neutral to cool charcoal, very smooth, low chroma).
@@ -344,6 +348,7 @@ export function computeSkyMask(
   const seedMeanB = chosen.sumB / seedCount;
   const isNightSky = chosen.nightCount > seedCount * 0.5;
   const isBlueSky = chosen.blueCount > seedCount * 0.4;
+  const isWarmSky = chosen.warmCount > seedCount * 0.4;
 
   const inChosenSeed = new Uint8Array(w);
   for (const x of chosen.cols) inChosenSeed[x] = 1;
@@ -425,9 +430,13 @@ export function computeSkyMask(
   // Cost is scaled to [0..1023] integer buckets for O(N) performance.
   const MAX_BUCKET = 1024;
   // Strictness controls how far across ambiguous transitions the sky can grow.
-  const costLimit = (isNightSky ? 0.20 : 0.44) * (1.28 - strictness * 0.52);
+  // Centered at default 0.55: strictDelta ∈ [-0.8 (35% loose), 0 (55% default), +1.0 (80% tight)].
+  const strictDelta = (strictness - 0.55) / 0.25;
+  const looseScale = Math.max(0.45, 1 - strictDelta * 0.40);
+  const costLimit = (isNightSky ? 0.19 : 0.44) * Math.max(0.32, 1 - strictDelta * 0.48);
+  const flatHorizonMargin = Math.round(2 - strictDelta * 2.5);
   const maxSkyY = detectedFlatHorizonY >= 0
-    ? Math.min(h - 1, detectedFlatHorizonY + 2)
+    ? Math.max(seedRows + 2, Math.min(h - 1, detectedFlatHorizonY + flatHorizonMargin))
     : Math.max(seedRows + 2, Math.floor(h * 0.86));
 
   let seedSumRB = 0;
@@ -457,8 +466,19 @@ export function computeSkyMask(
     }
   }
 
-  const texFloor = isNightSky ? 0.012 : 0.019;
-  const smoothStep = isNightSky ? 0.010 : 0.018;
+  const texFloor = (isNightSky ? 0.010 : 0.019) * Math.max(0.50, 1 - strictDelta * 0.35);
+  const smoothStep = (isNightSky ? 0.008 : 0.018) * Math.max(0.55, 1 - strictDelta * 0.30);
+  const edgeSlope = (isNightSky ? 24.0 : 15.0) * Math.max(0.65, 1 + strictDelta * 0.45);
+  const driftTol = (isNightSky ? 0.044 : 0.14) * Math.max(0.45, 1 - strictDelta * 0.42);
+  const lumaDropAllowance = Math.max(0.14, 0.28 - strictDelta * 0.12);
+  const warmStepCap = 0.020 * Math.max(0.60, 1 - strictDelta * 0.30);
+  const warmJumpCap = 0.010 * Math.max(0.60, 1 - strictDelta * 0.30);
+  const warmTexCap = 0.015 * Math.max(0.65, 1 - strictDelta * 0.25);
+  const minWarmHorizonL = 0.80 + Math.max(0, strictDelta) * 0.05;
+  const nightDownTol = 0.042 * looseScale;
+  const nightUpTol = 0.054 * looseScale;
+  const nightMaxChroma = 0.024 * looseScale;
+  const nightMaxWarm = 0.022 * looseScale;
 
   for (let b = 0; b < MAX_BUCKET; b += 1) {
     const bucket = buckets[b]!;
@@ -495,22 +515,31 @@ export function computeSkyMask(
 
         // Hard appearance bounds so sky cannot leak across faint edges into wrong hues/luma.
         if (isNightSky) {
-          if (nL < Math.max(0.08, sL - 0.060) || nL > sL + 0.082 || nChroma > 0.040) continue;
-          if (wr[nxt]! - wb[nxt]! > 0.042) continue;
+          if (nL < Math.max(0.08, sL - nightDownTol) || nL > sL + nightUpTol || nChroma > nightMaxChroma) continue;
+          if (wr[nxt]! - wb[nxt]! > nightMaxWarm) continue;
         } else {
           // Daylight/golden/overcast sky stays luminous; never drop into dark trees, roofs, hair, or rocks.
-          const minSkyL = Math.max(0.24, Math.min(sL, seedMeanL) - 0.28);
+          const minSkyL = Math.max(0.22, Math.min(sL, seedMeanL) - lumaDropAllowance);
           if (nL < minSkyL) continue;
           // Reject strong green foliage or saturated red/orange/brown foregrounds.
           if (nA < -0.055 && wg[nxt]! > wb[nxt]! + 0.03) continue; // green foliage
           if (nA > 0.095 && nL < 0.72) continue; // red/terracotta/skin/brick
-          if (wr[nxt]! - wb[nxt]! > 0.24 && nL < 0.74) continue; // warm brown/sand/wood
-          // Neutral/cool skies do not turn suddenly warm-pink into sunlit skin highlights.
-          if (isNeutralOrCoolSeed && nA > Math.max(0.020, sA + 0.018) && wr[nxt]! - wb[nxt]! > 0.065) continue;
+          if (!isWarmSky && wr[nxt]! - wb[nxt]! > 0.24 && nL < 0.74) continue; // warm brown/sand/wood
+          if (isWarmSky && nA > 0.085 && nL < 0.55) continue; // dark terracotta/rust under sunset sky
+          // Allow smooth luminous Rayleigh horizon warming (e.g. peach sunset glow above pines),
+          // while rejecting abrupt warm-pink jumps or lower-luma pinker skin highlights.
+          if (isNeutralOrCoolSeed && nA > Math.max(0.020, sA + 0.018) && wr[nxt]! - wb[nxt]! > 0.065) {
+            const isSmoothRayleighGlow =
+              stepD <= warmStepCap
+              && nA - chanA[cur]! <= warmJumpCap
+              && localTex[nxt]! <= warmTexCap
+              && nL >= minWarmHorizonL
+              && nB >= 0;
+            if (!isSmoothRayleighGlow) continue;
+          }
         }
 
         // Edge barrier: crossing a color/luma discontinuity is expensive.
-        const edgeSlope = isNightSky ? 20.0 : 15.0;
         let edgeCost = stepD <= smoothStep ? stepD * 0.25 : smoothStep * 0.25 + (stepD - smoothStep) * edgeSlope;
 
         // Strong downward brightness drop across a horizontal seam (sky -> ocean/shore/horizon).
@@ -525,7 +554,7 @@ export function computeSkyMask(
         // Edge-preserving micro-texture barrier (blocks sparkling sea, leaves, sand, masonry
         // without bleeding outward into smooth sky pixels right next to a mountain/tree/hair).
         const t = localTex[nxt]!;
-        if (t > texFloor) edgeCost += (t - texFloor) * (isNightSky ? 30.0 : 24.0);
+        if (t > texFloor) edgeCost += (t - texFloor) * (isNightSky ? 32.0 : 24.0);
 
         // Gradual appearance drift penalty (tolerant of Rayleigh horizon brightening/warming).
         let driftL = nL - sL;
@@ -533,8 +562,7 @@ export function computeSkyMask(
         const driftA = (nA - sA) * (isBlueSky && nL >= 0.76 ? 0.85 : 1.35);
         const driftB = (nB - sB) * (isBlueSky && nL >= 0.76 && nB > sB ? 0.65 : 1.35); // warm horizon glow
         const drift = Math.hypot(driftL, driftA, driftB);
-        const driftTol = isNightSky ? 0.065 : 0.14;
-        if (drift > driftTol) edgeCost += (drift - driftTol) * (isNightSky ? 5.5 : 3.5);
+        if (drift > driftTol) edgeCost += (drift - driftTol) * (isNightSky ? 6.0 : 3.5);
 
         // Upward movement penalty discourages sneaking beneath a horizon into reflections
         // while staying low enough to wrap naturally under a person's chin, hair curls, or tree boughs.
@@ -795,7 +823,10 @@ export function computeSkyMask(
 
   const coverage = skyCount / n;
   const topEdgeFrac = topSkyCount / (w * seedRows);
-  if (coverage < 0.042 || coverage > 0.88 || topEdgeFrac < 0.07) {
+  // Urban night canyons (e.g. narrow dark sky strip between tall lit skyscrapers) legitimately
+  // cover 2.2%..4% of the frame once dark adjacent building facades are cleanly excluded.
+  const minCoverage = isNightSky ? 0.015 : 0.042;
+  if (coverage < minCoverage || coverage > 0.88 || topEdgeFrac < 0.07) {
     return noSkyResult(width, height, 'coverage-out-of-range');
   }
 
@@ -873,21 +904,17 @@ export function computeSkyMask(
     }
   }
 
-  // 7c. Warm/neutral mid-tone indoor wall or wood/tan surface check (e.g. beige/cream/oak).
-  if (!isNightSky && meanB - meanR < 0.025) {
-    if (meanL < 0.78 || (meanR - meanB > 0.21 && meanL < 0.85)) {
-      return noSkyResult(width, height, 'warm-midtone-wall');
-    }
-  }
+  // 7c/7d. Interior atmospheric gradient & baseboard analysis for non-blue candidates
+  // (distinguishes overcast gray & golden-hour sunset skies from beige/white indoor walls).
+  let dLDown = 0;
+  let zenithBlueShift = 0;
+  let anisotropy = 1;
+  let isSlantedBaseboard = false;
+  if (!isNightSky && meanB - meanR < 0.045) {
+    const invSkyForInterior = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) invSkyForInterior[i] = skyWork[i] ? 0 : 1;
+    const interiorDist = distanceFromMask(invSkyForInterior, w, h, 8);
 
-  // 7d. White / pale achromatic indoor wall rejection (cat-basket vs seaside-1960s).
-  // Measure gradients and vertical shifts strictly on INTERIOR sky pixels (away from
-  // foreground edges) so a basket or sofa rim never inflates vertical anisotropy.
-  const invSkyForInterior = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) invSkyForInterior[i] = skyWork[i] ? 0 : 1;
-  const interiorDist = distanceFromMask(invSkyForInterior, w, h, 8);
-
-  if (!isNightSky && meanL >= 0.76 && Math.abs(meanB - meanR) < 0.045) {
     const skySpanY = Math.max(1, skyMaxY - skyMinY);
     const upperEnd = skyMinY + Math.max(2, Math.round(skySpanY * 0.20));
     const lowerStart = skyMinY + Math.round(skySpanY * 0.34);
@@ -918,9 +945,9 @@ export function computeSkyMask(
         }
       }
     }
-    const dLDown = upN > 0 && loN > 0 ? loL / loN - upL / upN : 0;
-    const zenithBlueShift = upN > 0 && loN > 0 ? upBR / upN - loBR / loN : 0;
-    const anisotropy = intN > 0 ? intGy / (intGx + 1e-6) : 1;
+    dLDown = upN > 0 && loN > 0 ? loL / loN - upL / upN : 0;
+    zenithBlueShift = upN > 0 && loN > 0 ? upBR / upN - loBR / loN : 0;
+    anisotropy = intN > 0 ? intGy / (intGx + 1e-6) : 1;
 
     // Check for a slanted straight indoor floor-wall baseboard across the bottom of the candidate.
     let sx = 0; let sy = 0; let sxx = 0; let sxy = 0; let pts = 0;
@@ -935,7 +962,6 @@ export function computeSkyMask(
         regPts.push([nx, ny]);
       }
     }
-    let isSlantedBaseboard = false;
     if (pts >= w * 0.35) {
       const denom = pts * sxx - sx * sx;
       if (denom > 1e-6) {
@@ -954,7 +980,30 @@ export function computeSkyMask(
         }
       }
     }
+  }
 
+  // 7c. Warm/neutral mid-tone indoor wall or wood/tan surface check (e.g. beige/cream/oak/tile).
+  // Admit real overcast gray skies, golden-hour sunset skies, and photos after Sky — Golden
+  // when a real horizon separates sky from ground (or a golden sunset shows strong upward-to-horizon
+  // atmospheric brightening without leaking into the lower frame).
+  if (!isNightSky && meanB - meanR < 0.025) {
+    if (meanL < 0.78 || (meanR - meanB > 0.21 && meanL < 0.85)) {
+      const hasRealHorizon = hasSeparatingHorizon && !isSlantedBaseboard && dLDown >= -0.008;
+      const isGoldenSunsetGradient =
+        meanR - meanB >= 0.12
+        && !isSlantedBaseboard
+        && skyMaxY < h * 0.72
+        && dLDown >= 0.020
+        && anisotropy >= 1.15
+        && (botTotal === 0 || botMatch / botTotal < 0.25);
+      if (!hasRealHorizon && !isGoldenSunsetGradient) {
+        return noSkyResult(width, height, 'warm-midtone-wall');
+      }
+    }
+  }
+
+  // 7d. White / pale achromatic indoor wall rejection (cat-basket vs seaside-1960s).
+  if (!isNightSky && meanL >= 0.76 && Math.abs(meanB - meanR) < 0.045) {
     const hasAtmosphericCue = dLDown >= 0.004 || zenithBlueShift >= 0.016 || anisotropy >= 1.12;
     if (isSlantedBaseboard || (!hasAtmosphericCue && (dLDown < -0.002 || anisotropy < 1.04))) {
       return noSkyResult(width, height, 'white-indoor-wall');
@@ -1056,14 +1105,17 @@ export function computeSkyMask(
   // edges, checking both the immediate step and the original anchor sky pixel so the
   // snap can never chain-drift over low-contrast building walls or sunlit skin.
   const guideFlatLimit = detectedFlatHorizonY >= 0
-    ? Math.min(gh - 1, Math.round(((detectedFlatHorizonY + 0.5) * gh) / h))
+    ? Math.max(2, Math.min(gh - 1, Math.round(((detectedFlatHorizonY + 0.5 - Math.max(0, strictDelta) * 1.5) * gh) / h)))
     : gh - 1;
   const snapped = new Uint8Array(gn);
   for (let i = 0; i < gn; i += 1) snapped[i] = initGuide[i]! >= 0.5 ? 1 : 0;
 
-  const snapSteps = Math.max(2, Math.min(4, Math.ceil(gw / w) + 1));
-  const snapStepTol = isNightSky ? 0.022 : 0.036;
-  const snapAnchorTol = isNightSky ? 0.034 : 0.056;
+  const snapScale = Math.max(0.45, 1 - strictDelta * 0.42);
+  const snapSteps = isNightSky
+    ? (strictness >= 0.70 ? 0 : 1)
+    : Math.max(1, Math.min(4, Math.ceil(gw / w) + (strictness >= 0.70 ? 0 : 1)));
+  const snapStepTol = (isNightSky ? 0.012 : 0.036) * snapScale;
+  const snapAnchorTol = (isNightSky ? 0.020 : 0.056) * snapScale;
   const anchorIdx = new Int32Array(gn).fill(-1);
   let frontier: number[] = [];
   for (let y = 0; y <= guideFlatLimit; y += 1) {
@@ -1106,7 +1158,7 @@ export function computeSkyMask(
         const nr = gr[nb]!;
         const ng = gg[nb]!;
         const nbVal = gb[nb]!;
-        if (isNightSky && nr - nbVal > 0.045) continue;
+        if (isNightSky && nr - nbVal > 0.024 * snapScale) continue;
         if (!isNightSky && isNeutralOrCoolSeed && nr - nbVal > 0.062 && (nr - nbVal) - (ar0 - ab0) > 0.032) continue;
         const stepRgb = Math.hypot(nr - cr, ng - cg, nbVal - cb);
         const anchorRgb = Math.hypot(nr - ar0, ng - ag0, nbVal - ab0);
@@ -1123,7 +1175,9 @@ export function computeSkyMask(
   for (let i = 0; i < gn; i += 1) initGuide[i] = snapped[i]!;
 
   // Build crisp guide-resolution edge band centered on the snapped 1-px boundary.
-  const guideBand = Math.max(4, Math.min(12, Math.round(Math.min(gw, gh) * 0.012)));
+  const guideBand = isNightSky
+    ? Math.max(3, Math.min(6, Math.round(Math.min(gw, gh) * 0.006)))
+    : Math.max(4, Math.min(12, Math.round(Math.min(gw, gh) * 0.012)));
   const gDistOut = distanceFromMask(snapped, gw, gh, guideBand);
   const invSnapped = new Uint8Array(gn);
   for (let i = 0; i < gn; i += 1) invSnapped[i] = snapped[i] ? 0 : 1;
@@ -1141,8 +1195,11 @@ export function computeSkyMask(
   report(0.70);
 
   // Pass 1 (medium radius): recovers fine hair wisps, pine branches, roof edges, thin masts.
-  const r1 = Math.max(3, Math.min(7, Math.round(Math.min(gw, gh) * 0.007)));
-  const c1 = guidedFilterRgbCoefficients(gr, gg, gb, initGuide, gw, gh, r1, 0.0005);
+  // Night skies use a tighter radius so dark rooflines never diffuse onto adjacent concrete walls.
+  const r1 = isNightSky
+    ? Math.max(2, Math.min(3, Math.round(Math.min(gw, gh) * 0.003)))
+    : Math.max(3, Math.min(7, Math.round(Math.min(gw, gh) * 0.007)));
+  const c1 = guidedFilterRgbCoefficients(gr, gg, gb, initGuide, gw, gh, r1, isNightSky ? 0.00018 : 0.0005);
   const q1 = new Float32Array(gn);
   for (let i = 0; i < gn; i += 1) {
     const v = c1.aR[i]! * gr[i]! + c1.aG[i]! * gg[i]! + c1.aB[i]! * gb[i]! + c1.b[i]!;
@@ -1161,7 +1218,7 @@ export function computeSkyMask(
 
   // Evaluate final linear model (aR*R + aG*G + aB*B + b) directly on FULL-RESOLUTION pixels!
   const alpha8 = new Uint8Array(width * height);
-  const strictBias = (0.55 - strictness) * 0.22;
+  const strictBias = (0.55 - strictness) * 0.34;
 
   // Precompute bilinear lookup tables from full-res -> guide grid & working grid.
   const gx0 = new Int32Array(width);
@@ -1271,4 +1328,60 @@ export function computeSkyMask(
     skyTopY: skyMinY / h,
     horizonProfile,
   };
+}
+
+export interface SkyMoodMasks8 {
+  readonly sky: Uint8Array;
+  readonly horizon: Uint8Array;
+  readonly land: Uint8Array;
+}
+
+/**
+ * Pure, worker-safe builder for the three companion 8-bit masks from a detected sky mask:
+ *  - sky: the clean, fringe-free sky alpha matte
+ *  - horizon: sky matte modulated by a smooth skyline-hugging vertical gradient
+ *  - land: exact complement (255 - sky) so sky + land sum to 1 with zero seam
+ */
+export function buildSkyMoodMasks8(
+  sky: SkyMaskResult,
+  width: number,
+  height: number,
+): SkyMoodMasks8 {
+  const n = width * height;
+  const sky8 = sky.alpha8;
+  const horizon8 = new Uint8Array(n);
+  const land8 = new Uint8Array(n);
+
+  const profile = sky.horizonProfile;
+  const profLen = profile.length;
+  const topY = sky.skyTopY;
+
+  const colSpan = new Float32Array(width);
+  for (let x = 0; x < width; x += 1) {
+    const pIdx = Math.min(profLen - 1, Math.floor(((x + 0.5) * profLen) / width));
+    const hY = profLen > 0 ? Math.max(topY + 0.08, profile[pIdx]!) : Math.max(topY + 0.08, sky.horizonY);
+    colSpan[x] = Math.max(0.08, hY - topY);
+  }
+
+  for (let y = 0; y < height; y += 1) {
+    const yn = (y + 0.5) / height;
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const idx = row + x;
+      const sa = sky8[idx]!;
+      land8[idx] = 255 - sa;
+      if (sa === 0) continue;
+      // u = 0 near zenith, 1 at the column's true horizon envelope.
+      const rawU = (yn - topY) / colSpan[x]!;
+      const u = rawU < 0 ? 0 : rawU > 1 ? 1 : rawU;
+      // Concentrated in the lower 58% of the sky so zenith stays deep twilight and
+      // horizon glow hugs the real skyline softly without washing the upper sky.
+      const rawT = (u - 0.42) / 0.58;
+      const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+      const w = t * t * (3 - 2 * t);
+      horizon8[idx] = Math.round(sa * w);
+    }
+  }
+
+  return { sky: sky8, horizon: horizon8, land: land8 };
 }

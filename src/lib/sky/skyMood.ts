@@ -6,11 +6,19 @@
  * adapting naturally to the photo's existing sky brightness and warmth.
  */
 import { createNewAdjustmentNode, defaultCurveMap } from '@/engine/ops/registry';
+import {
+  admitPredictedDocumentByteGrowth,
+  type AdmissionHistoryStacks,
+  type DocumentByteAdmissionVerdict,
+} from '@/lib/document/documentByteAdmission';
+import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import type { AdjustmentNode, CurveControlPoint } from '@/model/AdjustmentNode';
 import { replaceLayers, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createId, type Layer } from '@/model/Layer';
 
-import type { SkyMaskResult } from './skyMask';
+import { buildSkyMoodMasks8, type SkyMaskResult, type SkyMoodMasks8 } from './skyMask';
+
+export { buildSkyMoodMasks8, type SkyMoodMasks8 };
 
 export type SkyMoodId = 'clear' | 'soft' | 'golden' | 'evening' | 'dramatic';
 
@@ -45,6 +53,7 @@ export interface SkyMoodMaskPayload {
 export interface SkyMoodPlan {
   readonly after: Document;
   readonly groupId: string;
+  readonly skyToneLayerId: string;
   readonly layerIds: readonly string[];
   readonly affectedEffectNodeIds: readonly string[];
   readonly masks: readonly SkyMoodMaskPayload[];
@@ -73,7 +82,7 @@ export function alpha8ToFloatMask(alpha8: Uint8Array): Float32Array {
 
 /**
  * Converts an 8-bit top-down mask (0..255) to WebGL bottom-up Float32Array (0..1)
- * for `previewTransientResources` / `bridge.uploadMask`, which expect row 0 at the bottom.
+ * for `bridge.uploadMask`, which expects row 0 at the bottom.
  */
 export function alpha8ToBottomUpFloatMask(alpha8: Uint8Array, width: number, height: number): Float32Array {
   const out = new Float32Array(width * height);
@@ -85,57 +94,6 @@ export function alpha8ToBottomUpFloatMask(alpha8: Uint8Array, width: number, hei
     }
   }
   return out;
-}
-
-/**
- * Builds the three companion 8-bit masks from a detected sky mask:
- *  - sky: the clean, fringe-free sky alpha matte
- *  - horizon: sky matte modulated by a smooth skyline-hugging vertical gradient
- *  - land: exact complement (255 - sky) so sky + land sum to 1 with zero seam
- */
-export function buildSkyMoodMasks8(
-  sky: SkyMaskResult,
-  width: number,
-  height: number,
-): { readonly sky: Uint8Array; readonly horizon: Uint8Array; readonly land: Uint8Array } {
-  const n = width * height;
-  const sky8 = sky.alpha8;
-  const horizon8 = new Uint8Array(n);
-  const land8 = new Uint8Array(n);
-
-  const profile = sky.horizonProfile;
-  const profLen = profile.length;
-  const topY = sky.skyTopY;
-
-  // Precompute per-column local horizon and sky span.
-  const colHorizonY = new Float32Array(width);
-  const colSpan = new Float32Array(width);
-  for (let x = 0; x < width; x += 1) {
-    const pIdx = Math.min(profLen - 1, Math.floor(((x + 0.5) * profLen) / width));
-    const hY = profLen > 0 ? Math.max(topY + 0.08, profile[pIdx]!) : Math.max(topY + 0.08, sky.horizonY);
-    colHorizonY[x] = hY;
-    colSpan[x] = Math.max(0.08, hY - topY);
-  }
-
-  for (let y = 0; y < height; y += 1) {
-    const yn = (y + 0.5) / height;
-    const row = y * width;
-    for (let x = 0; x < width; x += 1) {
-      const idx = row + x;
-      const sa = sky8[idx]!;
-      land8[idx] = 255 - sa;
-      if (sa === 0) continue;
-      // u = 0 near zenith, 1 at the column's true horizon envelope.
-      const u = clamp((yn - topY) / colSpan[x]!, 0, 1);
-      // Concentrated in the lower 58% of the sky so zenith stays deep twilight and
-      // horizon glow hugs the real skyline softly without washing the upper sky.
-      const t = clamp((u - 0.42) / 0.58, 0, 1);
-      const w = t * t * (3 - 2 * t);
-      horizon8[idx] = Math.round(sa * w);
-    }
-  }
-
-  return { sky: sky8, horizon: horizon8, land: land8 };
 }
 
 function makeExposure(exposure: number, blackLevel = 0): AdjustmentNode {
@@ -470,8 +428,9 @@ export function buildSkyMoodPlan(input: Readonly<{
   const label = SKY_MOOD_OPTIONS.find((item) => item.id === mood)?.label ?? 'Sky';
   const effects = buildMoodEffects(mood, strength, landLight, sky.skyMeanRgb);
 
-  // Place the Sky group at the top level above the full composite the mask was
-  // computed from, so it never nests inside a collapsed group or splits a clipping run.
+  // Place the Sky group expanded at the top level above the full composite the mask
+  // was computed from, so Adjust opens immediately on the sky tone layer and lowering
+  // its Opacity scales the sky adjustment smoothly without isolating the pass-through group.
   const group = createGroupLayer({
     id: ids.groupId,
     name: `Sky — ${label}`,
@@ -479,7 +438,7 @@ export function buildSkyMoodPlan(input: Readonly<{
     height: document.height,
     parentId: null,
     blendMode: 'pass-through',
-    collapsed: true,
+    collapsed: false,
   });
 
   const children: Layer[] = [];
@@ -542,15 +501,44 @@ export function buildSkyMoodPlan(input: Readonly<{
 
   // Group comes directly before its children (mirroring `projectLayerGrouping`), normalized by `replaceLayers`.
   const nextLayers = [...document.layers, group, ...children];
+  const skyToneLayerId = children.some((layer) => layer.id === ids.skyToneLayerId)
+    ? ids.skyToneLayerId
+    : group.id;
 
-  const after = replaceLayers(document, nextLayers, group.id);
+  const after = replaceLayers(document, nextLayers, skyToneLayerId);
 
   return {
     after,
     groupId: group.id,
+    skyToneLayerId,
     layerIds: [group.id, ...children.map((layer) => layer.id)],
     affectedEffectNodeIds,
     masks,
     historyLabel: `Sky — ${label}`,
   };
+}
+
+/**
+ * Checks session byte admission before allocating full-res GPU masks for Keep,
+ * accounting for both the new masked adjustment layers and History mask retention.
+ */
+export function admitSkyMoodKeep(input: Readonly<{
+  beforeDocument: Document;
+  plan: SkyMoodPlan;
+  historyBytes: number;
+  history?: AdmissionHistoryStacks;
+}>): DocumentByteAdmissionVerdict {
+  const additionalCommandHistoryBytes = input.plan.masks.reduce(
+    (sum, item) => sum + item.alpha8.byteLength,
+    0,
+  );
+  const beforeBuffer = input.beforeDocument.selection?.data.buffer;
+  return admitPredictedDocumentByteGrowth({
+    beforeDocument: input.beforeDocument,
+    predictedAfterRetainedBytes: estimateDocumentRetainedBytes(input.plan.after),
+    historyBytes: input.historyBytes,
+    additionalCommandHistoryBytes,
+    history: input.history,
+    afterKeepsLiveSelection: beforeBuffer !== undefined && input.plan.after.selection?.data.buffer === beforeBuffer,
+  });
 }

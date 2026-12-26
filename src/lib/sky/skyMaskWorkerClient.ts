@@ -6,37 +6,61 @@
  * cleanly to synchronous execution when `Worker` is unavailable (Node/tests).
  */
 import {
+  buildSkyMoodMasks8,
   computeSkyMask,
   SkyMaskCancelledError,
   type SkyMaskOptions,
   type SkyMaskResult,
+  type SkyMoodMasks8,
 } from './skyMask';
 import SkyMaskWorker from './skyMask.worker?worker';
 import type { SkyMaskWorkerRequest, SkyMaskWorkerResponse } from './skyMask.worker';
+
+export interface SkyMaskAsyncOptions extends SkyMaskOptions {
+  /** Also build companion horizon/land 8-bit masks inside the worker. */
+  readonly includeMoodMasks?: boolean;
+}
+
+export interface SkyMaskAsyncResult extends SkyMaskResult {
+  readonly masks8?: SkyMoodMasks8;
+}
+
+function runSyncFallback(
+  rgba: Uint8Array | Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: SkyMaskAsyncOptions,
+): SkyMaskAsyncResult {
+  const result = computeSkyMask(rgba, width, height, options);
+  if (options.includeMoodMasks && result.hasSky) {
+    return { ...result, masks8: buildSkyMoodMasks8(result, width, height) };
+  }
+  return result;
+}
 
 export function computeSkyMaskAsync(
   rgba: Uint8Array | Uint8ClampedArray,
   width: number,
   height: number,
-  options: SkyMaskOptions = {},
-): Promise<SkyMaskResult> {
+  options: SkyMaskAsyncOptions = {},
+): Promise<SkyMaskAsyncResult> {
   if (options.signal?.aborted) return Promise.reject(new SkyMaskCancelledError());
 
   if (typeof Worker !== 'function') {
     try {
-      return Promise.resolve(computeSkyMask(rgba, width, height, options));
+      return Promise.resolve(runSyncFallback(rgba, width, height, options));
     } catch (error) {
       return Promise.reject(error);
     }
   }
 
-  return new Promise<SkyMaskResult>((resolve, reject) => {
+  return new Promise<SkyMaskAsyncResult>((resolve, reject) => {
     let worker: Worker;
     try {
       worker = new SkyMaskWorker();
     } catch {
       try {
-        resolve(computeSkyMask(rgba, width, height, options));
+        resolve(runSyncFallback(rgba, width, height, options));
       } catch (error) {
         reject(error);
       }
@@ -63,7 +87,7 @@ export function computeSkyMaskAsync(
       cleanup();
       // Fallback to in-thread computation if the worker script fails to boot.
       try {
-        resolve(computeSkyMask(rgba, width, height, options));
+        resolve(runSyncFallback(rgba, width, height, options));
       } catch (error) {
         reject(error);
       }
@@ -84,14 +108,19 @@ export function computeSkyMaskAsync(
       settled = true;
       cleanup();
       if (reply.kind === 'done') {
+        const alpha8 = new Uint8Array(reply.alpha8);
+        const masks8: SkyMoodMasks8 | undefined = reply.horizon8 && reply.land8
+          ? { sky: alpha8, horizon: new Uint8Array(reply.horizon8), land: new Uint8Array(reply.land8) }
+          : undefined;
         resolve({
           hasSky: reply.hasSky,
-          alpha8: new Uint8Array(reply.alpha8),
+          alpha8,
           skyMeanRgb: reply.skyMeanRgb,
           coverage: reply.coverage,
           horizonY: reply.horizonY,
           skyTopY: reply.skyTopY,
           horizonProfile: new Float32Array(reply.horizonProfile),
+          ...(masks8 ? { masks8 } : {}),
           ...(reply.reason ? { reason: reply.reason } : {}),
         });
       } else {
@@ -116,6 +145,7 @@ export function computeSkyMaskAsync(
       height,
       rgba: rgbaCopy.buffer,
       strictness: options.strictness,
+      includeMoodMasks: options.includeMoodMasks,
       backgroundConfidence: cloneFloat(options.backgroundConfidence),
       hairConfidence: cloneFloat(options.hairConfidence),
       solidPersonConfidence: cloneFloat(options.solidPersonConfidence),

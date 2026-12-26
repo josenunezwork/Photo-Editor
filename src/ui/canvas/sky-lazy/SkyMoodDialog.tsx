@@ -5,21 +5,29 @@ import { CloudSun } from 'lucide-react';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { closeSkyMood, useSkyMoodDialog } from '@/lib/shell/skyMoodState';
-import { SkyMaskCancelledError, type SkyMaskResult } from '@/lib/sky/skyMask';
+import { transientLayerIdIsUncommitted } from '@/lib/shell/transientResourcePlane';
+import { SkyMaskCancelledError, type SkyMaskResult, type SkyMoodMasks8 } from '@/lib/sky/skyMask';
 import { computeSkyMaskAsync } from '@/lib/sky/skyMaskWorkerClient';
 import {
   SKY_MOOD_OPTIONS,
+  admitSkyMoodKeep,
   alpha8ToBottomUpFloatMask,
   alpha8ToFloatMask,
   buildSkyMoodMasks8,
   buildSkyMoodPlan,
   createSkyMoodLayerIds,
   type SkyMoodId,
+  type SkyMoodLayerIds,
   type SkyMoodMaskPayload,
 } from '@/lib/sky/skyMood';
 import type { Document } from '@/model/Document';
-import { createId, findLayerById } from '@/model/Layer';
-import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { createAdjustmentLayer, createId, findLayerById } from '@/model/Layer';
+import {
+  flushPendingRasterCommit,
+  hasPendingRasterCommit,
+  useEditorStore,
+  type LayerResourceBridge,
+} from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PHOTO_SHEET_OVERLAY_CLASS } from '@/ui/dialogs/photoSheet';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
@@ -41,12 +49,95 @@ const LABEL_CLASS = 'text-[12px] leading-4 text-secondary';
 interface PreparedSky {
   readonly source: Document;
   readonly sky: SkyMaskResult;
-  readonly masks8: { readonly sky: Uint8Array; readonly horizon: Uint8Array; readonly land: Uint8Array };
-  readonly previewFloatMasks: {
-    readonly sky: Float32Array;
-    readonly horizon: Float32Array;
-    readonly land: Float32Array;
-  };
+  readonly masks8: SkyMoodMasks8;
+}
+
+interface InstalledPreviewMasks {
+  readonly bridge: LayerResourceBridge;
+  readonly layerIds: readonly string[];
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => resolve());
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
+function disposePreviewLayers(bridge: LayerResourceBridge, layerIds: readonly string[]): void {
+  if (useEditorStore.getState().resourceBridge !== bridge) return;
+  for (let i = layerIds.length - 1; i >= 0; i -= 1) {
+    try { bridge.disposeLayer(layerIds[i]!); } catch { /* Best-effort preview cleanup. */ }
+  }
+}
+
+/**
+ * Installs the three uncommitted preview masks onto the resource bridge ONCE per
+ * open session, converting one temporary Float32Array at a time (never retaining
+ * full-res float buffers in React state) and yielding between masks on >8 MP
+ * photos so slider drags and mood clicks re-upload 0 bytes to WebGL.
+ */
+async function installPreviewMasksOnce(
+  source: Document,
+  masks8: SkyMoodMasks8,
+  ids: SkyMoodLayerIds,
+  signal: AbortSignal,
+): Promise<InstalledPreviewMasks | null> {
+  const bridge = useEditorStore.getState().resourceBridge;
+  if (!bridge) return null;
+
+  const entries: readonly { readonly id: string; readonly alpha8: Uint8Array }[] = [
+    { id: ids.landLayerId, alpha8: masks8.land },
+    { id: ids.skyToneLayerId, alpha8: masks8.sky },
+    { id: ids.horizonLayerId, alpha8: masks8.horizon },
+  ];
+  for (const entry of entries) {
+    if (!transientLayerIdIsUncommitted(source, entry.id)) return null;
+  }
+
+  const installedIds: string[] = [];
+  const isLarge = source.width * source.height > 8_000_000;
+  try {
+    for (let i = 0; i < entries.length; i += 1) {
+      if (signal.aborted || useEditorStore.getState().document !== source || useEditorStore.getState().resourceBridge !== bridge) {
+        disposePreviewLayers(bridge, installedIds);
+        return null;
+      }
+      const entry = entries[i]!;
+      const layer = {
+        ...createAdjustmentLayer({
+          id: entry.id,
+          name: '',
+          width: source.width,
+          height: source.height,
+          effects: [],
+        }),
+        hasMask: true,
+        maskEnabled: true,
+      };
+      bridge.createMask(layer, 1);
+      installedIds.push(entry.id);
+      if (bridge.uploadMaskTopDown) {
+        bridge.uploadMaskTopDown(entry.id, source.width, source.height, alpha8ToFloatMask(entry.alpha8));
+      } else {
+        bridge.uploadMask(entry.id, source.width, source.height, alpha8ToBottomUpFloatMask(entry.alpha8, source.width, source.height));
+      }
+      if (isLarge && i + 1 < entries.length) {
+        await nextFrame();
+      }
+    }
+    if (signal.aborted || useEditorStore.getState().document !== source || useEditorStore.getState().resourceBridge !== bridge) {
+      disposePreviewLayers(bridge, installedIds);
+      return null;
+    }
+    return { bridge, layerIds: installedIds };
+  } catch {
+    disposePreviewLayers(bridge, installedIds);
+    return null;
+  }
 }
 
 function installCommittedMasks(
@@ -107,13 +198,46 @@ function SkyMoodSheet() {
   const [ownerToken] = useState(() => createId('sky-mood-review'));
   const previewIds = useMemo(() => createSkyMoodLayerIds('sky-preview'), []);
   const leaseTokenRef = useRef<string | null>(null);
+  const previewMasksRef = useRef<InstalledPreviewMasks | null>(null);
   const previewGenRef = useRef(0);
-  const prevMoodRef = useRef<SkyMoodId>(mood);
   const firstButtonRef = useRef<HTMLButtonElement>(null);
+
+  const disposePreviewMasks = () => {
+    const installed = previewMasksRef.current;
+    previewMasksRef.current = null;
+    if (installed) disposePreviewLayers(installed.bridge, installed.layerIds);
+  };
+
+  const clearPreview = () => {
+    const leaseToken = leaseTokenRef.current;
+    leaseTokenRef.current = null;
+    if (leaseToken && actions) {
+      try {
+        actions.previewTransientDocument({ kind: 'clear', ownerToken, leaseToken });
+      } catch {
+        // Best-effort clear; transient preview already auto-clears on document change.
+      }
+    }
+    setPreviewShown(false);
+  };
 
   // Run sky segmentation in a worker on open (cancels cleanly on close or document switch).
   useEffect(() => {
+    // Clear any prior tab's state and preview resources BEFORE any busy/unavailable early returns.
+    previewGenRef.current += 1;
+    clearPreview();
+    disposePreviewMasks();
+    setPrepared(null);
+    setNoSky(false);
+    setProgress(null);
+
     const port = shopReadyPort();
+    // Flush coalesced brush strokes so Sky does not falsely report busy right after painting.
+    try {
+      flushPendingRasterCommit();
+    } catch {
+      // Handled by the pending-commit check below.
+    }
     const opened = useEditorStore.getState().document;
     if (!port || !opened) {
       setStatus(COPY.unavailable);
@@ -127,9 +251,6 @@ function SkyMoodSheet() {
 
     const abort = new AbortController();
     const startedAt = Date.now();
-    setPrepared(null);
-    setNoSky(false);
-    setProgress(null);
     setStatus(COPY.finding);
 
     const progressTimer = window.setTimeout(() => {
@@ -156,6 +277,7 @@ function SkyMoodSheet() {
         }
         const result = await computeSkyMaskAsync(composite.data, composite.width, composite.height, {
           strictness: 0.55,
+          includeMoodMasks: true,
           signal: abort.signal,
           onProgress: (p) => {
             if (abort.signal.aborted) return;
@@ -173,18 +295,20 @@ function SkyMoodSheet() {
           setStatus(COPY.noSky);
           return;
         }
-        const masks8 = buildSkyMoodMasks8(result, currentDoc.width, currentDoc.height);
-        setPrepared({
-          source: currentDoc,
-          sky: result,
-          masks8,
-          // `previewTransientResources` calls `bridge.uploadMask` (WebGL bottom-up rows).
-          previewFloatMasks: {
-            sky: alpha8ToBottomUpFloatMask(masks8.sky, currentDoc.width, currentDoc.height),
-            horizon: alpha8ToBottomUpFloatMask(masks8.horizon, currentDoc.width, currentDoc.height),
-            land: alpha8ToBottomUpFloatMask(masks8.land, currentDoc.width, currentDoc.height),
-          },
-        });
+        const masks8 = result.masks8 ?? buildSkyMoodMasks8(result, currentDoc.width, currentDoc.height);
+        const installed = await installPreviewMasksOnce(currentDoc, masks8, previewIds, abort.signal);
+        if (abort.signal.aborted) {
+          if (installed) disposePreviewLayers(installed.bridge, installed.layerIds);
+          return;
+        }
+        if (!installed) {
+          setProgress(null);
+          setStatus(useEditorStore.getState().document !== currentDoc ? COPY.changed : COPY.unavailable);
+          return;
+        }
+        disposePreviewMasks();
+        previewMasksRef.current = installed;
+        setPrepared({ source: currentDoc, sky: result, masks8 });
         setProgress(null);
         setStatus('');
       } catch (error) {
@@ -199,117 +323,99 @@ function SkyMoodSheet() {
     return () => {
       window.clearTimeout(progressTimer);
       abort.abort();
+      disposePreviewMasks();
     };
-  }, [document?.id]);
-
-  const clearPreview = () => {
-    const leaseToken = leaseTokenRef.current;
-    leaseTokenRef.current = null;
-    if (leaseToken && actions) {
-      try {
-        actions.previewTransientDocument({ kind: 'clear', ownerToken, leaseToken });
-      } catch {
-        // Best-effort clear; transient preview already auto-clears on document change.
-      }
-    }
-    setPreviewShown(false);
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- actions identity is stable; runs per open document id.
+  }, [document?.id, previewIds]);
 
   useEffect(() => () => {
     previewGenRef.current += 1;
     clearPreview();
+    disposePreviewMasks();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount cleanup uses the latest lease ref.
   }, [ownerToken]);
 
-  // Show live non-destructive preview through the transient document + resource plane.
-  // Coalesce rapid slider drags on large (>8 MP) photos so full-res mask uploads never stall the UI.
+  // Show live non-destructive preview through the transient document while keeping
+  // the three preview GPU masks resident (zero WebGL mask re-uploads during slider drags).
   useEffect(() => {
-    const moodChanged = prevMoodRef.current !== mood;
-    prevMoodRef.current = mood;
     if (!prepared || strength <= 0 || !actions) {
       previewGenRef.current += 1;
       clearPreview();
       return;
     }
 
-    const applyPreview = () => {
-      const gen = previewGenRef.current + 1;
-      previewGenRef.current = gen;
-      const plan = buildSkyMoodPlan({
-        document: prepared.source,
-        mood,
-        strength: strength / 100,
-        landLight: landLight / 100,
-        sky: prepared.sky,
-        masks8: prepared.masks8,
-        ids: previewIds,
-      });
-
-      const shown = actions.previewTransientDocument({
-        kind: 'show',
-        ownerToken,
-        sourceDocument: prepared.source,
-        previewDocument: { ...plan.after, revision: prepared.source.revision },
-        affectedEffectNodeIds: plan.affectedEffectNodeIds,
-        presentation: {
-          previewAtViewport: true,
-          visualLabel: '',
-          announceShown: COPY.previewShown,
-          announceCleared: '',
-        },
-        onCleared: (reason) => {
-          if (previewGenRef.current !== gen) return;
-          leaseTokenRef.current = null;
-          setPreviewShown(false);
-          if (reason === 'source-changed') setStatus(COPY.changed);
-        },
-      });
-      if (shown.code !== 'shown') {
-        clearPreview();
-        setStatus(shown.code === 'occupied' ? COPY.occupied : shown.code === 'stale' ? COPY.changed : COPY.unavailable);
-        return;
-      }
-      leaseTokenRef.current = shown.leaseToken;
-
-      const floatByLayer = new Map<string, Float32Array>([
-        [previewIds.skyToneLayerId, prepared.previewFloatMasks.sky],
-        [previewIds.horizonLayerId, prepared.previewFloatMasks.horizon],
-        [previewIds.landLayerId, prepared.previewFloatMasks.land],
-      ]);
-      const resources = plan.masks
-        .map((item) => {
-          const data = floatByLayer.get(item.layerId);
-          return data ? { kind: 'mask' as const, layerId: item.layerId, width: item.width, height: item.height, data } : null;
-        })
-        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-
-      const installed = actions.previewTransientResources({
-        ownerToken,
-        leaseToken: shown.leaseToken,
-        resources,
-      });
-      if (installed.code !== 'installed') {
-        clearPreview();
-        setStatus(installed.code === 'stale' ? COPY.changed : COPY.unavailable);
-        return;
-      }
-      setPreviewShown(true);
-      setStatus('');
-    };
-
-    const isLargePhoto = prepared.source.width * prepared.source.height > 8_000_000;
-    if (isLargePhoto && leaseTokenRef.current !== null && !moodChanged) {
-      const timer = window.setTimeout(applyPreview, 65);
-      return () => window.clearTimeout(timer);
+    const installed = previewMasksRef.current;
+    if (!installed || useEditorStore.getState().resourceBridge !== installed.bridge) {
+      previewGenRef.current += 1;
+      clearPreview();
+      disposePreviewMasks();
+      setPrepared(null);
+      setStatus(COPY.unavailable);
+      return;
     }
-    applyPreview();
-    return undefined;
+
+    const gen = previewGenRef.current + 1;
+    previewGenRef.current = gen;
+    const plan = buildSkyMoodPlan({
+      document: prepared.source,
+      mood,
+      strength: strength / 100,
+      landLight: landLight / 100,
+      sky: prepared.sky,
+      masks8: prepared.masks8,
+      ids: previewIds,
+    });
+
+    const shown = actions.previewTransientDocument({
+      kind: 'show',
+      ownerToken,
+      sourceDocument: prepared.source,
+      previewDocument: { ...plan.after, revision: prepared.source.revision },
+      affectedEffectNodeIds: plan.affectedEffectNodeIds,
+      presentation: {
+        previewAtViewport: true,
+        visualLabel: '',
+        announceShown: COPY.previewShown,
+        announceCleared: '',
+      },
+      onCleared: (reason) => {
+        if (previewGenRef.current !== gen) return;
+        leaseTokenRef.current = null;
+        setPreviewShown(false);
+        if (reason === 'source-changed') {
+          disposePreviewMasks();
+          setPrepared(null);
+          setProgress(null);
+          setStatus(COPY.changed);
+        } else if (reason === 'renderer-unavailable') {
+          disposePreviewMasks();
+          setPrepared(null);
+          setProgress(null);
+          setStatus(COPY.unavailable);
+        }
+      },
+    });
+    if (shown.code !== 'shown') {
+      clearPreview();
+      if (shown.code === 'occupied') {
+        setStatus(COPY.occupied);
+      } else {
+        disposePreviewMasks();
+        setPrepared(null);
+        setStatus(shown.code === 'stale' ? COPY.changed : COPY.unavailable);
+      }
+      return;
+    }
+    leaseTokenRef.current = shown.leaseToken;
+    setPreviewShown(true);
+    setStatus('');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- actions identity is stable via CanvasActionsContext.
   }, [prepared, mood, strength, landLight, ownerToken, previewIds, previewRetry]);
 
   const handleClose = () => {
     previewGenRef.current += 1;
     clearPreview();
+    disposePreviewMasks();
     closeSkyMood();
   };
 
@@ -329,11 +435,13 @@ function SkyMoodSheet() {
 
   const handleKeep = () => {
     if (!prepared || strength <= 0 || !previewShown) return;
-    previewGenRef.current += 1;
-    clearPreview();
 
     const store = useEditorStore.getState();
     if (store.document !== prepared.source) {
+      previewGenRef.current += 1;
+      clearPreview();
+      disposePreviewMasks();
+      setPrepared(null);
       setStatus(COPY.changed);
       return;
     }
@@ -346,8 +454,23 @@ function SkyMoodSheet() {
       masks8: prepared.masks8,
       ids: createSkyMoodLayerIds('sky'),
     });
-    const { redo, undo } = installCommittedMasks(plan.after, plan.masks);
     const memoryBytes = plan.masks.reduce((sum, item) => sum + item.alpha8.byteLength, 0);
+    const admission = admitSkyMoodKeep({
+      beforeDocument: prepared.source,
+      plan,
+      historyBytes: store.history.estimatedMemoryBytes,
+      history: store.history,
+    });
+    if (!admission.admitted) {
+      setStatus(admission.refusal.message);
+      return;
+    }
+
+    previewGenRef.current += 1;
+    clearPreview();
+    disposePreviewMasks();
+
+    const { redo, undo } = installCommittedMasks(plan.after, plan.masks);
     try {
       redo();
       const witness = store.commitCompletedDocumentResourceCommand(
@@ -358,10 +481,11 @@ function SkyMoodSheet() {
         undo,
         [],
         memoryBytes,
-        { selectedLayerIdsAfter: [plan.groupId] },
+        { selectedLayerIdsAfter: [plan.skyToneLayerId] },
       );
       if (!witness) {
         try { undo(); } catch { /* Best-effort rollback on refused commit. */ }
+        setPrepared(null);
         setStatus(COPY.changed);
         return;
       }
@@ -371,6 +495,7 @@ function SkyMoodSheet() {
       if (useEditorStore.getState().document === prepared.source) {
         try { undo(); } catch { /* Ignore cleanup failure after upload error. */ }
       }
+      setPrepared(null);
       setStatus(COPY.unavailable);
     }
   };
@@ -378,7 +503,7 @@ function SkyMoodSheet() {
   const isDefault = mood === DEFAULT_MOOD && strength === DEFAULT_STRENGTH && landLight === DEFAULT_LAND_LIGHT;
   const canKeep = Boolean(prepared && strength > 0 && previewShown);
   const isBusy = !prepared && !noSky && status === COPY.finding;
-  const isWarnStatus = Boolean(status) && !isBusy && (noSky || status === COPY.unavailable || status === COPY.changed || status === COPY.occupied || status === COPY.busy);
+  const isWarnStatus = Boolean(status) && !isBusy;
   const statusDisplay = isBusy && progress !== null ? `${COPY.finding} ${Math.round(progress * 100)}%` : status || (prepared && strength === 0 ? COPY.zeroStrength : '');
 
   return (

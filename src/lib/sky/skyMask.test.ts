@@ -7,6 +7,7 @@ import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 
 import { computeSkyMask } from './skyMask';
 import {
+  admitSkyMoodKeep,
   alpha8ToFloatMask,
   buildSkyMoodMasks8,
   buildSkyMoodPlan,
@@ -288,6 +289,94 @@ describe('computeSkyMask on drawn scenes with known edges', () => {
     }
     expect(computeSkyMask(terracotta, w, h).hasSky).toBe(false);
   });
+
+  it('reaches smooth golden-peach horizon glow above dark pines without stopping in mid-air', () => {
+    const w = 180;
+    const h = 120;
+    const rgba = new Uint8Array(w * h * 4);
+    const horizon = 70;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const treeTop = horizon - Math.round(Math.max(0, Math.sin(x * 0.35) * 6));
+        if (y < treeTop) {
+          // Cool alpine blue zenith warming smoothly to luminous peach [250, 208, 184] right above trees.
+          const t = y / horizon;
+          setPixel(rgba, w, x, y, 128 + 122 * t, 166 + 42 * t, 224 - 40 * t);
+        } else {
+          const grain = ((x * 7 + y * 13) % 11) - 5;
+          setPixel(rgba, w, x, y, 42 + grain, 44 + grain, 34 + grain);
+        }
+      }
+    }
+    const res = computeSkyMask(rgba, w, h);
+    expect(res.hasSky).toBe(true);
+    let peachTotal = 0;
+    let peachSelected = 0;
+    for (let y = horizon - 14; y < horizon - 6; y += 1) {
+      for (let x = 10; x < w - 10; x += 1) {
+        peachTotal += 1;
+        if (res.alpha8[y * w + x]! >= 128) peachSelected += 1;
+      }
+    }
+    expect(peachSelected / peachTotal).toBeGreaterThan(0.92);
+  });
+
+  it('detects overcast gray and golden-hour sunset skies and responds monotonically to strictness', () => {
+    const w = 180;
+    const h = 120;
+    const buildLandscape = (skyAt: (y: number, hor: number) => [number, number, number]) => {
+      const rgba = new Uint8Array(w * h * 4);
+      const hor = 64;
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const ridge = hor - Math.round(Math.sin(x * 0.25) * 4);
+          if (y < ridge) {
+            const [r, g, b] = skyAt(y, hor);
+            setPixel(rgba, w, x, y, r, g, b);
+          } else {
+            const grain = ((x * 11 + y * 19) % 13) - 6;
+            setPixel(rgba, w, x, y, 36 + grain, 44 + grain, 32 + grain);
+          }
+        }
+      }
+      return rgba;
+    };
+
+    const overcast = computeSkyMask(
+      buildLandscape((y, hor) => {
+        const v = 168 + (y / hor) * 22;
+        return [v, v + 1, v + 2];
+      }),
+      w,
+      h,
+    );
+    expect(overcast.hasSky).toBe(true);
+    expect(overcast.coverage).toBeGreaterThan(0.45);
+
+    const sunset = computeSkyMask(
+      buildLandscape((y, hor) => {
+        const t = y / hor;
+        return [210 + 35 * t, 155 + 30 * t, 110 + 10 * t];
+      }),
+      w,
+      h,
+    );
+    expect(sunset.hasSky).toBe(true);
+    expect(sunset.coverage).toBeGreaterThan(0.45);
+
+    // Hazy gradient transitioning down toward darker mist: higher strictness selects noticeably less.
+    const hazy = buildLandscape((y, hor) => {
+      const t = y / hor;
+      if (t < 0.72) return [126 + 40 * t, 168 + 24 * t, 224 - 18 * t];
+      const u = (t - 0.72) / 0.28;
+      return [155 - 62 * u, 185 - 70 * u, 211 - 76 * u];
+    });
+    const loose = computeSkyMask(hazy, w, h, { strictness: 0.35 });
+    const tight = computeSkyMask(hazy, w, h, { strictness: 0.80 });
+    expect(loose.hasSky).toBe(true);
+    expect(tight.hasSky).toBe(true);
+    expect(loose.coverage - tight.coverage).toBeGreaterThan(0.03);
+  });
 });
 
 describe('Sky mood editable adjustment group and single-step Undo', () => {
@@ -326,7 +415,8 @@ describe('Sky mood editable adjustment group and single-step Undo', () => {
     });
 
     const group = findLayerById(plan.after.layers, plan.groupId);
-    expect(group).toMatchObject({ type: 'group', blendMode: 'pass-through', hasMask: false });
+    expect(group).toMatchObject({ type: 'group', blendMode: 'pass-through', hasMask: false, collapsed: false });
+    expect(plan.after.activeLayerId).toBe(plan.skyToneLayerId);
     const children = plan.after.layers.filter((layer) => layer.parentId === plan.groupId);
     expect(children.map((layer) => layer.name)).toEqual(['Land Light', 'Evening Sky', 'Horizon Light']);
     for (const child of children) {
@@ -379,8 +469,8 @@ describe('Sky mood editable adjustment group and single-step Undo', () => {
     expect(useEditorStore.getState().document!.layers).toHaveLength(base.layers.length + 4);
     expect(createdMasks.size).toBe(3);
 
-    // Running Sky a second time while the collapsed Sky group is active places the new
-    // group cleanly at top level instead of nesting it inside the collapsed group.
+    // Running Sky a second time while the sky tone child is active places the new
+    // group cleanly at top level instead of nesting it inside the previous group.
     const secondPlan = buildSkyMoodPlan({
       document: plan.after,
       mood: 'golden',
@@ -392,5 +482,26 @@ describe('Sky mood editable adjustment group and single-step Undo', () => {
     });
     const secondGroup = findLayerById(secondPlan.after.layers, secondPlan.groupId);
     expect(secondGroup?.parentId).toBeNull();
+
+    // Byte admission refuses oversized growth cleanly before GPU allocation (e.g. 24 MP + 3 masks > 1 GiB web ceiling).
+    const bigW = 6000;
+    const bigH = 4000;
+    const bigPhoto = createRasterLayer({ id: 'big-photo', name: 'Big', width: bigW, height: bigH });
+    const bigDoc = { ...createBlankDocument(bigW, bigH, '24MP'), layers: [bigPhoto], activeLayerId: bigPhoto.id };
+    const stubMasks = { sky: new Uint8Array(bigW * bigH), horizon: new Uint8Array(bigW * bigH), land: new Uint8Array(bigW * bigH) };
+    const bigPlan = buildSkyMoodPlan({
+      document: bigDoc,
+      mood: 'evening',
+      strength: 0.75,
+      landLight: 0.45,
+      sky: { ...sky, alpha8: stubMasks.sky },
+      masks8: stubMasks,
+      ids: createSkyMoodLayerIds('big-sky'),
+    });
+    const refused = admitSkyMoodKeep({ beforeDocument: bigDoc, plan: bigPlan, historyBytes: 0 });
+    expect(refused.admitted).toBe(false);
+    // Normal-sized photo passes admission cleanly.
+    const admitted = admitSkyMoodKeep({ beforeDocument: base, plan, historyBytes: 0 });
+    expect(admitted.admitted).toBe(true);
   });
 });
