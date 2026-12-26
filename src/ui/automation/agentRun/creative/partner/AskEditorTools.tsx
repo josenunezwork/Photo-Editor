@@ -6,6 +6,8 @@ import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { useInspectorEffectUndo } from '@/ui/panels/adjust/useInspectorEffectUndo';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { armAskSpotHeal, type AskSpotDraftStatus } from './askSpotHealHandoff';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 
@@ -31,6 +33,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
   const [spotReceipt, setSpotReceipt] = useState<{ command: Command; count: number } | null>(null);
   const spotHandoff = useRef<ReturnType<typeof armAskSpotHeal>>(null);
   const newestCommand = useEditorStore(state => state.history.undoStack.at(-1));
+  const spotUndoHeld = useHeldAfterSwap(spotDraft?.marked ? 'keep' : spotReceipt && newestCommand === spotReceipt.command ? 'undo' : null);
   const handledSpotRef = useRef<string | null>(null);
   const getCommandsRef = useRef(getCommands);
   getCommandsRef.current = getCommands;
@@ -115,7 +118,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
     </> : null}
     {spotReceipt && newestCommand === spotReceipt.command ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary">
       {ASK_COPY.spotsRepaired(spotReceipt.count)}
-      <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+      <button type="button" className={ASK_CONTROL_CLASS} {...busyRefusal(spotUndoHeld, () => {
         if (openTextEditRefusesUndo()) return;
         if (useEditorStore.getState().history.undoStack.at(-1) === spotReceipt.command) {
           useEditorStore.getState().undo();
@@ -123,7 +126,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
         }
         setSpotReceipt(null);
         composerRef.current?.focus({ preventScroll: true });
-      }}>{ASK_COPY.undoKeep}</button>
+      })}>{ASK_COPY.undoKeep}</button>
     </p> : null}
     {applied ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary" data-ask-tool-receipt="true">
       {ASK_COPY.editorToolApplied(applied)}

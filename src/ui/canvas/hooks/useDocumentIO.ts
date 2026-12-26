@@ -38,7 +38,7 @@ import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 
-import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { automationExecutionGate, isEditorExecutionGateOwnedSynchronously } from '@/lib/automation/recipe/executionGate';
 import { rgbaToLinearTuple, hexToRgba } from '@/lib/color/color';
 import {
   clearRecoverySession,
@@ -49,7 +49,7 @@ import {
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/lazySessionRecovery';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
-import { openFileAgain } from '@/lib/platform/openedFilesAgain';
+import { canOpenFileAgain, openFileAgain } from '@/lib/platform/openedFilesAgain';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy, type RecoveryHoldReason } from '@/lib/platform/recoveryHold';
 import { beginOpening, OpeningCancelled } from '@/lib/platform/openingWait';
@@ -601,7 +601,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
         const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
         if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument, warning);
-        let publicationFailed = false;
+        let settlePublication!: (published: boolean) => void;
+        const publication = new Promise<boolean>((resolve) => { settlePublication = resolve; });
         if (fullResolutionReady) {
           const primaryLayer = nextDocument.layers[0];
           const residentPreview = primaryLayer ? compositor.resources.getTexture?.(primaryLayer.id) : null;
@@ -612,13 +613,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
                 residentPreview?.height ?? primaryLayer.size.h,
               )
             : null;
-          const upgrade = fullResolutionReady.then((full) => {
+          // Both, because the full size can be decoded first: with its document not yet open, it would be thrown away and
+          // the preview kept as if it were the photo.
+          const upgrade = Promise.all([fullResolutionReady, publication]).then(([full, published]) => {
             if (!full) {
-              if (publicationFailed) return;
+              if (!published) return;
               throw new Error(FULL_RESOLUTION_COPY.failed);
             }
             try {
-              if (publicationFailed) return;
+              if (!published) return;
               const liveCompositor = compositorRef.current;
               if (!liveCompositor || liveCompositor !== compositor || liveCompositor.isContextLost()) {
                 throw new Error(FULL_RESOLUTION_COPY.failed);
@@ -657,8 +660,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             transitionToken,
             reopenSource: { kind: 'image', file, allowTextureLimitResize: options.allowTextureLimitResize },
           });
+          settlePublication(true);
         } catch (error) {
-          publicationFailed = true;
+          settlePublication(false);
           forgetFullResolutionUpgrade(nextDocument.id);
           for (const layer of nextDocument.layers) {
             compositor.disposeLayerResource(layer.id);
@@ -1782,13 +1786,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     retainBusyOnSuccess = false,
     transitionToken?: DocumentTransitionToken,
   ): Promise<boolean> => {
+    const executionGateAlreadyOwned = options.executionGateAlreadyOwned === true || isEditorExecutionGateOwnedSynchronously();
     if (mode === 'place' && useEditorStore.getState().document) {
       const placeImage = async () => {
         if (!useEditorStore.getState().document) {
           throw new Error('Open or create a document before placing an image.');
         }
         const before = useEditorStore.getState().document;
-        const placing = options.executionGateAlreadyOwned ? undefined : beginOpening(file.name);
+        const placing = executionGateAlreadyOwned ? undefined : beginOpening(file.name);
         try {
           await openImage(file, 'place', { ...options, placing });
         } catch (error) {
@@ -1801,7 +1806,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return Boolean(after && before && after !== before && after.id === before.id && after.revision > before.revision);
       };
       const reportPlaceResult = async (): Promise<boolean> => {
-        if (!options.executionGateAlreadyOwned) {
+        if (!executionGateAlreadyOwned) {
           const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
           if (blocked) {
             showToast(blocked, 'info');
@@ -1813,7 +1818,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (!opened) showToast(PLACE_IMAGE_UNAVAILABLE_MESSAGE, 'error');
         return opened;
       };
-      if (options.executionGateAlreadyOwned) {
+      if (executionGateAlreadyOwned) {
         return reportPlaceResult();
       }
       const capability = automationExecutionGate.getCapability();
@@ -1843,7 +1848,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         origin: pasted ? undefined : { kind: 'opened-file', name: file.name },
         retainBusyOnSuccess,
         onFailure: options.onOpenFailure,
-        executionGateAlreadyOwned: options.executionGateAlreadyOwned,
+        executionGateAlreadyOwned,
         preserveHubOnOpen: options.preserveHubOnOpen,
         transitionToken,
         onPermanentPublication: options.onRepairPublication,
@@ -4313,7 +4318,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const source = handle ? { kind: 'handle' as const, handle } : recentLibraryLink(entry, projects);
     if (!source) {
       // The Mac app reads a file Finder gave it again by itself.
-      if (!await openFileAgain(entry.name)) await openFilePicker();
+      if (!(canOpenFileAgain(entry.name) && await openFileAgain(entry.name))) await openFilePicker();
       return;
     }
     try {
@@ -4583,7 +4588,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     let failureReason: string = IO_COPY.openLibrary;
     const opened = await runAsNewDocumentTab(title || runtimeDocument.name || 'Library Snapshot', async (transitionToken) => {
       const compositor = compositorRef.current;
-      if (!compositor) throw new Error('The WebGL editor is not ready.');
+      if (!compositor) throw new Error('The editor is still starting. Try again in a moment.');
       const createdResourceIds = new Set<string>();
 
       try {
@@ -4700,7 +4705,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const target = activeLayerOf(currentDocument);
 
     if (!target || target.type !== 'raster') {
-      throw new FileOpenRefusal('Select a raster layer before replacing its contents.');
+      throw new FileOpenRefusal('Select a pixel layer before replacing its contents.');
     }
 
     if (target.locked) {

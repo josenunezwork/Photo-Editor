@@ -32,7 +32,7 @@ describe('Ask editor command offers', () => {
     ['flip it', [id('Flip Horizontal'), id('Flip Vertical')]],
     ['remove the background', ['editor.select.subject', 'editor.select.background']],
     ['select the subject', ['editor.select.subject']],
-    ['blur the background', [id('Gaussian Blur')]],
+    ['blur the background', [id('Background Blur')]],
     ['add a border', [id('Canvas Size')]],
     ['resize for instagram', [id('Prepare Image Sizes')]],
     ['export as jpeg', [id('Export for Web')]],
@@ -97,7 +97,7 @@ const phrases: ReadonlyArray<readonly [string, string | null]> = [
   ['fit to screen', 'Fit on Screen'], ['fit on screen', 'Fit on Screen'],
   ['compare', 'Show Before and After'], ['before and after', 'Show Before and After'],
   ['save', 'Save Project'], ['actual size', 'Actual Size'], ['straighten', 'Free Transform'], ['straighten it', 'Free Transform'],
-  ['remove the background', 'Subject'], ['select the subject', 'Subject'], ['blur the background', 'Gaussian Blur'],
+  ['remove the background', 'Subject'], ['select the subject', 'Subject'], ['blur the background', 'Background Blur'],
   ['make it look professional', null], ['make it better', null], ['nice', null],
   ['hello', null], ['what can you do', null], ['remove the car', null], ['remove the person', 'Subject'], ['delete the sky', null], ['warmer', null], ['golden hour', null],
   ['noir', null], ['cooler', null], ['cinematic', null], ['vintage', null],
@@ -229,7 +229,7 @@ it('offers Straighten ahead of Free Transform when the Straighten tool command i
     enabled: true,
     run: () => {},
   };
-  for (const phrase of ['straighten', 'straighten it', 'level the horizon', 'fix the horizon']) {
+  for (const phrase of ['straighten', 'straghten', 'straighten it', 'level the horizon', 'fix the horizon']) {
     expect(askEditorCommands([...commands, straighten], phrase)[0]?.id).toBe('tool-options:crop:straighten');
   }
 });
@@ -265,4 +265,62 @@ describe('an arrow on the photo', () => {
     'make arrow bigger', 'make arrows red', 'add text above arrow', 'make this arrow red', 'make an arrow bigger', 'put a label near an arrow', 'add text under arrows'])('does not offer it for “%s”', words => {
     expect(offered(words)).not.toContain(arrow.id);
   });
+});
+
+it.each([
+  ['blur the back', 'editor.filter.background-blur'],
+  ['qr', 'editor.layer.add-qr-code'],
+  ['add a barcode', 'editor.layer.add-qr-code'],
+  ['id photo', 'editor.file.passport-photo'],
+  ['2x2 headshot', 'editor.file.passport-photo'],
+  ['curved text', 'tool.text'],
+  ['text along a path', 'tool.pen'],
+  ['stitch photos', 'editor.file.join-panorama'],
+  ['move the cup', 'editor.edit.move-a-thing'],
+  ['rearrange the mug', 'editor.edit.move-a-thing'],
+  ['fix a typo in the photo', 'editor.edit.change-words-in-photo'],
+  ['blur license plate', 'editor.edit.hide-private-details'],
+  ['fix blinking in group photo', 'editor.edit.combine-group-photos'],
+  ['turn photos into pdf', 'editor.file.convert-photos'],
+  ['fix dark circles', 'editor.filter.touch-up-portrait'],
+  ['relight the face', 'editor.image.add-light'],
+  ['show variations', 'editor.image.choose-by-eye'],
+  ['clean up a receipt', 'editor.image.clean-up-page'],
+  ['fix faded family picture', 'editor.image.restore-old-photo'],
+  ['better sky', 'editor.image.sky'],
+  ['change the sky', 'editor.image.sky'],
+  ['add person from another photo', 'editor.layer.add-from-another-photo'],
+  ['vectorize logo', 'editor.layer.turn-into-shapes'],
+  ['magazine cover headline', 'editor.layer.words-on-photo'],
+  ['speech bubble', 'tool.shape'],
+  ['draw a heart', 'tool.shape'],
+])('routes recent tool wording “%s” to %s', (words, expectedId) => {
+  expect(askEditorCommands(commands, words).map(command => command.id)).toEqual([expectedId]);
+});
+
+it('keeps select the sky on Select > Sky after merging recent tool aliases', () => {
+  expect(askEditorCommands(commands, 'select the sky').map(command => command.id)).toContain('editor.select.sky');
+});
+
+it.each([
+  ['remove the qr code', 'editor.layer.add-qr-code'],
+  ['erase the barcode', 'editor.layer.add-qr-code'],
+  ['brighten this group photo', 'editor.edit.combine-group-photos'],
+  ['crop the group photo to 4:5', 'editor.edit.combine-group-photos'],
+  ['make my passport photo brighter', 'editor.file.passport-photo'],
+  ['change the text color to red', 'editor.edit.change-words-in-photo'],
+  ['edit the text layer', 'editor.edit.change-words-in-photo'],
+  ['flatten the document', 'editor.image.clean-up-page'],
+  ['move to front', 'editor.edit.move-a-thing'],
+  ['move to back', 'editor.edit.move-a-thing'],
+  ['move the guide', 'editor.edit.move-a-thing'],
+  ['move it', 'editor.edit.move-a-thing'],
+  ['replace the sky with a sunset', 'editor.image.sky'],
+  ['blur the background and make it warmer', 'editor.filter.background-blur'],
+  ['fix the old photo and make it warmer', 'editor.image.restore-old-photo'],
+  ['blur faces and crop to square', 'editor.edit.hide-private-details'],
+  ['add a title and brighten', 'editor.layer.words-on-photo'],
+  ['relight from the left and make it warmer', 'editor.image.add-light'],
+])('does not hijack “%s” to %s', (words, wrongId) => {
+  expect(askEditorCommands(commands, words).map(command => command.id)).not.toContain(wrongId);
 });

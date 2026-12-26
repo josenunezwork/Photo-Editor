@@ -12,7 +12,7 @@ import { GHOST, ICON_GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Cloud, Copy, LayoutGrid, Pin } from 'lucide-react';
+import { Cloud, Copy, Pin } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -1535,12 +1535,11 @@ export function ProjectsSection() {
             <HubStorageButton onKeep={persisted === false ? keepOnDevice : null} onOpenProject={openProject}
               onShowDeleted={() => showLifecycleView('deleted')} onSortBySize={() => setChosenSortOrder('size')} projects={allProjects} />
             <BrowserRefreshButton />
-            <Tooltip content={PROJECTS_SECTION_COPY.newProject} side="bottom">
-              <button aria-busy={creation.pending} aria-label={creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject} className={ICON_GHOST}
-                data-project-create="true" disabled={creation.busy} onClick={event => creation.begin(event.currentTarget)} type="button">
-                <NewGroup className="h-4 w-4" />
-              </button>
-            </Tooltip>
+            <button aria-busy={creation.pending} aria-label={creation.pending ? PROJECT_CREATE_COPY.creating : undefined} className={SECONDARY}
+              data-project-create="true" disabled={creation.busy} onClick={event => creation.begin(event.currentTarget)} type="button">
+              <NewGroup aria-hidden="true" className="h-3.5 w-3.5" />
+              {PROJECTS_SECTION_COPY.newProject}
+            </button>
           </div>
           {importFolderButton}
         </div>
@@ -1789,10 +1788,12 @@ export function ProjectsSection() {
               <HubEmptyState
                 description={PROJECTS_SECTION_COPY.emptyDescription}
                 extraActions={<>
-                  <button className={GHOST} data-project-create-template="true" disabled={creation.busy} onClick={event => creation.begin(event.currentTarget)} type="button">
-                    <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
-                    {PROJECTS_SECTION_COPY.startFromTemplate}
-                  </button>
+                  {hasDirectoryPicker ? (
+                    <button className={GHOST} data-project-create-template="true" disabled={creation.busy} onClick={event => creation.begin(event.currentTarget)} type="button">
+                      <NewGroup aria-hidden="true" className="h-3.5 w-3.5" />
+                      {PROJECTS_SECTION_COPY.newProject}
+                    </button>
+                  ) : null}
                   <HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />
                 </>}
                 spot="projectFolder"

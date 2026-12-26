@@ -22,7 +22,7 @@ export interface HandWishPorts {
   readonly play: (strokes: HandTry, signal: AbortSignal) => Promise<{ readonly wrong: string } | { readonly reports: readonly HandReport[]; readonly shown: boolean }>;
   /** Remembers the strokes that are on the photo now; the answer puts them back in place of any others. */
   readonly aside: () => (() => Promise<unknown>) | null;
-  readonly agreement: Pick<HandAgreement, 'model' | 'ask' | 'left' | 'startTry'>;
+  readonly agreement: Pick<HandAgreement, 'model' | 'ask' | 'left' | 'canTry' | 'startTry'>;
 }
 
 /** The draft that is on the photo, and how much of each stroke the person left on it. */
@@ -67,7 +67,7 @@ export async function runHandWish({ wish, change = null, ports, signal, onStage,
   };
   /** Each place of these strokes, before and after them, and what the app measured there. */
   const compare = async ({ input, plan }: HandTry, reports: readonly HandReport[], strengths?: readonly number[]) => {
-    const places = placesOf(plan.strokes, photo);
+    const places = placesOf([{ plan, reports }], photo);
     const shown = await seats(places.flatMap((box, i) => [[`place ${i + 1} before your strokes`, box, false], [`place ${i + 1} after your strokes`, box, true]] as const));
     if (!shown) return null;
     const told = reports.map((report, n): HandTold => {
@@ -92,7 +92,7 @@ export async function runHandWish({ wish, change = null, ports, signal, onStage,
   if (!whole || (change && !now)) return ended('stale-request');
   let shown: readonly Seat[] = now ? [whole, ...now.shown.filter((_, i) => i % 2 === 1)] : [whole], step: HandStep = 'look', refused: string | undefined, first: HandTry | null = null, reports: readonly HandReport[] = [];
   while (!first) {
-    if (!agreement.left()) return ended('useless');
+    if (!agreement.canTry(false)) return ended(agreement.left() ? 'allowance-exhausted' : 'useless');
     const reply = await ask(step, 'proposal', shown, { last: now?.last, refused });
     if ('refused' in reply) return ended(reply.refused);
     step = 'place'; refused = undefined;
@@ -113,11 +113,11 @@ export async function runHandWish({ wish, change = null, ports, signal, onStage,
   onTry(first, reports);
 
   // Looking at it and mending it once. From here on a draft is there, and no failure takes it away.
+  if (!agreement.canTry(true)) return done;
   onStage('checking');
-  if (!agreement.left()) return done;
   const seen = await compare(first, reports), reply = seen && await ask('mend', 'revision', seen.shown, { last: seen.last });
   if (!reply || !('answer' in reply) || reply.answer.action !== 'strokes' || signal.aborted) return done;
-  const second = reply.answer, places = placesOf([...first.plan.strokes, ...second.plan.strokes], photo), before = await seats(places.map((box, i) => [`place ${i + 1} after your first try`, box, true] as const));
+  const second = reply.answer, places = placesOf([{ plan: first.plan, reports }, { plan: second.plan }], photo), before = await seats(places.map((box, i) => [`place ${i + 1} after your first try`, box, true] as const));
   if (!before || !agreement.startTry(true)) return done;
   const back = ports.aside(), mended = await play(second);
   if (!('reports' in mended)) return done;

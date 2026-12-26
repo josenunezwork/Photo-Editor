@@ -1,7 +1,10 @@
+import type { Compositor } from '@/engine/Compositor';
 import type { HandPlan } from '@/lib/hand/contract';
 import { lookAt, type HandLook } from '@/lib/hand/look';
 import type { HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
+import type { HandThing } from '@/lib/hand/thing';
+import type { Document } from '@/model/Document';
 import { createSelectionFillWorker, runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
 import HandWorker from './hand.worker?worker';
 import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
@@ -9,7 +12,9 @@ import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 /** What the hand has done beside the page. The pixels of `photo` go along: afterwards it is empty. Null when it stopped or failed. */
 export interface HandCanvasPorts {
   readonly look: (photo: HandPhoto, signal: AbortSignal) => Promise<HandLook | null>;
-  readonly play: (photo: HandPhoto, plan: HandPlan, signal: AbortSignal, onStroke?: (index: number) => void) => Promise<readonly HandWork[] | null>;
+  /** What the strokes touch, for those that name a thing (`findHandThings`). */
+  readonly find: (plan: HandPlan, photo: Document, renderer: Pick<Compositor, 'captureCompositeSampleAsync'>, signal: AbortSignal) => Promise<readonly (HandThing | null)[]>;
+  readonly play: (photo: HandPhoto, plan: HandPlan, things: readonly (HandThing | null)[], signal: AbortSignal, onStroke?: (index: number) => void) => Promise<readonly HandWork[] | null>;
 }
 
 /** A close-up from so few pixels is made faster than a worker starts. */
@@ -47,7 +52,8 @@ function run<T>(ask: Extract<HandWorkerAsk, { photo: HandPhoto }>, signal: Abort
 export const handCanvasPorts: HandCanvasPorts = {
   look: async (photo, signal) => (photo.width * photo.height <= LOOK_HERE ? lookAt(photo)
     : run({ kind: 'look', photo }, signal, (from) => (from.kind === 'looked' ? from.look : undefined))),
-  play: (photo, plan, signal, onStroke) => run({ kind: 'play', photo, plan }, signal, (from) => {
+  find: async (...asked) => (await import('./handThings')).findHandThings(...asked).catch(() => []),
+  play: (photo, plan, things, signal, onStroke) => run({ kind: 'play', photo, plan, things }, signal, (from) => {
     if (from.kind === 'stroke') onStroke?.(from.index);
     return from.kind === 'played' ? from.works : undefined;
   }),

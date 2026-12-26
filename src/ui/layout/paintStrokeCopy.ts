@@ -9,6 +9,8 @@ import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
 export const paintStrokeCopy = {
   /** A History step's name; one that changed a mask says so, or its row reads like paint on the photo. */
   historyLabel: (label: string, target: 'layer' | 'mask') => (target === 'mask' ? `${label} on mask` : label),
+  /** Shown when a brush or retouch stroke meets a lost WebGL display context. */
+  displayUnavailable: 'The photo display was interrupted. Wait a moment, then try again.',
   /** Shown once when a brush stroke, bucket click or gradient drag runs at 0% opacity and paints nothing. */
   zeroOpacityNoPaint: 'Opacity is 0%, so nothing was painted. Raise Opacity in the options bar.',
   /** Shown when a stroke or fill falls wholly outside the selection. */

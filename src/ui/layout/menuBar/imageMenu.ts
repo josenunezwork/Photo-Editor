@@ -2,7 +2,9 @@ import type { OpCategory } from '@/engine/ops/registry';
 import { openAddLight } from '@/lib/shell/addLightState';
 import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
 import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
+import { openCleanPage } from '@/lib/shell/cleanPageState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { openScreenshotStudio } from '@/lib/shell/screenshotState';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { openSkyMood } from '@/lib/shell/skyMoodState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -99,6 +101,7 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
     label: 'Image',
     items: [
       { label: 'Make Shop-Ready', commandId: 'editor.image.make-shop-ready', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: requestShopReady },
+      { label: 'Screenshot…', commandId: 'editor.image.screenshot', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openScreenshotStudio },
       { label: 'Choose by Eye…', commandId: 'editor.image.choose-by-eye', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openChooseByEye },
       { label: '-' },
       ...menuFamily('Auto Corrections', [
@@ -116,6 +119,8 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
             disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
             disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
             onSelect: openRestoreOldPhoto },
+          { label: 'Clean Up a Page…', commandId: 'editor.image.clean-up-page', opensDialog: true, sideEffect: 'reversible-edit',
+            disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openCleanPage },
           { label: '-' },
           { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
           { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'dehazeImage', 'Dehaze') },

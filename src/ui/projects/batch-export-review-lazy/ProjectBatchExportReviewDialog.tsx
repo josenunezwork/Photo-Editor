@@ -138,7 +138,7 @@ const META_CLASS = 'text-[11px] leading-4 text-muted';
 const INLINE_NOTE_CLASS =
   'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary';
 const CALLOUT_CLASS =
-  'flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary';
+  'flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-floating border border-hairline bg-control-fill px-3 py-2 text-[11px] leading-4 text-primary';
 
 /**
  * New words for the re-laid Export Photos dialog. They live beside the JSX because batchExportReviewCopy.ts is being
@@ -1136,7 +1136,7 @@ export function ProjectBatchExportReviewDialog({
   }));
 
   const showConflictOutside = canPickFolder && where === 'folder';
-  const conflictControl = canPickFolder ? (
+  const conflictControl = showConflictOutside ? (
     <>
       <div className="grid gap-1" data-batch-export-conflict="true" data-batch-export-conflict-surfaced={showConflictOutside ? 'true' : undefined}>
         <span className={FIELD_LABEL_CLASS}>{COPY.conflictLabel}</span>
@@ -1320,7 +1320,7 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : null}
         {appearance.unsavedPhotos.length > 0 && usesSavedAppearance && (
-          <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] text-secondary" aria-live="polite">
+          <div className="rounded-floating border border-hairline bg-control-fill px-3 py-2 text-[11px] text-secondary" aria-live="polite">
             <p className="font-medium text-primary">{COPY.unsavedPhotos(appearance.unsavedPhotos.length)}</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-4" role="list">
               {appearance.unsavedPhotos.map(photo => <li className="break-words" key={photo.id}>{photo.title}</li>)}
@@ -1561,7 +1561,10 @@ export function ProjectBatchExportReviewDialog({
             <div className="grid gap-1">
               <span className={FIELD_LABEL_CLASS}>{COPY.previewLabel}</span>
               <p className="flex min-h-8 min-w-0 items-center break-words text-[13px] font-medium text-primary" data-batch-export-preview="true">
-                {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length * (twoSizes ? 2 : 1) - 1))}
+                {COPY.previewMore(
+                  twoSizes && secondEdge !== null ? `${twoSizePresets(draft, secondEdge)[0]!.name}/${previewExample.fileName}` : previewExample.fileName,
+                  Math.max(0, activeDocuments.length * (twoSizes ? 2 : 1) - 1),
+                )}
               </p>
             </div>
           ) : null}
@@ -1635,7 +1638,7 @@ export function ProjectBatchExportReviewDialog({
 
 
         {skuPositionGaps.length > 0 && (
-          <details className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] text-primary">
+          <details className="rounded-floating border border-hairline bg-control-fill px-3 py-2 text-[11px] text-primary">
             <summary className="focus-ring cursor-pointer font-medium">{COPY.missingSkuPositions(skuPositionGaps.length)}</summary>
             <ul className="mt-1 list-disc pl-4" role="list">
               {skuPositionGaps.map(({ sku, gaps }) => (
@@ -1662,7 +1665,7 @@ export function ProjectBatchExportReviewDialog({
           <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
           <span className={META_CLASS} data-batch-export-also-write-summary="true">
             {COPY.moreOptionsSummary(
-              canPickFolder && !showConflictOutside ? COPY.conflictPolicies[conflictPolicy].split(' (')[0]! : null,
+              null,
               draft.includeExportListCsv === true,
               draft.includeExportAuditCsv === true,
             )}
@@ -1692,7 +1695,6 @@ export function ProjectBatchExportReviewDialog({
           problem={folderTemplateProblem}
           value={draft.folderTemplate ?? ''}
         />
-        {!showConflictOutside ? conflictControl : null}
 
         <Checkbox
             checked={Boolean(draft.includeExportListCsv)}

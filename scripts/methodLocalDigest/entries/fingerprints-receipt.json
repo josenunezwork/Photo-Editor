@@ -1,15 +1,23 @@
 {
-  "base": "59cd975cf34ca953ad512bba212dc148725e59e69e44e82079b592d8a8353fe4",
-  "result": "6280b46a0695ec774ab45c76b59b56f9feec747cc5a924147c6dfad420600afc",
+  "base": "4118887537393a1f0c8532d750d91f5b463db6899149c61d333c1d67f5ea0661",
+  "result": "15d43a606627304bcacdc7b3b3dc9ce9d6da19766d1a3449969a8781a52e8c37",
   "declarations": [
     {
-      "lane": "mb-u5-neon12",
+      "lane": "askkeep",
       "files": [
-        "src/lib/library/projectDocuments.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
+        "src/lib/automation/generalImage/sources/types.ts"
       ],
       "kind": "equivalent",
-      "reason": "A Look reads one thing of a stored photo, its 8-bit composite, through loadProjectDocumentSnapshotResource, which is unchanged, as is what is written there. The new 16-bit copies and saved selections are separate resources and fields that no Look reads. estimateProjectSnapshotBytes and its limit, which choose the size of a shadow, are unchanged and leave the 16-bit copies out. The Keep worker only hands photos that hold 16 bits or saved selections to the editor's route, which builds the result with the same buildProjectMethodResources from the same candidate. Seen in the browser, this build beside the live one: the suggested Look on a cut-out 16-bit photo with a saved selection and on two 8-bit photos made three ready drafts in both, and the three kept pictures are byte for byte equal."
+      "reason": "Types only: the callback that receives the plain sentence about a paid logo print is also told whether that print was used. No code runs in this file, and a saved Look never makes a paid print, so every pixel a saved Look gives stays the same."
+    },
+    {
+      "lane": "mb-u5-quickedit",
+      "files": [
+        "src/lib/automation/generalImage/areaEdit.ts",
+        "src/lib/automation/generalImage/wholePhotoScale.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Two optional fields for one picture by Google. onePicture lets its photo keep its own shape and size on the way out. part is the part of the photo its card showed (directPicturePart.ts): exactly this box is cut out, with no room added and no strip widened. Only the start of that picture sets them (onePictureLaunch.ts); without them every branch reads exactly as before. A saved Look never makes such a picture, so every pixel a saved Look gives stays the same."
     }
   ]
 }

@@ -5,9 +5,9 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { aiMarkChoice } from '@/lib/layer/aiMark';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
-import { COPY } from './marketplaceBatchCopy';
+import { COPY, SKIP_LABELS } from './marketplaceBatchCopy';
 import { computeSubjectCutout, type SubjectCutoutRefusalReason } from './subjectCutout';
-import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
+import { MAX_LOCAL_CUTOUT_PIXELS, type LoadedInput, type MarketplaceInputItem, type MarketplaceInputRoute } from './marketplaceRun';
 
 export function needsSourceCutout(route: MarketplaceInputRoute): boolean {
   return route.route === 'skip' && (route.reason === 'opaque' || route.reason === 'jpeg');
@@ -20,20 +20,24 @@ export function retainMarketplaceInput(item: MarketplaceInputItem, input: Loaded
 
 function checkCancelled(signal: AbortSignal): void { signal.throwIfAborted(); }
 function checkSize(width: number, height: number): void {
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height > 16 * 1024 * 1024) throw new Error(COPY.cutoutTooLarge);
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height > MAX_LOCAL_CUTOUT_PIXELS) throw new Error(COPY.cutoutTooLarge);
 }
 async function decodeSource(input: LoadedInput) {
   if (input.kind === 'pixels') { checkSize(input.width, input.height); return { width: input.width, height: input.height, rgba: new Uint8Array(input.rgba) }; }
   if (input.bytes[0] === 137) {
     const header = new DataView(input.bytes.buffer, input.bytes.byteOffset, input.bytes.byteLength);
     checkSize(header.getUint32(16), header.getUint32(20));
-    const decoded = await decodePngPixels(input.bytes);
+    let decoded;
+    try { decoded = await decodePngPixels(input.bytes); } catch { throw new Error(SKIP_LABELS.undecodable); }
     return { width: decoded.width, height: decoded.height, rgba: new Uint8Array(decoded.data) };
   }
   const blob = new Blob([new Uint8Array(input.bytes)], { type: 'image/jpeg' });
-  const dimensions = await probeAiExampleEncodedDimensions(blob, 'image/jpeg');
+  let dimensions;
+  try { dimensions = await probeAiExampleEncodedDimensions(blob, 'image/jpeg'); } catch { throw new Error(SKIP_LABELS.undecodable); }
   checkSize(dimensions.width, dimensions.height);
-  const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'default', imageOrientation: 'from-image' });
+  let bitmap: ImageBitmap;
+  try { bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'default', imageOrientation: 'from-image' }); }
+  catch { throw new Error(SKIP_LABELS.undecodable); }
   try {
     checkSize(bitmap.width, bitmap.height);
     // JPEG is opaque; this decoding readback cannot quantize transparent source colours.

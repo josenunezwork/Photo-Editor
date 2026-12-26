@@ -185,7 +185,9 @@ export async function makeShopReady(show: (view: ShopReadyView | null) => void):
     await new Promise((resolve) => { requestAnimationFrame(() => { setTimeout(resolve); }); });
     if (useEditorStore.getState().document !== document) return null;
     const renderer = port.renderer();
-    const seen = own || !renderer ? cutout : await lookAgain(document, cutout, renderer, new AbortController().signal);
+    const abort = new AbortController();
+    const stopOnSwitch = useEditorStore.subscribe((state) => { if (state.document !== document) abort.abort(); });
+    const seen = own || !renderer ? cutout : await lookAgain(document, cutout, renderer, abort.signal).finally(stopOnSwitch);
     if (useEditorStore.getState().document !== document) return null;
     const session = sessionFrom(document, layer, seen, own !== null, null, port);
     if (!session) port.notify(COPY.failed, 'error');

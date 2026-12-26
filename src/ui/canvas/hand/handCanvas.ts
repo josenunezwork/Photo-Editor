@@ -2,21 +2,26 @@ import { readHandPlan, type HandPlan, type HandStroke } from '@/lib/hand/contrac
 import { LOOK_EDGE, type HandLook } from '@/lib/hand/look';
 import type { HandPatch } from '@/lib/hand/patch';
 import type { HandReport, HandWork } from '@/lib/hand/play';
-import type { HandRect } from '@/lib/hand/shape';
+import { outsideStroke, planPlaces } from '@/lib/hand/readPlaces';
+import type { HandCover, HandRect } from '@/lib/hand/shape';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
+import { piecesOf } from '@/lib/hand/strokePieces';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import type { Compositor } from '@/engine/Compositor';
-import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewPresentation, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
-import { replaceLayers, type Document } from '@/model/Document';
+import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewClearReason, TransientDocumentPreviewPresentation, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
+import { replaceLayers, setDocumentSelection, type Document } from '@/model/Document';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { createGroupLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
+import { createSelectionFromNormalizedMask, selectionValueAt, type Selection } from '@/model/Selection';
 import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
+import { prefersReducedMotionNow } from '@/ui/hooks/usePrefersReducedMotion';
 import type { HandCanvasPorts } from './handCanvasPorts';
 
 /**
  * A program's strokes on the open photo. They arrive as a draft over the photo: every stroke is a small layer of its own,
- * in one group. Nothing is written before the person keeps it, and then it is one step in History.
+ * in one group. Nothing is written before the person keeps it, and then it is one step in History. A plan that selects
+ * shows what it selects under a red veil, and becomes the photo's selection.
  */
 export interface HandCanvasCopy {
   /** Name of the group and of the step in History. */
@@ -37,28 +42,46 @@ export type HandAnswerOnCanvas = { readonly wrong: string } | { readonly reports
 /** A draft put aside, so that an earlier and better one can come back without playing it again. */
 export interface HandCanvasDraft { readonly plan: HandPlan; readonly works: readonly HandWork[]; readonly strengths: readonly number[] }
 
-/** What a stroke needs around it: the surroundings that a repair is made from and light is compared with. */
-const AROUND_LEAST = 220;
+/** How strong the mark of a selected place is over the photo. */
+const VEIL = 0.5;
+/** New strokes go onto the photo in steps of so many milliseconds: a stroke in at least the first number of them and at most the second, or the third where it comes up softly; all strokes together in no more than the last. */
+const STEP = 28, LEAST_STEPS = 3, STEPS = 24, SOFT_STEPS = 12, ALL_STEPS = 64;
+/** So many steps pass before the next stroke begins: a hand has to get there. */
+const REST = 2;
+/** More than so many bytes of strokes are shown at once: their pieces take as much memory again. */
+const MOST_CUT = 64 * 1024 * 1024;
 
 /** One stroke as a layer. All of them stay with the renderer while the draft is there: a new strength needs no new pixels. */
-interface StrokeLayer { readonly layer: Layer; readonly patch: HandPatch; readonly index: number }
-
-/** The part of the photo that all strokes of a plan may read. */
-function placeOf(plan: HandPlan, { width, height }: { readonly width: number; readonly height: number }): HandRect {
-  const points = plan.strokes.flatMap((s) => [...s.path, ...(s.from ? [s.from] : [])]), widest = Math.max(...plan.strokes.map((s) => s.size + s.soft));
-  const xs = points.map((p) => p.x), ys = points.map((p) => p.y), margin = Math.ceil(Math.max(AROUND_LEAST, widest * 1.5, Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.75));
-  const x = Math.max(0, Math.floor(Math.min(...xs)) - margin), y = Math.max(0, Math.floor(Math.min(...ys)) - margin);
-  return { x, y, w: Math.max(1, Math.min(width, Math.ceil(Math.max(...xs)) + margin) - x), h: Math.max(1, Math.min(height, Math.ceil(Math.max(...ys)) + margin) - y) };
-}
+interface StrokeLayer { readonly layer: Layer; readonly patch: HandPatch; readonly index: number; readonly share?: number }
 
 const moved = <T extends HandPoint>(p: T, dx: number, dy: number): T => ({ ...p, x: p.x + dx, y: p.y + dy });
 
 /** The same plan for a picture that begins `dx`, `dy` further left and up. */
 function shifted(plan: HandPlan, dx: number, dy: number): HandPlan {
-  return { ...plan, strokes: plan.strokes.map((s) => ({ ...s, path: s.path.map((p) => moved(p, dx, dy)), from: s.from && moved(s.from, dx, dy) })) };
+  return { ...plan, strokes: plan.strokes.map((s) => ({ ...s, path: s.path.map((p) => moved(p, dx, dy)), thing: s.thing.map((p) => moved(p, dx, dy)), to: s.to.map((p) => moved(p, dx, dy)), from: s.from && moved(s.from, dx, dy) })) };
+}
+const lengthOf = (path: readonly HandPoint[]): number => path.reduce((sum, p, i) => sum + (i ? Math.hypot(p.x - path[i - 1]!.x, p.y - path[i - 1]!.y) : 0), 0);
+const movedCover = ({ rect, data }: HandCover, dx: number, dy: number): HandCover => ({ rect: { ...rect, x: rect.x + dx, y: rect.y + dy }, data });
+
+/** Clips a stroke's patch to the active selection by multiplying each pixel's alpha with selection coverage. */
+function clipToSelection(patch: HandPatch, selection: Selection): HandPatch | null {
+  const { rect, data } = patch, { bounds } = selection;
+  if (!bounds || rect.x + rect.w <= bounds.x || rect.y + rect.h <= bounds.y || rect.x >= bounds.x + bounds.w || rect.y >= bounds.y + bounds.h) return null;
+  let any = false;
+  for (let y = 0; y < rect.h; y += 1) {
+    for (let x = 0; x < rect.w; x += 1) {
+      const at = (y * rect.w + x) * 4, alpha = data[at + 3]!;
+      if (alpha === 0) continue;
+      const next = Math.round(alpha * selectionValueAt(selection, rect.x + x, rect.y + y));
+      data[at + 3] = next;
+      if (next > 0) any = true;
+      else { data[at] = 0; data[at + 1] = 0; data[at + 2] = 0; }
+    }
+  }
+  return any ? patch : null;
 }
 
-export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports: HandCanvasPorts, onLost: () => void) {
+export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports: HandCanvasPorts, onLost: (reason: TransientDocumentPreviewClearReason) => void) {
   const initial = useEditorStore.getState(), { document, resourceBridge: bridge, history } = initial;
   if (!document || !bridge?.installLayerPixelsChecked) return null;
   const ownerToken = createId('hand');
@@ -66,6 +89,8 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
   let plan: HandPlan | null = null, works: readonly HandWork[] = [], strengths: readonly number[] = [];
   /** The layers the renderer holds now; which showing of them is the last; and whether it is on the canvas. */
   let held: readonly StrokeLayer[] = [], showing: object | null = null, lease: string | null = null, displayed = false;
+  /** The pieces of new strokes that lie on the photo so far, while these go on one after the other. */
+  let arriving: readonly StrokeLayer[] | null = null;
 
   const current = () => {
     const live = useEditorStore.getState();
@@ -102,30 +127,31 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
   };
   const dispose = (entries: readonly StrokeLayer[]): void => { for (const { layer } of entries) useEditorStore.getState().resourceBridge?.disposeLayer(layer.id); };
   const bytesOf = (entries: readonly StrokeLayer[]) => entries.reduce((sum, { patch }) => sum + patch.data.byteLength, 0);
+  const selects = () => plan?.strokes[0]?.tool === 'select';
   /** Strokes that are switched off are left out. */
   const inUse = () => held.filter(({ index }) => strengths[index]! > 0);
   /** The photo with its strokes over it, each as strong as the person left it. */
-  const withStrokes = (visible = true): Document => ({
-    ...replaceLayers(document, [...document.layers, { ...group, name: copy.name, visible }, ...inUse().map(({ layer, index }) => ({ ...layer, opacity: strengths[index]! }))], document.activeLayerId), revision: document.revision,
+  const withStrokes = (visible = true, strokes: readonly StrokeLayer[] = inUse()): Document => ({
+    ...replaceLayers(document, [...document.layers, { ...group, name: copy.name, visible }, ...strokes.map(({ layer, index, share = 1 }) => ({ ...layer, opacity: strengths[index]! * share * (selects() ? VEIL : 1) }))], document.activeLayerId), revision: document.revision,
   });
 
   const clear = (): void => {
     const before = lease, gone = held;
-    showing = null; lease = null; displayed = false; held = [];
+    showing = null; lease = null; displayed = false; held = []; arriving = null;
     if (before) port.preview({ kind: 'clear', ownerToken, leaseToken: before });
     dispose(gone);
   };
 
   /** Puts the strokes on the canvas, in place of how they were shown before. */
   async function draw(visible = true): Promise<boolean> {
-    if (!held.length || !current()) return false;
+    if (!held.length || !current()) { displayed = false; return false; }
     const me = {}, before = showing;
     showing = me;
     const shown = port.preview({
-      kind: 'show', ownerToken, sourceDocument: document!, previewDocument: withStrokes(visible), affectedEffectNodeIds: [], presentation: copy.presentation,
-      onCleared: () => { if (showing === me) { lease = null; clear(); onLost(); } },
+      kind: 'show', ownerToken, sourceDocument: document!, previewDocument: withStrokes(visible, arriving ?? inUse()), affectedEffectNodeIds: [], presentation: copy.presentation,
+      onCleared: (reason) => { if (showing === me) { lease = null; clear(); onLost(reason); } },
     });
-    if (shown.code !== 'shown') { showing = before; return false; }
+    if (shown.code !== 'shown') { showing = before; displayed = false; return false; }
     lease = shown.leaseToken; displayed = false;
     const seen = await port.awaitDisplayed(ownerToken, shown.leaseToken);
     if (showing !== me) return false;
@@ -134,11 +160,71 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     return true;
   }
 
-  async function show(): Promise<boolean> {
+  const layerOf = (patch: HandPatch, index: number): StrokeLayer => ({ patch, index, layer: createRasterLayer({
+    name: copy.strokeName(plan!.strokes[index]!, index), width: patch.rect.w, height: patch.rect.h, offset: { x: patch.rect.x, y: patch.rect.y }, parentId: group.id,
+  }) });
+
+  /**
+   * Lets new strokes go onto the photo one after the other, as a hand sets them: a line from its first point to its last,
+   * everything else softly as a whole.
+   * Whatever is done with them meanwhile shows all of them at once. Answers when the first piece is on the photo.
+   */
+  async function arrive(): Promise<boolean> {
+    const mine = held, whole = Math.max(document!.width, document!.height), began = performance.now();
+    const pathOf = ({ index }: StrokeLayer): readonly HandPoint[] => { const { tool, area } = plan!.strokes[index]!, { path } = works[index]!.report; return area || tool === 'push' || path.length < 2 ? [] : path; };
+    const counts = mine.map((stroke) => {
+      const path = pathOf(stroke), { w, h } = stroke.patch.rect;
+      return Math.min(path.length ? STEPS : SOFT_STEPS, Math.max(LEAST_STEPS, Math.ceil((path.length ? lengthOf(path) : Math.hypot(w, h)) / whole * STEPS * 1.5)));
+    });
+    const fewer = Math.min(1, ALL_STEPS / counts.reduce((sum, n) => sum + n + REST, 0));
+    const steps = mine.flatMap((stroke, i) => {
+      const count = Math.max(1, Math.round(counts[i]! * fewer));
+      return [...(i ? Array<null>(REST).fill(null) : []), ...Array.from({ length: count }, (_, n) => ({ stroke, n, count }))];
+    });
+    const pace = STEP * Math.min(1, ALL_STEPS / steps.length), ours = () => held === mine && arriving !== null;
+    let at = 0, pieces: Iterator<HandPatch | null, void> | null = null, cut: readonly StrokeLayer[] = [];
+    const step = async (upTo: number): Promise<boolean> => {
+      const before = arriving;
+      let on = arriving ?? [];
+      for (; at < upTo; at += 1) {
+        const next = steps[at];
+        if (!next) continue;
+        const { stroke, n, count } = next, { index, patch } = stroke, path = pathOf(stroke);
+        // The last piece of a line is the stroke itself.
+        if (n === count - 1 || !path.length) { on = [...on.filter((piece) => piece.index !== index), { ...stroke, share: (n + 1) / count }]; continue; }
+        if (n === 0) pieces = piecesOf(patch, path, count);
+        const patchOfPiece = pieces?.next().value;
+        if (!patchOfPiece) continue;
+        const piece = layerOf(patchOfPiece, index);
+        install([piece]);
+        cut = [...cut, piece]; on = [...on, piece];
+      }
+      if (before && on === before) return true;
+      arriving = on;
+      const drawn = await draw();
+      dispose(cut.filter((piece) => !on.includes(piece)));
+      cut = cut.filter((piece) => on.includes(piece));
+      return drawn;
+    };
+    const rest = async (): Promise<void> => {
+      try {
+        while (at < steps.length && ours()) {
+          await new Promise(requestAnimationFrame);
+          const due = Math.min(steps.length, 1 + Math.floor((performance.now() - began) / pace));
+          if (ours() && due > at && !await step(due)) break;
+        }
+      } catch { /* The strokes themselves are shown below. */ }
+      if (ours()) { arriving = null; if (at < steps.length) await draw(); }
+      dispose(cut);
+    };
+    const first = await step(1);
+    if (first) void rest(); else dispose(cut);
+    return first;
+  }
+
+  async function show(anew = false): Promise<boolean> {
     clear();
-    const next = works.flatMap(({ patch }, index): StrokeLayer[] => (patch ? [{ patch, index, layer: createRasterLayer({
-      name: copy.strokeName(plan!.strokes[index]!, index), width: patch.rect.w, height: patch.rect.h, offset: { x: patch.rect.x, y: patch.rect.y }, parentId: group.id,
-    }) }] : []));
+    const next = works.flatMap(({ patch }, index): StrokeLayer[] => (patch ? [layerOf(patch, index)] : []));
     if (!next.length || !current()) return false;
     held = next;
     const bytes = bytesOf(next);
@@ -146,7 +232,8 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
       beforeDocument: document!, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(withStrokes()), historyBytes: history.estimatedMemoryBytes, additionalCommandHistoryBytes: bytes,
     }).admitted) { held = []; return false; }
     try { install(next); } catch { held = []; return false; }
-    if (await draw()) return true;
+    const still = !anew || selects() || bytes > MOST_CUT || prefersReducedMotionNow() || globalThis.document?.hidden !== false;
+    if (await (still ? draw() : arrive())) return true;
     clear();
     return false;
   }
@@ -158,16 +245,31 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     async play(input: unknown, signal = new AbortController().signal, onStroke?: (index: number) => void): Promise<HandAnswerOnCanvas> {
       const asked = readHandPlan(input, document);
       if ('wrong' in asked) return asked;
-      const place = placeOf(asked.plan, document), photo = await read(document, place, signal);
-      if (!photo) return { wrong: 'The photo changed or cannot be read now. Look at it again.' };
-      const done = await ports.play(photo, shifted(asked.plan, -place.x, -place.y), signal, onStroke);
-      if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
-      if (!done) return { wrong: 'The strokes could not be played. Send them again, or fewer at once.' };
-      const back = (patch: HandPatch): HandPatch => ({ ...patch, rect: { ...patch.rect, x: patch.rect.x + place.x, y: patch.rect.y + place.y } });
+      const things = asked.plan.strokes.some(({ thing, not }) => thing.length + not.length) ? await ports.find(asked.plan, document, port.renderer, signal) : [];
+      const played: HandWork[] = asked.plan.strokes.map(({ tool, path }, i) => ({ patch: null, report: { tool, done: false, say: outsideStroke(i), path, numbers: {} } }));
+      for (const { rect: place, indices } of planPlaces(asked.plan, document, things)) {
+        const photo = await read(document, place, signal), here = (cover: HandCover) => movedCover(cover, -place.x, -place.y);
+        if (!photo) return { wrong: 'The photo changed or cannot be read now. Look at it again.' };
+        const own = indices.map((i) => { const thing = things[i]; return thing ? { on: thing.on.map(here), off: thing.off.map(here) } : null; });
+        const done = await ports.play(photo, shifted({ strokes: indices.map((i) => asked.plan.strokes[i]!) }, -place.x, -place.y), own, signal, (k) => onStroke?.(indices[k]!));
+        if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
+        if (!done) return { wrong: 'The strokes could not be played. Send them again, or fewer at once.' };
+        for (const [k, { patch, report }] of done.entries()) {
+          const i = indices[k]!;
+          played[i] = {
+            patch: patch && { ...patch, rect: { ...patch.rect, x: patch.rect.x + place.x, y: patch.rect.y + place.y } },
+            report: { ...report, say: report.say === outsideStroke(k) ? outsideStroke(i) : report.say, path: report.path.map((p) => moved(p, place.x, place.y)) },
+          };
+        }
+      }
       plan = asked.plan;
-      works = done.map(({ patch, report }) => ({ patch: patch && back(patch), report: { ...report, path: report.path.map((p) => moved(p, place.x, place.y)) } }));
+      const { selection } = document;
+      works = played.map(({ patch, report }) => {
+        const kept = patch && selection && report.tool !== 'select' ? clipToSelection(patch, selection) : patch;
+        return { patch: kept, report: patch && !kept ? { ...report, done: false, say: 'It lies outside the selection, so nothing changed.' } : report };
+      });
       strengths = works.map(() => 1);
-      return { reports: works.map((work) => work.report), shown: await show() };
+      return { reports: works.map((work) => work.report), shown: await show(true) };
     },
     /** Where each stroke of the draft changed the photo; null for one that did nothing. */
     places: (): readonly (HandRect | null)[] => works.map(({ patch }) => patch?.rect ?? null),
@@ -179,14 +281,26 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     /** How strong each stroke is, in the order of the plan: 0 leaves it out, 1 shows it in full. */
     async strengths(shares: readonly number[]): Promise<boolean> {
       strengths = works.map((_, i) => Math.min(1, Math.max(0, shares[i] ?? 1)));
+      arriving = null;
       return draw();
     },
     /** The photo without its strokes, for a moment; the draft stays. */
-    before: (on: boolean) => draw(!on),
+    before: (on: boolean) => { arriving = null; return draw(!on); },
+    /** Whether the current strokes and strengths are shown on the canvas, or are just going onto it. */
+    isDisplayed: (): boolean => displayed || arriving !== null,
     /** Writes the strokes as one step in History, whether they are shown just now or not. */
     keep() {
       const entries = inUse();
-      if (!entries.length || !displayed || !current()) return null;
+      if (!entries.length || !(displayed || arriving) || !current()) return null;
+      if (selects()) {
+        const { width, height } = document, marks = new Float32Array(width * height);
+        for (const { patch: { rect, data }, index } of entries) for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
+          const at = (y + rect.y) * width + x + rect.x;
+          marks[at] = Math.max(marks[at]!, data[(y * rect.w + x) * 4 + 3]! / 255 * strengths[index]!);
+        }
+        clear();
+        return current() ? commandPublishedForWitness(useEditorStore.getState().commitDocumentChange(copy.name, document, setDocumentSelection(document, createSelectionFromNormalizedMask(width, height, marks)))) : null;
+      }
       const after = withStrokes(), put = (): void => install(entries), drop = (): void => dispose(entries);
       clear();
       try {

@@ -3,7 +3,7 @@ import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type Keybo
 import type { CreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { agentBrowserProviderTurnAvailable } from '@/lib/automation/provider/agentBrowserProviderTurn';
 import { askKeyAction, askKeyEndsBefore } from '@/lib/shell/askKeys';
-import { noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { noteCanvasDraft, redoCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -86,13 +86,16 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
   }, [changed, history]);
 
   // The strokes are the newest thing on the photo: Undo takes them back, and not the edit they were made from.
-  const onPhoto = view.rows !== null, words = view.rows ? view.turn?.id ?? null : null;
+  const onPhoto = view.rows !== null;
   useEffect(() => {
-    if (!onPhoto) return undefined;
-    const read = () => { const { rows, turn } = hand.getView(); return rows && turn ? { kind: UNDO_OWNER, label: askHandName(rows), mark: turn.id } : null; };
+    const read = () => { const { rows, mark } = hand.getView(); return rows && mark ? { kind: UNDO_OWNER, label: askHandName(rows), mark } : null; };
     return registerCanvasDraftUndo({ read, stepBack: () => hand.undo() }, UNDO_OWNER);
-  }, [hand, onPhoto]);
-  useEffect(() => { const { rows } = hand.getView(); noteCanvasDraft(words && rows ? { kind: UNDO_OWNER, label: askHandName(rows), mark: words } : null, UNDO_OWNER); }, [hand, words]);
+  }, [hand]);
+  useEffect(() => {
+    const { rows, mark } = hand.getView();
+    noteCanvasDraft(rows && mark ? { kind: UNDO_OWNER, label: askHandName(rows), mark } : null, UNDO_OWNER);
+  }, [hand, onPhoto, view.mark]);
+  useEffect(() => { refreshCanvasDraftLabels(); }, [view.rows, view.show]);
 
   // Before, held by its key, ends with that key or with the window's focus, wherever the focus went.
   const beforeByKey = useRef(false);
@@ -108,36 +111,44 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     return () => { window.removeEventListener('keyup', release, true); window.removeEventListener('blur', release); };
   }, [hand, view.before]);
 
-  const mine = view.turn !== null && view.turn.id === latest?.id && view.turn.words === latest.text, working = mine && view.show === 'working', card = mine && view.show === 'card';
+  const mine = view.turn !== null && view.turn.id === latest?.id && view.turn.words === latest.text, working = mine && view.show === 'working', card = mine && view.show === 'card', away = mine && view.show === 'away';
+  const underWay = view.show === 'working' || view.stage !== null;
+  // Another turn took the thread while the hand was still running: stop it so no further request leaves.
+  useEffect(() => {
+    if (underWay && !mine) hand.stop();
+  }, [hand, mine, underWay]);
   // Ask's review keys (askKeys.ts) while the strokes, or the card, are what is reviewed: from the column and from the bar.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>): void => {
-    if (event.defaultPrevented || (!onPhoto && !card)) return;
+    if (event.defaultPrevented || (!onPhoto && !card && !away)) return;
     const { target, key, metaKey, ctrlKey, altKey } = event, empty = !(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement && target.type === 'text') || target.value === '';
     if (!empty) return;
-    const undo = onPhoto && documentHistoryShortcut(event.nativeEvent) === 'undo';
-    const action = undo ? null : askKeyAction({ key, metaKey, ctrlKey, altKey, target, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
-    if (undo) undoCanvasDraft();
-    else if (action === 'keep' && onPhoto) { if (!event.repeat) void hand.keep(); }
+    const historyKey = documentHistoryShortcut(event.nativeEvent);
+    if (historyKey === 'undo' && onPhoto) { undoCanvasDraft(); event.preventDefault(); event.stopPropagation(); return; }
+    if (historyKey === 'redo' && (onPhoto || away) && redoCanvasDraft()) { event.preventDefault(); event.stopPropagation(); return; }
+    if (!onPhoto && !card) return;
+    const action = askKeyAction({ key, metaKey, ctrlKey, altKey, target, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
+    if (action === 'keep' && onPhoto) { if (!event.repeat) void hand.keep(); }
     else if (action === 'before' && onPhoto) { if (!event.repeat) { beforeByKey.current = true; hand.before(true); } }
-    // While something is under way, Escape is Ask's Stop.
+    // While something is under way, Escape stops: Ask's Stop when working, or `hand.stop()` while checking strokes.
     else if (working || (action !== 'discard' && action !== 'leave-field')) return;
     else if (card) hand.dismiss();
+    else if (view.stage !== null) { if (!event.repeat) hand.stop(); }
     else if (action === 'leave-field') document.querySelector<HTMLElement>('[data-ask-draft-bar="true"]')?.focus({ preventScroll: true });
     else if (!event.repeat) hand.discard();
     event.preventDefault();
     event.stopPropagation();
   };
-  const reply: ReactNode = mine && !working && view.show !== 'away' && (view.show !== 'ended' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} waits={host.draftOpen()} /></Suspense> : null;
+  const reply: ReactNode = mine && !working && (view.show !== 'ended' && view.show !== 'away' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} waits={host.draftOpen()} /></Suspense> : null;
   return {
     /** Whether Send leads to the hand for these words. */
     takes: (words: string): boolean => hand.takes(words, provider),
     /** Words about the strokes on the photo, or a new wish for the hand; false leaves them to the rest of Ask. */
-    hears: hand.hears,
+    hears: (words: string): boolean => hand.hears(words, provider),
     start: (words: string): void => { if (provider) hand.start(words, provider); },
     /** The turn stands under the person's words, so Ask's own line, offers and refusals from before step aside. */
     turn: mine ? { reply, strokes: onPhoto, undoes: onPhoto || view.show === 'kept' } : null,
     /** Discard was a slip: Ask's own Bring Back, on the discarded turn. */
-    discarded: mine && view.show === 'away' ? { onBringBack: hand.bringBack } : null,
+    discarded: mine && view.show === 'away' ? { onBringBack: () => { void hand.bringBack(); } } : null,
     running: working ? { id: view.turn!.id, text: view.turn!.words, line: COPY.working[view.stage ?? 'looking'], onStop: hand.stop } : null,
     onPhoto: onPhoto ? <Suspense fallback={null}><AskHandOnPhoto hand={hand} view={view} /></Suspense> : null,
     onKeyDownCapture,

@@ -32,6 +32,23 @@ function shrunk(photo: HandPhoto, rect: HandRect, k: number): HandPhoto {
   return { width: w, height: h, data };
 }
 
+/** Interpolates per-point `press` from `rough` onto `count` evenly spaced stations along it. */
+function pressAlong(rough: readonly (HandPoint & { readonly press: number })[], count: number, closed: boolean): (index: number) => number {
+  if (rough.every((p) => p.press === 1) || rough.length < 2) return () => rough[0]?.press ?? 1;
+  const source = closed && rough.length > 2 ? [...rough, rough[0]!] : rough, at = [0];
+  for (let i = 1; i < source.length; i += 1) at.push(at[i - 1]! + Math.hypot(source[i]!.x - source[i - 1]!.x, source[i]!.y - source[i - 1]!.y));
+  const total = at.at(-1)!;
+  if (!(total > 0)) return () => source[0]!.press;
+  const denom = closed ? Math.max(1, count) : Math.max(1, count - 1);
+  return (index) => {
+    const want = total * index / denom;
+    let i = 1;
+    while (i < source.length - 1 && at[i]! < want) i += 1;
+    const span = at[i]! - at[i - 1]!, t = span > 0 ? (want - at[i - 1]!) / span : 0;
+    return source[i - 1]!.press + (source[i]!.press - source[i - 1]!.press) * t;
+  };
+}
+
 /**
  * The exact edge or thin line near a rough path. `scale` is photo pixels for each pixel of the picture the points were
  * placed in: they are matched at that size first, where they are nearly right, and then once more at full size.
@@ -44,7 +61,7 @@ export function feelFor(photo: HandPhoto, { hold, area, path, corners }: Pick<Ha
     : snapToLine(from, line, { closed: area, reach, widest, every, close: from === photo && scale > 1.6 }));
   // On a small thing the other side is near: there an edge may lie no further off than a third of its size.
   const span = (of: 'x' | 'y') => rough.reduce((most, p) => Math.max(most, p[of]), -Infinity) - rough.reduce((least, p) => Math.min(least, p[of]), Infinity);
-  const size = (area ? Math.min(span('x'), span('y')) : Math.max(span('x'), span('y'))) / scale, twice = scale > 1.6 || hold === 'edge';
+  const size = (area ? Math.min(span('x'), span('y')) : Math.max(span('x'), span('y'))) / scale, twice = scale > 1.6;
   const far = hold === 'line' ? REACH_FOR_LINE : Math.round(Math.min(REACH_FOR_EDGE, Math.max(REACH, size / 3)));
   let line: readonly HandPoint[] = rough, widest = 24;
   if (twice) {
@@ -56,12 +73,13 @@ export function feelFor(photo: HandPhoto, { hold, area, path, corners }: Pick<Ha
     line = first.points.map((p) => ({ x: rect.x + p.x * kx, y: rect.y + p.y * ky }));
     widest = Math.min(24, 1.5 * Math.max(...first.widths) + 2);
   }
-  const last = snap(photo, line, twice ? Math.ceil(Math.max(1, scale) * 1.5) + 2 : far, Math.ceil(widest * scale), Math.max(2, Math.round(scale)));
-  if (last.sure < LEAST_SURE) return { line: twice ? line.map((p) => ({ ...p, press: 1 })) : rough, moved: 0, sure: last.sure, wide: 0 };
+  const reach = twice ? Math.ceil(Math.max(1, scale) * 1.5) + 2 : Math.max(2, Math.round(far * (hold === 'edge' ? scale : Math.min(1, scale))));
+  const last = snap(photo, line, reach, Math.ceil(widest * scale), Math.max(2, Math.round(scale)));
+  if (last.sure < LEAST_SURE) return { line: rough, moved: 0, sure: last.sure, wide: 0 };
   const away = (p: HandPoint) => Math.sqrt(rough.reduce((best, q) => Math.min(best, (p.x - q.x) ** 2 + (p.y - q.y) ** 2), Infinity));
-  const some = last.points.filter((_, i) => i % 8 === 0);
+  const some = last.points.filter((_, i) => i % 8 === 0), pressAt = pressAlong(rough, last.points.length, area);
   return {
-    line: last.points.map((p) => ({ ...p, press: 1 })), sure: last.sure, moved: some.reduce((sum, p) => sum + away(p), 0) / Math.max(1, some.length),
+    line: last.points.map((p, i) => ({ ...p, press: pressAt(i) })), sure: last.sure, moved: some.reduce((sum, p) => sum + away(p), 0) / Math.max(1, some.length),
     wide: [...last.widths].sort((a, b) => a - b)[last.widths.length >> 1] ?? 0,
   };
 }

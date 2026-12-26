@@ -1,10 +1,8 @@
 import { useEffect, useState, type ComponentType } from 'react';
 
-import { AutomationJobCoordinatorProvider } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-
 /**
  * Loads the browser-API bridge in its own chunk, which the service worker stores in the background rather than at
- * install. Not `lazy()`: a rejected load would reach the boundary around `AutomationRoot`, show its notice and take
+ * install. Not `lazy()`: a rejected load would reach the boundary around the root, show its notice and take
  * the job coordinator down with it. A failed load stays silent instead, and is tried again when the connection returns.
  */
 function AutomationBridgeSeat() {
@@ -31,9 +29,10 @@ function AutomationBridgeSeat() {
 }
 
 /**
- * Everything the automation subsystem needs mounted at boot, in one lazily
- * loaded chunk: the durable job coordinator, and the seat that loads the
- * browser-API bridge right after it.
+ * Everything the automation subsystem needs mounted at boot: the durable job
+ * coordinator, and the seat that loads the browser-API bridge right after it.
+ * The coordinator comes in the chunk of the code that runs a project's jobs,
+ * which the service worker stores in the background like all else a run needs.
  *
  * Neither may become a static import in `AppShell`: that pins ~930 kB (raw) of
  * `src/lib/automation` — the recipe registry, the jobs database and coordinator,
@@ -48,10 +47,15 @@ function AutomationBridgeSeat() {
  * after the first screen is drawn, behind a null-fallback `Suspense`. Queued
  * jobs still resume on a plain page load with no automation surface opened.
  */
-export function AutomationRoot() {
-  return (
-    <AutomationJobCoordinatorProvider>
-      <AutomationBridgeSeat />
-    </AutomationJobCoordinatorProvider>
-  );
+export async function loadAutomationRoot(): Promise<{ default: ComponentType }> {
+  const { AutomationJobCoordinatorProvider } = await import('@/automationRuntime/AutomationJobCoordinatorProvider');
+  return {
+    default: function AutomationRoot() {
+      return (
+        <AutomationJobCoordinatorProvider>
+          <AutomationBridgeSeat />
+        </AutomationJobCoordinatorProvider>
+      );
+    },
+  };
 }

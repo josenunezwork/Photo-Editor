@@ -23,11 +23,24 @@ export function useAdjustmentHistogram(active: boolean, layerId: string, type: s
   useEffect(() => {
     if (!active || !sampled || !bridge) return;
     if (capturedOwner.current === owner && revision !== undefined && isTransientRenderRevision(revision)) return;
-    return afterPhotoDrawn(bridge, () => {
-      const pixels = bridge.captureCompositeSample(192);
-      capturedOwner.current = owner;
-      setSample({ owner, histogram: pixels ? histogramFromPixels(pixels.data, 256) : null });
+    const controller = new AbortController();
+    const stop = afterPhotoDrawn(bridge, () => {
+      if (controller.signal.aborted) return;
+      const finish = (pixels: ReturnType<typeof bridge.captureCompositeSample>) => {
+        if (controller.signal.aborted) return;
+        capturedOwner.current = owner;
+        setSample({ owner, histogram: pixels ? histogramFromPixels(pixels.data, 256) : null });
+      };
+      if (bridge.captureCompositeSampleAsync) {
+        void bridge.captureCompositeSampleAsync(192, controller.signal).then(finish, () => finish(null));
+      } else {
+        finish(bridge.captureCompositeSample(192));
+      }
     });
+    return () => {
+      controller.abort();
+      stop();
+    };
   }, [active, bridge, sampled, owner, revision]);
   return { composite, histogram: sampled ? bridge && sample?.owner === owner ? sample.histogram : null : fallback };
 }

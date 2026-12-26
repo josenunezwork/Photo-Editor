@@ -186,7 +186,8 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
     const rows = managementRows(fresh), shown = visit.view.rows;
     const before = shown.find((row) => row.id === visit.view.selectedId), kept = rows.find((row) => row.id === before?.id);
     const selected = kept ?? rows[0];
-    const changed = samePhoto && (rows.length !== shown.length || rows.some((row, index) => row.id !== shown[index].id || row.label !== shown[index].label));
+    const changed = samePhoto && (rows.length !== shown.length
+      || rows.some((row, index) => row.id !== shown[index].id || row.name !== shown[index].name || row.summary !== shown[index].summary));
     // A name being typed stays; a Delete being confirmed stays only when the entry it names is still the same one.
     const typed = kept !== undefined && visit.view.name !== before?.name;
     publish(visit, { ...visit.view, decision: {}, rows, selectedId: selected?.id ?? '',
@@ -209,7 +210,8 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
     if (!visit || visit.retired || visit.dispatch || !visit.view.ready || visit.view.composing || visit.view.decision !== decision
       || !visit.drain()) return;
     const claim = visit.claim, before = useEditorStore.getState(), document = before.document;
-    const row = visit.view.rows.find((entry) => entry.id === visit.view.selectedId);
+    const rowIndex = visit.view.rows.findIndex((entry) => entry.id === visit.view.selectedId);
+    const row = rowIndex >= 0 ? visit.view.rows[rowIndex] : undefined;
     if (!claim || !document || !row || !exactManagementClaim(claim, before)) { retire(visit); return; }
     const entries = before.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS;
     const name = normalizeSavedSelectionName(visit.view.name);
@@ -257,13 +259,13 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
       if (!safeRefusal) retire(visit, 'person');
       return;
     }
-    publish(visit, { ...visit.view, ready: false, message: null, outcome: managementApplied(kind, row.slot, row.name, name, document.name) });
+    publish(visit, { ...visit.view, ready: false, message: null, outcome: managementApplied(kind, row.name, name, document.name) });
     const fresh = renew(visit, after, claim);
     visit.stop();
     const nextState = useEditorStore.getState(), nextClaim = fresh ? captureManagementClaim(nextState, fresh) : null;
     if (!fresh || !nextClaim) { if (fresh) visit.request = fresh; retire(visit); return; }
     visit.request = fresh; visit.claim = nextClaim; visit.retired = false; renewed(fresh); watch(visit);
-    const rows = managementRows(fresh), selected = rows.find((entry) => entry.id === row.id) ?? rows[Math.min(row.slot - 1, rows.length - 1)];
+    const rows = managementRows(fresh), selected = rows.find((entry) => entry.id === row.id) ?? rows[Math.min(rowIndex, rows.length - 1)];
     publish(visit, { ...visit.view, decision: {}, rows, selectedId: selected?.id ?? '', name: selected?.name ?? '', ready: true, hold: null });
   }, [publish, renew, renewed, retire, watch]);
   return { view, change, showCurrent, apply };

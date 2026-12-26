@@ -65,7 +65,13 @@ export function openHandAgreement({ provider, samePhoto, clock, fetcher }: {
   return {
     model, ask,
     /** How many more requests this press pays for. */
-    left: (): number => (ledger.getSnapshot().status === 'current' ? HAND_REQUESTS - sent : 0),
+    left: (): number => (ledger.canRequest('review') ? Math.max(0, HAND_REQUESTS - sent) : 0),
+    /** Whether the allowance still has room for one more try at the strokes (a first try, or an automatic mend). */
+    canTry: (automatic: boolean): boolean => {
+      const { modelAttemptsSpent, modelAttemptsLimit, automaticRevisionsSpent, automaticRevisionsLimit } = ledger.getSnapshot();
+      return sent < HAND_REQUESTS && ledger.canRequest(automatic ? 'revision' : 'proposal')
+        && modelAttemptsSpent < modelAttemptsLimit && (!automatic || automaticRevisionsSpent < automaticRevisionsLimit);
+    },
     /** Counts one try at the strokes; false when the allowance has no more of them. */
     startTry: (automatic: boolean): boolean => ledger.beginModelAttempt(`${last}-try`, automatic, automatic ? last : undefined),
     close: (): void => ledger.close(),

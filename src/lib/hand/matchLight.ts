@@ -107,7 +107,9 @@ export function spreadKnown(values: readonly Float32Array[], known: Float32Array
 export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], options: MatchLightOptions = {}): MatchedLight | null {
   const all = strokes.flatMap(s => s.points.map(p => ({ ...p, r: s.width / 2 }))), sign = options.bright ? -1 : 1;
   if (all.length === 0) return null;
-  const widest = Math.max(...all.map(p => p.r)), span = (axis: 'x' | 'y') => Math.max(...all.map(p => p[axis])) - Math.min(...all.map(p => p[axis])), margin = Math.max(24, widest * 0.9, Math.max(span('x'), span('y')) * BESIDE);
+  const widest = Math.max(...all.map(p => p.r)), span = (axis: 'x' | 'y') => Math.max(...all.map(p => p[axis])) - Math.min(...all.map(p => p[axis]));
+  const touchesBorder = all.some(p => p.x - p.r <= 2 || p.y - p.r <= 2 || p.x + p.r >= photo.width - 2 || p.y + p.r >= photo.height - 2);
+  const margin = Math.max(touchesBorder ? 96 : 24, widest * (touchesBorder ? 2.5 : 0.9), Math.max(span('x'), span('y')) * (touchesBorder ? 0.25 : BESIDE));
   const x0 = Math.max(0, Math.floor(Math.min(...all.map(p => p.x - p.r)) - margin)), y0 = Math.max(0, Math.floor(Math.min(...all.map(p => p.y - p.r)) - margin));
   const x1 = Math.min(photo.width, Math.ceil(Math.max(...all.map(p => p.x + p.r)) + margin)), y1 = Math.min(photo.height, Math.ceil(Math.max(...all.map(p => p.y + p.r)) + margin));
   const rect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -120,10 +122,14 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
   const cells = new Float32Array(size), each = Math.max(1, Math.floor(cell / 4));
   for (let y = 0; y < rect.h; y += each) for (let x = 0; x < rect.w; x += each) {
     const g = Math.min(h - 1, (y / ky) | 0) * w + Math.min(w - 1, (x / kx) | 0), p = ((y + rect.y) * photo.width + x + rect.x) * 4;
+    if (photo.data[p + 3]! === 0) continue;
     for (let c = 0; c < 3; c++) light[c]![g] += LINEAR[photo.data[p + c]!]!;
     cells[g] += 1;
   }
-  const logs = light.map(plane => boxBlur(plane.map((v, i) => sign * Math.log2(Math.max(0.002, v / Math.max(1, cells[i]!)))), w, h, 1, 1));
+  const hasGap = cells.some((n) => n === 0);
+  const rawLogs = light.map(plane => plane.map((v, i) => (cells[i]! > 0 ? sign * Math.log2(Math.max(0.002, v / cells[i]!)) : 0)));
+  const filledLogs = hasGap ? spreadKnown(rawLogs, Float32Array.from(cells, (n) => (n > 0 ? 1 : 0)), w, h) : rawLogs;
+  const logs = filledLogs.map(plane => boxBlur(plane, w, h, 1, 1));
 
   // The strokes on the grid: 1 in their middle, soft towards the rim.
   const cover = new Float32Array(size);
@@ -173,6 +179,7 @@ export function applyLight(photo: { readonly width: number; readonly height: num
     const fy = Math.min(h - 1, Math.max(0, (y + rect.y + 0.5 - from.y) / cell.y - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
     for (let x = 0; x < rect.w; x++) {
       const fx = Math.min(w - 1, Math.max(0, (x + rect.x + 0.5 - from.x) / cell.x - 0.5)), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0, p = ((y + rect.y) * photo.width + x + rect.x) * 4;
+      if (photo.data[p + 3]! === 0) continue;
       for (let c = 0; c < 3; c++) {
         const plane = gain[c]!, a = (plane[y0 * w + x0]! * (1 - tx) + plane[y0 * w + x1]! * tx) * (1 - ty) + (plane[y1 * w + x0]! * (1 - tx) + plane[y1 * w + x1]! * tx) * ty;
         if (Math.abs(a) < 0.004) continue;

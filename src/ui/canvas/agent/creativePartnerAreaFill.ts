@@ -20,7 +20,7 @@ export async function fillMarkedAreaV1(
   const selection = createSelectionFromNormalizedMask(width, height, strength);
   const prepared = prepareSelectionFill(createRasterLayer({ name: '', width, height }), photo, selection, 'texture');
   if ('skip' in prepared) return null;
-  const outcome = await runSelectionFillWorker(createWorker, prepared, { signal });
+  const outcome = await runSelectionFillWorker(createWorker, prepared, { signal, idea: 'ask' });
   if (outcome.kind !== 'ok') return null;
   const { output: rgba, rect } = applySelectionFill(prepared, outcome.pixels);
   const core = new Uint8Array(rect.w * rect.h);

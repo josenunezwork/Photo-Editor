@@ -27,9 +27,10 @@ const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255;
 /** Cube-root light and two opponent colors, about evenly spaced for the eye. */
 function eyeColor(photo: HandPhoto, x: number, y: number, out: Float32Array, at: number): void {
   const { width, height, data } = photo;
-  const fx = Math.min(width - 1.001, Math.max(0, x - 0.5)), fy = Math.min(height - 1.001, Math.max(0, y - 0.5));
-  const x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0, row = y0 * width;
-  const a = (row + x0) * 4, b = a + 4, c = a + width * 4, d = c + 4;
+  const fx = Math.min(width - 1, Math.max(0, x - 0.5)), fy = Math.min(height - 1, Math.max(0, y - 0.5));
+  const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
+  const tx = fx - x0, ty = fy - y0;
+  const a = (y0 * width + x0) * 4, b = (y0 * width + x1) * 4, c = (y1 * width + x0) * 4, d = (y1 * width + x1) * 4;
   const wa = (1 - tx) * (1 - ty), wb = tx * (1 - ty), wc = (1 - tx) * ty, wd = tx * ty;
   const r = LINEAR[data[a]!]! * wa + LINEAR[data[b]!]! * wb + LINEAR[data[c]!]! * wc + LINEAR[data[d]!]! * wd;
   const g = LINEAR[data[a + 1]!]! * wa + LINEAR[data[b + 1]!]! * wb + LINEAR[data[c + 1]!]! * wc + LINEAR[data[d + 1]!]! * wd;
@@ -41,19 +42,19 @@ function eyeColor(photo: HandPhoto, x: number, y: number, out: Float32Array, at:
 }
 
 /** The same line with points `spacing` apart. */
-export function evenPoints(line: readonly HandPoint[], spacing: number, closed: boolean): HandPoint[] {
-  const source = closed && line.length > 2 ? [...line, line[0]!] : line;
-  if (source.length < 2) return [...source];
+export function evenPoints(line: readonly (HandPoint & { readonly press?: number })[], spacing: number, closed: boolean): (HandPoint & { readonly press: number })[] {
+  const source = (closed && line.length > 2 ? [...line, line[0]!] : line).map(({ x, y, press = 1 }) => ({ x, y, press }));
+  if (source.length < 2) return source;
   const at = [0];
   for (let i = 1; i < source.length; i++) at.push(at[i - 1]! + Math.hypot(source[i]!.x - source[i - 1]!.x, source[i]!.y - source[i - 1]!.y));
   const total = at.at(-1)!;
   if (!(total > 0)) return [source[0]!];
-  const steps = Math.max(closed ? 8 : 1, Math.round(total / spacing)), out: HandPoint[] = [];
+  const steps = Math.max(closed ? 8 : 1, Math.round(total / spacing)), out: (HandPoint & { readonly press: number })[] = [];
   for (let k = 0, i = 1; k < (closed ? steps : steps + 1); k++) {
     const want = total * k / steps;
     while (i < source.length - 1 && at[i]! < want) i++;
-    const span = at[i]! - at[i - 1]!, t = span > 0 ? (want - at[i - 1]!) / span : 0;
-    out.push({ x: source[i - 1]!.x + (source[i]!.x - source[i - 1]!.x) * t, y: source[i - 1]!.y + (source[i]!.y - source[i - 1]!.y) * t });
+    const span = at[i]! - at[i - 1]!, t = span > 0 ? (want - at[i - 1]!) / span : 0, a = source[i - 1]!, b = source[i]!;
+    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, press: a.press + (b.press - a.press) * t });
   }
   return out;
 }

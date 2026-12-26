@@ -1,8 +1,10 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { OpenAiAutomationFunctionTool } from '@/lib/automation/provider/responsesProtocol';
-import { HAND_LIMITS, readHandPlan, type HandField, type HandPlan, type HandTool } from '@/lib/hand/contract';
+import { HAND_LIMITS, HAND_PENS, readHandPlan, type HandField, type HandPlan, type HandTool } from '@/lib/hand/contract';
 import type { HandLook } from '@/lib/hand/look';
 import type { HandRect } from '@/lib/hand/shape';
+import { HAND_SIGNS } from '@/lib/hand/signs';
+import { HANDWRITINGS } from '@/lib/hand/write';
 import { HAND_PLACES, placeWithin } from './handPlaces';
 
 /**
@@ -45,21 +47,20 @@ const SEEN = { type: 'object', additionalProperties: false, required: ['box', 's
  * What a model may use of the hand: each tool, and what a stroke may say, with its form. The hand can learn more than
  * that. A new tool or field of its is a new power for a model, so it is decided here: given, or `null` (`draft-hand-ask`).
  */
-const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, blur: true, sharpen: true, smudge: true };
+const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, push: true, blur: true, sharpen: true, smudge: true, select: null };
 const FIELDS: Readonly<Record<HandField, object | null>> = {
-  seen: SEEN, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
+  // No longest length here nor for the strokes or the words to write: Google refuses a form that counts far, and `readHandAnswer` counts anyway.
+  path: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
+  seen: SEEN, thing: { type: 'array', items: numbers(2) }, not: { type: 'array', items: numbers(2) }, hair: { type: 'number' }, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
   amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
+  to: { type: 'array', items: numbers(2) }, grow: numbers(2),
+  pen: { type: 'string', enum: HAND_PENS }, write: { type: 'string' }, hand: { type: 'string', enum: HANDWRITINGS }, sign: { type: 'string', enum: HAND_SIGNS },
 };
 const given = <T>(list: Readonly<Record<string, T | null>>) => Object.entries(list).filter((one): one is [string, T] => one[1] !== null);
 const GIVEN_TOOLS: readonly unknown[] = given(TOOLS).map(([tool]) => tool);
 const STROKE = {
-  type: 'object', additionalProperties: false, required: ['tool', 'path'],
-  properties: {
-    tool: { type: 'string', enum: GIVEN_TOOLS },
-    // No longest length here nor for the strokes: Google refuses a form that counts far, and `readHandAnswer` counts anyway.
-    path: { type: 'array', minItems: 1, items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
-    ...Object.fromEntries(given(FIELDS)),
-  },
+  type: 'object', additionalProperties: false, required: ['tool'],
+  properties: { tool: { type: 'string', enum: GIVEN_TOOLS }, ...Object.fromEntries(given(FIELDS)) },
 };
 
 /** The same in words: a model hears it before it answers, and again when an answer goes beyond it. */
@@ -91,6 +92,8 @@ export function handAnswerTool(step: HandStep): OpenAiAutomationFunctionTool {
   };
 }
 
+const LIKE_DOT = /[\u2024\u3002\uff0e\uff61\ufe52\u00b7\u2027\u2219\u22c5]/gu;
+
 /**
  * A model's words as the card may show them: a few words of plain text, or nothing. A number stays only when the person
  * wrote it, and nothing that reads like a link, a mark-up or a tag gets through.
@@ -98,8 +101,10 @@ export function handAnswerTool(step: HandStep): OpenAiAutomationFunctionTool {
 export function handWords(value: unknown, wish: string): string | null {
   if (typeof value !== 'string' || value.length > MOST_WORDS * 4) return null;
   const text = value.normalize('NFC').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim().replace(/[\s.!…]+$/u, '');
-  if (text.length < 3 || text.length > MOST_WORDS || !/^["“‘']?\p{L}/u.test(text) || /[<>{}[\]\\|`*_#@=~^/]|\p{L}\.\p{L}/u.test(text)) return null;
-  if ((text.match(/\d+/gu) ?? []).some((digits) => !wish.includes(digits))) return null;
+  const plain = text.normalize('NFKC').replace(LIKE_DOT, '.');
+  if (text.length < 3 || text.length > MOST_WORDS || !/^["“‘']?\p{L}/u.test(text) || /[<>{}[\]\\|`*_#@=~^/]|[\p{L}\p{Nd}]\.\p{L}|\p{L}:\S/u.test(plain)) return null;
+  const allowed = new Set(wish.normalize('NFKC').match(/[\p{Nd}\p{No}]+/gu) ?? []);
+  if ((plain.match(/[\p{Nd}\p{No}]+/gu) ?? []).some((digits) => !allowed.has(digits))) return null;
   return text.replace(/\p{L}/u, (letter) => letter.toUpperCase());
 }
 
@@ -122,7 +127,10 @@ function readLines(raw: unknown, count: number, wish: string): readonly HandAnsw
   const taken = new Set<number>(), lines: HandAnswerLine[] = [];
   for (const one of readDenseDataArray(raw, HAND_LIMITS.strokes) ?? []) {
     const line = readExactDataRecord(one, { required: ['say', 'strokes'] }), say = line && handWords(line.say, wish);
-    const strokes = (line && readDenseDataArray(line.strokes, HAND_LIMITS.strokes) || []).map((n) => Number(n) - 1).filter((n) => Number.isInteger(n) && n >= 0 && n < count && !taken.has(n));
+    const strokes = (line && readDenseDataArray(line.strokes, HAND_LIMITS.strokes) || [])
+      .filter((n): n is number => typeof n === 'number' && Number.isInteger(n))
+      .map((n) => n - 1)
+      .filter((n) => n >= 0 && n < count && !taken.has(n));
     if (!say || !strokes.length) continue;
     for (const n of strokes) taken.add(n);
     lines.push({ say, strokes: [...new Set(strokes)].sort((a, b) => a - b) });
@@ -143,19 +151,31 @@ function readPlace(raw: unknown, { box, size }: HandSeen, photo: Size): HandRect
 export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, wish }: {
   readonly photo: Size; readonly shown: readonly HandSeen[]; readonly wish: string;
 }): { readonly answer: HandAnswer } | { readonly wrong: string } {
-  const actions: readonly string[] = HAND_ACTIONS[step], outer = readExactDataRecord(raw, { required: ['action'], optional: ['seen', 'strokes', 'lines', 'places'] });
+  const actions: readonly string[] = HAND_ACTIONS[step];
+  const allowed = [
+    ...(actions.includes('strokes') ? ['seen', 'strokes', 'lines'] : []),
+    ...(actions.includes('places') ? ['places'] : []),
+  ];
+  const outer = readExactDataRecord(raw, { required: ['action'], optional: allowed });
   if (!outer || typeof outer.action !== 'string' || !actions.includes(outer.action)) return { wrong: `"action" is one of ${actions.join(', ')}, with nothing in the answer that the tool does not name.` };
   if (outer.action === 'places') {
+    if (outer.seen !== undefined || outer.strokes !== undefined || outer.lines !== undefined) return { wrong: '"places" takes only "action" and "places".' };
     const places = readDenseDataArray(outer.places, HAND_PLACES)?.map((place) => (shown[0] ? readPlace(place, shown[0], photo) : null));
     if (!places?.length || places.includes(null)) return { wrong: `"places" is a list of 1 to ${HAND_PLACES} boxes [x, y, width, height] inside the picture.` };
     return { answer: { action: 'places', places: places as HandRect[] } };
   }
-  if (outer.action !== 'strokes') return { answer: { action: outer.action as 'unfit' | 'good' | 'first' | 'second' } };
+  if (outer.action !== 'strokes') {
+    if (Object.keys(outer).length > 1) return { wrong: `"${outer.action}" takes no other fields.` };
+    return { answer: { action: outer.action as 'unfit' | 'good' | 'first' | 'second' } };
+  }
+  if (outer.places !== undefined) return { wrong: '"strokes" does not take "places".' };
   const list = readDenseDataArray(outer.strokes, HAND_LIMITS.strokes), strokes: Record<string, unknown>[] = [];
   if (!list?.length) return { wrong: `"strokes" is a list of 1 to ${HAND_LIMITS.strokes} strokes.` };
   for (const [index, one] of list.entries()) {
     const own = one !== null && typeof one === 'object' ? one as Record<string, unknown> : {}, seen = seenOf(own.seen ?? outer.seen, shown, photo);
     if (!GIVEN_TOOLS.includes(own.tool) || !Object.keys(own).every((name) => Object.hasOwn(STROKE.properties, name))) return { wrong: `Stroke ${index + 1} goes beyond what you may use. ${HAND_GIVEN}` };
+    const path = readDenseDataArray(own.path, MOST_POINTS);
+    if (!path?.length) return { wrong: `Stroke ${index + 1}: "path" is a list of 1 to ${MOST_POINTS} points [x, y].` };
     if (!seen) return { wrong: `Stroke ${index + 1}: "seen" does not fit the photo. Copy it from the picture that you read its points from.` };
     strokes.push({ ...own, seen });
   }

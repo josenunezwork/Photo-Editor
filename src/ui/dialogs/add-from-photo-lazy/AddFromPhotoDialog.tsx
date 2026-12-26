@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEve
 import { ArrowLeft, ImagePlus } from 'lucide-react';
 
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
-import { askForPutBehindFinder, usePutBehindFinderAsk, type PutBehindFinderAsk } from '@/lib/shell/putBehindRequest';
+import { askForModel, useAsksForModel } from '@/lib/shell/modelQuestion';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -10,6 +10,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { fileOpenFailure } from '@/ui/canvas/hooks/documentOpenFailure';
+import { lookWithFinder } from '@/ui/canvas/put-behind-lazy/lookWithFinder';
 import { lookAhead, type PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
 import { BusyMark } from '@/ui/primitives/BusyMark';
@@ -46,13 +47,11 @@ const COPY = {
   shadow: 'Shadow on the ground',
   cancel: 'Cancel',
   add: 'Add',
+  tryAgain: 'Try Again',
   adding: 'Adding…',
-  failed: 'It could not be added. Try again.',
+  failed: 'The selected part could not be added.',
   added: 'Drag it into place, then Match Again in Adjust.',
 } as const;
-
-/** After Not Now the question stays away until the page is loaded again; a click then takes what the photo's colors suggest. */
-let finderDeclined = false;
 
 /** The photo things are taken from. Kept beside React's state, so that closing the window lets go of it at once. */
 interface Held {
@@ -71,12 +70,13 @@ export function AddFromPhotoDialog(props: AddFromPhotoDialogProps) {
 }
 
 function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
-  const actions = useCanvasActions(), asking = usePutBehindFinderAsk() !== null;
+  const actions = useCanvasActions(), asking = useAsksForModel();
   const [photo, setPhoto] = useState<Pick<OtherPhoto, 'height' | 'name' | 'width'> | null>(null);
   const [busy, setBusy] = useState<'opening' | 'adding' | null>(null);
   const [looking, setLooking] = useState<PressPoint | null>(null);
   const [chosen, setChosen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [addFailed, setAddFailed] = useState(false);
   const [shadow, setShadow] = useState(true);
   const [away, setAway] = useState(false);
   const held = useRef<Held | null>(null), opening = useRef<AbortController | null>(null);
@@ -87,11 +87,11 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
     opening.current?.abort();
     held.current?.closing.abort();
     opening.current = held.current = null;
-    askForPutBehindFinder(null);
+    askForModel(null);
   }, []);
   useEffect(() => letGo, [letGo]);
   const close = () => { letGo(); onOpenChange(false); };
-  const back = () => { letGo(); setPhoto(null); setProblem(null); setLooking(null); };
+  const back = () => { letGo(); setPhoto(null); setProblem(null); setAddFailed(false); setLooking(null); };
 
   const paint = useCallback(() => {
     if (held.current && sheet.current && sheet.current.width > 0) drawPick(sheet.current, held.current.look, held.current.shape, window.devicePixelRatio);
@@ -125,6 +125,7 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
     const closing = opening.current = new AbortController(), { signal } = closing;
     setBusy('opening');
     setProblem(null);
+    setAddFailed(false);
     setLooking(null);
     try {
       const other = await read(signal);
@@ -157,29 +158,15 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
   const look = async (point: PressPoint, less: boolean) => {
     const work = held.current, over = stage.current;
     if (!work || !over) return;
-    askForPutBehindFinder(null);
     setProblem(null);
+    setAddFailed(false);
     setLooking(point);
-    const ask = (now: Pick<PutBehindFinderAsk, 'progress' | 'stage'>) => askForPutBehindFinder({
-      ...now, over,
-      onDownload: () => { void look(point, less); },
-      onStop: () => { finderDeclined = true; void look(point, less); },
-    });
-    // A finder that is on this device already reports every byte as loaded at once: nothing is downloaded then.
-    let downloads = false;
-    const answer = await work.pick.click(point, less, {
-      guess: finderDeclined,
-      onDownload: (progress) => {
-        downloads ||= progress.loaded < progress.total;
-        if (downloads) ask({ stage: 'downloading', progress });
-      },
-    }).catch(() => ({ found: false, finder: 'cannot-run' } as const));
+    const answer = await lookWithFinder(
+      (options) => work.pick.click(point, less, options), () => { void look(point, less); }, work.closing.signal, over,
+    ).catch(() => ({ found: false }));
     if (!answer) return;
-    askForPutBehindFinder(null);
     setLooking(null);
-    if (answer.found) return;
-    setProblem(COPY.nothing);
-    if (answer.finder !== 'used' && answer.finder !== 'cannot-run' && !finderDeclined) ask({ stage: answer.finder === 'not-here' ? 'ask' : answer.finder });
+    if (!answer.found) setProblem(COPY.nothing);
   };
   const click = ({ altKey, currentTarget, nativeEvent: { offsetX, offsetY } }: MouseEvent<HTMLCanvasElement>) => {
     if (!photo || busy) return;
@@ -193,10 +180,11 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
     const { closing: { signal }, photo: { cut: cutOut, name, origin }, pick } = work;
     setBusy('adding');
     setProblem(null);
+    setAddFailed(false);
     const added = await pick.chosen().then((mark) => mark && cutOut(mark)).then((cut) => cut !== null && addThing({ cut, name, origin, shadow }, signal)).catch(() => false);
     if (signal.aborted) return;
     setBusy(null);
-    if (!added) { setProblem(COPY.failed); return; }
+    if (!added) { setAddFailed(true); setProblem(COPY.failed); return; }
     useEditorStore.getState().setActiveTool('transform');
     showDocumentEditSuccess(actions?.showToast, COPY.added, before);
     close();
@@ -211,7 +199,7 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
       footer={<>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{COPY.cancel}</button>
         <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-add-from-photo-submit="" disabled={!photo || !chosen} ref={addButton} type="button" {...busyRefusal(busy !== null, () => { void add(); })}>
-          <SteadyLabel busy={busy === 'adding'} rest={COPY.add} working={COPY.adding} />
+          <SteadyLabel busy={busy === 'adding'} rest={addFailed ? COPY.tryAgain : COPY.add} working={COPY.adding} />
         </button>
       </>}
       icon={ImagePlus}

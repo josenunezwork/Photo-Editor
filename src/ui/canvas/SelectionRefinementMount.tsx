@@ -28,6 +28,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 let sessionPosition: RefinementPanelPoint | null = null;
@@ -142,7 +143,27 @@ function SelectionRefinementVisit({ workflow, token }: { workflow: SelectionRefi
     for (const chrome of host.querySelectorAll<HTMLElement>(CHROME_OBSTACLE_SELECTOR)) observer.observe(chrome);
     return () => observer.disconnect();
   }, [surface.kind, workflow.view?.bounds]);
-  const { mode } = workflow;
+  const { mode, close } = workflow;
+  useEffect(() => {
+    publishSelectionOverlayActive('refinement', true);
+    return () => publishSelectionOverlayActive('refinement', false);
+  }, []);
+  useEffect(() => {
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      const target = event.target;
+      if (target instanceof Element) {
+        if (target.closest('[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]')) return;
+        if (!target.closest('[data-selection-refinement]')
+          && (target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')
+            || (target !== document.body && target !== document.documentElement && !target.closest('#canvas-workspace')))) return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      close(token);
+    };
+    return addCanvasKeyListener(document, 'keydown', onEscape);
+  }, [close, token]);
   useEffect(() => {
     const switchView = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'v' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing
@@ -225,7 +246,7 @@ function SelectionRefinementVisit({ workflow, token }: { workflow: SelectionRefi
         const step = event.target instanceof HTMLInputElement ? null : documentHistoryShortcut(event.nativeEvent);
         if (step && (step === 'undo' ? canvasDraftUndoLabel() : canvasDraftRedoLabel()) !== null) return;
         event.stopPropagation();
-        if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) { event.preventDefault(); workflow.close(token); }
+        if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) { event.preventDefault(); event.nativeEvent.stopPropagation(); workflow.close(token); }
       }}
     >
       <div className={DIALOG_HEADER_RICH_CLASS}>
@@ -259,7 +280,7 @@ function SelectionRefinementVisit({ workflow, token }: { workflow: SelectionRefi
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <Tooltip content={`${view.kind === 'edge' ? `${COPY.hairHint} ` : ''}${COPY.viewHint} ${COPY.retained}`} side="bottom">
+          <Tooltip content={`${view.kind === 'edge' ? `${COPY.hairHint} ` : ''}${COPY.viewHint} ${COPY.retained}`} openOnPress side="bottom">
             <IconButton label="Selection refinement help" size="sm">
               <HelpCircle aria-hidden="true" className="h-4 w-4" />
             </IconButton>

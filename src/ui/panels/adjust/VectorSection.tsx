@@ -15,10 +15,11 @@ import { convertVectorAnchor, vectorSelectionSummary } from '@/lib/vector/vector
 import type { Document } from '@/model/Document';
 import { createId, findLayerById, type Layer } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
-import { Rasterize } from '@/ui/icons/glyphs/layer';
+import { QrCode, Rasterize } from '@/ui/icons/glyphs/layer';
 import { ToSelection } from '@/ui/icons/glyphs/selection';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { BUTTON_CHIP_GHOST } from '@/ui/primitives/buttonStyles';
+import { BUTTON_CHIP, BUTTON_CHIP_GHOST } from '@/ui/primitives/buttonStyles';
 import { TextActionButton, TooltipButton } from './inspectorPrimitives';
 import { AdjustmentDisclosure } from './AdjustmentDisclosure';
 import { VectorShapeStyleSection } from './VectorShapeStyleSection';
@@ -175,6 +176,52 @@ export function VectorSection({ layer: heldLayer }: { layer: Layer }) {
     nextButton?.focus();
   };
 
+  const wholeShape = (
+    <div className="flex items-center justify-between">
+      <TooltipIconButton
+        className="-ml-1.5"
+        disabled={toSelectionDisabledReason !== null}
+        label="Vector path to selection"
+        onClick={() => vectorLayerToSelection(layer.id)}
+        side="bottom"
+        size="sm"
+        tooltip={toSelectionDisabledReason ?? VECTOR_STYLE_COPY.wholeSelection}
+      >
+        <ToSelection aria-hidden="true" className="h-4 w-4" />
+      </TooltipIconButton>
+      <TooltipButton
+        className={BUTTON_CHIP_GHOST}
+        disabled={rasterizeDisabledReason !== null}
+        label="Rasterize vector layer"
+        onClick={() => rasterizeVectorLayer(layer.id)}
+        tooltip={rasterizeDisabledReason ?? VECTOR_STYLE_COPY.wholeRasterize}
+      >
+        <Rasterize aria-hidden="true" className="h-4 w-4" />
+        {VECTOR_STYLE_COPY.rasterize}
+      </TooltipButton>
+    </div>
+  );
+  // A code is changed by what it holds: a point or a fill of its own would only keep it from being scanned.
+  if (content.code) {
+    const edit = content.code.kind === 'qr' ? 'Edit QR Code…' : 'Edit Barcode…';
+    return (
+      <div className="space-y-2" data-inspector-primary="vector">
+        <span className="block text-[12px] font-semibold text-primary">{vectorLayerKindLabel(content)}</span>
+        <TooltipButton
+          className={`${BUTTON_CHIP} w-full`}
+          disabled={editDisabled}
+          label={edit}
+          onClick={() => useCodeDialogStore.getState().openEdit(layer.id)}
+          tooltip={editDisabledReason ?? 'Or double-click it on the photo'}
+        >
+          <QrCode aria-hidden="true" className="h-4 w-4" />
+          {edit}
+        </TooltipButton>
+        {wholeShape}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2" data-inspector-primary="vector">
       <div className="flex items-center justify-between">
@@ -185,29 +232,7 @@ export function VectorSection({ layer: heldLayer }: { layer: Layer }) {
       <VectorShapeStyleSection layer={layer} selection={vectorSelection} />
 
       {multiShape ? <p className="text-[11px] leading-4 text-muted">{VECTOR_STYLE_COPY.wholeLayer}</p> : null}
-      <div className="flex items-center justify-between">
-        <TooltipIconButton
-          className="-ml-1.5"
-          disabled={toSelectionDisabledReason !== null}
-          label="Vector path to selection"
-          onClick={() => vectorLayerToSelection(layer.id)}
-          side="bottom"
-          size="sm"
-          tooltip={toSelectionDisabledReason ?? VECTOR_STYLE_COPY.wholeSelection}
-        >
-          <ToSelection aria-hidden="true" className="h-4 w-4" />
-        </TooltipIconButton>
-        <TooltipButton
-          className={BUTTON_CHIP_GHOST}
-          disabled={rasterizeDisabledReason !== null}
-          label="Rasterize vector layer"
-          onClick={() => rasterizeVectorLayer(layer.id)}
-          tooltip={rasterizeDisabledReason ?? VECTOR_STYLE_COPY.wholeRasterize}
-        >
-          <Rasterize aria-hidden="true" className="h-4 w-4" />
-          {VECTOR_STYLE_COPY.rasterize}
-        </TooltipButton>
-      </div>
+      {wholeShape}
 
       <AdjustmentDisclosure id="vector-points" reveal={selection !== null} title="Points" summary={anchorRefs.length}>
       <div aria-label="Anchor navigator" className="space-y-1" role="group">

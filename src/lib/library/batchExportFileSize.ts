@@ -4,13 +4,12 @@
  * never below a 1000 px shorter edge, with the quality search run again at each size. A cap that cannot be met
  * returns the smallest file tried, so a photo is never skipped.
  */
+import { FILE_SIZE_QUALITY_FLOOR } from '@/lib/export/exportByteText';
 
 /** 1 KB = 1000 bytes: a file under the cap is also under it when a site counts 1024-byte KB. */
 export const BATCH_EXPORT_FILE_KB_BYTES = 1000;
 export const MIN_BATCH_EXPORT_FILE_KB = 1;
 export const MAX_BATCH_EXPORT_FILE_KB = 100_000;
-/** Quality is not lowered below this before the size steps start (or the chosen quality, when lower). */
-export const FILE_SIZE_QUALITY_FLOOR = 60;
 /**
  * Size steps keep the shorter edge at or above this; the same 1000 px marketplace zoom minimum as
  * CATALOGUE_RELEASE_MIN_EDGE in src/lib/automation/generalImage/methodSmallPhoto.ts, which an export need not load.

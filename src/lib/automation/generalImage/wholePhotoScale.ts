@@ -281,7 +281,10 @@ export function planWholePhotoScale(
     ? Math.min(maxAlonePixels, requestPixelsBeside(attachedPixels, candidateCount === 3 ? (hasMask ? 5 : 4) : hasMask ? 3 : 2)) : maxAlonePixels;
 
   let chosen: Readonly<{ width: number; height: number }>;
-  if (isGeminiFixedCanvas) {
+  if (target?.onePicture) {
+    chosen = sourcePixels <= GENERAL_IMAGE_LIMITS.maxPixels ? { width: documentWidth, height: documentHeight }
+      : fitMaxPixelsPreservingAspect(documentWidth, documentHeight, GENERAL_IMAGE_LIMITS.maxPixels, false);
+  } else if (isGeminiFixedCanvas) {
     const canvases = revision.includes('2k')
       ? [GEMINI_2K_CANVAS]
       : (isLiteGemini ? GEMINI_1K_CANVASES : GEMINI_NON_LITE_1K_CANVASES);
@@ -305,7 +308,7 @@ export function planWholePhotoScale(
     requestWidth < 1
     || requestHeight < 1
     || requestWidth * requestHeight > GENERAL_IMAGE_LIMITS.maxPixels
-    || requestWidth * requestHeight > maxRequestPixels
+    || !target?.onePicture && requestWidth * requestHeight > maxRequestPixels
     || generalImageByteLength(requestWidth, requestHeight) === null
   ) {
     return null;

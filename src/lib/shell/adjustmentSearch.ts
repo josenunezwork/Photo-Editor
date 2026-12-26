@@ -19,104 +19,104 @@ interface AdjustmentSearchMetadata {
 
 const ADJUSTMENT_SEARCH_METADATA = {
   'brightness-contrast': {
-    description: 'Quickly rebalance overall lightness and punch with two familiar tone controls.',
+    description: 'Adjust overall brightness and contrast.',
     keywords: ['brighten', 'brighter', 'lighten', 'lighter', 'darken', 'darker', 'contrast', 'punch', 'basic', 'dull', 'flat', 'faded'],
   },
   levels: {
-    description: 'Set black, white, gamma, and output points against the image histogram.',
+    description: 'Set black, white, and midtone levels over the histogram.',
     keywords: ['histogram', 'black point', 'white point', 'gamma', 'input', 'output', 'auto levels', 'dull', 'flat', 'haze'],
   },
   curves: {
-    description: 'Shape tonal response with editable points per value, RGB, or alpha channel.',
+    description: 'Shape light and contrast with points on a curve.',
     keywords: ['tone curve', 'rgb curve', 's curve', 'contrast', 'channel', 'brighten', 'darken'],
   },
   'shadows-highlights': {
-    description: 'Lift dark areas or recover bright areas with a local luminance mask.',
+    description: 'Brighten dark shadows or tone down bright highlights.',
     keywords: ['shadow', 'highlight', 'recover', 'lift', 'sky', 'backlit', 'local tone', 'too dark', 'too bright'],
   },
   exposure: {
-    description: 'Adjust scene exposure in stops while keeping black-level control close at hand.',
+    description: 'Adjust overall light in stops and black level.',
     keywords: ['stops', 'light', 'ev', 'black level', 'brightness', 'brighten', 'brighter', 'lighten', 'darken', 'darker', 'underexposed', 'overexposed', 'too dark', 'too bright'],
   },
   threshold: {
-    description: 'Convert tones into hard black and white using low and high cutoff points.',
+    description: 'Turn tones into pure black and white around a cutoff.',
     keywords: ['binary', 'black white', 'cutoff', 'mask', 'poster'],
   },
   'invert-perceptual': {
-    description: 'Invert colors in perceptual space for a classic photographic negative.',
+    description: 'Reverse colors like a film negative.',
     keywords: ['negative', 'reverse', 'opposite', 'gamma'],
   },
   'invert-linear': {
-    description: 'Invert colors in linear light for physically consistent value reversal.',
+    description: 'Reverse light and dark values linearly.',
     keywords: ['negative', 'reverse', 'linear', 'light'],
   },
   desaturate: {
-    description: 'Remove color using GIMP-style luminance, luma, lightness, average, or value modes.',
+    description: 'Remove color to make the photo black and white.',
     keywords: ['grayscale', 'greyscale', 'black white', 'monochrome', 'bw'],
   },
   posterize: {
-    description: 'Reduce tonal levels for banded graphic color and poster-style looks.',
+    description: 'Reduce smooth shades into flat bands of color.',
     keywords: ['banding', 'levels', 'flat', 'graphic', 'poster'],
   },
   'hue-saturation': {
-    description: 'Tune hue, saturation, and lightness globally or by individual color range.',
-    keywords: ['hsl', 'colorize', 'range', 'vibrance', 'saturation'],
+    description: 'Shift hue, saturation, and lightness overall or for one color.',
+    keywords: ['hsl', 'color mixer', 'hsl mixer', 'per color', 'single color', 'one color', 'boost color', 'colorize', 'range', 'vibrance', 'saturation'],
   },
   'color-balance': {
-    description: 'Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes.',
+    description: 'Shift color tint separately in shadows, midtones, and highlights.',
     keywords: ['cast', 'tint', 'shadows', 'midtones', 'highlights', 'grade'],
   },
   'selective-color': {
-    description: 'Shift CMYK ink balance within individual color and tonal ranges, Photoshop-style.',
-    keywords: ['selective color', 'cmyk', 'ink', 'range', 'grade', 'color correction'],
+    description: 'Adjust color balance inside individual color ranges.',
+    keywords: ['selective color', 'color mixer', 'cmyk', 'ink', 'range', 'grade', 'color correction'],
   },
   'gaussian-blur': {
-    description: 'Soften detail with a smooth Gaussian radius on X and Y axes.',
+    description: 'Soften the photo with a smooth blur.',
     keywords: ['soften', 'smooth', 'defocus', 'blur', 'bokeh', 'heavy', 'large'],
   },
   'unsharp-mask': {
-    description: 'Sharpen edges with radius, amount, and threshold controls.',
+    description: 'Sharpen edges by radius, amount, and threshold.',
     keywords: ['usm', 'crisp', 'detail', 'edge', 'clarity'],
   },
   sharpen: {
-    description: 'Apply direct detail sharpening with radius, strength, and threshold.',
+    description: 'Bring out fine edge detail.',
     keywords: ['crisp', 'detail', 'edge', 'clarity'],
   },
   'noise-rgb': {
-    description: 'Add channel-specific RGB noise with seed and distribution controls.',
+    description: 'Add fine color grain across the photo.',
     keywords: ['grain', 'static', 'speckle', 'texture', 'random'],
   },
   'noise-hsv': {
-    description: 'Perturb hue, saturation, and value for colorful texture and variation.',
+    description: 'Add colorful grain and texture.',
     keywords: ['grain', 'static', 'speckle', 'color noise', 'random'],
   },
   spread: {
-    description: 'Randomly displace each pixel within a radius to scatter and roughen detail.',
+    description: 'Scatter pixels randomly for a frosted or rough texture.',
     keywords: ['spread', 'scatter', 'diffuse', 'jitter', 'displace', 'noise'],
   },
   pixelize: {
-    description: 'Block pixels into configurable mosaic cells with offset and aspect controls.',
+    description: 'Turn the photo into square mosaic blocks.',
     keywords: ['mosaic', 'pixelate', 'censor', 'blocks', 'retro'],
   },
   vibrance: {
-    description: 'Boost muted colors while protecting already saturated areas.',
+    description: 'Boost muted colors more than ones that are already strong.',
     keywords: ['saturation', 'color pop', 'vivid', 'muted', 'boost', 'colorful', 'dull colors', 'faded'],
   },
   'color-temperature': {
-    description: 'Warm, cool, or tint the image for white-balance correction.',
+    description: 'Warm, cool, or tint the photo to fix white balance.',
     keywords: ['white balance', 'kelvin', 'warm', 'warmer', 'warmth', 'cool', 'cooler', 'tint', 'yellow cast', 'yellowish', 'blue cast', 'color cast', 'orange', 'grey card', 'gray card'],
   },
   'black-white': {
-    description: 'Build a monochrome mix from individual color-channel contributions.',
-    keywords: ['grayscale', 'greyscale', 'monochrome', 'bw', 'channel mix'],
+    description: 'Turn the photo black and white by adjusting each color.',
+    keywords: ['grayscale', 'greyscale', 'monochrome', 'bw', 'b&w', 'deep sky', 'channel mix'],
   },
   'channel-mixer': {
-    description: 'Remap RGB channels into each output channel, with optional monochrome output.',
-    keywords: ['rgb', 'channels', 'monochrome', 'mix', 'matrix'],
+    description: 'Blend red, green, and blue channels for color or monochrome looks.',
+    keywords: ['rgb', 'channels', 'color mixer', 'monochrome', 'mix', 'matrix'],
   },
   solarize: {
-    description: 'Partially invert tones above a threshold for darkroom-style solarization.',
-    keywords: ['negative', 'darkroom', 'invert', 'threshold', 'surreal'],
+    description: 'Invert only the brightest tones for a darkroom solarized look.',
+    keywords: ['negative', 'darkroom', 'invert', 'threshold', 'surreal', 'solarization'],
   },
   'box-blur': {
     description: 'Apply a fast rectangular blur with independent horizontal and vertical radius.',
@@ -135,11 +135,11 @@ const ADJUSTMENT_SEARCH_METADATA = {
     keywords: ['edges', 'corners', 'frame', 'focus', 'lomo'],
   },
   emboss: {
-    description: 'Convert luminance into raised relief using azimuth, elevation, and depth.',
+    description: 'Give edges a raised, stamped look.',
     keywords: ['relief', '3d', 'engrave', 'raised', 'surface'],
   },
   'edge-detect': {
-    description: 'Find high-contrast contours and turn them into an outline-style layer.',
+    description: 'Trace high-contrast edges into an outline.',
     keywords: ['outline', 'contour', 'sobel', 'lines', 'edges'],
   },
   glow: {
@@ -175,15 +175,15 @@ const ADJUSTMENT_SEARCH_METADATA = {
     keywords: ['lens', 'correction', 'fix', 'barrel', 'pincushion', 'profile', 'de-fringe', 'defringe', 'purple fringing', 'chromatic aberration', 'vignette', 'fall-off', 'optical centre', 'photography'],
   },
   'polar-coords': {
-    description: 'Convert rectangular coordinates to polar space or unwrap polar imagery back.',
+    description: 'Wrap the photo into a circle, or unwrap it back.',
     keywords: ['wrap', 'unwrap', 'panorama', 'circle', 'distort'],
   },
   'gradient-map': {
-    description: 'Map shadows and highlights through custom colors for duotone grading.',
+    description: 'Color shadows and highlights with a custom gradient.',
     keywords: ['duotone', 'color grade', 'tone map', 'gradient', 'tint'],
   },
   '3d-lut': {
-    description: 'Apply a locally imported 3D color lookup table non-destructively in the linear working space.',
+    description: 'Apply a saved 3D LUT color look from a file.',
     keywords: ['cube', 'lut', 'grade', 'color grade', 'lookup table', 'film look'],
   },
   tritone: {
@@ -239,19 +239,19 @@ const ADJUSTMENT_SEARCH_METADATA = {
     keywords: ['crt', 'retro', 'tv', 'monitor', 'screen'],
   },
   'high-pass': {
-    description: 'Isolate high-frequency detail for sharpening and texture workflows.',
+    description: 'Keep only fine edge detail for sharpening.',
     keywords: ['frequency', 'detail', 'sharpen', 'texture', 'edges'],
   },
   comic: {
-    description: 'Flatten color levels and emphasize edges for a comic-book treatment.',
+    description: 'Flatten colors and outline edges like a comic book.',
     keywords: ['cartoon', 'toon', 'ink', 'posterize', 'graphic'],
   },
   sketch: {
-    description: 'Turn luminance detail into a pencil-like drawn line treatment.',
+    description: 'Turn the photo into a pencil drawing.',
     keywords: ['pencil', 'drawing', 'line art', 'hand drawn'],
   },
   dither: {
-    description: 'Reduce tones into patterned steps for retro ordered-dither output.',
+    description: 'Break smooth tones into a retro dot pattern.',
     keywords: ['retro', 'bayer', 'pixel art', 'reduced color', 'pattern'],
   },
   'lens-flare': {
@@ -349,8 +349,8 @@ export function adjustmentSearchEmptyState(query: string): AdjustmentSearchEmpty
 
   return {
     actionLabel: 'Clear Search',
-    body: 'No filters or adjustments match “' + trimmed + '”. Clear Search to show the full operation catalog.',
-    title: 'No matching operations',
+    body: 'No adjustments or filters match “' + trimmed + '”. Clear Search to see the full list.',
+    title: 'No matching adjustments',
   };
 }
 

@@ -49,6 +49,10 @@ Straight, on a white square, with a soft shadow, in one step.
 It needs a photo with one visible layer. For all photos of a project at once, see
 [Make a whole project shop-ready](project-hub.md#make-a-whole-project-shop-ready), and for a folder, [Prepare a shop catalog](catalogue.md).
 
+## Make a screenshot presentable
+
+Paste or open a screenshot and press **Make It Presentable** (or **Image ▸ Screenshot…**) to trim empty borders, add a calm background, rounded corners, shadow, and a neutral frame, then press **Copy as Picture** — the look stays ready for the next screenshot. Add numbered steps with **Layer ▸ Add Badge…** and arrows with the **Shape** tool (`U`).
+
 ## Put a price or a headline on a photo
 
 - **Layer ▸ Add Badge…**, press one and type. It is already in the colors of your photo.
@@ -93,6 +97,10 @@ More: [Take something away](painting.md#take-something-away), [Filters](filters.
 ## Combine group photos
 
 **Edit ▸ Combine Group Photos…** lines up two to five shots of the same scene, lets you click anyone to take their best shot, and opens a layered photo where every taken part has its own mask.
+
+## Hide private details
+
+**Edit ▸ Hide Private Details…** covers faces, number plates and writing. **Find** looks for them on your computer and can miss some; click a thing or drag a box over the rest. What you hide is cut out of the photo as well, so no file you save still holds it.
 
 ## Prepare a print
 

@@ -2,11 +2,12 @@ import type { HandPlan } from '@/lib/hand/contract';
 import type { HandLook } from '@/lib/hand/look';
 import type { HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
+import type { HandThing } from '@/lib/hand/thing';
 
 /** What the page asks of the hand's worker: one look or one plan, then only the fills it was asked for in between. */
 export type HandWorkerAsk =
   | { readonly kind: 'look'; readonly photo: HandPhoto }
-  | { readonly kind: 'play'; readonly photo: HandPhoto; readonly plan: HandPlan }
+  | { readonly kind: 'play'; readonly photo: HandPhoto; readonly plan: HandPlan; readonly things: readonly (HandThing | null)[] }
   | { readonly kind: 'filled'; readonly id: number; readonly pixels: Uint8ClampedArray | null };
 
 export type HandWorkerAnswer =

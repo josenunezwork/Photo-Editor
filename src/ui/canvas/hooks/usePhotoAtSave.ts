@@ -22,7 +22,7 @@ export function usePhotoAtSave({ activeDocumentTabIdRef, compositorRef, hasDocum
 
   return useCallback((document) => {
     const compositor = compositorRef.current;
-    if (!compositor) throw new Error('The WebGL editor is not ready.');
+    if (!compositor) throw new Error('The editor is still starting. Try again in a moment.');
     return capturePhotoAtSave(document, {
       compositor,
       savedSelections: useEditorStore.getState().savedSelectionsForDocument(document.id),

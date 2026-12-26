@@ -16,7 +16,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useOptionalCanvasActions: () => ({ saveProject, showToast: vi.fn() }),
   CanvasActionsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock('@/automationRuntime/AutomationRoot', () => ({ AutomationRoot: surface('automation-root') }));
+vi.mock('@/automationRuntime/AutomationRoot', () => ({ loadAutomationRoot: async () => ({ default: surface('automation-root') }) }));
 vi.mock('@/automationRuntime/AutomationWorkspaceHost', () => ({ AutomationWorkspaceHost: () => null }));
 vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
   EditorCommandRegistryProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,

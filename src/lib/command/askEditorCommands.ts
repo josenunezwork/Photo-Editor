@@ -4,6 +4,7 @@ import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 import { imageEngineFallbackKind } from './imageEngineFallbackKind';
+import { recentToolIdForAsk } from './recentToolWords';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
 const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -43,6 +44,13 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   // Extending the canvas preserves the photo; a square crop would remove the content the person wants to keep.
   const engineFallback = imageEngineFallbackKind(spoken);
   if (engineFallback === 'extension') return matchAskEditorCommands(commands, 'canvas size');
+  // Simple on-device lighting/sky and recent-tool requests route here before engineFallback; compound requests stay with Ask.
+  const recentToolId = SECOND_JOB_RE.test(spoken) ? null : recentToolIdForAsk(spoken);
+  if (recentToolId) {
+    const altId = recentToolId.startsWith('tool:') ? `tool.${recentToolId.slice(5)}` : null;
+    const hit = commands.filter(command => command.id === recentToolId || (altId !== null && command.id === altId));
+    if (hit.length > 0) return hit;
+  }
   if (engineFallback) return [];
   // Everyday words for a job one command does, whatever the shop or the corner is called.
   if (/^(?:export|save|download)(?: (?:it|this|(?:the|this|my) (?:photo|image|picture)))? for \p{L}/u.test(spoken)) return commands.filter(command => command.id === 'editor.file.export-as');
@@ -61,6 +69,26 @@ function toolCommand(commands: readonly PaletteCommand[], tool: 'heal' | 'clone'
   return commands.find(command => command.id === `tool:${tool}` || command.id === `tool.${tool}`);
 }
 
+/** Single-letter typo on a word of 5+ letters sharing its opening ("straghten" -> "straighten"). */
+function isOneEditTypo(a: string, b: string): boolean {
+  if (a.length < 5 || b.length < 5 || a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    let diffs = 0;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] === b[i]) continue;
+      if (i + 1 < a.length && a[i] === b[i + 1] && a[i + 1] === b[i]) { i += 1; diffs += 1; continue; }
+      diffs += 1;
+    }
+    return diffs === 1;
+  }
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  let i = 0, j = 0, skipped = false;
+  while (i < short.length && j < long.length) {
+    if (short[i] === long[j]) { i += 1; j += 1; } else if (!skipped) { skipped = true; j += 1; } else return false;
+  }
+  return true;
+}
+
 function matchAskEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = normalized(words);
   if (isSpotHealRequest(words)) {
@@ -74,6 +102,14 @@ function matchAskEditorCommands(commands: readonly PaletteCommand[], words: stri
   if (!query || ASK_OWNED_WHOLE_REQUEST_RE.test(query)) return [];
   if (query === 'print' && !commands.some(command => normalized(command.title) === query)) return [];
   const matches = rankPaletteCommands(commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) })), query, commands.length);
+  if (matches.length === 0) {
+    const named = query.split(/[^a-z0-9°:]+/).filter(word => word && !FILLER.has(word));
+    if (named.length === 1) {
+      const typoMatch = commands.find(command => isOneEditTypo(named[0]!, normalized(command.title)));
+      if (typoMatch) return matchAskEditorCommands(commands, typoMatch.title);
+    }
+    return [];
+  }
   const alias = matches[0]?.matchHint;
   const exactAlias = alias?.kind === 'keyword' && normalized(alias.label) === query;
   const explicitPhrase = matches[0] && commandPhraseRank(matches[0].command.title, query) !== null;
