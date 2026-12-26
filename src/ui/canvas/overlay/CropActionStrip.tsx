@@ -228,7 +228,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     <div
       aria-label={idle ? cropActionStripCopy.idleLabel : cropActionStripCopy.preview}
       // No height: the bar hangs over the canvas below, so picking or leaving Crop never resizes the photo's room.
-      className="relative z-20 h-0 w-full min-w-0 shrink-0"
+      className="relative z-20 h-0 w-full min-w-0 shrink-0 [container-type:inline-size]"
       data-crop-preview={idle ? undefined : 'true'}
       // A refused or blank field shows the box value again on blur, so its reason no longer describes anything.
       onBlurCapture={(event) => {
@@ -312,8 +312,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                 onReset={resetAngle}
               />
               <div
-                // With this width the bar keeps to one row beside Ask and the panels on a 1440 px screen.
-                className={onRevealAll ? 'w-[58px]' : 'w-[96px]'}
+                // With this width the bar keeps to one row beside Ask and the panels on a 1440 px screen; with Reveal All
+                // in it the slider is short there, and full where the canvas is wide enough for both.
+                className={onRevealAll ? 'w-[58px] [@container(min-width:53rem)]:w-[96px]' : 'w-[96px]'}
                 onLostPointerCapture={() => onTurning?.(false)}
                 onPointerCancelCapture={() => onTurning?.(false)}
                 onPointerDownCapture={() => { startStep(); onTurning?.(true); }}
