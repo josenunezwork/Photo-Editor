@@ -919,6 +919,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/primitives/RadioGroup.tsx',
   'src/ui/primitives/askGlyphs.tsx',
   'src/ui/primitives/askStatusGlyphs.tsx',
+  'src/ui/primitives/svgLoops.ts',
   // Check Consistency hands its fix to Ask through this store.
   'src/lib/shell/askSetFixRequest.ts',
 ] as const);
@@ -1249,6 +1250,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/export/exportFlowSettings.ts',
   'src/ui/dialogs/ExportDialog.tsx',
   'src/ui/dialogs/ExportMetadataSection.tsx',
+  'src/ui/dialogs/ExportAiMark.tsx',
   'src/ui/dialogs/exportScopeFallback.ts',
   'src/ui/dialogs/ExportPreviewToolbar.tsx',
   'src/ui/dialogs/ExportPreviewViewport.tsx',

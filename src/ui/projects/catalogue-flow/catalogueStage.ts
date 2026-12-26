@@ -81,7 +81,7 @@ export interface CatalogueStage {
    * filling with this measured share, or travelling while it is null. Absent at rest, so nothing is lit then.
    */
   readonly work?: { readonly progress: number | null };
-  /** Set only in the `running` stage: the band's split bar and the counts beside it. */
+  /** Set only in the `running` stage: the band's arches and the counts beside them. */
   readonly split?: CatalogueRunSplit;
 }
 
@@ -458,37 +458,11 @@ export function catalogueHeaderLooksFills(stage: CatalogueStage): boolean {
   return !projectStatusBandFillsPrimary(stage) && !(projectStatusBandShown(stage) && stage.primary !== undefined);
 }
 
-/** Where the failures of one running export sit among its photos, read from the counts each progress report carries. */
-export interface ExportFailureTrail {
-  readonly processed: number;
-  readonly failed: number;
-  /** Positions (0-based) of handled photos that failed. */
-  readonly failedAt: readonly number[];
-}
-
-export const NO_EXPORT_FAILURES: ExportFailureTrail = { processed: 0, failed: 0, failedAt: [] };
-
-/**
- * Folds one progress report into the trail. An export reports after every photo, so a rise in `failed` names the photo
- * just handled; a larger jump (a full disk fails the photos already written too) marks the last photos handled. A
- * report that goes backwards is a new run. Handing back the same report returns the same trail.
- */
-export function advanceExportFailures(trail: ExportFailureTrail, progress: { readonly processed: number; readonly failed: number }): ExportFailureTrail {
-  const base = progress.processed < trail.processed || progress.failed < trail.failed ? NO_EXPORT_FAILURES : trail;
-  if (progress.processed === base.processed && progress.failed === base.failed) return base;
-  const fresh = progress.failed - base.failed;
-  const marked = new Set(base.failedAt);
-  for (let at = Math.max(0, progress.processed - fresh); at < progress.processed; at += 1) marked.add(at);
-  return { processed: progress.processed, failed: progress.failed, failedAt: [...marked].sort((a, b) => a - b) };
-}
-
-/** The batch the band draws for a running export: real counts, and the photos that failed so far. Null once it is not running. */
-export function catalogueExportBatch(view: { readonly phase: string; readonly processed: number; readonly total: number } | null,
-  trail: ExportFailureTrail): { readonly done: number; readonly total: number; readonly failedAt?: readonly number[] } | null {
+/** The batch the band draws for a running export: real counts, and how many failed so far. Null once it is not running. */
+export function catalogueExportBatch(view: { readonly phase: string; readonly processed: number; readonly failed: number; readonly total: number } | null,
+): { readonly done: number; readonly total: number; readonly failed: number } | null {
   if (!view || (view.phase !== 'running' && view.phase !== 'stopping') || view.total <= 0) return null;
-  const done = Math.max(0, Math.min(view.processed, view.total));
-  const failedAt = trail.failedAt.filter(at => at < done);
-  return failedAt.length > 0 ? { done, total: view.total, failedAt } : { done, total: view.total };
+  return { done: Math.max(0, Math.min(view.processed, view.total)), total: view.total, failed: view.failed };
 }
 
 /** Settled photos the pace needs before it is shown, so one fast or slow photo does not set it. */

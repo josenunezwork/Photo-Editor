@@ -41,14 +41,14 @@ export function exportChoiceOptions(format: ExportFormat, choices: ExportFileCho
 }
 
 /** Null when the file depends on more than the photo: a selection, a layer or a 16-bit TIFF. */
-export function exportPresetOptions(preset: QuickExportPreset, photo: { width: number | null; height: number | null },
+export function exportPresetOptions(preset: QuickExportPreset, photo: { width: number | null; height: number | null } & Pick<ExportFileChoices, 'aiMade'>,
   metadata: ExportMetadata, dpi: number | undefined): EncodeOptions | null {
-  const { width, height } = photo;
+  const { aiMade, width, height } = photo;
   if ((preset.scope ?? 'document') !== 'document' || (preset.format === 'tiff' && preset.bitDepth === 16) || !width || !height) return null;
   const limits = exportSizeLimits(width, height, [preset.format]);
   const scale = quickPresetWorkspaceScale(preset, width, height);
   return exportChoiceOptions(preset.format, {
-    background: preset.background, bitDepth: 8, metadataPolicy: preset.metadataPolicy, scope: 'document', quality: preset.quality,
+    aiMade, background: preset.background, bitDepth: 8, metadataPolicy: preset.metadataPolicy, scope: 'document', quality: preset.quality,
     metadata: preset.metadataPolicy === 'strip-all' ? {} : metadata,
     squareSize: preset.size.kind === 'square' ? Math.min(preset.size.pixels, largestExportSquare([preset.format])) : undefined,
   }, limits ? fitExportScale(scale, limits) : scale, dpi);

@@ -1178,6 +1178,16 @@ describe('Photoshop PSD common-subset export', () => {
     expect(warningCodes(result.warnings)).not.toContain('smart-object-rasterized-on-export');
   });
 
+  it.each([['part', 'compositeWithTrainedAlgorithmicMedia'], [undefined, undefined]] as const)('says in the file that %s was made with AI', (aiMade, term) => {
+    const layer = createRasterLayer({ id: 'painted', name: 'Painted', width: 1, height: 1, aiMade });
+    const { data } = createPhotoshopDocument({
+      document: createDocument({ width: 1, height: 1, layers: [layer], name: 'Painted' }),
+      readLayerPixels: () => pixels(1, 1), readMergedPixels: () => pixels(1, 1),
+    });
+    const xmp = readPsd(data, { skipThumbnail: true, useImageData: true }).imageResources?.xmpMetadata;
+    expect(xmp && /digitalsourcetype\/(\w+)</.exec(xmp)?.[1]).toBe(term);
+  });
+
   it('exports Color Erase as Normal with an explicit lossy warning', () => {
     const layer = createRasterLayer({ blendMode: 'color-erase', height: 1, id: 'color-erase', name: 'Color Erase', width: 1 });
     const document = createDocument({ height: 1, layers: [layer], name: 'Color Erase fallback', width: 1 });

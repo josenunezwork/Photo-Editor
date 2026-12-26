@@ -151,7 +151,7 @@ export async function printGraphicOverLocal(input: GraphicPrintInput): Promise<R
   const done = (outcome: GraphicPrintOutcome, crop: RgbCrop): RgbCrop => {
     input.onOutcome?.(outcome);
     const note = graphicPrintNote(outcome);
-    if (note) ctx.noteGraphicPrint?.(note);
+    if (note) ctx.noteGraphicPrint?.(note, outcome.kind === 'accepted');
     return crop;
   };
   const idle = (kind: GraphicPrintOutcomeKind): GraphicPrintOutcome => ({ kind, calls: 0, judged: 0, charged: 0, rejections: [], faults: [], outsideChanged: 0 });

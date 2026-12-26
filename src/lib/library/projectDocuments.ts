@@ -20,9 +20,11 @@ import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes
 
 import type { Document } from '@/model/Document';
 import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
-import { createId, createRasterLayer, layerSourceSize, normalizeLayerTextStyles, type Layer } from '@/model/Layer';
+import { createId, createRasterLayer, layerSourceSize, normalizeLayerTextStyles, type AiMade, type Layer } from '@/model/Layer';
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { formatBytes } from '@/lib/document/documentStats';
+import { aiMadeIn } from '@/lib/layer/aiMade';
+import { exportAiMark } from '@/lib/layer/aiMark';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
@@ -328,6 +330,7 @@ function normalizedFlattenedDocument(document: Document): Document {
     name: document.name,
     width: document.width,
     height: document.height,
+    aiMade: aiMadeIn(document),
   });
   return {
     ...document,
@@ -1709,6 +1712,13 @@ function snapshotFileName(title: string): string {
   return `${base.length > 0 ? base : 'document'}.png`;
 }
 
+/** What a file of a saved photo says about AI. Its layers know; the finished picture stored beside them does not. */
+export async function projectDocumentAiMark(tileDocumentId: string): Promise<AiMade | undefined> {
+  // A photo whose layers cannot be read is still exported from its finished picture.
+  const header = await loadProjectDocumentSnapshotHeader(tileDocumentId).catch(() => null);
+  return header ? exportAiMark(header.document) : undefined;
+}
+
 /**
  * Flattened export/materialization only: reconstructs the rendered composite of
  * a snapshot-backed document ref and encodes it to a PNG {@link File}. It does
@@ -1731,6 +1741,7 @@ export async function projectDocumentToFile(ref: LibraryDocumentRef): Promise<Fi
     return null;
   }
 
-  const blob = await encodePixelsToBlob(composite, { format: 'png' });
+  const aiMade = await projectDocumentAiMark(ref.source.tileDocumentId);
+  const blob = await encodePixelsToBlob(composite, { format: 'png', ...(aiMade ? { aiMade } : {}) });
   return new File([blob], snapshotFileName(ref.title), { type: 'image/png' });
 }

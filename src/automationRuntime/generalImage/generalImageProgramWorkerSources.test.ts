@@ -964,6 +964,8 @@ describe('generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiri
 
     // 4. Two-layer program where remove-old already cleared old-badge -> downstream asset skips sandwich re-removal.
     const twoLayerDiag: Readonly<Record<string, unknown>>[] = [];
+    const modelPainted: unknown[] = [];
+    const onModelPainted = (painted: unknown) => modelPainted.push(painted);
     const runTwoLayer = createGeneralImageProgramWorkerSources(makeFlatRemoveMarkWorker(), {
       source: sourceAsset,
       workingBytes: working.raster.data,
@@ -975,6 +977,7 @@ describe('generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiri
       signal: AbortSignal.timeout(15_000),
       allowMarkReplaceCleanPlate: () => true,
       onMarkReplaceDiagnostics: d => twoLayerDiag.push(d),
+      onModelPainted,
       dispatchGenerativeSource: compGen,
     });
     await executeLayerProgram({
@@ -993,6 +996,7 @@ describe('generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiri
       runSource: runTwoLayer,
     });
     expect(twoLayerDiag).toHaveLength(0);
+    expect(modelPainted).toEqual([]);
 
     // 5. Authorized clean-plate escalation when local removal fails -> sends patchKind='clean-plate' with refs=[].
     const paidCalls: Parameters<NonNullable<Parameters<typeof createGeneralImageProgramWorkerSources>[1]['dispatchGenerativeSource']>>[0][] = [];
@@ -1008,6 +1012,7 @@ describe('generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiri
       signal: AbortSignal.timeout(15_000),
       allowMarkReplaceCleanPlate: () => true,
       onMarkReplaceDiagnostics: d => paidDiag.push(d),
+      onModelPainted,
       dispatchGenerativeSource: async req => {
         paidCalls.push(req);
         const out = req.rgbCrop.data.slice();
@@ -1032,6 +1037,7 @@ describe('generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiri
     expect(paidCalls[0]?.patchKind).toBe('clean-plate');
     expect(paidCalls[0]?.cropOnly).toBe(true);
     expect(paidCalls[0]?.refs).toEqual([]);
+    expect(modelPainted).toEqual([program.pre[0]?.kind === 'patch' && program.pre[0].source]);
     expect(paidDiag[0]).toMatchObject({
       substrateSource: 'paid-clean-plate',
       counters: { reached: 1, needsPaidTriggered: 1, paidEscalated: 1, paidAccepted: 1 },

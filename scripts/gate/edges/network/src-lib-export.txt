@@ -1,4 +1,5 @@
 src/lib/export/jpegWasmEncode.ts | fetch | own-files | Loads this app's JPEG encoder.
+src/lib/export/metadata.ts | host:cv.iptc.org host:iptc.org | sends-nothing | The fixed names IPTC gives "made with AI" and its fields, written into a picture as text; nothing opens them.
 src/lib/export/mozjpegEncode.ts | fetch | own-files | Loads this app's small-file JPEG encoder.
 src/lib/export/pngWasmEncode.ts | fetch | own-files | Loads this app's PNG encoder.
 src/lib/export/webpEncode.ts | fetch | own-files | Loads this app's WebP encoder.

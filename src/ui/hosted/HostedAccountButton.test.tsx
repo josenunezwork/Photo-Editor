@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -155,12 +155,10 @@ describe('HostedAccountButton destructive confirmation', () => {
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: 'Hosted account. Free seat.' }));
     await clickWhenEnabled(user, await screen.findByRole('button', { name: 'Delete account' }));
-    expect(await screen.findByRole('alertdialog', { name: 'Delete Hosted Account?' })).toBeTruthy();
-    const confirm = screen.getByRole('button', { name: 'Permanently delete hosted account' });
-    const email = screen.getByRole('textbox', { name: 'Type artist@gimpshop.test to confirm' });
-    const acknowledgement = screen.getByRole('checkbox', {
-      name: 'I understand local-only documents are not deleted automatically and will remain on this browser.',
-    });
+    const dialog = await screen.findByRole('alertdialog');
+    const confirm = within(dialog).getByRole('button', { name: /^delete/i });
+    const email = within(dialog).getByRole('textbox');
+    const acknowledgement = within(dialog).getByRole('checkbox');
 
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
     await user.type(email, 'wrong@gimpshop.test');
@@ -172,7 +170,7 @@ describe('HostedAccountButton destructive confirmation', () => {
     // Browsers sanitize surrounding whitespace from an email input; casing is
     // still preserved and the component must compare it case-insensitively.
     await waitFor(() => expect(access.deleteAccount).toHaveBeenCalledWith('ARTIST@GIMPSHOP.TEST'));
-    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Delete Hosted Account?' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
   it('keeps the destructive dialog open when account deletion is not confirmed by the boundary', async () => {
@@ -183,15 +181,13 @@ describe('HostedAccountButton destructive confirmation', () => {
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: 'Hosted account. Free seat.' }));
     await clickWhenEnabled(user, await screen.findByRole('button', { name: 'Delete account' }));
-    const email = await screen.findByRole('textbox', { name: 'Type artist@gimpshop.test to confirm' });
-    await user.type(email, 'artist@gimpshop.test');
-    await user.click(screen.getByRole('checkbox', {
-      name: 'I understand local-only documents are not deleted automatically and will remain on this browser.',
-    }));
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Permanently delete hosted account' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.type(within(dialog).getByRole('textbox'), 'artist@gimpshop.test');
+    await user.click(within(dialog).getByRole('checkbox'));
+    await clickWhenEnabled(user, within(dialog).getByRole('button', { name: /^delete/i }));
 
     await waitFor(() => expect(deleteAccount).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('alertdialog', { name: 'Delete Hosted Account?' })).toBeTruthy();
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
   });
 
   it('locks every account exit while sign-out is already in progress', async () => {

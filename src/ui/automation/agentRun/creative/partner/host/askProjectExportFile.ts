@@ -1,4 +1,4 @@
-import { encodePixelsToBlob } from '@/lib/export/exportFormats';
+import { encodePixelsToBlob, type EncodeOptions } from '@/lib/export/exportFormats';
 import type { QuickExportPreset } from '@/lib/export/quickPresets';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -16,10 +16,11 @@ export async function askProjectExportFile(projectId: string, ref: LibraryDocume
     return (await import('@/lib/library/projectDocuments')).projectDocumentToFile(original);
   });
   if (!source) return null;
-  let pixels;
+  let pixels, aiMade: EncodeOptions['aiMade'];
   if (source.type === 'image/png') {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
     const bytes = new Uint8Array(await source.arrayBuffer());
+    aiMade = (await import('@/lib/export/metadata')).pngAiMark(bytes);
     if (canDecodePngWithoutColorConversion(bytes)) pixels = await decodePngPixels(bytes);
   }
   if (!pixels) {
@@ -29,7 +30,7 @@ export async function askProjectExportFile(projectId: string, ref: LibraryDocume
     finally { bitmap.close(); }
   }
   const blob = await encodePixelsToBlob(pixels, {
-    format: 'jpeg', quality: preset.quality, matte: [255, 255, 255], flattenAlpha: true, metadataPolicy: 'strip-all',
+    format: 'jpeg', quality: preset.quality, matte: [255, 255, 255], flattenAlpha: true, metadataPolicy: 'strip-all', aiMade,
     ...(preset.size.kind === 'square'
       ? { squareSize: preset.size.pixels }
       : preset.size.kind === 'long-edge' && Math.max(pixels.width, pixels.height) > preset.size.pixels

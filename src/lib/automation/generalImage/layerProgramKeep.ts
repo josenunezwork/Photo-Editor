@@ -41,6 +41,8 @@ export interface IssueLayerProgramFrameKeepInput {
   readonly patchFeatherPx?: number;
   /** Paid soft zones by layer id (`paidRemovalZone(source)`): Keep writes only in `zone`, never on `protect`. */
   readonly paidZones?: ReadonlyMap<string, PaidRemovalZone>;
+  /** The patches a trained image model painted, by layer id. */
+  readonly aiMadeLayerIds?: ReadonlySet<string>;
 }
 
 export interface IssuedLayerProgramKeep {
@@ -118,6 +120,7 @@ export function buildLayerProgramOperationRaster(
   patchFeatherPx = 0,
   nativeSize?: Size | null,
   paidZones?: ReadonlyMap<string, PaidRemovalZone>,
+  aiMadeLayerIds?: ReadonlySet<string>,
 ): GeneralImageRetainedOperationRaster {
   const expansion = execution.reframeFrame?.nativeExpansion ? execution.reframeFrame : null;
   const exterior = expansion ? generalImageFrameExtensionMask(expansion.transform) : null;
@@ -146,6 +149,7 @@ export function buildLayerProgramOperationRaster(
       ...(patch.excludeDetailMask ? { excludeDetailMask: patch.excludeDetailMask.slice() } : {}),
       ...(patch.nativeProtection ? { nativeProtection: patch.nativeProtection } : {}),
       ...paidZoneLimits(patch.nativeWriteLimit, patch.nativeProtection, paidZones?.get(patch.layerId)),
+      ...(aiMadeLayerIds?.has(patch.layerId) ? { aiMade: true as const } : {}),
     }),
   })]));
   const adjusted = new Map<string, GeneralImageRetainedMaskedAdjustment[]>();
@@ -273,7 +277,7 @@ export function issueLayerProgramFrameKeep(input: IssueLayerProgramFrameKeepInpu
   const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
   if (!encoded) return null;
   const pixels = Object.freeze(encoded);
-  const operationRaster = buildLayerProgramOperationRaster(execution, input.patchFeatherPx ?? 0, nativeSize, input.paidZones);
+  const operationRaster = buildLayerProgramOperationRaster(execution, input.patchFeatherPx ?? 0, nativeSize, input.paidZones, input.aiMadeLayerIds);
 
   const requestedSize = execution.reframeFrame?.requestedSize ?? nativeSize ?? null;
   const transform = execution.reframeFrame?.transform ?? parseGeneralImageFrameTransform({
@@ -326,13 +330,13 @@ export function layerProgramKeepRegion(execution: LayerProgramExecutionResult, s
 
 type RetainedPublicationLayer =
   | Readonly<{ kind: 'adjust'; adjustment: GeneralImageRetainedMaskedAdjustment }>
-  | Readonly<{ kind: 'raster'; raster: RgbaImage; x: number; y: number; erase: boolean }>;
+  | Readonly<{ kind: 'raster'; raster: RgbaImage; x: number; y: number; erase: boolean; aiMade?: true }>;
 
 /**
  * The pixels of `after` that `before` lacks, and every one in `written`: the adjustments under this layer hold values past
  * white, so a written pixel left out for having the same byte would show through a later darkening as a speck.
  */
-function patchLayers(before: RgbaImage, after: RgbaImage, written?: Uint8Array): readonly RetainedPublicationLayer[] {
+function patchLayers(before: RgbaImage, after: RgbaImage, written?: Uint8Array, aiMade?: true): readonly RetainedPublicationLayer[] {
   const { width, height } = before;
   let left = width, top = height, right = -1, bottom = -1;
   const changed = (offset: number) => Boolean(written?.[offset >> 2])
@@ -370,6 +374,7 @@ function patchLayers(before: RgbaImage, after: RgbaImage, written?: Uint8Array):
   // is replaced exactly and earlier editable adjustments still see their complete inputs.
   const at = (bytes: Uint8Array, isErase: boolean) => ({
     kind: 'raster' as const, raster: { width: w, height: h, data: bytes }, x: left, y: top, erase: isErase,
+    ...(aiMade && !isErase ? { aiMade } : {}),
   });
   return erase ? [at(erase, true), at(data, false)] : [at(data, false)];
 }
@@ -412,6 +417,7 @@ function* renderPublication(
   let postPermission: Uint8Array | undefined;
   let activePermission = permission;
   let hasAdjustment = false;
+  let baseAiMade = false;
   const layers: RetainedPublicationLayer[] = [];
   for (const [index, step] of steps.entries()) {
     if (step.kind === 'frame') {
@@ -445,12 +451,15 @@ function* renderPublication(
         step.patch.frameExteriorOnly ? exterior : activePermission, false, postReframe ? frame : undefined,
         region => written.push(region));
       carryLinearSteps(before, current, written);
-      if (!hasAdjustment) base = current;
-      else if (before !== current) {
+      const { aiMade } = step.patch;
+      if (!hasAdjustment) {
+        base = current;
+        baseAiMade ||= Boolean(aiMade) && before !== current;
+      } else if (before !== current) {
         const mask = new Uint8Array(current.width * current.height);
         eachWrittenPixel(current, written, pixel => { mask[pixel] = 255; });
-        if (postReframe) layers.push(...patchLayers(before, current, mask));
-        else layers.push(...patchLayers(yield* frameRaster(before), yield* frameRaster(current), frameMask(mask)));
+        if (postReframe) layers.push(...patchLayers(before, current, mask, aiMade));
+        else layers.push(...patchLayers(yield* frameRaster(before), yield* frameRaster(current), frameMask(mask), aiMade));
       }
     }
   }
@@ -461,7 +470,7 @@ function* renderPublication(
     current = restored;
   }
   return {
-    base, layers,
+    base, baseAiMade, layers,
     sourceAfter: postReframe ? preReframe : current,
     postReframe, postPermission, after: current,
   };

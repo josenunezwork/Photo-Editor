@@ -359,6 +359,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
         width: targetWidth,
         height: targetHeight,
         sourceSize: { w: rendered.width, h: rendered.height },
+        aiMade: baseLayer.aiMade,
       }),
       effects: hasModelAdjustments ? structuredClone(placedLayers[0]?.effects ?? []) : [],
     };

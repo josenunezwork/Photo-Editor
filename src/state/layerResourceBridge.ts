@@ -120,6 +120,8 @@ export interface LayerResourceBridge {
   /** The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point; the mask alone for a group or `maskOnly`; null when not resident. */
   readLayerAlphaNear?: (layer: Layer, point: { readonly x: number; readonly y: number }, reach: number, maskOnly?: boolean) => number | null;
   readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
+  /** The same bytes, read while the window goes on: a whole photo of 24 megapixels read at once stops it for half a second. */
+  readLayerPixelsAsync?: (layer: Layer) => Promise<{ width: number; height: number; data: Uint8Array } | null>;
   readLayerSelectionPixelsAsync?: (layer: Layer, alpha: boolean, signal: AbortSignal) => Promise<LayerSelectionPixels | null>;
   applyMask: (layerId: string) => void;
   applyCoverage: (

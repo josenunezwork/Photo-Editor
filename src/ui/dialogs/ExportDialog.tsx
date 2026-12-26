@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { revealSavedFileAction } from '@/ui/canvas/hooks/projectSaveCopy';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 
@@ -73,6 +73,7 @@ import { ExportPresetPanel } from './ExportPresetPanel';
 import { ExportRunManifest } from './ExportRunManifest';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { ExportAiMark, useExportAiMark } from './ExportAiMark';
 import { ExportByteLimitPanel } from './ExportByteLimitPanel';
 import { ExportFormatSetPanel } from './ExportFormatSetPanel';
 import {
@@ -478,8 +479,10 @@ export function ExportDialog({
     onQualityChange(quality);
   };
 
+  const shownDocument = review?.expectation.document.deref();
+  const aiMark = useExportAiMark(shownDocument, exportScope);
   const fileChoices: ExportFileChoices = {
-    background: exportBackground, bitDepth: deepColor ? 16 : 8, metadataPolicy, scope: exportScope, quality: exportQuality,
+    aiMade: aiMark.inFile, background: exportBackground, bitDepth: deepColor ? 16 : 8, metadataPolicy, scope: exportScope, quality: exportQuality,
     squareSize: deepColor ? undefined : squareSize, metadata: metadataPolicy === 'strip-all' ? EMPTY_EXPORT_METADATA : exportMetadata,
   };
   const previewFile = exportFileSettings(fileChoices, activeTarget, exportFormat);
@@ -491,7 +494,7 @@ export function ExportDialog({
   // transparency with white, and Compare Formats shows it beside a PNG that keeps it.
   const comparisonBinding = JSON.stringify([
     squareSize, metadataPolicy, review?.generation ?? null, activeTarget.scale, exportScope, exportBackground,
-    exportMetadata.author ?? '', exportMetadata.copyright ?? '', exportMetadata.description ?? '',
+    exportMetadata.author ?? '', exportMetadata.copyright ?? '', exportMetadata.description ?? '', fileChoices.aiMade ?? '',
   ]);
   const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, backgroundForFormat, exportQuality, deepColor, previewOptionsKey]);
   const metadataFormatLabel = exportDeliveryFormatLabel(exportFormat);
@@ -769,7 +772,7 @@ export function ExportDialog({
   };
   const canEncodeChoices = sourceCurrent && !deepColor && Boolean(readExportPreviewPixels) && estimateEligibility.eligible && typeof Worker !== 'undefined';
   const choiceOptions = (format: ExportFormat, choices: ExportFileChoices, scale = activeTarget.scale) => exportChoiceOptions(format, choices, scale, documentDpi ?? undefined);
-  const presetFileOptions = (preset: QuickExportPreset) => exportPresetOptions(preset, { width: documentWidth, height: documentHeight }, exportMetadata, documentDpi ?? undefined);
+  const presetFileOptions = (preset: QuickExportPreset) => exportPresetOptions(preset, { aiMade: aiMark.inPreset, width: documentWidth, height: documentHeight }, exportMetadata, documentDpi ?? undefined);
   const fitScale = squareSize === undefined ? Math.max(0, ...queue.items.filter((item) => item.included).map((item) => item.scale)) || activeTarget.scale : activeTarget.scale;
   const fitOptions = (percent: number) => choiceOptions(exportFormat, { ...fileChoices, quality: percent / 100,
     squareSize: fileChoices.squareSize === undefined ? undefined : Math.max(fileChoices.squareSize, ...queue.items.map((item) => item.repeatLongEdge ?? 0)) }, fitScale);
@@ -1808,7 +1811,6 @@ export function ExportDialog({
   const exportBatchProgress = exporting
     ? {
         completed: exportBatchCompleted,
-        percent: Math.round((exportBatchCompleted / exportBatchTotal) * 100),
         total: exportBatchTotal,
       }
     : null;
@@ -1864,7 +1866,6 @@ export function ExportDialog({
   const footerReason = sizeGuard.notice ?? (exporting || partialBatch || primaryDisabledReason === sourceReason
     || primaryDisabledReason === displayedQueueError ? null : primaryDisabledReason);
   // A remembered scope that fell back is said in both forms; only the full form shows the scope choice.
-  const shownDocument = review?.expectation.document.deref();
   const formNotice = scopeFallbackNotice ?? (shownDocument && exportScope === 'document' && everyLayerHidden(shownDocument) ? EXPORT_FLOW_COPY.everyLayerHidden : null);
   const scopeNotice = formNotice ? (
     <div
@@ -2307,8 +2308,9 @@ export function ExportDialog({
                     </div>
                   </div>
                   {shownSize?.estimated ? <p className="sr-only">{EXPORT_FLOW_COPY.regionEstimate}</p> : null}
-                  {/* Two lines are kept for whichever note a format brings. */}
-                  <div className="min-h-8">
+                  {/* Two lines are kept for whichever note a format brings, under the line about AI where there is one. */}
+                  <div className={aiMark.aiMade ? 'min-h-16' : 'min-h-8'}>
+                  {aiMark.aiMade ? <ExportAiMark aiMade={aiMark.aiMade} disabled={exporting} format={exportFormat} /> : null}
                   {sizeNote ? <p className="text-[11px] leading-4 text-muted">{sizeNote}</p> : null}
                   {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
                   {offerExactWhite && !sizeNote ? <div className={QUIET_NOTE_CLASS}>
@@ -2475,11 +2477,7 @@ export function ExportDialog({
                     {!runRecord && selectedTargetCount > 1 && smallerSize ? ` · ${exportLargestSize(smallerSize)}` : null}
                   </div>
                   {footerReason ? <p className="mt-1 text-[11px] leading-4 text-primary" role="status">{footerReason}</p> : null}
-                  {exportBatchProgress ? (
-                    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-control-track">
-                      <ProgressFill percent={exportBatchProgress.percent} />
-                    </div>
-                  ) : null}
+                  {exportBatchProgress ? <PhotoArches className="mt-1.5" done={exportBatchProgress.completed} total={exportBatchProgress.total} /> : null}
                 </div>
                 {/* E4-5 — a refusal reason is the one string in this footer the
                     user has to read in full; `truncate` cut it to a handful of
