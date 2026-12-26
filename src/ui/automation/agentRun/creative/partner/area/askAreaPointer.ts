@@ -43,6 +43,8 @@ export function stripAskPointerNoteV1(goal: string): string {
 /** True when the words ask to remove one thing the mark can point at (not an area, a blemish or a second edit). */
 export function isAskPointableRemovalV1(goal: string): boolean {
   const raw = stripAskPointerNoteV1(goal).toLowerCase().replace(/[.\s]+$/u, '').trim();
+  // The verb alone, as “Remove something…” leaves it in the box, is “remove this”.
+  if (/^(?:please\s+)?(?:remove|erase|delete)$/u.test(raw)) return true;
   // “The marked area” and “this part” name the mark itself, so they are read before the pointing words go.
   if (REMOVAL.exec(raw)?.groups?.object.split(/\s+/u).some(part => AREA_WORD.test(part))) return false;
   const object = REMOVAL.exec(readAskAreaWordingV1(raw).toLowerCase())?.groups?.object;

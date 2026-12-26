@@ -60,6 +60,8 @@ export const ASK_AREA_COPY = Object.freeze({
   menuRemove: 'Remove object',
   /** Said for a removal that could not tell the thing from its ground and filled the marked area instead. */
   filled: 'Filled the area from what’s around it.',
+  /** The same removal in the bar, the kept line and History. */
+  filledName: 'Filled the area',
   menuRecolor: 'Recolor',
   menuBlur: 'Blur',
   menuCutOut: 'Cut Out',

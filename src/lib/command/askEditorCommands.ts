@@ -12,6 +12,8 @@ const ASK_OWNED_WHOLE_REQUEST_RE = new RegExp(
   [
     '^(?:warmer|cooler|golden hour|noir|cinematic|vintage|moody|dreamy)$',
     '^(?:enhance|auto enhance|auto|auto fix)$',
+    // Names nothing to take away: Ask asks what, or reads the mark. The first tool by that name is for red eyes.
+    '^(?:remove|delete)$',
     '^(?:enhance|fix|improve) (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot))$',
     '^make (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) (?:better|look (?:good|better|great|nice|professional))$',
     '^(?:clean (?:(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) )?up|clean up(?: (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)))?)(?: for .+)?$',
