@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 
 /** Unmodified, these would move or delete the layer behind the surface. */
@@ -42,10 +43,15 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
   'data-white-balance-photo-picker'?: 'true';
 }) {
   const surface = useRef<HTMLDivElement | null>(null);
+  const ownerId = `photo-pick-surface:${useId()}`;
   const [panning, setPanning] = useState(false);
   const handlers = { onClose, onEscape, onPointerDown, onPointerMove, onPointerUp, onPointerCancel };
   const owner = useRef(handlers);
   owner.current = handlers;
+  useEffect(() => {
+    publishSelectionOverlayActive(ownerId, true);
+    return () => publishSelectionOverlayActive(ownerId, false);
+  }, [ownerId]);
   useEffect(() => {
     const node = surface.current;
     node?.focus();

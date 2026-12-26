@@ -103,4 +103,12 @@ describe('a thing from another photo', () => {
     // A photo that has changed since is left alone.
     expect(editor().addDrawnLayers(before, 'Take a thing off the photo', drawn, 1)).toBe(false);
   });
+
+  it('refuses to add a cut-out whose pixels are all transparent', async () => {
+    const before = editor().document!, countBefore = layers().length;
+    const ghost = { ...createRasterLayer({ name: 'Ghost', width: 4, height: 4, hasMask: true }), offset: { x: 10, y: 10 }, size: { w: 40, h: 40 } };
+    expect(editor().addFromAnotherPhoto(before, ghost, { data: new Uint8Array(64), mask: new Float32Array(16).fill(1) }, await place(0.8, 10, 2))).toBe(false);
+    expect(layers()).toHaveLength(countBefore);
+    expect(editor().document).toBe(before);
+  });
 });

@@ -146,7 +146,10 @@ export function createOffscreenShopReady() {
         : await decodeToDocument(read.file, renderer.resources, (id, image) => renderer.uploadImageToLayer(id, image),
           { maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true });
       for (const { id } of opened.layers) owned.add(id);
-      rememberReducedBits(opened, warning);
+      const extraNotes = !layered
+        ? await (await import('@/lib/image/openDiagnosis')).openedImageNotes(read.file)
+        : undefined;
+      rememberReducedBits(opened, warning, extraNotes);
       signal.throwIfAborted();
       return { document: { ...opened, selection: null, name: ref.title }, fileDigest, release };
     } catch (error) {

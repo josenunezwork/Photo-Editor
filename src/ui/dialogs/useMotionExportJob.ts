@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { downloadBlob } from '@/lib/export/exportFormats';
 import type { FocalPoint, MovingPictureDimensions } from '@/lib/movingPicture/movingPicturePlan';
@@ -7,7 +7,9 @@ import { pickAvcConfig } from '@/lib/movingPicture/mp4Support';
 import type { CancelWorkFn } from './MotionExportDialogFrame';
 import type { MotionPlaybackBarHandle } from './MotionPlaybackBar';
 
-const MEASURE_DEBOUNCE_MS = 500;
+const MEASURE_DEBOUNCE_MS = 250;
+/** Cap cached measured blobs per dialog visit so flipping choices stays instant without holding unbounded RAM. */
+const MAX_MEASURED_CACHE_BYTES = 24 * 1024 * 1024;
 const PROGRESS_DELAY_MS = 1000;
 const PLAYBACK_UI_STEP_MS = 80;
 const PREVIEW_STAGE_MAX_EDGE = 760;
@@ -110,7 +112,11 @@ interface UseMotionExportJobParams<F extends string> {
   readonly effectiveFormat: F;
   readonly canSave: boolean;
   readonly autoMeasureReady: boolean;
-  readonly encode: (onProgress: (fraction: number) => void, signal: AbortSignal) => Promise<Blob>;
+  readonly encode: (
+    onProgress: (fraction: number) => void,
+    signal: AbortSignal,
+    onEstimate: (bytes: number) => void,
+  ) => Promise<Blob>;
   readonly fileName: () => string;
   readonly encodeFailedMessage: string;
   readonly savedNotice: (fileName: string) => string;
@@ -141,6 +147,7 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
   } = params;
 
   const [measured, setMeasured] = useState<{ readonly key: string; readonly file: Blob } | null>(null);
+  const [liveEstimate, setLiveEstimate] = useState<{ readonly key: string; readonly bytes: number } | null>(null);
   const [suppressedMeasureKey, setSuppressedMeasureKey] = useState<string | null>(null);
   const [saveJob, setSaveJob] = useState<SaveJobProgress<F> | null>(null);
   const [encodeError, setEncodeError] = useState<string | null>(null);
@@ -149,6 +156,7 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
   const showProgressRef = useRef(false);
   const savingRef = useRef(false);
   const savingControllerRef = useRef<AbortController | null>(null);
+  const measuredCacheRef = useRef<Map<string, Blob>>(new Map());
   const inFlightRef = useRef<{
     readonly key: string;
     readonly controller: AbortController;
@@ -203,7 +211,20 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
           for (const listener of entry.progressListeners) listener(fraction);
         },
         controller.signal,
+        (bytes) => {
+          if (!controller.signal.aborted) setLiveEstimate({ key, bytes });
+        },
       );
+      const cache = measuredCacheRef.current;
+      cache.delete(key);
+      cache.set(key, file);
+      let cachedBytes = 0;
+      for (const blob of cache.values()) cachedBytes += blob.size;
+      for (const [oldestKey, oldestBlob] of cache) {
+        if (cachedBytes <= MAX_MEASURED_CACHE_BYTES || cache.size <= 1) break;
+        cache.delete(oldestKey);
+        cachedBytes -= oldestBlob.size;
+      }
       setMeasured({ key, file });
       return file;
     })().finally(() => {
@@ -218,9 +239,15 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
     return promise;
   }, [encode]);
 
+  // The settings key names the document's revision, so an entry never outlives an edit.
+  const activeMeasured = measured?.key === settingsKey
+    ? measured.file
+    : measuredCacheRef.current.get(settingsKey) ?? null;
+  const liveEstimateBytes = liveEstimate?.key === settingsKey ? liveEstimate.bytes : null;
+
   useEffect(() => {
     if (!autoMeasureReady || saving) return undefined;
-    if (measured?.key === settingsKey || suppressedMeasureKey === settingsKey) return undefined;
+    if (activeMeasured || suppressedMeasureKey === settingsKey) return undefined;
     let active = true;
     const timer = window.setTimeout(() => {
       if (!active || savingRef.current) return;
@@ -234,7 +261,7 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
         inFlightRef.current = null;
       }
     };
-  }, [autoMeasureReady, measured?.key, runEncode, saving, settingsKey, suppressedMeasureKey]);
+  }, [activeMeasured, autoMeasureReady, runEncode, saving, settingsKey, suppressedMeasureKey]);
 
   useEffect(() => () => {
     inFlightRef.current?.controller.abort();
@@ -243,11 +270,6 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
     savingControllerRef.current = null;
     cancelWorkRef.current = null;
   }, [cancelWorkRef]);
-
-  const activeMeasured = useMemo(
-    () => (measured && measured.key === settingsKey ? measured.file : null),
-    [measured, settingsKey],
-  );
 
   const handleSave = useCallback(async () => {
     if (!canSave || savingRef.current) return;
@@ -333,6 +355,7 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
     activeMeasured,
     encodeError,
     handleSave,
+    liveEstimateBytes,
     saveJob,
     saving,
   };

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { answerKeepEdits } from '@/lib/platform/keepUnsavedEdits';
 import { canOpenFileAgain, keepFilesToOpenAgain } from '@/lib/platform/openedFilesAgain';
+import { getHiddenRecentWorkSnapshot, subscribeHiddenRecentWork } from '@/lib/recent/hiddenRecentWork';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -63,7 +64,8 @@ export function SystemMenuFileRows() {
   latest.current = { actions, openWork };
 
   // Until the projects are read the list would show originals that their saved work is about to replace.
-  const works = useMemo(() => (libraryRead ? recentWork(entries, projects, copies, tabs).slice(0, MOST_RECENT) : []), [copies, entries, libraryRead, projects, tabs]);
+  const hiddenRecentWork = useSyncExternalStore(subscribeHiddenRecentWork, getHiddenRecentWorkSnapshot);
+  const works = useMemo(() => (libraryRead ? recentWork(entries, projects, copies, tabs, hiddenRecentWork).slice(0, MOST_RECENT) : []), [copies, entries, hiddenRecentWork, libraryRead, projects, tabs]);
   const fileName = tabs.find(tab => tab.id === activeTabId)?.origin?.name;
 
   useEffect(() => {

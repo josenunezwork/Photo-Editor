@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,7 +24,6 @@ import {
   DURATION_STEP_SEC,
   estimateMovingPictureBytes,
   evaluateMotionPhase,
-  frameCountFor,
   MAX_DURATION_SEC,
   MIN_DURATION_SEC,
   movingPictureFileName,
@@ -70,8 +70,6 @@ const STAGE_H = 384;
 const STAGE_PAD = 16;
 const PREVIEW_MAX_SOURCE_EDGE = 960;
 const FOCUS_FLASH_MS = 900;
-/** Skip automatic background GIF measurement above ~40M frame-pixels so heavy GIFs stay on "About …" until Save. */
-const AUTO_MEASURE_GIF_PIXEL_LIMIT = 40_000_000;
 const LOAD_RETRIES = 20;
 const LOAD_RETRY_MS = 180;
 
@@ -234,8 +232,8 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   );
 
   const estimatedBytes = useMemo(
-    () => estimateMovingPictureBytes(outputDims, durationSec, effectiveFormat, kind),
-    [durationSec, effectiveFormat, kind, outputDims],
+    () => estimateMovingPictureBytes(outputDims, durationSec, effectiveFormat, kind, sources?.stageCount ?? 2),
+    [durationSec, effectiveFormat, kind, outputDims, sources?.stageCount],
   );
 
   // Obtain sources sharp enough for the target export resolution, reusing cached frames incrementally.
@@ -282,7 +280,11 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     return fresh;
   }, [doc, kind, outputDims, sourceH, sourceW, sources, undoStack]);
 
-  const encodeCurrent = useCallback(async (onProgress: (fraction: number) => void, signal: AbortSignal) => {
+  const encodeCurrent = useCallback(async (
+    onProgress: (fraction: number) => void,
+    signal: AbortSignal,
+    onEstimate: (bytes: number) => void,
+  ) => {
     const exportSources = await ensureExportSources(signal);
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
     return encodeMovingPicture(
@@ -298,19 +300,15 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
       },
       onProgress,
       signal,
+      onEstimate,
     );
   }, [aiMadeInFile, durationSec, effectiveFormat, ensureExportSources, focus, kind, outputDims.height, outputDims.width]);
 
-  const shouldAutoMeasure = useMemo(() => {
-    if (effectiveFormat !== 'gif') return true;
-    return frameCountFor(durationSec, 'gif') * outputDims.width * outputDims.height <= AUTO_MEASURE_GIF_PIXEL_LIMIT;
-  }, [durationSec, effectiveFormat, outputDims.height, outputDims.width]);
-
-  const { activeMeasured, encodeError, handleSave, saveJob, saving } = useMotionExportJob<MovingPictureFormat>({
+  const { activeMeasured, encodeError, handleSave, liveEstimateBytes, saveJob, saving } = useMotionExportJob<MovingPictureFormat>({
     settingsKey,
     effectiveFormat,
     canSave: Boolean(doc && previewReady),
-    autoMeasureReady: previewReady && mp4Supported !== null && !draggingFocus && shouldAutoMeasure,
+    autoMeasureReady: previewReady && mp4Supported !== null && !draggingFocus,
     encode: encodeCurrent,
     fileName: () => movingPictureFileName(doc?.name ?? 'photo', effectiveFormat),
     encodeFailedMessage: COPY.encodeFailed,
@@ -326,13 +324,13 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
 
   const sizeReadout = activeMeasured
     ? formatExportBytes(activeMeasured.size)
-    : COPY.aboutSize(formatExportBytes(estimatedBytes));
+    : COPY.aboutSize(formatExportBytes(liveEstimateBytes ?? estimatedBytes));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onSubtitle(`${outputDims.width.toString()} × ${outputDims.height.toString()} · ${COPY.seconds(durationSec)} · ${COPY.formats[effectiveFormat]}`);
   }, [durationSec, effectiveFormat, onSubtitle, outputDims.height, outputDims.width]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onFooterState({
       busy: saving,
       showProgress: saveJob?.showProgress ?? false,

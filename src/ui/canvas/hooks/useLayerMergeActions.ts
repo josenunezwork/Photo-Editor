@@ -15,7 +15,7 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
  * manualDocumentGeometryHistory.test.ts pins that assignment there.
  * See GIMP_ALGORITHMS.md §8 for the unchanged photographic pixel contract.
  */
-import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, type MutableRefObject, type SetStateAction } from 'react';
 
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
@@ -112,6 +112,9 @@ export interface LayerMergeActionsPorts {
   ) => DocumentCommitWitness | null;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly deferHeavyWork: (label: string, work: () => void | Promise<void>) => Promise<void>;
+  /** Optional busy-label and cancel hooks for long 24 MP worker merges. */
+  readonly setBusyLabel?: (label: string | null) => void;
+  readonly setCancellableBusyWork?: (next: SetStateAction<{ cancel: () => void; label: string; owner: object } | null>) => void;
   /** Optional merge worker host override for tests; production constructs one lazily on first use. */
   readonly multiLayerMergeWorkerHost?: MultiLayerMergeWorkerHost | null;
   /** Human-only live work admission; execution includes this runner's one deferred entry. */
@@ -192,7 +195,7 @@ function reviewedMergePreflight(document: EditorDocument, ids: readonly string[]
     return { summary: null, reason: 'selection' };
   }
   const inputBytes = summary.layerIds.length * document.width * document.height * 4;
-  const workingSetBytes = estimateMultiLayerMergeBytes(summary.layerIds.length, document.width, document.height);
+  const workingSetBytes = estimateMultiLayerMergeBytes(summary.layerIds.length, document.width, document.height, kind);
   return inputBytes > MAX_RGBA8_BUFFER_BYTES || workingSetBytes > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES
     ? { summary: null, reason: 'memory' } : { summary, reason: null };
 }
@@ -212,6 +215,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     compositorRef,
     deferHeavyWork,
     multiLayerMergeWorkerHost,
+    setBusyLabel,
+    setCancellableBusyWork,
     showToast,
     reviewedWorkIsAvailable,
   } = ports;
@@ -666,6 +671,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       summary.layerIds.length,
       currentDocument.width,
       currentDocument.height,
+      kind,
     );
 
     if (inputBytes > MAX_RGBA8_BUFFER_BYTES || workingSetBytes > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES) {
@@ -681,14 +687,14 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
 
     try {
       await countAsWork(import('./layerMergeRun').then(({ executeMultiLayerMerge }) => executeMultiLayerMerge({ compositor, currentDocument, kind, summary },
-        { commitCompletedDocumentResourceCommand, compositorRef, deferHeavyWork, showToast },
+        { commitCompletedDocumentResourceCommand, compositorRef, deferHeavyWork, setBusyLabel, setCancellableBusyWork, showToast },
         { workerHostRef, injectedWorkerHostRef, closedRef, mergeActiveRef })));
     } catch {
       if (!closedRef.current) {
         showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
       }
     }
-  }, [commitCompletedDocumentResourceCommand, compositorRef, deferHeavyWork, showToast]);
+  }, [commitCompletedDocumentResourceCommand, compositorRef, deferHeavyWork, setBusyLabel, setCancellableBusyWork, showToast]);
 
   const captureLayerPhotographicMerge = useCallback((): LayerPhotographicMergeBinding | null => {
     const state = useEditorStore.getState(), compositor = compositorRef.current;

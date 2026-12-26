@@ -128,9 +128,10 @@ export function askJobList(input: AskJobListInput): AskJobRow[] | null {
       const pool = [...ASK_JOBS_DEFAULT, ...ASK_JOBS_MORE];
       jobs = ASK_JOBS_AREA_ORDER.flatMap(id => pool.filter(job => job.id === id && offered(job)));
     } else {
-      const { hide = [], first = [], last = [] } = input.fit ?? {};
-      const fits = (job: AskJob) => offered(job) && !hide.includes(job.id);
-      const looks = ASK_JOBS_DEFAULT.filter(job => job.id === ASK_JOB_LOOKS_ID && !hide.includes(job.id));
+      const { hide = [], hideOnDevice = [], first = [], last = [] } = input.fit ?? {};
+      const blocked = input.engine === 'off' ? [...hide, ...hideOnDevice] : hide;
+      const fits = (job: AskJob) => offered(job) && !blocked.includes(job.id);
+      const looks = ASK_JOBS_DEFAULT.filter(job => job.id === ASK_JOB_LOOKS_ID && !blocked.includes(job.id));
       // Sort keeps the catalogue's order between equals: `first` in its own order, then the rest, then `last`.
       const place = (job: AskJob) => first.includes(job.id) ? first.indexOf(job.id) - first.length : last.includes(job.id) ? 1 : 0;
       const lead = ASK_JOBS_DEFAULT.filter(job => job.id !== ASK_JOB_LOOKS_ID).sort((a, b) => place(a) - place(b));

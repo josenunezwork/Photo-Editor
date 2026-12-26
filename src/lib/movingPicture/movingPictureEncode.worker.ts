@@ -1,5 +1,6 @@
 import {
   beforeAfterFrameCount,
+  beforeAfterGifSchedule,
   type BeforeAfterFormat,
   type BeforeAfterKind,
   type BeforeAfterLabels,
@@ -9,8 +10,7 @@ import { createBeforeAfterRenderer } from './beforeAfterRenderer';
 import { createMovingPictureRenderer, type MovingPictureFrameSet, type RgbaFrame } from './frameRenderer';
 import { writeGifStream } from './gifWriter';
 import {
-  frameCountFor,
-  GIF_FPS,
+  buildGifFrameSchedule,
   type FocalPoint,
   type MovingPictureFormat,
   type MovingPictureKind,
@@ -61,6 +61,7 @@ export type SharedMovingPictureWorkerRequest = MovingPictureWorkerRequest | Befo
 
 export type MovingPictureWorkerResponse =
   | { readonly type: 'progress'; readonly fraction: number }
+  | { readonly type: 'estimate'; readonly bytes: number }
   | { readonly type: 'done'; readonly buffer: ArrayBuffer }
   | { readonly type: 'error'; readonly message: string };
 
@@ -72,12 +73,20 @@ function encodeGif(
   { durationSec, focus, height, kind, width }: MovingPictureWorkerRequest,
   sources: MovingPictureFrameSet,
   onProgress: (fraction: number) => void,
+  onEstimateBytes: (bytes: number) => void,
 ): Uint8Array {
   const renderer = createMovingPictureRenderer({ sources, kind, width, height, focus });
   try {
-    const frameCount = frameCountFor(durationSec, 'gif');
+    const schedule = buildGifFrameSchedule(kind, durationSec, sources.stages.length);
     return writeGifStream({
-      width, height, frameCount, delayCs: 100 / GIF_FPS, onProgress, renderFrame: (index) => renderer.renderRgba(index / frameCount),
+      width,
+      height,
+      frameCount: schedule.length,
+      delayCs: schedule[0]?.delayCs ?? 10,
+      frameDelaysCs: schedule.map((slot) => slot.delayCs),
+      onProgress,
+      onEstimateBytes,
+      renderFrame: (index) => renderer.renderRgba(schedule[index]!.phase),
     });
   } finally {
     renderer.dispose();
@@ -87,6 +96,7 @@ function encodeGif(
 async function encodeBeforeAfterWorker(
   request: BeforeAfterWorkerRequest,
   onProgress: (fraction: number) => void,
+  onEstimateBytes: (bytes: number) => void,
 ): Promise<Uint8Array> {
   const before = toFrame(request.before);
   const after = toFrame(request.after);
@@ -123,25 +133,26 @@ async function encodeBeforeAfterWorker(
         canvas.height = 0;
       }
     }
-    const motionFormat = request.format === 'gif' ? 'gif' : 'mp4';
-    const totalFrames = beforeAfterFrameCount(request.durationSec, motionFormat);
-    if (motionFormat === 'mp4') {
+    if (request.format !== 'gif') {
       return await encodeMp4FromRenderer({
         width: request.width,
         height: request.height,
-        totalFrames,
+        totalFrames: beforeAfterFrameCount(request.durationSec),
         renderToContext: (phase, drawing) => renderer.renderToContext(phase, drawing),
         xmpPacket: request.xmpPacket,
         onProgress,
       });
     }
+    const schedule = beforeAfterGifSchedule(request.kind, request.durationSec, request.stepDeltas);
     return writeGifStream({
       width: request.width,
       height: request.height,
-      frameCount: totalFrames,
-      delayCs: 100 / GIF_FPS,
+      frameCount: schedule.length,
+      delayCs: schedule[0]!.delayCs,
+      frameDelaysCs: schedule.map((slot) => slot.delayCs),
       onProgress,
-      renderFrame: (index) => renderer.renderRgba(index / totalFrames),
+      onEstimateBytes,
+      renderFrame: (index) => renderer.renderRgba(schedule[index]!.phase),
     });
   } finally {
     renderer.dispose();
@@ -151,10 +162,11 @@ async function encodeBeforeAfterWorker(
 self.addEventListener('message', ({ data: request }: MessageEvent<SharedMovingPictureWorkerRequest>) => {
   void (async () => {
     const onProgress = (fraction: number) => page.postMessage({ type: 'progress', fraction });
+    const onEstimateBytes = (bytes: number) => page.postMessage({ type: 'estimate', bytes });
     try {
       let bytes: Uint8Array;
       if (request.mode === 'before-after') {
-        bytes = await encodeBeforeAfterWorker(request, onProgress);
+        bytes = await encodeBeforeAfterWorker(request, onProgress, onEstimateBytes);
       } else {
         const after = toFrame(request.after);
         const sources: MovingPictureFrameSet = {
@@ -162,7 +174,7 @@ self.addEventListener('message', ({ data: request }: MessageEvent<SharedMovingPi
         };
         bytes = request.format === 'mp4'
           ? await encodeMp4Bytes({ ...request, sources, onProgress })
-          : encodeGif(request, sources, onProgress);
+          : encodeGif(request, sources, onProgress, onEstimateBytes);
       }
       const buffer = bytes.buffer as ArrayBuffer;
       page.postMessage({ type: 'done', buffer }, [buffer]);

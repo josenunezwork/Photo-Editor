@@ -25,7 +25,7 @@ export interface SnappedPath {
 const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 
 /** Cube-root light and two opponent colors, about evenly spaced for the eye. */
-function eyeColor(photo: HandPhoto, x: number, y: number, out: Float32Array, at: number): void {
+export function eyeColor(photo: HandPhoto, x: number, y: number, out: Float32Array, at: number): void {
   const { width, height, data } = photo;
   const fx = Math.min(width - 1, Math.max(0, x - 0.5)), fy = Math.min(height - 1, Math.max(0, y - 0.5));
   const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
@@ -39,6 +39,25 @@ function eyeColor(photo: HandPhoto, x: number, y: number, out: Float32Array, at:
   out[at] = 0.2105 * L + 0.7936 * M - 0.0041 * S;
   out[at + 1] = 2 * (1.978 * L - 2.4286 * M + 0.4506 * S);
   out[at + 2] = 2 * (0.0259 * L + 0.7828 * M - 0.8087 * S);
+}
+
+/** Packed perceptual eye-color plane (3 floats per pixel) for the whole photo. */
+export function eyePlane(photo: HandPhoto): Float32Array {
+  const { width, height, data } = photo;
+  const n = width * height;
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i += 1) {
+    const p = i * 4;
+    const r = LINEAR[data[p]!]!, g = LINEAR[data[p + 1]!]!, b = LINEAR[data[p + 2]!]!;
+    const L = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0515 * b);
+    const M = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b);
+    const S = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
+    const o = i * 3;
+    out[o] = 0.2105 * L + 0.7936 * M - 0.0041 * S;
+    out[o + 1] = 2 * (1.978 * L - 2.4286 * M + 0.4506 * S);
+    out[o + 2] = 2 * (0.0259 * L + 0.7828 * M - 0.8087 * S);
+  }
+  return out;
 }
 
 /** The same line with points `spacing` apart. */
@@ -60,7 +79,7 @@ export function evenPoints(line: readonly (HandPoint & { readonly press?: number
 }
 
 /** Unit normals, from the direction over a few stations so that a corner of the rough line does not flip them. */
-function normalsOf(stations: readonly HandPoint[], closed: boolean, over: number): HandPoint[] {
+export function normalsOf(stations: readonly HandPoint[], closed: boolean, over: number): HandPoint[] {
   const n = stations.length, pick = (i: number) => stations[closed ? ((i % n) + n) % n : Math.min(n - 1, Math.max(0, i))]!;
   return stations.map((_, i) => {
     let dx = 0, dy = 0;

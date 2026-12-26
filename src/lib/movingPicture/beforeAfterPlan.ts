@@ -2,9 +2,9 @@ import { stripExportExtension } from '@/lib/export/exportFormats';
 
 import type { RgbaFrame } from './frameRenderer';
 import {
-  GIF_FPS,
   MP4_FPS,
   mp4TargetBitrate,
+  type GifFrameSlot,
   type MovingPictureDimensions,
 } from './movingPicturePlan';
 
@@ -277,32 +277,18 @@ export interface FilmTimeline {
   readonly segments: readonly FilmSegment[];
 }
 
-export type FilmFrameState =
-  | { readonly kind: 'step'; readonly index: number; readonly beforeLabelOpacity: number; readonly afterLabelOpacity: number }
-  | {
-    readonly kind: 'fade';
-    readonly fromIndex: number;
-    readonly toIndex: number;
-    readonly blend: number;
-    readonly beforeLabelOpacity: number;
-    readonly afterLabelOpacity: number;
-  }
-  | {
-    readonly kind: 'to-side-by-side';
-    readonly fromIndex: number;
-    readonly blend: number;
-    readonly beforeLabelOpacity: number;
-    readonly afterLabelOpacity: number;
-  }
-  | { readonly kind: 'side-by-side'; readonly beforeLabelOpacity: number; readonly afterLabelOpacity: number }
-  | {
-    readonly kind: 'from-side-by-side';
-    readonly toIndex: number;
-    readonly blend: number;
-    readonly beforeLabelOpacity: number;
-    readonly afterLabelOpacity: number;
-  }
-  | { readonly kind: 'final'; readonly index: number; readonly beforeLabelOpacity: number; readonly afterLabelOpacity: number };
+export type FilmFrameState = {
+  readonly beforeLabelOpacity: number;
+  readonly afterLabelOpacity: number;
+  /** The words on the two photos of the side-by-side frame. */
+  readonly pairLabelOpacity: number;
+} & (
+  | { readonly kind: 'step' | 'final'; readonly index: number }
+  | { readonly kind: 'fade'; readonly fromIndex: number; readonly toIndex: number; readonly blend: number }
+  | { readonly kind: 'to-side-by-side'; readonly fromIndex: number; readonly blend: number }
+  | { readonly kind: 'side-by-side' }
+  | { readonly kind: 'from-side-by-side'; readonly toIndex: number; readonly blend: number }
+);
 
 /**
  * Builds the calm Film timeline (5–10 s):
@@ -370,58 +356,28 @@ export function evaluateFilmTimeline(timeline: FilmTimeline, timeSec: number): F
   const span = Math.max(1e-6, seg.endSec - seg.startSec);
   const local = clamp((t - seg.startSec) / span, 0, 1);
 
+  const blend = smootherstep(local);
+  const quiet = { beforeLabelOpacity: 0, afterLabelOpacity: 0, pairLabelOpacity: 0 };
+
   switch (seg.kind) {
     case 'step':
+      return { ...quiet, kind: 'step', index: seg.index, beforeLabelOpacity: seg.index === 0 ? 1 : 0 };
+    case 'fade':
       return {
-        kind: 'step',
-        index: seg.index,
-        beforeLabelOpacity: seg.index === 0 ? 1 : 0,
-        afterLabelOpacity: 0,
-      };
-    case 'fade': {
-      const blend = smootherstep(local);
-      return {
-        kind: 'fade',
-        fromIndex: seg.fromIndex,
-        toIndex: seg.toIndex,
-        blend,
+        ...quiet, kind: 'fade', fromIndex: seg.fromIndex, toIndex: seg.toIndex, blend,
         beforeLabelOpacity: seg.fromIndex === 0 ? 1 - blend : 0,
-        afterLabelOpacity: 0,
       };
-    }
-    case 'to-side-by-side': {
-      const blend = smootherstep(local);
-      return {
-        kind: 'to-side-by-side',
-        fromIndex: seg.fromIndex,
-        blend,
-        beforeLabelOpacity: blend,
-        afterLabelOpacity: blend,
-      };
-    }
+    case 'to-side-by-side':
+      return { ...quiet, kind: 'to-side-by-side', fromIndex: seg.fromIndex, blend, pairLabelOpacity: blend };
     case 'side-by-side':
+      return { ...quiet, kind: 'side-by-side', pairLabelOpacity: 1 };
+    case 'from-side-by-side':
       return {
-        kind: 'side-by-side',
-        beforeLabelOpacity: 1,
-        afterLabelOpacity: 1,
+        ...quiet, kind: 'from-side-by-side', toIndex: seg.toIndex, blend,
+        afterLabelOpacity: blend, pairLabelOpacity: 1 - blend,
       };
-    case 'from-side-by-side': {
-      const blend = smootherstep(local);
-      return {
-        kind: 'from-side-by-side',
-        toIndex: seg.toIndex,
-        blend,
-        beforeLabelOpacity: 1 - blend,
-        afterLabelOpacity: 1,
-      };
-    }
     case 'final':
-      return {
-        kind: 'final',
-        index: seg.index,
-        beforeLabelOpacity: 0,
-        afterLabelOpacity: 1,
-      };
+      return { ...quiet, kind: 'final', index: seg.index, afterLabelOpacity: 1 };
   }
 }
 
@@ -443,9 +399,48 @@ export function evaluateSlidingLine(phase: number): number {
   return 1;
 }
 
-export function beforeAfterFrameCount(durationSec: number, format: BeforeAfterMotionFormat): number {
-  const fps = format === 'mp4' ? MP4_FPS : GIF_FPS;
-  return Math.max(2, Math.round(clampBeforeAfterDuration(durationSec) * fps));
+/** Frames of the MP4. A GIF goes by `beforeAfterGifSchedule`. */
+export function beforeAfterFrameCount(durationSec: number): number {
+  return Math.max(2, Math.round(clampBeforeAfterDuration(durationSec) * MP4_FPS));
+}
+
+const GIF_MOVING_FRAME_CS = 5;
+
+/**
+ * A GIF frame for each stretch in which nothing moves, however long, and one every 50 ms while
+ * something does. The delays add up to the exact length.
+ */
+export function beforeAfterGifSchedule(
+  kind: BeforeAfterKind,
+  durationSec: number,
+  stepDeltas: readonly number[],
+): readonly GifFrameSlot[] {
+  const seconds = clampBeforeAfterDuration(durationSec);
+  const totalCs = Math.round(seconds * 100);
+  const timeline = buildFilmTimeline(seconds, stepDeltas.length > 0 ? stepDeltas : [1]);
+  const lookAt = (cs: number): string => (kind === 'film'
+    ? JSON.stringify(evaluateFilmTimeline(timeline, cs / 100))
+    : evaluateSlidingLine(cs / totalCs).toFixed(4));
+
+  const slots: GifFrameSlot[] = [];
+  let start = 0;
+  while (start < totalCs) {
+    const look = lookAt(start);
+    let end = start + 1;
+    while (end < totalCs && lookAt(end) === look) end += 1;
+    const still = end - start >= GIF_MOVING_FRAME_CS;
+    if (!still) {
+      // Four of these make a 200 ms change; it ends where the picture comes to rest.
+      end = start + 1;
+      while (end < totalCs && end - start < GIF_MOVING_FRAME_CS && lookAt(end) !== lookAt(end + 1)) end += 1;
+    }
+    // Browsers play a delay below 2 as 10, so a last crumb goes to the frame before it.
+    const last = slots[slots.length - 1];
+    if (end - start < 2 && last) slots[slots.length - 1] = { phase: last.phase, delayCs: last.delayCs + end - start };
+    else slots.push({ phase: (still ? start : (start + end) / 2) / totalCs, delayCs: end - start });
+    start = end;
+  }
+  return slots;
 }
 
 export function estimateBeforeAfterBytes(
@@ -453,6 +448,7 @@ export function estimateBeforeAfterBytes(
   kind: BeforeAfterKind,
   durationSec: number,
   format: BeforeAfterFormat,
+  stepDeltas: readonly number[] = [],
 ): number {
   const pixels = output.width * output.height;
   if (kind === 'still') {
@@ -464,7 +460,7 @@ export function estimateBeforeAfterBytes(
     const bitrate = mp4TargetBitrate(output.width, output.height);
     return Math.round((bitrate * sec * 0.9) / 8 + 16_384);
   }
-  const frames = beforeAfterFrameCount(sec, 'gif');
+  const frames = beforeAfterGifSchedule(kind, sec, stepDeltas).length;
   const bytesPerPixelFrame = kind === 'film' ? 0.13 : 0.11;
   return Math.round(pixels * 0.55 + pixels * Math.max(0, frames - 1) * bytesPerPixelFrame + 2_048);
 }

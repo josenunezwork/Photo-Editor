@@ -4,7 +4,12 @@ import { regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/r
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
-import { circleItPreviewSelectionV1, rankCircleItCandidatesV1, scoreCircleItCandidateV1 } from '@/ui/canvas/segmentation-lazy/circleItCandidateModel';
+import {
+  circleItPreviewSelectionV1,
+  isCircleItCandidateVisibleV1,
+  rankCircleItCandidatesV1,
+  scoreCircleItCandidateV1,
+} from '@/ui/canvas/segmentation-lazy/circleItCandidateModel';
 
 /** Created only inside the on-demand Ask graph; first inference still requires a labeled click. */
 export function createLocalRegionMatcherAdapterV1(options: {
@@ -54,9 +59,10 @@ export function createLocalRegionMatcherAdapterV1(options: {
         const results = candidates.flatMap(({ kind, candidate }) => {
           const mask = readLocalSegmentationSelectionCandidateAlpha8(candidate);
           if (!mask || mask.length !== hardRing.length) return [];
+          const score = scoreCircleItCandidateV1(kind, hardRing, mask);
+          if (!isCircleItCandidateVisibleV1(score)) return [];
           const preview = circleItPreviewSelectionV1({ ring: hardRing, candidate: mask, width, height });
           if (!preview) return [];
-          const score = scoreCircleItCandidateV1(kind, hardRing, mask);
           return [{ kind, score, alpha8: Uint8Array.from(preview.data, value => Math.round(value * 255)) }];
         });
         const ranking = rankCircleItCandidatesV1(results.map(result => result.score));

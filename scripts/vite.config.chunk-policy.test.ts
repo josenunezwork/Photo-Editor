@@ -406,7 +406,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('fetches Wand calculation and its first outline together, runtime-caching it after first use', () => {
     for (const path of ['src/ui/canvas/overlay/selectionOutline.ts', 'src/tools/select/wandSelectionMath.ts', 'src/tools/select/wandReducedPreview.ts', 'src/tools/select/fuzzy.ts']) {
-      expect(manualChunkForPinnedSource('/project/' + path)).toBe(path === 'src/tools/select/fuzzy.ts' ? 'look-photo-analysis' : 'native-selection');
+      expect(manualChunkForPinnedSource('/project/' + path)).toBe(path === 'src/tools/select/fuzzy.ts' ? 'wand-math' : 'native-selection');
     }
     expect(emittedChunkFileName('native-selection')).toBe('native-selection-lazy/[name]-[hash].js');
   });
@@ -816,7 +816,6 @@ it('keeps startup automation contracts out of the optional project runner chunk'
   const sources = [
     'src/automationRuntime/AutomationRoot.tsx',
     'src/lib/automation/project/jobs/batchResultPreviews.ts',
-    'src/lib/automation/project/jobs/projectBatchRetention.ts',
     'src/lib/automation/project/jobs/projectMethodTypes.ts',
     'src/lib/library/projectPhotoOpenLock.ts',
     'src/lib/library/storageUsage.ts',
@@ -944,6 +943,7 @@ const MERGE_PYRAMID_SOURCES: readonly string[] = [
   'src/lib/pixelOps/filters2Wasm.ts',
   'src/lib/pixelOps/focusStack.ts',
   'src/lib/pixelOps/imagePyramid.ts',
+  'src/lib/pixelOps/multiShotStacks.ts',
 ];
 
 describe('the whole-layer pin split resolves in the right order', () => {
@@ -1526,7 +1526,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/paidTurnCalls.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/pasteZone.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/perceptualBracket.ts': ['worker-codec-core', 'agent-image-core'],
+  'src/lib/automation/generalImage/perceptualBracket.ts': ['segmentation-worker-math', 'agent-image-core'],
   'src/lib/automation/generalImage/perspectiveStraighten.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/perspectiveStraightenRequest.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/photoPhysicsProfile.ts': ['agent-image-kernels', 'agent-image-core'],
@@ -1655,7 +1655,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/backdropSampler.ts': ['agent-image-kernels', 'marketplace-batch'],
   'src/lib/marketplace/brandMarks.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/busySceneCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/lib/marketplace/color.ts': ['codec-worker-pack', 'marketplace-batch'],
+  'src/lib/marketplace/color.ts': ['lab-color', 'marketplace-batch'],
   'src/lib/marketplace/contrastSubjectCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/cornerGraphic.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/cutoutDetails.ts': ['segmentation-worker-math', 'marketplace-batch'],
@@ -1706,6 +1706,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/lowPolyDetail.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/lutCube.ts': ['lut-picker', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/median.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/multiShotStacks.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageClean.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
@@ -2341,7 +2342,7 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/baselineJpeg.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/jpegDecode.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/plan.ts' },
-  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/color.ts' },
+  { chunk: 'lab-color', match: 'exact', path: 'src/lib/marketplace/color.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/resample.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/types.ts' },
 

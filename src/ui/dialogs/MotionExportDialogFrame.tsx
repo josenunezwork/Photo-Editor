@@ -95,7 +95,7 @@ export function MotionExportDialogFrame<F extends string>({
             {cancelLabel}
           </button>
           <button
-            className={`${DIALOG_SUBMIT_BUTTON_CLASS} numeric`}
+            className={`${DIALOG_SUBMIT_BUTTON_CLASS} numeric min-w-[12.5rem]`}
             disabled={!footerState.canSave}
             form={formId}
             ref={submitRef}

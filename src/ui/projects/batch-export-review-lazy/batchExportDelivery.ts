@@ -1,3 +1,4 @@
+import { createStoredZip } from '@/lib/export/storedZip';
 import { downloadBlob } from '@/lib/export/exportFormats';
 import { FOLDER_EXPORT_LOCK, FolderConflictWriteError, folderNameKey, isValidFolderFileName, writeFolderFile } from '@/lib/export/folderConflictWriter';
 import { batchExportPrepareWindow } from '@/lib/export/exportEncodePool';
@@ -32,7 +33,6 @@ import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAudi
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
 import { MIN_PRESET_BATCH, mergePresetOutcomes, presetRunPhotoIds, runPresetSequence, type PresetExportRun } from './exportPresetBatch';
-import { createStoredZip } from './storedZip';
 
 const ZIP_STAGING_DIRECTORY = 'batch-export-zips';
 const ZIP_STAGING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -313,7 +313,7 @@ async function openStagedZipArchive(projectName: string): Promise<StagedZipArchi
       await writer.seek(offset);
       stagedBytes = offset;
     },
-  });
+  }, { writeFailed: COPY.zipWriteFailed, fileNameTooLong: COPY.zipFileNameTooLong });
   return {
     async add(name, file, current) {
       const estimatedBytes = stagedBytes + file.size;

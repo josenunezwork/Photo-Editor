@@ -89,12 +89,11 @@ export interface SideBySideLayoutGeometry {
   readonly before: SideBySideBox;
   readonly after: SideBySideBox;
   readonly divider: SideBySideBox;
-  readonly afterLabelY: number;
 }
 
 /**
- * Computes aspect-preserving Side-by-side placement so subjects and poster typography stay intact:
- * Tall (`height > width`) stacks Before above After; Square and Wide sit side by side.
+ * Places both whole photos, uncropped, whichever way shows them larger: next to each other, or
+ * Before above After (a landscape photo in Square or Tall).
  * Both halves touch the fine center divider directly so there is no dead gutter between them.
  */
 export function computeSideBySideLayout(
@@ -105,7 +104,9 @@ export function computeSideBySideLayout(
 ): SideBySideLayoutGeometry {
   const shortSide = Math.min(outWidth, outHeight);
   const lineW = Math.max(1, Math.min(3, Math.round(shortSide * 0.0022)));
-  const stacked = outHeight > outWidth;
+  const widest = Math.max(beforeSize.width, afterSize.width, 1);
+  const highest = Math.max(beforeSize.height, afterSize.height, 1);
+  const stacked = Math.min(outWidth / widest, outHeight / 2 / highest) > Math.min(outWidth / 2 / widest, outHeight / highest);
 
   if (stacked) {
     const topH = Math.max(1, Math.floor((outHeight - lineW) / 2));
@@ -131,7 +132,6 @@ export function computeSideBySideLayout(
       before: { x: bX, y: bY, width: bW, height: bH },
       after: { x: aX, y: aY, width: aW, height: aH },
       divider: { x: seamLeft, y: topH, width: Math.max(1, seamRight - seamLeft), height: lineW },
-      afterLabelY: bottomY,
     };
   }
 
@@ -158,7 +158,6 @@ export function computeSideBySideLayout(
     before: { x: bX, y: bY, width: bW, height: bH },
     after: { x: aX, y: aY, width: aW, height: aH },
     divider: { x: leftW, y: seamTop, width: lineW, height: Math.max(1, seamBottom - seamTop) },
-    afterLabelY: 0,
   };
 }
 
@@ -253,20 +252,19 @@ function drawRoundedRect(ctx: Drawing, x: number, y: number, w: number, h: numbe
   ctx.closePath();
 }
 
+/** A small word in a corner of `box`: the whole frame, or one photo of the pair. */
 function drawCornerLabel(
   ctx: Drawing,
   text: string,
-  corner: 'top-left' | 'top-right' | 'bottom-right' | 'lower-left',
-  width: number,
-  height: number,
+  corner: 'top-left' | 'top-right' | 'bottom-right',
+  box: SideBySideBox,
+  shortSide: number,
   opacity: number,
   quiet = false,
-  offsetY = 0,
 ): void {
   const trimmed = text.trim();
   if (!trimmed || opacity <= 0.01) return;
 
-  const shortSide = Math.min(width, height);
   const fontSize = quiet
     ? clamp(Math.round(shortSide * 0.02), 11, 20)
     : clamp(Math.round(shortSide * 0.025), 12, 26);
@@ -281,17 +279,11 @@ function drawCornerLabel(
   ctx.textAlign = 'left';
 
   const metrics = ctx.measureText(trimmed);
-  const boxW = Math.min(width - margin * 2, Math.ceil(metrics.width) + padX * 2);
+  const boxW = Math.min(box.width - margin * 2, Math.ceil(metrics.width) + padX * 2);
   const boxH = Math.round(fontSize + padY * 2);
 
-  const x = corner === 'top-left' || corner === 'lower-left'
-    ? margin
-    : Math.max(margin, width - margin - boxW);
-  const y = corner === 'bottom-right'
-    ? Math.max(margin, height - margin - boxH)
-    : corner === 'lower-left'
-      ? Math.min(height - margin - boxH, offsetY + margin)
-      : margin;
+  const x = box.x + (corner === 'top-left' ? margin : Math.max(margin, box.width - margin - boxW));
+  const y = box.y + (corner === 'bottom-right' ? Math.max(margin, box.height - margin - boxH) : margin);
 
   drawRoundedRect(ctx, x, y, boxW, boxH, Math.round(boxH * 0.28));
   ctx.fillStyle = quiet ? 'rgba(18, 18, 18, 0.42)' : 'rgba(18, 18, 18, 0.56)';
@@ -329,8 +321,8 @@ export function createBeforeAfterRenderer(options: BeforeAfterRenderOptions): Be
     ? buildSideBySideFrame(beforePic, afterPic, scratch, width, height)
     : null;
   const sideBySideFrame = sideBySide?.pixels ?? new Uint8ClampedArray(0);
-  const sideBySideStacked = sideBySide?.geometry.stacked ?? false;
-  const sideBySideAfterLabelY = sideBySide?.geometry.afterLabelY ?? 0;
+  const wholeFrame: SideBySideBox = { x: 0, y: 0, width, height };
+  const shortSide = Math.min(width, height);
 
   const timeline: FilmTimeline = buildFilmTimeline(
     durationSec,
@@ -349,21 +341,18 @@ export function createBeforeAfterRenderer(options: BeforeAfterRenderOptions): Be
   };
   rebuildCrops();
 
-  const drawOverlays = (
-    target: Drawing,
-    beforeOpacity: number,
-    afterOpacity: number,
-    stackedAfterOpacity = 0,
-  ) => {
+  /** `pairOpacity` is for the words on the two photos of the side-by-side frame. */
+  const drawOverlays = (target: Drawing, beforeOpacity: number, afterOpacity: number, pairOpacity = 0) => {
     if (labels.enabled) {
-      drawCornerLabel(target, labels.beforeText, 'top-left', width, height, beforeOpacity);
-      drawCornerLabel(target, labels.afterText, 'top-right', width, height, afterOpacity);
-      if (stackedAfterOpacity > 0.01) {
-        drawCornerLabel(target, labels.afterText, 'lower-left', width, height, stackedAfterOpacity, false, sideBySideAfterLabelY);
+      drawCornerLabel(target, labels.beforeText, 'top-left', wholeFrame, shortSide, beforeOpacity);
+      drawCornerLabel(target, labels.afterText, 'top-right', wholeFrame, shortSide, afterOpacity);
+      if (sideBySide) {
+        drawCornerLabel(target, labels.beforeText, 'top-left', sideBySide.geometry.before, shortSide, pairOpacity);
+        drawCornerLabel(target, labels.afterText, 'top-left', sideBySide.geometry.after, shortSide, pairOpacity);
       }
     }
     if (labels.appMarkText) {
-      drawCornerLabel(target, labels.appMarkText, 'bottom-right', width, height, 1, true);
+      drawCornerLabel(target, labels.appMarkText, 'bottom-right', wholeFrame, shortSide, 1, true);
     }
   };
 
@@ -372,7 +361,7 @@ export function createBeforeAfterRenderer(options: BeforeAfterRenderOptions): Be
       if (stillLayout === 'side-by-side') {
         outputImageData.data.set(sideBySideFrame);
         target.putImageData(outputImageData, 0, 0);
-        drawOverlays(target, 1, sideBySideStacked ? 0 : 1, sideBySideStacked ? 1 : 0);
+        drawOverlays(target, 0, 0, 1);
         return;
       }
       const splitX = compositeSplitPixels(croppedBefore, croppedAfter, width, height, stillSplit, outputImageData.data);
@@ -415,17 +404,7 @@ export function createBeforeAfterRenderer(options: BeforeAfterRenderOptions): Be
         break;
     }
     target.putImageData(outputImageData, 0, 0);
-    if (sideBySideStacked && (state.kind === 'to-side-by-side' || state.kind === 'side-by-side' || state.kind === 'from-side-by-side')) {
-      const stackedAfter = state.kind === 'to-side-by-side'
-        ? state.blend
-        : state.kind === 'from-side-by-side'
-          ? 1 - state.blend
-          : 1;
-      const topRightAfter = state.kind === 'from-side-by-side' ? state.blend : 0;
-      drawOverlays(target, state.beforeLabelOpacity, topRightAfter, stackedAfter);
-      return;
-    }
-    drawOverlays(target, state.beforeLabelOpacity, state.afterLabelOpacity);
+    drawOverlays(target, state.beforeLabelOpacity, state.afterLabelOpacity, state.pairLabelOpacity);
   };
 
   return {

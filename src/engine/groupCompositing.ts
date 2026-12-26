@@ -5,8 +5,6 @@ const OPAQUE_EPSILON = 1e-6;
 type PassThroughGroupCandidate = Pick<Layer, 'blendIf' | 'blendMode' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'type'>;
 
 export type PassThroughGroupIsolationReason =
-  | 'has-opacity'
-  | 'has-mask'
   | 'has-effects'
   | 'has-styles'
   | 'has-transform'
@@ -17,20 +15,17 @@ export interface PassThroughGroupEligibility {
   reason: 'pass-through' | 'not-group' | 'not-pass-through' | PassThroughGroupIsolationReason;
 }
 
+/** Opacity below 100% or an enabled mask mixes the group's pass-through result back onto the pre-group backdrop. */
+export function passThroughGroupNeedsMix(layer: Pick<Layer, 'hasMask' | 'maskEnabled' | 'opacity'>): boolean {
+  return layer.opacity < 1 - OPAQUE_EPSILON || (layer.hasMask && layer.maskEnabled);
+}
+
 export function passThroughGroupIsolationReasons(layer: PassThroughGroupCandidate): PassThroughGroupIsolationReason[] {
   if (layer.type !== 'group' || layer.blendMode !== 'pass-through') {
     return [];
   }
 
   const reasons: PassThroughGroupIsolationReason[] = [];
-
-  if (layer.opacity < 1 - OPAQUE_EPSILON) {
-    reasons.push('has-opacity');
-  }
-
-  if (layer.hasMask && layer.maskEnabled) {
-    reasons.push('has-mask');
-  }
 
   if (layer.effects.some((effect) => effect.enabled)) {
     reasons.push('has-effects');
@@ -45,7 +40,7 @@ export function passThroughGroupIsolationReasons(layer: PassThroughGroupCandidat
   }
 
   // Blend If needs the group's own composited result to test against the backdrop, which a
-  // pass-through group never materializes. Carrying it forces isolation, exactly like opacity.
+  // pass-through group never materializes. Carrying it forces isolation.
   if (!isDefaultBlendIf(layer.blendIf)) {
     reasons.push('has-blend-if');
   }

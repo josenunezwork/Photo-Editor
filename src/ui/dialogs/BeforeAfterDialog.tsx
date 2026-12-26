@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -20,7 +21,6 @@ import {
   BEFORE_AFTER_MAX_DURATION_SEC,
   BEFORE_AFTER_MIN_DURATION_SEC,
   beforeAfterFileName,
-  beforeAfterFrameCount,
   computeBeforeAfterDimensions,
   computeBeforeAfterSourceLongEdge,
   defaultBeforeAfterShape,
@@ -83,7 +83,6 @@ const STAGE_W = 520;
 const STAGE_H = 396;
 const STAGE_PAD = 16;
 const PREVIEW_MAX_SOURCE_EDGE = 960;
-const AUTO_MEASURE_GIF_PIXEL_LIMIT = 40_000_000;
 const LOAD_RETRIES = 20;
 const LOAD_RETRY_MS = 180;
 const MAX_LABEL_CHARS = 24;
@@ -248,8 +247,8 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
   );
 
   const estimatedBytes = useMemo(
-    () => estimateBeforeAfterBytes(outputDims, kind, durationSec, effectiveFormat),
-    [durationSec, effectiveFormat, kind, outputDims],
+    () => estimateBeforeAfterBytes(outputDims, kind, durationSec, effectiveFormat, sources?.stepDeltas),
+    [durationSec, effectiveFormat, kind, outputDims, sources?.stepDeltas],
   );
 
   const ensureExportSources = useCallback(async (signal: AbortSignal): Promise<CapturedBeforeAfterSources> => {
@@ -287,7 +286,11 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
     return fresh;
   }, [doc, kind, outputDims, sourceH, sourceW, sources, undoStack]);
 
-  const encodeCurrent = useCallback(async (onProgress: (fraction: number) => void, signal: AbortSignal) => {
+  const encodeCurrent = useCallback(async (
+    onProgress: (fraction: number) => void,
+    signal: AbortSignal,
+    onEstimate: (bytes: number) => void,
+  ) => {
     const exportSources = await ensureExportSources(signal);
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
 
@@ -324,23 +327,18 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
       },
       onProgress,
       signal,
+      onEstimate,
     );
   }, [
     aiMadeInFile, durationSec, ensureExportSources, focus, kind, labels, motionFormat,
     mp4Supported, outputDims.height, outputDims.width, stillFormat, stillLayout, stillSplit,
   ]);
 
-  const shouldAutoMeasure = useMemo(() => {
-    if (kind === 'still') return true;
-    if (effectiveFormat !== 'gif') return true;
-    return beforeAfterFrameCount(durationSec, 'gif') * outputDims.width * outputDims.height <= AUTO_MEASURE_GIF_PIXEL_LIMIT;
-  }, [durationSec, effectiveFormat, kind, outputDims.height, outputDims.width]);
-
-  const { activeMeasured, encodeError, handleSave, saveJob, saving } = useMotionExportJob<BeforeAfterFormat>({
+  const { activeMeasured, encodeError, handleSave, liveEstimateBytes, saveJob, saving } = useMotionExportJob<BeforeAfterFormat>({
     settingsKey,
     effectiveFormat,
     canSave: Boolean(doc && previewReady),
-    autoMeasureReady: previewReady && (kind === 'still' || mp4Supported !== null) && draggingMode === null && !editingLabels && shouldAutoMeasure,
+    autoMeasureReady: previewReady && (kind === 'still' || mp4Supported !== null) && draggingMode === null && !editingLabels,
     encode: encodeCurrent,
     fileName: () => beforeAfterFileName(doc?.name ?? 'photo', kind, effectiveFormat),
     encodeFailedMessage: COPY.encodeFailed,
@@ -356,14 +354,14 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
 
   const sizeReadout = activeMeasured
     ? formatExportBytes(activeMeasured.size)
-    : COPY.aboutSize(formatExportBytes(estimatedBytes));
+    : COPY.aboutSize(formatExportBytes(liveEstimateBytes ?? estimatedBytes));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const middle = kind === 'still' ? COPY.layouts[stillLayout] : COPY.seconds(durationSec);
     onSubtitle(`${outputDims.width.toString()} × ${outputDims.height.toString()} · ${middle} · ${COPY.formats[effectiveFormat]}`);
   }, [durationSec, effectiveFormat, kind, onSubtitle, outputDims.height, outputDims.width, stillLayout]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onFooterState({
       busy: saving,
       showProgress: saveJob?.showProgress ?? false,

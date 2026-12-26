@@ -71,6 +71,7 @@ function runWorkerEncode(
   mimeType: string,
   onProgress: (fraction: number) => void,
   signal: AbortSignal,
+  onEstimate?: (bytes: number) => void,
 ): Promise<Blob> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(cancelled()); return; }
@@ -85,6 +86,7 @@ function runWorkerEncode(
     worker.addEventListener('error', (event) => finish(() => reject(new Error(event.message))));
     worker.addEventListener('message', ({ data: message }: MessageEvent<MovingPictureWorkerResponse>) => {
       if (message.type === 'progress') onProgress(message.fraction);
+      else if (message.type === 'estimate') onEstimate?.(message.bytes);
       else if (message.type === 'error') finish(() => reject(new Error(message.message)));
       else finish(() => resolve(new Blob([message.buffer], { type: mimeType })));
     });
@@ -97,6 +99,7 @@ export function encodeMovingPicture(
   { aiMade, sources, ...settings }: MovingPictureEncodeRequest,
   onProgress: (fraction: number) => void,
   signal: AbortSignal,
+  onEstimate?: (bytes: number) => void,
 ): Promise<Blob> {
   // Only the frames this movement shows. The last stage of Built up is the photo itself.
   const after = handedOver(sources.after);
@@ -106,7 +109,7 @@ export function encodeMovingPicture(
     ...settings, after, before, stages, xmpPacket: aiMade ? exportMetadataXmp({ aiMade }) : null,
   };
   const transfers = [after, before, ...stages].flatMap((frame) => (frame ? [frame.buffer] : []));
-  return runWorkerEncode(request, transfers, settings.format === 'mp4' ? 'video/mp4' : 'image/gif', onProgress, signal);
+  return runWorkerEncode(request, transfers, settings.format === 'mp4' ? 'video/mp4' : 'image/gif', onProgress, signal, onEstimate);
 }
 
 /** Encodes a Before-and-After film or sliding line in the shared moving-picture worker. */
@@ -114,6 +117,7 @@ export function encodeBeforeAfterMotion(
   { aiMade, sources, ...settings }: BeforeAfterMotionEncodeRequest,
   onProgress: (fraction: number) => void,
   signal: AbortSignal,
+  onEstimate?: (bytes: number) => void,
 ): Promise<Blob> {
   const before = handedOver(sources.before);
   const after = handedOver(sources.after);
@@ -132,7 +136,7 @@ export function encodeBeforeAfterMotion(
     xmpPacket: aiMade ? exportMetadataXmp({ aiMade }) : null,
   };
   const transfers = [before, after, ...middleSteps].map((frame) => frame.buffer);
-  return runWorkerEncode(request, transfers, settings.format === 'mp4' ? 'video/mp4' : 'image/gif', onProgress, signal);
+  return runWorkerEncode(request, transfers, settings.format === 'mp4' ? 'video/mp4' : 'image/gif', onProgress, signal, onEstimate);
 }
 
 /** Encodes a Before-and-After still (both halves or side by side) in the shared worker so the UI stays responsive. */

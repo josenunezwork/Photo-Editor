@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
@@ -28,6 +29,7 @@ import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
+import { getHiddenRecentWorkSnapshot, isRecentWorkHidden, subscribeHiddenRecentWork } from '@/lib/recent/hiddenRecentWork';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultGroup, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchRecent, type HubSearchResult } from '@/lib/library/hubSearch';
 import { isPhotoSavedAlone } from '@/lib/library/photoSavedAlone';
@@ -361,8 +363,9 @@ export function ProjectHub(props: ProjectHubProps) {
   }, [mobileSearchOpen]);
 
   const trimmedQuery = query.trim();
-  const recentWorks = useMemo(() => recentWork(props.recentPreview, allProjects, recoveryCopies, continueTabs),
-    [allProjects, continueTabs, props.recentPreview, recoveryCopies]);
+  const hiddenRecentWork = useSyncExternalStore(subscribeHiddenRecentWork, getHiddenRecentWorkSnapshot);
+  const recentWorks = useMemo(() => recentWork(props.recentPreview, allProjects, recoveryCopies, continueTabs, hiddenRecentWork),
+    [allProjects, continueTabs, hiddenRecentWork, props.recentPreview, recoveryCopies]);
   // A project has its own rows in these results.
   const searchableRecents = useMemo(() => recentWorks.flatMap((work): HubSearchRecent[] => work.kind === 'project' ? [] : [{
     id: work.id, name: work.name, at: work.at, kind: work.kind === 'file' ? work.entry.kind : 'image',
@@ -844,8 +847,8 @@ export function ProjectHub(props: ProjectHubProps) {
   const startNewProject = () => { requestProjectCreation(); navigate('projects'); };
 
   // Trying the sample photo leaves someone new: Start keeps offering the sample project until a file of their own is recent.
-  const ownRecents = useMemo(() => recentWork(props.recentPreview.filter(entry => !isSamplePhotoName(entry.name)), allProjects.filter(project => !isSampleProject(project)), recoveryCopies, continueTabs)
-    .filter(work => work.kind !== 'project' && !isSamplePhotoName(work.name)), [allProjects, continueTabs, props.recentPreview, recoveryCopies]);
+  const ownRecents = useMemo(() => recentWork(props.recentPreview.filter(entry => !isSamplePhotoName(entry.name)), allProjects.filter(project => !isSampleProject(project)), recoveryCopies, continueTabs, hiddenRecentWork)
+    .filter(work => work.kind !== 'project' && !isSamplePhotoName(work.name)), [allProjects, continueTabs, hiddenRecentWork, props.recentPreview, recoveryCopies]);
   // The link goes with the page it is on, so focus moves to the rail item for the page that replaces it.
   const showAllRecents = () => {
     navigate('recents');
@@ -854,8 +857,12 @@ export function ProjectHub(props: ProjectHubProps) {
   };
 
   const recentProjects = useStartRecentProjects();
-  const ownProjects = useMemo(() => recentProjects.filter(project => !isPhotoSavedAlone(project) || !ownRecents.some(work =>
-    (work.kind === 'photo' ? work.project.id : work.kind === 'unsaved' ? work.photo?.projectId : null) === project.id)), [ownRecents, recentProjects]);
+  const ownProjects = useMemo(() => recentProjects.filter((project) => {
+    if (!isPhotoSavedAlone(project)) return true;
+    const onlyDoc = project.documents[0];
+    if (onlyDoc && isRecentWorkHidden(hiddenRecentWork, `photo:${project.id}:${onlyDoc.id}`, projectPhotoWork(project, onlyDoc).at)) return false;
+    return !ownRecents.some(work => (work.kind === 'photo' ? work.project.id : work.kind === 'unsaved' ? work.photo?.projectId : null) === project.id);
+  }), [hiddenRecentWork, ownRecents, recentProjects]);
   const showAllProjects = () => {
     selectHubProject(null);
     navigate('projects');

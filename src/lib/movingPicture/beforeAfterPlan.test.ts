@@ -4,6 +4,7 @@ import {
   BEFORE_AFTER_FINAL_HOLD_SEC,
   BEFORE_AFTER_MAX_STEPS,
   BEFORE_AFTER_TRANSITION_SEC,
+  beforeAfterGifSchedule,
   buildFilmTimeline,
   computeBeforeAfterDimensions,
   evaluateFilmTimeline,
@@ -86,8 +87,7 @@ describe('beforeAfterPlan', () => {
     expect(sideSeg).toBeDefined();
     const sideState = evaluateFilmTimeline(timeline, (sideSeg!.startSec + sideSeg!.endSec) / 2);
     expect(sideState.kind).toBe('side-by-side');
-    expect(sideState.beforeLabelOpacity).toBe(1);
-    expect(sideState.afterLabelOpacity).toBe(1);
+    expect(sideState.pairLabelOpacity).toBe(1);
 
     const finalSeg = timeline.segments[timeline.segments.length - 1]!;
     expect(finalSeg.kind).toBe('final');
@@ -106,6 +106,17 @@ describe('beforeAfterPlan', () => {
     expect(evaluateSlidingLine(0.98)).toBe(1);
   });
 
+  it('gives a GIF its exact length, one frame per still stretch, and no delay a browser would stretch', () => {
+    for (const [kind, seconds] of [['film', 5], ['film', 8], ['film', 10], ['sliding-line', 6], ['sliding-line', 9.5]] as const) {
+      const slots = beforeAfterGifSchedule(kind, seconds, [0.04, 0.45, 0.08]);
+      expect(slots.reduce((sum, slot) => sum + slot.delayCs, 0)).toBe(seconds * 100);
+      expect(Math.min(...slots.map((slot) => slot.delayCs))).toBeGreaterThanOrEqual(2);
+    }
+    const film = beforeAfterGifSchedule('film', 8, [0.04, 0.45, 0.08]);
+    expect(film.length).toBeLessThan(35);
+    expect(film[film.length - 1]!.delayCs).toBeGreaterThanOrEqual(198);
+  });
+
   it('computes even MP4 dimensions and exact aspect ratios for Square, Tall, and Wide', () => {
     const squareMp4 = computeBeforeAfterDimensions(4000, 3000, 'square', 'mp4');
     expect(squareMp4).toEqual({ width: 1080, height: 1080 });
@@ -122,24 +133,19 @@ describe('beforeAfterPlan', () => {
     expect(wideStill.width / wideStill.height).toBeCloseTo(16 / 9, 2);
   });
 
-  it('stacks Tall side-by-side vertically and preserves full photo aspect ratio across all shapes', () => {
-    const src = { width: 3000, height: 2000 };
-
-    const tall = computeSideBySideLayout(src, src, 1080, 1920);
-    expect(tall.stacked).toBe(true);
-    expect(tall.before.width / tall.before.height).toBeCloseTo(1.5, 2);
-    expect(tall.after.width / tall.after.height).toBeCloseTo(1.5, 2);
-    expect(tall.before.y + tall.before.height).toBe(tall.divider.y);
-    expect(tall.after.y).toBe(tall.divider.y + tall.divider.height);
-    expect(tall.afterLabelY).toBe(tall.after.y);
-
-    for (const [w, h] of [[1080, 1080], [1920, 1080]] as const) {
-      const horiz = computeSideBySideLayout(src, src, w, h);
-      expect(horiz.stacked).toBe(false);
-      expect(horiz.before.width / horiz.before.height).toBeCloseTo(1.5, 2);
-      expect(horiz.after.width / horiz.after.height).toBeCloseTo(1.5, 2);
-      expect(horiz.before.x + horiz.before.width).toBe(horiz.divider.x);
-      expect(horiz.after.x).toBe(horiz.divider.x + horiz.divider.width);
+  it('shows both photos whole, next to each other or stacked, whichever is larger', () => {
+    const landscape = { width: 3000, height: 2000 };
+    const portrait = { width: 2000, height: 3000 };
+    for (const [src, w, h, stacked] of [
+      [landscape, 1080, 1920, true], [landscape, 1080, 1080, true], [landscape, 1920, 1080, false],
+      [portrait, 1080, 1080, false], [portrait, 1920, 1080, false],
+    ] as const) {
+      const { after, before, divider, stacked: isStacked } = computeSideBySideLayout(src, src, w, h);
+      expect(isStacked).toBe(stacked);
+      expect(before.width / before.height).toBeCloseTo(src.width / src.height, 2);
+      expect(after.width / after.height).toBeCloseTo(src.width / src.height, 2);
+      expect(stacked ? before.y + before.height : before.x + before.width).toBe(stacked ? divider.y : divider.x);
+      expect(stacked ? after.y : after.x).toBe(stacked ? divider.y + divider.height : divider.x + divider.width);
     }
   });
 });
