@@ -86,6 +86,7 @@ export const RECORDED_HOLD_REASON_COPY = Object.freeze({
   'more-than-one-product': 'Has more than one product',
   'needs-the-app': 'This step needs the app; open the photo to finish it',
   'font-missing': "A font this automation uses isn't installed",
+  'look-missing': "The Look this step uses isn't on this device",
   'cannot-repeat': "This step can't be repeated on other photos",
   unreadable: "Couldn't open this photo",
   'nothing-to-do': 'Nothing in this automation changes this photo',

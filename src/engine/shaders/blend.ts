@@ -50,6 +50,18 @@ vec4 paintedUnder(vec4 dst) {
 `;
 
 /**
+ * A tool's color on a pixel whose layer has its transparent pixels locked: the pixel keeps its alpha, so the color moves by
+ * the tool's own strength alone, and a clear pixel stays whole. Its own branch, so that a layer without the lock keeps the
+ * bits `srcOver` gives it.
+ */
+export const paintedInsideGLSL = `
+uniform int uKeepAlpha;
+vec4 paintedInside(vec4 dst, vec4 src, float alpha) {
+  return dst.a > 0.0 ? vec4(mix(dst.rgb, src.rgb, clamp(src.a * alpha, 0.0, 1.0)), dst.a) : dst;
+}
+`;
+
+/**
  * What a stroke's colour becomes on the pixel under it. `uBlendMode` is `paintBlendModeIndex`; the host shader declares
  * it, EPSILON and the colour conversions. A mode blends only against the backdrop's opaque fraction: over the
  * transparent rest the paint lands unblended, so a faint edge does not become a solid black or white fringe.

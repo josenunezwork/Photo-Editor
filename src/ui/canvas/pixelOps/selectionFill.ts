@@ -43,7 +43,7 @@ export type SeenPixels = (rect: RectShape) => ReadbackPixels | null;
 
 /** How much surround a fill of this size may look at: enough to find texture, never the whole of a large photo. */
 export function selectionFillMargin(kind: SelectionFillKind, width: number, height: number): number {
-  return kind === 'smooth' ? 64 : Math.min(768, Math.max(64, Math.round(0.8 * Math.max(width, height))));
+  return kind === 'smooth' || kind === 'strokes' ? 64 : Math.min(768, Math.max(64, Math.round(0.8 * Math.max(width, height))));
 }
 
 /**

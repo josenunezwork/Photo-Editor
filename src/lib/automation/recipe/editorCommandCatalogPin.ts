@@ -38,6 +38,7 @@ export interface PinnedEditorCommand {
  * once you have decided the change is intended.
  */
 export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
+  { group: 'Edit', id: 'editor.edit.change-words-in-photo', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Change Words in Photo' },
   { group: 'Edit', id: 'editor.edit.clear-history', requiresConfirmation: true, requiresInput: true, sideEffect: 'destructive', title: 'Clear History' },
   { group: 'Edit', id: 'editor.edit.clear-recent-colors', requiresConfirmation: true, requiresInput: false, sideEffect: 'destructive', title: 'Clear Recent Colors' },
   { group: 'Edit', id: 'editor.edit.combine-group-photos', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Combine Group Photos' },
@@ -206,6 +207,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.pixel-sort', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Pixel Sort' },
   { group: 'Image', id: 'editor.image.posterize', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Posterize' },
   { group: 'Image', id: 'editor.image.quantize-colors', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Quantize Colors' },
+  { group: 'Image', id: 'editor.image.restore-old-photo', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Restore Old Photo' },
   { group: 'Image', id: 'editor.image.retinex-msrcr', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Retinex (MSRCR)' },
   { group: 'Image', id: 'editor.image.rotate-180', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 180°' },
   { group: 'Image', id: 'editor.image.rotate-90-ccw', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 90° CCW' },
@@ -213,6 +215,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.selective-color', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Selective Color' },
   { group: 'Image', id: 'editor.image.sepia', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Sepia' },
   { group: 'Image', id: 'editor.image.shadows-highlights', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Shadows-Highlights' },
+  { group: 'Image', id: 'editor.image.sky', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Sky' },
   { group: 'Image', id: 'editor.image.solarize', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Solarize' },
   { group: 'Image', id: 'editor.image.split-toning', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Split Toning' },
   { group: 'Image', id: 'editor.image.stipple-weighted-voronoi', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Stipple (Weighted Voronoi)' },

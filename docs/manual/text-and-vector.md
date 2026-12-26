@@ -17,7 +17,10 @@ apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller;
 
 **Move the words while typing** by holding ⌘ and dragging them. They snap as with the Move tool; with ⌥ held they go anywhere.
 
-**Layer ▸ Words on Photo…** sets a title, an optional second line and a small line in eight ready arrangements on a calm part of the photo, in a readable color, as editable text layers in one group.
+To change words that are part of a photograph, choose **Edit ▸ Change Words in Photo…**, drag a box over them and type the new ones.
+
+For a title that looks designed, choose **Layer ▸ Words on Photo…**, type it and pick one of eight arrangements. The words find a
+calm part of the photo and a color that can be read there; drag them to move them. Once added they are ordinary text layers in one group.
 
 ### Read them on any photo
 

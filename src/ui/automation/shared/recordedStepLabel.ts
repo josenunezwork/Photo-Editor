@@ -1,5 +1,5 @@
 import { getLayerStylePreset } from '@/engine/layerStylePresets';
-import { getPreset } from '@/engine/ops/presets';
+import { getPreset, loadCustomPresets } from '@/engine/ops/presets';
 import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { automationRecipeStepLabel } from '@/lib/automation/recipe/recipeStats';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
@@ -17,7 +17,10 @@ export function recordedStepLabel(step: AutomationRecipeStep): string {
     ];
     return parts.join(' · ') || 'Layer settings';
   }
-  if (step.type === 'apply-look-preset') return `Look: ${getPreset(step.presetId)?.label ?? step.presetId}`;
+  if (step.type === 'apply-look-preset') {
+    const label = getPreset(step.presetId)?.label ?? loadCustomPresets().find((entry) => entry.id === step.presetId)?.label ?? step.presetId;
+    return `Look: ${label}`;
+  }
   if (step.type === 'apply-layer-style-preset') return `Layer style: ${getLayerStylePreset(step.presetId)?.label ?? step.presetId}`;
   if (step.type === 'add-text-layer') return `Text: ${step.text.content}`;
   return automationRecipeStepLabel(step);

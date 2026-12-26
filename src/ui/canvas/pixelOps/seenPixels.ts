@@ -4,13 +4,64 @@ import type { Document } from '@/model/Document';
 import type { RectShape } from '@/model/Selection';
 
 type SeenPixelsReader = (document: Document, rect: RectShape) => ReadbackPixels | null;
+type SeenPixelsAsyncReader = (document: Document, rect: RectShape, signal?: AbortSignal) => Promise<ReadbackPixels | null>;
+type SeenSampleAsyncReader = (document: Document, maxEdge: number, signal?: AbortSignal) => Promise<ReadbackPixels | null>;
 
 let reader: SeenPixelsReader | null = null;
+let asyncReader: SeenPixelsAsyncReader | null = null;
+let asyncSampleReader: SeenSampleAsyncReader | null = null;
 
 /** The canvas lends its reader while it is mounted. The returned call takes it back, unless a newer canvas has lent its own. */
 export function lendSeenPixels(next: SeenPixelsReader): () => void {
   reader = next;
   return () => { if (reader === next) reader = null; };
+}
+
+/** Lends asynchronous PBO composite readers so large-photo reads never stall the main thread. */
+export function lendSeenPixelsAsync(
+  nextRegion: SeenPixelsAsyncReader,
+  nextSample?: SeenSampleAsyncReader,
+): () => void {
+  asyncReader = nextRegion;
+  if (nextSample) asyncSampleReader = nextSample;
+  return () => {
+    if (asyncReader === nextRegion) asyncReader = null;
+    if (nextSample && asyncSampleReader === nextSample) asyncSampleReader = null;
+  };
+}
+
+/** Reads the full visible composite of `document` over `rect`, or null when the canvas cannot read just now. */
+export function readSeenDocument(document: Document, rect: RectShape): ReadbackPixels | null {
+  try {
+    return reader?.(document, rect) ?? null;
+  } catch { return null; }
+}
+
+/** Reads the full visible composite of `document` over `rect` asynchronously via PBO when available, falling back to sync. */
+export async function readSeenDocumentAsync(
+  document: Document,
+  rect: RectShape,
+  signal?: AbortSignal,
+): Promise<ReadbackPixels | null> {
+  if (signal?.aborted) return null;
+  if (asyncReader) {
+    try {
+      return await asyncReader(document, rect, signal);
+    } catch { return null; }
+  }
+  return readSeenDocument(document, rect);
+}
+
+/** Reads an averaged downscaled sample of the whole visible composite asynchronously when available. */
+export async function readSeenSampleAsync(
+  document: Document,
+  maxEdge: number,
+  signal?: AbortSignal,
+): Promise<ReadbackPixels | null> {
+  if (signal?.aborted || !asyncSampleReader) return null;
+  try {
+    return await asyncSampleReader(document, maxEdge, signal);
+  } catch { return null; }
 }
 
 /**
