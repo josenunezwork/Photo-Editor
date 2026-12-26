@@ -117,7 +117,8 @@ import {
 } from '@/model/selectionBlockSummary';
 import type { BlendMode } from '@/model/types';
 import { nextShapePaint } from '@/lib/vector/nextShapePaint';
-import { armedReadyShapePath } from '@/ui/layout/readyShapeArm';
+import { armedReadyShapePath, rememberReadyShapeValues } from '@/ui/layout/readyShapeArm';
+import { commitShapeGripTransform, stepShapeGripTransform } from '@/ui/canvas/useMadeFrame';
 import { commandPublishedForWitness, flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
 import { refreshMaskTokens } from '@/state/maskOrigins';
 import {
@@ -4390,10 +4391,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const commitActiveTransform = useCallback(
     (draft: TransformInteraction) => {
+      if (draft.shapeGrip) { commitShapeGripTransform(draft); interactionRef.current = null; setInteraction(null); return; }
       if (draft.set) commitSetTransform(draft);
       else commitQuadTransform(draft);
     },
-    [commitQuadTransform, commitSetTransform],
+    [commitQuadTransform, commitSetTransform, interactionRef, setInteraction],
   );
 
   /** The frame round the words takes a press on its marks for a drag; let go without one, it was a click of the Text tool. */
@@ -6275,6 +6277,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (interaction?.type === 'transform') {
       event.preventDefault();
+      if (interaction.shapeGrip) { const next = stepShapeGripTransform(interaction, docPoint); if (next) setInteraction(next); return; }
       // Screen distance, so hand shake stays a click at any zoom. Once the press
       // becomes a drag it stays one, even if the pointer comes back.
       if (!transformPressIsDrag(interaction, event.clientX, event.clientY)) return;
@@ -6928,6 +6931,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               ? (interaction.ref.subpathIndex === -1 ? 'Adjust shape' : 'Edit corner radius')
               : interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
           );
+          const ready = interaction.kind === 'radius' && interaction.ref.subpathIndex === -1
+            ? interaction.previewContent.shapes[interaction.ref.shapeIndex]?.ready
+            : undefined;
+          if (ready) rememberReadyShapeValues(ready.key, ready.values);
         }
 
         setInteraction(null);

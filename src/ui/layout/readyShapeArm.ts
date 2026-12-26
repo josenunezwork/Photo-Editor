@@ -21,7 +21,12 @@ export interface ArmedReadyShape {
  * Kept in memory only, never in the saved tool options: the drawing lives in the menu's own chunk, which this file
  * must not import, so after a reload the plain kind the options remember is what the tool draws.
  */
-export const useReadyShapeArm = create<{ readonly armed: ArmedReadyShape | null; readonly values: readonly number[] }>(() => ({ armed: null, values: [] }));
+export const useReadyShapeArm = create<{
+  readonly armed: ArmedReadyShape | null;
+  readonly values: readonly number[];
+  /** Layer selected when `armed` was chosen: staying on it shows the next shape's knobs; picking another layer edits that layer. */
+  readonly armedOverLayerId: string | null;
+}>(() => ({ armed: null, values: [], armedOverLayerId: null }));
 
 /** Each shape's numbers as last set, for this visit: a star set to seven points stays at seven when picked again. */
 const lastValues = new Map<string, readonly number[]>();
@@ -32,8 +37,16 @@ export function rememberReadyShapeValues(key: string, values: readonly number[])
   if (useReadyShapeArm.getState().armed?.key === key) useReadyShapeArm.setState({ values: copy });
 }
 
-export function armReadyShape(shape: ArmedReadyShape | null): void {
-  useReadyShapeArm.setState({ armed: shape, values: shape ? lastValues.get(shape.key) ?? shape.knobs.map((knob) => knob.start) : [] });
+export function armReadyShape(shape: ArmedReadyShape | null, overLayerId: string | null = null): void {
+  useReadyShapeArm.setState({
+    armed: shape,
+    values: shape ? lastValues.get(shape.key) ?? shape.knobs.map((knob) => knob.start) : [],
+    armedOverLayerId: shape ? overLayerId : null,
+  });
+}
+
+export function clearArmedOverLayer(): void {
+  if (useReadyShapeArm.getState().armedOverLayerId !== null) useReadyShapeArm.setState({ armedOverLayerId: null });
 }
 
 export function setReadyShapeKnob(index: number, value: number): void {

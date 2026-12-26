@@ -31,18 +31,9 @@ export interface ReadyShapesRuntime {
   } | null;
 }
 
-/** Live handle drag in the Shape tool's frame: painted active with its readout pill until pointer-up or Escape. */
-export interface ReadyShapeHandleDrag {
-  readonly layerId: string;
-  readonly ref: ReadyShapeGrip['ref'];
-  readonly pointer: Point;
-  readonly readout: string;
-}
-
 export const useReadyShapeRuntime = create<{
   readonly runtime: ReadyShapesRuntime | null;
-  readonly handleDrag: ReadyShapeHandleDrag | null;
-}>(() => ({ runtime: null, handleDrag: null }));
+}>(() => ({ runtime: null }));
 
 let loading = false;
 
@@ -72,8 +63,4 @@ export function readyShapesRuntime(): ReadyShapesRuntime | null {
   const { runtime } = useReadyShapeRuntime.getState();
   if (!runtime) ensureReadyShapesLoaded();
   return runtime;
-}
-
-export function setReadyShapeHandleDrag(handleDrag: ReadyShapeHandleDrag | null): void {
-  useReadyShapeRuntime.setState({ handleDrag });
 }

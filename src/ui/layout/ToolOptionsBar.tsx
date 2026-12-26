@@ -140,7 +140,7 @@ import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './to
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import { Badge } from '@/ui/icons/glyphs/badge';
 import { ReadyShapeKnobs, ReadyShapesButton } from './ReadyShapesButton';
-import { armReadyShape, rememberReadyShapeValues, useReadyShapeArm } from './readyShapeArm';
+import { armReadyShape, clearArmedOverLayer, rememberReadyShapeValues, useReadyShapeArm } from './readyShapeArm';
 import { ensureReadyShapesLoaded, useReadyShapeRuntime } from '@/lib/vector/readyShapeRuntime';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
 import { MoveSetSize } from './MoveSetPosition';
@@ -266,13 +266,18 @@ export function ToolOptionsBar() {
   const vectorPaint = framedShape ? { fill: framedShape.fill.enabled, stroke: framedShape.stroke.enabled }
     : newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
   const armedReady = useReadyShapeArm((state) => state.armed);
+  const armedOverLayerId = useReadyShapeArm((state) => state.armedOverLayerId);
   const readyShapeArmed = armedReady !== null;
   const readyRuntime = useReadyShapeRuntime((state) => state.runtime);
   useEffect(() => {
     if (framedShape?.ready && !readyRuntime) ensureReadyShapesLoaded();
   }, [framedShape?.ready, readyRuntime]);
+  useEffect(() => {
+    if (armedOverLayerId !== null && activeLayer?.id !== armedOverLayerId) clearArmedOverLayer();
+  }, [activeLayer?.id, armedOverLayerId]);
   const framedReady = framedShape?.ready && readyRuntime ? readyRuntime.knobsOf(framedShape) : null;
-  const editsFramedReady = Boolean(framedReady && (!armedReady || armedReady.key === framedReady.key));
+  // Arming a different shape over the current layer shows the next shape's knobs; selecting another layer edits it live.
+  const editsFramedReady = Boolean(framedReady && (!armedReady || armedReady.key === framedReady.key || layerInFrame?.id !== armedOverLayerId));
   const showsArmedReadyKnobs = Boolean(!editsFramedReady && armedReady && armedReady.knobs.length > 0);
   const drawsLine = framedShape ? isLineShape(framedShape) && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line' && !readyShapeArmed;
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);

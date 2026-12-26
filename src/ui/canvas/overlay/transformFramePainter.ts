@@ -1,6 +1,7 @@
 /** Canvas-2D painter for the frame round what is in hand: its outline, its handles and the mark it turns about. */
-import { useReadyShapeRuntime } from '@/lib/vector/readyShapeRuntime';
+import { readyShapesRuntime } from '@/lib/vector/readyShapeRuntime';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { findLayerById } from '@/model/Layer';
 import {
   quadCentroid,
   transformEdgeMidpoints,
@@ -9,15 +10,24 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
+import type { TransformInteraction } from '@/ui/canvas/hooks/interactionTypes';
 import { TRANSFORM_MARKS, type FrameMarks } from '@/ui/canvas/madeFrame';
-import { crispLine, drawHandle, drawReadout, drawTargetMark, strokeCased, type HandleState } from '@/ui/canvas/overlay/markPainters';
+import { crispLine, drawHandle, drawTargetMark, strokeCased, type HandleState } from '@/ui/canvas/overlay/markPainters';
 import type { OverlayPaintFrame } from '@/ui/canvas/overlay/overlayPaintFrame';
+import { paintReshapedLayer } from '@/ui/canvas/vectorEditFill';
+
+type FrameDrag = Pick<TransformInteraction, 'mode' | 'handleIndex'> & Partial<Pick<TransformInteraction, 'before' | 'layerId' | 'shapeGrip'>>;
 
 // Draws the general transform quad: a rotated box and a perspective quad are
 // the same four document-space corners (ADR 0012). Square handles mark the
 // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
 // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
-export function drawTransformQuad({ context, viewport, canvasInk, canvasSize, toScreen, hovered }: OverlayPaintFrame, quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null, marks: FrameMarks = TRANSFORM_MARKS): void {
+export function drawTransformQuad({ context, viewport, canvasInk, toScreen, hovered }: OverlayPaintFrame, quadCorners: TransformCorners, drag: FrameDrag | null = null, marks: FrameMarks = TRANSFORM_MARKS): void {
+  const gripDrag = drag?.mode === 'shape-grip' && drag.shapeGrip && drag.before && drag.layerId ? drag : null;
+  const gripLayer = gripDrag ? findLayerById(gripDrag.before!.layers, gripDrag.layerId!) : null;
+  if (gripDrag?.shapeGrip && gripLayer && gripDrag.shapeGrip.previewContent !== gripDrag.shapeGrip.startContent) {
+    paintReshapedLayer(context, toScreen, { content: gripDrag.shapeGrip.previewContent, document: gripDrag.before!, layer: gripLayer, zoom: viewport.zoom });
+  }
   const stateOf = (kind: 'corner' | 'edge' | 'rotate', index: number): HandleState => (
     drag?.mode === kind && drag.handleIndex === index ? 'active'
       : !drag && hovered?.kind === kind && hovered.index === index ? 'hover' : 'rest'
@@ -43,6 +53,13 @@ export function drawTransformQuad({ context, viewport, canvasInk, canvasSize, to
 
   if (drag?.mode === 'rotate') drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
   if (marks.middle && !drag) drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
+  if (gripDrag?.shapeGrip && gripLayer) {
+    const liveGrips = readyShapesRuntime()?.grips(gripLayer, gripDrag.shapeGrip.previewContent, viewport.zoom) ?? marks.shapeGrips ?? [];
+    for (const grip of liveGrips) {
+      drawHandle(context, 'round', toScreen(grip.documentPoint), canvasInk, sameAnchorRef(grip.ref, gripDrag.shapeGrip.ref) ? 'active' : 'rest');
+    }
+    return;
+  }
   if (drag && drag.mode !== 'rotate') return;
   transformRotateHandles(quadCorners, viewport.zoom).map(toScreen).forEach((handle, index) => {
     // At the ends of a line two of them share one spot.
@@ -50,19 +67,9 @@ export function drawTransformQuad({ context, viewport, canvasInk, canvasSize, to
     drawHandle(context, 'round', handle, canvasInk, stateOf('rotate', index));
   });
   if (!drag && marks.shapeGrips && marks.shapeGrips.length > 0) {
-    const active = useReadyShapeRuntime.getState().handleDrag;
-    const draggingThis = active && active.layerId === marks.layerId ? active : null;
     for (const grip of marks.shapeGrips) {
-      const held = draggingThis !== null && sameAnchorRef(grip.ref, draggingThis.ref);
-      const over = !draggingThis && hovered?.kind === 'vector' && hovered.part === 'radius' && sameAnchorRef(grip.ref, hovered.ref);
-      drawHandle(context, 'round', toScreen(grip.documentPoint), canvasInk, held ? 'active' : over ? 'hover' : 'rest');
-    }
-    if (draggingThis) {
-      const at = toScreen(draggingThis.pointer);
-      drawReadout(context, draggingThis.readout, ({ width, height }) => ({
-        x: Math.max(8, Math.min(canvasSize.width - width - 8, at.x + 14)),
-        y: Math.max(8, Math.min(canvasSize.height - height - 8, at.y - height - 10)),
-      }));
+      const over = hovered?.kind === 'vector' && hovered.part === 'radius' && sameAnchorRef(grip.ref, hovered.ref);
+      drawHandle(context, 'round', toScreen(grip.documentPoint), canvasInk, over ? 'hover' : 'rest');
     }
   }
 }

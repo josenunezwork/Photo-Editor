@@ -129,14 +129,14 @@ function cornerHandle(knobIndex: number, cx: number, cy: number, ix: number, iy:
   };
 }
 
-/** A sun: a round middle and short rays clear of it. */
+/** A sun: a round middle and gently rounded rays clear of it. */
 function sun(): VectorSubpath[] {
   const at = (angle: number, reach: number) => ({ x: 50 + Math.cos(angle) * reach, y: 50 + Math.sin(angle) * reach });
   const rays = Array.from({ length: 8 }, (_, index) => {
     const a = (index * TAU) / 8 - Math.PI / 2;
-    return closedPolygon([at(a - 0.17, 34), at(a, 50), at(a + 0.17, 34)]);
+    return roundedPolygon([at(a - 0.16, 35), at(a, 50), at(a + 0.16, 35)], 2.2);
   });
-  return [ellipseSubpath(50, 50, 26, 26), ...rays];
+  return [ellipseSubpath(50, 50, 25, 25), ...rays];
 }
 
 /** A rounded box whose tail runs from the bottom edge to `tail` percent across; its base follows the tip evenly. */
@@ -205,13 +205,13 @@ function curvedArrow(values: readonly number[]): VectorSubpath[] {
     + `C${4 + width + (neck - 4 - width) * pull} ${bottom} ${4 + width} ${bottom + (98 - bottom) * pull} ${4 + width} 98Z`);
 }
 
-/** A ring open at the upper right; its head's base lies across the ring and its tip runs on along the ring's tangent. */
+/** A ring open at the upper right; its head curves clockwise into the opening along the ring's arc. */
 function circleArrow(): VectorSubpath[] {
-  const outer = 40, inner = 25, middle = (outer + inner) / 2, from = -15, to = 265;
+  const outer = 42, inner = 26, middle = (outer + inner) / 2, from = 12, to = 272;
   const rad = (degrees: number) => (degrees * Math.PI) / 180;
   const at = (degrees: number, reach: number) => `${(50 + Math.cos(rad(degrees)) * reach).toFixed(2)} ${(50 + Math.sin(rad(degrees)) * reach).toFixed(2)}`;
-  const a = rad(to), tip = { x: 50 + Math.cos(a) * middle - Math.sin(a) * 22, y: 50 + Math.sin(a) * middle + Math.cos(a) * 22 };
-  return svg(`M${at(from, outer)}A${outer} ${outer} 0 1 1 ${at(to, outer)}L${at(to, outer + 8)} ${tip.x.toFixed(2)} ${tip.y.toFixed(2)} ${at(to, inner - 8)} ${at(to, inner)}`
+  const tip = at(to + 36, middle);
+  return svg(`M${at(from, outer)}A${outer} ${outer} 0 1 1 ${at(to, outer)}L${at(to, outer + 8)} ${tip} ${at(to, inner - 8)} ${at(to, inner)}`
     + `A${inner} ${inner} 0 1 0 ${at(from, inner)}Z`);
 }
 
@@ -221,11 +221,11 @@ function archFrame([round = 0]: readonly number[]): VectorSubpath[] {
   return svg(`M${2 + r} 98A${r} ${r} 0 0 1 2 ${98 - r}V40A38 38 0 0 1 78 40V${98 - r}A${r} ${r} 0 0 1 ${78 - r} 98Z`);
 }
 
-function ticketFrame([round = 10]: readonly number[]): VectorSubpath[] {
+function ticketFrame([round = 8]: readonly number[]): VectorSubpath[] {
   const r = Math.min(round, 16);
   if (r <= 0) return svg('M2 2H178V36A14 14 0 0 0 178 64V98H2V64A14 14 0 0 0 2 36Z');
-  return svg(`M${2 + r} 2H${178 - r}A${r} ${r} 0 0 0 178 ${2 + r}V36A14 14 0 0 0 178 64V${98 - r}A${r} ${r} 0 0 0 ${178 - r} 98`
-    + `H${2 + r}A${r} ${r} 0 0 0 2 ${98 - r}V64A14 14 0 0 0 2 36V${2 + r}A${r} ${r} 0 0 0 ${2 + r} 2Z`);
+  return svg(`M${2 + r} 2H${178 - r}A${r} ${r} 0 0 1 178 ${2 + r}V36A14 14 0 0 0 178 64V${98 - r}A${r} ${r} 0 0 1 ${178 - r} 98`
+    + `H${2 + r}A${r} ${r} 0 0 1 2 ${98 - r}V64A14 14 0 0 0 2 36V${2 + r}A${r} ${r} 0 0 1 ${2 + r} 2Z`);
 }
 
 /** A strip with closed sprocket holes along its top and bottom. */
@@ -238,30 +238,26 @@ function film(): VectorSubpath[] {
   return [outer, ...holes];
 }
 
-/** A stamp's perforated edge: half bites along each side and a quarter bite at each corner, so no corner is a sharp tip. */
+/** A postage stamp with even semicircular bites on all four sides and softly rounded uniform corner teeth. */
 function stamp(): VectorSubpath[] {
-  const r = 3.6, k = r * KAPPA, anchors: VectorAnchor[] = [];
-  const sides = [[{ x: 0, y: 0 }, { x: 80, y: 0 }, 8], [{ x: 80, y: 0 }, { x: 80, y: 100 }, 10], [{ x: 80, y: 100 }, { x: 0, y: 100 }, 8], [{ x: 0, y: 100 }, { x: 0, y: 0 }, 10]] as const;
-  const unit = ([from, to]: (typeof sides)[number]) => {
+  const r = 3.5, k = r * KAPPA, corner = 1.4, ck = corner * (1 - KAPPA), anchors: VectorAnchor[] = [];
+  const sides = [[{ x: 0, y: 0 }, { x: 75, y: 0 }, 6], [{ x: 75, y: 0 }, { x: 75, y: 100 }, 8], [{ x: 75, y: 100 }, { x: 0, y: 100 }, 6], [{ x: 0, y: 100 }, { x: 0, y: 0 }, 8]] as const;
+  for (const [from, to, bites] of sides) {
     const length = Math.hypot(to.x - from.x, to.y - from.y);
-    return { x: (to.x - from.x) / length, y: (to.y - from.y) / length, length };
-  };
-  sides.forEach((side, index) => {
-    const [from, , bites] = side, u = unit(side), before = unit(sides[(index + 3) % 4]!), inward = { x: -u.y, y: u.x };
-    const along = (distance: number, deep = 0) => ({ x: from.x + u.x * distance + inward.x * deep, y: from.y + u.y * distance + inward.y * deep });
-    const start = along(r);
-    anchors.push({ ...start, hIn: { x: start.x - before.x * k, y: start.y - before.y * k } });
-    for (let bite = 1; bite < bites; bite += 1) {
-      const middle = (bite * u.length) / bites, a = along(middle - r), deep = along(middle, r), b = along(middle + r);
+    const ux = (to.x - from.x) / length, uy = (to.y - from.y) / length, ix = -uy, iy = ux;
+    const along = (distance: number, deep = 0) => ({ x: from.x + ux * distance + ix * deep, y: from.y + uy * distance + iy * deep });
+    anchors.push({ ...along(corner), hIn: along(ck) });
+    const step = length / bites;
+    for (let bite = 0; bite < bites; bite += 1) {
+      const middle = (bite + 0.5) * step;
       anchors.push(
-        { ...a, hOut: along(middle - r, k) },
-        { ...deep, hIn: along(middle - k, r), hOut: along(middle + k, r) },
-        { ...b, hIn: along(middle + r, k) },
+        { ...along(middle - r), hOut: along(middle - r, k) },
+        { ...along(middle, r), hIn: along(middle - k, r), hOut: along(middle + k, r) },
+        { ...along(middle + r), hIn: along(middle + r, k) },
       );
     }
-    const end = along(u.length - r);
-    anchors.push({ ...end, hOut: { x: end.x + inward.x * k, y: end.y + inward.y * k } });
-  });
+    anchors.push({ ...along(length - corner), hOut: along(length - ck) });
+  }
   return [{ closed: true, anchors }];
 }
 
@@ -269,8 +265,8 @@ function stamp(): VectorSubpath[] {
 type Drawing = string | ((values: readonly number[]) => VectorSubpath[]);
 const DRAWN: Readonly<Record<ReadyShapeKey, readonly [width: number, outline: Drawing, knobs?: readonly ReadyShapeKnob[], handles?: readonly HandleSpec[]]>> = {
   heart: [108, 'M54 98C24 76 4 58 4 34 4 16 17 4 32 4 42 4 50 10 54 19 58 10 66 4 76 4 91 4 104 16 104 34 104 58 84 76 54 98Z'],
-  star: [105, ([points = 5, depth = 58, round = 2]) => [roundedPolygon(starFitted(points, depth, 105).points, round)],
-    [POINTS(5, 3, 12, 'star'), DEPTH(58, 'star'), CORNERS(2)],
+  star: [105, ([points = 5, depth = 62, round = 2]) => [roundedPolygon(starFitted(points, depth, 105).points, round)],
+    [POINTS(5, 3, 12, 'star'), DEPTH(62, 'star'), CORNERS(2)],
     starHandles(105, { pointsIndex: 0, depthIndex: 1, cornersIndex: 2 })],
   sparkle: [100, 'M50 0C53 31 69 47 100 50 69 53 53 69 50 100 47 69 31 53 0 50 31 47 47 31 50 0Z'],
   'star-six': [87, ([depth = 42, round = 2]) => [roundedPolygon(starFitted(6, depth, 87).points, round)],
@@ -278,7 +274,11 @@ const DRAWN: Readonly<Record<ReadyShapeKey, readonly [width: number, outline: Dr
     starHandles(87, { fixedPoints: 6, depthIndex: 0, cornersIndex: 1 })],
   speech: [120, speechBubble, [TAIL(18), CORNERS(12, 36)], [TAIL_HANDLE, cornerHandle(1, 2, 2, 1, 1)]],
   'speech-round': [120, roundBubble, [TAIL(12)], [TAIL_HANDLE]],
-  thought: [120, 'M36 66C20 66 10 56 13 45 5 36 12 22 27 23 30 9 49 4 59 13 69 2 92 4 96 18 112 18 119 34 110 45 117 57 105 70 90 65 83 74 64 76 57 67 50 71 41 70 36 66ZM18 80A7 7 0 1 0 32 80 7 7 0 1 0 18 80ZM4 95A4 4 0 1 0 12 95 4 4 0 1 0 4 95Z'],
+  thought: [120, () => [
+    ...svg('M34 65A14 14 0 0 1 16 48A16 15 0 0 1 28 22A18 16 0 0 1 58 12A20 17 0 0 1 92 22A16 15 0 0 1 104 48A15 14 0 0 1 82 66A15 13 0 0 1 56 68A14 12 0 0 1 34 65Z'),
+    ellipseSubpath(24, 80, 7, 7),
+    ellipseSubpath(10, 93, 4.2, 4.2),
+  ]],
   shout: [120, ([points = 12, depth = 26]) => [closedPolygon(starFitted(points, depth, 120, 1.2).points)],
     [POINTS(12, 6, 24, 'bubble'), DEPTH(26, 'bubble', 60)],
     starHandles(120, { pointsIndex: 0, depthIndex: 1, xStretch: 1.2 })],
@@ -358,9 +358,9 @@ const DRAWN: Readonly<Record<ReadyShapeKey, readonly [width: number, outline: Dr
   arch: [80, archFrame, [CORNERS(0, 20)], [cornerHandle(0, 2, 98, 1, -1)]],
   oval: [76, () => [ellipseSubpath(38, 50, 36, 48)]],
   pill: [200, 'M50 2H150A48 48 0 0 1 150 98H50A48 48 0 0 1 50 2Z'],
-  ticket: [180, ticketFrame, [CORNERS(10, 16)], [cornerHandle(0, 2, 2, 1, 1)]],
+  ticket: [180, ticketFrame, [CORNERS(8, 16)], [cornerHandle(0, 2, 2, 1, 1)]],
   film: [140, film],
-  stamp: [80, stamp],
+  stamp: [75, stamp],
 };
 
 let catalog: readonly ReadyShape[] | null = null;
