@@ -676,6 +676,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/resourceScope.ts',
   'src/lib/project/projectFileKinds.ts',
   'src/lib/recent/recentFiles.ts',
+  'src/lib/recent/hiddenRecentWork.ts',
   'src/lib/recent/recentColors.ts',
   'src/lib/retainedBufferBytes.ts',
   'src/lib/selection/savedSelectionCopy.ts',
