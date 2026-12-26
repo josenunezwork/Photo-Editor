@@ -187,10 +187,7 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
           preview(next);
         }}
         onCommit={() => {
-          if (gesture.current.pointer !== null) {
-            gesture.current.pointer = null;
-            finish();
-          }
+          if (gesture.current.pointer !== null) { gesture.current.pointer = null; finish(); }
           else if (gesture.current.keys.size === 0) finish();
         }} />
     </div>

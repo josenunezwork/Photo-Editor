@@ -2069,4 +2069,15 @@ describe('LayersPanel calm by default (UX10)', () => {
       target: { kind: 'disclosure', id: 'layer-effects', layerId: hero.id },
     });
   });
+
+  it('opens Rename Selected Layers cleanly from the multi-select context menu without retiring', async () => {
+    const user = userEvent.setup();
+    const { base, hero } = installStandardDocument();
+    act(() => useEditorStore.getState().setLayerSelection([hero.id, base.id], base.id));
+    renderPanel();
+    await openContextMenu('Hero Glow');
+    await user.click(screen.getByRole('menuitem', { name: 'Rename 2 Selected Layers…' }));
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Rename Selected Layers' })).toBeTruthy());
+    expect(screen.queryByText(/The selection changed/i)).toBeNull();
+  });
 });

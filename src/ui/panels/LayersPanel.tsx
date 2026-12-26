@@ -1555,8 +1555,9 @@ export function LayersPanel() {
 
     retireLayerRowActionFocus();
     activateLayerForAction(layer.id, true);
+    namingWorkflow.clearContextMenuRequest();
 
-    if (action === 'rename') startRename(layer); else if (action === 'rename-selected') namingWorkflow.open();
+    if (action === 'rename') startRename(layer); else if (action === 'rename-selected') { setLayerToolsOpen(true); namingWorkflow.requestFromContextMenu(); }
     if (action === 'duplicate') duplicateActiveLayer();
     if (action === 'copy-pixels') void actions?.copyCompositeToClipboard(undefined, 'active-layer');
     if (action === 'merge-down') requestMergeDown(layer);
@@ -1702,7 +1703,9 @@ export function LayersPanel() {
   // action that does not change its own props (see LayerRow).
   const rowHandlers = useStableHandlers({
     onContextAction: runContextAction,
+    onContextMenuCloseAutoFocus: namingWorkflow.onContextMenuCloseAutoFocus,
     onContextOpen: (layer: Layer) => {
+      namingWorkflow.clearContextMenuRequest();
       retireLayerRowActionFocus();
       if (layer.id !== useEditorStore.getState().activeLayerId && canvasDraftIsOpen()) return;
       activateLayerForAction(layer.id, true);
@@ -2251,18 +2254,12 @@ export function LayersPanel() {
       */}
       <div className={clsx('sticky bottom-0 z-10 mt-auto after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-inherit', headerActions ? 'bg-panel' : 'bg-app')}>
         <div className="relative">
-          <p
-            aria-atomic="true"
-            className={clsx(
-              spokenOnly && !maskHint ? 'sr-only' : 'break-words px-1 pb-1 text-[12px] text-secondary',
-              // Anchored above the sticky footer so it never shifts the panel, covers footer buttons, or clips off the bottom.
-              // A result that needs a look (a refusal, a failure) keeps its place in the flow and stays.
-              (quietNotice || maskHint) && 'pointer-events-none absolute bottom-full left-0 right-0 z-20 mb-1 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
-              (quietNotice || maskHint) && 'border-border bg-panel transition-opacity duration-150 ease-pro motion-reduce:transition-none',
-              (maskHint ? maskHintFaded : quietNotice && moveNoticeFaded) && 'opacity-0',
-            )}
-            role="status"
-          >
+          {/* Anchored above the sticky footer so it never shifts the panel, covers footer buttons, or clips off the bottom; refusals stay in flow. */}
+          <p aria-atomic="true" role="status" className={clsx(
+            spokenOnly && !maskHint ? 'sr-only' : 'break-words px-1 pb-1 text-[12px] text-secondary',
+            (quietNotice || maskHint) && 'pointer-events-none absolute bottom-full left-0 right-0 z-20 mb-1 line-clamp-2 rounded border border-border bg-panel px-2 py-1.5 shadow-sm shadow-black/20 transition-opacity duration-150 ease-pro motion-reduce:transition-none',
+            (maskHint ? maskHintFaded : quietNotice && moveNoticeFaded) && 'opacity-0',
+          )}>
             {hoverText || (maskHint ? LAYER_MASK_TARGET_COPY.backdrop : moveNotice) || ''}
           </p>
         </div>

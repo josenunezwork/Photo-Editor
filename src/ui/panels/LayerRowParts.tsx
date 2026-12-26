@@ -31,6 +31,7 @@ export const ROW_TILE_TARGET_CLASS = 'shadow-[0_0_0_1.5px_var(--bg-panel),0_0_0_
 /** Row handlers, one identity for the panel's life; each receives the row's layer. */
 export interface LayerRowHandlers {
   onContextAction: (layer: Layer, action: string) => void;
+  onContextMenuCloseAutoFocus: () => boolean;
   onContextOpen: (layer: Layer) => void;
   onDragEnd: () => void;
   onDragOver: (layer: Layer, event: DragEvent<HTMLElement>) => void;

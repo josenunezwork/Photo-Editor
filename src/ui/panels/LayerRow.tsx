@@ -16,7 +16,7 @@ import { Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { MenuKeys, MENU_REASON_LENGTH, MenuReasonTip } from '@/ui/primitives/menuParts';
-import { SUBMENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS } from '@/ui/primitives/menuStyles';
+import { MENU_PLACEMENT, SUBMENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS } from '@/ui/primitives/menuStyles';
 import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { type LayerRowCell } from './layerRowKeys';
 import { rowLock } from './LayerRowLock';
@@ -653,11 +653,11 @@ export const LayerRow = memo(function LayerRow({
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content
-          collisionPadding={{ top: 44, bottom: 32, left: 8, right: 8 }}
+          {...MENU_PLACEMENT}
           className={'min-w-[220px] ' + MENU_SURFACE_CLASS}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
-            if (ownsLayerMaskReviewMenuClose(event.target)) event.preventDefault();
+            if (ownsLayerMaskReviewMenuClose(event.target) || handlers.onContextMenuCloseAutoFocus()) event.preventDefault();
           }}
         >
           <LayerContextMenuBody layer={layer} maskOnly={maskMenu && layer.hasMask} />
