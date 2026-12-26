@@ -80,6 +80,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/light-lazy/LightValueRow.tsx',
     'src/ui/canvas/light-lazy/addLightCopy.ts',
   ],
+  // Image ▸ Screenshot…: detector, rim/palette analysis, live-layer framing planner, and sheet.
+  'menu-rare-screenshot': [
+    'src/ui/canvas/screenshot-lazy/ScreenshotDialog.tsx',
+    'src/ui/canvas/screenshot-lazy/screenshotDetect.ts',
+    'src/ui/canvas/screenshot-lazy/screenshotPlan.ts',
+    'src/ui/canvas/screenshot-lazy/screenshotResources.ts',
+  ],
   // Image ▸ Repair & Detail ▸ Restore Old Photo…: its window with the preview, the layers it keeps, and the host of its worker.
   'menu-rare-restore-old-photo': [
     'src/lib/restoreOldPhoto/patches.ts',
