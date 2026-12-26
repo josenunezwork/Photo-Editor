@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, QUICK_EXPORT_PRESETS, quickExportScale,
+  loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, ofSizes, QUICK_EXPORT_PRESETS, quickExportScale,
   saveLastExportPreset, saveQuickExportPreset,
 } from './quickPresets';
+import { sizeExports } from './sizeExports';
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); vi.restoreAllMocks(); });
 describe('quick export presets', () => {
@@ -64,6 +65,12 @@ describe('quick export presets', () => {
     expect(loadLastExportPreset('poster')).toEqual(print);
     expect(loadLastExportPreset('square')).toEqual(web);
     expect(loadLastExportPreset('new photo')).toEqual(web);
+    // A size of a picture is known by the id in its file, also when that is opened again as another document.
+    ofSizes.exports = { ...sizeExports((id) => (id.startsWith('story') ? 'size-story' : undefined)), sendAll: () => Promise.resolve(false), Button: () => null };
+    saveLastExportPreset({ ...print, withSizes: true }, undefined, 'story');
+    saveLastExportPreset(web, undefined, 'square');
+    expect(loadLastExportPreset('story, opened again')).toEqual({ ...print, withSizes: true });
+    ofSizes.exports = null;
   });
   it('keeps legacy named preset settings without reading or resaving authored values', () => {
     const settings = { ...QUICK_EXPORT_PRESETS[0]!, quality: .73 };

@@ -136,6 +136,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
+    'src/ui/canvas/shop-ready-lazy/canvasMasks.ts',
     'src/ui/canvas/shop-ready-lazy/cutoutOnGround.ts',
     'src/ui/canvas/shop-ready-lazy/measureShopReady.ts',
     'src/ui/canvas/shop-ready-lazy/secondLook.ts',
@@ -334,12 +335,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-another-size': [
-    'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts',
+    'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts', 'src/lib/export/sizeExports.ts',
     'src/lib/document/groundRoom.ts', 'src/ui/canvas/another-size-lazy/SizeQuestionsDialog.tsx', 'src/ui/canvas/another-size-lazy/sizeQuestions.ts',
     'src/lib/document/sameInAnotherSize.ts', 'src/lib/document/sizeNews.ts',
     'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx', 'src/ui/canvas/another-size-lazy/pixelPrints.ts',
     'src/ui/canvas/another-size-lazy/anotherSize.ts', 'src/ui/canvas/another-size-lazy/sizeWatch.ts',
-    'src/ui/canvas/another-size-lazy/copy.ts', 'src/ui/canvas/another-size-lazy/sizeWithNews.ts', 'src/ui/canvas/another-size-lazy/updateSizes.ts',
+    'src/ui/canvas/another-size-lazy/copy.ts', 'src/ui/canvas/another-size-lazy/exportSizes.ts', 'src/ui/canvas/another-size-lazy/ExportAllSizesButton.tsx', 'src/ui/canvas/another-size-lazy/projectOfSizes.ts', 'src/ui/canvas/another-size-lazy/sizeWithNews.ts', 'src/ui/canvas/another-size-lazy/updateSizes.ts', 'src/ui/canvas/another-size-lazy/UpdateSizesButton.tsx',
   ],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
@@ -362,6 +363,17 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
   'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
+  // Exposure Fusion and Focus Stack, with their worker's host. Every other merge runs in the installed compositor.
+  'menu-rare-photographic-merge': [
+    'src/lib/pixelOps/exposureFusion.ts',
+    'src/lib/pixelOps/filters2Wasm.ts',
+    'src/lib/pixelOps/focusStack.ts',
+    'src/lib/pixelOps/imagePyramid.ts',
+    'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
+    'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
+  ],
+  // Mend Cut-Out, Make Shop-Ready and Replace Background say the same line about a doubtful edge.
+  'menu-rare-cutout-doubt': ['src/ui/canvas/overlay/cutoutDoubtLine.ts'],
 } as const);
 
 /** Small files that start-up reads, and the bridge or the coloring of layers reads some of: unpinned, Rollup splits them into more start-up chunks. */
@@ -391,6 +403,13 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-dialogs', 'src/lib/shell/askPhotoOpenCopy.ts'],
   ['project-record', 'src/lib/automation/project/decide/standingChoices.ts'],
   ['project-automation', 'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts'],
+  ['agent-leaf', 'src/lib/automation/core/modelOperationRanges.ts'],
+  ['agent-leaf', 'src/lib/platform/host/appPageOrigin.ts'],
+  ['catalogue-check', 'src/lib/hosted/localPrivacy.ts'],
+  ['desktop-host', 'src/lib/platform/keepUnsavedEdits.ts'],
+  ['menu-rare-automation-host', 'src/ui/automation/jobs/automationJobsHealth.ts'],
+  ['menu-rare-model-offer', 'src/ui/projects/away/objectModelAskCopy.ts'],
+  ['project-methods', 'src/lib/automation/project/decide/index.ts'],
 ] as const;
 
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
@@ -427,6 +446,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/context.ts',
   'src/engine/gl/fboPool.ts',
   'src/engine/gl/framebuffer.ts',
+  'src/engine/gl/keptGlState.ts',
   'src/engine/gl/program.ts',
   'src/engine/gl/quad.ts',
   'src/engine/gl/texture.ts',
@@ -1223,7 +1243,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportPreviewState.ts',
   'src/ui/dialogs/useExportChoiceSizes.ts',
   'src/ui/dialogs/exportSizeFit.ts',
-  'src/ui/dialogs/lastExportFiles.ts',
+  'src/ui/dialogs/lastExportFiles.ts', 'src/ui/dialogs/ExportAllSizes.tsx',
   'src/ui/dialogs/useWhiteEdge.ts',
   'src/ui/dialogs/ExportPaperRow.tsx',
   'src/ui/dialogs/ExportSizeTabs.tsx',
@@ -1419,10 +1439,8 @@ export const PROJECT_METHODS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-met
  * The honest cost, stated because it is not a size win: a first Filters use
  * goes from parse-only to fetch-then-parse, and a COLD first open with no
  * network degrades where it previously worked offline. `whole-layer-pixel-ops`
- * keeps the Layer > Merge float-pyramid trio (`exposureFusion`, `focusStack`,
- * `imagePyramid`) and stays install-precached: those reach their own
- * `await import()` at CanvasView's merge call site, not through the registry,
- * so they are not "modules only the registry imports" and do not move.
+ * keeps what healing, resizing and component searches call and stays
+ * install-precached: the registry is not their only importer.
  */
 export const WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['whole-layer-filters'] as const);
 
@@ -1640,7 +1658,7 @@ export function isWholeLayerFiltersOnDemandChunkName(name: string): boolean {
  * deliberately near-neighbours in name and deliberately NOT related by any
  * prefix rule: an unlisted name gets no root and falls through to `assets/`,
  * where the precache and boot guards see it. Matching `whole-layer-pixel-ops`
- * here would silently un-precache the Merge pyramid trio.
+ * here would silently un-precache what healing and resizing call.
  */
 export function wholeLayerFiltersOnDemandChunkRoot(name: string): string | null {
   return isWholeLayerFiltersOnDemandChunkName(name) ? `${name}-lazy` : null;

@@ -35,6 +35,7 @@ import {
   type CaptureRawTextureTilesOptions,
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
+import { makeWholeTexture, requireGraphicsMemory } from './gl/wholeTexture';
 import {
   normalizeAgentLayerResourceSnapshot,
   rawTextureSnapshotsEqual,
@@ -271,16 +272,18 @@ export class ResourceManager {
     const page = this.pagedResources.get(id);
     if (!page) return;
     const hydration = (async () => {
+      // A full graphics card says so only when asked, and an empty texture in the photo's place would show as a black photo.
+      const { source, mask } = page;
       // A History copy of a mask is an RGBA8 source, not a photo-format one: its tiles fit only the storage they were read from.
-      const next: LayerResources = { texture: page.source.storage === 'rgba8' ? this.createRgba8Texture(page.source.width, page.source.height)
+      const next: LayerResources = { texture: makeWholeTexture(this.gl, (keep) => { keep(source.storage === 'rgba8' ? this.createRgba8Texture(source.width, source.height)
         : new Texture(this.gl, {
-          width: page.source.width, height: page.source.height, internalFormat: this.formats.internalFormat,
+          width: source.width, height: source.height, internalFormat: this.formats.internalFormat,
           format: this.gl.RGBA, type: this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
-        }) };
+        })); }) };
       try {
-        if (page.mask) next.mask = this.createRgba8Texture(page.mask.width, page.mask.height);
-        await page.restore((kind, tile) => restoreRawTextureTiles(this.gl, kind === 'layer' ? next.texture : next.mask!,
-          kind === 'layer' ? 'resource-color' : 'resource-mask', [tile]));
+        if (mask) next.mask = makeWholeTexture(this.gl, (keep) => { keep(this.createRgba8Texture(mask.width, mask.height)); });
+        await page.restore((kind, tile) => requireGraphicsMemory(this.gl, () => restoreRawTextureTiles(this.gl, kind === 'layer' ? next.texture : next.mask!,
+          kind === 'layer' ? 'resource-color' : 'resource-mask', [tile])));
         if (this.pagingSuspended || this.gl.isContextLost() || this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
         this.resources.set(id, next);
       } catch (error) { next.texture.destroy(); next.mask?.destroy(); throw error; }

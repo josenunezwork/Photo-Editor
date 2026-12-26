@@ -117,6 +117,26 @@ describe('a group transformed as one, in real pixels', () => {
     expect(result).toMatchObject({ undone: 0, redone: 0, labels: ['Free transform'], paint: [220, 20, 20, 255], shape: [32, 32, 220, 255] });
   }, 60_000);
 
+  it('leaves the line of a frame as wide as it was when the group is pulled one way, and Undo and Redo are exact', async () => {
+    const result = await run<{ line: number[]; undone: number; redone: number; labels: string[] }>(`
+      open();
+      const [shape] = doc().layers.find(layer => layer.id === 'shape').vector.shapes;
+      open({ shape: { vector: { shapes: [{ ...shape, id: 's', stroke: { ...shape.stroke, color: '#dcdc20', enabled: true, width: 4 } }] } } });
+      const first = read(), frame = geometry.layerSetFrame(set.liveLayerSetTarget()), size = geometry.frameSize(frame);
+      set.commitLayerSetMap('Free transform', geometry.frameSizeMap(frame, size.w * 1.5, size.h));
+      const after = read(), names = labels(), box = bounds.layerContentBounds(doc().layers.find(layer => layer.id === 'shape'));
+      const yellow = ([r, g, b, a]) => r === 220 && g === 220 && b === 32 && a === 255;
+      const middle = { x: Math.round(box.x + box.w / 2), y: Math.round(box.y + box.h / 2) };
+      const count = (length, spot) => Array.from({ length }, (_, i) => at(after, ...spot(i))).filter(yellow).length;
+      const line = [count(W, x => [x, middle.y]), count(H, y => [middle.x, y])];
+      useEditorStore.getState().undo();
+      const undone = worst(read(), first);
+      useEditorStore.getState().redo();
+      return { line, undone, redone: worst(read(), after), labels: names };`);
+    // Four pixels on either side, and none of them soft.
+    expect(result).toEqual({ line: [8, 8], undone: 0, redone: 0, labels: ['Free transform'] });
+  }, 60_000);
+
   it('turns a masked group’s mask with its layers, as the drag showed it', async () => {
     const result = await run<{ preview: number; undone: number; redone: number; stored: object; hiddenBefore: number; hiddenAfter: number; shownAfter: number }>(`
       open({ set: { hasMask: true } });
@@ -142,8 +162,8 @@ describe('a group transformed as one, in real pixels', () => {
 
   it('hides nothing new when a group whose mask shows its edges is turned, enlarged and brought back', async () => {
     const result = await run<{ first: number[]; turned: number[]; back: number[]; hole: number[]; grown: number[]; preview: number; tokens: string[]; undone: number }>(`
-      // The words are left out: a preview stretches them and the commit sets them again.
-      open({ set: { hasMask: true }, words: { visible: false }, paint: { offset: { x: 0, y: 20 } } });
+      // The words and the shape are left out: a preview stretches them and the commit draws them again.
+      open({ set: { hasMask: true }, words: { visible: false }, shape: { visible: false }, paint: { offset: { x: 0, y: 20 } } });
       renderer.createMask(doc().layers[3], 1);
       // Everything shows but a small hole in the green half.
       renderer.uploadMaskDataTopDown('set', W, H, Float32Array.from({ length: W * H }, (_, i) => i % W >= 28 && i % W < 34 && Math.floor(i / W) >= 30 && Math.floor(i / W) < 40 ? 0 : 1));

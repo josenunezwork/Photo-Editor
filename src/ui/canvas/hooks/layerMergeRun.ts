@@ -19,7 +19,9 @@ import {
 } from './useLayerMergeActions';
 
 // The merge itself, loaded when a merge starts. `useLayerMergeActions.ts` keeps the refusals and the review binding,
-// which must answer before anything loads.
+// which must answer before anything loads. The two methods are stored after the install, so a first merge can be offline.
+
+const MERGE_LOAD_FAILED = 'The merge could not load. Your photo is unchanged. Check your connection and try again.';
 
 function mergeHistoryMatches(before: HistoryState, after: HistoryState): boolean {
   const command = after.undoStack.at(-1);
@@ -292,7 +294,7 @@ export async function executeMultiLayerMerge(
     }
   } catch {
     if (!closedRef.current) {
-      showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
+      showToast(MERGE_LOAD_FAILED, 'error');
     }
     return;
   }

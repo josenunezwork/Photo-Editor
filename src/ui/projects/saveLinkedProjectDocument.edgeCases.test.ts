@@ -7,11 +7,13 @@ import { loadProjectDocumentSnapshot, saveProjectDocumentSnapshotAtIdV1 } from '
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { saveStorageFullPolicy, type NotificationAction, type NotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
+import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { createBlankDocument, createDocument, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { projectOfSizes } from '@/ui/canvas/another-size-lazy/projectOfSizes';
 import { capturePhotoAtSave } from '@/ui/canvas/hooks/photoAtSave';
 
 import { clearProjectDocumentLinks, getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
@@ -192,13 +194,16 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
           sourceHeight: 2,
         };
       }),
-      captureLibrarySnapshot: vi.fn(async () => saveProjectDocumentSnapshotAtIdV1({
-        document: doc,
-        fidelity: 'editable',
-        composite: { width: 2, height: 2, data: new Uint8Array(16).fill(99) },
-        readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(99) }),
-        readMaskPixels: () => null,
-      }, 'library-doc-concurrent-test')),
+      captureLibrarySnapshot: vi.fn(async () => {
+        const document = useEditorStore.getState().document!;
+        return saveProjectDocumentSnapshotAtIdV1({
+          document,
+          fidelity: 'editable',
+          composite: { width: 2, height: 2, data: new Uint8Array(16).fill(99) },
+          readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(99) }),
+          readMaskPixels: () => null,
+        }, `library-doc-${document.id}`);
+      }),
       showToast,
       saveProject: vi.fn(async () => true),
     };
@@ -214,6 +219,17 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
     expect(useLibraryStore.getState().projects).toHaveLength(1);
     expect(getProjectDocumentLink(doc.id)).toBeDefined();
     expect(resolveProjectCollectionSaveStatus(doc, useLibraryStore.getState().projects)?.state).toBe('saved');
+
+    // A square made from it joins it there; it used to open a project of its own.
+    const [tab] = useDocumentTabsStore.getState().tabs, sizeOf = (size: string) => ({ family: 'poster', size, fit: 'whole' as const, keys: {}, layers: {} });
+    const square = { ...doc, id: 'square', name: `${doc.name.trim()} Square`, sizeLink: sizeOf('square') };
+    useDocumentTabsStore.setState({ activeTabId: 'tab-square', tabs: [
+      { ...tab!, session: { ...tab!.session!, document: { ...doc, sizeLink: sizeOf('whole') } } }, { ...tab!, id: 'tab-square', title: square.name, session: null }] });
+    useEditorStore.setState({ document: square });
+    useSizeNews.setState({ projectFor: projectOfSizes });
+    await expect(saveCurrentDocument(actions)).resolves.toBe(true);
+    expect(useLibraryStore.getState().projects.map(({ documents }) => documents.map(({ title }) => title))).toEqual([[doc.name.trim(), square.name]]);
+    useSizeNews.setState({ projectFor: null });
   });
 
   /** Two project photos in two tabs over a renderer that paints its layers in place, as the graphics card does. */
