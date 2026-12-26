@@ -6,6 +6,7 @@ import { Ruler, SeparatorHorizontal, SeparatorVertical, X } from 'lucide-react';
 import type { GuideOrientation } from '@/model/Guide';
 import type { GuideWorkspaceProps } from '@/ui/canvas/overlay/guideWorkflowTypes';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import {
   dialogSurfaceClass, DIALOG_BODY_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS,
   DIALOG_OVERLAY_CLASS,
@@ -90,6 +91,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             // Text keeps browser Undo; this scope prevents document shortcuts from reaching the canvas.
             event.stopPropagation();
           }
+          pressDialogActionFromChoice(event);
         }}
         onEscapeKeyDown={(event) => {
           if (props.visit.busy || event.isComposing || event.keyCode === 229 || composingRef.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault();

@@ -719,6 +719,36 @@ describe('createSyncEngine — refresh', () => {
       remoteCopyState: 'absent',
     }]]);
   });
+
+  it('keeps Cloud backup on after a reload when the first backup failed', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: null, syncedAt: null }) });
+    const harness = createHarness({ projects: [local], rows: [] });
+    harness.api.fetchRemote = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    await harness.engine.backupNow('p1');
+    expect(last(harness.state.metaUpdates)?.[1]).toMatchObject({ enabled: true, lastError: 'Failed to fetch' });
+
+    await harness.engine.refresh();
+
+    expect(harness.state.metaUpdates.every(([, sync]) => sync?.enabled)).toBe(true);
+    expect(last(harness.state.metaUpdates)?.[1]?.lastError).toBe('Failed to fetch');
+  });
+
+  // The steady clock stands for a backup confirmed in the same millisecond as the list read.
+  it('keeps Cloud backup on when its first backup lands after the cloud list was read', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: null, syncedAt: null }) });
+    const harness = createHarness({ projects: [local], rows: [] });
+    const list = harness.api.listRemote;
+    harness.api.listRemote = vi.fn(async () => {
+      const listed = await list();
+      await harness.engine.backupNow('p1');
+      return listed;
+    });
+
+    await harness.engine.refresh();
+
+    expect(harness.calls.begin.length + harness.calls.upsert.length).toBeGreaterThan(0);
+    expect(last(harness.state.metaUpdates)?.[1]).toMatchObject({ enabled: true, lastError: null });
+  });
 });
 
 // ---------------------------------------------------------------------------

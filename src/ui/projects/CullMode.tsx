@@ -1972,6 +1972,8 @@ export function CullMode() {
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </IconButton>
         </Tooltip>
+        {reference ? renderPane('reference', reference) : null}
+        {challenger ? renderPane('challenger', challenger) : null}
         <Tooltip content={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`} side="bottom">
           <IconButton
             aria-disabled={nextBlocked}
@@ -1985,8 +1987,6 @@ export function CullMode() {
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
           </IconButton>
         </Tooltip>
-        {reference ? renderPane('reference', reference) : null}
-        {challenger ? renderPane('challenger', challenger) : null}
       </div>
 
       {isComplete ? (

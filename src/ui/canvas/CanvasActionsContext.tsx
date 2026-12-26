@@ -18,7 +18,7 @@ import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ClipboardCopyScope, ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
-import type { BlendMode } from '@/model/types';
+import type { BlendMode, Point } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
 import { sameReadableText, type ReadableText } from '@/lib/text/readableText';
 import type { PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
@@ -127,18 +127,22 @@ export interface NewDocumentRequest {
   fill: NewDocumentFill;
 }
 
-/** File ▸ New from Photos: a new canvas with a frame for each photo, and the photos in them. */
+/** File ▸ New Collage from Photos: a new canvas with a frame for each photo, and the photos in them. */
 export interface NewPhotoLayoutRequest {
   readonly width: number;
   readonly height: number;
   readonly layout: PhotoLayoutRequest;
   readonly photos: PhotosForLayout;
+  /** Where each photo sits in its frame, 0 to 1 across and down, in the order of `layout.cells`; missing is the middle. */
+  readonly focus?: readonly (Point | null)[];
+  readonly signal?: AbortSignal;
 }
 
 export interface PhotoLayoutActions {
   /** Files as they are, and the photo of each tab given by its id as it looks now: whole and with every edit. */
   readonly readPhotos: (photos: readonly (File | string)[]) => Promise<PhotosForLayout>;
-  readonly create: (request: NewPhotoLayoutRequest) => Promise<void>;
+  /** Creates the collage tab and places its photos in one Undo step; returns the new tab's id so Cancel can close it. */
+  readonly create: (request: NewPhotoLayoutRequest) => Promise<{ readonly tabId: string } | null>;
   /** A small copy of one layer's own picture, `edge` pixels on its longer side, as a data URL. */
   readonly readPicture: (layer: Layer, edge: number) => Promise<string | null>;
 }

@@ -4,7 +4,7 @@
 //   with the tag. A second notice with the same tag replaces the first.
 // - `progress`: `{ done, total, held }` sets the Dock badge (the held count while any photo is held, else
 //   how many remain) and a menu-bar item whose title reads `640 of 3,600 · 2 need you` and whose menu has
-//   Show Window, that line and Quit GIMPshop, and fills a bar on the Dock icon. `null` clears them. All are also cleared when the app window
+//   Show Window, that line and Quit, and fills a bar on the Dock icon. `null` clears them. All are also cleared when the app window
 //   closes and when the app quits, so a crashed or closed run never leaves a stale badge. A hidden window
 //   is not closed, so the item stays while the window is hidden and is the way back to it.
 //

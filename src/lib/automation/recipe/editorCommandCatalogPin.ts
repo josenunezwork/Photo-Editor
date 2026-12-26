@@ -40,6 +40,7 @@ export interface PinnedEditorCommand {
 export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Edit', id: 'editor.edit.clear-history', requiresConfirmation: true, requiresInput: true, sideEffect: 'destructive', title: 'Clear History' },
   { group: 'Edit', id: 'editor.edit.clear-recent-colors', requiresConfirmation: true, requiresInput: false, sideEffect: 'destructive', title: 'Clear Recent Colors' },
+  { group: 'Edit', id: 'editor.edit.combine-group-photos', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Combine Group Photos' },
   { group: 'Edit', id: 'editor.edit.command-palette', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Command Palette' },
   { group: 'Edit', id: 'editor.edit.content-aware-fill', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Content-Aware Fill' },
   { group: 'Edit', id: 'editor.edit.copy-active-layer-status', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Copy Active Layer Status' },
@@ -107,6 +108,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'File', id: 'editor.file.open-recent', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open Recent' },
   { group: 'File', id: 'editor.file.place-as-layer', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Place as Layer' },
   { group: 'File', id: 'editor.file.prepare-image-sizes', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Prepare Image Sizes' },
+  { group: 'File', id: 'editor.file.print', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Print' },
   { group: 'File', id: 'editor.file.quick-export', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Quick Export' },
   { group: 'File', id: 'editor.file.quick-export-png', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Quick Export PNG' },
   { group: 'File', id: 'editor.file.replace-contents', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Replace Contents' },
