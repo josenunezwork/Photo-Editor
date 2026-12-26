@@ -359,6 +359,9 @@ export function CircleItCandidateHost({
       if (controller.signal.aborted || controllerRef.current !== controller) return;
       const scored: DerivedCandidate[] = [];
       for (const result of results) {
+        // Each kind walks every pixel of the photo, so each gets a task of its own: in one task they hold the window for their sum.
+        await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+        if (controller.signal.aborted || controllerRef.current !== controller) return;
         const alpha8 = readLocalSegmentationSelectionCandidateAlpha8(result.candidate);
         if (!alpha8 || alpha8.length !== ringAlpha8.length) continue;
         scored.push({
