@@ -197,7 +197,7 @@ function ProjectRunDoneGlyph() {
 const LANDING_MS = 1200;
 
 /**
- * The hand-over from "being made" to the result, for a tile that watched its photo in work. The run moves past a
+ * The hand-over from "being made" to the result, for a tile that saw its photo's turn come. The run moves past a
  * photo a moment before the page has read what it made, so `landing` holds the working light through that gap (at
  * most `LANDING_MS`): the light goes straight into the turn to the After, with no dead beat between. `finished` is
  * then true for `FINISH_MS` once the result is a draft, kept or fixed. A photo the run held is not a success: its
@@ -207,14 +207,16 @@ function useRunLanding(runState: ProjectRunTileState, lookState: ProjectPhotoRes
   const [phase, setPhase] = useState<'idle' | 'landing' | 'finished'>('idle');
   const worked = useRef(false);
   const timer = useRef<number | null>(null);
-  useEffect(() => {
+  // Before the paint: a frame between the two would drop the light and flash the old caption.
+  useLayoutEffect(() => {
     const settle = (next: 'idle' | 'landing' | 'finished', ms: number | null) => {
       if (timer.current !== null) window.clearTimeout(timer.current);
       timer.current = ms === null ? null : window.setTimeout(() => { timer.current = null; worked.current = false; setPhase('idle'); }, ms);
       setPhase(next);
     };
-    if (runState === 'working') { worked.current = true; settle('idle', null); return; }
-    if (runState === 'waiting' || !worked.current) return;
+    // A quick photo can be done before the page ever saw it in work.
+    if (runState === 'working' || runState === 'waiting') { worked.current = true; settle('idle', null); return; }
+    if (!worked.current) return;
     // Only while the run is still going: a stopped run must not leave a tile lit.
     if (lookState === 'none') { settle(runState === 'settled' ? 'landing' : 'idle', runState === 'settled' ? LANDING_MS : null); return; }
     worked.current = false;

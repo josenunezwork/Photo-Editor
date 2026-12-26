@@ -2874,7 +2874,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
               data-project-method-keep-progress="true"
               role="progressbar"
             >
-              <PhotoArches className="max-w-44" done={activity.done} total={activity.total} />
+              <PhotoArches className="max-w-60" done={activity.done} total={activity.total} />
             </div>
             <button
               className={BUTTON}
