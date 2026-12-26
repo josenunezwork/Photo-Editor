@@ -1,4 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { Layer } from '@/model/Layer';
 
 type Box = ReturnType<Compositor['readLayerPixelBounds']>;
@@ -12,86 +13,23 @@ export function pixelBoundsAreKept(compositor: Compositor, layerId: string): boo
   return !!kept?.box && kept.revision === compositor.getSourceRevision(layerId);
 }
 
-/**
- * Exact non-transparent bounding box of straight/premultiplied RGBA8 pixels. Checks the four perimeter edges first so
- * full-frame photos resolve in O(w + h) without touching interior pixels or forcing a GPU readback during React render.
- */
-export function computePixelBoundsFromRgba(width: number, height: number, data: ArrayLike<number>): Box {
-  if (width <= 0 || height <= 0 || data.length < width * height * 4) return null;
-  const rowStride = width * 4;
-  let topHas = false;
-  for (let o = 3; o < rowStride; o += 4) if (data[o]! > 0) { topHas = true; break; }
-  let bottomHas = false;
-  const lastRow = (height - 1) * rowStride;
-  for (let o = lastRow + 3, end = lastRow + rowStride; o < end; o += 4) if (data[o]! > 0) { bottomHas = true; break; }
-  let leftHas = false;
-  for (let y = 0; y < height; y += 1) if (data[y * rowStride + 3]! > 0) { leftHas = true; break; }
-  let rightHas = false;
-  const rightOff = rowStride - 1;
-  for (let y = 0; y < height; y += 1) if (data[y * rowStride + rightOff]! > 0) { rightHas = true; break; }
-  if (topHas && bottomHas && leftHas && rightHas) return { x: 0, y: 0, w: width, h: height };
-
-  let minY = topHas ? 0 : height;
-  if (!topHas) {
-    outerTop: for (let y = 1; y < height; y += 1) {
-      for (let o = y * rowStride + 3, end = o + rowStride; o < end; o += 4) {
-        if (data[o]! > 0) { minY = y; break outerTop; }
-      }
-    }
-    if (minY === height) return null;
-  }
-  let maxY = bottomHas ? height - 1 : minY;
-  if (!bottomHas) {
-    outerBottom: for (let y = height - 2; y >= minY; y -= 1) {
-      for (let o = y * rowStride + 3, end = o + rowStride; o < end; o += 4) {
-        if (data[o]! > 0) { maxY = y; break outerBottom; }
-      }
-    }
-  }
-  let minX = leftHas ? 0 : width;
-  if (!leftHas) {
-    outerLeft: for (let x = 1; x < width; x += 1) {
-      const col = x * 4 + 3;
-      for (let y = minY; y <= maxY; y += 1) {
-        if (data[y * rowStride + col]! > 0) { minX = x; break outerLeft; }
-      }
-    }
-    if (minX === width) return null;
-  }
-  let maxX = rightHas ? width - 1 : minX;
-  if (!rightHas) {
-    outerRight: for (let x = width - 2; x >= minX; x -= 1) {
-      const col = x * 4 + 3;
-      for (let y = minY; y <= maxY; y += 1) {
-        if (data[y * rowStride + col]! > 0) { maxX = x; break outerRight; }
-      }
-    }
-  }
-  return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+/** Whether each of the four sides holds a pixel with any opacity: the box of the visible pixels is then the whole frame. */
+function reachesEverySide({ data, height, width }: PixelBuffer): boolean {
+  const seen = (from: number, step: number, count: number) => {
+    for (let at = from, left = count; left > 0; at += step, left -= 1) if (data[at * 4 + 3]! > 0) return true;
+    return false;
+  };
+  return seen(0, 1, width) && seen((height - 1) * width, 1, width) && seen(0, width, height) && seen(width - 1, width, height);
 }
 
-/** Seeds the cached bounds for a freshly uploaded layer texture so the next UI render avoids a synchronous GPU readback. */
-export function seedKeptPixelBounds(compositor: Compositor | null | undefined, layerId: string, box: Box): void {
-  if (!compositor) return;
+/** Puts a merged picture on its layer. When it fills the frame, nobody has to wait for the graphics card to measure its box. */
+export function uploadMergedPixels(compositor: Compositor, layerId: string, pixels: PixelBuffer): void {
+  compositor.uploadPixelsToLayer(layerId, pixels.width, pixels.height, pixels.data);
   const known = keptBy.get(compositor);
-  if (!known || !compositor.resources?.getTexture || compositor.resources.isLayerResourcePaged?.(layerId)) return;
-  const texture = compositor.resources.getTexture(layerId);
+  const texture = known && reachesEverySide(pixels) && compositor.resources.getTexture(layerId);
   if (!texture) return;
-  known.set(layerId, {
-    box,
-    revision: compositor.getSourceRevision(layerId),
-    texture,
-    generation: texture.storageMutationGeneration,
-  });
-}
-
-/** Copies already-measured pixel bounds from `sourceLayerId` onto a GPU-duplicated `targetLayerId`. */
-export function copyKeptPixelBounds(compositor: Compositor | null | undefined, sourceLayerId: string, targetLayerId: string): void {
-  if (!compositor) return;
-  const known = keptBy.get(compositor);
-  const prior = known?.get(sourceLayerId);
-  if (!prior || prior.revision !== compositor.getSourceRevision(sourceLayerId)) return;
-  seedKeptPixelBounds(compositor, targetLayerId, prior.box);
+  const box = { x: 0, y: 0, w: pixels.width, h: pixels.height };
+  known.set(layerId, { box, revision: compositor.getSourceRevision(layerId), texture, generation: texture.storageMutationGeneration });
 }
 
 /**

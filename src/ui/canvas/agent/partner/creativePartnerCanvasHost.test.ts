@@ -3006,28 +3006,3 @@ describe('Ask looks that leave a part of the photo out', () => {
     expect(reaches(INSIDE)).toEqual(kinds);
   });
 });
-
-it('captures the Ask Before image synchronously before yielding so no draft render can slip in', async () => {
-  const f = fixture(12, 8);
-  const captureCompositeSample = vi.fn(() => ({ width: 12, height: 8, data: new Uint8Array(12 * 8 * 4).fill(180) }));
-  const captureCompositeSampleAsync = vi.fn(async () => ({ width: 12, height: 8, data: new Uint8Array(12 * 8 * 4).fill(180) }));
-  f.environment.renderer = {
-    invalidate: vi.fn(),
-    captureCompositeSample,
-    captureCompositeSampleAsync,
-  } as unknown as Compositor;
-  useEditorStore.setState({ viewport: { zoom: 1, panX: 0, panY: 0 }, canvasSize: { width: 12, height: 8, dpr: 1 } });
-  const close = vi.fn();
-  vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {} });
-  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 12, height: 8, close })));
-  try {
-    const pending = f.session.captureBeforeImage();
-    // Synchronous capture must already have run before the first microtask yields.
-    expect(captureCompositeSample).toHaveBeenCalledOnce();
-    expect(captureCompositeSampleAsync).not.toHaveBeenCalled();
-    const result = await pending;
-    expect(result).toMatchObject({ code: 'captured', width: 12, height: 8 });
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});

@@ -154,19 +154,6 @@ function needsLargerCopy(variant: SmallPhotoVariant): boolean {
 }
 
 let linearOfByte: Float32Array | null = null;
-let srgbByteOfLinear: Uint8Array | null = null;
-const LINEAR_TO_SRGB_LUT_MAX = 4095;
-
-function linearToSrgbLut(): Uint8Array {
-  if (srgbByteOfLinear) return srgbByteOfLinear;
-  const lut = new Uint8Array(LINEAR_TO_SRGB_LUT_MAX + 1);
-  for (let i = 0; i <= LINEAR_TO_SRGB_LUT_MAX; i += 1) {
-    const value = i / LINEAR_TO_SRGB_LUT_MAX;
-    lut[i] = Math.round(255 * (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055));
-  }
-  srgbByteOfLinear = lut;
-  return lut;
-}
 
 /** Averages whole blocks of pixels in linear light, weighted by alpha, down to about `longEdge`. */
 function shrink(picture: SmallPhotoPicture, longEdge: number): SmallPhotoPicture {
@@ -176,8 +163,7 @@ function shrink(picture: SmallPhotoPicture, longEdge: number): SmallPhotoPicture
     const value = byte / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });
-  const toSrgb = linearToSrgbLut();
-  const toByte = (value: number) => toSrgb[value <= 0 ? 0 : value >= 1 ? LINEAR_TO_SRGB_LUT_MAX : Math.round(value * LINEAR_TO_SRGB_LUT_MAX)]!;
+  const toByte = (value: number) => Math.round(255 * (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055));
   const width = Math.max(1, Math.floor(picture.width / step));
   const height = Math.max(1, Math.floor(picture.height / step));
   const columns = Math.min(step, picture.width);

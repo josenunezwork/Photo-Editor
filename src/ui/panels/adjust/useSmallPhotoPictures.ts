@@ -85,8 +85,7 @@ export function useSmallPhotoPictures({ document, enabled, inView, layerId, read
       if (!signal.aborted) for (const { key } of variants) if (!shelf.get(key)) shelf.put(key, null);
     };
     const start = () => { void draw().catch(giveUp); };
-    // Even on first mount (`shelf.empty`), yield past the opening edit's own frame so the main photo renders first.
-    timer = window.setTimeout(start, SETTLE_MS);
+    timer = window.setTimeout(start, shelf.empty ? 0 : SETTLE_MS);
     return () => {
       controller.abort();
       window.clearTimeout(timer);

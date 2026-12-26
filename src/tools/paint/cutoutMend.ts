@@ -50,62 +50,38 @@ const TOUCHED_SIDE = 0.01;
 const NEAR_SIDE = 0.006;
 
 /**
- * Counts 8-connected component pixel areas over `data > 0` inside `[x, x + w) × [y, y + h)` using scanline spans.
- * Produces the exact same component pixel counts as `labelComponents(..., 8)` without allocating a 96 MB `Int32Array`
- * labels plane or pushing millions of individual pixels on a 24 MP mask.
+ * The pixels in each separate part of a cut-out, joined over corners as `labelComponents` joins them. It goes by runs
+ * along a row: a label for each pixel took ten times as long on 24 megapixels, while the page stood still.
  */
-function countMaskComponentSizes(data: Float32Array, width: number, x: number, y: number, w: number, h: number): number[] {
-  const visited = new Uint8Array(w * h);
-  const parts: number[] = [];
-  let stack = new Int32Array(Math.max(256, Math.min(w * h, 16_384)));
-  const pushSpan = (sp: number, row: number, col: number): number => {
-    if (sp + 2 > stack.length) {
-      const grown = new Int32Array(stack.length * 2);
-      grown.set(stack);
-      stack = grown;
-    }
-    stack[sp] = row;
-    stack[sp + 1] = col;
-    return sp + 2;
+function partSizes(data: Float32Array, width: number, { x, y, w, h }: NonNullable<Selection['bounds']>): number[] {
+  const joinedTo: number[] = [], sizes: number[] = [];
+  const partOf = (run: number): number => {
+    while (joinedTo[run] !== run) run = joinedTo[run] = joinedTo[joinedTo[run]!]!;
+    return run;
   };
-  for (let sy = 0; sy < h; sy += 1) {
-    const vRow = sy * w;
-    const dRow = (y + sy) * width + x;
-    for (let sx = 0; sx < w; sx += 1) {
-      if (visited[vRow + sx] || data[dRow + sx]! <= 0) continue;
-      let sp = pushSpan(0, sy, sx);
-      let count = 0;
-      while (sp > 0) {
-        const col = stack[--sp]!;
-        const row = stack[--sp]!;
-        const vr = row * w;
-        const dr = (y + row) * width + x;
-        if (visited[vr + col] || data[dr + col]! <= 0) continue;
-        let left = col;
-        while (left > 0 && !visited[vr + left - 1] && data[dr + left - 1]! > 0) left -= 1;
-        let right = col;
-        while (right + 1 < w && !visited[vr + right + 1] && data[dr + right + 1]! > 0) right += 1;
-        visited.fill(1, vr + left, vr + right + 1);
-        count += right - left + 1;
-        const nLeft = left > 0 ? left - 1 : 0;
-        const nRight = right + 1 < w ? right + 1 : w - 1;
-        for (let step = -1; step <= 1; step += 2) {
-          const nr = row + step;
-          if (nr < 0 || nr >= h) continue;
-          const nvr = nr * w;
-          const ndr = (y + nr) * width + x;
-          let inRun = false;
-          for (let c = nLeft; c <= nRight; c += 1) {
-            const open = !visited[nvr + c] && data[ndr + c]! > 0;
-            if (open && !inRun) sp = pushSpan(sp, nr, c);
-            inRun = open;
-          }
-        }
+  /** Three numbers for each run of the row above: its first column, its last, and which run it is. */
+  let above: number[] = [];
+  for (let row = 0; row < h; row += 1) {
+    const at = (y + row) * width + x, runs: number[] = [];
+    let near = 0;
+    for (let column = 0; column < w; column += 1) {
+      if (data[at + column]! <= 0) continue;
+      const from = column, run = sizes.length;
+      while (column + 1 < w && data[at + column + 1]! > 0) column += 1;
+      joinedTo.push(run);
+      sizes.push(column - from + 1);
+      while (near < above.length && above[near + 1]! < from - 1) near += 3;
+      for (let touching = near; touching < above.length && above[touching]! <= column + 1; touching += 3) {
+        const part = partOf(above[touching + 2]!), own = partOf(run);
+        if (part === own) continue;
+        joinedTo[own] = part;
+        sizes[part]! += sizes[own]!;
       }
-      parts.push(count);
+      runs.push(from, column, run);
     }
+    above = runs;
   }
-  return parts;
+  return sizes.filter((_, run) => joinedTo[run] === run);
 }
 
 /** Reads a found cut-out for what the app can tell is doubtful, most serious first. `unsure` is the finder's own word on it. */
@@ -115,14 +91,11 @@ export function cutoutDoubt({ bounds, data, height, width }: Selection, unsure: 
   let kept = 0;
   for (let row = 0; row < h; row += 1) {
     const from = (y + row) * width + x;
-    for (let column = 0; column < w; column += 1) {
-      const value = data[from + column]!;
-      if (value > 0) kept += value;
-    }
+    for (let column = 0; column < w; column += 1) if (data[from + column]! > 0) kept += data[from + column]!;
   }
   const share = kept / (width * height);
   if (share > ALMOST_ALL) return { kind: 'all' };
-  const parts = countMaskComponentSizes(data, width, x, y, w, h);
+  const parts = partSizes(data, width, bounds);
   const largest = parts.reduce((most, pixels) => Math.max(most, pixels), 0);
   const count = parts.filter((pixels) => pixels > largest * SPECK).length;
   if (count > 1) return { kind: 'parts', count };

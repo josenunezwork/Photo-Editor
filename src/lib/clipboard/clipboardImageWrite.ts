@@ -1,6 +1,5 @@
 // Apart from `lib/export/exportFormats`, which every codec worker evaluates: the clipboard and its words belong to the page.
 import { CLIPBOARD_COPY } from './clipboardCopy';
-import { clearPendingFastPasteCopy } from './clipboardFastPaste';
 import { rememberCopiedRegion, type CopiedRegion } from './pastePlacement';
 
 /** What this app keeps of a copy besides its picture. */
@@ -53,7 +52,6 @@ export async function writeImageToClipboard(prepared: Promise<PreparedImageCopy>
     throw new Error(CLIPBOARD_COPY.writeUnavailable);
   }
 
-  clearPendingFastPasteCopy();
   const earlier = newestWrite;
   const png = Promise.all([prepared, earlier]).then(([copy]) => copy.blob);
   png.catch(() => {});

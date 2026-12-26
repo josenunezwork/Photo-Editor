@@ -176,9 +176,6 @@ import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { loadPhotoAskedForLast, photoOwner, publishedPhotoOutcome, showPhotosOnTheirWay } from './photoAskedForLast';
 import { pixelBoundsAreKept } from '@/ui/canvas/keptPixelBounds';
-import { hasFastPasteCarrier } from '@/lib/clipboard/clipboardFastPaste';
-import { tryPlaceFastPasteLayer } from './placeFastPasteLayer';
-import { preloadProjectArchivePixels } from './preloadProjectArchivePixels';
 import { graphicsCaughtUp } from './graphicsCaughtUp';
 import { useLoadTabAhead } from './useLoadTabAhead';
 import { returningTabView } from './returningTabView';
@@ -697,7 +694,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       // Undo came while this file waited for its turn; `usePlaceFiles` then ends the round.
       if (options.placedSet && placedSetUndone(options.placedSet)) throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
-      const copiedLayers = options.pasted && !options.into && !hasFastPasteCarrier(file) ? lastCopiedLayers() : null;
+      const copiedLayers =options.pasted && !options.into ? lastCopiedLayers() : null;
       const pastedLayers = copiedLayers && await (await import('./pasteCopiedLayers')).pasteCopiedLayers({ file, layers: copiedLayers, renderer: compositor,
         mayPaste: () => !options.placing?.signal.aborted && !tabTransitionRef.current && !sourceDocumentEditIsActive() });
       if (pastedLayers) {
@@ -713,15 +710,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
 
       const { viewport, canvasSize } = useEditorStore.getState();
-      const placed = (image: Size, fastRegion?: ReturnType<typeof lastCopiedRegion>) => options.pasted
-        ? pastePlacement({ document: currentDocument, image, viewport, canvasSize, copied: svg ? null : (fastRegion !== undefined ? fastRegion : lastCopiedRegion()) })
+      const placed = (image: Size) => options.pasted
+        ? pastePlacement({ document: currentDocument, image, viewport, canvasSize, copied: svg ? null : lastCopiedRegion() })
         : placementInSet(options.placedSet, image) ?? centredPlacement(currentDocument, image, undefined, options.placeWithin);
-
-      const fastPaste = await tryPlaceFastPasteLayer({
-        file, compositor, currentDocument, documentWitness, sourceDocumentEditIsActive, options, placed, showToast, commitDocumentChange,
-      });
-      if (fastPaste.kind === 'placed') return;
-      if (fastPaste.kind === 'fallback') file = fastPaste.file;
       if (svg?.kind === 'shapes') {
         const { placeSvgLayer } = await import('./openSvg');
         if (options.placing?.signal.aborted) throw new OpeningCancelled();
@@ -3490,12 +3481,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (!exactSaveSource()) return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
-      const preloaded = reused ? null : await preloadProjectArchivePixels(compositor, stored.document, exactSaveSource);
       const archive = reused?.archive ?? await createGimpshopArchive({
         document: stored.document,
         viewport: viewportToSave(savingSession),
-        readLayerPixels: (layer) => preloaded?.layers.get(layer.id) ?? compositor.readLayerPixelsSrgb(layer),
-        readMaskPixels: (layer) => preloaded?.masks.get(layer.id) ?? compositor.readMaskPixelsSrgb(layer),
+        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         savedSelections: savingSavedSelections,
         ...deepSaveOptions(compositor, stored.document, (layerIds) => { reducedLayers = layerIds.length; }),
       });

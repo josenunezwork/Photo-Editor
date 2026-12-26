@@ -1,5 +1,5 @@
 import { attachHistoryRecordedWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
-import { cellPlacement, lastCopiedRegion, placementCells, type CopiedRegion } from '@/lib/clipboard/pastePlacement';
+import { cellPlacement, lastCopiedRegion, placementCells } from '@/lib/clipboard/pastePlacement';
 import { coveringPlacement, emptyPhotoFrames, isPhotoFrame, nextEmptyPhotoFrame, photoFrameBox, photoInFrame } from '@/lib/layer/photoFrame';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { replaceLayers, type Document } from '@/model/Document';
@@ -67,20 +67,13 @@ export function placedSetUndone({ layerIds, newest, signal }: PlacedSet): boolea
 }
 
 /** A file has been placed, in a `frame` or beside the others, or was `pasted`. */
-export function notePlaced(
-  set: PlacedSet | undefined,
-  layerId: string,
-  frame?: Layer,
-  pasted = false,
-  copiedRegion?: CopiedRegion | null,
-): void {
+export function notePlaced(set: PlacedSet | undefined, layerId: string, frame?: Layer, pasted = false): void {
   if (set) set.newest = useEditorStore.getState().history.undoStack.at(-1);
   set?.layerIds.push(layerId);
   if (frame) return;
   set?.looseIds.push(layerId);
-  const copied = copiedRegion === undefined ? lastCopiedRegion() : copiedRegion;
   // A piece of this photo put back on it is no picture for another one.
-  if (!pasted || copied?.documentId !== useEditorStore.getState().document?.id) nameInHistory(set?.looseIds ?? [layerId]);
+  if (!pasted || lastCopiedRegion()?.documentId !== useEditorStore.getState().document?.id) nameInHistory(set?.looseIds ?? [layerId]);
 }
 
 /** Notes on the newest History step which layers it placed, so that a recording can put the same pictures on another photo. */
@@ -100,16 +93,15 @@ export function placementInSet(set: PlacedSet | undefined, image: Size): ReturnT
  * one. A piece copied from this same photo goes back to its place, unless the frame was chosen for it. Pasted `into` a
  * selection it goes there and in no frame.
  */
-export function frameForPlacedImage(document: Document, image: Size, { into, intoFrame, pasted, placedSet, copiedRegion }: {
-  readonly into?: boolean; readonly intoFrame?: string; readonly pasted?: boolean; readonly placedSet?: PlacedSet; readonly copiedRegion?: CopiedRegion | null;
+export function frameForPlacedImage(document: Document, image: Size, { into, intoFrame, pasted, placedSet }: {
+  readonly into?: boolean; readonly intoFrame?: string; readonly pasted?: boolean; readonly placedSet?: PlacedSet;
 }) {
   if (into) return null;
   const covered = (frame: Layer | null | undefined, replaced: Layer | null = null) => (
     frame ? { frame, replaced, scale: 1, ...coveringPlacement(image, photoFrameBox(frame), collagePhotoFocusFor(photoFrameBox(frame))) } : null);
   const pointedAt = document.layers.find((frame) => frame.id === intoFrame && isPhotoFrame(frame));
   if (pointedAt) return covered(pointedAt, photoInFrame(document.layers, pointedAt));
-  const copied = copiedRegion === undefined ? lastCopiedRegion() : copiedRegion;
-  if (pasted && copied?.documentId === document.id) return covered(emptyPhotoFrames(document).find((frame) => frame.id === document.activeLayerId));
+  if (pasted && lastCopiedRegion()?.documentId === document.id) return covered(emptyPhotoFrames(document).find((frame) => frame.id === document.activeLayerId));
   return pasted || placedSet || intoFrame ? covered(nextEmptyPhotoFrame(document)) : null;
 }
 
