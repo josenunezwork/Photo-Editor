@@ -28,8 +28,8 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
-import { mayDispatchPaidCallThisTurn, nearMissSlotFits, shownTurnExtraSlots, type PaidTurnSlotKind } from '@/lib/automation/generalImage/paidTurnCalls';
-import { paidTurnExtraSlots } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { mayDispatchPaidCallThisTurn, nearMissSlotFits } from '@/lib/automation/generalImage/paidTurnCalls';
+import { createPaidTurnSlots } from './paidTurnSlots';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedReference,
@@ -79,6 +79,8 @@ import { orderLayerProgramDrafts, restoreLayerProgramDraft } from './generalImag
 import type { GeneralImageFrameHandoff, GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
+import { directPictureHoldMicros, type DirectPictureTurn } from '@/lib/automation/generalImage/directPicture';
+import { takeDirectPicturePress } from './directPicturePress';
 import { assetsAsMarkedNow, carriedMark, createWholePhotoConsent, startedForMarkedArea } from './wholePhotoStop';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 import { createGeneralImageModelTurns, createGeneralImageWorkerAdmission } from './generalImageModelTurns';
@@ -126,24 +128,8 @@ export function createGeneralImageTaskController(
   }
   const taskTimeoutMs = options.taskTimeoutMs ?? GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
-  // The extra paid call slots that the routes of a turn begun by Start or a continuation declare beside its first
-  // call: the graphic print's retry, and only for a turn whose input can reach the print. Set from the turn's own
-  // input just before the spend ledger starts it, and put in the view (`paidStartExtraSlots`) for the paid controls
-  // shown during that task; the control beside Start asks the same question of the input it would send. Corrections
-  // and repairs are one-call turns. The near-miss slot is planned only when the caller asked for it ('auto'), and only
-  // for a Start turn: a continuation (Send on a stopped task shows one image) never gets it.
-  // One function with the paid controls (`paidTurnExtraSlots`), so a control and the turn it begins cannot differ.
-  const extraSlotsForTurn = (turn: GeneralImageTaskInput | null, start = true) => paidTurnExtraSlots(turn, options, start);
+  const { ofTurn: extraSlotsForTurn, shown: shownForTurn } = createPaidTurnSlots(options);
   let startTurnExtraSlots = extraSlotsForTurn(null);
-  /**
-   * What the paid controls word a turn of this controller with, at the least: the panel words Start, follow-up and
-   * continuation controls from the same routes (`paidTurnExtraSlots` of the routes, paidActionDisclosure.ts), whatever
-   * the current view holds. The spend ledger's disclosure record of every turn is the longest of the turn's own
-   * slots, the task's (`view.paidStartExtraSlots`) and these, so it is never shorter than what was shown.
-   */
-  const routeShownSlots = paidTurnExtraSlots(null, options, true);
-  const shownForTurn = (declared: readonly PaidTurnSlotKind[], taskSlots: readonly PaidTurnSlotKind[] | null | undefined) =>
-    shownTurnExtraSlots(shownTurnExtraSlots(declared, taskSlots), routeShownSlots);
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
@@ -349,10 +335,13 @@ export function createGeneralImageTaskController(
   /**
    * Plans the turn just started; see `planTurn`. Its first call is held to what the paid control showed: beside a
    * marked area the regional amount (`regionalImageDisclosedHoldMicros`, the function the panel reads), otherwise
-   * the service's per-call hold.
+   * the service's per-call hold. A direct picture is held to the bound of its one call.
    */
-  const planPaidTurn = () => spend.planTurn(status?.imageService?.maxCostMicrosPerCall ?? null, allowanceHeadroom(),
-    status?.imageService && input?.areaEdit === true && !agreedServiceHold ? regionalImageDisclosedHoldMicros(status.imageService) : null);
+  const planPaidTurn = (direct: DirectPictureTurn | null = null) => spend.planTurn(status?.imageService?.maxCostMicrosPerCall ?? null, allowanceHeadroom(),
+    direct ? directPictureHoldMicros(direct.words)
+      : status?.imageService && input?.areaEdit === true && !agreedServiceHold ? regionalImageDisclosedHoldMicros(status.imageService) : null);
+  /** The direct picture this task was started for; the first run takes it, so a later one never repeats the call. */
+  let directTurn: DirectPictureTurn | null = null;
   // Start beside a marked area shows the regional hold. Every later paid control of the task shows the service's per-call
   // hold, so using one lets the first call hold that (it does not agree to send the whole photo). A new Start begins again.
   let agreedServiceHold = false;
@@ -603,7 +592,7 @@ export function createGeneralImageTaskController(
     const session = layerProgramSession;
     if (!session || session.taskId !== view.taskId) return null;
     const eligible = (entry: GeneralImageCandidate) => entry.hardChecks === 'passed' && session.drafts?.has(entry.pixels)
-      && deliveryGateDisposition(entry, settledGate(entry)) === 'pass';
+      && (paidImageCandidateIds.has(entry.id) || deliveryGateDisposition(entry, settledGate(entry)) === 'pass');
     const selectedVariant = view.candidates.find(entry => entry.id === view.selectedCandidateId
       && entry.localVariant && entry.reviewRevision === view.intentRevision && eligible(entry));
     const candidate = selectedVariant ?? orderLayerProgramDrafts(session, view.candidates, view.intentRevision).find(eligible);
@@ -772,6 +761,7 @@ export function createGeneralImageTaskController(
     setDeadlineDelivery: next => { deadlineDelivery = next; },
     targets: candidateDeliveryTargets,
     masks: candidateEffectiveMasks,
+    paid: paidImageCandidateIds,
     emit,
   });
   const {
@@ -843,7 +833,21 @@ export function createGeneralImageTaskController(
     recordTask,
   });
 
+  const runDirectPicture = async (run: number, turn: DirectPictureTurn, workerStatus: GeneralImageWorkerStatus) => {
+    const { createDirectPictureRun } = await import('./directPictureRun');
+    if (!live(run)) return;
+    await createDirectPictureRun({
+      worker, dispatch: spend.dispatchDirectPicture, headroomMicros: allowanceHeadroom, input: () => input, view: () => view, set, live, fail, lifecycle, endDeadline,
+      beginRequest: reservedMicros => beginRequest('image-edit', { reservedMicros }), endRequest,
+      notePaid: id => { paidImageCandidateIds.add(id); }, rememberGate: delivery.remember,
+      framedCandidates, onRetainedFrame: options.onRetainedFrame, retainDelivery: (taskId, candidateId) => { deadlineDelivery = { taskId, candidateId }; },
+      deliveryOf, journal, recordTask,
+    })(run, turn, workerStatus);
+  };
+
   const begin = async (geometry?: LocalGeometryPlan | null, frameHandoff?: GeneralImageFrameHandoff) => {
+    const direct = directTurn;
+    directTurn = null;
     if (taskRetired()) {
       lifecycle.running = false;
       set({ notice: retiredTaskNotice() });
@@ -898,11 +902,16 @@ export function createGeneralImageTaskController(
       if (!live(runEpoch)) return;
       status = checkedStatus;
       // Extra calls on a shared allowance are planned from a fresh ledger reading (see `allowanceHeadroom`).
-      if (startTurnExtraSlots.length > 0 && input?.assignmentTotalAllowanceMicros !== undefined && worker.spendLedger) {
+      if ((direct || startTurnExtraSlots.length > 0) && input?.assignmentTotalAllowanceMicros !== undefined && worker.spendLedger) {
         await spend.refresh(view.assignmentId);
         if (!live(runEpoch)) return;
       }
-      planPaidTurn();
+      planPaidTurn(direct);
+      // One picture needs neither the planner nor the sandbox, so what is wrong with those does not stop it.
+      if (direct) {
+        await runDirectPicture(runEpoch, direct, checkedStatus);
+        return;
+      }
       methods.setPreparedReferenceCapability(ordinaryGeneralImageReferenceCapability(status, input?.assets ?? []));
       methods.setSupportSetCapability(ordinaryGeneralImageSupportSetCapability(status, input?.assets ?? []));
       const refusal = workerAdmission.check(status);
@@ -1386,6 +1395,9 @@ export function createGeneralImageTaskController(
         return;
       }
       const { source } = admission;
+      // Only the press that made this input starts a direct picture. The same input sent again is a task like any other.
+      const nextDirect = nextInput.directPicture && takeDirectPicturePress(nextInput.directPicture.pressed) ? nextInput.directPicture : null;
+      directTurn = null;
       const startEpoch = ++lifecycle.epoch;
       const startAbort = new AbortController();
       const starting = { epoch: startEpoch, abort: startAbort, kind: 'start' as const };
@@ -1395,7 +1407,7 @@ export function createGeneralImageTaskController(
       endDeadline();
       set({ transitionPending: true });
       try {
-        const geometry = await planLocalGeometry(nextInput, source, startAbort.signal, { showsPeople: options.showsPeople });
+        const geometry = nextDirect ? null : await planLocalGeometry(nextInput, source, startAbort.signal, { showsPeople: options.showsPeople });
         if (disposed || lifecycle.transition !== starting || lifecycle.epoch !== startEpoch || startAbort.signal.aborted) return;
         const retired = await retireWorker(view.taskId);
         if (disposed || lifecycle.transition !== starting || lifecycle.epoch !== startEpoch || startAbort.signal.aborted) return;
@@ -1450,9 +1462,9 @@ export function createGeneralImageTaskController(
         // Start again words this turn with the longer of its own slots and the previous task's: its disclosure record.
         const shownBefore = view.paidStartExtraSlots;
         // A one-call Start (`oneCallStart`, begun where no paid line was shown) declares and records no extra slot.
-        startTurnExtraSlots = extraSlotsForTurn(input, options.oneCallStart !== true);
+        startTurnExtraSlots = nextDirect ? [] : extraSlotsForTurn(input, options.oneCallStart !== true);
         spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots,
-          options.oneCallStart === true ? startTurnExtraSlots : shownForTurn(startTurnExtraSlots, shownBefore));
+          nextDirect || options.oneCallStart === true ? startTurnExtraSlots : shownForTurn(startTurnExtraSlots, shownBefore));
         modelTurns.startAssignment(input.maxModelCostMicros, reusingCurrentAssignment);
         paidImageCandidateIds.clear();
         lifecycle.publicationUncertain = false;
@@ -1463,8 +1475,10 @@ export function createGeneralImageTaskController(
         localFrameUsedWorker = false;
         upscaleUsedWorker = false;
         layerProgramSession = null;
+        directTurn = nextDirect;
         view = {
           ...initialView(),
+          ...(nextDirect ? { directPicture: nextDirect.share } : {}),
           inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT,
           methods: methods.views(),
           pace: view.pace,
@@ -1473,7 +1487,8 @@ export function createGeneralImageTaskController(
           step: assignmentTasks,
           source: input.assets.find(asset => asset.role === 'source') ?? null,
           goal: input.goal,
-          requirements: Object.freeze([defaultGeneralImageRequirement(input.goal)]),
+          // Nobody judges a direct picture, so it lists no part as done or not done.
+          requirements: Object.freeze(nextDirect ? [] : [defaultGeneralImageRequirement(input.goal)]),
           ...(input.earlierRequest ? { goalCoverage: Object.freeze({
             state: 'unknown' as const, declined: input.earlierRequest.declined, notAddressed: input.earlierRequest.notAddressed, unclear: Object.freeze([]),
           }) } : {}),

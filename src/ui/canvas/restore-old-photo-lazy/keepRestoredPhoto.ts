@@ -1,6 +1,7 @@
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { boundsOfPatches, layPatches, type Patch } from '@/lib/restoreOldPhoto/patches';
 import { keptFrame, restoreLayers, type PixelRepairId, type RepairPicture } from '@/lib/restoreOldPhoto/restoreLayers';
 import type { OldPhoto, RestoreSettings } from '@/lib/restoreOldPhoto/restoreTypes';
@@ -29,6 +30,18 @@ function pixelsOf(layer: Layer, picture: RepairPicture, patches: readonly Patch[
   };
 }
 
+const isEditablePhotoLayer = (document: Document, layer: Layer | undefined): layer is Layer => Boolean(
+  layer && layer.type === 'raster' && !layer.locked && !layer.text && !layer.vector && !layer.smartObject
+  && layerHasVisibleAncestry(document, layer),
+);
+
+/** Keep an editable visible photo layer active so follow-up repair tools (Find Specks, Healing) stay ready without selecting the group box. */
+function beforeActivePhotoId(document: Document, top: Layer): string | null {
+  const current = document.layers.find((layer) => layer.id === document.activeLayerId);
+  if (isEditablePhotoLayer(document, current)) return current.id;
+  return isEditablePhotoLayer(document, top) ? top.id : null;
+}
+
 /** The document with the repairs in a group of their own over the photo, cropped to a print that is laid straight. */
 function withRepairs({ document, top }: SeenPhoto, old: OldPhoto, settings: RestoreSettings) {
   const isStraight = old.corners !== null && settings.on.angle, picture = (patches: readonly Patch[]): RepairPicture | null => {
@@ -40,7 +53,10 @@ function withRepairs({ document, top }: SeenPhoto, old: OldPhoto, settings: Rest
   const repairs = layersInUse(restoreLayers(old, pictures, { width: document.width, height: document.height, parentId: group.id, isStraight }), settings);
   const layers = [...document.layers];
   layers.splice(insertionIndexAboveClippingRun(layers, top.id, null), 0, group, ...repairs.map(({ layer }) => layer));
-  const repaired = replaceLayers(document, layers, group.id);
+  // When straightened, the new opaque 'angle' layer covers the tilted original, so follow-up repairs must target it.
+  const angleLayerId = isStraight ? repairs.find(({ id }) => id === 'angle')?.layer.id ?? null : null;
+  const activeAfterId = angleLayerId ?? beforeActivePhotoId(document, top) ?? group.id;
+  const repaired = replaceLayers(document, layers, activeAfterId);
   const plan = isStraight ? planDocumentGeometry(repaired, { kind: 'crop', ...keptFrame(old, true) }) : null;
   const cropped = plan?.kind === 'planned' && planDocumentGeometryResources(plan).beforePlan.length === 0 ? materializeDocumentGeometryPlan(plan, repaired) : null;
   const after = cropped ?? repaired;
@@ -70,7 +86,7 @@ export async function keepRestoredPhoto(photo: SeenPhoto, old: OldPhoto, setting
       return signal.aborted ? null : done ? COPY.changed : COPY.failed;
     }
   }
-  const publish = () => commitWithPixels(COPY.title, before, after, kept, { selectedLayerIdsAfter: [group.id], fitViewportOnAspectChange: plan !== null, fitViewportOnSizeChange: plan !== null });
+  const publish = () => commitWithPixels(COPY.title, before, after, kept, { selectedLayerIdsAfter: [after.activeLayerId ?? group.id], fitViewportOnAspectChange: plan !== null, fitViewportOnSizeChange: plan !== null });
   if (!(plan ? publishPointMove(plan, publish) : publish())) {
     dropPixels(installed, bridge);
     return COPY.changed;

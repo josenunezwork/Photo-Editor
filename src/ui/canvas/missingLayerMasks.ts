@@ -98,8 +98,6 @@ function withoutMasks(document: Document, left: readonly Layer[]): Document {
       ...layer,
       hasMask: false,
       maskEnabled: true,
-      // An enabled mask also isolates a pass-through group, so the group would blend differently once it has none.
-      ...(layer.type === 'group' && layer.blendMode === 'pass-through' && layer.maskEnabled ? { blendMode: 'normal' as const } : {}),
     }),
   };
 }

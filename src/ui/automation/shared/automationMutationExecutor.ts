@@ -11,6 +11,7 @@ import type {
   EditorCommandOutcomeV1,
   EditorCommandSource,
 } from '@/lib/automation/recipe/editorCommands';
+import { withSynchronouslyOwnedEditorExecutionGate } from '@/lib/automation/recipe/executionGate';
 import {
   EditorCommandRefusalError,
   executePreparedEditorCommand,
@@ -158,7 +159,7 @@ export class AutomationMutationExecutor {
     // may have changed while this command waited in the queue.
     const prepared = prepareEditorCommandExecution(this.deps.getEditorCommands(), request);
     const statusBefore = this.deps.getStatus();
-    const execution = await executePreparedEditorCommand(prepared);
+    const execution = await withSynchronouslyOwnedEditorExecutionGate(() => executePreparedEditorCommand(prepared));
     if (!prepared.descriptor) throw new Error('Editor command descriptor is unavailable.');
     const status = this.deps.getStatus();
     const documentChanged = status.document?.id !== statusBefore.document?.id

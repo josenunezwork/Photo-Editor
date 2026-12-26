@@ -241,7 +241,7 @@ export function pointInQuad(point: LocalPoint, corners: TransformCorners): boole
   return true;
 }
 
-function distanceToSegment(point: LocalPoint, a: LocalPoint, b: LocalPoint): number {
+export function distanceToSegment(point: LocalPoint, a: LocalPoint, b: LocalPoint): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lengthSquared = dx * dx + dy * dy;

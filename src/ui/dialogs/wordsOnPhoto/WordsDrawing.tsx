@@ -18,8 +18,9 @@ function PartDrawing({ part, scale }: { readonly part: SetPart; readonly scale: 
   useLayoutEffect(() => {
     const canvas = canvasRef.current, context = canvas?.getContext('2d');
     if (!canvas || !context) return;
-    // Never finer than the photo: the words will be made of its pixels.
-    const fine = Math.min(1, scale * window.devicePixelRatio);
+    // Never finer than the photo, and bounded so a 24 MP photo never allocates huge preview canvases on every drag tick.
+    const rawFine = Math.min(1, scale * window.devicePixelRatio);
+    const fine = Math.min(rawFine, 2048 / Math.max(1, width, height));
     canvas.width = Math.max(1, Math.round(width * fine));
     canvas.height = Math.max(1, Math.round(height * fine));
     context.scale(canvas.width / width, canvas.height / height);

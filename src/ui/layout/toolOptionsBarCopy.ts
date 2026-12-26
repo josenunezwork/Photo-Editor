@@ -60,7 +60,7 @@ export const toolOptionsBarCopy = {
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
     'paint-smoothing', 'paint-spacing', 'paint-tip-angle', 'paint-flow', 'paint-opacity', 'paint-hardness',
     'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height', 'text-bend',
-    'gradient-reverse', 'gradient-dither', 'wand-edge', 'wand-preview', 'bucket-edge', 'move-align', 'move-size',
+    'gradient-reverse', 'gradient-dither', 'wand-edge', 'wand-preview', 'bucket-edge', 'move-align', 'move-size', 'paint-steady', 'selection-steady',
   ]),
   /** For a path drawn with the Pen, and for a shape. */
   textOnPath: {
@@ -111,6 +111,7 @@ export const toolOptionsBarCopy = {
     'paint-flow': 'Flow',
     'paint-opacity': 'Opacity',
     'paint-hardness': 'Hardness',
+    'paint-steady': 'Steady',
     'text-guide': 'Summary',
     'text-placeholder': 'Placeholder',
     'text-tracking': 'Letter spacing',
@@ -134,6 +135,7 @@ export const toolOptionsBarCopy = {
     'wand-criterion': 'Select by',
     'quick-select-sample-source': 'Sample',
     'selection-feather': 'Feather',
+    'selection-steady': 'Steady',
     'selection-subject': 'Select',
     'magnetic-edge-source': 'Sample',
     'marquee-exact': 'By numbers',

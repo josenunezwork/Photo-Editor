@@ -9,8 +9,7 @@ export const ASK_AREA_TOOL_CHORDS = { point: 'Cmd+Shift+O', brush: 'Cmd+Shift+B'
 
 /** The one list of Ask's keys, one row per key: the shortcuts sheet, Ask's Keys list and the controls' tooltips read it. */
 export const ASK_SHORTCUT_HINTS = [
-  { action: 'Open Ask', shortcut: 'Cmd+/' },
-  { action: 'Go to the request box', shortcut: '/' },
+  { action: 'Open Ask or go to the request box', shortcut: 'Cmd+/' },
   { action: 'Send the request', shortcut: 'Cmd+Enter' },
   { action: 'Keep the draft or result', shortcut: 'K · Enter in the empty request box' },
   { action: 'Discard the draft or result; with none, leave the request box or the Send card', shortcut: 'Esc' },

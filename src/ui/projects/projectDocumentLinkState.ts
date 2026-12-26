@@ -53,6 +53,7 @@ export function unseenLossNotes({ bitDepth, id }: Document, keptDepth = false): 
   if (loss?.bits) notes.push(PROJECT_LINKED_COPY.runSavedIn8Bit(loss.bits));
   else if (bitDepth === 16 && !keptDepth) notes.push(PROJECT_LINKED_COPY.savedIn8Bit);
   if (loss?.editing) notes.push(PROJECT_LINKED_COPY.savedLessEditable);
+  if (loss?.firstPictureNote) notes.push(loss.firstPictureNote);
   return notes;
 }
 

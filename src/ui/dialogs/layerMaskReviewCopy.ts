@@ -10,7 +10,6 @@ export const LAYER_MASK_REVIEW_COPY = {
   disabledApply: 'This mask is off. Applying still makes its hidden areas transparent.',
   effectsApply: 'Effects stay editable, but may look different on the new transparent areas.',
   group: 'The mask covers every layer in this group.',
-  passThrough: 'The group may blend differently with the layers below it.',
   retired: 'The document changed while this was open. Review the mask again before confirming.',
   notSubmitted: 'Nothing was changed. Review the mask again before confirming.',
   unavailable: 'That layer or its mask is no longer available here. Close this and choose a mask in Layers.',
