@@ -1,4 +1,4 @@
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import { histogramFromPixels } from '@/engine/histogram';
 import type { LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
@@ -253,6 +253,64 @@ describe('autoEnhance.adjustEdgeCases', () => {
 
       store.undo();
       expect(activeEffects()).toHaveLength(0);
+    });
+
+    it('uses captureHistogramAsync when present, aborts stale/replaced reads, and handles rejections cleanly', async () => {
+      const store = useEditorStore.getState();
+      store.newDocument(64, 64, 'white');
+      store.clearHistory();
+      const midHistogram = solidHistogram(140, 120, 90, 200);
+      let resolveFirst!: (value: HistogramData | null) => void;
+      const signals: (AbortSignal | undefined)[] = [];
+      const captureHistogramAsync = vi.fn((_layer: unknown, signal?: AbortSignal) => {
+        signals.push(signal);
+        return new Promise<HistogramData | null>((resolve) => { resolveFirst = resolve; });
+      });
+      store.setResourceBridge({
+        captureHistogram: vi.fn(() => midHistogram),
+        captureHistogramAsync,
+      } as unknown as LayerResourceBridge);
+
+      store.applyAutoLevels();
+      expect(captureHistogramAsync).toHaveBeenCalledOnce();
+      expect(signals[0]?.aborted).toBe(false);
+      resolveFirst(midHistogram);
+      await Promise.resolve();
+      expect(useEditorStore.getState().document!.layers[0]!.effects.map((node) => node.type)).toEqual(['levels']);
+
+      // A stale async capture must abort and not land after document edits or documentReplacementEpoch drift.
+      let resolveStale!: (value: HistogramData | null) => void;
+      captureHistogramAsync.mockImplementationOnce((_layer: unknown, signal?: AbortSignal) => {
+        signals.push(signal);
+        return new Promise<HistogramData | null>((resolve) => { resolveStale = resolve; });
+      });
+      store.applyAutoContrast();
+      store.undo();
+      expect(signals[1]?.aborted).toBe(true);
+      resolveStale(midHistogram);
+      await Promise.resolve();
+      expect(useEditorStore.getState().document!.layers[0]!.effects).toHaveLength(0);
+
+      let resolveReopened!: (value: HistogramData | null) => void;
+      captureHistogramAsync.mockImplementationOnce((_layer: unknown, signal?: AbortSignal) => {
+        signals.push(signal);
+        return new Promise<HistogramData | null>((resolve) => { resolveReopened = resolve; });
+      });
+      store.applyAutoColor();
+      useEditorStore.setState({ documentReplacementEpoch: useEditorStore.getState().documentReplacementEpoch + 1 });
+      expect(signals[2]?.aborted).toBe(true);
+      resolveReopened(midHistogram);
+      await Promise.resolve();
+      expect(useEditorStore.getState().document!.layers[0]!.effects).toHaveLength(0);
+
+      // A rejected async readback must not leave an unhandled rejection and must surface a refusal cleanly.
+      const warningBefore = useEditorStore.getState().documentByteAdmissionWarning?.id ?? 0;
+      captureHistogramAsync.mockImplementationOnce(() => Promise.reject(new Error('context lost')));
+      store.applyAutoLevels();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(useEditorStore.getState().documentByteAdmissionWarning?.id ?? 0).toBeGreaterThan(warningBefore);
+      expect(useEditorStore.getState().document!.layers[0]!.effects).toHaveLength(0);
     });
   });
 });

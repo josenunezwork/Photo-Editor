@@ -25,6 +25,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Shadows-Highlights', 'Tools > Dodge / Burn'], [
     'remove glare', 'less glare',
     'bring out shadows', 'brighten shadows', 'lighten shadows', 'lift shadows', 'dark shadows', 'recover highlights', 'darken highlights', 'blown out', 'backlit', 'recover sky', 'less shine', 'less shiny', 'too shiny', 'too much shine']],
+  [['Image > Hue-Saturation', 'Image > Selective Color', 'Image > Channel Mixer'], ['color mixer', 'hsl mixer']],
   [['Image > Hue-Saturation', 'Image > Vibrance'], [
     'saturate', 'more color', 'more colorful', 'more saturated', 'more saturation', 'less color', 'less colorful', 'less saturated', 'less saturation', 'too colorful', 'duller']],
   [['Image > Vibrance', 'Image > Hue-Saturation', 'Image > Clarity'], ['pop', 'colors pop', 'more vivid', 'more vibrant', 'brighter colors']],
@@ -168,7 +169,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Select > Replace Background', 'Select > Subject'], ['without background', 'transparent', 'transparency', 'png background', 'knock out', 'cutout', 'silhouette', 'green screen', 'black background', 'colored background', 'solid background', 'studio background', 'plain background']],
   [['File > Place as Layer', 'Window > Go to Layers Panel'], ['double exposure', 'overlap photos', 'blend photos', 'blend images', 'blend two photos', 'merge photo', 'merge photos', 'merge image', 'merge images', 'join photos', 'join images', 'two photos', 'combine two pictures', 'superimpose', 'face swap', 'photo on photo', 'picture in picture', 'next to each other', 'signature', 'add signature']],
   [['Window > Go to Layers Panel'], ['multiply', 'screen blend', 'overlay', 'soft light', 'hard light', 'color dodge', 'color burn', 'layer', 'fill opacity', 'where layers', 'where are my layers', 'see through']],
-  [['Looks > Browse Looks', 'Filter > Repeat Last Filter'], ['filter', 'lut', 'luts', 'preset', 'style', 'styles', 'aesthetic', 'mood', 'moody', 'effect', 'color grading', 'color grade']],
+  [['Looks > Browse Looks', 'Filter > Repeat Last Filter'], ['filter', 'lut', 'luts', '3d lut', 'preset', 'style', 'styles', 'aesthetic', 'mood', 'moody', 'effect', 'color grading', 'color grade']],
   [['Look Presets > Apply Matte Fade Look', 'Looks > Browse Looks'], ['fade', 'faded', 'matte']],
   [['File > Open', 'Image > Exposure', 'Image > Color Temperature'], ['camera raw', 'raw', 'develop']],
   [['File > Open'], ['import', 'import photo', 'import image', 'choose photo', 'load image']],

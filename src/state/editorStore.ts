@@ -4286,31 +4286,65 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     });
   };
 
+  let cancelPendingAutoCapture: (() => void) | null = null;
   const buildAutoNode = (label: AutoEnhanceCommandLabel) => {
     settleRasterEditsBeforeHistoryMoves();
-    const document = get().document;
+    const state = get();
+    const document = state.document;
     const layer = activeLayerOf(document);
 
     if (!document || !layer || layer.type === 'group') {
       return;
     }
 
-    const bridge = get().resourceBridge;
-    const histogram = (bridge?.captureSelectionHistogram ?? bridge?.captureHistogram)?.(layer);
+    const commitAuto = (histogram: ReturnType<NonNullable<LayerResourceBridge['captureHistogram']>>) => {
+      if (!histogram || histogram.sampleCount === 0) {
+        const reason = autoEnhanceHistogramRefusalMessage(label, layer.type, histogram ? 'empty' : 'unavailable');
+        tellRefusedEdit(histogram ? reason : pixelFailureReason(reason));
+        return;
+      }
+      const params = autoCommandParams(label, histogram);
+      if (!params) return tellRefusedEdit(NO_COLOR_CAST_FOUND);
+      const node = createAdjustmentNode(label === 'Auto White Balance' ? 'channel-mixer' : 'levels');
+      node.params = { ...node.params, ...params };
+      noteMeasuredOnPhoto(node.id, label, node.params, label);
+      appendConfiguredNode(node, label);
+    };
 
-    if (!histogram || histogram.sampleCount === 0) {
-      // Auto enhance performed no document or history work.
-      const reason = autoEnhanceHistogramRefusalMessage(label, layer.type, histogram ? 'empty' : 'unavailable');
-      tellRefusedEdit(histogram ? reason : pixelFailureReason(reason));
+    cancelPendingAutoCapture?.();
+    cancelPendingAutoCapture = null;
+    const bridge = state.resourceBridge;
+    if (bridge?.captureHistogramAsync) {
+      const { id: expectedDocId, revision: expectedRevision } = document;
+      const expectedLayerId = layer.id;
+      const expectedEpoch = state.documentReplacementEpoch;
+      const controller = new AbortController();
+      const isCurrent = () => {
+        const now = get();
+        return !controller.signal.aborted && now.document?.id === expectedDocId && now.document.revision === expectedRevision
+          && now.document.activeLayerId === expectedLayerId && now.documentReplacementEpoch === expectedEpoch
+          && now.resourceBridge === bridge;
+      };
+      let unsubscribe = () => {};
+      const cancel = () => {
+        controller.abort();
+        unsubscribe();
+        if (cancelPendingAutoCapture === cancel) cancelPendingAutoCapture = null;
+      };
+      cancelPendingAutoCapture = cancel;
+      unsubscribe = useEditorStore.subscribe(() => {
+        if (!isCurrent()) cancel();
+      });
+      const finish = (histogram: ReturnType<NonNullable<LayerResourceBridge['captureHistogram']>>) => {
+        unsubscribe();
+        if (cancelPendingAutoCapture === cancel) cancelPendingAutoCapture = null;
+        if (!isCurrent()) return;
+        commitAuto(histogram);
+      };
+      void bridge.captureHistogramAsync(layer, controller.signal).then(finish, () => finish(null));
       return;
     }
-
-    const params = autoCommandParams(label, histogram);
-    if (!params) return tellRefusedEdit(NO_COLOR_CAST_FOUND);
-    const node = createAdjustmentNode(label === 'Auto White Balance' ? 'channel-mixer' : 'levels');
-    node.params = { ...node.params, ...params };
-    noteMeasuredOnPhoto(node.id, label, node.params, label);
-    appendConfiguredNode(node, label);
+    commitAuto((bridge?.captureSelectionHistogram ?? bridge?.captureHistogram)?.(layer) ?? null);
   };
 
   const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions, swap = false) => {
@@ -7107,7 +7141,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const nodes = instantiateOpPresetNodes(
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
-        measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256)),
+        measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256), { document: before, layerId: layer.id }),
         strength,
       );
       if (nodes.length === 0) return;
