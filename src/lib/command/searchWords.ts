@@ -113,7 +113,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'remove tear', 'remove fold', 'remove crease', 'remove crack', 'fix tear', 'fix fold', 'fix crease',
     'stains', 'remove stains', 'coffee', 'coffee ring', 'coffee stain', 'remove coffee stain', 'wine stain', 'ink stain']],
   [['Edit > Content-Aware Fill', 'Tools > Clone', 'Tools > Crop'], ['torn corner', 'torn edge', 'missing corner', 'missing piece', 'missing part']],
-  [['Tools > Healing Brush', 'Image > Auto Color', 'Looks > Browse Looks'], [
+  [['Image > Restore Old Photo', 'Tools > Healing Brush', 'Image > Auto Color', 'Looks > Browse Looks'], [
     'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
   [['Tools > History Brush', 'File > Revert to Saved', 'Tools > Healing Brush'], ['restore']],
   [['Window > Go to History Panel', 'Tools > History Brush', 'File > Revert to Saved'], ['earlier', 'earlier version', 'previous version', 'older version']],
