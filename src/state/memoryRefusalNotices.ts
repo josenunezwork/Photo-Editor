@@ -1,10 +1,8 @@
 import { graphicsMemoryJustRefused, TextureRefusedError } from '@/engine/gl/textureRefusedError';
-import type { DocumentByteAdmissionRefusal } from '@/lib/document/documentByteAdmission';
 import type { Document } from '@/model/Document';
 
 import type { EditorState } from './editorStore';
 import { graphicsMemoryNotice } from './graphicsMemoryNotice';
-import type { HistoryState } from './history';
 import { HistoryStepOverLimitError, isMemoryRefusal, memoryLimitNotice, type HistoryRoom } from './memoryLimitNotice';
 
 type NoticeState = Pick<EditorState, 'automationIsolationQuarantine' | 'document' | 'history'>;
@@ -21,8 +19,8 @@ export function createMemoryRefusalNotices(get: () => NoticeState, set: (notices
   };
 
   /** The photo's memory limit refused an edit, or the History step `during`. */
-  const tellOverLimit = (refusal: DocumentByteAdmissionRefusal, history: HistoryState, document: Document | null, during?: 'undo' | 'redo'): void => {
-    const { message, room } = memoryLimitNotice(refusal, history, document, during);
+  const tellOverLimit = (...refused: Parameters<typeof memoryLimitNotice>): void => {
+    const { message, room } = memoryLimitNotice(...refused);
     tellRefusedEdit(message, room);
   };
 
