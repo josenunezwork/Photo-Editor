@@ -9,6 +9,7 @@ import {
 } from '@/lib/document/calendar/calendarDocument';
 import { calendarPageCount, calendarPagePixels, computeCalendarPageLayout, type CalendarProjectRecord, type CalendarSpec } from '@/lib/document/calendar/calendarLayout';
 import { downloadBlob, encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
+import { FOLDER_EXPORT_LOCK, folderNameKey, writeFolderFile } from '@/lib/export/folderConflictWriter';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import {
   discardFreshProjectDocumentSnapshotV1, loadProjectDocumentComposite, loadProjectDocumentSnapshotHeader,
@@ -45,6 +46,12 @@ export function saveCalendarRecord(record: CalendarProjectRecord): void {
 }
 
 const projectTitle = (s: CalendarSpec) => `${formatCalendarYearSpan(s.year, s.startMonth)} ${s.design === 'poster' ? 'Year Poster' : 'Calendar'}`;
+export const nextCalendarProjectName = (currentName: string, currentSpec: CalendarSpec, nextSpec: CalendarSpec): string =>
+  (currentName === projectTitle(currentSpec) ? projectTitle(nextSpec) : currentName);
+const withFolderExportLock = <T,>(run: () => Promise<T>): Promise<T> =>
+  (typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(FOLDER_EXPORT_LOCK, run) : run());
+const pictureFileName = (page: { readonly pageIndex: number; readonly title: string }, ext: string) =>
+  `${page.pageIndex.toString().padStart(2, '0')}-${page.title.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || 'page'}.${ext}`;
 const decodeFloor = (s: CalendarSpec) => Math.max(CALENDAR_PHOTO_MIN_LONG_EDGE, Math.round(Math.max(calendarPagePixels(s.paper, s.orientation).width, calendarPagePixels(s.paper, s.orientation).height) * 0.92));
 
 function createGpuCompositorSession(): { readonly render: CalendarCompositeRenderer; readonly dispose: () => void } {
@@ -272,7 +279,7 @@ export async function applyCalendarDesignToAllPages(params: {
         const versions = mergeVersions(prior?.versions, adds, new Set(adds.map((v) => v.tileDocumentId)));
         return { ...(prior ?? {}), id: e.refId, title: e.title, width: e.width, height: e.height, layerCount: e.layerCount, thumbnail: e.thumbnail, source: { kind: 'snapshot' as const, tileDocumentId: e.saved.tileDocumentId, fidelity: 'editable' as const }, addedAt: prior?.addedAt ?? (now + e.pageIndex), revisionAtAdd: e.revision, storageBytes: e.saved.estimatedBytes, ...(versions.length ? { versions } : {}) };
       });
-      return { ...fresh, name: projectTitle(nextSpec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: nextDocs };
+      return { ...fresh, name: nextCalendarProjectName(fresh.name, record.spec, nextSpec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: nextDocs };
     }, 'project-replace', now);
     if (result.status !== 'changed') throw new Error('Could not update the calendar project.');
     committed = true;
@@ -315,7 +322,7 @@ export async function undoCalendarDesignChange(record: CalendarProjectRecord, ac
         const cur = byId.get(p.refId), versions = (cur?.versions ?? []).filter((v) => !headTiles.has(v.tileDocumentId));
         return { ...(cur ?? {}), id: p.refId, title: p.title, width: p.width, height: p.height, layerCount: p.layerCount, thumbnail: thumbs.get(p.tileDocumentId) ?? cur?.thumbnail ?? null, source: { kind: 'snapshot' as const, tileDocumentId: p.tileDocumentId, fidelity: 'editable' as const }, addedAt: cur?.addedAt ?? (Date.now() + p.pageIndex), revisionAtAdd: p.revisionAtAdd, storageBytes: p.storageBytes, ...(versions.length ? { versions } : {}) };
       });
-      return { ...fresh, name: projectTitle(prev.spec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: docs };
+      return { ...fresh, name: nextCalendarProjectName(fresh.name, record.spec, prev.spec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: docs };
     }, 'project-replace', Date.now());
     if (result.status !== 'changed') throw new Error('The previous calendar design could not be restored.');
     refreshProjectPhotoCache(result.project);
@@ -372,13 +379,18 @@ export async function exportCalendarPictures(params: { readonly record: Calendar
   const dir = options.destination === 'folder' && supportsDirectoryPicker() ? await pickDirectory() : null;
   if (options.destination === 'folder' && supportsDirectoryPicker() && !dir) throw new DOMException('Cancelled', 'AbortError');
   const pages = await collectPages(record, actions, onProgress, signal), files: Record<string, Uint8Array> = {};
+  const current = () => !signal?.aborted, folderNames = new Set<string>();
+  const plannedNames = dir ? new Set(pages.map((p) => folderNameKey(pictureFileName(p, ext)))) : null;
   for (let i = 0; i < pages.length; i += 1) {
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const p = pages[i]!; onProgress?.({ completed: i, total: pages.length, label: `Saving ${p.title}` });
     const blob = await encodePixelsToBlob(p.pixels, { format: options.format, quality: 0.92, resolution: p.dpi }, false, signal);
-    const name = `${p.pageIndex.toString().padStart(2, '0')}-${p.title.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || 'page'}.${ext}`;
-    if (dir) { const fh = await dir.getFileHandle(name, { create: true }); if (!fh.createWritable) throw new Error('Cannot write directly to folders.'); const w = await fh.createWritable(); try { await w.write(blob); } finally { await w.close(); } }
-    else if (pages.length === 1) { const single = `${span}-calendar.${ext}`; downloadBlob(blob, single); return { count: 1, fileName: single }; }
+    const name = pictureFileName(p, ext);
+    if (dir && plannedNames) {
+      const file = new File([blob], name, { type: blob.type });
+      const written = await withFolderExportLock(() => writeFolderFile(dir, file, name, { policy: 'keep-both', current, names: folderNames, plannedNames }));
+      if (written.status === 'stopped') throw new DOMException('Cancelled', 'AbortError');
+    } else if (pages.length === 1) { const single = `${span}-calendar.${ext}`; downloadBlob(blob, single); return { count: 1, fileName: single }; }
     else files[name] = new Uint8Array(await blob.arrayBuffer());
   }
   if (dir) return { count: pages.length, fileName: dir.name };
