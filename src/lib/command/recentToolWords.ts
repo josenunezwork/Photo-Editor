@@ -7,7 +7,7 @@
 export const RECENT_TOOL_ALIASES: Readonly<Record<string, string>> = {
   'background blur': 'blur the back blur the background',
   'add qr code': 'qr qrcode barcode bar code wifi wi-fi vcard ean upc code 128 price tag code',
-  'passport or id photo': 'passport id photo visa picture biometric 2x2 headshot',
+  'passport or id photo': 'passport id photo visa picture biometric headshot',
   'export moving picture': 'moving picture gif gifs mp4 animate animated animation loop boomerang ken burns film clip short film',
   'join into a panorama': 'panorama panoramic stitch stitch photos wide photo photomerge merge panorama',
   'move a thing': 'move object move something move person move part of photo rearrange content aware move',
@@ -38,7 +38,7 @@ export const RECENT_TOOL_PHRASES: Readonly<Record<string, readonly string[]>> = 
   ],
   'passport or id photo': [
     'passport', 'passport photo', 'passport picture', 'id photo', 'id picture', 'visa photo', 'visa picture', 'visa',
-    'biometric photo', '2x2 headshot', '2x2 photo', 'headshot photo',
+    'biometric photo', '2×2 headshot', '2×2 photo', 'headshot photo',
   ],
   text: [
     'curved text', 'curve text', 'text on curve', 'arc text', 'arched text', 'circular text',
