@@ -2,7 +2,6 @@ import { createMovingPictureRenderer, type MovingPictureFrameSet, type RgbaFrame
 import { writeGifStream } from './gifWriter';
 import {
   buildGifFrameSchedule,
-  GIF_FPS,
   type FocalPoint,
   type MovingPictureFormat,
   type MovingPictureKind,
@@ -52,7 +51,7 @@ function encodeGif(
       width,
       height,
       frameCount: schedule.length,
-      delayCs: schedule[0]?.delayCs ?? 100 / GIF_FPS,
+      delayCs: schedule[0]?.delayCs ?? 10,
       frameDelaysCs: schedule.map((slot) => slot.delayCs),
       onProgress,
       onEstimateBytes,

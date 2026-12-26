@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -375,11 +376,11 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     ? formatExportBytes(activeMeasured.size)
     : COPY.aboutSize(formatExportBytes(activeEstimateBytes));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onSubtitle(`${outputDims.width.toString()} × ${outputDims.height.toString()} · ${COPY.seconds(durationSec)} · ${COPY.formats[effectiveFormat]}`);
   }, [durationSec, effectiveFormat, onSubtitle, outputDims.height, outputDims.width]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onFooterState({
       busy: saving,
       showProgress: saveJob?.showProgress ?? false,
@@ -1082,7 +1083,7 @@ export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenCha
             {COPY.cancel}
           </button>
           <button
-            className={`${DIALOG_SUBMIT_BUTTON_CLASS} numeric`}
+            className={`${DIALOG_SUBMIT_BUTTON_CLASS} numeric min-w-[12.5rem]`}
             data-moving-picture-size-state={footerState.sizeState}
             disabled={!footerState.canSave}
             form={formId}
