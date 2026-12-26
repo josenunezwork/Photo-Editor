@@ -90,7 +90,7 @@ const TopBarLaunchers = memo(function TopBarLaunchers({
       <Tooltip content={palette.tooltip} onOpenChange={(next) => setTooltipOpen(next && mayExplain())} open={tooltipOpen && !paletteOpen} side="bottom">
         <button
           aria-label={palette.ariaLabel}
-          className="focus-ring mo-press mr-2 flex h-7 w-7 shrink-0 items-center justify-center gap-2 rounded bg-control-fill text-[12px] text-secondary hover:bg-control-fill-hover hover:text-primary lg:w-[220px] lg:justify-start lg:px-2"
+          className="focus-ring mo-press mr-2 flex h-7 w-7 shrink-0 items-center justify-center gap-2 rounded bg-control-fill text-[12px] text-secondary hover:bg-control-fill-hover hover:text-primary lg:w-[min(13.75rem,20vw)] lg:justify-start lg:px-2"
           onBlur={wakeTooltip}
           onClick={launch.openCommandPalette}
           onPointerMove={wakeTooltip}

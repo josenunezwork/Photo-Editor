@@ -469,7 +469,7 @@ export function FilterDialog({
       subtitleTitle={subtitle}
       overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       surfaceStyle={seat}
-      surfaceWidthClass="w-[min(340px,calc(100vw-24px))]"
+      surfaceWidthClass="w-[min(21.25rem,calc(100vw-24px))]"
       title={title ?? label}
       tone="tool"
     >

@@ -1327,7 +1327,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           <button aria-label={HISTORY_RECORDING_CANCEL_LABEL} className={HISTORY_RECORDING_BUTTON_CLASS} onClick={endHistoryRecording} title={HISTORY_RECORDING_CANCEL_LABEL} type="button">Cancel</button>
         </div>
       ) : null}
-      <div className="flex items-center gap-1" data-history-actions="">
+      <div className="flex flex-wrap items-center gap-1" data-history-actions="">
         <div className="flex items-center gap-0.5">
           <HistoryActionButton
             disabled={draftUndo !== null ? draftUndo === '' : !hasDocument || history.undoStack.length === 0}
