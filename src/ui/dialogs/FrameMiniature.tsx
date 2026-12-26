@@ -40,7 +40,7 @@ export function FrameMiniature({ cuts, fill, frame, height, photo, thumbnail, wi
         <div
           className="absolute"
           data-frame-outline
-          style={{ ...place(frame), boxShadow: `inset 0 0 0 1.5px ${cuts ? 'var(--warn)' : 'var(--accent)'}, 0 0 0 999px color-mix(in srgb, var(--bg-elevated) 72%, transparent)` }}
+          style={{ ...place(frame), boxShadow: `inset 0 0 0 1.5px ${cuts ? 'var(--door)' : 'var(--accent)'}, 0 0 0 999px color-mix(in srgb, var(--bg-elevated) 72%, transparent)` }}
         />
       </div>
     </div>

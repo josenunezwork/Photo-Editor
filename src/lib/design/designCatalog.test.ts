@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { colorContrastRatio } from '@/lib/color/colorContrast';
 import { FALLBACK_FONT_CATALOG } from '@/lib/shell/fontCatalog';
 import { resolveTextEditingLayout } from '@/lib/text/text';
-import { createDocument } from '@/model/Document';
+import { createDocument, remapImportedDocumentIds } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, resolveRunStyle, type Layer, type ResolvedRunStyle } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, shapePathFromRect, validateVectorContent } from '@/model/VectorContent';
 import { layerWithReadableText } from '@/state/textStyleLayer';
@@ -151,6 +151,17 @@ describe('designCatalog', () => {
 
     const updated = { ...document, layers: document.layers.map((layer) => changed.get(layer.id) ?? layer) };
     expect(matchingDesignColorSetId(updated, CURATED_DESIGN_COLOR_SETS)).toBe('espresso');
+
+    // Saving and reopening a project file remaps layer ids; design color roles must survive with fresh unique ids.
+    const reopened = remapImportedDocumentIds(updated).document;
+    expect(isDesignDocument(reopened)).toBe(true);
+    expect(reopened.layers.map((layer) => layer.id)).not.toEqual(updated.layers.map((layer) => layer.id));
+    expect(matchingDesignColorSetId(reopened, CURATED_DESIGN_COLOR_SETS)).toBe('espresso');
+    expect(recolorDesignLayers(reopened, warm.palette).size).toBe(2);
+
+    // Partial run styling overrides a curated set match so the UI reports Custom instead of falsely matching.
+    const accentedTitle: Layer = { ...title, text: { ...title.text!, runs: [{ start: 0, end: 2, style: { color: '#ff0000' } }] } };
+    expect(matchingDesignColorSetId(createDocument({ name: 'Card', width: 1000, height: 1000, layers: [paper, accentedTitle], activeLayerId: accentedTitle.id }), CURATED_DESIGN_COLOR_SETS)).toBeNull();
   });
 
   it('skips design layers inside a locked parent group and refits readable text styles on recolor', () => {
@@ -203,7 +214,7 @@ describe('designCatalog', () => {
     expect(recoloredTitle?.styles[0]?.params.color).not.toBe(readableTitle.styles[0]?.params.color);
   });
 
-  it('fits long German compound words without horizontal or vertical clipping across all 69 design-size pairs', () => {
+  it('fits long German compound words without horizontal or vertical clipping across every design-size pair', () => {
     const germanCopy = {
       kicker: 'HERZLICHE GEBURTSTAGSÜBERRASCHUNG',
       title: 'Zur Geburtstagsüberraschung',

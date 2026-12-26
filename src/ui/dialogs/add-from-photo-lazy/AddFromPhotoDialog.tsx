@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEve
 import { ArrowLeft, ImagePlus } from 'lucide-react';
 
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
-import { askForPutBehindFinder, usePutBehindFinderAsk, type PutBehindFinderAsk } from '@/lib/shell/putBehindRequest';
+import { askForModel, useAsksForModel } from '@/lib/shell/modelQuestion';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -10,6 +10,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { fileOpenFailure } from '@/ui/canvas/hooks/documentOpenFailure';
+import { lookWithFinder } from '@/ui/canvas/put-behind-lazy/lookWithFinder';
 import { lookAhead, type PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
 import { BusyMark } from '@/ui/primitives/BusyMark';
@@ -51,9 +52,6 @@ const COPY = {
   added: 'Drag it into place, then Match Again in Adjust.',
 } as const;
 
-/** After Not Now the question stays away until the page is loaded again; a click then takes what the photo's colors suggest. */
-let finderDeclined = false;
-
 /** The photo things are taken from. Kept beside React's state, so that closing the window lets go of it at once. */
 interface Held {
   readonly closing: AbortController;
@@ -71,7 +69,7 @@ export function AddFromPhotoDialog(props: AddFromPhotoDialogProps) {
 }
 
 function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
-  const actions = useCanvasActions(), asking = usePutBehindFinderAsk() !== null;
+  const actions = useCanvasActions(), asking = useAsksForModel();
   const [photo, setPhoto] = useState<Pick<OtherPhoto, 'height' | 'name' | 'width'> | null>(null);
   const [busy, setBusy] = useState<'opening' | 'adding' | null>(null);
   const [looking, setLooking] = useState<PressPoint | null>(null);
@@ -87,7 +85,7 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
     opening.current?.abort();
     held.current?.closing.abort();
     opening.current = held.current = null;
-    askForPutBehindFinder(null);
+    askForModel(null);
   }, []);
   useEffect(() => letGo, [letGo]);
   const close = () => { letGo(); onOpenChange(false); };
@@ -157,29 +155,14 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
   const look = async (point: PressPoint, less: boolean) => {
     const work = held.current, over = stage.current;
     if (!work || !over) return;
-    askForPutBehindFinder(null);
     setProblem(null);
     setLooking(point);
-    const ask = (now: Pick<PutBehindFinderAsk, 'progress' | 'stage'>) => askForPutBehindFinder({
-      ...now, over,
-      onDownload: () => { void look(point, less); },
-      onStop: () => { finderDeclined = true; void look(point, less); },
-    });
-    // A finder that is on this device already reports every byte as loaded at once: nothing is downloaded then.
-    let downloads = false;
-    const answer = await work.pick.click(point, less, {
-      guess: finderDeclined,
-      onDownload: (progress) => {
-        downloads ||= progress.loaded < progress.total;
-        if (downloads) ask({ stage: 'downloading', progress });
-      },
-    }).catch(() => ({ found: false, finder: 'cannot-run' } as const));
+    const answer = await lookWithFinder(
+      (options) => work.pick.click(point, less, options), () => { void look(point, less); }, work.closing.signal, over,
+    ).catch(() => ({ found: false }));
     if (!answer) return;
-    askForPutBehindFinder(null);
     setLooking(null);
-    if (answer.found) return;
-    setProblem(COPY.nothing);
-    if (answer.finder !== 'used' && answer.finder !== 'cannot-run' && !finderDeclined) ask({ stage: answer.finder === 'not-here' ? 'ask' : answer.finder });
+    if (!answer.found) setProblem(COPY.nothing);
   };
   const click = ({ altKey, currentTarget, nativeEvent: { offsetX, offsetY } }: MouseEvent<HTMLCanvasElement>) => {
     if (!photo || busy) return;

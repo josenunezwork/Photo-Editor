@@ -5,6 +5,7 @@ import type { PanelDockFocusTarget } from '@/state/slices/workspaceSlice';
 import {
   agentWorkspaceDockPresentationChanged,
   agentWorkspaceLeavesDockShown,
+  revealEditorDockFromAsk,
   useAgentWorkspaceStore,
 } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -138,7 +139,11 @@ export function usePanelNavigation(showToast: CanvasActions['showToast'] | undef
     // Acknowledgement may notify a newer navigation command synchronously.
     if (lifecycle.current.intent !== intent || lifecycle.current.owner || !lifecycle.current.alive) return;
     const initial = useEditorStore.getState();
-    if (!presentationAllowsNavigation(initial, useAgentWorkspaceStore.getState(), useCreativeStudioLayoutStore.getState())) {
+    const studio = useCreativeStudioLayoutStore.getState();
+    if (!initial.hubOpen && !initial.zenMode && !studio.open) {
+      revealEditorDockFromAsk(initial);
+    }
+    if (!presentationAllowsNavigation(initial, useAgentWorkspaceStore.getState(), studio)) {
       restoreLostFocus();
       announceRefusal(PANEL_NAVIGATION_COPY.unavailable);
       return;

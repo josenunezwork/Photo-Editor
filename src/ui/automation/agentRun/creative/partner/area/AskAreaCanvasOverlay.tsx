@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
-import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
+import { useCanvasDraftPresent, useSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { useEditorStore } from '@/state/editorStore';
 import { useChangeWordsOpen } from '@/ui/canvas/changeWordsState';
@@ -540,11 +540,13 @@ export function AskAreaCanvasOverlay({
   const openDocument = useDocumentExceptEffectPreview();
   const viewport = useEditorStore((s) => s.viewport);
   const activeTool = useEditorStore((s) => s.activeTool);
+  const quickMaskActive = useEditorStore((s) => s.quickMaskActive);
   const zoom = viewport.zoom;
   const draftPresent = useCanvasDraftPresent();
+  const selectionOverlayBusy = useSelectionOverlayActive();
   const area = useActiveAskArea(openDocument);
   const effectiveMode = resolveAskAreaMode(area.toolMode, { askOpen: active, activeTool, suppressed });
-  const liveMode = effectiveMode === 'live' && !draftPresent;
+  const liveMode = effectiveMode === 'live' && !draftPresent && !selectionOverlayBusy && !quickMaskActive;
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [liveBrushMask, setLiveBrushMask] = useState<Float32Array | null>(null);
   const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
@@ -1360,13 +1362,27 @@ export function AskAreaCanvasOverlay({
     };
   }, [host, liveDocId, liveDocRevision, liveMode, readPick]);
 
+  // Any zoom or pan (wheel, keyboard, pinch, zoom bar, or hand drag) invalidates the live hover outline under the cursor.
+  useEffect(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    hoverAbortRef.current?.abort();
+    hoverAbortRef.current = null;
+    setHoverMask(null);
+    setAskAreaLitThing(null);
+  }, [viewport.zoom, viewport.panX, viewport.panY]);
+
   if (!visible || !host || !openDocument) return null;
 
+  // Position via transform rather than left/top so zooming and panning run on the compositor without layout shifts.
   const frame = {
-    left: viewport.panX,
-    top: viewport.panY,
+    left: 0,
+    top: 0,
     width: openDocument.width * viewport.zoom,
     height: openDocument.height * viewport.zoom,
+    transform: `translate3d(${viewport.panX}px, ${viewport.panY}px, 0)`,
   };
   const screenRadiusPx = brushScreenRadiusPx;
   const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));

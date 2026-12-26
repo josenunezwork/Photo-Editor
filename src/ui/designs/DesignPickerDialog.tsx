@@ -4,6 +4,7 @@ import { DESIGN_CATALOG, DESIGN_GROUPS, designById, designSizePreset, layOutDesi
 import { CURATED_DESIGN_COLOR_SETS, curatedDesignColorSet, derivePhotoColorSet, type DesignColorSet, type DesignColorSetId } from '@/lib/design/designColorSets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { isPhotoFile, PHOTO_ACCEPT } from '@/ui/dialogs/multiPhotoDocument';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
 import { NewFromDesign } from '@/ui/icons/glyphs/file';
 import { Dialog, Tooltip } from '@/ui/primitives';
@@ -19,9 +20,7 @@ import { DesignColorDisc } from './DesignColorStrip';
 import { DesignDrawing, type DesignFramePhotoOverride } from './DesignDrawing';
 import { designSamplePhotoUrl, readPhotoColorSet } from './designSamplePhotos';
 
-const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
 const PREVIEW_BOX = { w: 348, h: 256 };
-const isImageFile = (f: File) => f.type.startsWith('image/') || /\.(?:avif|heic|heif|hif|tiff?|jpe?g|png|webp)$/iu.test(f.name);
 interface CustomFramePhoto { readonly url: string | null; readonly name: string; readonly file: File }
 
 const DesignThumbnailTile = memo(function DesignThumbnailTile({ chosen, design, onPick }: { readonly chosen: boolean; readonly design: DesignSpec; readonly onPick: (d: DesignSpec) => void }) {
@@ -74,7 +73,7 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
   const pickDesign = (next: DesignSpec) => { setDesignId(next.id); setSizeId(next.sizes[0]); setColorSetId((c) => (c === 'from-photo' && next.photos.length > 0 ? 'from-photo' : next.defaultColorSet)); setTargetFrame(0); };
 
   const assignFiles = (files: readonly File[], startIndex: number) => {
-    const images = files.filter(isImageFile);
+    const images = files.filter(isPhotoFile);
     if (images.length === 0 || !hasPhotos) return;
     const additions = images.map((file, offset) => {
       const url = URL.createObjectURL(file), slot = (startIndex + offset) % design.photos.length;

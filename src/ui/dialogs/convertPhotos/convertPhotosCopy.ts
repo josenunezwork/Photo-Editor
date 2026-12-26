@@ -1,0 +1,76 @@
+import { exportLimitText, formatExportBytes } from '@/lib/export/exportByteText';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
+
+const NAMES_SHOWN = 3;
+
+export const CONVERT_PHOTOS_COPY = {
+  title: 'Convert Photos',
+  subtitle: 'Your originals stay as they are, and nothing is uploaded.',
+  drop: 'Drop photos or folders here',
+  choose: 'Choose Photos…',
+  add: 'Add Photos…',
+  reading: 'Reading…',
+  list: 'Photos',
+  remove: (name: string) => `Remove ${name}`,
+  leftOut: (names: readonly string[]) => `${countNoun(names.length, 'file')} left out: ${names.slice(0, NAMES_SHOWN).join(', ')}${
+    names.length > NAMES_SHOWN ? ` and ${countText(names.length - NAMES_SHOWN)} more` : ''}.`,
+  foldersNotRead: (count: number) => `${countNoun(count, 'folder')} not read.`,
+  folderCut: (most: number) => `Only the first ${countNoun(most, 'photo')} of a folder are added.`,
+  emptyFolder: 'There are no photos in that folder.',
+
+  settings: 'Settings',
+  format: 'Format',
+  pdfFiles: 'PDF files',
+  onePdf: 'One file',
+  eachPdf: 'One each',
+  size: 'Size',
+  original: 'Original',
+  longEdge: 'Long edge',
+  percent: 'Percent',
+  quality: 'Quality',
+  limitHint: 'A photo that is larger gets a lower quality, and only then fewer pixels.',
+  names: 'Names',
+  name: 'Name',
+  ending: 'Ending',
+  numbered: 'Numbered',
+  cameraData: 'Keep place and camera data',
+  noCameraData: 'Only JPEG, PNG and WebP files can hold it.',
+
+  whiteBackground: 'white background',
+  shrunk: 'made smaller to fit',
+  over: (maxBytes: number) => `cannot fit in ${exportLimitText(maxBytes)}`,
+  cameraDataLeftOut: 'without its camera data',
+  offline: 'needs an internet connection the first time',
+
+  back: 'All Photos',
+  before: 'Before',
+  after: 'After',
+  previous: 'Previous Photo',
+  next: 'Next Photo',
+  converting: 'Converting…',
+  noOriginal: 'The original cannot be shown.',
+
+  progress: (done: number, total: number) => `${countText(done)} of ${countText(total)}`,
+  total: (before: number, after: number) => `${formatExportBytes(before)} → ${formatExportBytes(after)}`,
+  unread: (count: number) => `${countText(count)} could not be read`,
+  folder: 'Save to Folder…',
+  zip: 'Save as ZIP',
+  zipName: 'converted-photos.zip',
+  savePhoto: 'Save Photo',
+  savePdf: 'Save PDF',
+  nothing: 'None of these could be read.',
+  stop: 'Stop',
+  saving: (saved: number, total: number) => `Saving ${countText(saved)} of ${countText(total)}…`,
+  packing: 'Saving…',
+  savedTo: (count: number, folder: string) => `${countNoun(count, 'file')} saved to “${folder}”.`,
+  saved: (name: string) => `Saved “${name}”.`,
+  stopped: (saved: number, total: number) => saved > 0 ? `Stopped. ${countText(saved)} of ${countText(total)} were saved.` : 'Stopped before anything was saved.',
+  failed: (saved: number, total: number) => saved > 0
+    ? `The folder stopped taking files. ${countText(saved)} of ${countText(total)} were saved.` : 'Nothing was saved. Try again.',
+} as const;
+
+/** `−93%`, or `+40%` for a photo that grew. Nothing where the size is about the same. */
+export function changeText(before: number, after: number): string {
+  const percent = Math.round((after / before - 1) * 100);
+  return percent === 0 || !Number.isFinite(percent) ? '' : `${percent < 0 ? '−' : '+'}${countText(Math.abs(percent))}%`;
+}

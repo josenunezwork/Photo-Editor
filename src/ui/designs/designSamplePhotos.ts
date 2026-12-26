@@ -9,12 +9,11 @@ import backpackUrl from '@/ui/hub/samples/sample-product-backpack.jpg';
 import bowlUrl from '@/ui/hub/samples/sample-product-bowl.jpg';
 import lampUrl from '@/ui/hub/samples/sample-product-lamp.jpg';
 import mugUrl from '@/ui/hub/samples/sample-product-mug.jpg';
-import shoeUrl from '@/ui/hub/samples/sample-product-shoe.jpg';
 import vaseUrl from '@/ui/hub/samples/sample-product-vase.jpg';
 
 const SAMPLES: Readonly<Record<DesignSamplePhotoKey, readonly [string, string]>> = {
   dog: ['Dog on the beach.jpg', dogUrl], lake: ['Mountain lake.jpg', lakeUrl], bowl: ['Terracotta bowl.jpg', bowlUrl], mug: ['Stoneware mug.jpg', mugUrl],
-  vase: ['Ceramic vase.jpg', vaseUrl], lamp: ['Table lamp.jpg', lampUrl], backpack: ['Canvas backpack.jpg', backpackUrl], shoe: ['Coral runner.jpg', shoeUrl],
+  vase: ['Ceramic vase.jpg', vaseUrl], lamp: ['Table lamp.jpg', lampUrl], backpack: ['Canvas backpack.jpg', backpackUrl],
 };
 
 export const designSamplePhotoUrl = (key: DesignSamplePhotoKey): string => SAMPLES[key][1];

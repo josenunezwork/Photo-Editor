@@ -124,6 +124,7 @@ src/
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
     badge/           # drawn badges: designs, their words by region, colors and the calmest corner
     clipboard/       # clipboard image and text transport helpers
+    codes/           # QR codes and barcodes: making them, drawing them, reading them back
     color/           # color math, contrast, harmony, ranges, samplers, tones, picker controls
     combineGroup/    # group-photo alignment, seam blending, and worker client for Combine Group Photos
     command/         # command palette ranking/core and command aliases
@@ -133,6 +134,7 @@ src/
     export/          # raster encoding and Export-for-Web helpers
     fill/            # full-size texture and smooth fills behind the selection fill commands
     referenceImages/ # device-local generated-reference records and database
+    hand/            # brush strokes placed by a model: the edge or line under a path, the stroke itself, and a report of what it did
     history/         # history bookmarks, summaries, and visuals
     hosted/          # optional hosted control-plane and Cloud-backup clients
     image/           # browser image decoding and color-profile inspection
@@ -141,6 +143,8 @@ src/
       organization-lazy/ # subset, collection append, product-list CSV matching, and import-replacement planners
     light/           # lights added to a photo: where they fall, their tones, and the layers they make
     marketplace/     # marketplace main-image batch core: profiles, layout, composite, checker, report schema
+    movingPicture/   # frames, MP4 and GIF files, and the worker that writes them for Export Moving Picture
+    panorama/        # feature matching, bundle adjustment, seam finding, multiband blending, and worker client for Join into a Panorama
     pixelOps/        # lazy whole-image and whole-layer pixel algorithms
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs

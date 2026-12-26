@@ -3,6 +3,7 @@ import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { aiMarkChoice } from '@/lib/layer/aiMark';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
+import { MAX_AI_EXAMPLE_HEADER_BYTES, probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { alphaExtent, chooseExportCanvas } from '@/lib/marketplace/layout';
 import { resolveProfile } from '@/lib/marketplace/profiles';
 import { flattenOverWhite, renderMarketplaceProfile, type MarketplaceShadowPort } from '@/lib/marketplace/render';
@@ -21,6 +22,7 @@ import {
 export { classifyMarketplaceImageError, type MarketplaceImageErrorCode };
 
 export const MAX_LOCAL_PIXELS = 40_000_000;
+export const MAX_LOCAL_CUTOUT_PIXELS = 16 * 1024 * 1024;
 export type MarketplaceInputOrigin = 'file' | 'folder' | 'project' | 'document';
 // Each load transfers a fresh temporary container; intake and processing clear its byte view on exit.
 export type LoadedInput = { kind: 'bytes'; bytes: Uint8Array } | { kind: 'pixels'; width: number; height: number; rgba: Uint8Array };
@@ -44,7 +46,7 @@ const EMPTY = new Uint8Array();
 function release(input: LoadedInput) { if (input.kind === 'bytes') input.bytes = EMPTY; else input.rgba = EMPTY; }
 function identity(input: LoadedInput, hash: string) { return input.kind === 'bytes' ? hash : `${input.width}:${input.height}:${hash}`; }
 function validSize(w: number, h: number): boolean { return Number.isSafeInteger(w) && Number.isSafeInteger(h) && w > 0 && h > 0 && w * h <= MAX_LOCAL_PIXELS; }
-async function inspect(input: LoadedInput): Promise<{ route: MarketplaceInputRoute; pixels?: Pixels }> {
+async function inspect(input: LoadedInput, workerReady = false): Promise<{ route: MarketplaceInputRoute; pixels?: Pixels; size?: { width: number; height: number } }> {
   let pixels: Pixels;
   if (input.kind === 'pixels') {
     if (!validSize(input.width, input.height)) return { route: { route: 'skip', reason: 'too-large' } };
@@ -52,7 +54,19 @@ async function inspect(input: LoadedInput): Promise<{ route: MarketplaceInputRou
     pixels = input;
   } else {
     const b = input.bytes;
-    if (b[0] === 255 && b[1] === 216 && b[2] === 255) return { route: { route: 'skip', reason: 'jpeg' } };
+    if (b[0] === 255 && b[1] === 216 && b[2] === 255) {
+      if (b.length === 3) return { route: { route: 'skip', reason: 'jpeg' } };
+      try {
+        const probeBytes = b.slice(0, MAX_AI_EXAMPLE_HEADER_BYTES);
+        const probed = await probeAiExampleEncodedDimensions(new Blob([probeBytes], { type: 'image/jpeg' }), 'image/jpeg');
+        if (!validSize(probed.width, probed.height) || (!workerReady && probed.width * probed.height > MAX_LOCAL_CUTOUT_PIXELS)) {
+          return { route: { route: 'skip', reason: 'too-large' }, size: probed };
+        }
+        return { route: { route: 'skip', reason: 'jpeg' }, size: probed };
+      } catch {
+        return { route: { route: 'skip', reason: 'undecodable' } };
+      }
+    }
     if (b.length < 33 || ![137,80,78,71,13,10,26,10].every((v, i) => b[i] === v)) return { route: { route: 'skip', reason: 'undecodable' } };
     const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
     if (!validSize(view.getUint32(16), view.getUint32(20))) return { route: { route: 'skip', reason: 'too-large' } };
@@ -61,21 +75,22 @@ async function inspect(input: LoadedInput): Promise<{ route: MarketplaceInputRou
     try { const p = await decodePngPixels(b); pixels = { width: p.width, height: p.height, rgba: p.data }; }
     catch { return { route: { route: 'skip', reason: 'undecodable' } }; }
   }
-  for (let i = 3; i < pixels.rgba.length; i += 4) if (pixels.rgba[i]! < 255) return { route: { route: 'local' }, pixels };
-  return { route: { route: 'skip', reason: 'opaque' }, pixels };
+  const size = { width: pixels.width, height: pixels.height };
+  for (let i = 3; i < pixels.rgba.length; i += 4) if (pixels.rgba[i]! < 255) return { route: { route: 'local' }, pixels, size };
+  if (!workerReady && size.width * size.height > MAX_LOCAL_CUTOUT_PIXELS) return { route: { route: 'skip', reason: 'too-large' }, pixels, size };
+  return { route: { route: 'skip', reason: 'opaque' }, pixels, size };
 }
 export async function classifyMarketplaceInput(input: LoadedInput, workerReady: boolean): Promise<MarketplaceInputRoute> {
-  const route = (await inspect(input)).route;
+  const route = (await inspect(input, workerReady)).route;
   return workerReady && route.route === 'skip' && (route.reason === 'opaque' || route.reason === 'jpeg') && input.kind === 'bytes' ? { route: 'worker' } : route;
 }
 async function digest(data: Uint8Array): Promise<string> { const bytes = await crypto.subtle.digest('SHA-256', new Uint8Array(data)); return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join(''); }
 export async function prepareMarketplaceInput(item: MarketplaceInputItem, signal: AbortSignal) {
   const loaded = await item.load(signal);
   try {
-    const { route, pixels } = await inspect(loaded);
+    const { route, size } = await inspect(loaded, false);
     const hash = await digest(loaded.kind === 'bytes' ? loaded.bytes : loaded.rgba);
-    return { item: { ...item, identity: identity(loaded, hash) }, route,
-      size: pixels ? { width: pixels.width, height: pixels.height } : undefined };
+    return { item: { ...item, identity: identity(loaded, hash) }, route, size };
   } finally { release(loaded); }
 }
 function stems(items: readonly MarketplaceInputItem[]): string[] {
@@ -97,7 +112,7 @@ export async function runMarketplaceBatchInBrowser(items: readonly MarketplaceIn
     try { loaded = await item.load(control.signal); } catch { if (!control.signal.aborted) skipped.push({ item, reason: 'unavailable' }); continue; }
     try {
       if (control.signal.aborted) break;
-      const inspection = await inspect(loaded);
+      const inspection = await inspect(loaded, Boolean(ports.worker));
       const rawRoute = item.keepBackground && inspection.pixels ? { route: 'local' as const } : inspection.route;
       const route = ports.worker && loaded.kind === 'bytes' && rawRoute.route === 'skip' && (rawRoute.reason === 'opaque' || rawRoute.reason === 'jpeg') ? { route: 'worker' as const } : rawRoute;
       const hash = await digest(loaded.kind === 'bytes' ? loaded.bytes : loaded.rgba);

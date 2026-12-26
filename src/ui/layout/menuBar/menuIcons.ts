@@ -1,13 +1,13 @@
 import { createElement, type ReactElement } from 'react';
 
 import {
-  Blend, CircleDashed, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Folder,
-  FolderOpen, Frame, Grid3x3, Grip, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PencilLine, Pipette, Printer, Redo2, Repeat2,
+  Aperture, Blend, CircleDashed, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Film, Folder,
+  FolderOpen, Frame, Grid3x3, Grip, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PencilLine, Pipette, Printer, QrCode, Redo2, Repeat2,
   RotateCw, Save, Scaling, Scissors, Search, Settings, Shapes, SquareDashed, SquareDashedMousePointer, SquarePlus, Sun, Triangle, Type,
   Undo2, UserRound, WandSparkles, Waves,
 } from 'lucide-react';
 
-import { NewFromDesign, NewFromPhotos } from '@/ui/icons/glyphs/file';
+import { NewFromDesign, NewFromPhotos, Panorama } from '@/ui/icons/glyphs/file';
 import { NewFrame } from '@/ui/icons/glyphs/layer';
 import { SlidersHorizontal, Trash2 } from '@/ui/icons/startupIcons';
 
@@ -18,12 +18,15 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'File/New Canvas…': FilePlus2,
   'File/editor.file.new-from-design': NewFromDesign,
   'File/editor.file.new-from-photos': NewFromPhotos,
+  'File/editor.file.join-panorama': Panorama,
   'File/Open…': FolderOpen,
   'File/Open Recent…': Clock3,
   'File/Place as Layer…': ImagePlus,
   'File/editor.file.save-project': Save,
   'File/editor.file.export-as': Download,
+  'File/editor.file.export-moving-picture': Film,
   'File/editor.file.print': Printer,
+  'File/editor.file.passport-photo': UserRound,
   'Edit/editor.edit.undo': Undo2,
   'Edit/editor.edit.redo': Redo2,
   'Edit/editor.edit.cut-pixels': Scissors,
@@ -46,6 +49,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'Layer/editor.layer.add-from-another-photo': ImagePlus,
   'Layer/New Adjustment Layer': SlidersHorizontal,
   'Layer/Add Text Layer…': Type,
+  'Layer/Add QR Code…': QrCode,
   'Layer/New Frame': NewFrame,
   'Layer/Rename Layer…': PencilLine,
   'Layer/Duplicate': CopyPlus,
@@ -66,6 +70,8 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'Select/editor.select.toggle-quick-mask': CircleDashed,
   'Select/editor.select.replace-background': Blend,
   'Filter/editor.filter.all-filters': WandSparkles,
+  'Filter/editor.filter.touch-up-portrait': UserRound,
+  'Filter/editor.filter.background-blur': Aperture,
   'Filter/editor.filter.repeat-last-filter': Repeat2,
   'Filter/Blur': Droplet,
   'Filter/Sharpen': Triangle,

@@ -13,6 +13,7 @@ import type { GroupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { openNewAdjustmentLayer } from '@/lib/shell/toneAdjustmentEntry';
+import { openTurnIntoShapes } from '@/lib/shell/turnIntoShapesState';
 import type { StampVisibleActionMeta } from '@/lib/stampVisible';
 import type { TextLayerClipboardFormat } from '@/lib/text/textCss';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -21,6 +22,7 @@ import type { Layer, LayerColorLabel } from '@/model/Layer';
 import type { EditorState, LayerAlignKind, LayerAlignTarget, LayerAnchor } from '@/state/editorStore';
 import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { useWordsOnPhotoStore } from '@/ui/dialogs/wordsOnPhoto/wordsOnPhotoStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
@@ -333,6 +335,16 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
       { label: 'Words on Photo…', opensDialog: true, disabled: !hasDocument, onSelect: () => useWordsOnPhotoStore.getState().setOpen(true) },
       { label: 'Add Badge…', opensDialog: true, disabled: !hasDocument, onSelect: () => useBadgePanelStore.getState().setOpen(true) },
+      { label: 'Add QR Code…', opensDialog: true, disabled: !hasDocument, onSelect: () => useCodeDialogStore.getState().openNew() },
+      {
+        commandId: 'editor.layer.turn-into-shapes',
+        label: 'Turn into Shapes…',
+        opensDialog: true,
+        sideEffect: 'reversible-edit',
+        disabled: !hasDocument,
+        disabledReason: !hasDocument ? noDocumentReason : undefined,
+        onSelect: () => openTurnIntoShapes(),
+      },
       ...photoFrameRows({ hasDocument, hasPhotoLayout, noDocumentReason, openPhotoLayout }),
       { label: '-' },
       { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
@@ -376,7 +388,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
             checked: activeLayer.adjustmentScope === 'clipping-base',
             disabled: !activeLayerCanClip || activeLayer.adjustmentScope === 'clipping-base',
             disabledReason: !activeLayerCanClip
-              ? 'Place the adjustment above a raster layer or group first'
+              ? 'Place the adjustment above a pixel layer or group first'
               : activeLayer.adjustmentScope === 'clipping-base'
                 ? 'Current scope'
                 : undefined,
@@ -704,7 +716,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
                     : activeLayer.text || activeLayer.vector
                       ? 'Text and shape layers already re-draw from their own contents'
                       : activeLayer.type !== 'raster'
-                        ? 'Only raster layers can become Smart Objects'
+                        ? 'Only pixel layers can become Smart Objects'
                         : activeLayer.locked ? 'This layer is locked' : heldRow.disabledReason,
                 onSelect: () => activeLayer && convertToSmartObject(activeLayer.id),
               },

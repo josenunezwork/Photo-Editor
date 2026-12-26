@@ -25,21 +25,22 @@ function DesignColorPicker({ variant }: { readonly variant: 'strip' | 'panel' })
   const [photoSet, setPhotoSet] = useState<DesignColorSet | null>(null);
   const primaryPhoto = useMemo(() => {
     if (!document) return null;
-    for (const l of document.layers) if (isPhotoFrame(l)) { const inside = photoInFrame(document.layers, l); if (inside) return inside; }
+    for (const l of document.layers) if (isPhotoFrame(l)) { const inside = photoInFrame(document.layers, l); if (inside?.visible) return inside; }
     return document.layers.find((l) => l.visible && l.type === 'raster' && !l.text && !l.vector) ?? null;
   }, [document]);
-  const photoThumb = (primaryPhoto ? thumbnails[primaryPhoto.id]?.layer : null) ?? documentPhotoThumbnail(document, thumbnails);
+  const primaryThumb = primaryPhoto ? thumbnails[primaryPhoto.id]?.layer ?? null : null;
+  const fallbackThumb = documentPhotoThumbnail(document, thumbnails);
   const readPicture = actions?.photoLayouts?.readPicture;
 
   useEffect(() => {
     let live = true;
     if (!primaryPhoto) { setPhotoSet(null); return undefined; }
     void (async () => {
-      const url = photoThumb ?? (readPicture ? await readPicture(primaryPhoto, 128) : null);
+      const url = primaryThumb ?? (readPicture ? await readPicture(primaryPhoto, 128) : fallbackThumb);
       if (live) setPhotoSet(url ? await readPhotoColorSet(url) : derivePhotoColorSet([]));
     })().catch(() => { if (live) setPhotoSet(derivePhotoColorSet([])); });
     return () => { live = false; };
-  }, [photoThumb, primaryPhoto, readPicture]);
+  }, [fallbackThumb, primaryPhoto, primaryThumb, readPicture]);
 
   const sets = useMemo<readonly DesignColorSet[]>(() => (primaryPhoto ? [...CURATED_DESIGN_COLOR_SETS, photoSet ?? derivePhotoColorSet([])] : CURATED_DESIGN_COLOR_SETS), [photoSet, primaryPhoto]);
   const activeId = useMemo(() => matchingDesignColorSetId(document, sets), [document, sets]);

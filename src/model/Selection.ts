@@ -562,21 +562,35 @@ export function invertSelection(selection: Selection | null, width: number, heig
   const result = new Float32Array(total);
   const src = selection.data;
   const sameSize = src.length === total;
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  let hadHalf = !sameSize;
 
-  if (sameSize) {
-    for (let index = 0; index < total; index += 1) {
-      const raw = 1 - src[index]!;
-      result[index] = raw < 0 ? 0 : raw > 1 ? 1 : raw;
-    }
-  } else {
-    for (let index = 0; index < total; index += 1) {
-      result[index] = clamp01(1 - (src[index] ?? 0));
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const s = sameSize ? src[row + x]! : (src[row + x] ?? 0);
+      if (s === 0.5) hadHalf = true;
+      const value = sameSize ? (s <= 0 ? 1 : s >= 1 ? 0 : 1 - s) : clamp01(1 - s);
+      result[row + x] = value;
+      if (value > 0) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
     }
   }
 
-  const bounds = boundsFromMask(width, height, result);
+  const bounds = maxX >= minX && maxY >= minY ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } : null;
   const inverted = createSelectionFromNormalizedMask(width, height, result, selection.feather, bounds);
-  ensureSelectionBlockSummary(inverted);
+  const prev = sameSize && !hadHalf ? getSelectionBlockSummary(selection) : null;
+  if (prev && prev.width === width && prev.height === height) {
+    const states = new Uint8Array(prev.states.length);
+    for (let i = 0; i < states.length; i += 1) states[i] = 2 - prev.states[i]!;
+    attachSelectionBlockSummary(inverted, { width, height, cols: prev.cols, rows: prev.rows, states });
+  } else {
+    ensureSelectionBlockSummary(inverted);
+  }
   return inverted;
 }
 

@@ -4,9 +4,11 @@ import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
 import { Layers } from 'lucide-react';
 
-import { opDisplayLabel, type OpDefinition } from '@/engine/ops/registry';
+import { opDisplayLabel, opFindsItsArea, type OpDefinition } from '@/engine/ops/registry';
 import { opDescription, type OpCategoryGroup } from '@/lib/shell/adjustmentSearch';
+import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
+import { activeLayerOf } from '@/model/Layer';
 import { Tooltip } from '@/ui/primitives';
 import { adjustmentPickerNewLayerActionLabel, adjustmentPickerPrimaryActionLabel } from './addPickerCopy';
 import { useAdjustmentPictures, type AdjustmentPictureFrame, type AdjustmentPicturesInput } from './useAdjustmentPictures';
@@ -94,6 +96,8 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
     return changed;
   };
 
+  const hasPhotoLayer = isPhotoLayer(activeLayerOf(pictures.document));
+
   return <div className="space-y-3" onMouseLeave={onLeave}>{categories.map((category) => (
     <div key={category.category}>
       <div className="pb-1 text-[11px] text-secondary">{category.category}</div>
@@ -102,9 +106,11 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
           const active = op.type === activeType;
           const label = opDisplayLabel(op.type);
           const newLayerLabel = adjustmentPickerNewLayerActionLabel(label);
-          return (
+          const needsPhoto = opFindsItsArea(op.type) && !hasPhotoLayer;
+          const disabled = (!canAddToLayer && !canAddAsAdjustment) || needsPhoto;
+          const tile = (
             <div
-              className="relative min-w-0"
+              className={clsx('relative min-w-0', needsPhoto && 'cursor-not-allowed')}
               key={op.type}
               onFocus={() => onRest(op.type)}
               onMouseMove={(event) => { if (moved(event)) onRest(op.type); }}
@@ -112,9 +118,9 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
               <Popover.Close asChild>
                 <button
                   aria-current={active ? 'true' : undefined}
-                  aria-label={adjustmentPickerPrimaryActionLabel(label, layerName, opDescription(op), canAddToLayer)}
-                  className="group/face mo-press block w-full min-w-0 text-left outline-none disabled:cursor-not-allowed disabled:opacity-dim"
-                  disabled={!canAddToLayer && !canAddAsAdjustment}
+                  aria-label={needsPhoto ? `${label}. ${SELECT_PHOTO_LAYER_REASON}` : adjustmentPickerPrimaryActionLabel(label, layerName, opDescription(op), canAddToLayer)}
+                  className="group/face mo-press block w-full min-w-0 text-left outline-none disabled:pointer-events-none disabled:opacity-dim"
+                  disabled={disabled}
                   onClick={() => onSubmit(op, false)}
                   ref={active ? activeRef : undefined}
                   type="button"
@@ -124,7 +130,7 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
                 </button>
               </Popover.Close>
               {/* On the active tile alone, so opening the list does not mount a tooltip for every tile. */}
-              {active && canAddToLayer && canAddAsAdjustment ? (
+              {active && canAddToLayer && canAddAsAdjustment && !needsPhoto ? (
                 <Tooltip content={newLayerLabel} side="bottom"><Popover.Close asChild>
                   <button
                     aria-label={newLayerLabel}
@@ -138,6 +144,7 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
               ) : null}
             </div>
           );
+          return needsPhoto ? <Tooltip content={SELECT_PHOTO_LAYER_REASON} key={op.type} side="bottom">{tile}</Tooltip> : tile;
         })}
       </div>
     </div>

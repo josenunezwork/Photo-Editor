@@ -43,7 +43,15 @@ export function DesignDrawing({ className, design, fallbackInk = '#5f5e5a', fram
             <path d={d} fill={frameGround} />
             {url ? <image clipPath={`url(#${clipId})`} height={frame.box.h} href={url} preserveAspectRatio="xMidYMid slice" width={frame.box.w} x={frame.box.x} y={frame.box.y} />
               : label ? <text clipPath={`url(#${clipId})`} dominantBaseline="central" fill={fallbackInk} fontFamily="Inter, system-ui, sans-serif" fontSize={Math.max(24, Math.round(Math.min(frame.box.w, frame.box.h) * 0.065))} fontWeight={500} textAnchor="middle" x={frame.box.x + frame.box.w / 2} y={frame.box.y + frame.box.h / 2}>{label}</text> : null}
-            {highlightedFrame === frame.index ? <path clipPath={`url(#${clipId})`} d={d} fill="none" stroke="var(--accent, #e05a3a)" strokeWidth={Math.max(8, Math.round(Math.min(design.width, design.height) * 0.012))} /> : null}
+            {highlightedFrame === frame.index ? (() => {
+              const sw = Math.max(8, Math.round(Math.min(design.width, design.height) * 0.012));
+              return (
+                <>
+                  <path clipPath={`url(#${clipId})`} d={d} fill="none" stroke="rgba(0,0,0,0.6)" strokeWidth={sw + Math.max(4, Math.round(sw * 0.35))} />
+                  <path clipPath={`url(#${clipId})`} d={d} fill="none" stroke="#ffffff" strokeWidth={sw} />
+                </>
+              );
+            })() : null}
           </g>
         );
       })}

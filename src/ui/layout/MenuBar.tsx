@@ -81,7 +81,7 @@ import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicate
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/adjustPanelState';
-import { getOpDefinition, opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
+import { getOpDefinition, opDefinitionsByCategory, opFindsItsArea, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, DEFAULT_TEXT_CONTENT, findLayerById, textLayerNameDraft, type TextContent } from '@/model/Layer';
@@ -89,7 +89,7 @@ import { activeLayerOf, DEFAULT_TEXT_CONTENT, findLayerById, textLayerNameDraft,
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
-import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { revealEditorDockFromAsk, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -109,8 +109,10 @@ import {
 } from '@/lib/shell/experienceMode';
 import { hubMenuRows, hubPaletteCommandAvailability } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
+import { openMoveThing } from '@/lib/shell/moveThingState';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { useRecentFilters } from '@/lib/shell/repeatLastFilter';
+import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { recentFilesClearSummary } from '@/lib/recent/recentFiles';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
@@ -210,7 +212,13 @@ import { useDesignPickerDialog } from '@/ui/layout/menuBar/useDesignPickerDialog
 import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
 import { useAddFromAnotherPhotoDialog } from '@/ui/layout/menuBar/useAddFromAnotherPhotoDialog';
 import { useCombineGroupPhotosDialog } from '@/ui/layout/menuBar/useCombineGroupPhotosDialog';
+import { useHidePrivateDetailsDialog } from '@/ui/layout/menuBar/useHidePrivateDetailsDialog';
+import { usePanoramaDialog } from '@/ui/layout/menuBar/usePanoramaDialog';
 import { usePrintDialog } from '@/ui/layout/menuBar/usePrintDialog';
+import { usePassportPhotoDialog } from '@/ui/layout/menuBar/usePassportPhotoDialog';
+import { useMovingPictureDialog } from '@/ui/layout/menuBar/useMovingPictureDialog';
+import { CodeDialogMount } from './menuBar/CodeDialogMount';
+import { ConvertPhotosMount } from './menuBar/ConvertPhotosMount';
 import { personCommands } from './menuBar/personCommands';
 import { layerMenu } from './menuBar/layerMenu';
 import { paletteCommandList, type CommandAliasLookup } from './menuBar/paletteCommandList';
@@ -502,6 +510,8 @@ export function MenuBar() {
   const { hasPhotoLayout, openNewFromPhotos, openPhotoLayout, photoLayoutDialog } = usePhotoLayoutDialog();
   const { addFromAnotherPhotoDialog, openAddFromAnotherPhoto } = useAddFromAnotherPhotoDialog();
   const { openCombineGroupPhotos, combineGroupPhotosDialog } = useCombineGroupPhotosDialog();
+  const { openHidePrivateDetails, hidePrivateDetailsDialog } = useHidePrivateDetailsDialog();
+  const { openPanorama, panoramaDialog } = usePanoramaDialog();
   const [brandKitsOpen, setBrandKitsOpen] = useState(false);
   const [brandKitsMounted, setBrandKitsMounted] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
@@ -573,23 +583,15 @@ export function MenuBar() {
     actions?.documentTabs ?? NO_DOCUMENT_TABS);
   const goToPanel = usePanelNavigation(actions?.showToast, windowMenuTriggerRef);
   const openHistogram = useCallback(() => {
-    const { document, hubOpen, zenMode } = useEditorStore.getState();
+    const { document } = useEditorStore.getState();
     const layer = activeLayerOf(document);
     if (!document || !layer) return;
-    if (__AGENT_RUNS__ && !hubOpen && !zenMode) {
-      const ask = useAgentWorkspaceStore.getState();
-      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
-    }
     goToPanel('properties', { kind: 'disclosure', id: 'histogram', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
   const openLooks = useCallback(() => {
-    const { document, hubOpen, zenMode } = useEditorStore.getState();
+    const { document } = useEditorStore.getState();
     const layer = activeLayerOf(document);
     if (!document || !layer) return;
-    if (__AGENT_RUNS__ && !hubOpen && !zenMode) {
-      const ask = useAgentWorkspaceStore.getState();
-      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
-    }
     goToPanel('properties', { kind: 'disclosure', id: 'looks', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
   const menuRowViewportRef = useRef<HTMLElement>(null);
@@ -866,6 +868,8 @@ export function MenuBar() {
   // Words still being typed on the photo go into the file, as they do with Save.
   const applyTypedWords = useCallback((): boolean => actions?.finishInlineText?.() !== false, [actions]);
   const { openPrintDialog, printDialog } = usePrintDialog(applyTypedWords);
+  const { openPassportPhotoDialog, passportPhotoDialog } = usePassportPhotoDialog(applyTypedWords);
+  const { openMovingPictureDialog, movingPictureDialog } = useMovingPictureDialog(applyTypedWords);
   const openExportDialog = useCallback(() => {
     if (!applyTypedWords()) return;
     const currentDocument = useEditorStore.getState().document;
@@ -1731,6 +1735,8 @@ export function MenuBar() {
       state.togglePanels();
     }
 
+    revealEditorDockFromAsk(state);
+
     dispatchAutomationPanelCommand(focus ? 'focus' : 'show');
   }, [actions]);
 
@@ -1757,7 +1763,8 @@ export function MenuBar() {
 
     const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => {
       const binding = menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type));
-      const item = { label, shortcut: effectShortcuts[type], disabled: !canAddEffect, ...binding };
+      const needsPhoto = opFindsItsArea(type) && !isPhotoLayer(activeLayer);
+      const item: DropdownItem = { label, shortcut: effectShortcuts[type], disabled: !canAddEffect || needsPhoto, ...(canAddEffect && needsPhoto && hasDocument ? { disabledReason: SELECT_PHOTO_LAYER_REASON } : {}), ...binding };
       if (getOpDefinition(type).params.length === 0) return item;
       // Parameterised adjustments and filters reveal Inspector and reopen an untouched top effect instead of stacking.
       const onSelect = () => {
@@ -1816,7 +1823,7 @@ export function MenuBar() {
     const menus: WorkspaceMenu[] = [
       fileMenu({
         actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-        openExportDialog, openLayeredExport, openNewDialog, openNewFromDesign, openNewFromPhotos, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+        openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromDesign, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
         PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
         setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
         setRecentDialogOpen,
@@ -1905,8 +1912,10 @@ export function MenuBar() {
             onSelect: () => giveEditOnScreen(actions?.showToast) },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') }, ...transformAgainRows(actions),
+          { commandId: 'editor.edit.move-a-thing', label: 'Move a Thing…', managesFocusOnClose: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: () => document && openMoveThing(document.id) },
           { commandId: 'editor.edit.combine-group-photos', label: 'Combine Group Photos…', opensDialog: true, onSelect: openCombineGroupPhotos },
-          { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : undefined, onSelect: openFindSpecks },
+          { commandId: 'editor.edit.hide-private-details', label: 'Hide Private Details…', sideEffect: 'reversible-edit', opensDialog: true, disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openHidePrivateDetails },
+          { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : undefined, onSelect: openFindSpecks },
           { label: 'Change Words in Photo…', opensDialog: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: openChangeWords },
           { commandId: 'editor.edit.fill', label: 'Fill…', opensDialog: true, shortcut: SHORTCUTS.fill, disabled: !hasActiveLayer, disabledReason: hasDocument ? 'Select a layer first' : noDocumentReason, onSelect: () => openFillDialog(actions?.showToast) },
           ...menuFamily('Fill & Retouch', [
@@ -2069,7 +2078,7 @@ export function MenuBar() {
         invertSelection, openSelectionAdjustDialog, quickMaskActive, selectAll, selectLuminosity, selectNone,
       }),
       filterMenu({
-        actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters, setFilterGalleryOpen,
+        actions, activeLayer, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters, setFilterGalleryOpen,
       }),
       withSelectionEdges(document?.selection, edgesHidden, actions?.showToast, viewMenu({
         actions, allPanelsItem, appearance, canFitViewToActiveLayer, canFitViewToSelection, changeExperienceMode,
@@ -2149,7 +2158,7 @@ export function MenuBar() {
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAddFromAnotherPhoto, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, cropToSelection,
     deleteLayer, openDeleteLayerMaskDialog, deleteSelectedLayers, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
-    openExportDialog, quickExportLast, openLayeredExport, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromDesign, openNewFromPhotos, openPhotoLayout, hasPhotoLayout, openPrintDialog, openCombineGroupPhotos, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
+    openExportDialog, quickExportLast, openLayeredExport, openMovingPictureDialog, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromDesign, openNewFromPhotos, openPanorama, openPhotoLayout, hasPhotoLayout, openPassportPhotoDialog, openPrintDialog, openCombineGroupPhotos, openHidePrivateDetails, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     showOpenDocuments,
@@ -2512,6 +2521,7 @@ export function MenuBar() {
   return (
     <>
       {maskCommandRequest ? <Suspense fallback={null}><MaskCommandDialog key={maskCommandRequest.kind + maskCommandRequest.layerId} request={maskCommandRequest} onLoadClose={closeMaskCommand} /></Suspense> : null}
+      <ConvertPhotosMount />
       {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
       {marketplaceBatchOpen ? <Suspense fallback={null}><MarketplaceBatchDialog onClose={() => setMarketplaceBatchOpen(false)} sourceDocument={document} canvasActions={actions} /></Suspense> : null}
       {openDocumentsVisit ? (
@@ -2820,6 +2830,7 @@ export function MenuBar() {
         </SeparateSuspense>
       ) : null}
       {badgePanelOpen || badgePanelMounted ? <BadgePanel onOpenChange={useBadgePanelStore.getState().setOpen} open={badgePanelOpen && hasDocument} /> : null}
+      <CodeDialogMount hasDocument={hasDocument} />
       {wordsOnPhotoOpen || wordsOnPhotoMounted ? <WordsOnPhotoDialog onOpenChange={useWordsOnPhotoStore.getState().setOpen} open={wordsOnPhotoOpen && hasDocument} /> : null}
       {rareDialogsVisible ? (
         <SeparateSuspense>
@@ -2857,7 +2868,11 @@ export function MenuBar() {
       {photoLayoutDialog}
       {addFromAnotherPhotoDialog}
       {combineGroupPhotosDialog}
+      {hidePrivateDetailsDialog}
+      {panoramaDialog}
       {printDialog}
+      {passportPhotoDialog}
+      {movingPictureDialog}
       {brandKitsMounted ? (
         <Suspense fallback={null}>
           <BrandKitsDialog open={brandKitsOpen} onOpenChange={setBrandKitsOpen} onPlaceLogo={hasDocument && !hubOpen && actions ? placeBrandLogo : undefined} />

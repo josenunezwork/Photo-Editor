@@ -165,24 +165,59 @@ function relayedDecodeError(result: { error?: unknown; name?: unknown; code?: un
   return typeof result.code === 'string' ? Object.assign(error, { code: result.code }) : error;
 }
 
-function createDecodeExchange(): DecodeExchange {
-  let worker: Worker | undefined;
-  const dispose = () => {
-    worker?.terminate();
-    worker = undefined;
+/** Tells the decode worker that nobody needs it, or anything it drew, any more. */
+export type DecodeWorkerEnd = 'end';
+
+/** Lets go of the worker behind a bitmap that was dropped without `close()`. */
+const collected = new FinalizationRegistry<() => void>((letGo) => { letGo(); });
+
+/**
+ * A decode worker lives as long as the bitmaps it handed over. What it drew lies in graphics memory of its own, which
+ * Chromium frees when the worker ends: an upload the graphics card has not carried out by then copies nothing, and no
+ * error reaches the page. Uploading in the same task is no safeguard, because the worker ends on a thread of its own
+ * (measured 2026-12-26: 8 of 80 photos opened as an empty canvas).
+ */
+function startDecodeWorker() {
+  const worker = new Worker(new URL('./decode.worker.ts', import.meta.url), { type: 'module' });
+  const holds = new Set<symbol>();
+  let released = false;
+  // Asked to end, not terminated: the message reaches the worker behind the release of its bitmaps, and that release
+  // waits for the copies made of them.
+  const endOnceFree = () => { if (released && holds.size === 0) worker.postMessage('end' satisfies DecodeWorkerEnd); };
+  const hold = () => {
+    const mine = Symbol();
+    holds.add(mine);
+    return () => { if (holds.delete(mine)) endOnceFree(); };
   };
+  return {
+    worker,
+    hold,
+    holdFor(bitmap: ImageBitmap) {
+      const letGo = hold();
+      const close = bitmap.close.bind(bitmap);
+      bitmap.close = () => { close(); letGo(); };
+      collected.register(bitmap, letGo);
+    },
+    release() { released = true; endOnceFree(); },
+  };
+}
+
+function createDecodeExchange(): DecodeExchange {
+  let decoder: ReturnType<typeof startDecodeWorker> | undefined;
   return {
     async post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined) {
       if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
       const stallMs = decodeStallTimeoutMs(megapixels);
-      const active = worker ??= new Worker(new URL('./decode.worker.ts', import.meta.url), { type: 'module' });
+      const { worker: active, hold, holdFor } = decoder ??= startDecodeWorker();
       if (active.onmessage) throw new Error('The image decoder is busy.');
+      const answered = hold();
       let watchdog: ReturnType<typeof setTimeout> | undefined;
       try {
         return await new Promise<Reply>((resolve, reject) => {
           const fail = (error: Error) => {
             // Terminated, not reused: a silent or garbled worker may still be holding the last file.
-            dispose();
+            active.terminate();
+            decoder = undefined;
             reject(error);
           };
           const arm = () => {
@@ -193,6 +228,7 @@ function createDecodeExchange(): DecodeExchange {
             arm();
             const result = event.data;
             if ('error' in result) { reject(relayedDecodeError(result)); return; }
+            if ('bitmap' in result) holdFor(result.bitmap as ImageBitmap);
             const reply = read(result);
             if (reply === undefined) reject(new Error('The image decoder returned no pixels.'));
             else resolve(reply);
@@ -214,9 +250,13 @@ function createDecodeExchange(): DecodeExchange {
         active.onmessage = null;
         active.onmessageerror = null;
         active.onerror = null;
+        answered();
       }
     },
-    dispose,
+    dispose() {
+      decoder?.release();
+      decoder = undefined;
+    },
   };
 }
 
@@ -224,7 +264,7 @@ function hasSurface(data: object): data is DecodedImagePayload {
   return 'pixels' in data || 'deepPixels' in data || 'bitmap' in data;
 }
 
-/** Reuses the decoder for sequential batch reads. A corrupt file leaves it available for the next photo; a dead, silent or garbled worker is replaced on the next decode. */
+/** Reuses the decoder for sequential batch reads. A corrupt file leaves it available for the next photo; a dead, silent or garbled worker is replaced on the next decode. A bitmap it gave stays readable after `dispose`, until it is closed. */
 export function createImageDecodeSession(): { decode: ImageWorkerDecoder; dispose: () => void } {
   const exchange = createDecodeExchange();
   return {
@@ -237,29 +277,18 @@ export function createImageDecodeSession(): { decode: ImageWorkerDecoder; dispos
 }
 
 /**
- * A bitmap made in a worker stops being readable shortly after that worker is terminated (measured
- * 2026-12-08, Chromium: an upload 300 ms after `terminate()` fails, one in the same task succeeds).
- * A worker that answered with a bitmap (a HEIC's, or a one-shot decode's) therefore outlives the reply by this
- * long, so the caller's upload does not race it.
- */
-export const FOREIGN_BITMAP_WORKER_GRACE_MS = 30_000;
-
-/**
- * Decodes a HEIC in a worker of its own, ended after the reply so the decoder's memory goes with it.
+ * Decodes a HEIC in a worker of its own, ended with what it answered so the decoder's memory goes with it.
  * Null means there is no worker here (a test, or code already running in a worker): decode in place.
  */
 export async function decodeForeignImageInWorker(request: ForeignImageDecodeRequest): Promise<ForeignImageDecodeReply | null> {
   const exchange = createDecodeExchange();
-  let reply = null as ForeignImageDecodeReply | null;
   try {
     // No header probe reads HEIC, so the byte count sets the stall allowance.
-    reply = await exchange.post(request, request.file.size / ESTIMATED_BYTES_PER_PIXEL / 1e6, (data): ForeignImageDecodeReply | undefined => {
+    return await exchange.post(request, request.file.size / ESTIMATED_BYTES_PER_PIXEL / 1e6, (data): ForeignImageDecodeReply | undefined => {
       return ('png' in data && data.png instanceof File) || (hasSurface(data) && 'foreign' in data) ? data as ForeignImageDecodeReply : undefined;
     });
-    return reply;
   } finally {
-    if (reply && 'bitmap' in reply) setTimeout(exchange.dispose, FOREIGN_BITMAP_WORKER_GRACE_MS);
-    else exchange.dispose();
+    exchange.dispose();
   }
 }
 
@@ -271,14 +300,9 @@ function transferableBytes(bytes: Uint8Array | undefined): ArrayBuffer | null {
 /** A worker owns decode and colour normalization; transferable pixels never visit a main-thread canvas. */
 export async function decodeImageInWorker(request: ImageDecodeRequest): Promise<DecodedImageSurface | null> {
   const session = createImageDecodeSession();
-  let surface = null as DecodedImageSurface | null;
   try {
-    surface = await session.decode(request);
-    return surface;
+    return await session.decode(request);
   } finally {
-    // A reply without `pixels` or `deepPixels` carries a bitmap made in the worker; it dies with the worker, so the
-    // worker outlives the reply long enough for the caller's upload (same rule as a HEIC bitmap).
-    if (surface && !surface.pixels && !surface.deepPixels) setTimeout(session.dispose, FOREIGN_BITMAP_WORKER_GRACE_MS);
-    else session.dispose();
+    session.dispose();
   }
 }

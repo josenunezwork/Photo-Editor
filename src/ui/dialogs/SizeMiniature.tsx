@@ -7,7 +7,7 @@ import type { ScopeSourceData } from '@/state/layerResourceBridge';
 const THUMBNAIL_EDGE = 320;
 
 /** Image Size, Canvas Size, Rotate and Trim stand beside the photo they change, all at one width. */
-export const FRAME_SHEET_WIDTH_CLASS = 'w-[min(400px,calc(100vw-24px))]';
+export const FRAME_SHEET_WIDTH_CLASS = 'w-[min(25rem,calc(100vw-24px))]';
 
 /** A small copy of the open photo, read once per visit. Null until it arrives, and where it cannot be read. */
 export function usePhotoThumbnail(open: boolean, edge = THUMBNAIL_EDGE): ScopeSourceData | null {

@@ -4,20 +4,34 @@ import { Copy, X } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { estimateDocumentMemoryBytes, formatBytes } from '@/lib/document/documentStats';
-import {
-  formatBenchmark,
-  formatBenchmarkDetail,
-  formatBenchmarkSummaryText,
-  formatFps,
-  formatMs,
-  type BenchmarkResult,
-  type PerfStats,
-} from '@/lib/platform/perfStats';
+import type { BenchmarkResult, PerfStats } from '@/lib/platform/perfStats';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
+
+function formatMs(ms: number): string {
+  if (!Number.isFinite(ms)) return '—';
+  return ms >= 100 ? Math.round(ms).toString() : ms.toFixed(1);
+}
+
+function formatFps(fps: number): string {
+  return Number.isFinite(fps) && fps > 0 ? Math.round(fps).toString() : '—';
+}
+
+function formatBenchmark({ avgMs, fps, height, layerCount, width }: BenchmarkResult): string {
+  const layers = layerCount === 1 ? 'layer' : 'layers';
+  return `${width.toString()}×${height.toString()} · ${layerCount.toString()} ${layers} · ${formatMs(avgMs)} ms/frame · ${formatFps(fps)} fps`;
+}
+
+function formatBenchmarkDetail({ iterations, totalMs }: BenchmarkResult): string {
+  return `${iterations.toString()} ${iterations === 1 ? 'frame' : 'frames'} · ${formatMs(totalMs)} ms total`;
+}
+
+function formatBenchmarkSummaryText(result: BenchmarkResult): string {
+  return ['Performance benchmark', formatBenchmark(result), formatBenchmarkDetail(result)].join('\n');
+}
 
 function StatRow({ label, value }: { label: string; value: string }) {
   return (

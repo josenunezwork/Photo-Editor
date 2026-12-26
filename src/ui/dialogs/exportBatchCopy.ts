@@ -3,6 +3,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import { EXPORT_DELIVERY_COPY, WEBP_REFUSALS } from '@/lib/export/exportDeliveryCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 /** Progress and cancellation for the current encoder and its remaining queue. */
 export interface ExportBatchControls {
@@ -43,7 +44,8 @@ export function exportBatchEncodingLabel(currentIndex: number, total: number): s
 
 /** The count a stopped or failed batch leads with. A standalone sentence, so it takes a period. */
 export function exportBatchSavedSummary(saved: number, total: number): string {
-  return 'Sent ' + (saved === total ? '' : saved.toString() + ' of ') + countNoun(total, 'file') + ' to Downloads.';
+  return 'Sent ' + (saved === total ? '' : saved.toString() + ' of ') + countNoun(total, 'file')
+    + (savesGoStraightToDownloads() ? ' to Downloads.' : ' to your browser’s downloads.');
 }
 
 /**

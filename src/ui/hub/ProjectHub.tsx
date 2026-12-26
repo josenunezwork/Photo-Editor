@@ -738,8 +738,9 @@ export function ProjectHub(props: ProjectHubProps) {
     // Read the section the hub opened on directly (not via a dep) so this stays a
     // mount-only effect — refocusing on later section changes would steal focus
     // from a pane the user is working in.
+    const { hubSection: section, hubProjectId: projectId } = useLibraryStore.getState();
     const refs = window.innerWidth >= 640 ? desktopRailRefs : mobileRailRefs;
-    const rail = refs.current.get(useLibraryStore.getState().hubSection);
+    const rail = refs.current.get(section);
     if (!rail?.isConnected || rail.closest('[inert]')) return;
     const document = rail.ownerDocument;
     const active = document.activeElement;
@@ -749,7 +750,53 @@ export function ProjectHub(props: ProjectHubProps) {
       && chrome !== null
       && active.closest('.app-chrome') === chrome
       && !active.closest('#project-hub, [role="dialog"], [role="alertdialog"]');
-    if (focusIsUnclaimed || sameChromeOpener) rail.focus();
+    if (!focusIsUnclaimed && !sameChromeOpener) return;
+    if (section === 'projects' && projectId !== null) {
+      const liveDocId = useEditorStore.getState().document?.id ?? null;
+      const link = liveDocId ? getProjectDocumentLink(liveDocId) : null;
+      const refId = link?.projectId === projectId ? link.refId : null;
+      const escapedRefId = refId
+        ? (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(refId) : refId.replace(/["\\]/g, '\\$&'))
+        : null;
+      const tryFocusTile = (): boolean => {
+        const root = hubRootRef.current;
+        if (!root) return false;
+        const pane = root.querySelector<HTMLElement>('[data-project-detail]');
+        if (!pane || pane.dataset.projectScrollPending === 'true') return false;
+        const tile = (escapedRefId ? root.querySelector<HTMLElement>(`[data-project-photo-target="${escapedRefId}"]`) : null)
+          ?? root.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]');
+        if (!tile?.isConnected || tile.closest('[inert]')) return false;
+        tile.focus({ preventScroll: true });
+        return true;
+      };
+      if (tryFocusTile()) return;
+      const root = hubRootRef.current;
+      if (!root) { rail.focus(); return; }
+      let done = false;
+      const finish = (fallback: boolean) => {
+        if (done) return;
+        done = true;
+        observer.disconnect();
+        window.clearTimeout(timer);
+        if (fallback && rail.isConnected && !rail.closest('[inert]')) {
+          const cur = document.activeElement;
+          if (!cur || cur === document.body || cur === document.documentElement || cur === active) rail.focus();
+        }
+      };
+      const check = () => {
+        const cur = document.activeElement;
+        if (cur && cur !== document.body && cur !== document.documentElement && cur !== rail && cur !== active) {
+          finish(false);
+          return;
+        }
+        if (tryFocusTile()) finish(false);
+      };
+      const observer = new MutationObserver(check);
+      observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-project-scroll-pending', 'tabindex'] });
+      const timer = window.setTimeout(() => finish(!tryFocusTile()), 600);
+      return () => { done = true; observer.disconnect(); window.clearTimeout(timer); };
+    }
+    rail.focus();
   }, []);
 
   // Focus left on another rail item follows the page, so its ring never marks a page that is not shown:
@@ -913,7 +960,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const askProjectId = inProjectDetail ? hubProjectId : null;
   const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
-    : hasLiveDocument
+    : hasLiveDocument || hasOpenDocument
       ? ASK_ENTRY_COPY.hubDestination
       : ASK_ENTRY_COPY.hubEmptyDestination;
   const openHubAsk = () => {
@@ -940,7 +987,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
   return (
     <section
-      aria-label="Project Hub"
+      aria-label="Projects"
       aria-busy={(props.documentTabsBusy ?? false) || openingPhoto !== null}
       className="cq-inline absolute inset-0 z-page flex flex-col bg-app"
       id="project-hub"
@@ -948,7 +995,7 @@ export function ProjectHub(props: ProjectHubProps) {
       tabIndex={-1}
       onDragEnter={warmEditorEntry}
     >
-      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
+      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} converts={shownSection !== 'projects'} />
       {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
       {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy && !openingWaitShown ? <div className="wait-quiet pointer-events-none absolute inset-0 z-cover grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-floating border border-hairline bg-elevated px-4 py-3 text-[13px] text-primary shadow-floating">{START_SECTION_COPY.openingPhoto}</p>
@@ -1056,7 +1103,7 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
               aria-keyshortcuts={inProjectDetail ? undefined : '/'}
               autoComplete="off"
-              className={FIELD_CLASS.panel + ' w-[168px] pl-7 pr-7 placeholder-shown:pr-2 focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:pr-12'}
+              className={FIELD_CLASS.panel + ' w-[10.5rem] pl-7 pr-7 placeholder-shown:pr-2 focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[17.5rem] [@media(pointer:coarse)]:pr-12'}
               data-hub-search
               onChange={(event) => {
                 setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
@@ -1260,7 +1307,7 @@ export function ProjectHub(props: ProjectHubProps) {
       <div className={clsx('shrink-0 overflow-x-auto border-b border-border bg-panel px-3 py-2',
         askProjectId === null ? 'sm:hidden' : 'project-detail-compact-nav')}>
         <div
-          aria-label="Project Hub sections"
+          aria-label="Projects sections"
           className={SEGMENT_TRACK}
           onKeyDown={(event) => handleRailKeyDown(event, mobileRailRefs)}
           role="navigation"
@@ -1273,7 +1320,7 @@ export function ProjectHub(props: ProjectHubProps) {
         <div className={clsx('w-[168px] shrink-0 flex-col bg-app',
           askProjectId === null ? 'hidden sm:flex' : 'project-detail-side-nav')}>
           <nav
-            aria-label="Project Hub sections"
+            aria-label="Projects sections"
             className="flex flex-col gap-1 p-2"
             onKeyDown={(event) => {
               if (event.key === 'ArrowRight' && shownSection !== 'projects' && focusHubCards(hubRootRef.current)) event.preventDefault();

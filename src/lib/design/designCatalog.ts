@@ -5,7 +5,7 @@ import type { CuratedDesignColorSetId, DesignPalette } from './designColorSets';
 import type { DesignColorRole } from './designLayerRoles';
 
 export type DesignGroupId = 'birthday' | 'wedding-thanks' | 'party-season' | 'food' | 'shop-sale' | 'stories-posts';
-export type DesignSamplePhotoKey = 'dog' | 'lake' | 'bowl' | 'mug' | 'vase' | 'lamp' | 'backpack' | 'shoe';
+export type DesignSamplePhotoKey = 'dog' | 'lake' | 'bowl' | 'mug' | 'vase' | 'lamp' | 'backpack';
 export type DesignSizeId = 'card-5x7' | 'postcard-7x5' | 'square' | 'post-4x5' | 'story-9x16' | 'poster' | 'flyer-a4' | 'letter';
 export type DesignLayoutKind = 'museum-mat' | 'split-editorial' | 'arch-window' | 'letterpress-center' | 'diptych-pair' | 'swiss-poster' | 'panoramic-band' | 'circle-medallion' | 'bistro-menu' | 'bold-typo-sign';
 export interface DesignSizePreset { readonly id: DesignSizeId; readonly label: string; readonly w: number; readonly h: number; readonly dpi: number }

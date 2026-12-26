@@ -89,10 +89,18 @@ export function recolorDesignLayers(document: Document, palette: DesignPalette):
 
 export function matchingDesignColorSetId(document: Document | null, sets: readonly DesignColorSet[]): DesignColorSetId | null {
   if (!document) return null;
-  const present = document.layers.flatMap((layer) => {
-    const role = designLayerRole(layer), shape = layer.vector?.shapes[0];
-    const color = layer.text ? layer.text.color : shape?.fill.enabled && pathFillPaints(shape.path) ? shape.fill.color : shape?.stroke.enabled ? shape.stroke.color : null;
-    return role && color ? [{ role, color: color.toLowerCase() }] : [];
-  });
-  return present.length ? (sets.find((s) => present.every(({ color, role }) => s.palette[role].toLowerCase() === color))?.id ?? null) : null;
+  const present: { readonly role: DesignColorRole; readonly colors: readonly string[] }[] = [];
+  for (const layer of document.layers) {
+    const role = designLayerRole(layer);
+    if (!role) continue;
+    if (layer.text) {
+      const colors = [layer.text.color.toLowerCase(), ...(layer.text.runs ?? []).flatMap((run) => (run.style.color ? [run.style.color.toLowerCase()] : []))];
+      present.push({ role, colors });
+    } else {
+      const shape = layer.vector?.shapes[0];
+      const color = shape?.fill.enabled && pathFillPaints(shape.path) ? shape.fill.color : shape?.stroke.enabled ? shape.stroke.color : null;
+      if (color) present.push({ role, colors: [color.toLowerCase()] });
+    }
+  }
+  return present.length ? (sets.find((s) => present.every(({ colors, role }) => colors.every((c) => c === s.palette[role].toLowerCase())))?.id ?? null) : null;
 }
