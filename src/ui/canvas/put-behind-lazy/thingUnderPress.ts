@@ -1,23 +1,15 @@
 import type { Compositor } from '@/engine/Compositor';
-import { srgbToLinear } from '@/lib/color/color';
 import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { srgbToLinear } from '@/lib/color/color';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { deepestPoint } from '@/lib/segmentation/sam2EdgeRefine';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
-import { edgeFromPhoto, type LinearColor } from './inFrontEdge';
-import {
-  finishPortsFor,
-  SAMPLE_EDGE,
-  thingInPicture,
-  type CoarseMask,
-  type FinderDownload,
-  type FinderUse,
-  type PressedPicture,
-  type PressPoint,
-} from './thingInPicture';
+import type { LinearColor } from './inFrontEdge';
+import { readEdge } from './readEdge';
+import { SAMPLE_EDGE, thingInPicture, type CoarseThing, type FinderDownload, type FinderUse, type PressedPicture, type PressPoint } from './thingInPicture';
 
 /** The layer on nothing, small. */
 function layerAlone(document: Document, layerId: string, renderer: Compositor) {
@@ -54,70 +46,22 @@ export interface ThingUnderPress {
   readonly finder: FinderUse;
 }
 
-/** The picture without the layer, which may lie over what is looked for. Caches the 1500 px preview across reads. */
+/** The picture without the layer, which may lie over what is looked for. */
 export function pictureWithout(document: Document, layerId: string, renderer: Compositor): PressedPicture {
   const { height, id, width } = document;
   const picture: Document = {
     ...document, selection: null, revision: nextTransientRenderRevision(document.revision),
     layers: document.layers.map((layer) => (layer.id === layerId ? { ...layer, visible: false } : layer)),
   };
-  let preview1500: Promise<{ width: number; height: number; data: Uint8Array } | null> | null = null;
   return {
-    id, height, width, sampleKey: `${id}:${String(document.revision)}:without:${layerId}`,
+    id, height, width, finishesThings: true, sampleKey: `${id}:${String(document.revision)}:without:${layerId}`,
     read: (longest) => {
       const { data, ...size } = renderer.captureCompositeSample(picture, longest);
       return { ...size, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
     },
-    readAsync: (longest, signal) => {
-      if (longest === 1500) {
-        if (!preview1500) {
-          const pending = renderer.captureCompositeSampleAsync(picture, 1500, signal)
-            .then((sample) => (sample ? { width: sample.width, height: sample.height, data: new Uint8Array(sample.data.buffer, sample.data.byteOffset, sample.data.byteLength) } : null));
-          preview1500 = pending;
-          void pending.then((resolved) => { if (!resolved && preview1500 === pending) preview1500 = null; }, () => { if (preview1500 === pending) preview1500 = null; });
-        }
-        return preview1500.then((sample) => (signal.aborted || !sample ? null : sample));
-      }
-      return renderer.captureCompositeSampleAsync(picture, longest, signal);
-    },
+    readAsync: (longest, signal) => renderer.captureCompositeSampleAsync(picture, longest, signal),
     refine: (seed, grid, signal) => renderer.refineSubjectCutoutGpu(picture, seed, grid, signal),
   };
-}
-
-/**
- * Finishes an unrefined mask (from the object finder, a manual mark, or a fallback pick) once in the worker
- * through the app's existing `finishFoundSubject` pipeline (`clearSubjectOpenings`, `settleSubjectEdge`),
- * falling back to `edgeFromPhoto` only where no worker is available.
- */
-async function finishMaskOnce(
-  mask: Float32Array,
-  picture: PressedPicture,
-  letters: LinearColor | null,
-  signal: AbortSignal,
-): Promise<Float32Array> {
-  const { width, height } = picture;
-  if (typeof Worker !== 'undefined') {
-    const client = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
-    if (typeof client.runSubjectFinishWorker === 'function') {
-      const alpha = new Uint8Array(mask.length);
-      for (let i = 0; i < alpha.length; i += 1) alpha[i] = Math.round(Math.max(0, Math.min(1, mask[i]!)) * 255);
-      const finished = await client.runSubjectFinishWorker(
-        { alpha, unsure: false },
-        width,
-        height,
-        finishPortsFor(picture, signal),
-        signal,
-      ).catch(() => null);
-      if (signal.aborted) return mask;
-      if (finished && finished.alpha.length === mask.length) {
-        const out = new Float32Array(mask.length);
-        for (let i = 0; i < out.length; i += 1) out[i] = finished.alpha[i]! / 255;
-        return out;
-      }
-    }
-  }
-  const full = await picture.readAsync(Math.max(width, height), signal) ?? picture.read(Math.max(width, height));
-  return full ? edgeFromPhoto(mask, full, letters, signal) : mask;
 }
 
 /** A part of a mark smaller than this share of its largest part is a crumb; no more parts than this are looked at. */
@@ -133,30 +77,22 @@ const SAME_THING = 0.7;
 export async function markedInFront(
   document: Document, layer: Layer, marked: Float32Array, renderer: Compositor, signal: AbortSignal, behind = true,
 ): Promise<Float32Array | null> {
-  const { height, width } = document, picture = pictureWithout(document, layer.id, renderer), alone = layerAlone(document, layer.id, renderer);
+  const { height, width } = document, { read, sampleKey } = pictureWithout(document, layer.id, renderer), alone = layerAlone(document, layer.id, renderer);
   if (isPartOfLayer(marked, document, alone)) return null;
   const { x, y, w, h } = layerDocumentBounds(layer), rim = Math.ceil(Math.max(width, height) * 0.01);
   const left = Math.max(0, Math.floor(x) - rim), right = Math.min(width, Math.ceil(x + w) + rim), top = Math.max(0, Math.floor(y) - rim), foot = Math.min(height, Math.ceil(y + h) + rim);
   const under = (at: number) => { const px = at % width, py = (at - px) / width; return px >= left && px < right && py >= top && py < foot; };
   const { selectAskObject } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
-  const solid = new Uint8Array(marked.length);
-  for (let i = 0; i < marked.length; i += 1) if (marked[i]! >= 0.5) solid[i] = 1;
-  const { components, labels } = labelComponents(solid, width, height);
+  const { components, labels } = labelComponents(Uint8Array.from(marked, (value) => (value >= 0.5 ? 1 : 0)), width, height);
   const parts = [...components].sort((a, b) => b.pixels - a.pixels).slice(0, PARTS);
   const whole = marked.slice();
   let looked = false;
   for (const { box, id, pixels } of parts) {
     if (pixels < parts[0]!.pixels * CRUMB || box.x >= right || box.x + box.width <= left || box.y >= foot || box.y + box.height <= top) continue;
-    const partMask = new Uint8Array(labels.length);
-    for (let i = 0; i < labels.length; i += 1) if (labels[i] === id) partMask[i] = 1;
-    const { point } = deepestPoint(partMask, width, box)!;
-    const answer = await selectAskObject({
-      sampleKey: picture.sampleKey, docWidth: width, docHeight: height,
-      read: () => picture.readAsync(SAMPLE_EDGE, signal), readAt: (edge) => picture.readAsync(edge, signal),
-      points: [point], mode: 'click', signal,
-    });
+    const { point } = deepestPoint(Uint8Array.from(labels, (label) => (label === id ? 1 : 0)), width, box)!;
+    const answer = await selectAskObject({ sampleKey, docWidth: width, docHeight: height, read: () => read(SAMPLE_EDGE), readAt: read, points: [point], mode: 'click', signal });
     signal.throwIfAborted();
-    const found = answer.ok ? answer.mask : (await thingUnderPress(document, layer.id, point, renderer, signal, { guess: true, picture })).inFront;
+    const found = answer.ok ? answer.mask : (await thingUnderPress(document, layer.id, point, renderer, signal, { guess: true })).inFront;
     signal.throwIfAborted();
     let away = 0, same = 0;
     if (found) for (let i = 0; i < found.length; i += 1) if (found[i]! >= 0.5 && !under(i)) { away += 1; if (marked[i]! >= 0.5) same += 1; }
@@ -167,27 +103,20 @@ export async function markedInFront(
     }
     looked = true;
   }
-  return finishMaskOnce(whole, picture, behind ? colorOf(alone) : null, signal);
+  return readEdge({ mask: whole, photo: read(Math.max(width, height)), letters: behind ? colorOf(alone) : null, twice: false }, signal);
 }
 
-/**
- * What stands under a press, looked for in the picture without the layer (`thingInPicture`).
- * `onCoarse` is called as soon as the working subject matte is ready so the UI previews it immediately
- * while full-resolution refinement finishes once in the worker.
- */
+/** What stands under a press, looked for in `picture`, the photo without the layer (`thingInPicture`). Its outline is then read from the photo itself. */
 export async function thingUnderPress(
   document: Document, layerId: string, point: PressPoint, renderer: Compositor, signal: AbortSignal,
-  options: {
-    readonly guess?: boolean;
-    readonly onDownload?: (progress: FinderDownload) => void;
-    readonly onCoarse?: (coarse: CoarseMask) => void;
-    readonly picture?: PressedPicture;
-  } = {},
+  options: { readonly guess?: boolean; readonly onCoarse?: (thing: CoarseThing) => void; readonly onDownload?: (progress: FinderDownload) => void } = {},
+  picture: PressedPicture = pictureWithout(document, layerId, renderer),
 ): Promise<ThingUnderPress> {
-  const picture = options.picture ?? pictureWithout(document, layerId, renderer);
-  const { finder, finished, thing } = await thingInPicture(picture, point, signal, options);
+  const { finder, isPerson, thing } = await thingInPicture(picture, point, signal, options);
   if (!thing) return { inFront: null, finder };
-  if (finished) return { inFront: thing, finder };
-  const letters = colorOf(layerAlone(document, layerId, renderer));
-  return { inFront: await finishMaskOnce(thing, picture, letters, signal), finder };
+  const photo = await picture.readAsync(Math.max(document.width, document.height), signal);
+  signal.throwIfAborted();
+  if (!photo) throw new Error('photo-unread');
+  // The thing may be kept for the next press; the worker takes what it is given.
+  return { inFront: await readEdge({ mask: thing.slice(), photo, letters: colorOf(layerAlone(document, layerId, renderer)), twice: isPerson }, signal), finder };
 }

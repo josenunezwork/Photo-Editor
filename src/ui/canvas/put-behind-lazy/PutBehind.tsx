@@ -15,7 +15,7 @@ import { PhotoPickSurface, photoPointAt } from '@/ui/panels/adjust/PhotoPickSurf
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
 import { lookWithFinder } from './lookWithFinder';
-import { lookAhead, type CoarseMask, type PressedPicture } from './thingInPicture';
+import { lookAhead, type CoarseThing, type PressedPicture } from './thingInPicture';
 import { pictureWithout, thingUnderPress } from './thingUnderPress';
 
 const COPY = {
@@ -41,9 +41,6 @@ const READ_COPY = {
 /** Show progress spinner if work takes longer than one second. */
 const PROGRESS_DELAY_MS = 1_000;
 
-/** Lookup table inverting byte coverage (0..255 in front -> 1..0 behind) without per-pixel division. */
-const INV_BYTE = Float32Array.from({ length: 256 }, (_, value) => 1 - value / 255);
-
 /** The layer and those clipped directly over it (matching `putLayerBehind.ts`). */
 function layerWithItsClips(document: Document, layer: Layer): string[] {
   const siblings = document.layers.filter((other) => other.parentId === layer.parentId);
@@ -52,38 +49,14 @@ function layerWithItsClips(document: Document, layer: Layer): string[] {
   return ids;
 }
 
-/**
- * Expands a compact top-down working matte (0..255 in front) into a bottom-up WebGL mask plane (0..1 behind)
- * matching `bridge.uploadMask` row order, reusing repeated rows with `copyWithin` so 24 MP takes ~15 ms.
- */
-export function coarseBehindMaskBottomUp(coarse: CoarseMask, dstWidth: number, dstHeight: number): Float32Array {
-  const { width: sw, height: sh, alpha } = coarse;
-  const mask = new Float32Array(dstWidth * dstHeight);
-  if (sw === dstWidth && sh === dstHeight) {
-    for (let y = 0; y < dstHeight; y += 1) {
-      const srcRow = (dstHeight - 1 - y) * sw;
-      const dstRow = y * dstWidth;
-      for (let x = 0; x < dstWidth; x += 1) mask[dstRow + x] = INV_BYTE[alpha[srcRow + x]!]!;
-    }
-    return mask;
-  }
-  const xMap = new Int32Array(dstWidth);
-  for (let x = 0; x < dstWidth; x += 1) xMap[x] = Math.min(sw - 1, Math.floor(((x + 0.5) * sw) / dstWidth));
-  let prevSy = -1;
-  let prevDstRow = 0;
-  for (let y = 0; y < dstHeight; y += 1) {
-    // Bottom-up destination row `y` corresponds to top-down photo row `dstHeight - 1 - y`.
-    const photoY = dstHeight - 1 - y;
-    const sy = Math.min(sh - 1, Math.floor(((photoY + 0.5) * sh) / dstHeight));
-    const dstRow = y * dstWidth;
-    if (sy === prevSy) {
-      mask.copyWithin(dstRow, prevDstRow, prevDstRow + dstWidth);
-      continue;
-    }
-    const srcRow = sy * sw;
-    for (let x = 0; x < dstWidth; x += 1) mask[dstRow + x] = INV_BYTE[alpha[srcRow + xMap[x]!]!]!;
-    prevSy = sy;
-    prevDstRow = dstRow;
+/** How much of the layer stays seen, 0 to 1, at the photo's size and from the bottom row up, as the graphics card takes a mask. */
+function behindMask({ data, height: h, width: w }: CoarseThing, width: number, height: number): Float32Array {
+  const mask = new Float32Array(width * height), column = Int32Array.from({ length: width }, (_, x) => Math.floor(((x + 0.5) * w) / width));
+  for (let y = 0, last = -1; y < height; y += 1) {
+    const from = Math.floor(((height - 0.5 - y) * h) / height) * w, to = y * width;
+    if (from === last) mask.copyWithin(to, to - width, to);
+    else for (let x = 0; x < width; x += 1) mask[to + x] = 1 - data[from + column[x]!]!;
+    last = from;
   }
   return mask;
 }
@@ -101,10 +74,10 @@ function createCoarseBehindPreview(actions: CanvasActions | null) {
     actions.previewTransientDocument({ kind: 'clear', ownerToken, leaseToken: token });
   };
 
-  const show = (document: Document, layerId: string, coarse: CoarseMask) => {
+  const show = (document: Document, layerId: string, coarse: CoarseThing) => {
     if (!actions || useEditorStore.getState().document !== document) return;
     const layer = findLayerById(document.layers, layerId);
-    if (!layer || coarse.alpha.length !== coarse.width * coarse.height) return;
+    if (!layer) return;
     clear();
 
     const { width, height } = document;
@@ -134,7 +107,7 @@ function createCoarseBehindPreview(actions: CanvasActions | null) {
     });
     if (shown.code !== 'shown') return;
 
-    const mask = coarseBehindMaskBottomUp(coarse, width, height);
+    const mask = behindMask(coarse, width, height);
     const installed = actions.previewTransientResources({
       ownerToken,
       leaseToken: shown.leaseToken,
@@ -269,13 +242,12 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
     const look = lookWithFinder(async (options) => {
       const { finder, inFront } = await thingUnderPress(document, request.layerId, point, renderer, signal, {
         ...options,
-        picture,
         onCoarse: (coarse) => {
           if (!isCurrent()) return;
           previewRef.current?.show(document, request.layerId, coarse);
           setHint(COPY.refining);
         },
-      });
+      }, picture);
       return { finder, found: inFront !== null, inFront };
     }, () => { void press(point); }, signal);
 
