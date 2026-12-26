@@ -20,6 +20,8 @@ type CopyIds = ReadonlyMap<string, string>;
 const GAP = 0.2;
 /** How many places along a row are looked at. */
 const ROW = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+/** Right, below, left, above. */
+const WAYS: readonly Point[] = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
 
 /** The number of a badge that counts steps; a price or a year is none. */
 function stepOf({ text }: Layer): number | null {
@@ -57,28 +59,43 @@ export function withNextNumbers(withCopies: Document, copyIds: CopyIds): Documen
 }
 
 const apart = (a: ContentBox, b: ContentBox) => a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h;
+const shifted = (box: ContentBox, { x, y }: Point): ContentBox => ({ ...box, x: box.x + x, y: box.y + y });
 
-/** Copied badges that lie on others move to the next free place beside them: to the right, or below, or back. With anything else among the copies they all stay. */
+/**
+ * Copied badges that lie on others move beside them: all alike, so that a row stays a row, or each beside its own where
+ * no such place is free for all. With anything else among the copies they all stay.
+ */
 export function besideOriginals(withCopies: Document, copyIds: CopyIds): Document {
   const { height, layers, width } = withCopies;
   const copied = new Set(copyIds.values());
-  const badges = badgesIn(withCopies).map(({ group, shape }) => ({ copy: copied.has(group.id), box: layerContentBounds(shape) }));
-  const copies = badges.filter(({ copy }) => copy).map(({ box }) => box), others = badges.filter(({ copy }) => !copy).map(({ box }) => box);
-  const own = unionBox(copies);
-  const free = (box: ContentBox) => others.every((other) => apart(box, other));
-  if (!own || copies.length * 3 !== copied.size || free(own)) return withCopies;
-  const gap = GAP * Math.min(...copies.flatMap(({ h, w }) => [h, w]));
-  const at = ({ x, y }: Point): ContentBox => ({ ...own, x: own.x + x, y: own.y + y });
+  const badges = badgesIn(withCopies).map(({ group, shape, text }) => ({ copy: copied.has(group.id), box: layerContentBounds(shape), ids: [shape.id, text.id] }));
+  const copies = badges.filter(({ copy }) => copy), others = badges.filter(({ copy }) => !copy).map(({ box }) => box);
+  const boxes = copies.map(({ box }) => box), row = unionBox(boxes);
+  const free = (box: ContentBox, taken: readonly ContentBox[]) => taken.every((other) => apart(box, other));
+  if (!row || copies.length * 3 !== copied.size || boxes.every((box) => free(box, others))) return withCopies;
   // A badge that hangs over the edge of the photo may do so beside itself too.
-  const inPhoto = ({ h, w, x, y }: ContentBox) => x >= Math.min(0, own.x) && y >= Math.min(0, own.y)
-    && x + w <= Math.max(width, own.x + own.w) && y + h <= Math.max(height, own.y + own.h);
-  const across = Math.round(own.w + gap), down = Math.round(own.h + gap), little = Math.max(1, Math.round(gap));
-  const beside = [{ x: across, y: 0 }, { x: 0, y: down }, { x: -across, y: 0 }, { x: 0, y: -down }]
-    .flatMap((way) => ROW.map((steps): Point => ({ x: way.x * steps, y: way.y * steps }))).filter((shift) => inPhoto(at(shift)));
-  const { x, y } = beside.find((shift) => free(at(shift))) ?? beside[0]
-    ?? { x: own.x + own.w / 2 < width / 2 ? little : -little, y: own.y + own.h / 2 < height / 2 ? little : -little };
-  const moved = (layer: Layer) => mappedLayer(layer, { a: 1, b: 0, c: 0, d: 1, e: x, f: y }) ?? layer;
-  return { ...withCopies, layers: layers.map((layer) => (copied.has(layer.id) && layer.type === 'raster' ? moved(layer) : layer)) };
+  const inPhoto = (box: ContentBox, { x, y }: Point) => box.x + x >= Math.min(0, box.x) && box.y + y >= Math.min(0, box.y)
+    && box.x + box.w + x <= Math.max(width, box.x + box.w) && box.y + box.h + y <= Math.max(height, box.y + box.h);
+  const gap = GAP * Math.min(...boxes.flatMap(({ h, w }) => [h, w]));
+  const largest = { w: Math.max(...boxes.map(({ w }) => w)), h: Math.max(...boxes.map(({ h }) => h)) };
+  // A set spread over the photo has room a badge further on, a close row only behind its last one.
+  const along = (way: Point) => [largest, row].flatMap(({ h, w }) => ROW.map((steps): Point => (
+    { x: way.x * steps * Math.round(w + gap), y: way.y * steps * Math.round(h + gap) }))).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+  const together = WAYS.flatMap(along).find((shift) => boxes.every((box) => inPhoto(box, shift) && free(shifted(box, shift), others)));
+  const taken = [...others], shifts = new Map<string, Point>();
+  for (const { box, ids } of copies) {
+    const own = GAP * Math.min(box.h, box.w), little = Math.max(1, Math.round(own));
+    const beside = ROW.flatMap((steps) => WAYS.map((way): Point => ({ x: way.x * steps * Math.round(box.w + own), y: way.y * steps * Math.round(box.h + own) })))
+      .filter((shift) => inPhoto(box, shift));
+    const shift = together ?? [{ x: 0, y: 0 }, ...beside].find((place) => free(shifted(box, place), taken)) ?? beside[0]
+      ?? { x: box.x + box.w / 2 < width / 2 ? little : -little, y: box.y + box.h / 2 < height / 2 ? little : -little };
+    taken.push(shifted(box, shift));
+    for (const id of ids) shifts.set(id, shift);
+  }
+  return { ...withCopies, layers: layers.map((layer) => {
+    const { x, y } = shifts.get(layer.id) ?? { x: 0, y: 0 };
+    return mappedLayer(layer, { a: 1, b: 0, c: 0, d: 1, e: x, f: y }) ?? layer;
+  }) };
 }
 
 /** Duplicate for badges, in one History step. */

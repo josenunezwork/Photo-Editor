@@ -16,15 +16,17 @@ function sizeOf(target: ExportFileDescriptor, scope: ExportRunRecord['scope'], a
 }
 
 /** Remembers a run as Last used with all its files, whichever of them were sent first or again; files left out are not repeated. */
-export function rememberExportRun(run: ExportRunRecord, documentName: string | undefined, replacementEpoch: number,
-  { askedScale, wantedQuality, print, repeated }: {
+export function rememberExportRun(run: Pick<ExportRunRecord, 'completed' | 'documentId' | 'files' | 'quality' | 'scope' | 'targets'>, documentName: string | undefined, replacementEpoch: number,
+  { askedScale, wantedQuality, print, repeated, withSizes }: {
     askedScale?: number; wantedQuality?: number; print?: ExportPrint | null;
+    /** Written down before the run: it goes out with the other sizes, this one as set here. */
+    withSizes?: true;
     /** The files Last used holds, when this run repeated them: a small photo makes fewer, the next one makes them all again. */
     repeated?: readonly QuickExportFile[];
   }): void {
   const targets = run.targets.filter((_, index) => run.files[index]?.decision !== 'omit');
   const first = targets[0];
-  if (!first || run.completed === 0) return;
+  if (!first || (run.completed === 0 && !withSizes)) return;
   const scoped = run.scope !== 'document';
   const files = targets.map((target): QuickExportFile => ({
     format: target.format, quality: target.quality ?? run.quality, background: target.background, suffix: target.suffix,
@@ -34,7 +36,7 @@ export function rememberExportRun(run: ExportRunRecord, documentName: string | u
   const metadata = targets.find((target) => target.metadata)?.metadata;
   saveLastExportPreset({
     ...main, id: 'last-used', name: 'Last used', metadataPolicy: first.metadataPolicy ?? 'strip-location',
-    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes, wantedQuality, ...print,
+    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes, wantedQuality, ...print, ...(withSizes ? { withSizes } : {}),
     scope: run.scope, bitDepth: first.bitDepth, ...(repeated && repeated.length > files.length ? { files: [...repeated] } : files.length > 1 ? { files } : {}),
   }, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined, run.documentId);
 }
