@@ -25,7 +25,7 @@ lighten  Light. With "even": true it stops by itself once the place matches the 
 darken   The same for a glare or a place that is too bright, and to give depth.
 tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep.
 paint    Lays on color. For drawing, arrows and writing, with "taper" and points of different width.
-clone    Copies from elsewhere: "from" is what the first point of the path copies.
+clone    Copies from elsewhere: "from" is what the first point of the path copies. The same material takes on the light of its new place by itself; anything else stays as it is.
 blur, sharpen  Softer or crisper, only there.
 smudge   Drags color along the path, like a finger in wet paint.
 
