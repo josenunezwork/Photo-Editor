@@ -99,7 +99,8 @@ export function recordedProjectRunHoldsV1(compiled: RecordedCompiledPlanV1, repl
   if (roleTier === 'unrendered') {
     // The document renderer never ran: the role tier is what failed, so only its steps are held (rec-runblocker).
     for (const stepId of roleTierStepIds(compiled)) holds.push({ stepId, reason: 'needs-the-app' });
-    return holds;
+    // A typed size has no step, and a photo without a picture never goes without a reason.
+    return holds.length > 0 ? holds : [{ stepId: '*', reason: 'needs-the-app' }];
   }
   // The document renderer's own holds when it ran (rec-textrun); otherwise every document step needs the app.
   if (documentHolds) holds.push(...documentHolds);

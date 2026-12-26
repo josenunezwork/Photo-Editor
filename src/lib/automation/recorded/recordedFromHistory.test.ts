@@ -157,6 +157,15 @@ describe('recordedFromHistoryV1', () => {
     expect(saved.ok && saved.automation.steps).toEqual(result.steps);
   });
 
+  it('repeats a canvas size from the canvas before it: a smaller one is a crop, a larger one keeps its room', () => {
+    const of = { width: 64, height: 128 }, size = { kind: 'resize-canvas', width: 64, height: 64, anchor: 'bottom', of } as const;
+    const stack = [recorded('Canvas size', size), recorded('Canvas size', { ...size, width: 96, height: 128, anchor: 'left' })];
+    const seen = buildRecordedStepContextV1(syntheticDocument(128), null, null);
+    const { steps } = recordedFromHistoryV1(stack, all(stack), new Map([[0, seen], [1, seen]]));
+    expect(steps[0]).toMatchObject({ kind: 'crop', say: 'Crop to a square', literal: { x: 0, y: 64, width: 64, height: 64, of } });
+    expect(steps[1]).toMatchObject({ kind: 'document', binding: { kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 1.5, y1: 1 } });
+  });
+
   it('refuses a bad range and ignores a forged witness', () => {
     const forged = plain('Forged');
     forged.recipeMintWitness = Object.freeze({}) as never;

@@ -121,6 +121,8 @@ export function wordsBaseline(text: TextContent): number {
 export interface WordSeat {
   /** `before` is the text the change started from. `size` is one just picked, which becomes the largest. */
   readonly settle: (before: TextContent, after: TextContent, size?: number) => TextContent;
+  /** How large the words are wherever they have the room. */
+  readonly largest: () => number;
 }
 
 /** Null unless the text is centered words in the middle of a closed shape: text set to one side keeps that side. */
@@ -147,5 +149,6 @@ export function openWordSeat({ shape, text: layer }: ShapeWithWords): WordSeat |
       largest = size ?? Math.max(largest, before.fontSize);
       return wordsInRoom(after, room, largest);
     },
+    largest: () => largest,
   };
 }
