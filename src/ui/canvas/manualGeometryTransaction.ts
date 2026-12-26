@@ -12,6 +12,8 @@ import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { selectionRetainedBytes } from '@/model/Selection';
 import { useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge } from '@/state/editorStore';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
+import { prepareScaledGeometryTextLayers, textRedrawAbilities } from '@/state/sourceLayerPixels';
+import { scaleDocumentGeometryText } from '@/state/textUniformScale';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { type GeometryCompanion } from '@/ui/canvas/geometryCompanion';
 import { withGeometryCompanion } from './geometryCompanionCommit';
@@ -103,7 +105,10 @@ export async function executeCheckedGeometry({
   let afterBundle: AgentDocumentGeometryResourceBundle | null = null;
   let released = false;
   let resourcesMutated = false;
+  let textMutated = false;
+  let rescaledText: ReturnType<typeof scaleDocumentGeometryText>['rescaled'] = [];
   let publicationStarted = false;
+  let renderScaledText: (phase: 'before' | 'after') => void = () => undefined;
   const current = () => {
     const state = useEditorStore.getState();
     return state.document === beforeDocument && state.history === initial.history && state.resourceBridge === bridge
@@ -125,6 +130,7 @@ export async function executeCheckedGeometry({
   };
   const rollback = (): boolean => {
     try {
+      if (textMutated) renderScaledText('before');
       if (!resourcesMutated) return current();
       if (!beforeBundle) return false;
       runtime.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
@@ -134,9 +140,18 @@ export async function executeCheckedGeometry({
   try {
     if (!current()) throw new Error('Geometry transaction lost currentness.');
     const rawAfter = documentGeometryModule.materializeDocumentGeometryPlan(planned, beforeDocument);
-    const afterDocument = rawAfter && afterTransform ? afterTransform(rawAfter) : rawAfter;
-    if (!afterDocument) throw new Error('Geometry plan is stale.');
+    const transformedAfter = rawAfter && afterTransform ? afterTransform(rawAfter) : rawAfter;
+    if (!transformedAfter) throw new Error('Geometry plan is stale.');
+    const redraw = textRedrawAbilities(bridge);
+    const scaled = scaleDocumentGeometryText(beforeDocument, transformedAfter, planned, runtime.caps?.maxTextureSize ?? Infinity, redraw.rendered, redraw);
+    const afterDocument = scaled.document;
+    rescaledText = scaled.rescaled;
+    renderScaledText = prepareScaledGeometryTextLayers(() => useEditorStore.getState().resourceBridge, rescaledText);
     if (work.beforePlan.length === 0) {
+      if (rescaledText.length > 0) {
+        textMutated = true;
+        renderScaledText('after');
+      }
       // Resource-free geometry still needs the completed-resource command
       // replay route: its History-owned replay deliberately does not reuse
       // this released strict isolation token.
@@ -144,8 +159,8 @@ export async function executeCheckedGeometry({
         historyLabel ?? geometryEditHistoryLabel(operation),
         beforeDocument,
         afterDocument,
-        () => {},
-        () => {},
+        () => renderScaledText('after'),
+        () => renderScaledText('before'),
         undefined,
         0,
         { isolationToken: token, fitViewportOnAspectChange, fitViewportOnSizeChange },
@@ -161,6 +176,10 @@ export async function executeCheckedGeometry({
     afterBundle = resourceModule.transformDocumentGeometryResourceBundle(work, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
     resourcesMutated = true;
     runtime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, afterBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+    if (rescaledText.length > 0) {
+      textMutated = true;
+      renderScaledText('after');
+    }
     if (!captureEquals(runtime, work.afterPlan, afterBundle) || !current()) throw new Error('Geometry restore could not be verified.');
     const retainedBefore = beforeBundle;
     const retainedAfter = afterBundle;
@@ -207,8 +226,8 @@ export async function executeCheckedGeometry({
       historyLabel ?? geometryEditHistoryLabel(operation),
       beforeDocument,
       afterDocument,
-      () => restore(work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
-      () => restore(work.afterPlan, retainedAfter, work.beforePlan, retainedBefore),
+      () => { restore(work.beforePlan, retainedBefore, work.afterPlan, retainedAfter); renderScaledText('after'); },
+      () => { restore(work.afterPlan, retainedAfter, work.beforePlan, retainedBefore); renderScaledText('before'); },
       undefined,
       accounting.retainedCpuBytes,
       {
@@ -217,8 +236,8 @@ export async function executeCheckedGeometry({
         fitViewportOnSizeChange,
         disposeRetainedSnapshots: retire,
         resourceReplayRecovery: {
-          compensateRedo: () => compensate(work.beforePlan, retainedBefore),
-          compensateUndo: () => compensate(work.afterPlan, retainedAfter),
+          compensateRedo: () => { compensate(work.beforePlan, retainedBefore); renderScaledText('before'); },
+          compensateUndo: () => { compensate(work.afterPlan, retainedAfter); renderScaledText('after'); },
           verifyPublishedRedo: verifyReplay,
           verifyPublishedUndo: verifyReplay,
         },

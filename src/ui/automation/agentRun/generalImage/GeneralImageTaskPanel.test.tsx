@@ -28,6 +28,7 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageC
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY, generalImagePaidHoldSummary } from './generalImageCopy';
 import { formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
+import { ONE_PICTURE_COPY } from './onePictureCopy';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_ROUTING_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
@@ -1257,6 +1258,21 @@ describe('GeneralImageTaskPanel', () => {
     expect(task.controller.resume).not.toHaveBeenCalled();
     await act(async () => { task.setView({ ...paused, phase: 'planning', holdPoint: null }); });
     expect(onPausedTurn).toHaveBeenLastCalledWith(null);
+  });
+
+  it('leaves Ask’s box free under a card that only says why nothing can go', async () => {
+    window.history.replaceState(null, '', `/#engine=${'ab'.repeat(32)}`);
+    act(() => { generalImageSessionSetup.consumeOfferFromLocation(); useEditorStore.setState({ document: createBlankDocument(1500, 300, 'Photo') }); });
+    const status: GeneralImageWorkerStatus = { ...serviceWorker, directPicture: true, imageService: { ...serviceWorker.imageService!, model: 'gemini-nano-banana-3', maxCostMicrosPerCall: 1_500_000 } };
+    const onNothingToStart = vi.fn(), onClose = vi.fn();
+    try {
+      render(<TooltipProvider><GeneralImageThreadContext.Provider value={{ onLiveTurn: vi.fn(), onNothingToStart }}><GeneralImageTaskPanel initialGoal="take the spoon off the table" confirmFromAsk onClose={onClose}
+        pairWorker={vi.fn(async () => ({ controller: controller(), status }))} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} /></GeneralImageThreadContext.Provider></TooltipProvider>);
+      expect(await screen.findByText(ONE_PICTURE_COPY.none.long)).toBeTruthy();
+      expect(onNothingToStart).toHaveBeenLastCalledWith({ putAway: expect.any(Function) });
+      act(() => onNothingToStart.mock.lastCall![0].putAway());
+      expect(onClose).toHaveBeenCalled();
+    } finally { window.history.replaceState(null, '', '/'); act(() => useEditorStore.setState({ document: null })); }
   });
 
   it('keeps comparison, outcome, task status and review basis inside Details when nothing is over the photo', async () => {

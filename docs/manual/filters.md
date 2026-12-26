@@ -37,6 +37,7 @@ photo filters always work on the whole layer, and their window says so.
 | Skin that looks rested, with its pores | **Filter ▸ Blur ▸ Smooth Skin** |
 | A portrait without spots, shine and tired eyes | **Filter ▸ Touch Up Portrait…** |
 | Dust and small scratches | **Edit ▸ Find Specks…** ([how](painting.md#take-something-away)) |
+| Power lines, cables and wires | **Filter ▸ Find Cables and Wires…** — click a line to leave it out, drag along a missed one, then **Remove** |
 | Light on a dark corner or a face in the shade | **Repair & Detail ▸ Add Light…**; drag on the photo to move the light. Choose it again later to change that light |
 | Less haze in the distance | **Dehaze…**; slide left to add soft haze |
 | Another light in the sky, with its own clouds | **Repair & Detail ▸ Sky…**. It stays a group of adjustments you can change; choose it again later for another mood |

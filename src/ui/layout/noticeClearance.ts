@@ -1,8 +1,8 @@
 import { CANVAS_SEAT_GAP, seatsTouch, type CanvasSeatRect } from '@/lib/shell/canvasFitInsets';
 import { selectedAreaOnScreen } from '@/ui/canvas/overlay/selectedAreaOnScreen';
 
-/** Every bar and note laid over the photo is made of this one material, so a new bar needs no line here. */
-const PHOTO_BARS = 'main .floating-material';
+/** Every bar and note laid over the photo is made of this one material, plus the active calendar page bar. */
+const PHOTO_BARS = 'main .floating-material, main [data-calendar-workspace-bar]';
 
 /** The tool's hint hides while a notice is up, and a hidden bar takes no room. */
 const isShown = (bar: Element) => typeof bar.checkVisibility !== 'function' || bar.checkVisibility({ visibilityProperty: true });

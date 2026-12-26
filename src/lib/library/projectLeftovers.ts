@@ -16,6 +16,7 @@ import type { LibraryProject } from './types';
 const FAILED = 'What the deleted project left on this device could not be removed.';
 const JOBS_DATABASE = 'gimpshop-automation-jobs';
 const PREP_DATABASE = 'gimpshop-project-prep';
+const SIMILAR_SHOTS_DATABASE = 'gimpshop-project-similar-shots';
 /** The running total beside the prepared photos (`projectMethodStorage.ts`). */
 const CANDIDATE_TOTAL_ID = 'method-candidate-storage-total-v1';
 
@@ -193,6 +194,12 @@ async function removePrep(removal: Removal): Promise<void> {
   if (left) throw new Error(FAILED);
 }
 
+async function removeSimilarShots(removal: Removal): Promise<void> {
+  await inStores<void>(SIMILAR_SHOTS_DATABASE, ['features'], 'readwrite', undefined, async store => {
+    store('features')!.delete(IDBKeyRange.bound([removal.projectId, removal.projectCreatedAt], [removal.projectId, removal.projectCreatedAt, []]));
+  });
+}
+
 /** Keys that name the project by id alone, so they are left when a project with this id is in the Library again. */
 const ID_KEYS = ['gimpshop.hotFolder.v1:', 'gimpshop.reshot.v1:', 'gimpshop.keptFiles.v1:', 'gimpshop.projectLeftAt.v1:',
   'gimpshop.projectBackupLooks.v1:', 'gimpshop.projectGrid.v1:', 'gimpshop.projectMethodAuthoring.v1:', 'gimpshop.projectCapabilityAuthoring.v1:'] as const;
@@ -286,6 +293,7 @@ async function removeOne(openLibrary: OpenLibrary, removal: Removal): Promise<bo
     (async () => removeKeys(removal, jobIds, current !== null))(),
     removeUnusedImportedOriginals(openLibrary, removal.originals).then(done => { if (!done) throw new Error(FAILED); }),
     removePrep(removal),
+    removeSimilarShots(removal),
     import('./projectConsistencyDatabase').then(({ deleteProjectConsistency }) => deleteProjectConsistency({ id: projectId, createdAt: projectCreatedAt })),
     import('./deliverables/deliveryStore').then(({ removeProjectDeliveries }) => removeProjectDeliveries({ projectId, projectCreatedAt })),
     Promise.all([import('@/lib/automation/project/jobs/database'), import('@/lib/automation/project/record/deleteProjectRecord')])

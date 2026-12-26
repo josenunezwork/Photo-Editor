@@ -4,7 +4,7 @@ import CleanPageWorker from './cleanPage.worker?worker';
 import type { CleanPageWorkerRequest, CleanPageWorkerResponse } from './cleanPageProtocol';
 import type { CleanPageMode } from './pageClean';
 import type { PageCorners, PageShapeEstimate } from './pageGeometry';
-import type { RgbaImage } from './rgbaImage';
+import { transferableRgbaBuffer, type RgbaImage } from './rgbaImage';
 
 /**
  * Main-thread client for `cleanPage.worker.ts`.
@@ -144,9 +144,9 @@ export class CleanPageWorkerClient {
     maxEdge?: number,
     signal?: AbortSignal,
     onProgress?: (progress: CleanPageProgress) => void,
+    transferBuffer = false,
   ): Promise<LoadedCleanPage> {
-    const copy = new Uint8ClampedArray(image.data.length);
-    copy.set(image.data);
+    const buffer = transferableRgbaBuffer(image.data, transferBuffer);
     const reply = await this.send(
       (requestId) => ({
         kind: 'load-rgba',
@@ -154,11 +154,11 @@ export class CleanPageWorkerClient {
         pageId,
         width: image.width,
         height: image.height,
-        rgba: copy.buffer,
+        rgba: buffer,
         maxEdge,
       }),
       'page-loaded',
-      [copy.buffer],
+      [buffer],
       signal,
       onProgress,
       true,

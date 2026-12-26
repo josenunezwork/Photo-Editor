@@ -1,5 +1,6 @@
-import { useCallback, useRef, useSyncExternalStore, type CSSProperties } from 'react';
+import { useCallback, useEffect, useId, useRef, useSyncExternalStore, type CSSProperties } from 'react';
 
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 
 /** A sheet that changes what is on the photo leaves it sharp: no scrim, no blur (docs/adr, "Photo sheets"). */
@@ -61,6 +62,12 @@ const watchNothing = () => () => undefined;
  */
 export function usePhotoSheetStyle(open: boolean, overPanels = false): CSSProperties | undefined {
   const lastRef = useRef('');
+  const ownerId = `photo-sheet:${useId()}`;
+  useEffect(() => {
+    if (!open) return undefined;
+    publishSelectionOverlayActive(ownerId, true);
+    return () => publishSelectionOverlayActive(ownerId, false);
+  }, [open, ownerId]);
   const place = useSyncExternalStore(
     open ? watchPlace : watchNothing,
     // While it animates out the sheet holds its last seat.

@@ -42,7 +42,9 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-creative-studio', holds: 'creative sessions, references and brand facts', label: 'creative sessions' },
   { kind: 'indexeddb', name: 'gimpshop-creative-studio-integrity', holds: 'the key that signs creative sessions', label: 'creative sessions' },
   { kind: 'indexeddb', name: 'gimpshop-project-consistency', holds: 'Check Consistency measurements and choices', label: 'Check Consistency results' },
+  { kind: 'indexeddb', name: 'gimpshop-project-similar-shots', holds: 'similar-shot fingerprints for grouping shots in a project', label: 'similar-shot analysis' },
   { kind: 'indexeddb', name: 'gimpshop-brand-kits', holds: 'brand kit logos', label: 'brand kits' },
+  { kind: 'indexeddb', name: 'gimpshop-screenshot-backdrop-v1', holds: 'the photo last put behind a screenshot', label: 'screenshot background photo' },
   { kind: 'indexeddb', name: 'gimpshop-project-deliveries', holds: 'export destinations, folder access and what each was sent', label: 'export destinations' },
 
   // Rows inside `gimpshop-library` that are not part of a saved project.

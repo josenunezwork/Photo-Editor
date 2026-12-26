@@ -1,3 +1,4 @@
+import { passThroughGroupEligible } from '@/engine/groupCompositing';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import { isDefaultBlendIf, type Layer } from '@/model/Layer';
@@ -37,7 +38,9 @@ function readsBackdrop(layers: readonly Layer[], layer: Layer): boolean {
   if (!draws(layer)) return false;
   if (layer.type === 'adjustment' || !isDefaultBlendIf(layer.blendIf)) return true;
   if (layer.type === 'group' && layer.blendMode === 'pass-through') {
-    return layers.some((child) => child.parentId === layer.id && !child.clipToBelow && readsBackdrop(layers, child));
+    const children = layers.filter((child) => child.parentId === layer.id);
+    return passThroughGroupEligible(layer, 'full', children)
+      && children.some((child) => !child.clipToBelow && readsBackdrop(layers, child));
   }
   return layer.blendMode !== 'normal';
 }

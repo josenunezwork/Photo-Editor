@@ -138,7 +138,7 @@ export function createBlankDocument(width: number, height: number, name = 'Untit
  * product layer a fingerprint of its mask. Looks of older projects have a fingerprint there too; later ones have it in
  * `asLeft`. Only this part outlives a renewal; the rest is new every time, so two copies of one photo never share an id.
  */
-const KEPT_LAYER = /^cp-(?:adjustment|ordered-adjustment|frame-effects|product-[0-9a-f]{16})(?=-)/u;
+const KEPT_LAYER = /^(?:cp-(?:adjustment|ordered-adjustment|frame-effects|product-[0-9a-f]{16})|design-c-(?:ground|surface|ink|muted|accent|accentInk|rule|frame))(?=-)/u;
 const KEPT_LOOK = /^cp-(?:global|effect|local)(?=-)/u, OLDER_KEPT_LOOK = /^cp-(?:global|effect|local)-[0-9a-f]{16}(?=-)/u;
 
 export function remapImportedDocumentIds(document: Document): {
