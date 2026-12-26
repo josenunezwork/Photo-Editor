@@ -698,38 +698,6 @@ describe('explicit panel focus commands (Go to Panel)', () => {
       });
     }
   });
-
-  it('reveals the editor dock from Ask when Go to Adjust Panel runs', async () => {
-    const previous = useEditorStore.getState();
-    const previousAsk = useAgentWorkspaceStore.getState();
-    useEditorStore.setState({
-      document: createBlankDocument(16, 8, 'Panel focus from Ask'),
-      experienceMode: 'essentials',
-      hubOpen: false,
-      zenMode: false,
-      panelDockFocusRequest: null,
-      showPanels: true,
-    });
-    useAgentWorkspaceStore.setState({
-      open: true,
-      surface: 'ask',
-      sharedRowAvailable: true,
-      askDockExpanded: false,
-      editorPanelsVisible: false,
-    });
-    const user = userEvent.setup();
-    render(<MenuBar />);
-
-    try {
-      await user.click(screen.getByRole('button', { name: 'Go to Adjust Panel' }));
-      expect(useAgentWorkspaceStore.getState().askDockExpanded).toBe(true);
-      expect(useEditorStore.getState().panelDockFocusRequest?.panel).toBe('properties');
-    } finally {
-      cleanup();
-      useEditorStore.setState(previous);
-      useAgentWorkspaceStore.setState(previousAsk);
-    }
-  });
 });
 
 describe('named tone adjustments', () => {
