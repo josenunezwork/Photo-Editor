@@ -365,6 +365,7 @@ export const AGENT_COMMAND_REACHABILITY_V1: Readonly<Record<string, AgentCommand
  * `PINNED_EDITOR_COMMANDS` is ordered.
  */
 export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCommandParityDecisionV1>> = Object.freeze({
+  'editor.edit.change-words-in-photo': { tier: 'reviewed-local', rationale: 'Interactive box selection, replacement typing and corner positioning on the photo.' },
   'editor.edit.clear-history': { tier: 'manual-only', rationale: 'Destructive; discards the undo record the review ladder depends on.' },
   'editor.edit.clear-recent-colors': { tier: 'manual-only', rationale: 'Destructive; discards a stored user artifact.' },
   'editor.edit.combine-group-photos': { tier: 'reviewed-local', rationale: 'Interactive group-shot chooser; a person picks which shot to take each part from.' },
@@ -540,6 +541,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.selective-color': { tier: 'agent-run', rationale: 'Fixed nine-range vectors are bounded and reachable through manage_effect.' },
   'editor.image.sepia': { tier: 'agent-run', rationale: 'Scalar effect op sepia, reachable through manage_effect.' },
   'editor.image.shadows-highlights': { tier: 'agent-run', rationale: 'Scalar effect op shadows-highlights, reachable through manage_effect.' },
+  'editor.image.sky': { tier: 'reviewed-local', rationale: 'The person reviews the sky mood and ambient land light live before keeping the editable adjustment group.' },
   'editor.image.solarize': { tier: 'agent-run', rationale: 'Scalar effect op solarize, reachable through manage_effect.' },
   'editor.image.split-toning': { tier: 'agent-run', rationale: 'Scalar effect op split-toning, reachable through manage_effect.' },
   'editor.image.stipple-weighted-voronoi': { tier: 'agent-run', rationale: 'Provider-safe photo action stipple, reachable through apply_recipe.' },
