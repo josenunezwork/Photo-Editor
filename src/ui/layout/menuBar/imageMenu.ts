@@ -1,10 +1,10 @@
 import type { OpCategory } from '@/engine/ops/registry';
 import { openAddLight } from '@/lib/shell/addLightState';
 import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
-import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
+import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 import type { Layer } from '@/model/Layer';
