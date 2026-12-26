@@ -1121,7 +1121,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // code, which compresses to about half beside its copies.
   ...([
     'src/ui/canvas/hooks/layerMergeRun.ts',
-    ...['CutOut', 'Memory', 'Run', 'Stage'].map((part) => `src/ui/canvas/hooks/replaceContents${part}.ts` as const),
     'src/ui/canvas/manualGeometryTransaction.ts',
     'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
     'src/ui/canvas/pixelOps/selectionRegionFill.ts',

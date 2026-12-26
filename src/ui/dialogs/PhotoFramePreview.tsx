@@ -7,7 +7,7 @@ import { percentText } from '@/lib/shell/copyFormat';
 import type { ScopeSourceData } from '@/state/layerResourceBridge';
 import { useEditorStore } from '@/state/editorStore';
 
-import { PhotoSample } from './FrameMiniature';
+import { PhotoSample } from './SizeMiniature';
 
 /** The room round the photo, thin enough to read what is about to go. */
 const LEAVING = 'color-mix(in srgb, var(--bg-canvas) 78%, transparent)';

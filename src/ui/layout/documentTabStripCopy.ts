@@ -55,4 +55,5 @@ export const DOCUMENT_TAB_MENU_COPY = {
   noneRight: 'No photos to the right',
   noneSaved: 'Every open photo has unsaved changes',
   duplicateFailed: (title: string) => `Could not duplicate “${title}”. The original is unchanged.`,
+  duplicateNotLoaded: 'Duplicate could not load. Your photo is unchanged. Check your connection and try again.',
 } as const;

@@ -66,6 +66,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `worker-closure-guard.ts` | *(imported by `check-bundle-budget.ts`)* | Walks every emitted Web Worker's full transitive static-import closure (including `assets/`), banning page/UI chunks, React/DOM/`.tsx` sourcemap sources, and per-worker evaluated-closure byte regressions. |
 | `check-startup-timing.ts` | *(manual; `npx vite-node scripts/check-startup-timing.ts [dist]`)* | Runs 5 cold throttled Chromium loads (`4x CPU`, `20 Mbps / 40 ms RTT`) against `vite preview` and asserts median usable Hub and FCP thresholds (ADR 0162). |
 | `bundleMeasure/` | *(on-demand measurement harnesses; see `scripts/bundleMeasure/README.md`)* | Reproducible static bundle analyzer, source diff generator, and 7-run cold/warm/offline/first-use CDP timing scripts used to derive and recalibrate ADR 0162 thresholds. Kept out of the gate. |
+| `chunk-policy-photo-edits.ts` | *(imported by `chunk-policy.ts`)* | The edits of one photo that are stored just after the install. |
 | `chunk-policy-shared-edits.ts` | *(imported by `chunk-policy.ts`)* | The code groups loaded when one photo's edit goes to others. |
 | `chunk-policy.ts` | *(imported by `vite.config.ts`)* | Reachability-aware `manualChunks` routing. |
 | `image-engine-program-paths.ts` | *(re-exported by `chunk-policy.ts`)* | The sources of the image engine's program chunk. |
