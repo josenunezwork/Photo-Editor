@@ -105,8 +105,8 @@ you see, **This layer** only at the chosen layer. While you point, a dashed line
 | **Border** | Keeps only a band along the edge |
 
 **View** shows the result as a dashed line, under red, on black, on white, or in black and white. Black shows light rims
-best, and white dark ones. **Apply to Selection** keeps it. **Select ▸ Transform Selection** scales and turns the outline
-without touching the photo: drag the handles and press Enter.
+best, and white dark ones. **Apply** keeps it, and **Cancel** or Escape closes the panel. **Select ▸ Transform Selection**
+scales and turns the outline without touching the photo: drag the handles and press Enter.
 
 ## Paint a selection: Quick Mask
 

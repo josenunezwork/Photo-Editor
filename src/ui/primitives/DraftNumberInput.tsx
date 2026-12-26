@@ -94,7 +94,36 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
   const clampShown = clamp !== null && draft === null && clamp.kept === value ? clamp : null;
   const cancelledRef = useRef(false);
   const selectOnPointerUpRef = useRef(false);
+  const submitGuardRef = useRef<(() => void) | null>(null);
   const fieldRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => () => { submitGuardRef.current?.(); }, []);
+
+  // Pressing a dialog's main button takes the focus from this field first. If that moved or dropped what was typed, that
+  // one press stops here, so nothing is made at a size the person has not seen yet (Enter does the same below).
+  const holdPressThatLeftField = (field: HTMLInputElement, focused: EventTarget | null) => {
+    submitGuardRef.current?.();
+    const dialogSubmit = findDialogPrimaryActionCandidate(field, { includePlainFormSubmit: true });
+    if (!dialogSubmit || !(focused instanceof Node) || !dialogSubmit.contains(focused)) return;
+    const doc = field.ownerDocument;
+    const cleanup = () => {
+      doc.removeEventListener('click', onClick, true);
+      doc.removeEventListener('pointerdown', cleanup, true);
+      doc.removeEventListener('keydown', cleanup, true);
+      submitGuardRef.current = null;
+    };
+    const onClick = (clickEvent: MouseEvent) => {
+      if (clickEvent.target instanceof Node && dialogSubmit.contains(clickEvent.target)) {
+        clickEvent.preventDefault();
+        clickEvent.stopImmediatePropagation();
+      }
+      cleanup();
+    };
+    submitGuardRef.current = cleanup;
+    doc.addEventListener('click', onClick, true);
+    doc.addEventListener('pointerdown', cleanup, true);
+    doc.addEventListener('keydown', cleanup, true);
+  };
   const setFieldRef = useCallback((node: HTMLInputElement | null) => {
     fieldRef.current = node;
     if (typeof inputRef === 'function') inputRef(node);
@@ -176,6 +205,16 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
     if (cancelledRef.current) {
       cancelledRef.current = false;
       dropDraft();
+      return;
+    }
+
+    const field = event.currentTarget;
+    if (draft !== null && isInsideOpenModalLayer(field)) {
+      const entered = math ? (readEntry(draft, current) ?? Number.NaN) : (draft.trim() === '' ? Number.NaN : Number(draft));
+      const invalid = !Number.isFinite(entered);
+      const clamped = !invalid && Boolean(onClamp && clampToFieldBounds(entered, rest.min, rest.max) !== entered);
+      commitDraft();
+      if (invalid || clamped) holdPressThatLeftField(field, event.relatedTarget);
       return;
     }
 

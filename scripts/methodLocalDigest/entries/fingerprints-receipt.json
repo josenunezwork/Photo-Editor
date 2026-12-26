@@ -1,14 +1,14 @@
 {
-  "base": "1d0e5098432341ebe7bb62559a47a11a434500c2eebe1e0c2216d6119ec61cb3",
-  "result": "df37e6bcb41570c7c535d967c615ab5f98d0c5cd86a4d6366b880a5f78b7a5cd",
+  "base": "df37e6bcb41570c7c535d967c615ab5f98d0c5cd86a4d6366b880a5f78b7a5cd",
+  "result": "4118887537393a1f0c8532d750d91f5b463db6899149c61d333c1d67f5ea0661",
   "declarations": [
     {
-      "lane": "mb-u5-neon14a",
+      "lane": "mb-u5-walks",
       "files": [
-        "src/lib/automation/recipe/recipeValidation.ts"
+        "src/model/Selection.ts"
       ],
       "kind": "equivalent",
-      "reason": "Token and id helpers moved out unchanged, to recipeVariables.ts and uniqueRecipeId.ts. No tone, method or program code called them; the method protocol reads only parseAutomationRecipeJson, which did not change."
+      "reason": "invertSelection now finds the bounds and the block summary in one pass. For 400 seeded masks (empty, full, hard, soft, half values, other canvas size) the mask, bounds, feather and block summary hash the same before and after."
     }
   ]
 }

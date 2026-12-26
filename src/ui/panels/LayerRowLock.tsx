@@ -62,7 +62,7 @@ export function LayerRowLock({ handlers, hiddenClass, layer, lockedGroupName, lo
       <button
         aria-label={label}
         aria-pressed={shown === null || shown === 'layer' ? layer.locked : undefined}
-        className={clsx(BUTTON_ICON_SMALL, shown === null && lockPreview === null && hiddenClass)}
+        className={clsx(BUTTON_ICON_SMALL, shown === null && lockPreview === null ? hiddenClass : 'pointer-events-auto')}
         data-layer-row-lock={shown ?? 'none'}
         data-layer-cell={'lock' satisfies LayerRowCell}
         onClick={(event) => {

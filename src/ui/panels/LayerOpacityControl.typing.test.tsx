@@ -65,3 +65,36 @@ it('a digit on the slider opens the field for it; a double-click still resets', 
   expect(field()).toBeNull();
   expect(opacity()).toBe(1);
 });
+
+it('pointer release on the slider returns keyboard focus to the canvas', async () => {
+  vi.stubGlobal('PointerEvent', class extends MouseEvent {
+    readonly pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+  });
+  Object.defineProperties(Element.prototype, {
+    setPointerCapture: { configurable: true, value: () => undefined },
+    hasPointerCapture: { configurable: true, value: () => false },
+    releasePointerCapture: { configurable: true, value: () => undefined },
+  });
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  workspace.tabIndex = -1;
+  document.body.append(workspace);
+  const focusSpy = vi.spyOn(workspace, 'focus');
+  try {
+    const slider = screen.getByRole('slider');
+    slider.focus();
+    fireEvent.pointerDown(slider, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(slider, { button: 0, pointerId: 1 });
+    await act(async () => { await Promise.resolve(); });
+    expect(document.activeElement).toBe(workspace);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+  } finally {
+    workspace.remove();
+    for (const key of ['setPointerCapture', 'hasPointerCapture', 'releasePointerCapture']) {
+      Reflect.deleteProperty(Element.prototype, key);
+    }
+    vi.unstubAllGlobals();
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+  }
+});
