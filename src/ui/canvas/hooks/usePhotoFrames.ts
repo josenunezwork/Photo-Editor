@@ -3,8 +3,9 @@ import { useCallback, useMemo, useRef, useState, type DragEvent as ReactDragEven
 import type { Compositor } from '@/engine/Compositor';
 import { emptyPhotoFrames, photoFrameAt, photoFrameHolding, photoInFrame } from '@/lib/layer/photoFrame';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
-import { layerSourceSize, type Layer } from '@/model/Layer';
+import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Point } from '@/model/types';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { NewPhotoLayoutRequest, PhotoLayoutActions } from '@/ui/canvas/CanvasActionsContext';
 import { pointAtPhotoFrame } from '@/ui/canvas/photoFrameTarget';
@@ -80,22 +81,37 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
   }, [documentPoint]);
 
   const photoLayouts = useMemo<PhotoLayoutActions>(() => ({
-    create: async ({ focus, height, layout, photos, width }: NewPhotoLayoutRequest) => {
+    create: async ({ focus, height, layout, photos, signal, width }: NewPhotoLayoutRequest) => {
+      if (signal?.aborted) return null;
       const before = useEditorStore.getState().document?.id;
+      const beforeTabId = useDocumentTabsStore.getState().activeTabId;
       await portsRef.current.createNewDocument({ width, height, dpi: 72, fill: 'transparent' });
+      const createdTabId = useDocumentTabsStore.getState().activeTabId;
+      // Starting from the Hub populates its empty placeholder tab rather than adding one, so `!before` still owns it.
+      const created = createdTabId && (createdTabId !== beforeTabId || !before) ? { tabId: createdTabId } : null;
       const { document, applyPhotoLayout, setActiveTool } = useEditorStore.getState();
       // A canvas that could not be made has said why.
-      if (!document || document.id === before || document.layers.length !== 1) return;
-      if (!applyPhotoLayout(layout, document.layers[0]!.id)) return;
+      if (!document || document.id === before || document.layers.length !== 1) return created;
+      if (signal?.aborted) return created;
+      const coalesceKey = createId('collage');
+      if (!applyPhotoLayout(layout, document.layers[0]!.id, coalesceKey)) return created;
       setActiveTool('move');
-      if (photos.files.length + photos.missed.length === 0) return;
+      if (photos.files.length + photos.missed.length === 0) return created;
       // A photo left out moves the rest a frame along, so the places chosen hold only when every photo came.
       const release = holdCollagePhotoFocus(photos.missed.length > 0 ? [] : layout.cells.flatMap((cell, index) => (focus?.[index] ? [[cell, focus[index]] as const] : [])));
       try {
-        await portsRef.current.placeFiles(photos.files, [...photos.missed]);
+        await portsRef.current.placeFiles(photos.files, [...photos.missed], {
+          join: { coalesceKey, undoDocument: document, label: 'Create collage', signal },
+          signal,
+        });
       } finally {
         release();
       }
+      if (signal?.aborted) {
+        const live = useEditorStore.getState();
+        if (live.document?.id === document.id && live.history.undoStack.at(-1)?.coalesceKey === coalesceKey) live.undo();
+      }
+      return created;
     },
     readPhotos: async (photos) => (await import('@/ui/canvas/photoVersionPictures')).photosAsFiles(portsRef.current.otherPhotoPorts, photos),
     readPicture: async (layer, edge) => {

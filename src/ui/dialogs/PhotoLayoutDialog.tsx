@@ -12,6 +12,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { PhotoLayoutRequest } from '@/state/slices/photoFrameSlice';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { PhotosForLayout } from '@/ui/canvas/photoVersionPictures';
 import { ColorSwatch, Dialog, Slider, ToggleGroup } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { choiceCard } from '@/ui/primitives/choiceCard';
@@ -41,9 +42,10 @@ const NO_OPEN_PHOTOS: OpenPhotos = { all: [], ticked: [] };
 /** The photos that are open. They start in the layout, as many as the widest one holds; an empty canvas and another layout wait to be asked for. */
 function readOpenPhotos(): OpenPhotos {
   const tabs = useDocumentTabsStore.getState().tabs.filter(({ session }) => session?.document);
-  const all = tabs.map(({ displayTitle, id, preview, session, title }): Picture => ({
-    key: id, name: displayTitle ?? title, tabId: id, url: preview ?? null, pixels: session!.document!.width * session!.document!.height,
-  }));
+  const all = tabs.map(({ displayTitle, id, preview, session, title }): Picture => {
+    const { width, height } = session!.document!;
+    return { key: id, name: displayTitle ?? title, tabId: id, url: preview ?? null, pixels: width * height, size: { w: width, h: height } };
+  });
   const ticked = all.filter((_, index) => tabs[index]!.origin !== undefined && !photoLayoutIn(tabs[index]!.session!.document!));
   return { all, ticked: ticked.slice(0, LAYOUT_MOST) };
 }
@@ -108,8 +110,8 @@ const FOCUS_STEP = 0.1;
 const clampShare = (share: number) => Math.min(1, Math.max(0, share));
 
 /**
- * A drag that starts in a photo moves what shows of it while the pointer stays in its frame (`pan`); once the pointer
- * leaves the frame, the photo is lifted (`swap`) and changes places with the one it is let go on.
+ * A drag that starts in a photo moves what shows of it while the pointer stays off other photos (`pan`); once the
+ * pointer reaches another photo, the photo is lifted (`swap`) and changes places with the one it is let go on.
  */
 interface PreviewDrag {
   readonly from: number; readonly over: number | null; readonly dx: number; readonly dy: number; readonly x: number; readonly y: number;
@@ -150,7 +152,8 @@ function LayoutPreview({ background, canvas, cells, focus, line, onChoose, onDro
   const follow = (event: PointerEvent, held: PreviewDrag) => {
     const dx = event.clientX - held.x, dy = event.clientY - held.y, over = cellAt(event);
     const key = photos[held.from]?.key;
-    if (held.mode === 'pan' && over === held.from) {
+    const overOther = over !== null && over !== held.from;
+    if (held.mode === 'pan' && !overOther) {
       if (key) onFocus?.(key, {
         x: held.spare.x > 0.5 ? clampShare(held.start.x - dx / held.spare.x) : held.start.x,
         y: held.spare.y > 0.5 ? clampShare(held.start.y - dy / held.spare.y) : held.start.y,
@@ -158,7 +161,7 @@ function LayoutPreview({ background, canvas, cells, focus, line, onChoose, onDro
       setDrag({ ...held, dx, dy, over });
       return;
     }
-    // Out of its frame: the part it showed comes back, and the photo is carried.
+    // Over another photo: the part it showed comes back, and the photo is carried to swap.
     if (held.mode === 'pan' && key) onFocus?.(key, held.start);
     setDrag({ ...held, mode: 'swap', dx, dy, over });
   };
@@ -231,7 +234,13 @@ function LayoutPreview({ background, canvas, cells, focus, line, onChoose, onDro
                   },
                   onPointerMove: (event: PointerEvent) => { if (held) follow(event, drag); },
                   onPointerUp: release,
-                  onPointerCancel: () => setDrag(null),
+                  onPointerCancel: () => {
+                    if (drag?.mode === 'pan') {
+                      const key = photos[drag.from]?.key;
+                      if (key) onFocus?.(key, drag.start);
+                    }
+                    setDrag(null);
+                  },
                 } : {})}
                 className={'h-full w-full overflow-hidden bg-white ' + (onMove ? 'focus-ring touch-none ' + (lifted ? 'cursor-grabbing opacity-85' : held ? 'cursor-grabbing' : 'cursor-grab') : '')
                   + (drag && !held && drag.over === index ? ' outline outline-2 outline-accent' : '')}
@@ -304,12 +313,19 @@ function usePictures(first: readonly Picture[]) {
   return { add, pictures, setPictures };
 }
 
+interface SubmitRun {
+  readonly signal: AbortSignal;
+  /** Marks that tab creation has started, so Cancel waits for cleanup before hiding the dialog. */
+  readonly markCreating: () => void;
+  readonly end: () => void;
+}
+
 interface LayoutBodyProps {
   readonly change: boolean; readonly formId: string; readonly firstRef: RefObject<HTMLButtonElement>; readonly openPhotos: OpenPhotos;
   /** Closes the dialog. */
   readonly onDone: () => void;
-  /** The photos are being read; false once the dialog was closed meanwhile. */
-  readonly onReading: () => () => boolean;
+  /** Begins a cancellable submit run; `end` always clears the busy state. */
+  readonly onReading: () => SubmitRun;
   readonly onSubtitle: (text: string) => void;
 }
 
@@ -343,6 +359,7 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
     setRadius(Math.round(radius * by));
   }
   const fileInput = useRef<HTMLInputElement>(null);
+  const submittingRef = useRef(false);
   // What shows of each photo in its frame, by photo: it goes along when photos change places.
   const [focus, setFocus] = useState<ReadonlyMap<string, Point>>(new Map());
 
@@ -384,19 +401,61 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
   const choose = () => fileInput.current?.click();
   const toggle = (photo: Picture) => setPictures((now) => (now.some(({ key }) => key === photo.key) ? now.filter(({ key }) => key !== photo.key) : [...now, photo]));
   const submit = async () => {
+    if (submittingRef.current) return;
     const layout: PhotoLayoutRequest = { background, cells, line, radius: Math.min(radius, roundest) };
     const photoLayouts = actions?.photoLayouts;
-    if (change) useEditorStore.getState().applyPhotoLayout(layout);
-    else if (photoLayouts) {
-      const stillWanted = onReading();
-      const wanted = await Promise.all(pictures.slice(0, count).map(async ({ file, size, tabId }, index) => (file ? await fitCollagePhoto(file, size, cells[index]!) : tabId ?? null)));
-      if (!stillWanted()) return;
-      const photos = await photoLayouts.readPhotos(wanted.flatMap((photo) => photo ?? []));
-      if (!stillWanted()) return;
-      void photoLayouts.create({ width: canvas.w, height: canvas.h, layout, photos, focus: pictures.slice(0, count).map(({ key }) => focus.get(key) ?? null) });
+    if (change) {
+      useEditorStore.getState().applyPhotoLayout(layout);
+      onDone();
+      return;
     }
-    onDone();
+    if (!photoLayouts) {
+      onDone();
+      return;
+    }
+    submittingRef.current = true;
+    const run = onReading();
+    try {
+      const chosen = pictures.slice(0, count);
+      // Read open tabs one at a time (each holds full-size pixels while encoding) and shrink right away; shrink disk files in parallel.
+      const slots = new Array<File | null>(chosen.length).fill(null);
+      const missed: PhotosForLayout['missed'][number][] = [];
+      const diskWork = Promise.all(chosen.map(async ({ file, size }, index) => {
+        if (!file) return;
+        slots[index] = await fitCollagePhoto(file, size, cells[index]!, run.signal);
+      }));
+      for (let index = 0; index < chosen.length; index += 1) {
+        const { size, tabId } = chosen[index]!;
+        if (!tabId) continue;
+        if (run.signal.aborted) return;
+        const one = await photoLayouts.readPhotos([tabId]);
+        if (run.signal.aborted) return;
+        missed.push(...one.missed);
+        if (one.files[0]) slots[index] = await fitCollagePhoto(one.files[0], size, cells[index]!, run.signal);
+      }
+      await diskWork;
+      if (run.signal.aborted) return;
+      const photos: PhotosForLayout = { files: slots.filter((file): file is File => file !== null), missed };
+      run.markCreating();
+      const created = await photoLayouts.create({
+        width: canvas.w, height: canvas.h, layout, photos,
+        focus: chosen.map(({ key }) => focus.get(key) ?? null),
+        signal: run.signal,
+      });
+      if (run.signal.aborted) {
+        if (created?.tabId) await actions.closeDocumentTab(created.tabId);
+        return;
+      }
+      onDone();
+    } catch {
+      if (!run.signal.aborted) actions.showToast('Could not create the collage. Try again.', 'error');
+    } finally {
+      submittingRef.current = false;
+      run.end();
+    }
   };
+  const canTurn = shape.w !== shape.h;
+  const isTurned = canTurn && turned;
   const hint = extra > 0 ? COPY.tooMany(extra) : pictures.length === 0 ? COPY.drop : null;
 
   return (
@@ -461,8 +520,9 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
                   </button>
                 );
               })}
-              <button aria-label={COPY.turn} aria-pressed={turned} className={'flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-floating px-0.5 ' + choiceCard(false)}
-                data-dialog-choice="" disabled={shape.w === shape.h} onClick={() => setTurned(!turned)} title={COPY.turn} type="button">
+              <button aria-label={COPY.turn} aria-pressed={isTurned}
+                className={'flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-floating px-0.5 disabled:opacity-45 disabled:pointer-events-none ' + choiceCard(isTurned)}
+                data-dialog-choice="" disabled={!canTurn} onClick={() => setTurned(!turned)} title={COPY.turn} type="button">
                 {(shape.w > shape.h) !== turned ? <RectangleVertical aria-hidden size={16} /> : <RectangleHorizontal aria-hidden size={16} />}
                 <span className="max-w-full truncate text-[10px] leading-3 text-secondary">{COPY.turn}</span>
               </button>
@@ -500,13 +560,44 @@ export function PhotoLayoutDialog({ change, onOpenChange, open }: { change: bool
   const openPhotos = useMemo(() => (change || !open ? NO_OPEN_PHOTOS : readOpenPhotos()), [change, visit]);
   const [readingVisit, setReadingVisit] = useState<unknown>(null);
   const isReading = readingVisit === visit;
-  const live = useRef({ open, visit });
-  live.current = { open, visit };
+  const runRef = useRef<{ visit: unknown; controller: AbortController; creating: boolean } | null>(null);
+  useEffect(() => () => { runRef.current?.controller.abort(); }, []);
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      const active = runRef.current;
+      if (active && active.visit === visit) {
+        active.controller.abort();
+        // Once the new tab is being built, wait the moment it takes to stop and close it before hiding the dialog.
+        if (active.creating) return;
+        runRef.current = null;
+        setReadingVisit(null);
+      }
+    }
+    onOpenChange(next);
+  };
+
+  const beginReading = (): SubmitRun => {
+    const controller = new AbortController();
+    const run = { visit, controller, creating: false };
+    runRef.current = run;
+    setReadingVisit(visit);
+    return {
+      signal: controller.signal,
+      markCreating: () => { run.creating = true; },
+      end: () => {
+        if (runRef.current === run) runRef.current = null;
+        setReadingVisit((current: unknown) => (current === visit ? null : current));
+        if (run.creating && controller.signal.aborted) onOpenChange(false);
+      },
+    };
+  };
+
   return (
     <Dialog
       footer={(
         <>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => onOpenChange(false)} type="button">Cancel</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => handleOpenChange(false)} type="button">Cancel</button>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={submitRef} type="submit" {...busyRefusal(isReading)}>
             {change ? COPY.apply : <SteadyLabel busy={isReading} rest={COPY.create} working={COPY.creating} />}
           </button>
@@ -514,7 +605,7 @@ export function PhotoLayoutDialog({ change, onOpenChange, open }: { change: bool
       )}
       icon={LayoutGrid}
       initialFocusRef={change ? undefined : (openPhotos.ticked.length > 0 ? submitRef : firstRef) as RefObject<HTMLElement>}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       open={open}
       subtitle={subtitle}
       surfaceWidthClass={WIDTH_CLASS}
@@ -522,7 +613,7 @@ export function PhotoLayoutDialog({ change, onOpenChange, open }: { change: bool
       tone="tool"
     >
       <LayoutBody change={change} firstRef={firstRef} formId={formId} key={visit} onDone={() => onOpenChange(false)} onSubtitle={setSubtitle} openPhotos={openPhotos}
-        onReading={() => { setReadingVisit(visit); return () => live.current.open && live.current.visit === visit; }} />
+        onReading={beginReading} />
     </Dialog>
   );
 }

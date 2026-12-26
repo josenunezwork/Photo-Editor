@@ -92,7 +92,7 @@ export function photoLayoutCells(id: PhotoLayoutId, canvas: Size, { gap, margin 
     });
   };
   const box = { x: margin, y: margin, w: Math.max(1, canvas.w - 2 * margin), h: Math.max(1, canvas.h - 2 * margin) };
-  return cut(box, photoLayout(id).split);
+  return cut(box, photoLayout(id).split).sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 /** The line between before and after, as wide as the gap. */

@@ -163,6 +163,12 @@ describe('sixty things a person types into Search Commands', () => {
     expect(place('Open', true)).toBeNull();
   });
 
+  it('lists New Collage from Photos for collage, grid, layout, side by side and before and after', () => {
+    for (const query of ['collage', 'grid', 'layout', 'side by side', 'before and after']) {
+      expect(rows(query).map((match) => named(match.command)), query).toContain('File > New Collage from Photos');
+    }
+  });
+
   it('sends every search-only phrase to a command the menus register', () => {
     const known = new Set(commands.flatMap((command) => [command.title, ...(command.aliasTitles ?? [])].map((title) => searchPhraseKey(command.group, title))));
     const targets = Object.values(SEARCH_ONLY_PHRASES).flat().map((target) => searchPhraseKey(...target.split(' > ') as [string, string]));

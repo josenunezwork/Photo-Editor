@@ -135,12 +135,14 @@ export interface NewPhotoLayoutRequest {
   readonly photos: PhotosForLayout;
   /** Where each photo sits in its frame, 0 to 1 across and down, in the order of `layout.cells`; missing is the middle. */
   readonly focus?: readonly (Point | null)[];
+  readonly signal?: AbortSignal;
 }
 
 export interface PhotoLayoutActions {
   /** Files as they are, and the photo of each tab given by its id as it looks now: whole and with every edit. */
   readonly readPhotos: (photos: readonly (File | string)[]) => Promise<PhotosForLayout>;
-  readonly create: (request: NewPhotoLayoutRequest) => Promise<void>;
+  /** Creates the collage tab and places its photos in one Undo step; returns the new tab's id so Cancel can close it. */
+  readonly create: (request: NewPhotoLayoutRequest) => Promise<{ readonly tabId: string } | null>;
   /** A small copy of one layer's own picture, `edge` pixels on its longer side, as a data URL. */
   readonly readPicture: (layer: Layer, edge: number) => Promise<string | null>;
 }

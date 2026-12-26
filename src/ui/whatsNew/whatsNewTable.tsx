@@ -70,7 +70,7 @@ const WHATS_NEW = [
   },
   {
     id: 'new-from-photos', group: 'Layouts', title: 'New Collage from Photos', short: 'layouts', day: '2026-12-24', picture: LayoutPicture,
-    sentence: 'Put two, three or four photos into one picture, or show a before and an after.',
+    sentence: 'Put two to nine photos into one collage, or show a before and an after.',
     tryIt: (app) => app.run('editor.file.new-from-photos'),
   },
   {

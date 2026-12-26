@@ -11,11 +11,23 @@ import type { Command } from '@/state/history';
 
 import { collagePhotoFocusFor } from './collagePhotoFocus';
 
+/** Joins an earlier History step (such as a new collage's frames) so one Undo removes both. */
+export interface PlacedSetJoin {
+  readonly coalesceKey: string;
+  readonly undoDocument: Document;
+  readonly label?: string;
+  readonly signal?: AbortSignal;
+}
+
 /** Several files placed together: one History step, first into the empty frames, the rest side by side, and those selected at the end. */
 export interface PlacedSet {
-  /** The photo before the first of them; one Undo goes back to it. */
+  /** The photo before the first of them (or before the step they join); one Undo goes back to it. */
   readonly start: Document;
+  /** The document state when placement began (`start` unless joining an earlier step). */
+  readonly batchStart: Document;
   readonly coalesceKey: string;
+  readonly label?: string;
+  readonly signal?: AbortSignal;
   /** For the files that find no empty frame. */
   readonly cells: readonly RectShape[];
   /** The layers placed so far, in order. */
@@ -26,16 +38,28 @@ export interface PlacedSet {
   newest: Command | undefined;
 }
 
-export function beginPlacedSet(start: Document, count: number): PlacedSet {
+export function beginPlacedSet(start: Document, count: number, join?: PlacedSetJoin): PlacedSet {
   const loose = Math.max(0, count - emptyPhotoFrames(start).length);
-  return { start, coalesceKey: createId('place-set'), cells: loose > 0 ? placementCells(start, loose) : [], layerIds: [], looseIds: [], newest: useEditorStore.getState().history.undoStack.at(-1) };
+  return {
+    start: join?.undoDocument ?? start,
+    batchStart: start,
+    coalesceKey: join?.coalesceKey ?? createId('place-set'),
+    label: join?.label,
+    signal: join?.signal,
+    cells: loose > 0 ? placementCells(start, loose) : [],
+    layerIds: [],
+    looseIds: [],
+    newest: useEditorStore.getState().history.undoStack.at(-1),
+  };
 }
 
 /**
- * Whether an Undo has taken back the files placed so far or, before the first of them, the step from before. The files
- * still to come then stay out: nobody wants them any more, and each would throw away what Redo can bring back.
+ * Whether an Undo has taken back the files placed so far or, before the first of them, the step from before, or the
+ * caller cancelled the batch. The files still to come then stay out: nobody wants them any more, and each would throw
+ * away what Redo can bring back.
  */
-export function placedSetUndone({ layerIds, newest }: PlacedSet): boolean {
+export function placedSetUndone({ layerIds, newest, signal }: PlacedSet): boolean {
+  if (signal?.aborted) return true;
   const { document, history } = useEditorStore.getState(), last = layerIds.at(-1);
   if (!newest || history.undoStack.includes(newest)) return false;
   // Gone from both lists: an edit after the Undo took its Redo, or a full History dropped it and the photos still stand.
@@ -88,8 +112,8 @@ const setHistory = (set: PlacedSet) => ({ coalesceKey: set.coalesceKey, undoDocu
 export function placedSetStep(set: PlacedSet | undefined): { label: string; history: Partial<ReturnType<typeof setHistory>> } {
   const { document, history } = useEditorStore.getState();
   // After an edit made while the files loaded, the rest are steps of their own: joined, one Undo would take that edit too.
-  const joins = set && (document === set.start || history.undoStack.at(-1)?.coalesceKey === set.coalesceKey);
-  return joins ? { label: setLabel(set.layerIds.length + 1), history: setHistory(set) } : { label: setLabel(1), history: {} };
+  const joins = set && (document === set.batchStart || history.undoStack.at(-1)?.coalesceKey === set.coalesceKey);
+  return joins ? { label: set.label ?? setLabel(set.layerIds.length + 1), history: setHistory(set) } : { label: setLabel(1), history: {} };
 }
 
 /** Closes the gaps that files left out would leave in the grid, and selects every layer in it. */

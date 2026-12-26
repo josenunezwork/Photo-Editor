@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { coveringPlacement } from './photoFrame';
+import { createBlankDocument, replaceLayers } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { beginPlacedSet, frameForPlacedImage, notePlaced, placedSetStep } from '@/ui/canvas/hooks/placedSet';
+
+import { coveringPlacement, photoFramesInOrder, photoInFrame } from './photoFrame';
 import { LAYOUT_LEAST, LAYOUT_MOST, layoutsForCount, PHOTO_LAYOUTS, photoLayoutCells } from './photoLayouts';
 
 const overlaps = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
@@ -19,6 +24,8 @@ describe('collage layouts', () => {
         for (const [index, cell] of cells.entries()) {
           expect(cell.x >= 60 && cell.y >= 60 && cell.x + cell.w <= canvas.w - 60 && cell.y + cell.h <= canvas.h - 60, layout.id).toBe(true);
           expect(cells.slice(index + 1).some((other) => overlaps(cell, other)), layout.id).toBe(false);
+          const next = cells[index + 1];
+          if (next) expect(cell.y < next.y || (cell.y === next.y && cell.x <= next.x), layout.id).toBe(true);
         }
       }
     }
@@ -33,5 +40,68 @@ describe('a photo placed in a frame at a chosen part', () => {
     expect(right.offset.x + right.size.w).toBe(box.x + box.w);
     expect(coveringPlacement(image, box).offset).toEqual(coveringPlacement(image, box, { x: 0.5, y: 0.5 }).offset);
     expect(left.offset.y).toBe(box.y);
+  });
+});
+
+describe('collage creation history', () => {
+  afterEach(() => {
+    useEditorStore.getState().setResourceBridge(null);
+    useEditorStore.getState().setDocument(null);
+  });
+
+  it('merges frames and placed photos into one Undo step, restoring frame resources on Undo and Redo', () => {
+    const blank = createBlankDocument(200, 200, 'Collage');
+    const blankId = blank.layers[0]!.id;
+    const resident = new Set<string>([blankId]);
+    useEditorStore.getState().setResourceBridge({
+      createLayer: (layer: { readonly id: string }) => { resident.add(layer.id); },
+      disposeLayer: (id: string) => { resident.delete(id); },
+      replaceLayerPixelsChecked: () => true,
+    } as unknown as LayerResourceBridge);
+    useEditorStore.getState().setDocument(blank, { dirty: false, startContext: 'blank-canvas' });
+    const start = useEditorStore.getState().document!;
+    const cells = photoLayoutCells('five-mosaic', { w: 200, h: 200 }, { gap: 4, margin: 4 });
+    const key = 'collage-test';
+    expect(useEditorStore.getState().applyPhotoLayout({ background: '#ffffff', cells, line: null, radius: 0 }, blankId, key)).toBe(true);
+    const frameIds = photoFramesInOrder(useEditorStore.getState().document!).map(({ id }) => id);
+    expect(frameIds).toHaveLength(5);
+    expect(resident.has(blankId)).toBe(false);
+    for (const id of frameIds) expect(resident.has(id)).toBe(true);
+
+    const set = beginPlacedSet(useEditorStore.getState().document!, 5, { coalesceKey: key, undoDocument: start, label: 'Create collage' });
+    for (const name of ['p1', 'p2', 'p3', 'p4', 'p5']) {
+      const before = useEditorStore.getState().document!;
+      const photo = createRasterLayer({ name, width: 100, height: 100 });
+      resident.add(photo.id);
+      const target = frameForPlacedImage(before, photo.size, { intoFrame: 'next', placedSet: set })!;
+      const placed = { ...photo, clipToBelow: true, parentId: target.frame.parentId, size: target.size, offset: target.offset };
+      const layers = [...before.layers];
+      layers.splice(layers.indexOf(target.frame) + 1, 0, placed);
+      const step = placedSetStep(set);
+      useEditorStore.getState().commitDocumentChange(step.label, before, replaceLayers(before, layers, placed.id), { consumesFreshCanvas: true, ...step.history });
+      notePlaced(set, placed.id, target.frame);
+    }
+
+    const after = useEditorStore.getState();
+    expect(after.history.undoStack).toHaveLength(1);
+    expect(after.history.undoStack[0]!.label).toBe('Create collage');
+    expect(photoFramesInOrder(after.document!).map((frame) => photoInFrame(after.document!.layers, frame)?.name)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+
+    // One Undo removes every photo and frame, disposes frame resources, restores the blank layer and clean state.
+    useEditorStore.getState().undo();
+    const undone = useEditorStore.getState();
+    expect(undone.document!.layers.map(({ id }) => id)).toEqual([blankId]);
+    expect(undone.dirty).toBe(false);
+    expect(undone.documentStartContext).toBe('blank-canvas');
+    expect(resident.has(blankId)).toBe(true);
+    for (const id of frameIds) expect(resident.has(id)).toBe(false);
+
+    // One Redo brings back both the frames (with GPU resources recreated) and all five photos in order.
+    useEditorStore.getState().redo();
+    const redone = useEditorStore.getState();
+    expect(resident.has(blankId)).toBe(false);
+    for (const id of frameIds) expect(resident.has(id)).toBe(true);
+    expect(photoFramesInOrder(redone.document!).map((frame) => photoInFrame(redone.document!.layers, frame)?.name)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+    expect(redone.documentStartContext).toBeNull();
   });
 });
