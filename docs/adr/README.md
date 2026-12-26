@@ -445,3 +445,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2123 | [The sizes of one picture stay linked, and a change goes over at one press](2123-the-sizes-of-one-picture-stay-linked-and-a-change-goes-over.md) |
 | 2124 | [Draft ADR: a Look asks the object model before it holds a plain photo for old background](2124-draft-adr-a-look-asks-the-object-model-before-it-holds-a.md) |
 | 2125 | [Shadows-Highlights goes by an area that stops at strong edges](2125-shadows-highlights-goes-by-an-area-that-stops-at-strong.md) |
+| 2126 | [A file says when an image model painted a part of the picture](2126-a-file-says-when-an-image-model-painted-a-part-of-the.md) |

@@ -1,3 +1,4 @@
+import type { AiMade } from '@/lib/aiMadeType';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import type { RectShape } from '@/model/Selection';
 
@@ -7,6 +8,8 @@ export interface CopiedRegion extends RectShape {
   readonly documentWidth: number;
   readonly documentHeight: number;
   readonly selectionBounds: RectShape | null;
+  /** Goes onto the layer pasted from this image. */
+  readonly aiMade?: AiMade;
 }
 
 interface PasteTarget {
@@ -39,7 +42,7 @@ export function lastCopiedRegion(): CopiedRegion | null {
   return copiedRegion;
 }
 
-export function copiedRegionOf(document: PasteTarget, region: RectShape): CopiedRegion {
+export function copiedRegionOf(document: PasteTarget, region: RectShape, aiMade?: AiMade): CopiedRegion {
   const bounds = document.selection?.bounds;
   return {
     documentId: document.id,
@@ -47,7 +50,13 @@ export function copiedRegionOf(document: PasteTarget, region: RectShape): Copied
     documentHeight: document.height,
     x: region.x, y: region.y, w: region.w, h: region.h,
     selectionBounds: bounds ? { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h } : null,
+    ...(aiMade ? { aiMade } : {}),
   };
+}
+
+/** What the last copied image says about AI, when `image` has its size. */
+export function copiedAiMade(image: { readonly w: number; readonly h: number }): Pick<CopiedRegion, 'aiMade'> {
+  return copiedRegion?.aiMade && copiedRegion.w === image.w && copiedRegion.h === image.h ? { aiMade: copiedRegion.aiMade } : {};
 }
 
 function sameRect(left: RectShape | null, right: RectShape | null): boolean {

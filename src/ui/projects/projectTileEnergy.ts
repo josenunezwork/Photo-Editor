@@ -13,11 +13,10 @@ const GRID = 12;
 
 /** The tones for one tile from its thumbnail's pixels, or null (theme tones) when the picture cannot be read. */
 export function projectTileEnergyTints(image: HTMLImageElement | null, light: boolean): EnergyTints | null {
-  if (!image || !image.complete || image.naturalWidth === 0 || typeof document === 'undefined') return null;
+  if (!image || !image.complete || image.naturalWidth === 0 || typeof OffscreenCanvas === 'undefined') return null;
   try {
-    const canvas = document.createElement('canvas');
-    canvas.width = GRID; canvas.height = GRID;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
+    // Never a <canvas> of the page: on a Mac the first one made for reading can stop the window for seconds.
+    const context = new OffscreenCanvas(GRID, GRID).getContext('2d', { willReadFrequently: true });
     if (!context) return null;
     context.drawImage(image, 0, 0, GRID, GRID);
     return projectTileTintsFromPixels(context.getImageData(0, 0, GRID, GRID).data, light);

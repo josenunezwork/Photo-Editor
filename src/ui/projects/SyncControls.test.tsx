@@ -43,6 +43,7 @@ import {
   CLOUD_BACKUP_CHECKING,
   CLOUD_BACKUP_CHECK_FAILED,
   CLOUD_BACKUP_CHECK_RETRY,
+  CLOUD_BACKUP_LOCAL_ONLY,
   CLOUD_BACKUP_UNAVAILABLE,
   CLOUD_BACKUP_NOW,
   CLOUD_COPY_KEPT,
@@ -193,6 +194,18 @@ describe('Cloud backup authority controls', () => {
     renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={{ ...project, sync: { ...project.sync!, lastError: 'boom' } }} />);
     expect(screen.getByRole('button', { name: 'Retry Backup' }).textContent).toBe(CLOUD_RETRY_BACKUP);
     expect(CLOUD_RETRY_BACKUP).toBe('Retry Backup');
+  });
+
+  it('says why a project cannot be backed up where it would invite to turn the backup on', () => {
+    controls.state.syncAuthorityReady = true;
+    controls.state.syncAuthorityByProjectId = { [project.id]: false };
+    controls.backend = backend({ backupRefusal: (asked) => `Not possible for ${asked.id}.` });
+    const off = { ...project, sync: { ...project.sync!, enabled: false } };
+
+    renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={off} />);
+
+    expect(screen.getByText('Not possible for project-1.')).toBeTruthy();
+    expect(screen.queryByText(CLOUD_BACKUP_LOCAL_ONLY)).toBeNull();
   });
 
   it('manages a retained copy only for the exact current-account disabled authority', () => {

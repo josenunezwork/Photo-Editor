@@ -94,13 +94,11 @@ async function decodeThumbnailShape(
   }
   try {
     signal.throwIfAborted();
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
+    // Never a <canvas> of the page: on a Mac the first one made for reading can stop the window for seconds.
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true });
     if (!context) return rememberShape(value, 'decode-failed');
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height);
+    const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height);
     return rememberShape(value, extractProductShape(imageData));
   } catch (error) {
     if (signal.aborted) throw error;

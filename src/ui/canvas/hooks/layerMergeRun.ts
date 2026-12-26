@@ -1,6 +1,7 @@
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { type MutableRefObject } from 'react';
 import type { LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import { planPushCommand, type HistoryState } from '@/state/history';
 import { setDocumentForLayerMutation } from '@/state/layerStateHelpers';
 import type { Compositor } from '@/engine/Compositor';
@@ -22,6 +23,9 @@ import {
 // which must answer before anything loads. The two methods are stored after the install, so a first merge can be offline.
 
 const MERGE_LOAD_FAILED = 'The merge could not load. Your photo is unchanged. Check your connection and try again.';
+
+const mergedAiMade = (document: EditorDocument, layerIds: readonly string[]) =>
+  aiMadeIn({ ...document, layers: document.layers.filter((layer) => layerIds.includes(layer.id)) });
 
 function mergeHistoryMatches(before: HistoryState, after: HistoryState): boolean {
   const command = after.undoStack.at(-1);
@@ -200,7 +204,8 @@ export async function executeReviewedMerge(
           // No waiting inside the fence: a stroke begun while the worker ran is not in the inputs, so it is rolled back and the person told.
           rollBackLiveRasterGesture('arrival');
           const outputPixels = new Uint8Array(output.data.buffer, output.data.byteOffset, output.data.length);
-          const mergedLayer = createRasterLayer({ name: summary.layerName, width: output.width, height: output.height, parentId: summary.parentId });
+          const mergedLayer = createRasterLayer({ name: summary.layerName, width: output.width, height: output.height, parentId: summary.parentId,
+            aiMade: mergedAiMade(source, summary.layerIds) });
           const afterLayers = [...source.layers];
           afterLayers.splice(summary.insertIndex, 0, mergedLayer);
           const after = replaceLayers(source, afterLayers, mergedLayer.id);
@@ -441,6 +446,7 @@ export async function executeMultiLayerMerge(
             width: output.width,
             height: output.height,
             parentId: summary.parentId,
+            aiMade: mergedAiMade(currentDocument, summary.layerIds),
           });
           compositor.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels);
 

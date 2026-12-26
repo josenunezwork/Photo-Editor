@@ -18,7 +18,7 @@ import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { lastCopiedLayers } from '@/state/copiedLayers';
-import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
+import { centredPlacement, copiedAiMade, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
@@ -793,6 +793,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const placement = 'size' in covering ? covering : placed(svg?.size ?? layer.size);
       const unmasked: Layer = {
         ...layer,
+        ...(options.pasted ? copiedAiMade(layer.size) : {}),
         ...(frame ? { clipToBelow: true } : {}),
         parentId: frame ? frame.parentId : parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
@@ -4780,7 +4781,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     });
   }, [runAsNewDocumentTab]);
 
-  /** Replace the source while retaining the scene and native snapshots for history replay. */
+  /** Replaces the source and keeps the scene; History holds the picture that does not show. */
   const replaceLayerContents = useCallback(async function replace(file: File): Promise<void> {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
@@ -4813,11 +4814,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const initialBridge = initial.resourceBridge;
     if (!initialBridge) throw new Error('The renderer is unavailable.');
     const originalSize = layerSourceSize(target);
-    const methods = { capture: compositor.captureLayerResourceSnapshot, restore: compositor.restoreLayerResourceSnapshotChecked, compare: compositor.layerResourceSnapshotMatchesChecked,
+    const methods = { copy: compositor.copyLayerForUndo, restore: compositor.returnLayerFromBackup, proof: compositor.captureLayerHistoryResourceProof,
       witness: compositor.layerResourceWitnessMatches, upload: compositor.uploadImageToLayer,
       matches: compositor.layerResourceMatches, absent: compositor.layerResourceAbsent,
       install: compositor.installLayerPixelsChecked, resample: compositor.resampleDrawableToLayer,
-      dispose: compositor.disposeLayerResource };
+      dispose: compositor.disposeBackupResource };
     const sourceWitness = compositor.captureLayerResourceWitness(target.id, originalSize.w, originalSize.h);
     if (!sourceWitness) throw new Error(REPLACE_CONTENTS_COPY.sourceUnavailable);
     const assertOwner = (checkSource = true): void => {
@@ -4827,11 +4828,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           && state.documentReplacementEpoch === initial.documentReplacementEpoch && state.history === initial.history
           && state.resourceBridge === initialBridge && state.activeLayerId === initial.activeLayerId
           && state.selectedLayerIds === initial.selectedLayerIds && state.activeEditTarget === initial.activeEditTarget
-          && compositor.captureLayerResourceSnapshot === methods.capture && compositor.restoreLayerResourceSnapshotChecked === methods.restore && compositor.layerResourceSnapshotMatchesChecked === methods.compare
+          && compositor.copyLayerForUndo === methods.copy && compositor.returnLayerFromBackup === methods.restore && compositor.captureLayerHistoryResourceProof === methods.proof
           && compositor.layerResourceWitnessMatches === methods.witness && compositor.uploadImageToLayer === methods.upload
           && compositor.layerResourceMatches === methods.matches && compositor.layerResourceAbsent === methods.absent
           && compositor.installLayerPixelsChecked === methods.install && compositor.resampleDrawableToLayer === methods.resample
-          && compositor.disposeLayerResource === methods.dispose;
+          && compositor.disposeBackupResource === methods.dispose;
       };
       if (!matches() || (checkSource && !compositor.layerResourceWitnessMatches(sourceWitness)) || !matches()) {
         throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.ownerChanged);

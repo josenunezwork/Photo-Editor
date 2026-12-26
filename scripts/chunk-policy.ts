@@ -1249,6 +1249,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/export/exportFlowSettings.ts',
   'src/ui/dialogs/ExportDialog.tsx',
   'src/ui/dialogs/ExportMetadataSection.tsx',
+  'src/ui/dialogs/ExportAiMark.tsx',
   'src/ui/dialogs/exportScopeFallback.ts',
   'src/ui/dialogs/ExportPreviewToolbar.tsx',
   'src/ui/dialogs/ExportPreviewViewport.tsx',

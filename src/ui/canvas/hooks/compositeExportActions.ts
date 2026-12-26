@@ -16,6 +16,7 @@ import {
 import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
+import { aiMadeInExport, exportAiMark } from '@/lib/layer/aiMark';
 import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import { exportedNames, exportSizeTag, freeExportName, rememberExportedName } from '@/lib/export/exportedNames';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
@@ -234,6 +235,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
             flattenAlpha: flattenAlpha16,
             matte16,
             ...(metadata16 ? { metadata: metadata16 } : {}),
+            aiMade: exportAiMark(currentDocument, scope),
             resolution: ppi ?? currentDocument.dpi,
           }, signal);
           encodedBytes = deepBlob.size;
@@ -265,7 +267,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         }
         captureStarted = true;
         const capturedRevision = currentDocument.revision;
-        const pixels = await scopedExportPixelsAsync(compositor, layerId ? { ...currentDocument, activeLayerId: layerId } : currentDocument, scope, () => {
+        const written = layerId ? { ...currentDocument, activeLayerId: layerId } : currentDocument;
+        const pixels = await scopedExportPixelsAsync(compositor, written, scope, () => {
           const current = useEditorStore.getState();
           // A file made ahead of a drag outlives the choice of a layer, which replaces the document and changes no pixel.
           return !signal?.aborted && (current.document === currentDocument || (takeFile !== undefined && samePixels(current.document, currentDocument)))
@@ -276,7 +279,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
           ? fitExportSize(pixels.width, pixels.height, { scale, squareSize }, [format]) : { scale, squareSize };
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
-        const options = exportEncodeOptions({ background, format, metadata, metadataPolicy, preset, quality, resize, scale: size.scale, squareSize: size.squareSize }, ppi ?? currentDocument.dpi);
+        const options = exportEncodeOptions({ aiMade: exportAiMark(written, scope), background, format, metadata, metadataPolicy, preset, quality, resize,
+          scale: size.scale, squareSize: size.squareSize }, ppi ?? currentDocument.dpi);
         const blob = await encodePixelsToBlob(pixels, options, true, signal);
         encodedBytes = blob.size;
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
@@ -398,7 +402,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         if (!Number.isSafeInteger(outputWidth) || !Number.isSafeInteger(outputHeight) || outputWidth * outputHeight > maxPixels || outputWidth * outputHeight > 268_435_456) return null;
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
         const flattenAlpha = background === 'white' || background === 'black';
-        const blob = await encodePixelsToBlob(pixels, { format, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha });
+        const blob = await encodePixelsToBlob(pixels, { format, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha,
+          aiMade: exportAiMark(currentDocument, scope) });
         if (blob.size > maxBytes || !await blobMatchesExportFormat(blob, format) || !compositeSnapshotIdentityMatches(useEditorStore.getState().document, expectedDocument, expectedDocument.id, expectedRevision)) return null;
         const digest = await sha256Blob(blob, { domain: 'gimpshop-reviewed-export-v1' });
         if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, expectedDocument, expectedDocument.id, expectedRevision)) return null;
@@ -486,7 +491,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         const blob = await encodePixelsToBlob(copied.pixels, { format: 'png', scale }, true);
         return {
           blob,
-          region: scale === 1 ? copiedRegionOf(currentDocument, copied.region) : null,
+          region: scale === 1 ? copiedRegionOf(currentDocument, copied.region, aiMadeInExport(currentDocument, scope)) : null,
           kept: held && keptForPaste({ ...held, picture: blob }),
           message: held ? CLIPBOARD_COPY_IMAGE_COPY.layersCopied(held.what) : scope === 'active-layer' ? CLIPBOARD_COPY_IMAGE_COPY.layerCopied
             : clipboardImageSuccessMessage(scope === 'selection' ? 'copy-selection' : 'copy-image', scale),

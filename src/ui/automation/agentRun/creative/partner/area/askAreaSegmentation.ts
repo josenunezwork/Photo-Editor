@@ -28,9 +28,9 @@ export interface PickObjectAtPointOptions {
    * The photo's merged pixels, or a reader that is called only when they are needed: a pick in the worker skips it
    * when the worker already holds the pixels named by `sampleKey`. The pixels' buffer moves to the worker.
    */
-  readonly sample: PixelBuffer | (() => PixelBuffer | null);
+  readonly sample: PixelBuffer | (() => PixelBuffer | null | Promise<PixelBuffer | null>);
   /** The same photo at most `maxEdge` long; the on-device selector reads it only for a zoom window (askObjectSelector.ts). */
-  readonly sampleAt?: (maxEdge: number) => PixelBuffer | null;
+  readonly sampleAt?: (maxEdge: number) => PixelBuffer | null | Promise<PixelBuffer | null>;
   /** Names the pixels (document, revision, sample size) so later picks on the same photo send none. */
   readonly sampleKey?: string;
   readonly docWidth: number;
@@ -166,9 +166,9 @@ async function pickInWorker(options: PickObjectAtPointOptions): Promise<{ mask: 
       documentId: options.documentId,
       preferWholeSubject: Boolean(options.onFallbackRefused),
       excludePeople: options.excludePeople === true,
-    }, () => {
+    }, async () => {
       read = true;
-      const pixels = typeof sample === 'function' ? sample() : sample;
+      const pixels = typeof sample === 'function' ? await sample() : sample;
       return pixels && pixels.width > 0 && pixels.height > 0 ? pixels : null;
     }, signal);
     if (!pick && read && !signal.aborted) options.onNoSample?.();
@@ -270,7 +270,7 @@ let quickPickWarm: Promise<void> | null = null;
 export interface AskAreaQuickPickPhoto {
   readonly sampleKey: string;
   readonly documentId: string;
-  readonly read: () => PixelBuffer | null;
+  readonly read: () => Promise<PixelBuffer | null>;
 }
 
 /**
@@ -281,9 +281,10 @@ export interface AskAreaQuickPickPhoto {
  */
 export function warmAskAreaQuickPick(photo?: AskAreaQuickPickPhoto): void {
   if (typeof window === 'undefined' || typeof Worker === 'undefined') return;
-  void import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient').then((client) => {
+  void import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient').then(async (client) => {
+    const pixels = photo && !client.pointObjectSampleResident(photo.sampleKey) ? await photo.read() : null;
     // A prepared photo loads the model on its way; without readable pixels, the model alone is warmed.
-    if (photo && client.preparePointObjectWorker(photo, photo.read)) return;
+    if (photo && client.preparePointObjectWorker(photo, () => pixels)) return;
     quickPickWarm ??= client.warmPointObjectWorker();
   }).catch(() => undefined);
 }
@@ -316,7 +317,7 @@ const UNCLEAR = new Float32Array(0);
 async function checkWithPhoto(options: PickObjectAtPointOptions, mask: Float32Array, click: AskAreaPoint): Promise<Float32Array | null> {
   try {
     // The pixels handed to the selector may have moved to its worker; a reader gives a fresh copy.
-    const pixels = typeof options.sample === 'function' ? options.sample() : options.sample;
+    const pixels = typeof options.sample === 'function' ? await options.sample() : options.sample;
     if (!pixels || pixels.data.buffer.byteLength === 0) return mask;
     return (await checkAskAreaPointMask(mask, options.docWidth, options.docHeight, pixels, click)).mask;
   } catch {
@@ -330,7 +331,7 @@ async function wholeOnSecondClick(options: PickObjectAtPointOptions, found: Floa
   if (!again || !sampleKey || typeof options.sample !== 'function') return found;
   try {
     const { askAreaWholeThing } = await import('./askAreaWholeThing');
-    const pixels = options.sample();
+    const pixels = await options.sample();
     const whole = pixels && await askAreaWholeThing({ ...options, found, mark: again, pixels, sampleKey });
     return whole ? noteAskAreaModelObject(whole) : found;
   } catch {
@@ -479,7 +480,7 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
       return checked(picked.mask);
     }
   }
-  const sample = typeof options.sample === 'function' ? options.sample() : options.sample;
+  const sample = typeof options.sample === 'function' ? await options.sample() : options.sample;
   if (!sample || sample.width <= 0 || sample.height <= 0) {
     if (!signal.aborted) options.onNoSample?.();
     return null;

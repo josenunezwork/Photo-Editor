@@ -7,7 +7,7 @@ import type { RectShape } from '@/model/Selection';
 import { flushPendingRasterCommit, useEditorStore, type LayerResourceBridge as ResourceBridge } from '@/state/editorStore';
 import { insertionIndexAboveActive, insertLayer, parentForNewLayer } from '@/state/layerStateHelpers';
 import { paintAsOnLayer, paintPastTransparencyLock } from '@/state/transparencyLock';
-import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { ActiveLayerSample, CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { copyDrawableTarget, drawablePaintColor, redoFromCopy, restoreDrawableTarget } from '@/ui/canvas/hooks/useDrawableTarget';
 import {
   applySelectionEdit, createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, planRegionTileHistoryFromRects, regionTileRects,
@@ -339,21 +339,21 @@ function paintEnlarged(bridge: ResourceBridge, id: string, from: string, target:
  * fill.
  */
 export async function previewContentAware(
-  actions: Pick<CanvasActions, 'previewTransientDocument' | 'sampleActiveLayerPixels'>, edge: number, signal: AbortSignal,
+  actions: Pick<CanvasActions, 'previewTransientDocument' | 'sampleActiveLayerPixels' | 'sampleActiveLayerPixelsAsync'>, edge: number, signal: AbortSignal,
 ): Promise<{ dispose: () => void } | { refusal: string } | null> {
   const { document } = useEditorStore.getState();
   const layer = activeLayerOf(document);
   if (!layer || !document?.selection) return null;
   const { createSelectionFillWorker, prepareSelectionFill, runSelectionFillWorker } = await import('@/ui/canvas/pixelOps/selectionFillWorkerFactory');
   if (signal.aborted) return null;
-  let sampled: ReturnType<NonNullable<CanvasActions['sampleActiveLayerPixels']>> | undefined;
+  let sampled: ActiveLayerSample | null | undefined;
   try {
-    sampled = actions.sampleActiveLayerPixels?.(edge);
+    sampled = await (actions.sampleActiveLayerPixelsAsync?.(edge, signal) ?? actions.sampleActiveLayerPixels?.(edge));
   } catch (error) {
     if (error instanceof TextureRefusedError) return null;
     throw error;
   }
-  if (!sampled) return null;
+  if (!sampled || signal.aborted) return null;
   const { data, height, width } = sampled.pixels;
   const prepared = prepareSelectionFill({ ...layer, sourceSize: { h: height, w: width } }, { data: new Uint8Array(data), height, width }, document.selection, 'texture');
   if ('skip' in prepared) return { refusal: prepared.skip.message };

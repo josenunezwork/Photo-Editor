@@ -601,6 +601,27 @@ describe('project layer perspective quad', () => {
     expect(parsed.document.layers[0]?.transparencyLocked).toBe(true);
   });
 
+  it('remembers which part was made with AI without a version bump, and drops a value it does not know', async () => {
+    const archive = await createGimpshopArchive({
+      document: createDocument({
+        name: 'Painted project', width: 20, height: 10,
+        layers: [createRasterLayer({ id: 'painted', name: 'Painted', width: 10, height: 5, aiMade: 'part' })],
+      }),
+      encodePixels: async (pixels) => new Uint8Array(pixels.data),
+      readLayerPixels: () => ({ width: 10, height: 5, data: new Uint8Array([1, 2, 3, 255]) }),
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    expect(parsed.manifest.version).toBe(2);
+    expect(parsed.document.layers[0]?.aiMade).toBe('part');
+
+    const unknown = await parseGimpshopProject(projectFile(rewriteProjectArchive(archive, (manifest) => {
+      (manifest.layers[0] as unknown as { aiMade: unknown }).aiMade = 'a prompt';
+    })));
+    expect('aiMade' in unknown.document.layers[0]!).toBe(false);
+  });
+
   it('omits the field entirely for a layer with no quad', async () => {
     const parsed = await roundTrip(undefined);
 

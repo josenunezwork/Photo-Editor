@@ -7,6 +7,8 @@ import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import { classifyPatchFeasibility, countPatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
+import { noteAiMadePixels } from '@/lib/automation/generalImage/aiMadePixels';
+import { generativeLayerIds, modelPaintedLayerIds, noteModelPainted } from './modelPaintedLayers';
 import {
   coverReviewChangesWithRemainder, GENERAL_IMAGE_REVIEW_DIFFERENCE_GAIN, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
   type ReviewCropPair, type UncoveredChange,
@@ -841,12 +843,6 @@ export function pasteBackLockMask(
   const pixels = encodeGeneralImagePixels(mask.width, mask.height, rgba);
   if (!pixels) throw new Error('Could not encode the paste-back mask.');
   return { asset: { ...mask, ...pixels }, rgba };
-}
-
-function generativeLayerIds(program: LayerProgram): Set<string> {
-  return new Set([...program.pre, ...program.post]
-    .filter(layer => layer.kind === 'patch' && 'generative' in layer.source)
-    .map(layer => layer.id));
 }
 
 /**
@@ -1826,6 +1822,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.set({ workerSourceOutcomes: Object.freeze([...(ports.view().workerSourceOutcomes ?? []), Object.freeze({ ...outcome, summary: outcome.summary.slice(0, 300) })]
           .slice(-WORKER_SOURCE_OUTCOME_LIMIT)) });
       },
+      onModelPainted: painted => { noteModelPainted(activeSession.cache, painted); },
       dispatchGenerativeSource,
     });
 
@@ -2189,6 +2186,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         const zone = paidRemovalZone(layer.source);
         if (zone) paidZones.set(layer.id, zone);
       }
+      const aiMadeLayerIds = modelPaintedLayerIds(activeSession.cache, prog, execution.retainedPatches, paidLayerIds);
+      if (aiMadeLayerIds.size > 0) noteAiMadePixels(pixels);
       const issuedFrameKeep = canIssueLayerProgramKeep
         ? issueLayerProgramFrameKeep({
             binding: captured.binding!,
@@ -2196,6 +2195,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             execution,
             nativeSize: captured.nativeSourceSize ?? captured.canonicalRegion ?? undefined,
             ...(paidZones.size > 0 ? { paidZones } : {}),
+            aiMadeLayerIds,
           })
         : null;
       if (localVariant && !issuedFrameKeep) return null;

@@ -2,7 +2,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
-import type { ExportMetadata, NormalizedExportMetadata } from './metadata';
+import type { NormalizedExportMetadata } from './metadata';
 import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
 import { MAX_WEBP_DIMENSION, normalizeImageDpi } from './resolution';
 import {
@@ -69,21 +69,20 @@ export async function isAvifExportSupported(): Promise<boolean> {
   return avifExportSupportProbe;
 }
 
+/** A typed field the format cannot carry is refused; the AI mark is left out there, and Export says so beforehand. */
 async function resolveExportMetadata(
-  format: ExportFormat,
-  metadata: ExportMetadata | undefined,
+  { aiMade, format, metadata }: EncodeOptions,
 ): Promise<NormalizedExportMetadata | null> {
-  if (metadata === undefined) {
+  if (metadata === undefined && aiMade === undefined) {
     return null;
   }
 
   const metadataModule = await import('./metadata');
-  const normalized = metadataModule.normalizeExportMetadata(metadata);
-  if (normalized && !metadataModule.formatCarriesExportMetadata(format)) {
+  if (metadataModule.exportMetadataHasValues(metadata) && !metadataModule.formatCarriesExportMetadata(format)) {
     const label = format === 'jpeg' ? 'JPEG' : format.toUpperCase();
     throw new Error(label + ' export does not carry copyright metadata.');
   }
-  return normalized;
+  return metadataModule.fileMetadata(metadata, metadataModule.formatCarriesAiMark(format) ? aiMade : undefined);
 }
 
 /**
@@ -140,7 +139,7 @@ async function finalizeRasterExport(
   if (!metadata && !density && !profile) {
     return blob;
   }
-  if (!carriesDensity && (metadata || density)) {
+  if (!carriesDensity && format !== 'webp' && metadata) {
     throw new Error('The selected export format cannot embed copyright metadata.');
   }
 
@@ -163,7 +162,7 @@ async function finalizeRasterExport(
   const source = new Uint8Array(await blob.arrayBuffer());
   if (format === 'webp') {
     const { srgbIccProfile } = await import('./srgbProfile');
-    return new Blob(metadataModule.webpSrgbProfileParts(source, srgbIccProfile()) as BlobPart[], { type: exportMimeType(format) });
+    return new Blob(metadataModule.webpSrgbProfileParts(source, srgbIccProfile(), metadata) as BlobPart[], { type: exportMimeType(format) });
   }
   return new Blob([await tag(source) as BlobPart], { type: exportMimeType(format) });
 }
@@ -237,7 +236,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const { padExportPixelsToCanvas } = await import('./resize');
     pixels = padExportPixelsToCanvas(pixels, options.padToCanvas, flatten ? options.matte ?? [255, 255, 255] : undefined);
   }
-  const metadata = await resolveExportMetadata(options.format, options.metadata);
+  const metadata = await resolveExportMetadata(options);
   const mimeType = exportMimeType(options.format);
   const quality = options.format === 'png' ? undefined : Math.min(1, Math.max(0, options.quality ?? 0.92));
   const alpha = options.format !== 'jpeg' && !flatten;
@@ -461,6 +460,7 @@ export async function encodeDeepPixelsToBlob(
   return tiff16.encodeDeepTiffToBlob(
     { width: pixels.width, height: pixels.height, data },
     {
+      ...(options.aiMade !== undefined ? { aiMade: options.aiMade } : {}),
       ...(options.metadata !== undefined ? { metadata: options.metadata } : {}),
       ...(options.resolution !== undefined ? { resolution: options.resolution } : {}),
     },

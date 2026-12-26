@@ -59,10 +59,10 @@ function setup(withOriginal = false) {
       resources.set(layer.id, { id: layer.id, source: { ...raw(width, height, 0), data: pixels.slice() }, mask: null });
       return true;
     },
-    captureLayerResourceSnapshot: (id: string) => resources.get(id) ?? null,
-    restoreLayerResourceSnapshotChecked: (snapshot: typeof original) => { resources.set(snapshot.id, snapshot); },
-    layerResourceSnapshotMatchesChecked: (snapshot: typeof original) => resources.get(snapshot.id) === snapshot,
-    disposeLayerResource: (id: string) => { resources.delete(id); },
+    copyLayerForUndo: (id: string, to: string) => { resources.set(to, resources.get(id)!); },
+    returnLayerFromBackup: (held: string, id: string) => { resources.set(id, resources.get(held)!); resources.delete(held); },
+    captureLayerHistoryResourceProof: (id: string) => { const shown = resources.get(id); return () => resources.get(id) === shown; },
+    disposeBackupResource: (id: string) => { resources.delete(id); },
   };
   const showToast = vi.fn();
   const { result } = renderHook(() => useDocumentIO({
@@ -104,6 +104,17 @@ describe('Replace Contents on a layered scene', () => {
     expect(types()).toEqual(['sepia', 'smooth-skin']);
   });
 
+  it('lets three 24 megapixel photos follow one another in an A4 poster at 300 dpi', () => {
+    const poster = 2480 * 3508 * 8, photo = { w: 6000, h: 4000, mask: false }, layer = 6000 * 4000 * 8;
+    let history = 0;
+    for (const before of [{ w: 2496, h: 1664, mask: false }, photo, photo]) {
+      const { initial, replay, retained } = replacementMemoryReservation(before, photo, { width: 6000, height: 4000 });
+      expect(poster + layer + history + retained + initial).toBeLessThan(admission.DOCUMENT_BYTE_ADMISSION_CEILING_BYTES);
+      history += retained;
+      expect(poster + layer + history + replay).toBeLessThan(admission.DOCUMENT_BYTE_ADMISSION_CEILING_BYTES);
+    }
+  });
+
   it('uses the bounded reservation for same-size unmasked replacement and replay', async () => {
     const { result } = setup();
     vi.mocked(probePlacedImageSourceSize).mockImplementationOnce(async file => ({ file, width: 4, height: 4, source: { width: 4, height: 4 } }));
@@ -112,7 +123,8 @@ describe('Replace Contents on a layered scene', () => {
     const file = new File(['image'], 'new.png', { type: 'image/png' });
     try {
       await result.current.replaceLayerContents(file);
-      const reservation = replacementMemoryReservation(4, 4, 4, 4, true, file.size);
+      const size = { w: 4, h: 4, mask: false };
+      const reservation = replacementMemoryReservation(size, size, { width: 4, height: 4 });
       expect(check.mock.calls[0]![0].additionalCommandHistoryBytes).toBe(reservation.retained);
       expect(check.mock.calls[0]![0].predictedAfterRetainedBytes - estimateDocumentRetainedBytes(useEditorStore.getState().document!)).toBe(reservation.initial);
       check.mockClear(); const current = useEditorStore.getState().document!;
@@ -121,7 +133,7 @@ describe('Replace Contents on a layered scene', () => {
     } finally { check.mockRestore(); }
   });
 
-  it.each(['masked', 'rescaled', 'different-size'] as const)('keeps the conservative reservation for %s input', async mode => {
+  it.each(['masked', 'rescaled', 'different-size'] as const)('reserves what a %s input holds', async mode => {
     const { result, target, before } = setup();
     if (mode === 'masked') target.hasMask = true;
     const width = mode === 'different-size' ? 3 : 4, height = 4;
@@ -133,7 +145,8 @@ describe('Replace Contents on a layered scene', () => {
     try {
       await expect(result.current.replaceLayerContents(file)).rejects.toThrow('capacity refused');
       const after = { ...before, layers: before.layers.map(layer => layer === target ? { ...target, sourceProvenance: undefined, sourceSize: { w: width, h: height } } : layer) };
-      const expected = replacementMemoryReservation(4, 4, width, height, false, file.size);
+      const mask = mode === 'masked';
+      const expected = replacementMemoryReservation({ w: 4, h: 4, mask }, { w: width, h: height, mask }, { width: mode === 'rescaled' ? 8 : width, height });
       expect(reject.mock.calls[0]![0].predictedAfterRetainedBytes - estimateDocumentRetainedBytes(after)).toBe(expected.initial);
     } finally { reject.mockRestore(); }
   });
@@ -143,7 +156,7 @@ describe('Replace Contents on a layered scene', () => {
     const reject = vi.spyOn(admission, 'admitPredictedDocumentByteGrowth').mockReturnValueOnce({
       admitted: false, refusal: { code: 'document-bytes-over-ceiling', message: 'capacity refused', predictedBytes: 2_000_000_000, ceilingBytes: 1_073_741_824 },
     });
-    const capture = vi.spyOn(compositor, 'captureLayerResourceSnapshot');
+    const capture = vi.spyOn(compositor, 'copyLayerForUndo');
     const decode = vi.mocked(openImageFile); decode.mockClear();
     try {
       await expect(result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }))).rejects.toThrow('capacity refused');
@@ -243,7 +256,7 @@ describe('Replace Contents on a layered scene', () => {
   it('keeps history and pixels in sync when an undo restore fails and is retried', async () => {
     const { target, original, resources, compositor, result } = setup();
     await result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));
-    const restore = vi.spyOn(compositor, 'restoreLayerResourceSnapshotChecked');
+    const restore = vi.spyOn(compositor, 'returnLayerFromBackup');
     restore.mockImplementationOnce(() => { throw new Error('restore failed'); });
     expect(() => useEditorStore.getState().undo()).toThrow('restore failed');
     expect(resources.get(target.id)?.source.data).toEqual(new Uint8Array(16).fill(9));
@@ -256,9 +269,9 @@ describe('Replace Contents on a layered scene', () => {
   it('does not overwrite another owner after a live restore changes ownership', async () => {
     const { target, resources, compositor, result } = setup();
     const foreignHistory = createHistoryState();
-    const restore = vi.spyOn(compositor, 'restoreLayerResourceSnapshotChecked');
-    restore.mockImplementationOnce((snapshot) => {
-      resources.set(snapshot.id, snapshot);
+    const restore = vi.spyOn(compositor, 'returnLayerFromBackup');
+    restore.mockImplementationOnce((held, id) => {
+      resources.set(id, resources.get(held)!); resources.delete(held);
       useEditorStore.setState({ history: foreignHistory });
     });
     await expect(result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' })))
@@ -273,7 +286,7 @@ describe('Replace Contents on a layered scene', () => {
     const { target, original, resources, compositor, result } = setup();
     await result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));
     useEditorStore.getState().undo();
-    const restore = vi.spyOn(compositor, 'restoreLayerResourceSnapshotChecked');
+    const restore = vi.spyOn(compositor, 'returnLayerFromBackup');
     restore.mockImplementationOnce(() => { throw new Error('redo failed'); });
     expect(() => useEditorStore.getState().redo()).toThrow('redo failed');
     expect(resources.get(target.id)?.source.data).toEqual(original.source.data);
@@ -342,7 +355,7 @@ describe('Replace Contents on a layered scene', () => {
     const { compositor, resources, target, result } = setup();
     await result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));
     const foreignBridge = { disposeBackup: vi.fn() };
-    const restore = vi.spyOn(compositor, 'restoreLayerResourceSnapshotChecked');
+    const restore = vi.spyOn(compositor, 'returnLayerFromBackup');
     restore.mockImplementationOnce(() => {
       useEditorStore.setState({ resourceBridge: foreignBridge as never });
       throw new Error('undo lost owner');
