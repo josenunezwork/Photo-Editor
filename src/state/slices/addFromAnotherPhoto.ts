@@ -34,6 +34,15 @@ export interface PlaceFit {
 
 /** A layer's pixels and mask at their own size, rows top down; the mask 0 to 1. */
 export interface CutPixels { readonly data: Uint8Array; readonly mask: Float32Array }
+
+/** True when at least one pixel has both non-zero alpha and non-zero mask coverage. */
+export function hasVisibleCutPixels({ data, mask }: CutPixels): boolean {
+  const count = Math.min(mask.length, Math.floor(data.length / 4));
+  for (let at = 0; at < count; at += 1) {
+    if (mask[at]! > 0 && data[at * 4 + 3]! > 0) return true;
+  }
+  return false;
+}
 export interface DrawnLayer { readonly layer: Layer; readonly data: Uint8Array; readonly mask?: Float32Array }
 
 export interface AddFromAnotherPhotoSlice {
@@ -151,7 +160,7 @@ export function createAddFromAnotherPhotoSlice({ admitDocumentGrowthOrWarn, get,
     addFromAnotherPhoto: (source, cutOut, pixels, given) => {
       settlePendingStroke();
       const { document: before, resourceBridge } = get();
-      if (!before || before !== source || !resourceBridge) return false;
+      if (!before || before !== source || !resourceBridge || !hasVisibleCutPixels(pixels)) return false;
       const fit = withItsLight(before, given), maskProperties = softened(cutOut, fit.blur);
       const thing: DrawnLayer = { ...pixels, layer: { ...cutOut, effects: fitted(cutOut.effects, fit), ...(maskProperties ? { maskProperties } : {}) } };
       const shadow: DrawnLayer | null = fit.shadow && {
