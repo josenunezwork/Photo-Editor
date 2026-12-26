@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { isRenderableQuad } from '@/lib/homography';
 import type { PageCorners, PagePoint } from '@/lib/pixelOps/pageGeometry';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 import { canvasOf, drawShown, useStageSize } from './previewStage';
@@ -90,8 +91,7 @@ export function CleanPageCornerStage({
       setDraggingEdge(null);
       if (before) onCornersChange(before);
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    return addCanvasKeyListener(window, 'keydown', onKeyDown, { capture: true });
   }, [isDragging, onCornersChange]);
 
   const imgW = previewSrc?.width ?? 1;

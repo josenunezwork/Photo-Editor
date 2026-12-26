@@ -87,6 +87,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/skyMask.worker.js': background('Select Sky and Sky'),
   'worker-lazy/traceShapes.worker.js': background('Turn into Shapes'),
   'worker-lazy/combineGroupPhotos.worker.js': background('Combine Group Photos'),
+  'worker-lazy/hidePrivateDetails.worker.js': background('Hide Private Details'),
   'worker-lazy/panorama.worker.js': background('Join into a Panorama'),
   'worker-lazy/otherPhoto.worker.js': background('Add from Another Photo'),
   'heic-lazy/*': background('opening HEIC photos'),

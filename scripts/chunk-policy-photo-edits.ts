@@ -89,7 +89,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
   ],
-  // What stands under a press: Put Behind and Add from Another Photo ask it.
+  // What stands under a press: Put Behind, Add from Another Photo and Hide Private Details ask it.
   'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
   // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
   'menu-rare-add-from-photo': [
@@ -165,6 +165,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/clean-page-lazy/cleanPageCommit.ts',
     'src/ui/canvas/clean-page-lazy/cleanPageCopy.ts',
     'src/ui/canvas/clean-page-lazy/previewStage.ts',
+  ],
+  // Where the faces are, for Hide Private Details: loaded by the worker that holds the model of a person (`subjectCutout.worker.ts`).
+  'menu-rare-hide-private-faces': ['src/lib/pixelOps/hidePrivate/findPrivateFaces.ts'],
+  // Edit ▸ Hide Private Details: its window, and the host of its worker. What finds plates and writing is in the worker.
+  'menu-rare-hide-private': [
+    'src/lib/pixelOps/hidePrivate/hidePrivateDetailsProtocol.ts',
+    'src/lib/pixelOps/hidePrivate/hidePrivateDetailsWorkerClient.ts',
+    'src/lib/pixelOps/hidePrivate/hidePrivateTypes.ts',
+    'src/lib/pixelOps/hidePrivate/redactPixels.ts',
+    'src/ui/dialogs/HidePrivateDetailsDialog.tsx',
+    'src/ui/dialogs/hidePrivateDetailsCommit.ts',
+    'src/ui/dialogs/hidePrivateDetailsCopy.ts',
+    'src/ui/dialogs/hidePrivateLayerErase.ts',
   ],
   // Layer ▸ Turn into Shapes…: its window, what builds the layers, and the host of its worker, which does the drawing.
   'menu-rare-turn-into-shapes': [
