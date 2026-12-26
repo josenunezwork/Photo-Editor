@@ -7,6 +7,8 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
 
 - **Image ▸ Choose by Eye…** shows your photo lighter, darker, warmer, cooler and so on. Click the version you like better,
   as often as you want.
+- **Image ▸ Quiet a Thing…** tones down a bright or distracting object into the colors and light around it, as a masked
+  adjustment layer you can change later.
 - **Image ▸ Auto Levels** (⇧⌘L) sets the darkest and the brightest point, **Auto Color** (⇧⌘B) also takes out a color cast,
   **Auto Contrast** (⌥⇧⌘L) changes only the contrast, and **Auto White Balance** only the color of the light. Each adds an
   adjustment you can open and change.
