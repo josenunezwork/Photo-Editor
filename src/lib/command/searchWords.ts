@@ -87,7 +87,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [
-    'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks']],
+    'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks', 'bleed', 'full bleed', 'print bleed', 'soft proof', 'paper proof', 'print proof', 'print pdf']],
   [['File > Export Moving Picture'], [
     'moving picture', 'animate', 'animated', 'animation', 'gif', 'gifs', 'mp4', 'film clip', 'short film', 'loop', 'looping', 'slow zoom', 'before and after video', 'before and after gif', 'export video', 'save as video', 'export mp4', 'export gif', 'save as mp4', 'save as gif', 'boomerang', 'ken burns', 'timelapse', 'time lapse']],
   [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edit', 'apply to all', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
@@ -268,8 +268,6 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
   { says: 'Tool hints are switched on or off under ? in the bottom row. Closest:', nearest: ['Help > Keyboard Shortcuts'], words: ['hints', 'tool hints', 'show hints', 'hide hints', 'turn on hints', 'hints off', 'first tips'], anywhere: true },
   { says: 'There is no mail merge here. To repeat one edit across photos, open a project:', nearest: ['Window > Project Hub', 'Layer > Add Text Layer'], words: ['mail merge', 'data merge'], anywhere: true },
   absent('Pantone library', 'pantone', 'Window > Go to Color Panel', 'File > Brand Kits'),
-  absent('soft proof', 'soft proof', 'File > Print', 'File > Document Info'),
-  absent('bleed', 'bleed', 'Image > Canvas Size', 'File > Print'),
   absent('3D', '3d|3d text', 'Filter > Emboss', 'Layer Effects Presets > Apply Embossed FX'),
   absent('sparkle effect', 'sparkle', 'Filter > Glow', 'Filter > Lens Flare'),
 ];
