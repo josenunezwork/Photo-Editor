@@ -92,6 +92,16 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
   const paletteCommands: PaletteCommand[] = [];
   const { runEdit } = inlineTextDraftAdmission(actions);
 
+  // Cross-menu places keyed by explicit command id: a command that moved visually to another menu (e.g. Image → Filter)
+  // keeps its registered group/id in its origin menu's paletteOnly list while reporting its new visual menuPath here.
+  const placesById = new Map<string, string>();
+  for (const menu of menusWithDisabledReasons) {
+    forEachDropdownLeaf(menu.items, (item, path) => {
+      if (item.label === '-' || !item.commandId) return;
+      if (!placesById.has(item.commandId)) placesById.set(item.commandId, menu.label + path);
+    });
+  }
+
   for (const menu of menusWithDisabledReasons) {
     // A plain-label row is `menuOnly` and its command sits in `paletteOnly`, so the place comes from the row and is read by title.
     const places = new Map<string, string>();
@@ -140,14 +150,15 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
         ...(item.sideEffect ? { sideEffect: item.sideEffect } : {}),
       });
 
-      const menuPath = places.get(title);
+      const id = menuLeafPaletteId(menu.label, item, automation?.id);
+      const menuPath = places.get(title) ?? placesById.get(id);
       const appearanceInUse = item.actionKey?.startsWith('appearance:') === true && item.checked === true;
 
       paletteCommands.push({
         ...(automation ? { automation } : {}),
         ...(item.humanOnly ? { humanOnly: true } : {}),
         ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
-        id: menuLeafPaletteId(menu.label, item, automation?.id),
+        id,
         title,
         ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : item.actionKey ? { actionKey: item.actionKey } : {}),
         group: menu.label,

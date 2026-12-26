@@ -145,7 +145,7 @@ with its own size, and shows what each one still needs.
 ## Brand kits
 
 A brand kit holds a shop's logo (one for light and one for dark backgrounds), up to eight colors, two fonts and a saved
-look. Make it with **File ▸ Brand Kits…**. The colors and fonts then come first in the editor, and **Place Logo** puts the
+look. Make it with **File ▸ Photo & Brand ▸ Brand Kits…**. The colors and fonts then come first in the editor, and **Place Logo** puts the
 logo on the open photo as its own layer. Kits stay on this device; **Save to File…** keeps everything but the logo.
 
 ## Undo, versions and deleted projects

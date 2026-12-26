@@ -3,7 +3,7 @@ import { A_SHORT_NAME } from '@/lib/brand';
 /** Copy for Smart Object contents and retained raster previews. */
 export const smartObjectPreviewCopy = {
   previewTitle: (name: string) => `${name} (preview)`,
-  editingOriginal: 'You are editing the rendered preview. The original embedded source stays unchanged. Use Layer → Smart Object → Commit Contents to update the preview.',
+  editingOriginal: 'You are editing the rendered preview. The original embedded source stays unchanged. Use Layer ▸ Options & Labels ▸ Commit Contents to update the preview.',
   replacedOriginal: 'The rendered preview was replaced. The original embedded source stays unchanged.',
   commitMenu: 'Commit Contents…',
   commitTitle: 'Commit Smart Object Contents',

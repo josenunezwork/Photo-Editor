@@ -41,19 +41,19 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select a pixel layer to sort.',
   },
   quantizeColors: {
-    label: 'Reduce colors',
-    successMsg: 'Colors reduced',
+    label: 'Fewer colors',
+    successMsg: 'Fewer colors applied',
     noLayerMsg: 'Select a pixel layer to reduce its colors.',
   },
   ditherImage: {
-    label: 'Floyd–Steinberg dither',
-    successMsg: 'Floyd–Steinberg dither applied',
+    label: 'Dither colors',
+    successMsg: 'Dither colors applied',
     noLayerMsg: 'Select a pixel layer to dither.',
   },
   superpixelMosaic: {
-    label: 'Cell mosaic',
-    successMsg: 'Cell mosaic applied',
-    noLayerMsg: 'Select a pixel layer to abstract.',
+    label: 'Tile mosaic',
+    successMsg: 'Tile mosaic applied',
+    noLayerMsg: 'Select a pixel layer to mosaic.',
   },
   lowPolyImage: {
     label: 'Low poly',
@@ -71,23 +71,23 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select a pixel layer to denoise.',
   },
   retinexImage: {
-    label: 'Even out lighting',
-    successMsg: 'Lighting evened out',
-    noLayerMsg: 'Select a pixel layer to even out its lighting.',
+    label: 'Even out light',
+    successMsg: 'Light evened out',
+    noLayerMsg: 'Select a pixel layer to even out its light.',
   },
   anisotropicSmooth: {
-    label: 'Edge-preserving smooth',
-    successMsg: 'Edge-preserving smooth applied',
+    label: 'Smooth, keep edges',
+    successMsg: 'Smoothed, keeping edges',
     noLayerMsg: 'Select a pixel layer to smooth.',
   },
   stippleImage: {
-    label: 'Stipple',
-    successMsg: 'Stipple applied',
+    label: 'Dots by pen',
+    successMsg: 'Dots by pen applied',
     noLayerMsg: 'Select a pixel layer to stipple.',
   },
   oilPaintImage: {
-    label: 'Painterly',
-    successMsg: 'Painterly applied',
+    label: 'Brush painting',
+    successMsg: 'Brush painting applied',
     noLayerMsg: 'Select a pixel layer to paint.',
   },
   halftoneImage: {
@@ -98,13 +98,13 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
      * a user is told so. `wholeLayerFilterCatalog.test.ts` pins this exact wording — do not
      * shorten it back to "CMYK halftone applied" in a copy pass.
      */
-    label: 'CMYK halftone',
-    successMsg: 'CMYK halftone applied — a print look, not a color separation',
+    label: 'Color halftone',
+    successMsg: 'Color halftone applied — a print look, not a color separation',
     noLayerMsg: 'Select a pixel layer to halftone.',
   },
   cannyEdges: {
-    label: 'Canny edges',
-    successMsg: 'Canny edges applied',
+    label: 'Sharp outlines',
+    successMsg: 'Sharp outlines applied',
     noLayerMsg: 'Select a pixel layer for edge detection.',
   },
   generateNormalMap: {
@@ -113,18 +113,18 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select a pixel layer for the normal map.',
   },
   tvDenoise: {
-    label: 'Flatten noise',
-    successMsg: 'Noise flattened',
+    label: 'Smooth noise',
+    successMsg: 'Noise smoothed',
     noLayerMsg: 'Select a pixel layer to denoise.',
   },
   crosshatchImage: {
-    label: 'Crosshatch sketch',
-    successMsg: 'Crosshatch sketch applied',
+    label: 'Crosshatch',
+    successMsg: 'Crosshatch applied',
     noLayerMsg: 'Select a pixel layer to sketch.',
   },
   medianDenoise: {
-    label: 'Remove specks',
-    successMsg: 'Specks removed',
+    label: 'Median',
+    successMsg: 'Median applied',
     noLayerMsg: 'Select a pixel layer to filter.',
   },
   pixelArtImage: {

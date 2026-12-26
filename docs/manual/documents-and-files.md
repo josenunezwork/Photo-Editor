@@ -55,11 +55,11 @@ after opening lists what was changed. Colors above 8 bits become 8 bits.
 **File ▸ New Canvas…** (⌘N) has sizes for posts, stories, banners, postcards, Letter and A4, or type your own. Choose what it is
 filled with; **Transparent** leaves it see-through.
 
-**File ▸ New Collage from Photos…** puts two to nine photos into one picture. Pick one of the layouts drawn with your photos and a shape
+**File ▸ Make from Photos ▸ Photo Collage…** puts two to nine photos into one picture. Pick one of the layouts drawn with your photos and a shape
 (square, 4:5, 9:16, 3:2 or a paper size), drag one photo onto another to swap them or drag inside one to move what shows, and set the gap, the margin, round corners and the ground
 color. Each photo stays its own layer in its own frame, so you can replace or move it later. The photos that are open are in it already, with their edits; click a small picture to leave one out.
 
-**File ▸ Join into a Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture. In a project, choose the photos first and find it under **More**.
+**File ▸ Make from Photos ▸ Join Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture. In a project, choose the photos first and find it under **More**.
 
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 
@@ -79,13 +79,13 @@ adjustments stay. That is the quick way to use one finished layout for many prod
 - Up to 24 photos can be open. The list button at the right of the tabs shows them all, and can show only the unsaved ones.
 - Each tab has its own zoom, selection and history, and keeps them while you work in another.
 
-**File ▸ Document Info…** shows size, print resolution, color profile and the file it came from.
+**File ▸ Photo & Brand ▸ Document Info…** shows size, print resolution, color profile and the file it came from.
 
 ## If the browser or computer crashes
 
 While a photo has unsaved changes, the app keeps a copy of it on your computer, renewed a few seconds after you pause. After a
 crash, the start page says that there is unsaved work: **Restore** opens it, **Review…** shows all of it. You find the same
-list later under **File ▸ Review Recovery Copies…**.
+list later under **File ▸ More Saving ▸ Review Recovery Copies…**.
 
 You get layers, masks and adjustments back, but not the list of steps. It is a safety net and no replacement for saving: if you
 clear the browser's data, these copies are gone too.

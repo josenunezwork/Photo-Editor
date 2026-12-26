@@ -9,11 +9,11 @@ website, a shop, a print or a friend. You usually do both.
 | A finished picture | **File ▸ Export Image…** (⇧⌘E), or click the small photo at the top right |
 | The same export again, without the window | **File ▸ Quick Export** (⇧⌘') |
 | Paper from your own printer | **File ▸ Print…** (⌘P) — pick the paper size, fill, fit or exact centimeters or inches, copies on one sheet, and cut marks |
-| A passport or visa photo | **File ▸ Passport or ID Photo…** Choose the country, drag the two lines to the chin and the top of the head, then save one photo or a sheet to print and cut |
+| A passport or visa photo | **File ▸ Make from Photos ▸ Passport or ID Photo…** Choose the country, drag the two lines to the chin and the top of the head, then save one photo or a sheet to print and cut |
 | The picture in another program right now | ⌘C, or drag that small photo out of the window |
-| Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
-| A short looping MP4 or GIF of your photo | **File ▸ Export Moving Picture…** — Before and after, Slow zoom, or Built up from layers |
-| Many photos in another format, a smaller size or one PDF | **File ▸ Convert Photos…**, or on the start page drop them on **Drop here to convert or make smaller** (also under **⋯**) |
+| Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered & PNG** |
+| A short looping MP4 or GIF of your photo | **File ▸ Make from Photos ▸ Moving Picture…** — Before and after, Slow zoom, or Built up from layers |
+| Many photos in another format, a smaller size or one PDF | **File ▸ Make from Photos ▸ Convert Photos…**, or on the start page drop them on **Drop here to convert or make smaller** (also under **⋯**) |
 
 ## Save
 
@@ -25,13 +25,13 @@ website, a shop, a print or a friend. You usually do both.
 - **A `.gates` file you opened**, or an older `.gimpshop` one, is written back to that file, under the name it has. Browsers other
   than Chrome and Edge cannot do that and download a new file instead.
 
-To have a file to keep somewhere else or send on, choose **File ▸ Save Project File**, or **Save Project As…** for a name of
-your own (**Save a Copy as File…** for a photo from a project). **File ▸ Save All** saves every open photo.
+To have a file to keep somewhere else or send on, choose **File ▸ More Saving ▸ Save Project File**, or **Save Project As…** for a name of
+your own (**Save a Copy as File…** for a photo from a project). **File ▸ More Saving ▸ Save All** saves every open photo.
 
 If your photo has 16 bits per color, as some TIFF and RAW files do, **Projects** and files both keep them. When there is no room
 for that, **Projects** keeps 8 and the app says so: save it as a file then.
 
-The bottom left corner says whether everything is saved. **File ▸ Revert to Saved** goes back to the last saved state; ⌘Z undoes
+The bottom left corner says whether everything is saved. **File ▸ More Saving ▸ Revert to Saved** goes back to the last saved state; ⌘Z undoes
 even that while the photo is open.
 
 **What is in the file:** layers, masks, text, adjustments, styles, guides, notes and saved selections. Not in it: the list of
@@ -51,7 +51,7 @@ steps you can undo.
 4. Press the large button at the bottom right. It names the format and the size of the file.
 
 When AI painted a part of the picture, the file says so in the entry that Google and shops read, without your name or your words;
-the same switch in Export, Export Photos, Export Layered File and Export Moving Picture (MP4) turns that off, and a marked file keeps its entry when opened again.
+the same switch in Export, Export Photos, Export Layered & PNG and Moving Picture (MP4) turns that off, and a marked file keeps its entry when opened again.
 
 ### Which format
 
@@ -87,17 +87,17 @@ There is no CMYK export; print shops convert sRGB themselves.
 
 ## Copy instead of export
 
-- ⌘C copies what you see, or only the part inside a selection. **Edit ▸ Copy Merged at Scale**, in Pro, makes it
+- ⌘C copies what you see, or only the part inside a selection. **Edit ▸ Copy & Paste More**, in Pro, copies it
   smaller.
 - With layers chosen and no selection, ⌘V brings those layers back as layers, into the same photo or another open one.
-  **Edit ▸ Copy Merged** copies one flat picture instead.
+  **Edit ▸ Copy & Paste More ▸ Copy Merged** copies one flat picture instead.
 - Right-click a layer and choose **Copy Pixels** to copy that layer alone, see-through parts included.
 - Drag the small photo at the top right to the desktop, a folder or an email, and it lands there as a finished file. It is
   there in Chrome, Edge and the Mac app. Other browsers have an arrow in its place, which opens Export Image.
 
 ## Files with layers
 
-Choose **File ▸ Export Layered File** and one of these:
+Choose **File ▸ Export Layered & PNG** and one of these:
 
 | Choose | For | What changes |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ A list of what will change appears before the file is made.
   [The same picture in other sizes](transform-and-crop.md#the-same-picture-in-other-sizes). While they are open, **Export
   All Sizes** in Export Image sends them in one press, each in the format and with the name it last had. After that,
   **File ▸ Quick Export** sends them all again.
-- **Many photo files in exact sizes:** **File ▸ Prepare Image Sizes…** takes JPEG and PNG files and puts white around them where
+- **Many photo files in exact sizes:** **File ▸ Make from Photos ▸ Prepare Image Sizes…** takes JPEG and PNG files and puts white around them where
   the shape differs, without cutting anything off. It makes copies.
 - **All photos of a project:** **Export Photos…** in the project, see [Projects](project-hub.md#export).
 - **Thousands of files, or files from a price list:** [Batch tools](../BATCH_TOOLS.md).

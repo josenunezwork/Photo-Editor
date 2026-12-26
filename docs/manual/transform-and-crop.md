@@ -61,9 +61,9 @@ have exact numbers for angle, width, height and percent, and buttons for a quart
 outline of a rectangle, an ellipse or a star keeps its width.
 
 - **Several layers, or a group**, get one frame together. **Distort** and **Perspective** need a single layer.
-- **Edit ▸ Transform Again** (⌥⌘T) repeats the last change; ⌥⇧⌘T repeats it on a copy. Press it a few times for an even
+- **Edit ▸ Transform Again** (⌥⌘T) repeats the last change, and **Transform Copy Again** (⌥⇧⌘T) repeats it on a copy. Press it a few times for an even
   row or a fan.
-- **Layer ▸ Transform ▸ Reset Layer Transform** gives a layer its first size and angle back.
+- **Layer ▸ Transform & Arrange ▸ Reset Layer Transform** gives a layer its first size and angle back.
 - **Fit Layer** and **Fill Layer**, in the same menu, fit a layer into the photo or the selection.
 
 ## Crop
@@ -84,7 +84,7 @@ photo ends that.
 frame. On a scan with room around the paper print, **Auto** levels the print and puts the frame along its edges.
 
 **Exact size.** Type **W** and **H** in the bar; **X** and **Y** are under **⋯**. For a screen, **Custom** takes
-your own proportion. For a passport photo, use **File ▸ Passport or ID Photo…**.
+your own proportion. For a passport photo, use **File ▸ Make from Photos ▸ Passport or ID Photo…**.
 
 **Overlay** draws thirds, a grid, diagonals or the golden ratio over the frame to help you place things.
 
@@ -113,7 +113,7 @@ app follows simple rules, and you may want to move a line.
 
 The sizes stay linked. Change the date, a logo or a color in one of them, and **Update Sizes** appears beside the tabs: one
 press brings the change to all the others, and each keeps its own layout. If you changed the same thing in two of them, the
-app shows both and you choose which one all of them get. **File ▸ Save All** keeps them together in one project.
+app shows both and you choose which one all of them get. **File ▸ More Saving ▸ Save All** keeps them together in one project.
 
 **Show All of It** keeps a photo whole and fills the sides with its edge color. **Fill the Size** cuts what does not fit.
 
@@ -131,7 +131,7 @@ puts everything on one layer, and large photos lose some sharpness. Small change
 
 ## Turn, flip and trim
 
-- **Image ▸ Rotate & Flip** flips the whole photo, or turns it by a quarter, a half or any angle. **Layer ▸ Transform** flips
+- **Image ▸ Rotate & Flip** flips the whole photo, or turns it by a quarter, a half or any angle. **Layer ▸ Transform & Arrange** flips
   one layer or turns it by a quarter.
 - **Image ▸ Trim…** cuts off an empty or one-colored border. Raise **Tolerance** when the background is not quite even, and
   use **Leave margin** to keep some of it.

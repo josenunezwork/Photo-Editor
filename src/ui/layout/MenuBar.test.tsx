@@ -725,7 +725,7 @@ describe('named tone adjustments', () => {
     const view = render(<MenuBar />);
 
     try {
-      const item = capturedMenu('Image').find(row => row.label === 'Tone')!.children!.find(row => row.label === definition.label)!;
+      const item = capturedMenu('Filter').find(row => row.label === 'Light')!.children!.find(row => row.label === definition.label)!;
       if (entry === 'auditioned menu') {
         expect(item.preview?.show()).toBe(true);
         expect(useEditorStore.getState().document).toBe(document);
@@ -763,12 +763,12 @@ describe('named tone adjustments', () => {
   });
 
   it.each([
-    { menu: 'Image', group: 'Tone', label: 'Exposure', type: 'exposure' },
-    { menu: 'Image', group: 'Color', label: 'White Balance', type: 'color-temperature' },
-    { menu: 'Image', group: 'Color', label: 'Hue-Saturation', type: 'hue-saturation' },
-    { menu: 'Image', group: 'Color', label: 'Color Balance', type: 'color-balance' },
-    { menu: 'Filter', group: 'Blur', label: 'Gaussian Blur', type: 'gaussian-blur' },
-    { menu: 'Filter', group: 'Sharpen', label: 'Sharpen', type: 'sharpen' },
+    { menu: 'Filter', group: 'Light', label: 'Exposure', type: 'exposure' },
+    { menu: 'Filter', group: 'Color', label: 'White Balance', type: 'color-temperature' },
+    { menu: 'Filter', group: 'Color', label: 'Hue-Saturation', type: 'hue-saturation' },
+    { menu: 'Filter', group: 'Color', label: 'Color Balance', type: 'color-balance' },
+    { menu: 'Filter', group: 'Sharp and Soft', label: 'Gaussian Blur', type: 'gaussian-blur' },
+    { menu: 'Filter', group: 'Sharp and Soft', label: 'Sharpen', type: 'sharpen' },
   ] as const)('reveals Inspector and reuses an untouched $label node instead of stacking duplicates', ({ menu, group, label, type }) => {
     const previous = useEditorStore.getState();
     const document = createBlankDocument(64, 48, 'Menu effect entry');
@@ -842,7 +842,7 @@ describe('named tone adjustments', () => {
     const view = render(<MenuBar />);
 
     try {
-      const invert = capturedMenu('Image').find((row) => row.label === 'Tone')!.children!.find((row) => row.label === 'Invert')!;
+      const invert = capturedMenu('Filter').find((row) => row.label === 'Color')!.children!.find((row) => row.label === 'Invert')!;
       expect(invert.managesFocusOnClose).toBeUndefined();
       act(() => invert.onSelect?.());
 
@@ -1330,10 +1330,10 @@ describe('layer multi-selection command compatibility', () => {
     ] as const;
 
     for (const commandId of multiSelectionCommandIds) {
-      const row = rowsByCommandId.get(commandId);
+      const command = registeredCommands.current.find((entry) => entry.id === commandId);
 
-      expect(row?.disabled).toBe(true);
-      expect(row?.disabledReason).toBe(menuCommandsCopy.selectMultipleLayers);
+      expect(command?.enabled).toBe(false);
+      expect(command?.disabledReason).toBe(menuCommandsCopy.selectMultipleLayers);
     }
 
     // Dropdown.tsx:105-111 sizes the reason chip at max-w-[200px] truncate,
@@ -1341,29 +1341,27 @@ describe('layer multi-selection command compatibility', () => {
     expect(menuCommandsCopy.selectMultipleLayers.length).toBeLessThanOrEqual(33);
   });
 
-  it('keeps the Selected Layers submenu inside the Layer group for the palette and for agents', () => {
-    // `group` is the top-level menu label (`group: menu.label`, fed by
-    // `forEachDropdownLeaf`, which descends into children), so nesting the six
-    // multi-selection commands must not re-key or re-group any of them. The
-    // first and last of the six are the ones that moved furthest.
-    const only = createRasterLayer({ id: 'only', name: 'Only', width: 16, height: 12 });
+  it('keeps the multi-selection commands inside the Layer group for the palette and for agents', () => {
+    const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 16, height: 12 });
+    const top = createRasterLayer({ id: 'top', name: 'Top', width: 16, height: 12 });
     const document = createDocument({
-      name: 'Nested selection', width: 16, height: 12, layers: [only], activeLayerId: only.id,
+      name: 'Nested selection', width: 16, height: 12, layers: [bottom, top], activeLayerId: top.id,
     });
-    useEditorStore.setState({ activeLayerId: only.id, document, hubOpen: false, selectedLayerIds: [only.id] });
+    useEditorStore.setState({ activeLayerId: top.id, document, hubOpen: false, selectedLayerIds: [bottom.id, top.id] });
     render(<MenuBar />);
 
-    const selectedLayers = capturedMenu('Layer').find((item) => item.label === 'Selected Layers');
-
-    expect(selectedLayers?.children?.map((child) => child.commandId)).toEqual([
+    const groupsAndMerge = capturedMenu('Layer').find((item) => item.label === 'Groups & Merge');
+    const multiIds = [
       'editor.layer.duplicate-selected-layers',
       'editor.layer.delete-selected-layers',
       'editor.layer.toggle-selected-layers',
       'editor.layer.toggle-selected-layer-locks',
       'editor.layer.merge-exposure-fusion',
       'editor.layer.focus-stack',
-    ]);
-    expect(selectedLayers?.onSelect).toBeUndefined();
+    ];
+
+    expect(groupsAndMerge?.children?.map((child) => child.commandId).filter((id): id is string => id !== undefined && multiIds.includes(id))).toEqual(multiIds);
+    expect(groupsAndMerge?.onSelect).toBeUndefined();
 
     for (const id of ['editor.layer.duplicate-selected-layers', 'editor.layer.focus-stack']) {
       const registered = registeredCommands.current.filter((command) => command.id === id);
@@ -1687,8 +1685,8 @@ describe('menu information architecture', () => {
 
     // The menu row shows the plain 'Denoise…'; the algorithm name stays on the registered command below.
     expect(all.filter((row) => /denoise \(non-local/i.test(row))).toEqual([]);
-    expect(all.filter((row) => /^Image > Repair & Detail > Denoise…$/.test(row))).toEqual(['Image > Repair & Detail > Denoise…']);
-    expect(all.filter((row) => /dither/i.test(row))).toEqual(['Filter > Stylize > Dither']);
+    expect(all.filter((row) => /^Filter > Clean Up > Denoise…$/.test(row))).toEqual(['Filter > Clean Up > Denoise…']);
+    expect(all.filter((row) => /dither/i.test(row))).toEqual(['Filter > Texture & Pixels > Dither']);
     // The rows that left a menu still register, under their old ids, for the palette and recipes.
     const byTitle = (title: string) => [...new Set(registeredCommands.current.filter((command) => command.title === title).map((command) => command.id))];
     expect(byTitle(DENOISE_FILTER_COPY.title)).toEqual(['editor.image.denoise-non-local-means']);
@@ -1748,7 +1746,7 @@ describe('menu information architecture', () => {
 
   it('exposes the grounded contact shadow as a separate layer command', () => {
     renderMenusWithDocument();
-    expect(capturedMenu('Layer').find(item => item.commandId === 'editor.layer.add-contact-shadow'))
+    expect(capturedMenu('Layer').find(item => item.label === 'Add to Photo')?.children?.find(item => item.commandId === 'editor.layer.add-contact-shadow'))
       .toMatchObject({ disabled: false, sideEffect: 'reversible-edit' });
   });
 
@@ -1774,15 +1772,18 @@ describe('menu information architecture', () => {
     const rasterDocument = { ...document, activeLayerId: layer.id, layers: [...document.layers, layer] };
     renderMenusWithDocument({ ...rasterDocument, layers: [...document.layers, { ...layer, ...source }] });
 
-    const bakedFilterRows = () => capturedMenu('Image').flatMap((item) => {
-      if (item.label === 'Repair & Detail' || item.label === 'Artistic') {
-        return item.children?.filter((child) => child.label !== '-' && !child.label.startsWith('Match Color') && !['Restore Old Photo…', 'Clean Up a Page…', 'Sky…', 'Add Light…'].includes(child.label)) ?? [];
-      }
-      return [];
-    });
+    const bakedFilterLabels = new Set([
+      'Even Out Light…', 'Local Contrast…', 'Dehaze…', 'Equalize',
+      'Surface Blur…', 'Smooth, Keep Edges…',
+      'Denoise…', 'Smooth Noise…', 'Median…',
+      'Brush Painting…', 'Ink Sketch…', 'Crosshatch…', 'Dots by Pen…', 'Color Halftone…', 'Low Poly…', 'Tile Mosaic…', 'Fewer Colors…',
+      'Pixel Art…', 'Pixel Sort…', 'Sharp Outlines…', 'Normal Map…',
+    ]);
+    const bakedFilterRows = () => capturedMenu('Filter').flatMap((item) =>
+      item.children?.filter((child) => bakedFilterLabels.has(child.label)) ?? []);
     // Both add an adjustment, so they work on these layers too.
-    const matchColorRows = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
-      ?.children?.filter((item) => item.label.startsWith('Match Color')) ?? [];
+    const matchColorRows = () => capturedMenu('Filter').find((item) => item.label === 'Color')
+      ?.children?.filter((item) => item.label === MATCH_COLOR_COPY.menu || item.label === 'Match Layer Below') ?? [];
     const cannyInPalette = () => [...registeredCommands.current].reverse()
       .find((command) => command.id === 'editor.image.canny-edges');
 
@@ -1791,7 +1792,7 @@ describe('menu information architecture', () => {
     expect(blocked).toHaveLength(21);
     for (const row of blocked) expect(row, row.label).toMatchObject({ disabled: true, disabledReason });
     expect(cannyInPalette()).toMatchObject({ enabled: false, disabledReason });
-    expect(matchColorRows().map(({ label, disabled }) => [label, disabled])).toEqual([[MATCH_COLOR_COPY.menu, false], ['Match Color to Layer Below', false]]);
+    expect(matchColorRows().map(({ label, disabled }) => [label, disabled])).toEqual([[MATCH_COLOR_COPY.menu, false], ['Match Layer Below', false]]);
 
     act(() => useEditorStore.setState({ document: rasterDocument }));
     for (const row of bakedFilterRows()) expect(row.disabled, row.label).toBe(false);
@@ -1814,7 +1815,7 @@ describe('menu information architecture', () => {
 
     const colorPalette = capturedMenu('Edit').find((item) => item.label === 'Color Palette')?.children ?? [];
     act(() => {
-      colorPalette.find((item) => item.label === 'Recent Colors')?.children?.find((item) => item.label === 'Save Recent Colors to Palette')?.onSelect?.();
+      colorPalette.find((item) => item.label === 'Save Recent to Palette')?.onSelect?.();
     });
 
     expect(showToast).toHaveBeenLastCalledWith(savedPaletteReceiptMessage({
@@ -1859,6 +1860,73 @@ describe('menu information architecture', () => {
       expect(wrapper.disabled).toBeUndefined();
       expect(wrapper.disabledReason).toBeUndefined();
     }
+  });
+
+  it('keeps all Text-to-Selection and Layer-Bounds commands registered once on a masked text layer, and keeps Commit Contents visible on text layers while editing Smart Object contents', () => {
+    const maskedText = {
+      ...createRasterLayer({
+        hasMask: true,
+        height: 48,
+        id: 'masked-text',
+        name: 'Title',
+        width: 64,
+      }),
+      text: { ...createTextContent(64, 48), content: 'Hello' },
+    };
+    const doc = {
+      ...createDocument({
+        activeLayerId: maskedText.id,
+        height: 48,
+        layers: [maskedText],
+        name: 'Masked text',
+        width: 64,
+      }),
+      selection: createSelectionFromMask(64, 48, new Float32Array(64 * 48).fill(1)),
+    };
+    const tabs = useDocumentTabsStore.getState();
+    const child = {
+      ...createEmptyDocumentTab('so-child'),
+      smartObjectEdit: {
+        parentTabId: 'parent', parentDocumentId: 'parent-photo', layerId: 'object', layerName: 'Product',
+        parentSourceMatches: () => true,
+      },
+    };
+    useDocumentTabsStore.setState({ tabs: [child], activeTabId: child.id });
+    try {
+      renderMenusWithDocument(doc);
+      const ids = registeredCommands.current.map((command) => command.id);
+      for (const id of [
+        'editor.layer.text-to-selection',
+        'editor.layer.add-text-to-selection',
+        'editor.layer.subtract-text-from-selection',
+        'editor.layer.intersect-text-with-selection',
+        'editor.layer.layer-bounds-to-selection',
+        'editor.layer.add-layer-bounds-to-selection',
+        'editor.layer.subtract-layer-bounds-from-selection',
+        'editor.layer.intersect-layer-bounds-with-selection',
+      ]) {
+        expect(ids.filter((candidate) => candidate === id), id).toHaveLength(1);
+      }
+      const masks = capturedMenu('Layer').find((item) => item.label === 'Masks')?.children ?? [];
+      expect(masks.some((item) => item.label === 'Text to Selection')).toBe(true);
+      const options = capturedMenu('Layer').find((item) => item.label === 'Options & Labels')?.children ?? [];
+      expect(options.some((item) => item.commandId === 'editor.layer.commit-contents')).toBe(true);
+      const align = capturedMenu('Layer').find((item) => item.label === 'Align & Snap')?.children ?? [];
+      expect(align.some((item) => item.label === 'Center Layer in Canvas')).toBe(true);
+      expect(align.some((item) => item.label === 'Center Layer in Selection')).toBe(true);
+    } finally {
+      useDocumentTabsStore.setState(tabs);
+    }
+  });
+
+  it('keeps Layer at six submenus on an adjustment layer', () => {
+    const base = createRasterLayer({ height: 48, id: 'base', name: 'Photo', width: 64 });
+    const adj = createAdjustmentLayer({ effects: [], height: 48, id: 'adj', name: 'Curves', width: 64 });
+    renderMenusWithDocument(createDocument({ activeLayerId: adj.id, height: 48, layers: [base, adj], name: 'Adj', width: 64 }));
+    const submenus = capturedMenu('Layer').filter((item) => item.children?.length);
+    expect(submenus.length).toBeLessThanOrEqual(6);
+    const options = capturedMenu('Layer').find((item) => item.label === 'Options & Labels')?.children ?? [];
+    expect(options.some((item) => item.label === 'Backdrop')).toBe(true);
   });
 });
 
@@ -2048,7 +2116,7 @@ describe('disabled selection and mask commands name their own blocker', () => {
       document: createDocument({ activeLayerId: group.id, height: 12, layers: [group, child], name: 'Locked', width: 16 }) });
     render(<MenuBar />);
 
-    const ungroup = menuRow('Layer', ['Groups', 'Ungroup Layer']);
+    const ungroup = menuRow('Layer', ['Groups & Merge', 'Ungroup Layer']);
     expect(ungroup.disabled).toBe(true);
     expect(ungroup.disabledReason).toBe('Unlock the group first');
   });
@@ -2543,7 +2611,7 @@ describe('menu clicks populate recent commands', () => {
 
 describe('Document Info', () => {
   it('opens from the File menu, stays out of the agent catalog, and is off without a document', async () => {
-    const row = () => capturedMenu('File').find(item => item.commandId === 'editor.file.document-info');
+    const row = () => capturedMenu('File').find(item => item.label === 'Photo & Brand')?.children?.find(item => item.commandId === 'editor.file.document-info');
     useEditorStore.setState({ document: createBlankDocument(16, 8, 'Poster'), hubOpen: false, showPanels: true, zenMode: false });
     render(<MenuBar />);
     expect(registeredCommands.current.some(command => command.id === 'editor.file.document-info')).toBe(false);
@@ -2559,6 +2627,15 @@ describe('Review Recovery Copies in File menu and Command Search', () => {
 
   function reviewEntry(): PaletteCommand | undefined {
     return searchCommands.current.find((command) => command.id === 'editor.file.review-recovery-checkpoints');
+  }
+
+  function findInMenu(items: readonly TestDropdownItem[], commandId: string): TestDropdownItem | undefined {
+    for (const item of items) {
+      if (item.commandId === commandId) return item;
+      const nested = item.children ? findInMenu(item.children, commandId) : undefined;
+      if (nested) return nested;
+    }
+    return undefined;
   }
 
   it.each([
@@ -2579,10 +2656,8 @@ describe('Review Recovery Copies in File menu and Command Search', () => {
     render(<MenuBar />);
 
     const fileItems = capturedMenu('File');
-    // After the Open rows, never between them.
-    const reviewIndex = fileItems.findIndex((item) => item.commandId === 'editor.file.review-recovery-checkpoints');
-    expect(reviewIndex).toBeGreaterThan(fileItems.findIndex((item) => item.label === 'Open Folder in Tabs…'));
-    expect(fileItems[reviewIndex]).toMatchObject({
+    const reviewRow = findInMenu(fileItems, 'editor.file.review-recovery-checkpoints');
+    expect(reviewRow).toMatchObject({
       label: 'Review Recovery Copies…',
       sideEffect: 'view',
     });
@@ -2608,7 +2683,7 @@ describe('Review Recovery Copies in File menu and Command Search', () => {
 
     act(() => { reviewEntry()!.run(); });
     expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(1);
-    expect(capturedMenu('File')[reviewIndex]!.disabled).toBe(false);
+    expect(findInMenu(capturedMenu('File'), 'editor.file.review-recovery-checkpoints')?.disabled).toBe(false);
     await user.click(screen.getByRole('button', { name: /^Review Recovery Copies…/ }));
     expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(2);
   });
@@ -2627,7 +2702,7 @@ describe('Review Recovery Copies in File menu and Command Search', () => {
     await waitFor(() => expect(recoveryInventory.read).toHaveBeenCalled());
     await act(async () => { await Promise.resolve(); });
     expect(reviewEntry()).toMatchObject({ enabled: false, disabledReason: RECOVERY_NONE_WAITING });
-    expect(capturedMenu('File').find((item) => item.commandId === 'editor.file.review-recovery-checkpoints'))
+    expect(findInMenu(capturedMenu('File'), 'editor.file.review-recovery-checkpoints'))
       .toMatchObject({ disabled: true, disabledReason: RECOVERY_NONE_WAITING });
   });
 });
@@ -2807,7 +2882,7 @@ describe('Window ▸ Panels checks a panel while it is in the dock', () => {
 });
 
 describe('Command Search keeps plain-renamed commands in menu order', () => {
-  it('keeps New Canvas first in File and White Balance in place under Image › Color', async () => {
+  it('keeps New Canvas first in File and White Balance in place under Filter › Color', async () => {
     const previous = useEditorStore.getState();
     useEditorStore.setState({ document: createBlankDocument(16, 8, 'Order'), experienceMode: 'pro', hubOpen: false });
     const user = userEvent.setup();
@@ -2822,10 +2897,10 @@ describe('Command Search keeps plain-renamed commands in menu order', () => {
       const imageCommands = searchCommands.current.filter((command) => command.group === 'Image');
       const whiteBalanceIndex = imageCommands.findIndex((command) => command.title === 'Color Temperature');
       const colorIndices = imageCommands
-        .map((command, index) => (command.menuPath === 'Image › Color' ? index : -1))
+        .map((command, index) => (command.menuPath === 'Filter › Color' ? index : -1))
         .filter((index) => index >= 0);
       expect(whiteBalanceIndex).toBeGreaterThan(-1);
-      expect(imageCommands[whiteBalanceIndex]?.menuPath).toBe('Image › Color');
+      expect(imageCommands[whiteBalanceIndex]?.menuPath).toBe('Filter › Color');
       expect(colorIndices[colorIndices.length - 1]! - colorIndices[0]! + 1).toBe(colorIndices.length);
     } finally {
       cleanup();

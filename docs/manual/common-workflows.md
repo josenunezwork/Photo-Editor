@@ -5,7 +5,7 @@ The jobs people do most, in a few steps each. Each one links to the page that ex
 ## Make a photo look better in a minute
 
 1. Open the photo.
-2. **Image ▸ Auto Color** takes out a color cast and sets dark and bright.
+2. **Filter ▸ Auto Fix ▸ Auto Color** takes out a color cast and sets dark and bright.
 3. In the **Adjust** panel, click a picture under **Looks**, and set **Strength**.
 4. Hold `\` to compare with the photo as it was.
 5. **Crop** (`C`) for a better frame, then **File ▸ Export Image…** (⇧⌘E).
@@ -15,7 +15,7 @@ More: [Adjustments](adjustments.md), [Looks](presets-and-looks.md).
 ## Remove something
 
 - **A spot or a scratch:** `J`, then click the spot, or drag along the scratch.
-- **A thing:** draw around it with the Lasso (`L`), a little wider than the thing itself. Then **Edit ▸ Content-Aware Fill**.
+- **A thing:** draw around it with the Lasso (`L`), a little wider than the thing itself. Then **Edit ▸ Retouch & Fix ▸ Content-Aware Fill**.
   Or in [Ask](ask.md): press **Brush** below the box, paint over the thing, and send “remove”.
 - **Something large, or in front of a busy background:** Clone (`S`), piece by piece: ⌥-click where to copy from, then paint.
   In versions with the [image engine](general-image-editing.md), Ask can do it for you; that uses an online service and can
@@ -51,7 +51,7 @@ It needs a photo with one visible layer. For all photos of a project at once, se
 
 ## Put a price or a headline on a photo
 
-- **Layer ▸ Add Badge…**, press one and type. It is already in the colors of your photo.
+- **Layer ▸ Add to Photo ▸ Add Badge…**, press one and type. It is already in the colors of your photo.
 - Or press `T`, click, and type. Choose a style in the tool's first setting, and switch on **Readable** if the photo behind is busy.
 
 More: [Text and shapes](text-and-vector.md).
@@ -73,30 +73,30 @@ More: [The same picture in other sizes](transform-and-crop.md#the-same-picture-i
 ## The same look on many photos
 
 1. Edit one photo until you like it.
-2. **Edit ▸ Copy Adjustments**.
-3. **Edit ▸ Paste Adjustments to Other Photos…**, look at each before and after, and untick what does not fit.
+2. **Edit ▸ Copy & Paste Edits ▸ Copy Adjustments**.
+3. **Edit ▸ Copy & Paste Edits ▸ Paste Adjustments to Other Photos…**, look at each before and after, and untick what does not fit.
 
 More: [The same on other photos](adjustments.md#the-same-on-other-photos).
 
 ## Repair an old photo
 
-**Image ▸ Repair & Detail ▸ Restore Old Photo…** finds dust, scratches, folds, stains and faded colors, and shows the photo before and after. Switch off what should stay, then **Keep**. Each repair is a layer of its own above your photo.
+**Filter ▸ Clean Up ▸ Restore Old Photo…** finds dust, scratches, folds, stains and faded colors, and shows the photo before and after. Switch off what should stay, then **Keep**. Each repair is a layer of its own above your photo.
 
 What is left, or all of it by hand:
 
-1. **Edit ▸ Find Specks…** for dust, then `J` for scratches and folds: drag once along each.
-2. **Image ▸ Auto Color** against yellowing.
-3. **Image ▸ Repair & Detail ▸ Denoise…**, gently, if the grain of the paper shows.
+1. **Edit ▸ Retouch & Fix ▸ Find Specks…** for dust, then `J` for scratches and folds: drag once along each.
+2. **Filter ▸ Auto Fix ▸ Auto Color** against yellowing.
+3. **Filter ▸ Clean Up ▸ Denoise…**, gently, if the grain of the paper shows.
 
 More: [Take something away](painting.md#take-something-away), [Filters](filters.md).
 
 ## Combine group photos
 
-**Edit ▸ Combine Group Photos…** lines up two to five shots of the same scene, lets you click anyone to take their best shot, and opens a layered photo where every taken part has its own mask.
+**Edit ▸ Retouch & Fix ▸ Combine Group Photos…** lines up two to five shots of the same scene, lets you click anyone to take their best shot, and opens a layered photo where every taken part has its own mask.
 
 ## Hide private details
 
-**Edit ▸ Hide Private Details…** covers faces, number plates and writing. **Find** looks for them on your computer and can miss some; click a thing or drag a box over the rest. What you hide is cut out of the photo as well, so no file you save still holds it.
+**Edit ▸ Retouch & Fix ▸ Hide Private Details…** covers faces, number plates and writing. **Find** looks for them on your computer and can miss some; click a thing or drag a box over the rest. What you hide is cut out of the photo as well, so no file you save still holds it.
 
 ## Prepare a print
 
