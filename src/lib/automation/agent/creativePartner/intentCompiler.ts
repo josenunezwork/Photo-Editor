@@ -6,6 +6,9 @@ import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
 import { repairAskSpellingV1 } from './spellingRepair';
+import { readEverydayWishesV1 } from './askEverydayWords';
+import { describeNearestOnDeviceV1 } from './nearestOnDeviceReply';
+import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { CHANGE_NAMES, EFFECT_NAMES, expandUndoList, interpretUndoList, isUndoSentence, NAMED_CHANGE_RE, UNDO_ALL_RE, UNDO_BOTH_RE, type UndoReader } from './undoList';
 import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelectedAreaV1, namesCreativeAssignmentWholePhotoV1 } from './wordingQuestions';
 import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
@@ -1964,9 +1967,13 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     if (!applied.operation || applied.support !== 'executable') return one({ operation: null, scope: wholeScope, support: applied.support });
     return one({ operation: applied.operation, scope: wholeScope, support: supportAt(request, applied.operation, wholeScope) });
   }
-  // A semantic noun never supplies a mask. The region review owns that identity.
+  // A semantic noun never supplies a mask. The region review owns that identity — unless Ask already knows no
+  // marked area can serve the request ("get rid of the red eyes", "swap the sky for a sunset"), where asking to
+  // mark an area would contradict the nearest-tool answer.
   const hasTarget = scope.kind === 'region' || request.hasMarkedTarget === true;
-  if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
+  if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) {
+    return failure(describeNearestOnDeviceV1(wording) || imageEngineFallbackKind(wording) ? 'unsupported' : 'needs-target');
+  }
   const straightenIntent = readStraightenIntentV1(wording);
   if (straightenIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
@@ -2017,7 +2024,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   const targetFailure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] =>
     one({ operation: null, scope: targetScope, support });
   if (!targetReady && (CREATIVE_ASSIGNMENT_PART_TARGET_RE_V1.test(text) || /\bthem\b/u.test(text))) {
-    return targetFailure('needs-target');
+    return targetFailure(describeNearestOnDeviceV1(wording) || imageEngineFallbackKind(wording) ? 'unsupported' : 'needs-target');
   }
   const follow = contextualFollowUp(wording, request);
   if (follow) {
@@ -2221,7 +2228,7 @@ const GENTLE_TONE_CHAIN = new RegExp(
 
 export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
   // A leading amount governs bare comparative siblings. An explicit amount, new target, or "then" starts its own step.
-  const qualified = text.replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
+  const qualified = readEverydayWishesV1(text).replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
     phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
   const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified, UNDO_READER), hasDraftContext);
   // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first.
