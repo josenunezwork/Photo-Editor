@@ -15,6 +15,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.file.save-project': g.SaveProject,
   'editor.file.export-as': g.Export,
   'editor.file.brand-kits': g.BrandKit,
+  'editor.file.convert-photos': g.ConvertPhotos,
   'editor.file.prepare-image-sizes': g.ImageSizes,
   'editor.file.make-marketplace-ready-images': g.StorePhotos,
 
@@ -41,6 +42,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.select.toggle-quick-mask': g.QuickMask,
 
   'editor.filter.all-filters': g.Look,
+  'editor.filter.touch-up-portrait': g.SelectSubject,
 
   'editor.image.crop-to-selection': g.CropToSelection,
   'editor.image.auto-levels': g.AutoLevels,
