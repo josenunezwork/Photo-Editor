@@ -52,6 +52,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.image.auto-color': g.AutoColor,
   'editor.image.auto-white-balance': g.AutoWhiteBalance,
   'editor.image.make-shop-ready': g.ShopReady,
+  'editor.image.screenshot': g.ScreenshotFrame,
   'editor.image.add-light': g.Lighten,
   'editor.image.sky': g.SelectSky,
   'editor.image.same-in-another-size': g.ImageSizes,
