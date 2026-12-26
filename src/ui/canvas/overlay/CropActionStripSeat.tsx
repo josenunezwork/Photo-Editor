@@ -1,13 +1,13 @@
 import { Suspense, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import type { Compositor } from '@/engine/Compositor';
+import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import { graphicsMemoryJustRefused } from '@/engine/gl/textureRefusedError';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { proposeStraightenForDocument } from '@/tools/cropGeometry';
-import { useCropSession } from '@/tools/cropSession';
+import { sessionCropRatio, sessionCropRect, useCropSession } from '@/tools/cropSession';
 import type { CanvasInteractionResult } from '@/ui/canvas/hooks/canvasInteractionPorts';
 import type { CanvasInteraction, RectInteraction } from '@/ui/canvas/hooks/interactionTypes';
-import type { useCropPreviewEntry } from '@/ui/canvas/hooks/useCropPreviewEntry';
+import { cropFrameAtRest, type useCropPreviewEntry } from '@/ui/canvas/hooks/useCropPreviewEntry';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import type { CropPreviewCompletion } from './CropActionStrip';
 
@@ -62,19 +62,33 @@ export function CropActionStripSeat({
           const source = useEditorStore.getState().document;
           const original = interactionRef.current;
           if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
-          const { proposeSureStraighten, straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE } = await import('@/tools/sureStraighten');
+          const [{ proposeSureStraighten, straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE }, { findPrintOnBed, frameInPrint, PRINT_SAMPLE_EDGE }]
+            = await Promise.all([import('@/tools/sureStraighten'), import('@/tools/printOnBed')]);
           if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
-          const proposal = proposeStraightenForDocument(source, shown => {
-            const sample = compositorRef.current?.captureCompositeSample(shown, SURE_STRAIGHTEN_SAMPLE_EDGE);
+          const look = <Found,>(edge: number, find: (sample: ReadbackPixels) => Found | null) => proposeStraightenForDocument(source, shown => {
+            const sample = compositorRef.current?.captureCompositeSample(shown, edge);
             dirtyRef.current = true;
-            return sample ? proposeSureStraighten(sample) : null;
+            return sample ? find(sample) : null;
           });
+          // The paper of a scanned print tells how it lies better than the lines in its picture.
+          const print = look(PRINT_SAMPLE_EDGE, findPrintOnBed);
+          const proposal = print ? { angle: -print.lean } : look(SURE_STRAIGHTEN_SAMPLE_EDGE, proposeSureStraighten);
           // The sample comes back empty where the graphics card had no room, which says nothing about the photo.
           if (!proposal && graphicsMemoryJustRefused()) throw new Error('No graphics memory to read the photo.');
           if (!proposal) return 'unsure';
           const angle = straightenTenths(proposal.angle) * Math.PI / 1800;
-          setInteraction(current => current === original ? { ...original, angle } : current);
-          return angle === 0 ? 'level' : 'turned';
+          // A frame that the person has drawn stays as it is.
+          const framed = print !== null && cropFrameAtRest({ ...original, angle: 0 }, source);
+          const rect = framed ? frameInPrint(print, source, angle, sessionCropRatio(useEditorStore.getState().toolOptions.cropAspectRatio, source)) : original.rect;
+          setInteraction(current => current === original ? { ...original, angle, rect } : current);
+          return framed ? 'framed' : angle === 0 ? 'level' : 'turned';
+        }}
+        onWholePhoto={() => {
+          const { document: source, toolOptions } = useEditorStore.getState();
+          if (source && cropPreviewEntry.current()) {
+            setInteraction(current => current?.type === 'crop' ? { ...current, rect: sessionCropRect(toolOptions.cropAspectRatio, source) } : current);
+          }
+          containerRef.current?.focus({ preventScroll: true });
         }}
         onApply={(rect) => {
           if (!cropPreviewEntry.current()) return false;
