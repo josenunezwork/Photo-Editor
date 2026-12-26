@@ -139,6 +139,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/cleanPage.worker': 19 * KB,
   'worker-lazy/combineGroupPhotos.worker': 19 * KB,
   'worker-lazy/convertPhotos.worker': 62 * KB,
+  'worker-lazy/photoMosaic.worker': 18 * KB,
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
@@ -153,7 +154,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/lookFromPhotos.worker': 7 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
   'worker-lazy/movingPictureEncode.worker': 20 * KB,
-  'worker-lazy/multiLayerMerge.worker': 9 * KB,
+  // 2026-12-26: raised from 9 kB; it lines the shots up before it merges them (21.55 kB measured). It loads only when someone merges or lines up shots.
+  'worker-lazy/multiLayerMerge.worker': 22 * KB,
   'worker-lazy/otherPhoto.worker': 12 * KB,
   'worker-lazy/panorama.worker': 30 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast, noise and surface-blur filters (~17.57 kB esbuild gzip-9).
@@ -177,6 +179,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/restoreOldPhoto.worker': 47 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   'worker-lazy/selectionFill.worker': 29 * KB,
+  // 2026-12-26: dedicated worker for Group similar shots (~9.16 kB esbuild minified pako-gzip-6).
+  'worker-lazy/similarShots.worker': 13 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/tileEncode.worker': 8 * KB,
   // 2026-12-26: Turn into Shapes follows the outlines here (19.45 kB measured).

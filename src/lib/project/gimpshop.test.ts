@@ -27,7 +27,8 @@ import {
 } from './gimpshop';
 import { OP_DEFINITIONS, createAdjustmentNode, defaultCurveMap, defaultGradientRamp, defaultLevelsMap } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { floorShadowParams, readFloorShadow } from '@/lib/selection/floorShadowMap';
+import { floorShadowParams } from '@/lib/selection/floorShadowMake';
+import { readFloorShadow } from '@/lib/selection/floorShadowMap';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createSavedSelection, type SavedSelection, MAX_SAVED_SELECTIONS_PER_DOCUMENT } from '@/model/SavedSelection';
 import type { ReadbackPixels } from '@/engine/Compositor';

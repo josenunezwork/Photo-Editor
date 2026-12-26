@@ -309,6 +309,10 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return 'Click to pick a color; ' + alt + '-click sets the other color.';
   }
 
+  if (activeTool === 'measure') {
+    return 'Drag along something to measure it; ' + alt + ' lets the ends go off its edge.';
+  }
+
   if (activeTool === 'zoom') {
     return 'Click to zoom in, ' + alt + '-click out, drag to frame; double-click the Zoom tool for 100%.';
   }

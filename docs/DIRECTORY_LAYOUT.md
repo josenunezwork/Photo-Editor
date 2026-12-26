@@ -43,6 +43,7 @@ src/
       segmentation-lazy/ # first-use local-segmentation UI and runtime boundary
       snapshot/      # bounded capture, encoding, hydration, and export-region helpers
     badges/          # the Badges sheet and the group it makes
+    designs/         # File > New from a Design picker, device-drawn previews, and color-set switcher
     primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
     automation/      # review, consent, previews, recovery, and operator controls
       agentRun/       # Ask, image engine, and shared review controls
@@ -83,6 +84,7 @@ src/
       products-lazy/ # products table, product list import, shot list, and renaming from product data
       project-methods-lazy/ # sample checks, saved looks and retries, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
+    align/           # multi-scale photo alignment, sub-pixel homography, shared crop, and manual point fit
     automation/      # UI-neutral automation contracts and execution boundaries
       agent/          # bounded agent contracts, path-held wire modules, and canvas port
         brief/        # agent brief records, drafting, compilation, inbox, and handoff
@@ -127,6 +129,7 @@ src/
     color/           # color math, contrast, harmony, ranges, samplers, tones, picker controls
     combineGroup/    # group-photo alignment, seam blending, and worker client for Combine Group Photos
     command/         # command palette ranking/core and command aliases
+    design/          # starting designs catalog, layout engine, and semantic color sets
     document/        # document presets, stats, tabs, and byte admission
     effect/          # effect metadata, comparison, and solo-preview helpers
     export/          # raster encoding and Export-for-Web helpers

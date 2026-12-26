@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import { activeLayerOf, findLayerById } from '@/model/Layer';
-import { wholeShapeWithWords } from '@/model/shapeWithWords';
+import { shapeWithWords, wholeShapeWithWords } from '@/model/shapeWithWords';
+import { isSizeLineShape } from '@/model/sizeLineIdentity';
 
 import { operationLayerIdsForRequestedLayer } from './layerStateHelpers';
 
@@ -18,7 +19,9 @@ export function loadBadgeCopies(): Promise<void> {
 
 const isBadge = (document: Document, id: string): boolean => {
   const layer = findLayerById(document.layers, id);
-  return layer?.type === 'group' && wholeShapeWithWords(document, layer) !== null;
+  if (layer?.type !== 'group' || wholeShapeWithWords(document, layer) === null) return false;
+  const half = document.layers.find(({ parentId, vector }) => vector && parentId === layer.id);
+  return Boolean(half && shapeWithWords(document, half) && !isSizeLineShape(half));
 };
 
 export const anyBadge = (document: Document, ids: readonly string[]): boolean => ids.some((id) => isBadge(document, id));

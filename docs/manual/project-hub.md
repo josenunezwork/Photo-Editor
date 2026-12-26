@@ -109,6 +109,8 @@ of the set. For each you can say **Fine, Leave It** or **Draft the Fix**.
 The same keys work on a selected photo in the project, and **Space** opens Quick Look there. **Filters** shows only picks,
 rejects, a rating, a shape, photos that are too small, and more. Rejected photos stay in the project but are not exported.
 
+Turn on **View ▸ Group similar shots** to stack repeated shots of the same moment with the sharpest or best-framed guess first, compare a stack side by side with synced zoom, press **K** to keep one and set the others aside, or press **Keep the best of each** with one Undo (photos you already picked or rated stay unchanged).
+
 ## Work with a few photos, or one
 
 - **Double-click** a photo to open it in the editor. Edit it and press **⌘S**: the edit becomes the project's photo.
