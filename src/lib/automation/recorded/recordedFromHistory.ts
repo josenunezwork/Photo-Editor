@@ -32,7 +32,7 @@ import type { Command } from '@/state/history';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
 import { recordedNeedsEditorRendererV1 } from './recordedCompile';
-import { sayRecordedCropV1 } from './recordedCrop';
+import { sayRecordedCanvasV1, sayRecordedCropV1 } from './recordedCrop';
 import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, recordedResizeOffsetV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
 
 export interface RecordedFromHistoryOptionsV1 {
@@ -245,8 +245,9 @@ export function recordedFromHistoryV1(
         if (source) stepContexts.set(historyIndex, { ...source, layers: (own ?? source).layers, moreLayers: (own ?? source).moreLayers });
         else if (area && own?.selection) stepContexts.set(historyIndex, { ...own, selection: null });
         const made: RecordedStepV1 = { id, say: sayRoleLayerV1(literal, binding), from: { historyIndex, producer }, kind: 'role-layer', literal, binding, status: 'decided' };
-        // Its area lies on the photo as it was before any crop that came after the area.
-        const cropped = source && area?.kind === 'area' ? steps.findIndex((other) => other.kind === 'crop' && other.from.historyIndex > area.entryIndex) : -1;
+        // Its area lies on the photo as it was before any crop or canvas size that came after the area.
+        const cropped = source && area?.kind === 'area'
+          ? steps.findIndex((other) => (other.kind === 'crop' || other.kind === 'canvas') && other.from.historyIndex > area.entryIndex) : -1;
         steps.splice(cropped < 0 ? steps.length : cropped, 0, made);
         return;
       }
@@ -274,8 +275,13 @@ export function recordedFromHistoryV1(
         // Folded into the next adjustment through its before-document's selection.
         return;
       case 'resize-canvas': {
-        const { of, width, height, anchor } = payload;
-        steps.push(canvasStep({ type: 'resize-canvas', width, height, anchor }, of, { historyIndex, producer }));
+        const { of, width, height, anchor, asked } = payload;
+        if (!asked) {
+          steps.push(canvasStep({ type: 'resize-canvas', width, height, anchor }, of, { historyIndex, producer }));
+          return;
+        }
+        const literal = { width, height, of, anchor, asked };
+        steps.push({ id: nextId(), say: sayRecordedCanvasV1(literal), from: { historyIndex, producer }, kind: 'canvas', literal, binding: { kind: 'literal' }, status: 'decided' });
         return;
       }
       case 'crop': {

@@ -9,7 +9,7 @@ import * as stylize from '@/engine/shaders/ops/stylize';
 import * as tone from '@/engine/shaders/ops/tone';
 import { numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
-import { shadowsHighlightsRadius } from './shadowsHighlights';
+import { shadowsHighlightsGrid, shadowsHighlightsRadius } from './shadowsHighlights';
 import { readStudioLightField } from './studioLightField';
 import { maskedBlurInputFragmentShader, maskedBlurResolveFragmentShader } from '@/engine/shaders/ops/maskedGaussianBlur';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
@@ -19,6 +19,9 @@ import {
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { usesChannelBoundSelectiveColor, usesEdgeSafeDetail } from './registry';
 import { smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma } from './smoothSkin';
+import {
+  areaBlocksFragmentShader, areaBlurFragmentShader, areaLevelsFragmentShader, areaLuminanceFragmentShader,
+} from '@/engine/shaders/ops/areaLightness';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import {
   smoothSkinCoefficientsFragmentShader, smoothSkinFragmentShader, smoothSkinPackFragmentShader, smoothSkinToneJoinFragmentShader, smoothSkinTonePackFragmentShader,
@@ -58,6 +61,11 @@ const fixed: Partial<Record<AdjustmentOpType, ProgramRecipe>> = {
 export const sharedPreviewPrograms: readonly ProgramRecipe[] = [
   recipe('copy', composite.copyFragmentShader), recipe('effect-fade', composite.effectFadeFragmentShader),
   recipe('selection-clip', composite.selectionClipFragmentShader),
+];
+
+const areaLightnessPrograms: readonly ProgramRecipe[] = [
+  recipe('area-blocks', areaBlocksFragmentShader), recipe('area-levels', areaLevelsFragmentShader),
+  recipe('area-blur', areaBlurFragmentShader), recipe('area-luminance', areaLuminanceFragmentShader),
 ];
 
 /** Use the executor's kernel sizing and pyramid plan; preparation never allocates pixels. */
@@ -100,7 +108,8 @@ export function programsForNode(node: AdjustmentNode, width: number, height: num
     case 'sharpen': case 'unsharp-mask': return [...gaussian(n('stdDev', node.type === 'sharpen' ? 0.75 : 3)), usesEdgeSafeDetail(node.type, node.params)
       ? recipe('edge-safe-detail', edgeSafeDetailFragmentShader) : recipe('unsharp', blur.unsharpFragmentShader)];
     case 'shadows-highlights': return n('shadows', 0) === 0 && n('highlights', 0) === 0 ? [recipe('copy', composite.copyFragmentShader)]
-      : [...gaussian(shadowsHighlightsRadius(node, width, height)), recipe('shadows-highlights', shadowsHighlightsFragmentShader)];
+      : [...shadowsHighlightsGrid(node, width, height) ? areaLightnessPrograms : gaussian(shadowsHighlightsRadius(node, width, height)),
+        recipe('shadows-highlights', shadowsHighlightsFragmentShader)];
     case 'clarity': return usesEdgeSafeDetail(node.type, node.params)
       ? [recipe('edge-safe-guide-pack', edgeSafeGuidePackFragmentShader), ...gaussian(clarityGuideSigma(n('radius', 40))),
         recipe('edge-safe-guide-coefficients', edgeSafeGuideCoefficientsFragmentShader), recipe('edge-safe-detail', edgeSafeDetailFragmentShader)]

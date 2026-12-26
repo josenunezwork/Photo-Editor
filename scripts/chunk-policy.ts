@@ -389,6 +389,14 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-history-brush-mark': ['src/ui/panels/HistoryBrushMark.tsx'],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
   'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
+  // Runs once a healing stroke has ended. Until it is stored a stroke keeps what its dabs made of it.
+  'menu-rare-heal-scratch': [
+    'src/lib/fill/smoothFill.ts',
+    'src/tools/paint/healScratch.ts',
+    'src/tools/paint/healShade.ts',
+    'src/ui/canvas/pixelOps/healScratchRepair.ts',
+  ],
+  'menu-rare-print-on-bed': ['src/tools/printOnBed.ts'],
   // Exposure Fusion and Focus Stack, with their worker's host. Every other merge runs in the installed compositor.
   'menu-rare-photographic-merge': [
     'src/lib/pixelOps/exposureFusion.ts',
@@ -429,6 +437,7 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-dialogs', 'src/lib/shell/askPhotoOpenCopy.ts'],
   ['project-record', 'src/lib/automation/project/decide/standingChoices.ts'],
   ['project-automation', 'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts'],
+  ['agent-image-kernels', 'src/engine/ops/areaLevels.ts'],
   ['agent-leaf', 'src/lib/automation/core/modelOperationRanges.ts'],
   ['agent-leaf', 'src/lib/platform/host/appPageOrigin.ts'],
   ['catalogue-check', 'src/lib/hosted/localPrivacy.ts'],
@@ -514,7 +523,9 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/rimPainter.ts',
   'src/engine/shapeEffectRoom.ts',
   'src/engine/stylePartOnPhoto.ts',
+  'src/engine/ops/areaLightnessPasses.ts',
   'src/engine/ops/guidedPasses.ts',
+  'src/engine/shaders/ops/areaLightness.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
   'src/lib/layer/placedCopySize.ts',
 ] as const);
@@ -532,6 +543,7 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/rawTextureTileSnapshot.ts',
   'src/engine/gl/waitGpuFence.ts',
   'src/engine/histogram.ts',
+  'src/engine/ops/areaLightness.ts',
   'src/engine/ops/curveMath.ts',
   'src/engine/ops/gaussianPyramid.ts',
   'src/engine/ops/opSpatialClass.ts',

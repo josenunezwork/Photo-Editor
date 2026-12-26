@@ -107,9 +107,10 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
   ...each('loose-bits', 'specks', 'debris'),
   ...each('shadow-wrong', 'shadow', 'shadow-policy-conflict'),
   // Size and framing
-  ...each('photo-too-small', 'source-enlargement-required', 'source-too-small', 'native-size-too-small', 'frame-enlarges', 'size-withheld', 'subjectArea'),
+  ...each('photo-too-small', 'source-enlargement-required', 'source-too-small', 'native-size-too-small', 'frame-enlarges', 'canvas-larger', 'size-withheld', 'subjectArea'),
   ...each('enlarged', 'enlargement', 'enlargement-exceeded'),
-  ...each('does-not-fit', 'no-size-fits', 'some-sizes-do-not-fit', 'protected-regions-or-margin-do-not-fit', 'text-does-not-fit', 'box-outside', 'box-too-thin'),
+  ...each('does-not-fit', 'no-size-fits', 'some-sizes-do-not-fit', 'protected-regions-or-margin-do-not-fit', 'text-does-not-fit', 'box-outside', 'box-too-thin', 'canvas-cuts',
+    'canvas-too-large'),
   ...each('wrong-size', 'size', 'aspect', 'output-size', 'output-size-mismatch', 'pixel-size'),
   ...each('wrong-position', 'fill', 'centre', 'framing', 'subject-fill', 'subject-position', 'fill-outlier', 'centering-outlier', 'baseline-unavailable', 'baseline-clamped', 'crop-anchor', 'groundline'),
   ...each('crop-too-close', 'product-close-to-crop-edge', 'crop-cuts-through-something'),

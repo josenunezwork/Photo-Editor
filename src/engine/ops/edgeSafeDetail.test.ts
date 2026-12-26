@@ -3,6 +3,8 @@ import { parseEffects } from '@/lib/project/gimpshop';
 import { createAdjustmentLayer } from '@/model/Layer';
 import { createDocument } from '@/model/Document';
 import { resetEffectParamsValue } from '@/state/effectStateHelpers';
+import { areaLevels, areaLuminanceAt } from './areaLevels';
+import { areaGrid } from './areaLightness';
 import { EDGE_SAFE_MARGIN_CAP, edgeSafeDetailLinear, linearLightness, linearToOklab } from './edgeSafeDetail';
 import { OP_PRESETS, instantiateOpPresetNodes, isSupportedOpPresetNode } from './presets';
 import { programsForNode } from './programPreparation';
@@ -216,6 +218,23 @@ describe('shadowsHighlights', () => {
       expect(opSpatialPadPx(node(20), { w: 100, h: 100 })).toBeGreaterThan(opSpatialPadPx(node(2), { w: 100, h: 100 })!);
       expect(opSpatialPadPx(node(0), { w: 2000, h: 1000 })).toBeGreaterThan(opSpatialPadPx(node(0), { w: 100, h: 50 })!);
       expect(effectStackIsPointwise([{ ...node(0), enabled: false }])).toBe(true);
+    });
+
+    it('judges a dark wall beside a bright window by the wall, alike at half size and in a part of the photo', () => {
+      const area = (width: number, height: number, x: number, y: number, left = 0) => {
+        const light = (px: number, py: number) => (px >= width / 3 && px < width * 2 / 3 && py >= height / 3 && py < height * 2 / 3 ? 0.9 : 0.03);
+        const grid = areaGrid(height * 0.05, width - left, height, { x: left, y: 0, fullWidth: width, fullHeight: height })!;
+        const levels = areaLevels(grid, width - left, height, (row, luminance, coverage) => {
+          coverage.fill(1);
+          for (let i = 0; i < luminance.length; i += 1) luminance[i] = light(left + i, row);
+        });
+        return areaLuminanceAt(levels, x - left, y, light(x, y));
+      };
+      // 12 px beside the window at a radius of 20 px, where a plain blur reads 0.26.
+      const wall = area(600, 400, 412, 200);
+      expect(wall).toBeLessThan(0.04);
+      expect(area(300, 200, 206, 100)).toBeCloseTo(wall, 3);
+      expect(area(600, 400, 412, 200, 250)).toBeCloseTo(wall, 6);
     });
 
     it('round-trips an editable Look node without turning an unknown op into a valid one', () => {

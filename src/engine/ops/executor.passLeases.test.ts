@@ -6,7 +6,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
 import { AdjustmentAreaTextures } from './adjustmentAreaTextures';
 import { OpExecutor } from './executor';
-import { OP_DEFINITIONS, createAdjustmentNode } from './registry';
+import { OP_DEFINITIONS, STOPS_AT_EDGES_PARAM, createAdjustmentNode } from './registry';
 
 const FAULT = 'injected GPU fault';
 
@@ -45,7 +45,8 @@ function createHarness(context = false) {
       : (...args: unknown[]) => { if (/^tex(Sub)?Image2D$/.test(name) && args.at(-1) instanceof Uint8Array) areaUploads += 1; return name === 'getParameter' ? 4 : name === 'getError' ? 'NO_ERROR'.length : {}; },
   }) as WebGL2RenderingContext;
   const executor = Object.assign(Object.create(OpExecutor.prototype) as object, {
-    gl: { LINEAR: 0x2601, NEAREST: 0x2600 },
+    gl: { LINEAR: 0x2601, NEAREST: 0x2600, HALF_FLOAT: 0x140b },
+    formats: { type: 0x140b },
     pool: {
       acquire: (width: number, height: number) => framebuffer(width, height, leased),
       release: (target: StubFramebuffer) => {
@@ -139,6 +140,7 @@ describe('OpExecutor pool leases under a faulting GPU step', () => {
     ['a one-axis Gaussian blur', node('gaussian-blur', { stdDevX: 0, stdDevY: 4 })],
     ['a neutral Gaussian blur', node('gaussian-blur', { stdDevX: 0, stdDevY: 0 })],
     ['active Shadows/Highlights', node('shadows-highlights', { shadows: 0.5, highlights: -0.25 })],
+    ['Shadows/Highlights that stops at edges', node('shadows-highlights', { shadows: 0.5, radius: 20, [STOPS_AT_EDGES_PARAM]: 1 })],
     ['a faded op', node('vibrance', {}, 0.5)],
   ] as const)('%s hands back every lease', (_label, effect) => {
     expectEveryFaultReleasesItsLeases((harness) => harness.executor.applyEffects(source(harness), [effect], 96, 64));

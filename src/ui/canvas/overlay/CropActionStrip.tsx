@@ -39,8 +39,13 @@ interface CropActionStripProps {
   /** The straighten slider was picked up or let go. */
   onTurning?: (turning: boolean) => void;
   onDrawHorizon?: () => void;
-  /** `unsure`: the photo's lines do not settle it, and the angle was left alone. Null: the crop changed meanwhile. */
-  onAuto?: () => Promise<'turned' | 'level' | 'unsure' | null>;
+  /**
+   * `framed`: the box now lies round a scanned print. `unsure`: the photo's lines do not settle it, and the angle was
+   * left alone. Null: the crop changed meanwhile.
+   */
+  onAuto?: () => Promise<'framed' | 'turned' | 'level' | 'unsure' | null>;
+  /** The box goes round the whole photo again; the angle stays. */
+  onWholePhoto?: () => void;
   /** The tool is picked and there is no box yet: nothing shows, and the completion handle refuses. */
   idle?: boolean;
 }
@@ -74,7 +79,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   onRectChange,
   onApply,
   onCancel,
-  angle = 0, constrain = true, drawing = false, onAngleChange, onConstrainChange, onTurning, onDrawHorizon, onAuto, idle = false,
+  angle = 0, constrain = true, drawing = false, onAngleChange, onConstrainChange, onTurning, onDrawHorizon, onAuto, onWholePhoto, idle = false,
 }, forwardedCompletionRef) {
   const stripRef = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -91,15 +96,15 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const statusId = useId();
   const [analysing, setAnalysing] = useState(false);
   const [autoMessage, setAutoMessage] = useState('');
-  // Auto left the angle alone, so its line ends in the surer way.
-  const [offerHorizon, setOfferHorizon] = useState(false);
+  // The button Auto's line ends in: the surer way where it left the angle alone, or the way back where it framed a print.
+  const [autoOffer, setAutoOffer] = useState<'horizon' | 'whole' | null>(null);
   // The Auto line describes one proposal for one crop: anything that replaces
   // the angle or ends the crop drops it, and a result still in flight then lands nowhere.
   const autoRunRef = useRef(0);
   const clearAutoMessage = () => {
     autoRunRef.current += 1;
     setAutoMessage('');
-    setOfferHorizon(false);
+    setAutoOffer(null);
   };
   /** The next step replaces what the strip last said, or an old maximum would hide the horizon hint and Auto's answer. */
   const startStep = () => {
@@ -187,12 +192,13 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const reasonFor = (field: string) => (refusal !== '' && refusedField === field ? statusId : undefined);
 
   const lockedRatio = lockedCropRatioName(useCropSession(), useEditorStore(state => state.toolOptions.cropAspectRatio));
-  // What Auto said is about the angle it left. Turning the photo by hand outside the frame changes that too.
-  const spokenAngle = useRef<number | null>(null);
+  // What Auto said is about the angle it left, or the frame it drew. A hand on the photo changes those too.
+  const proposed = autoOffer === 'whole' ? [angle, rect.x, rect.y, rect.w, rect.h].join() : String(angle);
+  const spokenOf = useRef<string | null>(null);
   useEffect(() => {
-    if (!autoMessage || spokenAngle.current === null) spokenAngle.current = autoMessage ? angle : null;
-    else if (spokenAngle.current !== angle) clearAutoMessage();
-  }, [angle, autoMessage]);
+    if (!autoMessage || spokenOf.current === null) spokenOf.current = autoMessage ? proposed : null;
+    else if (spokenOf.current !== proposed) clearAutoMessage();
+  }, [proposed, autoMessage]);
   const changeAngle = (next: number) => {
     clearAutoMessage();
     onAngleChange?.(next);
@@ -211,9 +217,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const problem = finishFields ? cropActionStripCopy.finishFields : refusal;
   // What happened, or the step under way, shows beside the bar. The standing hint is only spoken: the status bar shows one.
   const note = idle ? '' : problem || clampNote || (drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing : autoMessage || (frameSet ? cropActionStripCopy.frameSet : ''));
-  const offering = offerHorizon && note !== '' && note === autoMessage;
+  const offering = note !== '' && note === autoMessage ? autoOffer : null;
   const standing = idle ? cropActionStripCopy.idle : (lockedRatio ? cropActionStripCopy.locked(lockedRatio) + ' · ' : '') + cropActionStripCopy.liveHint;
-  const status = note ? note + (offering ? ' ' + cropActionStripCopy.autoOffer : '') : hintDue ? standing : '';
+  const status = note ? note + (offering ? ' ' + cropActionStripCopy.autoOffer[offering] : '') : hintDue ? standing : '';
   const noteTone = problem ? 'text-ai-error-raised' : 'text-secondary';
 
   return (
@@ -315,20 +321,23 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               </div>
               <Tooltip content={cropActionStripCopy.autoHint} side="bottom">
                 {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
-                <button aria-busy={analysing || undefined} aria-disabled={analysing || undefined} className={BUTTON_SECONDARY} onClick={() => {
+                <button aria-busy={analysing || undefined} aria-disabled={analysing || undefined} className={BUTTON_SECONDARY} onClick={(event) => {
                   if (!onAuto || analysing) return;
+                  // After a click Enter applies the frame instead of pressing Auto again.
+                  if (!event.currentTarget.matches(':focus-visible')) canvasFocusRef.current?.focus({ preventScroll: true });
                   startStep();
                   setAnalysing(true);
                   const run = ++autoRunRef.current;
-                  const report = (message: string, unsettled = false) => {
+                  const report = (message: string, ending: typeof autoOffer = null) => {
                     if (run !== autoRunRef.current) return;
                     setAutoMessage(message);
-                    setOfferHorizon(unsettled);
+                    setAutoOffer(ending);
                   };
                   void onAuto().then(result => {
-                    if (result === 'unsure') report(cropActionStripCopy.autoUnsure, true);
+                    if (result === 'unsure') report(cropActionStripCopy.autoUnsure, 'horizon');
+                    else if (result === 'framed') report(cropActionStripCopy.autoFramed, 'whole');
                     else report(result === 'turned' ? cropActionStripCopy.autoProposed : result === 'level' ? cropActionStripCopy.autoLevel : '');
-                  }).catch(() => report(pixelFailureReason(cropActionStripCopy.autoFailed, 'other'), true)).finally(() => setAnalysing(false));
+                  }).catch(() => report(pixelFailureReason(cropActionStripCopy.autoFailed, 'other'), 'horizon')).finally(() => setAnalysing(false));
                 }} type="button">{cropActionStripCopy.auto}</button>
               </Tooltip>
               <Tooltip content={cropActionStripCopy.drawHint} side="bottom">
@@ -360,7 +369,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           </div>
           {note && !moreOpen ? <div className={'floating-material flex max-w-[min(100%,440px)] animate-slide-up-fade items-center gap-2 px-2.5 py-1.5 text-[11px] leading-4 ring-1 ring-inset ring-border motion-reduce:animate-none ' + (offering ? 'pointer-events-auto !py-1 !pr-1 ' : '') + noteTone} data-crop-bar="note">
             <p aria-hidden="true">{note}</p>
-            {offering ? <button className={BUTTON_CHIP} onClick={drawHorizon} type="button"><DrawHorizon size={14} />{cropActionStripCopy.draw}</button> : null}
+            {offering === 'horizon' ? <button className={BUTTON_CHIP} onClick={drawHorizon} type="button"><DrawHorizon size={14} />{cropActionStripCopy.draw}</button> : null}
+            {offering === 'whole' ? <button className={BUTTON_CHIP} onClick={onWholePhoto} type="button">{cropActionStripCopy.wholePhoto}</button> : null}
           </div> : null}
         </div>
         {/* Not portalled: Crop's Enter and Escape, and the rules that keep the box open, look for the strip around the focus. */}
