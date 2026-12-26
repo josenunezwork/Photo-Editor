@@ -1,0 +1,11 @@
+{
+  "lane": "mb-u5-aimark",
+  "files": [
+    "src/lib/automation/generalImage/sources/types.ts",
+    "src/lib/automation/project/jobs/projectMethodResultResources.ts",
+    "src/lib/export/metadata.ts",
+    "src/lib/library/projectDocuments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "No pixel, matte, tone or hold reads the new layer field. metadata.ts: the writers add an XMP entry only when aiMade is given; the readers a Look decodes with are not touched, and the byte checks that metadata.test.ts already had pass as they were. projectDocuments.ts: projectDocumentToFile puts that entry into the PNG of a saved photo with an AI part; a Look reads a saved photo from its stored composite and digests those pixels (readProjectMethodPixels), never this PNG, and photo preparation decodes it to the same pixels. projectMethodResultResources.ts: the subject layer takes over the mark of the photo it came from, and createRasterLayer writes the field only where there is one; size, offset, mask, effects and shadow are as before. sources/types.ts: a callback type gets a second argument."
+}
