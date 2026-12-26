@@ -17,9 +17,9 @@ import { ports } from './ports';
 const USAGE = [
   'hand — retouch one photo file by hand (PNG, JPEG, WebP, TIFF in and out; points match "seen")',
   '  guide                                                              instructions and one example per tool',
-  '  look PHOTO [--out FILE] [--box x,y,w,h] [--draft [FILE]] [--compare] [--at x,y ...] [--seen JSON]',
-  '  play PHOTO PLAN.json --out RESULT [--sheet [FILE]] [--paint FILE.png]',
-  '  adjust RESULT --stroke N (--strength 0..1 | --off | --on | --redo PART.json) [--sheet [FILE]] [--paint FILE.png]',
+  '  look PHOTO [--out FILE] [--box x,y,w,h] [--draft[=FILE]] [--compare] [--at x,y ...] [--seen JSON]',
+  '  play PHOTO PLAN.json --out RESULT [--sheet[=FILE]] [--paint FILE.png]',
+  '  adjust RESULT --stroke N (--strength 0..1 | --off | --on | --redo PART.json) [--sheet[=FILE]] [--paint FILE.png]',
 ].join('\n');
 
 interface SidecarState {
@@ -48,36 +48,10 @@ function isAtToken(value: string): boolean {
   return parts.length === 2 && parts.every((part) => part.trim() !== '' && Number.isFinite(Number(part.trim())));
 }
 
-function minPositionalsFor(task: string, args: readonly string[]): number {
-  const hasFlag = (name: string) => args.some((a) => a === name || a.startsWith(`${name}=`));
-  if (task === 'play') return hasFlag('--out') ? 2 : 3;
-  if (task === 'adjust') return hasFlag('--stroke') ? 1 : 2;
-  return 1;
-}
-
-function countRemainingPositionals(args: readonly string[], fromIndex: number): number {
-  let count = 0;
-  for (let j = fromIndex; j < args.length; j += 1) {
-    const raw = args[j]!;
-    if (!raw.startsWith('--')) { count += 1; continue; }
-    const eq = raw.indexOf('=');
-    const name = eq > 0 ? raw.slice(0, eq) : raw;
-    if (eq > 0 || BOOL_FLAGS.has(name) || OPT_FLAGS.has(name)) continue;
-    if (name === '--at') {
-      if (j + 1 < args.length && !args[j + 1]!.startsWith('--')) j += 1;
-      while (j + 1 < args.length && !args[j + 1]!.startsWith('--') && isAtToken(args[j + 1]!)) j += 1;
-    } else if (VAL_FLAGS.has(name)) {
-      if (j + 1 < args.length) j += 1;
-    }
-  }
-  return count;
-}
-
-function parseArgs(task: string, args: readonly string[]): ParsedArgs {
+function parseArgs(args: readonly string[]): ParsedArgs {
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
   const atValues: string[] = [];
-  const minPos = minPositionalsFor(task, args);
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]!;
     if (!arg.startsWith('--')) { positional.push(arg); continue; }
@@ -102,8 +76,6 @@ function parseArgs(task: string, args: readonly string[]): ParsedArgs {
       if (inlineVal !== undefined) {
         if (!inlineVal.length) stop(`Missing value after ${name}=.`);
         flags.set(name, inlineVal);
-      } else if (next !== undefined && !next.startsWith('--') && positional.length + countRemainingPositionals(args, i + 2) >= minPos) {
-        flags.set(name, next); i += 1;
       } else {
         flags.set(name, true);
       }
@@ -112,7 +84,7 @@ function parseArgs(task: string, args: readonly string[]): ParsedArgs {
         if (!inlineVal.length) stop(`Missing value after ${name}=.`);
         flags.set(name, inlineVal);
       } else {
-        if (next === undefined) stop(`Missing value after ${name}.`);
+        if (next === undefined || next.startsWith('--')) stop(`Missing value after ${name}.`);
         flags.set(name, next); i += 1;
       }
     } else {
@@ -236,12 +208,14 @@ async function writeOptionalOutputs(
   works: readonly HandWork[],
   strengths: readonly number[],
   outPath: string,
+  sourcePath: string,
   flags: Map<string, string | true>,
   onlyStrokes?: readonly number[],
 ): Promise<void> {
   const sheetFlag = flags.get('--sheet');
   if (sheetFlag !== undefined) {
     const sheetPath = typeof sheetFlag === 'string' ? sheetFlag : defaultSheetPath(outPath);
+    if (resolve(sheetPath) === resolve(sourcePath)) stop('--sheet must not overwrite the untouched original photo.');
     const crops = riskCrops(photo, now, strokes, works, { limit: 6, cropSize: 192, ...(onlyStrokes ? { onlyStrokes } : {}) });
     const sheet = composeRiskSheet(crops);
     if (sheet) {
@@ -256,6 +230,7 @@ async function writeOptionalOutputs(
   }
   const paintFlag = flags.get('--paint');
   if (typeof paintFlag === 'string') {
+    if (resolve(paintFlag) === resolve(sourcePath)) stop('--paint must not overwrite the untouched original photo.');
     const selected: { patch: HandPatch; strength: number; stroke: number }[] = [];
     for (let i = 0; i < works.length; i += 1) {
       const patch = works[i]?.patch;
@@ -267,8 +242,8 @@ async function writeOptionalOutputs(
   }
 }
 
-function assertSelectOutputFormat(strokes: readonly HandStroke[], outPath: string): void {
-  if (strokes[0]?.tool !== 'select') return;
+function assertSelectOutputFormat(isSelect: boolean, outPath: string): void {
+  if (!isSelect) return;
   const ext = extname(outPath).toLowerCase();
   if (ext === '.jpg' || ext === '.jpeg' || ext === '') {
     stop('"select" outputs a transparent mask and cannot be saved as JPEG; use .png, .webp, or .tif.');
@@ -283,25 +258,29 @@ async function saveResult(
   works: readonly HandWork[],
   strengths: readonly number[],
   meta: HandImageMeta,
-): Promise<void> {
+): Promise<HandPhoto> {
   if (strokes[0]?.tool === 'select') {
-    assertSelectOutputFormat(strokes, outPath);
+    assertSelectOutputFormat(true, outPath);
     const chosen = { ...photo, data: new Uint8ClampedArray(photo.data.length) };
+    // Copy `photo` instead of mutating `now` (which aliases `photo` on `select`) so `--sheet` keeps `before` untouched.
+    const preview = { ...photo, data: new Uint8ClampedArray(photo.data) };
     for (let i = 0; i < works.length; i += 1) {
       const patch = works[i]?.patch;
       const strength = strengths[i] ?? 1;
       if (patch && strength > 0) {
         layPatch(chosen, { ...patch, data: patch.data.map((v, idx) => (idx % 4 < 3 ? 255 : v)) }, strength);
+        layPatch(preview, patch, 0.5 * strength);
       }
     }
     await saveHandImage(outPath, photo.width, photo.height, chosen.data, { quality: 100 });
-    return;
+    return preview;
   }
   await saveHandImage(outPath, now.width, now.height, now.data, { quality: 95, meta });
+  return now;
 }
 
 async function runLook(positional: readonly string[], flags: Map<string, string | true>, atValues: readonly string[]): Promise<void> {
-  if (!positional.length) stop('Give a photo file: look PHOTO [--box x,y,w,h] [--draft [FILE]] [--compare] [--at x,y ...]');
+  if (!positional.length) stop('Give a photo file: look PHOTO [--box x,y,w,h] [--draft[=FILE]] [--compare] [--at x,y ...]');
   const photoPath = positional[0]!;
   let outPath = typeof flags.get('--out') === 'string' ? flags.get('--out') as string : undefined;
   let box: HandRect | undefined = typeof flags.get('--box') === 'string' ? parseBox(flags.get('--box') as string) : undefined;
@@ -329,66 +308,66 @@ async function runLook(positional: readonly string[], flags: Map<string, string 
 
   let before: HandPhoto;
   let draft: HandPhoto | null = null;
+  let sourceFile = photoPath;
   if (typeof draftFlag === 'string') {
     before = loadHandImage(photoPath).photo;
     draft = loadHandImage(draftFlag).photo;
   } else if (draftFlag === true || compare) {
     const sidecar = readSidecar(photoPath, { verifySize: false });
-    if (!sidecar) stop(compare ? '--compare needs --draft FILE, or a result file with a .hand.json sidecar.' : '--draft needs a file path, or a result file with a .hand.json sidecar.');
+    if (!sidecar) stop(compare ? '--compare needs --draft=FILE, or a result file with a .hand.json sidecar.' : '--draft needs --draft=FILE, or a result file with a .hand.json sidecar.');
+    sourceFile = sidecar.source;
     before = loadHandImage(sidecar.source).photo;
     draft = loadHandImage(photoPath).photo;
   } else {
     before = loadHandImage(photoPath).photo;
   }
 
-  if (draft) {
+  if (box && (box.x >= before.width || box.y >= before.height || box.x + box.w <= 0 || box.y + box.h <= 0)) {
+    stop(`--box lies outside the ${before.width}x${before.height} photo.`);
+  }
+  const target = outPath ?? defaultLookPath(photoPath, draft && compare ? 'compare' : 'look');
+  if (target !== '-') {
+    const resolvedTarget = resolve(target);
+    if (resolvedTarget === resolve(photoPath) || resolvedTarget === resolve(sourceFile) || (typeof draftFlag === 'string' && resolvedTarget === resolve(draftFlag))) {
+      stop('Write look output to a new file so the photo is not overwritten.');
+    }
+  }
+
+  if (draft && compare) {
     if (draft.width !== before.width || draft.height !== before.height) stop('Draft size does not match photo size.');
     const middleLight = atPoints ? photoMiddleLight(before) : undefined;
-    if (compare) {
-      const target = outPath ?? defaultLookPath(photoPath, 'compare');
-      let seen: HandSeen;
-      let gap = 2;
-      if (target !== '-') {
-        const side = compareAt(before, draft, box);
-        seen = side.seen;
-        gap = side.gap;
-        await saveHandImage(target, side.width, side.height, side.pixels, { quality: 92 });
-      } else {
-        seen = lookSeen(before, box, { maxEdge: 510 });
-      }
-      const meter = atPoints ? measurePoints(draft, atPoints, { middleLight, seen: meterSeen }) : undefined;
-      const meterBefore = atPoints ? measurePoints(before, atPoints, { middleLight, seen: meterSeen }) : undefined;
-      console.log(JSON.stringify({
-        ...(target !== '-' ? { look: target } : {}), photo: [before.width, before.height], view: 'both', layout: 'side-by-side', gap, seen,
-        ...(meterBefore ? { meterBefore } : {}), ...(meter ? { meter } : {}),
-      }));
-      return;
-    }
-    const target = outPath ?? defaultLookPath(photoPath, 'look');
     let seen: HandSeen;
+    let gap = 2;
     if (target !== '-') {
-      const looked = lookAt(draft, box);
-      seen = looked.seen;
-      await saveHandImage(target, ...looked.seen.size, looked.pixels, { quality: 92 });
+      const side = compareAt(before, draft, box);
+      seen = side.seen;
+      gap = side.gap;
+      await saveHandImage(target, side.width, side.height, side.pixels, { quality: 92 });
     } else {
-      seen = lookSeen(draft, box);
+      seen = lookSeen(before, box, { maxEdge: 510 });
     }
     const meter = atPoints ? measurePoints(draft, atPoints, { middleLight, seen: meterSeen }) : undefined;
-    console.log(JSON.stringify({ ...(target !== '-' ? { look: target } : {}), photo: [before.width, before.height], view: 'draft', seen, ...(meter ? { meter } : {}) }));
+    const meterBefore = atPoints ? measurePoints(before, atPoints, { middleLight, seen: meterSeen }) : undefined;
+    console.log(JSON.stringify({
+      ...(target !== '-' ? { look: target } : {}), photo: [before.width, before.height], view: 'both', layout: 'side-by-side', gap, seen,
+      ...(meterBefore ? { meterBefore } : {}), ...(meter ? { meter } : {}),
+    }));
     return;
   }
 
-  const target = outPath ?? defaultLookPath(photoPath, 'look');
+  if (draft && (draft.width !== before.width || draft.height !== before.height)) stop('Draft size does not match photo size.');
+  const subject = draft ?? before;
   let seen: HandSeen;
   if (target !== '-') {
-    const looked = lookAt(before, box);
+    const looked = lookAt(subject, box);
     seen = looked.seen;
     await saveHandImage(target, ...looked.seen.size, looked.pixels, { quality: 92 });
   } else {
-    seen = lookSeen(before, box);
+    seen = lookSeen(subject, box);
   }
-  const meter = atPoints ? measurePoints(before, atPoints, { seen: meterSeen }) : undefined;
-  console.log(JSON.stringify({ ...(target !== '-' ? { look: target } : {}), photo: [before.width, before.height], view: 'photo', seen, ...(meter ? { meter } : {}) }));
+  const middleLight = draft && atPoints ? photoMiddleLight(before) : undefined;
+  const meter = atPoints ? measurePoints(subject, atPoints, { middleLight, seen: meterSeen }) : undefined;
+  console.log(JSON.stringify({ ...(target !== '-' ? { look: target } : {}), photo: [before.width, before.height], view: draft ? 'draft' : 'photo', seen, ...(meter ? { meter } : {}) }));
 }
 
 async function runPlay(positional: readonly string[], flags: Map<string, string | true>): Promise<void> {
@@ -405,7 +384,7 @@ async function runPlay(positional: readonly string[], flags: Map<string, string 
   const planRaw = readJsonOrFile(planArg);
   const read = readHandPlan(planRaw, photo);
   if ('wrong' in read) stop(read.wrong);
-  assertSelectOutputFormat(read.plan.strokes, outPath);
+  assertSelectOutputFormat(read.plan.strokes[0]?.tool === 'select', outPath);
 
   const record = planRaw as { readonly seen?: HandSeen; readonly strokes: readonly Record<string, unknown>[] };
   const newEntries: StoredHandStrokeEntry[] = record.strokes.map((stroke) => {
@@ -417,13 +396,13 @@ async function runPlay(positional: readonly string[], flags: Map<string, string 
   const priorCount = chained ? chained.entries.length : 0;
   const entries = chained ? [...chained.entries, ...newEntries] : newEntries;
   const { now, strokes, works, strengths } = await replayEntries(photo, entries, priorCount);
-  await saveResult(outPath, photo, now, strokes, works, strengths, meta);
+  const after = await saveResult(outPath, photo, now, strokes, works, strengths, meta);
   const sidecarPath = defaultSidecarPath(outPath);
   assertAllowedPath(sidecarPath);
   const state: SidecarState = { version: 1, source: sourcePath, outSize: statSync(outPath).size, entries };
   writeFileSync(sidecarPath, JSON.stringify(state, null, 2) + '\n', 'utf8');
   const onlyNew = priorCount > 0 ? newEntries.map((_, idx) => priorCount + idx) : undefined;
-  await writeOptionalOutputs(photo, now, strokes, works, strengths, outPath, flags, onlyNew);
+  await writeOptionalOutputs(photo, after, strokes, works, strengths, outPath, sourcePath, flags, onlyNew);
   console.log(JSON.stringify({ ok: true, out: outPath, sidecar: sidecarPath, strokes: entries.length, replayedFromOriginal: Boolean(chained) }));
 }
 
@@ -433,7 +412,7 @@ async function runAdjust(positional: readonly string[], flags: Map<string, strin
   if (!outPath || !strokeRaw) stop('Give RESULT and --stroke N with --strength 0..1, --off, --on, or --redo PART.json.');
   const strokeNumber = Number(strokeRaw);
   if (!Number.isInteger(strokeNumber) || strokeNumber < 1) stop('--stroke must be a 1-based whole number.');
-  const state = readSidecar(outPath, { required: true, verifySize: false })!;
+  const state = readSidecar(outPath, { required: true })!;
   const sidecarPath = defaultSidecarPath(outPath);
   if (resolve(outPath) === resolve(state.source)) {
     stop('Refused: sidecar source matches the output file, which would overwrite the untouched original.');
@@ -460,6 +439,11 @@ async function runAdjust(positional: readonly string[], flags: Map<string, strin
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) stop('--redo must be a JSON object or file.');
     parsedReplace = raw as Record<string, unknown>;
   }
+  if (flags.has('--off') && flags.has('--on')) stop('Use either --off or --on, not both.');
+  if (flags.has('--off') && (parsedStrength !== undefined || parsedReplace !== undefined)) {
+    stop('--off cannot be combined with --strength or --redo.');
+  }
+  if (flags.has('--on') && parsedStrength !== undefined) stop('--on cannot be combined with --strength.');
   if (!flags.has('--off') && !flags.has('--on') && parsedStrength === undefined && parsedReplace === undefined) {
     stop('Give --strength 0..1, --off, --on, or --redo PART.json.');
   }
@@ -471,12 +455,13 @@ async function runAdjust(positional: readonly string[], flags: Map<string, strin
   });
   if ('wrong' in adjusted) stop(adjusted.wrong);
 
-  const { photo, meta } = loadHandImage(state.source);
   const updated = state.entries.map((entry, i) => (i === index ? adjusted.entry : entry));
+  assertSelectOutputFormat(updated.some((entry) => entry.stroke.tool === 'select'), outPath);
+  const { photo, meta } = loadHandImage(state.source);
   const { now, strokes, works, strengths } = await replayEntries(photo, updated, 0, index);
-  await saveResult(outPath, photo, now, strokes, works, strengths, meta);
+  const after = await saveResult(outPath, photo, now, strokes, works, strengths, meta);
   writeFileSync(sidecarPath, JSON.stringify({ ...state, outSize: statSync(outPath).size, entries: updated }, null, 2) + '\n', 'utf8');
-  await writeOptionalOutputs(photo, now, strokes, works, strengths, outPath, flags, [index]);
+  await writeOptionalOutputs(photo, after, strokes, works, strengths, outPath, state.source, flags, [index]);
   console.log(JSON.stringify({ ok: true, out: outPath, stroke: strokeNumber, strength: adjusted.entry.strength }));
 }
 
@@ -484,7 +469,7 @@ async function main(): Promise<void> {
   const [task, ...rawRest] = process.argv.slice(2);
   if (!task || task === '--help' || task === '-h') { console.log(USAGE); return; }
   if (task === 'guide') { console.log(HAND_GUIDE); return; }
-  const { positional, flags, atValues } = parseArgs(task, rawRest);
+  const { positional, flags, atValues } = parseArgs(rawRest);
   if (task === 'look') { await runLook(positional, flags, atValues); return; }
   if (task === 'play') { await runPlay(positional, flags); return; }
   if (task === 'adjust') { await runAdjust(positional, flags); return; }

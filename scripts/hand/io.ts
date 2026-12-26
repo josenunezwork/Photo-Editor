@@ -18,6 +18,7 @@ import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { loadColourWasm } from '../marketplaceBatch/colourWasm';
 import { applyOrientation, COLOUR_WASM_SHA256, decodeSource, releaseReplacedRaster } from '../marketplaceBatch/decode';
 import { inspectEmbeddedColorTransform } from '../marketplaceBatch/iccConvert';
+import { jpegWasmMode, loadJpegWasmEncoder } from '../marketplaceBatch/jpegWasmEncoder';
 import { MAX_SOURCE_PIXELS } from '../marketplaceBatch/sourceGuard';
 
 export interface HandImageMeta {
@@ -215,7 +216,8 @@ export async function saveHandImage(
     return;
   }
   if (ext === '.jpg' || ext === '.jpeg' || ext === '') {
-    let out: Uint8Array = new Uint8Array(jpeg.encode({ width, height, data: Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength) }, quality).data);
+    let out: Uint8Array = loadJpegWasmEncoder()?.encodeRgba8(u8, width, height, jpegWasmMode(quality))
+      ?? new Uint8Array(jpeg.encode({ width, height, data: Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength) }, quality).data);
     if (meta?.colorProfile) out = embedJpegIcc(out, meta.colorProfile);
     if (meta?.cameraData) {
       const blob = await withCameraData(new Blob([out as BlobPart], { type: 'image/jpeg' }), 'jpeg', meta.cameraData, width, height);

@@ -46,6 +46,13 @@ describe('hand guide, meter, risk crops, and adjustEntry', () => {
     expect(readings).toHaveLength(HAND_METER_LIMIT);
     expect(readings[0]!.color).toBe('#c8c8c8');
     expect(readings[0]!.photo).toEqual([300, 100]);
+
+    const mask = solidPhoto(16, 16, [255, 255, 255]);
+    for (let i = 3; i < mask.data.length; i += 4) mask.data[i] = 128;
+    const lookedMask = lookAt(mask, undefined, { maxEdge: 16, maxEnlarge: 1 });
+    expect(lookedMask.pixels[0]).toBeGreaterThanOrEqual(126);
+    expect(lookedMask.pixels[0]).toBeLessThanOrEqual(130);
+    expect(lookedMask.pixels[3]).toBe(255);
   });
 
   it('produces 100% 1:1 before-beside-after risk crops and packs a sheet', () => {

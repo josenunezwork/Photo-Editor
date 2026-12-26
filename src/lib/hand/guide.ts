@@ -13,7 +13,7 @@ How to work
    --at (up to 12 points, in photo pixels or --seen pixels) measures #rrggbb color, light in stops against the photo's middle, and local spread without crossing an edge.
 2. Play a plan:
    npm --silent run hand -- play PHOTO PLAN.json --out RESULT --sheet
-   The untouched photo and strokes stay in RESULT.hand.json. Each stroke prints its measured report (naming ignored fields); --sheet writes 100% before-beside-after close-ups of places at risk (RESULT.sheet.jpg). Use look RESULT --compare (or --draft) to check another box.
+   The untouched photo and strokes stay in RESULT.hand.json, so running play on RESULT adds strokes without re-encoding. Each stroke prints its measured report (naming ignored fields); --sheet writes 100% before-beside-after close-ups of places at risk (RESULT.sheet.jpg). Use look RESULT --compare (or --draft) to check another box.
 3. Change one stroke without redoing the rest:
    npm --silent run hand -- adjust RESULT --stroke N --strength 0.6 | --off | --redo PART.json
 4. Stop as soon as the 100% close-ups look clean. Three rounds max. If a round made it worse, revert with adjust.

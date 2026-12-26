@@ -48,8 +48,11 @@ export function lookAt(photo: HandPhoto, box?: HandRect, options: { readonly max
   const [x, y, w, h] = seen.box, [width, height] = seen.size, pixels = new Uint8ClampedArray(width * height * 4);
   if (width === w && height === h) {
     for (let v = 0; v < height; v += 1) {
-      pixels.set(photo.data.subarray(((y + v) * photo.width + x) * 4, ((y + v) * photo.width + x + width) * 4), v * width * 4);
-      for (let u = 0; u < width; u += 1) pixels[(v * width + u) * 4 + 3] = 255;
+      const srcRow = ((y + v) * photo.width + x) * 4, dstRow = v * width * 4;
+      for (let u = 0; u < width; u += 1) {
+        const s = srcRow + u * 4, d = dstRow + u * 4, a = photo.data[s + 3]! / 255;
+        pixels[d] = photo.data[s]! * a; pixels[d + 1] = photo.data[s + 1]! * a; pixels[d + 2] = photo.data[s + 2]! * a; pixels[d + 3] = 255;
+      }
     }
     return { seen, pixels };
   }
@@ -60,11 +63,12 @@ export function lookAt(photo: HandPhoto, box?: HandRect, options: { readonly max
       const px = Math.min(w - 1, Math.max(0, (u + 0.5) * kx - 0.5)), py = Math.min(h - 1, Math.max(0, (v + 0.5) * ky - 0.5));
       const x0 = px | 0, y0 = py | 0, tx = px - x0, ty = py - y0;
       const a = ((y + y0) * photo.width + x + x0) * 4, right = x0 < w - 1 ? 4 : 0, down = y0 < h - 1 ? photo.width * 4 : 0;
-      for (let c = 0; c < 3; c += 1) pixels[to + c] = (photo.data[a + c]! * (1 - tx) + photo.data[a + right + c]! * tx) * (1 - ty) + (photo.data[a + down + c]! * (1 - tx) + photo.data[a + down + right + c]! * tx) * ty;
+      const a00 = photo.data[a + 3]! / 255, a10 = photo.data[a + right + 3]! / 255, a01 = photo.data[a + down + 3]! / 255, a11 = photo.data[a + down + right + 3]! / 255;
+      for (let c = 0; c < 3; c += 1) pixels[to + c] = (photo.data[a + c]! * a00 * (1 - tx) + photo.data[a + right + c]! * a10 * tx) * (1 - ty) + (photo.data[a + down + c]! * a01 * (1 - tx) + photo.data[a + down + right + c]! * a11 * tx) * ty;
     } else {
       const x0 = Math.floor(u * kx), x1 = Math.max(x0 + 1, Math.floor((u + 1) * kx)), y0 = Math.floor(v * ky), y1 = Math.max(y0 + 1, Math.floor((v + 1) * ky)), n = (x1 - x0) * (y1 - y0);
       let r = 0, g = 0, b = 0;
-      for (let py = y0; py < y1; py += 1) for (let px = x0; px < x1; px += 1) { const p = ((y + py) * photo.width + x + px) * 4; r += photo.data[p]!; g += photo.data[p + 1]!; b += photo.data[p + 2]!; }
+      for (let py = y0; py < y1; py += 1) for (let px = x0; px < x1; px += 1) { const p = ((y + py) * photo.width + x + px) * 4, a = photo.data[p + 3]! / 255; r += photo.data[p]! * a; g += photo.data[p + 1]! * a; b += photo.data[p + 2]! * a; }
       pixels[to] = r / n; pixels[to + 1] = g / n; pixels[to + 2] = b / n;
     }
     pixels[to + 3] = 255;
