@@ -283,6 +283,8 @@ export function keepHistoryBrushPixels(compositorRef: MutableRefObject<Composito
   canvas = compositorRef;
   failed = null;
   clearTimeout(leaving);
+  // Before a photo is open there is nothing to look at, and then a press must come through and ask again.
+  useHistoryBrushStore.setState({ refusal: null, lookAgain: look });
   look();
   const stopFollowing = useEditorStore.subscribe((state, previous) => {
     // A cleared History starts from the photo as it is now.
@@ -303,12 +305,4 @@ export function keepHistoryBrushPixels(compositorRef: MutableRefObject<Composito
     say(null);
     leaveLater();
   };
-}
-
-/** The earlier pixels for a stroke on this layer. A lost graphics context took them along, so they are read again. */
-export function historyBrushPixelsFor(compositor: Compositor, layerId: string): HistoryBrushPixels | null {
-  const { pixels } = useHistoryBrushStore.getState();
-  if (pixels?.layerId === layerId && (!pixels.document || (held !== null && isResident(held, compositor)))) return pixels;
-  look();
-  return null;
 }

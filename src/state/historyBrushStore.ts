@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import type { Compositor } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 
 import type { Command } from './history';
@@ -28,7 +29,18 @@ export const useHistoryBrushStore = create<{
   readonly pixels: HistoryBrushPixels | null;
   /** One at a time. Null: the brush paints from the photo as it was opened. */
   readonly marked: HistoryBrushStep | null;
-}>(() => ({ refusal: null, pixels: null, marked: null }));
+  /** Put here by the keeper, whose code a stroke must not wait for: reads the pixels again when they are gone. */
+  readonly lookAgain: () => void;
+}>(() => ({ refusal: null, pixels: null, marked: null, lookAgain: () => undefined }));
+
+/** The earlier pixels for a stroke on this layer. A lost graphics context took them along, so they are read again. */
+export function historyBrushPixelsFor(compositor: Compositor, layerId: string): HistoryBrushPixels | null {
+  const { lookAgain, pixels } = useHistoryBrushStore.getState();
+  const texture = pixels?.document?.layers[0];
+  if (pixels?.layerId === layerId && (!texture || compositor.resources.getTexture(texture.id))) return pixels;
+  lookAgain();
+  return null;
+}
 
 export const useHistoryBrushRefusal = (): string | null => useHistoryBrushStore((state) => state.refusal);
 
