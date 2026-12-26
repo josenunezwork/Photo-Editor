@@ -7,10 +7,11 @@ import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import type { Compositor } from '@/engine/Compositor';
-import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewPresentation, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
+import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewClearReason, TransientDocumentPreviewPresentation, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
 import { replaceLayers, type Document } from '@/model/Document';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { createGroupLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
+import { selectionValueAt, type Selection } from '@/model/Selection';
 import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
 import type { HandCanvasPorts } from './handCanvasPorts';
 
@@ -58,7 +59,25 @@ function shifted(plan: HandPlan, dx: number, dy: number): HandPlan {
   return { ...plan, strokes: plan.strokes.map((s) => ({ ...s, path: s.path.map((p) => moved(p, dx, dy)), from: s.from && moved(s.from, dx, dy) })) };
 }
 
-export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports: HandCanvasPorts, onLost: () => void) {
+/** Clips a stroke's patch to the active selection by multiplying each pixel's alpha with selection coverage. */
+function clipToSelection(patch: HandPatch, selection: Selection): HandPatch | null {
+  const { rect, data } = patch, { bounds } = selection;
+  if (!bounds || rect.x + rect.w <= bounds.x || rect.y + rect.h <= bounds.y || rect.x >= bounds.x + bounds.w || rect.y >= bounds.y + bounds.h) return null;
+  let any = false;
+  for (let y = 0; y < rect.h; y += 1) {
+    for (let x = 0; x < rect.w; x += 1) {
+      const at = (y * rect.w + x) * 4, alpha = data[at + 3]!;
+      if (alpha === 0) continue;
+      const next = Math.round(alpha * selectionValueAt(selection, rect.x + x, rect.y + y));
+      data[at + 3] = next;
+      if (next > 0) any = true;
+      else { data[at] = 0; data[at + 1] = 0; data[at + 2] = 0; }
+    }
+  }
+  return any ? patch : null;
+}
+
+export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports: HandCanvasPorts, onLost: (reason: TransientDocumentPreviewClearReason) => void) {
   const initial = useEditorStore.getState(), { document, resourceBridge: bridge, history } = initial;
   if (!document || !bridge?.installLayerPixelsChecked) return null;
   const ownerToken = createId('hand');
@@ -118,14 +137,14 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
 
   /** Puts the strokes on the canvas, in place of how they were shown before. */
   async function draw(visible = true): Promise<boolean> {
-    if (!held.length || !current()) return false;
+    if (!held.length || !current()) { displayed = false; return false; }
     const me = {}, before = showing;
     showing = me;
     const shown = port.preview({
       kind: 'show', ownerToken, sourceDocument: document!, previewDocument: withStrokes(visible), affectedEffectNodeIds: [], presentation: copy.presentation,
-      onCleared: () => { if (showing === me) { lease = null; clear(); onLost(); } },
+      onCleared: (reason) => { if (showing === me) { lease = null; clear(); onLost(reason); } },
     });
-    if (shown.code !== 'shown') { showing = before; return false; }
+    if (shown.code !== 'shown') { showing = before; displayed = false; return false; }
     lease = shown.leaseToken; displayed = false;
     const seen = await port.awaitDisplayed(ownerToken, shown.leaseToken);
     if (showing !== me) return false;
@@ -164,8 +183,12 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
       if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
       if (!done) return { wrong: 'The strokes could not be played. Send them again, or fewer at once.' };
       const back = (patch: HandPatch): HandPatch => ({ ...patch, rect: { ...patch.rect, x: patch.rect.x + place.x, y: patch.rect.y + place.y } });
+      const selection = document.selection;
       plan = asked.plan;
-      works = done.map(({ patch, report }) => ({ patch: patch && back(patch), report: { ...report, path: report.path.map((p) => moved(p, place.x, place.y)) } }));
+      works = done.map(({ patch, report }) => {
+        const placed = patch && back(patch), clipped = placed && selection ? clipToSelection(placed, selection) : placed;
+        return { patch: clipped, report: { ...report, done: clipped !== null, path: report.path.map((p) => moved(p, place.x, place.y)) } };
+      });
       strengths = works.map(() => 1);
       return { reports: works.map((work) => work.report), shown: await show() };
     },
@@ -183,6 +206,8 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     },
     /** The photo without its strokes, for a moment; the draft stays. */
     before: (on: boolean) => draw(!on),
+    /** Whether the current strokes and strengths are shown on the canvas. */
+    isDisplayed: (): boolean => displayed,
     /** Writes the strokes as one step in History, whether they are shown just now or not. */
     keep() {
       const entries = inUse();

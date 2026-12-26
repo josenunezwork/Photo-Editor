@@ -70,6 +70,8 @@ export const ASK_HAND_COPY = Object.freeze({
   untouched: 'Your photo is as it was.',
   /** Said when strokes from before are still there. */
   still: 'The strokes on your photo are as they were.',
+  /** Another preview took the canvas while the photo itself did not change. */
+  replaced: 'Another preview took the photo, so the strokes are off it.',
   /** Words for something else while strokes wait for Keep. */
   strokesFirst: 'Keep or discard the strokes first, then ask for this.',
   /** On the card, while a draft of Ask's own is on the photo. */
