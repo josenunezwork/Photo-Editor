@@ -11,10 +11,12 @@ import { TEXT_EDGE_SHARE } from '@/lib/text/textStyleOnPhoto';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer, type TextContent } from '@/model/Layer';
 import { shapeWithWords, type ShapeWithWords } from '@/model/shapeWithWords';
+import { isSizeLineShape } from '@/model/sizeLineIdentity';
 import { useEditorStore } from '@/state/editorStore';
 import type { FittedLabel, labelForWords } from '@/state/labelGround';
 import { layerWithReadableText } from '@/state/textStyleLayer';
 import type { WordSeat } from '@/state/textInShape';
+import type { refitSizeLineForWords } from '@/ui/canvas/measure/makeSizeLine';
 import type { recolorTogether } from '@/ui/panels/color/recolorTogether';
 
 import type { InlineTextEditState } from './interactionTypes';
@@ -33,6 +35,7 @@ interface Held {
   readonly layerId: string;
   seat: WordSeat | null;
   fit: typeof labelForWords | null;
+  refitSizeLine: typeof refitSizeLineForWords | null;
   /** Changes a text and its shape in one step. */
   change: typeof recolorTogether | null;
 }
@@ -52,12 +55,17 @@ export function useWordsInShape({ editRef, sessionRef, setEdit }: Ports) {
       sessionRef.current = { ...sessionRef.current, edges: edgesForTextLayer(layer, document, TEXT_EDGE_SHARE) ?? undefined };
     }
     if (!pair || layer.id !== pair.text.id) return;
-    const held: Held = { layerId: layer.id, seat: null, fit: null, change: null };
+    const held: Held = { layerId: layer.id, seat: null, fit: null, refitSizeLine: null, change: null };
     heldRef.current = held;
     void Promise.all([import('@/state/labelGround'), import('@/ui/panels/color/recolorTogether')]).then(([ground, together]) => {
       held.fit = ground.labelForWords;
       held.change = together.recolorTogether;
     }, () => undefined);
+    if (isSizeLineShape(pair.shape)) {
+      void import('@/ui/canvas/measure/makeSizeLine').then(({ refitSizeLineForWords: refit }) => {
+        if (heldRef.current === held) held.refitSizeLine = refit;
+      }, () => undefined);
+    }
     void import('@/state/textInShape').then(({ openWordSeat }) => {
       if (heldRef.current !== held) return;
       held.seat = openWordSeat(pair);
@@ -90,6 +98,12 @@ export function useWordsInShape({ editRef, sessionRef, setEdit }: Ports) {
     const pair = document && layer && shapeWithWords(document, layer);
     if (!document || !layer?.text || !pair || !text.content.trim() || text === layer.text) return false;
     const held = heldRef.current?.layerId === layer.id ? heldRef.current : null;
+    if (held?.refitSizeLine && held.change && !layerHasLockedAncestry(document, pair.shape)) {
+      const rebuilt = held.refitSizeLine(pair, text, document, resourceBridge?.maxTextureSize ?? Infinity);
+      if (rebuilt && document === edit.expectedDocument) {
+        return held.change('Edit text', document, new Map([[pair.shape.id, rebuilt.shape], [layer.id, finishedWords(edit, layer, rebuilt.text)]]), rebuilt.growth);
+      }
+    }
     const label = held?.seat && !layerHasLockedAncestry(document, pair.shape)
       ? held.fit?.(pair, text, held.seat.largest(), document, resourceBridge?.maxTextureSize ?? Infinity) ?? null : null;
     return commitPlacedWords(edit, pair, text, label) || Boolean(label && held?.change && document === edit.expectedDocument

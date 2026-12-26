@@ -147,6 +147,7 @@ import { EachLayerSize, MoveAlignControls, MoveAlignMenu, MoveDistributeControls
 import { countNoun, numberText, roundForDisplay } from '@/lib/shell/copyFormat';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
+import { LazyMeasureOptionsBar } from '@/ui/canvas/measure/lazyMeasureOptionsBar';
 
 /** Resting on a font shows it on all of the words; a draft's own selection is the draft's to know. */
 const WHOLE_TEXT = { range: null } as const;
@@ -1281,6 +1282,8 @@ export function ToolOptionsBar() {
           />
         </>
       ) : null}
+
+      {activeTool === 'measure' ? <LazyMeasureOptionsBar /> : null}
 
       {/*
         No guide pill here: the status bar's Hint says the whole sentence 26 px

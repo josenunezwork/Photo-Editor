@@ -58,6 +58,7 @@ function setsSizeOfLooks({ policies, post, pre, reframe }: RoleProgram): boolean
 export function recordedBatchRouteV1(compiled: RecordedCompiledPlanV1): RecordedBatchRouteV1 {
   const program = compiled.documentSteps.length === 0
     && !compiled.crops
+    && !compiled.sizeLineStyle
     && !compiled.boxLayers.some(({ shape }) => shape)
     && compiled.unrepeatable.length === 0
     ? toProjectRoleMethodProgram(compiled) : null;

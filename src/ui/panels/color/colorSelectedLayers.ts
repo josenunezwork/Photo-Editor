@@ -6,6 +6,7 @@ import { pathFillPaints } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import type { Layer, TextContent } from '@/model/Layer';
 import { shapeWithWords } from '@/model/shapeWithWords';
+import { isSizeLineShape } from '@/model/sizeLineIdentity';
 import { cloneVectorContent } from '@/model/VectorContent';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { canColor, layersASwatchColors } from '@/state/swatchLayers';
@@ -30,7 +31,7 @@ function layerInColor(layer: Layer, color: string): Layer {
     // Letters without styles of their own stand on another line height, which must not move them.
     return layerWithReadableRefit(layer, { ...layer, text: 'runs' in patch ? keepTextLinesInPlace(layer.text, text) : text });
   }
-  if (!layer.vector) return layer;
+  if (!layer.vector || isSizeLineShape(layer)) return layer;
   const vector = cloneVectorContent(layer.vector);
   for (const { fill, path, stroke } of vector.shapes) {
     if ((fill.enabled || !stroke.enabled) && pathFillPaints(path)) {
@@ -62,7 +63,7 @@ function inColor(document: Document, layers: readonly Layer[], color: string): R
   };
   for (const layer of layers) {
     put(layer, color);
-    const whole = layer.vector && (layer.parentId === document.activeLayerId || selectedLayerIds.includes(layer.parentId ?? '')) ? shapeWithWords(document, layer) : null;
+    const whole = layer.vector && !isSizeLineShape(layer) && (layer.parentId === document.activeLayerId || selectedLayerIds.includes(layer.parentId ?? '')) ? shapeWithWords(document, layer) : null;
     // Words in several colors were colored one by one.
     if (whole?.text.text && !whole.text.text.runs && !layers.includes(whole.text) && canColor(document, whole.text)) put(whole.text, inkWith(color, layer, whole.text.text.color));
   }

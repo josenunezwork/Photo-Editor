@@ -276,9 +276,11 @@ export function useCropPreviewEntry(ports: Ports) {
       ports.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'refused');
       return false;
     }
+    const { turnTo } = useCropSession.getState();
+    if (turnTo !== null) useCropSession.setState({ turnTo: null });
     const interaction: RectInteraction = {
       ...cropFrame(rect),
-      angle: priorCrop?.angle,
+      angle: turnTo ?? priorCrop?.angle,
       ...(priorCrop ? { constrain: priorCrop.constrain } : {}),
       ...(drawHorizon ? { drawHorizon: true } : {}),
     };

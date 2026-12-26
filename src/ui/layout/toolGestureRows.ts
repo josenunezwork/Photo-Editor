@@ -58,6 +58,7 @@ const GESTURES: Record<ToolId, (context: ToolGestureContext) => readonly ToolGes
   directSelect: () => [row('Drag', 'Move an anchor, handle or corner'), row('Alt+drag', 'Break a curve’s handles apart'), row('Arrows', 'Nudge by 1 px'), row('Shift+Arrows', 'Nudge by 10 px')],
   shape: () => [row('Drag', 'Draw the shape'), row('Shift', 'Equal sides, while dragging'), row('Alt', 'Draw from the center'), row('Space', 'Move it as you draw'), CANCEL],
   picker: () => [row('Click', 'Pick this color'), row('Alt+click', 'Pick for the other swatch')],
+  measure: () => [row('Drag', 'Measure along something'), row('Alt+drag', 'Let the ends go free')],
   zoom: () => [row('Click', 'Zoom in'), row('Alt+click', 'Zoom out'), row('Drag', 'Frame an area'), row('Alt+drag', 'Zoom smoothly')],
   hand: () => [row('Drag', 'Move around the photo')],
 };

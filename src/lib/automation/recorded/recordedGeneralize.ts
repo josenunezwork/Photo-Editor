@@ -657,7 +657,8 @@ export function generalizeRecordedV1(steps: readonly RecordedStepV1[], contexts:
       case 'document': return generalizeDocument(step, context);
       case 'reframe':
       case 'crop':
-      case 'canvas': return step;
+      case 'canvas':
+      case 'size-line-style': return step;
     }
   });
 }

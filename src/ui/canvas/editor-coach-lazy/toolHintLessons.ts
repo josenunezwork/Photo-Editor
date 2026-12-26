@@ -52,6 +52,7 @@ export function toolLesson(tool: ToolId, options: ToolOptionsState, movesSelecti
     case 'directSelect': return { picture: 'reshape', does: 'Drag a point to reshape', also: [alt, 'bends one side'], made: 'drag' };
     case 'shape': return { picture: 'shape', does: 'Drag to draw a shape', also: ['Shift', 'keeps sides equal'], made: 'drag' };
     case 'picker': return { picture: 'pick', does: 'Click a color to use it', also: [alt, 'sets the other'], made: 'press' };
+    case 'measure': return { picture: 'measure', does: 'Drag along something to measure it', also: [alt, 'lets the ends go free'], made: 'drag' };
     case 'zoom': return { picture: 'zoom', does: 'Click to zoom in', also: [alt, 'zooms out'], made: 'press' };
     case 'hand': return { picture: 'pan', does: 'Drag to move around', also: ['Space', 'works in any tool'], made: 'drag' };
   }

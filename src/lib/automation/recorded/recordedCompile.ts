@@ -50,6 +50,7 @@ import {
   type RecordedReferenceV1,
   type RecordedRoleNameV1,
   type RecordedShapeV1,
+  type RecordedSizeLineStyleV1,
 } from './recordedAutomationTypes';
 import { placeAnchoredV1, placeBesideV1, placeBoxInFrameV1, placeInFrameV1, recordedAnchorSizeV1, recordedOverhangV1, recordedResizeOffsetV1, recordedTextLeadV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
 import type { RecordedStepContextV1 } from './recordedStepContext';
@@ -90,6 +91,8 @@ export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
    * step on the frame it was recorded on (`recordedCroppedPhotoV1`). Absent: none.
    */
   readonly crops?: readonly RecordedFrameStepV1[];
+  /** Size-line style recorded for Measure so a product set stays consistent. Absent: none. */
+  readonly sizeLineStyle?: Readonly<{ stepId: string; style: RecordedSizeLineStyleV1 }>;
 }
 
 /** A step that leaves another frame of the same photo. */
@@ -172,6 +175,7 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
   const layerSteps: { stepId: string; layerId: string }[] = [];
   const documentSteps: RecordedDocumentStepV1[] = [];
   const crops: RecordedFrameStepV1[] = [];
+  let sizeLineStyle: Readonly<{ stepId: string; style: RecordedSizeLineStyleV1 }> | undefined;
   const unrepeatable: RecordedUnrepeatableV1[] = [];
   const hold = (stepId: string, why: RecordedUnrepeatableWhyV1, reason: RecordedHoldReasonKeyV1 = 'cannot-repeat') => {
     unrepeatable.push({ stepId, reason, why });
@@ -268,10 +272,13 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
       case 'canvas':
         crops.push({ stepId: step.id, canvas: copy(step.literal) });
         continue;
+      case 'size-line-style':
+        sizeLineStyle = { stepId: step.id, style: copy(step.literal) };
+        continue;
     }
   }
 
-  const cropped = crops.length > 0 ? { crops } : {};
+  const cropped = { ...(crops.length > 0 ? { crops } : {}), ...(sizeLineStyle ? { sizeLineStyle } : {}) };
   const roleProgram = buildProgram(automation.name, pre, reframe, post, queries, BASE_POLICIES);
   if (!roleProgram && (pre.length > 0 || post.length > 0 || reframe !== null)) {
     // The program did not validate: no role-tier step may run.
@@ -928,6 +935,7 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     pass(entry.stepId);
   }
   for (const entry of plan.unrepeatable) fail(entry.stepId, entry.reason);
+  if (plan.sizeLineStyle) pass(plan.sizeLineStyle.stepId);
 
   let recipe = null as AutomationRecipe | null;
   if (bound.length > 0) {

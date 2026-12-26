@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 
 export type GesturePicture = 'move' | 'transform' | 'marquee' | 'ellipse' | 'lasso' | 'points' | 'wand' | 'quickSelect' | 'crop' | 'paint'
-  | 'pencil' | 'erase' | 'fill' | 'gradient' | 'clone' | 'heal' | 'liquify' | 'text' | 'reshape' | 'shape' | 'pick' | 'zoom' | 'pan';
+  | 'pencil' | 'erase' | 'fill' | 'gradient' | 'clone' | 'heal' | 'liquify' | 'text' | 'reshape' | 'shape' | 'pick' | 'measure' | 'zoom' | 'pan';
 
 /**
  * One beat: the pointer arrives and presses by `PRESS`, travels its track until `RELEASE`, then the result rests.
@@ -52,6 +52,15 @@ const DRAWINGS: Record<GesturePicture, Drawing> = {
   reshape: { track: 'M28 17L28 7', marks: <><path {...LINE} className="g-land" d="M10 23Q28 -9 46 23" /><path {...STROKE} d="M10 23Q28 11 46 23" strokeDasharray="2 2" strokeOpacity="0.4" strokeWidth="1.25" />{handle(10, 23)}{handle(46, 23)}{handle(28, 7, 'g-ride')}</> },
   shape: { track: 'M14 6L42 24', marks: <rect className="g-grow" fill="currentColor" fillOpacity="0.75" height="18" rx="2" style={{ transformOrigin: '14px 6px' }} width="28" x="14" y="6" /> },
   pick: { track: 'M20 16L20 16', marks: <><path d={BLOB} fill={INK} fillOpacity="0.55" /><rect className="g-land" fill={INK} height="10" rx="2" stroke="var(--text-primary)" strokeWidth="1.5" width="10" x="42" y="3" /></> },
+  measure: {
+    track: 'M11 18L45 18',
+    marks: <>
+      <path {...LINE} className="g-draw" d="M11 18L45 18" pathLength="1" />
+      <path {...STROKE} d="M11 12V24" strokeWidth="1.5" />
+      <path {...STROKE} className="g-land" d="M45 12V24" strokeWidth="1.5" />
+      <rect className="g-land" fill="var(--bg-panel-raised)" height="9" rx="4.5" stroke="currentColor" strokeWidth="1.25" width="16" x="20" y="13.5" />
+    </>,
+  },
   zoom: { track: 'M27 15L27 15', marks: <g className="g-grow" style={{ transformOrigin: '28px 15px' }}><path {...BODY} d="M4 28L18 9L27 20L33 13L48 28Z" /><circle cx="39" cy="7" fill="currentColor" fillOpacity="0.55" r="3.5" /></g> },
   pan: { track: 'M37 19L23 13', marks: <g className="g-ride"><path {...BODY} d="M2 32L18 9L27 20L33 13L60 38V46H2Z" /><circle cx="42" cy="7" fill="currentColor" fillOpacity="0.55" r="3.5" /></g> },
 };

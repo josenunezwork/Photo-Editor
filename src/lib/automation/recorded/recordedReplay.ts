@@ -21,6 +21,7 @@
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
+import type { RecordedSizeLineStyleV1 } from './recordedAutomationTypes';
 import {
   bindRecordedToPhotoV1,
   type RecordedCompiledPlanV1,
@@ -50,7 +51,8 @@ export type RecordedReplayPlanV1 =
   | Readonly<{ status: 'nothing'; binding: RecordedPhotoBindingV1 }>
   | Readonly<{ status: 'blocked'; blocker: RecordedReplayBlockerV1; binding: RecordedPhotoBindingV1 }>
   | Readonly<{ status: 'ready'; keep: 'layer-program'; layerProgram: LayerProgram; binding: RecordedPhotoBindingV1 }>
-  | Readonly<{ status: 'ready'; keep: 'document-recipe'; recipe: AutomationRecipe; binding: RecordedPhotoBindingV1 }>;
+  | Readonly<{ status: 'ready'; keep: 'document-recipe'; recipe: AutomationRecipe; binding: RecordedPhotoBindingV1 }>
+  | Readonly<{ status: 'ready'; keep: 'size-line-style'; sizeLineStyle: RecordedSizeLineStyleV1; binding: RecordedPhotoBindingV1 }>;
 
 /** The failed preconditions of one binding, in check order. */
 export function recordedHoldsOfV1(binding: RecordedPhotoBindingV1): RecordedReplayHoldV1[] {
@@ -72,5 +74,6 @@ export function planRecordedReplayV1(plan: RecordedCompiledPlanV1, photo: Record
   if (roleTier) return { status: 'ready', keep: 'layer-program', layerProgram: roleTier, binding };
   if (documentTier && documentTier.steps.length > 1) return { status: 'blocked', blocker: 'documentSteps', binding };
   if (documentTier) return { status: 'ready', keep: 'document-recipe', recipe: documentTier, binding };
+  if (plan.sizeLineStyle) return { status: 'ready', keep: 'size-line-style', sizeLineStyle: plan.sizeLineStyle.style, binding };
   return { status: 'nothing', binding };
 }

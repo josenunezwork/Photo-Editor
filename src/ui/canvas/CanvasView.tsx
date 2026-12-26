@@ -504,6 +504,7 @@ import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImpo
 import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
 import { useContentAwareScale } from './hooks/useContentAwareScale';
 import { lendSeenPixels } from './pixelOps/seenPixels';
+import { LazyMeasureOverlay } from './measure/lazyMeasureOverlay';
 import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -8456,6 +8457,7 @@ export function CanvasView() {
           viewport={viewport}
         /></Suspense>
       ) : null}
+      {document && activeTool === 'measure' && !hubOpen ? <LazyMeasureOverlay viewport={viewport} /> : null}
       {document && showAnnotations && document.annotations.length > 0 ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}

@@ -55,6 +55,7 @@ import {
   type RecordedReferenceV1,
   type RecordedRoleNameV1,
   type RecordedShapeV1,
+  type RecordedSizeLineStyleV1,
   type RecordedSteerV1,
   type RecordedStepKindV1,
   type RecordedStepProducerV1,
@@ -106,6 +107,7 @@ const BINDINGS_FOR_KIND: Readonly<Record<RecordedStepKindV1, ReadonlySet<Recorde
   document: new Set(['anchor', 'relative-box', 'literal']),
   crop: new Set(['literal']),
   canvas: new Set(['literal']),
+  'size-line-style': new Set(['literal']),
 };
 
 class Refusal extends Error {}
@@ -318,6 +320,14 @@ function parseCanvasLiteral(value: unknown, path: string): RecordedCanvasV1 {
   };
 }
 
+function parseSizeLineStyleLiteral(value: unknown, path: string): RecordedSizeLineStyleV1 {
+  const rec = exact(value, path, ['ends', 'ink']);
+  return {
+    ends: oneOf(rec.ends, path + '.ends', ['bars', 'arrows', 'dots'] as const),
+    ink: oneOf(rec.ink, path + '.ink', ['dark', 'light'] as const),
+  };
+}
+
 /** What a place holds beside the parts of its own kind. */
 const PLACE_KEYS = ['angle', 'opacity', 'blendMode', 'styles'] as const;
 
@@ -489,7 +499,7 @@ function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV
   const from = exact(rec.from, path + '.from', ['historyIndex', 'producer']);
   if (typeof from.producer !== 'string' || !PRODUCER_SET.has(from.producer)) refuse(path + '.from.producer', 'is not a known recorder.');
   const producer = from.producer as RecordedStepProducerV1;
-  const kind = oneOf(rec.kind, path + '.kind', ['role-layer', 'reframe', 'document', 'crop', 'canvas'] as const);
+  const kind = oneOf(rec.kind, path + '.kind', ['role-layer', 'reframe', 'document', 'crop', 'canvas', 'size-line-style'] as const);
   if (rec.placed !== undefined && kind !== 'document') refuse(path + '.placed', 'belongs to a text or a picture.');
   if (rec.look !== undefined && kind !== 'document') refuse(path + '.look', 'belongs to a Look.');
   if (rec.shape !== undefined && kind !== 'role-layer') refuse(path + '.shape', 'belongs to an adjustment.');
@@ -513,6 +523,7 @@ function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV
     }
     case 'crop': return { ...base, kind, literal: parseCropLiteral(rec.literal, path + '.literal') };
     case 'canvas': return { ...base, kind, literal: parseCanvasLiteral(rec.literal, path + '.literal') };
+    case 'size-line-style': return { ...base, kind, literal: parseSizeLineStyleLiteral(rec.literal, path + '.literal') };
   }
 }
 

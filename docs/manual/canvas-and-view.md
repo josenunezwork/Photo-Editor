@@ -62,6 +62,14 @@ letters, not by the frame around them. Hold ⌘ while dragging to stop that for 
 
 **View ▸ Pixel Grid** draws a line around every pixel once you are at 800% or closer.
 
+## Measure
+
+Pick **Measure** (in the Color Picker's slot) and drag along an edge: the options bar shows its length and angle, and ends
+settle on the edge unless you hold ⌥/Alt. Type how long one edge really is ("60 cm", "24 1/2 in", "61,5 cm") so every line
+after reads in that unit. **Straighten by This Line** opens Crop turned to level the line; **Add as Size** (or Enter) puts a
+live size line beside the edge, one Undo step per line. Drag an existing line's ends to update its length, double-click its
+number to edit the text, or switch end marks and ink in the options bar to restyle every size line on the photo at once.
+
 ## Notes on the photo
 
 **View ▸ Add Annotation**, then click the place and type. A pin stays there; click it to read or change the note, drag it to

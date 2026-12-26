@@ -798,6 +798,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.tool.liquify': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
   'editor.tool.magneticlasso': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
   'editor.tool.marquee': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
+  'editor.tool.measure': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
   'editor.tool.move': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
   'editor.tool.pen': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
   'editor.tool.pencil': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },

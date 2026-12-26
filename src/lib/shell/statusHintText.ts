@@ -301,6 +301,10 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return 'Click to sample the active color target; ' + alt + '-click samples the opposite one.';
   }
 
+  if (activeTool === 'measure') {
+    return 'Drag along something to measure it; ' + alt + ' lets the ends go off its edge.';
+  }
+
   if (activeTool === 'zoom') {
     return 'Click to zoom in, ' + alt + '-click out, drag to frame; double-click the Zoom tool for 100%.';
   }

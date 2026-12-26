@@ -64,7 +64,7 @@ export function recordedRunRefusalV1(automation: RecordedAutomationV1): Recorded
     return { blocker, sentence: (step ? `“${step.say}” ` : 'One of its steps ') + why,
       ...(step ? { step: { id: step.id, reason: why[0]!.toUpperCase() + why.slice(1) } } : {}) };
   }
-  // Drawable document steps, a crop, a canvas size or a look alone are something to do.
-  if (!compiled.documentSteps.length && !compiled.crops && !toProjectRoleMethodProgram(compiled)) return { blocker: 'nothing-to-do', sentence: 'No step changes a photo.' };
+  // Drawable document steps, a crop, a canvas size, a size-line style or a look alone are something to do.
+  if (!compiled.documentSteps.length && !compiled.crops && !compiled.sizeLineStyle && !toProjectRoleMethodProgram(compiled)) return { blocker: 'nothing-to-do', sentence: 'No step changes a photo.' };
   return null;
 }

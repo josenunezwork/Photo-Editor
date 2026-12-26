@@ -353,6 +353,16 @@ export const TOOL_DEFINITIONS = [
     families: ['essentials-group-end'],
   },
   {
+    // No key of its own: I belongs to the Color Picker, and every free letter is a future tool's.
+    id: 'measure',
+    label: 'Measure',
+    shortcut: null,
+    toolbarGroup: 'more',
+    railFamily: 'view',
+    sharesSlot: true,
+    families: [],
+  },
+  {
     id: 'zoom',
     label: 'Zoom',
     shortcut: { kind: 'key', key: 'z' },

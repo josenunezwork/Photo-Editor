@@ -30,6 +30,7 @@ export type HistoryRecipeMintProducerV1 =
   | 'operator-place-image'
   | 'operator-paint-trace'
   | 'operator-move-layer'
+  | 'operator-size-line-style'
   | 'engine-layer-program';
 
 export interface HistoryRecipeMintLineageV1 {
@@ -253,6 +254,7 @@ export type RecordedWitnessPayloadV1 =
   | Readonly<{ kind: 'paint-trace'; source: 'path'; points: readonly RecordedFractionPointV1[] }>
   | Readonly<{ kind: 'paint-trace'; source: 'dirty-bounds'; bounds: RecordedFractionBoxV1 }>
   | Readonly<{ kind: 'move-layer'; layerId: string; from: RecordedFractionBoxV1; to: RecordedFractionBoxV1 }>
+  | Readonly<{ kind: 'size-line-style'; ends: 'bars' | 'arrows' | 'dots'; ink: 'dark' | 'light' }>
   | Readonly<{ kind: 'engine-layer-program'; programDigest: string }>;
 
 const RECORDED_PRODUCER: Readonly<Record<RecordedWitnessPayloadV1['kind'], HistoryRecipeMintProducerV1>> = {
@@ -263,6 +265,7 @@ const RECORDED_PRODUCER: Readonly<Record<RecordedWitnessPayloadV1['kind'], Histo
   'place-image': 'operator-place-image',
   'paint-trace': 'operator-paint-trace',
   'move-layer': 'operator-move-layer',
+  'size-line-style': 'operator-size-line-style',
   'engine-layer-program': 'engine-layer-program',
 };
 
@@ -361,8 +364,13 @@ export function recordedPaintTracePayloadV1(
 }
 
 function validRecordedPayload(payload: RecordedWitnessPayloadV1): boolean {
-  return Object.prototype.hasOwnProperty.call(RECORDED_PRODUCER, payload.kind)
-    && (payload.kind !== 'paint-trace' || payload.source !== 'path' || payload.points.length <= RECORDED_PAINT_TRACE_MAX_POINTS);
+  if (!Object.prototype.hasOwnProperty.call(RECORDED_PRODUCER, payload.kind)) return false;
+  if (payload.kind === 'paint-trace' && payload.source === 'path' && payload.points.length > RECORDED_PAINT_TRACE_MAX_POINTS) return false;
+  if (payload.kind === 'size-line-style') {
+    return (payload.ends === 'bars' || payload.ends === 'arrows' || payload.ends === 'dots')
+      && (payload.ink === 'dark' || payload.ink === 'light');
+  }
+  return true;
 }
 
 /** Attaches a recorded-only witness to the exact command that is about to be (or
