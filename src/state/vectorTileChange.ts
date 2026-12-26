@@ -6,10 +6,10 @@ import type { VectorContent } from '@/model/VectorContent';
 import type { LayerResourceBridge } from './layerResourceBridge';
 
 /** Half the stroke history's tile: an outline crosses few pixels, and a smaller tile rewrites fewer beside it. */
-const TILE_SIZE = 128;
-/** A shape change is worked through in blocks of 8 by 8 tiles, so its temporary memory has a fixed ceiling. */
-const BLOCK_SIZE = 8 * TILE_SIZE;
-const TILES_PER_BLOCK = 8 * 8;
+export const TILE_SIZE = 128;
+/** A shape or text change is worked through in blocks of 8 by 8 tiles, so its temporary memory has a fixed ceiling. */
+export const BLOCK_SIZE = 8 * TILE_SIZE;
+export const TILES_PER_BLOCK = 8 * 8;
 
 /**
  * The most one block holds at once, per pixel, beyond the tiles kept for Undo. S is what a tile read back takes:
@@ -22,9 +22,9 @@ export const VECTOR_BLOCK_BYTES_PER_PIXEL = 88;
 
 /**
  * A tile as Undo keeps it: its pixels run by run (how many, then the pixel) where that is smaller, as it is for any
- * shape of plain colours, and pixel by pixel otherwise. The same pixels always give the same words.
+ * shape or text of plain colours, and pixel by pixel otherwise. The same pixels always give the same words.
  */
-interface KeptTile {
+export interface KeptTile {
   readonly tile: Omit<RawTextureTileSnapshot, 'data'>;
   readonly inRuns: boolean;
   readonly words: Uint32Array;
@@ -33,7 +33,7 @@ interface TileStep { readonly before: KeptTile; readonly after: KeptTile }
 interface Box { x: number; y: number; w: number; h: number }
 interface Rect { x: number; y: number; width: number; height: number }
 interface Grid { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
-type TileBridge = LayerResourceBridge & Required<Pick<LayerResourceBridge,
+export type TileBridge = LayerResourceBridge & Required<Pick<LayerResourceBridge,
   'captureDrawableTiles' | 'restoreDrawableTilesChecked' | 'installLayerPixelsChecked' | 'readLayerPixelBounds'>>;
 
 /** The pixels a shape edit replaces, on both sides, and nothing else of its layer. */
@@ -75,7 +75,7 @@ export function canGrowVectorLayer(bridge: LayerResourceBridge): boolean {
 let runScratch = new Uint32Array(0);
 
 /** Works in whole words, so a value that only looks equal (-0 and 0) is not taken for the same pixel. */
-function keepTile({ data, ...tile }: RawTextureTileSnapshot): KeptTile {
+export function keepTile({ data, ...tile }: RawTextureTileSnapshot): KeptTile {
   const words = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >>> 2);
   const step = data.BYTES_PER_ELEMENT;
   if (runScratch.length < words.length) runScratch = new Uint32Array(words.length);
@@ -95,7 +95,7 @@ function keepTile({ data, ...tile }: RawTextureTileSnapshot): KeptTile {
   return { tile, inRuns: true, words: runs.slice(0, end) };
 }
 
-function wholeTile({ tile, inRuns, words }: KeptTile): RawTextureTileSnapshot {
+export function wholeTile({ tile, inRuns, words }: KeptTile): RawTextureTileSnapshot {
   const step = tile.storage === 'rgba16f-half' ? 2 : tile.storage === 'rgba16f-float32' ? 4 : 1;
   let pixels = words;
   if (inRuns) {
@@ -210,7 +210,7 @@ function drawnRuns(pixels: Uint32Array, stride: number, rect: Rect, step: number
 }
 
 /** The tiles of one freshly drawn block as the layer will store them. Plain colours are looked up; only the rest is converted whole. */
-function storeDrawn(bridge: TileBridge, layer: Layer, stageId: string, drawn: Uint8ClampedArray, block: Rect, rects: readonly Rect[], layerHeight: number): KeptTile[] {
+export function storeDrawn(bridge: TileBridge, layer: Layer, stageId: string, drawn: Uint8ClampedArray, block: Rect, rects: readonly Rect[], layerHeight: number): KeptTile[] {
   const pixels = new Uint32Array(drawn.buffer, drawn.byteOffset, drawn.byteLength >>> 2);
   const local = rects.map(rect => ({ ...rect, x: rect.x - block.x, y: rect.y - block.y }));
   if ((storedColours.get(bridge)?.words.size ?? 0) > MAX_STORED_COLOURS) storedColours.delete(bridge);
@@ -236,8 +236,10 @@ function storeDrawn(bridge: TileBridge, layer: Layer, stageId: string, drawn: Ui
   });
 }
 
-const sameTile = (a: KeptTile, b: KeptTile) => a.inRuns === b.inRuns && a.words.length === b.words.length
+export const sameTile = (a: KeptTile, b: KeptTile) => a.inRuns === b.inRuns && a.words.length === b.words.length
   && a.words.every((word, at) => word === b.words[at]);
+/** Nothing at all is drawn on the tile; in runs, the first word only counts its pixels. */
+export const isEmptyTile = ({ inRuns, words }: KeptTile) => words.every((word, at) => word === 0 || (inRuns && at === 0));
 const tileKey = (tile: { x: number; y: number }) => `${tile.x.toString()},${tile.y.toString()}`;
 
 function tileBytes(steps: Iterable<TileStep>, shown: Iterable<KeptTile>): number {

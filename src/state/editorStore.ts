@@ -8,11 +8,10 @@ import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrig
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { effectName } from '@/lib/effect/effectName';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
-import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
-import { createTextSourceHistory } from './textSourceHistory';
+import { canSizeTextLayer, createTextSourceHistory, TextMemoryRefusedError } from './textSourceHistory';
 import { createVectorSourceHistory, rasterizedShapeReplay } from './vectorSourceHistory';
 import { createMaskRoom } from './maskRoom';
 import { canGrowVectorLayer } from './vectorTileChange';
@@ -167,7 +166,6 @@ import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
 import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, layerSourceSize, normalizeBlendIf, normalizeTextRuns, parseTextTypographyDefaults, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
-import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import type { ReadableText } from '@/lib/text/readableText';
@@ -2778,9 +2776,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       { label: '', do: () => {}, undo: () => {}, memoryBytes: additionalCommandHistoryBytes,
         retainedSelectionBuffers: documentPairRetainedBuffers(undoDocument ?? state.document, state.document) },
     ], []);
+    const openPhotosBytes = [...documents.values()].reduce((sum, bytes) => sum + bytes, 0);
     const verdict = admitPredictedDocumentByteGrowth({
       beforeDocument: state.document,
-      predictedAfterRetainedBytes: [...documents.values()].reduce((sum, bytes) => sum + bytes, workingBytes),
+      predictedAfterRetainedBytes: openPhotosBytes + workingBytes,
       // Source replacement keeps the selection, so the live mask history and the
       // document both reach is credited once on both sides of the comparison.
       historyBytes: existingHistoryBytes + untrackedBytes - (state.document.selection
@@ -2790,7 +2789,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       additionalCommandHistoryBytes: expectedHistoryBytes - existingHistoryBytes,
     });
     if (verdict.admitted) return true;
-    tellOverLimit(verdict.refusal, state.history, state.document);
+    tellOverLimit(verdict.refusal, state.history, state.document, undefined, openPhotosBytes - documents.get(state.document.id)!);
     return false;
   };
 
@@ -4018,7 +4017,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     label: string,
     layerId: string,
     buildNext: (document: Document) => Document,
-    options?: DocumentMutationOptions & { preserveTextSourceSize?: boolean },
+    options?: DocumentMutationOptions & { preserveTextSourceSize?: boolean; keepsTextCorner?: boolean },
     onResourceEntry?: () => void,
   ) => {
     settleRasterEditsBeforeHistoryMoves(options?.isolationToken !== undefined);
@@ -4040,7 +4039,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const bridgeMethods = source.resourceBridge && {
       copy: source.resourceBridge.copyLayerChecked, restore: source.resourceBridge.restoreLayerChecked,
       replace: source.resourceBridge.replaceLayerPixelsChecked, install: source.resourceBridge.installLayerPixelsChecked,
-      capture: source.resourceBridge.captureLayerResourceSnapshot, restoreSnapshot: source.resourceBridge.restoreLayerResourceSnapshotChecked,
+      readTiles: source.resourceBridge.captureDrawableTiles, writeTiles: source.resourceBridge.restoreDrawableTiles,
       maxTextureSize: source.resourceBridge.maxTextureSize,
     };
     const built = buildNext(sourceDocument);
@@ -4050,7 +4049,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (!candidateLayer.text) return true;
     const candidate = candidateLayer.styles === builtLayer.styles ? built : { ...built, layers: built.layers.map(entry => entry === builtLayer ? candidateLayer : entry) };
     const plan = source.resourceBridge && !options?.preserveTextSourceSize
-      ? planPointTextLayerV1(candidateLayer, candidateLayer.text, candidate.layers)
+      ? planPointTextLayerV1(candidateLayer, candidateLayer.text, candidate.layers, options?.keepsTextCorner)
       : { kind: 'legacy-source' as const, layer: candidateLayer };
     if (get().document !== sourceDocument || get().history !== source.history || get().resourceBridge !== source.resourceBridge
       || get().documentReplacementEpoch !== source.documentReplacementEpoch
@@ -4058,44 +4057,48 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       || get().activeEditTarget !== source.activeEditTarget || findLayerById(get().document?.layers, layerId) !== layer
       || (source.resourceBridge && bridgeMethods && (source.resourceBridge.copyLayerChecked !== bridgeMethods.copy
         || source.resourceBridge.restoreLayerChecked !== bridgeMethods.restore || source.resourceBridge.replaceLayerPixelsChecked !== bridgeMethods.replace
-        || source.resourceBridge.installLayerPixelsChecked !== bridgeMethods.install || source.resourceBridge.captureLayerResourceSnapshot !== bridgeMethods.capture
-        || source.resourceBridge.restoreLayerResourceSnapshotChecked !== bridgeMethods.restoreSnapshot || source.resourceBridge.maxTextureSize !== bridgeMethods.maxTextureSize))) return false;
+        || source.resourceBridge.installLayerPixelsChecked !== bridgeMethods.install || source.resourceBridge.captureDrawableTiles !== bridgeMethods.readTiles
+        || source.resourceBridge.restoreDrawableTiles !== bridgeMethods.writeTiles || source.resourceBridge.maxTextureSize !== bridgeMethods.maxTextureSize))) return false;
     if (plan.kind === 'refused') {
       tellRefusedEdit(TEXT_SOURCE_MEASUREMENT_REFUSAL);
       return false;
     }
-    const after = plan.kind === 'grow'
+    const after = plan.kind === 'resize'
       ? { ...candidate, layers: candidate.layers.map(entry => entry === candidateLayer ? plan.layer : entry) }
       : candidate;
-    const resizesSource = plan.layer.sourceSize.w !== layer.sourceSize.w || plan.layer.sourceSize.h !== layer.sourceSize.h;
-    if ((plan.kind === 'grow' || (resizesSource && Boolean(source.resourceBridge))) && (!source.resourceBridge?.captureLayerResourceSnapshot
-      || !source.resourceBridge.restoreLayerResourceSnapshotChecked || !source.resourceBridge.installLayerPixelsChecked
-      || !Number.isSafeInteger(source.resourceBridge.maxTextureSize)
-      || plan.layer.sourceSize.w > source.resourceBridge.maxTextureSize! || plan.layer.sourceSize.h > source.resourceBridge.maxTextureSize!)) {
+    const { sourceSize } = plan.layer;
+    if (source.resourceBridge && (sourceSize.w !== layer.sourceSize.w || sourceSize.h !== layer.sourceSize.h)
+      && !canSizeTextLayer(source.resourceBridge, sourceSize)) {
       tellRefusedEdit(TEXT_SOURCE_GROWTH_REFUSAL);
       return false;
     }
     const beforeId = createId('text-before');
-    const resources = createTextSourceHistory({
-      layer,
-      plannedLayer: plan.layer,
-      beforeId,
-      getState: get,
-      render: (next, width, height) => renderTextToPixels(next.text!, width, height),
-      renderCurrent: renderTextLayerPixels,
-      admit: (retainedBytes, workingBytes, exactWorkingBytes) => admitSourceHistoryOrWarn(layer, retainedBytes, workingBytes, undefined, exactWorkingBytes),
-      onResourceEntry,
-      onCleanupFailure: publishHistoryCleanupWarning,
-    });
+    let resources: ReturnType<typeof createTextSourceHistory>;
+    try {
+      resources = createTextSourceHistory({
+        layer,
+        plannedLayer: plan.layer,
+        beforeId,
+        getState: get,
+        renderCurrent: renderTextLayerPixels,
+        admit: (keptBytes, workingBytes) => admitSourceHistoryOrWarn(layer, keptBytes, 0, undefined, workingBytes),
+        onResourceEntry,
+        onCleanupFailure: publishHistoryCleanupWarning,
+      });
+    } catch (error) {
+      if (error instanceof TextMemoryRefusedError || tellGraphicsMemoryRefusal(error, 'edit')) return false;
+      throw error;
+    }
     const historyOptions = { ...options, onRetire: resources.retire };
     try {
       runDocumentCommand(label, (document) => document === sourceDocument ? after : document,
         resources.redo, resources.undo,
-        source.resourceBridge && resources.usesGpuBackup ? [beforeId] : undefined, resources.memoryBytes,
+        resources.usesGpuBackup ? [beforeId] : undefined, resources.memoryBytes,
         historyOptions, undefined, true);
       return after;
     } catch (error) {
-      if (resources.isAdmissionError(error)) return false;
+      // There was no room, on the card or within the limit, and the notice has said so.
+      if (error instanceof TextMemoryRefusedError || error instanceof TextureRefusedError) return false;
       throw error;
     }
   };
@@ -4107,7 +4110,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const bridge = source.resourceBridge;
     const methods = bridge && { copy: bridge.copyLayerChecked, restore: bridge.restoreLayerChecked,
       replace: bridge.replaceLayerPixelsChecked, install: bridge.installLayerPixelsChecked,
-      capture: bridge.captureLayerResourceSnapshot, restoreSnapshot: bridge.restoreLayerResourceSnapshotChecked,
+      readTiles: bridge.captureDrawableTiles, writeTiles: bridge.restoreDrawableTiles,
       maxTextureSize: bridge.maxTextureSize };
     const plannedText = planPointTextPlacementV1(layer, target, operation, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
     if (get().document !== document || get().history !== source.history || get().resourceBridge !== source.resourceBridge
@@ -4116,7 +4119,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       || findLayerById(get().document?.layers, layer.id) !== layer
       || (bridge && methods && (bridge.copyLayerChecked !== methods.copy || bridge.restoreLayerChecked !== methods.restore
         || bridge.replaceLayerPixelsChecked !== methods.replace || bridge.installLayerPixelsChecked !== methods.install
-        || bridge.captureLayerResourceSnapshot !== methods.capture || bridge.restoreLayerResourceSnapshotChecked !== methods.restoreSnapshot
+        || bridge.captureDrawableTiles !== methods.readTiles || bridge.restoreDrawableTiles !== methods.writeTiles
         || bridge.maxTextureSize !== methods.maxTextureSize))) return true;
     if (!plannedText) {
       tellRefusedEdit(TEXT_SOURCE_MEASUREMENT_REFUSAL);
@@ -7474,6 +7477,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const text = 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next;
           return text.fontSize === current.text.fontSize ? { ...current, text } : { ...current, offset: offsetKeepingWordsOnPhoto(current, text, document), text };
         }),
+        { keepsTextCorner: partial.x !== undefined || partial.y !== undefined },
       );
     },
     scaleTextLayerUniformly: (layerId, scale, nextOffset, undoDocument) => {
@@ -7490,16 +7494,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const bridge = source.resourceBridge;
       const resizesSource = nextW !== sourceSize.w || nextH !== sourceSize.h;
-      if (bridge && resizesSource) {
-        const oldArea = sourceSize.w * sourceSize.h;
-        const newArea = nextW * nextH;
-        if (!bridge.captureLayerResourceSnapshot || !bridge.restoreLayerResourceSnapshotChecked
-          || !bridge.installLayerPixelsChecked || !Number.isSafeInteger(bridge.maxTextureSize)
-          || nextW > bridge.maxTextureSize! || nextH > bridge.maxTextureSize!
-          || oldArea * 16 > MAX_RAW_TEXTURE_SNAPSHOT_BYTES || newArea * 16 > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
-          return false;
-        }
-      }
+      if (bridge && resizesSource && !canSizeTextLayer(bridge, plan.sourceSize)) return false;
 
       if (get().document !== sourceDocument || get().history !== source.history
         || get().documentReplacementEpoch !== source.documentReplacementEpoch

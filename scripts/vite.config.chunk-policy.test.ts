@@ -1684,6 +1684,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/area/askAreaAnchor.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts': ['segmentation-worker-math', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/area/askAreaBrushSize.ts': ['agent-ask-surfaces', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/area/askAreaLayerJobs.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/area/askAreaThings.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts': ['menu-rare-whole-thing', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/area/useAskAreaPanPassThrough.ts': ['agent-ask-surfaces', 'agent-run'],

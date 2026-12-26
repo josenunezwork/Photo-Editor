@@ -120,7 +120,8 @@ describe('AdjustPanel effect edit safety', () => {
 
   it('formats a selected text span in one undoable history command', async () => {
     const layer = createRasterLayer({ id: 'text', name: 'Text', width: 80, height: 40 });
-    layer.text = { ...createTextContent(80, 40), content: 'Hello world', runs: [{ start: 0, end: 11, style: { color: '#ff0000' } }] };
+    // A box of its own height keeps the layer's size, and a canvas without tile access can give it no other.
+    layer.text = { ...createTextContent(80, 40), content: 'Hello world', boxWidth: 40, boxHeight: 20, runs: [{ start: 0, end: 11, style: { color: '#ff0000' } }] };
     useEditorStore.getState().setDocument(createDocument({ name: 'Text', width: 80, height: 40, layers: [layer], activeLayerId: layer.id }));
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     useEditorStore.getState().setHubOpen(false);

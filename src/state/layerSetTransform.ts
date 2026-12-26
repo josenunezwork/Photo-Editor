@@ -10,12 +10,11 @@ import {
   mirrorMap, rememberLayerSetFrame, rotationMap, settledMaskLayer, type LayerSetMap, type LayerSetTarget,
 } from '@/lib/layer/layerSetTransform';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
-import { renderTextToPixels } from '@/lib/text/text';
-import { createId, layerSourceSize, type Layer } from '@/model/Layer';
+import { createId, type Layer } from '@/model/Layer';
 
 import { flushPendingRasterCommit, useEditorStore } from './editorStore';
 import { graphicsMemoryNotice } from './graphicsMemoryNotice';
-import { createTextSourceHistory } from './textSourceHistory';
+import { canSizeTextLayer, createTextSourceHistory } from './textSourceHistory';
 import { planUniformTextScale } from './textUniformScale';
 
 type MirrorAxis = 'horizontal' | 'vertical';
@@ -45,20 +44,19 @@ function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap, pen
   const bridge = useEditorStore.getState().resourceBridge;
   if (!layer.text || !bridge || scale === null || scale === 1) return null;
   const plan = planUniformTextScale(layer, layers, scale, mapPoint(map, layerDocumentCorners(layer)[0]!), true);
-  if (!plan) return null;
-  const max = bridge.maxTextureSize ?? 0;
-  if (plan.sourceSize.w > max || plan.sourceSize.h > max) return null;
+  if (!plan || !canSizeTextLayer(bridge, plan.sourceSize)) return null;
   const next = { ...layer, ...plan };
   const backupId = createId('text-before');
-  const size = layerSourceSize(layer);
-  const resources = createTextSourceHistory({
-    layer, plannedLayer: next, beforeId: backupId, getState: useEditorStore.getState,
-    render: (target, width, height) => renderTextToPixels(target.text!, width, height),
-    renderCurrent: () => undefined,
-    admit: (retained, perPixel, working) => admitted(pending.bytes + retained, working ?? size.w * size.h * perPixel),
-    onCleanupFailure: () => undefined,
-  });
-  return { next, resources, backupId };
+  try {
+    const resources = createTextSourceHistory({
+      layer, plannedLayer: next, beforeId: backupId, getState: useEditorStore.getState,
+      renderCurrent: () => undefined,
+      admit: (keptBytes, workingBytes) => admitted(pending.bytes + keptBytes, workingBytes),
+      onCleanupFailure: () => undefined,
+    });
+    pending.bytes += resources.memoryBytes ?? 0;
+    return { next, resources, backupId };
+  } catch { return null; }
 }
 
 /** One map for all of them, or a map for each layer (and for each area of an adjustment layer); null leaves that one as it is. */
@@ -141,7 +139,6 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
     // The document still reads as before here, so each owner is looked up in it.
     for (const { resources } of texts.slice(0, done).reverse()) resources.undo(before, before);
   };
-  let replaying = false;
   // Each text write can refuse, so those run first and a refusal puts back the ones already written.
   const redoTexts = () => {
     let done = 0;
@@ -149,7 +146,6 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
       for (const { resources } of texts) {
         resources.redo(before, after);
         done += 1;
-        if (!replaying) pending.bytes += resources.memoryBytes ?? 0;
       }
     } catch (error) {
       undoTextsWritten(done);
@@ -182,8 +178,6 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
     texts.length = 0;
     after = document();
   }
-
-  replaying = true;
   pending.bytes = 0;
 
   // All of them or none: a second flip is the way back, so a step tried again must not find some already flipped.
