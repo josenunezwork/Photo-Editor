@@ -1,4 +1,5 @@
 import type { DocumentByteAdmissionRefusal } from '@/lib/document/documentByteAdmission';
+import type { MemoryLimitNotice } from '@/state/memoryLimitNotice';
 
 import type { OpenFailureReason } from './openImportCopy';
 
@@ -15,7 +16,7 @@ export class OpenEditRefusal extends FileOpenRefusal {}
 
 /** The photo has no room for the picture. Shown with `showMemoryLimit`, which offers to make it. */
 export class MemoryLimitRefusal extends FileOpenRefusal {
-  constructor(readonly refusal: DocumentByteAdmissionRefusal) {
+  constructor(readonly refusal: DocumentByteAdmissionRefusal | MemoryLimitNotice) {
     super(refusal.message);
   }
 }
