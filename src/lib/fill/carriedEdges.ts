@@ -141,7 +141,7 @@ function wayOut(reader: Reader, from: Ray): Carried | null {
   const role = (u: number): number => { const { x, y } = at(u); return reader.role(Math.round(x), Math.round(y)); };
   let u = 2;
   while (u < 8 && role(u) === FILL_KNOWN) u += 1;
-  while (u <= 4 * reach && role(u) === FILL_HOLE) u += 1;
+  while (u <= 5 * reach && role(u) === FILL_HOLE) u += 1;
   const first = u;
   while (u - first <= NO_ROOM && role(u) === FILL_KNOWN) u += 1;
   if (first < 6 || (role(u) !== NOWHERE && role(u) !== FILL_IGNORED)) return null;

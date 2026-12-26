@@ -82,24 +82,30 @@ function pathsOf(image: TextureFillImage, state: Uint8Array, small: SmallCopy): 
   return paths;
 }
 
-/** Whether a filled hole shows the line already: its step, met nearly everywhere along the way. */
-function shows(filled: Uint8ClampedArray, width: number, { strip, step }: Path, cell: number): boolean {
+/**
+ * Whether a filled hole shows the line already: its step, met nearly everywhere along the way. Between two grounds it is
+ * met equally far off all along, as one straight edge: here and there a wild texture has such a step too.
+ */
+function shows(filled: Uint8ClampedArray, width: number, { strip, step, parts }: Path, cell: number): boolean {
   const near = 2 * cell + 1, size = step[0] ** 2 + step[1] ** 2 + step[2] ** 2;
+  const metAt = new Uint8Array(2 * near + 1);
   let met = 0;
   for (let k = 0; k < LOOKS; k += 1) {
     const a = strip.at((k + 0.25) / LOOKS), b = strip.at((k + 0.75) / LOOKS), long = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const nx = -(b.y - a.y) / long, ny = (b.x - a.x) / long;
     const at = (n: number): number => (Math.round(a.y + n * ny) * width + Math.round(a.x + n * nx)) * 4;
     let is = false;
-    for (let n = -near; n <= near && !is; n += 1) {
+    for (let n = -near; n <= near; n += 1) {
       const one = at(n + near), other = at(n - near);
       let along = 0;
       for (let c = 0; c < 3; c += 1) along += step[c]! * ((filled[one + c] ?? 0) - (filled[other + c] ?? 0));
-      is = along > 0.5 * size;
+      if (along <= 0.5 * size) continue;
+      metAt[n + near]! += 1;
+      is = true;
     }
     if (is) met += 1;
   }
-  return met >= 0.9 * LOOKS;
+  return (parts ? Math.max(...metAt) : met) >= 0.9 * LOOKS;
 }
 
 /** Which side of the lines every pixel lies on: 0 where that is not known, else the number of its part. */
