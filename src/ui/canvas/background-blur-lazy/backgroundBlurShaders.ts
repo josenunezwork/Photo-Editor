@@ -454,12 +454,11 @@ void main() {
     return;
   }
 
-  // Sharp-subject path (with bounded linear foreground decontamination along soft rims).
+  // Sharp-subject path: continuous matte composite from m = 0 (bgLin) to m = 1 (origLin)
+  // with bounded linear foreground decontamination along semi-transparent rims.
   vec3 sharpOut = bgLin;
-  if (uSubjMix < 0.999 && m > 0.004) {
-    if (m >= 0.992) {
-      sharpOut = origLin;
-    } else if (blurMix <= 0.001) {
+  if (uSubjMix < 0.999 && m > 0.001) {
+    if (m >= 0.992 || blurMix <= 0.001) {
       sharpOut = origLin;
     } else {
       vec4 cleanSample = texture(uBgClean, uv);
@@ -467,11 +466,6 @@ void main() {
       vec4 fgSample = texture(uFgClean, uv);
       vec3 coreFgLin = fgSample.a > 0.05 ? clamp(fgSample.rgb / fgSample.a, vec3(0.0), vec3(1.0)) : origLin;
 
-      // Where blurring barely changed the local background (e.g. uniform sky behind wispy hair),
-      // origLin already carries exact sub-pixel foreground/background coverage; only engage
-      // foreground unmixing where the blurred background actually differs from cleanBgLin.
-      float bgDelta = length(bgLin - cleanBgLin);
-      float changeWeight = smoothstep(0.015, 0.14, bgDelta);
       float denom = max(m, 0.14);
       vec3 rawFg = (origLin - (1.0 - m) * cleanBgLin) / denom;
       vec3 fgClamped = clamp(rawFg, vec3(0.0), vec3(1.0));
@@ -485,8 +479,9 @@ void main() {
       float darkDrop = max(0.0, min(origLum, coreLum) - clampedLum);
       float darkTrust = 1.0 / (1.0 + darkDrop * 8.0);
       vec3 decontamFg = mix(coreFgLin, fgClamped, alphaTrust * gamutTrust * darkTrust);
-      vec3 recombined = mix(bgLin, decontamFg, m);
-      sharpOut = mix(origLin, recombined, blurMix * changeWeight * (1.0 - smoothstep(0.88, 0.992, m)));
+      vec3 fgLin = mix(decontamFg, origLin, smoothstep(0.84, 0.992, m));
+      vec3 recombined = mix(bgLin, fgLin, m);
+      sharpOut = mix(origLin, recombined, blurMix);
     }
   }
 

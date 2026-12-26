@@ -18,6 +18,7 @@ import { quadTransform } from '@/lib/layer/layerQuad';
 import { tryDocumentToLayerPoint, tryLayerToDocumentPoint } from '@/lib/layer/layerTransform';
 import {
   closeBackgroundBlur,
+  registerBackgroundBlurCloseSync,
   setBackgroundBlurEditActive,
   useBackgroundBlurOpen,
   useBackgroundBlurRequestCount,
@@ -31,6 +32,9 @@ import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeat
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_TOGGLE } from '@/ui/primitives/buttonStyles';
 import { Slider } from '@/ui/primitives/Slider';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { SwitchFace } from '@/ui/primitives/Switch';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 
 import {
@@ -194,6 +198,8 @@ export function BackgroundBlurOverlay() {
   const applyAbortRef = useRef<AbortController | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const apertureThumbRef = useRef<HTMLSpanElement | null>(null);
+  const handleApplyRef = useRef<() => Promise<void>>(async () => undefined);
   const latestRenderedRef = useRef<{ readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null>(null);
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -239,15 +245,37 @@ export function BackgroundBlurOverlay() {
     setShowingBefore(false);
     setPanning(false);
     closeBackgroundBlur();
+    const active = globalThis.document.activeElement;
+    if (!active || active === globalThis.document.body || active.closest('[data-background-blur-card], [data-background-blur-overlay]')) {
+      globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
+    }
   }, [cancelAll]);
 
-  // Clean up worker and active-edit guard when component unmounts.
-  useEffect(() => () => {
-    cancelAll();
-    setBackgroundBlurEditActive(false);
-    workerRef.current?.dispose();
-    workerRef.current = null;
+  // Register synchronous abort hook so switching tabs or opening Projects cancels work immediately.
+  useEffect(() => {
+    registerBackgroundBlurCloseSync(() => {
+      cancelAll();
+      setBackgroundBlurEditActive(false);
+    });
+    return () => {
+      registerBackgroundBlurCloseSync(null);
+      cancelAll();
+      setBackgroundBlurEditActive(false);
+      workerRef.current?.dispose();
+      workerRef.current = null;
+    };
   }, [cancelAll]);
+
+  // Place initial keyboard focus on the Aperture slider once ready.
+  useEffect(() => {
+    if (!open || stage !== 'ready' || !session) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      if (!globalThis.document.activeElement?.closest('[data-background-blur-card]')) {
+        apertureThumbRef.current?.focus({ preventScroll: true });
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, session, stage]);
 
   // Close cleanly if the user switches tabs, opens the Hub, or deletes the source layer.
   useEffect(() => {
@@ -310,8 +338,19 @@ export function BackgroundBlurOverlay() {
         return;
       }
       if (event.key === '\\' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        event.stopPropagation();
         setShowingBefore(true);
         return;
+      }
+      if (event.key === 'Enter' && !event.repeat && !event.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target?.closest('button, [role="switch"]')) {
+          event.preventDefault();
+          event.stopPropagation();
+          void handleApplyRef.current();
+          return;
+        }
       }
       const keyLower = event.key.toLowerCase();
       if ((event.metaKey || event.ctrlKey) && (keyLower === 'z' || keyLower === 'y')) {
@@ -689,6 +728,7 @@ export function BackgroundBlurOverlay() {
       clearTimeout(progressTimer);
     }
   }, [handleClose, session, stage]);
+  handleApplyRef.current = handleApply;
 
   if (!open || hubOpen || !document) return null;
 
@@ -824,29 +864,29 @@ export function BackgroundBlurOverlay() {
           }}
           tabIndex={0}
         >
-          {/* Double-cased hairline reads cleanly on bright sand and dark wet pavement alike. */}
+          {/* Double-cased hairline matches the app's canvas marks on bright sand and dark wet pavement alike. */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 border-t-[3px] border-[rgba(14,14,16,0.52)]"
+            className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 border-t-[3px] border-[var(--canvas-ink-casing)]"
           />
           <span
             aria-hidden="true"
             className={clsx(
-              'pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 border-t border-dashed transition-colors duration-150 motion-reduce:transition-none',
-              draggingGround ? 'border-[var(--door)]' : 'border-white/95',
+              'pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 border-t border-canvas-ink',
+              !draggingGround && 'border-dashed',
             )}
           />
           <span
             className={clsx(
-              'absolute top-1/2 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 shadow-floating transition-colors duration-150 motion-reduce:transition-none',
+              'absolute top-1/2 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 shadow-raised transition-colors duration-150 motion-reduce:transition-none',
               draggingGround
-                ? 'border-[var(--door)] bg-elevated text-primary'
-                : 'border-hairline bg-elevated text-primary hover:border-[var(--door)]',
+                ? 'border-action-border bg-action text-on-action'
+                : 'border-hairline bg-elevated text-primary hover:bg-button-fill',
             )}
             data-background-blur-ground-pill="true"
             style={{ left: `${(pillFraction * 100).toFixed(2)}%` }}
           >
-            <ArrowUpDown aria-hidden="true" className="h-3 w-3 text-[var(--door)]" strokeWidth={2} />
+            <ArrowUpDown aria-hidden="true" className={clsx('h-3 w-3', draggingGround ? 'text-on-action' : 'text-secondary')} strokeWidth={1.75} />
             Ground
           </span>
         </div>
@@ -854,6 +894,18 @@ export function BackgroundBlurOverlay() {
     </div>,
     workspace,
   ) : null;
+
+  const toggleGround = () => {
+    if (controlsDisabled) return;
+    setParams((prev) => {
+      const nextHasGround = !prev.hasGround;
+      return {
+        ...prev,
+        hasGround: nextHasGround,
+        focus: nextHasGround ? prev.focus : Math.max(SUBJECT_FOCUS_DEFAULT, prev.focus),
+      };
+    });
+  };
 
   const card = cardPortal ? createPortal(
     <section
@@ -865,7 +917,7 @@ export function BackgroundBlurOverlay() {
     >
       <header className="mb-2.5 flex h-6 items-center gap-2">
         <h2 className="min-w-0 flex-1 truncate text-[13px] font-semibold">Background Blur</h2>
-        {busy ? <BusyMark size={14} /> : null}
+        {busy ? <BusyMark progress={stage === 'applying' ? applyProgress : null} size={14} /> : null}
         <TooltipIconButton label="Close" onClick={handleClose} side="left" size="sm" tooltip="Close">
           <X absoluteStrokeWidth size={14} strokeWidth={1.5} />
         </TooltipIconButton>
@@ -884,7 +936,7 @@ export function BackgroundBlurOverlay() {
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[12px] leading-4 text-secondary">Aperture</span>
-                <span className="text-[11px] font-medium tabular-nums text-primary" data-background-blur-aperture="">
+                <span className="numeric text-[11px] font-medium text-primary" data-background-blur-aperture="">
                   {formatApertureReadout(params.aperture)}
                 </span>
               </div>
@@ -892,11 +944,14 @@ export function BackgroundBlurOverlay() {
                 ariaLabel="Aperture"
                 defaultValue={DEFAULT_APERTURE}
                 disabled={controlsDisabled}
+                fineDrag
+                kind="feather"
                 label="Aperture"
                 max={1}
                 min={0}
                 onChange={(value) => setParams((prev) => ({ ...prev, aperture: value }))}
                 step={0.01}
+                thumbRef={apertureThumbRef}
                 value={params.aperture}
                 valueText={formatApertureReadout(params.aperture)}
               />
@@ -913,42 +968,52 @@ export function BackgroundBlurOverlay() {
                 ariaLabel="Focus"
                 defaultValue={SUBJECT_FOCUS_DEFAULT}
                 disabled={controlsDisabled}
+                fineDrag
                 label="Focus"
                 max={1}
-                min={0}
+                min={params.hasGround ? 0 : SUBJECT_FOCUS_DEFAULT}
                 onChange={(value) => setParams((prev) => ({ ...prev, focus: value }))}
                 step={0.01}
-                value={params.focus}
+                value={params.hasGround ? params.focus : Math.max(SUBJECT_FOCUS_DEFAULT, params.focus)}
                 valueText={formatFocusReadout(params.focus, params.hasGround)}
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-hairline pt-2 text-[11px] leading-4 text-secondary">
-            <span>
-              {params.hasGround
-                ? (session?.hasSubject ? 'Drag the ground line to set where blur begins.' : 'No subject found. Drag the ground line.')
-                : 'No ground detected. Blur stays even.'}
-            </span>
+          <div className="border-t border-hairline pt-2">
             <button
-              className="shrink-0 text-[11px] font-medium text-primary underline-offset-2 hover:underline disabled:opacity-40"
-              disabled={controlsDisabled}
-              onClick={() => setParams((prev) => ({ ...prev, hasGround: !prev.hasGround }))}
+              aria-checked={params.hasGround}
+              aria-disabled={controlsDisabled || undefined}
+              className={clsx(
+                'focus-ring flex h-7 w-full items-center justify-between gap-2 rounded px-1 text-left text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11',
+                controlsDisabled ? 'text-secondary' : 'text-primary hover:bg-button-fill',
+              )}
+              data-background-blur-ground-toggle="true"
+              onClick={toggleGround}
+              role="switch"
               type="button"
             >
-              {params.hasGround ? 'Flat' : 'Ground'}
+              <span className="truncate">Ground line</span>
+              <span className={clsx('transition-opacity duration-150', controlsDisabled && 'opacity-dim')}>
+                <SwitchFace on={params.hasGround} />
+              </span>
             </button>
+            {session && !session.hasSubject && params.hasGround ? (
+              <p className="mt-1 px-1 text-[11px] leading-4 text-secondary" role="status">
+                No subject found. Drag the ground line.
+              </p>
+            ) : null}
           </div>
 
           {applyProgress !== null ? (
             <div className="space-y-1" role="status">
               <div className="flex items-center justify-between text-[11px] text-secondary">
                 <span>Rendering full size…</span>
-                <span className="tabular-nums">{Math.round(applyProgress * 100)}%</span>
+                <span className="numeric">{Math.round(applyProgress * 100)}%</span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-control-fill">
                 <div
-                  className="h-full rounded-full bg-[var(--door)] transition-[width] duration-150 motion-reduce:transition-none"
+                  className="h-full rounded-full bg-action transition-[width] duration-150 motion-reduce:transition-none"
                   style={{ width: `${Math.max(4, Math.round(applyProgress * 100))}%` }}
                 />
               </div>
@@ -962,20 +1027,22 @@ export function BackgroundBlurOverlay() {
           ) : null}
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
-            <button
-              aria-pressed={showingBefore}
-              className={BUTTON_TOGGLE}
-              disabled={controlsDisabled}
-              onBlur={() => setShowingBefore(false)}
-              onClick={(event) => { if (event.detail === 0) setShowingBefore((v) => !v); }}
-              onPointerCancel={() => setShowingBefore(false)}
-              onPointerDown={(event) => { if (event.button === 0 && !controlsDisabled) setShowingBefore(true); }}
-              onPointerLeave={() => { if (showingBefore) setShowingBefore(false); }}
-              onPointerUp={() => setShowingBefore(false)}
-              type="button"
-            >
-              Before
-            </button>
+            <Tooltip content="Hold to compare" detail="\\" side="top">
+              <button
+                aria-disabled={controlsDisabled || undefined}
+                aria-pressed={showingBefore}
+                className={BUTTON_TOGGLE}
+                onBlur={() => setShowingBefore(false)}
+                onClick={(event) => { if (!controlsDisabled && event.detail === 0) setShowingBefore((v) => !v); }}
+                onPointerCancel={() => setShowingBefore(false)}
+                onPointerDown={(event) => { if (event.button === 0 && !controlsDisabled) setShowingBefore(true); }}
+                onPointerLeave={() => { if (showingBefore) setShowingBefore(false); }}
+                onPointerUp={() => setShowingBefore(false)}
+                type="button"
+              >
+                Before
+              </button>
+            </Tooltip>
             <div className="flex items-center gap-1.5">
               <button className={BUTTON_GHOST} onClick={handleClose} type="button">
                 Cancel
@@ -986,7 +1053,7 @@ export function BackgroundBlurOverlay() {
                 onClick={() => { void handleApply(); }}
                 type="button"
               >
-                {stage === 'applying' ? 'Applying…' : 'Apply'}
+                <SteadyLabel busy={stage === 'applying'} rest="Apply" working="Applying…" />
               </button>
             </div>
           </div>

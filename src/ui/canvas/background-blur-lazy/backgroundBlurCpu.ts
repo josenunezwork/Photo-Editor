@@ -12,7 +12,6 @@
  */
 
 import {
-  MAX_INV_Z,
   apertureToMaxRadiusPx,
   focusToInvZ,
   type BackgroundBlurParams,
@@ -85,18 +84,14 @@ interface PyramidLevel {
   readonly data: Float32Array;
 }
 
-function downsampleLevel(src: PyramidLevel): PyramidLevel {
+function downsample2x2(src: PyramidLevel, normalize: boolean): PyramidLevel {
   const w = Math.max(1, Math.ceil(src.w / 2));
   const h = Math.max(1, Math.ceil(src.h / 2));
   const data = new Float32Array(w * h * 4);
-  const sd = src.data;
-  const sw = src.w;
-  const sh = src.h;
+  const { data: sd, w: sw, h: sh } = src;
   for (let y = 0; y < h; y += 1) {
-    const sy0 = Math.min(sh - 1, y * 2);
-    const sy1 = Math.min(sh - 1, sy0 + 1);
-    const row0 = sy0 * sw;
-    const row1 = sy1 * sw;
+    const row0 = Math.min(sh - 1, y * 2) * sw;
+    const row1 = Math.min(sh - 1, Math.min(sh - 1, y * 2) + 1) * sw;
     const dstRow = y * w;
     for (let x = 0; x < w; x += 1) {
       const sx0 = Math.min(sw - 1, x * 2);
@@ -106,43 +101,20 @@ function downsampleLevel(src: PyramidLevel): PyramidLevel {
       const p01 = (row1 + sx0) * 4;
       const p11 = (row1 + sx1) * 4;
       const dst = (dstRow + x) * 4;
-      data[dst] = 0.25 * (sd[p00]! + sd[p10]! + sd[p01]! + sd[p11]!);
-      data[dst + 1] = 0.25 * (sd[p00 + 1]! + sd[p10 + 1]! + sd[p01 + 1]! + sd[p11 + 1]!);
-      data[dst + 2] = 0.25 * (sd[p00 + 2]! + sd[p10 + 2]! + sd[p01 + 2]! + sd[p11 + 2]!);
-      data[dst + 3] = 0.25 * (sd[p00 + 3]! + sd[p10 + 3]! + sd[p01 + 3]! + sd[p11 + 3]!);
-    }
-  }
-  return { w, h, data };
-}
-
-function downsamplePullLevel(src: PyramidLevel): PyramidLevel {
-  const w = Math.max(1, Math.ceil(src.w / 2));
-  const h = Math.max(1, Math.ceil(src.h / 2));
-  const data = new Float32Array(w * h * 4);
-  const sd = src.data;
-  const sw = src.w;
-  const sh = src.h;
-  for (let y = 0; y < h; y += 1) {
-    const sy0 = Math.min(sh - 1, y * 2);
-    const sy1 = Math.min(sh - 1, sy0 + 1);
-    const row0 = sy0 * sw;
-    const row1 = sy1 * sw;
-    const dstRow = y * w;
-    for (let x = 0; x < w; x += 1) {
-      const sx0 = Math.min(sw - 1, x * 2);
-      const sx1 = Math.min(sw - 1, sx0 + 1);
-      const p00 = (row0 + sx0) * 4;
-      const p10 = (row0 + sx1) * 4;
-      const p01 = (row1 + sx0) * 4;
-      const p11 = (row1 + sx1) * 4;
-      const dst = (dstRow + x) * 4;
-      const wSum = Math.max(0, sd[p00 + 3]!) + Math.max(0, sd[p10 + 3]!) + Math.max(0, sd[p01 + 3]!) + Math.max(0, sd[p11 + 3]!);
-      if (wSum > 0.004) {
-        const inv = 1 / wSum;
-        data[dst] = Math.min(12, Math.max(0, (sd[p00]! + sd[p10]! + sd[p01]! + sd[p11]!) * inv));
-        data[dst + 1] = Math.min(12, Math.max(0, (sd[p00 + 1]! + sd[p10 + 1]! + sd[p01 + 1]! + sd[p11 + 1]!) * inv));
-        data[dst + 2] = Math.min(12, Math.max(0, (sd[p00 + 2]! + sd[p10 + 2]! + sd[p01 + 2]! + sd[p11 + 2]!) * inv));
-        data[dst + 3] = 1;
+      if (normalize) {
+        const wSum = Math.max(0, sd[p00 + 3]!) + Math.max(0, sd[p10 + 3]!) + Math.max(0, sd[p01 + 3]!) + Math.max(0, sd[p11 + 3]!);
+        if (wSum > 0.004) {
+          const inv = 1 / wSum;
+          data[dst] = Math.min(12, Math.max(0, (sd[p00]! + sd[p10]! + sd[p01]! + sd[p11]!) * inv));
+          data[dst + 1] = Math.min(12, Math.max(0, (sd[p00 + 1]! + sd[p10 + 1]! + sd[p01 + 1]! + sd[p11 + 1]!) * inv));
+          data[dst + 2] = Math.min(12, Math.max(0, (sd[p00 + 2]! + sd[p10 + 2]! + sd[p01 + 2]! + sd[p11 + 2]!) * inv));
+          data[dst + 3] = 1;
+        }
+      } else {
+        data[dst] = 0.25 * (sd[p00]! + sd[p10]! + sd[p01]! + sd[p11]!);
+        data[dst + 1] = 0.25 * (sd[p00 + 1]! + sd[p10 + 1]! + sd[p01 + 1]! + sd[p11 + 1]!);
+        data[dst + 2] = 0.25 * (sd[p00 + 2]! + sd[p10 + 2]! + sd[p01 + 2]! + sd[p11 + 2]!);
+        data[dst + 3] = 0.25 * (sd[p00 + 3]! + sd[p10 + 3]! + sd[p01 + 3]! + sd[p11 + 3]!);
       }
     }
   }
@@ -154,14 +126,14 @@ function buildFullPullPyramid(base: PyramidLevel): PyramidLevel[] {
   while (levels.length < MAX_PYRAMID_LEVELS) {
     const prev = levels[levels.length - 1]!;
     if (Math.max(prev.w, prev.h) <= 4) break;
-    levels.push(downsamplePullLevel(prev));
+    levels.push(downsample2x2(prev, true));
   }
   return levels;
 }
 
 function buildBokehMips(base: PyramidLevel): PyramidLevel[] {
   const levels: PyramidLevel[] = [base];
-  for (let k = 0; k < 3; k += 1) levels.push(downsampleLevel(levels[k]!));
+  for (let k = 0; k < 3; k += 1) levels.push(downsample2x2(levels[k]!, false));
   return levels;
 }
 
@@ -470,9 +442,7 @@ function prepareCpuState(
         l0Subj[dst + 3] = mVal;
       }
     }
-    const levels: PyramidLevel[] = [{ w: bw, h: bh, data: l0Subj }];
-    for (let k = 0; k < 3; k += 1) levels.push(downsampleLevel(levels[k]!));
-    subjPyr = levels;
+    subjPyr = buildBokehMips({ w: bw, h: bh, data: l0Subj });
     const pad = Math.ceil(cocSubjWork) + 2;
     subjBox = [
       Math.max(0, subjMinX - pad),
@@ -520,7 +490,6 @@ function buildSpiral(taps: number): { readonly tapR: Float32Array; readonly tapC
 
 function gatherBokehRows(
   state: PreparedCpuState,
-  params: BackgroundBlurParams,
   bokeh: Float32Array,
   taps: number,
   spiral: { readonly tapR: Float32Array; readonly tapCos: Float32Array; readonly tapSin: Float32Array },
@@ -618,7 +587,6 @@ function gatherBokehRows(
       }
     }
   }
-  void params;
 }
 
 function gatherSubjectBokehRows(
@@ -763,7 +731,7 @@ function compositeRows(
       let sharpR = bgR;
       let sharpG = bgG;
       let sharpB = bgB;
-      if (subjMix < 0.999 && mVal > 0.004) {
+      if (subjMix < 0.999 && mVal > 0.001) {
         if (mVal >= 0.992 || blurMix <= 0.001) {
           sharpR = origR;
           sharpG = origG;
@@ -788,8 +756,6 @@ function compositeRows(
             }
           }
 
-          const bgDelta = Math.hypot(bgR - cleanR, bgG - cleanG, bgB - cleanB);
-          const changeWeight = smoothstep(0.015, 0.14, bgDelta);
           const denom = Math.max(mVal, 0.14);
           const oneMinusM = 1 - mVal;
           const rRaw = (origR - oneMinusM * cleanR) / denom;
@@ -816,13 +782,16 @@ function compositeRows(
           const decR = coreR + (rClamp - coreR) * trust;
           const decG = coreG + (gClamp - coreG) * trust;
           const decB = coreB + (bClamp - coreB) * trust;
-          const recR = bgR + (decR - bgR) * mVal;
-          const recG = bgG + (decG - bgG) * mVal;
-          const recB = bgB + (decB - bgB) * mVal;
-          const mixW = blurMix * changeWeight * (1 - smoothstep(0.88, 0.992, mVal));
-          sharpR = origR + (recR - origR) * mixW;
-          sharpG = origG + (recG - origG) * mixW;
-          sharpB = origB + (recB - origB) * mixW;
+          const origBlend = smoothstep(0.84, 0.992, mVal);
+          const fgR = decR + (origR - decR) * origBlend;
+          const fgG = decG + (origG - decG) * origBlend;
+          const fgB = decB + (origB - decB) * origBlend;
+          const recR = bgR + (fgR - bgR) * mVal;
+          const recG = bgG + (fgG - bgG) * mVal;
+          const recB = bgB + (fgB - bgB) * mVal;
+          sharpR = origR + (recR - origR) * blurMix;
+          sharpG = origG + (recG - origG) * blurMix;
+          sharpB = origB + (recB - origB) * blurMix;
         }
       }
 
@@ -850,9 +819,31 @@ function compositeRows(
 
 const yieldMacrotask = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
 
-/**
- * Synchronous CPU renderer used by deterministic Node/Vitest unit tests.
- */
+async function runStripsAsync(
+  yMin: number,
+  yMax: number,
+  strip: number,
+  progressBase: number,
+  progressSpan: number,
+  options: CpuBlurOptions,
+  fn: (yStart: number, yEnd: number) => void,
+): Promise<boolean> {
+  const span = Math.max(1, yMax - yMin);
+  let sliceStart = performance.now();
+  for (let y = yMin; y < yMax; y += strip) {
+    const yEnd = Math.min(yMax, y + strip);
+    fn(y, yEnd);
+    options.onProgress?.(progressBase + ((yEnd - yMin) / span) * progressSpan);
+    if (yEnd < yMax && performance.now() - sliceStart >= 14) {
+      await yieldMacrotask();
+      if (options.isCancelled?.()) return false;
+      sliceStart = performance.now();
+    }
+  }
+  return !options.isCancelled?.();
+}
+
+/** Synchronous CPU renderer used by deterministic Node/Vitest unit tests. */
 export function renderBackgroundBlurCpu(
   rgba: Uint8Array | Uint8ClampedArray,
   matte: Uint8Array | Float32Array | null,
@@ -863,40 +854,29 @@ export function renderBackgroundBlurCpu(
   options: CpuBlurOptions = {},
 ): Uint8Array | null {
   const out = new Uint8Array(width * height * 4);
-  const maxRadiusFull = apertureToMaxRadiusPx(params.aperture, width, height);
-  if (maxRadiusFull < 0.35) {
+  if (apertureToMaxRadiusPx(params.aperture, width, height) < 0.35) {
     out.set(rgba);
     return out;
   }
   if (options.isCancelled?.()) return null;
 
   const state = prepareCpuState(rgba, matte, width, height, depth, params);
-  if (options.isCancelled?.()) return null;
-
   const taps = options.taps ?? (width * height > 12_000_000 ? 40 : 64);
   const spiral = buildSpiral(taps);
   const bokeh = new Float32Array(state.bw * state.bh * 3);
-  gatherBokehRows(state, params, bokeh, taps, spiral, 0, state.bh);
-  if (options.isCancelled?.()) return null;
+  gatherBokehRows(state, bokeh, taps, spiral, 0, state.bh);
 
   let subjBokeh: Float32Array | null = null;
   if (state.subjPyr && state.subjBox && state.subjMix > 0.001) {
     const subjTaps = Math.min(taps, 36);
-    const subjSpiral = subjTaps === taps ? spiral : buildSpiral(subjTaps);
     subjBokeh = new Float32Array(state.bw * state.bh * 4);
-    gatherSubjectBokehRows(state, subjBokeh, subjTaps, subjSpiral, state.subjBox[1], state.subjBox[3] + 1);
+    gatherSubjectBokehRows(state, subjBokeh, subjTaps, subjTaps === taps ? spiral : buildSpiral(subjTaps), state.subjBox[1], state.subjBox[3] + 1);
   }
-  if (options.isCancelled?.()) return null;
-
   compositeRows(state, rgba, matte, depth, params, bokeh, subjBokeh, out, 0, height);
-  void MAX_INV_Z;
   return options.isCancelled?.() ? null : out;
 }
 
-/**
- * Async strip-yielding CPU fallback for the Web Worker so Cancel messages interrupt immediately
- * without waiting for a full-size render to complete.
- */
+/** Async strip-yielding CPU fallback for the Web Worker so Cancel interrupts immediately. */
 export async function renderBackgroundBlurCpuAsync(
   rgba: Uint8Array | Uint8ClampedArray,
   matte: Uint8Array | Float32Array | null,
@@ -907,8 +887,7 @@ export async function renderBackgroundBlurCpuAsync(
   options: CpuBlurOptions = {},
 ): Promise<Uint8Array | null> {
   const out = new Uint8Array(width * height * 4);
-  const maxRadiusFull = apertureToMaxRadiusPx(params.aperture, width, height);
-  if (maxRadiusFull < 0.35) {
+  if (apertureToMaxRadiusPx(params.aperture, width, height) < 0.35) {
     out.set(rgba);
     return out;
   }
@@ -923,56 +902,26 @@ export async function renderBackgroundBlurCpuAsync(
   const spiral = buildSpiral(taps);
   const bokeh = new Float32Array(state.bw * state.bh * 3);
   const hasSubjDefocus = Boolean(state.subjPyr && state.subjBox && state.subjMix > 0.001);
-  const bokehShare = hasSubjDefocus ? 0.52 : 0.64;
   const gatherStrip = Math.max(16, Math.min(64, Math.ceil(state.bh / 24)));
 
-  let sliceStart = performance.now();
-  for (let y = 0; y < state.bh; y += gatherStrip) {
-    const yEnd = Math.min(state.bh, y + gatherStrip);
-    gatherBokehRows(state, params, bokeh, taps, spiral, y, yEnd);
-    options.onProgress?.(0.12 + (yEnd / state.bh) * bokehShare);
-    if (yEnd < state.bh && performance.now() - sliceStart >= 14) {
-      await yieldMacrotask();
-      if (options.isCancelled?.()) return null;
-      sliceStart = performance.now();
-    }
-  }
-  if (options.isCancelled?.()) return null;
+  if (!await runStripsAsync(0, state.bh, gatherStrip, 0.12, hasSubjDefocus ? 0.52 : 0.64, options, (y0, y1) => {
+    gatherBokehRows(state, bokeh, taps, spiral, y0, y1);
+  })) return null;
 
   let subjBokeh: Float32Array | null = null;
   if (hasSubjDefocus && state.subjBox) {
     const subjTaps = Math.min(taps, 36);
     const subjSpiral = subjTaps === taps ? spiral : buildSpiral(subjTaps);
     subjBokeh = new Float32Array(state.bw * state.bh * 4);
-    const yMin = state.subjBox[1];
-    const yMax = state.subjBox[3] + 1;
-    const span = Math.max(1, yMax - yMin);
-    sliceStart = performance.now();
-    for (let y = yMin; y < yMax; y += gatherStrip) {
-      const yEnd = Math.min(yMax, y + gatherStrip);
-      gatherSubjectBokehRows(state, subjBokeh, subjTaps, subjSpiral, y, yEnd);
-      options.onProgress?.(0.64 + ((yEnd - yMin) / span) * 0.12);
-      if (yEnd < yMax && performance.now() - sliceStart >= 14) {
-        await yieldMacrotask();
-        if (options.isCancelled?.()) return null;
-        sliceStart = performance.now();
-      }
-    }
+    if (!await runStripsAsync(state.subjBox[1], state.subjBox[3] + 1, gatherStrip, 0.64, 0.12, options, (y0, y1) => {
+      gatherSubjectBokehRows(state, subjBokeh!, subjTaps, subjSpiral, y0, y1);
+    })) return null;
   }
-  if (options.isCancelled?.()) return null;
 
   const compStrip = Math.max(64, Math.min(256, Math.ceil(height / 24)));
-  sliceStart = performance.now();
-  for (let y = 0; y < height; y += compStrip) {
-    const yEnd = Math.min(height, y + compStrip);
-    compositeRows(state, rgba, matte, depth, params, bokeh, subjBokeh, out, y, yEnd);
-    options.onProgress?.(0.76 + (yEnd / height) * 0.24);
-    if (yEnd < height && performance.now() - sliceStart >= 14) {
-      await yieldMacrotask();
-      if (options.isCancelled?.()) return null;
-      sliceStart = performance.now();
-    }
-  }
+  if (!await runStripsAsync(0, height, compStrip, 0.76, 0.24, options, (y0, y1) => {
+    compositeRows(state, rgba, matte, depth, params, bokeh, subjBokeh, out, y0, y1);
+  })) return null;
 
-  return options.isCancelled?.() ? null : out;
+  return out;
 }

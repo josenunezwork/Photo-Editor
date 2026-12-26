@@ -92,7 +92,7 @@ export function focusToInvZ(focus: number, hasGround: boolean): number {
 export function formatFocusReadout(focus: number, hasGround: boolean): string {
   if (Math.abs(focus - SUBJECT_FOCUS_DEFAULT) <= 0.035) return 'Subject';
   if (focus < SUBJECT_FOCUS_DEFAULT) return hasGround ? 'Foreground' : 'Subject';
-  if (focus >= 0.82) return 'Far back';
+  if (focus >= 0.82) return 'Background';
   return 'Midground';
 }
 

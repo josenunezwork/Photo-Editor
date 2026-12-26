@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 let openCount = 0;
 let open = false;
 let editActive = false;
+let onCloseSync: (() => void) | null = null;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
 const subscribe = (listener: () => void) => {
@@ -24,8 +25,13 @@ export function requestBackgroundBlur(): void {
 export function closeBackgroundBlur(): void {
   editActive = false;
   if (!open) return;
+  onCloseSync?.();
   open = false;
   notify();
+}
+
+export function registerBackgroundBlurCloseSync(handler: (() => void) | null): void {
+  onCloseSync = handler;
 }
 
 export function setBackgroundBlurEditActive(active: boolean): void {

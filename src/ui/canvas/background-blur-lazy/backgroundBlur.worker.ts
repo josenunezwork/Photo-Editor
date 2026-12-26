@@ -96,7 +96,6 @@ interface RenderTarget {
 
 class WebGl2LensEngine {
   private readonly gl: WebGL2RenderingContext;
-  private readonly canvas: OffscreenCanvas;
   private readonly maxTextureSize: number;
   private readonly vao: WebGLVertexArrayObject | null;
   private readonly progBgPrep: WebGLProgram;
@@ -130,9 +129,8 @@ class WebGl2LensEngine {
   private workWidth = 0;
   private workHeight = 0;
 
-  private constructor(gl: WebGL2RenderingContext, canvas: OffscreenCanvas) {
+  private constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
-    this.canvas = canvas;
     this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     this.vao = gl.createVertexArray();
     this.progBgPrep = this.compileProgram(BG_PREP_FRAGMENT_SHADER);
@@ -184,7 +182,7 @@ class WebGl2LensEngine {
       gl.deleteTexture(tex);
       if (status !== gl.FRAMEBUFFER_COMPLETE) return null;
 
-      return new WebGl2LensEngine(gl, canvas);
+      return new WebGl2LensEngine(gl);
     } catch {
       return null;
     }
@@ -438,17 +436,7 @@ class WebGl2LensEngine {
     this.bindTex(2, this.fgFill.texture, this.progSubjPrep, 'uFgFill');
     this.drawPass(this.progSubjPrep, l0Subj);
 
-    const levels: RenderTarget[] = [l0Subj];
-    for (let k = 0; k < 3; k += 1) {
-      const prev = levels[k]!;
-      const next = this.createTarget(Math.max(1, Math.ceil(prev.width / 2)), Math.max(1, Math.ceil(prev.height / 2)), true);
-      gl.useProgram(this.progDown);
-      this.bindTex(0, prev.texture, this.progDown, 'uSource');
-      gl.uniform2f(gl.getUniformLocation(this.progDown, 'uSrcTexel'), 1 / prev.width, 1 / prev.height);
-      this.drawPass(this.progDown, next);
-      levels.push(next);
-    }
-    this.subjPyr = levels;
+    this.subjPyr = this.buildBokehMips(l0Subj);
     if (!this.subjBokehRt) this.subjBokehRt = this.createTarget(this.workWidth, this.workHeight, true);
   }
 
@@ -571,7 +559,6 @@ class WebGl2LensEngine {
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    void this.canvas;
     return isCancelled() ? null : out;
   }
 

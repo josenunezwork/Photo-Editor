@@ -2,6 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimpshop';
+import {
+  closeBackgroundBlur,
+  isBackgroundBlurEditActive,
+  registerBackgroundBlurCloseSync,
+  requestBackgroundBlur,
+  setBackgroundBlurEditActive,
+} from '@/lib/shell/backgroundBlurRequest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
@@ -267,7 +274,31 @@ describe('Background Blur depth and optics', () => {
     const outsideP = (48 * W + 108) * 4;
     expect(out[outsideP]!).toBeLessThan(30);
 
-    // 4. Focus shifted to Far Back (focus = 1.0) blurs subject AND its matte smoothly into the background.
+    // 4. Soft low-alpha matte rim over high-frequency background must blur smoothly (no sharp origLin island).
+    const rimRgba = new Uint8Array(W * H * 4);
+    const rimMatte = new Uint8Array(W * H);
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1) {
+        const p = (y * W + x) * 4;
+        const stripe = (y % 4 < 2) ? 230 : 30;
+        rimRgba[p] = stripe;
+        rimRgba[p + 1] = stripe;
+        rimRgba[p + 2] = stripe;
+        rimRgba[p + 3] = 255;
+        if (x >= 70 && x <= 110 && y >= 16 && y <= 80) rimMatte[y * W + x] = 255;
+        else if (x >= 60 && x < 70 && y >= 16 && y <= 80) rimMatte[y * W + x] = Math.round(((x - 59) / 10) * 40);
+      }
+    }
+    const rimOut = renderBackgroundBlurCpu(rimRgba, rimMatte, W, H, depth, params, { taps: 48 });
+    expect(rimOut).not.toBeNull();
+    if (rimOut) {
+      // At x = 62 (m ≈ 0.05 over alternating 30/230 stripes), blurred background must stay smooth, not 200-level sharp stripes.
+      const rowA = rimOut[(40 * W + 62) * 4]!;
+      const rowB = rimOut[(42 * W + 62) * 4]!;
+      expect(Math.abs(rowA - rowB)).toBeLessThan(25);
+    }
+
+    // 5. Focus shifted to Background (focus = 1.0) blurs subject AND its matte smoothly into the background.
     const farOut = renderBackgroundBlurCpu(rgba, matte, W, H, depth, { ...params, focus: 1.0 }, { taps: 48 });
     expect(farOut).not.toBeNull();
     if (farOut) {
@@ -276,6 +307,16 @@ describe('Background Blur depth and optics', () => {
       expect(farOut[spillP]!).toBeGreaterThan(40);
       expect(farOut[spillP]!).toBeLessThan(220);
     }
+
+    // 6. Synchronous close hook lets tab switching abort an open session immediately.
+    let aborted = false;
+    registerBackgroundBlurCloseSync(() => { aborted = true; });
+    requestBackgroundBlur();
+    setBackgroundBlurEditActive(true);
+    closeBackgroundBlur();
+    expect(aborted).toBe(true);
+    expect(isBackgroundBlurEditActive()).toBe(false);
+    registerBackgroundBlurCloseSync(null);
   });
 
   it('aborts async CPU rendering immediately when cancelled', async () => {
