@@ -217,7 +217,7 @@ describe('editor File > Open / drop of a TIFF with Photoshop layers', () => {
 const linkedPhoto = { id: 'c', title: 'poster', layerCount: 2, source: { kind: 'folder', grantId: 'f'.repeat(32), path: 'poster.tif' } } as LibraryDocumentRef;
 /** Every way a project's photo is changed and saved without a person opening its file: why it refuses one, and the photo it reads to be saved. */
 const ways: [string, string, (file: File) => Promise<EditorDocument>][] = [
-  ['Give This Edit', LAYERS_LEFT_OUT_MESSAGE, async (file) => (await (await createOffscreenPhotos()).open(linkedPhoto, file)).document],
+  ['Give This Edit and In All Photos', LAYERS_LEFT_OUT_MESSAGE, async (file) => (await (await createOffscreenPhotos()).open(linkedPhoto, file)).document],
   ['Make Shop-Ready', PROJECT_SHOP_READY_COPY.reasons.layered, async (file) => {
     standIn.file = file;
     return (await createOffscreenShopReady().find(linkedPhoto, new AbortController().signal)).document;

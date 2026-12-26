@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { isRecord } from '@/lib/guards';
 import { batchRead, missing } from '../batchJournal';
 import { canonical, hash } from '../identity';
@@ -14,8 +16,14 @@ const FIRST = 30;
 export interface FirstAccepts { readonly page: string; readonly count: number; readonly of: number }
 interface Entry { readonly at: string; readonly name: string; readonly source: string; readonly run: string; readonly kind: ReviewRun['kind']; readonly key: string }
 
-/** One place for all runs, where a person looks for pictures. The copies are those of the pack, so they outlive it and the run. */
-const folderHere = () => join(homedir(), 'Pictures', 'GIMPshop', 'First agent accepts');
+/**
+ * One place for all runs, where a person looks for pictures. The copies are those of the pack, so they outlive it and the run.
+ * A computer that kept some under the app's old name goes on there: the first ones count over all runs.
+ */
+const folderHere = () => {
+  const [now, before] = [APP_SHORT_NAME, 'GIMPshop'].map(app => join(homedir(), 'Pictures', app, 'First agent accepts')) as [string, string];
+  return existsSync(before) ? before : now;
+};
 
 async function readEntries(folder: string): Promise<Entry[]> {
   const entries: Entry[] = [];

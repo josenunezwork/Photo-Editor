@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { isRecord } from '@/lib/guards';
 import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 import { createPlannerRoutingPolicy } from './policyIdentity';
@@ -65,7 +66,7 @@ export function geminiPlannerPricingReady(configuration: GeminiPlannerRoutingCon
  */
 export function geminiPlannerPriceReviewNotice(configuration: GeminiPlannerRoutingConfiguration = {}, now = Date.now()): string | null {
   const notices = [...new Set(Object.values(routeModels(configuration)))].flatMap(model => {
-    const fix = 'Update GIMPshop Web, or choose another Gemini model.';
+    const fix = `Update ${APP_SHORT_NAME}, or choose another Gemini model.`;
     if (!pricePeriodAt(model, now)) return [`${model} has no checked price for today, so the engine does not call it. ${fix}`];
     const until = pricePeriods(model).at(-1)!.until;
     const days = Math.ceil((until - now) / 86_400_000);
