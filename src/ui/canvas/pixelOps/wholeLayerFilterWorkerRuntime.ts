@@ -1,6 +1,7 @@
 import { interpolateRgbaLinearPremultiplied } from '@/lib/bilinearResample';
 import { linearToSrgbChannel } from '@/lib/color/color';
-import { enforceLockedTransparency, mergeInsideSelection } from './wholeLayerFilterMerge';
+import { enforceLockedTransparency } from './lockedTransparency';
+import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
 import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';

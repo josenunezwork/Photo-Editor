@@ -2,7 +2,7 @@ import { resampleBilinearUncached, type CarveImage } from '@/lib/bilinearResampl
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 
-import { enforceLockedTransparency } from './wholeLayerFilterMerge';
+import { enforceLockedTransparency } from './lockedTransparency';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
 
 /** Smallest working edge worth running a spatial filter at. */
