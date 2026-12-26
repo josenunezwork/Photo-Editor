@@ -118,7 +118,7 @@ export type AskDraftBarSettle = Readonly<{ frames: Keyframe[]; duration: number;
 
 /**
  * The settle from bar to pill: one shell that shrinks from the bar's box to the pill's. The pill is anchored to the
- * start of the seat, opposite Keep on the right, so Undo clears the pointer that just pressed Keep. Under reduced
+ * seat's end, where Keep and Discard stood, so the shrink closes on the button that was pressed. Under reduced
  * motion (`still`) the answer is the final state alone, with no time to play.
  */
 export function askDraftBarSettle(from: AskDraftBarSettleBox, to: AskDraftBarSettleBox, still: boolean): AskDraftBarSettle {

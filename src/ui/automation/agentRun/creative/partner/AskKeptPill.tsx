@@ -67,7 +67,7 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
 
   const state = kind === 'discarded' ? 'discarded' : undone ? 'undone' : 'kept';
   const word = ASK_KEPT_PILL_COPY[state];
-  // The pill settles inside the bar's seat, and its own answers swap in place: the second click of a
+  // The pill arrives where Keep and Discard were pressed, and its own answers swap in place: the second click of a
   // double click must not reverse the choice just made.
   const swapHeld = useHeldAfterSwap(state, true);
 
@@ -147,7 +147,7 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
   };
 
   const pill = <div ref={pillRef} data-ask-kept-pill={state} data-automation-workspace-host="true"
-    className="pointer-events-auto inline-flex h-9 shrink-0 items-center justify-start gap-1.5 whitespace-nowrap rounded-full border border-border floating-material pl-3 pr-1 text-[12px] leading-4 text-primary shadow-xl shadow-black/20"
+    className="pointer-events-auto inline-flex h-9 shrink-0 items-center justify-end gap-1.5 whitespace-nowrap rounded-full border border-border floating-material pl-3 pr-1 text-[12px] leading-4 text-primary shadow-xl shadow-black/20"
     onMouseEnter={() => hold('hover')} onMouseLeave={() => release('hover')}
     onFocus={focusIn} onBlur={focusOut}>
     <span role="status" className="sr-only">{said ? word : ''}</span>
@@ -162,7 +162,7 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
   </div>;
 
   if (placement === 'inline') return pill;
-  // Anchored to the start of the bar's seat, opposite Keep on the right, so Undo never lands under a second click on Keep.
+  // The seat is the bar's own box, so the pill rests at its end, where Keep and Discard were pressed.
   return <div ref={seatRef} data-ask-kept-pill-seat="true" style={SEAT_STYLE}
-    className="pointer-events-none absolute z-[9] flex -translate-x-1/2 items-end justify-start">{pill}</div>;
+    className="pointer-events-none absolute z-[9] flex -translate-x-1/2 items-end justify-end">{pill}</div>;
 }

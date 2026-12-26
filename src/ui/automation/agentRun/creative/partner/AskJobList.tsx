@@ -4,8 +4,6 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import { playMotion } from '@/ui/primitives/motion';
-import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
-import { useScrollRestPointer } from '@/ui/primitives/useScrollRestPointer';
 import { AskLooksStrip, type AskLooksStripHandle } from './AskLooksStrip';
 import { ASK_LIFT_CLASS } from './askConversationStyle';
 import { askJobList, askJobLooks, type AskJobRow } from './askJobRows';
@@ -19,40 +17,38 @@ export type AskJobListHandle = Readonly<{ focusFirst: () => boolean }>;
 const ROW = 'button[data-ask-job-row]';
 
 /** `alone`: the strip's only photo, drawn as the 44 px square a single-photo row has instead of a 20 px slice. */
-function SetPhotoTile({ value, alone, index }: Readonly<{ value: string; alone: boolean; index: number }>) {
+function SetPhotoTile({ value, alone }: Readonly<{ value: string; alone: boolean }>) {
   const isRef = isLibraryThumbnailReference(value);
   const resolved = useLibraryThumbnailSource(isRef ? value : null);
   const src = isRef ? resolved : value;
   const size = alone ? 'h-11 w-11' : 'h-11 w-5';
   return src
     ? <img src={src} alt="" decoding="async" draggable={false} className={`${size} object-cover`} />
-    : <span className={`relative block overflow-hidden ${size} bg-button-fill`}><SkeletonSheen index={index} /></span>;
+    : <span className={`block ${size} bg-panel-raised`} />;
 }
 
-function JobThumbnail({ index, row, thumbnails, setPhotos }: Readonly<{ index: number; row: AskJobRow;
+function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
   thumbnails: Pick<AskStarterThumbnailsView, 'plainUrl' | 'looks'> | null; setPhotos: readonly string[] | null }>) {
   const plainUrl = thumbnails?.plainUrl ?? null;
   const lookUrl = row.thumb ? thumbnails?.looks[row.thumb] ?? null : null;
   if (setPhotos) {
     const shown = setPhotos.slice(0, ASK_JOB_SET_STRIP_PHOTOS);
-    return <span aria-hidden="true" data-ask-job-thumb="set" className={`${ASK_LIFT_CLASS} flex h-11 shrink-0 gap-px overflow-hidden rounded bg-button-fill${shown.length === 0 ? ' w-11' : ''}`}>
-      {shown.map((url, tileIndex) => <SetPhotoTile key={`${tileIndex}-${url}`} value={url} alone={shown.length === 1} index={tileIndex} />)}
+    return <span aria-hidden="true" data-ask-job-thumb="set" className={`${ASK_LIFT_CLASS} flex h-11 shrink-0 gap-px overflow-hidden rounded bg-panel-raised${shown.length === 0 ? ' w-11' : ''}`}>
+      {shown.map((url, index) => <SetPhotoTile key={`${index}-${url}`} value={url} alone={shown.length === 1} />)}
     </span>;
   }
   if (row.hero) {
     // The photo as it is on the left, this job on the right: one picture cut down the middle, so the row explains itself.
     return <span aria-hidden="true" data-ask-job-thumb="split" data-ask-job-split={lookUrl ? 'ready' : 'pending'}
-      className={`${ASK_LIFT_CLASS} relative block h-24 w-36 shrink-0 overflow-hidden rounded [@media(max-height:820px)]:size-11 ${plainUrl || lookUrl ? 'bg-canvas' : 'bg-button-fill'}`}>
-      {!plainUrl && !lookUrl ? <SkeletonSheen index={index} /> : null}
+      className={`${ASK_LIFT_CLASS} relative block h-24 w-36 shrink-0 overflow-hidden rounded [@media(max-height:820px)]:size-11 ${plainUrl || lookUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
       {plainUrl ? <img src={plainUrl} alt="" decoding="async" draggable={false} data-ask-job-before="true" className="absolute inset-0 size-full object-cover" /> : null}
       {lookUrl ? <img src={lookUrl} alt="" decoding="async" draggable={false} data-ask-job-after="true" className="absolute inset-0 size-full object-cover [clip-path:inset(0_0_0_50%)] animate-fade-in motion-reduce:animate-none" /> : null}
       {lookUrl ? <span className="absolute inset-y-0 left-1/2 w-px bg-panel animate-fade-in motion-reduce:animate-none" /> : null}
     </span>;
   }
-  return <span aria-hidden="true" data-ask-job-thumb={lookUrl ? 'look' : 'plain'} className={`${ASK_LIFT_CLASS} relative block size-11 shrink-0 overflow-hidden rounded ${lookUrl || plainUrl ? 'bg-canvas' : 'bg-button-fill'}`}>
+  return <span aria-hidden="true" data-ask-job-thumb={lookUrl ? 'look' : 'plain'} className={`${ASK_LIFT_CLASS} relative block size-11 shrink-0 overflow-hidden rounded ${lookUrl || plainUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
     {/* The job's own picture fades in over the plain photo, so a row fills in rather than blinking.
         A PNG is a see-through result, and the plain photo would show in its holes, so it stands alone. */}
-    {!plainUrl && !lookUrl ? <SkeletonSheen index={index} /> : null}
     {lookUrl ? <img src={lookUrl} alt="" decoding="async" draggable={false} className="relative z-[1] size-full object-cover animate-fade-in motion-reduce:animate-none" /> : null}
     {plainUrl && !lookUrl?.startsWith('data:image/png') ? <img src={plainUrl} alt="" decoding="async" draggable={false} className="absolute inset-0 size-full object-cover" /> : null}
   </span>;
@@ -107,12 +103,6 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
   const [looksWanted, setLooksWanted] = useState(false);
   // A list that opens under a resting pointer gets an enter but no move: only a move previews, once for each visit.
   const movedOn = useRef<string | null>(null);
-  const hasPointerMoved = useScrollRestPointer(open, () => {
-    if (movedOn.current !== null) {
-      movedOn.current = null;
-      onPreview?.(null);
-    }
-  }, listRef);
   const [pointerOn, setPointerOn] = useState(false);
   const [focusOn, setFocusOn] = useState(false);
   const [shownFit, setShownFit] = useState(fit);
@@ -181,7 +171,7 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
   return <div ref={listRef} role="group" aria-label={ASK_JOB_LIST_COPY.listLabel} data-ask-job-list={jobs} onKeyDown={onKeyDown}
     onPointerEnter={() => setPointerOn(true)} onPointerLeave={() => setPointerOn(false)}
     onFocus={() => setFocusOn(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusOn(false); }} className="grid gap-0.5">
-    {rows.map((row, index) => {
+    {rows.map(row => {
       const isLooks = row.action === 'open-looks';
       return <div key={row.id} className="grid gap-1">
         <button type="button" data-ask-job-row={row.id} data-ask-job-action={row.action} data-ask-job-hero={row.hero ? 'true' : undefined}
@@ -191,14 +181,13 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
           onFocus={() => { if (row.previews) onPreview?.(row); }}
           onBlur={() => onPreview?.(null)}
           onPointerMove={event => {
-            if (event.pointerType === 'touch' || event.buttons !== 0 || !row.previews || movedOn.current === row.id) return;
-            if (!hasPointerMoved(event.clientX, event.clientY)) return;
+            if (event.pointerType === 'touch' || !row.previews || movedOn.current === row.id) return;
             movedOn.current = row.id;
             onPreview?.(row);
           }}
           onPointerLeave={() => { movedOn.current = null; onPreview?.(null); }}
           onClick={() => pick(row, false)}>
-          <JobThumbnail index={index} row={row} thumbnails={thumbnails} setPhotos={strip} />
+          <JobThumbnail row={row} thumbnails={thumbnails} setPhotos={strip} />
           <span className={`min-w-0 flex-1 truncate text-primary ${row.hero ? 'text-[15px] font-medium leading-5 [@media(max-height:820px)]:text-[13px]' : 'text-[13px] leading-5'}`}>{row.name}</span>
           {row.tag ? <span data-ask-job-tag="paid" data-ask-starter-paid="true" className="shrink-0 rounded-full bg-button-fill px-2 text-[11px] leading-4 text-primary">{row.tag}</span> : null}
           {isLooks ? <ChevronRight aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth

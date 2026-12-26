@@ -5,12 +5,11 @@ import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { StylePresetPreviewFrame } from './stylePresetPreviewFrame';
-import { useScrollRestPointer } from '@/ui/primitives/useScrollRestPointer';
 
 /** The first rest matches the Looks grid; once one shows, its neighbours follow almost at once. */
 const FIRST_REST_MS = 120;
 const NEXT_REST_MS = 40;
-/** Long enough to glide across the gap between two tiles without the photo flashing back. */
+/** Long enough to cross the gap between two tiles slowly without the photo flashing back. */
 const LEAVE_MS = 120;
 /** The canvas publishes the end of a preview after its next render. */
 const RELEASE_MS = 100;
@@ -158,28 +157,18 @@ export function useStylePresetPreview<Preset extends { id: string }>(draw: (pres
     };
   }, [leave, stop, watching]);
 
-  const hasPointerMoved = useScrollRestPointer(
-    true,
-    () => { if (watch.current?.point) stop(); },
-    () => watch.current?.tile ?? null,
-  );
-
   useEffect(() => stop, [stop]);
-
-  const handleMovedPointer = (preset: Preset, event: PointerEvent<HTMLElement>) => {
-    if (event.pointerType === 'touch' || event.buttons !== 0) return;
-    if (watch.current?.presetId === preset.id) return;
-    if (!hasPointerMoved(event.clientX, event.clientY)) return;
-    rest(preset, event.currentTarget, { x: event.clientX, y: event.clientY });
-  };
 
   const tileProps = (preset: Preset) => ({
     onBlur: () => leave(preset.id),
     onFocus: (event: FocusEvent<HTMLElement>) => {
       if (event.currentTarget.matches(':focus-visible')) rest(preset, event.currentTarget, null);
     },
-    onPointerEnter: (event: PointerEvent<HTMLElement>) => handleMovedPointer(preset, event),
-    onPointerMove: (event: PointerEvent<HTMLElement>) => handleMovedPointer(preset, event),
+    // On a move, not on entering: a tile that scrolls under a still hand is no hover.
+    onPointerMove: (event: PointerEvent<HTMLElement>) => {
+      if (event.pointerType === 'touch' || event.buttons !== 0 || watch.current?.presetId === preset.id) return;
+      rest(preset, event.currentTarget, { x: event.clientX, y: event.clientY });
+    },
     onPointerLeave: () => leave(preset.id),
   });
   return { stop, tileProps };

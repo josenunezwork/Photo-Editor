@@ -65,10 +65,9 @@ const MAX_LONG_EDGE = 256;
 const CACHE_MAX_BYTES = 24 * 1024 * 1024;
 /**
  * These read the pixels right beside each one, so on a tile-sized copy every line and dot is many times too heavy: a
- * sketch of a 15 MP photo came out solid black. They are drawn on a larger copy and shrunk after. Film grain
- * (`noise-rgb`, `noise-hsv`) stays on the fast tile sampler so Vintage and B&W Film arrive with the rest.
+ * sketch of a 15 MP photo came out solid black. They are drawn on a larger copy and shrunk after.
  */
-const NEIGHBOUR_OPS = new Set<OpPresetNode['type']>(['sketch', 'comic', 'dither', 'edge-detect', 'emboss', 'spread']);
+const NEIGHBOUR_OPS = new Set<OpPresetNode['type']>(['sketch', 'comic', 'dither', 'edge-detect', 'emboss', 'noise-rgb', 'noise-hsv', 'spread']);
 const NEIGHBOUR_LONG_EDGE = 1024;
 const IDLE_TIMEOUT_MS = 400;
 const MAX_RESTARTS = 4;

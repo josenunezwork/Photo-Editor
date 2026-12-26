@@ -10,7 +10,7 @@ export const STYLE_PRESET_GRID_CLASS = 'grid grid-cols-3 gap-1.5';
 interface TilePreviewProps {
   onBlur: () => void;
   onFocus: FocusEventHandler<HTMLElement>;
-  onPointerEnter: PointerEventHandler<HTMLElement>;
+  onPointerMove: PointerEventHandler<HTMLElement>;
   onPointerLeave: () => void;
 }
 

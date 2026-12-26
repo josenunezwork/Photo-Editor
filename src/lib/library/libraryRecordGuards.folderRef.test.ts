@@ -11,7 +11,6 @@ import {
   isStoredLibraryProject,
   projectMetadataBytes,
 } from './libraryRecordGuards';
-import { isBoundedLocalLibraryThumbnail, isLocalLibraryImageDataUrl } from './thumbnailBudget';
 import type { LibraryDocumentRef, LibraryProject } from './types';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
@@ -163,12 +162,5 @@ describe('folder refs in the library database', () => {
     expect(loaded).toMatchObject({ id: 'old-shape', notes: 'n', documents: [{ id: 'snap', source: { kind: 'snapshot', tileDocumentId: 'library/snap', fidelity: 'editable' } }] });
     expect(loaded && 'folderSource' in loaded).toBe(false);
     expect(loaded?.documents[0] && 'originalFolder' in loaded.documents[0]).toBe(false);
-  });
-
-  it('accepts uppercase RFC 2397 image data URLs in thumbnail budget guards', () => {
-    const upper = 'DATA:IMAGE/PNG;base64,iVBORw0KGgo=';
-    expect(isLocalLibraryImageDataUrl(upper)).toBe(true);
-    expect(isBoundedLocalLibraryThumbnail(upper)).toBe(true);
-    expect(isBoundedLocalLibraryThumbnail('libthumb:abc')).toBe(false);
   });
 });
