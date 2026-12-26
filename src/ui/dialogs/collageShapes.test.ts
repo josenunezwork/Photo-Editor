@@ -181,9 +181,21 @@ describe('the size of a collage and of its photos', () => {
       document: { ...doc, revision: doc.revision + 1, layers: [scaledLayer] },
       history: makeHistory(['Image size']),
     });
+    // Image Size touches the pixels once more before it lets go of the document; that is no edit of a person's.
+    useEditorStore.setState({ automationDocumentIsolationActive: true });
+    fake.setLiveTexture(3000, 2000, true);
+    useEditorStore.setState({ automationDocumentIsolationActive: false });
     await flush();
     expect(fake.uploads).toHaveLength(1);
     expect(fake.uploads[0]).toMatchObject({ w: 3000, h: 2000 });
+
+    // While Undo of Image size needs the pixels in this size, a bigger place does not change it.
+    useEditorStore.setState({
+      document: { ...doc, revision: doc.revision + 1, layers: [{ ...scaledLayer, size: { w: 4200, h: 2800 } }] },
+      history: makeHistory(['Image size', 'Swap photos']),
+    });
+    await flush();
+    expect(fake.uploads).toHaveLength(1);
 
     // Step 2: Undo of Image size restores 1500x1000 texture.
     fake.setLiveTexture(1500, 1000, true);

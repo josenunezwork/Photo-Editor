@@ -224,6 +224,9 @@ function noticeEdits(state: EditorState, previous: EditorState): void {
     || (undone !== previous.history.redoStack.at(-1) && undone?.label === IMAGE_SIZE);
   // A tab that comes back puts its pixels on the graphics card anew; with the same last step, nobody edited them.
   const cameBack = previous.document?.id !== document.id && lastSteps.has(document.id) && lastSteps.get(document.id) === done;
+  // Image Size touches the pixels once more between its History step and the end of its hold on the document.
+  const stepEnds = previous.automationDocumentIsolationActive && !state.automationDocumentIsolationActive
+    && state.document === previous.document && state.history === previous.history;
   let tracked = false;
   for (const record of records.values()) {
     if (record.documentId !== document.id) continue;
@@ -232,7 +235,7 @@ function noticeEdits(state: EditorState, previous: EditorState): void {
     if (revision === record.sourceRevision) continue;
     record.sourceRevision = revision;
     if (resized) record.resized = true;
-    else if (!cameBack) record.edited = true;
+    else if (!cameBack && !stepEnds) record.edited = true;
   }
   if (tracked) lastSteps.set(document.id, done);
 }
