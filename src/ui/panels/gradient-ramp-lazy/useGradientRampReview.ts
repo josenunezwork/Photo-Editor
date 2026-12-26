@@ -4,18 +4,20 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { GradientRampReviewProps } from '@/ui/panels/gradient-ramp-lazy/GradientRampReview';
-import { captureEffectStackDrag } from './effectStackDragModel';
+import { captureEffectStackDrag } from '@/ui/panels/adjust/effectStackDragModel';
 import { boundedGradientRamp, copyGradientRamp, gradientRampOwnsState, type GradientRampApplyResult, type GradientRampReviewOwner } from './gradientRampReviewOwner';
-import { GRADIENT_RAMP_REVIEW_COPY as COPY } from './gradientRampReviewCopy';
+import { applyReviewedRamp } from './applyReviewedRamp';
+import type { EffectReviewStack } from '@/ui/panels/adjust/useEffectStackBrowser';
+import { GRADIENT_RAMP_REVIEW_COPY as COPY } from '@/ui/panels/adjust/gradientRampReviewCopy';
 import {
   PROPERTIES_REVIEW_PREVIEW_ATTRIBUTES,
   drawerDeparted,
   ownReviewElement,
   panelPresented,
   previewDeparted,
-} from './propertiesReviewPresentation';
+} from '@/ui/panels/adjust/propertiesReviewPresentation';
 
-interface RampContext {
+export interface RampContext {
   readonly active: boolean;
   readonly documentId: string | null;
   readonly layerId: string;
@@ -23,7 +25,7 @@ interface RampContext {
   readonly sectionRef: RefObject<HTMLDivElement>;
   readonly previewConflict: () => boolean;
   readonly admit: () => boolean;
-  readonly dispatch: GradientRampReviewProps['dispatch'];
+  readonly stack: EffectReviewStack;
 }
 interface Visit {
   readonly owner: GradientRampReviewOwner;
@@ -241,7 +243,7 @@ export function useGradientRampReview(context: RampContext) {
       || !gradientRampOwnsState(owner, useEditorStore.getState())) { retire(); return 'refused'; }
     visit.applying = true;
     let result: GradientRampApplyResult = 'unconfirmed';
-    try { result = contextRef.current.dispatch(owner, candidate, () => presented(visit)); }
+    try { result = applyReviewedRamp(contextRef.current.stack, owner, candidate, () => presented(visit)); }
     catch { result = 'unconfirmed'; }
     finally {
       visit.applying = false;

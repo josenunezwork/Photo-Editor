@@ -4,9 +4,10 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useEditorStore } from '@/state/editorStore';
 import type { EffectSettingsReuseProps } from '@/ui/panels/effect-settings-reuse-lazy/EffectSettingsReuse';
 import { findLayerById } from '@/model/Layer';
-import { captureEffectStackDrag } from './effectStackDragModel';
-import { supportsSettingsReuse, reuseOwnsState, type EffectSettingsReuseResult, type EffectSettingsReuseOwner } from './effectSettingsReuseOwner';
-import { EFFECT_SETTINGS_REUSE_COPY as COPY } from './effectSettingsReuseCopy';
+import { captureEffectStackDrag } from '@/ui/panels/adjust/effectStackDragModel';
+import { supportsSettingsReuse } from '@/ui/panels/adjust/supportsSettingsReuse';
+import { reuseOwnsState, type EffectSettingsReuseResult, type EffectSettingsReuseOwner } from './effectSettingsReuseOwner';
+import { EFFECT_SETTINGS_REUSE_COPY as COPY } from '@/ui/panels/adjust/effectSettingsReuseCopy';
 import {
   PROPERTIES_REVIEW_PREVIEW_ATTRIBUTES,
   drawerDeparted,
@@ -14,7 +15,7 @@ import {
   panelPresented,
   presentationDeparted,
   previewDeparted,
-} from './propertiesReviewPresentation';
+} from '@/ui/panels/adjust/propertiesReviewPresentation';
 
 export interface EffectSettingsReuseContext {
   readonly active: boolean;
