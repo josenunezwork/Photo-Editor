@@ -4,8 +4,7 @@ import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { CutoutEdgeJob, CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
-import type { FoundSubject, SubjectFinishPorts } from '@/lib/selection/subjectFinish';
-import type { ThingCutOut } from '@/lib/selection/thingUnderClick';
+import type { FoundSubject, SubjectFinishPorts, ThingCutOut } from '@/lib/selection/subjectFinish';
 import {
   type SubjectCutoutRefusalReason,
   type SubjectCutoutSource,

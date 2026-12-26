@@ -8,6 +8,7 @@ import { settleSubjectEdge, WHOLE } from './subjectEdge';
 import { settlePersonEdge } from './personEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
+import { thingUnderClick } from './thingUnderClick';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
@@ -43,6 +44,9 @@ const SURE_SPANS = 0.9, DOUBT_SPANS = 0.8;
 
 /** An outline is trusted for the edge when it lacks, and has beside it, no more than these shares of itself; else the answer's own is evened out on a grid of this side. */
 const AGREE_MISSING = 0.03, AGREE_BESIDE = 0.04, LINE_SIDE = 360;
+
+/** Longest side of the grid the middle of an answer is read on. */
+const MIDDLE_SIDE = 200;
 
 /** Most of either side of the photo that the line where a wall meets a table takes, and most of the product that may be missing when such a line is dropped. */
 const LINE = 0.03, LINE_LACKS = 0.02;
@@ -145,6 +149,15 @@ export async function finishFoundSubject(
       if (alpha?.length === width * height) result = { alpha, unsure: whole.notched || whole.explained < SURE_EXPLAINED || whole.onEdge < SURE_ON_EDGE };
     }
   }
+  // Contrast lets go of every part that has the colour of the ground anywhere: a dog's shaded forehead, for the sand at its
+  // feet. The thing round the middle of what was found keeps it. Still a guess: a paw that is all sand to the eye stays out.
+  if (result === found && found?.byContrast) {
+    const [x, y] = middleOf(found.alpha, width, height), thing = thingUnderClick(small, x, y);
+    if (thing && compare(found.alpha, width, height, thing.seed, thing.width, thing.height, false) === 'better') {
+      const alpha = await atFullSize(thing.seed, thing.width, thing.height);
+      if (alpha?.length === width * height) result = { alpha, unsure: true };
+    }
+  }
   // White on white: neither colour nor contrast tells the product there, its faint sharp outline does. Always said to be worth a look.
   let outline: SubjectByOutline | null = null;
   if (result === found) {
@@ -170,6 +183,36 @@ export async function finishFoundSubject(
   if (photo?.width !== width || photo.height !== height) return result;
   const alpha = openings.length ? clearSubjectOpenings(result.alpha, photo, openings, w, h) : result.alpha;
   return { alpha: settled(alpha, photo, small, outline), unsure: result.unsure || openings.some(opening => opening.doubtful) };
+}
+
+/** A thing and what it stands on, cut out at the photo's size, 0 to 255. */
+export interface ThingCutOut { readonly thing: Uint8Array; readonly larger: Uint8Array | null }
+
+/** The thing under a click at `x`, `y` (0 to 1) at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`). */
+export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
+  const small = await ports.preview(), found = small && thingUnderClick(small, x, y);
+  if (!small || !found) return null;
+  const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
+    const outlined = fitSubjectOutline(seed, found.width, found.height, small);
+    const alpha = small.width === width && small.height === height ? outlined : await ports.refine(outlined, { width: small.width, height: small.height });
+    return alpha?.length === width * height ? (await finishFoundSubject({ alpha, unsure: false }, width, height, { ...ports, preview: async () => small }))?.alpha ?? null : null;
+  };
+  const thing = await cut(found.seed);
+  return thing && { thing, larger: withLarger && found.larger ? await cut(found.larger) : null };
+}
+
+/** The place in `mask` that lies deepest inside it, from 0 to 1. */
+function middleOf(mask: Uint8Array, width: number, height: number): readonly [number, number] {
+  const scale = Math.min(1, MIDDLE_SIDE / Math.max(width, height)), w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  const inside = sampled(mask, width, height, w, h), depth = new Uint16Array(w * h);
+  // Steps to the nearest place outside: counted from the top left, then from the foot on the right.
+  for (let i = 0; i < w * h; i += 1) depth[i] = inside[i]! < 128 || i < w || i % w === 0 ? 0 : 1 + Math.min(depth[i - 1]!, depth[i - w]!);
+  let at = 0;
+  for (let i = w * h - 1; i >= 0; i -= 1) {
+    if (depth[i]) depth[i] = i >= w * (h - 1) || i % w === w - 1 ? 0 : Math.min(depth[i]!, 1 + depth[i + 1]!, 1 + depth[i + w]!);
+    if (depth[i]! > depth[at]!) at = i;
+  }
+  return [(at % w + 0.5) / w, (Math.floor(at / w) + 0.5) / h];
 }
 
 /** `mask` read at the middle of each cell of a grid of `w` by `h`. */
