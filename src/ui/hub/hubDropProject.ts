@@ -201,6 +201,30 @@ export function subscribeDropProjectRequest(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+/** A multi-photo drop on Start: holds the complete project-creation request alongside all dropped photo files. */
+export interface StartDropChoice {
+  readonly projectRequest: DropProjectRequest;
+  readonly convertFiles: readonly File[];
+}
+
+type StartDropChoiceHandler = (choice: StartDropChoice) => void;
+let startDropChoiceHandler: StartDropChoiceHandler | null = null;
+
+/** Registers Start's Open / Convert choice banner so multi-photo drops reuse `useDocumentIO`'s full scan and refusal flow. */
+export function registerStartDropChoiceHandler(handler: StartDropChoiceHandler | null): () => void {
+  startDropChoiceHandler = handler;
+  return () => {
+    if (startDropChoiceHandler === handler) startDropChoiceHandler = null;
+  };
+}
+
+/** Offers a Start-screen multi-photo drop to Start's inline choice banner; returns false when Start is not active. */
+export function offerStartDropChoice(choice: StartDropChoice): boolean {
+  if (!startDropChoiceHandler) return false;
+  startDropChoiceHandler(choice);
+  return true;
+}
+
 /**
  * The dropped files themselves, shown on the landing's tiles while their import runs. One object URL
  * per file the browser can draw among the first `limit`, by its position in the drop; `null` for the

@@ -5,8 +5,8 @@ out again, see [Save and export](saving-and-export.md).
 
 ## Open a photo
 
-- **Drop it** anywhere on the start page. One photo opens in the editor; several together, or a folder, become a
-  [project](project-hub.md).
+- **Drop it** anywhere on the start page. One photo opens in the editor; several together offer **Open** and **Convert** side by side.
+- **File ▸ Convert Photos…** converts many photos on this device (to JPEG, PNG, WebP, AVIF, or PDF, by quality or a maximum size in KB, with camera and location data removed or kept) without opening a project.
 - **File ▸ Open…** (⌘O), or **Choose Photos…** on the start page. Each photo gets a tab of its own.
 - **Paste** a picture you copied somewhere else, with ⌘V.
 - **File ▸ Open Recent…** lists what you worked on, newest first.

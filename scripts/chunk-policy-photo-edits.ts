@@ -66,4 +66,18 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // Shared ZIP64 stored-ZIP writer used by batch export and Convert Photos.
+  'menu-rare-stored-zip': ['src/lib/export/storedZip.ts'],
+  // File ▸ Convert Photos: batch format/size converter, EXIF carrier, worker pool, and side-by-side compare.
+  'menu-rare-convert-photos': [
+    'src/lib/export/convertPhotos/combinedPdf.ts',
+    'src/lib/export/convertPhotos/exifCarrier.ts',
+    'src/lib/export/convertPhotos/convertPhotosModel.ts',
+    'src/lib/export/convertPhotos/convertPhotosPool.ts',
+    'src/lib/export/convertPhotos/convertPhotos.worker.ts',
+    'src/ui/dialogs/convertPhotos/convertPhotosCopy.ts',
+    'src/ui/dialogs/convertPhotos/ConvertPhotosCompare.tsx',
+    'src/ui/dialogs/convertPhotos/ConvertPhotosSettingsRail.tsx',
+    'src/ui/dialogs/convertPhotos/ConvertPhotosDialog.tsx',
+  ],
 } as const;

@@ -25,7 +25,7 @@ interface HeldFiles { readonly count: number; readonly letGo: boolean }
  * A project card that takes the drag itself prevents the dragover first, and the overlay steps aside.
  * After a drop it stays for the moment in which the door grows and the page comes back; it takes no pointer.
  */
-export function HubDropOverlay({ enabled }: { enabled: boolean }) {
+export function HubDropOverlay({ enabled, onStart = false }: { enabled: boolean; onStart?: boolean }) {
   const [held, setHeld] = useState<HeldFiles | null>(null);
   const letGo = held?.letGo ?? false;
   useEffect(() => {
@@ -88,8 +88,10 @@ export function HubDropOverlay({ enabled }: { enabled: boolean }) {
       <div className="absolute inset-3 rounded-panel border-2 border-accent" aria-hidden="true" />
       <div className="relative flex max-w-[480px] animate-slide-up-fade flex-col items-center text-center">
         <StartMoon files={letGo ? 'letGo' : 'held'} size={116} />
-        <p className="mt-5 text-[20px] font-semibold leading-tight text-primary">{count > 0 ? FIRST_RUN_COPY.dropCounted(count) : FIRST_RUN_COPY.dropHere}</p>
-        {count > 0 ? null : <p className="mt-1.5 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>}
+        <p className="mt-5 text-[20px] font-semibold leading-tight text-primary">
+          {count > 0 ? (onStart ? FIRST_RUN_COPY.dropStartCounted(count) : FIRST_RUN_COPY.dropCounted(count)) : FIRST_RUN_COPY.dropHere}
+        </p>
+        {count > 0 ? null : <p className="mt-1.5 text-[13px] text-secondary [text-wrap:balance]">{onStart ? FIRST_RUN_COPY.dropStartDetail : FIRST_RUN_COPY.dropDetail}</p>}
       </div>
     </div>
   );

@@ -948,7 +948,7 @@ export function ProjectHub(props: ProjectHubProps) {
       tabIndex={-1}
       onDragEnter={warmEditorEntry}
     >
-      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
+      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} onStart={shownSection === 'start'} />
       {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
       {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy && !openingWaitShown ? <div className="wait-quiet pointer-events-none absolute inset-0 z-cover grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-floating border border-hairline bg-elevated px-4 py-3 text-[13px] text-primary shadow-floating">{START_SECTION_COPY.openingPhoto}</p>

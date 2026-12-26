@@ -156,7 +156,7 @@ import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { ensureSnapshotMaskLayerResource, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
-import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
+import { dropFolderScanOptions, hubDropRoutesToProject, offerStartDropChoice, requestDropProject, type DropProjectRequest } from '@/ui/hub/hubDropProject';
 import {
   liveSessionIsTransientDocument,
 } from '@/ui/canvas/pixelOps/spatialContentAwareFill';
@@ -4439,12 +4439,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         })))
         : [];
       const preSkipped = [...unreadablePreSkipped, ...skippedFolderImages, ...refusedPreSkipped];
-      const library = useLibraryStore.getState();
-      // A photo opened just before this drop's turn has closed the hub the drop was made on.
-      if (!useEditorStore.getState().hubOpen) useEditorStore.getState().setHubOpen(true);
-      library.selectHubProject(null);
-      library.setHubSection('projects');
-      requestDropProject({
+      const dropRequest: DropProjectRequest = {
         files: photos,
         handles: photoHandles,
         folderName: singleFolderName,
@@ -4456,7 +4451,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           'info',
           { label: HUB_FOLDER_MATCH_COPY.open, run: () => useLibraryStore.getState().selectHubProject(match.projectId) },
         ),
-      });
+      };
+      const library = useLibraryStore.getState();
+      // A photo opened just before this drop's turn has closed the hub the drop was made on.
+      if (!useEditorStore.getState().hubOpen) useEditorStore.getState().setHubOpen(true);
+      if (offerStartDropChoice({ projectRequest: dropRequest, convertFiles: openable.map((entry) => entry.file) })) {
+        return;
+      }
+      library.selectHubProject(null);
+      library.setHubSection('projects');
+      requestDropProject(dropRequest);
       return;
     }
     await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle), tabFailures);
