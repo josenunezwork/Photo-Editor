@@ -6,7 +6,6 @@ export const SAVED_SELECTION_MANAGEMENT_COPY = Object.freeze({
   applying: 'Checking the stored-selection change…',
   inventory: 'Stored selections',
   lastInventory: 'Last reviewed stored selections',
-  source: 'Stored selection',
   name: 'New name',
   namePlaceholder: 'Selection name',
   rename: 'Rename',

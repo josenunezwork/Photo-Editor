@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { BookmarkPlus, MousePointerSquareDashed, SquareDashed, TriangleAlert } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
@@ -9,6 +9,7 @@ import {
   type SavedSelection,
 } from '@/model/SavedSelection';
 import { dimensionText, percentText } from '@/lib/shell/copyFormat';
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { SAVED_SELECTION_METADATA_COPY, savedSelectionSizeLine } from '@/lib/selection/savedSelectionCopy';
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import type { Selection, SelectionBounds, SelectionCombineMode } from '@/model/Selection';
@@ -271,6 +272,11 @@ function cleanOptionLabel(entry: SavedSelection): string {
 
 /** Load and Manage own continuing visits; Save, Delete and the explicit fallback retain the compact form. */
 export function SavedSelectionDialog() {
+  const open = useEditorStore((state) => state.savedSelectionDialogRequest !== null);
+  useEffect(() => {
+    publishSelectionOverlayActive('saved-selection-dialog', open);
+    return () => publishSelectionOverlayActive('saved-selection-dialog', false);
+  }, [open]);
   return <SavedSelectionManagementHost fallback={<SavedSelectionLoadWorkflowHost compact={<SavedSelectionCompactDialog />} />} />;
 }
 

@@ -3,7 +3,6 @@ import { SquareDashed } from 'lucide-react';
 
 import { normalizeSavedSelectionName } from '@/model/SavedSelection';
 import type { SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
-import { Select } from '@/ui/primitives/Select';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
@@ -28,6 +27,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
   // Choosing and typing change only this dialog, so they go on while the window is away; a change waits for `view.ready`.
   const live = view.ready || view.hold === 'away';
   const problem = selected ? managementNameProblem(view.name, view.rows, selected.id) : null;
+  const unchanged = !selected || normalizeSavedSelectionName(view.name) === selected.name;
   useLayoutEffect(() => {
     const active = globalThis.document.activeElement;
     // The control that had the keyboard went away or was switched off when the list was read again.
@@ -55,31 +55,34 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
         {view.rows.map((row) => {
           const current = row.id === view.selectedId;
           return <li key={row.id} data-management-row-current={current || undefined}
-            className={'flex min-w-0 items-center gap-3 border-t border-hairline px-3 py-2 first:border-t-0' + (current ? ' bg-accent-surface' : '')}>
-            <span aria-hidden="true" className={'flex h-8 w-8 shrink-0 items-center justify-center rounded ' + (current ? 'bg-action text-on-action' : 'bg-inset text-secondary')}>
-              <SquareDashed className="h-3.5 w-3.5" />
-            </span>
-            <span aria-hidden="true" className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] font-medium text-primary">{row.name}</span>
-              <span className="block break-words text-[11px] leading-4 tabular-nums text-muted">{row.summary}</span>
-            </span>
-            <span className="sr-only">{row.name} · {row.summary}</span>
+            className="border-t border-hairline first:border-t-0">
+            <button
+              aria-current={current ? 'true' : undefined}
+              className={'focus-ring flex w-full min-w-0 items-center gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro '
+                + (current ? 'bg-accent-surface' : 'hover:bg-control-fill-hover')}
+              disabled={!live || view.composing}
+              onClick={() => change({ selectedId: row.id })}
+              type="button"
+            >
+              <span aria-hidden="true" className={'flex h-8 w-8 shrink-0 items-center justify-center rounded ' + (current ? 'bg-action text-on-action' : 'bg-inset text-secondary')}>
+                <SquareDashed className="h-3.5 w-3.5" />
+              </span>
+              <span aria-hidden="true" className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-medium text-primary">{row.name}</span>
+                <span className="block break-words text-[11px] leading-4 tabular-nums text-muted">{row.summary}</span>
+              </span>
+              <span className="sr-only">{row.name} · {row.summary}</span>
+            </button>
           </li>;
         })}
       </ol> : <DialogEmptyState spot="selection" message={COPY.empty} />}
     </section>
     {view.rows.length ? <>
-      {view.rows.length > 1 ? <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-2">
-        <span className="text-[12px] text-secondary">{COPY.source}</span>
-        <Select className="min-w-0" disabled={!live || view.composing} label={COPY.source} value={view.selectedId}
-          onChange={(value) => change({ selectedId: value })}
-          options={view.rows.map((row) => ({ value: row.id, label: row.name }))} />
-      </div> : null}
       <form className="space-y-3" onKeyDown={(event) => {
         if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
       }} onSubmit={(event) => {
         event.preventDefault();
-        if (view.ready && !view.composing && selected && !problem) {
+        if (view.ready && !view.composing && selected && !problem && !unchanged) {
           const active = globalThis.document.activeElement;
           if (active instanceof HTMLElement) requestFocus(active);
           apply('rename', view.decision);
@@ -102,7 +105,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
         <div className="flex flex-wrap justify-end gap-2">
           <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto hover:text-ai-error-raised'} disabled={!live || view.composing || !selected} type="button"
             onClick={(event) => { requestFocus(event.currentTarget); if (view.ready) apply('delete', view.decision); }}>{COPY.delete}</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!live || view.composing || !selected || !!problem} type="submit">{COPY.rename}</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!live || view.composing || !selected || !!problem || unchanged} type="submit">{COPY.rename}</button>
         </div>
       </form>
     </> : null}

@@ -451,8 +451,8 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
             <TooltipIconButton disabled={!mend.canRedo} label={COPY.redo} onClick={redo} shortcut={SHORTCUTS.redo} side="bottom" size="sm" tooltip={COPY.redo}><Redo size={GLYPH} /></TooltipIconButton>
           </div>
         </div>
-        <p className={clsx('mt-1 leading-4', doubted ? 'text-primary' : 'text-secondary')} role="status">
-          {looking ? <span className="sr-only">{COPY.looking}</span> : line}
+        <p className={clsx('mt-1 min-h-4 leading-4', doubted ? 'text-primary' : 'text-secondary')} role="status">
+          {looking ? COPY.looking : line}
         </p>
         <div className="mt-3 [&>.control-segmented]:w-full [&>.control-segmented]:auto-cols-auto">
           <ToggleGroup
