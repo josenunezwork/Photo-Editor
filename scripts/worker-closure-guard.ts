@@ -138,7 +138,9 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
+  'worker-lazy/changeWords.worker': 18 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
+  'worker-lazy/skyMask.worker': 25 * KB,
   'worker-lazy/livewire.worker': 6 * KB,
   'worker-lazy/lookFromPhotos.worker': 16 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
@@ -159,6 +161,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/quickSelect.worker': 12 * KB,
   // 2026-12-25: raised from 10 kB; Refine Edge's hair brush does its arithmetic here (10.40 kB measured).
   'worker-lazy/refinement.worker': 13 * KB,
+  'worker-lazy/restoreOldPhoto.worker': 47 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   'worker-lazy/selectionFill.worker': 29 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,

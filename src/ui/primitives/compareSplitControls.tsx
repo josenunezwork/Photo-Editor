@@ -70,7 +70,7 @@ export function ComparePills({ percent, before, after, ask = false }: Readonly<{
       style={{ left: COMPARE_PILL_INSET_PX, top: COMPARE_PILL_INSET_PX, opacity: comparePillOpacity('before', x, width), transition: `opacity ${String(GROW_MS)}ms ${EASING}` }}>{before}</span>
     <span data-compare-pill="after" className={COMPARE_PILL_CLASS}
       style={{ right: COMPARE_PILL_INSET_PX, top: COMPARE_PILL_INSET_PX, opacity: comparePillOpacity('after', x, width), transition: `opacity ${String(GROW_MS)}ms ${EASING}` }}>
-      <span className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: ask ? 'var(--ask)' : 'var(--accent)' }} />{after}
+      <span className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: ask ? 'var(--ask)' : 'currentColor' }} />{after}
     </span>
   </div>;
 }

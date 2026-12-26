@@ -3,8 +3,6 @@
 // then the colours of both sides and the photo's edges settle what lies in between.
 
 import { squareMost } from './subjectAcrossSurfaces';
-import { finishFoundSubject, type SubjectFinishPorts } from './subjectFinish';
-import { fitSubjectOutline } from './subjectOutline';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
@@ -34,13 +32,16 @@ const LEAST_AREA = 0.0008, MOST_AREA = 0.6, MOST_ON_RIM = 0.3;
 const EDGE = 0.2, LEAST_ON_EDGE = 0.85;
 /** A piece taken for its colour goes where its line to the ground is at most this share of its line to the thing; one taken for the edges comes along where it is this many times that line. */
 const SHADE_LINE = 0.6, INSIDE_LINE = 1.1;
-
-/** A thing and what it stands on, cut out at the photo's size, 0 to 255. */
-export interface ThingCutOut { readonly thing: Uint8Array; readonly larger: Uint8Array | null }
+/** Most of the thing that a piece may be which neither look took, the least step from it to the ground, and the most it may be darker: sand seen between a dog's legs is more or has no edge to the sand beside it, and the shade under a thing has less than half the ground's light. */
+const SMALL_PIECE = 0.03, SMALL_STEP = 0.4, DEEP_SHADE = 0.7;
+/** Most of the thing that may be ground which ran on into it. */
+const MOST_DRAINED = 0.3;
 
 interface ThingUnderClick {
   readonly width: number;
   readonly height: number;
+  /** The share of the thing's outline that lies on an edge of the photo. */
+  readonly onEdge: number;
   /** 255 inside the thing, 0 outside. */
   readonly seed: Uint8Array;
   /** The same for what the thing stands on or lies in, where that is a thing as well. */
@@ -147,6 +148,13 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
     const full = filled(cells, w, h);
     return filled(joinedTo(click, squareMost(squareMost(full, w, h, 1, 0), w, h, 1, 1).map((v, i) => v & full[i]!), w, h), w, h).map(v => v * 255);
   };
+  /** Brings `share` (0 ground, 1 thing) to where every place agrees with its neighbours, the less the stronger the edge between them, and with its own word in `told`. */
+  const relax = (told: Float32Array, share: Float32Array): void => {
+    for (let pass = 0; pass < ROUNDS; pass += 1) for (let half = 0; half < 2; half += 1) for (let gy = 1; gy < h - 1; gy += 1) for (let gx = 1 + ((gy + half) & 1); gx < w - 1; gx += 2) {
+      const i = gy * w + gx, l = across[i - 1]!, r = across[i]!, u = down[i - w]!, d = down[i]!, word = Math.abs(told[i]!);
+      share[i] = share[i]! + 1.8 * ((l * share[i - 1]! + r * share[i + 1]! + u * share[i - w]! + d * share[i + w]! + (told[i]! > 0 ? word : 0)) / (l + r + u + d + word) - share[i]!);
+    }
+  };
   /** The cells of the thing once neighbours, edges and colours agree, from a first look by colour or by the plain places alone. */
   const settle = (byColour: boolean): Uint8Array => {
     const sides = side.slice(), share = Float32Array.from(side, v => v < 0 ? 0.5 : v);
@@ -156,10 +164,7 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
       for (let i = 0; i < n; i += 1) told[i] = Math.max(-MOST_TOLD, Math.min(MOST_TOLD, told[i]!)) * OWN_WORD;
       for (const i of patch) told[i] = FIRM;
       for (const i of rim) told[i] = -FIRM;
-      for (let pass = 0; pass < ROUNDS; pass += 1) for (let half = 0; half < 2; half += 1) for (let gy = 1; gy < h - 1; gy += 1) for (let gx = 1 + ((gy + half) & 1); gx < w - 1; gx += 2) {
-        const i = gy * w + gx, l = across[i - 1]!, r = across[i]!, u = down[i - w]!, d = down[i]!, word = Math.abs(told[i]!);
-        share[i] = share[i]! + 1.8 * ((l * share[i - 1]! + r * share[i + 1]! + u * share[i - w]! + d * share[i + w]! + (told[i]! > 0 ? word : 0)) / (l + r + u + d + word) - share[i]!);
-      }
+      relax(told, share);
       // Parts of one thing that a thin light or dark line parts, a mug and its inside, are one.
       on = joinedTo(click, squareMost(squareMost(Uint8Array.from(share, v => Number(v >= 0.5)), w, h, JOIN, 1), w, h, JOIN, 0), w, h);
       sides.set(on);
@@ -167,8 +172,8 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
     return whole(on);
   };
   const size = (cells: Uint8Array): number => cells.reduce((sum, v) => sum + Number(v > 0), 0);
-  /** Half of a lampshade ends where the light does, not at an edge, and a wall ends at the photo's rim. */
-  const sound = (cells: Uint8Array): boolean => {
+  /** The share of an outline that lies on an edge of the photo; half of a lampshade ends where the light does, not at one. */
+  const onEdge = (cells: Uint8Array): number => {
     let outline = 0, held = 0;
     for (let i = 0; i < n; i += 1) {
       const gx = i % w, gy = (i - gx) / w;
@@ -176,32 +181,84 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
       outline += 1;
       held += Number(Math.max(step(i - 2, i + 2), step(i - w * 2, i + w * 2)) >= EDGE);
     }
-    return outline > 0 && held >= outline * LEAST_ON_EDGE && rim.reduce((sum, i) => sum + Number(cells[i]! > 0), 0) <= rim.length * MOST_ON_RIM;
+    return held / Math.max(1, outline);
+  };
+  /** A wall has edges all round as well, but ends at the photo's rim. */
+  const sound = (cells: Uint8Array): boolean => onEdge(cells) >= LEAST_ON_EDGE && rim.reduce((sum, i) => sum + Number(cells[i]! > 0), 0) <= rim.length * MOST_ON_RIM;
+  /**
+   * The piece joined to `start` that `within` takes, the mean step along its lines to the ground and to the thing, how much
+   * darker than the ground it is there, and how many times as long as its line to the ground that to the thing is. `beyond`
+   * names the side of what is not in it, below 0 neither.
+   */
+  const pieceAt = (start: number, seen: Uint8Array, within: (i: number) => boolean, beyond: (i: number) => number): { piece: number[]; ground: number; thing: number; darker: number; held: number } => {
+    const piece = [start], sum = [0, 0], length = [0, 0];
+    let darker = 0;
+    seen[start] = 1;
+    for (let k = 0; k < piece.length; k += 1) for (const by of [1, -1, w, -w]) {
+      const i = piece[k]!, j = i + by, gx = j % w, gy = (j - gx) / w;
+      if (gx < RIM || gy < RIM || gx >= w - RIM || gy >= h - RIM) continue;
+      if (within(j)) { if (!seen[j]) { seen[j] = 1; piece.push(j); } continue; }
+      const to = beyond(j);
+      if (to >= 0) { sum[to]! += step(i - by, j + by); length[to]! += 1; }
+      if (to === 0) darker += look[(j + by) * 3]! - look[(i - by) * 3]!;
+    }
+    const ground = Math.max(1, length[0]!);
+    return { piece, ground: sum[0]! / ground, thing: sum[1]! / Math.max(1, length[1]!), darker: darker / ground, held: length[1]! / ground };
   };
   /**
    * What the look by colour gives, but for the pieces on which the look by edges differs: such a piece is of the side from
-   * which the weaker edge parts it. So the shade of a mug goes, and its inside comes along.
+   * which the weaker edge parts it, and of the ground where no edge parts it from that. So the shade of a mug goes, and its
+   * inside comes along.
    */
   const agreed = (colours: Uint8Array, edges: Uint8Array): Uint8Array => {
     const out = colours.map(v => Number(v > 0)), seen = new Uint8Array(n);
     for (let start = 0; start < n; start += 1) {
       if (seen[start] || colours[start] === edges[start]) continue;
-      const piece = [start], had = colours[start]!, lines = [[0, 0], [0, 0]];
-      seen[start] = 1;
-      for (let k = 0; k < piece.length; k += 1) for (const by of [1, -1, w, -w]) {
-        const i = piece[k]!, j = i + by, gx = j % w, gy = (j - gx) / w;
-        if (gx < RIM || gy < RIM || gx >= w - RIM || gy >= h - RIM) continue;
-        if (colours[j] !== edges[j]) { if (!seen[j] && colours[j] === had) { seen[j] = 1; piece.push(j); } continue; }
-        const line = lines[colours[j] ? 1 : 0]!;
-        line[0]! += step(i - by, j + by); line[1]! += 1;
-      }
-      const [ground, thing] = lines.map(([sum, count]) => sum! / Math.max(1, count!)) as [number, number];
-      if (had ? ground < thing * SHADE_LINE : ground > thing * INSIDE_LINE && lines[1]![1]! > lines[0]![1]! * 0.1) for (const i of piece) out[i] = Number(!had);
+      const had = colours[start]!, { piece, ground, thing, held } = pieceAt(start, seen, j => colours[j] !== edges[j] && colours[j] === had, j => colours[j] !== edges[j] ? -1 : Number(colours[j]! > 0));
+      if (had ? ground < Math.max(EDGE, thing * SHADE_LINE) : ground > thing * INSIDE_LINE && held > 0.1) for (const i of piece) out[i] = Number(!had);
+    }
+    return whole(out);
+  };
+  /**
+   * The thing with the small pieces that neither look took, though they are no plain ground: thing and ground held fast, what
+   * lies between is settled once more, and what the thing holds on most sides joins where a plain edge parts it from the
+   * ground, unless it is the thing's own deep shade. The forehead of a dog has the colour of the sand, and hangs on the rest
+   * by the narrow bridge between its eyes.
+   */
+  const completed = (cells: Uint8Array): Uint8Array => {
+    const share = Float32Array.from(side, (v, i) => cells[i] ? 1 : v ? 0.5 : 0), out = cells.map(v => Number(v > 0)), seen = new Uint8Array(n), most = size(cells) * SMALL_PIECE;
+    relax(Float32Array.from(side, (v, i) => cells[i] ? FIRM : v ? 0 : -FIRM), share);
+    // The blurred cell or two along the thing's own edge are no piece of it.
+    const free = squareMost(squareMost(Uint8Array.from(share, (v, i) => Number(!cells[i] && v >= 0.5)), w, h, 1, 0), w, h, 1, 1);
+    for (let start = 0; start < n; start += 1) {
+      if (seen[start] || !free[start]) continue;
+      const { piece, ground, darker, held } = pieceAt(start, seen, j => free[j]! > 0, j => Number(cells[j]! > 0));
+      if (piece.length <= most && held >= 1 && ground >= SMALL_STEP && darker <= DEEP_SHADE) for (const i of piece) out[i] = 1;
+    }
+    return whole(out);
+  };
+  /**
+   * The thing without the ground that runs on inside it. From where the outline lies on no edge, quiet places are followed
+   * inwards, and what they fill goes when a plain edge parts it from the thing and none from the ground: sand taken along
+   * with a paw, and the beach seen between a dog's ear and its back.
+   */
+  const drained = (cells: Uint8Array): Uint8Array => {
+    const out = cells.map(v => Number(v > 0)), quietly = new Uint8Array(n), run: number[] = [], seen = new Uint8Array(n), most = size(cells) * MOST_DRAINED;
+    const take = (i: number): void => {
+      const gx = i % w, gy = (i - gx) / w;
+      if (cells[i] && !quietly[i] && gx > RIM && gy > RIM && gx < w - 1 - RIM && gy < h - 1 - RIM) { quietly[i] = 1; run.push(i); }
+    };
+    for (let i = w * (RIM + 1); i < n - w * (RIM + 1); i += 1) for (const by of [1, -1, w, -w]) if (cells[i] && !cells[i + by] && step(i - by, i + by * 2) < EDGE) take(i);
+    for (let k = 0; k < run.length; k += 1) for (const by of [1, -1, w, -w]) if (step(run[k]!, run[k]! + by) <= quiet) take(run[k]! + by);
+    for (const start of run) {
+      if (seen[start]) continue;
+      const { piece, ground, thing } = pieceAt(start, seen, j => quietly[j]! > 0, j => Number(cells[j]! > 0));
+      if (piece.length <= most && ground < Math.min(EDGE, thing) * SHADE_LINE && !piece.includes(click)) for (const i of piece) out[i] = 0;
     }
     return whole(out);
   };
   const things: Uint8Array[] = [];
-  let next = agreed(settle(true), settle(false)), area = size(next);
+  let next = drained(completed(agreed(settle(true), settle(false)))), area = size(next);
   if (area >= n * LEAST_AREA && area <= n * MOST_AREA && sound(next)) things.push(next);
   // What it stands on or lies in: all that is joined to it and parted from the ground, by ever smaller steps.
   for (let least = far[click]!; least > quiet * PARTED && things.length < 2; least *= 0.93) {
@@ -213,18 +270,5 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
     area = much;
     if (sound(next)) things.push(next);
   }
-  return things[0] ? { width: w, height: h, seed: things[0], larger: things[1] ?? null } : null;
-}
-
-/** The same at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`). */
-export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
-  const small = await ports.preview(), found = small && thingUnderClick(small, x, y);
-  if (!small || !found) return null;
-  const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
-    const outlined = fitSubjectOutline(seed, found.width, found.height, small);
-    const alpha = small.width === width && small.height === height ? outlined : await ports.refine(outlined, { width: small.width, height: small.height });
-    return alpha?.length === width * height ? (await finishFoundSubject({ alpha, unsure: false }, width, height, { ...ports, preview: async () => small }))?.alpha ?? null : null;
-  };
-  const thing = await cut(found.seed);
-  return thing && { thing, larger: withLarger && found.larger ? await cut(found.larger) : null };
+  return things[0] ? { width: w, height: h, seed: things[0], onEdge: onEdge(things[0]), larger: things[1] ?? null } : null;
 }

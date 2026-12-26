@@ -41,7 +41,7 @@ const FAR_OFF = 3.5;
 /** How much the strength of a shade differs along the way and from one piece to the next, and how far off one piece may be. */
 const VARIES = 0.4;
 const CHANGES = 0.2;
-const LEAST_OFF = 0.2;
+const LEAST_OFF = 0.1;
 /** A shade lighter or darker than its surroundings by less than this share is not seen; a narrower one than this share of the line is its rim. */
 const LEAST_DEPTH = 0.015;
 const LEAST_WIDTH = 0.6;
@@ -195,7 +195,18 @@ function findShade(image: SpotHealImage, line: FoundLine, radius: number): Shade
     return (tones[at + far * 3]! + tones[at + near * 3]! - tones[at - far * 3]! - tones[at - near * 3]!) / by;
   };
 
-  /** What each piece shows at each place, less the slope that the picture itself has there from side to side, and how rough it is there. */
+  /** Stretches of places beyond the shade, where the picture shows how much its own slope changes. */
+  const beyond: (readonly number[])[] = [];
+  const long = Math.max(LAG, Math.min((BESIDE - PLAIN) / 2, Math.round(radius / 2)));
+  for (let k = 0; k + long <= n; k += Math.ceil(long / 2)) {
+    const some = Array.from({ length: long }, (_, i) => k + i);
+    if (some.every((one) => Math.abs(places[one]! - reach) > radius + PLAIN)) beyond.push(some);
+  }
+
+  /**
+   * What each piece shows at each place, less the slope that the picture itself has there from side to side, how rough it
+   * is there, and how much that slope changes. Among reflections or tree tops a piece agrees with itself and is still wrong.
+   */
   const seen = Array.from({ length: pieces }, (_, piece) => [0, 1, 2].map((c) => {
     const [from, to] = [Math.floor(rows * piece / pieces), Math.floor(rows * (piece + 1) / pieces)];
     const steps = new Float32Array(n);
@@ -217,7 +228,9 @@ function findShade(image: SpotHealImage, line: FoundLine, radius: number): Shade
     let some = 0;
     places.forEach((t, k) => { if (Math.abs(t - reach) > radius + PLAIN && !Number.isNaN(steps[k]!)) { near[some] = steps[k]!; some += 1; } });
     const own = middleOf(near, some) || 0;
-    return { steps: steps.map((step, k) => step - own * (k === crease ? core * 2 + 1 : 1)), rough };
+    const means = beyond.map((stretch) => stretch.reduce((sum, k) => sum + steps[k]!, 0) / stretch.length).filter((mean) => !Number.isNaN(mean));
+    const uneven = Math.sqrt(means.reduce((sum, mean) => sum + (mean - own) ** 2, 0) / means.length);
+    return { steps: steps.map((step, k) => step - own * (k === crease ? core * 2 + 1 : 1)), rough, uneven };
   }));
 
   /** The slope of the shade at each place, for each color. */
@@ -260,36 +273,50 @@ function findShade(image: SpotHealImage, line: FoundLine, radius: number): Shade
   };
   const ends = [endOf(-1), endOf(1)] as const;
   fit(...ends);
-  /** The shade itself, the slopes added up, and a straight way across the line. */
+  /** The shade itself, the slopes added up. Each side goes on as it came up to the middle of the line, and there the tone jumps. */
   const shade = new Float32Array(across * 3);
   colors.forEach(({ slopes }, c) => {
     let level = 0;
     slopes.forEach((slope, k) => {
-      if (k === crease) for (let t = reach - core; t <= reach + core; t += 1) shade[t * 3 + c] = level + slope * (t - reach + core + 1) / (core * 2 + 2);
+      if (k === crease) for (let u = -core; u <= core; u += 1) {
+        const left = level + (slopes[k - 1] ?? 0) * (core + 1 + u);
+        const right = level + slope - (slopes[k + 1] ?? 0) * (core + 1 - u);
+        shade[(reach + u) * 3 + c] = u ? (u < 0 ? left : right) : (left + right) / 2;
+      }
       level += slope;
       if (k !== crease) shade[places[k]! * 3 + c] = level;
     });
   });
 
-  /** How deep the shade is on one side of the line, and how strong in each piece as a share of that. Null when the pieces do not agree. */
-  const lookAt = (from: number, to: number): { readonly depth: number; readonly strengths: Float64Array | null } => {
+  /**
+   * How deep the shade is on one side of the line, whether it is there on most of the way, and how strong in each piece as
+   * a share of that depth. Null when the pieces that can tell do not agree.
+   */
+  const lookAt = (from: number, to: number): { readonly depth: number; readonly isAllAlong: boolean; readonly strengths: Float64Array | null } => {
     let depth = 0;
     for (let k = from; k <= to; k += 1) { const t = places[k]! * 3; depth = Math.max(depth, Math.abs(shade[t]! + shade[t + 1]! + shade[t + 2]!) / 3); }
-    if (depth < LEAST_DEPTH || to - from + 1 < core * LEAST_WIDTH) return { depth, strengths: null };
+    if (depth < LEAST_DEPTH || to - from + 1 < core * LEAST_WIDTH) return { depth, isAllAlong: false, strengths: null };
     const shares = seen.map((piece) => agreedOn(colors.flatMap(({ slopes }, c) => Array.from({ length: to - from + 1 }, (_, i) => ({
       value: piece[c]!.steps[from + i]! / slopes[from + i]!, rough: piece[c]!.rough[from + i]! / Math.max(1e-6, Math.abs(slopes[from + i]!)),
     }))), LAG * 3));
     // Neighbors in place and color say the same thing twice. Where a piece cannot tell, the ones beside it do.
-    const trust = shares.map(({ error }) => 1 / (error * error * LAG * 3 + LEAST_OFF ** 2));
-    const usual = shares.reduce((sum, { middle }, piece) => sum + (middle || 0) * trust[piece]!, 0) / trust.reduce((a, b) => a + b, 0);
-    if (!(usual > LEAST_USUAL && usual < 1 / LEAST_USUAL) || shares.filter(({ middle }) => middle >= STILL_THERE).length < shaded * MOST_OF_WAY) return { depth, strengths: null };
+    const steep = depth / (to - from + 1);
+    const trust = shares.map(({ error }, piece) => {
+      const uneven = seen[piece]!.reduce((sum, color) => sum + color.uneven, 0) / 3 / steep;
+      return 1 / (error * error * LAG * 3 + LEAST_OFF ** 2 + (Number.isNaN(uneven) ? 1 : uneven ** 2));
+    });
+    const all = trust.reduce((a, b) => a + b, 0);
+    const usual = shares.reduce((sum, { middle }, piece) => sum + (middle || 0) * trust[piece]!, 0) / all;
+    const isAllAlong = shares.filter(({ middle }) => middle >= STILL_THERE).length >= shaded * MOST_OF_WAY;
+    const saying = shares.reduce((sum, { middle }, piece) => sum + (middle >= STILL_THERE ? trust[piece]! : 0), 0);
+    if (!(usual > LEAST_USUAL && usual < 1 / LEAST_USUAL) || saying < all * MOST_OF_WAY) return { depth, isAllAlong, strengths: null };
     const held = softest(shares.map(({ middle }) => middle - usual), trust, shares.map(() => VARIES ** -2), () => CHANGES ** -2, false);
-    return { depth, strengths: held.map((off) => Math.max(0, Math.min(STRONGEST, usual + off))) };
+    return { depth, isAllAlong, strengths: held.map((off) => Math.max(0, Math.min(STRONGEST, usual + off))) };
   };
   const sides = [lookAt(ends[0], crease - 1), lookAt(crease + 1, ends[1])] as const;
   // The deeper side tells whether this is a shade at all.
   const [deeper, from, to] = sides[0].depth > sides[1].depth ? [sides[0], ends[0], crease - 1] : [sides[1], crease + 1, ends[1]];
-  if (!deeper.strengths) return null;
+  if (!deeper.strengths || !deeper.isAllAlong) return null;
   type Color = (typeof colors)[number];
   const gray = (k: number, of: (color: Color, k: number) => number): number => colors.reduce((sum, color) => sum + of(color, k), 0) / 3;
   const slopeAt = ({ slopes }: Color, k: number): number => slopes[k]!;
@@ -371,14 +398,19 @@ export function findFold(image: SpotHealImage, points: readonly Point[], radius:
 } | null {
   const found = findLine(image, points, radius);
   if (!found) return null;
-  const shade = findShade(image, found, radius);
-  if (shade) {
+  /** The photo without the shade beside `line`, and what the line is then. */
+  const without = (line: FoundLine) => {
+    const shade = findShade(image, line, radius);
+    const data = shade && evenOut(image, shade);
+    const bare = data && findLine({ ...image, data }, points, radius);
     // With its shade a fold may look like part of something larger, a spoon or a strap. Without it, it is a plain line.
-    const data = evenOut(image, shade);
-    const bare = findLine({ ...image, data }, points, radius);
-    const line = bare && !bare.partOfMore && bare.cover();
-    if (line) return { line, evened: { rect: shade.rect, data } };
-  }
+    const cover = bare && !bare.partOfMore ? bare.cover() : null;
+    return cover && { bare: bare!, line: cover, evened: { rect: shade!.rect, data: data! } };
+  };
+  const first = without(found);
+  // The lit side of a fold passes for a part of the line. Without its shade the line shows where it is, and from there the shade is found better.
+  const fold = (first && without(first.bare)) ?? first;
+  if (fold) return { line: fold.line, evened: fold.evened };
   const line = found.partOfMore ? null : found.cover();
   return line && { line };
 }

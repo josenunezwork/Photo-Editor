@@ -2,10 +2,10 @@ import workerUrl from './subjectCutout.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
 import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import type { SubjectBackgroundCutoutResult } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { CutoutEdgeJob, CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
-import type { FoundSubject, SubjectFinishPorts } from '@/lib/selection/subjectFinish';
-import type { ThingCutOut } from '@/lib/selection/thingUnderClick';
+import type { FoundSubject, SubjectFinishPorts, ThingCutOut } from '@/lib/selection/subjectFinish';
 import {
   type SubjectCutoutRefusalReason,
   type SubjectCutoutSource,
@@ -280,6 +280,18 @@ export async function finishSubject(found: FoundSubject | null, width: number, h
   }
   const { finishFoundSubject } = await import('@/lib/selection/subjectFinish');
   return finishFoundSubject(found, width, height, ports);
+}
+
+/**
+ * What the finder found in the open photo by contrast alone, as the whole thing where the last look tells one by its edges.
+ * Contrast lets go of a dog's face for the sand at its feet, and Ask would blur the face with the background.
+ */
+export async function surelyWhole(found: SubjectCutoutResult, { height, width }: { readonly width: number; readonly height: number }, rgba: Uint8Array, signal: AbortSignal): Promise<SubjectBackgroundCutoutResult | null> {
+  if (found?.method !== 'contrast' || found.faceGrid || found.guidedByRegion) return found;
+  const photo = async () => ({ width, height, data: rgba.slice() });
+  const whole = await finishSubject({ alpha: found.alpha, unsure: true, byContrast: true }, width, height, { preview: photo, full: photo, refine: async () => null }, signal).catch(() => null);
+  // Told in a second way, it is no longer by contrast alone.
+  return whole?.byEdges && !whole.unsure ? { ...found, alpha: whole.alpha, seedAlpha: whole.alpha, method: 'plain-background', byEdges: true } : found;
 }
 
 /**

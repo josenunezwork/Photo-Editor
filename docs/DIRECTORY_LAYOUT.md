@@ -143,6 +143,7 @@ src/
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs
     recent/          # recent files, colors, and commands
+    restoreOldPhoto/ # finding and mending what age did to a photo, for Restore Old Photo
     run/             # what happened in one run, photo by photo, for the app, the command line, and other programs
       contract/      # the versioned run-v1 format: types, reason codes, checks, reader, and writer
         samples/     # one small finished run in that format
@@ -150,6 +151,7 @@ src/
     segmentation/    # bounded data protocol for optional paired native SAM inference
     selection/       # selection adjust and HUD helpers
     shell/           # editor-shell metadata, navigation, commands, and presentation state
+    sky/             # finding the sky of a photo down to twigs and hair, and the moods for it
     specks/          # finding and cleaning dust, lint, and small scratches for Find Specks
     text/            # text layout/raster, CSS, editing, options, selection, style presets
     vector/          # vector rendering, vector layers, and path editing
