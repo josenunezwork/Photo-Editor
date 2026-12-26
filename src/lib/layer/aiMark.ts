@@ -7,6 +7,8 @@ import type { AiMade } from '@/model/Layer';
 const STORAGE_KEY = 'gimpshop:export-ai-mark:v1';
 
 function storedChoice(): boolean {
+  // A worker has no such storage, and a script in Node gets a warning for only asking.
+  if (typeof window === 'undefined') return true;
   try {
     return globalThis.localStorage.getItem(STORAGE_KEY) !== 'off';
   } catch {
