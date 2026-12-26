@@ -1831,6 +1831,7 @@ function HistoryBookmarks({
             className="h-5 w-5 border-0 text-muted"
             data-history-bookmarks-about=""
             label={HISTORY_BOOKMARKS_ABOUT_LABEL}
+            openOnPress
             side="bottom"
             size="sm"
             tooltip={HISTORY_BOOKMARK_EXPLAINER}
