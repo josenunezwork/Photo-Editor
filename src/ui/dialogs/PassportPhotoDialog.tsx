@@ -52,7 +52,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
-import { PASSPORT_COPY as COPY, passportSessionMemory } from './passportCopy';
+import { PASSPORT_COPY as COPY } from './passportCopy';
 import { PassportPhotoStage, type PassportStageMode } from './PassportPhotoStage';
 import { PrintSheetPortal, type PrintablePage } from './PrintSheetPortal';
 import { useDialogVisit } from './useDialogVisit';
@@ -63,6 +63,16 @@ const DETECT_MAX_EDGE = 512;
 const PROGRESS_DELAY_MS = 1000;
 
 type PassportExportFormat = 'jpeg' | 'png';
+
+/** What was chosen last, so that the next person's photo starts with the same document, paper and format. */
+let lastChoices: {
+  readonly countryId?: PassportCountryId;
+  readonly customSpec?: CustomPassportSpec;
+  readonly mode?: PassportStageMode;
+  readonly paper?: PassportSheetPaperId;
+  readonly cutLines?: boolean;
+  readonly format?: PassportExportFormat;
+} = {};
 
 interface PreparedBrowserPrint {
   readonly signature: string;
@@ -141,15 +151,15 @@ function PassportPhotoBody({
   const sourceW = doc?.width ?? 1;
   const sourceH = doc?.height ?? 1;
 
-  const [countryId, setCountryId] = useState<PassportCountryId>(() => passportSessionMemory.countryId ?? defaultPassportCountry());
-  const [customSpec, setCustomSpec] = useState<CustomPassportSpec>(() => passportSessionMemory.customSpec ?? DEFAULT_CUSTOM_PASSPORT);
-  const [mode, setMode] = useState<PassportStageMode>(() => passportSessionMemory.mode ?? 'single');
-  const [paper, setPaper] = useState<PassportSheetPaperId>(() => passportSessionMemory.paper ?? defaultPassportSheetPaper());
-  const [cutLines, setCutLines] = useState(() => passportSessionMemory.cutLines ?? true);
-  const [format, setFormat] = useState<PassportExportFormat>(() => passportSessionMemory.format ?? 'jpeg');
+  const [countryId, setCountryId] = useState<PassportCountryId>(() => lastChoices.countryId ?? defaultPassportCountry());
+  const [customSpec, setCustomSpec] = useState<CustomPassportSpec>(() => lastChoices.customSpec ?? DEFAULT_CUSTOM_PASSPORT);
+  const [mode, setMode] = useState<PassportStageMode>(() => lastChoices.mode ?? 'single');
+  const [paper, setPaper] = useState<PassportSheetPaperId>(() => lastChoices.paper ?? defaultPassportSheetPaper());
+  const [cutLines, setCutLines] = useState(() => lastChoices.cutLines ?? true);
+  const [format, setFormat] = useState<PassportExportFormat>(() => lastChoices.format ?? 'jpeg');
 
   useEffect(() => {
-    Object.assign(passportSessionMemory, { countryId, customSpec, mode, paper, cutLines, format });
+    lastChoices = { countryId, customSpec, mode, paper, cutLines, format };
   }, [countryId, customSpec, cutLines, format, mode, paper]);
   const [quarterTurns, setQuarterTurns] = useState(0);
   const [straightenDeg, setStraightenDeg] = useState(0);

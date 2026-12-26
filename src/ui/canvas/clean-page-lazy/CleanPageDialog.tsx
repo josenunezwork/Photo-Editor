@@ -107,7 +107,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   const [actualViewport, setActualViewport] = useState<ActualCropViewport | null>(null);
   const [actualCrop, setActualCrop] = useState<RenderedCleanCrop | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [infoText, setInfoText] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyState>({
     kind: 'load',
     showProgress: false,
@@ -207,7 +206,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         setPages([entry]);
         setActivePageId(entry.id);
         if (!chosenPdfPaper && (loaded.shape.matched === 'letter' || loaded.shape.matched === 'a4')) setPaper(loaded.shape.matched);
-        if (!loaded.found) setInfoText(COPY.noCornersFound);
         stopBusy();
       } catch (error) {
         if (controller.signal.aborted || !mountedRef.current) return;
@@ -327,7 +325,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   const updateActivePage = useCallback((change: Partial<Pick<PageSessionEntry, 'corners' | 'mode'>>) => {
     if (!activePage || busy.kind !== null) return;
     setErrorText(null);
-    if (change.corners) setInfoText(null);
     setActualCrop(null);
     setPages((prev) => prev.map((entry) => (entry.id === activePage.id ? { ...entry, ...change } : entry)));
     schedulePreview({ pageId: activePage.id, corners: activePage.corners, mode: activePage.mode, ...change });
@@ -336,7 +333,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   const handleAddFiles = useCallback(async (files: readonly File[]) => {
     if (files.length === 0 || busy.kind !== null) return;
     setErrorText(null);
-    setInfoText(null);
     const controller = new AbortController();
     activeAbortRef.current = controller;
     startBusy('add', COPY.addingPages(1, files.length));
@@ -373,11 +369,9 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         });
       }
       if (added.length > 0 && mountedRef.current) {
-        const last = added[added.length - 1]!;
         setPages((prev) => [...prev, ...added]);
-        setActivePageId(last.id);
+        setActivePageId(added[added.length - 1]!.id);
         setActualCrop(null);
-        if (!last.found) setInfoText(COPY.noCornersFound);
       }
     } catch (error) {
       if (controller.signal.aborted || !mountedRef.current) return;
@@ -595,8 +589,8 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         />
       </div>
 
-      {infoText ? (
-        <p className="text-[12px] leading-4 text-secondary" role="status">{infoText}</p>
+      {activePage && !activePage.found && activePage.corners === activePage.detectedCorners ? (
+        <p className="text-[12px] leading-4 text-secondary" role="status">{COPY.noCornersFound}</p>
       ) : null}
       {errorText ? (
         <p className="text-[12px] leading-4 text-danger" role="alert">{errorText}</p>
@@ -620,8 +614,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           onRemove={handleRemove}
           onReorder={handleReorder}
           onSelect={(id) => {
-            const picked = pages.find((entry) => entry.id === id);
-            setInfoText(picked && !picked.found ? COPY.noCornersFound : null);
             setErrorText(null);
             setActivePageId(id);
             setActualCrop(null);

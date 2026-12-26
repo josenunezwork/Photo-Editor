@@ -1,17 +1,3 @@
-import type { CustomPassportSpec, PassportCountryId, PassportSheetPaperId } from '@/lib/export/passportRules';
-
-/** Session memory for Passport or ID Photo choices so repeated photos keep the same country, paper, and format. */
-export interface PassportSessionMemory {
-  countryId?: PassportCountryId;
-  customSpec?: CustomPassportSpec;
-  mode?: 'single' | 'sheet';
-  paper?: PassportSheetPaperId;
-  cutLines?: boolean;
-  format?: 'jpeg' | 'png';
-}
-
-export const passportSessionMemory: PassportSessionMemory = {};
-
 /** The words of File ▸ Passport or ID Photo. */
 export const PASSPORT_COPY = {
   title: 'Passport or ID Photo',

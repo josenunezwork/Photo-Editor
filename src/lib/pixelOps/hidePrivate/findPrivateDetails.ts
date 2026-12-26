@@ -635,6 +635,22 @@ function groupGlyphsIntoLines(
   return merged;
 }
 
+/** A European plate carries a blue band with the country left of the bright field: it is hidden with the plate. */
+function withCountryBand(plate: HidePrivateRect, rgba: Uint8Array, width: number, height: number): HidePrivateRect {
+  const top = Math.max(0, Math.floor(plate.y + plate.h * 0.15)), bottom = Math.min(height - 1, Math.ceil(plate.y + plate.h * 0.85));
+  const furthest = Math.max(0, plate.x - Math.max(4, Math.round(plate.w * 0.18)));
+  let left = plate.x;
+  for (; left > furthest; left -= 1) {
+    let blue = 0, seen = 0;
+    for (let y = top; y <= bottom; y += 2, seen += 1) {
+      const at = (y * width + left - 1) * 4, r = rgba[at]!, g = rgba[at + 1]!, b = rgba[at + 2]!;
+      if (b >= 90 && b - r >= 24 && b - g >= 10) blue += 1;
+    }
+    if (blue < seen * 0.45) break;
+  }
+  return { ...plate, x: left, w: plate.w + plate.x - left };
+}
+
 /**
  * Checks whether a dark-on-light text line sits inside a bright rectangular vehicle number plate bounded by a
  * darker car bumper/frame. If so, expands the rect to cover the plate cleanly.
@@ -677,30 +693,7 @@ function checkPlateAroundLine(
     0.65,
     isPlateBg,
   );
-  if (!plaque || plaque.w < 28) return null;
-  // EU plates carry a narrow blue country band on the left edge outside the white/yellow plate field; absorb it so the full plate is hidden.
-  const maxBand = Math.max(4, Math.round(plaque.w * 0.18));
-  const y0 = Math.max(0, Math.floor(plaque.y + plaque.h * 0.15));
-  const y1 = Math.min(height - 1, Math.ceil(plaque.y + plaque.h * 0.85));
-  let leftX = plaque.x;
-  for (let step = 0; step < maxBand && leftX > 0; step += 1) {
-    const x = leftX - 1;
-    let blueCount = 0;
-    let total = 0;
-    for (let y = y0; y <= y1; y += 2) {
-      const off = (y * width + x) * 4;
-      const r = rgba[off]!;
-      const g = rgba[off + 1]!;
-      const b = rgba[off + 2]!;
-      total += 1;
-      if (b >= 90 && b - r >= 24 && b - g >= 10) blueCount += 1;
-    }
-    if (total > 0 && blueCount / total >= 0.45) leftX = x;
-    else break;
-  }
-  return leftX < plaque.x
-    ? { x: leftX, y: plaque.y, w: plaque.w + (plaque.x - leftX), h: plaque.h }
-    : plaque;
+  return plaque && plaque.w >= 28 ? withCountryBand(plaque, rgba, width, height) : null;
 }
 
 /**
@@ -801,7 +794,7 @@ function detectDirectNumberPlates(
 
     plates.push({
       kind: 'plate',
-      rect: { x: minX, y: minY, w: pw, h: ph },
+      rect: withCountryBand({ x: minX, y: minY, w: pw, h: ph }, rgba, width, height),
       score: 1.2 + Math.min(0.6, crossings / 20),
     });
   }
