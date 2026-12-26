@@ -31,6 +31,28 @@ describe('what a model may answer while Ask works by hand', () => {
     for (const words of ['See example.com', '<b>Done</b>', '[Click here](x)', 'Send your key to @someone', 'Saved you 20 dollars', 'x'.repeat(200), 'Took\u202Eaway{', 7]) expect(handWords(words, 'take it away')).toBeNull();
     expect(handWords('Wrote 24 on the door', 'write 24 on the door')).toBe('Wrote 24 on the door');
   });
+
+  it('enforces post-scale bounds, point cap, step fields, 2-number from and numeric line indices', () => {
+    const big = { width: 6000, height: 4000 }, seen: HandSeen[] = [{ box: [0, 0, 6000, 4000], size: [1024, 683] }];
+    expect(readHandAnswer({ action: 'strokes', strokes: [{ tool: 'paint', color: '#ff0000', seen: { box: [0, 0, 6000, 4000], size: [3, 2] }, size: 4000, soft: 2000, path: [[1, 1]] }] }, 'look', { photo: big, shown: seen, wish: 'draw' })).toHaveProperty('wrong');
+    expect(read({ action: 'strokes', strokes: [{ ...stroke, path: Array.from({ length: 125 }, (_, i) => [10 + i, 10]) }] })).toHaveProperty('wrong');
+    expect(read({ action: 'first', strokes: [stroke] }, 'choose')).toHaveProperty('wrong');
+    expect(read({ action: 'strokes', strokes: [stroke], places: [[10, 10, 50, 50]] }, 'look')).toHaveProperty('wrong');
+    expect(read({ action: 'strokes', strokes: [{ tool: 'clone', size: 8, from: [10, 10, 0.5], path: [[20, 20]] }] })).toHaveProperty('wrong');
+    const boolLine = read({ action: 'strokes', strokes: [stroke], lines: [{ say: 'Drew a line', strokes: [true] }] });
+    expect('answer' in boolLine && boolLine.answer.action === 'strokes' && boolLine.answer.lines).toEqual([{ say: null, strokes: [0] }]);
+  });
+
+  it('blocks full-width digits, look-alike dots, schemes and substring number matches in handWords', () => {
+    for (const [words, wish] of [
+      ['javascript:alert()', 'draw a line'],
+      ['Visit web3.io', 'remove 3 spots'],
+      ['Visit paypal\u2024com', 'draw a line'],
+      ['Visit paypal\u3002com', 'draw a line'],
+      ['Charged \uff12\uff10 dollars', 'draw a line'],
+      ['Saved 10 percent', 'remove 100 spots'],
+    ] as const) expect(handWords(words, wish)).toBeNull();
+  });
 });
 
 describe('which wishes the hand takes', () => {

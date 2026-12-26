@@ -6,7 +6,9 @@ import { playPen } from './playPen';
 import { playPush } from './playPush';
 import { playSelect } from './playSelect';
 import { layPatch, type HandPatch } from './patch';
+import { outsideStroke, rectsOverlap, strokeReadRect } from './readPlaces';
 import type { HandPhoto, HandPoint } from './snapPath';
+import { OUTSIDE } from './strokeCover';
 import { confined, type HandThing } from './thing';
 
 /**
@@ -52,17 +54,29 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
   readonly things?: readonly (HandThing | null)[];
   readonly onStroke?: (work: HandWork, index: number) => void;
 } = {}): Promise<{ readonly works: readonly HandWork[]; readonly photo: HandPhoto }> {
-  const now = { width: photo.width, height: photo.height, data: photo.data.slice() }, works: HandWork[] = [];
+  let now: HandPhoto = photo, copied = false;
+  const pending: HandPatch[] = [], works: HandWork[] = [];
+  const flush = (): HandPhoto => {
+    if (pending.length) {
+      if (!copied) { now = { width: photo.width, height: photo.height, data: photo.data.slice() }; copied = true; }
+      for (const patch of pending) layPatch(now, patch);
+      pending.length = 0;
+    }
+    return now;
+  };
   for (const [index, stroke] of plan.strokes.entries()) {
     signal.throwIfAborted();
-    const found = things[index] ?? null, whole = !stroke.path.length;
+    const found = things[index] ?? null, whole = !stroke.path.length, place = strokeReadRect(stroke, now, found);
+    if (place && pending.some((patch) => rectsOverlap(patch.rect, place))) flush();
     const { say: did, patch: all, path, numbers = {} } = !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }
+      : !place ? { say: OUTSIDE, patch: null, path: stroke.path }
       : await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal, thing: whole ? found : null });
-    const patch = all && found && !whole ? confined(now, all, found, stroke) : all, say = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did;
+    const patch = all && found && !whole ? confined(now, all, found, stroke) : all;
+    const say = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did === OUTSIDE ? outsideStroke(index) : did;
     const work = { patch, report: { tool: stroke.tool, done: patch !== null, say, path, numbers } };
-    if (patch && stroke.tool !== 'select') layPatch(now, patch);
+    if (patch && stroke.tool !== 'select') pending.push(patch);
     works.push(work);
     onStroke?.(work, index);
   }
-  return { works, photo: now };
+  return { works, get photo() { return flush(); } };
 }

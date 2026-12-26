@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { coverOfCable } from './cableCover';
 import { readHandPlan } from './contract';
+import { feelFor } from './feel';
 import { lookAt } from './look';
+import { applyLight, matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
-import { coverInside, rectAround } from './shape';
+import { planPlaces } from './readPlaces';
+import { shadowRim } from './shadowRim';
+import { coverAlong, coverInside, rectAround, thinEnds } from './shape';
 import { snapToLine } from './snapLine';
-import { snapToEdge, snapToSpot, type HandPhoto } from './snapPath';
+import { bandOf, snapToEdge, snapToSpot, type HandPhoto } from './snapPath';
 import { piecesOf } from './strokePieces';
 
 const W = 320, H = 200;
@@ -252,5 +256,122 @@ describe('what a program may ask', () => {
     const { seen, pixels } = lookAt(picture(() => null), { x: 40, y: 20, w: 100, h: 50 });
     expect(seen).toEqual({ box: [40, 20, 100, 50], size: [400, 200] });
     expect(pixels.length).toBe(400 * 200 * 4);
+  });
+
+  it('blurs the part of a large photo that is read as widely as the tool does on the whole of it', async () => {
+    const step = picture((x) => (x > 160 ? [200, 200, 200] : [60, 60, 60])), blur = [{ tool: 'blur', size: 80, soft: 0, path: [[100, 100], [220, 100]] }];
+    const changed = async (photo: { width: number; height: number }) => (await playHand(step, plan(blur, photo), ports)).works[0]!.patch!.data.filter((_, i) => i % 4 === 3).reduce((n, a) => n + Number(a > 0), 0);
+    expect(await changed({ width: 6000, height: 4000 })).toBeGreaterThan(2 * await changed({ width: W, height: H }));
+  });
+
+  it('refuses area smudge and sizeless blur or sharpen, and never throws on border smudge', async () => {
+    expect(readHandPlan({ strokes: [{ tool: 'smudge', area: true, path: [[10, 10], [50, 10], [50, 50]] }] }, { width: 100, height: 100 })).toHaveProperty('wrong');
+    expect(readHandPlan({ strokes: [{ tool: 'blur', path: [[10, 50], [50, 50]] }] }, { width: 100, height: 100 })).toHaveProperty('wrong');
+    expect(readHandPlan({ strokes: [{ tool: 'sharpen', path: [[10, 50], [50, 50]] }] }, { width: 100, height: 100 })).toHaveProperty('wrong');
+    const border = readHandPlan({ strokes: [{ tool: 'smudge', size: 4, soft: 40, path: [[-8, 50], [-8, 60]] }] }, { width: 100, height: 100 });
+    expect('plan' in border).toBe(true);
+    if ('plan' in border) {
+      const { works } = await playHand({ width: 100, height: 100, data: new Uint8ClampedArray(100 * 100 * 4).fill(180) }, border.plan, ports);
+      expect(works[0]!.report.done).toBe(false);
+    }
+  });
+
+  it('leaves transparent pixels untouched except for paint, takes no fill or clone color there, and gives half-transparent rim pixels their share', async () => {
+    const S = 100, data = new Uint8ClampedArray(S * S * 4);
+    for (let y = 0; y < S; y++) for (let x = 50; x < S; x++) {
+      const v = (x + y) % 8 < 4 ? 190 : 90, i = (y * S + x) * 4;
+      data.set([v, v, v, x === 50 ? 128 : 255], i);
+    }
+    const cutout: HandPhoto = { width: S, height: S, data };
+    const run = async (s: unknown) => (await playHand(cutout, plan([s], { width: S, height: S }), ports)).works[0]!;
+    for (const s of [
+      { tool: 'lighten', amount: 0.8, size: 30, path: [[40, 50], [60, 50]] },
+      { tool: 'darken', amount: 0.8, size: 30, path: [[40, 50], [60, 50]] },
+      { tool: 'tint', color: '#ff0000', size: 30, path: [[40, 50], [60, 50]] },
+      { tool: 'smudge', size: 20, amount: 0.9, path: [[70, 50], [35, 50]] },
+      { tool: 'blur', size: 20, amount: 0.9, path: [[40, 50], [60, 50]] },
+      { tool: 'sharpen', size: 20, amount: 0.9, path: [[40, 50], [60, 50]] },
+      { tool: 'heal', area: true, path: [[35, 35], [65, 35], [65, 65], [35, 65]] },
+    ]) {
+      const { patch } = await run(s);
+      expect(patch).not.toBeNull();
+      let onClear = 0, rimMaxA = 0;
+      for (let y = 0; y < patch!.rect.h; y++) for (let x = 0; x < patch!.rect.w; x++) {
+        const a = patch!.data[(y * patch!.rect.w + x) * 4 + 3]!, px = patch!.rect.x + x;
+        if (a > 0 && px < 50) onClear++;
+        if (px === 50) rimMaxA = Math.max(rimMaxA, a);
+      }
+      expect(onClear).toBe(0);
+      expect(rimMaxA).toBeGreaterThan(0);
+      expect(rimMaxA).toBeLessThanOrEqual(128);
+    }
+    expect((await run({ tool: 'clone', size: 20, from: [20, 50], path: [[70, 50], [80, 50]] })).patch).toBeNull();
+    expect((await run({ tool: 'paint', color: '#ff0000', size: 20, path: [[20, 50], [30, 50]] })).patch).not.toBeNull();
+  });
+
+  it('refuses an outside stroke with its number while playing the rest, and never produces NaN on 1-pixel photos', async () => {
+    const dim = { width: 1000, height: 1000 };
+    const p = plan([{ tool: 'paint', color: '#ff0000', size: 10, path: [[1400, 500], [1410, 500]] }, { tool: 'paint', color: '#00ff00', size: 10, path: [[200, 200], [220, 200]] }], dim);
+    expect(planPlaces(p, dim)).toHaveLength(1);
+    expect(planPlaces(plan([{ tool: 'paint', color: '#ff0000', size: 10, path: [[-400, 500], [-390, 500]] }], dim), dim)).toHaveLength(0);
+    const small = { width: 100, height: 100, data: new Uint8ClampedArray(100 * 100 * 4).fill(180) };
+    const { works } = await playHand(small, plan([{ tool: 'paint', color: '#ff0000', size: 10, path: [[140, 50], [145, 50]] }, { tool: 'paint', color: '#00ff00', size: 10, path: [[20, 20], [40, 20]] }], small), ports);
+    expect(works[0]!.report).toMatchObject({ done: false, say: 'Stroke 1 lies outside the photo.' });
+    expect(works[1]!.report.done).toBe(true);
+    const band = bandOf({ width: 1, height: 40, data: new Uint8ClampedArray(40 * 4).fill(140) }, [{ x: 0.5, y: 35 }, { x: 0.5, y: 39.5 }], false, 4, 1);
+    expect(Array.from(band.colors).some(Number.isNaN)).toBe(false);
+  });
+
+  it('lifts a soft shadow evenly all the way to the photo border without treating the border as a rim', () => {
+    const erfc = (z: number) => {
+      const t = 1 / (1 + 0.3275911 * Math.abs(z)), e = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
+      return 0.5 + (z < 0 ? -e : e) / 2;
+    };
+    const w = 240, h = 120, sigma = 30, bg = Math.round((1.055 * 0.4 ** (1 / 2.4) - 0.055) * 255), data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const lin = 0.4 * (1 - 0.5 * erfc((100 - (x + 0.5)) / (sigma * Math.SQRT2)));
+      const byte = Math.round((1.055 * lin ** (1 / 2.4) - 0.055) * 255);
+      data.set([byte, byte, byte, 255], (y * w + x) * 4);
+    }
+    const photo = { width: w, height: h, data };
+    const found = matchLight(photo, [{ points: [{ x: -10, y: -10 }, { x: 100, y: -10 }, { x: 100, y: h + 10 }, { x: -10, y: h + 10 }], width: sigma * 2, area: true }]);
+    expect(found).not.toBeNull();
+    expect(found!.step[1]).toBeGreaterThan(0.84);
+    applyLight(photo, found!, 1);
+    expect(Math.abs(photo.data[(60 * w + 0) * 4]! - bg)).toBeLessThanOrEqual(8);
+    const gw = 120, gh = 60, plane = new Float32Array(gw * gh), mask = new Uint8Array(gw * gh);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      plane[y * gw + x] = Math.log2(1 - 0.5 * erfc((45 - (x + 0.5)) / (8 * Math.SQRT2)));
+      if (x < 45) mask[y * gw + x] = 1;
+    }
+    const rim = shadowRim({ w: gw, h: gh, planes: [plane, plane, plane] }, mask, 12, { left: 20, top: 20, right: 20, bottom: 20 })!;
+    expect(rim.shape[(30 + rim.room.top) * (gw + rim.room.left + rim.room.right) + rim.room.left]).toBeGreaterThan(0.99);
+  });
+
+  it('splits far-apart strokes into separate read regions and caps oversized area heals', async () => {
+    const big = { width: 6000, height: 4000 };
+    const groups = planPlaces(plan([{ tool: 'heal', path: [[50, 50]] }, { tool: 'heal', path: [[5950, 3950]] }], big), big);
+    expect(groups).toHaveLength(2);
+    expect(groups.reduce((sum, g) => sum + g.rect.w * g.rect.h, 0)).toBeLessThan(500_000);
+    const large: HandPhoto = { width: 3000, height: 3000, data: new Uint8ClampedArray(3000 * 3000 * 4).fill(255) };
+    const { works } = await playHand(large, plan([{ tool: 'heal', area: true, corners: true, path: [[0, 0], [3000, 0], [3000, 3000], [0, 3000]] }], large), ports);
+    expect(works[0]!.report.done).toBe(false);
+    expect(works[0]!.report.say).toMatch(/too large/i);
+  });
+
+  it('handles edges on small photos, preserves press, keeps equal-point tapers and drops empty clone patches', async () => {
+    const S = 40, data = new Uint8ClampedArray(S * S * 4);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const c = x >= 10 && x < 30 && y >= 10 && y < 30 ? 40 : 220;
+      data.set([c, c, c, 255], (y * S + x) * 4);
+    }
+    const felt = feelFor({ width: S, height: S, data }, { hold: 'edge', area: true, corners: true, path: [{ x: 13, y: 13, press: 0.4 }, { x: 27, y: 13, press: 0.8 }, { x: 27, y: 27, press: 0.4 }, { x: 13, y: 27, press: 0.8 }] }, 0.25);
+    expect(felt.sure).toBeGreaterThan(0.9);
+    expect(Math.min(...felt.line.map((p) => p.press))).toBeLessThan(0.5);
+    expect(thinEnds([{ x: 50, y: 50, press: 1 }, { x: 50, y: 50, press: 1 }], [0.3, 0.3]).map((p) => p.press)).toEqual([1, 1]);
+    const cov = coverAlong(thinEnds([{ x: 10, y: 42, press: 1 }, { x: 90, y: 42, press: 1 }, { x: 10, y: 42, press: 1 }], [0.25, 0.25]), 12, 2, { width: 120, height: 80 })!;
+    expect(cov.data[(42 - cov.rect.y) * cov.rect.w + (25 - cov.rect.x)]).toBeGreaterThan(0.8);
+    const { works } = await playHand({ width: S, height: S, data }, plan([{ tool: 'clone', size: 10, from: [-15, -15], path: [[20, 20]] }], { width: S, height: S }), ports);
+    expect(works[0]!.patch).toBeNull();
   });
 });

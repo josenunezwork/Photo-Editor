@@ -22,7 +22,10 @@ const SAY = { clone: 'Copied it there as it is: what lies around the place is so
 /** The middle light of the place under `cover`, 0 to 1. */
 function middleLight(photo: HandPhoto, { rect, data }: HandCover): number {
   const seen: number[] = [], step = Math.max(1, Math.floor(Math.sqrt(rect.w * rect.h / 20_000)));
-  for (let y = 0; y < rect.h; y += step) for (let x = 0; x < rect.w; x += step) if (data[y * rect.w + x]! > 0.6) seen.push(lightOf(linearAt(photo.data, ((y + rect.y) * photo.width + x + rect.x) * 4)));
+  for (let y = 0; y < rect.h; y += step) for (let x = 0; x < rect.w; x += step) {
+    const p = ((y + rect.y) * photo.width + x + rect.x) * 4;
+    if (data[y * rect.w + x]! > 0.6 && photo.data[p + 3]!) seen.push(lightOf(linearAt(photo.data, p)));
+  }
   return Math.max(0.004, seen.sort((a, b) => a - b)[seen.length >> 1] ?? 0.2);
 }
 
@@ -63,16 +66,21 @@ export function playPen(task: HandTask): HandAnswer {
   const ink = tool === 'tint' ? dye(color, middle) : marker ? marked(color, middle) : () => color, amount = stroke.amount * (marker ? 0.75 : 1);
   const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;
   const light = tool === 'clone' ? lightOfPlace(photo, cover, dx, dy, stroke.area ? Math.min(rect.w, rect.h) / 2 : stroke.size) : null;
+  let any = false;
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
     const i = (y * rect.w + x) * 4, v = cover.data[i / 4]! * amount, px = x + rect.x + dx, py = y + rect.y + dy;
     if (!(v > 0.002) || px < 0 || py < 0 || px >= photo.width || py >= photo.height) continue;
-    const own = linearAt(photo.data, (py * photo.width + px) * 4), more = light?.(x + rect.x, y + rect.y);
+    const p = (py * photo.width + px) * 4, opaque = tool === 'paint' ? 1 : photo.data[p + 3]! / 255;
+    if (!opaque) continue;
+    const own = linearAt(photo.data, p), more = light?.(x + rect.x, y + rect.y);
     const there: Rgb = more ? [own[0] * more[0], own[1] * more[1], own[2] * more[2]] : own, change = tool === 'clone' ? () => there : ink;
     // A pixel the thing shares with its background changes only by the thing's own part of it.
-    const shared = mix(i / 4, change, amount);
+    const shared = opaque === 1 && photo.data[((y + rect.y) * photo.width + x + rect.x) * 4 + 3] === 255 ? mix(i / 4, change, amount) : null, alpha = Math.round((shared ? 1 : v * opaque) * 255);
+    if (!alpha) continue;
     data.set(shared ?? change(there).map(toByte), i);
-    data[i + 3] = shared ? 255 : Math.round(v * 255);
+    data[i + 3] = alpha; any = true;
   }
+  if (!any) return { say: tool === 'clone' ? 'Nothing lay at "from" to copy.' : 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
   const patch = { rect, data };
   if (tool === 'clone' || stroke.area) return { say: `${light ? 'Copied it there and matched it to the light of the place.' : SAY[tool]}${note}`, patch, path: line, numbers };
   const { contrast, shows } = contrastOf(photo, patch), done = stroke.drawn === 'write' ? 'Wrote it.' : stroke.drawn === 'sign' ? 'Drew the sign.' : SAY[tool];

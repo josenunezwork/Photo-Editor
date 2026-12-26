@@ -2,10 +2,10 @@ import { readHandPlan, type HandPlan, type HandStroke } from '@/lib/hand/contrac
 import { LOOK_EDGE, type HandLook } from '@/lib/hand/look';
 import type { HandPatch } from '@/lib/hand/patch';
 import type { HandReport, HandWork } from '@/lib/hand/play';
-import { cornersOf, rectAround, type HandCover, type HandRect } from '@/lib/hand/shape';
+import { outsideStroke, planPlaces } from '@/lib/hand/readPlaces';
+import type { HandCover, HandRect } from '@/lib/hand/shape';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { piecesOf } from '@/lib/hand/strokePieces';
-import type { HandThing } from '@/lib/hand/thing';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import type { Compositor } from '@/engine/Compositor';
@@ -42,8 +42,6 @@ export type HandAnswerOnCanvas = { readonly wrong: string } | { readonly reports
 /** A draft put aside, so that an earlier and better one can come back without playing it again. */
 export interface HandCanvasDraft { readonly plan: HandPlan; readonly works: readonly HandWork[]; readonly strengths: readonly number[] }
 
-/** What a stroke needs around it: the surroundings that a repair is made from and light is compared with. */
-const AROUND_LEAST = 220;
 /** How strong the mark of a selected place is over the photo. */
 const VEIL = 0.5;
 /** New strokes go onto the photo in steps of so many milliseconds: a stroke in at least the first number of them and at most the second, or the third where it comes up softly; all strokes together in no more than the last. */
@@ -55,12 +53,6 @@ const MOST_CUT = 64 * 1024 * 1024;
 
 /** One stroke as a layer. All of them stay with the renderer while the draft is there: a new strength needs no new pixels. */
 interface StrokeLayer { readonly layer: Layer; readonly patch: HandPatch; readonly index: number; readonly share?: number }
-
-/** The part of the photo that all strokes of a plan may read. */
-function placeOf(plan: HandPlan, things: readonly (HandThing | null)[], photo: { readonly width: number; readonly height: number }): HandRect {
-  const points = [...plan.strokes.flatMap((s) => [...s.path, ...s.to, ...(s.from ? [s.from] : [])]), ...things.flatMap((thing, i) => (plan.strokes[i]!.path.length ? [] : thing?.on.flatMap(({ rect }) => cornersOf(rect)) ?? []))], widest = Math.max(...plan.strokes.map((s) => s.size + s.soft + s.hair * 2)), own = rectAround(points, 1, photo);
-  return rectAround(points, Math.max(AROUND_LEAST, widest * 1.5, own ? Math.min(own.w, own.h) * 0.75 : 0), photo) ?? { x: 0, y: 0, w: 1, h: 1 };
-}
 
 const moved = <T extends HandPoint>(p: T, dx: number, dy: number): T => ({ ...p, x: p.x + dx, y: p.y + dy });
 
@@ -236,14 +228,24 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
       const asked = readHandPlan(input, document);
       if ('wrong' in asked) return asked;
       const things = asked.plan.strokes.some(({ thing, not }) => thing.length + not.length) ? await ports.find(asked.plan, document, port.renderer, signal) : [];
-      const place = placeOf(asked.plan, things, document), photo = await read(document, place, signal), here = (cover: HandCover) => movedCover(cover, -place.x, -place.y);
-      if (!photo) return { wrong: 'The photo changed or cannot be read now. Look at it again.' };
-      const done = await ports.play(photo, shifted(asked.plan, -place.x, -place.y), things.map((thing) => thing && { on: thing.on.map(here), off: thing.off.map(here) }), signal, onStroke);
-      if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
-      if (!done) return { wrong: 'The strokes could not be played. Send them again, or fewer at once.' };
-      const back = (patch: HandPatch): HandPatch => ({ ...patch, rect: { ...patch.rect, x: patch.rect.x + place.x, y: patch.rect.y + place.y } });
+      const played: HandWork[] = asked.plan.strokes.map(({ tool, path }, i) => ({ patch: null, report: { tool, done: false, say: outsideStroke(i), path, numbers: {} } }));
+      for (const { rect: place, indices } of planPlaces(asked.plan, document, things)) {
+        const photo = await read(document, place, signal), here = (cover: HandCover) => movedCover(cover, -place.x, -place.y);
+        if (!photo) return { wrong: 'The photo changed or cannot be read now. Look at it again.' };
+        const own = indices.map((i) => { const thing = things[i]; return thing ? { on: thing.on.map(here), off: thing.off.map(here) } : null; });
+        const done = await ports.play(photo, shifted({ strokes: indices.map((i) => asked.plan.strokes[i]!) }, -place.x, -place.y), own, signal, (k) => onStroke?.(indices[k]!));
+        if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
+        if (!done) return { wrong: 'The strokes could not be played. Send them again, or fewer at once.' };
+        for (const [k, { patch, report }] of done.entries()) {
+          const i = indices[k]!;
+          played[i] = {
+            patch: patch && { ...patch, rect: { ...patch.rect, x: patch.rect.x + place.x, y: patch.rect.y + place.y } },
+            report: { ...report, say: report.say === outsideStroke(k) ? outsideStroke(i) : report.say, path: report.path.map((p) => moved(p, place.x, place.y)) },
+          };
+        }
+      }
       plan = asked.plan;
-      works = done.map(({ patch, report }) => ({ patch: patch && back(patch), report: { ...report, path: report.path.map((p) => moved(p, place.x, place.y)) } }));
+      works = played;
       strengths = works.map(() => 1);
       return { reports: works.map((work) => work.report), shown: await show(true) };
     },

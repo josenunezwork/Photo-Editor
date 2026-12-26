@@ -119,7 +119,7 @@ function sightOf({ n, k }: Band, colors: Float32Array, ground: Float32Array, rea
 function girthOf({ n, k }: Band, colors: Float32Array, ground: Float32Array, offsets: Float64Array, most: number): { readonly widths: number[]; readonly shift: number[] } {
   const steps = Math.ceil(most * 2), wide = steps * 2 + 1, across = new Float32Array(n * wide), mean = [0, 0, 0];
   for (let j = 0; j < wide; j++) {
-    const at = (i: number, c: number) => { const q = Math.min(n - 1, Math.max(0, i)), f = Math.min(k - 1.001, Math.max(0, (k - 1) / 2 + offsets[q]! + (j - steps) / 2)), a = Math.floor(f); return colors[(q * k + a) * 3 + c]! * (1 - f + a) + colors[(q * k + a + 1) * 3 + c]! * (f - a) - ground[q * 3 + c]!; };
+    const at = (i: number, c: number) => { const q = Math.min(n - 1, Math.max(0, i)), f = Math.min(k - 1, Math.max(0, (k - 1) / 2 + offsets[q]! + (j - steps) / 2)), a = Math.floor(f), a1 = Math.min(k - 1, a + 1); return colors[(q * k + a) * 3 + c]! * (1 - f + a) + colors[(q * k + a1) * 3 + c]! * (f - a) - ground[q * 3 + c]!; };
     // Over a stretch of line the grain of the ground evens out, the line does not.
     for (let i = 0; i < n; i++) {
       for (let c = 0; c < 3; c++) if (i) mean[c]! += at(i + EVEN, c) - at(i - EVEN - 1, c); else { mean[c] = 0; for (let q = -EVEN; q <= EVEN; q++) mean[c]! += at(q, c); }

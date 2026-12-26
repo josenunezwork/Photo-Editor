@@ -15,27 +15,43 @@ const SURROUND = 60;
 const RING = 11;
 /** The rim of a glare is taken to be at least so wide, in the same pixels. */
 const LEAST_RIM = 8;
+/** The most pixels a fill reads, and the most it fills: about eight seconds. */
+const LARGEST_READ = 12_000_000, LARGEST_FILL = 8_000_000;
+const HOLE = 1, IGNORED = 2;
 
 /** Fills what `cover` marks from its surroundings. */
-async function fillUnder({ photo, ports, signal }: HandTask, cover: HandCover): Promise<HandPatch | null> {
-  const { rect } = cover, margin = Math.max(SURROUND, Math.round(Math.min(rect.w, rect.h) * 0.75));
+async function fillUnder({ photo, ports, signal }: HandTask, cover: HandCover): Promise<HandPatch | null | 'too-large'> {
+  const { rect } = cover;
+  if (rect.w * rect.h > LARGEST_FILL) return 'too-large';
+  const fit = Math.floor((Math.hypot(rect.w - rect.h, 2 * Math.sqrt(LARGEST_READ)) - rect.w - rect.h) / 4);
+  const margin = Math.min(Math.max(SURROUND, Math.round(Math.min(rect.w, rect.h) * 0.75)), Math.max(0, fit));
   const around = rectAround([{ x: rect.x, y: rect.y }, { x: rect.x + rect.w, y: rect.y + rect.h }], margin, photo);
   if (!around) return null;
   const pixels = cutOut(photo, around), state = new Uint8Array(around.w * around.h), at = (x: number, y: number) => (y + rect.y - around.y) * around.w + x + rect.x - around.x;
-  for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) if (cover.data[y * rect.w + x]! > 0) state[at(x, y)] = 1;
+  for (let p = 0; p < state.length; p += 1) if (pixels[p * 4 + 3]! !== 255) state[p] = IGNORED;
+  let hasHole = false;
+  for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) if (cover.data[y * rect.w + x]! > 0) {
+    const p = at(x, y);
+    if (pixels[p * 4 + 3]! > 0) { state[p] = HOLE; hasHole = true; }
+  }
+  if (!hasHole || !state.includes(0)) return null;
   const filled = await ports.fill(pixels, state, around.w, around.h, signal);
   if (!filled) return null;
   const data = new Uint8ClampedArray(rect.w * rect.h * 4);
+  let any = false;
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
-    const i = (y * rect.w + x) * 4, from = at(x, y) * 4;
-    data.set(filled.subarray(from, from + 3), i);
-    data[i + 3] = Math.round(Math.min(1, cover.data[i / 4]! * 2) * 255);
+    const i = (y * rect.w + x) * 4, p = at(x, y), srcA = pixels[p * 4 + 3]!;
+    if (srcA === 0) continue;
+    const a = Math.round(Math.min(1, cover.data[i / 4]! * 2) * srcA);
+    if (a === 0) continue;
+    data.set(filled.subarray(p * 4, p * 4 + 3), i);
+    data[i + 3] = a; any = true;
   }
-  return { rect, data };
+  return any ? { rect, data } : null;
 }
 
 /** A place where the light has burnt out, filled together with the soft rim around it. */
-export async function healBurnt(task: HandTask, line: readonly HandPoint[]): Promise<HandPatch | null> {
+export async function healBurnt(task: HandTask, line: readonly HandPoint[]): Promise<HandPatch | null | 'too-large'> {
   const { photo, stroke: { area, size, soft }, scale } = task, fine = Math.max(1, scale), rim = 2 * Math.max(soft, LEAST_RIM * scale);
   const cover = coverAlong(area ? [...line, line[0]!] : line, area ? rim : size + rim, 3 * fine, photo), inside = area && coverInside(line, 0, photo);
   if (cover && inside) for (let y = 0; y < inside.rect.h; y += 1) for (let x = 0; x < inside.rect.w; x += 1) {
@@ -62,8 +78,13 @@ async function healLine({ photo, scale, ports, signal }: HandTask, way: readonly
   });
   if (!result) return null;
   const { rect, now, healed } = result, data = new Uint8ClampedArray(healed.length);
-  for (let i = 0; i < healed.length; i += 4) if (healed[i] !== now[i] || healed[i + 1] !== now[i + 1] || healed[i + 2] !== now[i + 2]) { data.set(healed.subarray(i, i + 3), i); data[i + 3] = 255; }
-  return { rect, data };
+  let any = false;
+  for (let i = 0; i < healed.length; i += 4) {
+    const a = now[i + 3]!;
+    if (a === 0 || (healed[i] === now[i] && healed[i + 1] === now[i + 1] && healed[i + 2] === now[i + 2])) continue;
+    data.set(healed.subarray(i, i + 3), i); data[i + 3] = a; any = true;
+  }
+  return any ? { rect, data } : null;
 }
 
 type Color = readonly [number, number, number];
@@ -110,6 +131,7 @@ function coverOfSpot({ width, height, data }: HandPhoto, spot: HandPoint & { rea
 }
 
 const NOTHING = 'Nothing near it could be used to heal it.';
+const TOO_LARGE = 'That area is too large to heal at once. Heal it in smaller pieces.';
 
 export async function playHeal(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke, scale } = task, { path, size } = stroke;
@@ -117,12 +139,14 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
     const { line, cover: found, note, numbers } = strokeCover(task), cover = task.thing ? found && widened(found, scale) : coverInside(line, stroke.soft, photo);
     if (!cover) return { say: OUTSIDE, patch: null, path: line };
     const patch = await fillUnder(task, cover);
+    if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: line, numbers };
     return { say: patch ? `Filled the area from its surroundings.${note}` : NOTHING, patch, path: line, numbers };
   }
   if (path.length === 1) {
     const at = path[0]!, found = snapToSpot(photo, at, { reach: Math.round(REACH * Math.max(1, scale)), largest: Math.max(6, Math.round(Math.max(size * 0.7, 14 * scale))) });
     if (!found && !(size > 0)) return { say: 'There is no small spot near that point. Give "size" to heal the place anyway.', patch: null, path };
-    const fine = Math.max(1, scale), center = found ?? at, cover = found ? coverOfSpot(photo, found, fine) : coverAlong([center], size, 2 * fine, photo), patch = cover && await fillUnder(task, cover);
+    const fine = Math.max(1, scale), center = found ?? at, cover = found ? coverOfSpot(photo, found, fine) : coverAlong([center], size, 2 * fine, photo), patch = cover ? await fillUnder(task, cover) : null;
+    if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: [center] };
     return { say: patch ? 'Healed the spot.' : NOTHING, patch, path: [center], numbers: { moved: rounded(Math.hypot(center.x - at.x, center.y - at.y) / scale, 1), width: rounded((cover?.rect.w ?? 0) / scale, 1) } };
   }
   // The points of a program lie beside the line as often as on it: the line itself is found first, then healed closely.
@@ -131,6 +155,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   const patch = await healLine(task, way, found ? felt.wide / 2 + 4 * fine : Math.max(4, size > 0 ? size / 2 : RING * scale), found ? felt.wide : 0);
   if (patch) return { say: 'Healed the line under the path and left what lies beside it.', patch, path: way, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
   if (!(size > 0)) return { say: 'No thin line lies along that path. Move the points onto it, or give "size" to heal the whole strip.', patch: null, path: way };
-  const cover = coverAlong(way, size, 3, photo), strip = cover && await fillUnder(task, cover);
+  const cover = coverAlong(way, size, 3, photo), strip = cover ? await fillUnder(task, cover) : null;
+  if (strip === 'too-large') return { say: TOO_LARGE, patch: null, path: way };
   return { say: strip ? 'No thin line was found, so the whole strip was filled from its surroundings.' : NOTHING, patch: strip, path: way };
 }

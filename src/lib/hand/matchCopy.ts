@@ -33,6 +33,7 @@ export function lightOfPlace(photo: HandPhoto, { rect, data }: HandCover, dx: nu
     for (let y = y0 + cy * cell; y < y0 + (cy + 1) * cell; y += 1) for (let x = x0 + cx * cell; x < x0 + (cx + 1) * cell; x += 1) {
       if (Math.min(x, y, x + dx, y + dy) < 0 || Math.max(x, x + dx) >= photo.width || Math.max(y, y + dy) >= photo.height) continue;
       const p = (y * photo.width + x) * 4, q = ((y + dy) * photo.width + x + dx) * 4;
+      if (photo.data[p + 3]! < 255 || photo.data[q + 3]! < 255) continue;
       for (let c = 0; c < 3; c += 1) { here[c]! += LINEAR[photo.data[p + c]!]!; there[c]! += LINEAR[photo.data[q + c]!]!; }
       count += 1;
     }
@@ -51,8 +52,9 @@ export function lightOfPlace(photo: HandPhoto, { rect, data }: HandCover, dx: nu
   for (const i of like) { known[rim[i]!] = 1; gain.forEach((channel, c) => { channel[rim[i]!] = near[i]![c]!; }); }
   const even = spreadKnown(gain, known, w, h);
   return (x, y) => {
-    const u = Math.min(w - 1.001, Math.max(0, (x + 0.5 - x0) / cell - 0.5)), v = Math.min(h - 1.001, Math.max(0, (y + 0.5 - y0) / cell - 0.5)), i = Math.floor(v) * w + Math.floor(u), s = u % 1, t = v % 1;
-    const of = (channel: Float32Array) => Math.exp((channel[i]! * (1 - s) + channel[i + 1]! * s) * (1 - t) + (channel[i + w]! * (1 - s) + channel[i + w + 1]! * s) * t);
+    const u = Math.min(w - 1, Math.max(0, (x + 0.5 - x0) / cell - 0.5)), v = Math.min(h - 1, Math.max(0, (y + 0.5 - y0) / cell - 0.5));
+    const u0 = Math.floor(u), v0 = Math.floor(v), u1 = Math.min(w - 1, u0 + 1), v1 = Math.min(h - 1, v0 + 1), s = u - u0, t = v - v0;
+    const of = (channel: Float32Array) => Math.exp((channel[v0 * w + u0]! * (1 - s) + channel[v0 * w + u1]! * s) * (1 - t) + (channel[v1 * w + u0]! * (1 - s) + channel[v1 * w + u1]! * s) * t);
     return [of(even[0]!), of(even[1]!), of(even[2]!)];
   };
 }
