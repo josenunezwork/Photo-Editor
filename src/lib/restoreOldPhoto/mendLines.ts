@@ -5,15 +5,15 @@ import type { Point } from '@/model/types';
 import type { ScratchCover } from '@/tools/paint/healScratch';
 import { findFold } from '@/tools/paint/healShade';
 
-import type { FoundLine } from './findLines';
+import { lengthOf, type FoundLine } from './findLines';
 import { cutOut, layPatches, patchesWhereChanged, type Patch } from './patches';
 import type { RestoreImage } from './restoreTypes';
 
 /** Radius of the ring that a person would lead along a scratch, as part of the photo's long edge. */
 const RING = 0.0105;
 const LEAST_RING = 14;
-/** How many times as wide as it was found the brush may see a line. */
-const WIDEST = 2;
+/** A rim is darker than the ground by more levels than this. */
+const RIM = 1.5;
 /** The length of one filled piece, and how much of the photo around it the fill may copy from, in pixels. */
 const PIECE = 200;
 const SURROUND = 60;
@@ -30,10 +30,10 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     const x = Math.max(0, Math.floor(Math.min(...xs)) - reach), y = Math.max(0, Math.floor(Math.min(...ys)) - reach);
     const rect = { x, y, width: Math.min(photo.width, Math.ceil(Math.max(...xs)) + reach) - x, height: Math.min(photo.height, Math.ceil(Math.max(...ys)) + reach) - y };
     const before = cutOut(photo, rect), points = line.points.map((p) => ({ x: p.x - x, y: p.y - y }));
-    const own = coverAlong(points, line.halfWidth + radius / 16, rect.width, rect.height), found = findFold(before, points, radius);
-    // The brush sees the dark rim of a scratch too, but it may also take a larger thing beside the line for it.
-    const fold = found && (found.evened ?? areaOf(found.line) <= WIDEST * areaOf(own)) ? found : null;
-    const after = fillAlong({ ...before, data: fold?.evened?.data ?? before.data }, fold?.line ?? own, points, native);
+    const own = line.halfWidth + radius / 16, found = findFold(before, points, radius);
+    // The brush takes in what lies beside the line as well: right for the dark rim of a scratch, wrong for a thing in the photo.
+    const fold = found && (found.evened ?? hasRim(before, points, own, areaOf(found.line) / lengthOf(points) / 2)) ? found : null;
+    const after = fillAlong({ ...before, data: fold?.evened?.data ?? before.data }, fold?.line ?? coverAlong(points, own, rect.width, rect.height), points, native);
     const patches = patchesWhereChanged(before, after, x, y);
     layPatches(photo, patches);
     onProgress?.((index + 1) / lines.length);
@@ -42,6 +42,34 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
 }
 
 const areaOf = ({ cover }: ScratchCover): number => cover.reduce((sum, share) => sum + share, 0);
+
+/**
+ * Whether the ground from `inner` to `outer` pixels beside the line is darker than that farther out, all along: the rim of a
+ * scratch, or the shadow of a bent corner. Both sides are taken together, so that a slope of the picture cancels out.
+ */
+function hasRim({ width, height, data }: RestoreImage, points: readonly Point[], inner: number, outer: number): boolean {
+  const wide = Math.max(2, outer - inner), out = outer + 2;
+  const lightAt = (x: number, y: number): number => {
+    const at = (Math.max(0, Math.min(height - 1, Math.floor(y))) * width + Math.max(0, Math.min(width - 1, Math.floor(x)))) * 4;
+    return 0.2126 * data[at]! + 0.7152 * data[at + 1]! + 0.0722 * data[at + 2]!;
+  };
+  const [left, right] = [1, -1].map((side) => {
+    const steps: number[] = [];
+    points.slice(1).forEach((to, i) => {
+      const from = points[i]!, far = Math.hypot(to.x - from.x, to.y - from.y) || 1, dx = (to.x - from.x) / far, dy = (to.y - from.y) / far;
+      for (let d = 0; d < far; d += 3) {
+        const mean = (start: number, end: number): number => {
+          let sum = 0, count = 0;
+          for (let off = start; off < end; off += 1) { sum += lightAt(from.x + dx * d - dy * side * off, from.y + dy * d + dx * side * off); count += 1; }
+          return sum / count;
+        };
+        steps.push(mean(inner, inner + wide) - mean(out, out + Math.max(4, wide)));
+      }
+    });
+    return steps.sort((a, b) => a - b)[steps.length >> 1] ?? 0;
+  }) as [number, number];
+  return left + right < -RIM;
+}
 
 /** For a line that the brush could not tell from the picture: its own way, as wide as it was found. */
 function coverAlong(points: readonly Point[], reach: number, width: number, height: number): ScratchCover {

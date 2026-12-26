@@ -184,7 +184,7 @@ function trace(width: number, height: number, down: Evidence, across: Evidence):
   return lines;
 }
 
-const lengthOf = (points: readonly Point[]): number => points.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - points[i - 1]!.x, p.y - points[i - 1]!.y) : 0), 0);
+export const lengthOf = (points: readonly Point[]): number => points.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - points[i - 1]!.x, p.y - points[i - 1]!.y) : 0), 0);
 const middleOf = (values: readonly number[]): number => values.slice().sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
 /** What a line shows at one place: its own light and the most of it, that of the ground on each side, and that farther out, past the shade of a fold. */
@@ -284,6 +284,8 @@ export interface LineLook {
   readonly company: number;
   /** 0 to 1: lighter than all but the odd spot of the photo, as the bare paper of a print is. */
   readonly paper: number;
+  /** Whether it runs from one edge of the picture to another. */
+  readonly isAcross: boolean;
 }
 
 export interface Candidate { readonly line: FoundLine; readonly look: LineLook }
@@ -302,7 +304,7 @@ function paperOf(light: Float32Array, width: number, height: number): (own: numb
   return (own) => ramp(-Math.log10(Math.max(1e-6, lighter[Math.max(0, Math.min(255, Math.round(own)))]! / Math.max(1, all))), 2.4, 3) * ramp(own, 140, 180);
 }
 
-function lookOf(places: readonly Place[], halfWidth: number, longEdge: number): Omit<LineLook, 'company' | 'paper'> {
+function lookOf(places: readonly Place[], halfWidth: number, longEdge: number): Omit<LineLook, 'company' | 'paper' | 'isAcross'> {
   const contrast = middleOf(places.map(standsOut));
   const step = middleOf(places.map((place) => Math.abs(place.left - place.right))), farStep = middleOf(places.map((place) => Math.abs(place.farLeft - place.farRight)));
   return {
@@ -316,12 +318,24 @@ function lookOf(places: readonly Place[], halfWidth: number, longEdge: number): 
 /**
  * How much a line looks like damage: long, clear against the roughness of its ground, alone, thin, as white as paper, and with
  * the same light on both sides. The weights were fitted on 42 photos, as they are and faded, on which 430 scratches and folds
- * were drawn; each photo was judged by weights fitted without it.
+ * were drawn; each photo was judged by weights fitted without it. Only the last one was set by hand: a print folds and bends
+ * from edge to edge, and hardly anything in a photo runs like that.
  */
 function certaintyOf(look: LineLook): number {
   const score = 0.85 + 1.8 * Math.log(look.length / 0.1) + Math.log(Math.max(1, look.contrast) / (5 + 5 * look.rough))
-    - 2.05 * Math.min(3, look.company) - 2.6 * (look.halfWidth - 1.5) - 4.6 * Math.min(2, look.uneven) + 2.55 * look.paper;
+    - 2.05 * Math.min(3, look.company) - 2.6 * (look.halfWidth - 1.5) - 4.6 * Math.min(2, look.uneven) + 2.55 * look.paper + 2 * Number(look.isAcross);
   return 1 / (1 + Math.exp(-score));
+}
+
+/** A line that ends right before the edge of the picture goes on to it: there was no evidence left to sum up. */
+function toTheEdge(points: readonly Point[], width: number, height: number): Point[] {
+  const last = points.length - 1, reach = Math.min(4, last);
+  const onward = (from: Point, to: Point): Point[] => {
+    const far = Math.hypot(to.x - from.x, to.y - from.y) || 1, dx = (to.x - from.x) / far, dy = (to.y - from.y) / far;
+    const left = Math.min(dx ? ((dx > 0 ? width - 1 : 0) - to.x) / dx : Infinity, dy ? ((dy > 0 ? height - 1 : 0) - to.y) / dy : Infinity);
+    return left > 0 && left <= 4 * HALF_RUN ? [{ x: to.x + dx * left, y: to.y + dy * left }] : [];
+  };
+  return [...onward(points[reach]!, points[0]!), ...points, ...onward(points[last - reach]!, points[last]!)];
 }
 
 /** All thin light lines of a picture, with what each looks like. */
@@ -333,12 +347,13 @@ export function thinLines(image: RestoreImage): Candidate[] {
   const found = paths.flatMap((half) => {
     const { places, halfWidth } = readAlong(down, width, height, half.map((p) => ({ x: 2 * p.x + 0.5, y: 2 * p.y + 0.5 }))), { clear, whole } = withoutTails(places);
     if (clear.length <= 12 || lengthOf(clear) < SHORTEST * longEdge) return [];
-    return [{ look: { ...lookOf(clear, halfWidth, longEdge), paper: paper(middleOf(clear.map(({ most }) => most))) }, clear: pointsOf(clear), whole: pointsOf(whole) }];
+    const points = toTheEdge(pointsOf(whole), width, height), isAcross = [points[0]!, points.at(-1)!].every(({ x, y }) => Math.min(x, y, width - 1 - x, height - 1 - y) < 0.5);
+    return [{ look: { ...lookOf(clear, halfWidth, longEdge), paper: paper(middleOf(clear.map(({ most }) => most))), isAcross }, clear: pointsOf(clear), points }];
   });
   const beside = linesBeside(found.map(({ look, clear }) => ({ points: clear, contrast: look.contrast })), longEdge / 40);
-  return found.map(({ whole, ...one }, i) => {
+  return found.map(({ points, ...one }, i) => {
     const look = { ...one.look, company: beside[i]! };
-    return { look, line: { points: whole, halfWidth: look.halfWidth, certainty: certaintyOf(look) } };
+    return { look, line: { points, halfWidth: look.halfWidth, certainty: certaintyOf(look) } };
   });
 }
 
