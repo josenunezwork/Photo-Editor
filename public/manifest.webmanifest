@@ -56,8 +56,8 @@
         "image/x-sony-arw": [".arw"],
         "image/vnd.adobe.photoshop": [".psd", ".psb"],
         "image/openraster": [".ora"],
-        "application/x-gimpshop": [".gimpshop"],
-        "application/x-gimpshop-project": [".gimpshoproj"]
+        "application/x-gimpshop": [".gates", ".gimpshop"],
+        "application/x-gimpshop-project": [".gatesproject", ".gimpshoproj"]
       }
     }
   ]

@@ -7,7 +7,7 @@ import {
 } from '@/lib/automation/generalImage/methodJsonBudgets';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { isSmallPhotosAnswer, SMALL_PHOTOS_ANSWERS, SMALL_PHOTOS_WORDS } from '@/lib/automation/generalImage/methodRunAnswers';
-import { readRegularMethodFile } from './catalogue/methodFileIO';
+import { editableBeside, readRegularMethodFile } from './catalogue/methodFileIO';
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 import { REVIEW_PACK_USAGE, reviewStep } from './catalogue/reviewPack/command';
 import { EXIT_CODES_HELP, exitCodes } from './run/exitCodes';
@@ -21,7 +21,7 @@ const usage = [
   'npm --silent run method -- margin-marks --in DIR --out FILE.json --contact-sheet FILE.html [--approve-ids ID,ID] [--brand-marks FILE]',
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
   'npm --silent run method -- package --in DIR (--out RUN_DIR | --runs FILE) --file CATALOGUE.zip --sku-map FILE [--require-target-size WIDTHxHEIGHT]',
-  'npm --silent run method -- review-project --in DIR (--out RUN_DIR | --runs FILE) --file PROJECT.gimpshoproj --name NAME',
+  'npm --silent run method -- review-project --in DIR (--out RUN_DIR | --runs FILE) --file PROJECT.gatesproject --name NAME',
   'npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive] [--write-look FILE.look.json]',
   'npm --silent run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]',
   '',
@@ -85,7 +85,7 @@ const usage = [
   '  -h, --help             Show this help.',
   '',
   'Dry run requires a fresh output path and cannot be combined with resume, fresh, proof-sheet output or escalation.',
-  'The run writes PNGs, editable .gimpshop files, rows.ndjson, receipt.json and exceptions.json.',
+  'The run writes PNGs, editable .gates files, rows.ndjson, receipt.json and exceptions.json.',
   'Each photo gets a verdict (pass, look or held) and a reason in receipt.json and in the summary.',
   'Without --json, stdout streams JSON lines for photo progress and totals.',
   'Exit 0 for all written or planned, 2 for photos that need a check, and 1 for invalid or fatal runs.',
@@ -189,7 +189,7 @@ function parseParameters(text: string): LocalMethodParameters {
 function photoSummary(row: MethodRunRow) {
   const png = row.outputs.find(output => output.path.endsWith('.png')
     && (row.status === 'written' || output.path.startsWith('needs-check' + sep)));
-  const hasPair = png && row.outputs.some(output => output.path === png.path.replace(/\.png$/, '.gimpshop'));
+  const hasPair = png && editableBeside(png.path, row.outputs);
   return {
     source: row.source,
     status: row.status,

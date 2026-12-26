@@ -253,6 +253,7 @@ const SHARED_SOURCE_OVERRIDES: Readonly<Record<string, string>> = {
   'src/lib/layer/layerQuad.ts': 'worker-codec-core',
   'src/lib/layer/layerTransform.ts': 'worker-codec-core',
   'src/lib/platform/indexedDb.ts': 'worker-codec-core',
+  'src/lib/project/projectFileKinds.ts': 'worker-codec-core',
   'src/lib/retainedBufferBytes.ts': 'worker-codec-core',
   'src/model/EmbeddedSource.ts': 'worker-codec-core',
   'src/model/Layer.ts': 'worker-codec-core',
@@ -1689,6 +1690,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/totalVariation.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/xdog.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/platform/indexedDb.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/project/projectFileKinds.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/retainedBufferBytes.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/selection/subjectBackgroundFill.ts': ['set-photo-math', 'marketplace-batch'],
   'src/model/EmbeddedSource.ts': ['worker-codec-core', 'editor-core'],
@@ -2166,6 +2168,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshop.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAiMark.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
@@ -2255,6 +2258,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/projectFileAiMark.ts' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
 ] as const;
 

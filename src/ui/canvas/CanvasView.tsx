@@ -490,6 +490,7 @@ import { runPlaceDocumentCompositeCopy } from './runPlaceDocumentCompositeCopy';
 import { useCanvasBackdropTheme } from './useCanvasBackdropTheme';
 import { useEscapeCancelsPlacement } from './useEscapeCancelsPlacement';
 export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
+import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, normalizeProjectFileName } from './canvasFileRouting';
 import { createCanvasIdleRenderController, installObservedDirtyRef, installObservedPresenceRef } from './canvasIdleRenderController';
 import { ANTS_COMMITTED_STEP_MS, ANTS_PREVIEW_STEP_MS, antsDashStep, overlayRepaintIsRedundant, overlayUsesLiveCursor, type OverlayLiveSignature } from './overlay/overlayLiveSignature';
@@ -854,7 +855,7 @@ export function CanvasView() {
   const recentCapturePredecessorsRef = useRef<WeakMap<object, object | undefined>>(new WeakMap());
   const recentCaptureStatesRef = useRef<Map<object, 'pending' | 'consumed'>>(new Map());
   // A writable backing file is bound to a specific live tab, never to a
-  // document archive or recovery payload. Only `.gimpshop` documents opened
+  // document archive or recovery payload. Only project files opened
   // through File System Access populate this map.
   const documentFileHandlesRef = useRef<Map<string, FileSystemFileHandle>>(new Map());
   const documentFileHandleDocumentsRef = useRef<Map<string, EditorDocument>>(new Map());
@@ -4879,7 +4880,7 @@ export function CanvasView() {
   });
   photoOpenerRef.current = { closeDocumentTab, switchDocumentTab };
   autosaveSaveProjectActionRef.current = (tabId?: string) => {
-    // Write straight to the opened `.gimpshop` file handle or download a `.gimpshop` file,
+    // Write straight to the opened project file's handle or download a project file,
     // bypassing IndexedDB Library storage when browser storage itself is unavailable or failing.
     if (tabId && tabId !== activeDocumentTabIdRef.current && documentTabsRef.current.some((tab) => tab.id === tabId)) {
       void (async () => {
@@ -5107,7 +5108,7 @@ export function CanvasView() {
         if (isTiledRecoverySession(session)) {
           ({ keepCheckpoint } = await restoreTiledSession(session, transitionToken));
         } else {
-          const fileName = (session.name.trim() || 'Recovered session') + '.gimpshop';
+          const fileName = (session.name.trim() || 'Recovered session') + PROJECT_FILE_EXTENSION;
           const file = new File([uint8ArrayToArrayBuffer(session.archive)], fileName, { type: 'application/x-gimpshop' });
           await openProject(file, {
             announce: false,
@@ -7278,7 +7279,7 @@ export function CanvasView() {
     showToast,
   });
 
-  // Route a `.gimpshoproj` portable project into the Library as a fresh Local
+  // Route a portable project into the Library as a fresh Local
   // project — NEVER a document tab and NEVER the compositor. Parsing +
   // materialization live in the dynamic `projectArchive` chunk (design brief: the
   // archive codec is dynamic-import-only). The archive-bomb + manifest guards in
