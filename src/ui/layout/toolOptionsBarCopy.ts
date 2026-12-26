@@ -59,7 +59,7 @@ export const toolOptionsBarCopy = {
    */
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
     'paint-smoothing', 'paint-spacing', 'paint-tip-angle', 'paint-flow', 'paint-opacity', 'paint-hardness',
-    'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
+    'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height', 'text-bend',
     'gradient-reverse', 'gradient-dither', 'wand-edge', 'wand-preview', 'bucket-edge', 'move-align', 'move-size',
   ]),
   /** The colors of the next shape or path. */

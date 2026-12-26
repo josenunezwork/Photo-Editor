@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseTextContent } from '@/lib/project/gimpshop';
 import type { VectorPath } from '@/model/VectorContent';
-import { placeTextOnBend, placeTextOnPath, textPathNearestStart, textPathStartHandle, type TextBendLine } from './textBend';
+import { curvedDecorationSpan, placeTextOnBend, placeTextOnPath, textPathNearestStart, textPathStartHandle, type TextBendLine } from './textBend';
 import { buildTextPathBend } from './textOnPath';
 
 const line = (count: number, width: number, drop = 0): TextBendLine => ({
@@ -77,5 +77,27 @@ describe('text bend', () => {
     // Long text on a closed loop stops before hitting its own first letter.
     const [looped] = placeTextOnPath({ style: 'path', path: squareLoop, start: 0 }, [line(40, 25)], { x: 0, y: 0 }, 24);
     expect(Math.hypot(looped!.at(-1)!.x - looped![0]!.x, looped!.at(-1)!.y - looped![0]!.y)).toBeGreaterThan(5);
+  });
+
+  it('stretches underline spans across a smile so rotated segments meet without gaps', () => {
+    const row = line(10, 30);
+    const [smile] = placeTextOnBend({ style: 'arc', amount: -80 }, [row], { x: 0, y: 0 }, 60);
+    const pieces = row.pieces.map(({ width }) => ({ width, hasBar: true }));
+    const yUnder = 60 * 0.15;
+    const span = curvedDecorationSpan(smile!, pieces, 5, yUnder);
+    // On a smile the underline sits on a wider radius than the letters' middle, so the bar must be wider than 30.
+    expect(span.width).toBeGreaterThan(33);
+    // Its right edge meets the next piece's left edge along the underline arc.
+    const nextSpan = curvedDecorationSpan(smile!, pieces, 6, yUnder);
+    const p5 = smile![5]!, p6 = smile![6]!;
+    const end5 = {
+      x: p5.x + (span.x + span.width) * Math.cos(p5.angle) - yUnder * Math.sin(p5.angle),
+      y: p5.y + (span.x + span.width) * Math.sin(p5.angle) + yUnder * Math.cos(p5.angle),
+    };
+    const start6 = {
+      x: p6.x + nextSpan.x * Math.cos(p6.angle) - yUnder * Math.sin(p6.angle),
+      y: p6.y + nextSpan.x * Math.sin(p6.angle) + yUnder * Math.cos(p6.angle),
+    };
+    expect(Math.hypot(end5.x - start6.x, end5.y - start6.y)).toBeLessThan(1.5);
   });
 });

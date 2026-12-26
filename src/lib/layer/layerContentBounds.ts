@@ -75,7 +75,7 @@ function textSourceBox(text: TextContent): ContentBox | null {
   const ink = measureTextInkBounds(text, 0);
   let box = ink && ink.right > ink.left && ink.bottom > ink.top
     ? { x: ink.left, y: ink.top, w: ink.right - ink.left, h: ink.bottom - ink.top } : null;
-  if (box && (text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight) {
+  if (box && !activeTextBend(text) && (text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight) {
     box = overlap(box, { x: text.x, y: text.y, w: text.boxWidth, h: text.boxHeight });
   }
   textInk.set(text, { epoch, box });

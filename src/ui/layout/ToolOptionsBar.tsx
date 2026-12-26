@@ -56,7 +56,6 @@ import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
 import { useActivePenDraft } from '@/lib/text/activePenDraft';
-import { isTextBendActive } from '@/model/Layer';
 import { TextBendOption } from './TextBendOption';
 import { LazyTextBendHandle } from '@/ui/canvas/overlay/lazyTextBendHandle';
 import { useNextShapeLook } from './useNextShapeLook';
@@ -1269,13 +1268,13 @@ export function ToolOptionsBar() {
                 }
               }}
               onCommit={() => { if (!inlineTextStyle) layerEdit.end(); }}
+              onReturnFocus={inlineTextStyle ? () => actions?.focusInlineText?.() : undefined}
             />
           ) : pathLayerForText ? (
             <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnCurrentPath} onFocus={warmTextOnPath} onMouseEnter={warmTextOnPath} title="Create text that follows the selected path" type="button">
               Put Text on This Path
             </button>
           ) : null,
-          isBent: isTextBendActive((inlineTextStyle ?? selectedTextLayer?.text)?.bend) || Boolean(!inlineTextStyle && !selectedTextLayer && pathLayerForText),
           readableControl: inlineTextStyle || selectedTextLayer
             ? <ReadableTextOption draft={inlineTextStyle !== null} layerId={inlineTextScope?.layerId ?? selectedTextLayer?.id} readable={readable} text={inlineTextStyle ?? selectedTextLayer?.text} /> : null,
           styleMenu: <TextStyleMenu active={textStyleWorn} custom={customTextStylePresets} document={document} layer={selectedTextLayer}
@@ -1420,13 +1419,8 @@ export function ToolOptionsBar() {
           ) : activeTool === 'shape' && options.shapeKind === 'line' && (
             <LineHeadsSegment onChange={(shapeLineHeads) => updateToolOptions({ shapeLineHeads })} value={options.shapeLineHeads} />
           )}
-          {activeTool === 'pen' && (activePenDraft || pathLayerForText) ? (
-            <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnCurrentPath} onFocus={warmTextOnPath} onMouseEnter={warmTextOnPath} title="Create text that follows this path" type="button">
-              Put Text on This Path
-            </button>
-          ) : null}
-          {activeTool === 'shape' && pathLayerForText ? (
-            <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnCurrentPath} onFocus={warmTextOnPath} onMouseEnter={warmTextOnPath} title="Create text that follows this shape's outline" type="button">
+          {(activeTool === 'pen' && (activePenDraft || pathLayerForText)) || (activeTool === 'shape' && pathLayerForText) ? (
+            <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnCurrentPath} onFocus={warmTextOnPath} onMouseEnter={warmTextOnPath} title={activeTool === 'shape' ? "Create text that follows this shape's outline" : 'Create text that follows this path'} type="button">
               Put Text on This Path
             </button>
           ) : null}
@@ -2089,7 +2083,6 @@ function textToolControls({
   onWeightChange,
   readableControl,
   bendControl,
-  isBent,
   styleMenu,
   weight,
   weights,
@@ -2127,10 +2120,8 @@ function textToolControls({
   onWeightChange: (weight: number) => void;
   /** Null while there are no words for it to act on. */
   readableControl: ReactNode;
-  /** Bend, for a selected text layer. */
+  /** Bend, for a selected text layer or open text draft. */
   bendControl: ReactNode;
-  /** A bent text keeps Bend in the row when it is tight, as a changed spacing does. */
-  isBent: boolean;
   styleMenu: ReactNode;
   /** Null when the letters differ. */
   weight: number | null;
@@ -2235,7 +2226,7 @@ function textToolControls({
         step={0.5}
         value={letterSpacing}
       />, letterSpacing !== 0 || mixed.letterSpacing)}
-      {bendControl ? group('text-bend', bendControl, isBent) : null}
+      {bendControl ? group('text-bend', bendControl) : null}
       {readableControl ? group('text-readable', readableControl) : null}
       {group('text-placeholder', <div className="flex items-center gap-2">
         <span aria-hidden="true" className="shrink-0 text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{textPlacementCopy.newTextDefaults}</span>

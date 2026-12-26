@@ -22,6 +22,11 @@ const MIDDLE = 0.35;
 const SMALLEST_RING = 1.75;
 /** Room left between the last letter of a closed ring and its first, as a share of the size: about one space. */
 const CLOSING_GAP = 0.3;
+/** Mid-thickness vertical offsets of underline and strikethrough from the baseline, matching `text.ts`. */
+const UNDERLINE_CENTER_EM = 0.15;
+const STRIKETHROUGH_CENTER_EM = -0.25;
+/** Tiny overlap at interior bar joins so rotated segments meet seamlessly without anti-aliased cracks. */
+const BAR_JOIN_OVERLAP_PX = 0.4;
 
 /** The bend that paints, or null for straight text; a stored value from anywhere is checked again here. */
 export function activeTextBend(text: Pick<TextContent, 'bend'>): TextBend | null {
@@ -350,6 +355,37 @@ export function placeTextBendStops(
 }
 
 /**
+ * Half-spans of a decoration bar (underline or strikethrough) at vertical offset `yCenter` from a piece's baseline,
+ * adjusted to the true chord distance to neighboring decorated pieces so smiles/troughs never split into dashes and
+ * tight hills do not overhang.
+ */
+export function curvedDecorationSpan(
+  rowPlaces: readonly TextBendPlace[],
+  pieces: readonly { readonly width: number; readonly hasBar: boolean }[],
+  index: number,
+  yCenter: number,
+): { readonly x: number; readonly width: number } {
+  const piece = pieces[index]!;
+  const half = piece.width / 2;
+  if (half <= 0) return { x: 0, width: 0 };
+  const place = rowPlaces[index]!;
+  const barCenter = (pose: TextBendPlace) => ({ x: pose.x - yCenter * Math.sin(pose.angle), y: pose.y + yCenter * Math.cos(pose.angle) });
+  const here = barCenter(place);
+  const sideReach = (neighborIndex: number): number => {
+    const nb = pieces[neighborIndex];
+    const nbPose = rowPlaces[neighborIndex];
+    if (!nb?.hasBar || !nbPose || nb.width <= 0) return half;
+    const there = barCenter(nbPose);
+    const dist = Math.hypot(here.x - there.x, here.y - there.y);
+    const share = piece.width / (piece.width + nb.width);
+    return Math.min(piece.width * 1.8, Math.max(half * 0.4, dist * share + BAR_JOIN_OVERLAP_PX));
+  };
+  const left = sideReach(index - 1);
+  const right = sideReach(index + 1);
+  return { x: -left, width: left + right };
+}
+
+/**
  * Paints a laid-out text on its bend, one upright piece at a time, through the same font, ink and decoration calls
  * the straight path uses. Each piece keeps its advance after the piece before it, kerning included.
  */
@@ -397,19 +433,32 @@ export function paintTextOnBend(
 
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
-  laid.forEach((pieces, row) => pieces.forEach((piece, index) => {
-    const place = places[row]![index]!;
-    applyStyle(piece.style);
-    ctx.fillStyle = piece.style.color;
-    const ink = piece.width - piece.style.letterSpacing;
-    ctx.save();
-    ctx.translate(place.x, place.y);
-    ctx.rotate(place.angle);
-    // A space paints no letter, but an underline or strikethrough runs on under it.
-    if (piece.text.trim()) ctx.fillText(piece.text, -ink / 2, -piece.style.baselineShift);
-    decorate(piece.style, -piece.width / 2, -piece.style.baselineShift, piece.width);
-    ctx.restore();
-  }));
+  laid.forEach((pieces, row) => {
+    const rowPlaces = places[row]!;
+    const underlined = pieces.map((piece) => ({ width: piece.width, hasBar: piece.style.underline }));
+    const struck = pieces.map((piece) => ({ width: piece.width, hasBar: piece.style.strikethrough }));
+    pieces.forEach((piece, index) => {
+      const place = rowPlaces[index]!;
+      applyStyle(piece.style);
+      ctx.fillStyle = piece.style.color;
+      const ink = piece.width - piece.style.letterSpacing;
+      ctx.save();
+      ctx.translate(place.x, place.y);
+      ctx.rotate(place.angle);
+      // A space paints no letter, but an underline or strikethrough runs on under it.
+      if (piece.text.trim()) ctx.fillText(piece.text, -ink / 2, -piece.style.baselineShift);
+      const em = Math.max(1, piece.style.fontSize);
+      if (piece.style.underline) {
+        const span = curvedDecorationSpan(rowPlaces, underlined, index, -piece.style.baselineShift + em * UNDERLINE_CENTER_EM);
+        decorate({ ...piece.style, strikethrough: false }, span.x, -piece.style.baselineShift, span.width);
+      }
+      if (piece.style.strikethrough) {
+        const span = curvedDecorationSpan(rowPlaces, struck, index, -piece.style.baselineShift + em * STRIKETHROUGH_CENTER_EM);
+        decorate({ ...piece.style, underline: false }, span.x, -piece.style.baselineShift, span.width);
+      }
+      ctx.restore();
+    });
+  });
 }
 
 /** Scripts whose letters join or reorder: these bend whole words, so the joins hold. */
