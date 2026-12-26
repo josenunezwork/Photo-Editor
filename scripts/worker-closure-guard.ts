@@ -139,6 +139,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/cleanPage.worker': 19 * KB,
   'worker-lazy/combineGroupPhotos.worker': 19 * KB,
   'worker-lazy/convertPhotos.worker': 62 * KB,
+  'worker-lazy/photoMosaic.worker': 18 * KB,
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,

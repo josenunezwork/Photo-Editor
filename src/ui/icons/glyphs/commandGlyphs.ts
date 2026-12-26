@@ -9,6 +9,7 @@ import * as g from './index';
 export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.file.new': g.NewCanvas,
   'editor.file.new-from-photos': g.NewFromPhotos,
+  'editor.file.new-photo-mosaic': g.NewPhotoMosaic,
   'editor.file.join-panorama': g.Panorama,
   'editor.file.open': g.OpenPhoto,
   'editor.file.open-folder': g.ImportFolder,

@@ -38,6 +38,7 @@ export interface FileMenuContext extends Pick<EditorState,
   openNewFromPhotos: () => void;
   openPanorama: () => void;
   openPassportPhotoDialog: () => void;
+  openPhotoMosaic: () => void;
   openPrintDialog: () => void;
   openSampleTourCommand: (item: EmptyCanvasSampleTourItem) => Promise<void>;
   openSaveAsDialog: () => void;
@@ -62,7 +63,7 @@ export interface FileMenuContext extends Pick<EditorState,
 export function fileMenu(context: FileMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-    openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+    openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPhotoMosaic, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
     PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
     setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     setRecentDialogOpen,
@@ -79,6 +80,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
       ] satisfies DropdownItem[] : []),
       { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
       { label: MENU_ROW_NAMES.newFromPhotos + '…', commandId: 'editor.file.new-from-photos', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openNewFromPhotos },
+      { label: 'New Photo Mosaic…', commandId: 'editor.file.new-photo-mosaic', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openPhotoMosaic },
       { label: 'Join into a Panorama…', commandId: 'editor.file.join-panorama', sideEffect: 'external', opensDialog: true, onSelect: openPanorama },
       // Native file pickers never mount a React Dialog using useDialogFocusRestore,
       // so clear the opener captured by withRememberedDialogOpener to avoid hijacking

@@ -196,6 +196,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // File ▸ New Photo Mosaic: its window, 3×3 matcher, streaming print PNG / A2-A1 PDF writers, and worker client.
+  'menu-rare-photo-mosaic': [
+    'src/lib/image/photoMosaic/photoMosaicCore.ts',
+    'src/lib/image/photoMosaic/photoMosaicPrint.ts',
+    'src/lib/image/photoMosaic/photoMosaicWorkerClient.ts',
+    'src/ui/dialogs/photoMosaic/PhotoMosaicDialog.tsx',
+    'src/ui/dialogs/photoMosaic/PhotoMosaicStage.tsx',
+    'src/ui/dialogs/photoMosaic/photoMosaicIO.ts',
+  ],
   // Layer ▸ Add QR Code…: its window, what draws the codes, and what reads the finished code back.
   'menu-rare-codes': [
     'src/lib/codes/barcodes.ts',
