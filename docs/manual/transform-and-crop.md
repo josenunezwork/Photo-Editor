@@ -120,7 +120,7 @@ app shows both and you choose which one all of them get. **File ▸ Save All** k
 ## Change the number of pixels
 
 **Image ▸ Image Size…** (⌥⌘I): type the new width, and the height follows. Making a photo smaller keeps it sharp. Making it
-larger adds pixels but no detail.
+larger keeps edges clean with **Detail**, from **Natural** to **Crisp**, but can’t add what was never there.
 
 - For print, choose **in** or **cm** and set the **Resolution**, usually 300. Turn **Resample** off to change only how
   large it prints.

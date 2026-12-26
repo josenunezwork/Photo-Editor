@@ -1,1 +1,0 @@
-src/ui/hub/samplePhoto.ts | fetch | own-files | Loads this app's own sample photo.

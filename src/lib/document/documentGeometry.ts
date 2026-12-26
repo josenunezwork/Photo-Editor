@@ -1,5 +1,6 @@
 import { estimateDocumentRetainedBytes } from './documentTabs';
 import { mapLayerMaskOffset, reorientLayerMask, reorientPoint } from './documentReorientation';
+import { moveAddedLight } from '@/model/AddedLight';
 import { cropLayoutFrames, flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
 import { composeHomography, remapAdjustmentAreas, unitRectMap, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL, UNIT_HALF_TURN, UNIT_TURN_CLOCKWISE, UNIT_TURN_COUNTERCLOCKWISE } from '@/model/AdjustmentArea';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -387,8 +388,10 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   for (const layer of before.layers) {
     if (layer.type !== 'raster') {
       const size = { w: output.w, h: output.h };
-      const next = layer.type === 'group' ? { ...layer, sourceSize: { ...size }, size: { ...size }, effects: documentAreas(layer.effects) }
-        : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, effects: moveFloorShadow(documentAreas(layer.effects), map, { w: before.width, h: before.height }, output) };
+      const from = { w: before.width, h: before.height };
+      const placed = { ...layer, sourceSize: { ...size }, size: { ...size }, ...(layer.addedLight ? { addedLight: moveAddedLight(layer.addedLight, map, from, output) } : {}) };
+      const next = layer.type === 'group' ? { ...placed, effects: documentAreas(layer.effects) }
+        : { ...placed, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, effects: moveFloorShadow(documentAreas(layer.effects), map, from, output) };
       // A canvas that only grows cuts nothing off, so a mask moved apart from its look keeps the move and the part of it outside the photo.
       const cuts = operation.kind === 'crop' || output.w < before.width || output.h < before.height || layer.rotation !== 0;
       const movedCrop = maskCrop && cuts ? movedMaskCrop(layer, maskCrop) : null;
