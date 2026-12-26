@@ -198,10 +198,23 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/touch-up-portrait-lazy/touchUpLayers.ts',
     'src/ui/canvas/touch-up-portrait-lazy/touchUpPortraitCopy.ts',
   ],
-  // Reads the photo with its adjustments and keeps new pixel layers: for Restore Old Photo and Touch Up Portrait.
+  // Filter ▸ Background Blur: its window, the line on the photo, and the host of its worker.
+  'menu-rare-background-blur': [
+    'src/ui/canvas/background-blur-lazy/BackgroundBlur.tsx',
+    'src/ui/canvas/background-blur-lazy/GroundLineOverlay.tsx',
+    'src/ui/canvas/background-blur-lazy/backgroundBlurCopy.ts',
+    'src/ui/canvas/background-blur-lazy/blurOnPhoto.ts',
+    'src/ui/canvas/background-blur-lazy/whatStaysSharp.ts',
+  ],
+  // Reads the photo with its adjustments, shows new layers over it and keeps them, and the parts their windows have in
+  // common: for Restore Old Photo, Touch Up Portrait and Background Blur.
   'menu-rare-seen-photo': [
     'src/ui/canvas/restore-old-photo-lazy/keptPixels.ts',
+    'src/ui/canvas/restore-old-photo-lazy/layersOverPhoto.ts',
     'src/ui/canvas/restore-old-photo-lazy/photoAsSeen.ts',
+    'src/ui/canvas/restore-old-photo-lazy/readOpenPhoto.ts',
+    'src/ui/dialogs/PhotoSheetParts.tsx',
+    'src/ui/dialogs/photoPress.ts',
   ],
   // Fills small marks from what is round them: for Find Specks and Touch Up Portrait.
   'menu-rare-fill-specks': [
