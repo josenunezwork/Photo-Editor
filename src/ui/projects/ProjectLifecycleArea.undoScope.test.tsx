@@ -96,4 +96,21 @@ for (const { kind, state, spy } of kinds) {
     cmdZ();
     expect(spy).not.toHaveBeenCalled();
   });
+
+  it(`${kind}: leaving the hub withdraws the offer even while hidden on the matching lifecycle tab`, () => {
+    const hiddenKind = kind === 'delete' ? 'deleted' : 'archived';
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ lastDeletedProjectId: null, lastArchivedProjectId: null, hubProjectId: null, hubSection: 'projects', ...state });
+    const view = render(<ProjectDeletionNotice hiddenKind={hiddenKind} />);
+    expect(screen.queryByRole('status')).toBeNull();
+    act(() => useEditorStore.setState({ hubOpen: false }));
+    expect(useLibraryStore.getState().lastArchivedProjectId).toBeNull();
+    expect(useLibraryStore.getState().lastDeletedProjectId).toBeNull();
+    // Returning to Active does not resurrect the bar or re-arm Cmd+Z.
+    act(() => useEditorStore.setState({ hubOpen: true }));
+    view.rerender(<ProjectDeletionNotice />);
+    expect(screen.queryByRole('status')).toBeNull();
+    cmdZ();
+    expect(spy).not.toHaveBeenCalled();
+  });
 }

@@ -203,26 +203,27 @@ const LANDING_MS = 1200;
  * then true for `FINISH_MS` once the result is a draft, kept or fixed. A photo the run held is not a success: its
  * light just ends and its reason takes the caption.
  */
-function useRunLanding(runState: ProjectRunTileState, lookState: ProjectPhotoResolvedLookState): { landing: boolean; finished: boolean } {
-  const [phase, setPhase] = useState<'idle' | 'landing' | 'finished'>('idle');
+function useRunLanding(runState: ProjectRunTileState, lookState: ProjectPhotoResolvedLookState): { finished: boolean } {
+  const [phase, setPhase] = useState<'idle' | 'waiting-result' | 'finished'>('idle');
   const worked = useRef(false);
   const timer = useRef<number | null>(null);
   useEffect(() => {
-    const settle = (next: 'idle' | 'landing' | 'finished', ms: number | null) => {
+    const settle = (next: 'idle' | 'waiting-result' | 'finished', ms: number | null) => {
       if (timer.current !== null) window.clearTimeout(timer.current);
       timer.current = ms === null ? null : window.setTimeout(() => { timer.current = null; worked.current = false; setPhase('idle'); }, ms);
       setPhase(next);
     };
     if (runState === 'working') { worked.current = true; settle('idle', null); return; }
     if (runState === 'waiting' || !worked.current) return;
-    // Only while the run is still going: a stopped run must not leave a tile saying Working.
-    if (lookState === 'none') { settle(runState === 'settled' ? 'landing' : 'idle', runState === 'settled' ? LANDING_MS : null); return; }
+    // Once the run has moved past this photo (`settled`), keep the finish flash armed briefly until the ledger read lands,
+    // without reporting the settled tile as still Working.
+    if (lookState === 'none') { settle(runState === 'settled' ? 'waiting-result' : 'idle', runState === 'settled' ? LANDING_MS : null); return; }
     worked.current = false;
     if (lookState === 'needs-check') settle('idle', null);
     else settle('finished', FINISH_MS);
   }, [runState, lookState]);
   useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
-  return { landing: phase === 'landing', finished: phase === 'finished' };
+  return { finished: phase === 'finished' };
 }
 
 /** One soft ring in the success colour around the photo as its run finishes. Nothing is drawn under reduced motion. */
@@ -391,10 +392,10 @@ function ProjectGridTileView({
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
   const liveRunState = useProjectRunTileState(projectId, ref.id);
-  const { landing, finished } = useRunLanding(liveRunState, lookState);
-  // While its result is still being read the tile stays lit, so the light hands over to the After without a gap.
-  // The run is over by the time drafts are measured, and the measuring waits while Review is open, so it is neither Working nor lit.
-  const runState: ProjectTileProgressState = landing ? 'working' : measuring && liveRunState === 'none' ? 'measuring' : liveRunState;
+  const { finished } = useRunLanding(liveRunState, lookState);
+  // A tile the run has already moved past (`settled`) is already counted in the status strip's done total and must not
+  // stay labeled Working while the ledger read finishes. Measuring waits after the run ends, so it is neither Working nor lit.
+  const runState: ProjectTileProgressState = measuring && liveRunState === 'none' ? 'measuring' : liveRunState;
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
   const draft = useProjectReadyDraft(projectId, ref.id, (lookState === 'ready' || lookState === 'held') && !preview);
   const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check');

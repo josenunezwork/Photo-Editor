@@ -1,6 +1,6 @@
 import { Suspense, forwardRef, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Checkbox, Select, Tooltip } from '@/ui/primitives';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { ChevronRight, CircleCheck, CirclePause, Download, ExternalLink, FolderDown, GalleryThumbnails, Info, Play, Scan, ScanSearch, TriangleAlert, Type, User, X, type LucideIcon, type LucideProps } from 'lucide-react';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
@@ -296,11 +296,11 @@ function RunResult({ summary }: { summary: string }) {
     <p className="text-secondary">{RUN_COPY.afterRun}</p>
   </div>;
 }
-/** A run in progress: a slim bar under the counted line (which is what assistive tech reads) and what closing does. */
+/** A run in progress: arches under the counted line (which is what assistive tech reads) and what closing does. */
 function RunProgress({ done, total }: { done: number; total: number }) {
   return <div className="grid gap-1.5">
-    <span aria-hidden="true" className="block h-1 overflow-hidden rounded-full bg-control-track" data-run-progress="">
-      <ProgressFill percent={total > 0 ? (done / total) * 100 : 0} />
+    <span aria-hidden="true" className="block" data-run-progress="">
+      <PhotoArches done={done} total={total} />
     </span>
     <p className="text-[12px] text-secondary">{RUN_COPY.whileRunning}</p>
   </div>;

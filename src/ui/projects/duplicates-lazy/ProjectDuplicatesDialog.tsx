@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CopyCheck, Crown, TriangleAlert } from 'lucide-react';
 import type { LibraryProject } from '@/lib/library/types';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
@@ -84,7 +84,6 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
   const update = (id: string, keeper: string, change: (previous: Choices) => Choices) =>
     setChoices(current => new Map(current).set(id, change(current.get(id) ?? { ...EMPTY_CHOICES, keeper })));
 
-  const percent = progress.total ? Math.round(progress.done * 100 / progress.total) : 0;
   return <Dialog open title={COPY.title} onOpenChange={open => { if (!open) onClose(); }}
     icon={CopyCheck} subtitle={COPY.subtitle(project.name, project.documents.length)}
     surfaceWidthClass={rows.length ? DUPLICATES_WIDE_WIDTH_CLASS : DUPLICATES_NARROW_WIDTH_CLASS}
@@ -107,21 +106,19 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
         <p ref={statusRef} tabIndex={-1} className="text-[13px] tabular-nums text-secondary outline-none">{COPY.checking(progress.done, progress.total)}</p>
         {/* The line above takes focus after Try Again, so it stays readable; only this one is announced. */}
         <SpokenProgress phase="checking" text={COPY.checking(progress.done, progress.total)} done={progress.done} total={progress.total} />
-        <div aria-hidden="true" className="h-1 overflow-hidden rounded-full bg-control-track">
-          <ProgressFill percent={percent} />
-        </div>
+        <PhotoArches done={progress.done} total={progress.total} />
       </div> : <>
         {results.unavailable ? <p role="status" className="mb-3 flex items-center gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] text-primary">
           <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" />{COPY.unavailable(results.unavailable)}</p> : null}
         {!results.unavailable && !rows.length ? <div role="status"><DialogEmptyState spot="setDone" message={COPY.empty} /></div> : null}
-        {rows.length ? <p className="mb-3 text-[12px] text-secondary">{COPY.review}</p> : null}
+        {rows.length ? <p className="mb-3 text-[12px] text-secondary">{COPY.reviewGroups(rows.length)}</p> : null}
         {rows.map(({ id, keeper, cards, showSize }, index) => (
           <section key={id} aria-label={COPY.group(index + 1)} data-duplicate-group
             className="mb-3 flex items-stretch gap-2 overflow-x-auto rounded-floating bg-control-fill p-2 last:mb-0">
             {cards.map(({ photo, keeperCard, isExcluded, warnings, remove, size }) => {
               const { ref } = photo;
               return <article key={ref.id} data-duplicate-photo={ref.id}
-                className={'flex w-40 shrink-0 flex-col gap-2 rounded p-2 transition-colors duration-150 ease-pro '
+                className={'flex w-44 shrink-0 flex-col gap-2 rounded p-2 transition-colors duration-150 ease-pro '
                   + (keeperCard ? 'bg-accent-surface-strong' : isExcluded ? 'bg-control-fill opacity-60' : 'bg-elevated')}>
                 <button type="button" aria-pressed={keeperCard} aria-label={COPY.chooseKeeper(ref.title)}
                   disabled={isExcluded} className="focus-ring block rounded text-start disabled:cursor-default"
@@ -137,7 +134,7 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
                   <span className={'mt-2 flex items-center justify-between gap-1 text-[12px] font-semibold ' + (keeperCard ? 'text-primary' : 'text-primary')}>
                     <span className="flex items-center gap-1">{keeperCard ? <Crown aria-hidden="true" className="h-3.5 w-3.5" /> : null}
                       {keeperCard ? COPY.keep : isExcluded ? COPY.notDuplicate : COPY.duplicate}</span>
-                    {!keeperCard && !isExcluded ? <span className="rounded-full bg-control-fill px-2 py-0.5 text-[11px] font-medium text-secondary">{COPY.keepInstead}</span> : null}
+                    {!keeperCard && !isExcluded ? <span className="shrink-0 whitespace-nowrap rounded-full bg-control-fill px-2 py-0.5 text-[11px] font-medium text-secondary">{COPY.keepInstead}</span> : null}
                   </span>
                   <span className="mt-0.5 line-clamp-2 min-h-8 break-all text-[12px] leading-4 text-primary" title={ref.title}>{ref.title}</span>
                 </button>
@@ -151,7 +148,7 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
                         const checked = event.currentTarget.checked;
                         update(id, keeper.ref.id, current => ({ ...current, selected: new Map(current.selected).set(ref.id, checked) }));
                       }} /> : null}
-                  <button type="button" className="focus-ring rounded text-[11px] text-muted transition-colors duration-150 ease-pro hover:text-primary"
+                  <button type="button" className="focus-ring block rounded text-[11px] text-muted transition-colors duration-150 ease-pro hover:text-primary"
                     aria-label={isExcluded ? COPY.includeAgain(ref.title) : COPY.exclude(ref.title)}
                     onClick={() => update(id, keeper.ref.id, current => {
                       const excluded = new Set(current.excluded);

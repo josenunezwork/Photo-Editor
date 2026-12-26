@@ -22,6 +22,7 @@ export const PROJECT_DUPLICATE_COPY = {
   select: (title: string) => `Select “${title}” for removal`,
   remove: (count: number) => `Remove ${countNoun(count, 'Duplicate')}`,
   review: 'Pick the photo to keep in each row.',
+  reviewGroups: (count: number) => `${countNoun(count, 'duplicate group')} · Pick the photo to keep in each row.`,
   group: (index: number) => `Matching photos ${index}`,
   dimensions: dimensionText,
   fileSize: formatBytes,
