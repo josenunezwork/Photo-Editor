@@ -77,7 +77,7 @@ afterEach(() => {
   clearProjectDocumentLinks();
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useEditorStore.setState({ hubOpen: false, document: null });
-  useLibraryStore.setState({ projects: [], hubProjectId: null, hubSection: 'start' });
+  useLibraryStore.setState({ projects: [], hubProjectId: null, hubSection: 'start', hubAdaptiveLandingPending: true });
   vi.clearAllMocks();
 });
 
@@ -191,5 +191,68 @@ describe('DocumentTabStrip', () => {
       await choose(await open('Photo c, unsaved changes'), DOCUMENT_TAB_MENU_COPY.closeSaved);
       expect(closed(closeDocumentTab)).toEqual(['tab-b', 'tab-d', 'tab-a']);
     });
+  });
+
+  it('scrolls the whole active tab wrapper (including its close button) into view', () => {
+    const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+    renderStrip(makeActions({ activeDocumentTabId: 'tab-b' }));
+    const wrapper = screen.getByRole('tab', { name: /Second draft/ }).closest('[data-document-tab]');
+    expect(scrollIntoView.mock.instances).toContain(wrapper);
+  });
+
+  it('does not yank the scrolled strip back to the active tab when an inactive tab closes', () => {
+    const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+    const three: DocumentTabSummary[] = [
+      { id: 'tab-a', title: 'First draft', kind: 'document', dirty: false, memoryBytes: 0 },
+      { id: 'tab-b', title: 'Second draft', kind: 'document', dirty: false, memoryBytes: 0 },
+      { id: 'tab-c', title: 'Third draft', kind: 'document', dirty: false, memoryBytes: 0 },
+    ];
+    const view = renderStrip(makeActions({ activeDocumentTabId: 'tab-a', documentTabs: three }));
+    scrollIntoView.mockClear();
+
+    view.rerender(
+      <TooltipProvider><CanvasActionsProvider>
+        <ActionsBridge actions={makeActions({ activeDocumentTabId: 'tab-a', documentTabs: three.slice(0, 2) })} />
+      </CanvasActionsProvider></TooltipProvider>,
+    );
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('returns an unlinked document to the hub section the person left, falling back to Start before adaptive landing when there are no projects', () => {
+    const leaveEditorForProjectHub = vi.fn(async () => true);
+    const activeProject: LibraryProject = { id: 'p1', name: 'Spring', createdAt: 1, updatedAt: 1, documents: [] };
+    useLibraryStore.setState({ projects: [], hubSection: 'projects', hubAdaptiveLandingPending: true });
+    const view = renderStrip({ ...makeActions(), leaveEditorForProjectHub } as unknown as CanvasActions);
+    const renderWith = (patch: Partial<ReturnType<typeof useLibraryStore.getState>>) => {
+      act(() => useLibraryStore.setState(patch));
+      view.rerender(
+        <TooltipProvider><CanvasActionsProvider>
+          <ActionsBridge actions={{ ...makeActions(), leaveEditorForProjectHub } as unknown as CanvasActions} />
+        </CanvasActionsProvider></TooltipProvider>,
+      );
+    };
+
+    const coldStartBack = screen.getByRole('button', { name: 'Back to Start' });
+    expect(coldStartBack.textContent).toBe('Start');
+    fireEvent.click(coldStartBack);
+    expect(leaveEditorForProjectHub).toHaveBeenLastCalledWith({ section: 'start' });
+
+    renderWith({ projects: [activeProject], hubSection: 'start', hubAdaptiveLandingPending: false });
+    const startBack = screen.getByRole('button', { name: 'Back to Start' });
+    expect(startBack.textContent).toBe('Start');
+    fireEvent.click(startBack);
+    expect(leaveEditorForProjectHub).toHaveBeenLastCalledWith({ section: 'start' });
+
+    renderWith({ projects: [activeProject], hubSection: 'recents', hubAdaptiveLandingPending: false });
+    const recentsBack = screen.getByRole('button', { name: 'Back to Recents' });
+    expect(recentsBack.textContent).toBe('Recents');
+    fireEvent.click(recentsBack);
+    expect(leaveEditorForProjectHub).toHaveBeenLastCalledWith({ section: 'recents' });
+
+    renderWith({ projects: [activeProject], hubSection: 'projects', hubAdaptiveLandingPending: false });
+    const projectsBack = screen.getByRole('button', { name: 'Back to Projects' });
+    expect(projectsBack.textContent).toBe('Projects');
+    fireEvent.click(projectsBack);
+    expect(leaveEditorForProjectHub).toHaveBeenLastCalledWith({ section: 'projects' });
   });
 });

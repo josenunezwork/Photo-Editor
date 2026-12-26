@@ -100,6 +100,13 @@ function TabFeet() {
   </>;
 }
 
+/** Unlinked photos return to the hub section the person left, with matching label and destination. */
+const RETURN_HUB_SECTION = {
+  start: { text: DOCUMENT_TAB_STRIP_COPY.start, label: DOCUMENT_TAB_STRIP_COPY.backToStart },
+  recents: { text: DOCUMENT_TAB_STRIP_COPY.recents, label: DOCUMENT_TAB_STRIP_COPY.backToRecents },
+  projects: { text: DOCUMENT_TAB_STRIP_COPY.projects, label: DOCUMENT_TAB_STRIP_COPY.backToProjects },
+} as const;
+
 export function DocumentTabStrip() {
   const actions = useCanvasActionsView();
   const recovery = useDocumentTabRecovery();
@@ -110,6 +117,8 @@ export function DocumentTabStrip() {
   const isBeingWritten = useDocumentIsBeingWritten();
   const activeDocumentId = useEditorStore((state) => state.document?.id ?? null);
   const projects = useLibraryStore((state) => state.projects);
+  const hubSection = useLibraryStore((state) => state.hubSection);
+  const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
   useProjectDocumentLinkStore((state) => state.epoch);
   const activeTabId = actions?.activeDocumentTabId ?? '';
   const busy = actions?.documentTabsBusy ?? true;
@@ -195,8 +204,17 @@ export function DocumentTabStrip() {
     };
 
     refreshOverflow();
+    let lastClientWidth = viewport.clientWidth;
     viewport.addEventListener('scroll', refreshOverflow, { passive: true });
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refreshOverflow);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (viewport.clientWidth !== lastClientWidth) {
+        lastClientWidth = viewport.clientWidth;
+        const activeButton = tabRefs.current.get(activeTabIdRef.current);
+        (activeButton?.closest<HTMLElement>('[data-document-tab]') ?? activeButton)
+          ?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+      }
+      refreshOverflow();
+    });
     observer?.observe(viewport);
     const tabContent = viewport.firstElementChild;
     if (tabContent) {
@@ -211,8 +229,11 @@ export function DocumentTabStrip() {
 
   // A committed tab should stay reachable when another surface changes it, but
   // that external change must not take keyboard focus away from its initiator.
+  // Scroll the whole tab wrapper so its Close button clears the overflow arrow too.
   useLayoutEffect(() => {
-    tabRefs.current.get(activeTabId)?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
+    const button = tabRefs.current.get(activeTabId);
+    (button?.closest<HTMLElement>('[data-document-tab]') ?? button)
+      ?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
   }, [activeTabId]);
 
   // Strip commands can be refused (for example, a dirty-close cancel). Focus
@@ -244,7 +265,8 @@ export function DocumentTabStrip() {
       && Boolean(focusOrigin.closest('[data-document-tab-recovery]'));
     if (mayRestoreFocus && target && !recoveryStillOwnsFocus) {
       target.focus();
-      target.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
+      (target.closest<HTMLElement>('[data-document-tab]') ?? target)
+        .scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
     }
     focusAfterOperationRef.current = false;
     keyboardOperationRef.current = false;
@@ -333,7 +355,8 @@ export function DocumentTabStrip() {
         const beforeId = step === 1 ? tabIds[from + 2] ?? null : tabIds[from - 1];
         if (step !== 0 && beforeId !== undefined && useDocumentTabsStore.getState().moveBefore(anchorId, beforeId)) {
           setMovedNotice(DOCUMENT_TAB_STRIP_COPY.moved(from + step + 1, tabIds.length));
-          tabRefs.current.get(anchorId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          const moved = tabRefs.current.get(anchorId);
+          (moved?.closest<HTMLElement>('[data-document-tab]') ?? moved)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
         return;
       }
@@ -433,15 +456,23 @@ export function DocumentTabStrip() {
   const repeatsTab = !!linkedProject && activeTitle !== undefined
     && linkedProject.documents.length === 1 && !linkedProject.unreadablePhotos?.length
     && withoutExtension(linkedProject.name) === withoutExtension(activeTitle);
+  const hasActiveProjects = projects.some((candidate) => candidate.deletedAt === undefined && candidate.archivedAt === undefined);
+  const returnSection = hubSection === 'projects' && hubAdaptiveLandingPending && !hasActiveProjects
+    ? 'start'
+    : hubSection;
+  const returnFallback = RETURN_HUB_SECTION[returnSection];
   const returnText = linkedProject && !repeatsTab
     ? shortenName(linkedProject.name, 18)
-    : DOCUMENT_TAB_STRIP_COPY.projects;
-  const returnLabel = !linkedProject ? DOCUMENT_TAB_STRIP_COPY.backToProjects
+    : linkedProject
+      ? DOCUMENT_TAB_STRIP_COPY.projects
+      : returnFallback.text;
+  const returnLabel = !linkedProject
+    ? returnFallback.label
     : repeatsTab ? DOCUMENT_TAB_STRIP_COPY.backToProjectInProjects(linkedProject.name)
       : DOCUMENT_TAB_STRIP_COPY.backToProject(linkedProject.name);
   const returnTarget = linkedProject
     ? { section: 'projects' as const, projectId: linkedProject.id }
-    : undefined;
+    : { section: returnSection };
 
   return (
     <nav
@@ -548,8 +579,7 @@ export function DocumentTabStrip() {
                 aria-controls="canvas-workspace"
                 aria-label={label}
                 aria-selected={chosen}
-                // The scroll margins keep the tab's Close button and the strip's arrows clear of each other.
-                className="focus-ring relative scroll-ml-14 scroll-mr-20 flex h-full min-w-0 flex-1 items-center gap-2 rounded-t-inner pl-2.5 pr-1.5 text-left text-[12px]"
+                className="focus-ring relative flex h-full min-w-0 flex-1 items-center gap-2 rounded-t-inner pl-2.5 pr-1.5 text-left text-[12px]"
                 aria-disabled={transitionBusy || undefined}
                 id={`document-tab-${tab.id}`}
                 onClick={(event) => {

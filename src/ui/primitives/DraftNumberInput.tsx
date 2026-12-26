@@ -94,7 +94,47 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
   const clampShown = clamp !== null && draft === null && clamp.kept === value ? clamp : null;
   const cancelledRef = useRef(false);
   const selectOnPointerUpRef = useRef(false);
+  const submitGuardRef = useRef<(() => void) | null>(null);
   const fieldRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => () => { submitGuardRef.current?.(); submitGuardRef.current = null; }, []);
+
+  // Clicking a modal's primary button blurs this field first; if that blur clamped or reverted a bad entry, stop that
+  // one click from submitting a size the person has not seen yet (matching Enter's guard below).
+  const guardModalSubmitAfterBlur = (field: HTMLInputElement) => {
+    submitGuardRef.current?.();
+    submitGuardRef.current = null;
+    const dialogSubmit = findDialogPrimaryActionCandidate(field, { includePlainFormSubmit: true });
+    const form = field.form;
+    if (!dialogSubmit && !form) return;
+    const doc = field.ownerDocument;
+    const cleanup = () => {
+      doc.removeEventListener('click', onClick, true);
+      doc.removeEventListener('submit', onSubmit, true);
+      doc.removeEventListener('pointerdown', cleanup, true);
+      doc.removeEventListener('keydown', cleanup, true);
+      if (submitGuardRef.current === cleanup) submitGuardRef.current = null;
+    };
+    const onClick = (clickEvent: MouseEvent) => {
+      if (dialogSubmit && clickEvent.target instanceof Node && dialogSubmit.contains(clickEvent.target)) {
+        clickEvent.preventDefault();
+        clickEvent.stopImmediatePropagation();
+      }
+      cleanup();
+    };
+    const onSubmit = (submitEvent: SubmitEvent) => {
+      if (form && submitEvent.target === form) {
+        submitEvent.preventDefault();
+        submitEvent.stopImmediatePropagation();
+      }
+      cleanup();
+    };
+    submitGuardRef.current = cleanup;
+    doc.addEventListener('click', onClick, true);
+    doc.addEventListener('submit', onSubmit, true);
+    doc.addEventListener('pointerdown', cleanup, true);
+    doc.addEventListener('keydown', cleanup, true);
+  };
   const setFieldRef = useCallback((node: HTMLInputElement | null) => {
     fieldRef.current = node;
     if (typeof inputRef === 'function') inputRef(node);
@@ -176,6 +216,16 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
     if (cancelledRef.current) {
       cancelledRef.current = false;
       dropDraft();
+      return;
+    }
+
+    const field = event.currentTarget;
+    if (draft !== null && isInsideOpenModalLayer(field)) {
+      const entered = math ? (readEntry(draft, current) ?? Number.NaN) : (draft.trim() === '' ? Number.NaN : Number(draft));
+      const invalid = !Number.isFinite(entered);
+      const clamped = !invalid && Boolean(onClamp && clampToFieldBounds(entered, rest.min, rest.max) !== entered);
+      commitDraft();
+      if (invalid || clamped) guardModalSubmitAfterBlur(field);
       return;
     }
 

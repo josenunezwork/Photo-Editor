@@ -460,6 +460,44 @@ describe('one behaviour for every number field', () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(40);
     expect(onDraftValue.mock.calls).toEqual([[40]]);
   });
+
+  it('stops a modal primary click when blur clamps an out-of-range value, then submits on the next click', () => {
+    const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => event.preventDefault());
+    const onClamp = vi.fn();
+    function ModalHost() {
+      const [width, setWidth] = useState(1600);
+      return (
+        <TooltipProvider>
+          <Dialog
+            footer={<button form="size-form" type="submit">Create Canvas</button>}
+            onOpenChange={vi.fn()}
+            open
+            title="New Canvas"
+          >
+            <form id="size-form" onSubmit={onSubmit}>
+              <DraftNumberInput label="Width" max={16_384} min={1} onClamp={onClamp} onCommit={setWidth} value={width} />
+            </form>
+          </Dialog>
+        </TooltipProvider>
+      );
+    }
+    render(<ModalHost />);
+    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Width' });
+    const submit = screen.getByRole('button', { name: 'Create Canvas' });
+
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: '0' } });
+    fireEvent.blur(field, { relatedTarget: submit });
+    fireEvent.click(submit);
+
+    expect(onClamp).toHaveBeenCalledExactlyOnceWith(0, 1);
+    expect(field.value).toBe('1');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(submit);
+    fireEvent.click(submit);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('what a number field reads', () => {
