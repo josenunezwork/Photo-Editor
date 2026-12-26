@@ -309,4 +309,60 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     expect(restored.document.selection?.bounds).toEqual(document.selection.bounds);
     expect(restored.document.selection?.data[side + 1]).toBe(1);
   }, 60_000);
+
+  it('backs up the 16 bits and named selections of a photo, and leaves them out before it refuses the photo', async () => {
+    const { packDeepHalfPixelsAsRgba8, unpackDeepHalfPixelsFromRgba8 } = await import('./deepHalfPixelPack');
+    const { createSavedSelection } = await import('@/model/SavedSelection');
+    const baseSnapshot = twoLayerSnapshot();
+    const halfData = new Uint16Array(4 * 2 * 4);
+    for (let i = 0; i < halfData.length; i += 4) {
+      halfData[i] = 0x3555;
+      halfData[i + 1] = 0x3666;
+      halfData[i + 2] = 0x3777;
+      halfData[i + 3] = 0x3c00;
+    }
+    const packed = packDeepHalfPixelsAsRgba8({ width: 4, height: 2, data: halfData });
+    const savedSel = createSavedSelection({
+      id: 'sel-backup', name: 'Hero',
+      selection: createSelectionFromMask(4, 2, new Float32Array(8).fill(1), 1),
+    })!;
+    const snapshot: LoadedProjectDocumentSnapshot = {
+      ...baseSnapshot,
+      document: { ...baseSnapshot.document, bitDepth: 16 },
+      savedSelections: [savedSel],
+      layerDeepPixels: new Map([
+        ['base', packed],
+        ['overlay', packed],
+      ]),
+    };
+
+    const archive = await snapshotToSyncArchive(snapshot);
+    const restored = await syncArchiveToSnapshot(archive);
+
+    expect(restored.document.bitDepth).toBe(16);
+    expect(restored.savedSelections?.map((entry) => entry.name)).toEqual(['Hero']);
+    const restoredDeep = restored.layerDeepPixels?.get('base');
+    expect(restoredDeep).toBeDefined();
+    expect(unpackDeepHalfPixelsFromRgba8(restoredDeep!, 4, 2)?.data).toEqual(halfData);
+
+    const without = async (left: Partial<LoadedProjectDocumentSnapshot>) => (await snapshotToSyncArchive({ ...snapshot, ...left })).byteLength;
+    const inEightBits = await without({ layerDeepPixels: undefined });
+    const plain = await without({ layerDeepPixels: undefined, savedSelections: undefined });
+    // An archive carries the time it was made, so its size moves by a few bytes: the limits lie in the middle between two.
+    const fitted = async (maxObjectBytes: number) => syncArchiveToSnapshot(await snapshotToSyncArchive(snapshot, { maxObjectBytes }));
+    const smaller = await fitted((archive.byteLength + inEightBits) / 2);
+    expect(smaller.document).not.toHaveProperty('bitDepth');
+    expect(smaller.layerPixels).toEqual(restored.layerPixels);
+    expect(smaller.savedSelections).toHaveLength(1);
+    const smallest = await fitted((inEightBits + plain) / 2);
+    expect(smallest.savedSelections).toBeUndefined();
+    expect(smallest.layerPixels).toEqual(restored.layerPixels);
+    await expect(fitted(plain / 2)).rejects.toBeInstanceOf(SyncArchiveTooLargeError);
+
+    const unreadable = new Map(snapshot.layerDeepPixels);
+    unreadable.get = () => { throw new Error('No memory for the 16-bit copy.'); };
+    const withoutDepth = await syncArchiveToSnapshot(await snapshotToSyncArchive({ ...snapshot, layerDeepPixels: unreadable }));
+    expect(withoutDepth.layerPixels).toEqual(restored.layerPixels);
+    expect(withoutDepth.savedSelections).toHaveLength(1);
+  });
 });

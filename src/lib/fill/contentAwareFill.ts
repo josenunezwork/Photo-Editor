@@ -195,7 +195,7 @@ function fillInto(image: TextureFillImage, state: Uint8Array, own: Uint8Array, n
 }
 
 /** The hole's pixels by the part they belong to: how many there are, and the box around them. */
-function holesOf(state: Uint8Array, own: Uint8Array | null, width: number): Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }> {
+export function holesOf(state: Uint8Array, own: Uint8Array | null, width: number): Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }> {
   const holes = new Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }>();
   let last = -1, hole = { x0: 0, y0: 0, x1: 0, y1: 0, pixels: 0 };
   for (let q = state.indexOf(FILL_HOLE); q >= 0; q = state.indexOf(FILL_HOLE, q + 1)) {
