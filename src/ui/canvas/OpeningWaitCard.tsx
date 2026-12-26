@@ -50,8 +50,7 @@ export function OpeningWaitCard() {
   useEffect(() => {
     if (!asksPerson) return undefined;
     const before = document.activeElement;
-    (cardRef.current?.querySelector<HTMLElement>('[data-opening-primary]')
-      ?? cardRef.current?.querySelector<HTMLElement>('[data-opening-again]'))?.focus();
+    cardRef.current?.querySelector<HTMLElement>('[data-opening-primary]')?.focus();
     return () => {
       if (before instanceof HTMLElement && before.isConnected && (document.activeElement === null || document.activeElement === document.body)) before.focus();
     };
@@ -105,7 +104,7 @@ export function OpeningWaitCard() {
         <div className="flex items-start gap-2.5">
           {shown && !problem ? <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0"><BusyMark size={14} /></span> : null}
           <p className="min-w-0 [overflow-wrap:anywhere]" role="status">{text}</p>
-          {wait && !problem ? <button className={`${BUTTON_SECONDARY} -my-1 ml-2`} onClick={() => { wait.answer('cancel'); }} type="button">{COPY.cancel}</button> : null}
+          {wait && !problem ? <button className={`${BUTTON_SECONDARY} ml-2 shrink-0 self-center`} onClick={() => { wait.answer('cancel'); }} type="button">{COPY.cancel}</button> : null}
         </div>
         {wait && problem ? (
           <div className="flex flex-wrap justify-end gap-2">
