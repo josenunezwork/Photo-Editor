@@ -47,6 +47,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/light-lazy/LightValueRow.tsx',
     'src/ui/canvas/light-lazy/addLightCopy.ts',
   ],
+  // Image ▸ Repair & Detail ▸ Restore Old Photo…: its window with the preview, the layers it keeps, and the host of its worker.
+  'menu-rare-restore-old-photo': [
+    'src/lib/restoreOldPhoto/patches.ts',
+    'src/lib/restoreOldPhoto/restoreLayers.ts',
+    'src/lib/restoreOldPhoto/restoreTypes.ts',
+    'src/ui/canvas/restore-old-photo-lazy/RestoreMarksOverlay.tsx',
+    'src/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog.tsx',
+    'src/ui/canvas/restore-old-photo-lazy/keepRestoredPhoto.ts',
+    'src/ui/canvas/restore-old-photo-lazy/photoAsSeen.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreOldPhotoCopy.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restorePreview.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreWorkerHost.ts',
+  ],
   'menu-rare-replace-contents': [
     'src/ui/canvas/hooks/replaceContentsCutOut.ts',
     'src/ui/canvas/hooks/replaceContentsMemory.ts',
@@ -65,6 +78,16 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
   'menu-rare-interchange-loss': ['src/lib/project/interchangeLossWarnings.ts'],
+  // Edit ▸ Change Words in Photo: its window, and the host of its worker. What finds and reads the letters is in the worker.
+  'menu-rare-change-words': [
+    'src/lib/text/changeWords/fontOptions.ts',
+    'src/lib/text/changeWords/layoutText.ts',
+    'src/lib/text/changeWords/strokeMask.ts',
+    'src/ui/canvas/change-words-lazy/ChangeWords.tsx',
+    'src/ui/canvas/change-words-lazy/changeWordsCopy.ts',
+    'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
+    'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
+  ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
@@ -76,5 +99,33 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
+  'menu-rare-look-from-photos': [
+    'src/lib/effect/lookFromPhotos/lookSampleMeasure.ts',
+    'src/lib/effect/lookFromPhotos/lookSampleSynthesize.ts',
+    'src/lib/effect/lookFromPhotos/lookSampleTypes.ts',
+    'src/ui/panels/adjust/look-from-photos-lazy/MakeLookFromPhotosDialog.tsx',
+    'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotosCopy.ts',
+    'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotosWorkerHost.ts',
+  ],
+  // Finds the sky, for Select ▸ Sky… and for the Sky window.
+  'menu-rare-sky-math': [
+    'src/lib/sky/skyBehind.ts',
+    'src/lib/sky/skyEdge.ts',
+    'src/lib/sky/skyGaps.ts',
+    'src/lib/sky/skyGuidedFilter.ts',
+    'src/lib/sky/skyHorizon.ts',
+    'src/lib/sky/skyMask.ts',
+    'src/lib/sky/skyMaskWorkerClient.ts',
+    'src/lib/sky/skyPerson.ts',
+    'src/lib/sky/skyline.ts',
+  ],
+  // Image ▸ Repair & Detail ▸ Sky…: its window and the moods.
+  'menu-rare-sky': [
+    'src/lib/sky/skyMood.ts',
+    'src/ui/canvas/sky-lazy/findSky.ts',
+    'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
+    'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
   ],
 } as const;

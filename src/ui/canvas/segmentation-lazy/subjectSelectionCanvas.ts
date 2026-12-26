@@ -208,6 +208,8 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         undefined,
         { retainRuntime: true, litBackdrop: true, onRefusalReason: reason => { refusalReason = reason; } },
       );
+      // The same answer as Ask's, which keeps it for this photo as well.
+      if (outcome?.method === 'contrast') return (await import('./subjectCutoutWorkerClient')).surelyWhole(outcome, source, rgba, signal);
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
     publish: (source, own, mode, label) => {

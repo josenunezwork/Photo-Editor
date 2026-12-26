@@ -118,7 +118,7 @@ async function runLastLook(
   const moved = (...masks: (Uint8Array | null | undefined)[]) => masks.flatMap(mask => mask?.buffer instanceof ArrayBuffer ? [mask.buffer] : []);
   try {
     if (data.kind === 'thing') {
-      const { cutThingUnderClick } = await import('@/lib/selection/thingUnderClick');
+      const { cutThingUnderClick } = await import('@/lib/selection/subjectFinish');
       const thing = await cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports);
       return { response: { id, ok: true, kind: 'thing', thing }, transfer: moved(thing?.thing, thing?.larger) };
     }
