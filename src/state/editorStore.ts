@@ -66,6 +66,7 @@ import {
 } from './slices/layerMaskSlice';
 import { createLayerStackSlice, type LayerStackSlice } from './slices/layerStackSlice';
 import { createPhotoFrameSlice, type PhotoFrameSlice } from './slices/photoFrameSlice';
+import { createAddFromAnotherPhotoSlice, type AddFromAnotherPhotoSlice } from './slices/addFromAnotherPhoto';
 import type { LayerResourceBridge } from './layerResourceBridge';
 import { layerInTextStyle, layerWithReadableRefit, layerWithReadableText } from './textStyleLayer';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
@@ -822,7 +823,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1186,6 +1187,8 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
    * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
+  /** Puts a group with its live texts on top of everything as one History step, and selects it. False when there was no room. */
+  addTextGroup: (group: Layer, textLayers: readonly Layer[], label: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -7782,6 +7785,32 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       set({ activeLayerId: selectedLayerId, selectedLayerIds: [selectedLayerId], effectSoloTarget: null, selectedEffectId: null });
       return command;
     },
+    addTextGroup: (group, textLayers, label) => {
+      settleRasterEditsBeforeHistoryMoves();
+      const before = get().document;
+      if (!before) return false;
+      const withMade = (document: Document) => replaceLayers(document, [...document.layers, group, ...textLayers], group.id);
+      if (!admitDocumentGrowthOrWarn(before, withMade(before))) return false;
+      const dispose = () => { for (const { id } of textLayers) get().resourceBridge?.disposeLayer(id); };
+      try {
+        runDocumentCommand(label, withMade, () => {
+          try {
+            for (const layer of textLayers) get().resourceBridge?.createLayer(layer);
+            for (const layer of textLayers) renderTextLayerPixels(layer);
+          } catch (error) {
+            dispose();
+            throw error;
+          }
+        }, dispose, undefined, undefined, { consumesFreshCanvas: true });
+      } catch (error) {
+        // The graphics card had no room, and the notice has said so.
+        if (error instanceof TextureRefusedError) return false;
+        throw error;
+      }
+      if (get().document === before) return false;
+      set({ activeLayerId: group.id, selectedLayerIds: [group.id], effectSoloTarget: null, selectedEffectId: null });
+      return true;
+    },
     addContactShadow: (source, target, shadow) => {
       const state = get();
       if (state.document !== source || activeLayerOf(source) !== target || !state.resourceBridge
@@ -8488,6 +8517,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       admitDocumentGrowthOrWarn,
       renderTextLayerPixels,
       renderVectorLayerPixels,
+    }), createAddFromAnotherPhotoSlice({
+      get,
+      settlePendingStroke: () => {
+        settleRasterEditsBeforeHistoryMoves();
+        retireActiveMaskPropertiesDraftToBefore();
+      },
+      runDocumentCommand,
+      admitDocumentGrowthOrWarn,
     }), createPhotoFrameSlice({
       get,
       settlePendingStroke: () => {

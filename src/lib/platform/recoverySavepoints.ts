@@ -10,9 +10,9 @@ export interface RecoverySavepoint {
   /** The named selections saved with the document, when the save captured them. */
   readonly savedSelections?: readonly SavedSelection[];
   /**
-   * False when the destination keeps no named selections (a Library editable
-   * snapshot stores the document and its pixels only). Such a save covers a
-   * checkpoint only while the tab has no named selections to lose.
+   * False when the destination is not known to hold the named selections (a
+   * project version whose capture did not say). Such a save covers a checkpoint
+   * only while the tab has no named selections to lose.
    */
   readonly storesSavedSelections: boolean;
   readonly savedAt: number;
