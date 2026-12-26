@@ -585,7 +585,8 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
       {model.work ? <span className="inline-flex shrink-0" data-catalogue-band-dot="work">
         <EnergyMark view={energyView(model.stage === 'keeping' ? 'keeping' : 'working', model.work.progress)} ask={false} />
       </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
-      {run ? <PhotoArches done={run.done} total={run.total} failed={run.failed} className="max-w-[26%]" /> : null}
+      {/* The words come first where the band is narrow. The share is of the band, not of what the words leave: those change with every photo. */}
+      {run ? <PhotoArches done={run.done} total={run.total} failed={run.failed} className="max-w-[calc(45%-160px)]" /> : null}
       <p className={`min-w-0 truncate${lineLinks ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         {model.headline ? <span>{model.headline}</span> : null}
