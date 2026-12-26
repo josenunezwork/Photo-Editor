@@ -7,6 +7,8 @@ import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 
+import { graphicsCaughtUp } from './graphicsCaughtUp';
+
 /** Reuse the bounded paging preview at idle; a retired document never publishes into the next tab. */
 export function useDocumentTabPreview(rendererRef: RefObject<Compositor | null>, document: Document | null,
   tabId: string, busy: boolean, refreshNonce: number, editIsActive: () => boolean) {
@@ -29,6 +31,7 @@ export function useDocumentTabPreview(rendererRef: RefObject<Compositor | null>,
         await awaitPendingFullResolutionUpgrade(document.id);
         const { captureDocumentTabPreview } = await import('./documentTabPaging');
         const renderer = rendererRef.current;
+        await graphicsCaughtUp(renderer);
         if (!renderer || !current()) {
           if (!cancelled) timer = window.setTimeout(schedule, 350);
           return;

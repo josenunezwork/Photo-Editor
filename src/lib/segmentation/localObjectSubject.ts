@@ -44,11 +44,13 @@ export function objectModelDecisiveness(probability: Uint8Array): number {
  * checks. Returns null when the model may not answer this refusal at all; a model or download failure is a refusal
  * that names itself, never a silent fallback to a weaker matte. `studioLeak`: the caller measured a studio outline
  * that leaked behind a busy reading (methodLocalSam's leaked-outline gate), so the busy bar does not apply; every
- * matte check still does.
+ * matte check still does. `closer`: the classical outline was admitted but the Look would hold it, and the model's is
+ * wanted only as the same product drawn closer; it is given both masks on the working grid and says why not. That route
+ * never looks for people, and the person model claims part of many a mug and shoe, so it decides about people too.
  */
 export async function resolveLocalObjectSubject(source: Source, classical: Classical, ports: LocalObjectModelPorts, signal?: AbortSignal,
-  options: { readonly studioLeak?: boolean } = {}): Promise<LocalObjectOutcome | null> {
-  if (!options.studioLeak && !localObjectModelMayAnswer(classical)) return null;
+  options: { readonly studioLeak?: boolean; readonly closer?: (mask: Uint8Array, people: Uint8Array | null) => string | null } = {}): Promise<LocalObjectOutcome | null> {
+  if (!options.studioLeak && !options.closer && !localObjectModelMayAnswer(classical)) return null;
   const refuse = (reason: string, measures?: SubjectMatteMeasures): LocalObjectOutcome => ({ status: 'refused', reason, attempt: { route: LOCAL_OBJECT_ROUTE, reason, ...(measures ? { measures } : {}) } });
   const { working } = classical;
   let probability: SalientObjectProbability, people: Uint8Array | null;
@@ -67,10 +69,11 @@ export async function resolveLocalObjectSubject(source: Source, classical: Class
   if (people && people.length !== working.width * working.height) return refuse('local-object-model-unavailable');
   const small = resampleAlphaArea(probability.alpha, probability.width, probability.height, working.width, working.height);
   const consolidated = consolidateSubjectMatte(small, working.width, working.height);
-  const excluded = people ? [people] : [];
-  const { measures, reason } = assessSubjectMatte(working, consolidated.mask, {
+  const excluded = people && !options.closer ? [people] : [];
+  const { measures, reason: refused } = assessSubjectMatte(working, consolidated.mask, {
     pieces: consolidated.pieces, classical: classical.workingAlpha, excluded, modelScore: { kind: 'object', value: objectModelDecisiveness(small) },
   });
+  const reason = refused ?? options.closer?.(consolidated.mask, people) ?? null;
   if (reason) return refuse(reason, measures);
   // The assessed piece at full size, with the model's own soft edge inside it: specks the consolidation removed stay out.
   const keep = upsampleAlpha8Bilinear(consolidated.mask, working.width, working.height, source.width, source.height);
