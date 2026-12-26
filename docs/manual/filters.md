@@ -64,7 +64,7 @@ Sharpen last, at 100% zoom, after you have made the photo its final size. Halos 
 | Everything soft | **Gaussian Blur** |
 | Movement | **Motion Blur** for a direction, **Radial Blur** for turning or rushing towards you |
 | A street like a toy town | **Tilt-Shift** |
-| A soft background behind a person | Select the **Background**, then **Gaussian Blur** |
+| A soft background behind a person | **Background Blur…** finds the subject and ground line, blurs like a lens, and keeps the photo on its own layer |
 
 ### Give it a look
 

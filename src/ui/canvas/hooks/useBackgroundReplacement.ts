@@ -200,14 +200,14 @@ export function useBackgroundReplacement({
   // Make Shop-Ready finds and mends its product the same way; its card asks for both through here.
   useEffect(() => registerShopReadyPort({
     editIsActive,
-    find: async () => {
+    find: async (options) => {
       let found: ShopReadyCutout | null = null;
       const { document: source } = useEditorStore.getState();
       await selectSubject('subject', 'replace', false, {
         action: BACKGROUND_REPLACEMENT_COPY.continue, backdrop: WHITE,
         accept: (from, selection, doubt) => { found = { source: from, selection, doubt }; return true; },
         refused: (doubt) => { if (source) found = { source, selection: null, doubt }; },
-      });
+      }, options);
       return found;
     },
     markDirty: () => { dirtyRef.current = true; },

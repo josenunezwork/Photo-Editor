@@ -27,7 +27,7 @@ import { adoptLegacySelectionAreas, adoptStoredAdjustmentAreas, documentHasAdjus
 import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
-import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, sanitizeCssColor, sanitizeCssFontFamily, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBackgroundBlurMeta, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, sanitizeCssColor, sanitizeCssFontFamily, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
 import type { Selection, SelectionBounds } from '@/model/Selection';
@@ -963,6 +963,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   }
   const blendIf = parseBlendIf(record.blendIf);
   const smartObject = normalizeSmartObject(record.smartObject);
+  const backgroundBlur = type === 'raster' ? normalizeBackgroundBlurMeta(record.backgroundBlur) : undefined;
   // A raster's `size` is its displayed geometry and is deliberately exact: scaling a layer to 50 %
   // of an odd width, or past the canvas limit, is an ordinary edit. Only `sourceSize` names an
   // allocation, so only it must be whole pixels within the limit. Demanding that of `size` too
@@ -997,6 +998,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     ...(sourceProvenance ? { sourceProvenance } : {}),
     // Additive with NO version bump: an older reader drops it and shows the same picture.
     ...(type === 'raster' && (record.aiMade === 'all' || record.aiMade === 'part') ? { aiMade: record.aiMade } : {}),
+    ...(backgroundBlur ? { backgroundBlur } : {}),
     hasMask: booleanValue(record.hasMask, false),
     maskEnabled: booleanValue(record.maskEnabled, true),
     maskLinked: booleanValue(record.maskLinked, true),

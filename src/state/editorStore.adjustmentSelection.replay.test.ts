@@ -365,6 +365,7 @@ describe('a recording keeps where each look applied', () => {
       id: (l) => l,
       name: (l) => ({ ...l, name: 'Renamed' }),
       aiMade: (l) => ({ ...l, aiMade: 'part' }),
+      backgroundBlur: (l) => ({ ...l, backgroundBlur: { version: 1, sourceLayerId: 'photo', aperture: 0.68, focus: 0.35, groundY: 0.78, hasGround: true } }),
       locked: (l) => ({ ...l, locked: true }),
       transparencyLocked: (l) => ({ ...l, transparencyLocked: !l.transparencyLocked }),
       collapsed: (l) => ({ ...l, collapsed: true }),

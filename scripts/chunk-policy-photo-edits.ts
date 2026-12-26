@@ -48,4 +48,11 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // Filter ▸ Blur ▸ Background Blur: depth-aware lens bokeh overlay, ground-line control and worker host.
+  'menu-rare-background-blur': [
+    'src/ui/canvas/background-blur-lazy/BackgroundBlurOverlay.tsx',
+    'src/ui/canvas/background-blur-lazy/backgroundBlurDepth.ts',
+    'src/ui/canvas/background-blur-lazy/backgroundBlurSession.ts',
+    'src/ui/canvas/background-blur-lazy/backgroundBlurWorkerClient.ts',
+  ],
 } as const;

@@ -1,4 +1,5 @@
 import type { OpCategory } from '@/engine/ops/registry';
+import { requestBackgroundBlur } from '@/lib/shell/backgroundBlurRequest';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { REPEAT_LAST_FILTER_COPY, repeatLastFilter, repeatLastFilterLabel, type LastAppliedFilterV1, type useRecentFilters } from '@/lib/shell/repeatLastFilter';
@@ -60,7 +61,19 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
         onSelect: () => { repeatLastFilter(actions, filter); },
       })),
       { label: '-' },
-      ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
+      ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']).map((item): DropdownItem => {
+        if (item.label !== 'Blur' || !item.children) return item;
+        const backgroundBlurItem: DropdownItem = {
+          label: 'Background Blur…',
+          commandId: 'editor.filter.background-blur',
+          humanOnly: true,
+          sideEffect: 'reversible-edit',
+          disabled: !hasDocument || bakedFilterAvailability.disabled,
+          disabledReason: !hasDocument ? noDocumentReason : bakedFilterRefusal ?? REPEAT_LAST_FILTER_COPY.noPhotoLayer,
+          onSelect: requestBackgroundBlur,
+        };
+        return { ...item, children: [backgroundBlurItem, ...item.children] };
+      }),
     ],
   };
 }

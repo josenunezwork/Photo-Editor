@@ -16,7 +16,7 @@ type Ports = { editIsActive: () => boolean; notify: (message: string, action?: N
 export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, editIsActive: () => boolean, notify: Ports['notify'], markDirty: () => void,
   canWarm: () => boolean, beginBusy: (cancel: () => void, label: string) => () => void, showReview: (review: SubjectReview | null) => void) {
   const controller = useRef<Controller | null>(null), loading = useRef<Promise<Controller> | null>(null);
-  const mounted = useRef(true), active = useRef<AbortController | null>(null);
+  const mounted = useRef(true), active = useRef<AbortController | null>(null), inflight = useRef<Promise<unknown> | null>(null);
   const [review, setReview] = useState<SubjectReview | null>(null);
   const openedReview = useRef<SubjectReview | null>(null);
   const modifiers = useRef({ shiftKey: false, altKey: false });
@@ -95,26 +95,53 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
     frame = requestAnimationFrame(() => { frame = requestAnimationFrame(afterPaint); });
     return () => { cancelled = true; cancelAnimationFrame(frame); window.cancelIdleCallback(idle); controller.current?.pause(); };
   }, [load, photo]);
-  const select = useCallback(async (target: 'subject' | 'background', mode?: SelectionCombineMode, reviewDetachedParts = true, next?: SubjectNextStep) => {
+  const select = useCallback(async (
+    target: 'subject' | 'background',
+    mode?: SelectionCombineMode,
+    reviewDetachedParts = true,
+    next?: SubjectNextStep,
+    options?: { readonly signal?: AbortSignal; readonly quiet?: boolean },
+  ) => {
+    if (options?.signal?.aborted) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
+    if (active.current?.signal.aborted && inflight.current) {
+      // Wait for an already-cancelled run to unwind its inner guard before starting a fresh find.
+      await inflight.current.catch(() => undefined);
+      if (options?.signal?.aborted || !mounted.current) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
+    }
     if (active.current) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.busy };
     if (ports.current.editIsActive()) { ports.current.notify(SUBJECT_SELECTION_COPY.busy); return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.busy }; }
     closeReview();
     const state = useEditorStore.getState(), document = state.document;
     const combineMode = mode ?? combineModeWithSelection(resolveModifierCombineMode(modifiers.current, state.toolOptions.selectionMode), Boolean(document?.selection?.bounds));
     const abort = new AbortController(); active.current = abort;
+    const onExternalAbort = () => { abort.abort(); };
+    options?.signal?.addEventListener('abort', onExternalAbort, { once: true });
     controller.current?.pause();
-    const endBusy = beginBusy(() => abort.abort(), SUBJECT_SELECTION_COPY.progress);
-    try {
-      const service = await load();
-      if (abort.signal.aborted || !mounted.current) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
-      if (useEditorStore.getState().document !== document) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.stale };
-      return await service.select(target, combineMode, abort.signal, reviewDetachedParts ? openReview : undefined, next);
-    } catch (error) {
-      const reason = needsConnection(error) ? MODEL_START_COPY.message : SUBJECT_SELECTION_COPY.unavailable;
-      ports.current.notify(reason);
-      return { status: 'no-op' as const, reason };
-    }
-    finally { endBusy(); if (active.current === abort) active.current = null; controller.current?.resume(); }
+    const endBusy = options?.quiet ? () => undefined : beginBusy(() => abort.abort(), SUBJECT_SELECTION_COPY.progress);
+    let currentRun: Promise<unknown> | null = null;
+    const run = (async () => {
+      try {
+        const service = await load();
+        if (abort.signal.aborted || !mounted.current) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
+        if (useEditorStore.getState().document !== document) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.stale };
+        return await service.select(target, combineMode, abort.signal, reviewDetachedParts ? openReview : undefined, next);
+      } catch (error) {
+        if (abort.signal.aborted) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
+        const reason = needsConnection(error) ? MODEL_START_COPY.message : SUBJECT_SELECTION_COPY.unavailable;
+        ports.current.notify(reason);
+        return { status: 'no-op' as const, reason };
+      }
+      finally {
+        options?.signal?.removeEventListener('abort', onExternalAbort);
+        endBusy();
+        if (active.current === abort) active.current = null;
+        if (inflight.current === currentRun) inflight.current = null;
+        controller.current?.resume();
+      }
+    })();
+    currentRun = run;
+    inflight.current = run;
+    return run;
   }, [beginBusy, closeReview, load, openReview]);
   /** Opens a cut-out a person already has, for mending by hand. */
   const mend = useCallback(async (request: SubjectReviewRequest) => {

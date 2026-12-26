@@ -1,5 +1,6 @@
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import type { ReadbackPixels } from '@/engine/Compositor';
+import { isBackgroundBlurEditActive } from '@/lib/shell/backgroundBlurRequest';
 
 /**
  * Reviewed masks are intentionally bounded before they reach the PatchMatch
@@ -43,7 +44,7 @@ export function sourceDocumentDraftBlocksTransientDocument(input: {
   opacityDraft: boolean;
   transform: boolean;
 }): boolean {
-  return input.move || input.transform || input.opacityDraft || input.effectDraft;
+  return input.move || input.transform || input.opacityDraft || input.effectDraft || isBackgroundBlurEditActive();
 }
 
 /** Never dispose the live session unless it is provably the transient document. */
