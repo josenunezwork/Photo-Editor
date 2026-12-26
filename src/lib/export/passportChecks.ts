@@ -2,6 +2,7 @@ import {
   PASSPORT_PPI,
   passportOutputPixels,
   rotatePointAroundCenter,
+  type PassportBackgroundRule,
   type PassportFramingResult,
   type PassportRule,
 } from './passportRules';
@@ -27,6 +28,8 @@ export interface PassportCheckSample {
 export interface PassportCheckInput {
   readonly rule: PassportRule;
   readonly framing: PassportFramingResult;
+  /** Without a head there is nothing to say about its size, the wall behind it or the light on it. */
+  readonly headKnown: boolean;
   /** Full-resolution upright photo pixel size (for real resolution check). */
   readonly fullPhotoWidth: number;
   readonly fullPhotoHeight: number;
@@ -42,12 +45,36 @@ function chroma(r: number, g: number, b: number): number {
   return Math.max(r, g, b) - Math.min(r, g, b);
 }
 
+/** What is wrong with the color of the wall for this document, or null. Cream has a chroma of up to about 47. */
+function backgroundColorFault(rule: PassportBackgroundRule, light: number, color: number): string | null {
+  switch (rule) {
+    case 'white-or-off-white':
+      return light < 192 || color > 24 ? 'The background is not white or off-white' : null;
+    case 'light-gray':
+      return light < 140 || light > 246 || color > 22 ? 'The background is not light gray' : null;
+    case 'plain-light':
+    case 'white-or-light':
+      return light < 162 || color > 48 ? 'The background is too dark or colored' : null;
+    case 'no-white':
+      if (light > 235 && color < 12) return 'The background looks white. France does not allow white.';
+      return light < 135 || color > 42 ? 'The background is not light gray or light blue' : null;
+    case 'any':
+      return null;
+  }
+}
+
+/** The light on the skin of one half of the face: its brightest quarter, so that dark hair in that half does not count. */
+function skinLight(luminances: number[]): number {
+  luminances.sort((a, b) => a - b);
+  return luminances[Math.floor(luminances.length * 0.75)]!;
+}
+
 /**
  * Inspects the passport crop and returns plain-language ticks and hints without ever altering pixels.
  */
 export function evaluatePassportChecks(input: PassportCheckInput): readonly PassportCheckItem[] {
   const checks: PassportCheckItem[] = [];
-  const { framing, fullPhotoHeight, fullPhotoWidth, rule, sample, straightenDeg } = input;
+  const { framing, fullPhotoHeight, fullPhotoWidth, headKnown, rule, sample, straightenDeg } = input;
 
   // 1. Resolution check against 300 ppi required pixel size.
   const required = passportOutputPixels(rule, PASSPORT_PPI);
@@ -66,9 +93,10 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
     checks.push({
       id: 'resolution',
       status: 'pass',
-      text: `Sharp enough: ${actualW.toString()} × ${actualH.toString()} pixels`,
+      text: `Large enough: ${actualW.toString()} × ${actualH.toString()} pixels`,
     });
   }
+  if (!headKnown) return checks;
 
   // Sample the cropped passport frame on a fast 96-row grid (typically ~75×96) for top-edge clipping,
   // background, shadow-behind-head, and face-lighting analysis.
@@ -145,7 +173,9 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
 
   // 2. Head height and framing margins in exact millimetres.
   const headText = `${framing.headMm.toFixed(1)} mm`;
-  const rangeText = `${rule.headMinMm.toString()}–${rule.headMaxMm.toString()} mm`;
+  const rangeText = rule.id === 'custom'
+    ? `about ${rule.headTargetMm.toString()} mm`
+    : `${rule.headMinMm.toString()}–${rule.headMaxMm.toString()} mm`;
   if (framing.headMm < rule.headMinMm - 0.1) {
     checks.push({
       id: 'head-size',
@@ -162,7 +192,7 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
     checks.push({
       id: 'head-size',
       status: 'warn',
-      text: 'Top of the head is cut off — zoom out or drag the photo down',
+      text: 'The top of the head is cut off. Zoom out or drag the photo down.',
     });
   } else if (framing.topMarginMm < 1.5) {
     checks.push({
@@ -174,7 +204,7 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
     checks.push({
       id: 'head-size',
       status: 'warn',
-      text: 'Chin sits too close to the bottom edge',
+      text: 'The chin is too close to the bottom edge',
     });
   } else if (Math.abs(framing.headCenterFrac - 0.5) > 0.12) {
     const canPanSideways = framing.panLimits.maxX - framing.panLimits.minX > 4;
@@ -182,8 +212,8 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
       id: 'head-size',
       status: 'warn',
       text: canPanSideways
-        ? 'Head sits off center — drag the photo sideways to center it'
-        : 'Head sits off center',
+        ? 'The head is off center. Drag the photo sideways.'
+        : 'The head is off center',
     });
   } else {
     checks.push({
@@ -236,50 +266,14 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
     const bgMeanChroma = bgSumChroma / bgCount;
     const bgMeanGrad = bgGradCount > 0 ? bgGradSum / bgGradCount : 0;
     const unevenBackground = bgStdL > 16 || bgMeanGrad > 7.5;
-
-    if (unevenBackground) {
-      checks.push({
-        id: 'background',
-        status: 'warn',
-        text: 'The background is not even',
-      });
-    } else if (rule.backgroundRule === 'no-white' && bgMeanL > 235 && bgMeanChroma < 12) {
-      checks.push({
-        id: 'background',
-        status: 'warn',
-        text: 'Background looks white — France does not allow a white background',
-      });
-    } else if (rule.backgroundRule === 'white-or-off-white' && (bgMeanL < 192 || bgMeanChroma > 24)) {
-      checks.push({
-        id: 'background',
-        status: 'warn',
-        text: 'Background is not plain white or off-white',
-      });
-    } else if (rule.backgroundRule === 'light-gray' && (bgMeanL < 140 || bgMeanL > 246 || bgMeanChroma > 22)) {
-      checks.push({
-        id: 'background',
-        status: 'warn',
-        text: 'Background should be plain light gray',
-      });
-    } else if ((rule.backgroundRule === 'plain-light' || rule.backgroundRule === 'white-or-light') && (bgMeanL < 162 || bgMeanChroma > 28)) {
-      checks.push({
-        id: 'background',
-        status: 'warn',
-        text: 'Background is too dark or colored — use a plain light wall',
-      });
-    } else if (rule.backgroundRule === 'no-white' && (bgMeanL < 135 || bgMeanChroma > 42)) {
-      checks.push({
-        id: 'background',
-        status: 'warn',
-        text: 'Background should be plain light gray or light blue',
-      });
-    } else {
-      checks.push({
-        id: 'background',
-        status: 'pass',
-        text: 'Plain, even background',
-      });
-    }
+    // The wrong color comes first: evening out a wall of the wrong color would not help.
+    const fault = backgroundColorFault(rule.backgroundRule, bgMeanL, bgMeanChroma)
+      ?? (unevenBackground ? 'The background is not even' : null);
+    checks.push({
+      id: 'background',
+      status: fault === null ? 'pass' : 'warn',
+      text: fault ?? 'Plain, even background',
+    });
 
     // 4. Shadow behind head check: compare each side's halo directly outside the head against the open wall
     // further out on that same side, and skip when the outer background itself is patterned/uneven (e.g. foliage or scenery)
@@ -388,10 +382,8 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
   const headHalfW = Math.max(4, Math.round((framing.chinLineFrac - framing.topLineFrac) * gridH * 0.34));
   const midX = Math.round(framing.headCenterFrac * gridW);
 
-  let leftSum = 0;
-  let leftCount = 0;
-  let rightSum = 0;
-  let rightCount = 0;
+  const leftLums: number[] = [];
+  const rightLums: number[] = [];
   const faceLums: number[] = [];
   let blownCount = 0;
 
@@ -403,23 +395,17 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
       const l = gridL[idx]!;
       faceLums.push(l);
       if (l >= 248) blownCount += 1;
-      if (x < midX) {
-        leftSum += l;
-        leftCount += 1;
-      } else if (x > midX) {
-        rightSum += l;
-        rightCount += 1;
-      }
+      if (x < midX) leftLums.push(l);
+      else if (x > midX) rightLums.push(l);
     }
   }
 
-  if (faceLums.length >= 24 && leftCount >= 8 && rightCount >= 8) {
+  if (faceLums.length >= 24 && leftLums.length >= 8 && rightLums.length >= 8) {
     faceLums.sort((a, b) => a - b);
     const p90 = faceLums[Math.min(faceLums.length - 1, Math.floor(faceLums.length * 0.9))]!;
-    const leftMean = leftSum / leftCount;
-    const rightMean = rightSum / rightCount;
-    const avgMean = (leftMean + rightMean) / 2;
-    const relDiff = (rightMean - leftMean) / Math.max(32, avgMean);
+    const leftSkin = skinLight(leftLums);
+    const rightSkin = skinLight(rightLums);
+    const relDiff = (rightSkin - leftSkin) / Math.max(32, (leftSkin + rightSkin) / 2);
 
     if (p90 < 52) {
       checks.push({
@@ -431,19 +417,19 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
       checks.push({
         id: 'lighting',
         status: 'warn',
-        text: 'Bright glare or washed-out light on the face',
+        text: 'The face is too bright',
       });
-    } else if (relDiff > 0.22 && rightMean - leftMean > 14) {
+    } else if (relDiff > 0.22 && rightSkin - leftSkin > 14) {
       checks.push({
         id: 'lighting',
         status: 'warn',
-        text: 'Too dark on the left side',
+        text: 'The left side of the face is darker',
       });
-    } else if (relDiff < -0.22 && leftMean - rightMean > 14) {
+    } else if (relDiff < -0.22 && leftSkin - rightSkin > 14) {
       checks.push({
         id: 'lighting',
         status: 'warn',
-        text: 'Too dark on the right side',
+        text: 'The right side of the face is darker',
       });
     } else {
       checks.push({

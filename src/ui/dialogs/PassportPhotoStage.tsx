@@ -294,7 +294,6 @@ export function PassportPhotoStage({
 
   const renderFrameLine = (line: 'top' | 'chin', lineY: number) => {
     const active = draggingLine?.line === line || hoveredLine === line;
-    const strokeColor = active ? 'var(--door)' : 'var(--canvas-ink)';
     return (
       <div
         aria-hidden="true"
@@ -309,12 +308,11 @@ export function PassportPhotoStage({
         style={{ top: lineY - 9, height: 18 }}
       >
         <span
-          className="block w-full transition-colors duration-[var(--motion-fast)] motion-reduce:transition-none"
+          className="block w-full"
           style={{
-            height: active ? 2 : 1.5,
-            backgroundColor: strokeColor,
+            height: active ? 2.5 : 1.5,
+            backgroundColor: 'var(--canvas-ink)',
             boxShadow: '0 0 0 1px var(--canvas-ink-casing)',
-            opacity: active ? 1 : 0.92,
           }}
         />
       </div>
@@ -343,12 +341,12 @@ export function PassportPhotoStage({
         style={{
           top: pillY - 12,
           backgroundColor: 'var(--bg-elevated)',
-          borderColor: active ? 'var(--door)' : 'var(--hairline-fine)',
+          borderColor: active ? 'var(--text-secondary)' : 'var(--hairline-fine)',
           color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
         }}
         type="button"
       >
-        <GripHorizontal aria-hidden size={11} style={{ color: active ? 'var(--door)' : 'var(--text-muted)' }} />
+        <GripHorizontal aria-hidden size={11} style={{ color: active ? 'var(--text-primary)' : 'var(--text-muted)' }} />
         <span>{label}</span>
       </button>
     );
@@ -365,7 +363,7 @@ export function PassportPhotoStage({
       {/* Left-edge millimetre head-height bracket */}
       <div
         aria-hidden="true"
-        className="pointer-events-none relative mr-1.5 w-8 shrink-0"
+        className="pointer-events-none relative mr-1.5 w-14 shrink-0"
         style={{ height: frameH }}
       >
         <div
@@ -373,18 +371,15 @@ export function PassportPhotoStage({
           style={{
             top: clampedTopPx,
             height: Math.max(4, clampedChinPx - clampedTopPx),
-            borderColor: headInRange ? 'rgba(255,255,255,0.5)' : 'var(--door)',
+            borderColor: 'rgba(255,255,255,0.5)',
           }}
         />
         <span
-          className="numeric absolute right-3 -translate-y-1/2 whitespace-nowrap text-[10px] font-medium"
+          className="numeric absolute right-3 -translate-y-1/2 whitespace-nowrap text-[11px] text-on-canvas"
           data-passport-head-mm={shownHeadMm.toFixed(1)}
-          style={{
-            top: (clampedTopPx + clampedChinPx) / 2,
-            color: headInRange ? 'var(--text-on-canvas)' : 'var(--door)',
-          }}
+          style={{ top: (clampedTopPx + clampedChinPx) / 2 }}
         >
-          {shownHeadMm.toFixed(1)}
+          {shownHeadMm.toFixed(1)} mm
         </span>
       </div>
 
@@ -434,7 +429,7 @@ export function PassportPhotoStage({
       {/* Right-side keyboard-focusable guide pills, sized to the active labels so the stage stays visually centered */}
       <div className="relative ml-2 shrink-0" style={{ height: frameH }}>
         <div aria-hidden="true" className="invisible pointer-events-none flex select-none flex-col gap-1">
-          {[rule.topLineLabel, rule.chinLineLabel].map((label) => (
+          {[rule.topLineLabel, COPY.chinLine].map((label) => (
             <span
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-mark border px-2 py-0.5 text-[11px] leading-4"
               key={label}
@@ -445,7 +440,7 @@ export function PassportPhotoStage({
           ))}
         </div>
         {renderPill('top', topPillY, rule.topLineLabel, shownTopFrac)}
-        {renderPill('chin', chinPillY, rule.chinLineLabel, shownChinFrac)}
+        {renderPill('chin', chinPillY, COPY.chinLine, shownChinFrac)}
       </div>
     </div>
   );

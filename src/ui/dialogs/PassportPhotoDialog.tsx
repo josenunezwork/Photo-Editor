@@ -188,7 +188,6 @@ function PassportPhotoBody({
   const [customClampNotice, setCustomClampNotice] = useState<string | null>(null);
   const [browserPrint, setBrowserPrint] = useState<PreparedBrowserPrint | null>(null);
 
-  const manualTouchedRef = useRef(false);
   const exportAbortRef = useRef<AbortController | null>(null);
   const previewObjectUrlRef = useRef<string | null>(null);
   const printUrlRef = useRef<string | null>(null);
@@ -274,18 +273,21 @@ function PassportPhotoBody({
     cutLines ? 1 : 0,
   ].join('|');
 
+  // The lines stand on a head only when one was found, or when the person has put them there.
+  const headKnown = detectedOriented.foundSubject || manualLandmarks !== null;
   const checks = useMemo(() => evaluatePassportChecks({
     rule,
     framing,
+    headKnown,
     fullPhotoWidth: uprightDims.width,
     fullPhotoHeight: uprightDims.height,
     straightenDeg,
     sample: orientedCheckSample,
-  }), [framing, orientedCheckSample, rule, straightenDeg, uprightDims.height, uprightDims.width]);
+  }), [framing, headKnown, orientedCheckSample, rule, straightenDeg, uprightDims.height, uprightDims.width]);
 
   const countryOptions = useMemo(() => PASSPORT_RULE_ORDER.map((id) => ({
     value: id,
-    label: id === 'custom' ? 'Own size' : `${PASSPORT_RULES[id].name} (${PASSPORT_RULES[id].displaySize})`,
+    label: id === 'custom' ? 'Own size' : `${PASSPORT_RULES[id].name} · ${PASSPORT_RULES[id].displaySize}`,
   })), []);
 
   const paperOptions = useMemo(
@@ -403,9 +405,6 @@ function PassportPhotoBody({
           if (!active || controller.signal.aborted) return;
           const subjectAlpha = personMatte ?? result?.alpha ?? null;
           setRawSample({ pixels: working, alpha: subjectAlpha, faceGrid });
-          if (!manualTouchedRef.current) {
-            setManualLandmarks(null);
-          }
         } catch {
           // On-device segmentation unavailable or cancelled: keep the clean manual fallback.
         } finally {
@@ -424,18 +423,20 @@ function PassportPhotoBody({
 
   const handleCountryChange = (next: string) => {
     if (!PASSPORT_RULE_ORDER.includes(next as PassportCountryId)) return;
+    const nextMeasure = resolvePassportRule(next as PassportCountryId, customSpec).headMeasure;
     setCountryId(next as PassportCountryId);
     setStatusNotice(null);
     setErrorText(null);
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    if (!manualTouchedRef.current) {
-      setManualLandmarks(null);
+    // One country measures to the top of the hair, another to the hairline: the upper line then starts at its new place.
+    if (manualLandmarks && nextMeasure !== rule.headMeasure && detectedOriented.foundSubject) {
+      const { topY } = landmarksForHeadMeasure(detectedOriented, nextMeasure);
+      setManualLandmarks({ ...manualLandmarks, topY: Math.min(topY, manualLandmarks.chinY - 0.05) });
     }
   };
 
   const handleCommitLine = useCallback((line: 'top' | 'chin', cropFrac: number) => {
-    manualTouchedRef.current = true;
     const currentTop = landmarks.topY;
     const currentChin = landmarks.chinY;
     // Preserve manual horizontal panning without rotating centerX a second time under straightenDeg.
@@ -511,7 +512,6 @@ function PassportPhotoBody({
     setQuarterTurns((prev) => (prev + 1) % 4);
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    manualTouchedRef.current = false;
     setManualLandmarks(null);
   };
 
@@ -529,7 +529,6 @@ function PassportPhotoBody({
     setStraightenDeg(0);
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    manualTouchedRef.current = false;
     setManualLandmarks(null);
   };
 
@@ -663,7 +662,7 @@ function PassportPhotoBody({
         ? `${base}-passport-${slug}-${paper}.${ext}`
         : `${base}-passport-${slug}.${ext}`;
       downloadBlob(blob, fileName);
-      setStatusNotice(mode === 'sheet' ? COPY.savedSheet(fileName) : COPY.savedSingle(fileName));
+      setStatusNotice(COPY.saved(fileName));
     });
   }, [doc, format, mode, paper, renderExportBlob, rule.heightMm, rule.id, rule.widthMm, runBusyWork, sheetLayout.count]);
 
@@ -700,19 +699,15 @@ function PassportPhotoBody({
       : null;
   }, [handleBrowserPrint, mode, printSheetRef, sheetLayout.count]);
 
-  const stageSummary = mode === 'sheet'
+  const stageSummary = sheetUnavailableReason !== null ? null : mode === 'sheet'
     ? COPY.sheetSummary(sheetLayout.count, sheetLayout.paperName, PASSPORT_PPI)
     : COPY.singleSummary(singleOutputPx.width, singleOutputPx.height, PASSPORT_PPI);
 
-  const stageHint = detecting
-    ? COPY.detectingHead
-    : detectedOriented.foundSubject || manualTouchedRef.current
-      ? COPY.dragLinesHint
-      : COPY.noSubjectHint;
+  const stageHint = detecting ? COPY.detectingHead : headKnown ? COPY.dragLinesHint : COPY.noSubjectHint;
 
-  const sourceLine = rule.id === 'custom'
-    ? COPY.customCheckBeforePrint
-    : `${rule.sourceName} · ${COPY.checkBeforePrint}`;
+  const ruleLines = rule.sourceName === null
+    ? [COPY.customCheckBeforePrint]
+    : [`${rule.backgroundSummary} ${COPY.noRetouching}`, COPY.rulesOf(rule.sourceName)];
 
   const activeBrowserPrint = browserPrint !== null
     && browserPrint.signature === printSignature
@@ -735,7 +730,7 @@ function PassportPhotoBody({
         id={formId}
         onSubmit={(event) => { event.preventDefault(); void handleSave(); }}
       >
-        {/* Left column: mode toggle, centered interactive stage, and two quiet status lines */}
+        {/* Left: one photo or a sheet, the stage, and one quiet line. */}
         <div className="flex min-w-0 flex-col gap-2.5">
           <div className="flex items-center justify-between gap-3">
             <ToggleGroup
@@ -744,7 +739,7 @@ function PassportPhotoBody({
                 { label: COPY.singleTab, value: 'single' },
                 { label: COPY.sheetTab, value: 'sheet' },
               ]}
-              label="Output type"
+              label={COPY.modeLabel}
               onValueChange={(value) => {
                 if (value === 'single' || value === 'sheet') {
                   setMode(value);
@@ -773,52 +768,18 @@ function PassportPhotoBody({
             straightenDeg={straightenDeg}
           />
 
-          <div className="space-y-1 px-0.5">
-            {mode === 'single' ? (
-              <>
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[12px]">
-                  <span className="numeric font-medium text-primary" data-passport-head-summary="">
-                    {COPY.headReadout(framing.headMm, rule.headMinMm, rule.headMaxMm)}
-                  </span>
-                  <span className="text-[11px] text-secondary" data-passport-stage-hint="">
-                    {stageHint}
-                  </span>
-                </div>
-                <p className="text-[11px] leading-4 text-muted" data-passport-source="">
-                  {sourceLine}
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[12px]">
-                  <span className="numeric font-medium text-primary" data-passport-head-summary="">
-                    {sheetLayout.count > 0
-                      ? COPY.sheetCountCaption(sheetLayout.count, rule.widthMm, rule.heightMm)
-                      : `Does not fit on ${sheetLayout.paperName}`}
-                  </span>
-                  <span className="text-[11px] text-secondary" data-passport-stage-hint="">
-                    {COPY.sheetPrintHint}
-                  </span>
-                </div>
-                <p className="text-[11px] leading-4 text-muted" data-passport-source="">
-                  {sourceLine}
-                </p>
-              </>
-            )}
-            {statusNotice ? (
-              <p className="text-[12px] leading-4 text-primary" data-passport-saved="" role="status">
-                {statusNotice}
-              </p>
-            ) : null}
+          <div className="px-0.5 text-[12px] leading-4 text-secondary">
             {errorText ? (
-              <p className="text-[12px] leading-4 text-ask" role="alert">
-                {errorText}
-              </p>
-            ) : null}
+              <p className="text-danger" role="alert">{errorText}</p>
+            ) : statusNotice ? (
+              <p className="truncate text-primary" data-passport-saved="" role="status">{statusNotice}</p>
+            ) : (
+              <p data-passport-stage-hint="">{mode === 'sheet' ? COPY.sheetPrintHint : stageHint}</p>
+            )}
           </div>
         </div>
 
-        {/* Right column: country rule, geometry-only controls, format, and plain checks */}
+        {/* Right: the document and its rules, the framing or the paper, the format, and the checks. */}
         <div className="flex min-w-0 flex-col gap-4">
           <div className="space-y-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.documentSection}</div>
@@ -882,13 +843,8 @@ function PassportPhotoBody({
               </div>
             ) : null}
 
-            <div className="space-y-1 text-[11px] leading-4">
-              <p className="text-secondary">{rule.backgroundSummary}</p>
-              {rule.forbidsChanges && rule.noChangesNotice ? (
-                <p className="text-muted" data-passport-no-alter="">
-                  {rule.noChangesNotice}
-                </p>
-              ) : null}
+            <div className="space-y-1 text-[12px] leading-4 text-secondary" data-passport-rules="">
+              {ruleLines.map((line) => <p key={line}>{line}</p>)}
             </div>
           </div>
 
@@ -952,7 +908,7 @@ function PassportPhotoBody({
               <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sheetSection}</div>
               <Select
                 className="w-full"
-                label={COPY.paper}
+                label={COPY.sheetSection}
                 onChange={(next) => {
                   if (next === 'photo-10-15' || next === 'photo-4-6' || next === 'a4' || next === 'letter') {
                     setPaper(next);
@@ -986,7 +942,7 @@ function PassportPhotoBody({
             />
           </div>
 
-          {/* Plain-language checks: quiet ticks and coral hints, never modifies pixels */}
+          {/* What to look at: a tick, or a hint in full ink. */}
           <div className="space-y-1.5">
             <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.checksSection}</div>
             <ul className="space-y-1.5" data-passport-checks="">
@@ -998,7 +954,7 @@ function PassportPhotoBody({
                   key={item.id}
                 >
                   {item.status === 'warn'
-                    ? <AlertCircle aria-hidden className="mt-0.5 shrink-0 text-ask" size={13} />
+                    ? <AlertCircle aria-hidden className="mt-0.5 shrink-0" size={13} />
                     : <Check aria-hidden className="mt-0.5 shrink-0 text-muted" size={13} />}
                   <span>{item.text}</span>
                 </li>

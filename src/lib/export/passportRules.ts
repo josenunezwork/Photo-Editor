@@ -31,7 +31,6 @@ export const PASSPORT_SHEET_PAPERS: readonly PassportSheetPaperId[] = [
 export interface PassportRule {
   readonly id: PassportCountryId;
   readonly name: string;
-  readonly shortName: string;
   readonly widthMm: number;
   readonly heightMm: number;
   readonly displaySize: string;
@@ -40,14 +39,12 @@ export interface PassportRule {
   readonly headTargetMm: number;
   readonly headMeasure: PassportHeadMeasure;
   readonly topLineLabel: string;
-  readonly chinLineLabel: string;
   /** Default fraction of frame height above the top-of-head / hairline guide. */
   readonly topMarginRatio: number;
   readonly backgroundRule: PassportBackgroundRule;
   readonly backgroundSummary: string;
-  readonly forbidsChanges: boolean;
-  readonly noChangesNotice: string | null;
-  readonly sourceName: string;
+  /** Who sets these rules; null for a size of the person's own. */
+  readonly sourceName: string | null;
 }
 
 export interface CustomPassportSpec {
@@ -79,27 +76,22 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
   us: {
     id: 'us',
     name: 'United States',
-    shortName: 'US',
     widthMm: 50.8,
     heightMm: 50.8,
-    displaySize: '2 × 2 in (51 × 51 mm)',
+    displaySize: '2 × 2 in',
     headMinMm: 25,
     headMaxMm: 35,
     headTargetMm: 30,
     headMeasure: 'full-head',
-    topLineLabel: 'Top of head (with hair)',
-    chinLineLabel: 'Chin',
+    topLineLabel: 'Top of hair',
     topMarginRatio: 0.12,
     backgroundRule: 'white-or-off-white',
-    backgroundSummary: 'Plain white or off-white background',
-    forbidsChanges: true,
-    noChangesNotice: 'US rules forbid altering the photo with software, filters or AI — only crop, level and size are offered.',
+    backgroundSummary: 'Plain white or off-white background.',
     sourceName: 'U.S. Department of State',
   },
   uk: {
     id: 'uk',
     name: 'United Kingdom',
-    shortName: 'UK',
     widthMm: 35,
     heightMm: 45,
     displaySize: '35 × 45 mm',
@@ -107,19 +99,15 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
     headMaxMm: 34,
     headTargetMm: 31.5,
     headMeasure: 'full-head',
-    topLineLabel: 'Top of head (with hair)',
-    chinLineLabel: 'Chin',
+    topLineLabel: 'Top of hair',
     topMarginRatio: 0.10,
     backgroundRule: 'plain-light',
-    backgroundSummary: 'Plain light gray or cream background',
-    forbidsChanges: true,
-    noChangesNotice: 'UK rules forbid retouching or replacing the background — only crop, level and size are offered.',
+    backgroundSummary: 'Plain light gray or cream background.',
     sourceName: 'HM Passport Office',
   },
   ca: {
     id: 'ca',
     name: 'Canada',
-    shortName: 'Canada',
     widthMm: 50,
     heightMm: 70,
     displaySize: '50 × 70 mm',
@@ -128,18 +116,14 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
     headTargetMm: 33.5,
     headMeasure: 'full-head',
     topLineLabel: 'Top of head',
-    chinLineLabel: 'Chin',
     topMarginRatio: 0.14,
     backgroundRule: 'white-or-light',
-    backgroundSummary: 'Plain white or light-colored background',
-    forbidsChanges: true,
-    noChangesNotice: 'Canadian rules forbid altering the photo — only crop, level and size are offered.',
+    backgroundSummary: 'Plain white or light background.',
     sourceName: 'Government of Canada (IRCC)',
   },
   fr: {
     id: 'fr',
     name: 'France',
-    shortName: 'France',
     widthMm: 35,
     heightMm: 45,
     displaySize: '35 × 45 mm',
@@ -147,19 +131,15 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
     headMaxMm: 36,
     headTargetMm: 34,
     headMeasure: 'no-hair',
-    topLineLabel: 'Top of head (without hair)',
-    chinLineLabel: 'Chin',
+    topLineLabel: 'Top of head, not hair',
     topMarginRatio: 0.115,
     backgroundRule: 'no-white',
-    backgroundSummary: 'Plain light gray or light blue — white is not allowed',
-    forbidsChanges: true,
-    noChangesNotice: 'French rules forbid retouching or replacing the background — only crop, level and size are offered.',
-    sourceName: 'Service-Public.fr / ANTS',
+    backgroundSummary: 'Plain light gray or light blue background, not white.',
+    sourceName: 'Service-Public.fr, ANTS',
   },
   'de-schengen': {
     id: 'de-schengen',
     name: 'Germany & Schengen',
-    shortName: 'Germany',
     widthMm: 35,
     heightMm: 45,
     displaySize: '35 × 45 mm',
@@ -168,13 +148,10 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
     headTargetMm: 34,
     headMeasure: 'hairline',
     topLineLabel: 'Hairline',
-    chinLineLabel: 'Chin',
     topMarginRatio: 0.135,
     backgroundRule: 'light-gray',
-    backgroundSummary: 'Plain light gray background',
-    forbidsChanges: true,
-    noChangesNotice: 'Biometric rules forbid retouching or replacing the background — only crop, level and size are offered.',
-    sourceName: 'Bundesdruckerei / Schengen rules',
+    backgroundSummary: 'Plain light gray background.',
+    sourceName: 'Bundesdruckerei, Schengen',
   },
 };
 
@@ -198,7 +175,6 @@ export function resolvePassportRule(id: PassportCountryId, custom: CustomPasspor
   return {
     id: 'custom',
     name: 'Own size',
-    shortName: 'Custom',
     widthMm: clamped.widthMm,
     heightMm: clamped.heightMm,
     displaySize: `${fmt(clamped.widthMm)} × ${fmt(clamped.heightMm)} mm`,
@@ -207,13 +183,10 @@ export function resolvePassportRule(id: PassportCountryId, custom: CustomPasspor
     headTargetMm: clamped.headHeightMm,
     headMeasure: 'full-head',
     topLineLabel: 'Top of head',
-    chinLineLabel: 'Chin',
     topMarginRatio: Math.max(0.06, Math.min(0.18, (1 - clamped.headHeightMm / clamped.heightMm) * 0.35)),
     backgroundRule: 'any',
-    backgroundSummary: 'Plain, even background',
-    forbidsChanges: false,
-    noChangesNotice: null,
-    sourceName: 'Your own size',
+    backgroundSummary: '',
+    sourceName: null,
   };
 }
 
