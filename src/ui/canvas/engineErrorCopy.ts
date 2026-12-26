@@ -6,7 +6,7 @@
  * `role="alert"` and a Reload button. Two of them are not failures at all —
  * a lost context and a restoring context are waits, and dressing a wait as a
  * verdict tells the user the session is over when it is about to resume. The
- * fifth, an absent WebGL2, IS terminal (GIMPshop Web has no software
+ * fifth, an absent WebGL2, IS terminal (the app has no software
  * fallback), and it was the only one that said nothing about what would fix it.
  */
 

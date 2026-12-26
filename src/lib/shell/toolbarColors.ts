@@ -1,3 +1,4 @@
+import { APP_SLUG } from '@/lib/brand';
 import { normalizeHexColor } from '@/lib/color/color';
 
 export type ToolbarColorTarget = 'foreground' | 'background';
@@ -26,7 +27,7 @@ export function formatHexForDisplay(color: string): string | null {
 }
 
 function colorTokenName(target: ToolbarColorTarget): string {
-  return target === 'foreground' ? '--gimpshop-foreground' : '--gimpshop-background';
+  return `--${APP_SLUG}-${target}`;
 }
 
 export function colorCssTokenCopyLabel(target: ToolbarColorTarget, color: string): string {

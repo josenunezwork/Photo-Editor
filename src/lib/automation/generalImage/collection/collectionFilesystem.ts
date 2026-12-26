@@ -1,3 +1,5 @@
+import { APP_SLUG } from '@/lib/brand';
+
 /**
  * Browser-only collection destinations. Directory handles are device-local capabilities;
  * they must never enter a worker request, receipt, export or Cloud backup (ADR 0094).
@@ -70,7 +72,8 @@ export interface CollectionOutputEntry {
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const uuidPattern = new RegExp(`^${UUID}$`);
-const folderPattern = new RegExp(`^gimpshop-collection-${UUID}$`);
+/** A folder keeps the app's name of the day it was made. */
+const folderPattern = new RegExp(`^[a-z0-9-]+-collection-${UUID}$`);
 const filePattern = new RegExp(`^image-([0-9]{4})-${UUID}\\.png$`);
 
 function nonce(value: string): string {
@@ -110,7 +113,7 @@ export async function grantCollectionDestination(
   await assertCurrent();
   if (await filesystem.permission(parent) !== 'granted') throw new Error('collection-destination-permission');
   const destinationId = nonce(randomUUID());
-  const folderName = `gimpshop-collection-${destinationId}`;
+  const folderName = `${APP_SLUG}-collection-${destinationId}`;
   if (await filesystem.hasEntry(parent, folderName)) throw new Error('collection-destination-exists');
   await assertCurrent();
   const directory = await filesystem.createDirectory(parent, folderName);

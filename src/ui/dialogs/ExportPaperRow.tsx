@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { dimensionText, numberText } from '@/lib/shell/copyFormat';
 import type { ExportFormat } from '@/lib/export/exportFormats';
 import {
-  CM, EXPORT_PAPERS, fillsPaper, paperPpi, PRINT_PPI, type ExportPaper, type ExportPrint, type QuickExportPreset,
+  CM, EXPORT_PAPERS, fillsPaper, orderedExportPapers, paperPpi, PRINT_PPI, type ExportPaper, type ExportPrint, type QuickExportPreset,
 } from '@/lib/export/quickPresets';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Select } from '@/ui/primitives';
@@ -59,7 +59,7 @@ export function ExportPaperRow({ print, width, height, disabled, onPaper, onCrop
       <span aria-hidden="true" className="w-[4.5rem] shrink-0 text-[12px] text-secondary">Paper</span>
       <Select className="min-w-0 flex-1" disabled={disabled} label="Paper" value={paper ?? FULL_SIZE}
         options={[{ value: FULL_SIZE, label: 'As large as is sharp' },
-          ...Object.entries(EXPORT_PAPERS).map(([value, { name }]) => ({ value, label: name }))]}
+          ...orderedExportPapers().map((value) => ({ value, label: EXPORT_PAPERS[value].name }))]}
         onChange={(value) => onPaper(value in EXPORT_PAPERS ? value as ExportPaper : undefined)} />
     </div>
     <div className="flex flex-wrap items-baseline justify-between gap-x-1.5">

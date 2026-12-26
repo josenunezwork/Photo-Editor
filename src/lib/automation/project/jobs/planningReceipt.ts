@@ -1,7 +1,8 @@
 import { recognizedGeminiPlanningRoute } from '@/lib/automation/provider/providerDefaults';
+import { APP_SLUG } from '@/lib/brand';
 
 /** The intentionally generic name keeps exported receipts free of job identities. */
-export const AUTOMATION_PLANNING_RECEIPT_FILENAME = 'gimpshop-planning-receipt.json';
+export const AUTOMATION_PLANNING_RECEIPT_FILENAME = `${APP_SLUG}-planning-receipt.json`;
 export const AUTOMATION_PLANNING_RECEIPT_MAX_BYTES = 8 * 1024;
 
 type PlannerRole = 'fast' | 'reasoning';
