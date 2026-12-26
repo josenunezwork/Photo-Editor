@@ -46,7 +46,7 @@ export function layerRotateCommandLabel(degrees: number): string {
   return 'Rotate layer';
 }
 
-export type LayerCountHistoryVerb = 'Copy' | 'Duplicate' | 'Delete' | 'Paste';
+export type LayerCountHistoryVerb = 'Copy' | 'Duplicate' | 'Delete' | 'Group' | 'Lock' | 'Paste' | 'Unlock';
 
 /** History label for a structural command over `count` selected roots. */
 export function layerCountHistoryLabel(verb: LayerCountHistoryVerb, count: number): string {
