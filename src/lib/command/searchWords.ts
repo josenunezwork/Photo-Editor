@@ -35,7 +35,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Color Balance', 'Image > Selective Color', 'Image > Auto White Balance'], [
     'less green', 'too green', 'more green', 'less red', 'too red', 'more red', 'less pink', 'too pink', 'less purple', 'less magenta']],
   [['Image > Auto Color', 'Image > Auto White Balance'], ['fix color', 'fix colors', 'wrong colors', 'colors look wrong']],
-  [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
+  [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color', 'Image > Choose by Eye'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
+  [['Image > Choose by Eye'], ['variations', 'compare versions', 'which looks better', 'lighter or darker', 'warmer or cooler']],
   [['Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
     'sharp', 'sharper', 'crisper', 'clearer', 'more sharp', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus', 'focus']],
   // "Blurry" alone complains; "make it blurry" asks.
@@ -86,11 +87,14 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > New Rectangle Frame', 'Layer > New Rounded Frame', 'Layer > New Circle Frame'], ['frame', 'photo frame', 'picture frame', 'add frame', 'placeholder', 'image frame']],
   [['Layer > New Circle Frame'], ['round photo', 'circle photo', 'photo in circle', 'photo in shape', 'round frame']],
   // Below: what people ask of a photo in words no menu uses.
-  [['Tools > Dodge / Burn', 'Image > Shadows-Highlights', 'Image > Brightness-Contrast'], ['brighten face', 'brighter face', 'lighten face', 'dark face', 'brighten eyes', 'brighter eyes', 'under eye', 'dark circles', 'eye bags']],
+  [['Tools > Dodge / Burn', 'Image > Shadows-Highlights', 'Image > Brightness-Contrast'], ['brighten face', 'brighter face', 'lighten face', 'dark face', 'brighten eyes', 'brighter eyes']],
+  [['Filter > Touch Up Portrait', 'Tools > Dodge / Burn'], ['under eye', 'under eyes', 'dark circles', 'eye bags', 'bags under eyes', 'tired eyes', 'tired face', 'look less tired']],
+  [['Filter > Touch Up Portrait', 'Filter > Smooth Skin'], ['shiny skin', 'shiny face', 'shiny forehead', 'shiny nose', 'oily skin', 'face shine', 'retouch portrait', 'portrait retouch', 'retouch face', 'touch up face']],
   [['Tools > Dodge / Burn', 'Tools > Sponge'], ['whiten teeth', 'whiter teeth', 'white teeth', 'teeth', 'yellow teeth', 'teeth whitening']],
   [['Filter > Smooth Skin', 'Tools > Healing Brush', 'Image > Surface Blur'], ['smooth skin', 'soften skin', 'smoother skin', 'skin smoothing', 'skin', 'soft skin', 'airbrush skin', 'even skin', 'beautify', 'beauty',
-    'skin retouch', 'retouch skin', 'retouch face', 'smooth face', 'soften face', 'perfect skin', 'better skin', 'uneven skin', 'blotchy skin', 'blotches', 'red skin', 'red face', 'redness', 'shiny skin', 'shiny face', 'shiny forehead', 'oily skin', 'pores', 'complexion']],
-  [['Tools > Healing Brush', 'Filter > Smooth Skin'], ['wrinkle', 'pimple', 'acne', 'spots', 'scar', 'freckles', 'scratches', 'dust', 'stain', 'lint']],
+    'skin retouch', 'retouch skin', 'smooth face', 'soften face', 'perfect skin', 'better skin', 'uneven skin', 'blotchy skin', 'blotches', 'red skin', 'red face', 'redness', 'pores', 'complexion']],
+  [['Filter > Touch Up Portrait', 'Tools > Healing Brush'], ['pimple', 'pimples', 'acne', 'blemish', 'blemishes', 'zit', 'spots on face', 'spots on skin']],
+  [['Tools > Healing Brush', 'Filter > Smooth Skin'], ['wrinkle', 'spots', 'scar', 'freckles', 'scratches', 'dust', 'stain', 'lint']],
   [['Tools > Healing Brush', 'Tools > Clone', 'Edit > Content-Aware Fill'], [
     'erase something', 'erase object', 'erase person', 'erase people', 'delete object', 'delete person', 'remove logo', 'remove cable', 'remove tattoo', 'remove reflection', 'remove glasses', 'photobomb', 'power lines']],
   [['Tools > Liquify', 'Edit > Free Transform'], ['slim', 'slimmer', 'thinner', 'slim face', 'slim body', 'slim waist', 'smaller nose', 'bigger eyes', 'bigger lips', 'reshape', 'body', 'waist', 'nose', 'skinny', 'funny face']],
@@ -160,7 +164,13 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Look Presets > Apply Matte Fade Look', 'Looks > Browse Looks'], ['fade', 'faded', 'matte']],
   [['File > Open', 'Image > Exposure', 'Image > Color Temperature'], ['camera raw', 'raw', 'develop']],
   [['File > Open'], ['import', 'import photo', 'import image', 'choose photo', 'load image']],
-  [['File > Export Image', 'File > Quick Export'], ['share', 'send photo', 'send to friend', 'publish', 'quality', 'jpeg quality', 'jpg', 'jpeg', 'smaller file size', 'file smaller', 'too many mb', 'file too big', 'compression', 'remove exif data', 'remove metadata', 'remove location']],
+  [['File > Convert Photos'], [
+    'heic', 'heif', 'heic to jpg', 'heic to jpeg', 'iphone photos', 'convert', 'convert photos', 'convert images', 'convert pictures', 'batch convert', 'change format', 'change file type',
+    'compress', 'compress photos', 'compress images', 'make photos smaller', 'shrink photos', 'reduce file size', 'smaller files', 'resize photos', 'resize images', 'resize many photos',
+    'photos to pdf', 'images to pdf', 'jpg to pdf', 'png to jpg', 'jpg to png', 'webp to jpg', 'jpg to webp',
+  ]],
+  [['File > Export Image', 'File > Convert Photos', 'File > Quick Export'], ['smaller file', 'smaller file size', 'file smaller', 'too many mb', 'file too big', 'too big for email', 'compression', 'remove exif data', 'remove metadata', 'remove location']],
+  [['File > Export Image', 'File > Quick Export'], ['share', 'send photo', 'send to friend', 'publish', 'quality', 'jpeg quality', 'jpg', 'jpeg']],
   [['View > New Guide', 'View > Show Guides', 'View > Show Rulers'], ['guides', 'guide', 'guidelines', 'guide lines', 'margin guides', 'margin lines', 'margins', 'safe area', 'safe zone']],
   [['File > Revert to Saved', 'Window > Go to History Panel', 'Edit > Undo'], ['start over', 'start again', 'go back to start', 'back to start', 'undo my changes', 'undo changes', 'reset everything', 'discard changes']],
   [['Filter > Glow', 'Filter > Gaussian Blur'], ['soft focus', 'hazy look']],
@@ -289,7 +299,9 @@ export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly stri
   'save copy': 'File > Save Project As',
   merge: ['Layer > Merge Visible', 'Layer > Merge Down'],
   'batch edit': ['Edit > Give This Edit to Project Photos', 'Edit > Paste Adjustments to Other Photos'],
-  'batch resize': 'File > Prepare Image Sizes',
+  'batch resize': ['File > Convert Photos', 'File > Prepare Image Sizes'],
+  'bulk resize': ['File > Convert Photos', 'File > Prepare Image Sizes'],
+  'make smaller': ['Image > Image Size', 'File > Convert Photos'],
   'blank page': 'File > New',
   'new drawing': 'File > New',
   'grid lines': 'View > New Guide',

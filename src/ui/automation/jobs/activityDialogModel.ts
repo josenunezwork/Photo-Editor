@@ -1,6 +1,8 @@
-import { type AutomationJobRecord, type AutomationJobArtifact, DEFAULT_AUTOMATION_JOBS_POLICY, buildAutomationPlanningReceipt, decodeProjectBatchPlan, type AutomationJobStatus } from '@/lib/automation/project/jobs';
+import { type AutomationJobRecord, type AutomationJobArtifact, DEFAULT_AUTOMATION_JOBS_POLICY, type AutomationJobStatus } from '@/lib/automation/project/jobs';
 import { automationJobOutcomeLabel, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
-import { validateProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
+import { buildAutomationPlanningReceipt } from '@/lib/automation/project/jobs/planningReceipt';
+import { decodeProjectBatchPlan } from '@/lib/automation/project/jobs/projectBatchPlan';
+import { validateProjectMissionScopeV1 } from '@/lib/automation/project/validateProjectMissionScope';
 import type { LibraryProject } from '@/lib/library/types';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { durationText } from '@/lib/shell/timeFormat';

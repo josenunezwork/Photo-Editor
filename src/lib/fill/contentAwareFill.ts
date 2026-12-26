@@ -9,8 +9,9 @@ import { carriedThrough } from './carriedEdges';
 import { carryLight } from './carriedLight';
 import { Reader, outlinesOf, raysAt, smallCopy, type Box, type Color, type Point, type Ray, type SmallCopy } from './edgeRays';
 import { stripBetween, stripTo, type End, type Strip } from './edgeStrips';
+import { viewOf, type HoleView } from './holeView';
 import { keepToPlainSurround } from './plainSurround';
-import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, fillTexture, type TextureFillImage, type TextureFillOptions } from './textureFill';
+import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, fillTexture, holeDepth, largest, type TextureFillImage, type TextureFillOptions } from './textureFill';
 import { setThingsAside } from './thingsAside';
 
 /** A hole narrower than this has no room for a line to go wrong in. */
@@ -80,6 +81,34 @@ function pathsOf(image: TextureFillImage, state: Uint8Array, small: SmallCopy): 
     }
   }
   return paths;
+}
+
+/** A hole nowhere as wide as this, such as a scratch or a wire, is filled well from what lies beside it. */
+const ROOM_FOR_IDEAS = 64;
+/** So many edges end at a hole that hides more than the ground behind it. Measured on two dozen things taken out of photos. */
+const LOOSE_ENDS = 3;
+
+/**
+ * What to show a small model of a hole whose surround alone cannot say what stood there: edges run into it, and no line
+ * through it takes them up, as where a table, its shadow and the wall behind it meet. Those are the holes an idea is for
+ * (startFromIdea.ts). Null for all others: on an even ground this fill does better by itself, and the model paints
+ * things that are not there.
+ */
+export function viewForIdea(image: TextureFillImage, roles: Uint8Array): HoleView | null {
+  const box = holesOf(roles, null, image.width).get(0);
+  if (!box) return null;
+  const small = smallCopy(image, roles, box), reader = new Reader(small);
+  if (2 * small.f * largest(holeDepth(small.role, small.w, small.h)) < ROOM_FOR_IDEAS) return null;
+  let loose = 0;
+  for (const walk of outlinesOf(small)) {
+    const rays = raysAt(reader, walk), taken = new Set<Ray>();
+    for (const { from, to } of carriedThrough(reader, walk, rays)) {
+      taken.add(from);
+      if (to) for (const ray of rays) if (Math.hypot(ray.p.x - to.p.x, ray.p.y - to.p.y) < 1) taken.add(ray);
+    }
+    loose += rays.length - taken.size;
+  }
+  return loose < LOOSE_ENDS ? null : viewOf(image.width, image.height, box);
 }
 
 /**

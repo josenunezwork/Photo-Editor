@@ -165,7 +165,7 @@ import { LevelsReviewLauncher } from './adjust/LevelsReviewLauncher';
 import { MatchAgain } from './adjust/MatchAgain';
 import { ChannelMixerReviewLauncher } from './adjust/ChannelMixerReviewLauncher';
 import { EffectSettingsReuseLauncher } from './adjust/EffectSettingsReuseLauncher';
-import { supportsSettingsReuse } from './adjust/effectSettingsReuseOwner';
+import { supportsSettingsReuse } from './adjust/supportsSettingsReuse';
 import { EffectColorReviewLauncher, type OpenEffectColorReview } from './adjust/EffectColorReviewLauncher';
 import { effectRowDropPosition, useEffectStackDragWorkflow } from './adjust/useEffectStackDragWorkflow';
 import { useLookOnLayer, wearLook } from './adjust/useLookOnLayer';
@@ -1532,13 +1532,14 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             /> : null}
             {selectedNode.type === 'gradient-map' ? <GradientRampReviewLauncher
               active={active}
-              browser={effectBrowser}
+              admit={effectBrowser.admit}
               documentId={document?.id ?? null}
               key={JSON.stringify(['ramp', document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
               nodeId={selectedNode.id}
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
               sectionRef={effectSectionRef}
+              stack={effectBrowser.reviewStack}
             /> : null}
             {selectedNode.type === 'levels' ? <LevelsReviewLauncher active={active} sectionRef={effectSectionRef} /> : null}
             {selectedNode.type === 'channel-mixer' ? <ChannelMixerReviewLauncher
@@ -1594,7 +1595,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                   {unavailableAdjustmentHelp(selectedNode)}
                 </div>
               ) : <EffectColorReviewLauncher
-                active={active} admit={effectBrowser.admit} dispatch={effectBrowser.applyReviewedColor}
+                active={active} admit={effectBrowser.admit} stack={effectBrowser.reviewStack}
                 documentId={document?.id ?? null} layerId={activeLayer.id} nodeId={selectedNode.id}
                 key={JSON.stringify(['effect', document?.id, activeLayer.id, selectedNode.id])}
                 previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}

@@ -357,7 +357,7 @@ export async function previewContentAware(
   const { data, height, width } = sampled.pixels;
   const prepared = prepareSelectionFill({ ...layer, sourceSize: { h: height, w: width } }, { data: new Uint8Array(data), height, width }, document.selection, 'texture');
   if ('skip' in prepared) return { refusal: prepared.skip.message };
-  const outcome = await runSelectionFillWorker(createSelectionFillWorker, prepared, { signal });
+  const outcome = await runSelectionFillWorker(createSelectionFillWorker, prepared, { signal, idea: 'if-here' });
   if (outcome.kind !== 'ok' || signal.aborted) return outcome.kind === 'failed' ? { refusal: outcome.reason } : null;
   const standIn = openStandIn(actions.previewTransientDocument);
   if (!standIn) return null;
