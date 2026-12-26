@@ -2,7 +2,9 @@ import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPho
 import { analyseLightBackground, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { expandLightBackgroundMask, lightBackgroundLookMaskV1, lookRequestsMood } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
-import { fillsClearPixels, readAskPhotoFacts, type AskPhotoFacts } from './askPhotoFacts';
+import { borderCouldBeStudioSweep, fillsClearPixels, readAskPhotoFacts, type AskPhotoFacts } from './askPhotoFacts';
+import { canShadowProductCutout, documentIsFlatProductRasterV1 } from './creativePartnerProductDraft';
+import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { subjectPhotoModelKey, subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 import { ASK_STARTER_THUMBNAIL_CSS_PX } from '@/engine/askDraftPreview';
@@ -71,9 +73,17 @@ export interface RenderAskStarterThumbnailsBatchInputV1 {
   readonly peekSubjectCutout?: () => AskStarterWorkingCutoutV1 | null;
   readonly prepareSubjectCutout?: (signal: AbortSignal) => Promise<AskStarterWorkingCutoutV1 | null>;
   readonly getSubjectStatus?: () => SubjectBackgroundStatus | null;
+  /** True when execution would ask the person to pick among multiple/ambiguous subjects instead of drafting. */
+  readonly isSubjectAmbiguous?: () => boolean;
+  /** True when on-device color-fill background replacement ("White background") can draft on this photo. */
+  readonly canReplaceBackground?: (signal: AbortSignal) => Promise<boolean>;
+  /** Captures the same 896 px preview sample `readProductSource` uses for the contact-shadow backdrop gate. */
+  readonly captureShadowBackdropSample?: (signal: AbortSignal) => Promise<ReadbackPixels | null>;
   readonly dpr?: number;
   readonly sliceSize?: number;
   readonly peekPhotoStatistics?: () => PhotoStatistics | null;
+  /** Awaits the host's 256 px photo statistics so Clean up and looks match execution instead of reading the 160 px tile. */
+  readonly getPhotoStatistics?: (signal: AbortSignal) => Promise<PhotoStatistics | null>;
   readonly isCurrent?: () => boolean;
   readonly signal: AbortSignal;
   readonly encodePixels?: (pixels: ReadbackPixels) => string | null | Promise<string | null>;
@@ -541,7 +551,7 @@ export function measureAskStarterDifference(
 }
 
 /** Looks that remove colour: at most one leads the row, and each counts for less when ranked. */
-const MONOCHROME_STARTER_TEXTS: ReadonlySet<string> = new Set(['noir', 'sepia', 'Colour pop']);
+const MONOCHROME_STARTER_TEXTS: ReadonlySet<string> = new Set(['noir', 'sepia', 'Color pop']);
 
 /** What the photo measurably needs: a dark photo wants light first, a product on a light backdrop wants true colour. */
 export interface AskStarterNeed {
@@ -841,6 +851,7 @@ async function sampleBackgroundStarterLooks(
   stillCurrent: () => boolean,
   onNullLook: (text: string) => void,
   signal: AbortSignal,
+  canReplaceBackground?: (signal: AbortSignal) => Promise<boolean>,
 ): Promise<SampledLook[]> {
   if (typeof sampler.setMask !== 'function') {
     for (const starter of subjectStarters) onNullLook(starter.text);
@@ -854,11 +865,26 @@ async function sampleBackgroundStarterLooks(
     sampler.height,
   );
   const sampled: SampledLook[] = [];
+  let replacementAllowed: boolean | null = null;
   for (const starter of subjectStarters) {
     if (!stillCurrent()) return sampled;
     if (cutout.backgroundFeatureless && isBackgroundBlurOnlyRequestV1(starter.text, 'local')) {
       onNullLook(starter.text);
       continue;
+    }
+    const requests = readSubjectBackgroundRequest(starter.text, 'local', { width: document.width, height: document.height });
+    const isColorFillReplacement = requests?.some(request => request.target === 'background'
+      && request.operations.some(op => op.kind === 'color-fill')) ?? false;
+    if (isColorFillReplacement && canReplaceBackground) {
+      if (replacementAllowed === null) {
+        try { replacementAllowed = await canReplaceBackground(signal); }
+        catch { replacementAllowed = false; }
+      }
+      if (!stillCurrent()) return sampled;
+      if (!replacementAllowed) {
+        onNullLook(starter.text);
+        continue;
+      }
     }
     const compiled = compileAskBackgroundStarterDocumentV1(document, starter.text);
     if (!compiled) {
@@ -916,6 +942,7 @@ export async function renderAskStarterThumbnailsBatchV1(
   }
 
   let plainPixels: ReadbackPixels | null = null;
+  let photoFacts: AskPhotoFacts | null = null;
   const looks: SampledLook[] = [];
   let cachedCutoutHandled = false;
   const onNullLook = (text: string) => input.onLook(text, null);
@@ -948,11 +975,34 @@ export async function renderAskStarterThumbnailsBatchV1(
     const plainUrl = await encode(plainPixels);
     if (!plainUrl || !stillCurrent()) return;
     input.onPlain?.(plainUrl);
-    input.onFacts?.(readAskPhotoFacts(plainPixels));
+    const flatRaster = documentIsFlatProductRasterV1(input.source.document);
+    let backdropSample: ReadbackPixels | null = null;
+    if (
+      flatRaster
+      && input.captureShadowBackdropSample
+      && input.source.document.width >= 160
+      && input.source.document.height >= 160
+      && (cutoutBorderStatistics(plainPixels) !== null || borderCouldBeStudioSweep(plainPixels))
+    ) {
+      backdropSample = await input.captureShadowBackdropSample(input.signal).catch(() => null);
+      if (!stillCurrent()) return;
+    }
+    photoFacts = readAskPhotoFacts(plainPixels, { flatRaster, backdropSample });
+    input.onFacts?.(photoFacts);
     if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
 
     let statistics = input.peekPhotoStatistics?.() ?? null;
     let statisticsComputed = statistics !== null;
+    let lookAnalysed = statistics !== null;
+    if (!statisticsComputed && input.getPhotoStatistics) {
+      const hostStats = await input.getPhotoStatistics(input.signal).catch(() => null);
+      if (!stillCurrent()) return;
+      if (hostStats) {
+        statistics = hostStats;
+        statisticsComputed = true;
+        lookAnalysed = true;
+      }
+    }
     let renderedInSlice = 0;
     let lightMask: LightBackgroundMask | null = null;
     if (askPreparationWorkerAvailable()) {
@@ -992,7 +1042,6 @@ export async function renderAskStarterThumbnailsBatchV1(
     need = measureAskStarterNeed(plainPixels, lightMask !== null);
 
     sliceStart = performance.now();
-    let lookAnalysed = false;
     for (let index = 0; index < input.starters.length; index += 1) {
       if (!stillCurrent()) return;
       const starter = input.starters[index]!;
@@ -1038,17 +1087,35 @@ export async function renderAskStarterThumbnailsBatchV1(
     }
     if (!stillCurrent()) return;
 
-    const cachedCutout = subjectStarters.length > 0 ? input.peekSubjectCutout?.() ?? null : null;
+    const needsShadowCutout = Boolean(photoFacts?.shadowEligible && !photoFacts.transparent);
+    const needsCutout = subjectStarters.length > 0 || needsShadowCutout;
+    const cachedCutout = needsCutout ? input.peekSubjectCutout?.() ?? null : null;
     if (cachedCutout) {
       cachedCutoutHandled = true;
-      input.onSubjectStatus?.('ready');
-      const subjectLooks = await sampleBackgroundStarterLooks(
-        input.source.document, sampler, subjectStarters, cachedCutout, plainPixels, encode, stillCurrent, onNullLook, input.signal,
-      );
-      if (!stillCurrent()) return;
-      for (const look of subjectLooks) {
-        if (!stillCurrent()) return;
-        input.onLook(look.text, look.url);
+      const ambiguous = input.isSubjectAmbiguous?.() === true;
+      if (ambiguous) {
+        input.onSubjectStatus?.('no-subject');
+        if (photoFacts?.shadowEligible) {
+          photoFacts = { ...photoFacts, shadowEligible: false };
+          input.onFacts?.(photoFacts);
+        }
+        for (const starter of subjectStarters) onNullLook(starter.text);
+      } else {
+        input.onSubjectStatus?.('ready');
+        if (photoFacts?.shadowEligible && !canShadowProductCutout(cachedCutout)) {
+          photoFacts = { ...photoFacts, shadowEligible: false };
+          input.onFacts?.(photoFacts);
+        }
+        if (subjectStarters.length > 0) {
+          const subjectLooks = await sampleBackgroundStarterLooks(
+            input.source.document, sampler, subjectStarters, cachedCutout, plainPixels, encode, stillCurrent, onNullLook, input.signal, input.canReplaceBackground,
+          );
+          if (!stillCurrent()) return;
+          for (const look of subjectLooks) {
+            if (!stillCurrent()) return;
+            input.onLook(look.text, look.url);
+          }
+        }
       }
     }
 
@@ -1057,7 +1124,9 @@ export async function renderAskStarterThumbnailsBatchV1(
     sampler.dispose();
   }
 
-  if (cachedCutoutHandled || subjectStarters.length === 0 || !input.prepareSubjectCutout || !plainPixels || !stillCurrent()) {
+  const needsShadowCutout = Boolean(photoFacts?.shadowEligible && !photoFacts.transparent);
+  const needsCutout = subjectStarters.length > 0 || needsShadowCutout;
+  if (cachedCutoutHandled || !needsCutout || !input.prepareSubjectCutout || !plainPixels || !stillCurrent()) {
     return;
   }
   if (!(await yieldAfterFirstTilesPaint(input.signal)) || !stillCurrent()) return;
@@ -1073,19 +1142,39 @@ export async function renderAskStarterThumbnailsBatchV1(
     // Only a finished search may say there is no subject. A photo that was never searched (another route, too large, a
     // layer it cannot read) is unknown, and a job that needs a subject stays on offer for it.
     const rawStatus = input.getSubjectStatus ? input.getSubjectStatus() : 'no-subject';
+    const refusedForPhoto = !cutoutFailed && (rawStatus === 'no-subject' || rawStatus === 'translucent' || rawStatus === 'too-large' || rawStatus === 'unsupported');
     const status = !cutoutFailed && (rawStatus === 'no-subject' || rawStatus === 'translucent') ? 'no-subject' : 'unavailable';
     input.onSubjectStatus?.(status);
-    // "Cannot be made" takes the job off the list, so an unknown photo says nothing: Ask finds the subject again on request.
-    if (status === 'no-subject') for (const starter of subjectStarters) onNullLook(starter.text);
+    if (refusedForPhoto) {
+      if (photoFacts?.shadowEligible) {
+        photoFacts = { ...photoFacts, shadowEligible: false };
+        input.onFacts?.(photoFacts);
+      }
+      for (const starter of subjectStarters) onNullLook(starter.text);
+    }
+    return;
+  }
+  if (input.isSubjectAmbiguous?.() === true) {
+    input.onSubjectStatus?.('no-subject');
+    if (photoFacts?.shadowEligible) {
+      photoFacts = { ...photoFacts, shadowEligible: false };
+      input.onFacts?.(photoFacts);
+    }
+    for (const starter of subjectStarters) onNullLook(starter.text);
     return;
   }
   input.onSubjectStatus?.('ready');
+  if (photoFacts?.shadowEligible && !canShadowProductCutout(cutout)) {
+    photoFacts = { ...photoFacts, shadowEligible: false };
+    input.onFacts?.(photoFacts);
+  }
+  if (subjectStarters.length === 0) return;
 
   const bgSampler = input.source.renderer.createDraftThumbnailSampler(input.source.document, longEdge);
   if (!bgSampler) return;
   try {
     const subjectLooks = await sampleBackgroundStarterLooks(
-      input.source.document, bgSampler, subjectStarters, cutout, plainPixels, encode, stillCurrent, onNullLook, input.signal,
+      input.source.document, bgSampler, subjectStarters, cutout, plainPixels, encode, stillCurrent, onNullLook, input.signal, input.canReplaceBackground,
     );
     if (!stillCurrent() || subjectLooks.length === 0) return;
     for (const look of subjectLooks) {

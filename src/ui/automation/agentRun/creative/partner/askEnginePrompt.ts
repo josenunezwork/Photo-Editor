@@ -8,6 +8,10 @@ import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/
 import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
+import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
+import { askEditorCommands } from '@/lib/command/askEditorCommands';
+import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { isAskEditStep } from './askEditStep';
 
 export interface AskEnginePromptInput {
@@ -62,6 +66,16 @@ export function isNonPhotoRequest(text: string): boolean {
     && !isCreativeAssignmentInspectionQuestionV1(words)) return true;
   if (!NON_PHOTO_ACTION.test(words) || !DOCUMENT_OR_DATA.test(words)) return false;
   return !PHOTO_CONTENT.test(words);
+}
+
+/**
+ * What answers a question, a report or an order to the app itself, which no image engine can serve: one of the editor's
+ * tools, the hint Ask has for these words, or nothing. Null: they ask for an edit.
+ */
+export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
+  if (!asksForNoChange(words)) return null;
+  if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
+  return ordersTheAppItself(words) && askEditorCommands(commands, words).length > 0 ? 'tool' : 'nothing';
 }
 
 /**

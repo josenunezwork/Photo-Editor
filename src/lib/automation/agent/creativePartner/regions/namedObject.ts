@@ -55,7 +55,8 @@ const isNeutral = (rgb: Rgb): boolean => Math.max(...rgb) - Math.min(...rgb) <= 
  */
 export function readNamedObjectRequestV1(text: string): NamedObjectRequestV1 | null {
   if (typeof text !== 'string' || text.length > 200) return null;
-  const words = stripConversationalEdgesV1(text);
+  const words = stripConversationalEdgesV1(text)
+    .replace(/^(change|switch|make|turn) (?:the |its |their )?colou?rs? of /u, '$1 ');
   const look = LOOKS.map(form => form.exec(words)?.groups).find(Boolean);
   const groups = look ?? RECOLOR.exec(words)?.groups;
   if (!groups) return null;

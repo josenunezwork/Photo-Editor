@@ -50,10 +50,12 @@ function documentWithoutEditedShape(document: EditorDocument, layerId: string): 
   return next;
 }
 
-type VectorEdit = Extract<CanvasInteraction, { type: 'vectorEdit' }>;
-
-const reshaping = (interaction: CanvasInteraction | null): VectorEdit | null => (
-  interaction?.type === 'vectorEdit' && interaction.previewContent !== interaction.startContent ? interaction : null
+const reshaping = (interaction: CanvasInteraction | null): { readonly layerId: string } | null => (
+  interaction?.type === 'vectorEdit' && interaction.previewContent !== interaction.startContent
+    ? interaction
+    : interaction?.type === 'transform' && interaction.shapeGrip && interaction.shapeGrip.previewContent !== interaction.shapeGrip.startContent
+      ? interaction
+      : null
 );
 
 /** The layer a drag of its points is redrawing right now. */

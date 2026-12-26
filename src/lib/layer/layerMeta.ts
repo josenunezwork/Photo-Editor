@@ -106,10 +106,10 @@ function effectsText(layer: Pick<LayerMeta, 'effects'>): string | null {
   const enabledCount = layer.effects.filter((effect) => effect.enabled).length;
 
   if (enabledCount === 0) {
-    return 'fx off';
+    return 'adjustments off';
   }
 
-  return enabledCount === 1 ? '1 fx' : enabledCount.toString() + ' fx';
+  return enabledCount === 1 ? '1 adjustment' : enabledCount.toString() + ' adjustments';
 }
 
 /**
@@ -219,7 +219,7 @@ export function layerRowMetaText(
 
     if (layer.blendMode !== 'pass-through') {
       parts.push(getBlendModeDefinition(layer.blendMode).label);
-    } else if (layer.clipToBelow || !passThroughGroupEligibility(layer).eligible) {
+    } else if (!passThroughGroupEligibility(layer).eligible) {
       parts.push('Isolated');
     }
   } else {

@@ -8,10 +8,12 @@ website, a shop, a print or a friend. You usually do both.
 | To go on working later | Save, ⌘S |
 | A finished picture | **File ▸ Export Image…** (⇧⌘E), or click the small photo at the top right |
 | The same export again, without the window | **File ▸ Quick Export** (⇧⌘') |
-| Paper from your own printer | **File ▸ Print…** (⌘P) — pick the paper size, fill, fit or exact centimetres or inches, copies on one sheet, and cut marks |
+| Paper from your own printer or a print shop | **File ▸ Print…** (⌘P) — pick exact photo, paper, square or frame sizes, move the crop on the sheet, pack copies or chosen project photos onto the fewest sheets, print contact sheets with names, preview glossy, matte or plain paper with optional print-only shadow lift, or save a PDF with 3 mm mirrored bleed and crop marks |
+| A passport or visa photo | **File ▸ Passport or ID Photo…** Choose the country, drag the two lines to the chin and the top of the head, then save one photo or a sheet to print and cut |
 | The picture in another program right now | ⌘C, or drag that small photo out of the window |
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
-| Many photos in another format, a smaller size or one PDF | **File ▸ Convert Photos…**, or drop them on **Convert** on the start page |
+| A short looping MP4 or GIF of your photo | **File ▸ Export Moving Picture…** — Before and after, Slow zoom, or Built up from layers |
+| Many photos in another format, a smaller size or one PDF | **File ▸ Convert Photos…**, or on the start page drop them on **Drop here to convert or make smaller** (also under **⋯**) |
 
 ## Save
 
@@ -49,7 +51,7 @@ steps you can undo.
 4. Press the large button at the bottom right. It names the format and the size of the file.
 
 When AI painted a part of the picture, the file says so in the entry that Google and shops read, without your name or your words;
-the same switch in Export, Export Photos and Export Layered File turns that off, and a marked file keeps its entry when opened again.
+the same switch in Export, Export Photos, Export Layered File and Export Moving Picture (MP4) turns that off, and a marked file keeps its entry when opened again.
 
 ### Which format
 

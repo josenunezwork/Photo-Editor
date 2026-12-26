@@ -57,6 +57,7 @@ export function vectorLayerKind(content: VectorContent): VectorLayerKind {
 }
 
 export function vectorLayerKindLabel(content: VectorContent): string {
+  if (content.code) return content.code.kind === 'qr' ? 'QR code' : 'Barcode';
   return vectorLayerKind(content) === 'path' ? 'Path layer' : 'Shape layer';
 }
 

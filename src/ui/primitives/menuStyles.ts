@@ -13,7 +13,7 @@ export const MENU_MOTION_CLASS = 'data-[side=bottom]:[--mo-from:0_calc(var(--mot
 // Opaque: glass over a photo put a coloured cast behind the words.
 // The height cap reads Radix's popper variable, which the dropdown and the context menu both set, so one class serves
 // both. It is the space that really exists beside the anchor: a 100vh cap lets the last rows fall below the window.
-export const MENU_SURFACE_CLASS = 'z-dialog max-h-[var(--radix-popper-available-height,calc(100vh-24px))] max-w-[min(320px,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-panel-raised p-1 text-[12px] text-primary shadow-floating ' + MENU_MOTION_CLASS;
+export const MENU_SURFACE_CLASS = 'z-dialog max-h-[var(--radix-popper-available-height,calc(100vh-24px))] max-w-[min(20rem,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-panel-raised p-1 text-[12px] text-primary shadow-floating ' + MENU_MOTION_CLASS;
 
 // `group` lets a row dim its label and chord while a reason written in the row keeps full contrast: dimming the whole
 // row left the explanation the least legible thing in the menu (2.74:1).
@@ -60,10 +60,13 @@ export function takeOverFromMenu(node: HTMLElement): void {
   }
 }
 
-export const MENU_PLACEMENT = { collisionPadding: 8 } as const;
+/** Leaves room for the 24 px status bar at the bottom of the editor window. */
+export const POPOVER_COLLISION_PADDING = { top: 8, right: 8, bottom: 32, left: 8 } as const;
+
+export const MENU_PLACEMENT = { collisionPadding: POPOVER_COLLISION_PADDING } as const;
 
 /** `alignOffset` undoes the submenu's own padding, so its first row sits level with the row that opened it. */
-export const SUBMENU_PLACEMENT = { alignOffset: -4, collisionPadding: 8, sideOffset: 2 } as const;
+export const SUBMENU_PLACEMENT = { alignOffset: -4, collisionPadding: POPOVER_COLLISION_PADDING, sideOffset: 2 } as const;
 
 /**
  * For a row that cannot run now and can say why. Radix's own `disabled` drops a row out of the arrow keys and

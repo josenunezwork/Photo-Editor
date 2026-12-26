@@ -23,4 +23,13 @@ describe('a full device', () => {
     expect(current).toHaveLength(2);
     expect(notificationAutoDismissDelay(current[1]!)).toBeNull();
   });
+
+  it('keeps the same card identity when a replaceKey notice replaces an earlier one', () => {
+    const policy = { subject: { kind: 'document' as const, documentId: 'a' }, ending: { kind: 'timed' as const, delayMs: 5000 }, replaceKey: 'smooth-skin' };
+    const first: EditorNotification = { ...policy, createdAt: 1, id: 10, message: 'Looking', tone: 'info' };
+    const second: EditorNotification = { ...policy, createdAt: 2, id: 11, message: 'Not found', tone: 'refused' };
+    const next = appendActiveNotification([first], second);
+    expect(next).toHaveLength(1);
+    expect(next[0]!.card).toBe(10);
+  });
 });

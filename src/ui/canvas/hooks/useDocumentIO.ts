@@ -38,7 +38,7 @@ import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 
-import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { automationExecutionGate, isEditorExecutionGateOwnedSynchronously } from '@/lib/automation/recipe/executionGate';
 import { rgbaToLinearTuple, hexToRgba } from '@/lib/color/color';
 import {
   clearRecoverySession,
@@ -600,7 +600,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const extraNotes = await openedNotes;
 
         const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
-        if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument, warning);
+        if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument, warning, extraNotes);
         let settlePublication!: (published: boolean) => void;
         const publication = new Promise<boolean>((resolve) => { settlePublication = resolve; });
         if (fullResolutionReady) {
@@ -1786,13 +1786,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     retainBusyOnSuccess = false,
     transitionToken?: DocumentTransitionToken,
   ): Promise<boolean> => {
+    const executionGateAlreadyOwned = options.executionGateAlreadyOwned === true || isEditorExecutionGateOwnedSynchronously();
     if (mode === 'place' && useEditorStore.getState().document) {
       const placeImage = async () => {
         if (!useEditorStore.getState().document) {
           throw new Error('Open or create a document before placing an image.');
         }
         const before = useEditorStore.getState().document;
-        const placing = options.executionGateAlreadyOwned ? undefined : beginOpening(file.name);
+        const placing = executionGateAlreadyOwned ? undefined : beginOpening(file.name);
         try {
           await openImage(file, 'place', { ...options, placing });
         } catch (error) {
@@ -1805,7 +1806,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return Boolean(after && before && after !== before && after.id === before.id && after.revision > before.revision);
       };
       const reportPlaceResult = async (): Promise<boolean> => {
-        if (!options.executionGateAlreadyOwned) {
+        if (!executionGateAlreadyOwned) {
           const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
           if (blocked) {
             showToast(blocked, 'info');
@@ -1817,7 +1818,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (!opened) showToast(PLACE_IMAGE_UNAVAILABLE_MESSAGE, 'error');
         return opened;
       };
-      if (options.executionGateAlreadyOwned) {
+      if (executionGateAlreadyOwned) {
         return reportPlaceResult();
       }
       const capability = automationExecutionGate.getCapability();
@@ -1847,7 +1848,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         origin: pasted ? undefined : { kind: 'opened-file', name: file.name },
         retainBusyOnSuccess,
         onFailure: options.onOpenFailure,
-        executionGateAlreadyOwned: options.executionGateAlreadyOwned,
+        executionGateAlreadyOwned,
         preserveHubOnOpen: options.preserveHubOnOpen,
         transitionToken,
         onPermanentPublication: options.onRepairPublication,
@@ -4587,7 +4588,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     let failureReason: string = IO_COPY.openLibrary;
     const opened = await runAsNewDocumentTab(title || runtimeDocument.name || 'Library Snapshot', async (transitionToken) => {
       const compositor = compositorRef.current;
-      if (!compositor) throw new Error('The WebGL editor is not ready.');
+      if (!compositor) throw new Error('The editor is still starting. Try again in a moment.');
       const createdResourceIds = new Set<string>();
 
       try {
@@ -4704,7 +4705,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const target = activeLayerOf(currentDocument);
 
     if (!target || target.type !== 'raster') {
-      throw new FileOpenRefusal('Select a raster layer before replacing its contents.');
+      throw new FileOpenRefusal('Select a pixel layer before replacing its contents.');
     }
 
     if (target.locked) {

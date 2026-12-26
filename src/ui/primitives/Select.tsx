@@ -18,7 +18,7 @@ import { Check, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 import { escapeClearsFilter, MENU_FILTER_ROWS, MenuFilterEmpty, MenuFilterLine, menuFilterFind, menuFilterWords, useMenuFilter, type MenuFilter } from './menuFilter';
 import { MenuIcon, MenuKeys, MenuPicture, MenuReason } from './menuParts';
-import { MENU_GROUP_LABEL_CLASS, MENU_MOTION_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS } from './menuStyles';
+import { MENU_GROUP_LABEL_CLASS, MENU_MOTION_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS, POPOVER_COLLISION_PADDING } from './menuStyles';
 import {
   selectDisabledTriggerLabel,
   selectDisplayLabel,
@@ -385,7 +385,7 @@ export function Select({
               }
               onClosed?.();
             }}
-            className={'z-dialog flex max-h-[var(--radix-select-content-available-height)] min-w-[max(8rem,var(--radix-select-trigger-width))] max-w-[min(320px,calc(100vw-24px))] flex-col overflow-hidden rounded-floating border border-hairline bg-panel-raised text-[12px] text-primary shadow-floating ' + MENU_MOTION_CLASS + (contentClassName ? ' ' + contentClassName : '')}
+            className={'z-dialog flex max-h-[var(--radix-select-content-available-height)] min-w-[max(8rem,var(--radix-select-trigger-width))] max-w-[min(20rem,calc(100vw-24px))] flex-col overflow-hidden rounded-floating border border-hairline bg-panel-raised text-[12px] text-primary shadow-floating ' + MENU_MOTION_CLASS + (contentClassName ? ' ' + contentClassName : '')}
             data-gimpshop-focus-layer="true"
             onKeyDownCapture={
               previewEnabled ? recordKeyboardModality : undefined
@@ -396,7 +396,7 @@ export function Select({
             onPointerMoveCapture={
               previewEnabled ? recordPointerModality : undefined
             }
-            collisionPadding={8}
+            collisionPadding={POPOVER_COLLISION_PADDING}
             onEscapeKeyDown={(event) => { escapeClearsFilter(filterRef, event); }}
             position="popper"
             sideOffset={4}

@@ -89,6 +89,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       // the invariant that every published chord is a real record value.
       { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
       { action: 'Go to notifications, and back', shortcut: 'F8' },
+      { action: 'Go to the menu bar', shortcut: 'F10' },
     ],
   },
   {
@@ -116,8 +117,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Leave Zen mode', shortcut: 'Esc' },
       { action: 'Join to the last stroke with a straight line', shortcut: 'Shift+click' },
       { action: 'Set the clone or heal source', shortcut: 'Alt+click' },
-      { action: 'Sample the opposite color target', shortcut: 'Alt+click' },
-      { action: 'Sample color with Eyedropper while painting or filling', shortcut: 'Alt+click' },
+      { action: 'Pick the other color (foreground or background)', shortcut: 'Alt+click' },
+      { action: 'Pick a color while painting or filling', shortcut: 'Alt+click' },
       { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
       { action: 'Bold or italic while typing text on the photo', shortcut: TEXT_STYLE_SHORTCUT },
       { action: 'Larger or smaller letters while typing', shortcut: TEXT_SIZE_SHORTCUT },
@@ -136,11 +137,11 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     ],
   },
   {
-    title: 'Project Hub',
+    title: 'Projects',
     rows: [
-      { action: 'Open or close Project Hub', shortcut: SHORTCUTS.projectHub },
+      { action: 'Open or close Projects', shortcut: SHORTCUTS.projectHub },
       { action: 'Find a project or photo', shortcut: '/' },
-      { action: 'Move between hub sections', shortcut: 'Arrow keys' },
+      { action: 'Move between sections', shortcut: 'Arrow keys' },
       { action: 'Jump to first or last section', shortcut: 'Home / End' },
       { action: 'Move through search results', shortcut: '↑ / ↓' },
       { action: 'Open search result', shortcut: 'Enter' },
@@ -183,8 +184,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Ask',
     // Sourced from `ASK_SHORTCUT_HINTS` (src/lib/shell/askKeys.ts), the rows Ask's own handlers and Keys list read.
     // They act only with focus in Ask, its draft bar or the engine's result review, so `[`, `]` and `H` there are
-    // not the brush and Hand keys. `/` reaches the request box from anywhere that takes no typing, and the Point and
-    // Brush chords work from inside it.
+    // not the brush and Hand keys. `Cmd/Ctrl+/` opens Ask or reaches the request box, and the Point and Brush chords
+    // work from inside it.
     rows: ASK_SHORTCUT_HINTS.map((hint) => ({ action: hint.action, shortcut: shortcutDisplayLabel(hint.shortcut) })),
   },
   {
@@ -385,7 +386,7 @@ const sectionTitled = (title: string): ShortcutHelpSection[] => {
 /** The editor's sections as the sheet shows them: what a hand reaches for while editing first, moving around the app last. */
 const EDITOR_SECTION_ORDER: readonly string[] = [
   'General', 'Edit', 'Tools', 'Brush and Color', 'Canvas and Pointer', 'View',
-  'Layer', 'Select', 'Image', 'File', 'Coming from Photoshop', 'Document Tabs', 'Search Commands', 'Project Hub',
+  'Layer', 'Select', 'Image', 'File', 'Coming from Photoshop', 'Document Tabs', 'Search Commands', 'Projects',
 ];
 
 /** A second key for a command, printed beside the first instead of on a row of its own. */
@@ -425,12 +426,7 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
     .sort((a, b) => EDITOR_SECTION_ORDER.indexOf(a.title) - EDITOR_SECTION_ORDER.indexOf(b.title));
   switch (context) {
     case 'editor':
-      // A bare `/` opens Ask here too. In the Hub it goes to the search field, so only the editor's row carries it.
-      return editorSections.map((section) => (
-        section.title === 'General'
-          ? { ...section, rows: section.rows.map((row) => (row.shortcut === SHORTCUTS.ask ? { ...row, shortcut: `${row.shortcut} / /` } : row)) }
-          : section
-      ));
+      return editorSections;
     case 'ask':
       // `Ask` already lists `Open Ask` at the top of its section, so drop the duplicate row from `General`.
       return [
@@ -442,10 +438,10 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
         )),
       ];
     case 'hub': {
-      const hubSection = KEYBOARD_SHORTCUT_SECTIONS.find((candidate) => candidate.title === 'Project Hub');
+      const hubSection = KEYBOARD_SHORTCUT_SECTIONS.find((candidate) => candidate.title === 'Projects');
       return [
         {
-          title: 'Project Hub',
+          title: 'Projects',
           rows: [
             { action: 'Open file', shortcut: SHORTCUTS.open },
             { action: 'New canvas', shortcut: SHORTCUTS.newDocument },
@@ -458,7 +454,7 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
     case 'project':
       // On a project's page `/` finds a photo, so the Hub's own meaning for it is left out.
       return [...sectionTitled('Project photos'), ...sectionTitled('Cull'),
-        ...sectionTitled('Project Hub').map((section) => ({ ...section, rows: section.rows.filter((row) => row.shortcut !== '/') })),
+        ...sectionTitled('Projects').map((section) => ({ ...section, rows: section.rows.filter((row) => row.shortcut !== '/') })),
         ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
     case 'quicklook':
       return sectionTitled('Quick Look');
@@ -483,6 +479,8 @@ const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   'resize canvas': 'canvas size',
   'export for web': EXPORT_IMAGE_COPY.title.toLowerCase(),
   'command palette': 'search commands',
+  'project hub': 'projects',
+  eyedropper: 'color picker',
   'new document': 'new canvas',
   handoff: 'full editor report',
   palette: 'search commands',

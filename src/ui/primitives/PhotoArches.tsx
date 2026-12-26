@@ -9,7 +9,7 @@ const STEP = 120;
 /** An arch's height in px where there is room for it. */
 const TALL = 10;
 
-const FILL = { done: 'var(--text-primary)', failed: 'var(--warn)', rest: 'var(--control-track)', work: 'var(--door)' } as const;
+const FILL = { done: 'var(--text-primary)', failed: 'var(--border-control)', rest: 'var(--control-track)', work: 'var(--door)' } as const;
 
 interface Failures { readonly at: readonly number[]; readonly done: number; readonly failed: number }
 const NONE: Failures = { at: [], done: 0, failed: 0 };
@@ -24,7 +24,7 @@ function failuresAfter(last: Failures, done: number, failed: number): Failures {
 
 /**
  * One small arch for each photo of a run, beside the words and numbers that say the same: done ones in the color of the
- * text, the one at work coral, the rest dim. A failed photo's arch is yellow and stands taller, so it reads without its
+ * text, the one at work coral, the rest dim. A failed photo's arch is mid-gray and stands taller, so it reads without its
  * color. Forty arches at most, and smaller ones where the room is narrow. A run over one photo has none: its one arch would
  * read as the sign for something new.
  */

@@ -28,10 +28,16 @@ describe('export failure copy', () => {
 });
 
 describe('export count summary', () => {
-  it('says sent to Downloads, never that a file arrived', async () => {
+  it('names browser downloads on web and Downloads on desktop, never claiming a file arrived', async () => {
+    const { installPlatformHost, webPlatformHost } = await import('@/lib/platform/host/platformHost');
     const { exportBatchSavedSummary } = await import('./exportBatchCopy');
-    expect(exportBatchSavedSummary(1, 1)).toBe('Sent 1 file to Downloads.');
-    expect(exportBatchSavedSummary(3, 8)).toBe('Sent 3 of 8 files to Downloads.');
+    expect(exportBatchSavedSummary(1, 1)).toBe('Sent 1 file to your browser’s downloads.');
+    expect(exportBatchSavedSummary(3, 8)).toBe('Sent 3 of 8 files to your browser’s downloads.');
+    installPlatformHost({ ...webPlatformHost, files: { reveal: async () => undefined } } as unknown as Parameters<typeof installPlatformHost>[0]);
+    try {
+      expect(exportBatchSavedSummary(1, 1)).toBe('Sent 1 file to Downloads.');
+      expect(exportBatchSavedSummary(3, 8)).toBe('Sent 3 of 8 files to Downloads.');
+    } finally { installPlatformHost(webPlatformHost); }
   });
 });
 

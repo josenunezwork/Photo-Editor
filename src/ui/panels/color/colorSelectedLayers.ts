@@ -6,6 +6,8 @@ import { pathFillPaints } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import type { Layer, TextContent } from '@/model/Layer';
 import { shapeWithWords } from '@/model/shapeWithWords';
+import { isSizeLineShape } from '@/model/sizeLineIdentity';
+import { CODE_BACK } from '@/model/VectorCode';
 import { cloneVectorContent } from '@/model/VectorContent';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { canColor, layersASwatchColors } from '@/state/swatchLayers';
@@ -20,7 +22,7 @@ const HISTORY = 'Change color';
 
 /**
  * The layer with every letter, or every shape's fill, in `color`. A shape that shows no fill changes its stroke: a line
- * keeps a fill switched on that can never paint, so its path is asked too.
+ * keeps a fill switched on that can never paint, so its path is asked too. A QR code or barcode keeps what lies behind it.
  */
 function layerInColor(layer: Layer, color: string): Layer {
   if (layer.text) {
@@ -30,9 +32,11 @@ function layerInColor(layer: Layer, color: string): Layer {
     // Letters without styles of their own stand on another line height, which must not move them.
     return layerWithReadableRefit(layer, { ...layer, text: 'runs' in patch ? keepTextLinesInPlace(layer.text, text) : text });
   }
-  if (!layer.vector) return layer;
+  if (!layer.vector || isSizeLineShape(layer)) return layer;
   const vector = cloneVectorContent(layer.vector);
-  for (const { fill, path, stroke } of vector.shapes) {
+  if (vector.code) vector.code.foreground = color;
+  for (const { fill, id, path, stroke } of vector.shapes) {
+    if (id === CODE_BACK) continue;
     if ((fill.enabled || !stroke.enabled) && pathFillPaints(path)) {
       fill.color = color;
       fill.enabled = true;
@@ -62,7 +66,7 @@ function inColor(document: Document, layers: readonly Layer[], color: string): R
   };
   for (const layer of layers) {
     put(layer, color);
-    const whole = layer.vector && (layer.parentId === document.activeLayerId || selectedLayerIds.includes(layer.parentId ?? '')) ? shapeWithWords(document, layer) : null;
+    const whole = layer.vector && !isSizeLineShape(layer) && (layer.parentId === document.activeLayerId || selectedLayerIds.includes(layer.parentId ?? '')) ? shapeWithWords(document, layer) : null;
     // Words in several colors were colored one by one.
     if (whole?.text.text && !whole.text.text.runs && !layers.includes(whole.text) && canColor(document, whole.text)) put(whole.text, inkWith(color, layer, whole.text.text.color));
   }

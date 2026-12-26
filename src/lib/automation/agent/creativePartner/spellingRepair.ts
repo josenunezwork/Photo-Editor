@@ -32,7 +32,8 @@ const COMPILER_REPAIR_TARGETS_RAW = [
   'increase', 'decrease', 'reduce', 'lower', 'raise', 'boost', 'higher', 'stronger', 'weaker', 'extra',
   'further', 'revert', 'reverse', 'scratch', 'original', 'double', 'halve', 'twice',
   'enhance', 'improve', 'better', 'professional', 'balance', 'correct', 'lighting',
-  'background', 'foreground', 'subject', 'white', 'whiter', 'black', 'blacks', 'whites', 'stand',
+  'background', 'foreground', 'subject', 'white', 'whiter', 'black', 'blacks', 'whites', 'stand', 'straighten',
+  'square', 'crop', 'noisy',
 ] as const;
 
 const COMPILER_REPAIR_TARGETS = Object.freeze([...new Set(COMPILER_REPAIR_TARGETS_RAW)]);
@@ -44,7 +45,7 @@ const VALID_NON_TARGET_VOCABULARY = [
   'behind', 'below', 'between', 'beyond', 'both', 'bring', 'bringing', 'brought', 'change',
   'changed', 'changes', 'changing', 'check', 'choice', 'choose', 'clear', 'cleared', 'clearing',
   'clean', 'cleaned', 'cleaning', 'close', 'closer', 'colorize', 'colourise', 'complete', 'completely',
-  'convert', 'converting', 'corners', 'count', 'cover', 'create', 'current', 'darks', 'detail',
+  'convert', 'converting', 'corners', 'count', 'cover', 'create', 'crops', 'current', 'darks', 'detail',
   'details', 'different', 'direction', 'draft', 'drafts', 'edges', 'effect', 'effects', 'either',
   'empty', 'enough', 'entire', 'entirely', 'every', 'everywhere', 'everything', 'exact', 'exactly',
   'except', 'fades', 'fading', 'false', 'fewer', 'field', 'fields', 'first', 'fourth', 'fifth',
@@ -79,7 +80,7 @@ const VALID_NON_TARGET_VOCABULARY = [
   'dramatic', 'painterly', 'painting', 'paint', 'painted', 'sketch', 'cartoon', 'anime', 'cyberpunk',
   'kodak', 'portra', 'ektar', 'velvia', 'polaroid', 'cinema', 'halide', 'silver', 'chrome',
   'smooth', 'smoother', 'whiten', 'teeth', 'blemish', 'blemishes', 'watermark', 'powerline',
-  'wires', 'signs', 'distraction', 'distractions', 'horizon', 'straighten', 'rotate', 'rotated', 'resize', 'resized',
+  'wires', 'signs', 'distraction', 'distractions', 'horizon', 'rotate', 'rotated', 'resize', 'resized',
   'upscale', 'downscale', 'resolution', 'export', 'border', 'borders', 'frame', 'framed', 'caption',
   'title', 'remove', 'removed', 'erase', 'erased', 'delete', 'deleted', 'replace', 'replaced',
   'protect', 'protected', 'preserve', 'preserved', 'unchanged', 'untouched', 'person', 'people',
@@ -88,12 +89,12 @@ const VALID_NON_TARGET_VOCABULARY = [
   'grass', 'trees', 'cloud', 'cloudy', 'misty', 'foggy', 'dusty', 'rustic', 'classic', 'puncher',
   'balloon', 'balloons', 'unicorn', 'canvas', 'layer', 'layers', 'masks', 'filter', 'filters',
   'curve', 'curves', 'posterize', 'threshold', 'pixelate', 'emboss', 'unsharp', 'denoise', 'noise',
-  'noisy', 'median', 'gaussian', 'motion', 'radial', 'linear', 'mirror', 'flipped', 'cropped',
+  'median', 'gaussian', 'motion', 'radial', 'linear', 'mirror', 'flipped', 'cropped',
   'cropping', 'listing', 'listings', 'website', 'online', 'blurs', 'blurred', 'blurring', 'grains',
   'grained', 'glows', 'glowing', 'glowed', 'sharply', 'warmly', 'coolly', 'darkly', 'brightly',
   'softly', 'harshly', 'deeply', 'richly', 'purely', 'vibrantly', 'deepened', 'crush', 'crushed',
   'tame', 'tamed', 'calm', 'calmed', 'blown', 'open', 'opened', 'brightened', 'lightened',
-  'darkened', 'softened', 'sharpened', 'underexposed', 'overexposed', 'darkness', 'coolness',
+  'darkened', 'softened', 'sharpened', 'underexposed', 'overexposed', 'darkness', 'coolness', 'squared', 'squares',
 ] as const;
 
 const VALID_VOCABULARY: ReadonlySet<string> = new Set([
@@ -144,10 +145,15 @@ function findUniqueRepairTarget(word: string): string | null {
   for (const target of COMPILER_REPAIR_TARGETS) {
     if (boundedEditDistanceV1(word, target, 1) === 1) {
       dist1.push(target);
-      if (dist1.length > 1) return null;
+      if (dist1.length > 2) return null;
     }
   }
   if (dist1.length === 1) return dist1[0]!;
+  // A dropped "e" in a comparative ("warmr", "darkr", "coolr") is distance 1 from both base and base+"er".
+  if (dist1.length === 2 && word.endsWith('r')) {
+    const [a, b] = dist1[0]!.length < dist1[1]!.length ? [dist1[0]!, dist1[1]!] : [dist1[1]!, dist1[0]!];
+    if (b === `${a}er`) return b;
+  }
   if (word.length < 8) return null;
 
   const dist2: string[] = [];
@@ -172,7 +178,7 @@ function matchCase(original: string, repaired: string): string {
 /** Chat shorthand and run-together words, read as what they stand for. Never reported as a spelling repair. */
 const SHORTHAND: Readonly<Record<string, string>> = Object.freeze({
   u: 'you', ur: 'your', pls: 'please', plz: 'please', bg: 'background', alot: 'a lot', abit: 'a bit', alittle: 'a little',
-  moer: 'more', mroe: 'more', sharpr: 'sharper',
+  moer: 'more', mroe: 'more', sharpr: 'sharper', blak: 'black', wite: 'white', whit: 'white', blurr: 'blur',
   sorta: 'sort of', wanna: 'want to', thats: "that's", dont: "don't", doesnt: "doesn't", isnt: "isn't",
 });
 const SHORTHAND_RE = new RegExp(`(?<![\\p{L}\\p{N}'’.-])(?:${Object.keys(SHORTHAND).join('|')})(?![\\p{L}\\p{N}'’-])`, 'giu');

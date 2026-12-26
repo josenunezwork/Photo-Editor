@@ -123,6 +123,6 @@ export function AskWorkspaceFrame({ presentation, titleId, header, body, decisio
     {/* A short visual viewport must scroll rather than collapse status and body controls to zero. */}
     <div className={taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : `flex min-h-24 flex-1 flex-col overflow-y-auto overscroll-contain ${ASK_SHORT_CHROME.bodyFloor}`}>{body}</div>
     {!taskWorkspaceActive ? <><div className={`max-h-[45%] min-h-0 shrink-0 overflow-y-auto overscroll-contain ${ASK_SHORT_CHROME.decisionCap}`} data-ask-decision-band="true">{decision}</div>
-      <div className={`sticky bottom-0 z-10 shrink-0 bg-panel ${ASK_COMPOSER_OPEN_FLOW}`} data-ask-composer-band="true">{composer}</div></> : null}
+      <div className={`sticky bottom-0 z-10 flex min-h-0 shrink-0 flex-col bg-panel ${ASK_COMPOSER_OPEN_FLOW}`} data-ask-composer-band="true">{composer}</div></> : null}
   </section>;
 }

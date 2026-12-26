@@ -826,15 +826,15 @@ afterEach(() => { vi.restoreAllMocks(); });
 const attemptsOf = (outcome: LayerProgramFlowOutcome) => JSON.stringify(outcome.program?.attempts.map(a => `${a.rung}/${a.outcome}/${a.reason ?? ''}`));
 
 /**
- * `first`: what happens to the first paid draft ('refused' = the device guard throws, 'lost' = the showdown keeps the
- * local draft on a hard reason). `second`: the same for the second draft, or 'wins'. `mayRetry`: the host's answer.
+ * `first`: what happens to the first paid draft ('refused' = the service turns its picture down, 'lost' = the reply is no
+ * other than the local draft, so it is put away). `second`: the same for the second draft, or 'wins'. `mayRetry`: the host's answer.
  */
 async function run(first: 'refused' | 'lost', second: 'refused' | 'lost' | 'wins', mayRetry: boolean | undefined) {
   let compared = 0;
   vi.spyOn(paidPatchCompetition, 'paidPatchWins').mockImplementation(async () => {
     compared++;
     const fate = paidAreas.length === 1 ? first : second;
-    return fate === 'wins' ? { winner: 'paid', rankCalls: 0, reason: 'paid-measurably-better' } : { winner: 'local', rankCalls: 0, reason: 'paid-worse-residual' };
+    return fate === 'wins' ? { winner: 'paid', rankCalls: 0, reason: 'paid-measurably-better' } : { winner: 'local', rankCalls: 0, reason: 'identical-to-local' };
   });
   const f = createFixture('single');
   const mask = f.masks.s1!;
@@ -1082,6 +1082,7 @@ async function showdown(reason: string, paidReview: 'clean' | 'still-failing') {
     scene: { ...f.flowInput.scene, markRemoval: undefined, parts: [{ id: 's1', kind: 'mark', label: 'cable', reliable: true, box: { left: 3300, top: 3000, right: 6700, bottom: 4200 } }] },
     hasImageServiceCapacity: () => true,
     hasPaidComparisonCapacity: () => true,
+    maySendAnotherPaidCall: () => true,
     propose: async context => context.mode === 'plan' ? plan
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' },
     review: async () => (dispatched === 0 || paidReview === 'still-failing' ? { state: 'partial', doubts: [surface] } : { state: 'clean', doubts: [] }),
@@ -1101,25 +1102,21 @@ async function showdown(reason: string, paidReview: 'clean' | 'still-failing') {
   const raster = 'execution' in outcome ? outcome.execution?.raster : undefined;
   let paidInside = 0;
   for (let i = 0; i < mask.length; i++) if (mask[i] && raster?.data[i * 4] === 124 && raster.data[i * 4 + 1] === 127) paidInside++;
-  return { dispatched, compared: paidWins.mock.calls.length, paidShare: paidInside / mask.filter(Boolean).length, attempts: attemptsOf(outcome) };
+  return { dispatched, compared: paidWins.mock.calls.length, paidShare: paidInside / mask.filter(Boolean).length, attempts: attemptsOf(outcome),
+    said: 'verdict' in outcome ? outcome.verdict?.doubts[0]?.note : undefined };
 }
 
 it('sends a soft showdown loss on a reviewer-failed draft to the reviewer, who keeps the paid patch it finds clean', async () => {
   const result = await showdown('no-measurable-improvement', 'clean');
-  expect(result, result.attempts).toMatchObject({ dispatched: 1, compared: 1, paidShare: 1 });
+  expect(result, result.attempts).toMatchObject({ dispatched: 1, compared: 1, paidShare: 1, said: undefined });
 });
 
-it('rolls that paid patch back when the review does not rank it better', async () => {
-  const result = await showdown('seam-regressed', 'still-failing');
-  expect(result, result.attempts).toMatchObject({ dispatched: 1, compared: 1 });
-  // The local fill's texture passes through the paid tone on a few pixels; the paid patch itself is gone.
-  expect(result.paidShare, result.attempts).toBeLessThan(0.1);
-});
-
-it('keeps a hard showdown loss with the measured result', async () => {
-  const result = await showdown('retained-mark-contour', 'clean');
-  expect(result, result.attempts).toMatchObject({ dispatched: 1, compared: 1 });
-  expect(result.paidShare, result.attempts).toBeLessThan(0.1);
+it.each([
+  ['retained-mark-contour', 'clean', 'Some of what you asked to remove may still show. Look closely.'],
+  ['seam-regressed', 'still-failing', 'The edge of the edited area may look smeared. Look closely.'],
+] as const)('a paid patch lost to the local draft (%s, then a review that is %s) is shown with its doubt, and no second call goes out', async (reason, paidReview, said) => {
+  const result = await showdown(reason, paidReview);
+  expect(result, result.attempts).toMatchObject({ dispatched: 1, compared: 1, paidShare: 1, said });
 });
 
 it('lets the reviewer decide only reviewer-route calls and only soft outcomes', () => {

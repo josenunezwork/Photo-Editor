@@ -9,8 +9,8 @@ import type { StylePresetPreviewFrame } from './stylePresetPreviewFrame';
 /** The first rest matches the Looks grid; once one shows, its neighbours follow almost at once. */
 const FIRST_REST_MS = 120;
 const NEXT_REST_MS = 40;
-/** Long enough to cross the gap between two tiles without the photo flashing back. */
-const LEAVE_MS = 60;
+/** Long enough to cross the gap between two tiles slowly without the photo flashing back. */
+const LEAVE_MS = 120;
 /** The canvas publishes the end of a preview after its next render. */
 const RELEASE_MS = 100;
 const NO_WORDS = { announceCleared: '', announceShown: '', previewAtViewport: true, visualLabel: '' } as const;
@@ -164,8 +164,9 @@ export function useStylePresetPreview<Preset extends { id: string }>(draw: (pres
     onFocus: (event: FocusEvent<HTMLElement>) => {
       if (event.currentTarget.matches(':focus-visible')) rest(preset, event.currentTarget, null);
     },
-    onPointerEnter: (event: PointerEvent<HTMLElement>) => {
-      if (event.pointerType === 'touch' || event.buttons !== 0) return;
+    // On a move, not on entering: a tile that scrolls under a still hand is no hover.
+    onPointerMove: (event: PointerEvent<HTMLElement>) => {
+      if (event.pointerType === 'touch' || event.buttons !== 0 || watch.current?.presetId === preset.id) return;
       rest(preset, event.currentTarget, { x: event.clientX, y: event.clientY });
     },
     onPointerLeave: () => leave(preset.id),

@@ -4,7 +4,7 @@ import { documentSelectionToSource } from '@/lib/layer/layerTransform';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { asLoadFailure, needsConnection } from '@/lib/segmentation/modelStart';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
-import type { SmoothSkinSettings } from '@/lib/shell/smoothSkinRequest';
+import { isPhotoLayer, type SmoothSkinSettings } from '@/lib/shell/smoothSkinRequest';
 import { ADJUSTMENT_AREA_LIMIT_MESSAGE, MAX_ADJUSTMENT_AREA_DOCUMENT_BYTES } from '@/model/AdjustmentArea';
 import { adjustmentAreaBytesTotal, adjustmentAreaFor, documentAdjustmentAreaRecords, rememberAdjustmentArea, type AdjustmentAreaRecord } from '@/model/adjustmentAreaRecords';
 import { updateLayer, type Document } from '@/model/Document';
@@ -14,7 +14,7 @@ import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { openNewAdjustmentLayer } from '@/lib/shell/toneAdjustmentEntry';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 
-import { findSkin } from './findSkin';
+import { findSkin, type FoundSkin } from './findSkin';
 import { enlarge, type SkinPhoto } from './skinArea';
 import { SMOOTH_SKIN_COPY as COPY } from './smoothSkinCopy';
 
@@ -25,13 +25,20 @@ const LONGEST_LOOK_MS = 60_000;
 /** A blotch is about this share of a face's width. */
 const SPOT_SHARE = 1 / 25;
 
-/** The skin, only where the person selected something. Where they selected and no skin is found, what they selected. */
-function areaRecord(photo: SkinPhoto, skin: Float32Array | null, document: Document, layer: Layer): AdjustmentAreaRecord | null {
-  const own = document.selection?.bounds ? documentSelectionToSource(document.selection, layer) : null;
+function areaSizeFor(layer: Layer): { readonly width: number; readonly height: number } {
   const source = layer.sourceSize ?? layer.size;
   const scale = Math.min(1, AREA_EDGE / Math.max(source.w, source.h));
-  const width = Math.max(1, Math.round(source.w * scale)), height = Math.max(1, Math.round(source.h * scale));
-  const coverage = skin ? enlarge(skin, photo.width, photo.height, width, height) : new Float32Array(width * height).fill(own ? 1 : 0);
+  return { width: Math.max(1, Math.round(source.w * scale)), height: Math.max(1, Math.round(source.h * scale)) };
+}
+
+/** The skin, only where the person selected something. Where they selected and no skin is found, what they selected. */
+function areaRecord(photo: SkinPhoto, skin: FoundSkin | null, document: Document, layer: Layer): AdjustmentAreaRecord | null {
+  const own = document.selection?.bounds ? documentSelectionToSource(document.selection, layer) : null;
+  const { width, height } = areaSizeFor(layer);
+  const preScaled = Boolean(skin && skin.width === width && skin.height === height);
+  const coverage = skin
+    ? (preScaled ? skin.coverage : enlarge(skin.coverage, skin.width ?? photo.width, skin.height ?? photo.height, width, height))
+    : new Float32Array(width * height).fill(own ? 1 : 0);
   const selected = own && new Float32Array(coverage.length);
   let both = 0;
   if (own && selected) {
@@ -48,8 +55,8 @@ function areaRecord(photo: SkinPhoto, skin: Float32Array | null, document: Docum
 const samePixels = (a: SkinPhoto, b: SkinPhoto): boolean =>
   a === b || (a.width === b.width && a.height === b.height && a.data.every((value, index) => value === b.data[index]));
 
-/** The photos being looked at. */
-const looking = new Set<string>();
+/** The photos being looked at, each with what cancels its look. */
+const looking = new Map<string, AbortController>();
 
 /** Finds the skin on the photo in hand and puts Smooth Skin on it: one live filter, one step. Says why when it cannot. */
 export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void> {
@@ -60,10 +67,10 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
   const policy = { subject: { kind: 'document', documentId: opened.id }, ending: { kind: 'timed', delayMs: 5200 }, replaceKey: 'smooth-skin' } as const;
   // Up while it looks, however long: the step it adds ends it, or the notice that says why there is none takes its place.
   const looksPolicy = { ...policy, ending: { kind: 'timed', delayMs: LONGEST_LOOK_MS }, untilNextEdit: true } as const;
-  const say = (message: string, tone: 'info' | 'refused' | 'error') => {
+  const say = (message: string, tone: 'info' | 'refused' | 'error', action?: { label: string; run: () => void }) => {
     // A notice about this photo is not shown over another one.
     const isHere = useEditorStore.getState().document?.id === opened.id;
-    port.notify(message, tone, undefined, undefined, !isHere ? undefined : message === COPY.finding ? looksPolicy
+    port.notify(message, tone, action, undefined, !isHere ? undefined : message === COPY.finding ? looksPolicy
       : tone === 'error' ? { ...operationNotificationPolicy(opened.id, tone), replaceKey: policy.replaceKey } : policy);
   };
   const isBusy = () => {
@@ -80,27 +87,35 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
     const pixels = port.renderer()?.readLayerSampleSrgb(layer, LOOK_EDGE)?.pixels;
     return pixels ? { width: pixels.width, height: pixels.height, data: new Uint8Array(pixels.data) } : null;
   };
-  if (chosen?.type !== 'raster') { say(COPY.pickPhoto, 'refused'); return; }
+  if (!isPhotoLayer(chosen)) { say(COPY.pickPhoto, 'refused'); return; }
   if (isBusy()) { say(COPY.busy, 'refused'); return; }
   const worn = chosen.effects.filter((effect) => effect.type === 'smooth-skin' && effect.enabled).at(-1);
   // Chosen again, it shows the one that is there; with something selected it is for another place.
   if (worn && !opened.selection?.bounds) { openNewAdjustmentLayer(() => { useEditorStore.getState().selectEffect(worn.id); }); return; }
-  looking.add(opened.id);
+  const controller = new AbortController();
+  looking.set(opened.id, controller);
+  const release = () => { if (looking.get(opened.id) === controller) looking.delete(opened.id); };
+  let resolveAborted!: (value: null) => void;
+  const aborted = new Promise<null>((resolve) => { resolveAborted = resolve; });
+  const onAbort = () => { release(); resolveAborted(null); };
+  controller.signal.addEventListener('abort', onAbort, { once: true });
   try {
-    await awaitPendingFullResolutionUpgrade(opened.id);
+    await Promise.race([awaitPendingFullResolutionUpgrade(opened.id), aborted]);
+    if (controller.signal.aborted) return;
     const asked = inHand();
     if (!asked) { say(COPY.moved, 'refused'); return; }
     const photo = read(asked.layer);
     if (!photo) { say(COPY.failed, 'error'); return; }
-    say(COPY.finding, 'info');
-    const skin = await findSkin(photo, asked.document);
+    say(COPY.finding, 'info', { label: COPY.cancel, run: () => controller.abort() });
+    const skin = await Promise.race([findSkin(photo, asked.document, controller.signal, areaSizeFor(asked.layer)), aborted]);
+    if (controller.signal.aborted) return;
     const now = inHand();
     // A selection made, a layer moved, an adjustment added meanwhile: the skin lies where it was found, and the step goes
     // on with the photo as it is. Only other pixels would make it wrong.
     const after = now && now.document !== asked.document ? read(now.layer) : photo;
     if (!now || isBusy() || !after || !samePixels(photo, after)) { say(COPY.moved, 'refused'); return; }
     const { document, layer } = now;
-    const found = areaRecord(photo, skin?.coverage ?? null, document, layer);
+    const found = areaRecord(photo, skin, document, layer);
     if (!found) { say(COPY.none, 'refused'); return; }
     const record = rememberAdjustmentArea(found);
     const others = documentAdjustmentAreaRecords(document);
@@ -118,8 +133,10 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
       if (document.activeLayerId === layer.id) selectEffect(node.id);
     });
   } catch (error) {
+    if (controller.signal.aborted) return;
     say(needsConnection(await asLoadFailure(error)) ? COPY.offline : COPY.failed, 'error');
   } finally {
-    looking.delete(opened.id);
+    controller.signal.removeEventListener('abort', onAbort);
+    release();
   }
 }

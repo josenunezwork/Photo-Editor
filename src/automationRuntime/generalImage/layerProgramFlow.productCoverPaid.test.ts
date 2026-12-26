@@ -213,6 +213,17 @@ function delivered(run: Awaited<ReturnType<typeof runTextRemoval>>): Uint8Array 
   return outcome.status === 'cannot-meet' && outcome.execution ? outcome.execution.raster.data : null;
 }
 
+/** The device check that doubted the run's paid answer, with its numbers. */
+const doubtedBy = (run: Awaited<ReturnType<typeof runTextRemoval>>) =>
+  run.trace.find(event => event.route === 'product-cover' && event.stage === 'comparison' && event.admitted)?.coverCheck;
+
+/** What the run says first about the paid answer it hands over; null when it hands over none. */
+const shownDoubt = ({ outcome }: Awaited<ReturnType<typeof runTextRemoval>>) => outcome.status === 'completed'
+  && outcome.program.pre.some(layer => layer.kind === 'patch' && 'generative' in layer.source) ? outcome.verdict.doubts[0]?.note : null;
+
+/** An empty answer: the photo again. */
+const photoAgain: Provider = (_scene, _roi, _inZone, crop) => crop.data.slice();
+
 /** `box` padded by `scale` times 2% of the photo's longer side, clipped to the photo. */
 function paddedBox(box: PixelRect, scale: number): PixelRect {
   const pad = Math.round(0.02 * scale * Math.max(W, H));
@@ -263,7 +274,7 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(run.attempts.some(attempt => attempt.includes('product-cover'))).toBe(false);
   });
 
-  it('a paid answer that leaves the lettering is not used, and the strokes retry does not run after it', async () => {
+  it('a paid answer that leaves some of the lettering is shown with its doubt, and the strokes retry does not run after it', async () => {
     const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
     // The answer is clean except the lettering's left fifth, which it leaves as it was.
     const partial: Provider = (s, roi, inZone, crop) => {
@@ -276,19 +287,16 @@ describe('large lettering over a product takes the paid regional edit when the l
     };
     const run = await runTextRemoval(scene, { provider: partial });
     expect(run.paid).toHaveLength(1);
-    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', stage: 'comparison', admitted: false }));
-    expect(run.journal.some(text => text.startsWith(PRODUCT_COVER_EDIT_COPY.leftover))).toBe(true);
-    // The trace names the refusing check and its numbers, for the run diagnostic.
-    const refused = run.trace.find(event => event.route === 'product-cover' && event.stage === 'comparison' && !event.admitted);
-    expect(refused?.coverCheck?.check).toBe('lettering-left');
-    expect(refused?.coverCheck?.numbers).toEqual(expect.objectContaining({ maxKeptShare: PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK }));
-    expect(refused!.coverCheck!.numbers.keptShare).toBeGreaterThan(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK);
+    // The trace names the doubting check and its numbers, for the run diagnostic.
+    const doubted = doubtedBy(run);
+    expect(doubted?.check).toBe('lettering-left');
+    expect(doubted?.numbers).toEqual(expect.objectContaining({ maxKeptShare: PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK }));
+    expect(doubted!.numbers.keptShare).toBeGreaterThan(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK);
     expect(run.attempts.some(attempt => attempt.includes(OVERLAY_STROKES_RUNG))).toBe(false);
-    // The paid draft is not what the run keeps.
-    expect([...run.programs.at(-1)!.pre].some(layer => layer.kind === 'patch' && 'generative' in layer.source)).toBe(false);
+    expect(shownDoubt(run)).toBe('Some of what you asked to remove may still show. Look closely.');
   });
 
-  it('a paid answer that repaints the product is not used: what it repainted outside the letters is never written, and inside them a device check refuses it', async () => {
+  it('a paid answer that repaints the product is shown with its doubt: what it repainted outside the letters is never written, and inside them a device check doubts it', async () => {
     // The caption's whole extent: the edit spans the product.
     const scene = makeScene(COLOURS.red!, 12, 212, false);
     const { x0, y0, x1, y1 } = scene.extent;
@@ -306,17 +314,14 @@ describe('large lettering over a product takes the paid regional edit when the l
     };
     const run = await runTextRemoval(scene, { provider: relit, area: extent });
     expect(run.paid).toHaveLength(1);
-    // The trace names the device check that refused it, with its numbers.
-    const refused = run.trace.find(event => event.route === 'product-cover' && event.stage === 'comparison');
-    expect(refused?.admitted).toBe(false);
-    expect(refused?.coverCheck?.check).toBeDefined();
-    expect(Object.keys(refused!.coverCheck!.numbers).length).toBeGreaterThan(0);
+    // The trace names the device check that doubted it, with its numbers.
+    expect(Object.keys(doubtedBy(run)!.numbers).length).toBeGreaterThan(0);
     // Development builds keep the run's program, layer kinds and product-cover box on the page for the offline harness.
     const dev = (globalThis as { __giaDevLastRun?: GeneralImageDevLastRun }).__giaDevLastRun;
     expect(dev?.layerKinds).toContain('patch');
     expect(dev?.productCover?.layerId).toBe('remove-text');
     expect(() => JSON.stringify(dev)).not.toThrow();
-    expect([...run.programs.at(-1)!.pre].some(layer => layer.kind === 'patch' && 'generative' in layer.source)).toBe(false);
+    expect(shownDoubt(run)).toMatch(/Look closely\.$/u);
   });
 
   it('a target the grounding has not confirmed gets no paid call; the strokes retry runs, and main\'s clean-plate judgement of it stands', async () => {
@@ -356,8 +361,8 @@ describe('large lettering over a product takes the paid regional edit when the l
     };
     const run = await runTextRemoval(scene, { provider: ghost });
     expect(run.paid).toHaveLength(1);
-    expect(run.journal.some(text => text.startsWith(PRODUCT_COVER_EDIT_COPY.leftover))).toBe(true);
-    expect([...run.programs.at(-1)!.pre].some(layer => layer.kind === 'patch' && 'generative' in layer.source)).toBe(false);
+    expect(doubtedBy(run)?.check).toBe('lettering-left');
+    expect(shownDoubt(run)).toBe('Some of what you asked to remove may still show. Look closely.');
   });
 
   it('a paid answer that erases product detail in the box beyond the lettering delivers the photo\'s detail there', async () => {
@@ -388,7 +393,7 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(inkColourGone(scene, after)).toBeGreaterThan(0.98);
   });
 
-  it('a clean answer that tints the surface past the lettering area is not used: its write edge would show (review 5, M3)', async () => {
+  it('a clean answer that tints the surface past the lettering area is shown with its doubt: its write edge may show (review 5, M3)', async () => {
     const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
     // The lettering removed cleanly, but the surface around the letters (well past their write area) 48 levels darker.
     const halo = dilate(scene.ink, 14);
@@ -403,29 +408,20 @@ describe('large lettering over a product takes the paid regional edit when the l
     };
     const run = await runTextRemoval(scene, { provider: tinted });
     expect(run.paid).toHaveLength(1);
-    const refused = run.trace.find(event => event.route === 'product-cover' && event.stage === 'comparison' && !event.admitted);
-    expect(refused?.coverCheck?.check).toBe('seam');
-    expect(refused!.coverCheck!.numbers.rimStep).toBeGreaterThan(PRODUCT_COVER_EDIT_MAX_RIM_STEP);
-    expect(run.journal.some(text => text.startsWith(PRODUCT_COVER_EDIT_COPY.seam))).toBe(true);
-    expect([...run.programs.at(-1)!.pre].some(layer => layer.kind === 'patch' && 'generative' in layer.source)).toBe(false);
+    const doubted = doubtedBy(run);
+    expect(doubted?.check).toBe('seam');
+    expect(doubted!.numbers.rimStep).toBeGreaterThan(PRODUCT_COVER_EDIT_MAX_RIM_STEP);
+    expect(shownDoubt(run)).toBe('The edge of the edited area may look smeared. Look closely.');
   });
 
   it('a second paid try asks for a wider box than the first, as main widens its second halo', async () => {
     const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
-    const partial: Provider = (s, roi, inZone, crop) => {
-      const out = cleanProvider(s, roi, inZone, crop);
-      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
-        const gx = x + roi.x, gy = y + roi.y;
-        if (inZone(gx, gy) && gx < BAND.x + BAND.width / 5) out.set(s.marked.subarray((gy * W + gx) * 4, (gy * W + gx) * 4 + 4), (y * crop.width + x) * 4);
-      }
-      return out;
-    };
-    const run = await runTextRemoval(scene, { provider: partial, secondCall: true });
+    const run = await runTextRemoval(scene, { provider: photoAgain, secondCall: true });
     expect(run.paid).toHaveLength(2);
     expect(run.paid[0]!.roi).toEqual(paddedBox(run.box, 1));
     expect(run.paid[1]!.roi).toEqual(paddedBox(run.box, 2));
     // One line for each picture that was not used.
-    expect(run.journal.filter(text => text.includes('so it was not used'))).toHaveLength(2);
+    expect(run.journal.filter(text => /so it was not used|came back with the object still in place/u.test(text)), JSON.stringify(run.journal)).toHaveLength(2);
     expect(run.journal.filter(text => text.includes('for this removal'))).toHaveLength(1);
   });
 });
@@ -511,17 +507,9 @@ describe('lettering over a product the local fill leaves visible takes the paid 
 describe('the product-cover edit\'s spend booking and its earlier-layer check', () => {
   it('a second draft dropped before it is sent keeps the first, sent draft\'s booking: no further paid call, this run or the next', async () => {
     const scene = bandScene(makeScene(COLOURS.red!, 12, 212, false), BAND);
-    // The first answer leaves a fifth of the lettering (rejected); capacity runs out once the second draft is dispatched.
-    const partial: Provider = (s, roi, inZone, crop) => {
-      const out = cleanProvider(s, roi, inZone, crop);
-      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
-        const gx = x + roi.x, gy = y + roi.y;
-        if (inZone(gx, gy) && gx < BAND.x + BAND.width / 5) out.set(s.marked.subarray((gy * W + gx) * 4, (gy * W + gx) * 4 + 4), (y * crop.width + x) * 4);
-      }
-      return out;
-    };
+    // The first answer is the photo again (put away); capacity runs out once the second draft is dispatched.
     const spent = new Set<string>();
-    const run = await runTextRemoval(scene, { provider: partial, secondCall: true, capacityDropsAtDispatch: 2, spent });
+    const run = await runTextRemoval(scene, { provider: photoAgain, secondCall: true, capacityDropsAtDispatch: 2, spent });
     expect(run.paid).toHaveLength(1);
     expect(run.trace.filter(event => event.route === 'product-cover' && event.admitted && event.gate === null && !event.stage)).toHaveLength(2);
     expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', stage: 'dropped' }));
@@ -529,7 +517,7 @@ describe('the product-cover edit\'s spend booking and its earlier-layer check', 
     expect(run.attempts.some(attempt => attempt.includes(OVERLAY_STROKES_RUNG))).toBe(false);
     expect(spent.size).toBe(1);
     // A follow-up run on the same photo with the same session book sends nothing.
-    const again = await runTextRemoval(scene, { provider: partial, secondCall: true, spent });
+    const again = await runTextRemoval(scene, { provider: photoAgain, secondCall: true, spent });
     expect(again.paid).toHaveLength(0);
     expect(again.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', admitted: false, gate: 'spent' }));
   });

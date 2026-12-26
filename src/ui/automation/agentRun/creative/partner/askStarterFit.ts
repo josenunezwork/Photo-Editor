@@ -10,6 +10,8 @@ export type AskStarterFit = Readonly<{
   photoId: string;
   /** Jobs that would do nothing, or only be refused, on this photo. */
   hide: readonly string[];
+  /** Jobs that would be refused on this device without the image engine. */
+  hideOnDevice?: readonly string[];
   /** Jobs that come first, most likely first; the rest keep the catalogue's order. */
   first: readonly string[];
   /** Jobs the project's Look argues against: after every other job. */
@@ -56,12 +58,18 @@ export function fitAskStarters({ photoId, facts, subjectStatus, rules, wants }: 
   wants: AskProjectWants;
 }>): AskStarterFit {
   const hide = new Set<string>();
+  const hideOnDevice = new Set<string>();
+  if (facts?.empty) {
+    DEVICE_JOBS.forEach(id => hide.add(id));
+    hide.add('shadow').add('remove');
+  }
   const plain = facts !== null && facts.backdrop !== null;
   if (facts?.backdrop === 'white') hide.add('white-background');
   // An even or empty backdrop has no detail to blur.
   if (plain || facts?.transparent) hide.add('blur-background');
   // A shadow falls under a subject; a plain backdrop or a cutout is a product even where the subject search failed.
   if (subjectStatus === 'no-subject' && !plain && !facts?.transparent) hide.add('shadow');
+  if (facts?.shadowEligible === false) hideOnDevice.add('shadow');
   if (rules.protectLabelColours) DEVICE_JOBS.forEach(id => hide.add(id));
   if (rules.protectWhiteBackground) {
     // Only an edit confined to the product on a light backdrop passes this rule, so both background jobs are refused.
@@ -74,7 +82,8 @@ export function fitAskStarters({ photoId, facts, subjectStatus, rules, wants }: 
   }
   if (wants.shadow === 'add') first.push(...(first.length === 0 ? ['clean-up'] : []), 'shadow');
   return {
-    photoId, read: facts !== null, hide: [...hide], first: first.filter(id => !hide.has(id)),
+    photoId, read: facts !== null, hide: [...hide], ...(hideOnDevice.size > 0 ? { hideOnDevice: [...hideOnDevice] } : {}),
+    first: first.filter(id => !hide.has(id)),
     last: [...(wants.background === 'other' ? ['white-background'] : []), ...(wants.shadow === 'remove' ? ['shadow'] : [])],
   };
 }

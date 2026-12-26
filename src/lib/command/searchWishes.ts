@@ -77,6 +77,7 @@ export const CLOSEST = 'No single command for these words. Closest:';
 /** Longer than any wish; a pasted paragraph is not read word group by word group on every keystroke. */
 const MOST_WORDS = 14;
 const REMOVE = /^(?:(?:remove|erase|delete|hide|clean|wipe|clear|edit out|take out|take away|take off|get rid of|photoshop out) )+(.+)$/u;
+const MOVE_THING = /^(?:move|rearrange|reposition) (?!layer\b|layers\b|canvas\b|selection\b|tool\b|guide\b|guides\b|mask\b|crop\b|text\b|hue\b|colors?\b|tone\b|exposure\b|shadows?\b|up\b|down\b|forward\b|backward\b|around\b|to\b|it\b|this\b|that\b)(.+)$/u;
 const RESIZE = /(?:^| )(?:bigger|smaller|larger|taller|shorter|wider|thinner|slimmer|longer|narrower)(?: |$)/u;
 /** Words that carry no wish of their own. "More", "less" and "too" do: they turn a word into a request. */
 const FILLER = new Set([
@@ -154,6 +155,21 @@ export function wishContent(phrase: string): readonly string[] {
 
 const REGION_WORDS = new Set(PHOTO_REGIONS.flatMap(({ words }) => words));
 
+/** When `words[at..at+length)` lies inside a longer supported phrase (e.g. "before and after video" covers "video"), returns that phrase's keys. */
+function supportedPhraseCovering(words: readonly string[], at: number, length: number): readonly string[] | null {
+  const end = at + length;
+  for (let start = 0; start <= at; start += 1) {
+    for (let stop = end; stop <= words.length; stop += 1) {
+      if (stop - start <= length) continue;
+      const span = words.slice(start, stop).join(' ');
+      if (SEARCH_PHRASE_KEYS.has(span) && !NO_COMMAND_WORDS.has(span)) {
+        return SEARCH_PHRASE_KEYS.get(span) ?? null;
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Reads a whole wish ("make the sky bluer", "remove the cable from the wall"). `phrase` is normalised: no articles, no
  * "please". Order matters: what the app cannot do, then a phrase about a part of the photo, then taking something away,
@@ -168,12 +184,18 @@ export function readWish(phrase: string, labelKey: LabelKey): Wish | null {
     for (let at = 0; at + length <= words.length; at += 1) {
       const run = words.slice(at, at + length).join(' ');
       const missing = NO_COMMAND_WORDS.get(run);
-      if (missing?.anywhere) return { keys: plainWordKeys(run), note: missing.says };
+      if (missing?.anywhere) {
+        const covered = supportedPhraseCovering(words, at, length);
+        if (covered) return { keys: covered, note: CLOSEST };
+        return { keys: plainWordKeys(run), note: missing.says };
+      }
     }
   }
 
   const aboutRegion = longestPhrase(words, labelKey, 2, REGION_WORDS);
   if (aboutRegion.length > 0) return { keys: aboutRegion, note: CLOSEST };
+
+  if (MOVE_THING.test(phrase)) return { keys: plainWordKeys('move object'), note: CLOSEST };
 
   const removed = REMOVE.exec(phrase)?.[1]?.split(' ').filter((word) => !FILLER.has(word)) ?? [];
   if (removed.length > 0) {

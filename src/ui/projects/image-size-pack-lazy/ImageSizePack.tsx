@@ -63,8 +63,8 @@ function Receipt({ receipt }: { receipt: DeliveryReceipt }) {
   const requested = receipt.files.every(file => file.state === 'download-requested');
   const saved = receipt.files.filter(file => file.state === 'saved').length;
   const settled = requested || (!receipt.error && saved === receipt.files.length);
-  const icon = receipt.error ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /> : settled ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" /> : null;
-  return <div data-size-pack-receipt={receipt.error ? 'error' : settled ? 'done' : 'saving'} className={`space-y-1 rounded-floating p-3 ${receipt.error ? 'bg-warn-surface' : settled ? 'bg-success-surface' : 'bg-control-fill'}`}>
+  const icon = receipt.error ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ask" /> : settled ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary" /> : null;
+  return <div data-size-pack-receipt={receipt.error ? 'error' : settled ? 'done' : 'saving'} className="space-y-1 rounded-floating border border-hairline bg-control-fill p-3">
     {/* The outcome only: the file list below changes with every file, and in here all of it would be read again each time. */}
     <div className="space-y-1" role="status">
       {receipt.error || settled ? <p className="flex items-center gap-2 font-medium">{icon}{requested ? COPY.zipRequested(receipt.files.length) : COPY.savedCount(saved, receipt.files.length)}</p>
@@ -312,7 +312,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
             {duplicateOf !== undefined ? <p className="text-[11px] text-muted">{COPY.duplicate(duplicateOf)}</p> : null}
             <ul className="mt-1 divide-y divide-hairline">{rows.map(row => <li key={row.id} data-size-pack-row={row.state} className="flex min-h-11 items-center gap-3 py-1">
               {row.state === 'ready' ? <Checkbox aria-label={COPY.selectOutput(row.filename!)} checked={selectedRows.includes(row)} className="min-w-0 flex-1" disabled={locked || !ready.includes(row)} label={<OutputLabel row={row} detail={COPY.bytes(row.bytes?.length ?? 0)} />} onChange={event => toggle(row, event.target.checked)} rowClassName="min-h-9" />
-                : <div className="flex min-w-0 flex-1 items-center gap-2"><span aria-hidden="true" className="flex w-4 shrink-0 justify-center">{row.state === 'held' ? <TriangleAlert className="h-3.5 w-3.5 text-warn" /> : <Circle className="h-3 w-3 text-muted" />}</span><OutputLabel row={row} detail={row.state === 'held' ? COPY.held : COPY.pending} reason={row.reason ? heldReason(row.reason) : undefined} /></div>}
+                : <div className="flex min-w-0 flex-1 items-center gap-2"><span aria-hidden="true" className="flex w-4 shrink-0 justify-center">{row.state === 'held' ? <TriangleAlert className="h-3.5 w-3.5 text-ask" /> : <Circle className="h-3 w-3 text-muted" />}</span><OutputLabel row={row} detail={row.state === 'held' ? COPY.held : COPY.pending} reason={row.reason ? heldReason(row.reason) : undefined} /></div>}
               {row.state === 'ready' ? <button className={`${secondary} shrink-0 aria-pressed:bg-active`} aria-label={COPY.inspect(row.filename!)} aria-pressed={activeId === row.id} type="button"
                 onKeyDown={event => {
                   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;

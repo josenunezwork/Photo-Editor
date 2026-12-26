@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 
 import { CircleAlert } from 'lucide-react';
 
+import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 import type { ProjectDocumentOpenStatusValue } from './useProjectDocumentOpenWorkflow';
 
@@ -13,6 +14,7 @@ export function ProjectDocumentOpenStatus({ status, busy, onRetry, onDismiss }: 
   onDismiss: () => void;
 }) {
   const phase = status?.phase ?? null;
+  const openingWait = useOpeningWait();
   const retryRef = useRef<HTMLButtonElement>(null);
   const previousPhase = useRef(phase);
   useEffect(() => {
@@ -22,7 +24,7 @@ export function ProjectDocumentOpenStatus({ status, busy, onRetry, onDismiss }: 
     const active = document.activeElement;
     if (active === null || active === document.body) retryRef.current?.focus();
   }, [phase]);
-  if (!status) return null;
+  if (!status || (phase === 'pending' && openingWait !== null)) return null;
   const { target } = status;
   const pending = phase === 'pending';
   const retryBlocked = pending || busy;

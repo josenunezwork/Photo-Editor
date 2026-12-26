@@ -1,11 +1,12 @@
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
-import type { VectorShapeKind } from '@/model/VectorContent';
+import { shapePathFromRect, type VectorPath, type VectorShapeKind } from '@/model/VectorContent';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerDocumentCorners, type LayerGeometry } from '@/lib/layer/layerTransform';
 import { constrainedRectFromPoints, type RectResizeHandle } from '@/lib/rect';
 import { resizeCursorClass, rotateCursorClass } from '@/ui/canvas/cursors/cursorDirection';
+import { armedReadyShapePath, readyShapeDragBox, useReadyShapeArm } from '@/ui/layout/readyShapeArm';
 
 export interface LocalPoint {
   x: number;
@@ -74,6 +75,9 @@ export function stepPlacementDrag(options: {
  * the press point. Both keep the direction of the drag.
  */
 export function shapeDragRect(kind: VectorShapeKind, start: LocalPoint, current: LocalPoint, shiftKey: boolean, altKey: boolean): RectShape {
+  // A ready shape keeps its own proportion, where Shift frees it instead of squaring the box.
+  const ready = kind === 'line' ? null : useReadyShapeArm.getState().armed;
+  if (ready) return readyShapeDragBox(ready.aspect, start, current, shiftKey, altKey);
   if (kind !== 'line') {
     return normalizedRect(start, current, shiftKey, altKey);
   }
@@ -99,6 +103,20 @@ export function shapeDragRect(kind: VectorShapeKind, start: LocalPoint, current:
   return altKey
     ? { x: start.x - dx, y: start.y - dy, w: dx * 2, h: dy * 2 }
     : { x: start.x, y: start.y, w: dx, h: dy };
+}
+
+/** The preview path for a Shape drag: the armed ready shape when one is active (never on a line), else the plain primitive. */
+export function draftShapePath(
+  kind: VectorShapeKind,
+  rect: RectShape,
+  sides?: number,
+  options?: { cornerRadius?: number },
+): VectorPath {
+  if (kind !== 'line') {
+    const ready = armedReadyShapePath(rect);
+    if (ready) return ready.path;
+  }
+  return shapePathFromRect(kind, rect, sides, options);
 }
 
 /**
@@ -223,7 +241,7 @@ export function pointInQuad(point: LocalPoint, corners: TransformCorners): boole
   return true;
 }
 
-function distanceToSegment(point: LocalPoint, a: LocalPoint, b: LocalPoint): number {
+export function distanceToSegment(point: LocalPoint, a: LocalPoint, b: LocalPoint): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lengthSquared = dx * dx + dy * dy;

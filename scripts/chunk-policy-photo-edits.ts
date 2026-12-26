@@ -1,5 +1,43 @@
 /** Edits of one photo that are stored just after the install: a part of `BACKGROUND_FEATURE_SOURCE_PATHS` in `chunk-policy.ts`. */
 export const LATER_EDIT_SOURCE_PATHS = {
+  // Ask working by hand: it loads with the first wish for it. `handWords.ts`, which says what leads there, loads with Ask.
+  'agent-ask-hand': [
+    'src/lib/automation/agent/creativePartner/hand/handAgreement.ts',
+    'src/lib/automation/agent/creativePartner/hand/handAnswer.ts',
+    'src/lib/automation/agent/creativePartner/hand/handColors.ts',
+    'src/lib/automation/agent/creativePartner/hand/handPlaces.ts',
+    'src/lib/automation/agent/creativePartner/hand/handPrompt.ts',
+    'src/lib/automation/agent/creativePartner/hand/handRows.ts',
+    'src/lib/automation/agent/creativePartner/hand/handWish.ts',
+    'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx',
+    'src/ui/canvas/agent/askHandSession.ts',
+  ],
+  // The hand itself, apart from Ask, so that whoever else asks for it does not load Ask. What only its worker reads needs
+  // no line; a new file that the page reads does.
+  'agent-hand': [
+    'src/lib/hand/contract.ts',
+    'src/lib/hand/guide.ts',
+    'src/lib/hand/letters.ts',
+    'src/lib/hand/look.ts',
+    'src/lib/hand/patch.ts',
+    'src/lib/hand/readPlaces.ts',
+    'src/lib/hand/shape.ts',
+    'src/lib/hand/signs.ts',
+    'src/lib/hand/snapLine.ts',
+    'src/lib/hand/snapPath.ts',
+    'src/lib/hand/strokePieces.ts',
+    'src/lib/hand/write.ts',
+    'src/ui/canvas/hand/handCanvas.ts',
+    'src/ui/canvas/hand/handCanvasPorts.ts',
+    'src/ui/canvas/hand/steadyEdgeKeep.ts',
+    'src/ui/canvas/hand/steadyLasso.ts',
+    'src/ui/canvas/hand/steadyLassoMath.ts',
+    'src/ui/canvas/hand/steadyRuntime.ts',
+    'src/ui/canvas/hand/steadyShape.ts',
+    'src/ui/canvas/hand/steadyWorkerClient.ts',
+  ],
+  // What a stroke of the hand touches, looked for by the object finder. Only a stroke that names a thing loads it.
+  'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
   // What a large fill asks the small model on this device, and its question about the download.
   'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
@@ -12,6 +50,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/filterDialogVeil.ts',
   ],
   'menu-rare-filter-run': [
+    'src/ui/canvas/pixelOps/lockedTransparency.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilterResolvedParams.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilterSelection.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',
@@ -22,14 +61,24 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/pixelOps/wholeLayerPixelOpTransaction.ts',
     'src/ui/canvas/pixelOps/wholeLayerReadbackStaging.ts',
   ],
-  // Exposure Fusion and Focus Stack, with their worker's host. Every other merge runs in the installed compositor.
+  // Exposure Fusion, Focus Stack, Take People Away, and Less Noise, with shared alignment and worker host.
   'menu-rare-photographic-merge': [
+    'src/lib/align/featureMatch.ts',
+    'src/lib/align/photoAlign.ts',
+    'src/lib/linearSystem.ts',
     'src/lib/pixelOps/exposureFusion.ts',
     'src/lib/pixelOps/filters2Wasm.ts',
     'src/lib/pixelOps/focusStack.ts',
     'src/lib/pixelOps/imagePyramid.ts',
+    'src/lib/pixelOps/multiShotStacks.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
+  ],
+  'menu-rare-line-up-photos': [
+    'src/lib/layer/lineUpDocumentPlan.ts',
+    'src/ui/canvas/line-up-lazy/LineUpPhotosDialog.tsx',
+    'src/ui/canvas/line-up-lazy/ManualPointsStage.tsx',
+    'src/ui/canvas/line-up-lazy/lineUpBase.ts',
   ],
   // Image Size's Detail: its picture code, and the client that runs it in workers.
   'menu-rare-detail-upscale': [
@@ -48,6 +97,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/light-lazy/LightKeys.tsx',
     'src/ui/canvas/light-lazy/LightValueRow.tsx',
     'src/ui/canvas/light-lazy/addLightCopy.ts',
+  ],
+  // Image ▸ Screenshot…: detector, rim/palette analysis, live-layer framing planner, and sheet.
+  'menu-rare-screenshot': [
+    'src/ui/canvas/screenshot-lazy/ScreenshotDialog.tsx',
+    'src/ui/canvas/screenshot-lazy/screenshotDetect.ts',
+    'src/ui/canvas/screenshot-lazy/screenshotPlan.ts',
+    'src/ui/canvas/screenshot-lazy/screenshotResources.ts',
   ],
   // Image ▸ Repair & Detail ▸ Restore Old Photo…: its window with the preview, the layers it keeps, and the host of its worker.
   'menu-rare-restore-old-photo': [
@@ -89,8 +145,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
   ],
-  // What stands under a press: Put Behind, Add from Another Photo and Hide Private Details ask it.
-  'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
+  // What stands under a press: Put Behind, Add from Another Photo, Move a Thing and Hide Private Details ask it.
+  'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/lookWithFinder.ts', 'src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
+  // Edit ▸ Move a Thing: its press on the photo, and what takes the thing off with its shadow.
+  'menu-rare-move-thing': [
+    'src/ui/canvas/move-thing-lazy/MoveThing.tsx',
+    'src/ui/canvas/move-thing-lazy/liftThing.ts',
+    'src/ui/canvas/move-thing-lazy/thingShadow.ts',
+  ],
   // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
   'menu-rare-add-from-photo': [
     'src/lib/photoNoise.ts',
@@ -152,6 +214,55 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // File ▸ New Photo Mosaic: its window, 3×3 matcher, streaming print PNG / A2-A1 PDF writers, and worker client.
+  'menu-rare-photo-mosaic': [
+    'src/lib/image/photoMosaic/photoMosaicCore.ts',
+    'src/lib/image/photoMosaic/photoMosaicPrint.ts',
+    'src/lib/image/photoMosaic/photoMosaicWorkerClient.ts',
+    'src/ui/dialogs/photoMosaic/PhotoMosaicDialog.tsx',
+    'src/ui/dialogs/photoMosaic/PhotoMosaicStage.tsx',
+    'src/ui/dialogs/photoMosaic/photoMosaicIO.ts',
+  ],
+  // Layer ▸ Add QR Code…: its window, what draws the codes, and what reads the finished code back.
+  'menu-rare-codes': [
+    'src/lib/codes/barcodes.ts',
+    'src/lib/codes/codeLetters.ts',
+    'src/lib/codes/codeProblem.ts',
+    'src/lib/codes/codeReader.ts',
+    'src/lib/codes/codeVector.ts',
+    'src/lib/codes/qrEncode.ts',
+    'src/ui/dialogs/codes/CodeDialog.tsx',
+    'src/ui/dialogs/codes/CodeOnPhoto.tsx',
+    'src/ui/dialogs/codes/codeCopy.ts',
+    'src/ui/dialogs/codes/codePlace.ts',
+    'src/ui/dialogs/codes/readCodeLogo.ts',
+    'src/ui/dialogs/codes/useCodeCheck.ts',
+  ],
+  // File ▸ Passport or ID Photo…: its window, and what looks at the photo.
+  'menu-rare-passport': [
+    'src/lib/export/passportChecks.ts',
+    'src/lib/export/passportDetect.ts',
+    'src/ui/dialogs/PassportPhotoDialog.tsx',
+    'src/ui/dialogs/PassportPhotoStage.tsx',
+    'src/ui/dialogs/passportCopy.ts',
+  ],
+  // The sizes of prints and what draws the passport file. The export worker reads them, so they stand apart from any window.
+  'menu-rare-print-sizes': [
+    'src/lib/export/passportRender.ts',
+    'src/lib/export/passportRules.ts',
+    'src/lib/export/printLayout.ts',
+  ],
+  // File ▸ Export Moving Picture…: its window, what draws the frames, and the host of its worker, which writes the file.
+  'menu-rare-moving-picture': [
+    'src/lib/movingPicture/frameRenderer.ts',
+    'src/lib/movingPicture/mainSubjectFocus.ts',
+    'src/lib/movingPicture/movingPictureEncode.ts',
+    'src/lib/movingPicture/movingPicturePlan.ts',
+    'src/lib/movingPicture/mp4Support.ts',
+    'src/ui/dialogs/MovingPictureDialog.tsx',
+    'src/ui/dialogs/movingPictureCopy.ts',
+    'src/ui/dialogs/movingPictureSources.ts',
+  ],
   // Image ▸ Repair & Detail ▸ Clean Up a Page: its window, and the host of its worker.
   'menu-rare-clean-page': [
     'src/lib/pixelOps/cleanPageProtocol.ts',
@@ -198,10 +309,23 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/touch-up-portrait-lazy/touchUpLayers.ts',
     'src/ui/canvas/touch-up-portrait-lazy/touchUpPortraitCopy.ts',
   ],
-  // Reads the photo with its adjustments and keeps new pixel layers: for Restore Old Photo and Touch Up Portrait.
+  // Filter ▸ Background Blur: its window, the line on the photo, and the host of its worker.
+  'menu-rare-background-blur': [
+    'src/ui/canvas/background-blur-lazy/BackgroundBlur.tsx',
+    'src/ui/canvas/background-blur-lazy/GroundLineOverlay.tsx',
+    'src/ui/canvas/background-blur-lazy/backgroundBlurCopy.ts',
+    'src/ui/canvas/background-blur-lazy/blurOnPhoto.ts',
+    'src/ui/canvas/background-blur-lazy/whatStaysSharp.ts',
+  ],
+  // Reads the photo with its adjustments, shows new layers over it and keeps them, and the parts their windows have in
+  // common: for Restore Old Photo, Touch Up Portrait and Background Blur.
   'menu-rare-seen-photo': [
     'src/ui/canvas/restore-old-photo-lazy/keptPixels.ts',
+    'src/ui/canvas/restore-old-photo-lazy/layersOverPhoto.ts',
     'src/ui/canvas/restore-old-photo-lazy/photoAsSeen.ts',
+    'src/ui/canvas/restore-old-photo-lazy/readOpenPhoto.ts',
+    'src/ui/dialogs/PhotoSheetParts.tsx',
+    'src/ui/dialogs/photoPress.ts',
   ],
   // Fills small marks from what is round them: for Find Specks and Touch Up Portrait.
   'menu-rare-fill-specks': [
@@ -284,8 +408,9 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/panels/navigatorViewMemoryModel.ts',
     'src/ui/panels/useNavigatorViewMemory.ts',
   ],
-  // Compare: the photo as it was opened, and the even pixels every comparison is drawn with.
+  // Compare: the photo as it was opened, and the even pixels every comparison is drawn with. Moving Picture reads it too.
   'menu-rare-opened-photo': [
+    'src/lib/effect/openedPhotoPicture.ts',
     'src/lib/effect/openedPhotoPlacement.ts',
     'src/ui/canvas/overlay/OpenedPhotoBefore.tsx',
     'src/ui/canvas/overlay/evenPhotoPixels.ts',

@@ -4,6 +4,8 @@ import { canvasPointMoveOf, tiePointMove, type CanvasPointMove } from '@/lib/doc
 import { followPixelMoves } from '@/lib/document/layerPixelRecord';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { carryDraftPointTime } from '@/lib/shell/canvasDraftUndo';
+import { penDraftToVectorPath } from '@/lib/shell/penDraft';
+import { publishActivePenDraft } from '@/lib/text/activePenDraft';
 import type { ToolId } from '@/model/toolRegistry';
 import type { Size } from '@/model/types';
 import { historyBaselineToken, type HistoryState } from '@/state/history';
@@ -150,4 +152,21 @@ export function usePenPutAway({ activeTool, containerRef, documentId, interactio
     interactionRef.current = kept.path;
     setInteraction(kept.path);
   }, [activeTool, containerRef, documentId, interactionRef, setInteraction]);
+
+  // After every change of the path: the options row offers to put text on it.
+  useEffect(() => {
+    const drawn = () => { const open = interactionRef.current; return open?.type === 'pen' && open.anchors.length >= 2 ? open : null; };
+    const open = drawn();
+    publishActivePenDraft(open && {
+      key: open.anchors,
+      closed: open.closed,
+      read: () => { const live = drawn(); return live && penDraftToVectorPath(live.anchors, live.closed); },
+      clear: () => {
+        interactionRef.current = null;
+        setInteraction(null);
+        publishActivePenDraft(null);
+      },
+    });
+  });
+  useEffect(() => () => publishActivePenDraft(null), []);
 }

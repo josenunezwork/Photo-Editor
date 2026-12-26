@@ -134,14 +134,12 @@ function layerStylesCanRender(layer: Layer): boolean {
 function passThroughGroupHasOnlyModifierIsolation(layer: Layer): boolean {
   return layer.type === 'group'
     && layer.blendMode === 'pass-through'
-    && layer.opacity >= 1 - STYLE_GEOMETRY_EPSILON
-    && !(layer.hasMask && layer.maskEnabled)
     && Math.abs(layer.rotation) <= STYLE_GEOMETRY_EPSILON
     && layer.offset.x === 0
     && layer.offset.y === 0;
 }
 
-function validLayerMap(document: Document): Map<string, Layer> {
+export function validLayerMap(document: Document): Map<string, Layer> {
   const duplicateIds = new Set<string>();
   const layers = new Map<string, Layer>();
 
@@ -160,7 +158,7 @@ function validLayerMap(document: Document): Map<string, Layer> {
   return layers;
 }
 
-function isEffectivelyVisible(layer: Layer, layers: ReadonlyMap<string, Layer>): boolean {
+export function isEffectivelyVisible(layer: Layer, layers: ReadonlyMap<string, Layer>): boolean {
   const visited = new Set<string>();
   let current: Layer | undefined = layer;
 
@@ -186,7 +184,7 @@ function isEffectivelyVisible(layer: Layer, layers: ReadonlyMap<string, Layer>):
   return false;
 }
 
-function groupHasEffectivelyVisibleContent(group: Layer, layers: ReadonlyMap<string, Layer>): boolean {
+export function groupHasEffectivelyVisibleContent(group: Layer, layers: ReadonlyMap<string, Layer>): boolean {
   if (group.type !== 'group') {
     return false;
   }
@@ -347,7 +345,7 @@ export function effectComparisonControlMeta(
   const entryDisabledReason = !document
     ? 'Open or create a document to compare effects'
     : !summary.available
-      ? openedPhotoOf(document.id) ? 'Nothing has changed since the photo was opened' : 'Add or enable an effect, layer style, or adjustment layer to compare'
+      ? openedPhotoOf(document.id) ? 'Nothing has changed yet' : 'Add or enable an adjustment or layer style to compare'
       : null;
   // Never strand an active comparison without an exit during a transient
   // document/eligibility race.

@@ -8,6 +8,7 @@ import { applyTextDraftMutation, createTextDraftSession, undoTextDraft, updateTe
 import { createTextContent } from '@/model/Layer';
 import { textStepOfKey } from '@/lib/text/textSteps';
 import { textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
+import { judgeTextInkInSample } from '@/lib/text/textInk';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 
 import type { InlineTextEditState } from './interactionTypes';
@@ -436,6 +437,28 @@ describe('styling the selected letters', () => {
     expect(text()).toMatchObject({ bold: false, fontWeight: 400 });
   });
 
+  it('keeps global defaults untouched when keyboard shortcuts or Type Style presets style only selected letters', () => {
+    const { input, result, text } = selectionHarness('Big sale');
+    const hero = TEXT_STYLE_PRESETS.find(({ id }) => id === 'text-hero')!;
+    const beforeOptions = { ...useEditorStore.getState().toolOptions };
+    useEditorStore.setState({ foregroundColor: '#123456' });
+    input.setSelectionRange(0, 3);
+    result.current.toggleStyle('bold');
+    result.current.toggleStyle('italic');
+    result.current.stepText({ field: 'fontSize', steps: 1 });
+    result.current.stepText({ field: 'letterSpacing', steps: 1 });
+    result.current.actions.wearInlineTextStyle(hero, { width: 1000, height: 1000 });
+    expect(text().runs).toHaveLength(1);
+    expect(useEditorStore.getState().foregroundColor).toBe('#123456');
+    expect(useEditorStore.getState().toolOptions).toMatchObject({
+      textBold: beforeOptions.textBold,
+      textItalic: beforeOptions.textItalic,
+      textFontFamily: beforeOptions.textFontFamily,
+      textFontSize: beforeOptions.textFontSize,
+      textLetterSpacing: beforeOptions.textLetterSpacing,
+    });
+  });
+
   it('keeps box and alignment changes on the whole text while letters are selected', () => {
     const { input, result, text } = selectionHarness('Big sale');
     input.setSelectionRange(0, 3);
@@ -539,6 +562,38 @@ describe('the color new text starts with', () => {
 
   it('keeps the default when the photo cannot be read', () => {
     expect(place(vi.fn(() => { throw new Error('The display was reset.'); }) as never)).toBe('#000000');
+  });
+
+  it('opens immediately, judges full patches on a 24 MP sample, and reuses the cached sample at the same revision', async () => {
+    const read = page(12);
+    const width = 512, height = 341;
+    const data = new Uint8Array(width * height * 4).map((_v, i) => (i % 4 === 3 ? 255 : 12));
+    // A single bright speck at the first patch corner must not trigger a veil when full patches are sampled.
+    data[0] = 255; data[1] = 255; data[2] = 255;
+    const sample = { width, height, data };
+    expect(judgeTextInkInSample(sample, 6000, 4000, { x: 0, y: 0, w: 2000, h: 400 }, '#ffffff', '#000000')?.veil.light).toBe(0);
+
+    const captureCompositeSampleAsync = vi.fn(async () => sample);
+    const prevBridge = useEditorStore.getState().resourceBridge;
+    useEditorStore.setState({ resourceBridge: { captureCompositeSampleAsync } as never });
+    const editRef = { current: null as InlineTextEditState | null };
+    const sessionRef = { current: null as TextDraftSession | null };
+    try {
+      const { result } = renderHook(() => useInlineTextBox({ editRef, sessionRef, readUnder: read, setEdit: edit => { editRef.current = edit; } }));
+      result.current.beginPlacement({ x: 40, y: 40, w: 120, h: 60 }, true);
+      expect(read).not.toHaveBeenCalled();
+      expect(captureCompositeSampleAsync).toHaveBeenCalledTimes(1);
+      expect(captureCompositeSampleAsync).toHaveBeenCalledWith(512);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(editRef.current!.currentText.color).toBe('#ffffff');
+      // A second click at the same revision uses the cached sample synchronously without flickering or re-sampling.
+      result.current.beginPlacement({ x: 80, y: 80, w: 120, h: 60 }, true);
+      expect(editRef.current!.currentText.color).toBe('#ffffff');
+      expect(captureCompositeSampleAsync).toHaveBeenCalledTimes(1);
+    } finally {
+      useEditorStore.setState({ resourceBridge: prevBridge });
+    }
   });
 });
 

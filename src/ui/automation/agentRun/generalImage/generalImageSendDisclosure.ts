@@ -43,7 +43,7 @@ const earlierEdits: Reader = (input, recall) => {
  */
 const TASK_INPUT_DATA = {
   goal: 'said', assets: 'said', sharePreviews: 'said', nativeSourceSize: 'said', canonicalRegionKey: 'said', canonicalRegion: 'said',
-  areaEdit: 'said', areaOrigin: 'said', removalSeed: 'said',
+  areaEdit: 'said', areaOrigin: 'said', removalSeed: 'said', directPicture: 'said',
   maxImageCostMicros: 'device', maxModelCostMicros: 'device', assignmentId: 'device', assignmentAllowanceMicros: 'device',
   assignmentModelAllowanceMicros: 'device', assignmentTotalAllowanceMicros: 'device', candidateCount: 'device', binding: 'device',
   sourceKey: 'device', earlierRequest: 'device', skipProgramMemory: 'device', startedFromMarkedArea: 'device', lastTyped: 'device', requireInitialPlan: 'device',

@@ -43,7 +43,7 @@ export const exportReceiptOutcome = (outcome: ExportDeliveryReceipt['outcome']) 
     : outcome === 'source-changed' ? EXPORT_DELIVERY_RECEIPT_COPY.changed : EXPORT_DELIVERY_RECEIPT_COPY.failed;
 export const exportReceiptSource = (source: NonNullable<ExportDeliveryReceipt['details']>['source']) =>
   '“' + source.documentName + '” · Version ' + source.documentRevision.toString()
-    + ' · ' + dimensionText(source.documentWidth, source.documentHeight) + ' · ' + formatDpi(source.documentDpi) + ' dpi'
+    + ' · ' + dimensionText(source.documentWidth, source.documentHeight) + ' · ' + formatDpi(source.documentDpi) + ' ppi'
     + (source.activeLayerName ? ' · Layer “' + source.activeLayerName + '”' : '');
 export const exportReceiptScope = (scope: NonNullable<ExportDeliveryReceipt['details']>['scope']) =>
   scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Whole image';
