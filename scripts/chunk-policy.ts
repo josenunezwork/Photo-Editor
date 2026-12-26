@@ -234,6 +234,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/layout/photoDragOutCopy.ts',
   ],
   'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
+  'menu-rare-shape-outlines': ['src/lib/vector/shapeOutlines.ts'],
+  'menu-rare-ready-shapes': ['src/lib/vector/readyShapes.ts', 'src/ui/layout/myShapes.ts', 'src/ui/layout/ReadyShapesMenu.tsx'],
   'menu-rare-svg': [
     'src/lib/image/svgPage.ts',
     'src/lib/image/svgPicture.ts',

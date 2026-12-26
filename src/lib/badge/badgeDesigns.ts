@@ -1,4 +1,5 @@
-import { shapePathFromRect, type VectorAnchor, type VectorPath, type VectorSubpath } from '@/model/VectorContent';
+import { shapePathFromRect, type VectorPath } from '@/model/VectorContent';
+import { closedPolygon, ellipseSubpath, reversedSubpath, roundedPolygon, scallopRing, starRingPoints } from '@/lib/vector/shapeOutlines';
 import type { Point, Size } from '@/model/types';
 
 /** The four corners of a photo, in the order a tie is settled. */
@@ -44,8 +45,6 @@ export interface BadgePlace {
 /** The clear space between a badge and the photo's edges, as a share of the badge measure. */
 const MARGIN = 0.28;
 const OUTLINE = 0.045;
-/** Handle length of a quarter turn, as a share of its radius. */
-const ROUND = 0.5523;
 
 export interface BadgeSeat {
   readonly path: VectorPath;
@@ -57,46 +56,11 @@ export interface BadgeSeat {
   readonly box: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 }
 
-const closed = (anchors: VectorAnchor[]): VectorSubpath => ({ closed: true, anchors });
+const hole = (cx: number, cy: number, radius: number) => reversedSubpath(ellipseSubpath(cx, cy, radius, radius));
 
-/** A polygon whose corners are rounded by `radius`, each no further than its shorter side allows. */
-function roundedPolygon(points: readonly Point[], radius: number): VectorSubpath {
-  return closed(points.flatMap((corner, index): VectorAnchor[] => {
-    const toward = (other: Point) => {
-      const length = Math.hypot(other.x - corner.x, other.y - corner.y);
-      const reach = Math.min(radius, length / 2) / length;
-      const along = (share: number) => ({ x: corner.x + (other.x - corner.x) * reach * share, y: corner.y + (other.y - corner.y) * reach * share });
-      return { cut: along(1), handle: along(1 - ROUND) };
-    };
-    const before = toward(points[(index + points.length - 1) % points.length]!), after = toward(points[(index + 1) % points.length]!);
-    return [{ ...before.cut, hOut: before.handle }, { ...after.cut, hIn: after.handle }];
-  }));
-}
+const burst = (center: Point, radius: number) => roundedPolygon(starRingPoints(center, 18, radius, radius * 0.87), radius * 0.03);
 
-/** Drawn the other way round, a subpath inside another is a hole in it. */
-function hole(cx: number, cy: number, radius: number): VectorSubpath {
-  const [circle] = shapePathFromRect('ellipse', { x: cx - radius, y: cy - radius, w: 2 * radius, h: 2 * radius }).subpaths;
-  return closed([...circle!.anchors].reverse().map(({ x, y, hIn, hOut }) => ({ x, y, ...(hOut ? { hIn: hOut } : {}), ...(hIn ? { hOut: hIn } : {}) })));
-}
-
-function burst(center: Point, radius: number): VectorSubpath {
-  const points = 18;
-  return roundedPolygon(Array.from({ length: points * 2 }, (_, index) => {
-    const turn = (index / points) * Math.PI - Math.PI / 2, reach = index % 2 === 0 ? radius : radius * 0.87;
-    return { x: center.x + Math.cos(turn) * reach, y: center.y + Math.sin(turn) * reach };
-  }), radius * 0.03);
-}
-
-/** A wax seal's edge: round lobes that meet in valleys. */
-function seal(center: Point, radius: number): VectorSubpath {
-  const lobes = 14, half = Math.PI / lobes, valley = radius * 0.93;
-  const lift = ((4 * radius) / (valley * Math.cos(half)) - 1) / 3;
-  return closed(Array.from({ length: lobes }, (_, index) => {
-    const turn = 2 * half * index - Math.PI / 2 - half;
-    const at = (reach: number) => ({ x: center.x + Math.cos(turn) * reach, y: center.y + Math.sin(turn) * reach });
-    return { ...at(valley), hIn: at(valley * lift), hOut: at(valley * lift) };
-  }));
-}
+const seal = (center: Point, radius: number) => scallopRing(center, radius, 14, 0.93);
 
 /** `design` on a photo of `frame` size, drawn for one place on it. `measure` is the length its shares are of. */
 export function seatBadge(design: BadgeDesign, frame: Size, { corner, slide }: BadgePlace, measure: number): BadgeSeat {
@@ -111,7 +75,7 @@ export function seatBadge(design: BadgeDesign, frame: Size, { corner, slide }: B
     const place = (x: number, y: number): Point => ({ x: right ? frame.w - x : x, y: bottom ? frame.h - y : y });
     const points = [place(near, 0), place(far, 0), place(0, far), place(0, near)];
     const box = { x: right ? frame.w - far : 0, y: bottom ? frame.h - far : 0, w: far, h: far };
-    return { path: { subpaths: [closed(points)] }, center: place((near + far) / 4, (near + far) / 4), angle: (right === bottom ? -1 : 1) * Math.PI / 4, outline, box };
+    return { path: { subpaths: [closedPolygon(points)] }, center: place((near + far) / 4, (near + far) / 4), angle: (right === bottom ? -1 : 1) * Math.PI / 4, outline, box };
   }
 
   const x = (design.seat === 'side' ? (right ? frame.w - w : 0) : right ? frame.w - margin - w : margin) + (slide?.x ?? 0);
@@ -127,12 +91,12 @@ export function seatBadge(design: BadgeDesign, frame: Size, { corner, slide }: B
     case 'seal': return seated({ subpaths: [seal(middle, w / 2)] });
     case 'strip': {
       const notch = h * 0.34, inner = right ? x : x + w, outer = right ? frame.w : 0, cut = right ? inner + notch : inner - notch;
-      return seated({ subpaths: [closed([{ x: outer, y }, { x: inner, y }, { x: cut, y: middle.y }, { x: inner, y: y + h }, { x: outer, y: y + h }])] },
+      return seated({ subpaths: [closedPolygon([{ x: outer, y }, { x: inner, y }, { x: cut, y: middle.y }, { x: inner, y: y + h }, { x: outer, y: y + h }])] },
         { x: (outer + cut) / 2, y: middle.y });
     }
     case 'flag': {
       const notch = w * 0.24;
-      return seated({ subpaths: [closed([{ x, y: 0 }, { x: x + w, y: 0 }, { x: x + w, y: h }, { x: middle.x, y: h - notch }, { x, y: h }])] },
+      return seated({ subpaths: [closedPolygon([{ x, y: 0 }, { x: x + w, y: 0 }, { x: x + w, y: h }, { x: middle.x, y: h - notch }, { x, y: h }])] },
         { x: middle.x, y: (h - notch) / 2 });
     }
     default: {
