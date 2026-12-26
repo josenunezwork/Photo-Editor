@@ -1,6 +1,7 @@
 // The mark's menu: which jobs for which mark, and what Ask does with a right-click on the photo.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isOpenEndedStarter } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_JOBS_AREA_ORDER } from '@/ui/automation/agentRun/creative/partner/askJobListCopy';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
@@ -20,12 +21,19 @@ import {
 const names = (rows: readonly AskAreaMenuRow[]) => rows.map(row => (row.kind === 'job' ? row.job.label : row.kind));
 
 describe('askAreaMenuRows', () => {
-  it('a mark offers Remove object, then More, and no other job on the photo', () => {
-    expect(names(askAreaMenuRows({ coverage: 0.1 }))).toEqual(['Remove object', 'more']);
+  it('a mark offers what can be done with the thing, then More; Put Behind only with something on the photo', () => {
+    expect(names(askAreaMenuRows({ coverage: 0.1 }))).toEqual(['Remove object', 'Recolor', 'Blur', 'cut-out', 'more']);
+    expect(names(askAreaMenuRows({ coverage: 0.1, somethingOnPhoto: true }))).toEqual(['Remove object', 'Recolor', 'Blur', 'cut-out', 'put-behind', 'more']);
     expect(ASK_AREA_COPY.menuMore).toBe('More');
   });
 
-  it('the jobs that left the tag lead the list More opens for an area', () => {
+  it('only Remove object may be paid, and Recolor waits in the box for its color', () => {
+    const jobs = askAreaMenuRows({ coverage: 0.1 }).flatMap(row => (row.kind === 'job' ? [row.job] : []));
+    expect(jobs.filter(job => job.paid).map(job => job.id)).toEqual(['remove']);
+    expect(jobs.filter(job => isOpenEndedStarter(job.words)).map(job => job.id)).toEqual(['recolor']);
+  });
+
+  it('the list More opens for an area leads with Remove and Recolor', () => {
     expect(ASK_JOBS_AREA_ORDER.slice(0, 3)).toEqual(['remove', 'recolor', 'brighter']);
   });
 
@@ -35,7 +43,7 @@ describe('askAreaMenuRows', () => {
 
   it('a mark covering more than half the photo puts "Mark less" first', () => {
     expect(names(askAreaMenuRows({ coverage: 0.5 }))[0]).toBe('Remove object');
-    expect(names(askAreaMenuRows({ coverage: 0.51 }))).toEqual(['mark-less', 'Remove object', 'more']);
+    expect(names(askAreaMenuRows({ coverage: 0.51 })).slice(0, 2)).toEqual(['mark-less', 'Remove object']);
     expect(ASK_AREA_COPY.menuMarkLess).toBe('Mark less');
   });
 

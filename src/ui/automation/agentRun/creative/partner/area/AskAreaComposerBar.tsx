@@ -28,7 +28,7 @@ import { OBJECT_FINDER_STARTS } from '@/lib/shell/statusHintText';
 import { askAreaMarkCoversMostOfPhoto } from './askAreaClickedPart';
 import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
 
-// The mark's own menu on the photo (Remove object · More) draws once something is marked; it loads as
+// The mark's own menu on the photo (Remove object · Recolor · More) draws once something is marked; it loads as
 // agent-ask-surfaces, fetched when this bar first mounts, so it is there before the first click on the photo.
 const AskAreaPhotoTag = retryableSurface(async () => ({ default: (await import('./AskAreaPhotoTag')).AskAreaPhotoTag }), 'Mark menu', 'inline');
 // The photo's things to tap come a moment after the photo, when the finder on this device has looked.

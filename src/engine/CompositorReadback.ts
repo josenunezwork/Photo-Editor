@@ -4,6 +4,7 @@ import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/l
 
 import { Framebuffer } from './gl/framebuffer';
 import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
+import { keepGlState } from './gl/keptGlState';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { Texture } from './gl/texture';
@@ -1139,24 +1140,7 @@ export class CompositorReadback {
   }
 
   private withGlState<T>(operation: () => T): T {
-    const gl = this.gl;
-    const framebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
-    const activeTexture = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
-    const activeTextureBinding = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
-    if (activeTexture !== gl.TEXTURE0) gl.activeTexture(gl.TEXTURE0);
-    const texture0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
-    if (activeTexture !== gl.TEXTURE0) gl.activeTexture(activeTexture);
-    const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-    const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
-    const scissorEnabled = gl.isEnabled(gl.SCISSOR_TEST);
-    try { return operation(); } finally {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer); gl.useProgram(program);
-      gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]); gl.scissor(scissor[0], scissor[1], scissor[2], scissor[3]);
-      if (scissorEnabled) gl.enable(gl.SCISSOR_TEST); else gl.disable(gl.SCISSOR_TEST);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture0);
-      gl.activeTexture(activeTexture); gl.bindTexture(gl.TEXTURE_2D, activeTextureBinding);
-    }
+    return keepGlState(this.gl, operation);
   }
 }
 

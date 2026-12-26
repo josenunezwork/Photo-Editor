@@ -79,6 +79,7 @@ import {
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
+import { keepGlState } from './gl/keptGlState';
 import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
 import { waitGpuFenceAsync } from './gl/waitGpuFence';
 import {
@@ -1327,10 +1328,10 @@ export class Compositor {
         : source ? scaledDraftSourceAxis(source.height, origDisplayH, scale) : Math.max(1, Math.round(mask!.height * scale));
       const maskWidth = layerCropped
         ? window.width
-        : mask ? Math.max(1, Math.round(mask.width * scale)) : 0;
+        : mask ? scaledDraftSourceAxis(mask.width, origDisplayW, scale) : 0;
       const maskHeight = layerCropped
         ? window.height
-        : mask ? Math.max(1, Math.round(mask.height * scale)) : 0;
+        : mask ? scaledDraftSourceAxis(mask.height, origDisplayH, scale) : 0;
       if (width > this.caps.maxTextureSize || height > this.caps.maxTextureSize) {
         throw new Error('This photo is too large for this device to render.');
       }
@@ -1578,10 +1579,10 @@ export class Compositor {
         : source ? scaledDraftSourceAxis(source.height, origDisplayH, scale) : Math.max(1, Math.round(mask!.height * scale));
       const maskWidth = layerCropped
         ? window.width
-        : mask ? Math.max(1, Math.round(mask.width * scale)) : 0;
+        : mask ? scaledDraftSourceAxis(mask.width, origDisplayW, scale) : 0;
       const maskHeight = layerCropped
         ? window.height
-        : mask ? Math.max(1, Math.round(mask.height * scale)) : 0;
+        : mask ? scaledDraftSourceAxis(mask.height, origDisplayH, scale) : 0;
       if (width > this.caps.maxTextureSize || height > this.caps.maxTextureSize) {
         throw new Error('This photo is too large for this device to render.');
       }
@@ -2833,9 +2834,6 @@ export class Compositor {
     // docRect is top-left-origin document space; the GL scissor origin is bottom-left.
     const scissorY = document.height - (docRect.y + docRect.h);
 
-    // The replay may free a picture that was bound before it, and `withGlState` would bind that one again.
-    this.gl.activeTexture(this.gl.TEXTURE0);
-    this.gl.bindTexture(this.gl.TEXTURE_2D, null);
     try {
       this.withGlState(() => {
         this.regionReplayActive = true;
@@ -8030,33 +8028,7 @@ export class Compositor {
   }
 
   private withGlState<T>(operation: () => T): T {
-    const gl = this.gl;
-    const framebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
-    const activeTexture = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
-    const activeTextureBinding = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
-    // All compositor draw paths sample on unit 0. Capture it independently
-    // when the caller was active on another unit.
-    if (activeTexture !== gl.TEXTURE0) gl.activeTexture(gl.TEXTURE0);
-    const texture0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
-    if (activeTexture !== gl.TEXTURE0) gl.activeTexture(activeTexture);
-    const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-    const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
-    const scissorEnabled = gl.isEnabled(gl.SCISSOR_TEST);
-    try {
-      return operation();
-    } finally {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-      gl.useProgram(program);
-      gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-      gl.scissor(scissor[0], scissor[1], scissor[2], scissor[3]);
-      if (scissorEnabled) gl.enable(gl.SCISSOR_TEST);
-      else gl.disable(gl.SCISSOR_TEST);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, texture0);
-      gl.activeTexture(activeTexture);
-      gl.bindTexture(gl.TEXTURE_2D, activeTextureBinding);
-    }
+    return keepGlState(this.gl, operation);
   }
 
   private drawableTexture(layerId: string, kind: DrawableKind): Texture | null {

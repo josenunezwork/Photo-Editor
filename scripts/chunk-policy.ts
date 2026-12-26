@@ -427,6 +427,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/context.ts',
   'src/engine/gl/fboPool.ts',
   'src/engine/gl/framebuffer.ts',
+  'src/engine/gl/keptGlState.ts',
   'src/engine/gl/program.ts',
   'src/engine/gl/quad.ts',
   'src/engine/gl/texture.ts',
