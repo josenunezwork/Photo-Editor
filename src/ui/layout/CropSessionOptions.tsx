@@ -44,6 +44,7 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
   // A blank field is an abandoned edit and reverts; any other unusable value stays put with a reason.
   const commit = (input: HTMLInputElement) => {
     if (draft === null) return;
+    if (input.validity.badInput) { onInvalidChange(true); return; }
     if (draft.trim() === '') { setDraft(null); onInvalidChange(false); return; }
     const next = input.valueAsNumber;
     if (!(next >= MIN_ASPECT && next <= MAX_ASPECT)) { onInvalidChange(true); return; }
@@ -86,7 +87,16 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
     max={MAX_ASPECT}
     min={MIN_ASPECT}
     onBlur={(event) => commit(event.currentTarget)}
-    onChange={(event) => { setDraft(event.currentTarget.value); if (invalid) onInvalidChange(false); }}
+    onChange={(event) => {
+      const input = event.currentTarget;
+      const text = input.value;
+      setDraft(text);
+      if (input.validity.badInput) { if (!invalid) onInvalidChange(true); return; }
+      if (text.trim() === '') { if (invalid) onInvalidChange(false); return; }
+      const next = input.valueAsNumber;
+      const outOfRange = !Number.isFinite(next) || !(next >= MIN_ASPECT && next <= MAX_ASPECT);
+      if (outOfRange !== invalid) onInvalidChange(outOfRange);
+    }}
     onKeyDown={onKeyDown}
     onFocus={(event) => event.currentTarget.select()}
     step="0.1"

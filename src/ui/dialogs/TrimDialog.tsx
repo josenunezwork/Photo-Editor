@@ -10,13 +10,13 @@ import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TRIM_COPY } from '@/ui/canvas/trimCopy';
 import { Checkbox, Dialog, DraftNumberInput, Slider, ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
-import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { ClampNotice, clampNoticeText, draftProblemText } from '@/ui/primitives/clampNotice';
 
 import { FrameDialogFooter } from './FrameDialogFooter';
 import { FrameMiniature } from './FrameMiniature';
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
 import { FrameOnPhoto } from './PhotoFramePreview';
-import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
 import { FRAME_SHEET_WIDTH_CLASS, usePhotoThumbnail } from './SizeMiniature';
 import { useDialogVisit } from './useDialogVisit';
 
@@ -76,20 +76,24 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
   const read = useTrimScan(document, open);
   const scan = typeof read === 'string' ? undefined : read;
   const thumbnail = usePhotoThumbnail(open);
-  const sheetStyle = usePhotoSheetStyle(open);
+  const sheetStyle = usePhotoSheetOverPanels(open);
   const [draft, setDraft] = useState(START);
   /** The margin as typed so far, shown on the photo before it is committed. */
   const [typedMargin, setTypedMargin] = useState<number | null>(null);
+  const [draftProblem, setDraftProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [resets, setResets] = useState(0);
   const change = (next: Partial<Draft>) => setDraft((current) => ({ ...current, ...next }));
 
   const basis = draft.basis ?? (scan ? startingTrimBasis(scan) : 'transparent');
-  const result = scan ? trimResult(scan, { ...draft, basis, margin: typedMargin ?? draft.margin }) : null;
+  const result = scan ? trimResult(scan, { ...draft, basis, margin: draftProblem ? draft.margin : (typedMargin ?? draft.margin) }) : null;
   const rect = result?.kind === 'trim' ? result.rect : null;
-  const refusal = typeof read === 'string' ? read
+  const nothingMessage = basis === 'top-left' ? TRIM_COPY.nothingTopLeft : basis === 'bottom-right' ? TRIM_COPY.nothingBottomRight : TRIM_COPY.nothing;
+  const scanRefusal = typeof read === 'string' ? read
     : result === null ? TRIM_COPY.reading
       : !Object.values(draft.sides).includes(true) ? TRIM_COPY.sides
-        : result.kind === 'trim' ? null : TRIM_COPY[result.kind];
+        : result.kind === 'trim' ? null : result.kind === 'nothing' ? nothingMessage : TRIM_COPY[result.kind];
+  const refusal = draftProblem ?? scanRefusal;
 
   const submit = () => {
     if (!rect || refusal) return;
@@ -99,18 +103,18 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
 
   return (
     <>
-    {open && rect && !refusal ? <FrameOnPhoto cuts={false} frame={rect} photo={document} /> : null}
+    {open && rect && !scanRefusal ? <FrameOnPhoto cuts={false} frame={rect} photo={document} /> : null}
     <Dialog
       dismissable={false}
       escapeDismissable
       footer={(
         <FrameDialogFooter
           actionLabel={rect && !refusal ? `Trim to ${dimensionText(rect.width, rect.height, '')}` : TRIM_COPY.action}
-          atStart={draft === START}
+          atStart={!draftProblem && draft === START && (typedMargin === null || typedMargin === START.margin)}
           disabledReason={refusal}
           formId={formId}
           onCancel={() => onOpenChange(false)}
-          onReset={() => { setDraft(START); setTypedMargin(null); setNotice(null); }}
+          onReset={() => { setDraft(START); setTypedMargin(null); setDraftProblem(null); setNotice(null); setResets((count) => count + 1); }}
         />
       )}
       icon={Scissors}
@@ -137,7 +141,7 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
             />
           </div>
           <div aria-live="polite" className="min-h-4 text-center text-[12px] leading-4 text-secondary">
-            {refusal ?? (rect ? (
+            {scanRefusal ?? (rect ? (
               <span className="numeric font-medium text-primary">
                 {arrowText(dimensionText(document.width, document.height, ''), dimensionText(rect.width, rect.height))}
               </span>
@@ -170,19 +174,24 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
             <DraftNumberInput
               aria-label="Leave margin in pixels"
               inputRef={marginField}
+              key={resets}
               label=""
               math
               max={Math.max(document.width, document.height)}
               min={0}
               onClamp={(typed, kept) => setNotice(clampNoticeText('Leave margin', typed, kept, 'px'))}
-              onCommit={(margin) => { setNotice(null); setTypedMargin(null); change({ margin: Math.round(margin) }); }}
+              onCommit={(margin) => { setNotice(null); setDraftProblem(null); setTypedMargin(null); change({ margin: Math.round(margin) }); }}
+              onDraftProblem={(problem) => {
+                setNotice(null);
+                setDraftProblem(problem ? draftProblemText('Leave margin', problem, 'px') : null);
+              }}
               onDraftValue={(margin) => { setNotice(null); setTypedMargin(margin === null ? null : Math.round(margin)); }}
               unit="px"
               value={draft.margin}
             />
           </div>
         </div>
-        <ClampNotice text={notice} />
+        <ClampNotice text={draftProblem ?? notice} tone={draftProblem ? 'error' : 'info'} />
         {/* Lets Enter in the margin field submit while the visible action sits in the pinned footer. */}
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>

@@ -3184,7 +3184,7 @@ export function CanvasView() {
                   compositor.renderComparison(renderDocument, latest.viewport, latest.canvasSize, split);
                 }
               } else if (usesUnsettledHoverViewportPreview(
-                lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null,
+                lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null || (cropInteraction?.type === 'crop' && (cropInteraction.turning === true || cropInteraction.turn !== undefined)),
                 canPreviewCompare && isCompositeChannelView(latest.channelView),
               )) {
                 resetInteractiveEffectPreview();
@@ -3264,7 +3264,7 @@ export function CanvasView() {
                   && isCompositeChannelView(latest.channelView)
                   && compositor.shouldUseViewportPreview(renderDocument, latest.viewport, latest.canvasSize);
                 if (usesUnsettledHoverViewportPreview(
-                  lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null,
+                  lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null || (cropInteraction?.type === 'crop' && (cropInteraction.turning === true || cropInteraction.turn !== undefined)),
                   canPreviewEffect,
                 )) {
                   resetInteractiveEffectPreview();
@@ -6747,7 +6747,7 @@ export function CanvasView() {
     if (!operation) showToast('Nothing is outside the canvas.', 'info');
     else if (Math.max(operation.width, operation.height) > MAX_PROJECT_DIMENSION) {
       showToast(geometryEditCanvasLimitMessage(MAX_PROJECT_DIMENSION), 'error');
-    } else void executeManualDocumentGeometry(operation);
+    } else return executeManualDocumentGeometry(operation);
   }, [executeManualDocumentGeometry, showToast]);
 
   const scaleImage = useCallback(

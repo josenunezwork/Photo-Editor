@@ -39,6 +39,8 @@ interface CropActionStripProps {
   /** The straighten slider was picked up or let go. */
   onTurning?: (turning: boolean) => void;
   onDrawHorizon?: () => void;
+  /** Brings back pixels cropped outside the canvas; omitted when nothing lies outside. */
+  onRevealAll?: () => void;
   /**
    * `framed`: the box now lies round a scanned print. `unsure`: the photo's lines do not settle it, and the angle was
    * left alone. Null: the crop changed meanwhile.
@@ -79,7 +81,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   onRectChange,
   onApply,
   onCancel,
-  angle = 0, constrain = true, drawing = false, onAngleChange, onConstrainChange, onTurning, onDrawHorizon, onAuto, onWholePhoto, idle = false,
+  angle = 0, constrain = true, drawing = false, onAngleChange, onConstrainChange, onTurning, onDrawHorizon, onRevealAll, onAuto, onWholePhoto, idle = false,
 }, forwardedCompletionRef) {
   const stripRef = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -351,6 +353,17 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                   {cropActionStripCopy.drawShort}
                 </button>
               </Tooltip>
+              {onRevealAll ? (
+                <Tooltip content={cropActionStripCopy.revealAllHint} side="bottom">
+                  <button
+                    className={BUTTON_SECONDARY + ' !px-2'}
+                    onClick={() => { startStep(); onRevealAll(); }}
+                    type="button"
+                  >
+                    {cropActionStripCopy.revealAll}
+                  </button>
+                </Tooltip>
+              ) : null}
             </div> : null}
             <div className="flex shrink-0 items-center gap-1">
               <Tooltip content={moreOpen ? null : cropActionStripCopy.moreHint} side="bottom">

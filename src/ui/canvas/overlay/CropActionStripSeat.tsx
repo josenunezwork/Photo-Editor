@@ -1,10 +1,13 @@
-import { Suspense, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { Suspense, useLayoutEffect, useMemo, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import { graphicsMemoryJustRefused } from '@/engine/gl/textureRefusedError';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
+import { revealAllOperation } from '@/lib/document/pastEdgesFrame';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { sessionCropRatio, sessionCropRect, useCropSession } from '@/tools/cropSession';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CanvasInteractionResult } from '@/ui/canvas/hooks/canvasInteractionPorts';
 import type { CanvasInteraction, RectInteraction } from '@/ui/canvas/hooks/interactionTypes';
 import { cropFrameAtRest, type useCropPreviewEntry } from '@/ui/canvas/hooks/useCropPreviewEntry';
@@ -33,6 +36,14 @@ export function CropActionStripSeat({
   commitCrop, compositorRef, containerRef, cropPreview, cropPreviewCompletionRef, cropPreviewEntry, cropStripSeated, dirtyRef, document,
   interactionRef, setInteraction, updateCropPreviewRect,
 }: CropActionStripSeatProps) {
+  const actions = useCanvasActions();
+  const canRevealAll = useMemo(() => (document ? revealAllOperation(document) !== null : false), [document]);
+  const isTurning = Boolean(cropPreview && (cropPreview.turning || cropPreview.turn));
+  const wasTurningRef = useRef(false);
+  useLayoutEffect(() => {
+    if (wasTurningRef.current && !isTurning) dirtyRef.current = true;
+    wasTurningRef.current = isTurning;
+  }, [dirtyRef, isTurning]);
   return <>
     {cropStripSeated && document ? (
       <Suspense fallback={null}><CropActionStrip
@@ -58,6 +69,28 @@ export function CropActionStripSeat({
           if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
           containerRef.current?.focus({ preventScroll: true });
         }}
+        onRevealAll={canRevealAll && actions?.revealAll ? () => {
+          if (!cropPreviewEntry.current()) return;
+          const source = useEditorStore.getState().document;
+          const operation = source ? revealAllOperation(source) : null;
+          if (!source || !operation || Math.max(operation.width, operation.height) > MAX_PROJECT_DIMENSION) {
+            void actions.revealAll?.();
+            containerRef.current?.focus({ preventScroll: true });
+            return;
+          }
+          const current = interactionRef.current;
+          let applying: RectInteraction['applying'];
+          if (current?.type === 'crop' && !cropFrameAtRest(current, source)) {
+            applying = { source, rect: { x: 0, y: 0, w: 0, h: 0 } };
+            interactionRef.current = null;
+            setInteraction((live) => (live?.type === 'crop' ? { ...live, drag: undefined, turn: undefined, applying } : null));
+          }
+          void Promise.resolve(actions.revealAll?.()).finally(() => {
+            if (!applying || useEditorStore.getState().document !== source) return;
+            setInteraction((live) => (live?.type === 'crop' && live.applying === applying ? { ...live, applying: undefined } : live));
+          });
+          containerRef.current?.focus({ preventScroll: true });
+        } : undefined}
         onAuto={async () => {
           const source = useEditorStore.getState().document;
           const original = interactionRef.current;

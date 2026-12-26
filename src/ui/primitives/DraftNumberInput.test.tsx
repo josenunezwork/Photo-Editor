@@ -460,6 +460,28 @@ describe('one behaviour for every number field', () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(40);
     expect(onDraftValue.mock.calls).toEqual([[40]]);
   });
+
+  it('flags invalid and out-of-range drafts live and clears them when valid or reverted', () => {
+    const onDraftProblem = vi.fn();
+    render(<DraftNumberInput label="Width" math max={8192} min={1} onCommit={vi.fn()} onDraftProblem={onDraftProblem} value={1000} />);
+    const field = screen.getByRole('spinbutton', { name: 'Width' });
+
+    fireEvent.change(field, { target: { value: '0' } });
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(onDraftProblem).toHaveBeenLastCalledWith({ bound: 1, kind: 'below-min', typed: 0 });
+
+    fireEvent.change(field, { target: { value: '999999' } });
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(onDraftProblem).toHaveBeenLastCalledWith({ bound: 8192, kind: 'above-max', typed: 999999 });
+
+    fireEvent.change(field, { target: { value: 'abc' } });
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(onDraftProblem).toHaveBeenLastCalledWith({ kind: 'invalid', text: 'abc' });
+
+    fireEvent.change(field, { target: { value: '1200' } });
+    expect(field.getAttribute('aria-invalid')).toBeNull();
+    expect(onDraftProblem).toHaveBeenLastCalledWith(null);
+  });
 });
 
 describe('what a number field reads', () => {
