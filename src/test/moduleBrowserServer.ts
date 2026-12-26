@@ -57,7 +57,9 @@ export async function startModuleBrowserServer(): Promise<{ server: ViteDevServe
     logLevel: 'silent',
     // Config-free servers must mirror the alias used by browser-native imports.
     resolve: { alias: { '@': resolve(process.cwd(), 'src') } },
-    server: { host: '127.0.0.1', port: 0 },
+    // A merge just before or during a run rewrites files. Told of it, Vite gives them a second address, and the page then
+    // holds two copies of one module: the store a test fills is no longer the one the app reads.
+    server: { host: '127.0.0.1', port: 0, watch: null },
     plugins: [{
       name: 'module-browser-document',
       configureServer(vite) {

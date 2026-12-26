@@ -32,6 +32,7 @@ import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 
@@ -171,6 +172,8 @@ import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { loadPhotoAskedForLast, photoOwner, publishedPhotoOutcome, showPhotosOnTheirWay } from './photoAskedForLast';
+import { pixelBoundsAreKept } from '@/ui/canvas/keptPixelBounds';
+import { graphicsCaughtUp } from './graphicsCaughtUp';
 import { useLoadTabAhead } from './useLoadTabAhead';
 import { returningTabView } from './returningTabView';
 import { countAsWork, saveIsWaiting } from './saveAfterWork';
@@ -1490,6 +1493,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!renderer) return;
     try {
       const unloaded = await (await import('./documentTabPaging')).hydrateDocumentResources(renderer, document);
+      // The options bar asks for this layer's box as soon as the photo is in front.
+      const active = document.layers.find(({ id }) => id === document.activeLayerId);
+      if (active?.type === 'raster' && !pixelBoundsAreKept(renderer, active.id)) await graphicsCaughtUp(renderer);
       const notice = unloaded?.length ? (await import('./documentHistoryCopies')).historyCopiesNotice(renderer, unloaded) : null;
       // Bound to this photo: it is not the open one yet, and a notice for the outgoing tab would close with it.
       if (notice) showToast(notice, 'error', undefined, undefined, { subject: { kind: 'document', documentId: document.id }, ending: { kind: 'dismissed' } });
@@ -1503,6 +1509,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!renderer || !session?.document) return;
     const source = session.document;
     await awaitPendingFullResolutionUpgrade(source.id);
+    await graphicsCaughtUp(renderer);
     const { pageTransitionDocument, captureDocumentTabPreview, keepLeftDocumentLoaded } = await import('./documentTabPaging');
     let preview = tab.preview;
     let previewRevision = tab.previewRevision;
@@ -2497,6 +2504,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         observationError = error;
         clearHubOpenTransitionFrame();
         outcome = { disposition: 'unconfirmed', code: 'failure' };
+        // Asked before the photo that was open loads again: a refusal by the graphics card is known only for a moment.
+        const reason = pixelFailureReason(IO_COPY.switchTab, 'other');
         const currentTab = documentTabsRef.current.find((tab) => tab.id === currentTabId);
         commitDocumentTabState(capturedLosses.tabs(documentTabsRef.current), currentTabId);
 
@@ -2515,7 +2524,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         outcome = { disposition: 'refused', code: 'failure' };
         if (error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError) {
           queueMicrotask(() => storageCloseRef.current(currentTabId));
-        } else showToast(IO_COPY.switchTab, 'error');
+        } else showToast(reason, 'error');
       } finally {
         stopShowing?.();
         releaseResourceVisit?.();
@@ -2956,6 +2965,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // rollback pair is proven, neither mutation nor autosave may resume.
         releaseCorrespondence = () => false;
         let pairedTarget = false;
+        let putAway = false;
         try {
           assertNoEffectDraft();
           outcome = { disposition: 'unconfirmed', code: 'failure' };
@@ -2964,7 +2974,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             epoch: source.documentReplacementEpoch + 1,
           } }));
           if (targetTab.session?.document) {
-            await hydratePagedDocument(targetTab.session.document);
+            const next = targetTab.session.document;
+            try { await hydratePagedDocument(next); }
+            catch (error) {
+              if (!(error instanceof TextureRefusedError)) throw error;
+              // Closing the open photo is how a person makes room, so what it holds must not refuse its own close.
+              putAway = true;
+              try { await pageSourceForTransition({ ...currentClosingTab, session: sourceSession }); } catch { throw error; }
+              await hydratePagedDocument(next);
+            }
             await waitForFileChecks();
             if (fileLosses() !== lossesKnown) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
           }
@@ -3029,6 +3047,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             disposition: outcome.disposition === 'completed' || outcome.disposition === 'completed-with-cleanup'
               ? 'completed-with-cleanup' : 'unconfirmed',
             code: retainedCloseFence ? 'quarantined' : 'failure' };
+          // Asked before the closing photo loads again: a refusal by the graphics card is known only for a moment.
+          const reason = pixelFailureReason(IO_COPY.closeTab, 'other');
+          if (putAway && !pairedTarget && source.document) {
+            try { await hydratePagedDocument(source.document); } catch { /* It stays stored, and loads at the next change of photos. */ }
+          }
           if (!pairedTarget && !useEditorStore.getState().effectDraft) {
             try {
               const rollbackEpoch = useEditorStore.getState().documentReplacementEpoch;
@@ -3065,7 +3088,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
           if (outcome.disposition === 'refused' && error instanceof Error && error.name === 'DocumentPagingStorageError') {
             queueMicrotask(() => storageCloseRef.current(tabId));
-          } else showToast(IO_COPY.closeTab, 'error');
+          } else showToast(reason, 'error');
         }
       } catch (error) {
         observationError = error;
@@ -3088,7 +3111,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks, waitForSavesOf]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks, waitForSavesOf]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();

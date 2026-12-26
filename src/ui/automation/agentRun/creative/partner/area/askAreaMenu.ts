@@ -2,21 +2,25 @@ import { useSyncExternalStore } from 'react';
 import { ASK_AREA_MOSTLY_PHOTO } from './askAreaClickedPart';
 import { ASK_AREA_COPY } from './askAreaCopy';
 
-/** The job the mark's menu offers. `words` is the request it sends. */
+/** A job of the mark's menu that Ask does. `words` is the request it sends; words that end open wait in the box for the rest. */
 export interface AskAreaMenuJob {
-  readonly id: 'remove';
+  readonly id: 'remove' | 'recolor' | 'blur';
   readonly label: string;
   readonly words: string;
   /** The job can take the paid image route, so its button carries the paid badge. */
   readonly paid?: true;
 }
 
-/** The one job on the photo; every other area change (Recolor, Brighter and the rest) is in the list More opens. */
 export const ASK_AREA_REMOVE_JOB: AskAreaMenuJob = Object.freeze({ id: 'remove', label: ASK_AREA_COPY.menuRemove, words: 'Remove this', paid: true as const });
+/** These two are done on this device; every other area change (Brighter, Warmer and the rest) is in the list More opens. */
+export const ASK_AREA_RECOLOR_JOB: AskAreaMenuJob = Object.freeze({ id: 'recolor', label: ASK_AREA_COPY.menuRecolor, words: 'Recolor this to ' });
+export const ASK_AREA_BLUR_JOB: AskAreaMenuJob = Object.freeze({ id: 'blur', label: ASK_AREA_COPY.menuBlur, words: 'Blur this' });
 
 export type AskAreaMenuRow =
   | Readonly<{ kind: 'mark-less' }>
   | Readonly<{ kind: 'job'; job: AskAreaMenuJob }>
+  | Readonly<{ kind: 'cut-out' }>
+  | Readonly<{ kind: 'put-behind' }>
   | Readonly<{ kind: 'more' }>
   | Readonly<{ kind: 'pick-layer' }>;
 
@@ -25,16 +29,21 @@ export interface AskAreaMenuInput {
   readonly coverage: number;
   /** Layers under the pointer of the right-click that opened the menu; 0 when it was not opened by one. */
   readonly layersUnderPointer?: number;
+  /** Something lies on the photo that could stand behind the mark (askAreaLayerJobs.ts). */
+  readonly somethingOnPhoto?: boolean;
 }
 
 /**
- * The mark's menu, in order: "Mark less" first when the mark covers more than half the photo, then Remove object
- * and More, and "Pick Layer…" last only when the right-click that opened the menu had more than one layer under it.
+ * The mark's menu, in order: "Mark less" first when the mark covers more than half the photo, then what can be done
+ * with the thing (Put Behind only when something lies on the photo) and More, and "Pick Layer…" last only when the
+ * right-click that opened the menu had more than one layer under it.
  */
-export function askAreaMenuRows({ coverage, layersUnderPointer = 0 }: AskAreaMenuInput): AskAreaMenuRow[] {
+export function askAreaMenuRows({ coverage, layersUnderPointer = 0, somethingOnPhoto = false }: AskAreaMenuInput): AskAreaMenuRow[] {
   const rows: AskAreaMenuRow[] = [];
   if (coverage > ASK_AREA_MOSTLY_PHOTO) rows.push({ kind: 'mark-less' });
-  rows.push({ kind: 'job', job: ASK_AREA_REMOVE_JOB }, { kind: 'more' });
+  rows.push({ kind: 'job', job: ASK_AREA_REMOVE_JOB }, { kind: 'job', job: ASK_AREA_RECOLOR_JOB }, { kind: 'job', job: ASK_AREA_BLUR_JOB }, { kind: 'cut-out' });
+  if (somethingOnPhoto) rows.push({ kind: 'put-behind' });
+  rows.push({ kind: 'more' });
   if (layersUnderPointer > 1) rows.push({ kind: 'pick-layer' });
   return rows;
 }

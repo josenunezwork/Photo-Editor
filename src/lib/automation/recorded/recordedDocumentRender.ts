@@ -94,7 +94,8 @@ function ownedPixels(data: Uint8ClampedArray): Uint8Array {
 
 /**
  * Keeps the text off the GPU, whose first paint of large letters can be a shade off the next. A result is drawn again
- * before it is shown at full size or exported, and is turned down unless it is the same to the byte.
+ * before it is shown at full size or exported, and is turned down unless it is the same to the byte. On an
+ * OffscreenCanvas: the first <canvas> of the page made for reading can stop the window for seconds on a Mac.
  */
 const SAME_EVERY_TIME: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
@@ -109,9 +110,7 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
     // renderTextToPixels' own steps, except a missing 2D context throws instead of returning blank pixels, and
     // the canvas is shrunk afterwards so a long run does not keep one full-size backing store per photo.
     paint: (text, width, height, scale) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, width);
-      canvas.height = Math.max(1, height);
+      const canvas = new OffscreenCanvas(Math.max(1, width), Math.max(1, height));
       try {
         const ctx = canvas.getContext('2d', SAME_EVERY_TIME);
         if (!ctx) throw new Error('No 2D canvas context for text.');
@@ -127,9 +126,7 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
     // The same paint on a canvas of just the region: the layer is moved by the whole-pixel region origin (all of
     // paintText's layout is relative to the layer's x and y), so each pixel equals the full frame's.
     paintRegion: (text, region, scale) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, region.width);
-      canvas.height = Math.max(1, region.height);
+      const canvas = new OffscreenCanvas(Math.max(1, region.width), Math.max(1, region.height));
       try {
         const ctx = canvas.getContext('2d', SAME_EVERY_TIME);
         if (!ctx) throw new Error('No 2D canvas context for text.');
