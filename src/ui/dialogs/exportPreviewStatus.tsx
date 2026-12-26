@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEventHandler, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
@@ -7,6 +7,7 @@ import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import type { ScopeSourceData } from '@/state/layerResourceBridge';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { WAIT_QUIET_MS } from '@/ui/primitives/Waiting';
 
 export interface MeasuredSize { readonly bytes: number; readonly estimated: boolean }
 export const exportSizeText = ({ bytes, estimated }: MeasuredSize): string => (estimated ? '≈ ' : '') + formatExportBytes(bytes);
@@ -16,23 +17,33 @@ export const PREVIEW_PLATE_CLASS = 'pointer-events-none absolute flex max-w-[cal
 export const QUIET_NOTE_CLASS = 'flex flex-wrap items-baseline gap-x-1.5 text-[11px] leading-4 text-muted';
 /** A small action among running words, underlined so it reads as one. */
 export const QUIET_LINK_CLASS = 'btn btn-ghost btn-hit focus-ring relative rounded-inner text-[11px] font-medium leading-4 text-secondary underline underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11';
-/** Work shorter than this is over before a mark for it could be read. */
-const PREVIEW_BUSY_DELAY_MS = 250;
+/** Once the busy pill appears, keep it readable for a short beat so it never flashes for a single frame. */
+const MIN_VISIBLE_MS = 300;
 /** The longest side of the small copy that is looked through for transparent areas. */
 const TRANSPARENCY_LOOK_EDGE = 256;
 
 /** Says the picture is being made, once it has taken long enough to notice. */
 export function PreviewBusy({ active, label }: { active: boolean; label: string }) {
-  const [late, setLate] = useState(false);
+  const [shown, setShown] = useState(false);
+  const shownAtRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!active) return;
-    const timer = window.setTimeout(() => setLate(true), PREVIEW_BUSY_DELAY_MS);
-    return () => {
-      window.clearTimeout(timer);
-      setLate(false);
-    };
+    if (active) {
+      if (shownAtRef.current !== null) return undefined;
+      const timer = window.setTimeout(() => {
+        shownAtRef.current = performance.now();
+        setShown(true);
+      }, WAIT_QUIET_MS);
+      return () => { window.clearTimeout(timer); };
+    }
+    if (shownAtRef.current === null) return undefined;
+    const remain = Math.max(0, MIN_VISIBLE_MS - (performance.now() - shownAtRef.current));
+    const timer = window.setTimeout(() => {
+      shownAtRef.current = null;
+      setShown(false);
+    }, remain);
+    return () => { window.clearTimeout(timer); };
   }, [active]);
-  return active && late ? <div className={clsx(PREVIEW_PLATE_CLASS, 'right-3 top-3 animate-fade-in')}><BusyMark size={12} />{label}</div> : null;
+  return shown ? <div className={clsx(PREVIEW_PLATE_CLASS, 'right-3 top-3 animate-fade-in motion-reduce:animate-none')}><BusyMark size={12} />{label}</div> : null;
 }
 
 /** Whether the photo lets through what is behind it. The outermost pixels do not count: a turned photo is soft there. */

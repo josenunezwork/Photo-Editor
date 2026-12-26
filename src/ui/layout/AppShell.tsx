@@ -1,6 +1,7 @@
 import { WaitBlock, WaitLine } from '@/ui/primitives/Waiting';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
+import { useGeometryProgressOpen } from '@/ui/canvas/geometryProgressPresence';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { keepNoticesClearOfBars } from './noticeClearance';
 import { useAfterFirstScreen, warmAfterFirstScreen } from './useAfterFirstScreen';
@@ -1765,6 +1766,7 @@ function recoverySurfaceStyleFromWindow(): CSSProperties {
 }
 
 function AutomationIsolationGuard({ active, behindPage }: { active: boolean; behindPage: boolean }) {
+  const geometryProgressOpen = useGeometryProgressOpen();
   useEffect(() => {
     if (!active) {
       return;
@@ -1784,8 +1786,8 @@ function AutomationIsolationGuard({ active, behindPage }: { active: boolean; beh
       window.removeEventListener('keydown', blockInteractiveShortcut, true);
   }, [active]);
 
-  // The drafts bar shows a Keep's progress; a dimmed window per photo would strobe over it.
-  if (!active || behindPage) {
+  // The drafts bar shows a Keep's progress, and GeometryProgressDialog owns its own modal screen.
+  if (!active || behindPage || geometryProgressOpen) {
     return null;
   }
 

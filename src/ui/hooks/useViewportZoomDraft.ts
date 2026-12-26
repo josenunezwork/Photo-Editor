@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
 
-import { isZoomPercentOutOfRange, parseZoomPercentInput, parseZoomPercentRaw } from '@/lib/shell/viewportZoom';
+import { isZoomPercentOutOfRange, nextZoomPercent, parseZoomPercentInput, parseZoomPercentRaw, ZOOM_PERCENT_MAX, ZOOM_PERCENT_MIN } from '@/lib/shell/viewportZoom';
 import { finishViewportGlide } from '@/lib/shell/viewportGlide';
 import type { ViewportZoomNavigationResult } from '@/lib/shell/viewportZoomNavigation';
 import type { Viewport } from '@/model/EditorValueTypes';
@@ -203,12 +203,14 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const isArrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
-      || composingRef.current || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-      || (event.key !== 'Enter' && event.key !== 'Escape' && event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      const { onStep, disabled } = optionsRef.current;
-      if (!onStep) return;
+      || composingRef.current || event.ctrlKey || event.metaKey
+      || ((event.shiftKey || event.altKey) && !isArrow)
+      || (event.key !== 'Enter' && event.key !== 'Escape' && !isArrow)) return;
+    if (isArrow) {
+      const { applyPercent, onStep, disabled } = optionsRef.current;
+      if (!event.shiftKey && !event.altKey && !onStep) return;
       event.preventDefault();
       event.stopPropagation();
       if (disabled || draftRef.current?.phase === 'settling') return;
@@ -217,7 +219,21 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
       draftRef.current = null;
       setText(null);
       setNotice(null);
-      onStep(event.key === 'ArrowUp' ? 'in' : 'out');
+      const direction = event.key === 'ArrowUp' ? 'in' : 'out';
+      if (event.shiftKey) {
+        finishViewportGlide();
+        const zoom = useEditorStore.getState().viewport.zoom;
+        // Two zoom stops (~2× / 0.5×), so Shift is always a larger step than plain Arrow.
+        const next = nextZoomPercent(nextZoomPercent(zoom, direction) / 100, direction);
+        applyPercent(next);
+      } else if (event.altKey) {
+        finishViewportGlide();
+        const current = Math.round(useEditorStore.getState().viewport.zoom * 100);
+        const next = Math.min(ZOOM_PERCENT_MAX, Math.max(ZOOM_PERCENT_MIN, current + (direction === 'in' ? 1 : -1)));
+        applyPercent(next);
+      } else {
+        onStep?.(direction);
+      }
       return;
     }
     event.preventDefault();

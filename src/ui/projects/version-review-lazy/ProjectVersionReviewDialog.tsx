@@ -333,6 +333,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             className="shrink-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
             data-version-review-zoom-help="true"
             label={COPY.zoomHelpLabel}
+            openOnPress
             side="bottom"
             size="sm"
             tooltip={<span className="block max-w-[260px] leading-4">{COPY.fitted} {COPY.panHint}</span>}

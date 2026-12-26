@@ -1,9 +1,10 @@
 import type { Dispatch, SetStateAction } from 'react';
 
+import { arrowStepDelta } from '@/lib/shell/scrub';
 import { Select } from '@/ui/primitives';
 import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 import { EXPORT_BYTE_LIMIT_COPY as COPY } from './exportByteLimitCopy';
-import { EXPORT_BYTE_LIMIT_DRAFT_LENGTH, type ExportByteLimitDraft } from './exportByteLimitModel';
+import { EXPORT_BYTE_LIMIT_DRAFT_LENGTH, stepExportByteLimitDraft, type ExportByteLimitDraft } from './exportByteLimitModel';
 
 /** The largest file a person accepts: a number and its unit. */
 export function ExportByteLimitField({ draft, onDraftChange, hint, invalid, describedBy, disabled }: {
@@ -33,7 +34,13 @@ export function ExportByteLimitField({ draft, onDraftChange, hint, invalid, desc
         }}
         onKeyDown={(event) => {
           // Enter takes the number; it must not export before the quality for it is known.
-          if (event.key === 'Enter') event.preventDefault();
+          if (event.key === 'Enter') { event.preventDefault(); return; }
+          if (disabled) return;
+          const delta = arrowStepDelta(event, 1, draft.composing);
+          if (delta === null) return;
+          event.preventDefault();
+          const modifiers = { alt: event.altKey, shift: event.shiftKey };
+          onDraftChange((current) => stepExportByteLimitDraft(current, delta > 0 ? 1 : -1, modifiers));
         }} />
     </label>
     <Select className="w-[4.25rem] shrink-0" disabled={disabled} label={COPY.unit} value={draft.unit}
