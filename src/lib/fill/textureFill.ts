@@ -92,11 +92,15 @@ const STEEPEST_LIGHT = 40;
 /** Colour-and-energy distance from the hole's immediate surround beyond which a source is something else. */
 const SURROUND_REACH = 26;
 
-interface Level {
+/** A smaller copy of the picture: `CHANNELS` numbers a pixel. */
+export interface TextureFillLevel {
   readonly width: number;
   readonly height: number;
   readonly state: Uint8Array;
   readonly px: Float32Array;
+}
+
+interface Level extends TextureFillLevel {
   /** `holeDepth` and `cleanCentres` of `state`. */
   readonly depth: Uint16Array;
   readonly clean: Uint8Array;
@@ -121,7 +125,7 @@ function clamp(value: number, low: number, high: number): number {
 }
 
 /** City-block distance to the nearest non-hole pixel; the photo's own edge does not count as one. */
-function holeDepth(state: Uint8Array, width: number, height: number): Uint16Array {
+export function holeDepth(state: Uint8Array, width: number, height: number): Uint16Array {
   const depth = new Uint16Array(width * height);
   for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) {
     if (state[p] !== FILL_HOLE) continue;
@@ -220,7 +224,7 @@ function cleanCentres(state: Uint8Array, width: number, height: number): Uint8Ar
   return clean;
 }
 
-function largest(list: Uint16Array): number {
+export function largest(list: Uint16Array): number {
   let most = 0;
   for (const value of list) if (value > most) most = value;
   return most;
@@ -583,6 +587,17 @@ class LevelSearch {
     if (was === now) return;
     this.uses[was] = this.uses[was]! - 1;
     this.uses[now] = this.uses[now]! + 1;
+  }
+
+  /** Starts from these sources instead, as they are. */
+  take(from: Int32Array): void {
+    this.uses.fill(0);
+    for (const p of this.targets) {
+      const s = from[p]!, c = this.cell(s);
+      this.source[p] = s;
+      this.uses[c] = this.uses[c]! + 1;
+      if (this.level.state[p] === FILL_HOLE) this.paint(p, s);
+    }
   }
 
   private arrays(): LevelArrays {
@@ -1002,7 +1017,7 @@ function steadyOutline(points: Int32Array, values: Float32Array, width: number, 
 }
 
 /** Adds the smooth correction that closes the step at the hole's edge and at the joins between copied pieces. */
-export function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8Array, offset: Int32Array, coarse: Match | null,
+function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8Array, offset: Int32Array, coarse: Match,
   native: TextureFillNative | null): void {
   const { width, height, data } = image;
   let x0 = width, y0 = height, x1 = -1, y1 = -1;
@@ -1013,22 +1028,12 @@ export function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state
     if (y > y1) y1 = y;
   }
   if (x1 < x0) return;
-  const light = coarse?.light ?? null;
+  const { light } = coarse;
   const coarseOf = (p: number): number =>
-    Math.min(((p / width) | 0) >> 1, coarse!.height - 1) * coarse!.width + Math.min((p % width) >> 1, coarse!.width - 1);
+    Math.min(((p / width) | 0) >> 1, coarse.height - 1) * coarse.width + Math.min((p % width) >> 1, coarse.width - 1);
   /** What the piece with source `s` shows at `p`. */
   const shown = (p: number, s: number, c: number): number =>
     data[s * 4 + c]! + (light ? light[coarseOf(p) * 3 + c]! - light[coarseOf(s) * 3 + c]! : 0);
-  /** Steps one pixel from source `s` only when the neighbour stays in-bounds on the same row/col and is `FILL_KNOWN`. */
-  const stepSource = (s: number, step: number): number => {
-    const sx = s % width;
-    const sy = (s / width) | 0;
-    const nx = step === -1 ? sx - 1 : step === 1 ? sx + 1 : sx;
-    const ny = step === -width ? sy - 1 : step === width ? sy + 1 : sy;
-    if (nx < 0 || nx >= width || ny < 0 || ny >= height) return s;
-    const next = ny * width + nx;
-    return state[next] === FILL_KNOWN ? next : s;
-  };
   x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(width - 1, x1 + 1); y1 = Math.min(height - 1, y1 + 1);
   const bw = x1 - x0 + 1;
   const bh = y1 - y0 + 1;
@@ -1057,18 +1062,15 @@ export function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state
       const s = p + offset[p]!;
       if (state[q] === FILL_KNOWN) {
         const at = (((((q / width) | 0) - y0) / shrink) | 0) * w + ((((q % width) - x0) / shrink) | 0);
-        const sNext = stepSource(s, step);
-        for (let c = 0; c < 3; c += 1) edge[at * 3 + c] = edge[at * 3 + c]! + data[q * 4 + c]! - shown(q, sNext, c);
+        for (let c = 0; c < 3; c += 1) edge[at * 3 + c] = edge[at * 3 + c]! + data[q * 4 + c]! - shown(q, s + step, c);
         edgeCount[at] = edgeCount[at]! + 1;
       } else if (offset[q] !== offset[p] && side % 2 === 1) {
         const t = q + offset[q]!;
         const other = (((((q / width) | 0) - y0) / shrink) | 0) * w + ((((q % width) - x0) / shrink) | 0);
-        const sNext = stepSource(s, step);
-        const tPrev = stepSource(t, -step);
         for (let c = 0; c < 3; c += 1) {
           // Wanted step across the join: the mean of what each piece shows there. `push` carries what is missing.
           const here = shown(p, s, c), there = shown(q, t, c);
-          const wanted = (shown(q, sNext, c) - here + there - shown(p, tPrev, c)) / 2;
+          const wanted = (shown(q, s + step, c) - here + there - shown(p, t - step, c)) / 2;
           const missing = clamp(wanted - (there - here), -40, 40);
           push[cell * 3 + c] = push[cell * 3 + c]! - missing;
           push[other * 3 + c] = push[other * 3 + c]! + missing;
@@ -1080,13 +1082,7 @@ export function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state
   for (let k = 0; k < edgeCount.length; k += 1) if (edgeCount[k]! > 0) outline.push(k);
   if (outline.length === 0) {
     // Nothing known touches the hole, so there is no step to close.
-    for (let p = 0; p < state.length; p += 1) if (state[p] === FILL_HOLE) {
-      if (coarse) copyThrough(image, out, offset, coarse, p);
-      else {
-        const s = p + offset[p]!;
-        for (let c = 0; c < 3; c += 1) out[p * 4 + c] = data[s * 4 + c]!;
-      }
-    }
+    for (let p = 0; p < state.length; p += 1) if (state[p] === FILL_HOLE) copyThrough(image, out, offset, coarse, p);
     return;
   }
   const points = Int32Array.from(outline);
@@ -1124,14 +1120,14 @@ export function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state
   for (let y = y0; y <= y1; y += 1) {
     const gy = clamp((y - y0 + 0.5) / shrink - 0.5, 0, h - 1);
     const iy = gy | 0, jy = Math.min(iy + 1, h - 1), fy = gy - iy;
-    const lightRow = light && coarse ? Math.min(y >> 1, coarse.height - 1) * coarse.width : 0;
+    const lightRow = Math.min(y >> 1, coarse.height - 1) * coarse.width;
     for (let x = x0; x <= x1; x += 1) {
       const p = y * width + x;
       if (state[p] !== FILL_HOLE) continue;
       const gx = clamp((x - x0 + 0.5) / shrink - 0.5, 0, w - 1);
       const ix = gx | 0, jx = Math.min(ix + 1, w - 1), fx = gx - ix;
       const s = p + offset[p]!;
-      const here = light && coarse ? (lightRow + Math.min(x >> 1, coarse.width - 1)) * 3 : 0;
+      const here = light ? (lightRow + Math.min(x >> 1, coarse.width - 1)) * 3 : 0;
       const there = light ? coarseOf(s) * 3 : 0;
       for (let c = 0; c < 3; c += 1) {
         const top = membrane[(iy * w + ix) * 3 + c]! * (1 - fx) + membrane[(iy * w + jx) * 3 + c]! * fx;
@@ -1143,8 +1139,20 @@ export function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state
   }
 }
 
+/** An idea of what stood behind the hole (startFromIdea.ts). It says where the search starts, and none of it is copied. */
+export interface TextureFillIdea {
+  /** Whether to start on a copy whose pixels are `f` of the picture's and that has so many targets, and make no smaller one. */
+  startsOn(f: number, targets: number): boolean;
+  /**
+   * The source of every target on that copy, from those the smaller one found (`before`). Null where the copy shows more
+   * than the idea does: from there on the search goes on by itself.
+   */
+  sources(level: TextureFillLevel, f: number, places: { readonly targets: Int32Array; readonly allowed: Uint8Array; readonly before: Int32Array | null }, random: () => number): Int32Array | null;
+}
+
 export interface TextureFillOptions {
   readonly seed?: number;
+  readonly idea?: TextureFillIdea;
   readonly onProgress?: FillProgress;
   /** The native loops, when the host has them. They change how long the fill takes, never its bytes. */
   readonly native?: TextureFillNative | null;
@@ -1161,6 +1169,7 @@ export function fillTexture(
   const progress = options.onProgress ?? (() => undefined);
   const rand = new Dice(options.seed ?? 1);
   const native = options.native ?? null;
+  const { idea } = options;
   const clean = cleanCentres(state, width, height);
   if (!clean.includes(1)) return null;
 
@@ -1174,6 +1183,7 @@ export function fillTexture(
     const last = levels[levels.length - 1]!;
     const deepest = largest(last.depth);
     if (deepest <= COARSEST_DEPTH || levels.length >= MAX_LEVELS || Math.min(last.width, last.height) < COARSEST_MIN_EDGE * 2) break;
+    if (idea?.startsOn(2 ** levels.length, listed(nearHole(last.state, last.width, last.height)).length)) break;
     const next = halve(last);
     if (sourcesOn(next) < (deepest > DEEP_HOLE ? FEWEST_SOURCES : ENOUGH_SOURCES)) break;
     levels.push(next);
@@ -1183,8 +1193,8 @@ export function fillTexture(
   const coarsest = levels[levels.length - 1]!;
   // Judged on the photo's own colours: with the lighting gone, two materials can look alike.
   const alike = surroundSources(coarsest);
-  // Taken out of every level before any matching, so sources and targets are compared on the same footing.
-  const lit = coarsest.state.length > LARGE_LIGHT ? wideLight(coarsest, native) : surroundLight(coarsest, native);
+  // Taken out of every level before any matching, so sources and targets are compared on the same footing. An idea has its own light.
+  const lit = idea ? null : coarsest.state.length > LARGE_LIGHT ? wideLight(coarsest, native) : surroundLight(coarsest, native);
   if (lit) {
     const even = alike.slice();
     let left = 0;
@@ -1228,8 +1238,10 @@ export function fillTexture(
     const rounds = !match ? 8 : large ? (n === 0 ? 0 : 1) : n >= 2 ? 4 : n === 1 ? 2 : 1;
     const radius = !match ? Math.max(level.width, level.height) : n >= 2 ? 16 : n === 1 ? 4 : 1;
     let thorough = true;
-    if (match) search.inherit(match); else thorough = search.peel(depth);
-    if (thorough) search.refine(Array.from({ length: rounds }, () => radius));
+    if (match) search.inherit(match); else if (!idea) thorough = search.peel(depth);
+    const start = idea?.sources(level, 2 ** (n + 1), { targets: search.targets, allowed, before: match ? search.source : null }, () => rand.next());
+    if (start) search.take(start);
+    else if (thorough) search.refine(Array.from({ length: rounds }, () => radius));
     // Nearly all of a thin selection's time goes here, so its rounds are told apart.
     else search.refine(SPARSE_RADII, (round) => progress(0.08 + (0.62 * 0.5 ** n * (round + 1)) / (SPARSE_RADII.length + 1)));
     match = search.result();

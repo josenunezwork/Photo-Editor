@@ -6153,6 +6153,7 @@ export function CanvasView() {
         let shown = 0;
         const filled = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, prepared, {
           signal,
+          idea: 'ask',
           // Quarters only: each change is also read out by a screen reader.
           onProgress: (fraction) => {
             const quarter = Math.min(3, Math.floor(fraction * 4));

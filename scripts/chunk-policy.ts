@@ -24,7 +24,6 @@
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { LOCAL_INPAINT_PINNED_SOURCES } from './chunk-policy-inpaint';
 import { LATER_EDIT_SOURCE_PATHS } from './chunk-policy-photo-edits';
 import { SHARED_EDIT_SOURCE_PATHS } from './chunk-policy-shared-edits';
 
@@ -136,7 +135,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-back-to-original': ['src/ui/projects/photosBackToOriginal.ts'],
   'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
-  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/PutBehindFinderAsk.tsx'],
+  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/ModelQuestionCard.tsx'],
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
@@ -446,7 +445,6 @@ export const AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS = Object.freeze([
   ...START_UP_SHARED_SOURCE_PATHS.map((path) => ({ chunk: 'start-up-shared', match: 'exact' as const, path })),
   ...CUTOUT_MEND_SOURCE_PATHS.map((path) => ({ chunk: 'local-segmentation', match: 'exact' as const, path })),
   ...STRAY_SOURCE_HOMES.map(([chunk, path]) => ({ chunk, match: 'exact' as const, path })),
-  ...LOCAL_INPAINT_PINNED_SOURCES,
   ...Object.entries(BACKGROUND_FEATURE_SOURCE_PATHS).flatMap(([chunk, paths]) =>
     paths.map((path) => ({ chunk, match: 'exact' as const, path }))),
 ]);
@@ -1147,8 +1145,12 @@ export const PERFORMANCE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['performance-hud
 export const CULL_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-mode', 'project-photo-review'] as const);
 /** First-use local image models and their shared LiteRT JavaScript runtime. */
 export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
-  'local-segmentation', 'local-upscale', 'local-inpaint', 'segmentation-worker-math',
-  'objectSegmentation.worker', 'promptSegmentation.worker', 'migan.worker', 'litert-runtime',
+  'local-segmentation',
+  'local-upscale',
+  'segmentation-worker-math',
+  'objectSegmentation.worker',
+  'promptSegmentation.worker',
+  'litert-runtime',
 ] as const);
 /** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */
 export const CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES = Object.freeze([

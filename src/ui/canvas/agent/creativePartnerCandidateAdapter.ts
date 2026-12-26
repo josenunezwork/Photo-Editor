@@ -159,7 +159,7 @@ export interface CreativePartnerManualDemonstrationV1 {
 export interface CreativePartnerCandidateAdapterV1 {
   /** `markedArea` is the person's marked area as source-size alpha (0–255); with it the area names the mark. */
   prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal, markedArea?: Uint8Array | null):
-    Promise<'ready' | 'not-isolated' | 'cancelled' | 'unavailable'>;
+    Promise<'ready' | 'not-isolated' | 'unavailable'>;
   inspectAcceptedRegion(region: CreativeAssignmentRegionV1, expectedSource: CreativeAssignmentSourceV1): AcceptedRegionInspectionV1 | CreativeAssignmentRefusedV1;
   prepareManualDemonstration(count: number, signal: AbortSignal): Promise<CreativePartnerManualDemonstrationV1 | CreativeAssignmentRefusedV1>;
   acceptManualDemonstration(prepared: CreativePartnerManualDemonstrationV1, signal: AbortSignal): Promise<Readonly<{ code: 'reconciled'; source: CreativeAssignmentSourceV1; graph: CreativeAssignmentGraphV1 }> | CreativeAssignmentRefusedV1>;
@@ -1141,9 +1141,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const fills = patch === null && areaToFill !== null;
       if (fills) {
         const photo = await renderer.readCompositePixelsSrgbAsync(expectedDocument, signal);
-        const filled = photo && !signal.aborted ? await fillMarkedAreaV1(photo, areaToFill, signal) : null;
-        if (filled === 'cancelled') return 'cancelled';
-        patch = filled;
+        patch = photo && !signal.aborted ? await fillMarkedAreaV1(photo, areaToFill, signal) : null;
         if (signal.aborted || !anchorCurrent() || source !== expectedSource) return 'unavailable';
       }
       if (patch === null) return 'not-isolated';

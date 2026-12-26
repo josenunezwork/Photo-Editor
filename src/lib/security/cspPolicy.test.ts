@@ -8,7 +8,7 @@ import {
 } from '@/lib/automation/generalImage/capability/capabilityBrowserSandbox';
 import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
-import { MIGAN_MODEL } from '@/ui/canvas/segmentation-lazy/miganRuntime';
+import { FILL_MODEL_FILE } from '@/lib/segmentation/fillModel';
 import {
   AGENTIC_CONNECT_SOURCES,
   buildCspHeaderValue,
@@ -60,7 +60,7 @@ describe('CSP build modes', () => {
     expect(MODEL_CONNECT_SOURCES.slice(1, 4)).toEqual([
       PROMPT_OBJECT_MODEL.files.encoder.url, PROMPT_OBJECT_MODEL.files.decoder.url, PROMPT_OBJECT_MODEL.files.promptConst.url,
     ]);
-    expect(MODEL_CONNECT_SOURCES[4]).toBe(MIGAN_MODEL.url);
+    expect(MODEL_CONNECT_SOURCES[4]).toBe(FILL_MODEL_FILE.url);
     expect(STANDALONE_CONNECT_SOURCES).toEqual(["'self'", ...MODEL_CONNECT_SOURCES]);
     expect(buildCspHeaderValue('standalone')).not.toContain('openai');
     expect(buildCspHeaderValue('standalone')).not.toContain('supabase');
@@ -148,7 +148,7 @@ describe('CSP build modes', () => {
 });
 
 describe('first-use model download boundary', () => {
-  const pinned = [...Object.values(PROMPT_OBJECT_MODEL.files).map((file) => file.url), MIGAN_MODEL.url!];
+  const pinned = [...Object.values(PROMPT_OBJECT_MODEL.files).map((file) => file.url), FILL_MODEL_FILE.url];
 
   it('lets the browser fetch exactly the pinned object-selector files and follow their CDN redirect', () => {
     for (const url of pinned) expect(connectAllows(STANDALONE_CONNECT_SOURCES, url), url).toBe(true);

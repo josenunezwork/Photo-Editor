@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEve
 import { ArrowLeft, ImagePlus } from 'lucide-react';
 
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
-import { askForPutBehindFinder, usePutBehindFinderAsk, type PutBehindFinderAsk } from '@/lib/shell/putBehindRequest';
+import { askForModel, useModelQuestion, type ModelQuestion } from '@/lib/shell/modelQuestion';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -71,7 +71,7 @@ export function AddFromPhotoDialog(props: AddFromPhotoDialogProps) {
 }
 
 function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
-  const actions = useCanvasActions(), asking = usePutBehindFinderAsk() !== null;
+  const actions = useCanvasActions(), asking = useModelQuestion() !== null;
   const [photo, setPhoto] = useState<Pick<OtherPhoto, 'height' | 'name' | 'width'> | null>(null);
   const [busy, setBusy] = useState<'opening' | 'adding' | null>(null);
   const [looking, setLooking] = useState<PressPoint | null>(null);
@@ -87,7 +87,7 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
     opening.current?.abort();
     held.current?.closing.abort();
     opening.current = held.current = null;
-    askForPutBehindFinder(null);
+    askForModel(null);
   }, []);
   useEffect(() => letGo, [letGo]);
   const close = () => { letGo(); onOpenChange(false); };
@@ -157,11 +157,11 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
   const look = async (point: PressPoint, less: boolean) => {
     const work = held.current, over = stage.current;
     if (!work || !over) return;
-    askForPutBehindFinder(null);
+    askForModel(null);
     setProblem(null);
     setLooking(point);
-    const ask = (now: Pick<PutBehindFinderAsk, 'progress' | 'stage'>) => askForPutBehindFinder({
-      ...now, over,
+    const ask = (now: Pick<ModelQuestion, 'progress' | 'stage'>) => askForModel({
+      ...now, model: 'finder', over,
       onDownload: () => { void look(point, less); },
       onStop: () => { finderDeclined = true; void look(point, less); },
     });
@@ -175,7 +175,7 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
       },
     }).catch(() => ({ found: false, finder: 'cannot-run' } as const));
     if (!answer) return;
-    askForPutBehindFinder(null);
+    askForModel(null);
     setLooking(null);
     if (answer.found) return;
     setProblem(COPY.nothing);

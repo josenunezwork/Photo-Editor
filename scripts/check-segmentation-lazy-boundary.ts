@@ -236,7 +236,7 @@ export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] 
   if (workerMathReachesUi(distPath, `segmentation-lazy/${worker}`)) {
     errors.push('Segmentation lazy boundary: worker math statically imports UI initialization');
   }
-  for (const file of files.filter(file => /^(?:objectSegmentation|promptSegmentation|migan)\.worker-[^/]+\.js$/u.test(file))) {
+  for (const file of files.filter(file => /^(?:objectSegmentation|promptSegmentation)\.worker-[^/]+\.js$/u.test(file))) {
     const entry = `segmentation-lazy/${file}`;
     if (workerMathReachesUi(distPath, entry)) errors.push(`Worker module boundary: ${entry} statically imports UI initialization`);
   }
@@ -244,7 +244,7 @@ export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] 
   for (const directory of ['agent-lazy', 'marketplace-batch-lazy', 'worker-lazy']) {
     const path = resolve(distPath, directory);
     if (!existsSync(path)) continue;
-    for (const file of readdirSync(path).filter(file => /^(?:askPreparation\.worker|pixelPreparation\.worker|subjectCutout\.worker|objectSegmentation\.worker|promptSegmentation\.worker|migan\.worker|agent-set-pixels|set-photo-math)-[^/]+\.js$/u.test(file))) {
+    for (const file of readdirSync(path).filter(file => /^(?:askPreparation\.worker|pixelPreparation\.worker|subjectCutout\.worker|objectSegmentation\.worker|promptSegmentation\.worker|agent-set-pixels|set-photo-math)-[^/]+\.js$/u.test(file))) {
       if (workerMathReachesUi(distPath, `${directory}/${file}`)) {
         errors.push(`Worker module boundary: ${directory}/${file} statically imports UI initialization`);
       }

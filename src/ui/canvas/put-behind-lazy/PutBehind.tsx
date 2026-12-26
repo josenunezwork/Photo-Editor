@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { askForPutBehindFinder, putBehindRefusal, requestPutBehind, usePutBehindFinderAsk, type PutBehindFinderAsk, type PutBehindRequest } from '@/lib/shell/putBehindRequest';
+import { askForModel, useModelQuestion, type ModelQuestion } from '@/lib/shell/modelQuestion';
+import { putBehindRefusal, requestPutBehind, type PutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -29,12 +30,12 @@ const COPY = {
 export function PutBehind({ request }: { request: PutBehindRequest }) {
   const actions = useCanvasActions();
   const [hint, setHint] = useState<string>(COPY.press);
-  const asking = usePutBehindFinderAsk() !== null;
+  const asking = useModelQuestion() !== null;
   const finding = useRef<AbortController | null>(null);
   const possible = useEditorStore((state) => !state.hubOpen && state.document?.id === request.documentId
     && !putBehindRefusal(state.document, findLayerById(state.document.layers, request.layerId) ?? null));
   useEffect(() => { if (!possible) requestPutBehind(null); }, [possible]);
-  useEffect(() => () => { finding.current?.abort(); askForPutBehindFinder(null); }, []);
+  useEffect(() => () => { finding.current?.abort(); askForModel(null); }, []);
 
   const close = () => {
     requestPutBehind(null);
@@ -49,8 +50,8 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
     const { signal } = finding.current = new AbortController();
     const canvas = shopReadyPort(), renderer = canvas?.renderer();
     if (!renderer) { setHint(COPY.unreadable); return; }
-    const ask = (now: Pick<PutBehindFinderAsk, 'stage' | 'progress'>) => askForPutBehindFinder({ ...now, onDownload: () => { void press(point); }, onStop: stopAsking });
-    askForPutBehindFinder(null);
+    const ask = (now: Pick<ModelQuestion, 'stage' | 'progress'>) => askForModel({ ...now, model: 'finder', onDownload: () => { void press(point); }, onStop: stopAsking });
+    askForModel(null);
     setHint(COPY.finding);
     // A finder that is on this device already reports every byte as loaded at once: nothing is downloaded then.
     let downloads = false;
@@ -63,7 +64,7 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
     }).catch(() => 'failed' as const);
     if (signal.aborted) return;
     canvas?.markDirty();
-    askForPutBehindFinder(null);
+    askForModel(null);
     if (found === 'failed') { setHint(COPY.unreadable); return; }
     if (!found.inFront) {
       setHint(COPY.nothing);
@@ -75,7 +76,7 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
     close();
     showDocumentEditSuccess(actions?.showToast, COPY.done, before);
   };
-  const stopAsking = () => { finding.current?.abort(); finderDeclined = true; askForPutBehindFinder(null); setHint(COPY.nothing); };
+  const stopAsking = () => { finding.current?.abort(); finderDeclined = true; askForModel(null); setHint(COPY.nothing); };
   return possible ? (
     <PhotoPickSurface
       description={COPY.description} hint={asking ? null : hint} label={COPY.label} onClose={close}
