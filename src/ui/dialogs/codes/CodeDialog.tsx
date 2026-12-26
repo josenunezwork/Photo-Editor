@@ -179,9 +179,15 @@ function CodeWindow({ document, layer, onClose }: { readonly document: Document;
         dismissable={false}
         escapeDismissable
         footer={
-          <div className="flex w-full items-center justify-end gap-2">
-            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.cancel}</button>
-            <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-dialog-form-submit disabled={!made} onClick={keep} type="button">{layer ? COPY.apply : COPY.add}</button>
+          <div className="w-full space-y-3">
+            <div aria-live="polite" className="flex min-h-7 items-center justify-between gap-3 text-[12px] text-primary" data-code-check={hint ? 'typing' : problem ? 'problem' : problem === null ? 'scans' : 'reading'}>
+              <span>{hint ?? problem?.message ?? (problem === null ? COPY.scans : '')}</span>
+              {fix ? <button className={BUTTON_CHIP} onClick={() => mend(fix)} type="button">{fix.label}</button> : null}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.cancel}</button>
+              <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-dialog-form-submit disabled={!made} onClick={keep} type="button">{layer ? COPY.apply : COPY.add}</button>
+            </div>
           </div>
         }
         icon={QrCode}
@@ -278,11 +284,6 @@ function CodeWindow({ document, layer, onClose }: { readonly document: Document;
               <span className="numeric text-[11px] text-secondary">{`${Math.round((width / document.dpi) * 25.4).toString()} mm at ${document.dpi.toString()} ppi`}</span>
             </Row>
             <ClampNotice text={heldClampText(clamped, { [COPY.width]: Math.round(width) })} />
-          </div>
-
-          <div aria-live="polite" className="flex min-h-7 items-center justify-between gap-3 border-t border-border pt-3 text-[12px] text-primary" data-code-check={hint ? 'typing' : problem ? 'problem' : problem === null ? 'scans' : 'reading'}>
-            <span>{hint ?? problem?.message ?? (problem === null ? COPY.scans : '')}</span>
-            {fix ? <button className={BUTTON_CHIP} onClick={() => mend(fix)} type="button">{fix.label}</button> : null}
           </div>
         </div>
       </Dialog>
