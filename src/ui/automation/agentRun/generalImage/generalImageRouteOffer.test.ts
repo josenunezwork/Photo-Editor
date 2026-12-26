@@ -53,7 +53,9 @@ describe('readGeneralImageRouteOfferBlocker', () => {
     expect(readGeneralImageRouteOfferBlocker({ ...base, setup: off })).toBe('consent-declined');
     expect(readGeneralImageRouteOfferBlocker({ ...base, setup: off, paidImageChoice: false })).toBe('consent-off');
     expect(readGeneralImageRouteOfferBlocker({ ...base, worker: noService })).toBe('service-unavailable');
-    expect(readGeneralImageRouteOfferBlocker({ ...base, worker: { ...worker, runtime: 'unavailable' } })).toBe('service-unavailable');
+    const noWorkspace: GeneralImageWorkerStatus = { ...worker, runtime: 'unavailable' };
+    expect(readGeneralImageRouteOfferBlocker({ ...base, worker: noWorkspace })).toBe('service-unavailable');
+    expect(readGeneralImageRouteOfferBlocker({ ...base, worker: { ...noWorkspace, directPicture: true, imageService: { ...service, model: 'gemini-nano-banana-3' } } })).toBeNull();
     expect(readGeneralImageRouteOfferBlocker({ ...base, worker: { ...worker, imageService: { ...service, maxCostMicrosPerCall: 0 } } })).toBe('service-unavailable');
     expect(readGeneralImageRouteOfferBlocker({ ...base, worker: { ...worker, imageProviderRefusal: { provider: 'gemini', reason: 'quota' } } })).toBe('provider-error');
     expect(readGeneralImageRouteOfferBlocker({ ...base, setup: { ...granted, maxImageCostMicros: REGIONAL_1K_RESERVATION_MICROS - 1 } })).toBe('no-headroom');

@@ -1,3 +1,4 @@
+import { ASK_ENGINE_TURN_COPY } from './askEngineTurnCopy';
 import type { AskMessage } from './askPresentationTypes';
 
 /** Settlement touches only requests that contributed to the current unkept draft. */
@@ -6,6 +7,20 @@ export function settleAskMessages(messages: readonly AskMessage[], outcome: 'kee
     ? { ...message, unkept: false, ...(outcome === 'discard' ? { discarded: true } : {}) } : message);
 }
 
+/** The turn as the engine's alone: what became of a draft of Ask's ("Discarded", "No change") is no longer said of it. */
+const engineTurn = (message: AskMessage, on: 'engine' | 'device', reply: string): AskMessage =>
+  ({ ...message, discarded: false, replyDrafted: undefined, engine: { on, routed: true }, reply });
+
+/** The turn with these words goes on to the engine. It keeps the answer Ask gave, unless that was a draft that is gone. */
+export function askTurnToEngine(message: AskMessage, on: 'engine' | 'device'): AskMessage {
+  return message.discarded ? engineTurn(message, on, ASK_ENGINE_TURN_COPY.line[on]) : { ...message, engine: { on, routed: false } };
+}
+
+/** The person kept the one picture made for the newest words: the turn says who made it, whatever Ask answered before. */
+export function askTurnPictureKept(messages: readonly AskMessage[]): readonly AskMessage[] {
+  const newest = messages.map(message => message.role).lastIndexOf('user');
+  return messages.map((message, index) => index === newest && message.engine ? engineTurn(message, 'engine', ASK_ENGINE_TURN_COPY.pictureKept) : message);
+}
 
 /** A request keeps its first settled answer; later Strength changes still belong to that draft. */
 export function retainAskReply(messages: readonly AskMessage[], reply: string, drafted: boolean): readonly AskMessage[] {

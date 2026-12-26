@@ -1,14 +1,23 @@
 {
-  "base": "df37e6bcb41570c7c535d967c615ab5f98d0c5cd86a4d6366b880a5f78b7a5cd",
-  "result": "4118887537393a1f0c8532d750d91f5b463db6899149c61d333c1d67f5ea0661",
+  "base": "4118887537393a1f0c8532d750d91f5b463db6899149c61d333c1d67f5ea0661",
+  "result": "15d43a606627304bcacdc7b3b3dc9ce9d6da19766d1a3449969a8781a52e8c37",
   "declarations": [
     {
-      "lane": "mb-u5-walks",
+      "lane": "askkeep",
       "files": [
-        "src/model/Selection.ts"
+        "src/lib/automation/generalImage/sources/types.ts"
       ],
       "kind": "equivalent",
-      "reason": "invertSelection now finds the bounds and the block summary in one pass. For 400 seeded masks (empty, full, hard, soft, half values, other canvas size) the mask, bounds, feather and block summary hash the same before and after."
+      "reason": "Types only: the callback that receives the plain sentence about a paid logo print is also told whether that print was used. No code runs in this file, and a saved Look never makes a paid print, so every pixel a saved Look gives stays the same."
+    },
+    {
+      "lane": "mb-u5-quickedit",
+      "files": [
+        "src/lib/automation/generalImage/areaEdit.ts",
+        "src/lib/automation/generalImage/wholePhotoScale.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Two optional fields for one picture by Google. onePicture lets its photo keep its own shape and size on the way out. part is the part of the photo its card showed (directPicturePart.ts): exactly this box is cut out, with no room added and no strip widened. Only the start of that picture sets them (onePictureLaunch.ts); without them every branch reads exactly as before. A saved Look never makes such a picture, so every pixel a saved Look gives stays the same."
     }
   ]
 }
