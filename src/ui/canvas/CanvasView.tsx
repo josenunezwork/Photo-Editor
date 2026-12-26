@@ -48,7 +48,7 @@ import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
 import { useAdjustmentBeforePeek, type AdjustmentBeforePeek } from './useAdjustmentBeforePeek';
 import { usesAdjustmentDragPreview, usesGeometryDragPreview } from './adjustmentDragPreview';
-import { imageImportIntent } from '@/lib/document/imageImportIntent';
+import { pasteClipboardImage } from './hooks/pasteInto';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
@@ -326,8 +326,6 @@ import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntr
 import { draftWaitsForItsPhoto } from './hooks/draftWaitsForItsPhoto';
 import { useFinishEditsOnLeaving } from './hooks/useFinishEditsOnLeaving';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
-import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
-import { clipboardPasteErrorMessage } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
 import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
@@ -2438,8 +2436,7 @@ export function CanvasView() {
       healStrokeRef.current?.dabs.cancel();
       healStrokeRef.current?.retirePending?.();
       healStrokeRef.current = null;
-      cloneRef.current?.sourceSnapshot?.dispose();
-      cloneRef.current = null;
+      for (const ref of [cloneRef, convolveRef, smudgeRef] as const) { ref.current?.sourceSnapshot?.dispose(); ref.current = null; }
       liquifyRef.current = null;
       moveRef.current = null;
       pinchRef.current = null;
@@ -2769,7 +2766,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef]);
+  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, convolveRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, smudgeRef, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef]);
 
   const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
@@ -6490,21 +6487,10 @@ export function CanvasView() {
     return canvasActionAppliedAtRevision(MATCH_COLOR_COPY.history, revisionBefore, matched.revision);
   }, [deferHeavyWork, keepMatchColor, sampleMatchColor, showToast]);
 
-  const pasteImageFromClipboard = useCallback(async (into = false) => {
-    try {
-      const intent = imageImportIntent(useEditorStore.getState());
-      const file = await readImageFileFromClipboard();
-
-      if (!file) {
-        showToast(CLIPBOARD_COPY.noImage, 'info');
-        return;
-      }
-
-      await openImageInDocumentTab(file, intent, { recordRecent: false, pasted: true, ...(into ? { into } : {}) });
-    } catch (error) {
-      showToast(clipboardPasteErrorMessage(error, typeof navigator.clipboard?.read === 'function'), 'error');
-    }
-  }, [openImageInDocumentTab, showToast]);
+  const pasteImageFromClipboard = useCallback(
+    (into = false) => pasteClipboardImage({ readFile: readImageFileFromClipboard, openImage: openImageInDocumentTab, showToast, into }),
+    [openImageInDocumentTab, showToast],
+  );
 
   /**
    * The one manual whole-document geometry transaction. Planning and admission

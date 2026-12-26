@@ -13,7 +13,7 @@ export interface WholeLayerFilterSpec {
    * The pure pixel operation. `params` is already resolved by `resolveWholeLayerFilterParams` on
    * the main thread before posting.
    */
-  process: (img: CarveImage, params: EditorCommandParameters) => CarveImage;
+  process: (img: CarveImage, params: EditorCommandParameters, preserveAlpha?: boolean) => CarveImage;
   /**
    * Optional long-edge working cap (px) for O(N·window) kernels so 24 MP layers stay bounded.
    * Only alpha-preserving filters may declare one.
