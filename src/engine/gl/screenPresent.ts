@@ -1,5 +1,5 @@
 import { presentFragmentShader } from '@/engine/Compositor.shaders';
-import { photoPixelsMeetWithinScreenPixels } from '@/engine/crispPan';
+import { crispPan, photoPixelsMeetWithinScreenPixels } from '@/engine/crispPan';
 import { fullscreenVertexShader } from '@/engine/shaders/common';
 import { DisplayPyramid } from './displayPyramid';
 import { Program } from './program';
@@ -178,6 +178,7 @@ export class ScreenPresenter {
     gl.clear(gl.COLOR_BUFFER_BIT);
     const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     const screenPixels = view.zoom * size.dpr;
+    const [panX, panY] = crispPan(view, size.dpr);
     for (const layer of layers) {
       if (layer.placement.width <= 0 || layer.placement.height <= 0) return 'bad-source';
       const texture = this.texture(layer.source, maxSize);
@@ -208,7 +209,7 @@ export class ScreenPresenter {
       this.program.setUniform('uInspectMask', { kind: 'sampler2D', value: 0 });
       this.program.setUniform('uCanvasSize', [size.width, size.height]);
       this.program.setUniform('uDocumentSize', [layer.placement.width, layer.placement.height]);
-      this.program.setUniform('uPan', [view.panX + layer.placement.x * view.zoom, view.panY + layer.placement.y * view.zoom]);
+      this.program.setUniform('uPan', [panX + layer.placement.x * view.zoom, panY + layer.placement.y * view.zoom]);
       this.program.setUniform('uZoom', view.zoom);
       this.program.setUniform('uDevicePixelRatio', size.dpr);
       this.program.setUniform('uFootprint', footprintOf(sampled));

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 
 import { Lightbulb, MoreHorizontal, Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -29,6 +29,8 @@ interface NextStepsStripProps {
   ask?: NextStepsStripAskMeta | null;
   collapsed: boolean;
   commandCount: number;
+  /** What is set right in the bar, before the steps. */
+  lead?: ReactNode;
   onAsk?: () => void;
   onCollapsedChange: (collapsed: boolean) => void;
   onMoreActions: () => void;
@@ -72,6 +74,7 @@ export function NextStepsStrip({
   ask = null,
   collapsed,
   commandCount,
+  lead,
   onAsk,
   onCollapsedChange,
   onMoreActions,
@@ -270,6 +273,7 @@ export function NextStepsStrip({
         data-contextual-action-bar="true"
         ref={sectionRef}
       >
+        {lead && !quiet ? <span className="mx-1 inline-flex shrink-0">{lead}</span> : null}
         {shownMetas.map((action, index) => (
           <Fragment key={'contextual-action-slot-' + index.toString()}>
             {index > 0 && action.suggestion.seat && !shownMetas[index - 1]!.suggestion.seat ? <StepDivider /> : null}
