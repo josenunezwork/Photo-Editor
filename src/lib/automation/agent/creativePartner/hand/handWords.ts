@@ -1,13 +1,8 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { isSpotHealRequest } from '@/lib/command/spotHealRequest';
 
-/**
- * Which wishes Ask can do by hand. `first` marks what goes to the hand although the device would answer: light or a
- * shadow on one place of the photo, where the device can only change the light of all of it, and what is asked for "by
- * hand".
- */
-export type HandWork = { readonly kind: 'take-away' | 'shadow' | 'light' | 'color' | 'draw'; readonly first: boolean };
-
+/** Said at the start or the end of a wish: any wish then goes to the hand. "Made by hand" is something else. */
+const BY_HAND = /^by hand\b|(?<!\b(?:made|crafted|painted|drawn|written|printed|carved|sewn|stitched|knitted|woven|built) )\bby hand$/u;
 const THIN = /\b(?:cables?|wires?|cords?|ropes?|strings?|leash(?:es)?|power ?lines?|(?:phone|telephone|washing) lines?|lines?|hairs?|flyaways?|strands?|threads?|twigs?|branch(?:es)?|poles?|antennas?|cracks?|creases?|folds?|wrinkles?|scratch(?:es)?|seams?|tape)\b/u;
 /** Small things that lie on something. A mark counts where it is on a thing: a mark in a corner is a logo or a stamp, and Ask has its own way with those. */
 const SMALL = /\bmarks? (?:on|off|from) (?:the|his|her|its|my|our|their|your|this|that|these|those) (?!(?:photo|picture|image|background|corner|left|right|top|bottom|side)\b)|\b(?:crumbs?|dust|dirt|mud|specks?|spots?|stains?|smudges?|smears?|fingerprints?|scuffs?|drops?|droplets?|drips?|splash(?:es)?|pimples?|blemish(?:es)?|zits?|acne|moles?|freckles?|scars?|stickers?|price ?tags?|leaf|leaves|petals?|litter|lint|fluff|nails?|screws?|hooks?|holes?|dents?|chips?|knots?)\b/u;
@@ -25,18 +20,22 @@ const DRAWS = /^(?:(?:write|hand-?write|draw|sketch|doodle|scribble|scrawl|sign|
 /** Words about writing that ask for a text, not for a pen. */
 const TEXT_ONLY = /\b(?:caption|description|alt text|story|poem|e-?mail|post|title for|text layer|headline)\b/u;
 
-export function readHandWork(words: string): HandWork | null {
+/**
+ * Which wishes Ask can do by hand. `first` marks what goes to the hand although the device would answer: light or a
+ * shadow on one place of the photo, where the device can only change the light of all of it, and what is asked for "by
+ * hand".
+ */
+export function readHandWork(words: string): { readonly first: boolean } | null {
   const said = stripConversationalEdgesV1(words);
   if (!said || said.length > 500) return null;
-  const first = /\bby hand\b/u.test(said);
-  if (DRAWS.test(said)) return TEXT_ONLY.test(said) ? null : { kind: 'draw', first };
+  if (BY_HAND.test(said)) return { first: true };
+  if (DRAWS.test(said)) return TEXT_ONLY.test(said) ? null : { first: false };
   // Small marks are healed on the device with a click on each; that stays the first way.
-  if (!first && isSpotHealRequest(said)) return null;
-  if (TAKES_AWAY.test(said) && (first || THIN.test(said) || SMALL.test(said))) return { kind: 'take-away', first };
-  if (EVENS.test(said) && SHADOW.test(said)) return { kind: 'shadow', first: first || (LIES.test(said) && !WHOLE.test(said)) };
-  if (LIGHTS.test(said) && (first || (ONE_PLACE.test(said) && !WHOLE.test(said) && !TONES.test(said)))) return { kind: 'light', first: true };
-  if (COLORS.test(said)) return { kind: 'color', first };
-  return null;
+  if (isSpotHealRequest(said)) return null;
+  if (TAKES_AWAY.test(said) && (THIN.test(said) || SMALL.test(said))) return { first: false };
+  if (EVENS.test(said) && SHADOW.test(said)) return { first: LIES.test(said) && !WHOLE.test(said) };
+  if (LIGHTS.test(said) && ONE_PLACE.test(said) && !WHOLE.test(said) && !TONES.test(said)) return { first: true };
+  return COLORS.test(said) ? { first: false } : null;
 }
 
 const BESIDES = /\b(?:photo|picture|image|background|backdrop|everything|whole|crop|straighten|rotate|flip|resize|upscale|enlarge|square|look|film|black and white|warmer|cooler|contrast|exposure|saturat\w+|vibran\w+|noise)\b/u;

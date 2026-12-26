@@ -34,12 +34,12 @@ describe('what a model may answer while Ask works by hand', () => {
 
 describe('which wishes the hand takes', () => {
   it('leaves to this device what it does well', () => {
-    for (const words of ['make it warmer', 'brighter', 'brighten the photo', 'open the shadows', 'lift the shadows', 'darken the background', 'white background', 'remove the background', 'remove the mug', 'remove the watermark', 'crop to a square', 'less red', 'black and white', 'remove the dust spots', 'write a caption for it']) expect([words, readHandWork(words)]).toEqual([words, null]);
+    for (const words of ['make it warmer', 'brighter', 'brighten the photo', 'open the shadows', 'lift the shadows', 'darken the background', 'white background', 'remove the background', 'remove the mug', 'remove the watermark', 'crop to a square', 'less red', 'black and white', 'remove the dust spots', 'write a caption for it', 'add a badge that says made by hand']) expect([words, readHandWork(words)]).toEqual([words, null]);
     // The device can do these too, and goes first.
     for (const words of ['make the handle red', 'even out the shadow', 'take the cable away']) expect(readHandWork(words)?.first).toBe(false);
   });
   it('takes what is on one place, and whatever is asked for by hand', () => {
-    for (const [words, kind] of [['get rid of the crumbs', 'take-away'], ['clean up the marks on the wall', 'take-away'], ['remove the pimple on her cheek', 'take-away'], ['take the shine off his forehead', 'shadow'], ['draw an arrow to the mug', 'draw']] as const) expect(readHandWork(words)?.kind).toBe(kind);
-    for (const words of ['lighten the shadow under the chair', 'darken the left corner a little', 'brighten the spoon by hand', 'make the handle red by hand']) expect(readHandWork(words)?.first).toBe(true);
+    for (const words of ['get rid of the crumbs', 'clean up the marks on the wall', 'remove the pimple on her cheek', 'take the shine off his forehead', 'draw an arrow to the mug']) expect([words, readHandWork(words)]).not.toEqual([words, null]);
+    for (const words of ['lighten the shadow under the chair', 'darken the left corner a little', 'brighten the spoon by hand', 'blur the edge of the table by hand.']) expect([words, readHandWork(words)]).toEqual([words, { first: true }]);
   });
 });
