@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+
+import { isDesignDocument } from '@/lib/design/designLayerRoles';
+import { retryableLazy } from '@/lib/platform/retryableLazy';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
@@ -32,6 +35,8 @@ import { usePixelLayerKind } from './usePixelLayerKind';
 import { auditionPlace } from './useStepPreview';
 import { SCREENSHOT_OFFER_LABEL, SCREENSHOT_OFFER_RATIONALE, ScreenshotOfferBar, useUntouchedScreenshot } from './useUntouchedScreenshot';
 import { badgeWordsStep, isNumbered, useWholeBadge } from './useWholeBadge';
+
+const DesignColorStrip = retryableLazy(async () => ({ default: (await import('@/ui/designs/DesignColorStrip')).DesignColorStrip }));
 
 /** The open photo's id while nothing has been done to it and it looks like one product on a plain backdrop. */
 function useUntouchedProductPhoto(wanted: boolean): boolean {
@@ -117,6 +122,7 @@ export function NextStepsStripMount({
   // Every suggestion would act on the document under text that is still being typed.
   const typingOnCanvas = useCanvasDraftHistoryStore((state) => state.draft !== null);
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
+  const isDesign = useEditorStore((state) => isDesignDocument(state.document));
   const badge = useWholeBadge(visible && !hasSelection);
   const brushInHand = useEditorStore((state) => toolQuietsNextStepsStrip(state.activeTool));
   // Offered only where it opens something: not while a live run holds the
@@ -224,7 +230,7 @@ export function NextStepsStripMount({
       ask={askAvailable ? nextStepsStripAskMeta(hasSelection) : null}
       collapsed={collapsed}
       commandCount={commandCount}
-      lead={badge ? <BadgeColorSwatch group={badge.group} key={badge.group.id} shape={badge.shape} /> : null}
+      lead={badge ? <BadgeColorSwatch group={badge.group} key={badge.group.id} shape={badge.shape} /> : isDesign && !hasSelection ? <Suspense fallback={null}><DesignColorStrip /></Suspense> : null}
       onCollapsedChange={(next) => {
         setCollapsed(next);
         persistNextStepsStripCollapsed(next);

@@ -505,7 +505,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   copyCompositeToClipboard: (scale?: ClipboardImageScale, scope?: ClipboardCopyScope) => Promise<void>;
   cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
   /** `into` masks the pasted photo to the selection. */
-  pasteImageFromClipboard: (into?: boolean) => Promise<void>;
+  pasteImageFromClipboard: (into?: boolean) => Promise<CanvasActionOutcome>;
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void | Promise<unknown>;
   /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
   resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;

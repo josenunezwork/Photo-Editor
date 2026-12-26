@@ -58,7 +58,12 @@ export async function holdPhoto(given: ImageBitmap | PhotoPixels, facts: Pick<Ot
   const smaller = Math.min(1, LOOK_EDGE / Math.max(given.width, given.height));
   const width = Math.max(1, Math.round(given.width * smaller)), height = Math.max(1, Math.round(given.height * smaller));
   try {
-    await ask({ kind: 'open', photo: given }, [given instanceof ImageBitmap ? given : given.data.buffer as ArrayBuffer]);
+    try {
+      await ask({ kind: 'open', photo: given }, ['data' in given ? given.data.buffer as ArrayBuffer : given]);
+    } finally {
+      // Keeps decodeWorkerClient's hold alive until the worker finishes copying pixels, then releases it at once.
+      if ('close' in given) given.close();
+    }
     const look = await ask<PhotoPixels>({ kind: 'read', width, height });
     const id = `other-photo-${photos += 1}`;
     const read = (longest: number): PhotoPixels => {

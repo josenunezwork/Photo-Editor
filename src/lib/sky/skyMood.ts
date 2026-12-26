@@ -79,8 +79,35 @@ export function createSkyMoodLayerIds(prefix = 'sky'): SkyMoodLayerIds {
 
 /** How the id of the area above the horizon begins. A kept mood is known by it: opening a file renews the ids of layers. */
 const HORIZON_ID = 'horizon-';
-/** What the window was set to when it made the mood with this area. */
-const choices = new Map<string, SkyMoodChoice>();
+const HORIZON_CHOICE_PATTERN = /^horizon-(clear|soft|golden|evening|dramatic)-(\d{1,3})-(\d{1,3})-/u;
+
+function horizonChoiceId(choice: SkyMoodChoice): string {
+  const s = Math.round(clamp(choice.strength, 0, 1) * 100);
+  const l = Math.round(clamp(choice.landLight, 0, 1) * 100);
+  return `${HORIZON_ID}${choice.mood}-${s}-${l}-${crypto.randomUUID()}`;
+}
+
+function parseHorizonChoice(id: string): SkyMoodChoice | null {
+  const match = HORIZON_CHOICE_PATTERN.exec(id);
+  if (!match) return null;
+  const mood = match[1] as SkyMoodId;
+  const strength = clamp(Number(match[2]) / 100, 0, 1);
+  const landLight = clamp(Number(match[3]) / 100, 0, 1);
+  return { mood, strength, landLight };
+}
+
+/** Recovers approximate slider values from a kept mood saved before choices were encoded in the horizon area id. */
+function inferLegacySkyMoodChoice(mood: SkyMoodId, sky: Layer, land: Layer | undefined): SkyMoodChoice {
+  const look = LOOKS[mood];
+  const skyTritone = sky.effects.find((node) => node.type === 'tritone' && !node.area);
+  const amount = typeof skyTritone?.params.amount === 'number' ? skyTritone.params.amount : null;
+  const strength = amount !== null && look.amount > 0 ? clamp(Math.round((amount / look.amount) * 100) / 100, 0, 1) : FIRST_SKY_MOOD.strength;
+  const landExposure = land?.effects.find((node) => node.type === 'exposure');
+  const stops = typeof landExposure?.params.exposure === 'number' ? landExposure.params.exposure : null;
+  const scale = look.land.stops * (0.25 + 0.75 * strength);
+  const landLight = stops !== null && Math.abs(scale) > 1e-4 ? clamp(Math.round((stops / scale) * 100) / 100, 0, 1) : FIRST_SKY_MOOD.landLight;
+  return { mood, strength, landLight };
+}
 const LAND_NAME = 'Land';
 /** The adjustments the window makes. Every other one was added by a person. */
 const SKY_TYPES: readonly AdjustmentOpType[] = ['color-temperature', 'levels', 'exposure', 'tritone', 'exposure', 'tritone'];
@@ -117,12 +144,15 @@ export function keptSkyMood(document: Document | null): KeptSkyMood | null {
   const sky = shown.filter(horizonOf).at(-1);
   const group = layers.find((layer) => layer.id === sky?.parentId);
   if (!sky || !group?.visible) return null;
+  const horizonId = horizonOf(sky)!;
+  const land = shown.find((layer) => layer.parentId === group.id && layer.name === LAND_NAME);
+  const fallbackMood = moodNamed(group.name) ?? FIRST_SKY_MOOD.mood;
   return {
     groupId: group.id,
     skyLayerId: sky.id,
-    landLayerId: shown.find((layer) => layer.parentId === group.id && layer.name === LAND_NAME)?.id ?? null,
+    landLayerId: land?.id ?? null,
     under: replaceLayers(document, layers.slice(0, layers.indexOf(group)), null),
-    choice: choices.get(horizonOf(sky)!) ?? { ...FIRST_SKY_MOOD, mood: moodNamed(group.name) ?? FIRST_SKY_MOOD.mood },
+    choice: parseHorizonChoice(horizonId) ?? inferLegacySkyMoodChoice(fallbackMood, sky, land),
   };
 }
 
@@ -225,23 +255,38 @@ const LOOKS: Readonly<Record<SkyMoodId, SkyLook>> = {
 
 /** Fine enough that its steps stay below one tone, small enough to cost nothing. */
 const HORIZON_AREA_SIDE = 512;
-const horizonAreas = new WeakMap<SkyMaskResult, AdjustmentArea | undefined>();
+const horizonSelections = new WeakMap<SkyMaskResult, ReturnType<typeof createSelectionFromNormalizedMask>>();
+const previewHorizonAreas = new WeakMap<SkyMaskResult, AdjustmentArea | undefined>();
 
-/** The strip above the horizon, for the adjustments of the Sky layer that light only that. Its mask does the rest. */
-function horizonArea(sky: SkyMaskResult): AdjustmentArea | undefined {
-  if (horizonAreas.has(sky)) return horizonAreas.get(sky);
-  const side = HORIZON_AREA_SIDE;
-  const share = new Float32Array(side * side);
-  for (let x = 0; x < side; x += 1) {
-    const at = Math.max(0, Math.min(sky.horizonProfile.length - 1, ((x + 0.5) / side) * sky.horizonProfile.length - 0.5));
-    const left = sky.horizonProfile[Math.floor(at)]!;
-    const bottom = left + (sky.horizonProfile[Math.ceil(at)]! - left) * (at % 1);
-    for (let y = 0; y < side; y += 1) share[y * side + x] = nearHorizon((y + 0.5) / side, sky.skyTopY, bottom);
+function horizonSelection(sky: SkyMaskResult): ReturnType<typeof createSelectionFromNormalizedMask> {
+  let selection = horizonSelections.get(sky);
+  if (!selection) {
+    const side = HORIZON_AREA_SIDE;
+    const share = new Float32Array(side * side);
+    for (let x = 0; x < side; x += 1) {
+      const at = Math.max(0, Math.min(sky.horizonProfile.length - 1, ((x + 0.5) / side) * sky.horizonProfile.length - 0.5));
+      const left = sky.horizonProfile[Math.floor(at)]!;
+      const bottom = left + (sky.horizonProfile[Math.ceil(at)]! - left) * (at % 1);
+      for (let y = 0; y < side; y += 1) share[y * side + x] = nearHorizon((y + 0.5) / side, sky.skyTopY, bottom);
+    }
+    selection = createSelectionFromNormalizedMask(side, side, share);
+    horizonSelections.set(sky, selection);
   }
-  const selection = createSelectionFromNormalizedMask(side, side, share);
-  const record = createSavedSelection({ id: `${HORIZON_ID}${crypto.randomUUID()}`, name: 'Area', selection });
+  return selection;
+}
+
+/**
+ * The strip above the horizon, for the adjustments of the Sky layer that light only that. Its mask does the rest.
+ * Previews reuse one cached area per sky mask (zero mask allocations per slider drag); Keep encodes `choice` into the id.
+ */
+function horizonArea(sky: SkyMaskResult, choice: SkyMoodChoice, preview: boolean): AdjustmentArea | undefined {
+  if (preview && previewHorizonAreas.has(sky)) return previewHorizonAreas.get(sky);
+  const side = HORIZON_AREA_SIDE;
+  const selection = horizonSelection(sky);
+  const id = preview ? `${HORIZON_ID}preview-${crypto.randomUUID()}` : horizonChoiceId(choice);
+  const record = createSavedSelection({ id, name: 'Area', selection });
   const area = record ? adjustmentAreaFor(rememberAdjustmentArea(record), unitRectMap(0, 0, side, side)) : undefined;
-  horizonAreas.set(sky, area);
+  if (preview) previewHorizonAreas.set(sky, area);
   return area;
 }
 
@@ -271,7 +316,7 @@ interface MoodEffects {
   readonly land: AdjustmentNode[];
 }
 
-function buildMoodEffects(mood: SkyMoodId, strength: number, landLight: number, photo: SkyMaskResult): MoodEffects {
+function buildMoodEffects(mood: SkyMoodId, strength: number, landLight: number, photo: SkyMaskResult, preview: boolean): MoodEffects {
   const look = LOOKS[mood];
   const skyMean = photo.skyMeanRgb.map((v) => v / 255) as [number, number, number];
   const horizonMean = photo.horizonMeanRgb.map((v) => v / 255) as [number, number, number];
@@ -300,7 +345,7 @@ function buildMoodEffects(mood: SkyMoodId, strength: number, landLight: number, 
   };
   const levels = defaultLevelsMap();
   levels.value.gamma = gamma;
-  const area = horizonArea(photo);
+  const area = horizonArea(photo, { mood, strength, landLight }, preview);
   const glow = area ? [exposure(horizonStops), toneColors(look.horizon, amount(horizonMean, 0.15))] : [];
 
   return {
@@ -330,14 +375,14 @@ export function buildSkyMoodPlan(input: SkyMoodChoice & Readonly<{
   land8: Uint8Array;
   ids: SkyMoodLayerIds;
   kept?: KeptSkyMood | null;
+  /** True while dragging sliders in the dialog so previews reuse one horizon area without allocating per step. */
+  preview?: boolean;
 }>): SkyMoodPlan {
-  const { document, mood, strength, landLight, sky, land8, ids, kept } = input;
+  const { document, mood, strength, landLight, sky, land8, ids, kept, preview = false } = input;
   const { width, height } = document;
   const name = moodName(mood);
-  const effects = buildMoodEffects(mood, strength, landLight, sky);
+  const effects = buildMoodEffects(mood, strength, landLight, sky, preview);
   const affectedEffectNodeIds = [...effects.land, ...effects.sky].map((node) => node.id);
-  const horizon = horizonArea(sky);
-  if (horizon) choices.set(horizon.id, { mood, strength, landLight });
 
   if (kept) {
     return {

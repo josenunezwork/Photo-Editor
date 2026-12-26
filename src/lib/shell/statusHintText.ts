@@ -117,12 +117,17 @@ function selectionStatusHint(tool: SelectionToolId, context: StatusHintContext, 
   if (context.hasSelection) {
     // Only New carries the outline; the other modes draw from any press.
     const carries = (context.selectionMode ?? 'replace') === 'replace';
+    if (tool === 'lasso' && context.steady) {
+      return (carries ? 'Drag near an edge to snap, or drag inside to move; ' : 'Drag near an edge to snap; ') + combine;
+    }
     return (carries ? 'Drag to select, or drag inside to move; ' : 'Drag to select; ') + combine;
   }
 
   return tool === 'marquee'
     ? 'Drag to select, Esc cancels; Shift keeps sides equal, ' + alt + ' centers, Space moves it.'
-    : 'Drag around an area, Esc cancels; Space moves the outline.';
+    : context.steady
+      ? 'Drag roughly around a thing to snap to its edge, Esc cancels; Space moves it.'
+      : 'Drag around an area, Esc cancels; Space moves the outline.';
 }
 /**
  * The status-bar and tool-tooltip hint for the active tool. Idle hints lead with
@@ -153,6 +158,10 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return 'Find Specks is open, Esc closes it.';
   }
 
+  if (context.findingCables) {
+    return 'Click a line to leave it out, drag to add one, Esc closes.';
+  }
+
   if (context.changingWords === 'picking') return 'Change Words is open, Esc closes it.';
   if (context.changingWords === 'editing') return 'Pull a side for more room, a corner for a sign seen from the side; Enter keeps, Esc cancels.';
 
@@ -161,7 +170,9 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
   // rerouted stroke writes the selection mask and needs no layer at all.
   if (context.quickMaskActive) {
     if (toolHasFamily(activeTool, 'basic-paint')) {
-      return QUICK_MASK_PAINT_HINT;
+      return context.steady && (activeTool === 'brush' || activeTool === 'eraser')
+        ? 'Drag to paint the mask inside the edge, hold still to smooth; ' + shortcutGlyphLabel(SHORTCUTS.quickMask) + ' leaves quick mask.'
+        : QUICK_MASK_PAINT_HINT;
     }
 
     if (QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool)) {
@@ -186,10 +197,22 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
       if (context.maskState === 'off') {
         return 'This mask is off: strokes change it, but show only once you enable it.';
       }
+      if (context.steady && (activeTool === 'brush' || activeTool === 'eraser')) {
+        return activeTool === 'eraser'
+          ? 'Drag to hide inside the edge, hold still to smooth; ' + sizes
+          : 'Black hides, white reveals, ' + SHORTCUTS.swapColors + ' swaps; stays inside the edge, hold still to smooth; ' + sizes;
+      }
       const result = activeTool === 'eraser'
         ? 'Drag to hide'
         : 'Black hides, white reveals, ' + SHORTCUTS.swapColors + ' swaps';
       return result + '; Shift-click draws a line, Esc resets it; ' + sizes;
+    }
+
+    if (context.steady && (activeTool === 'brush' || activeTool === 'eraser')) {
+      if (activeTool === 'brush' && context.paintBlendMode === 'color') {
+        return 'Drag to tint inside the edge you began on, hold still to smooth; ' + sizes;
+      }
+      return (activeTool === 'eraser' ? 'Drag to erase' : 'Drag to paint') + ', hold still to smooth into a line, arc or circle; ' + sizes;
     }
 
     const stroke = activeTool === 'eraser'
@@ -201,6 +224,10 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
   if (toolHasFamily(activeTool, 'effect-brush')) {
     if (!canEditRasterLayer(context) || context.editingMask) {
       return 'Select an unlocked pixel layer to use this brush.';
+    }
+    if (context.steady && (activeTool === 'dodgeBurn' || activeTool === 'sponge')) {
+      const action = activeTool === 'dodgeBurn' ? 'Drag to lighten or darken inside the edge you began on' : 'Drag to change color inside the edge you began on';
+      return action + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
     }
     return effectBrushAction(activeTool, platform) + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
@@ -309,6 +336,10 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return 'Click to pick a color; ' + alt + '-click sets the other color.';
   }
 
+  if (activeTool === 'measure') {
+    return 'Drag along something to measure it; ' + alt + ' lets the ends go off its edge.';
+  }
+
   if (activeTool === 'zoom') {
     return 'Click to zoom in, ' + alt + '-click out, drag to frame; double-click the Zoom tool for 100%.';
   }
@@ -357,7 +388,7 @@ export function cloneSourceRoutesHint(platform: string): string {
 /** Spot Healing finds its own texture; Sampled needs a source first, then keeps it. */
 
 export function healStatusHint(platform = currentPlatformLabel(), sampled = false, sourceSet = false): string {
-  if (!sampled) return `Click a speck to remove it, or drag along a scratch; ${altKeyName(platform)}-click picks a source instead.`;
+  if (!sampled) return `Click a speck, or drag along a line to find and heal it; ${altKeyName(platform)}-click picks a source.`;
   return sourceSet
     ? `Drag to heal, Shift-click for a line; ${altKeyName(platform)}-click picks a new source.`
     : `${cloneSourceRoutesHint(platform)} picks clean texture to copy, then drag over the mark.`;

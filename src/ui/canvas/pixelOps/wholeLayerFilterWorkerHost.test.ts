@@ -574,6 +574,68 @@ describe('WholeLayerFilterWorkerHost idle retirement and worker-side coverage', 
     expect(host.liveWorkerCount).toBe(1);
     host.dispose();
   });
+
+  it('restores clear pixels RGBA byte-exact after a banded resampled filter with preserveAlpha and no selection', async () => {
+    FakeWorker.instances = [];
+    const host = new WholeLayerFilterWorkerHost(() => new FakeWorker() as unknown as Worker, {
+      hardwareConcurrency: 4,
+      minBandPixels: 100,
+    });
+    // Exceeds oilPaintImage workingEdge (1200) so the host runs downsample -> filter -> upsample bands.
+    const width = 1204;
+    const height = 8;
+    const original = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = (y * width + x) * 4;
+        const clear = x % 2 === 0;
+        original[i] = clear ? 17 : 200;
+        original[i + 1] = clear ? 83 : 120;
+        original[i + 2] = clear ? 211 : 40;
+        original[i + 3] = clear ? 0 : (y % 2 === 0 ? 255 : 128);
+      }
+    }
+    const id = host.nextIdentity('doc-a', 'layer-1', 1);
+    const settled = host.run({
+      identity: id,
+      method: 'oilPaintImage',
+      params: { radius: 2, tensorRadius: 1, anisotropy: 1 },
+      width,
+      height,
+      pixels: original.slice(),
+      preserveAlpha: true,
+    });
+
+    const replyStage = (stage: number, fillByte: number) => {
+      for (const worker of FakeWorker.instances) {
+        for (const post of worker.posted) {
+          const msg = post.message as { kind: string; stage?: number; bandIndex?: number; dstWidth?: number; dstRowCount?: number; width?: number; keepHeight?: number };
+          if (msg.stage !== stage) continue;
+          const w = msg.kind === 'resample-band' ? msg.dstWidth! : msg.width!;
+          const h = msg.kind === 'resample-band' ? msg.dstRowCount! : msg.keepHeight!;
+          const out = new Uint8ClampedArray(w * h * 4).fill(fillByte);
+          worker.deliver({ kind: 'band-ok', identity: id, stage, bandIndex: msg.bandIndex!, width: w, height: h, pixels: out.buffer });
+        }
+      }
+    };
+
+    replyStage(0, 99);
+    replyStage(1, 77);
+    replyStage(2, 250);
+
+    const outcome = await settled;
+    expect(outcome.kind).toBe('ok');
+    if (outcome.kind !== 'ok') throw new Error('Expected ok outcome');
+    for (let i = 0; i < original.length; i += 4) {
+      expect(outcome.data[i + 3]).toBe(original[i + 3]);
+      if (original[i + 3] === 0) {
+        expect([outcome.data[i], outcome.data[i + 1], outcome.data[i + 2]]).toEqual([original[i], original[i + 1], original[i + 2]]);
+      } else {
+        expect([outcome.data[i], outcome.data[i + 1], outcome.data[i + 2]]).toEqual([250, 250, 250]);
+      }
+    }
+    host.dispose();
+  });
 });
 
 describe('WholeLayerFilterWorkerHost.measureNoise', () => {

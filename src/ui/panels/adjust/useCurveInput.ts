@@ -6,6 +6,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
 import { useEditorStore, type ScopeSourceData } from '@/state/editorStore';
 import { canvasArea } from '@/ui/canvas/measuredArea';
+import { afterPhotoDrawn } from '@/ui/panels/afterPhotoDrawn';
 
 function serializeEnabledEffects(effects: readonly AdjustmentNode[], lutAssets: Document['lutAssets']) {
   return effects.filter(effect => effect.enabled).map(effect => ({
@@ -152,7 +153,9 @@ export function useCurveInput(nodeId?: string) {
     }
     let cancelled = false;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
-    const frame = requestAnimationFrame(() => {
+    // Draw the new adjustment frame first, then measure the 512 px input sample afterwards so
+    // the histogram readback never stalls the photo's first paint on a large document.
+    const stop = afterPhotoDrawn(bridge, () => {
       if (cancelled) return;
       const apply = (sample: ScopeSourceData | null | undefined) => {
         if (cancelled) return;
@@ -178,7 +181,7 @@ export function useCurveInput(nodeId?: string) {
     return () => {
       cancelled = true;
       controller?.abort();
-      cancelAnimationFrame(frame);
+      stop();
     };
   }, [owner, signature, bridge, hasCapture, layerId, nodeId]);
 

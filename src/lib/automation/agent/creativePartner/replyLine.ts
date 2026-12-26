@@ -1,4 +1,5 @@
 import { dimensionText, percentText, signedPercentText } from '@/lib/shell/copyFormat';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackgroundProduct';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
@@ -21,7 +22,7 @@ import {
   findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1, readCropToAreaIntentV1,
 } from './geometryAndNoise';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
-import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
+import type { CreativeAssignmentReplyChoiceV1, CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import { creativeAssignmentLookV1 } from './treatmentMapping';
 import {
@@ -95,6 +96,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestLogo: 'To add a logo, use Place as Layer, then drag it where you want it.',
   nearestSize: 'To make the photo itself bigger or smaller, use Image Size. To fill the frame, ask “Zoom in on the product”.',
   nearestExport: 'Use Export for Web to choose the size and file type.',
+  nearestLayer: 'For layer changes, use the Layers panel or the Layer menu.',
   nearestPlatform: (platform: string) => `For ${platform}, ask “${platform === 'Instagram' ? 'Crop for Instagram' : 'Make it square'}”, then use Export for Web.`,
   nearestLikeness: 'I can’t copy another photo’s look on this device. Say what you like about it, such as “warmer”.',
   nearestResize: 'To resize, use Image Size or Export.',
@@ -238,6 +240,45 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   strengthPermille: fwl('floor shadow', 'Stronger floor shadow', 'Softer floor shadow', 'shadow', 'soft'),
   opacityPermille: fw('background fill', 'Filled'),
 });
+/** Imperative Ask phrasing for FIELD_WORDS labels whose past-participle or noun reply wording does not draft directly. */
+const CHOICE_IMPERATIVE: Readonly<Record<string, string>> = Object.freeze({
+  'Lifted blacks': 'Lift shadows',
+  'Lifted shadows': 'Lift shadows',
+  'Brighter midtones': 'Brighter',
+  'Darker midtones': 'Darker',
+  'Brighter whites': 'Brighter highlights',
+  'Softened whites': 'Recover highlights',
+  'Recovered highlights': 'Recover highlights',
+  'Compressed highlights': 'Recover highlights',
+  Blurred: 'More blur',
+  'Film grain': 'More grain',
+  Vignette: 'Stronger vignette',
+  'Reduced noise': 'More noise reduction',
+  Glow: 'More glow',
+  Sepia: 'More sepia',
+  'Less soft': 'More clarity',
+  'Less shadow lift': 'Deeper shadows',
+  'Less shadow deepening': 'Lift shadows',
+  'Less highlight brightening': 'Recover highlights',
+  'Less highlight recovery': 'Brighter highlights',
+  'Less highlight compression': 'Brighter highlights',
+});
+function whichQualityChoices(listed: readonly Phrase[], moreLike: boolean): readonly CreativeAssignmentReplyChoiceV1[] {
+  const seen = new Set<string>();
+  const choices: CreativeAssignmentReplyChoiceV1[] = [];
+  for (const item of listed) {
+    if (seen.has(item.part.quality)) continue;
+    const words = item.change.kind === 'recolor' ? (item.change.field === 'amountPermille' ? RECOLOR_WORDS : undefined) : FIELD_WORDS[item.change.field];
+    if (!words) continue;
+    seen.add(item.part.quality);
+    const positive = item.part.direction === 'more';
+    const raw = moreLike ? (positive ? words.more : words.less) : capitalise(positive ? words.lessOfMore : words.lessOfLess);
+    const label = CHOICE_IMPERATIVE[raw] ?? raw;
+    choices.push(Object.freeze({ label, words: label }));
+    if (choices.length >= 3) break;
+  }
+  return Object.freeze(choices);
+}
 const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
   'Lifted shadows and recovered highlights': 'Less shadow lift and highlight recovery',
   'Golden hour': 'Less golden', 'Winter tones': 'Less wintry', 'Autumn tones': 'Less autumn warmth', Pastel: 'Less pastel',
@@ -699,7 +740,7 @@ export function describeAskQuestionV1(wording: string): string | null {
 export function isNearestToolReplyV1(text: string): boolean {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   return ([
-    copy.nearestSize, copy.nearestLogo, copy.nearestTextFrame, copy.nearestExport, copy.nearestResize, copy.nearestCrop,
+    copy.nearestSize, copy.nearestLogo, copy.nearestTextFrame, copy.nearestExport, copy.nearestLayer, copy.nearestResize, copy.nearestCrop,
     ...Object.values(NEAREST_ON_DEVICE_COPY),
   ] as readonly string[]).includes(text);
 }
@@ -722,10 +763,16 @@ function nearestCapabilityCopy(wording: string, inArea = false): string | null {
   // Moving or resizing part of the photo by words is not built; a lifted layer can be moved by hand.
   if (/\b(?:move|drag|nudge|reposition)\b|\b(?:make|making) (?:it|this|that|the \w+) (?:a (?:bit|little) )?(?:bigger|smaller|larger)\b|^\W*(?:(?:a (?:bit|little)|much) )?(?:bigger|smaller|larger)\W*$/iu.test(wording)) return copy.nearestMoveResize;
   if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;
-  if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wires?|power ?lines?|cables?|distraction|watermark|get rid of)\b|\btake (?:(?:the|that|this|a|my) )?[\p{L}'’-]+(?: [\p{L}'’-]+){0,3} out\b/iu.test(repairAskSpellingV1(wording).text)) return copy.nearestRetouch;
+  const repairedWording = repairAskSpellingV1(wording).text;
+  if (!/\b(?:don'?t|do not|never)(?:\s+want(?:\s+to)?)?\s+(?:remove|erase|delete|take|get rid of)\b/iu.test(repairedWording)
+    && !/\blayers?\b/iu.test(repairedWording)
+    && (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wires?|power ?lines?|cables?|distraction|watermark|get rid of)\b|\btake (?:(?:the|that|this|a|my) )?[\p{L}'’-]+(?: [\p{L}'’-]+){0,3} (?:out|away)\b/iu.test(repairedWording))) return copy.nearestRetouch;
   if (/\b(?:add|put|place|insert)\b.*\blogos?\b/iu.test(wording)) return copy.nearestLogo;
   if (/\b(?:text|caption|title|logo|border|frame)\b|\b(?:add|put|write|type)\b.*\bwords?\b|\ba words? on (?:it|this|the photo)\b|\bwrite on (?:it|this|the photo)\b/iu.test(wording)) return copy.nearestTextFrame;
-  if (/^\W*(?:please )?(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(wording)) return copy.nearestExport;
+  const spoken = stripConversationalEdgesV1(wording);
+  if (/^(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(spoken)) return copy.nearestExport;
+  if (!/\b(?:don'?t|do not|never)\b/iu.test(spoken)
+    && /\b(?:delete|remove|duplicate|copy|hide|show|rename|merge|flatten|add|new|lock|unlock)\b.*\blayers?\b/iu.test(spoken)) return copy.nearestLayer;
   const question = describeAskQuestionV1(wording);
   if (question) return question;
   if (/\b(?:resize|upscale|downscale|resolution|dpi|export|save as|jpeg|png|webp)\b/iu.test(wording)) return copy.nearestResize;
@@ -765,10 +812,16 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
     }
     if (follow) {
       if (changes.length === 0) return hint('no-last-change', copy.noLastChange);
-      const qualities = [...new Set(phrases(changes, false).map(item => item.part.quality))];
+      const listed = phrases(changes, false);
+      const qualities = [...new Set(listed.map(item => item.part.quality))];
       if (clause.support === 'needs-clarification' && qualities.length > 1) {
         const moreLike = follow.kind === 'more' || follow.kind === 'much-more' || follow.kind === 'double';
-        return hint('which-quality', copy.whichQuality(moreLike ? 'more' : 'less', qualities));
+        return Object.freeze({
+          kind: 'hint' as const,
+          reason: 'which-quality' as const,
+          text: copy.whichQuality(moreLike ? 'more' : 'less', qualities),
+          choices: whichQualityChoices(listed, moreLike),
+        });
       }
       continue;
     }

@@ -21,18 +21,46 @@ import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { CHOOSE_BY_EYE_COPY as COPY } from './chooseByEyeCopy';
 import { documentWith, layersFor, LESS, MORE, stepped, stepsFor, UNCHANGED, type Choice, type Steps, type Way, type WayId } from './chooseByEyeMath';
 
-/** The long edge of the photo in the middle, and of the versions round it: about as large as they show on a sharp screen. */
+/** The long edge of the photo in the middle, and of the versions round it: one sampler avoids compiling a second renderer, while side tiles are shrunk before keeping or drawing them. */
 const LARGE = 1280, SMALL = 320;
 /** A photo whose tab has just come to the front cannot be read at once. */
 const TRIES = 40, AGAIN_MS = 250;
 const TILE = '[data-way]';
 
+/** Fast 4-tap area shrink so side tiles and tone statistics stay at SMALL without a second Compositor. */
+function shrink(picture: ReadbackPixels, maxEdge: number): ReadbackPixels {
+  const { width, height, data } = picture;
+  const edge = Math.max(width, height);
+  if (edge <= maxEdge) return picture;
+  const scale = maxEdge / edge;
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  const out = new Uint8Array(w * h * 4);
+  const rx = width / w, ry = height / h;
+  for (let y = 0; y < h; y += 1) {
+    const y0 = Math.min(height - 1, Math.floor((y + 0.25) * ry)) * width;
+    const y1 = Math.min(height - 1, Math.floor((y + 0.75) * ry)) * width;
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      const x0 = Math.min(width - 1, Math.floor((x + 0.25) * rx));
+      const x1 = Math.min(width - 1, Math.floor((x + 0.75) * rx));
+      const a = (y0 + x0) * 4, b = (y0 + x1) * 4, c = (y1 + x0) * 4, d = (y1 + x1) * 4;
+      const to = (row + x) * 4;
+      out[to] = (data[a]! + data[b]! + data[c]! + data[d]! + 2) >> 2;
+      out[to + 1] = (data[a + 1]! + data[b + 1]! + data[c + 1]! + data[d + 1]! + 2) >> 2;
+      out[to + 2] = (data[a + 2]! + data[b + 2]! + data[c + 2]! + data[d + 2]! + 2) >> 2;
+      out[to + 3] = (data[a + 3]! + data[b + 3]! + data[c + 3]! + data[d + 3]! + 2) >> 2;
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
 interface PhotoInHand {
   readonly document: Document;
   readonly original: ReadbackPixels;
+  readonly small: ReadbackPixels;
   readonly steps: Steps;
   /** The photo with a choice on it, through the renderer of the canvas: it looks here as it will look there. */
-  readonly draw: (edge: typeof LARGE | typeof SMALL, choice: Choice, signal: AbortSignal) => Promise<ReadbackPixels | null>;
+  readonly draw: (choice: Choice, signal: AbortSignal) => Promise<ReadbackPixels | null>;
 }
 
 const sample = async (sampler: DraftThumbnailSampler, document: Document, signal: AbortSignal): Promise<ReadbackPixels | null> =>
@@ -56,12 +84,14 @@ function usePhotoInHand(): PhotoInHand | null | undefined {
         if (document && compositor) {
           await graphicsCaughtUp(compositor, signal);
           if (signal.aborted) return null;
-          const large = compositor.createDraftThumbnailSampler(document, LARGE), small = compositor.createDraftThumbnailSampler(document, SMALL);
-          letGo = () => { large?.dispose(); small?.dispose(); };
-          const original = large && await sample(large, document, signal), little = small && await sample(small, document, signal);
-          if (original && little) {
-            const steps = stepsFor(little);
-            return { document, original, steps, draw: (edge, choice, stopped) => sample(edge === LARGE ? large : small, seenWith(document, choice, steps), stopped) };
+          // One sampler reuses Compositor's cached child instead of compiling a second WebGL2 renderer on the main thread.
+          const sampler = compositor.createDraftThumbnailSampler(document, LARGE);
+          letGo = () => { sampler?.dispose(); };
+          const original = sampler && await sample(sampler, document, signal);
+          if (original) {
+            const small = shrink(original, SMALL);
+            const steps = stepsFor(small);
+            return { document, original, small, steps, draw: (choice, stopped) => sample(sampler, seenWith(document, choice, steps), stopped) };
           }
           letGo();
         }
@@ -114,20 +144,33 @@ function ChooseByEye() {
   const groupRef = useRef<HTMLDivElement>(null), middleRef = useRef<HTMLDivElement>(null);
   const choice = choices.at(-1)!, step = isFine ? 0.5 : 1;
 
+  const isUnchanged = Object.values(choice).every((taken) => taken === 0);
+
   useEffect(() => {
     if (!photo) return undefined;
     const stop = new AbortController(), { signal } = stop;
     const show = async () => {
-      const large = await photo.draw(LARGE, choice, signal);
+      const large = isUnchanged ? photo.original : await photo.draw(choice, signal);
       if (signal.aborted) return;
       setChosen(large);
-      const drawn = await Promise.all([...LESS, ...MORE].map(async (way) =>
-        [way.id, await photo.draw(SMALL, stepped(choice, way, step, photo.steps) ?? choice, signal)] as const));
-      if (!signal.aborted) setVersions(new Map(drawn));
+      const fallbackTile = isUnchanged ? photo.small : (large && shrink(large, SMALL));
+      // Draw and commit one shrunk tile at a time so one shared sampler never contends with itself and React never copies 8 large canvases in one frame.
+      for (const way of [...LESS, ...MORE]) {
+        if (signal.aborted) return;
+        const target = stepped(choice, way, step, photo.steps);
+        const drawn = target ? await photo.draw(target, signal) : null;
+        if (signal.aborted) return;
+        const tile = target ? (drawn && shrink(drawn, SMALL)) : fallbackTile;
+        setVersions((prev) => {
+          const next = new Map(prev);
+          next.set(way.id, tile);
+          return next;
+        });
+      }
     };
     void show().catch(() => { if (!signal.aborted) setProblem(COPY.unread); });
     return () => stop.abort();
-  }, [choice, photo, step]);
+  }, [choice, isUnchanged, photo, step]);
 
   const choose = (way: Way) => {
     const next = photo && stepped(choice, way, step, photo.steps);
@@ -160,6 +203,7 @@ function ChooseByEye() {
   const shape = size ? size.width / size.height : 1.5, isTall = shape < 0.9, hasChosen = Object.values(choice).some((taken) => taken !== 0);
   const middle = showsBefore ? photo?.original : chosen;
   const refusal = photo === null ? COPY.unread : problem;
+  const isReading = photo === undefined || (photo !== null && versions.size === 0);
 
   const tile = (way: Way, index: number) => {
     const picture = versions.get(way.id), isOver = photo ? !stepped(choice, way, step, photo.steps) : photo === null;
@@ -177,7 +221,7 @@ function ChooseByEye() {
 
   return <Dialog
     footer={<>
-      <span className="mr-auto self-center text-[12px] leading-4">{refusal ? <span className="text-danger" role="alert">{refusal}</span> : null}</span>
+      <span className="mr-auto self-center text-[12px] leading-4">{refusal ? <span className="text-danger" role="alert">{refusal}</span> : isReading ? <span className="text-secondary">{COPY.reading}</span> : null}</span>
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={closeChooseByEye} type="button">{COPY.cancel}</button>
       <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${BUSY_REFUSED_CLASS}`} type="button" {...busyRefusal(!hasChosen, apply, hasChosen ? undefined : COPY.nothingChosen)}>{COPY.apply}</button>
     </>}

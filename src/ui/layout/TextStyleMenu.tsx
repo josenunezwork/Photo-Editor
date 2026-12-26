@@ -7,6 +7,7 @@ import type { PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import type { TextStylePreset } from '@/lib/text/textStylePresets';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
+import { POPOVER_COLLISION_PADDING } from '@/ui/primitives/menuStyles';
 
 import { retryableSurface } from './LazySurfaceBoundary';
 
@@ -46,7 +47,7 @@ export function TextStyleMenu({ active, custom, document, layer, onClose, onPick
           align="start"
           aria-label={COPY.list}
           className="z-dialog max-h-[var(--radix-popover-content-available-height)] w-[420px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
-          collisionPadding={8}
+          collisionPadding={POPOVER_COLLISION_PADDING}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
             const skip = skipRestoreRef.current;
