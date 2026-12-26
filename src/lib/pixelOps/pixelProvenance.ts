@@ -4,7 +4,7 @@ import { layerSourceSize, type Layer, type LayerStyle } from '@/model/Layer';
 import { documentToSourcePoint } from '@/lib/layer/layerTransform';
 import type { RgbaColor } from '@/lib/color/color';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
-import { OP_DEFINITIONS } from '@/engine/ops/registry';
+import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { opSpatialPadPx } from '@/engine/ops/opSpatialClass';
 
 /**
@@ -238,7 +238,9 @@ function formatParameterValue(value: unknown): string {
   return 'Configured';
 }
 
-function adjustmentParameters(node: AdjustmentNode): readonly string[] {
+function adjustmentParameters(node: AdjustmentNode, looks: Document['lutAssets']): readonly string[] {
+  // A look's own values are two ids. A person knows it by its title: its file's, or the photo Match Color took it from.
+  if (node.type === '3d-lut') return Object.values(looks).flatMap(({ id, title }) => title && id === node.params.assetId ? [title] : []);
   return Object.entries(node.params).map(([name, value]) => `${name}: ${formatParameterValue(value)}`);
 }
 
@@ -247,7 +249,8 @@ function styleParameters(style: LayerStyle): readonly string[] {
 }
 
 function adjustmentLabel(node: AdjustmentNode): string {
-  return OP_DEFINITIONS.find((definition) => definition.type === node.type)?.label ?? node.type;
+  if (node.type === '3d-lut') return 'Look';
+  return hasOp(node.type) ? opDisplayLabel(node.type) : node.type;
 }
 
 function styleLabel(style: LayerStyle): string {
@@ -275,7 +278,7 @@ function canonicalStageLayer(
   };
 }
 
-function plannedStages(layer: Layer): readonly PlannedStage[] {
+function plannedStages(layer: Layer, looks: Document['lutAssets']): readonly PlannedStage[] {
   const adjustmentUsesBackdrop = layer.type === 'adjustment';
   const stages: PlannedStage[] = [{
     kind: 'source', label: layer.type === 'adjustment' ? 'Backdrop sample' : 'Source sample',
@@ -289,7 +292,7 @@ function plannedStages(layer: Layer): readonly PlannedStage[] {
     const effects = layer.effects.slice(0, index + 1);
     stages.push({
       kind: 'adjustment', label: adjustmentLabel(node) + (node.enabled ? '' : ' (Disabled)'),
-      parameters: adjustmentParameters(node), node, effects, includeBackdrop: adjustmentUsesBackdrop,
+      parameters: adjustmentParameters(node, looks), node, effects, includeBackdrop: adjustmentUsesBackdrop,
       enabled: node.enabled,
       stageLayer: (candidate) => canonicalStageLayer(candidate, effects, []),
     });
@@ -496,7 +499,7 @@ export function inspectPixelProvenance(
       const layer = document.layers[layerIndex]!;
       if (!layer.visible || layer.opacity <= 0) continue;
       const stages: PixelProvenanceStage[] = [];
-      const plan = plannedStages(layer);
+      const plan = plannedStages(layer, document.lutAssets);
       for (const checkpoint of plan) {
         if (evaluated >= safeCap) {
           omitted += 1;
