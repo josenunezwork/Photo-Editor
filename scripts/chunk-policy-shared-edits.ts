@@ -32,6 +32,7 @@ export const SHARED_EDIT_SOURCE_PATHS = {
     'src/lib/document/calendar/calendarDates.ts',
     'src/lib/document/calendar/calendarDocument.ts',
     'src/lib/document/calendar/calendarLayout.ts',
+    'src/lib/export/pdfProductionGeometry.ts',
     'src/ui/projects/calendar-lazy/CalendarDialog.tsx',
     'src/ui/projects/calendar-lazy/CalendarExportDialog.tsx',
     'src/ui/projects/calendar-lazy/CalendarPagePreview.tsx',

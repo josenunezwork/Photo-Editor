@@ -6,7 +6,7 @@
 
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { encodePdfPages, type PdfImage } from '@/lib/export/pdf';
-import { pdfProductionGeometryV1 } from '@/lib/export/pdfProduction';
+import { pdfProductionGeometryV1 } from '@/lib/export/pdfProductionGeometry';
 import { MM_PER_INCH } from '@/lib/export/printLayout';
 import { resizeExportPixels } from '@/lib/export/resize';
 import { srgbIccProfile } from '@/lib/export/srgbProfile';

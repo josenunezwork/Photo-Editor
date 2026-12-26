@@ -4,8 +4,8 @@ import {
   PDF_CROP_MARK_OFFSET_PT,
   pdfBoxEntryV1,
   pdfCropMarkOperatorsV1,
-  pdfProductionGeometryV1,
 } from './pdfProduction';
+import { pdfProductionGeometryV1 } from './pdfProductionGeometry';
 import { encodePdf } from './pdf';
 
 const ASCII = new TextDecoder('latin1');
