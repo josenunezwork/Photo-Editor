@@ -19,7 +19,7 @@ vi.mock('@litertjs/core', () => ({ loadLiteRt: async () => undefined, isWebGPUSu
 afterEach(closeObjectModelDevice);
 
 const FOLDER = 'src/ui/hub/samples';
-const photos =readdirSync(FOLDER).filter(name => name.startsWith('sample-product-'));
+const photos = readdirSync(FOLDER).filter(name => name.startsWith('sample-product-'));
 
 it.each(photos)('%s is cut out on this device, with no model to download', async name => {
   expect(photos).toHaveLength(SAMPLE_PRODUCTS.files.length);
