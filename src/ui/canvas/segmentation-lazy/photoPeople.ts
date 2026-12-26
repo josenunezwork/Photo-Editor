@@ -1,4 +1,5 @@
-import { THING_PLANE, type PeopleMap } from '@/lib/segmentation/photoThings';
+import { THING_PLANE, hasCell, type PeopleMap } from '@/lib/segmentation/photoThings';
+import { outlineBox } from '@/lib/segmentation/sameThing';
 import type { PromptFrame } from './promptSegmentationProtocol';
 
 // Where the photo shows people and pets, for the row of things to tap. The bundled people model reads 256 x 256 pixels,
@@ -30,6 +31,53 @@ export function photoSquare(frame: PromptFrame, left: number, top: number, side:
     }
   }
   return out;
+}
+
+/** How far around an outline the three looks of {@link isMostlyPerson} reach, in its longer sides. */
+const PERSON_LOOKS = [1.15, 2.2, 4] as const;
+/** What the model says of one share, without the little it gives to everything. */
+const beyondNothing = (share: number) => Math.max(0, share - 1.5 * NOTHING);
+
+/**
+ * Whether an outline is mostly a person or a part of one, such as a face or an arm. The model is asked about the
+ * outline with less and more of what is around it, and what two of the three looks see counts, for in one of them a
+ * dog may read as hair and a clay cup as skin. Bare skin is somebody's when a face, hair or clothes are in it or beside
+ * it. A shoe, a bag or a dress is clothes and stays a thing; clothes with skin or hair in them are somebody, and so is
+ * a tall figure in clothes seen from behind.
+ */
+export async function isMostlyPerson(frame: PromptFrame, bits: Uint32Array, scores: (square: Uint8Array) => Promise<Float32Array>): Promise<boolean> {
+  const box = outlineBox(bits);
+  if (!box) return false;
+  const across = frame.width / THING_PLANE, down = frame.height / THING_PLANE;
+  const wide = (box.right - box.left) * across, tall = (box.bottom - box.top) * down;
+  const looks: { hair: number; skin: number; face: number; clothes: number; beside: number }[] = [];
+  for (const reach of PERSON_LOOKS) {
+    const side = Math.max(wide, tall) * reach, left = ((box.left + box.right) * across - side) / 2, top = ((box.top + box.bottom) * down - side) / 2;
+    const answer = await scores(photoSquare(frame, left, top, side));
+    // Each class added up over the outline, and over the rest of the square.
+    const within = new Float32Array(CLASSES), around = new Float32Array(CLASSES);
+    let cells = 0, others = 0;
+    for (let v = 0; v < PEOPLE_LOOK; v++) for (let u = 0; u < PEOPLE_LOOK; u++) {
+      const x = Math.floor((left + ((u + 0.5) * side) / PEOPLE_LOOK) / across), y = Math.floor((top + ((v + 0.5) * side) / PEOPLE_LOOK) / down);
+      if (x < 0 || y < 0 || x >= THING_PLANE || y >= THING_PLANE) continue;
+      const at = (v * PEOPLE_LOOK + u) * CLASSES, isWithin = hasCell(bits, y * THING_PLANE + x), sums = isWithin ? within : around;
+      let highest = -Infinity, sum = 0;
+      for (let k = 0; k < CLASSES; k++) highest = Math.max(highest, answer[at + k]!);
+      for (let k = 0; k < CLASSES; k++) sum += Math.exp(answer[at + k]! - highest);
+      for (let k = 0; k < CLASSES; k++) sums[k]! += Math.exp(answer[at + k]! - highest) / sum;
+      if (isWithin) cells++; else others++;
+    }
+    const [hair, body, face, clothes] = [1, 2, 3, 4].map((k) => within[k]! / Math.max(1, cells)) as [number, number, number, number];
+    looks.push({ hair: beyondNothing(hair), skin: beyondNothing(body) + beyondNothing(face), face: beyondNothing(face), clothes,
+      // In outlines, not in shares: a sleeve counts the same however much wall the look takes in.
+      beside: [1, 3, 4].reduce((sum, k) => sum + beyondNothing(around[k]! / Math.max(1, others)), 0) * (others / Math.max(1, cells)) });
+  }
+  const inTwo = (of: (look: (typeof looks)[number]) => number) => looks.map(of).sort((a, b) => a - b)[1]!;
+  const skin = inTwo((look) => look.skin), clothes = inTwo((look) => look.clothes);
+  return (skin >= 0.3 && (looks.some(({ face }) => face >= 0.1) || inTwo(({ beside }) => beside) >= 0.1))
+    || inTwo(({ hair }) => hair) >= 0.5
+    || (clothes >= 0.5 && inTwo((look) => look.skin + look.hair) >= 0.05) || (clothes >= 0.3 && skin >= 0.12)
+    || (tall >= 2.5 * wide && looks.some((look) => look.clothes >= 0.4));
 }
 
 /** Even starts for tiles of `side` along `length`, each at least a quarter over its neighbour. */

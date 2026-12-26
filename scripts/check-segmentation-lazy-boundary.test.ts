@@ -182,6 +182,7 @@ describe('segmentation built artifact evaluator', () => {
       '../../src/lib/segmentation/sam2EdgeRefine.ts',
       '../../src/lib/segmentation/sam2ClickNudge.ts',
       '../../src/ui/canvas/segmentation-lazy/askObjectSelector.ts',
+      '../../src/lib/segmentation/photoThings.ts',
     ];
     const write = (sources: string[]) => {
       const dist = artifact();

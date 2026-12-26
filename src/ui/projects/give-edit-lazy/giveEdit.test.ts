@@ -10,7 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { makeSingleLayerDocument } from '@/test/factories';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import { giveEditChange, giveEditToPhotos, type GiveEditActions } from './giveEdit';
+import { editPhotos, giveEditChange, giveEditToPhotos, PhotoRefused, type GiveEditActions } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 import type { OffscreenPhotos } from './offscreenGiveEdit';
 
@@ -59,7 +59,7 @@ beforeEach(async () => {
     open: async ({ id, source }) => {
       const document = stored.get(source.kind === 'snapshot' ? source.tileDocumentId : `tiles-${id}`);
       if (!document) throw new Error('The stored photo is gone.');
-      return { document, release: vi.fn(), take: (edited) => ({ document: edited, thumbnail: async () => thumbnail, store: async () => {
+      return { document, renderer: {} as never, release: vi.fn(), take: (edited) => ({ document: edited, thumbnail: async () => thumbnail, store: async () => {
         saves += 1;
         stored.set(`given-${String(saves)}`, edited);
         return { tileDocumentId: `given-${String(saves)}`, fidelity: 'editable', estimatedBytes: 16 } as never;
@@ -160,6 +160,24 @@ it('edits a photo that is open in its tab, and Undo steps back there too', async
   expect(await giveEditChange({ id: 'p', createdAt: 1 }, given, steps, actions).kept!.undo()).toMatchObject({ restored: 1 });
   expect(useEditorStore.getState().document!.layers).toEqual(document.layers);
   expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'tiles-c']);
+});
+
+it('puts another edit on each photo from its own pixels, open or not, and one Undo of its own name takes all back', async () => {
+  openB('tiles-b');
+  const renamed = (document: Document, name: string): Document => ({ ...document, name });
+  const { given, refused, steps } = await editPhotos({ project: { id: 'p', createdAt: 1 }, photoIds: ['a', 'b', 'c'], actions, signal: new AbortController().signal, onDone: vi.fn(), atOnce: 1, edit: {
+    name: 'Recolor',
+    offscreen: async ({ document }, id) => { if (id === 'c') throw new PhotoRefused('Not here'); return renamed(document, `red ${id}`); },
+    inEditor: async (document, id, commit) => { commit(renamed(document, `red ${id}`)); },
+  } }, async () => offscreen);
+  expect(refused).toEqual([{ title: 'c.jpg', reason: 'Not here' }]);
+  const now = await heads();
+  expect([stored.get(now[0]!)!.name, stored.get(now[1]!)!.name, now[2]]).toEqual(['red a', 'red b', 'tiles-c']);
+  expect(useEditorStore.getState().history.undoStack.at(-1)!.label).toBe('Recolor');
+  const { kept } = giveEditChange({ id: 'p', createdAt: 1 }, given, steps, actions, 'Recolor');
+  expect([kept!.name, await kept!.undo()]).toMatchObject(['Recolor', { restored: 2 }]);
+  expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'tiles-c']);
+  expect(useEditorStore.getState().document!.name).toBe('b.jpg');
 });
 
 it('never saves an older photo from a tab over a newer one in the project', async () => {

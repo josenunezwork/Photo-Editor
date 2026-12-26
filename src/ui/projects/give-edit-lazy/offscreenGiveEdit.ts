@@ -12,6 +12,8 @@ import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydratio
 /** A photo on the canvas nobody sees. */
 export interface OffscreenPhoto {
   readonly document: Document;
+  /** The canvas it is on, to read it from and to make a mask or a layer on. */
+  readonly renderer: Compositor;
   /** Its pixels with `edited` in place of `document`, on their way to memory when this returns; `release` may follow at once. */
   take(edited: Document): PhotoToSave;
   release(): void;
@@ -60,9 +62,14 @@ export async function createOffscreenPhotos(): Promise<OffscreenPhotos> {
         const opened = await load(ref, file, (id) => owned.add(id));
         return {
           document: opened,
-          take: (edited) => capturePhotoAtSave(bumpRevision(edited), {
-            compositor: renderer, tabId: '', holdsUnchanged: () => true, noteMaskLeftOut: () => undefined, showToast: () => undefined,
-          }),
+          renderer,
+          take: (edited) => {
+            // A layer the edit has added goes with the photo's own.
+            for (const { id } of edited.layers) owned.add(id);
+            return capturePhotoAtSave(bumpRevision(edited), {
+              compositor: renderer, tabId: '', holdsUnchanged: () => true, noteMaskLeftOut: () => undefined, showToast: () => undefined,
+            });
+          },
           release,
         };
       } catch (error) {
