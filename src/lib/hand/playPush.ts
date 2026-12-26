@@ -1,0 +1,212 @@
+import type { HandStroke } from './contract';
+import { feelFor, LEAST_SURE } from './feel';
+import { LINEAR, toByte, type HandPatch } from './patch';
+import { rounded, type HandAnswer, type HandTask } from './play';
+import { grown, nearestOn, rectAround, type HandRect } from './shape';
+import { evenPoints, type HandPhoto, type HandPoint } from './snapPath';
+import { straightLines, type StraightLine } from './straightLines';
+import { OUTSIDE } from './strokeCover';
+
+/**
+ * Moves an edge to where it belongs, and the photo around it along: fully at the edge, less and less away from it,
+ * nothing at `size`. Straight lines beside it stay straight, and nothing is folded or torn.
+ */
+
+/** A place where the edge belongs, by how much it went there, and the direction across the edge. */
+interface Step extends HandPoint { readonly dx: number; readonly dy: number; readonly nx: number; readonly ny: number }
+
+/** So many places say how the edge moves. */
+const STEPS = 140;
+/** Nothing may be stretched or squeezed by more than this. */
+const MOST_STRETCH = 2.6;
+
+/** How far along a line each of its points lies, 0 to 1. */
+function sharesOf(line: readonly HandPoint[], closed: boolean): number[] {
+  const at = [0];
+  for (let i = 1; i <= line.length; i += 1) { const p = line[i % line.length]!, q = line[i - 1]!; at.push(at[i - 1]! + (i < line.length || closed ? Math.hypot(p.x - q.x, p.y - q.y) : 0)); }
+  const all = at.at(-1)! || 1;
+  return at.map((v) => v / all);
+}
+
+/** The way from each place of a felt edge to the straight line that it should be. */
+function straightened(line: readonly HandPoint[], to: readonly HandPoint[], scale: number): HandPoint[] {
+  const first = line[0]!, last = line.at(-1)!, gap = (p: HandPoint, q: HandPoint) => Math.hypot(p.x - q.x, p.y - q.y), turned = gap(to[0]!, first) + gap(to[1]!, last) > gap(to[1]!, first) + gap(to[0]!, last);
+  // An end that comes near an end of the edge is meant to be that end: from there the edge goes on as it is.
+  const end = (want: HandPoint, own: HandPoint) => (gap(want, own) < 12 * scale ? own : want), a = end(to[turned ? 1 : 0]!, first), b = end(to[turned ? 0 : 1]!, last), long = gap(a, b) || 1, nx = -(b.y - a.y) / long, ny = (b.x - a.x) / long;
+  let off = line.map((p) => (a.x - p.x) * nx + (a.y - p.y) * ny);
+  for (let round = 0; round < 4; round += 1) off = off.map((v, i) => ((off[i - 1] ?? v) + 2 * v + (off[i + 1] ?? v)) / 4);
+  return off.map((v) => ({ x: v * nx, y: v * ny }));
+}
+
+/** The way from each place of a felt edge to where the program's points take it. Between them the edge keeps its own fine shape. */
+function carried(line: readonly HandPoint[], { path, to, area, corners }: HandStroke): HandPoint[] {
+  const own = sharesOf(path, area), shares = sharesOf(line, area), n = path.length, way = (i: number) => { const k = area ? (i + n) % n : Math.min(n - 1, Math.max(0, i)); return { x: to[k]!.x - path[k]!.x, y: to[k]!.y - path[k]!.y }; };
+  return line.map((_, i) => {
+    let k = 0;
+    while (k < (area ? n : n - 1) - 1 && own[k + 1]! <= shares[i]!) k += 1;
+    const t = Math.min(1, Math.max(0, (shares[i]! - own[k]!) / (own[k + 1]! - own[k]! || 1))), [a, b, c, d] = [way(k - 1), way(k), way(k + 1), way(k + 2)];
+    const between = (u: 'x' | 'y') => (corners ? b[u] + (c[u] - b[u]) * t : b[u] + 0.5 * t * (c[u] - a[u] + t * (2 * a[u] - 5 * b[u] + 4 * c[u] - d[u] + t * (3 * (b[u] - c[u]) + d[u] - a[u]))));
+    return { x: between('x'), y: between('y') };
+  });
+}
+
+function stepsOf(edge: readonly HandPoint[], stroke: HandStroke, share: number, scale: number): Step[] {
+  const { to, grow, area } = stroke, long = edge.reduce((sum, p, i) => sum + (i ? Math.hypot(p.x - edge[i - 1]!.x, p.y - edge[i - 1]!.y) : 0), 0), line = evenPoints(edge, Math.max(2, long / STEPS), area), n = line.length;
+  const ways = grow ? grown(line, grow).map((p, i) => ({ x: p.x - line[i]!.x, y: p.y - line[i]!.y })) : to.length === 2 ? straightened(line, to, scale) : carried(line, stroke);
+  const goal = line.map((p, i) => ({ x: p.x + ways[i]!.x * share, y: p.y + ways[i]!.y * share }));
+  return goal.map((p, i) => {
+    const a = goal[Math.max(0, i - 2)]!, b = goal[Math.min(n - 1, i + 2)]!, l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { ...p, dx: p.x - line[i]!.x, dy: p.y - line[i]!.y, nx: -(b.y - a.y) / l, ny: (b.x - a.x) / l };
+  });
+}
+
+const eased = (t: number): number => { const v = Math.min(1, Math.max(0, t)); return v * v * v * (v * (6 * v - 15) + 10); };
+/** How strongly something `far` away holds on, if it lets go at `reach`. */
+const grip = (far: number, reach: number): number => { const free = eased(far / reach); return (1 - free) / (free + 1e-4); };
+
+function insideOf(outline: readonly HandPoint[], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) { const a = outline[i]!, b = outline[j]!; if ((a.y > y) !== (b.y > y) && x < a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)) inside = !inside; }
+  return inside;
+}
+
+/** How a place moves along with the edge; `far` is its distance from the edge, 0 inside a thing that moves as a whole. */
+interface Pull { readonly far: number; readonly dx: number; readonly dy: number; readonly nx: number; readonly ny: number }
+
+function pullOf(steps: readonly Step[], area: boolean, reach: number): (x: number, y: number) => Pull | null {
+  const n = steps.length, mean = (of: (s: Step) => number) => steps.reduce((sum, s) => sum + of(s), 0) / n, mx = mean((s) => s.x), my = mean((s) => s.y), ux = mean((s) => s.dx), uy = mean((s) => s.dy);
+  // A thing moves, turns and grows as one; what its outline does beyond that is spread from there.
+  let turn = [0, 0, 0, 0];
+  if (area) {
+    const over = (f: (s: Step) => number, g: (s: Step) => number) => mean((s) => f(s) * g(s)), x = (s: Step) => s.x - mx, y = (s: Step) => s.y - my, xx = over(x, x), xy = over(x, y), yy = over(y, y), det = xx * yy - xy * xy || 1;
+    turn = [(s: Step) => s.dx - ux, (s: Step) => s.dy - uy].flatMap((d) => { const dx = over(d, x), dy = over(d, y); return [(dx * yy - dy * xy) / det, (dy * xx - dx * xy) / det]; });
+  }
+  const asOne = (x: number, y: number) => ({ x: ux + turn[0]! * (x - mx) + turn[1]! * (y - my), y: uy + turn[2]! * (x - mx) + turn[3]! * (y - my) });
+  const rest = steps.map((s) => { const all = asOne(s.x, s.y); return { ...s, dx: s.dx - all.x, dy: s.dy - all.y }; }), spacing = Math.hypot(steps[1]!.x - steps[0]!.x, steps[1]!.y - steps[0]!.y) || 1;
+  return (x, y) => {
+    let all = 0, dx = 0, dy = 0, nx = 0, ny = 0;
+    for (const s of rest) { const far = (s.x - x) ** 2 + (s.y - y) ** 2 + 0.01, near = 1 / (far * far * far); all += near; dx += s.dx * near; dy += s.dy * near; nx += s.nx * near; ny += s.ny * near; }
+    // A long straight edge with the same sum of nearness is so far away. Unlike the nearest distance it has no ridge between two sides.
+    const far = area && insideOf(rest, x, y) ? 0 : (1.178 / (spacing * all)) ** 0.2, share = 1 - eased(far / reach);
+    if (!(share > 0)) return null;
+    const one = asOne(x, y), l = Math.hypot(nx, ny) || 1;
+    return { far, dx: (one.x + dx / all) * share, dy: (one.y + dy / all) * share, nx: nx / l, ny: ny / l };
+  };
+}
+
+/** A straight line that stays one: its places may slide along it, and it goes where its two ends go. */
+interface Held { readonly a: HandPoint; readonly b: HandPoint; readonly nx: number; readonly ny: number; readonly from: number; readonly to: number; readonly near: number; readonly reach: number }
+
+function heldLine(a: HandPoint, b: HandPoint, pull: ReturnType<typeof pullOf>, near: number, reach: number): Held {
+  const long = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / long, ny = (b.x - a.x) / long, [from, to] = [a, b].map((p) => { const way = pull(p.x, p.y); return way ? way.dx * nx + way.dy * ny : 0; }) as [number, number];
+  return { a: { x: a.x + nx * from, y: a.y + ny * from }, b: { x: b.x + nx * to, y: b.y + ny * to }, nx, ny, from, to, near, reach };
+}
+
+/** The straight lines beside an edge that are not the edge itself, nor part of the thing that moves. */
+function linesBeside(lines: readonly StraightLine[], steps: readonly Step[], area: boolean, reach: number, pull: ReturnType<typeof pullOf>): Held[] {
+  const most = Math.max(...steps.map((s) => Math.hypot(s.dx, s.dy))), before = steps.map((s) => ({ x: s.x - s.dx, y: s.y - s.dy }));
+  return lines.flatMap(({ a, b }): Held[] => {
+    if (area && Array.from({ length: 21 }, (_, i) => insideOf(before, a.x + (b.x - a.x) * i / 20, a.y + (b.y - a.y) * i / 20)).filter(Boolean).length > 8) return [];
+    const long = Math.hypot(b.x - a.x, b.y - a.y), gaps = steps.flatMap((s, i) => (Math.abs(s.nx * (b.y - a.y) - s.ny * (b.x - a.x)) > 0.8 * long ? [s, before[i]!].map((p) => { const q = nearestOn(p, a, b); return Math.hypot(q.x - p.x, q.y - p.y); }) : []));
+    const near = Math.min(Infinity, ...gaps);
+    return near < Math.max(2 * most, reach * 0.1) ? [] : [heldLine(a, b, pull, near, Math.min(reach * 0.55, near * 0.8))];
+  });
+}
+
+/** From where each cell of a grid over `rect` is copied, as a distance in pixels, two numbers a cell; and the most that anything is stretched. */
+interface Field { readonly rect: HandRect; readonly w: number; readonly h: number; readonly data: Float32Array; readonly stretch: number }
+
+function fieldOf(pull: ReturnType<typeof pullOf>, reach: number, held: readonly Held[], rect: HandRect): Field {
+  const cell = Math.max(1, reach / 28, Math.max(rect.w, rect.h) / 220), w = Math.max(2, Math.ceil(rect.w / cell)), h = Math.max(2, Math.ceil(rect.h / cell)), data = new Float32Array(w * h * 2);
+  for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) {
+    const x = rect.x + (i + 0.5) * rect.w / w, y = rect.y + (j + 0.5) * rect.h / h, way = pull(x, y);
+    if (!way) continue;
+    // Least squares of three wishes: move like that, keep the lines straight, and yet lie where the edge belongs.
+    let { dx, dy } = way, a = 1, b = 0, c = 1, p = dx, q = dy;
+    if (way.far > 0) for (const line of held) {
+      const at = nearestOn({ x, y }, line.a, line.b), holds = grip(Math.hypot(at.x - x, at.y - y), line.reach), want = holds * (line.from + (line.to - line.from) * at.share);
+      a += holds * line.nx * line.nx; b += holds * line.nx * line.ny; c += holds * line.ny * line.ny; p += want * line.nx; q += want * line.ny;
+    }
+    if (a + c > 2.0001) {
+      const holds = grip(way.far, reach / 3), { nx, ny } = way, across = holds * (dx * nx + dy * ny);
+      a += holds * nx * nx; b += holds * nx * ny; c += holds * ny * ny; p += across * nx; q += across * ny;
+      const det = a * c - b * b;
+      [dx, dy] = [(p * c - q * b) / det, (q * a - p * b) / det];
+    }
+    data[(j * w + i) * 2] = -dx; data[(j * w + i) * 2 + 1] = -dy;
+  }
+  let stretch = 1;
+  for (let j = 0; j < h - 1; j += 1) for (let i = 0; i < w - 1; i += 1) {
+    const o = (j * w + i) * 2, kx = w / rect.w, ky = h / rect.h, a = 1 + (data[o + 2]! - data[o]!) * kx, b = (data[o + w * 2]! - data[o]!) * ky, c = (data[o + 3]! - data[o + 1]!) * kx, d = 1 + (data[o + w * 2 + 1]! - data[o + 1]!) * ky, det = a * d - b * c, f = a * a + b * b + c * c + d * d;
+    const long = Math.sqrt(f + 2 * det), short = Math.sqrt(Math.max(0, f - 2 * det));
+    stretch = Math.max(stretch, det > 0 ? Math.max((long + short) / 2, 2 / Math.max(1e-6, long - short)) : Infinity);
+  }
+  return { rect, w, h, data, stretch };
+}
+
+const PHASES = 256, TAPS = 6;
+/** Weights of the six pixels around a place, for each of 256 places between two pixels. */
+const WEIGHTS = (() => {
+  const wave = (v: number) => (v === 0 ? 1 : Math.abs(v) >= 3 ? 0 : 3 * Math.sin(Math.PI * v) * Math.sin(Math.PI * v / 3) / (Math.PI * v) ** 2), out = new Float32Array((PHASES + 1) * TAPS);
+  for (let p = 0; p <= PHASES; p += 1) { const row = Array.from({ length: TAPS }, (_, k) => wave(k - 2 - p / PHASES)), sum = row.reduce((s, v) => s + v, 0); out.set(row.map((v) => v / sum), p * TAPS); }
+  return out;
+})();
+const BYTES = Uint8Array.from({ length: 8193 }, (_, i) => toByte(i / 8192));
+
+/** The photo, copied once from where the field says, with a sharp filter that is not allowed to leave halos. Null where the photo is see-through. */
+function warped({ width, height, data: pixels }: HandPhoto, { rect, w, h, data }: Field): HandPatch | null {
+  const out = new Uint8ClampedArray(rect.w * rect.h * 4), linear = LINEAR, columns = new Int32Array(TAPS), way = new Float32Array(w * 2);
+  for (let y = 0; y < rect.h; y += 1) {
+    const fy = Math.min(h - 1, Math.max(0, (y + 0.5) * h / rect.h - 0.5)), j = Math.min(h - 2, Math.floor(fy)), ty = fy - j;
+    for (let i = 0; i < w * 2; i += 1) way[i] = data[j * w * 2 + i]! * (1 - ty) + data[(j + 1) * w * 2 + i]! * ty;
+    for (let x = 0; x < rect.w; x += 1) {
+      const fx = Math.min(w - 1, Math.max(0, (x + 0.5) * w / rect.w - 0.5)), i = Math.min(w - 2, Math.floor(fx)), tx = fx - i, dx = way[i * 2]! * (1 - tx) + way[i * 2 + 2]! * tx, dy = way[i * 2 + 1]! * (1 - tx) + way[i * 2 + 3]! * tx;
+      if (Math.abs(dx) + Math.abs(dy) < 0.02) continue;
+      const sx = Math.min(width - 1, Math.max(0, rect.x + x + dx)), sy = Math.min(height - 1, Math.max(0, rect.y + y + dy)), x0 = Math.floor(sx), y0 = Math.floor(sy), wx = Math.round((sx - x0) * PHASES) * TAPS, wy = Math.round((sy - y0) * PHASES) * TAPS, to = (y * rect.w + x) * 4;
+      if (pixels[(y0 * width + x0) * 4 + 3]! < 255) return null;
+      for (let k = 0; k < TAPS; k += 1) columns[k] = Math.min(width - 1, Math.max(0, x0 + k - 2)) * 4;
+      let r = 0, g = 0, b = 0, lowR = 1, lowG = 1, lowB = 1, topR = 0, topG = 0, topB = 0;
+      for (let l = 0; l < TAPS; l += 1) {
+        const row = Math.min(height - 1, Math.max(0, y0 + l - 2)) * width * 4, down = WEIGHTS[wy + l]!, middle = l === 2 || l === 3;
+        let rr = 0, gg = 0, bb = 0;
+        for (let k = 0; k < TAPS; k += 1) {
+          const p = row + columns[k]!, across = WEIGHTS[wx + k]!, pr = linear[pixels[p]!]!, pg = linear[pixels[p + 1]!]!, pb = linear[pixels[p + 2]!]!;
+          rr += pr * across; gg += pg * across; bb += pb * across;
+          if (middle && (k === 2 || k === 3)) { if (pr < lowR) lowR = pr; if (pr > topR) topR = pr; if (pg < lowG) lowG = pg; if (pg > topG) topG = pg; if (pb < lowB) lowB = pb; if (pb > topB) topB = pb; }
+        }
+        r += rr * down; g += gg * down; b += bb * down;
+      }
+      out[to] = BYTES[Math.round(Math.min(topR, Math.max(lowR, r)) * 8192)]!; out[to + 1] = BYTES[Math.round(Math.min(topG, Math.max(lowG, g)) * 8192)]!; out[to + 2] = BYTES[Math.round(Math.min(topB, Math.max(lowB, b)) * 8192)]!; out[to + 3] = 255;
+    }
+  }
+  return { rect, data: out };
+}
+
+export function playPush({ photo, stroke, scale }: HandTask): HandAnswer {
+  const { path, area, size, amount, hold } = stroke, { width, height } = photo;
+  if (!rectAround(path, 2, photo)) return { say: OUTSIDE, patch: null, path };
+  const felt = feelFor(photo, stroke, scale), goal = stepsOf(felt.line, stroke, amount, scale), most = Math.max(...goal.map((s) => Math.hypot(s.dx, s.dy)));
+  if (most < 0.3) return { say: 'It lies there already.', patch: null, path: felt.line };
+  const rect = rectAround([...goal, ...felt.line], size, photo)!;
+  // There is nothing beyond the border of the photo: what lies there can only slide along it.
+  const borders = [[0, 0, 0, height], [0, 0, width, 0], [width, 0, width, height], [0, height, width, height]] as const;
+  const straight = straightLines(photo, rect), field = (share: number, near: number) => {
+    const steps = share < 1 ? stepsOf(felt.line, stroke, amount * share, scale) : goal, pull = pullOf(steps, area, size), none = () => null;
+    const lines = linesBeside(straight, steps, area, size, pull), held = lines.filter((line) => line.near > near);
+    return { ...fieldOf(pull, size, [...borders.map(([ax, ay, bx, by]) => heldLine({ x: ax, y: ay }, { x: bx, y: by }, none, 0, size * 0.4)), ...held], rect), lines, lost: lines.length - held.length };
+  };
+  // Where it gets too narrow, first the nearest lines let go, then the edge goes less far.
+  let share = 1, near = 0, now = field(1, 0);
+  while (now.stretch > MOST_STRETCH && share > 0.1) {
+    const left = now.lines.filter((line) => line.near > near).map((line) => line.near).sort((a, b) => a - b);
+    if (left.length) near = left[left.length >> 1]!; else share *= 0.8;
+    now = field(share, near);
+  }
+  const patch = warped(photo, now);
+  if (!patch) return { say: 'The photo is see-through around there. What is moved would lie over what was there before, so all stays as it is.', patch, path: felt.line };
+  const done = stroke.to.length === 2 ? 'Made it straight' : 'Moved it over', part = share < 1 ? `, but only ${Math.round(share * 100)}% of the way: more would tear the photo. A larger "size" helps` : '';
+  return {
+    say: `${done}${part}.${now.lost ? ` ${now.lost === 1 ? 'A straight line' : `${now.lost} straight lines`} beside it may have bent a little.` : ''}${hold !== 'none' && felt.sure < LEAST_SURE ? ` No clear ${hold} lies there, so the path was used as given.` : ''}`,
+    patch, path: goal.map(({ x, y, dx, dy }) => ({ x: x - dx * (1 - share), y: y - dy * (1 - share) })), numbers: { moved: rounded(most * share / scale, 1), stretched: rounded(now.stretch), sure: rounded(felt.sure) },
+  };
+}

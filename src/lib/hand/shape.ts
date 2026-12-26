@@ -15,6 +15,18 @@ export function rectAround(points: readonly HandPoint[], margin: number, { width
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
 
+/** The place on the line from `a` to `b` that is nearest to `p`, and how much of the way there it is. */
+export function nearestOn(p: HandPoint, a: HandPoint, b: HandPoint): HandPoint & { readonly share: number } {
+  const dx = b.x - a.x, dy = b.y - a.y, share = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return { x: a.x + dx * share, y: a.y + dy * share, share };
+}
+
+/** An outline made wider and higher. What it stands on stays where it is. */
+export function grown(path: readonly HandPoint[], [wide, high]: readonly [number, number]): HandPoint[] {
+  const xs = path.map((p) => p.x), middle = (Math.min(...xs) + Math.max(...xs)) / 2, foot = Math.max(...path.map((p) => p.y));
+  return path.map((p) => ({ x: middle + (p.x - middle) * wide, y: foot + (p.y - foot) * high }));
+}
+
 /** Chance that stays the same for the same words and place, so that nothing changes when a stroke is drawn again. */
 export function diceFor(text: string, { x, y }: HandPoint): () => number {
   let seed = Math.round(x) * 7919 + Math.round(y);

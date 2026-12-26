@@ -47,10 +47,11 @@ const SEEN = { type: 'object', additionalProperties: false, required: ['box', 's
  * What a model may use of the hand: each tool, and what a stroke may say, with its form. The hand can learn more than
  * that. A new tool or field of its is a new power for a model, so it is decided here: given, or `null` (`draft-hand-ask`).
  */
-const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, blur: true, sharpen: true, smudge: true };
+const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, push: true, blur: true, sharpen: true, smudge: true };
 const FIELDS: Readonly<Record<HandField, object | null>> = {
   seen: SEEN, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
   amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
+  to: { type: 'array', items: numbers(2) }, grow: numbers(2),
   pen: { type: 'string', enum: HAND_PENS }, write: { type: 'string' }, hand: { type: 'string', enum: HANDWRITINGS }, sign: { type: 'string', enum: HAND_SIGNS },
 };
 const given = <T>(list: Readonly<Record<string, T | null>>) => Object.entries(list).filter((one): one is [string, T] => one[1] !== null);

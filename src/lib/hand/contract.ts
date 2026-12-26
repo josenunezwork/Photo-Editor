@@ -1,5 +1,5 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import type { PressedPoint } from './shape';
+import { grown, nearestOn, type PressedPoint } from './shape';
 import { HAND_SIGNS, signPath } from './signs';
 import type { HandPoint } from './snapPath';
 import { HANDWRITINGS, missingLetters, writtenPath } from './write';
@@ -9,7 +9,7 @@ import { HANDWRITINGS, missingLetters, writtenPath } from './write';
  * happen there. The app does the fine work: it feels for the exact edge or line, moves the real brush at full size and
  * measures what came of it. The list is closed: whatever is not named here is refused, in words the program can act on.
  */
-export const HAND_TOOLS = ['paint', 'tint', 'lighten', 'darken', 'heal', 'clone', 'blur', 'sharpen', 'smudge'] as const;
+export const HAND_TOOLS = ['paint', 'tint', 'lighten', 'darken', 'heal', 'clone', 'push', 'blur', 'sharpen', 'smudge'] as const;
 export type HandTool = (typeof HAND_TOOLS)[number];
 
 /** What a stroke is drawn with; `fine` is even and clean. */
@@ -33,7 +33,7 @@ export interface HandStroke {
   readonly area: boolean;
   /** Move the path onto the nearest edge, or onto the nearest thin line, before starting. */
   readonly hold: 'edge' | 'line' | 'none';
-  /** Width of the brush. */
+  /** Width of the brush. For a push: how far around the path the photo moves along. */
   readonly size: number;
   /** Over how many pixels the work fades out at its rim. */
   readonly soft: number;
@@ -44,6 +44,10 @@ export interface HandStroke {
   readonly even: boolean;
   /** Clone: what the first point of the path copies. */
   readonly from: HandPoint | null;
+  /** Push: where the path belongs, a point for each of its points, or two for a straight line. */
+  readonly to: readonly HandPoint[];
+  /** Push: an outline becomes so much wider and higher. */
+  readonly grow: readonly [number, number] | null;
   /** Share of the path over which the stroke grows from nothing, and over which it thins out again. */
   readonly taper: readonly [number, number];
   /** Straight lines from point to point instead of one smooth curve. */
@@ -56,7 +60,7 @@ export interface HandPlan { readonly strokes: readonly HandStroke[] }
 
 interface Size { readonly width: number; readonly height: number }
 
-const FIELDS = ['seen', 'area', 'hold', 'size', 'soft', 'amount', 'color', 'even', 'from', 'taper', 'corners', 'pen', 'write', 'hand', 'sign'] as const;
+const FIELDS = ['seen', 'area', 'hold', 'size', 'soft', 'amount', 'color', 'even', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign'] as const;
 const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'smudge']);
 /** What can lay on a word, a sign or the mark of a pen. */
 const DRAWS: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'lighten', 'darken']);
@@ -81,6 +85,12 @@ function placed(raw: unknown, { box, size }: Seen): HandPathPoint | null {
   const p = readDenseDataArray(raw, 3);
   if (!p || p.length < 2 || !isNumber(p[0], -2, size[0] + 2) || !isNumber(p[1], -2, size[1] + 2) || (p.length === 3 && !isNumber(p[2], 0, 1))) return null;
   return { x: box[0] + p[0] * box[2] / size[0], y: box[1] + p[1] * box[3] / size[1], press: p.length === 3 ? p[2] as number : 1 };
+}
+
+/** How far around a pushed edge the photo moves along: at least so far that nothing folds, or is stretched much if nothing is asked. */
+function reachOf(path: readonly HandPoint[], to: readonly HandPoint[], asked: number, scale: number): number {
+  const most = Math.max(...path.map((p, i) => { const q = to.length > 2 ? to[i]! : nearestOn(p, to[0]!, to[1]!); return Math.hypot(q.x - p.x, q.y - p.y); }));
+  return asked ? Math.max(asked, 3 * most) : Math.max(7 * most, 48 * scale);
 }
 
 /** A plan as the photo needs it, or a sentence that says what to change. */
@@ -124,6 +134,12 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (drawn === 'sign' && !sign) return wrong(`"sign" is one of ${HAND_SIGNS.join(', ')}.`);
     if (sign && path.length < 2) return wrong('"sign" needs two points: where an arrow or an underline begins and ends, or two opposite corners of the box around everything else.');
     if (area && path.length < 3) return wrong('an area needs at least 3 points.');
+    const to = s.to === undefined ? [] : readDenseDataArray(s.to, HAND_LIMITS.points)?.map(place) ?? [null], grow = s.grow === undefined ? null : readDenseDataArray(s.grow, 2);
+    if (tool === 'push') {
+      if (path.length < 2) return wrong('"path" is the edge as it lies now, at least 2 points.');
+      if (s.grow !== undefined && !(area && grow?.length === 2 && grow.every((v) => isNumber(v, 0.3, 3)))) return wrong('"grow" is [wide, high], each 0.3 to 3, 1 being as it is; it needs the whole outline and "area": true.');
+      if (!grow && (to.includes(null) || (to.length !== path.length && to.length !== 2))) return wrong(`needs "to", where the edge belongs: ${path.length} points, one for each point of the path, or 2 points for the straight line between them. Or "grow" with "area": true.`);
+    } else if (s.to !== undefined || s.grow !== undefined) return wrong('"to" and "grow" are for push.');
     if (s.size !== undefined && !isNumber(s.size, 0.5, 4000)) return wrong('"size" is the width of the brush in pixels of the picture.');
     if (s.size === undefined && !area && !drawn && (NEEDS_SIZE.has(tool) || (light && path.length > 0))) return wrong('needs "size", the width of the brush in pixels of the picture.');
     if (s.soft !== undefined && !isNumber(s.soft, 0, 2000)) return wrong('"soft" is the number of pixels over which the work fades out at its rim.');
@@ -137,10 +153,10 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (taper?.length !== 2 || !taper.every((v) => isNumber(v, 0, 1))) return wrong('"taper" is [start, end], each 0 to 1.');
     const asked = s.size === undefined ? 0 : (s.size as number) * scale, rough = path as HandPathPoint[];
     const own = drawn === 'write' ? writtenPath((s.write as string).trim(), hand, rough, asked) : sign ? signPath(sign, rough, asked) : null;
-    const size = own ? own.pen * (sign && asked ? 1 : WIDER[pen]) : asked;
+    const goal = grow ? grown(rough, grow as [number, number]) : to as HandPoint[], size = own ? own.pen * (sign && asked ? 1 : WIDER[pen]) : tool === 'push' ? reachOf(rough, goal, asked, scale) : asked;
     strokes.push({
       tool, area, pen, drawn, path: own ? own.path.map((p) => ({ ...p, press: p.press ?? 1 })) : rough,
-      hold: own ? 'none' : s.hold ?? (tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size,
+      hold: own ? 'none' : s.hold ?? (tool === 'push' ? 'edge' : tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size, to: goal, grow: grow as [number, number] | null,
       // What is drawn has a clean rim; light and blur fade out.
       soft: s.soft !== undefined ? (s.soft as number) * scale : tool === 'paint' || own ? 0 : light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3 * scale),
       amount: s.amount === undefined ? 1 : s.amount as number,

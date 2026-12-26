@@ -3,6 +3,7 @@ import { playFocus } from './playFocus';
 import { playHeal } from './playHeal';
 import { playLight } from './playLight';
 import { playPen } from './playPen';
+import { playPush } from './playPush';
 import { layPatch, type HandPatch } from './patch';
 import type { HandPhoto, HandPoint } from './snapPath';
 
@@ -37,7 +38,7 @@ export interface HandAnswer { readonly say: string; readonly patch: HandPatch | 
 export const rounded = (value: number, digits = 2): number => Number(value.toFixed(digits));
 
 const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promise<HandAnswer>>> = {
-  heal: playHeal, lighten: playLight, darken: playLight, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen,
+  heal: playHeal, lighten: playLight, darken: playLight, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush,
 };
 
 /** Plays every stroke of `plan`. `photo` stays as it is; `onStroke` hears of each stroke as it is done. */

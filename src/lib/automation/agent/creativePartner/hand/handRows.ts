@@ -6,7 +6,7 @@ const OWN_WORDS: Readonly<Record<HandTool, readonly [one: string, several: strin
   heal: ['Took a mark away', 'Took the marks away'], clone: ['Covered a place', 'Covered some places'],
   lighten: ['Lightened a place', 'Lightened some places'], darken: ['Darkened a place', 'Darkened some places'],
   tint: ['Colored a place', 'Colored some places'], paint: ['Drew a stroke', 'Drew the strokes'],
-  blur: ['Softened a place', 'Softened some places'], sharpen: ['Sharpened a place', 'Sharpened some places'], smudge: ['Smoothed a place', 'Smoothed some places'],
+  push: ['Moved an edge', 'Moved some edges'], blur: ['Softened a place', 'Softened some places'], sharpen: ['Sharpened a place', 'Sharpened some places'], smudge: ['Smoothed a place', 'Smoothed some places'],
 };
 const ownWords = (stroke: HandStroke, count: number) => (stroke.even ? 'Evened out the light' : stroke.drawn === 'write' ? 'Wrote by hand' : stroke.drawn ? 'Drew a sign' : OWN_WORDS[stroke.tool][count > 1 ? 1 : 0]);
 

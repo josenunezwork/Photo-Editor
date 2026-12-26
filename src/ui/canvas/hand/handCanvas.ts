@@ -45,7 +45,7 @@ interface StrokeLayer { readonly layer: Layer; readonly patch: HandPatch; readon
 
 /** The part of the photo that all strokes of a plan may read. */
 function placeOf(plan: HandPlan, photo: { readonly width: number; readonly height: number }): HandRect {
-  const points = plan.strokes.flatMap((s) => [...s.path, ...(s.from ? [s.from] : [])]), widest = Math.max(...plan.strokes.map((s) => s.size + s.soft)), own = rectAround(points, 1, photo);
+  const points = plan.strokes.flatMap((s) => [...s.path, ...s.to, ...(s.from ? [s.from] : [])]), widest = Math.max(...plan.strokes.map((s) => s.size + s.soft)), own = rectAround(points, 1, photo);
   return rectAround(points, Math.max(AROUND_LEAST, widest * 1.5, own ? Math.min(own.w, own.h) * 0.75 : 0), photo) ?? { x: 0, y: 0, w: 1, h: 1 };
 }
 
@@ -53,7 +53,7 @@ const moved = <T extends HandPoint>(p: T, dx: number, dy: number): T => ({ ...p,
 
 /** The same plan for a picture that begins `dx`, `dy` further left and up. */
 function shifted(plan: HandPlan, dx: number, dy: number): HandPlan {
-  return { ...plan, strokes: plan.strokes.map((s) => ({ ...s, path: s.path.map((p) => moved(p, dx, dy)), from: s.from && moved(s.from, dx, dy) })) };
+  return { ...plan, strokes: plan.strokes.map((s) => ({ ...s, path: s.path.map((p) => moved(p, dx, dy)), to: s.to.map((p) => moved(p, dx, dy)), from: s.from && moved(s.from, dx, dy) })) };
 }
 
 export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports: HandCanvasPorts, onLost: () => void) {
