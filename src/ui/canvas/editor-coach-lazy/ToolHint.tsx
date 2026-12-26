@@ -108,6 +108,8 @@ export function ToolHint() {
   const [done, setDone] = useState<ToolId | null>(null);
   const [farewell, setFarewell] = useState(false);
   const [replay, setReplay] = useState(0);
+  if (farewell && !off) setFarewell(false);
+  const showFarewell = farewell && off;
 
   useGestureMade((made) => {
     const memory = useToolHintMemory.getState();
@@ -128,12 +130,12 @@ export function ToolHint() {
 
   const free = !askOpen && !draftOnPhoto && !typing && !quickMask && !seatTaken;
   // What it said stays readable while it leaves, even when the next tool is already in hand.
-  const [said, setSaid] = useState({ tool, farewell });
+  const [said, setSaid] = useState({ tool, farewell: showFarewell });
   const [card, setCard] = useState<HTMLElement | null>(null);
   const { end, overPhoto } = useToolHintPlace(card, said.tool);
   const teaching = free && !off && (!learned.includes(tool) || (done === tool && !overPhoto));
-  const { mounted, leaving } = usePresence(teaching || farewell, MOTION_MS.exit);
-  if (!leaving && mounted && (said.tool !== tool || said.farewell !== farewell)) setSaid({ tool, farewell });
+  const { mounted, leaving } = usePresence(teaching || showFarewell, MOTION_MS.exit);
+  if (!leaving && mounted && (said.tool !== tool || said.farewell !== showFarewell)) setSaid({ tool, farewell: showFarewell });
   const movesSelection = useMovesSelection(mounted && said.tool === 'move');
   if (!mounted) return null;
 
@@ -142,7 +144,7 @@ export function ToolHint() {
   return (
     <div
       aria-label={said.farewell ? 'Hints' : `${TOOL_LABELS[said.tool]} hint`}
-      className={`absolute z-[19] flex h-10 max-w-[calc(100%-24px)] items-center gap-2.5 whitespace-nowrap rounded-floating border border-border floating-material p-1 pr-1.5 text-[12px] ${end === 'right' ? 'right-3' : rulers ? 'left-10' : 'left-3'} ${said.tool === 'crop' ? 'bottom-3 [body:has([data-two-up-pane])_&]:bottom-16 [body:has([data-instant-effect-pill])_&]:invisible' : rulers ? 'top-9' : 'top-2'} ${leaving ? 'pointer-events-none opacity-0 transition-opacity duration-[var(--mo-exit)] ease-in' : 'mo-reveal'} ${overPhoto ? OVER_PHOTO_CLASS : 'shadow-raised [:active>&:not(:active)]:pointer-events-none'} [body:has([data-notification-tone],[data-editor-notice-seat]_.editor-notice)_&]:invisible`}
+      className={`absolute z-[19] flex h-10 max-w-[calc(100%-24px)] items-center gap-2.5 whitespace-nowrap rounded-floating border border-border floating-material p-1 pr-1.5 text-[12px] ${end === 'right' ? 'right-3' : rulers ? 'left-10' : 'left-3'} ${said.tool === 'crop' ? 'bottom-3 [body:has([data-two-up-pane])_&]:bottom-16 [body:has([data-instant-effect-pill])_&]:invisible' : rulers ? 'top-9' : 'top-2'} ${leaving ? 'pointer-events-none opacity-0 transition-opacity duration-[var(--mo-exit)] ease-in' : 'mo-reveal'} ${overPhoto ? OVER_PHOTO_CLASS : 'shadow-raised [:active>&:not(:active)]:pointer-events-none'} [body:has([data-notification-tone],[data-editor-notice-seat]_.editor-notice,[data-selection-refinement])_&]:invisible`}
       data-tool-hint={said.farewell ? 'off' : said.tool}
       key={end}
       ref={setCard}

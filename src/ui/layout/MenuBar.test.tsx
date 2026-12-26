@@ -2805,3 +2805,31 @@ describe('Window ▸ Panels checks a panel while it is in the dock', () => {
     }
   });
 });
+
+describe('Command Search keeps plain-renamed commands in menu order', () => {
+  it('keeps New Canvas first in File and White Balance in place under Image › Color', async () => {
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Order'), experienceMode: 'pro', hubOpen: false });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+    try {
+      await user.keyboard('{Meta>}k{/Meta}');
+      await screen.findByRole('textbox', { name: 'Command palette search' });
+
+      const fileCommands = searchCommands.current.filter((command) => command.group === 'File');
+      expect(fileCommands[0]?.title).toBe('New');
+
+      const imageCommands = searchCommands.current.filter((command) => command.group === 'Image');
+      const whiteBalanceIndex = imageCommands.findIndex((command) => command.title === 'Color Temperature');
+      const colorIndices = imageCommands
+        .map((command, index) => (command.menuPath === 'Image › Color' ? index : -1))
+        .filter((index) => index >= 0);
+      expect(whiteBalanceIndex).toBeGreaterThan(-1);
+      expect(imageCommands[whiteBalanceIndex]?.menuPath).toBe('Image › Color');
+      expect(colorIndices[colorIndices.length - 1]! - colorIndices[0]! + 1).toBe(colorIndices.length);
+    } finally {
+      cleanup();
+      useEditorStore.setState(previous, true);
+    }
+  });
+});

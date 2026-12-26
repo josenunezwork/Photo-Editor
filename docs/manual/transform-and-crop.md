@@ -72,7 +72,7 @@ outline of a rectangle, an ellipse or a star keeps its width.
 2. Choose a shape in the settings, such as **Original**, **1:1** or **4:5**, or **Free**. The button after them turns the
    shape on its side.
 3. Pull the corners, or drag inside the photo to draw a new frame. What goes away turns dark.
-4. Press **Apply** or Enter. **Esc** starts over.
+4. Press **Apply** or Enter. **Esc** starts over; when you have not moved the frame, it puts the tool away.
 
 ![A 4:5 frame with lines at the thirds around a dog on a beach; the rest of the photo is dark, and the bar has Straighten, Auto and Apply](../screenshots/crop.webp)
 
