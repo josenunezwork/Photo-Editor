@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { ShapeLayerGrowth } from '@/lib/vector/shapeSourcePlan';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
-import { loadSizeLineStyle, saveSizeLineStyle, type SizeLineStyle } from '@/model/sizeLineIdentity';
+import type { SizeLineStyle } from '@/model/sizeLineIdentity';
 import { useEditorStore } from '@/state/editorStore';
 import { horizonAngle } from '@/tools/cropGeometry';
 import { useCropSession } from '@/tools/cropSession';
@@ -10,6 +10,7 @@ import { straightenTenths } from '@/tools/sureStraighten';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recolorTogether } from '@/ui/panels/color/recolorTogether';
 import { findSizeLines, isSizeLineLocked, makeSizeLine, rebuildSizeLine, type Point } from './makeSizeLine';
+import { loadSizeLineStyle, saveSizeLineStyle } from './sizeLineStyle';
 import { formatPixelLength, formatRealLength, isPixelLengthLabel, lineLengthAndAngle, parseRealLength, type LengthUnit } from './measureUnits';
 
 export type { SizeLineStyle };

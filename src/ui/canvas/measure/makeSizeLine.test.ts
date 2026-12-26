@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createBlankDocument, type Document } from '@/model/Document';
-import { loadSizeLineStyle } from '@/model/sizeLineIdentity';
 import { anyBadge } from '@/state/copiedBadges';
 import { useEditorStore } from '@/state/editorStore';
 import { canColor, layersASwatchColors } from '@/state/swatchLayers';
@@ -18,6 +17,7 @@ import {
   solveLiveEndDrag,
 } from './makeSizeLine';
 import { addActiveLineAsSize, changeSizeLineStyle, moveSizeLine, straightenByActiveLine, useMeasureStore } from './sizeLineActions';
+import { loadSizeLineStyle } from './sizeLineStyle';
 
 afterEach(() => {
   useMeasureStore.setState({ line: null, scales: {}, style: { ends: 'bars', ink: 'dark' }, unit: 'cm', refusal: null, refusalDocumentId: null });

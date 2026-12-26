@@ -4,12 +4,12 @@ import { applyHomography, type Homography } from '@/lib/homography';
 import { buildLineUpDocumentPlan } from '@/lib/layer/lineUpDocumentPlan';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import {
-  chooseDefaultLineUpBaseId,
   lineUpPhotosActionMeta,
 } from '@/lib/shell/lineUpPhotosState';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import { chooseDefaultLineUpBaseId } from '@/ui/canvas/line-up-lazy/lineUpBase';
 import { manualStageDisplaySize } from '@/ui/canvas/line-up-lazy/ManualPointsStage';
 import { buildLayerPhotographicMergeReview } from '@/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewModel';
 

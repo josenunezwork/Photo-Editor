@@ -153,7 +153,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/lookFromPhotos.worker': 7 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
   'worker-lazy/movingPictureEncode.worker': 20 * KB,
-  'worker-lazy/multiLayerMerge.worker': 9 * KB,
+  // 2026-12-26: raised from 9 kB; it lines the shots up before it merges them (21.55 kB measured). It loads only when someone merges or lines up shots.
+  'worker-lazy/multiLayerMerge.worker': 22 * KB,
   'worker-lazy/otherPhoto.worker': 12 * KB,
   'worker-lazy/panorama.worker': 30 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast, noise and surface-blur filters (~17.57 kB esbuild gzip-9).

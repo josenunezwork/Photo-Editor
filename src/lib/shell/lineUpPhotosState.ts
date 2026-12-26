@@ -9,10 +9,7 @@ import type { Layer } from '@/model/Layer';
 export interface LineUpPhotosActionMeta { readonly disabled: boolean; readonly disabledReason?: string; readonly label: string }
 export const useLineUpPhotosDialog = create<{ readonly asked: boolean; readonly open: boolean }>(() => ({ asked: false, open: false }));
 export const openLineUpPhotos = () => { useLineUpPhotosDialog.setState({ asked: true, open: true }); };
-export const closeLineUpPhotos = () => { useLineUpPhotosDialog.setState({ open: false }); };
 export const isLineUpLayerLocked = (doc: Document, layer: Layer) => layer.locked || layerHasLockedAncestry(doc, layer);
-export const chooseDefaultLineUpBaseId = (doc: Document, inputs: readonly Layer[]) =>
-  inputs.find((l) => isLineUpLayerLocked(doc, l))?.id ?? inputs[0]?.id ?? '';
 
 export function lineUpPhotosActionMeta(document: Document | null, layerIds: readonly string[]) {
   const label = 'Line Up Photos';

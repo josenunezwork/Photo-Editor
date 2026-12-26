@@ -15,7 +15,7 @@ import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { countNoun } from '@/lib/shell/copyFormat';
 import {
-  chooseDefaultLineUpBaseId, closeLineUpPhotos, isLineUpLayerLocked, useLineUpPhotosDialog,
+  isLineUpLayerLocked, useLineUpPhotosDialog,
 } from '@/lib/shell/lineUpPhotosState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
@@ -38,6 +38,7 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
+import { chooseDefaultLineUpBaseId, closeLineUpPhotos } from './lineUpBase';
 import { ManualPointsStage } from './ManualPointsStage';
 
 interface CapturedLayer { readonly id: string; readonly name: string; readonly locked: boolean; readonly small: RgbaImage }
