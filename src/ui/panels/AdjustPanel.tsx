@@ -2313,8 +2313,8 @@ function TextEditorSection({
   const shownTextStyleIds = useMemo(() => new Set([...filteredBuiltInTextStylePresets, ...filteredCustomTextStylePresets].map((preset) => preset.id)),
     [filteredBuiltInTextStylePresets, filteredCustomTextStylePresets]);
   const placeholderWords = useEditorStore((state) => state.toolOptions.textContent);
-  const maxBoxWidth = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document.layers, document).w : 1));
-  const maxBoxHeight = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document.layers, document).h : 1));
+  const maxBoxWidth = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document).w : 1));
+  const maxBoxHeight = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document).h : 1));
   const inlineScope = useInlineTextScope();
   const inlineDraftText = useInlineTextStyle();
   const canvasDraftIsThis = inlineScope?.layerId === layer.id;

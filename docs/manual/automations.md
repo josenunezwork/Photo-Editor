@@ -17,8 +17,9 @@ See it: [a short film of recording an edit and running it on a project](../readm
 5. Try it on a few photos, give it a name, and press **Save as Automation**.
 
 What can be repeated: looks, effects and adjustments, also when you made them inside a selection; a layer's opacity and
-blend mode; and text you add. Other changes cannot be repeated yet, for example brush strokes, moving a layer by hand and
-the **Auto** commands. The app names each of them; it never leaves one out silently.
+blend mode; and text you add and pictures you place, such as a logo, as you leave them. A logo keeps its distance to the
+nearest edges and its share of the photo's width. Other changes cannot be repeated yet, for example brush strokes, moving
+the photo itself and the **Auto** commands. The app names each of them; it never leaves one out silently.
 A crop repeats too, the same shape in the same place of every photo, and so does **Canvas Size**, as you asked for it (a
 size, a share, a margin or a shape), but only in the app.
 

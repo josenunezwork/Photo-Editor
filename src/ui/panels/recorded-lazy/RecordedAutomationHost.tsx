@@ -5,6 +5,7 @@ import { recordedPixelDigestV1, type RecordedRasterV1 } from '@/lib/automation/r
 import { currentHistoryIndex } from '@/state/history';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
+import { isRecordedPictureV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { recordedFromHistoryV1, type RecordedFromHistoryResultV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import type { Document } from '@/model/Document';
@@ -14,9 +15,11 @@ import { endHistoryRecording, historyRecordingStart, keepHistoryRecording, useHi
 
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 import {
-  isRecordedTextV1, observeRecordedTransitionV1, recordedBarePhotoV1, recordedContextsOfV1, recordedTextPhotosV1, setRecordedStepAtlasV1,
+  observeRecordedChangeV1, observeRecordedTransitionV1, recordedBarePhotoV1, recordedContextsOfV1, recordedTextPhotosV1, setRecordedStepAtlasV1,
   startRecordedContextCaptureV1, type RecordedContextCaptureV1,
 } from './recordedContextCapture';
+import { recordedHandsV1, type RecordedHandsV1 } from './recordedHandWork';
+import { RecordedPicturesV1 } from './recordedPictures';
 import { RECORDED_SHEET_COPY } from './recordedSheetModel';
 import { forgetEndedRecordingV1, readEndedRecordingV1, writeEndedRecordingV1 } from './endedRecording';
 
@@ -65,9 +68,12 @@ const PRODUCT_WAIT_MS = 4000;
 /** A recording as it stood at one moment. */
 interface StandingRecording {
   readonly capture: RecordedContextCaptureV1;
-  readonly entries: readonly Command[];
+  /** What was put on the photo by hand. */
+  readonly hands: () => RecordedHandsV1;
   readonly steps: () => RecordedFromHistoryResultV1;
 }
+
+const putOnIds = ({ layers }: RecordedHandsV1): ReadonlySet<string> => new Set(layers.map(({ id }) => id));
 
 /**
  * Finds the product on the photo that each recorded text was put on, as a run finds it: a look moves or hides it, and
@@ -76,13 +82,14 @@ interface StandingRecording {
  */
 function useTextProducts() {
   const [pictures] = useState(() => new Map<string, Promise<RecordedRasterV1 | null>>());
-  const draw = useCallback((document: Document, drawPhotoVersions: NonNullable<CanvasActions['drawPhotoVersions']>) => {
-    const bare = recordedBarePhotoV1(document);
+  const draw = useCallback((document: Document, putOn: ReadonlySet<string>, drawPhotoVersions: NonNullable<CanvasActions['drawPhotoVersions']>) => {
+    const bare = recordedBarePhotoV1(document, putOn);
     if (bare.document.layers.length === 0 || pictures.has(bare.key)) return;
     pictures.set(bare.key, drawPhotoVersions([document, bare.document], PRODUCT_LONG_EDGE).then((drawn) => drawn?.[1] ?? null, () => null));
   }, [pictures]);
-  const find = useCallback(async ({ capture, entries, steps }: StandingRecording) => {
-    const texts = recordedTextPhotosV1(capture, entries);
+  const find = useCallback(async ({ capture, hands: handsNow, steps }: StandingRecording) => {
+    const hands = handsNow(), indexes = [...hands.steps.values()].flat().filter(({ placed }) => !isRecordedPictureV1(placed)).map(({ historyIndex }) => historyIndex);
+    const texts = recordedTextPhotosV1(capture, new Set(indexes), putOnIds(hands));
     if (texts.length === 0) return;
     const [{ recordedRoleAtlasV1 }, { recordedAdmitSubjectV1, recordedAdmittedAtlasV1 }] = await Promise.all([
       import('@/lib/automation/recorded/recordedBackdrop'), import('@/lib/automation/recorded/recordedRoleAtlas')]);
@@ -127,10 +134,17 @@ function LiveRecording({ session }: { session: Session }) {
   });
   const actions = useCanvasActions();
   const firstRaster = useRef<RecordedRasterV1 | null>(null);
-  // The recorded photo as last seen: Stop works from another photo, and a closed one still gives its steps.
-  const last = useRef<{ document: Document; undoStack: readonly Command[] } | null>(null);
+  // The recorded photo as last seen: Stop works from another photo, and a closed one still gives its steps. `settled` is
+  // the photo as it was when a command was last added or taken away.
+  const last = useRef<{ document: Document; settled: Document; undoStack: readonly Command[] } | null>(null);
   const isDone = sheet !== null;
   const { draw: drawBarePhoto, find: findTextProducts } = useTextProducts();
+  const [pictures] = useState(() => new RecordedPicturesV1());
+  /** Keeps the pixels of the pictures that lie on the photo while it is open. */
+  const keepPictures = useCallback(({ layers }: RecordedHandsV1, again = false) => {
+    const { document, resourceBridge } = useEditorStore.getState(), read = resourceBridge?.readLayerPixels;
+    if (document?.id === session.documentId && read) for (const layer of layers) if (!layer.text) pictures.keep(layer, read, again);
+  }, [pictures, session.documentId]);
 
   // Each state the recording passes through is the before-document of the next step: read its pixels once, on
   // device, into that step's role atlas. The first one is also the picture the ask card may mark up.
@@ -140,15 +154,18 @@ function LiveRecording({ session }: { session: Session }) {
     const document = state.document;
     if (!document || document.id !== session.documentId) return undefined;
     const controller = new AbortController();
-    const revision = document.revision;
-    const isText = isRecordedTextV1(state.history.undoStack.at(-1));
-    if (isText && actions.drawPhotoVersions) drawBarePhoto(document, actions.drawPhotoVersions);
+    const revision = document.revision, { undoStack: entries } = state.history;
+    const hands = recordedHandsV1(entries, { startIndex: historyRecordingStart(session, entries), endIndex: entries.length - 1 }, capture.changes, document, () => null);
+    keepPictures(hands, hands.drawn.has(entries.length - 1));
+    // Words and logos pass for a part of the product: the photo is read without them.
+    const isPutOn = hands.said.has(entries.length - 1) || hands.left.has(entries.length - 1);
+    if (isPutOn && actions.drawPhotoVersions && hands.layers.some(({ text }) => text)) drawBarePhoto(document, putOnIds(hands), actions.drawPhotoVersions);
     void actions.captureHistoryThumbnail({ entryIndex: currentHistoryIndex(state.history), signal: controller.signal })
       .then((shot) => (shot ? pixelsOfDataUrl(shot.dataUrl) : null))
       .then(async (pixels) => {
         if (!pixels || controller.signal.aborted) return;
         firstRaster.current ??= pixels;
-        if (isText) return;
+        if (isPutOn) return;
         // The detector Try on and the run use (rec-bgrecord): a light-grey or beige backdrop is the background to a
         // recorded step too, so Select Background there records "the background", not the whole canvas.
         const { recordedRoleAtlasV1 } = await import('@/lib/automation/recorded/recordedBackdrop');
@@ -160,15 +177,19 @@ function LiveRecording({ session }: { session: Session }) {
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [actions, capture, drawBarePhoto, isDone, session.documentId, undoStack]);
+  }, [actions, capture, drawBarePhoto, isDone, keepPictures, session, undoStack]);
 
   useEffect(() => {
     // Only this photo's own states are compared: a visit to another photo is no change to the recording.
     const see = ({ document, history: { undoStack: now } }: ReturnType<typeof useEditorStore.getState>) => {
       if (document?.id !== session.documentId) return;
       const before = last.current;
-      last.current = { document, undoStack: now };
-      if (!before || before.undoStack === now) return;
+      if (!before || before.undoStack === now) {
+        last.current = { document, settled: before?.settled ?? document, undoStack: now };
+        return;
+      }
+      last.current = { document, settled: document, undoStack: now };
+      observeRecordedChangeV1(capture, { entries: before.undoStack, settled: before.settled }, { entries: now, document });
       observeRecordedTransitionV1(
         capture,
         { document: before.document, length: before.undoStack.length, entries: before.undoStack },
@@ -186,8 +207,9 @@ function LiveRecording({ session }: { session: Session }) {
     const range = { startIndex: historyRecordingStart(session, entries), endIndex: entries.length - 1 };
     if (range.startIndex === entries.length) return null;
     const kept = { ...capture, atlases: new Map(capture.atlases), contexts: new Map(capture.contexts) };
-    return { capture: kept, entries, steps: () => recordedFromHistoryV1(entries, range, recordedContextsOfV1(kept), { document }) };
-  }, [capture, session]);
+    const hands = () => recordedHandsV1(entries, range, capture.changes, document, pictures.of);
+    return { capture: kept, hands, steps: () => recordedFromHistoryV1(entries, range, recordedContextsOfV1(kept), { document, handWork: hands() }) };
+  }, [capture, pictures, session]);
   const isEnding = useRef(false);
   /** Shows the steps, once the products beside their texts are found. False when there are none. */
   const show = useCallback((notice: string | null) => {
@@ -195,13 +217,15 @@ function LiveRecording({ session }: { session: Session }) {
     const recording = standing();
     if (!recording) return false;
     isEnding.current = true;
+    keepPictures(recording.hands(), true);
     const waited = new Promise<void>((resolve) => { setTimeout(resolve, PRODUCT_WAIT_MS); });
-    void Promise.race([findTextProducts(recording), waited]).catch(() => undefined).then(() => {
+    const found = findTextProducts(recording).catch(() => undefined);
+    void Promise.race([Promise.all([found, pictures.ready()]), waited]).catch(() => undefined).then(() => {
       const recorded = recording.steps();
       setSheet({ documentId: session.documentId, recorded, contexts: recorded.contexts, raster: firstRaster.current, notice });
     });
     return true;
-  }, [findTextProducts, session.documentId, standing]);
+  }, [findTextProducts, keepPictures, pictures, session.documentId, standing]);
 
   useEffect(() => {
     if (!stopAsked || isDone || show(null)) return;

@@ -1,4 +1,4 @@
-import { measureTextPixelsV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1 } from '@/lib/text/pointTextSourcePlan';
+import { isAdjusted, measureTextPixelsV1, pointTextGrowthEligibleV1 } from '@/lib/text/pointTextSourcePlan';
 import { layerUnitMap, rebaseAdjustmentAreas } from '@/model/AdjustmentArea';
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
@@ -19,13 +19,8 @@ export interface UniformTextScalePlan {
  * drawn at. `nextOffset` is where the layer's own top-left corner lands. Null when this text can only be stretched.
  * `rendered` says a canvas draws the text, so its ink must be measurable.
  */
-export function planUniformTextScale(
-  layer: Layer, layers: readonly Layer[], scale: number, nextOffset: Point, rendered: boolean,
-): UniformTextScalePlan | null {
-  if (!layer.text || layer.locked || layer.quad || layer.hasMask || layer.clipToBelow) {
-    return null;
-  }
-  if (pointTextHasClippedDependentsV1(layer, layers)) {
+export function planUniformTextScale(layer: Layer, scale: number, nextOffset: Point, rendered: boolean): UniformTextScalePlan | null {
+  if (!layer.text || layer.locked || layer.quad || layer.hasMask) {
     return null;
   }
   if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(nextOffset.x) || !Number.isFinite(nextOffset.y)) {
@@ -60,8 +55,7 @@ export function planUniformTextScale(
   let nextH: number;
   let nextText: TextContent;
   let nextLayerOffset: Point;
-  const pointTextEligible = pointTextGrowthEligibleV1(layer, false);
-  if (pointTextEligible) {
+  if (pointTextGrowthEligibleV1(layer) && !isAdjusted(layer)) {
     const anchorDoc = {
       x: nextOffset.x + layer.text.x * totalScale * ux + layer.text.y * totalScale * vx,
       y: nextOffset.y + layer.text.x * totalScale * uy + layer.text.y * totalScale * vy,
