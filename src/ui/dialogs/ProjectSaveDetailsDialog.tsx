@@ -167,8 +167,8 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   const facts: DialogFact[] = !attempt
     ? [
       // Save Project As, or a save before a tab switch, leaves no attempt here; the savepoint line below tells that save.
-      ...(savedProjectName === null ? [{ label: COPY.noAttempt, tone: 'muted' as const }]
-        : savedDestination === null ? [{ label: COPY.noAttemptOpened, tone: 'muted' as const }] : []),
+      // A never-saved document already states that in the subtitle and savepoint row below, so omit the duplicate line.
+      ...(savedProjectName !== null && savedDestination === null ? [{ label: COPY.noAttemptOpened, tone: 'muted' as const }] : []),
       ...(destination?.fileName ? [{ label: COPY.fileName, value: destination.fileName, glyph: FileText }] : []),
       { label: savepointLabel, glyph: History },
     ]

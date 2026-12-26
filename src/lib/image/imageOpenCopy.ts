@@ -8,11 +8,10 @@ export function imageResizeWarning(name: string, originalWidth: number, original
 
 /** One sentence each for what the editor could not keep from an image it opened. */
 export const imageImportNoteCopy = {
-  firstPageOnly: (name: string, pages: number): string => {
-    const others = pages - 1;
-    return `Only the first page of ${quotedFileName(name)} was opened; its other ${others === 1 ? 'page was' : `${others.toString()} pages were`} left out.`;
-  },
-  firstFrameOnly: (name: string): string => `${imageSubject(name)} is animated. Only its first frame was opened.`,
+  firstPageOnly: (name: string, pages: number): string => `Opened page 1 of ${pages.toString()} of ${quotedFileName(name)}.`,
+  firstFrameOnly: (name: string, frames?: number): string => frames && frames > 1
+    ? `Opened frame 1 of ${frames.toString()} of ${quotedFileName(name)}.`
+    : `Opened frame 1 of ${quotedFileName(name)}.`,
   withoutLayers: (name: string): string => `The Photoshop layers in ${quotedFileName(name)} could not be read. Only its finished picture was opened.`,
   rawDeveloped: 'This camera RAW was developed to 8 bits per channel with the camera’s own white balance.',
   cmykApproximated: 'This CMYK image has no color profile, so its colors were converted to RGB approximately.',

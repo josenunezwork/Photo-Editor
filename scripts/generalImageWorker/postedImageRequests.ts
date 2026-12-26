@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
+import { PAID_RESULT_DOUBT_MEASUREMENT } from '@/lib/automation/generalImage/paidResultDoubt';
+import type { GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { ImageServiceFailure } from './imageServiceFailure';
 
 /**
@@ -12,11 +14,12 @@ export type PostedImageRequests = Map<string, Set<string>>;
 /** Allowed run id token on the wire (`Accept: application/json; run=<id>`): safe HTTP token, bounded length. */
 export const GENERAL_IMAGE_RUN_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** Reads `repeats=refused` and `run=<id>` from the `application/json` entry of an Accept header. */
-export function parseImageRepeatAccept(accept: string | undefined): Readonly<{ refuseRepeat: boolean; run: string }> {
+/** Reads `repeats=refused`, `run=<id>` and `doubts=shown` from the `application/json` entry of an Accept header. */
+export function parseImageRepeatAccept(accept: string | undefined): Readonly<{ refuseRepeat: boolean; run: string; showDoubts?: true }> {
   if (!accept) return { refuseRepeat: false, run: '' };
   let refuseRepeat = false;
   let run = '';
+  let showDoubts = false;
   for (const part of accept.split(',')) {
     const [media, ...params] = part.split(';');
     if (media?.trim().toLowerCase() !== 'application/json') continue;
@@ -26,22 +29,31 @@ export function parseImageRepeatAccept(accept: string | undefined): Readonly<{ r
       const name = param.slice(0, eq).trim().toLowerCase();
       const value = param.slice(eq + 1).trim();
       if (name === 'repeats' && value === 'refused') refuseRepeat = true;
+      else if (name === 'doubts' && value === 'shown') showDoubts = true;
       else if (name === 'run' && !run && GENERAL_IMAGE_RUN_ID_PATTERN.test(value)) run = value;
     }
   }
-  return { refuseRepeat, run };
+  return { refuseRepeat, run, ...(showDoubts ? { showDoubts } : {}) };
 }
 
-const context = new AsyncLocalStorage<Readonly<{ posted: PostedImageRequests; refuseRepeat: boolean; run: string }>>();
+const context = new AsyncLocalStorage<Readonly<{ posted: PostedImageRequests; refuseRepeat: boolean; run: string; showDoubts: boolean }>>();
+
+/**
+ * Whether the page that asked shows a doubted picture beside its doubt (`doubts=shown`, `PaidCarrierComposition.showDoubts`);
+ * false for every other caller. Read it before the reply is awaited: raster work may run outside the dispatch's own context.
+ */
+export const paidDoubtsShown = (): boolean => context.getStore()?.showDoubts === true;
+/** Whether this picture comes with a doubt for its page to show. */
+export const comesWithDoubt = ({ measurements }: Pick<GeneralImageServiceResult, 'measurements'>): boolean => Boolean(measurements[PAID_RESULT_DOUBT_MEASUREMENT]);
 
 /**
  * Runs one image-service dispatch that remembers what it posts in `run`. With `refuseRepeat` (an automatic second try,
  * never a person's own Try Again) a request for a picture already posted in that run is refused before it is sent. An
  * ordinary call or automatic retry is always sent and never clears any run's memory: a new run begins only when the caller
- * advances the turn (`advanceIntent`) or names a new `run` (Try Again).
+ * advances the turn (`advanceIntent`) or names a new `run` (Try Again). A nested dispatch shows doubts as the outer one does.
  */
-export function withPostedImageRequests<T>(posted: PostedImageRequests, refuseRepeat: boolean, dispatch: () => Promise<T>, run = ''): Promise<T> {
-  return context.run({ posted, refuseRepeat, run }, dispatch);
+export function withPostedImageRequests<T>(posted: PostedImageRequests, refuseRepeat: boolean, dispatch: () => Promise<T>, run = '', showDoubts = paidDoubtsShown()): Promise<T> {
+  return context.run({ posted, refuseRepeat, run, showDoubts }, dispatch);
 }
 
 /**

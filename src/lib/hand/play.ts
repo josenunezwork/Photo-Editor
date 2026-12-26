@@ -1,4 +1,5 @@
 import type { HandPlan, HandStroke, HandTool } from './contract';
+import { formatIgnoredFieldsNote, ignoredStrokeFields } from './ignoredFields';
 import { playFocus } from './playFocus';
 import { playHeal } from './playHeal';
 import { playLight } from './playLight';
@@ -25,6 +26,8 @@ export interface HandReport {
   readonly path: readonly HandPoint[];
   /** Lengths are in pixels of the picture the program saw, light in stops. */
   readonly numbers: Readonly<Record<string, number>>;
+  /** Fields supplied on this stroke that did nothing for this tool or shape. */
+  readonly ignored?: readonly string[];
 }
 
 export interface HandWork { readonly patch: HandPatch | null; readonly report: HandReport }
@@ -43,7 +46,7 @@ export interface HandPorts {
 /** `thing`: what a stroke without a path works on. */
 export interface HandTask { readonly photo: HandPhoto; readonly stroke: HandStroke; readonly scale: number; readonly ports: HandPorts; readonly signal: AbortSignal; readonly thing?: HandThing | null }
 /** What each family of tools hands back; `playHand` makes the report out of it. */
-export interface HandAnswer { readonly say: string; readonly patch: HandPatch | null; readonly path: readonly HandPoint[]; readonly numbers?: Readonly<Record<string, number>> }
+export interface HandAnswer { readonly say: string; readonly patch: HandPatch | null; readonly path: readonly HandPoint[]; readonly numbers?: Readonly<Record<string, number>>; readonly spotFound?: boolean; readonly lineFound?: boolean }
 
 export const rounded = (value: number, digits = 2): number => Number(value.toFixed(digits));
 
@@ -54,32 +57,45 @@ const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promi
 const NO_THING = 'The app could not find what "thing" or "not" touches. Leave them out and draw the outline of the place instead: "path" around it with "area": true and "hold": "edge".';
 
 /** Plays every stroke of `plan`. `photo` stays as it is; `things` are what its strokes touch, by their numbers; `onStroke` hears of each stroke as it is done. */
-export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPorts, { signal = new AbortController().signal, things = [], onStroke }: {
+export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPorts, { signal = new AbortController().signal, things = [], strengths, onStroke }: {
   readonly signal?: AbortSignal;
   readonly things?: readonly (HandThing | null)[];
+  readonly strengths?: readonly number[];
   readonly onStroke?: (work: HandWork, index: number) => void;
 } = {}): Promise<{ readonly works: readonly HandWork[]; readonly photo: HandPhoto }> {
   let now: HandPhoto = photo, copied = false;
-  const pending: HandPatch[] = [], works: HandWork[] = [];
+  const pending: { readonly patch: HandPatch; readonly share: number }[] = [], works: HandWork[] = [];
   const flush = (): HandPhoto => {
     if (pending.length) {
       if (!copied) { now = { width: photo.width, height: photo.height, data: photo.data.slice() }; copied = true; }
-      for (const patch of pending) layPatch(now, patch);
+      for (const { patch, share } of pending) layPatch(now, patch, share);
       pending.length = 0;
     }
     return now;
   };
   for (const [index, stroke] of plan.strokes.entries()) {
     signal.throwIfAborted();
+    const share = Math.min(1, Math.max(0, strengths?.[index] ?? 1));
+    if (!(share > 0)) {
+      const work: HandWork = { patch: null, report: { tool: stroke.tool, done: false, say: 'Turned off.', path: stroke.path, numbers: {} } };
+      works.push(work);
+      onStroke?.(work, index);
+      continue;
+    }
     const found = things[index] ?? null, whole = !stroke.path.length, place = strokeReadRect(stroke, now, found);
-    if (place && pending.some((patch) => rectsOverlap(patch.rect, place))) flush();
-    const { say: did, patch: all, path, numbers = {} } = !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }
+    if (place && pending.some(({ patch }) => rectsOverlap(patch.rect, place))) flush();
+    const { say: did, patch: all, path, numbers = {}, spotFound, lineFound } = !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }
       : !place ? { say: OUTSIDE, patch: null, path: stroke.path }
       : await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal, thing: whole ? found : null });
     const patch = all && found && !whole ? confined(now, all, found, stroke) : all;
-    const say = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did === OUTSIDE ? outsideStroke(index) : did;
-    const work = { patch, report: { tool: stroke.tool, done: patch !== null, say, path, numbers } };
-    if (patch && stroke.tool !== 'select') pending.push(patch);
+    const ignored = ignoredStrokeFields(stroke, { spotFound, lineFound });
+    const baseSay = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did === OUTSIDE ? outsideStroke(index) : did;
+    const report: HandReport = {
+      tool: stroke.tool, done: patch !== null, say: baseSay + formatIgnoredFieldsNote(ignored), path, numbers,
+      ...(ignored.length ? { ignored: ignored.map((item) => item.field) } : {}),
+    };
+    const work = { patch, report };
+    if (patch && stroke.tool !== 'select') pending.push({ patch, share });
     works.push(work);
     onStroke?.(work, index);
   }

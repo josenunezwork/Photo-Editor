@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { directPicturePressed } from '@/automationRuntime/generalImage/directPicturePress';
 import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 // Loaded with the file, not by the first task: its modules would otherwise load inside a test's time limit.
 import '@/automationRuntime/generalImage/generalImageProgramTask';
@@ -17,7 +18,11 @@ import {
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import * as editScopeModule from '@/lib/automation/generalImage/editScope';
 import type { GeneralImageLocalProgramKeepConditions, GeneralImageWholePhotoFlag } from '@/lib/automation/generalImage/editScope';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageTaskInput, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import {
+  GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageCapture, type GeneralImagePixels, type GeneralImageTaskInput, type GeneralImageWorkerPort,
+} from '@/lib/automation/generalImage/types';
+import { encodePixelsToBlob } from '@/lib/export/exportFormats';
+import { exportAiMark } from '@/lib/layer/aiMark';
 import { useEditorStore } from '@/state/editorStore';
 /** Marked-area fixtures that plan a whole-photo call answer the whole-photo hold re-ask (ADR draft-paidturns3). */
 const createGeneralImageTaskController: typeof createTaskControllerUnderTest = (...args) => withSimulatedWholePhotoHoldYes(createTaskControllerUnderTest(...args));
@@ -40,6 +45,25 @@ function collectTsFiles(dir: string, out: string[] = []): string[] {
 
 // Read while the file loads, where no limit runs: on a busy machine the disk can take 20 s for all of src/.
 const PRODUCTION_SOURCES = collectTsFiles(SRC_ROOT).map(file => ({ file, text: readFileSync(file, 'utf8') }));
+
+/** One picture for one press of Send, of which the engine laid in `laidIn` at `left`, `top`; it is ready for Keep. */
+async function onePicture(port: GeneralImageCanvasPort, capture: GeneralImageCapture, words: string, laidIn: GeneralImagePixels, left = 0, top = 0) {
+  const controller = createGeneralImageTaskController({
+    status: vi.fn().mockResolvedValue({
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'one-picture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, directPicture: true,
+      imageService: { provider: 'gemini', model: 'gemini-nano-banana-3', maxCostMicrosPerCall: 1_500_000 },
+    }),
+    propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
+    agreeToDirectPicture: async yes => ({ version: yes.version, taskId: yes.taskId, expiresAt: Date.now() + 60_000 }),
+    directPicture: async request => ({ pixels: laidIn, summary: 'New.', measurements: { laidInLeft: left, laidInTop: top }, chargedMicros: 54_497, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros }),
+  }, port, { createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }) });
+  await controller.start({
+    goal: words, assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey, sharePreviews: false, maxImageCostMicros: 2_000_000, maxModelCostMicros: 1_500_000,
+    directPicture: { pressed: directPicturePressed('send'), share: 'whole-photo', part: null, words, mark: null, markPoints: false },
+  });
+  return controller;
+}
+const FOR_ONE_PICTURE = { selection: 'ignore', areaMask: null, areaEdit: false, providerTarget: { provider: 'gemini', onePicture: true } } as const;
 
 describe('Keep canonical region key contract (no caller mask, no reconstruction)', () => {
   beforeEach(() => {
@@ -226,6 +250,47 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     }
     expect(editedPixels).toBeGreaterThan(0);
     expect(protectedPixels).toBe(0);
+  });
+
+  it('lays in all of one picture as it was shown, also after an edit that was kept with a region of its own', async () => {
+    const width = 64, height = 48;
+    const { port, readRect } = createTestHost(width, height, makeRichPhoto(width, height));
+    const signal = new AbortController().signal;
+    const first = (await port.capture(signal, { selection: 'ignore' }))!;
+    const corner = new Uint8Array(width * height);
+    for (let y = 0; y < 16; y += 1) corner.fill(255, y * width, y * width + 16);
+    const canonicalRegionKey = await port.registerCanonicalRegion!({ binding: first.binding, region: await createCanonicalApprovedRegion(corner, width, height) });
+    const edited = decodeGeneralImagePixels(first.asset)!.slice();
+    edited[0] = 250;
+    expect((await port.publish({ binding: first.binding, pixels: encodeGeneralImagePixels(width, height, edited)!, name: 'Corner', form: 'replacement', areaEdit: true, canonicalRegionKey, signal })).status).toBe('published');
+    // The planner's next request goes on inside that region.
+    expect((await port.capture(signal, { selection: 'ignore', areaEdit: false }))!.canonicalRegionKey).toBeTruthy();
+
+    const capture = (await port.capture(signal, FOR_ONE_PICTURE))!;
+    expect([capture.selectionMask, capture.canonicalRegionKey]).toEqual([undefined, undefined]);
+    const picture = encodeGeneralImagePixels(width, height, new Uint8Array(width * height * 4).map((_, i) => (i % 4 === 3 ? 255 : 200 - (i * 5) % 90)))!;
+    const controller = await onePicture(port, capture, 'place the mug in a kitchen scene', picture);
+    const shown = decodeGeneralImagePixels(controller.getSnapshot().candidates[0]!.pixels)!;
+    expect(shown).toEqual(decodeGeneralImagePixels(picture));
+    expect((await controller.keep('human')).status).toBe('published');
+    expect(readRect(useEditorStore.getState().document!, { x: 0, y: 0, w: width, h: height })).toEqual(shown);
+    controller.dispose();
+  });
+
+  it('says in the saved file that a part was made with AI, once one picture is kept', async () => {
+    const width = 64, height = 48;
+    const { port, readRect } = createTestHost(width, height, makeRichPhoto(width, height));
+    const capture = (await port.capture(new AbortController().signal, FOR_ONE_PICTURE))!;
+    const controller = await onePicture(port, capture, 'put a cup on the table', encodeGeneralImagePixels(16, 12, new Uint8Array(16 * 12 * 4).fill(255))!, 20, 10);
+    const savedFileSays = async () => {
+      const document = useEditorStore.getState().document!;
+      const file = await encodePixelsToBlob({ width, height, data: readRect(document, { x: 0, y: 0, w: width, h: height }) }, { format: 'png', quality: 1, aiMade: exportAiMark(document) });
+      return /digitalsourcetype\/(\w+)/u.exec(new TextDecoder('latin1').decode(await file.arrayBuffer()))?.[1];
+    };
+    expect(await savedFileSays()).toBeUndefined();
+    expect((await controller.keep('human')).status).toBe('published');
+    expect(await savedFileSays()).toBe('compositeWithTrainedAlgorithmicMedia');
+    controller.dispose();
   });
 
   it('keeps generative LayerProgram patches and follow-ups inside the original native region on a downscaled photo', async () => {

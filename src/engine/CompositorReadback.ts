@@ -922,17 +922,22 @@ export class CompositorReadback {
   /**
    * Asynchronous PBO + fenceSync sibling of {@link captureThumbnail} so layer
    * thumbnail readbacks do not stall the main thread waiting on the GPU.
+   * Accepts a resolver so callers can look up the live texture after the module
+   * import settles (preventing reads from a preview texture replaced mid-open).
    */
   async captureThumbnailAsync(
-    texture: Texture,
+    source: Texture | (() => Texture | null),
     maskOnly: boolean,
     width: number,
     height: number,
     signal?: AbortSignal,
   ): Promise<string | null> {
-    const readback = await import('./asyncTextureReadback').catch(() => null);
-    if (!readback || this.disposed) return null;
-    return readback.captureThumbnailAsync(this.asyncReadbackPorts(), texture, maskOnly, width, height, signal);
+    const readback = asyncTextureReadback ?? await loadAsyncTextureReadback();
+    if (!readback || this.disposed || signal?.aborted || this.gl?.isContextLost?.()) return null;
+    const texture = typeof source === 'function' ? source() : source;
+    return texture
+      ? readback.captureThumbnailAsync(this.asyncReadbackPorts(), texture, maskOnly, width, height, signal)
+      : null;
   }
 
   submitBoundFramebufferPboRead(width: number, height: number): PendingPboRead | null {

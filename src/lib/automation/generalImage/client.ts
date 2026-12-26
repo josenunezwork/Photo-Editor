@@ -54,6 +54,7 @@ import { digestGeneralImagePixels, seedGeneralImagePixelDigest } from './pixelDi
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from './qualityEvidenceProtocol';
 import { createGeneralImageRepairInputClient } from './repairInputClient';
 import { createGeneralImageDeliveryGateClient } from './deliveryGateClient';
+import { createDirectPictureClient } from './directPictureClient';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { createGeneralImageNativeAdjustmentClient } from './nativeAdjustmentStepClient';
 import { parseGeneralImageWorkingActivation, parseGeneralImageWorkingActivationRequest } from './workingInputProtocol';
@@ -271,7 +272,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       throw new Error(message);
     }
     if (isExactDataRecord(value) && value.code === 'region-unavailable') throw new GeneralImageRegionRefusedError(status, (GENERAL_IMAGE_REGION_REFUSAL_REASONS as readonly unknown[]).includes(value.reason) ? value.reason as GeneralImageRegionRefusalReason : null);
-    if (status === 409 && path.startsWith('image-edit') && isExactDataRecord(value) && value.code === 'task-unavailable') {
+    if (status === 409 && (path.startsWith('image-edit') || path.startsWith('direct-picture')) && isExactDataRecord(value) && value.code === 'task-unavailable') {
       throw new GeneralImageImageServiceError('input', 'notSent');
     }
     const named = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? value.code : null;
@@ -429,13 +430,13 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       throw new Error('The image worker returned an invalid response.');
     }
   }
-  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener, options?: Readonly<{ refuseRepeat?: true; run?: string }>): Promise<unknown> {
+  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener, options?: Readonly<{ refuseRepeat?: true; run?: string; showDoubts?: true }>): Promise<unknown> {
     const refuseRepeat = options?.refuseRepeat === true;
     const run = options?.run;
-    // The media parameters ask for the dispatch fact, the caller's run id and for a repeated body in that run to be
-    // refused; an older worker matches the bare types and ignores them. Repeat parameters ride on the plain JSON type,
-    // so they never ask for a stream the caller did not want.
-    const jsonParams = [refuseRepeat ? 'repeats=refused' : null, run ? `run=${run}` : null].filter(Boolean).join('; ');
+    // The media parameters ask for the dispatch fact, the caller's run id, for a repeated body in that run to be refused
+    // and for a doubted picture to come back with its doubt; an older worker matches the bare types and ignores them. All
+    // but the first ride on the plain JSON type, so they never ask for a stream the caller did not want.
+    const jsonParams = [refuseRepeat ? 'repeats=refused' : null, run ? `run=${run}` : null, options?.showDoubts ? 'doubts=shown' : null].filter(Boolean).join('; ');
     const jsonType = jsonParams ? `application/json; ${jsonParams}` : 'application/json';
     if (!onPartial && !onDispatch) return request(path, body, signal, undefined, undefined, jsonParams ? jsonType : undefined);
     const ndjsonType = onDispatch ? 'application/x-ndjson; events=dispatched' : 'application/x-ndjson';
@@ -704,6 +705,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     ...createGeneralImageNativeAdjustmentClient(request),
     ...createGeneralImageRepairInputClient(request),
     ...createGeneralImageDeliveryGateClient(request),
+    ...createDirectPictureClient(request),
     async glassPaneCount(source, signal) {
       const input = sendable(parseGeneralImagePhotoWarmupRequest({ version: GENERAL_IMAGE_PROTOCOL, source: { ...source, id: 'source' } }));
       const digest = await digestGeneralImagePixels(input.source);

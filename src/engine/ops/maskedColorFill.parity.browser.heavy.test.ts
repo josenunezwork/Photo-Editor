@@ -160,7 +160,7 @@ describe('a background fill laid through a mask that carries a shadow', () => {
 
   it.each([['brown', [92, 62, 44]], ['grey', [130, 130, 132]], ['blond', [205, 170, 118]]] as [string, RGB][])('keeps %s fur that stands in the shadow', async (_, fur) => {
     const found = await page.evaluate(async fur => {
-      const { floorShadowParams } = await ((0, eval)('import("/src/lib/selection/floorShadowMap.ts")') as Promise<typeof import('@/lib/selection/floorShadowMap')>);
+      const { floorShadowParams } = await ((0, eval)('import("/src/lib/selection/floorShadowMake.ts")') as Promise<typeof import('@/lib/selection/floorShadowMake')>);
       const { scene, ideal, render } = window.fillHarness, floor: RGB = [228, 226, 222], picture = scene(1400, 'fur', fur, floor), { size, cover, light } = picture;
       const shadow = Uint8Array.from(light, v => v > 0.985 ? 0 : Math.round(255 * (1 - v)));
       const mask = Uint8Array.from(cover, (v, i) => 255 - Math.round(255 * (v + (1 - v) * shadow[i]! / 255)));
@@ -181,7 +181,7 @@ describe('a background fill laid through a mask that carries a shadow', () => {
 
   it('draws a fill without a map, or with one it cannot read, as it did before there were maps', async () => {
     const found = await page.evaluate(async () => {
-      const { floorShadowParams } = await ((0, eval)('import("/src/lib/selection/floorShadowMap.ts")') as Promise<typeof import('@/lib/selection/floorShadowMap')>);
+      const { floorShadowParams } = await ((0, eval)('import("/src/lib/selection/floorShadowMake.ts")') as Promise<typeof import('@/lib/selection/floorShadowMake')>);
       const { scene, render } = window.fillHarness, picture = scene(256, 'fur', [92, 62, 44], [228, 226, 222]), { size, cover, light } = picture;
       const shadow = Uint8Array.from(light, v => v > 0.985 ? 0 : Math.round(255 * (1 - v))), map = floorShadowParams(size, size, shadow)!;
       const mask = Uint8Array.from(cover, (v, i) => 255 - Math.round(255 * (v + (1 - v) * shadow[i]! / 255)));
@@ -201,7 +201,7 @@ describe('a background fill laid through a mask that carries a shadow', () => {
 
   it('draws the same pixels through a window of the document, and on a transparent background leaves only the shadow\'s darkness', async () => {
     const found = await page.evaluate(async () => {
-      const { floorShadowParams } = await ((0, eval)('import("/src/lib/selection/floorShadowMap.ts")') as Promise<typeof import('@/lib/selection/floorShadowMap')>);
+      const { floorShadowParams } = await ((0, eval)('import("/src/lib/selection/floorShadowMake.ts")') as Promise<typeof import('@/lib/selection/floorShadowMake')>);
       const { scene, render } = window.fillHarness, picture = scene(600, 'crisp', [168, 92, 64], [228, 220, 207]), { size, cover, light } = picture;
       const shadow = Uint8Array.from(light, v => v > 0.985 ? 0 : Math.round(255 * (1 - v))), map = floorShadowParams(size, size, shadow)!;
       const mask = Uint8Array.from(cover, (v, i) => 255 - Math.round(255 * (v + (1 - v) * shadow[i]! / 255))), fill: RGB = [160, 190, 235];

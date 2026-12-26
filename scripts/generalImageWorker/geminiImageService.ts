@@ -28,9 +28,9 @@ import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } fro
 import { attachAdapterSettlementEvidence, carryAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
-import { admitImageRequest } from './postedImageRequests';
+import { admitImageRequest, paidDoubtsShown } from './postedImageRequests';
 import { newerListedModel } from './modelCatalog';
-import { createAnsweredModelGuard, isAnsweredAsModel } from './answeredModel';
+import { createAnsweredModelGuard, isAnsweredAsModel, type AnsweredModelGuard } from './answeredModel';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -78,7 +78,7 @@ const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
 // Stable Interactions rejects image input. The beta endpoint supports the inline image and the steps response.
 const INTERACTIONS = IMAGE_ESCALATION_RECIPIENTS.gemini;
 const INTERACTIONS_API_REVISION = '2026-05-20';
-const GEMINI_GENERATION_BLOCK_CODES = new Set([
+export const GEMINI_GENERATION_BLOCK_CODES = new Set([
   'safety', 'recitation', 'language', 'prohibited_content', 'spii', 'blocklist',
   'image_safety', 'image_prohibited_content', 'image_recitation', 'image_other', 'content_blocked',
 ]);
@@ -103,8 +103,8 @@ export const GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES = 48 * 1024 * 1024;
 // https://aistudio.google.com/docs/pricing#gemini-nano-banana-3
 export const GEMINI_IMAGE_MIN_RESERVATION_MICROS = 1_500_000;
 export const GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS = 150_000;
-const MAX_CATALOG_BYTES = 2 * 1024 * 1024;
-const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+export const MAX_CATALOG_BYTES = 2 * 1024 * 1024;
+export const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
 export interface GeminiImageServiceOptions {
   readonly apiKey: string;
@@ -114,6 +114,8 @@ export interface GeminiImageServiceOptions {
   /** Omitted = 'gemini-nano-banana-3' (the default); 'gemini-nano-banana-2.1' keeps its bodies for saved configurations; Lite is an explicit opt-in. */
   readonly model?: GeminiImageModel;
   readonly fetcher?: typeof fetch;
+  /** Given when another adapter calls the same model, so one reply from a replaced model stops both. */
+  readonly answered?: AnsweredModelGuard;
   /** Told once the model list is read: a newer Nano Banana than the default, or null. The call still goes to the default. */
   readonly onNewerModel?: (model: string | null) => void;
   /**
@@ -173,7 +175,7 @@ async function waitFor<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort)).catch(() => {});
   });
 }
-async function boundedJson(response: Response, limit: number, diagnoseJson = false, signal?: AbortSignal): Promise<unknown> {
+export async function boundedJson(response: Response, limit: number, diagnoseJson = false, signal?: AbortSignal): Promise<unknown> {
   if (!response.ok || !response.body) throw new Error('Gemini service request failed.');
   const reader = response.body.getReader();
   const parts: Uint8Array[] = [];
@@ -194,7 +196,7 @@ async function boundedJson(response: Response, limit: number, diagnoseJson = fal
   try { return JSON.parse(new TextDecoder().decode(result)) as unknown; }
   catch (error) { if (diagnoseJson && error instanceof SyntaxError) throw responseFailure('response-json'); throw error; }
 }
-async function boundedErrorBodyAllowNonOk(response: Response, limit: number, signal?: AbortSignal): Promise<Readonly<{ payload: unknown; rawText: string | null }>> {
+export async function boundedErrorBodyAllowNonOk(response: Response, limit: number, signal?: AbortSignal): Promise<Readonly<{ payload: unknown; rawText: string | null }>> {
   if (!response.body) return { payload: null, rawText: null };
   const reader = response.body.getReader();
   const parts: Uint8Array[] = [];
@@ -513,7 +515,7 @@ export function geminiFullFrameInstruction(carrierWidth: number, carrierHeight: 
     : `Edit the first image as requested while preserving its exact framing, object positions, scale and perspective. The entire first image is the edit target, with no padding to remove. It is a fixed full-frame rendering of the source, not a crop or reference. Do not reframe, zoom, crop, add borders or resize the returned image. Return exactly ${carrierWidth} by ${carrierHeight} pixels. ${prompt}`;
 }
 /** Returns true if a parsed Interactions response contains any model-output image part, so billing never under-counts a produced image. */
-function geminiPayloadContainsImage(payload: unknown): boolean {
+export function geminiPayloadContainsImage(payload: unknown): boolean {
   if (!isRecord(payload)) return false;
   if (Array.isArray(payload.steps)) {
     for (const step of payload.steps) {
@@ -669,7 +671,7 @@ export function summarizeGeminiResponseEnvelope(
   });
 }
 
-function responseFailure(
+export function responseFailure(
   reason: GeneralImageResponseFailureReason,
   receipt?: GeneralImageImageReceipt,
   envelopeSummary?: Readonly<{ finishReason?: GeneralImageResponseFinishReason; stepSummary: string }>,
@@ -685,7 +687,7 @@ function responseFailure(
   return new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', diagnostic, undefined, receipt);
 }
 type GeneralImageResponseFailureReason = Exclude<GeneralImageImageResponseDiagnostic['reason'], 'image-geometry'>;
-function imageBytes(
+export function imageBytes(
   payload: unknown,
   model: string,
   canvas: Canvas,
@@ -739,6 +741,21 @@ async function decodeGeminiPng(bytes: Uint8Array, width: number, height: number)
 }
 
 // ── 5. Service factories and routing ─────────────────────────────────────────
+/** The one place a picture request is posted to Google. A caller holds neither the key nor the address, and its cost is reserved. */
+export interface GeminiInteractions {
+  readonly post: (body: string, signal: AbortSignal) => Promise<Response>;
+  /** Why an error reply failed, without the key in it. */
+  readonly failureOf: (httpStatus: number, payload: unknown, rawText: string | null) => GeneralImageUpstreamFailureReason;
+}
+export function createGeminiInteractions(apiKey: string, fetcher: typeof fetch = fetch): GeminiInteractions {
+  const key = apiKey.trim();
+  if (!key) throw new Error('Gemini image service configuration is unavailable.');
+  const headers = { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': INTERACTIONS_API_REVISION };
+  return {
+    post: (body, signal) => fetcher(INTERACTIONS, { method: 'POST', headers, redirect: 'error', signal, body }),
+    failureOf: (httpStatus, payload, rawText) => extractGeminiUpstreamFailure(httpStatus, payload, rawText, [key]),
+  };
+}
 export function createGeminiImageService(options: GeminiImageServiceOptions): GeminiImageService {
   return createGeminiImageServiceInternal(options);
 }
@@ -875,11 +892,11 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
   const minimumCeiling = lite || selectedReference
     ? fullFrameMinimum : GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS;
   if (!key || !Number.isSafeInteger(cap) || cap < minimumCeiling || cap > 100_000_000) throw new Error('Gemini image service configuration is unavailable.');
-  const fetcher = options.fetcher ?? fetch;
+  const fetcher = options.fetcher ?? fetch, google = createGeminiInteractions(key, fetcher);
   const requestTimeoutMs = Math.max(10, Math.round(options.requestTimeoutMs ?? 300_000));
   const regionalMaskImage = options.regionalMaskImage ?? 'auto';
   if (regionalMaskImage !== 'auto' && regionalMaskImage !== 'always') throw new Error('Gemini regional mask option is not admitted.');
-  const answered = createAnsweredModelGuard();
+  const answered = options.answered ?? createAnsweredModelGuard();
   const replacedModel = (dispatch: 'sent' | 'notSent', diagnostic?: GeneralImageImageResponseDiagnostic, receipt?: GeneralImageImageReceipt) => new ImageServiceFailure('model-unavailable', dispatch, 'The reply named another model.', diagnostic, 'model-replaced', receipt);
   let model: string | null = null;
   let pending: { controller: AbortController; waiters: number; promise: Promise<string> } | null = null;
@@ -1189,8 +1206,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       let payload: unknown;
       try {
         try {
-          response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': INTERACTIONS_API_REVISION }, redirect: 'error', signal: upstreamAbort.signal,
-            body });
+          response = await google.post(body, upstreamAbort.signal);
         } catch {
           throw new ImageServiceFailure('unknown', 'unknown', 'Image service did not reply.');
         }
@@ -1213,7 +1229,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             ? response.status >= 400 && response.status <= 599
             : !errorActual && !invalidErrorUsage && (response.status === 400 || (response.status >= 500 && response.status <= 599));
           const upstreamFailure = documentedNotBilled
-            ? extractGeminiUpstreamFailure(response.status, errorPayload, errorRawText, [key])
+            ? google.failureOf(response.status, errorPayload, errorRawText)
             : undefined;
           const errorReceipt: GeneralImageImageReceipt = errorActual && !documentedNotBilled
             ? { ...errorActual, costStatus: 'actual', reservedMicros, disclosure }
@@ -1329,7 +1345,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       if (!stillBound()) throw bindingFailure();
       // Once usage is parsed from the provider response, Stop or any local decode/post-processing failure
       // must still settle that parsed receipt and evidence instead of falling back to an unconfirmed hold.
-      const diagnostics = paidCarrierDiagnostics();
+      const diagnostics = paidCarrierDiagnostics(), showDoubts = paidDoubtsShown();
       try {
         return await runWorkerRaster(signal, async () => {
           const regionalPatch = cropOnly ? true : undefined;
@@ -1407,7 +1423,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             }
             const recordChecks = (outcome: string) => diagnostics?.checks({
               outcome, patchKind: resolvedPatchKind ?? null, regionalPatch: Boolean(regionalPatch), focus: focus ? { x: focus.x, y: focus.y, width: focus.width, height: focus.height } : null,
-              carrierRegistration: carrierRegistration ? { ...carrierRegistration, pixels: undefined } : null, checks: checkTrace,
+              carrierRegistration: carrierRegistration ? { ...carrierRegistration, pixels: undefined } : null, checks: checkTrace, ...(showDoubts ? { showDoubts } : {}),
             });
             let composed: ReturnType<typeof composePaidCarrierResult>;
             try {
@@ -1418,6 +1434,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
               checkpoint: () => { if (signal.aborted) throw stoppedFailure(); if (!stillBound()) throw bindingFailure(); },
               ...(writeZone ? { softZone: writeZone } : {}),
               ...(pasteZone ? { follow: pasteZone.follow } : {}),
+              ...(showDoubts ? { showDoubts } : {}),
               ...(checkTrace ? { checkTrace } : {}),
             });
             } catch (error) {

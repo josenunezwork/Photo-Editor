@@ -290,6 +290,7 @@ export function FilterPreviewHost({
 
   const loupeGrab = useRef<{ readonly fromX: number; readonly fromY: number; readonly id: number } | null>(null);
   const [hasSample, setHasSample] = useState(false);
+  const transparencyLocked = useEditorStore((state) => activeLayerOf(state.document)?.transparencyLocked === true);
   /** Set while the picture of the photo is being read: the dialog stands, and waits only where pictures go. */
   const [opening, setOpening] = useState<Opening | null>(null);
   const [onPhoto, setOnPhoto] = useState(false);
@@ -429,6 +430,7 @@ export function FilterPreviewHost({
           identity,
           method: nextJob.method,
           params: scaledParams,
+          preserveAlpha: activeLayerOf(useEditorStore.getState().document)?.transparencyLocked === true,
           width: source.width,
           height: source.height,
           pixels: copy,
@@ -658,6 +660,7 @@ export function FilterPreviewHost({
     }
 
     latestValuesRef.current = values;
+    sharpForRef.current = null;
     deferredRefineRef.current = null;
     queuedJobRef.current = { method, tier: 'draft', values };
     // A slow refine of older settings would hold this draft back; stop it. Drafts are never cancelled, because
@@ -687,7 +690,7 @@ export function FilterPreviewHost({
         refineTimerRef.current = null;
       }
     };
-  }, [hasSample, method, values]);
+  }, [hasSample, method, transparencyLocked, values]);
 
   useEffect(() => {
     disposedRef.current = false;
@@ -948,6 +951,7 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
   const canvases = useRef(new Map<string, HTMLCanvasElement>());
   const [drawn, setDrawn] = useState(0);
   const growth = useEditorStore((state) => markGrowth(state.document));
+  const transparencyLocked = useEditorStore((state) => activeLayerOf(state.document)?.transparencyLocked === true);
 
   useEffect(() => {
     if (!ready) return;
@@ -969,7 +973,9 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
         const outcome = await host.run({
           coverage: 'whole', height: frame.height, identity: host.nextIdentity('photo-action-preset', method, 0),
           method, params: typeof params.density === 'number' ? { ...params, density: params.density * share } : params,
-          pixels: new Uint8ClampedArray(frame.data), width: frame.width,
+          pixels: new Uint8ClampedArray(frame.data),
+          preserveAlpha: transparencyLocked,
+          width: frame.width,
         });
         if (stopped) break;
         const shown = outcome.kind === 'ok' ? outcome : frame;
@@ -982,7 +988,7 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
     setDrawn(0);
     void draw().catch(() => undefined);
     return () => { stopped = true; abort.abort(); host?.dispose(); };
-  }, [growth, method, presets, ready]);
+  }, [growth, method, presets, ready, transparencyLocked]);
 
   return (
     <div className="grid grid-cols-4 gap-1.5" onPointerLeave={() => onHover(null)} role="group" aria-label="Presets">

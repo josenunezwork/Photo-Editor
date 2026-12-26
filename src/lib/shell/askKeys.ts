@@ -10,10 +10,10 @@
  *   without the mouse. Other keys in a text field belong to that field.
  * - A menu, list box or dialog opened inside the surface owns its keys; one the surface itself sits in does not.
  * - Any Cmd, Ctrl or Alt chord, and any key during input-method composition, is left alone.
- * - The composer adds keys of its own (`askComposerFocusKey`, `askComposerEnterKeeps`, `askAreaToolChord`): `/` puts
- *   the caret in the request box from anywhere that takes no typing, any other printable key on Ask's panel starts the
- *   request with that character (on the photo, or with nothing focused, it stays a tool key), Enter in the empty box
- *   keeps a draft, and Brush toggles by chord.
+ * - The composer adds keys of its own (`askComposerFocusKey`, `askComposerEnterKeeps`, `askAreaToolChord`): any
+ *   printable key on Ask's panel (except `/`, `?` and Space) starts the request with that character (on the photo, or
+ *   with nothing focused, it stays a tool key; `/` stays Lock Transparent Pixels and Cmd/Ctrl+/ focuses Ask), Enter in
+ *   the empty box keeps a draft, and Brush toggles by chord.
  */
 
 export type AskKeyAction = 'keep' | 'discard' | 'before' | 'next' | 'previous' | 'leave-field';
@@ -101,7 +101,7 @@ export function askHoverOutlinesChord(event: AskKeyEvent & { readonly shiftKey: 
   return askAreaToolChord(event) === 'point' ? ASK_HOVER_OUTLINES_ACTION : null;
 }
 
-/** What a key outside the request box does to it: the caret goes in, and a typed character (`null` for `/`) lands there. */
+/** What a key outside the request box does to it: the caret goes in, and a typed character lands there. */
 export interface AskComposerFocus {
   readonly action: 'focus-composer';
   readonly character: string | null;
@@ -115,20 +115,19 @@ const REVIEW_CHARACTERS = new Set(['k', 'K', 'h', 'H', '[', ']']);
  * during composition, from a target that takes typing, or while a menu, list box or dialog is open (unless that dialog
  * holds the composer itself).
  *
- * - `/` reaches the box from anywhere and types nothing (`character: null`).
- * - Any other single printable character except Space (which pans the photo) and `?` (which opens Keyboard
- *   Shortcuts) starts the request with that character, but only from inside one of `surfaces` (Ask's panel).
- *   Elsewhere, for example on the photo, in the Layers panel or with nothing focused, letters keep their own meaning.
+ * - Single printable characters except Space (which pans the photo), `?` (which opens Keyboard Shortcuts) and `/`
+ *   (which stays Lock Transparent Pixels; Cmd/Ctrl+/ focuses the request box) start the request with that character,
+ *   but only from inside one of `surfaces` (Ask's panel). Elsewhere, for example on the photo, in the Layers panel or
+ *   with nothing focused, letters keep their own meaning.
  * - While `draftShowing`, `K`, `H`, `[` and `]` stay review keys.
  */
 export function askComposerFocusKey(event: AskKeyEvent, field: Element | null,
   options: { readonly surfaces?: readonly (Element | null)[]; readonly draftShowing?: boolean } = {}): AskComposerFocus | null {
   if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229) return null;
-  if (event.key === '?') return null;
-  const slash = event.key === '/';
+  if (event.key === '?' || event.key === '/') return null;
   // A printable key names one character; named keys ("Enter", "ArrowUp", "Dead") are longer.
-  if (!slash && (Array.from(event.key).length !== 1 || event.key.trim() === '')) return null;
-  if (!slash && options.draftShowing && REVIEW_CHARACTERS.has(event.key)) return null;
+  if (Array.from(event.key).length !== 1 || event.key.trim() === '') return null;
+  if (options.draftShowing && REVIEW_CHARACTERS.has(event.key)) return null;
   const target = event.target;
   if (target instanceof Element && (isTextField(target) || (target instanceof HTMLElement
     && (target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])') !== null)))) return null;
@@ -137,7 +136,6 @@ export function askComposerFocusKey(event: AskKeyEvent, field: Element | null,
     if (field && overlay.contains(field)) continue;
     return null;
   }
-  if (slash) return { action: 'focus-composer', character: null };
   if (!(target instanceof Element) || !(options.surfaces ?? []).some(surface => surface !== null && surface.contains(target))) return null;
   return { action: 'focus-composer', character: event.key };
 }

@@ -134,8 +134,6 @@ function layerStylesCanRender(layer: Layer): boolean {
 function passThroughGroupHasOnlyModifierIsolation(layer: Layer): boolean {
   return layer.type === 'group'
     && layer.blendMode === 'pass-through'
-    && layer.opacity >= 1 - STYLE_GEOMETRY_EPSILON
-    && !(layer.hasMask && layer.maskEnabled)
     && Math.abs(layer.rotation) <= STYLE_GEOMETRY_EPSILON
     && layer.offset.x === 0
     && layer.offset.y === 0;

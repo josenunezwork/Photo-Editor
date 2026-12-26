@@ -851,4 +851,41 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
     compositor.dispose();
     reference.dispose();
   });
+
+  it('reuses penultimateComposite without allocating prefixComposite when a last-entry pass-through group fades below 100%', () => {
+    const mock = createCountingMockWebGL2();
+    const compositor = new Compositor(mock.canvas);
+    const W = 8;
+    const H = 8;
+    for (const id of ['bg', 'r1', 'c1', 'c2']) seedLayerTexture(compositor, id, W, H, makeSyntheticRgba(W, H, 1));
+    const makeDoc = (opacity: number, rev: number): Document => ({
+      ...createDocument({
+        id: 'mixed-pt-last',
+        name: 'mixed-pt-last',
+        width: W,
+        height: H,
+        layers: [
+          createRasterLayer({ id: 'bg', name: 'bg', width: W, height: H }),
+          createRasterLayer({ id: 'r1', name: 'r1', width: W, height: H }),
+          createGroupLayer({ id: 'g', name: 'g', width: W, height: H, blendMode: 'pass-through', opacity }),
+          createRasterLayer({ id: 'c1', name: 'c1', width: W, height: H, parentId: 'g' }),
+          createRasterLayer({ id: 'c2', name: 'c2', width: W, height: H, parentId: 'g' }),
+        ],
+      }),
+      revision: rev,
+    });
+
+    compositor.composite(makeDoc(1.0, 1));
+    compositor.composite(makeDoc(0.9, 2));
+    const twoAccumBytes = 2 * W * H * 8;
+    expect(compositor.creativeNativeAllocationStats().accumulatorBytes).toBe(twoAccumBytes);
+
+    mock.resetCounters();
+    compositor.composite(makeDoc(0.8, 3));
+    expect(compositor.creativeNativeAllocationStats().accumulatorBytes).toBe(twoAccumBytes);
+    // Hits penultimateComposite: draws c1, c2, and the group mix (3 draws), skipping bg and r1.
+    expect(mock.counters.draws).toBe(3);
+
+    compositor.dispose();
+  });
 });

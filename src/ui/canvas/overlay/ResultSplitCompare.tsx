@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { crispPan, photoPixelsMeetWithinScreenPixels } from '@/engine/crispPan';
 import type { Document } from '@/model/Document';
@@ -81,7 +81,11 @@ function useCanvasArea(): Readonly<{ host: HTMLElement | null; width: number; he
  * zooming and panning read nothing back from the GPU. Only the handle takes the pointer; everywhere else the photo stays
  * the active tool's.
  */
-export function ResultSplitCompare({ before, paused = false, peek = false, onPeek, labelsWhenOpen = false }: Readonly<{
+export function ResultSplitCompare({
+  before, paused = false, peek = false, onPeek, labelsWhenOpen = false,
+  initialFraction = 0, beforeLabel = COPY.before, afterLabel = COPY.after,
+  accentColor = 'var(--ask)', captureBackdrop = false, showDivider = true, overlay,
+}: Readonly<{
   before: ResultSplitCompareBefore | null;
   /** Another before view owns the photo for now (Before is held, or the arrival wipe is playing). */
   paused?: boolean;
@@ -91,6 +95,14 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   onPeek?: () => void;
   /** Show the Before and After pills only while the divider is off the edge; at rest the photo carries no badge. */
   labelsWhenOpen?: boolean;
+  initialFraction?: number;
+  beforeLabel?: string;
+  afterLabel?: string;
+  accentColor?: string;
+  /** Forward pointer drags on a transparent `.photo-sheet-backdrop` while a floating tool sheet is open. */
+  captureBackdrop?: boolean;
+  showDivider?: boolean;
+  overlay?: (photo: ReturnType<typeof splitComparePhotoRect>) => ReactNode;
 }>) {
   const area = useCanvasArea();
   const document = useEditorStore(state => state.document);
@@ -98,7 +110,7 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   const showRulers = useEditorStore(state => state.showRulers);
   const dpr = useEditorStore(state => state.canvasSize.dpr);
   const [accepted, setAccepted] = useState<AcceptedPicture | null>(null);
-  const [fraction, setFraction] = useState(0);
+  const [fraction, setFraction] = useState(initialFraction);
   const [dragging, setDragging] = useState(false);
   const [settling, setSettling] = useState(false);
   const [hovering, setHovering] = useState(false);
@@ -124,8 +136,8 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   }, [document, dpr, viewport]);
   const span = useMemo(() => photo && area.host ? splitCompareVisibleSpan(photo, { width: area.width, height: area.height },
     showRulers ? { left: RULER_LEFT_WIDTH, top: RULER_TOP_HEIGHT } : undefined) : null, [area.height, area.host, area.width, photo, showRulers]);
-  const showing = picture !== null && span !== null && !paused;
-  const open = fraction > 0;
+  const showing = showDivider && picture !== null && span !== null && !paused;
+  const open = initialFraction > 0 || fraction > 0;
   // From 100% on the canvas shows the photo's own pixels as squares; a smoothed Before beside them would read as a softer photo.
   const squares = viewport.zoom >= 1 && picture !== null && picture.width === document?.width;
   const even = squares && photoPixelsMeetWithinScreenPixels(viewport.zoom, dpr);
@@ -177,9 +189,63 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
     return stop;
   }, [peek, showing]);
   // A hold or a lost photo ends any drag in flight.
-  useEffect(() => { if (!showing) { drag.current = null; setDragging(false); } }, [showing]);
+  useEffect(() => { if (!showing) { drag.current = null; setDragging(false); setHovering(false); } }, [showing]);
 
-  if (!showing || !photo || !span || !area.host) return null;
+  const liveRef = useRef({ host: area.host, span, fraction });
+  liveRef.current = { host: area.host, span, fraction };
+  useEffect(() => {
+    if (!captureBackdrop || !showing) return undefined;
+    const isBackdrop = (t: EventTarget | null): t is HTMLElement => t instanceof HTMLElement && t.classList.contains('photo-sheet-backdrop');
+    const hitSpan = (cx: number, cy: number) => {
+      const { host, span: s } = liveRef.current;
+      if (!host || !s) return null;
+      const r = host.getBoundingClientRect(), lx = cx - r.left, ly = cy - r.top;
+      return lx >= s.left - 22 && lx <= s.left + s.width + 22 && ly >= s.top && ly <= s.top + s.height ? { lx, s } : null;
+    };
+    const onDown = (e: globalThis.PointerEvent) => {
+      if (e.button !== 0 || !e.isPrimary || drag.current || !isBackdrop(e.target)) return;
+      const h = hitSpan(e.clientX, e.clientY);
+      if (!h) return;
+      e.preventDefault(); e.stopPropagation();
+      const near = Math.abs(h.lx - splitCompareX(h.s, liveRef.current.fraction)) <= 24;
+      drag.current = { pointerId: e.pointerId, startX: e.clientX, moved: !near };
+      setSettling(false); setDragging(true);
+      if (!near) setFraction(splitCompareFractionAt(h.s, h.lx));
+    };
+    const onMove = (e: globalThis.PointerEvent) => {
+      const cur = drag.current, { host, span: s, fraction: f } = liveRef.current;
+      if (cur) {
+        if (cur.pointerId !== e.pointerId || !host || !s) return;
+        if (!cur.moved && Math.abs(e.clientX - cur.startX) < SPLIT_COMPARE_DRAG_SLOP_PX) return;
+        cur.moved = true; setFraction(splitCompareFractionAt(s, e.clientX - host.getBoundingClientRect().left));
+      } else if (isBackdrop(e.target)) {
+        const h = hitSpan(e.clientX, e.clientY);
+        const near = h !== null && Math.abs(h.lx - splitCompareX(h.s, f)) <= 24;
+        setHovering(near); e.target.style.cursor = near ? 'ew-resize' : '';
+      }
+    };
+    const onEnd = (e: globalThis.PointerEvent, commit: boolean) => {
+      const cur = drag.current;
+      if (!cur || cur.pointerId !== e.pointerId) return;
+      drag.current = null; setDragging(false);
+      const { host, span: s, fraction: f } = liveRef.current;
+      if (commit && host && s) setFraction(cur.moved ? splitCompareRelease(s, splitCompareFractionAt(s, e.clientX - host.getBoundingClientRect().left)) : splitCompareToggle(f));
+    };
+    const onUp = (e: globalThis.PointerEvent) => onEnd(e, true);
+    const onCancel = (e: globalThis.PointerEvent) => onEnd(e, false);
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onCancel, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onCancel, true);
+    };
+  }, [captureBackdrop, showing]);
+
+  if (!area.host || !photo || !span || (!showing && !overlay)) return null;
 
   const x = splitCompareX(span, fraction);
   const glide = (properties: string): CSSProperties => settling && !dragging
@@ -220,7 +286,7 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
     stopPeek.current?.();
     let next: number | null;
     if (event.key === 'Enter' || event.key === ' ') next = event.repeat ? fraction : splitCompareToggle(fraction);
-    else if (event.key === 'Escape') next = open ? 0 : null;
+    else if (event.key === 'Escape') next = open ? initialFraction : null;
     else next = splitCompareKeyFraction(fraction, event.key, event.shiftKey);
     if (next === null) return;
     // The divider's own keys: an arrow must not nudge a layer, nor Escape discard the result it is comparing.
@@ -231,29 +297,32 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   };
 
   const percent = Math.round(fraction * 100);
-  // Under reduced motion the grip never moves or grows; hover and drag show as a tinted Ask disc instead.
+  // Under reduced motion the grip never moves or grows; hover and drag show as a tinted disc instead.
   const still = reducedMotion();
   const engaged = dragging || hovering;
   const handleLeft = splitCompareHandleLeft(span, x);
   const handleTop = span.top + (span.height - SPLIT_COMPARE_HANDLE.height) / 2;
-  const labelClass = 'pointer-events-none absolute select-none whitespace-nowrap rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-medium leading-4 text-white';
+  const labelClass = 'pointer-events-none absolute max-w-[160px] truncate select-none whitespace-nowrap rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-medium leading-4 text-white';
   const boundary = { [AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE]: 'true' };
+  const isNeutral = accentColor === 'neutral';
+  const isCustom = !isNeutral && accentColor !== 'var(--ask)';
   return createPortal(<section aria-label={COPY.region} data-result-split-compare={open ? 'open' : 'rest'} {...boundary}
     className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
-    <canvas ref={canvasRef} aria-hidden="true" data-result-split-compare-before="true" className="pointer-events-none absolute select-none"
+    {showing ? <><canvas ref={canvasRef} aria-hidden="true" data-result-split-compare-before="true" className="pointer-events-none absolute select-none"
       style={{ left: photo.left, top: photo.top, width: photo.width, height: photo.height, clipPath: splitCompareBeforeClip(photo, x),
         imageRendering: squares ? 'pixelated' : undefined, visibility: evenBox ? 'hidden' : undefined, ...glide('clip-path') }} />
     {evenBox ? <canvas ref={evenRef} aria-hidden="true" data-result-split-compare-even="true" className="pointer-events-none absolute select-none"
-      style={{ ...evenBox, clipPath: splitCompareBeforeClip(evenBox, open ? x : 0), ...glide('clip-path') }} /> : null}
-    {open ? <div aria-hidden="true" data-result-split-compare-line="true" className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+      style={{ ...evenBox, clipPath: splitCompareBeforeClip(evenBox, open ? x : 0), ...glide('clip-path') }} /> : null}</> : null}
+    {overlay ? overlay(photo) : null}
+    {showing ? <>{open ? <div aria-hidden="true" data-result-split-compare-line="true" className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
       style={{ left: x - 1, top: span.top, height: span.height, ...glide('left') }} /> : null}
     {labelsWhenOpen && !open ? null : <><span aria-hidden="true" data-result-split-compare-label="before" className={labelClass}
       style={{ left: span.left + PILL_INSET_PX, top: span.top + 8,
-        opacity: clamp01((x - (span.left + PILL_INSET_PX + PILL_WIDTH_PX.before)) / PILL_FADE_PX), ...glide('opacity') }}>{COPY.before}</span>
+        opacity: clamp01((x - (span.left + PILL_INSET_PX + PILL_WIDTH_PX.before)) / PILL_FADE_PX), ...glide('opacity') }}>{beforeLabel}</span>
     <span aria-hidden="true" data-result-split-compare-label="after" className={labelClass}
       style={{ right: area.width - (span.left + span.width) + PILL_INSET_PX, top: span.top + 8,
         opacity: clamp01((span.left + span.width - PILL_INSET_PX - PILL_WIDTH_PX.after - x) / PILL_FADE_PX), ...glide('opacity') }}>
-      <span data-result-split-compare-pill-dot="true" className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: 'var(--ask)' }} />{COPY.after}
+      {isNeutral ? null : <span data-result-split-compare-pill-dot="true" className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: accentColor }} />}{afterLabel}
     </span></>}
     {open ? null : <div aria-hidden="true" data-result-split-compare-stub="true"
       className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
@@ -268,12 +337,13 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
       onPointerEnter={() => setHovering(true)} onPointerLeave={() => setHovering(false)}
       onKeyDown={keyDown} onContextMenu={event => event.preventDefault()}>
       <span aria-hidden="true" data-result-split-compare-grip={dragging ? 'drag' : hovering ? 'hover' : 'idle'}
-        className="pointer-events-none flex size-7 items-center justify-center rounded-full text-[var(--ask)] shadow-raised group-focus-visible:ring-2 group-focus-visible:ring-[var(--ask-hover)] group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app"
-        style={{ background: engaged ? 'var(--ask-muted)' : 'var(--bg-panel-raised)',
+        className={'pointer-events-none flex size-7 items-center justify-center rounded-full shadow-raised ' + (isNeutral ? 'border border-black/75 bg-white text-black group-focus-visible:ring-2 group-focus-visible:ring-white/90 group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-black' : 'text-[var(--ask)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--ask-hover)] group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app')}
+        style={{ background: isNeutral ? '#ffffff' : engaged ? (isCustom ? accentColor : 'var(--ask-muted)') : 'var(--bg-panel-raised)',
+          color: isNeutral ? '#111111' : isCustom ? (engaged ? '#ffffff' : 'var(--text-primary)') : undefined,
           transform: still ? undefined : `scale(${String(GRIP_GROW[dragging ? 'drag' : hovering ? 'hover' : 'idle'])})`,
           transition: still ? undefined : `transform ${String(GROW_MS)}ms ${SETTLE_EASING}, background-color ${String(GROW_MS)}ms ${SETTLE_EASING}` }}>
         <CompareGripGlyph hook="data-result-split-compare-glyph" />
       </span>
-    </div>
+    </div></> : null}
   </section>, area.host);
 }

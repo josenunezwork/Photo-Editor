@@ -1,3 +1,4 @@
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readBackgroundReplacementRequestV1, readProductFramingRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { Size } from '@/lib/marketplace/types';
@@ -24,7 +25,7 @@ const extendSquare = /^(?:extend|pad|expand) (?:the )?(?:background|backdrop) to
 const marginClause = /^(?:(?:with|add|leave|give it) )?(?:about )?(\d+(?:\.\d+)?)\s*(%|px|pixels?)(?:\s+(?:of\s+)?(?:even |equal |balanced )?(?:padding|margins?))?(?:\s+(?:on|at)\s+(?:each|both)\s+(?:side|end)s?(?:\s+of\s+(?:its|the)\s+longest\s+(?:side|axis|dimension))?)?$/iu;
 const protectedSubject = /^(?:keep|preserve|retain|leave) (?:the )?(?:original |existing |same |product(?:'s)? |subject(?:'s)? )?(?:proportions|perspective|finish|hardware|details?|aspect ratio)(?:,?\s+(?:and\s+)?(?:proportions|perspective|finish|hardware|details?|aspect ratio))*(?: (?:unchanged|intact|as is))?$/iu;
 
-const wholePhoto = '(?:(?:the|this) (?:photo|image|picture)|it)';
+const wholePhoto = '(?:(?:the|this) (?:photo|image|picture)|it|this)';
 const resizeVerb = `(?:resize|scale)(?: ${wholePhoto})?`;
 const preserveRatio = /(?:[.,;]?\s+(?:(?:while )?(?:preserving|keeping|maintaining)|(?:and )?(?:preserve|keep|maintain))\s+(?:the )?(?:(?:original|existing|same) )?(?:aspect ratio|proportions)(?: unchanged)?|\s+without (?:changing|altering) (?:the )?(?:aspect ratio|proportions))$/iu;
 const exactResize = new RegExp(`^${resizeVerb} to ${dimensions}$`, 'iu');
@@ -49,7 +50,7 @@ type LocalResizeRequest =
 
 /** Read only standalone size requests. Placement, margins and background stay on the framing route. */
 export function readLocalResizeRequest(goal: string): LocalResizeRequest | null {
-  const text = goal.trim().replace(/^please[,\s]+/iu, '').replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
+  const text = stripConversationalEdgesV1(goal);
   const size = text.replace(preserveRatio, '');
   const exact = exactResize.exec(size);
   if (exact) return { kind: 'exact', size: { width: Number(exact[1]), height: Number(exact[2]) } };

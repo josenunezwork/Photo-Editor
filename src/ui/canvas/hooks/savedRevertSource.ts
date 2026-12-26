@@ -35,6 +35,7 @@ export const REVERT_COPY = {
   noDocument: 'Open or create a document first',
   nothingSaved: 'There is no saved copy to go back to',
   nothingChanged: 'Nothing has changed since the last save',
+  nothingChangedSinceOpen: 'Nothing has changed since you opened it',
   changedInProject: 'This photo changed in the project since you opened it',
   finishEditing: 'Finish the edit on the canvas before reverting.',
   changedMeanwhile: 'The photo changed before it could be reverted. Try again.',
@@ -93,7 +94,10 @@ export function revertToSavedRefusal(document: Document | null, dirty: boolean, 
   if (!document) return REVERT_COPY.noDocument;
   const source = savedRevertSource(document, projects);
   if (source === 'none') return REVERT_COPY.nothingSaved;
-  if (!documentShowsUnsaved(dirty, document, savedToFile, projects) && !showsOlderHead(document)) return REVERT_COPY.nothingChanged;
+  if (!documentShowsUnsaved(dirty, document, savedToFile, projects) && !showsOlderHead(document)) {
+    const hasSavedCopy = savedToFile || source === 'changed-in-project' || source.kind === 'version' || source.saved.kind === 'project';
+    return hasSavedCopy ? REVERT_COPY.nothingChanged : REVERT_COPY.nothingChangedSinceOpen;
+  }
   return source === 'changed-in-project' ? REVERT_COPY.changedInProject : null;
 }
 
