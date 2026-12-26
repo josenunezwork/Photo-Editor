@@ -1,19 +1,15 @@
 // @vitest-environment jsdom
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
-import { assessProjectSampleSubject } from '@/lib/library/projectPhotoPrepSubject';
-import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
 import type { LibraryProject } from '@/lib/library/types';
-import { SAMPLE_PRODUCT_SPECS } from '@/ui/hub/hubSampleProductSpecs';
-import { sampleProductPixels } from '@/ui/hub/hubSampleProducts.testFixture';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
+import { assessProjectSampleForLook, type LookSubjectRules } from '@/ui/projects/project-methods-lazy/projectMethodLookSubject';
 import { localMethodFixture } from '@/test/localMethodFixture';
 import { closeObjectModelDevice, objectModelDevice, photoThatNeedsTheModel } from './objectModelDevice.testFixture';
-import { everyPhotoIsPlain, lookRunsWithoutObjectModel, PLAIN_CHECK_MAX_MS, type PlainPhotoPorts } from './plainPhotoCheck';
+import { everyPhotoIsPlain, lookRunsWithoutObjectModel, PLAIN_CHECK_MAX_MS, SUGGESTED_LOOK, type PlainPhotoPorts } from './plainPhotoCheck';
 import { PLAIN_CHECK_MAX_PHOTOS, usePlainPhotoCheck } from './usePlainPhotoCheck';
 
 // The look model's question may only be left out when every photo was read and answered without the model. Everything
@@ -36,12 +32,12 @@ const idsOf = (project: LibraryProject) => project.documents.map(ref => ref.id);
 const NO_MARKS = { templates: [], photos: 0 };
 const PLAIN = { subjectConfidence: 0.9, subjectRefusal: null };
 type Assessed = Awaited<ReturnType<PlainPhotoPorts['assess']>>;
-const ports = (assess: (id: string) => Assessed | Promise<Assessed>, marks: object = NO_MARKS) => ({
+const ports = (assess: (id: string, look: LookSubjectRules) => Assessed | Promise<Assessed>, marks: object = NO_MARKS) => ({
   learnMarks: vi.fn(async () => marks as never),
-  assess: vi.fn(async (_project: LibraryProject, id: string) => assess(id)),
+  assess: vi.fn(async (_project: LibraryProject, id: string, look: LookSubjectRules) => assess(id, look)),
 });
 const check = (project: LibraryProject, given: PlainPhotoPorts, ids = idsOf(project), signal = new AbortController().signal) =>
-  everyPhotoIsPlain(project, ids, false, signal, given);
+  everyPhotoIsPlain(project, ids, SUGGESTED_LOOK, signal, given);
 
 describe('everyPhotoIsPlain', () => {
   it('says yes only after reading every photo', async () => {
@@ -139,58 +135,58 @@ describe('lookRunsWithoutObjectModel', () => {
     expect(given.assess).not.toHaveBeenCalled();
   });
 
-  it('checks a look that lets a product touch the edge with that rule', async () => {
-    const { given } = await run(d => { (d.artifact.helpers as Record<string, unknown>[])[1]!.edgeClipped = 'anchor-flush'; });
-    expect(given.assess.mock.calls.every(call => (call as unknown[])[2] === true)).toBe(true);
+  it('reads the photos by the rules of the look: its edge, and its background when it lays one', async () => {
+    const asked = async (change: Parameters<typeof run>[0]) => (await run(change)).given.assess.mock.calls[0]?.[2];
+    expect(await asked(d => { (d.artifact.helpers as Record<string, unknown>[])[1]!.edgeClipped = 'anchor-flush'; })).toEqual({ anchorClipped: true, background: '#ffffff' });
+    expect(await asked(d => { (d.artifact.helpers as unknown[]).pop(); })).toEqual({ anchorClipped: false });
   });
 });
 
-describe('the sample project, with a counted network', () => {
+/** A pot on a plain sheet. With `shade` it stands on a small soft shadow, and its quick outline takes some of that in. */
+function pot(shade: number): LocalMethodSource {
+  const size = 480, rgba = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const own = Math.min(1, Math.max(0, (1 - Math.hypot((x - 240) / 96, (y - 240) / 120)) * 64 + 0.5));
+    const lit = 1 - shade * Math.max(0, 1 - ((x - 240) / 60) ** 2 - ((y - 352) / 16) ** 2);
+    const [r, g, b] = [[120, 214], [118, 212], [114, 206]].map(([clay, sheet]) => clay! * own + sheet! * lit * (1 - own));
+    rgba.set([r!, g!, b!, 255], (y * size + x) * 4);
+  }
+  return { width: size, height: size, rgba } as LocalMethodSource;
+}
+
+describe('beside the run itself, with a counted network', () => {
   afterEach(closeObjectModelDevice);
-  const photos = new Map(SAMPLE_PRODUCT_SPECS.map((spec, at) => [`d${at}`, sampleProductPixels(spec, 1000)]));
-  const withPhotos = (own: ReadonlyMap<string, { width: number; height: number; rgba: Uint8Array }>) =>
-    ports(id => assessProjectSampleSubject(own.get(id) as LocalMethodSource, true));
+  const plainPot = pot(0), shadedPot = pot(0.6);
 
-  it('is answered by the plain step on all six photos, and a run on them never asks the network for the model', async () => {
+  it.each<[string, LocalMethodSource, boolean]>([
+    ['a pot on a plain sheet', plainPot, true],
+    ['a pot whose quick outline keeps some of the shadow it stands in', shadedPot, false],
+    ['a dark product on checked cloth', photoThatNeedsTheModel() as LocalMethodSource, false],
+  ])('leaves the question out only where the run gets by without the model: %s', async (_what, photo, plain) => {
     localStorage.clear();
-    const device = objectModelDevice();
-    const project = projectOf(6);
-    for (const [id, photo] of photos) expect(assessProjectSampleSubject(photo as LocalMethodSource, true), id).toMatchObject({ subjectRefusal: null, subjectConfidence: expect.any(Number) });
-    await expect(check(project, withPhotos(photos))).resolves.toBe(true);
-    // The same evidence every sample trial and every photo of the run is separated with, up to the model worker.
-    const definition: GeneralImageMethodDefinition = parseStoredGeneralImageMethodDefinition(await localMethodFixture())!;
-    for (const [id, photo] of photos) {
-      const evidence = await browserProjectMethodSubjectEvidence(definition, photo as LocalMethodSource);
-      expect(evidence?.refusalReason ?? null, id).toBeNull();
-      // A cut-out that takes in the drawn shadow is refused afterwards, and the sample project cannot take its own look.
-      expect(mendOutline(photo, deriveClassicalSubject(photo).evidence.alpha!, [255, 255, 255]), id).toMatchObject({ held: null });
-    }
+    const device = objectModelDevice(), project = projectOf(1);
+    const definition = parseStoredGeneralImageMethodDefinition(await localMethodFixture())!;
+    await expect(lookRunsWithoutObjectModel(project, { definition } as GeneralImageMethodVersion, idsOf(project),
+      ports((_id, look) => assessProjectSampleForLook(photo, look)))).resolves.toBe(plain);
+    // The evidence every sample trial and every photo of the run is separated with, up to the model worker.
+    const evidence = await browserProjectMethodSubjectEvidence(definition, photo);
+    expect(evidence?.refusalReason?.includes('local-object-model-unavailable') ?? false).toBe(!plain);
     expect(device.modelRequests()).toBe(0);
-  }, 60_000);
-
-  it('still asks once one photo needs the model', async () => {
-    const device = objectModelDevice();
-    const mixed = new Map(photos).set('d5', photoThatNeedsTheModel() as { width: number; height: number; rgba: Uint8Array });
-    await expect(check(projectOf(6), withPhotos(mixed))).resolves.toBe(false);
-    expect(device.modelRequests()).toBe(0);
-  }, 60_000);
+  });
 
   // The card's own path with nothing about the check faked but the worker's thread.
-  it.each([['plain', 'every photo is plain', false], ['needs', 'one photo needs the model', true]] as const)(
-    'tells the card `%s` when %s', async (verdict, _when, mixed) => {
-      const own = new Map<string, unknown>(mixed ? new Map([...photos].map(([id, photo]) => [id, id === 'd5' ? photoThatNeedsTheModel() : photo])) : photos);
-      vi.stubGlobal('Worker', class {
-        onmessage: ((event: { data: unknown }) => void) | null = null;
-        postMessage({ id }: { id: string }) {
-          // The model client's own worker messages name no photo.
-          const photo = own.get(id) as LocalMethodSource | undefined;
-          if (photo) queueMicrotask(() => this.onmessage?.({ data: assessProjectSampleSubject(photo, true) }));
-        }
-        terminate() { /* Nothing runs. */ }
-      });
-      const project = projectOf(6);
-      const { result } = renderHook(() => usePlainPhotoCheck(project, idsOf(project), project.id, true));
-      expect(result.current).toBe('checking');
-      await waitFor(() => expect(result.current).toBe(verdict), { timeout: 30_000 });
-    }, 60_000);
+  it.each([['plain', plainPot], ['needs', shadedPot]] as const)('tells the card `%s` for the photo the run would answer that way', async (verdict, last) => {
+    vi.stubGlobal('Worker', class {
+      onmessage: ((event: { data: unknown }) => void) | null = null;
+      postMessage({ id, ...look }: { id?: string } & LookSubjectRules) {
+        // The model client's own worker messages name no photo.
+        if (id) queueMicrotask(() => this.onmessage?.({ data: assessProjectSampleForLook(id === 'd1' ? last : plainPot, look) }));
+      }
+      terminate() { /* Nothing runs. */ }
+    });
+    const project = projectOf(2);
+    const { result } = renderHook(() => usePlainPhotoCheck(project, idsOf(project), project.id, true));
+    expect(result.current).toBe('checking');
+    await waitFor(() => expect(result.current).toBe(verdict), { timeout: 10_000 });
+  });
 });

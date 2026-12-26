@@ -8,7 +8,10 @@ export const cropActionStripCopy = {
   auto: 'Auto',
   autoHint: 'Level the photo by a horizon or upright lines, or frame a scanned print by its edges',
   draw: 'Draw Horizon',
+  drawShort: 'Horizon',
   drawHint: 'Drag along a line that should be level or upright',
+  revealAll: 'Reveal All',
+  revealAllHint: 'Bring back the parts cropped off earlier',
   drawing: 'Drag along a line that should be level or upright. Esc stops drawing.',
   constrain: 'Avoid empty corners',
   /** Ends in the Draw Horizon button. */

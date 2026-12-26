@@ -8,9 +8,9 @@ import type { PixelRegionRect } from './regionTileHistory';
 
 /** What a healing stroke records while the pointer is down. `healScratchRepair.ts` heals it once more afterwards. */
 
-/** A source this unlike its place, for one click with a ring of at least this radius, fitted only half. */
-const POOR_CLICK_SCORE = 3_500;
-const CLICK_RADIUS = 40;
+/** A source this unlike its place fitted only half. Under a ring smaller than this radius one click shows little of that. */
+const POOR_SCORE = 1_400;
+const CLICK_RADIUS = 32;
 const MOST_KEPT_BYTES = 64 * 1024 * 1024;
 
 /** What one automatic stroke must remember to be healed again as a whole. Points and rectangles are layer pixels. */
@@ -20,7 +20,10 @@ export class HealScratchStroke {
   kept: { readonly rect: PixelRegionRect; readonly data: Uint8Array }[] = [];
   /** The spot the stroke began on: what its dab put there, and how much of each pixel was the spot. */
   start: { readonly rect: PixelRegionRect; readonly data: Uint8Array; readonly shares: Float32Array } | null = null;
+  /** Whether its whole way was looked along for a line or a stain already. */
+  searched = false;
   private bytes = 0;
+  /** How unlike its place the worst source was, Infinity where a dab found none. */
   private worst = 0;
 
   constructor(readonly radius: number) {}
@@ -36,7 +39,7 @@ export class HealScratchStroke {
   /** `score` is how unlike its place the dab's source was; undefined when nothing fitted at all. */
   dab(center: HealPoint, score: number | undefined): void {
     this.way.push(center);
-    this.worst = Math.max(this.worst, score ?? 0);
+    this.worst = Math.max(this.worst, score ?? Infinity);
   }
 
   /** The bytes a dab replaced; for one that grew to hold a whole spot also those it put there, and the spot. */
@@ -57,9 +60,12 @@ export class HealScratchStroke {
     return this.way.length + waiting > 1 || this.clicked;
   }
 
-  /** One click that found a source, but not a good one. A refused click has kept nothing and stays refused. */
+  /** Whether a dab found no source, or not a good one. */
+  get poor(): boolean { return this.worst > POOR_SCORE; }
+
+  /** One click that found no source, or a large one that found no good one. */
   get clicked(): boolean {
-    return this.way.length === 1 && this.radius >= CLICK_RADIUS && this.kept.length === 1 && this.worst > POOR_CLICK_SCORE;
+    return this.way.length === 1 && (this.radius >= CLICK_RADIUS || this.worst === Infinity) && this.poor;
   }
 }
 

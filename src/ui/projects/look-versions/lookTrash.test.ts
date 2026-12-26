@@ -4,7 +4,8 @@ import { listProjectMethods, saveProjectRecipeMethod } from '@/lib/automation/ge
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
-import { clearCreativeExampleDataV1, deleteProject, loadProjectStrict, readProjectLookLabels, removeDeletedLooksWithoutProject, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { runImageMethodTransaction } from '@/lib/library/imageMethodRows';
+import { clearCreativeExampleDataV1, deleteProject, loadProjectStrict, readProjectLookLabels, removeDeletedLooksWithoutProject, saveProject } from '@/lib/library/libraryDb';
 import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { readSavedProjectMethods, savedLookDeleted } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';
 import { deleteLookPermanently, deleteSavedLook, deleteUnreadableLook, MAX_DELETED_LOOKS, readDeletedLooks, restoreDeletedLook } from './lookTrash';

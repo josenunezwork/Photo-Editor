@@ -46,7 +46,7 @@ export const START_SECTION_COPY = Object.freeze({
   importFolderHint: 'Make a project from a folder of photos',
   openFolderInTabs: 'Open Folder in Tabs',
   openFolderInTabsAria: 'Open folder in tabs',
-  blankCanvas: 'Blank Canvas',
+  blankCanvas: 'New Canvas Sizes',
   canvasSize: (name: string, size: string) => `${name} · ${size}`,
   quickCanvas: 'Quick Canvas',
   quickCanvasSummary: '1600 × 1000',

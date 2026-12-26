@@ -82,7 +82,9 @@ export function fitSteadyShape(raw: readonly SteadyRawPoint[], zoom: number): St
       if (Math.abs(sagittaRatio) >= 0.03) return { kind: 'arc', anchor: { x: start.x, y: start.y }, handle: { x: end.x, y: end.y }, sagittaRatio, pressure };
     }
   }
-  return { kind: 'line', anchor: { x: start.x, y: start.y }, handle: { x: end.x, y: end.y }, pressure };
+  return chord >= Math.max(8, 10 * scale) && chord / length >= 0.72
+    ? { kind: 'line', anchor: { x: start.x, y: start.y }, handle: { x: end.x, y: end.y }, pressure }
+    : null;
 }
 
 export function evaluateSteadyShape(shape: SteadyFittedShape, rawHandle: LocalPoint, shiftKey = false): { readonly samples: BrushSample[]; readonly handle: LocalPoint; readonly closed: boolean } {

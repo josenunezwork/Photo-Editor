@@ -38,6 +38,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'text-placeholder',
     'text-tracking',
     'text-line-height',
+    'text-bend',
     'text-alignment',
     'text-weight',
     'text-readable',

@@ -1,4 +1,5 @@
 /** Coordinates Steady hand sessions for `useCanvasInteraction` (start-up safe; lazy-loads `steadyRuntime`). */
+import { useCallback, useEffect, useRef } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -23,7 +24,16 @@ export interface SteadyLassoScheduleParams {
   readonly applySelection: (selection: Selection, mode: SelectionCombineMode, label: string) => void;
   readonly beginBusyOverlay?: (onCancel: () => void, label: string) => () => void;
 }
+export { isSteadyEnabled, steadyEdgeKeepActive } from './steadyOptions';
 export function preloadSteadyIfNeeded(hasDocument: boolean, tool: ToolId, options: ToolOptionsState): void { if (hasDocument && isSteadyEnabled(tool, options)) void loadSteadyRuntime(); }
+export function useSteadyHost(document: EditorDocument | null, activeTool: ToolId, toolOptions: ToolOptionsState) {
+  const ref = useRef<SteadyStrokeHost | null>(null);
+  const get = useCallback(() => (ref.current ??= new SteadyStrokeHost()), []);
+  useEffect(() => { preloadSteadyIfNeeded(Boolean(document), activeTool, toolOptions); }, [activeTool, document, toolOptions]);
+  useEffect(() => { ref.current?.cancelLassoSnap(); }, [activeTool, document?.id]);
+  useEffect(() => () => ref.current?.disposeAll(), []);
+  return { ref, get };
+}
 interface PaintCb {
   readonly getSession: () => StrokeSession | null; readonly getTarget: () => DrawableTarget | null; readonly getDocument: () => EditorDocument | null;
   readonly getZoom: () => number; readonly getPaintOptions: (defer: boolean) => BrushOptions;
@@ -62,9 +72,9 @@ export class SteadyStrokeHost {
   isPaintShapeLocked(id: number): boolean { return this.active?.kind === 'paint' && this.active.pointerId === id && this.active.lockedShape !== null; }
   isQuickMaskShapeLocked(id: number): boolean { return this.active?.kind === 'qm' && this.active.pointerId === id && this.active.lockedShape !== null; }
 
-  private startActive(state: ActiveStroke, hold: boolean, initial: BrushSample, client: LocalPoint, attach: ((rt: SteadyRuntime) => void) | null): void {
+  private startActive(state: ActiveStroke, hold: boolean, initial: BrushSample, client: LocalPoint, attach: ((rt: SteadyRuntime, isAsync: boolean) => void) | null): void {
     this.cancelLassoSnap(); this.clearActive(); this.active = state;
-    if (attach) { const rt = steadyRuntimeIfLoaded(); if (rt) attach(rt); else void loadSteadyRuntime().then(attach).catch(() => undefined); }
+    if (attach) { const rt = steadyRuntimeIfLoaded(); if (rt) attach(rt, false); else void loadSteadyRuntime().then((loaded) => attach(loaded, true)).catch(() => undefined); }
     if (hold) { void loadSteadyRuntime(); state.rawPoints = [{ x: initial.x, y: initial.y, pressure: initial.pressure }]; state.holdAnchor = { x: client.x, y: client.y }; this.armHold(state); }
   }
   private armHold(state: ActiveStroke): void {
@@ -105,12 +115,15 @@ export class SteadyStrokeHost {
         setSteadyShapeGuide({ documentId: doc.id, kind: shape.kind, points: ev.samples.map((s) => sourceToDocumentPoint(tgt.layer, s)), anchor: sourceToDocumentPoint(tgt.layer, shape.anchor), handle: sourceToDocumentPoint(tgt.layer, ev.handle), closed: ev.closed });
       },
     };
-    const attach = steadyEdgeKeepActive(p.tool, p.options, p.target.kind === 'mask', false) && p.compositor && p.document ? (rt: SteadyRuntime) => {
+    const attach = steadyEdgeKeepActive(p.tool, p.options, p.target.kind === 'mask', false) && p.compositor && p.document ? (rt: SteadyRuntime, isAsync: boolean) => {
       if (this.active !== state || p.callbacks.getSession() !== p.session) return;
-      const ek = rt.createSteadyEdgeKeepSession({ compositor: p.compositor!, document: p.document!, target: p.target, startDocPoints: [p.startDocPoint, ...p.session.mirrorStrokes.map((m) => sourceToDocumentPoint(p.target.layer, m.last))], brushSize: p.options.brushSize, zoom: p.zoom });
+      const ek = rt.createSteadyEdgeKeepSession({
+        compositor: p.compositor!, document: p.document!, target: p.target, startDocPoints: [p.startDocPoint, ...p.session.mirrorStrokes.map((m) => sourceToDocumentPoint(p.target.layer, m.last))], brushSize: p.options.brushSize, zoom: p.zoom,
+        withCleanComposite: (refresh) => { const live = p.callbacks.getSession(), tgt = p.callbacks.getTarget(); if (!live || !tgt) { refresh(); return; } p.callbacks.restoreBackup(tgt, live.backupId); refresh(); p.callbacks.flushStroke(tgt, live, true); },
+      });
       if (!ek) return;
       state.edgeKeep = ek; rt.setStrokeCoverageMask(p.session.stroke, ek.alphaAt); ek.ensureCovered(combinedStrokeDirtyRect([p.session.stroke, ...p.session.mirrorStrokes]));
-      const curTgt = p.callbacks.getTarget(), curSess = p.callbacks.getSession(); if (curTgt && curSess === p.session) p.callbacks.flushStroke(curTgt, curSess, true);
+      if (isAsync) { const curTgt = p.callbacks.getTarget(), curSess = p.callbacks.getSession(); if (curTgt && curSess === p.session) p.callbacks.flushStroke(curTgt, curSess, true); }
     } : null;
     this.startActive(state, steadyHoldShapeActive(p.tool, p.options), p.initialSample, p.clientPoint, attach);
   }

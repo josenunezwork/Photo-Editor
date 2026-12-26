@@ -39,6 +39,8 @@ interface CropActionStripProps {
   /** The straighten slider was picked up or let go. */
   onTurning?: (turning: boolean) => void;
   onDrawHorizon?: () => void;
+  /** Brings back pixels cropped outside the canvas; omitted when nothing lies outside. */
+  onRevealAll?: () => void;
   /**
    * `framed`: the box now lies round a scanned print. `unsure`: the photo's lines do not settle it, and the angle was
    * left alone. Null: the crop changed meanwhile.
@@ -79,7 +81,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   onRectChange,
   onApply,
   onCancel,
-  angle = 0, constrain = true, drawing = false, onAngleChange, onConstrainChange, onTurning, onDrawHorizon, onAuto, onWholePhoto, idle = false,
+  angle = 0, constrain = true, drawing = false, onAngleChange, onConstrainChange, onTurning, onDrawHorizon, onRevealAll, onAuto, onWholePhoto, idle = false,
 }, forwardedCompletionRef) {
   const stripRef = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -226,7 +228,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     <div
       aria-label={idle ? cropActionStripCopy.idleLabel : cropActionStripCopy.preview}
       // No height: the bar hangs over the canvas below, so picking or leaving Crop never resizes the photo's room.
-      className="relative z-20 h-0 w-full min-w-0 shrink-0"
+      className="relative z-20 h-0 w-full min-w-0 shrink-0 [container-type:inline-size]"
       data-crop-preview={idle ? undefined : 'true'}
       // A refused or blank field shows the box value again on blur, so its reason no longer describes anything.
       onBlurCapture={(event) => {
@@ -270,12 +272,12 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       <p className="sr-only" id={statusId} role="status">{status}</p>
       {idle ? null : <Popover.Root onOpenChange={setMoreOpen} open={moreOpen}>
         <LeaveWithTheBox strip={stripRef} />
-        <div className={'pointer-events-none absolute right-2 flex max-w-[calc(100%-1rem)] animate-slide-up-fade flex-col items-start gap-1 motion-reduce:animate-none ' + (showRulers ? 'top-9' : 'top-2')}>
+        <div className={'pointer-events-none absolute right-[calc(0.5rem+var(--open-panels-w,0px))] flex max-w-[calc(100%-1rem-var(--open-panels-w,0px))] animate-slide-up-fade flex-col items-start gap-1 motion-reduce:animate-none ' + (showRulers ? 'top-9' : 'top-2')}>
           <div
-            className="floating-material pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-2 p-1 pl-2.5 text-[12px] shadow-xl shadow-black/25 ring-1 ring-inset ring-border"
+            className={'floating-material pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1 p-1 text-[12px] shadow-xl shadow-black/25 ring-1 ring-inset ring-border ' + (onRevealAll ? 'pl-1.5' : 'pl-2')}
             data-crop-bar="true"
           >
-            <div className="flex shrink-0 items-center gap-2">
+            <div className={'flex shrink-0 items-center ' + (onRevealAll ? 'gap-1' : 'gap-1.5')}>
               <CropGeometryInput
                 accessibleLabel={cropActionStripCopy.width}
                 invalidReasonId={reasonFor(cropActionStripCopy.widthField)}
@@ -301,7 +303,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               <span aria-hidden="true" className="text-[11px] text-secondary">{cropActionStripCopy.unit}</span>
             </div>
             {DIVIDER}
-            {onAngleChange ? <div className="flex shrink-0 items-center gap-2">
+            {onAngleChange ? <div className={'flex shrink-0 items-center ' + (onRevealAll ? 'gap-1 [&>label]:gap-1' : 'gap-1.5')}>
               <CropAngleInput
                 angle={angle}
                 onAngle={changeAngle}
@@ -310,8 +312,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                 onReset={resetAngle}
               />
               <div
-                // With this width the bar keeps to one row beside Ask and the panels on a 1440 px screen.
-                className="w-[96px]"
+                // With this width the bar keeps to one row beside Ask and the panels on a 1440 px screen; with Reveal All
+                // in it the slider is short there, and full where the canvas is wide enough for both.
+                className={onRevealAll ? 'w-[58px] [@container(min-width:53rem)]:w-[96px]' : 'w-[96px]'}
                 onLostPointerCapture={() => onTurning?.(false)}
                 onPointerCancelCapture={() => onTurning?.(false)}
                 onPointerDownCapture={() => { startStep(); onTurning?.(true); }}
@@ -321,7 +324,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               </div>
               <Tooltip content={cropActionStripCopy.autoHint} side="bottom">
                 {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
-                <button aria-busy={analysing || undefined} aria-disabled={analysing || undefined} className={BUTTON_SECONDARY} onClick={(event) => {
+                <button aria-busy={analysing || undefined} aria-disabled={analysing || undefined} className={BUTTON_SECONDARY + ' !px-2'} onClick={(event) => {
                   if (!onAuto || analysing) return;
                   // After a click Enter applies the frame instead of pressing Auto again.
                   if (!event.currentTarget.matches(':focus-visible')) canvasFocusRef.current?.focus({ preventScroll: true });
@@ -341,10 +344,27 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                 }} type="button">{cropActionStripCopy.auto}</button>
               </Tooltip>
               <Tooltip content={cropActionStripCopy.drawHint} side="bottom">
-                <button aria-label={cropActionStripCopy.draw} aria-pressed={drawing} className={BUTTON_ICON_TOGGLE} onClick={drawHorizon} type="button">
-                  <DrawHorizon size={16} />
+                <button
+                  aria-label={cropActionStripCopy.draw}
+                  aria-pressed={drawing}
+                  className={drawing ? BUTTON_ICON_TOGGLE + ' !w-auto px-2 text-[12px] font-medium' : BUTTON_SECONDARY + ' !px-2'}
+                  onClick={drawHorizon}
+                  type="button"
+                >
+                  {cropActionStripCopy.drawShort}
                 </button>
               </Tooltip>
+              {onRevealAll ? (
+                <Tooltip content={cropActionStripCopy.revealAllHint} side="bottom">
+                  <button
+                    className={BUTTON_SECONDARY + ' !px-2'}
+                    onClick={() => { startStep(); onRevealAll(); }}
+                    type="button"
+                  >
+                    {cropActionStripCopy.revealAll}
+                  </button>
+                </Tooltip>
+              ) : null}
             </div> : null}
             <div className="flex shrink-0 items-center gap-1">
               <Tooltip content={moreOpen ? null : cropActionStripCopy.moreHint} side="bottom">
@@ -356,12 +376,12 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               </Tooltip>
               {DIVIDER}
               <Tooltip content={cropActionStripCopy.cancelHint} side="bottom">
-                <button aria-label={cropActionStripCopy.cancel} className={BUTTON_GHOST} onClick={cancelPreview} type="button">
+                <button aria-label={cropActionStripCopy.cancel} className={BUTTON_GHOST + (onRevealAll ? ' !px-2' : '')} onClick={cancelPreview} type="button">
                   {cropActionStripCopy.cancelText}
                 </button>
               </Tooltip>
               <Tooltip content={untouched ? cropActionStripCopy.applyIdle : cropActionStripCopy.applyHint} side="bottom">
-                <button aria-disabled={untouched || undefined} aria-label={cropActionStripCopy.apply} className={BUTTON_PRIMARY} onClick={() => { if (!untouched) applyPreview(true); }} type="button">
+                <button aria-disabled={untouched || undefined} aria-label={cropActionStripCopy.apply} className={BUTTON_PRIMARY + (onRevealAll ? ' !px-2.5' : '')} onClick={() => { if (!untouched) applyPreview(true); }} type="button">
                   {cropActionStripCopy.applyText}
                 </button>
               </Tooltip>
@@ -377,7 +397,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         <Popover.Content
           align="end"
           aria-label={cropActionStripCopy.more}
-          className="z-dialog flex w-[212px] flex-col gap-2 rounded-floating border border-hairline bg-elevated p-2.5 text-[12px] text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-[212px] max-w-[calc(100vw-16px)] flex-col gap-2 overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-2.5 text-[12px] text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={8}
           sideOffset={8}
         >

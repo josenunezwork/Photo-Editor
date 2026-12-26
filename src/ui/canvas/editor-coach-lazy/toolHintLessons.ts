@@ -16,8 +16,11 @@ export interface ToolLesson {
 
 const SIZE = ['[ ]', 'changes size'] as const;
 
-/** The one gesture that gets a person going with `tool`, in the mode it is in; `movesSelection`: Move would take the selected pixels. */
-export function toolLesson(tool: ToolId, options: ToolOptionsState, movesSelection = false): ToolLesson {
+/**
+ * The one gesture that gets a person going with `tool`, in the mode it is in; `movesSelection`: Move would take the selected
+ * pixels, `readyShape`: Shape would draw one of its menu, which keeps its proportions by itself.
+ */
+export function toolLesson(tool: ToolId, options: ToolOptionsState, movesSelection = false, readyShape = false): ToolLesson {
   const alt = altKeyName();
   switch (tool) {
     case 'move': return movesSelection
@@ -50,7 +53,7 @@ export function toolLesson(tool: ToolId, options: ToolOptionsState, movesSelecti
     case 'text': return { picture: 'text', does: 'Click where words should go', also: [shortcutDisplayLabel('Cmd Enter'), 'finishes'], made: 'press' };
     case 'pen': return { picture: 'points', does: 'Click to place points', also: ['Enter', 'finishes'], made: 'press' };
     case 'directSelect': return { picture: 'reshape', does: 'Drag a point to reshape', also: [alt, 'bends one side'], made: 'drag' };
-    case 'shape': return { picture: 'shape', does: 'Drag to draw a shape', also: ['Shift', 'keeps sides equal'], made: 'drag' };
+    case 'shape': return { picture: 'shape', does: 'Drag to draw a shape', also: ['Shift', readyShape ? 'stretches it' : 'keeps sides equal'], made: 'drag' };
     case 'picker': return { picture: 'pick', does: 'Click a color to use it', also: [alt, 'sets the other'], made: 'press' };
     case 'zoom': return { picture: 'zoom', does: 'Click to zoom in', also: [alt, 'zooms out'], made: 'press' };
     case 'hand': return { picture: 'pan', does: 'Drag to move around', also: ['Space', 'works in any tool'], made: 'drag' };

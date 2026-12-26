@@ -1,4 +1,6 @@
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
+import { READY_SHAPE_KEYS, READY_SHAPE_NAMES } from '@/lib/vector/readyShapeNames';
+import { armReadyShape } from '@/ui/layout/readyShapeArm';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import { commandPaletteToolTitle, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
@@ -98,15 +100,36 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
       if (item.label === '-') return;
       const place = menu.label + path;
       places.set(menuCommandTitle(item), place);
-      const original = item.menuOnly ? plainRowOriginalLabel(item.label) : undefined;
+      const original = item.menuOnly ? (item.originalLabel ?? plainRowOriginalLabel(item.label)) : undefined;
       if (original) places.set(menuCommandTitle({ ...item, label: original }), place);
     });
-    forEachDropdownLeaf([...menu.items, ...(menu.paletteOnly ?? [])], (item) => {
-      const onSelect = item.onSelect;
-
-      if (item.label === '-' || !onSelect || item.menuOnly) {
+    const paletteOnlyByLabel = new Map<string, DropdownItem[]>();
+    forEachDropdownLeaf(menu.paletteOnly ?? [], (item) => {
+      if (item.label === '-' || !item.onSelect) return;
+      const list = paletteOnlyByLabel.get(item.label) ?? [];
+      list.push(item);
+      paletteOnlyByLabel.set(item.label, list);
+    });
+    const emittedInPlace = new Set<DropdownItem>();
+    const orderedLeaves: DropdownItem[] = [];
+    forEachDropdownLeaf(menu.items, (item) => {
+      if (item.label === '-') return;
+      if (item.menuOnly) {
+        const original = item.originalLabel ?? plainRowOriginalLabel(item.label);
+        const match = original ? paletteOnlyByLabel.get(original)?.shift() : undefined;
+        if (match) {
+          emittedInPlace.add(match);
+          orderedLeaves.push(match);
+        }
         return;
       }
+      if (item.onSelect) orderedLeaves.push(item);
+    });
+    forEachDropdownLeaf(menu.paletteOnly ?? [], (item) => {
+      if (item.label !== '-' && item.onSelect && !item.menuOnly && !emittedInPlace.has(item)) orderedLeaves.push(item);
+    });
+    for (const item of orderedLeaves) {
+      const onSelect = item.onSelect!;
 
       const title = menuCommandTitle(item);
 
@@ -144,7 +167,7 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
         ...(item.alreadySatisfied ? { alreadySatisfied: true } : {}),
         run: onSelect,
       });
-    });
+    }
   }
 
   paletteCommands.push({
@@ -208,6 +231,7 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
     run: () => {
       setActiveTool('shape');
+      armReadyShape(null);
       // A chosen rectangle shows its own radius whatever this says; otherwise it is the next one drawn that gets it.
       updateToolOptions({ shapeKind: 'rect' });
       focusToolOption(CORNER_RADIUS_LABEL);
@@ -223,9 +247,30 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
     run: () => {
       setActiveTool('shape');
+      armReadyShape(null);
       updateToolOptions({ shapeKind: 'line', shapeLineHeads: 'end' });
     },
   });
+
+  // Each ready shape by its everyday name; the drawings load only when one is chosen.
+  for (const key of READY_SHAPE_KEYS) {
+    const [name, , words] = READY_SHAPE_NAMES[key];
+    const title = `Draw ${name.replace(/\b[a-z]/g, (letter) => letter.toUpperCase())}`;
+    paletteCommands.push({
+      id: `human:tool-options:ready-shape:${key}`,
+      title,
+      group: 'Tool Options',
+      keywords: `${words} ready shape`,
+      humanOnly: true,
+      enabled: hasDocument,
+      ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
+      run: () => {
+        setActiveTool('shape');
+        void import('@/ui/layout/ReadyShapesMenu').then(({ pickReadyShapeByKey }) => pickReadyShapeByKey(key),
+          () => actions?.showToast(`${title} did not load. Check your connection, then try again.`, 'error'));
+      },
+    });
+  }
 
   paletteCommands.push(...arrangePaletteCommands(actions), ...darkenPaletteCommands(actions), ...steadyPaletteCommands(useEditorStore.getState()));
 

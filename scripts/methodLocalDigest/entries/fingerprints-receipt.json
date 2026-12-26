@@ -1,14 +1,14 @@
 {
-  "base": "3ac55f89a9b891ca4f86b2508c3c4f9625208887e0514137ebbf1f9de1caff58",
-  "result": "3bf792cf4b16fffdd14d56fed4cd10ede3ddcbf1abd5882298653351eacad3e6",
+  "base": "df37e6bcb41570c7c535d967c615ab5f98d0c5cd86a4d6366b880a5f78b7a5cd",
+  "result": "4118887537393a1f0c8532d750d91f5b463db6899149c61d333c1d67f5ea0661",
   "declarations": [
     {
-      "lane": "mb-u5-newname",
+      "lane": "mb-u5-walks",
       "files": [
-        "src/lib/automation/recipe/recipeSchemas.ts"
+        "src/model/Selection.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the title of three JSON schemas changes: the app's name in it. In covered code AUTOMATION_RECIPE_SCHEMA is read by methodRecipeSchema.ts alone, for the schema that describes a stored Look; recipeValidation.ts checks a recipe with its own code and never reads it, and a JSON schema checker ignores a title. Measured with the old and the new titles: what the method author is sent has the same SHA-256 for the command line and the browser and for all three recipients, because authoringSchema() replaces that part, and the stored schema has the same SHA-256 once its titles are left out."
+      "reason": "invertSelection now finds the bounds and the block summary in one pass. For 400 seeded masks (empty, full, hard, soft, half values, other canvas size) the mask, bounds, feather and block summary hash the same before and after."
     }
   ]
 }

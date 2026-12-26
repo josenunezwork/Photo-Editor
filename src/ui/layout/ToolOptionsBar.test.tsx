@@ -2,13 +2,16 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetLocalFontSessionForTests } from '@/lib/shell/localFontSession';
+import { pickReadyShapeByKey } from './ReadyShapesMenu';
 import { ToolOptionsBar } from './ToolOptionsBar';
-import { type TextContent } from '@/model/Layer';
+import { createRasterLayer, type Layer, type TextContent } from '@/model/Layer';
+import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { clearDetachedShapeFrame, framedLayer, madeFrame } from '@/ui/canvas/madeFrame';
 
 const canvasActionsMock = vi.hoisted(() => ({
   inlineTextStyle: null as TextContent | null,
@@ -100,6 +103,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  clearDetachedShapeFrame();
   useEditorStore.getState().setDocument(null);
   useEditorStore.setState({
     activeTool: 'move',
@@ -197,5 +201,48 @@ describe('preset and specialist controls', () => {
     expect(text(picked)?.fontSize).toBe(24);
     tap('ArrowRight'); tap('ArrowLeft');
     expect([text(picked)?.fontSize, added()]).toEqual([24, 0]);
+  });
+
+  it('detaches the canvas shape frame when switching shape kind and re-attaches on clicking back', () => {
+    const base = createBlankDocument(240, 160, 'Shape frame test');
+    const shapeLayer: Layer = {
+      ...createRasterLayer({ id: 'ellipse-1', name: 'Ellipse 1', width: 240, height: 160 }),
+      vector: {
+        shapes: [{
+          id: 'shape-1',
+          path: shapePathFromRect('ellipse', { x: 40, y: 40, w: 100, h: 80 }),
+          fill: createVectorFill({ color: '#000000', enabled: false }),
+          stroke: createVectorStroke({ color: '#000000', enabled: true, width: 12 }),
+        }],
+      },
+    };
+    useEditorStore.getState().setDocument({ ...base, layers: [...base.layers, shapeLayer], activeLayerId: shapeLayer.id });
+    useEditorStore.setState({
+      activeTool: 'shape',
+      selectedLayerIds: [shapeLayer.id],
+      toolOptions: { ...freshToolOptions(), shapeKind: 'ellipse', shapeLineHeads: 'none' },
+      canvasSize: { width: 1200, height: 800, dpr: 1 },
+      hubOpen: false,
+    });
+    renderBar();
+
+    const state = () => useEditorStore.getState();
+    expect(framedLayer(state())?.id).toBe(shapeLayer.id);
+    expect(madeFrame(state().document, 'shape', state().selectedLayerIds, 1)?.layer.id).toBe(shapeLayer.id);
+
+    fireEvent.click(screen.getByRole('radio', { name: /arrow/i }));
+    expect(framedLayer(state())).toBeNull();
+    expect(madeFrame(state().document, 'shape', state().selectedLayerIds, 1)).toBeNull();
+
+    fireEvent.click(screen.getByRole('radio', { name: /ellipse/i }));
+    expect(framedLayer(state())?.id).toBe(shapeLayer.id);
+    expect(madeFrame(state().document, 'shape', state().selectedLayerIds, 1)?.layer.id).toBe(shapeLayer.id);
+
+    // A ready shape leaves the tool options as they are, and the row still shows the numbers of the next one to draw.
+    const points = () => screen.queryByRole('slider', { name: 'Points' });
+    act(() => pickReadyShapeByKey('burst'));
+    expect([framedLayer(state()), points()?.getAttribute('aria-valuenow')]).toEqual([null, '16']);
+    fireEvent.click(screen.getByRole('radio', { name: /ellipse/i }));
+    expect([framedLayer(state())?.id, points()]).toEqual([shapeLayer.id, null]);
   });
 });

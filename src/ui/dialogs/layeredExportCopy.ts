@@ -3,9 +3,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYERED_EXPORT_DIALOG_COPY = {
   title: 'Layered Export',
-  warningDetails: 'Details',
-  layerIdentifier: 'Layer ID',
-  warningPath: 'Source path',
   description: 'Prepare a file from the current document, review its format changes, then choose whether to download it.',
   fileName: 'File name',
   prepare: 'Prepare Export',
@@ -33,7 +30,7 @@ export const LAYERED_EXPORT_DIALOG_COPY = {
   nativeProject: 'Use Save Project to keep all your layers and edits.',
   ready: 'Ready to review. Later document edits will not change this prepared file.',
   requesting: 'Requesting the download…',
-  requested: 'Download requested. Check your browser downloads; saving to disk is not confirmed. Close this review and open Layered Export again to prepare another file.',
+  requested: 'Sent to your browser’s downloads; saving to disk is not confirmed. Close this review and open Layered Export again to prepare another file.',
   unconfirmed: 'The download request could not be confirmed. Check your browser downloads before exporting again. Close this review and open Layered Export again to prepare another file.',
   discarded: 'Prepared export discarded. No download was requested.',
   notRequested: 'No download was requested.',

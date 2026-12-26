@@ -144,7 +144,7 @@ function ExportFilesButton({ files }: Readonly<{ files: CatalogueExportFiles }>)
 const LAST_EXPORT_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['delivered', 'changed-since-export']);
 
 /** One small status dot per Details row; the waiting row carries its own dot. A stopped or failed export's row matches the band's attention glyph. */
-const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-success', delivery: 'bg-muted' };
+const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-primary', delivery: 'bg-muted' };
 
 /** Sections whose content the band heads itself; the others bring their own heading. */
 const DETAIL_HEADING_CLASS = `mb-1 ${SECTION_HEADING}`;
@@ -163,7 +163,7 @@ function restTone(model: CatalogueStage): GlyphTone {
   return model.tone === 'active' && RESTING_STAGES.has(model.stage) ? 'quiet' : model.tone;
 }
 
-const GLYPH_INK: Record<GlyphTone, string> = { quiet: 'var(--text-muted)', active: 'var(--accent)', attention: 'var(--warn)' };
+const GLYPH_INK: Record<GlyphTone, string> = { quiet: 'var(--text-muted)', active: 'var(--accent)', attention: 'var(--ask)' };
 
 /** The rest-state status glyph: a 1.5px ring on a 16-unit grid with one mark inside (check, centre dot or alert). */
 function StatusGlyph({ tone, stage }: Readonly<{ tone: GlyphTone; stage: CatalogueStage['stage'] }>) {
@@ -189,7 +189,7 @@ export interface CatalogueBatch {
 
 // The line groups its thousands (`countText`), so a count read back from it drops the commas.
 const COUNT_IN_WORDS = /([\d,]+)\s+of\s+([\d,]+)/;
-const MEASURING_IN_WORDS = /^([\d,]+)\s+drafts?\s+·\s+([\d,]+)\s+measured at full size/;
+const MEASURING_IN_WORDS = /^([\d,]+)\s+drafts?\s+·\s+([\d,]+)\s+checked at full size/;
 const readCount = (text: string | undefined) => Number((text ?? '').replaceAll(',', ''));
 const ACTIVE_PROGRESS_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['importing', 'exporting', 'keeping', 'running']);
 
@@ -587,7 +587,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
       </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
       {/* The words come first where the band is narrow. The share is of the band, not of what the words leave: those change with every photo. */}
       {run ? <PhotoArches done={run.done} total={run.total} failed={run.failed} className="max-w-[calc(45%-160px)]" /> : null}
-      <p className={`min-w-0 truncate${lineLinks ? '' : ' flex-1'}`} title={line}
+      <p className={`min-w-0 truncate${lineLinks ? '' : ' flex-auto'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         {model.headline ? <span>{model.headline}</span> : null}
         {model.secondary && !checks ? <span className="text-secondary">{model.headline ? ' · ' : ''}{model.secondary}</span> : null}
@@ -612,8 +612,9 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
           onClick={event => handlers.onOpenWaiting(checks.destination, event.currentTarget)}>{checks.label}</button>
         <span className="flex-1" />
       </> : null}
-      {/* Outside the announced line: a pace that changes every photo would be read out every photo. */}
-      {paceLine ? <span className="hidden min-w-0 shrink truncate text-[12px] tabular-nums text-secondary min-[900px]:inline" data-catalogue-band-pace="true"
+      {/* Outside the announced line: a pace that changes every photo would be read out every photo. It gives way before the
+          count does: a hair less room would already cut the count's last word. */}
+      {paceLine ? <span className="hidden min-w-0 shrink-[9999] truncate text-[12px] tabular-nums text-secondary min-[900px]:inline" data-catalogue-band-pace="true"
         title={paceLine}>{paceLine}</span> : null}
       <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} />
       <span ref={seats} className="flex shrink-0 items-center gap-1" onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}>
@@ -653,7 +654,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
               className="z-dialog max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-auto rounded-floating border border-hairline bg-elevated py-1 text-[12px] text-primary floating-material shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
               data-catalogue-band-details-panel="true">
               {sections.map(key => <div key={key} className="flex items-start gap-2 px-3 py-2" data-catalogue-band-detail={key}>
-                {DETAIL_DOT[key] ? <span aria-hidden="true" data-detail-dot={key} className={`mt-1.5 size-2 shrink-0 rounded-full ${key === 'export-run' && model.stage === 'export-problem' ? 'bg-warn' : DETAIL_DOT[key]}`} /> : null}
+                {DETAIL_DOT[key] ? <span aria-hidden="true" data-detail-dot={key} className={`mt-1.5 size-2 shrink-0 rounded-full ${key === 'export-run' && model.stage === 'export-problem' ? 'bg-ask' : DETAIL_DOT[key]}`} /> : null}
                 <div className="min-w-0 flex-1" data-detail-body>
                   {DETAIL_HEADING[key] ? <h3 className={DETAIL_HEADING_CLASS}>{DETAIL_HEADING[key]}</h3> : null}
                   {details[key]}

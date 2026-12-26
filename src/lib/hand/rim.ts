@@ -13,8 +13,8 @@ type Rgb = readonly [number, number, number];
  */
 export interface HandRim {
   readonly cover: HandCover;
-  /** The bytes of a pixel the thing shares, once `change` has been made to the thing's own color (linear light); null for all others. */
-  readonly mix: (index: number, change: (own: Rgb) => Rgb, amount: number) => Rgb | null;
+  /** The bytes of a pixel the thing shares, once `change` has been made to the thing's own color (linear light), or, `beside` it, to the color of what lies behind it; null for all others. */
+  readonly mix: (index: number, change: (own: Rgb) => Rgb, amount: number, beside?: boolean) => Rgb | null;
 }
 
 /** A side of the edge: its middle brightness, its middle color without the brightness, and how much both vary. */
@@ -25,14 +25,18 @@ const ramp = (v: number, from: number, to: number): number => clamp((v - from) /
 const encoded = (v: number): number => (v <= 0.0031308 ? Math.max(0, v) * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 const lightOf = (r: number, g: number, b: number): number => r * 0.299 + g * 0.587 + b * 0.114;
 
-export function rimOf(photo: HandPhoto, line: readonly HandPoint[], { rect, data }: HandCover, scale: number): HandRim {
-  const band = 5 + Math.round(clamp(scale - 1, 0, 3) * 2), far = band * 3, points = evenPoints(line, 1, true), n = points.length;
+/** `lines` are the outlines of the thing, all with the thing on the same side: around it, and around its holes the other way round. */
+export function rimOf(photo: HandPhoto, lines: readonly (readonly HandPoint[])[], { rect, data }: HandCover, scale: number): HandRim {
+  const band = 5 + Math.round(clamp(scale - 1, 0, 3) * 2), far = band * 3, rings = lines.map((line) => evenPoints(line, 1, true)), points = rings.flat(), n = points.length;
+  const ringOf = rings.flatMap((ring, r) => ring.map(() => r)), starts = rings.map((_, r) => rings.slice(0, r).reduce((sum, ring) => sum + ring.length, 0));
+  /** The point `k` steps further along the same outline. */
+  const along = (s: number, k: number) => { const r = ringOf[s]!, many = rings[r]!.length, from = starts[r]!; return from + (((s - from + k) % many) + many) % many; };
   const x0 = Math.max(0, rect.x - far), y0 = Math.max(0, rect.y - far), w = Math.min(photo.width, rect.x + rect.w + far) - x0, h = Math.min(photo.height, rect.y + rect.h + far) - y0;
   const wide: HandRect = { x: x0, y: y0, w, h }, share = new Float32Array(w * h), near = new Int32Array(w * h).fill(-1), gap = new Float32Array(w * h).fill(Infinity);
   for (let y = 0; y < rect.h; y += 1) share.set(data.subarray(y * rect.w, (y + 1) * rect.w), (y + rect.y - y0) * w + rect.x - x0);
   const byte = (i: number, c: number) => photo.data[((Math.floor(i / w) + y0) * photo.width + i % w + x0) * 4 + c]! / 255;
-  const turn = points.reduce((sum, a, i) => { const b = points[(i + 1) % n]!; return sum + a.x * b.y - b.x * a.y; }, 0) > 0 ? 1 : -1;
-  const out = points.map((_, i) => { const a = points[(i + n - 2) % n]!, b = points[(i + 2) % n]!, long = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.y - a.y) / long * turn, y: (a.x - b.x) / long * turn }; });
+  const turn = points.reduce((sum, a, i) => { const b = points[along(i, 1)]!; return sum + a.x * b.y - b.x * a.y; }, 0) > 0 ? 1 : -1;
+  const out = points.map((_, i) => { const a = points[along(i, -2)]!, b = points[along(i, 2)]!, long = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.y - a.y) / long * turn, y: (a.x - b.x) / long * turn }; });
   for (let s = 0; s < n; s += 1) {
     const px = points[s]!.x - x0, py = points[s]!.y - y0;
     for (let y = Math.max(0, Math.floor(py - band)); y <= Math.min(h - 1, py + band); y += 1) for (let x = Math.max(0, Math.floor(px - band)); x <= Math.min(w - 1, px + band); x += 1) {
@@ -45,7 +49,7 @@ export function rimOf(photo: HandPhoto, line: readonly HandPoint[], { rect, data
     let count = 0;
     for (let a = band + 1; a <= far; a += Math.max(1, band / 4)) for (let b = -band; b <= band; b += band / 2) {
       const px = Math.floor(x + o.x * a * sign - o.y * b - x0), py = Math.floor(y + o.y * a * sign + o.x * b - y0), i = py * w + px;
-      if (px < 0 || py < 0 || px >= w || py >= h || near[i]! >= 0 || (sign < 0 ? share[i]! < 0.99 : share[i]! > 0.01)) continue;
+      if (px < 0 || py < 0 || px >= w || py >= h || near[i]! >= 0 || (sign < 0 ? share[i]! < 0.99 : share[i]! > 0.01) || photo.data[((py + y0) * photo.width + px + x0) * 4 + 3]! < 255) continue;
       const c = [byte(i, 0), byte(i, 1), byte(i, 2)], light = lightOf(c[0]!, c[1]!, c[2]!);
       count += 1; sums[0]! += light; sums[4]! += light * light;
       for (let k = 0; k < 3; k += 1) { const tone = c[k]! - light; sums[k + 1]! += tone; sums[5]! += tone * tone; }
@@ -82,7 +86,7 @@ export function rimOf(photo: HandPhoto, line: readonly HandPoint[], { rect, data
   for (let s = 0; s < n; s += 1) { weight[s] = held[s]! > 0 ? Math.max(...trust[s]!) : 0; lean[s] = held[s]! > 0 ? lean[s]! / held[s]! * 2 * band : 0; }
   const reach = band + 1, sure = new Float64Array(n), moved = Float64Array.from({ length: n }, (_, s) => {
     let sum = 0, all = 0, share = 0;
-    for (let k = -reach; k <= reach; k += 1) { const j = (s + k + n * reach) % n, m = (reach + 1 - Math.abs(k)); sum += lean[j]! * weight[j]! * m; all += weight[j]! * m; share += m; }
+    for (let k = -reach; k <= reach; k += 1) { const j = along(s, k), m = (reach + 1 - Math.abs(k)); sum += lean[j]! * weight[j]! * m; all += weight[j]! * m; share += m; }
     sure[s] = ramp(all / share, 0.15, 0.5);
     return all > 0 ? clamp(sum / all, 2 - band, band - 2) : 0;
   });
@@ -101,18 +105,19 @@ export function rimOf(photo: HandPhoto, line: readonly HandPoint[], { rect, data
   const read = (steps: Float64Array, d: number) => { const at = slotOf(d), k = Math.floor(at); return steps[k]! + ((steps[k + 1] ?? steps[k]!) - steps[k]!) * (at - k); };
   const parts = new Map<number, readonly [number, number]>();
   for (const i of pixels) {
-    const s = near[i]!, t = sure[s]!, drawn = share[i]!;
+    // Towards the end of the band the cover goes over into what was drawn, so that no faint line stays where the band ends.
+    const s = near[i]!, off = across(i), t = sure[s]! * ramp(band - Math.abs(off), 0, 2), drawn = share[i]!;
     if (!(t > 0) || !inner[s] || !outer[s]) continue;
-    const d = across(i) - moved[s]!, a = drawn + (read(light ?? tone ?? step, d) - drawn) * t, b = drawn + (read(tone ?? light ?? step, d) - drawn) * t;
+    const d = off - moved[s]!, a = drawn + (read(light ?? tone ?? step, d) - drawn) * t, b = drawn + (read(tone ?? light ?? step, d) - drawn) * t;
     share[i] = Math.max(a, b);
     if (Math.max(a, b) > 0.004 && Math.min(a, b) < 0.996) parts.set(i, [a, b]);
   }
   return {
     cover: { rect: wide, data: share },
-    mix: (i, change, amount) => {
-      const part = parts.get(i);
-      if (!part) return null;
-      const s = near[i]!, a = inner[s]!, b = outer[s]!, now = [byte(i, 0), byte(i, 1), byte(i, 2)], light = lightOf(now[0]!, now[1]!, now[2]!);
+    mix: (i, change, amount, beside = false) => {
+      const shares = parts.get(i);
+      if (!shares) return null;
+      const s = near[i]!, [a, b] = beside ? [outer[s]!, inner[s]!] : [inner[s]!, outer[s]!], part = beside ? shares.map((v) => 1 - v) as [number, number] : shares, now = [byte(i, 0), byte(i, 1), byte(i, 2)], light = lightOf(now[0]!, now[1]!, now[2]!);
       // The thing's own light and color there: what is left once the background's part is taken out, the steadier the smaller the part.
       const own = (here: number, thing: number, behind: number, share: number) => thing + (behind + (here - behind) / Math.max(0.3, share) - thing) * share;
       const ownLight = clamp(own(light, a.light, b.light, part[0])), ownTone = now.map((v, c) => own(v - light, a.tone[c]!, b.tone[c]!, part[1]));

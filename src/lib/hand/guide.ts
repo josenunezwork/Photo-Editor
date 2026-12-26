@@ -12,22 +12,31 @@ How to work
 A plan
 {"seen": {"box": [x, y, width, height], "size": [width, height]}, "strokes": [ ... ]}, at most ${HAND_LIMITS.strokes} strokes and ${HAND_LIMITS.points} points in one.
 
-A stroke has "tool" and "path", and what else it needs:
-"area": true  the path is an outline, and the work is done inside it.
+A stroke has "tool", "path" and what else it needs:
+"thing": [[x, y], ...]  touches a thing, one point on each part of it: the app finds its exact outline and its holes. Without "path" all of it is worked on, the first choice with heal, tint, paint, lighten, darken, blur and sharpen; "size" is then about how long it is, to tell one berry from the heap. With "path" the stroke ends where the thing ends.
+"not": [[x, y], ...]  touches what stays as it is: the sole of a shoe that gets another color, the plant in front of a wall that gets darker.
+If the app could not find them, leave both out and draw the outline yourself.
+"hair": 40  where the outline runs through hair, fur or grass: how far single hairs stand out.
+"area": true  the path is an outline, and the work is done inside it. Where the work should reach the photo's border, let the outline run beyond it.
 "hold": "edge"  the path moves onto the edge of the thing next to it. Use it for every outline of a thing. "line": onto a thin line.
 "size"  width of the brush. "soft"  over how many pixels the work fades out at its rim. Both in pixels of the picture you were shown.
 "amount"  for lighten and darken in stops (0.2 is hardly seen, 0.5 clear, 1 strong); for the others 0 to 1.
 "taper": [start, end]  shares of the path over which the stroke grows from nothing and thins out. "corners": true  straight lines instead of a curve. A third number in a point, 0 to 1, thins the brush there.
+"pen"  what it is drawn with: "fine" (even), "brush" (swells in bends, comes apart in hairs at a fast end), "marker" (broad, see-through), "chalk".
+"write": "mine"  the app writes these words by hand on the line "path": they begin at its first point, fill it up to its last, and bend where it bends. "size" is then the height of a capital at most. "hand": "friendly", "quick" (slanted, joined) or "caps".
+"sign"  the app draws it by hand: "arrow" and "underline" run along the path; "circle", "box", "check", "cross", "star", "heart" and "sparkle" fill the box between two opposite corners.
 
 The tools
-heal     Takes things off. One point on a speck or spot: it finds the spot's size itself. A path along a cable, hair, crease or scratch: only that line goes. "area": true for anything larger.
-lighten  Light. With "even": true it stops by itself once the place matches the same material beside it, color cast included: the best way to take off a shadow. "like": points on the same material that already look right. With "amount" you decide.
+heal     Takes things off. One point on a speck, crumb or spot: it finds the size itself. Several of them: one point on each, each a stroke of its own, never one outline around them all. A path along a cable, hair, crease or scratch: only that line goes. "thing" or "area": true for anything larger; a shadow it threw needs a stroke of its own.
+lighten  Light. For a shadow, draw its outline along the middle of its soft rim and set "even": true: the app finds the true rim near your line, measures across it how much light is missing, color cast included, and gives that back. "amount" is then how much of it: 1 is all, 1.2 a fifth more. Without "even", "amount" is in stops and you decide.
 darken   The same for a glare or a place that is too bright, and to give depth.
-tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep.
-paint    Lays on color. For drawing, arrows and writing, with "taper" and points of different width.
-clone    Copies from elsewhere: "from" is what the first point of the path copies.
+tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep. With "write" or "sign" it looks printed on the thing.
+paint    Lays on color: words, signs, or lines of your own with "taper" and points of different width. The report says when the color hardly shows there.
+clone    Copies from elsewhere: "from" is what the first point of the path copies. The same material takes on the light of its new place by itself; anything else stays as it is.
+push     Moves an edge to where it belongs, and the photo around it along: a crooked lid, a dent, a slope that should be level. "path" runs along the edge as it lies. "to" has a point for each of its points, or just two: then the edge becomes a straight line between them. For a whole thing draw its outline with "area": true and give "to", or "grow": [wide, high], where [1.1, 1] makes it a tenth wider and its foot stays. Straight lines nearby stay straight. The shadow that a thing throws comes along only if the outline goes around both. Never for a face or a body.
 blur, sharpen  Softer or crisper, only there.
 smudge   Drags color along the path, like a finger in wet paint.
+select   What the stroke covers becomes the selection, for other commands to work in. A plan of its own.
 
 Good habits
-Work on small places in close-ups, not on the whole photo at once. One stroke for one thing. Shadows have soft rims: draw the outline along the middle of the rim, and with "amount" give "soft" the whole width over which the shadow fades. Light changes stay under 1 stop unless you were asked for more. Do only what was asked for.`;
+Work on small places in close-ups, not on the whole photo at once. One stroke for one thing. Without "even", give "soft" the whole width over which the light should fade. Light changes stay under 1 stop unless you were asked for more. Do only what was asked for.`;

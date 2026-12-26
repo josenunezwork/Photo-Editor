@@ -93,7 +93,7 @@ export function ProjectShopReadyDialog({ notify, onClose, project, refIds }: Pro
     </div>}>
     <div className="grid gap-5" data-project-shop-ready={outcome ? 'done' : 'running'}>
       {outcome ? <div className="grid gap-1">
-        <p className="text-[15px] font-semibold text-primary" role="status">{COPY.made(made.length)}</p>
+        <p className="text-[15px] font-semibold text-primary" role="status">{before && made.length ? COPY.showingBefore(made.length) : COPY.made(made.length)}</p>
         {outcome.stopped ? <p className="text-[12px] text-secondary" role="alert">{outcome.stopped}</p> : null}
         {photosByReason(made.flatMap(({ notes, title }) => notes.map((reason) => ({ title, reason })))).map((line) => <p key={line} className="text-[12px] text-secondary">{line}</p>)}
       </div> : <div className="grid gap-2">

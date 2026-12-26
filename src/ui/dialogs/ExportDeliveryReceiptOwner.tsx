@@ -141,7 +141,7 @@ export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear
           <p className="break-words text-[13px] font-semibold leading-4 text-primary">{receiptOutcomeTitle(receipt.outcome)}</p>
           <p className="truncate text-[11px] leading-4 text-secondary" title={subtitle}>{subtitle}</p>
         </div>
-        <TooltipIconButton label="About this record" side="left" size="sm" tooltip={COPY.historical}>
+        <TooltipIconButton label="About this record" openOnPress side="left" size="sm" tooltip={COPY.historical}>
           <CircleHelp aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
         </TooltipIconButton>
       </div>

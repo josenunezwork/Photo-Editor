@@ -1,6 +1,5 @@
 import { announceAskArea } from '@/ui/canvas/canvasContextMenu';
-import { isSteadyEnabled, steadyEdgeKeepActive } from '@/ui/canvas/hand/steadyOptions';
-import { SteadyStrokeHost, preloadSteadyIfNeeded } from '@/ui/canvas/hand/steadyStrokeHost';
+import { isSteadyEnabled, steadyEdgeKeepActive, useSteadyHost } from '@/ui/canvas/hand/steadyStrokeHost';
 import { canvasThingAt } from '@/ui/canvas/canvasThing';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
@@ -119,6 +118,7 @@ import {
 } from '@/model/selectionBlockSummary';
 import type { BlendMode } from '@/model/types';
 import { nextShapePaint } from '@/lib/vector/nextShapePaint';
+import { addPickedReadyShape, commitShapeGripTransform, stepShapeGripTransform } from '@/ui/canvas/useMadeFrame';
 import { commandPublishedForWitness, flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
 import { refreshMaskTokens } from '@/state/maskOrigins';
 import {
@@ -182,7 +182,7 @@ import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, cropTurnAngle, drawnCropRect, horizonAngle, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
-import { draggedCornerRadius, hitCornerGrip, rectCornerGrips, roundedRectOf, withCornerRadius } from '@/lib/vector/rectCorners';
+import { draggedCornerOrReadyGrip, hitCornerGrip, rectCornerGrips } from '@/lib/vector/rectCorners';
 import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle';
 import {
   clampRectToDocument,
@@ -220,6 +220,7 @@ import {
   cancelledCropDragRect,
   isZoomClick,
   clickedOneOfSeveral,
+  codeLayerAtDocumentPoint,
   lassoPressIsClick,
   pressMovesSelection,
   selectionMoveDelta,
@@ -254,6 +255,7 @@ import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useC
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { PEN_HOVER_CURSOR, penPathTarget, pressPenOnPath, writeContinuedPath } from './penPathTarget';
 import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
@@ -524,11 +526,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     touchPointersRef,
   } = state;
   const brushAdjust = useBrushAdjustGesture(brushRingStateRef);
-  const steadyHostRef = useRef<SteadyStrokeHost | null>(null);
-  const steadyHost = useCallback(() => (steadyHostRef.current ??= new SteadyStrokeHost()), []);
-  useEffect(() => { preloadSteadyIfNeeded(Boolean(document), activeTool, toolOptions); }, [activeTool, document, toolOptions]);
-  useEffect(() => { steadyHostRef.current?.cancelLassoSnap(); }, [activeTool, document?.id]);
-  useEffect(() => () => steadyHostRef.current?.disposeAll(), []);
+  const { ref: steadyHostRef, get: steadyHost } = useSteadyHost(document, activeTool, toolOptions);
   const wandPreviewLastPointRef = useRef<LocalPoint | null>(null);
   const wheelQueueRef = useRef<readonly WheelStep[]>([]);
   const dragViewRef = useRef<OncePerFrame | null>(null);
@@ -1103,8 +1101,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const joint = segmentStart && lastStrokeJointRef.current?.paint === jointPaint ? lastStrokeJointRef.current.coverage : null;
       const joined = joint && 'last' in joint ? strokeCoverageStore(joint) : joint;
       const gpuStrokeKey = (
-        !(segmentStart === undefined && steadyEdgeKeepActive(activeTool, toolOptions, target.kind === 'mask', false))
-        && !paintOptions.tip
+        !(segmentStart === undefined && steadyEdgeKeepActive(activeTool, toolOptions, target.kind === 'mask', false)) && !paintOptions.tip
         && !joined
         && (!document?.selection || selectionClipTexelShift({ ...target.layer, offset: target.offset }, target.width, target.height) !== null)
         && !target.layer.quad
@@ -1165,10 +1162,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         pendingFrameFlush: false,
         invertMode,
       };
-      steadyHost().beginPaintStroke({
-        tool: activeTool, options: toolOptions, compositor: compositorRef.current, document, target, session: strokeRef.current, startDocPoint: docPoint, clientPoint: { x: event.clientX, y: event.clientY }, initialSample, zoom: viewport.zoom,
-        callbacks: { getSession: () => strokeRef.current, getTarget: getDrawableTarget, getDocument: () => useEditorStore.getState().document, getZoom: () => useEditorStore.getState().viewport.zoom, getPaintOptions: (deferCpuRaster) => ({ ...paintOptions, deferCpuRaster }), restoreBackup: restoreTarget, flushStroke: (liveTarget, liveSession, clearFlush) => { if (clearFlush) brushFlushStateRef.current.set(liveSession.stroke, { fingerprint: '', document: null, bridge: null }); applyStrokeCoverage(liveTarget, liveSession.backupId, [liveSession.stroke, ...liveSession.mirrorStrokes], activeTool === 'eraser', activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode, true, coverageEffectForTool(activeTool, toolOptions, liveSession.invertMode), liveSession.gpuStrokeKey); } },
-      });
+      steadyHost().beginPaintStroke({ tool: activeTool, options: toolOptions, compositor: compositorRef.current, document, target, session: strokeRef.current, startDocPoint: docPoint, clientPoint: { x: event.clientX, y: event.clientY }, initialSample, zoom: viewport.zoom, callbacks: { getSession: () => strokeRef.current, getTarget: getDrawableTarget, getDocument: () => useEditorStore.getState().document, getZoom: () => useEditorStore.getState().viewport.zoom, getPaintOptions: (deferCpuRaster) => ({ ...paintOptions, deferCpuRaster }), restoreBackup: restoreTarget, flushStroke: (liveTarget, liveSession, clearFlush) => { if (clearFlush) brushFlushStateRef.current.set(liveSession.stroke, { fingerprint: '', document: null, bridge: null }); applyStrokeCoverage(liveTarget, liveSession.backupId, [liveSession.stroke, ...liveSession.mirrorStrokes], activeTool === 'eraser', activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode, true, coverageEffectForTool(activeTool, toolOptions, liveSession.invertMode), liveSession.gpuStrokeKey); } } });
       applyStrokeCoverage(
         target,
         backupId,
@@ -1357,19 +1351,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           }
         }
 
-        session.pendingFrameFlush = false;
-        steadyHost().ensurePaintEdgeKeepCovered(session, true);
-        applyStrokeCoverage(
-          target,
-          session.backupId,
-          [session.stroke, ...session.mirrorStrokes],
-          activeTool === 'eraser',
-          activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
-          true,
-          coverageEffectForTool(activeTool, toolOptions, session.invertMode),
-          session.gpuStrokeKey,
-        );
-      } else if (session.pendingFrameFlush) {
+        session.pendingFrameFlush = true;
+      }
+      if (session.pendingFrameFlush) {
         session.pendingFrameFlush = false;
         steadyHost().ensurePaintEdgeKeepCovered(session, true);
         applyStrokeCoverage(
@@ -2099,7 +2083,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const weight = coverage[i] ?? 0;
       if (weight <= 0) continue;
       const offset = i * 4;
-      if (sampleMerged) {
+      if (sampleMerged && !target.layer.transparencyLocked) {
         const dstR = original.data[offset] ?? 0;
         const dstG = original.data[offset + 1] ?? 0;
         const dstB = original.data[offset + 2] ?? 0;
@@ -3960,6 +3944,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? { ...style.line, ...(toolOptions.shapeLineHeads === 'none' ? {} : { heads: toolOptions.shapeLineHeads }) }
       : style.stroke;
 
+    if (toolOptions.shapeKind !== 'line' && addPickedReadyShape(rect, style)) return;
     useEditorStore.getState().addShapeLayer(
       toolOptions.shapeKind,
       { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
@@ -4401,10 +4386,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const commitActiveTransform = useCallback(
     (draft: TransformInteraction) => {
+      if (draft.shapeGrip) { commitShapeGripTransform(draft); interactionRef.current = null; setInteraction(null); return; }
       if (draft.set) commitSetTransform(draft);
       else commitQuadTransform(draft);
     },
-    [commitQuadTransform, commitSetTransform],
+    [commitQuadTransform, commitSetTransform, interactionRef, setInteraction],
   );
 
   /** The frame round the words takes a press on its marks for a drag; let go without one, it was a click of the Text tool. */
@@ -4490,7 +4476,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const container = containerRef.current;
     if (container?.hasPointerCapture(stroke.pointerId)) container.releasePointerCapture(stroke.pointerId);
     return true;
-  }, [containerRef, dirtyRef, letGoStrokeSettings, retireGradientGesture, straightPaintGesture, strokeRef]);
+  }, [containerRef, dirtyRef, letGoStrokeSettings, retireGradientGesture, steadyHostRef, straightPaintGesture, strokeRef]);
 
   // A stroke whose pointer is still down. A released heal still waiting on its
   // dabs already owns its History entry, so it is not live.
@@ -4543,7 +4529,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const container = containerRef.current;
     if (!keepPointerCapture && container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
     return true;
-  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, letGoStrokeSettings, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, selectedPixels, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
+  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, letGoStrokeSettings, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, selectedPixels, setInteraction, smudgeRef, steadyHostRef, straightPaintGesture, strokeRef]);
 
   // The store rolls a live stroke back before History moves or a command runs under it. A release is
   // exempt: its finish* calls commit the stroke themselves while the session ref is still set, and a
@@ -4742,6 +4728,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (layer) {
+      return;
+    }
+
+    const code = codeLayerAtDocumentPoint(document, docPoint);
+    if (code) {
+      moveRef.current = null;
+      if (!refuseLocked(code)) {
+        useEditorStore.getState().setActiveLayer(code.id);
+        useCodeDialogStore.getState().openEdit(code.id);
+      }
+      event.preventDefault();
       return;
     }
 
@@ -5157,7 +5154,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const lock = settingSource || (activeTool === 'heal' && ports.askSpotPointActive?.() === true) ? null
-        : paintLockRefusal(document, activeTool, activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === document.activeLayerId);
+        : paintLockRefusal(document);
       if (lock) {
         straightPaintGesture?.retire();
         showToast(lock.message, 'refused', lock.action);
@@ -6289,6 +6286,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (interaction?.type === 'transform') {
       event.preventDefault();
+      if (interaction.shapeGrip) { const next = stepShapeGripTransform(interaction, docPoint); if (next) setInteraction(next); return; }
       // Screen distance, so hand shake stays a click at any zoom. Once the press
       // becomes a drag it stays one, even if the pointer comes back.
       if (!transformPressIsDrag(interaction, event.clientX, event.clientY)) return;
@@ -6413,10 +6411,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       // previewContent derives from the pristine startContent every frame;
       // frame-to-frame accumulation drifts with pointer sample rate.
-      const rect = interaction.kind === 'radius' ? roundedRectOf(interaction.startContent.shapes[interaction.ref.shapeIndex]!.path) : null;
       const previewContent = interaction.kind === 'radius'
-        // A corner's grab offset is the press itself, negated, so `target` is the distance dragged.
-        ? rect ? withCornerRadius(interaction.startContent, interaction.ref.shapeIndex, draggedCornerRadius(rect, interaction.ref.anchorIndex, { x: 0, y: 0 }, target)) : interaction.startContent
+        // A corner's grab offset is the press itself, negated, so `target` is the distance dragged; a ready-shape handle reads `sourcePoint`.
+        ? draggedCornerOrReadyGrip(interaction.startContent, interaction.ref, sourcePoint!, target)
         : interaction.kind === 'anchor'
         ? moveVectorAnchor(interaction.startContent, interaction.ref, target)
         : moveVectorHandle(interaction.startContent, interaction.ref, interaction.kind, target, breakTangent);
@@ -6939,7 +6936,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           store.updateVectorContent(
             interaction.layerId,
             interaction.previewContent,
-            interaction.kind === 'radius' ? 'Edit corner radius' : interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
+            interaction.ref.subpathIndex === -1 ? 'Edit shape' : interaction.kind === 'radius' ? 'Edit corner radius' : interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
           );
         }
 
@@ -7321,7 +7318,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && interaction?.type === 'crop') {
-        cancelCropStep(interaction);
+        // An untouched frame has nothing to give back: Esc leaves Crop, as Cancel does. `useCropPutAway` clears the frame.
+        if (cropFrameAtRest(interaction)) useEditorStore.getState().setActiveTool('move');
+        else cancelCropStep(interaction);
         event.preventDefault();
         return;
       }
@@ -7654,7 +7653,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // pattern here (`blockInteractiveShortcut` in AppShell, and CullMode), so
     // this is a realistic edit, not a hypothetical.
     return addCanvasKeyListener(window, 'keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, inlineTextEdit, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, refuseLocked, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectedPixels, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, inlineTextEdit, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, refuseLocked, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectedPixels, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, steadyHostRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
 
   useEffect(() => () => {
     dragViewRef.current?.drop();

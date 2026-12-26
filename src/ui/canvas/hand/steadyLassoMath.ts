@@ -1,5 +1,6 @@
-/** Pure math for Steady Lasso: wraps `snapToEdge` & `snapToLine` (`snapPath.ts`) with a contrast and closest-edge barrier guard. */
-import { evenPoints, eyeColor, normalsOf, snapToEdge, snapToLine, type HandPhoto, type HandPoint } from '@/lib/hand/snapPath';
+/** Pure math for Steady Lasso: wraps `snapToEdge` (`snapPath.ts`) & `snapToLine` (`snapLine.ts`) with a contrast and closest-edge barrier guard. */
+import { snapToLine } from '@/lib/hand/snapLine';
+import { evenPoints, eyeColor, normalsOf, snapToEdge, type HandPhoto, type HandPoint } from '@/lib/hand/snapPath';
 
 export const STEADY_LASSO_REACH_SCREEN_PX = 12;
 export const STEADY_LASSO_STATION_STEP = 2;

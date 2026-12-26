@@ -25,6 +25,7 @@ import { LayerContextMenuLabel, layerMenuGlyphsFor, useLayerMenuGlyphs, type Lay
 import { altKeyName } from '@/lib/shell/shortcutLabels';
 import { ownsLayerMaskReviewMenuClose } from '@/ui/dialogs/layerMaskReviewStore';
 import { LAYER_HIDE_UNDO_PX } from './LayerHideUndoButton';
+import { revealLayerStyles } from './layerStyleReveal';
 import { LayerRowPicture } from './LayerRowPicture';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { LAYER_MASK_MENU_LABEL, REORDER_UNDER_FILTER_REFUSAL, type LayerContextMenuItem, layerColorByValue, layerContextMenuItems } from './layerContextMenuItems';
@@ -298,7 +299,10 @@ export const LayerRow = memo(function LayerRow({
   const VisibilityIcon = shownVisible ? Eye : EyeOff;
   // The width the name gives up for a lock or solo that is on; the rest of the actions only show on hover.
   const lock = rowLock(lockPreview === null ? layer : { ...layer, locked: lockPreview }, lockedGroupName);
-  const pinnedActionsPx = (soloed ? 2 * ROW_ACTION_PX : lock ? ROW_ACTION_PX : 0) + (hideUndoCount > 0 ? LAYER_HIDE_UNDO_PX : 0);
+  const hoverableActionsPx = soloed ? 2 * ROW_ACTION_PX : lock ? ROW_ACTION_PX : 0;
+  // In rem, as the buttons are: they grow with the browser's text size.
+  const pinnedActionsRem = (hoverableActionsPx + (layer.styles.length > 0 ? ROW_ACTION_PX : 0)) / 16;
+  const pinnedActionsWidth = hideUndoCount > 0 ? `calc(${String(pinnedActionsRem)}rem + ${String(LAYER_HIDE_UNDO_PX)}px)` : `${String(pinnedActionsRem)}rem`;
   const deleteLabel = batchVisibilityCount > 1 ? 'Delete ' + batchVisibilityCount.toString() + ' selected layers' : 'Delete ' + layer.name;
   const groupHasChildren = (groupChildCount ?? 0) > 0;
   const groupVisuallyExpanded = groupHasChildren && (forceExpanded || springOpen || !layer.collapsed);
@@ -352,7 +356,7 @@ export const LayerRow = memo(function LayerRow({
             // zero width and hands it to the name, which is the row's actual content.
             //
             // `group` is load-bearing for the rename button below — do not remove it.
-            'group focus-ring relative isolate grid min-h-10 grid-cols-[22px_auto_auto_minmax(0,1fr)_auto] items-center px-2 py-0.5 text-left ',
+            'group focus-ring relative isolate grid min-h-10 grid-cols-[1.375rem_auto_auto_minmax(0,1fr)_auto] items-center px-2 py-0.5 text-left ',
             'transition-[color,background-color] duration-150 ease-pro hover:bg-hover',
             // Inset washes preserve the name track's width while separating selected rows.
             // One selection wash (`bg-accent-surface`) on the active row; the other selected rows sit one step quieter.
@@ -518,7 +522,7 @@ export const LayerRow = memo(function LayerRow({
               // The actions lie over the name's end; the name fades out under them instead of moving.
               !renaming && !dragging && hideUndoCount === 0 && '[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_var(--row-fade),black_calc(var(--row-fade)+16px))]')}
             role="gridcell"
-            style={{ '--row-fade': `${String(hideUndoCount > 0 ? 0 : ROW_ACTION_PX * 2 - pinnedActionsPx)}px` } as CSSProperties}
+            style={{ '--row-fade': `${String(hideUndoCount > 0 ? 0 : (ROW_ACTION_PX * 2 - hoverableActionsPx) / 16)}rem` } as CSSProperties}
           >
             {renaming ? (
               <LayerRenameField handlers={handlers} layer={layer} />
@@ -545,8 +549,8 @@ export const LayerRow = memo(function LayerRow({
                 */}
                 {layer.type === 'group' && groupHasChildren && !forceExpanded ? (
                   // Hangs in the gutter: in the flow it pushed a group's name further right than its children's names,
-                  // and its 24px made group rows taller than the rest.
-                  <span className="relative z-10 -my-0.5 -ml-2 -mr-2.5 shrink-0">
+                  // and its 24px made group rows taller than the rest. Beside a mask's active ring it yields 4 px.
+                  <span className={clsx('relative z-10 -my-0.5 shrink-0', layer.hasMask ? '-ml-1 -mr-1.5' : '-ml-2 -mr-2.5')}>
                   <Tooltip content={(groupVisuallyExpanded ? 'Collapse group' : 'Expand group') + ' (' + altKeyName() + '-click: all groups)'} side="left">
                     <button
                       aria-label={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'}
@@ -569,6 +573,7 @@ export const LayerRow = memo(function LayerRow({
                     ref={nameRef}
                     aria-label={layer.name}
                     aria-current={active ? 'true' : undefined}
+                    data-layer-name-button=""
                     className={clsx(
                       'focus-ring min-h-5 min-w-0 flex-1 rounded px-1 text-left text-[12px] font-medium leading-5 [@media(pointer:coarse)]:min-h-6 [@media(pointer:coarse)]:leading-6',
                       matchedSearch ? 'text-accent-hover' : 'text-primary',
@@ -616,7 +621,7 @@ export const LayerRow = memo(function LayerRow({
                 `bg-active`); a resting row takes `text-secondary` (6.24 on
                 panel, 5.11 on hover).
               */}
-              <div style={layer.type === 'group' && groupHasChildren && !forceExpanded ? { paddingLeft: GROUP_META_INSET_PX } : undefined}
+              <div style={layer.type === 'group' && groupHasChildren && !forceExpanded ? { paddingLeft: GROUP_META_INSET_PX + (layer.hasMask ? 4 : 0) } : undefined}
                 className={clsx('truncate pl-1 text-[11px] leading-[14px]', !active && !selected && 'text-secondary')}>
                 {editTargetLabel ? (
                   <><span className="font-medium">{editTargetLabel}</span>{rowMeta ? <span aria-hidden="true">{' · '}</span> : null}</>
@@ -625,10 +630,25 @@ export const LayerRow = memo(function LayerRow({
               </div>
             </Tooltip> : null}
           </div>
-          <span className="block" role="gridcell" style={{ width: pinnedActionsPx }}>
+          <span className="block" role="gridcell" style={{ width: pinnedActionsWidth }}>
             {/* Laid over the row's end, never in it: a lock or solo that is on stays in the place it is pressed. */}
             {renaming ? null : (
-              <LayerRowActions deleteLabel={deleteLabel} dragging={dragging} handlers={handlers} hideUndoCount={hideUndoCount} layer={layer} lockedGroupName={lockedGroupName} lockPreview={lockPreview} showsLock={lock !== null} soloed={soloed} />
+              <LayerRowActions
+                deleteLabel={deleteLabel}
+                dragging={dragging}
+                handlers={handlers}
+                hideUndoCount={hideUndoCount}
+                layer={layer}
+                lockedGroupName={lockedGroupName}
+                lockPreview={lockPreview}
+                onEditStyles={() => {
+                  const state = useEditorStore.getState();
+                  if (state.activeLayerId !== layer.id) state.setActiveLayer(layer.id);
+                  revealLayerStyles(layer.id);
+                }}
+                showsLock={lock !== null}
+                soloed={soloed}
+              />
             )}
           </span>
         </div>
@@ -639,7 +659,7 @@ export const LayerRow = memo(function LayerRow({
           className={'min-w-[220px] ' + MENU_SURFACE_CLASS}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
-            if (ownsLayerMaskReviewMenuClose(event.target)) event.preventDefault();
+            if (ownsLayerMaskReviewMenuClose(event.target) || handlers.onContextMenuCloseAutoFocus()) event.preventDefault();
           }}
         >
           <LayerContextMenuBody layer={layer} maskOnly={maskMenu && layer.hasMask} />

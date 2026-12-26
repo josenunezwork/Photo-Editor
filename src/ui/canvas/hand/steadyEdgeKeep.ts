@@ -80,11 +80,12 @@ function samplePatch(patch: MaskPatch, x: number, y: number): number {
 export function createSteadyEdgeKeepSession(params: {
   readonly compositor: Compositor; readonly document: EditorDocument; readonly target: { readonly kind: 'layer' | 'mask'; readonly layer: Layer; readonly width: number; readonly height: number } | null;
   readonly startDocPoints: readonly { readonly x: number; readonly y: number }[]; readonly brushSize: number; readonly zoom: number;
+  readonly withCleanComposite?: (refresh: () => void) => void;
 }): SteadyEdgeKeepSession | null {
-  const { compositor, document: doc, target, startDocPoints, brushSize, zoom } = params;
+  const { compositor, document: doc, target, startDocPoints, brushSize, zoom, withCleanComposite } = params;
   if (compositor.isContextLost() || !startDocPoints.length) return null;
   const canReadLive = target === null || target.kind === 'mask', viewScale = Math.max(1, 1 / Math.max(0.05, zoom));
-  const initPad = Math.max(Math.round(brushSize * (viewScale > 1.35 ? 3 : 2.5)), Math.round((viewScale > 1.35 ? 540 : 220) * viewScale));
+  const initPad = Math.max(Math.round(brushSize * 3), Math.round((viewScale > 1.35 ? 540 : 360) * viewScale));
   const toDoc = target ? prepareSourceToDocumentPoint(target.layer) : null, pt = { x: 0, y: 0 };
 
   const sessions = startDocPoints.map((seedDoc) => {
@@ -96,7 +97,7 @@ export function createSteadyEdgeKeepSession(params: {
       const read = rect.w * rect.h <= maxPx ? compositor.readCompositeRegionPixelsSrgb(doc, rect) : compositor.captureCompositeRectSample(doc, { x: rect.x, y: rect.y, width: rect.w, height: rect.h }, maxPx);
       return read ? { rect, width: read.width, height: read.height, alpha: computeEdgeKeepMask({ width: read.width, height: read.height, data: read.data }, { x: ((sx - rect.x) / rect.w) * read.width, y: ((sy - rect.y) / rect.h) * read.height }, { seedRadius: clamp(brushSize / ((rect.w / read.width) * 5), 2, 6) }).alpha } : null;
     };
-    coarse = build(sx - initPad, sy - initPad, sx + initPad, sy + initPad, Math.min(56_000, Math.max(16_384, Math.ceil(((initPad * 2) / viewScale) ** 2))));
+    coarse = build(sx - initPad, sy - initPad, sx + initPad, sy + initPad, Math.min(80_000, Math.max(16_384, Math.ceil(((initPad * 2) / viewScale) ** 2))));
     if (!coarse) return null;
     const straddles = (dr: StrokeDirtyRect) => {
       if (!coarse) return false;
@@ -108,11 +109,12 @@ export function createSteadyEdgeKeepSession(params: {
     return {
       alphaAt: (dx: number, dy: number) => (full ? samplePatch(full, dx, dy) : coarse ? samplePatch(coarse, dx, dy) : 1),
       ensure: (dr: StrokeDirtyRect) => {
-        if (!coarse || !canReadLive) return;
+        if (!coarse || (!canReadLive && !withCleanComposite)) return;
         const m = Math.max(24, Math.round(brushSize * 0.75)), r = coarse.rect;
         if (dr.x - m >= r.x && dr.y - m >= r.y && dr.x + dr.w + m <= r.x + r.w && dr.y + dr.h + m <= r.y + r.h) return;
         const g = Math.max(Math.round(brushSize * 2), Math.round(Math.max(dr.w, dr.h) * 0.35));
-        coarse = build(Math.min(r.x, dr.x - m - g, sx - initPad), Math.min(r.y, dr.y - m - g, sy - initPad), Math.max(r.x + r.w, dr.x + dr.w + m + g, sx + initPad), Math.max(r.y + r.h, dr.y + dr.h + m + g, sy + initPad), 56_000) ?? coarse;
+        const refresh = () => { coarse = build(Math.min(r.x, dr.x - m - g, sx - initPad), Math.min(r.y, dr.y - m - g, sy - initPad), Math.max(r.x + r.w, dr.x + dr.w + m + g, sx + initPad), Math.max(r.y + r.h, dr.y + dr.h + m + g, sy + initPad), 80_000) ?? coarse; };
+        if (canReadLive) refresh(); else withCleanComposite!(refresh);
       },
       needsRefine: (dr: StrokeDirtyRect) => Boolean(coarse && (dr.x < coarse.rect.x || dr.y < coarse.rect.y || dr.x + dr.w > coarse.rect.x + coarse.rect.w || dr.y + dr.h > coarse.rect.y + coarse.rect.h || (Math.max(coarse.rect.w / coarse.width, coarse.rect.h / coarse.height) > 1.25 && straddles(dr)))),
       refine: (dr: StrokeDirtyRect) => { const pad = Math.round(brushSize) + 16, next = build(Math.min(dr.x - pad, sx - 8), Math.min(dr.y - pad, sy - 8), Math.max(dr.x + dr.w + pad, sx + 8), Math.max(dr.y + dr.h + pad, sy + 8), 1_048_576); if (!next) return false; full = next; return true; },
@@ -128,7 +130,7 @@ export function createSteadyEdgeKeepSession(params: {
     return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
   };
   return {
-    alphaAt: (x, y) => { let dx = x, dy = y; if (toDoc) { toDoc(x, y, pt); dx = pt.x; dy = pt.y; } let best = 0; for (const s of sessions) { best = Math.max(best, s.alphaAt(dx, dy)); if (best >= 1) return 1; } return best; },
+    alphaAt: (x, y) => { let dx = x, dy = y; if (toDoc) { toDoc(x + 0.5, y + 0.5, pt); dx = pt.x - 0.5; dy = pt.y - 0.5; } let best = 0; for (const s of sessions) { best = Math.max(best, s.alphaAt(dx, dy)); if (best >= 1) return 1; } return best; },
     ensureCovered: (rect) => { const dr = toDocRect(rect); if (dr) for (const s of sessions) s.ensure(dr); },
     needsFullSizeRefine: (rect) => { const dr = toDocRect(rect); return Boolean(dr && sessions.some((s) => s.needsRefine(dr))); },
     refineFullSize: (rect) => { const dr = toDocRect(rect); return Boolean(dr && sessions.reduce((c, s) => s.refine(dr) || c, false)); },

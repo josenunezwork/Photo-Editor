@@ -28,9 +28,11 @@ export function repairStroke(
       const block = { x: x0, y: y0, w: Math.min(x + BLOCK, rect.x + rect.w) - x0, h: Math.min(y + BLOCK, rect.y + rect.h) - y0 };
       const before = cut(now, rect, block);
       const after = cut(healed, rect, block);
-      if (after.some((value, index) => value !== before[index])) uploadHealedRect(session, compositor, block, before, after);
+      if (!after.some((value, index) => value !== before[index])) continue;
+      uploadHealedRect(session, compositor, block, before, after);
+      // What a dab could not heal is healed now. On an empty layer nothing is, and its message stays.
+      session.refusal = undefined;
     }
-    session.refusal = undefined;
     shown();
   };
   try {
@@ -41,9 +43,9 @@ export function repairStroke(
       read: (rect) => session.pixels.read(rect),
       strengthAt: (x, y) => (toDocument(x + 0.5, y + 0.5, at) ? options.brushOpacity / 100 * selectionValue(document.selection, at.x, at.y) : 0),
       signal,
-      fill: async (region, pixels, state) => {
+      fill: async (region, pixels, state, kind) => {
         const engine = await import('./selectionFillWorkerFactory').catch(() => null);
-        const result = engine && !signal.aborted ? await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind: 'texture', region, pixels, state }, { signal }) : null;
+        const result = engine && !signal.aborted ? await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind, region, pixels, state }, { signal, idea: 'if-here' }) : null;
         return result?.kind === 'ok' ? result.pixels : null;
       },
     })?.then((result) => {

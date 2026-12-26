@@ -205,13 +205,13 @@ export function GradientLineOverlay({
       <button
         aria-describedby={instructionsId}
         aria-label={label}
-        className={`${HANDLE_CLASS} h-4 w-4 cursor-move bg-panel ${clear ? 'checkerboard' : ''}`}
+        className={`${HANDLE_CLASS} h-4 w-4 cursor-move ${clear ? 'checkerboard-sm' : 'bg-panel'}`}
         data-gradient-handle={end}
         onClick={(event) => openOnClick(event, open ?? (() => {}))}
         onKeyDown={(event) => nudgeEnd(event, end)}
         onPointerDown={(event) => press(event, screen[end])}
         onPointerMove={(event) => moveEnd(event, end)}
-        style={{ left: screen[end].x, top: screen[end].y, ...(color ? { backgroundColor: color } : {}) }}
+        style={{ left: screen[end].x, top: screen[end].y, ...(clear ? {} : color ? { backgroundColor: color } : {}) }}
         type="button"
         {...dragEvents}
       />
@@ -270,7 +270,7 @@ export function GradientLineOverlay({
               <button
                 aria-describedby={instructionsId}
                 aria-label={label}
-                className={`${HANDLE_CLASS} checkerboard h-[18px] w-[18px] cursor-grab overflow-hidden active:cursor-grabbing ${isHeld && held.pulledTo ? 'opacity-40' : ''}`}
+                className={`${HANDLE_CLASS} checkerboard-sm h-[18px] w-[18px] cursor-grab overflow-hidden active:cursor-grabbing ${isHeld && held.pulledTo ? 'opacity-40' : ''}`}
                 data-gradient-handle="stop"
                 onClick={(event) => openOnClick(event, open)}
                 onKeyDown={(event) => stopKeys(event, stop)}
@@ -341,7 +341,7 @@ function HandleColor({ alpha = false, children, label, onChange, value }: {
       <Popover.Portal>
         <Popover.Content
           aria-label={COPY.colorPicker(label)}
-          className="z-dialog origin-[var(--radix-popover-content-transform-origin)] rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          className="z-dialog max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-16px)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
           onCloseAutoFocus={(event) => {
             // The popover has an anchor, not a trigger, so it cannot find its way back alone.

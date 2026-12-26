@@ -66,6 +66,7 @@ import {
 } from './slices/layerMaskSlice';
 import { createLayerStackSlice, type LayerStackSlice } from './slices/layerStackSlice';
 import { createPhotoFrameSlice, type PhotoFrameSlice } from './slices/photoFrameSlice';
+import { createAddFromAnotherPhotoSlice, type AddFromAnotherPhotoSlice } from './slices/addFromAnotherPhoto';
 import type { LayerResourceBridge } from './layerResourceBridge';
 import { layerInTextStyle, layerWithReadableRefit, layerWithReadableText } from './textStyleLayer';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
@@ -91,6 +92,7 @@ import {
   LAYER_BOUNDS_SELECTION_LABELS,
   insertLayer,
   insertionIndexAboveActive,
+  layerCountHistoryLabel,
   normalizeSelectedLayerIds,
   operationLayerIdsForRequestedLayer,
   parentForNewLayer,
@@ -165,7 +167,7 @@ import {
 } from '@/model/Document';
 import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
-import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, layerSourceSize, normalizeBlendIf, normalizeTextRuns, parseTextTypographyDefaults, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isTextBendActive, layerSourceSize, normalizeBlendIf, normalizeTextRuns, parseTextBend, parseTextTypographyDefaults, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
@@ -179,6 +181,7 @@ import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import type { ShapeWithWords } from '@/model/shapeWithWords';
 import { growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
+import { openCodeLogos } from '@/lib/vector/codeLogo';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
@@ -821,7 +824,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1185,6 +1188,10 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
    * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
+  /** Puts shapes made elsewhere on top as one layer and one History step. False when they are not right, or there was no room. */
+  addVectorLayer: (content: VectorContent, baseName: string, label: string) => boolean;
+  /** Puts a group with its live texts on top of everything as one History step, and selects it. False when there was no room. */
+  addTextGroup: (group: Layer, textLayers: readonly Layer[], label: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -5476,6 +5483,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       settleRasterEditsBeforeDocumentIsReplaced();
       assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
       const installedDocument = documentWithActiveLayerInvariant(document);
+      if (installedDocument) void openCodeLogos(installedDocument.layers);
       if (!installedDocument && options?.initialSavedSelections?.length) throw new Error(SAVED_SELECTION_METADATA_COPY.hydrationOwnership);
       if (options?.initialSavedSelections !== undefined && (!options.transitionToken
         || options.transitionToken !== activeDocumentTransition?.token || activeDocumentTransition.phase !== 'running')) {
@@ -7103,7 +7111,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const nodes = instantiateOpPresetNodes(
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
-        measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256)),
+        measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256), { document: before, layerId: layer.id }),
         strength,
       );
       if (nodes.length === 0) return;
@@ -7190,29 +7198,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         ? options.overflow
         : baseText.overflow;
       const caps = parseTextTypographyDefaults({ caps: options.caps });
-      const text = position
-        ? {
-            ...baseText,
-            ...caps,
-            align,
-            bold,
-            content,
-            color,
-            fontFamily,
-            fontSize,
-            fontWeight,
-            fontStretch,
-            italic,
-            letterSpacing,
-            lineHeight,
-            ...(boxWidth ? { boxWidth } : {}),
-            ...(boxHeight ? { boxHeight } : {}),
-            overflow,
-            ...(runs ? { runs } : {}),
-            x: Math.max(0, Math.min(before.width - 1, Math.round(position.x))),
-            y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
-          }
-        : { ...baseText, ...caps, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow, ...(runs ? { runs } : {}) };
+      const bend = parseTextBend(options.bend);
+      const text = {
+        ...baseText, ...caps, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, overflow,
+        ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), ...(runs ? { runs } : {}), ...(isTextBendActive(bend) ? { bend } : {}),
+        ...(position ? {
+          x: Math.max(0, Math.min(before.width - 1, Math.round(position.x))),
+          y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
+        } : {}),
+      };
       let layer = createRasterLayer({
         name: options.name?.trim() ? options.name : layerName(before, 'Text'),
         width: before.width,
@@ -7665,6 +7659,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.layout.letterSpacing !== undefined ? { letterSpacing: request.layout.letterSpacing } : {}),
               ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
               ...(request.layout.caps !== undefined ? { caps: request.layout.caps } : {}),
+              ...(Object.prototype.hasOwnProperty.call(request.layout, 'bend') ? { bend: request.layout.bend } : {}),
               } : {}),
             }, size.w, size.h, get().resourceBridge ? textBoxRoomV1(layer, document) : undefined) : keepTextLinesInPlace(layer.text, replayed.text);
             // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
@@ -7722,17 +7717,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       insertVectorLayer(content, kind === 'line' && options.stroke.heads ? 'Arrow' : SHAPE_LAYER_NAMES[kind], 'Add shape layer');
     },
-    addPathLayer: (path, style) => {
-      const content = validateVectorContent({
-        shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke }],
-      });
-
-      if (!content) {
-        return false;
-      }
-
+    addPathLayer: (path, style) => get().addVectorLayer({ shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke }] }, 'Path', 'Add path layer'),
+    addVectorLayer: (made, baseName, label) => {
+      const content = validateVectorContent(made);
+      if (!content) return false;
       try {
-        return insertVectorLayer(content, 'Path', 'Add path layer');
+        return insertVectorLayer(content, baseName, label);
       } catch (error) {
         // The graphics card had no room, and the notice has said so.
         if (error instanceof TextureRefusedError) return false;
@@ -7780,6 +7770,32 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       textLayerCreations.set(command, { before, after, epoch: get().documentReplacementEpoch });
       set({ activeLayerId: selectedLayerId, selectedLayerIds: [selectedLayerId], effectSoloTarget: null, selectedEffectId: null });
       return command;
+    },
+    addTextGroup: (group, textLayers, label) => {
+      settleRasterEditsBeforeHistoryMoves();
+      const before = get().document;
+      if (!before) return false;
+      const withMade = (document: Document) => replaceLayers(document, [...document.layers, group, ...textLayers], group.id);
+      if (!admitDocumentGrowthOrWarn(before, withMade(before))) return false;
+      const dispose = () => { for (const { id } of textLayers) get().resourceBridge?.disposeLayer(id); };
+      try {
+        runDocumentCommand(label, withMade, () => {
+          try {
+            for (const layer of textLayers) get().resourceBridge?.createLayer(layer);
+            for (const layer of textLayers) renderTextLayerPixels(layer);
+          } catch (error) {
+            dispose();
+            throw error;
+          }
+        }, dispose, undefined, undefined, { consumesFreshCanvas: true });
+      } catch (error) {
+        // The graphics card had no room, and the notice has said so.
+        if (error instanceof TextureRefusedError) return false;
+        throw error;
+      }
+      if (get().document === before) return false;
+      set({ activeLayerId: group.id, selectedLayerIds: [group.id], effectSoloTarget: null, selectedEffectId: null });
+      return true;
     },
     addContactShadow: (source, target, shadow) => {
       const state = get();
@@ -8333,7 +8349,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         height: before.height,
         parentId: plan.parentId,
       });
-      runDocumentCommand('Group layer', (document) => projectLayerGrouping(document, plan, group),
+      runDocumentCommand(layerCountHistoryLabel('Group', plan.rootIds.length), (document) => projectLayerGrouping(document, plan, group),
         undefined, undefined, undefined, undefined, undefined, () => [group.id]);
     },
     ungroupLayer: (layerId) => {
@@ -8487,6 +8503,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       admitDocumentGrowthOrWarn,
       renderTextLayerPixels,
       renderVectorLayerPixels,
+    }), createAddFromAnotherPhotoSlice({
+      get,
+      settlePendingStroke: () => {
+        settleRasterEditsBeforeHistoryMoves();
+        retireActiveMaskPropertiesDraftToBefore();
+      },
+      runDocumentCommand,
+      admitDocumentGrowthOrWarn,
     }), createPhotoFrameSlice({
       get,
       settlePendingStroke: () => {

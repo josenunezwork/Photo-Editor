@@ -1214,7 +1214,7 @@ describe('app title button', () => {
 
     expect(hub?.getAttribute('aria-disabled')).toBe('true');
     expect(hub?.getAttribute('aria-current')).toBe('page');
-    expect(hub?.getAttribute('aria-label')).toBe(`${APP_NAME}, Project Hub`);
+    expect(hub?.getAttribute('aria-label')).toBe(`${APP_NAME}, Projects`);
 
     cleanup();
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
@@ -1224,7 +1224,7 @@ describe('app title button', () => {
 
     // Six Playwright call sites click this button from the editor by the
     // hub-closed sentence, and `aria-current` is the hub state only.
-    expect(editorHub?.getAttribute('aria-label')).toBe(`${APP_NAME}, open the Project Hub`);
+    expect(editorHub?.getAttribute('aria-label')).toBe(`${APP_NAME}, open Projects`);
     expect(editorHub?.getAttribute('aria-current')).toBeNull();
   });
 });
@@ -1776,7 +1776,7 @@ describe('menu information architecture', () => {
 
     const bakedFilterRows = () => capturedMenu('Image').flatMap((item) => {
       if (item.label === 'Repair & Detail' || item.label === 'Artistic') {
-        return item.children?.filter((child) => child.label !== '-' && !child.label.startsWith('Match Color')) ?? [];
+        return item.children?.filter((child) => child.label !== '-' && !child.label.startsWith('Match Color') && !['Restore Old Photo…', 'Clean Up a Page…', 'Sky…', 'Add Light…'].includes(child.label)) ?? [];
       }
       return [];
     });
@@ -2802,6 +2802,34 @@ describe('Window ▸ Panels checks a panel while it is in the dock', () => {
       expect(useEditorStore.getState().collapsedPanels.history).toBe(false);
     } finally {
       restore();
+    }
+  });
+});
+
+describe('Command Search keeps plain-renamed commands in menu order', () => {
+  it('keeps New Canvas first in File and White Balance in place under Image › Color', async () => {
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Order'), experienceMode: 'pro', hubOpen: false });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+    try {
+      await user.keyboard('{Meta>}k{/Meta}');
+      await screen.findByRole('textbox', { name: 'Command palette search' });
+
+      const fileCommands = searchCommands.current.filter((command) => command.group === 'File');
+      expect(fileCommands[0]?.title).toBe('New');
+
+      const imageCommands = searchCommands.current.filter((command) => command.group === 'Image');
+      const whiteBalanceIndex = imageCommands.findIndex((command) => command.title === 'Color Temperature');
+      const colorIndices = imageCommands
+        .map((command, index) => (command.menuPath === 'Image › Color' ? index : -1))
+        .filter((index) => index >= 0);
+      expect(whiteBalanceIndex).toBeGreaterThan(-1);
+      expect(imageCommands[whiteBalanceIndex]?.menuPath).toBe('Image › Color');
+      expect(colorIndices[colorIndices.length - 1]! - colorIndices[0]! + 1).toBe(colorIndices.length);
+    } finally {
+      cleanup();
+      useEditorStore.setState(previous, true);
     }
   });
 });

@@ -2,7 +2,7 @@
 export const ASK_ENTRY_COPY = Object.freeze({
   label: 'Ask',
   open: 'Open Ask',
-  menu: 'Ask…',
+  menu: 'Ask',
   description: 'Describe a change, then review the draft on your photo',
   working: 'Working on your photo',
   waiting: 'A draft is ready to review',

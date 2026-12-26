@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { beginBrushStroke, extendBrushStroke, isTiledStrokeCoverageReader, setStrokeCoverageMask, strokeCoverageSource } from '@/tools/paint/brush';
 import { beginOverlayFrame, overlayPulseLevel } from '@/ui/canvas/overlay/overlayMotion';
-import { computeEdgeKeepMask } from './steadyEdgeKeep';
+import { computeEdgeKeepMask, createSteadyEdgeKeepSession } from './steadyEdgeKeep';
 import { snapClosedLasso } from './steadyLasso';
 import { DEFAULT_STEADY_OPTIONS, steadyEdgeKeepActive, steadyHoldShapeActive } from './steadyOptions';
 import { STEADY_LASSO_MORPH_MS, startSteadyLassoMorph } from './steadyOverlay';
@@ -209,6 +209,14 @@ describe('steadyShape', () => {
     const dot = [{ x: 10, y: 10, pressure: 1 }, { x: 11, y: 10.5, pressure: 1 }, { x: 12, y: 11, pressure: 1 }, { x: 12, y: 11, pressure: 1 }];
     expect(fitSteadyShape(dot, 1)).toBeNull();
   });
+
+  it('leaves non-shape scribbles alone instead of collapsing them into a tiny line', () => {
+    const figureEight = Array.from({ length: 48 }, (_, i) => {
+      const t = (i / 47) * Math.PI * 2;
+      return { x: 100 + Math.sin(t) * 60, y: 100 + Math.sin(2 * t) * 40, pressure: 1 };
+    });
+    expect(fitSteadyShape(figureEight, 1)).toBeNull();
+  });
 });
 
 describe('steadyEdgeKeep', () => {
@@ -284,6 +292,41 @@ describe('steadyEdgeKeep', () => {
     expect(alpha[80 * 160 + 70]).toBeGreaterThan(0.9);
     expect(alpha[80 * 160 + 84]).toBe(0);
     expect(alpha[80 * 160 + 92]).toBe(0);
+  });
+
+  it('expands edge-keep cleanly past initial bounds on a pixel layer via withCleanComposite', () => {
+    const photo = makePhoto(1000, 120, (x) => (x < 900 ? [50, 70, 95] : [235, 232, 226]));
+    let cleanReads = 0;
+    const readRect = (rx: number, ry: number, rw: number, rh: number) => {
+      const data = new Uint8ClampedArray(rw * rh * 4);
+      for (let y = 0; y < rh; y += 1) {
+        const src = ((ry + y) * photo.width + rx) * 4;
+        data.set(photo.data.subarray(src, src + rw * 4), y * rw * 4);
+      }
+      return { width: rw, height: rh, data };
+    };
+    const compositor = {
+      isContextLost: () => false,
+      readCompositeRegionPixelsSrgb: (_doc: unknown, r: { x: number; y: number; w: number; h: number }) => readRect(r.x, r.y, r.w, r.h),
+      captureCompositeRectSample: (_doc: unknown, r: { x: number; y: number; width: number; height: number }) => readRect(r.x, r.y, r.width, r.height),
+    };
+    const layer = { id: 'l1', offset: { x: 0, y: 0 }, size: { w: 1000, h: 120 }, sourceSize: { w: 1000, h: 120 }, rotation: 0 };
+    const session = createSteadyEdgeKeepSession({
+      compositor: compositor as never,
+      document: { width: 1000, height: 120 } as never,
+      target: { kind: 'layer', layer: layer as never, width: 1000, height: 120 },
+      startDocPoints: [{ x: 100, y: 60 }],
+      brushSize: 40,
+      zoom: 1,
+      withCleanComposite: (refresh) => { cleanReads += 1; refresh(); },
+    });
+    expect(session).not.toBeNull();
+    // Dragging past initial 360 px pad (x=100+360=460) must expand instead of cutting off live preview.
+    session!.ensureCovered({ x: 80, y: 40, w: 720, h: 40 });
+    expect(cleanReads).toBe(1);
+    expect(session!.alphaAt(760, 60)).toBeGreaterThan(0.9);
+    expect(session!.alphaAt(930, 60)).toBe(0);
+    session!.dispose();
   });
 });
 

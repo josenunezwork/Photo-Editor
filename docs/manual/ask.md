@@ -124,6 +124,10 @@ Some versions of the app also have **Use a Model** there. It sends your words an
 with a key of your own, and only after you have read a card with exactly what is sent. The provider may charge you for
 it. What comes back is a draft like any other, and only **Keep** changes the photo.
 
+With your key there, Ask also works by hand. Say "take the cable away", "lighten the shadow under the chair" or "write
+mine next to it". A card asks before your photo and close-ups of it go out. Then strokes appear on the photo as a draft,
+and each has a switch and a slider. Add "by hand" to any wish to have it done this way.
+
 ## If something is wrong
 
 | You see | What it means |

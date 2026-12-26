@@ -59,11 +59,14 @@ filled with; **Transparent** leaves it see-through.
 (square, 4:5, 9:16, 3:2 or a paper size), drag one photo onto another to swap them or drag inside one to move what shows, and set the gap, the margin, round corners and the ground
 color. Each photo stays its own layer in its own frame, so you can replace or move it later. The photos that are open are in it already, with their edits; click a small picture to leave one out.
 
+**File ▸ Join into a Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture. In a project, choose the photos first and find it under **More**.
+
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 
 ## Put one photo into another
 
-**File ▸ Place as Layer…** adds a picture as a layer with handles for size and place. Press Enter when it fits.
+**File ▸ Place as Layer…** adds a picture as a layer with handles for size and place. Press Enter when it fits. **Cut out
+subject** in the **Layers** panel hides the background it came with.
 
 **File ▸ Replace Contents…** puts another photo into a layer that is already in place. Position, turn, mask, styles and
 adjustments stay. That is the quick way to use one finished layout for many products.

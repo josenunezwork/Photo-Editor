@@ -11,7 +11,7 @@ export interface HandLook {
 }
 
 /** Long side of a close-up. Larger pictures cost the program more and are shrunk again by most of them. */
-const LOOK_EDGE = 1024;
+export const LOOK_EDGE = 1024;
 /** A small place is enlarged, but no more than this: beyond it there is nothing more to see. */
 const MOST_ENLARGED = 4;
 

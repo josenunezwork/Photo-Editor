@@ -49,14 +49,11 @@ describe('paint refusals offer the step that makes the next press work', () => {
     const inner = createGroupLayer({ name: 'Set', width: 64, height: 64, locked: true, parentId: outer.id });
     const photo = { ...createRasterLayer({ name: 'Photo', width: 64, height: 64, parentId: inner.id }), transparencyLocked: true };
     state().setDocument(replaceLayers(createBlankDocument(64, 64, 'a'), [outer, inner, photo], photo.id));
-    const refusal = () => paintLockRefusal(state().document!, 'gradient', false);
+    const refusal = () => paintLockRefusal(state().document!);
     expect(refusal()?.message).toBe('“Photo” is in a locked group, “Set”.');
     refusal()!.action.run();
     expect(state().history.undoStack).toHaveLength(1);
-    // Then the lock on its own transparent pixels, which holds Gradient but not Brush.
-    expect(refusal()?.message).toBe('The transparent pixels of “Photo” are locked.');
-    expect(paintLockRefusal(state().document!, 'brush', false)).toBeNull();
-    refusal()!.action.run();
+    // Its own locked transparent pixels hold no tool: each keeps the coverage instead.
     expect(refusal()).toBeNull();
   });
 

@@ -66,7 +66,7 @@ function SizeTile({ active, detail, height, label, onPick, width }: {
 const DOCUMENT_SIZE_COPY = {
   swap: 'Swap width and height',
   swapSame: 'Width and height are already the same',
-  useOpenSize: 'Use Open Document’s Size',
+  useOpenSize: 'Use Open Photo’s Size',
 } as const;
 
 function formatInches(value: number): string {
@@ -199,7 +199,7 @@ export function DocumentSizeDialog({
               {recents.map((size) => (
                 <SizeTile
                   active={presetMatchesSize({ ...size, label: '' }, width, height, includeDpi ? dpi : undefined)}
-                  detail={`${String(size.dpi)} DPI`}
+                  detail={`${String(size.dpi)} ppi`}
                   height={size.height}
                   key={[size.width, size.height, size.dpi].join(':')}
                   label={dimensionText(size.width, size.height, '')}
@@ -216,7 +216,7 @@ export function DocumentSizeDialog({
             {PRESETS.map((preset) => (
               <SizeTile
                 active={presetMatchesSize(preset, width, height, includeDpi ? dpi : undefined)}
-                detail={dimensionText(preset.width, preset.height, '')}
+                detail={dimensionText(preset.width, preset.height)}
                 height={preset.height}
                 key={preset.label}
                 label={preset.label}
@@ -272,20 +272,21 @@ export function DocumentSizeDialog({
           {includeDpi ? (
             // Same label column as Fill below, so the two single-field rows line up.
             <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="dpi">
-              <span aria-hidden="true" className="text-[12px] text-secondary">DPI</span>
+              <span aria-hidden="true" className="text-[12px] text-secondary">Resolution</span>
               <div className="flex min-w-0 items-center gap-2.5">
-                <div className="w-24 shrink-0">
+                <div className="w-28 shrink-0">
                   <DraftNumberInput
-                    aria-label="DPI"
+                    aria-label="Resolution in pixels per inch"
                     label=""
                     math
                     min={1}
                     max={1200}
-                    onClamp={(typed, committed) => setDpiNotice(clampNoticeText('DPI', typed, committed))}
+                    onClamp={(typed, committed) => setDpiNotice(clampNoticeText('Resolution', typed, committed, 'ppi'))}
                     onCommit={(next) => {
                       setDpiNotice(null);
                       setDpi(next);
                     }}
+                    unit="ppi"
                     value={dpi}
                   />
                 </div>

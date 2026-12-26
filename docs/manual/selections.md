@@ -35,9 +35,9 @@ Here **Subject** finds the shoe, and **Cut Out** in the bar takes the background
 
 ![The Select menu opens, Subject puts an outline around a red shoe, and after Cut Out the shoe stands alone](../screenshots/selections-cut-out.webp)
 
-**Select ▸ Sky…** is a rough guess along the top of the photo, so look at its edge before you use it. Raise **Strictness**
-there when too much is taken. Some versions of the app also have **Select Object…**, which marks a thing you click or draw a
-box around. It needs an extra model that has to be set up first; **Quick Selection** works without.
+**Select ▸ Sky…** finds the sky with its clouds, down to trees, roofs and hair, and says so when a photo has none. Raise
+**Strictness** when too much is taken. Some versions of the app also have **Select Object…**, which marks a thing you click
+or draw a box around. It needs an extra model that has to be set up first; **Quick Selection** works without.
 
 Subject works best on one clear thing against a different background. On glass, thin wires, or hair of the same color as
 what is behind it, finish by hand.
@@ -92,7 +92,7 @@ you see, **This layer** only at the chosen layer. While you point, a dashed line
 
 ## Make the edge better
 
-**Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo:
+With something selected, **Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo (before that, **Refine Selection** is gray):
 
 ![The Hair Brush beside a woman's curls: what is not selected lies under red, and the Refine Selection panel stands at the left](../screenshots/selections-refine-edge.webp)
 
@@ -105,8 +105,8 @@ you see, **This layer** only at the chosen layer. While you point, a dashed line
 | **Border** | Keeps only a band along the edge |
 
 **View** shows the result as a dashed line, under red, on black, on white, or in black and white. Black shows light rims
-best, and white dark ones. **Apply to Selection** keeps it. **Select ▸ Transform Selection** scales and turns the outline
-without touching the photo: drag the handles and press Enter.
+best, and white dark ones. **Apply** keeps it, and **Cancel** or Escape closes the panel. **Select ▸ Transform Selection**
+scales and turns the outline without touching the photo: drag the handles and press Enter.
 
 ## Paint a selection: Quick Mask
 

@@ -38,6 +38,12 @@ export function steadySwitchMeta(tool: ToolId, options: ToolOptionsState, editin
         : 'Hold still at the end of a stroke to turn it into a smooth line, arc or circle';
   return { label: 'Steady' as const, ariaLabel: 'Steady', tooltip };
 }
+export function steadySwitchProps(tool: ToolId, options: ToolOptionsState, editingMask: boolean, quickMaskActive: boolean, update: (o: Partial<ToolOptionsState>) => void) {
+  const key = steadyOptionKey(tool, options);
+  if (!key) return null;
+  const pressed = isSteadyEnabled(tool, options);
+  return { meta: steadySwitchMeta(tool, options, editingMask, quickMaskActive), pressed, onToggle: () => update({ [key]: !pressed }) };
+}
 export function steadyPaletteCommands(p: { readonly activeTool: ToolId; readonly toolOptions: ToolOptionsState; readonly setActiveTool: (t: ToolId) => void; readonly updateToolOptions: (o: Partial<ToolOptionsState>) => void }): PaletteCommand[] {
   const activeKey = steadyOptionKey(p.activeTool, p.toolOptions);
   return [

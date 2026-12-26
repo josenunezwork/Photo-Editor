@@ -5,7 +5,7 @@ import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';
 
-import { judgeTextInk, type TextInkRect } from './textInk';
+import { judgeTextInkInSample, type TextInkRect } from './textInk';
 import type { PhotoForTextStyle } from './textStyleOnPhoto';
 
 /** Enough for a sharp tile of a tenth of the photo, and read back in a few milliseconds. */
@@ -16,19 +16,6 @@ export interface PhotoUnderText extends PhotoForTextStyle {
   readonly picture: ReadbackPixels | null;
   /** Where a rect of the text layer's own pixels lies on the photo; a turned one gives the box round it. */
   readonly place: (rect: TextInkRect) => TextInkRect;
-}
-
-function cropOf(picture: ReadbackPixels, scale: number, rect: TextInkRect): { readonly data: Uint8Array } | null {
-  const x = Math.max(0, Math.min(picture.width - 1, Math.round(rect.x * scale)));
-  const y = Math.max(0, Math.min(picture.height - 1, Math.round(rect.y * scale)));
-  const w = Math.min(picture.width - x, Math.max(1, Math.round(rect.w * scale)));
-  const h = Math.min(picture.height - y, Math.max(1, Math.round(rect.h * scale)));
-  const data = new Uint8Array(w * h * 4);
-  for (let row = 0; row < h; row += 1) {
-    const from = ((y + row) * picture.width + x) * 4;
-    data.set(picture.data.subarray(from, from + w * 4), row * w * 4);
-  }
-  return { data };
 }
 
 function placeOf(layer: Layer | undefined): PhotoUnderText['place'] {
@@ -53,11 +40,9 @@ export function photoUnderText(document: Document, layerId: string | null, sourc
   const place = placeOf(findLayerById(document.layers, layerId ?? undefined));
   if (!picture) return { height, picture, place, width };
   const sample = picture;
-  const scale = sample.width / width;
   return {
     height, picture, place, width,
     // Judged on the small picture as a whole, so a caption is not decided by one speck of grain.
-    judge: (box, light, dark, gap) => judgeTextInk({ x: Math.max(0, box.x) * scale, y: Math.max(0, box.y) * scale, w: box.w * scale, h: box.h * scale },
-      (rect) => cropOf(sample, 1, rect), light, dark, gap),
+    judge: (box, light, dark, gap) => judgeTextInkInSample(sample, width, height, box, light, dark, gap),
   };
 }

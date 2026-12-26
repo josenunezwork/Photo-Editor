@@ -1,5 +1,5 @@
-import type { SpeckPatchPlan } from '@/lib/specks/speckPatches';
-import type { SpeckFind, SpeckSearch } from '@/lib/specks/findSpecks';
+import type { SpeckMask, SpeckPatchPlan } from '@/lib/specks/speckPatches';
+import type { SpeckSearch } from '@/lib/specks/findSpecks';
 
 export interface SpeckPatchJob {
   readonly plan: SpeckPatchPlan;
@@ -9,7 +9,7 @@ export interface SpeckPatchJob {
 
 export type SpeckWorkerRequest =
   | { readonly kind: 'find'; readonly width: number; readonly height: number; readonly pixels: ArrayBuffer }
-  | { readonly kind: 'clean'; readonly jobs: readonly SpeckPatchJob[]; readonly finds: readonly SpeckFind[] };
+  | { readonly kind: 'clean'; readonly jobs: readonly SpeckPatchJob[]; readonly finds: readonly SpeckMask[] };
 
 export type SpeckWorkerResponse =
   | { readonly kind: 'found'; readonly search: SpeckSearch }

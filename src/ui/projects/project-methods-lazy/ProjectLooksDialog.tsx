@@ -1,4 +1,4 @@
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -100,6 +100,7 @@ import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles'
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
 import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
+import { useObjectModelAsk } from '@/ui/projects/away/objectModelAsk';
 import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
@@ -213,7 +214,7 @@ function ProjectMethodStepTrail({ current }: { current: number }) {
         </span>
         <span className="grid min-w-0">
           <span className={`truncate text-[13px] ${state === 'upcoming' ? 'font-medium text-secondary' : 'font-semibold text-primary'}`} data-project-method-step-label="true">{step}</span>
-          <span className="truncate text-[11px] text-muted">{TRAIL_COPY.captions[index]}</span>
+          <span className="text-[11px] text-muted">{TRAIL_COPY.captions[index]}</span>
         </span>
         {state === 'done' ? <span className="sr-only">{` (${COPY.stepDone})`}</span> : null}
       </li>;
@@ -255,18 +256,18 @@ function MuchSmallerResultNotice({ photos, size, onSelect }: {
   </div> : null;
 }
 
-/** The slim bar beside a step's own count. The count next to it is the live text, so the bar adds no second announcement. */
+/** The arches beside a step's own count. The count next to them is the live text, so they add no second announcement. */
 function StepProgressBar({ done, total, label }: { readonly done: number; readonly total: number; readonly label: string }) {
   return <div aria-label={label} aria-valuemax={total} aria-valuemin={0} aria-valuenow={done}
-    className="h-1.5 w-32 overflow-hidden rounded-full bg-control-track" data-project-method-step-progress="true" role="progressbar">
-    <ProgressFill percent={(done / Math.max(1, total)) * 100} />
+    className="flex items-center" data-project-method-step-progress="true" role="progressbar">
+    <PhotoArches className="max-w-44" done={done} total={total} />
   </div>;
 }
 
 /** One row of the notes list on Choose Samples and Apply: a small dot, then the note. */
 function SampleNote({ children, warn = false }: { readonly children: ReactNode; readonly warn?: boolean }) {
   return <li className="flex min-w-0 items-center gap-2 text-[12px] text-secondary">
-    <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${warn ? 'bg-warn' : 'bg-secondary'}`} />
+    <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${warn ? 'bg-ask' : 'bg-secondary'}`} />
     <div className="min-w-0">{children}</div>
   </li>;
 }
@@ -909,6 +910,11 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
   }, [project.id, live]);
   // The line belongs to the try it stopped; back in the list or the samples it is over.
   const { clear: clearTrialNeed, leave: leaveTrialNeed } = trialNeed;
+  const modelAsk = useObjectModelAsk();
+  const downloadPromptOpen = trialNeed.photos > 0
+    && modelAsk.state !== 'on-device'
+    && modelAsk.state !== 'allowed'
+    && (!trialNeed.skipped || modelAsk.state === 'downloading');
   useEffect(() => {
     if (view === 'list' || view === 'samples') clearTrialNeed();
     return leaveTrialNeed;
@@ -1527,7 +1533,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
     </div>
     <div className="flex flex-wrap items-end gap-2">
       <label className="grid gap-1 text-[12px] text-primary">{COPY.nameLabel}
-        <input className={FIELD_CLASS.dialog + ' w-52'} disabled={saving} readOnly={Boolean(reproof)}
+        <input className={FIELD_CLASS.dialog + ' w-72 max-w-full'} disabled={saving} readOnly={Boolean(reproof)}
           maxLength={80} onChange={event => setLookName(event.currentTarget.value)} value={lookName} />
       </label>
       <button aria-describedby={saveBlocked || proofBusy ? 'project-method-save-help' : undefined} className={PRIMARY}
@@ -2037,7 +2043,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
                     {/* A suggestion is a word on the caption line, not a badge over the photo. */}
                     {suggestedHere ? <span className="shrink-0 font-medium text-accent">{COPY.suggested}</span> : null}
                     {note ? <span className="flex min-w-0 items-center gap-1" data-project-method-sample-status={note.kind} title={note.text}>
-                      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${note.kind === 'needs-check' ? 'bg-warn' : 'bg-secondary'}`} />
+                      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${note.kind === 'needs-check' ? 'bg-ask' : 'bg-secondary'}`} />
                       {/* When the short word is the whole note (Checking…), it is the description itself. */}
                       {markWord === note.text ? <span className="min-w-0 truncate" id={noteId}>{markWord}</span>
                         : markWord ? <span aria-hidden="true" className="min-w-0 truncate">{markWord}</span> : null}
@@ -2106,7 +2112,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
         {noSpareSample ? <p className="text-[12px] text-primary" id="project-method-no-spare-sample" role="status">
           {COPY.noSpareSample}{back === 'samples' ? ` ${COPY.noSpareSampleFixedLook}` : ''}
         </p> : null}
-        {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" role="status">{sampleCheckStatus}</p> : null}
+        {sampleCheckStatus && !allChosenChecked ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" role="status">{sampleCheckStatus}</p> : null}
         {trialProgress !== null ? <div className="flex flex-wrap items-center gap-2">
           <p className="text-[12px] text-primary" data-project-method-sample-progress="true" role="status">{COPY.trying(trialProgress, samples.length)}</p>
           <StepProgressBar done={trialProgress} label={COPY.trying(trialProgress, samples.length)} total={samples.length} />
@@ -2173,7 +2179,8 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
               onAccept={button => { focusAcceptedCount(button); void acceptSamples([trial]); }} onReject={() => rejectSample(trial)}
               onReplace={sampleChangeLabel ? () => replaceSample(trial.refId) : undefined} replaceLabel={sampleChangeLabel ?? undefined}
               photo={documentById.get(trial.refId)} rejected={decisions.get(trial.refId) === 'rejected'} previousSettings={previousTrials.includes(trial.refId)}
-              fix={cardFix} substitute={substitute} targetSize={methodSize(version)} trial={trial} />;
+              fix={cardFix} substitute={substitute} targetSize={methodSize(version)} trial={trial}
+              waitingForDownload={downloadPromptOpen && trial.reason === COPY.sampleNeedsModel} />;
           })}
         </ul>
       </section> : null}

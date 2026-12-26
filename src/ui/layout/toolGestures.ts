@@ -6,6 +6,7 @@ export interface ToolGestureContext {
   readonly steady?: boolean;
   readonly transformMode?: TransformMode;
   readonly healSampled?: boolean;
+  readonly readyShapeArmed?: boolean;
 }
 
 /**

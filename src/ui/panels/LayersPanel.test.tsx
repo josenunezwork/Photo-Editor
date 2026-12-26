@@ -1,5 +1,6 @@
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { LAYER_MASK_APPLY_LOCKED_REASON, LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { layerPanelFooterActionMeta, primaryKeyName } from '@/lib/layer/layerPanelMeta';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
@@ -11,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer, type RasterSourceProvenance } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import type { ShowNotification } from '@/lib/platform/notifications';
@@ -521,7 +522,7 @@ describe('LayersPanel document and row presentation', () => {
 
     fireEvent.pointerMove(heroMeta);
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('Raster layer: 42% · Multiply · Mask off · Red.');
+    expect(tooltip.textContent).toContain('Pixel layer: 42% · Multiply · Mask off · Red.');
   });
 
   it('paints the command target louder than the rest of a multi-selection', () => {
@@ -665,7 +666,7 @@ describe('LayersPanel document and row presentation', () => {
     revealFindLayers();
     fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
 
-    const refusal = screen.getByRole('button', { name: 'Move this layer above a raster or group in the same parent first' });
+    const refusal = screen.getByRole('button', { name: 'Move this layer above a pixel layer or group first' });
     expect(refusal.getAttribute('aria-disabled')).toBe('true');
     expect(refusal.tabIndex).toBe(0);
     // Announced once: the button it wraps is hidden while refused.
@@ -1504,7 +1505,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writtenText[0]).toContain('Document: Campaign Board');
     expect(writtenText[0]).toContain('Visible layers: 3');
-    expect(writtenText[0]).toContain('3. Hero Glow (Raster layer) - Hidden, Locked, Active - 42% · Multiply · Mask off · Red');
+    expect(writtenText[0]).toContain('3. Hero Glow (Pixel layer) - Hidden, Locked, Active - 42% · Multiply · Mask off · Red');
     expect(showToast).toHaveBeenCalledWith('Copied layer stack summary (4 layers).', 'success');
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'hero');
@@ -1722,7 +1723,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(options.map((option) => option.textContent)).toEqual([
       'Everything below',
       'This group only: Move the adjustment into a group first',
-      'Clipped layer only: Place the adjustment above a raster layer or group first',
+      'Clipped layer only: Place the adjustment above a pixel layer or group first',
     ]);
     expect(options.map((option) => option.getAttribute('aria-disabled') === 'true')).toEqual([false, true, true]);
     expect(options.some((option) => /Backdrop|base/u.test(option.textContent ?? ''))).toBe(false);
@@ -1982,5 +1983,101 @@ describe('LayersPanel calm by default (UX10)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Move Layer' }));
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
+  });
+
+  it('closes Group Selection and offers Undo after grouping two layers', async () => {
+    const { base, hero } = installStandardDocument();
+    act(() => useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id));
+    const showToast = vi.fn();
+    const user = userEvent.setup();
+    renderPanel({ showToast });
+
+    await user.click(screen.getByRole('button', { name: GROUP_COPY.launcher }));
+    await user.click(screen.getByRole('menuitem', { name: GROUP_COPY.selection }));
+    const dialog = await screen.findByRole('dialog', { name: 'Group Selection' });
+    await user.click(within(dialog).getByRole('button', { name: 'Create Group' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Group Selection' })).toBeNull());
+    expect(showToast.mock.lastCall?.slice(1, 3)).toEqual(['success', expect.objectContaining({ label: 'Undo' })]);
+  });
+
+  it('offers a cut-out under a placed photo, not under an empty layer, and keeps the keyboard on the button while it runs', async () => {
+    const layer = (id: string, sourceProvenance?: RasterSourceProvenance) => createRasterLayer({ id, name: id, width: 4, height: 4, sourceProvenance });
+    installDocument(createDocument({
+      name: 'Cut-out', width: 4, height: 4, activeLayerId: 'empty',
+      layers: [layer('photo'), layer('empty'), layer('placed', { importMode: 'place' } as RasterSourceProvenance)],
+    }));
+    let finish = (_cut: boolean) => {};
+    const cutOutSubject = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    render(
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={{ cutOutSubject } as unknown as CanvasActions}>
+          <TooltipProvider><LayersPanel /></TooltipProvider>
+        </ActionsRegistrar>
+      </CanvasActionsProvider>,
+    );
+    expect(screen.queryByRole('button', { name: BACKGROUND_REPLACEMENT_COPY.cutOut })).toBeNull();
+
+    act(() => useEditorStore.getState().setActiveLayer('placed'));
+    const button = screen.getByRole('button', { name: BACKGROUND_REPLACEMENT_COPY.cutOut });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(cutOutSubject).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(button);
+
+    await act(async () => finish(true));
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-layer-id')).toBe('placed'));
+  });
+
+  it('moves active layer on ArrowDown even when focus is on the layer name button, without hijacking the group collapse chevron', async () => {
+    const user = userEvent.setup();
+    const { base, group, hero } = installStandardDocument();
+    act(() => useEditorStore.getState().setActiveLayer(hero.id));
+    renderPanel();
+    const heroNameBtn = screen.getByRole('button', { name: hero.name });
+    heroNameBtn.focus();
+    fireEvent.keyDown(heroNameBtn, { key: 'ArrowDown' });
+    expect(useEditorStore.getState().activeLayerId).toBe(base.id);
+
+    const collapseBtn = screen.getByRole('button', { name: 'Collapse group' });
+    collapseBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(layerById(group.id).collapsed).toBe(true);
+    expect(screen.queryByRole('textbox', { name: /Rename/i })).toBeNull();
+  });
+
+  it('reaches the row fx button by keyboard and opens layer styles on click or Enter', async () => {
+    const user = userEvent.setup();
+    const { hero } = installStandardDocument();
+    act(() => {
+      useEditorStore.getState().setActiveLayer(hero.id);
+      useEditorStore.getState().addLayerStyle('outer-glow');
+    });
+    renderPanel();
+    const heroRow = row('Hero Glow');
+    heroRow.focus();
+    const fxBtn = screen.getByRole('button', { name: `Edit 1 layer style on ${hero.name}` });
+    for (let step = 0; step < 12 && document.activeElement !== fxBtn; step += 1) {
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowRight' });
+    }
+    expect(document.activeElement).toBe(fxBtn);
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('textbox', { name: /Rename/i })).toBeNull();
+    expect(useEditorStore.getState().panelDockFocusRequest).toMatchObject({
+      panel: 'properties',
+      target: { kind: 'disclosure', id: 'layer-effects', layerId: hero.id },
+    });
+  });
+
+  it('opens Rename Selected Layers cleanly from the multi-select context menu without retiring', async () => {
+    const user = userEvent.setup();
+    const { base, hero } = installStandardDocument();
+    act(() => useEditorStore.getState().setLayerSelection([hero.id, base.id], base.id));
+    renderPanel();
+    await openContextMenu('Hero Glow');
+    await user.click(screen.getByRole('menuitem', { name: 'Rename 2 Selected Layers…' }));
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Rename Selected Layers' })).toBeTruthy());
+    expect(screen.queryByText(/The selection changed/i)).toBeNull();
   });
 });
