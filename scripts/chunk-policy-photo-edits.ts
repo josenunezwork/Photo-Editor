@@ -151,15 +151,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
-  // File ▸ Export Moving Picture: its dialog, frame/crop planner, writers, and worker host.
+  // File ▸ Export Moving Picture…: its window, what draws the frames, and the host of its worker, which writes the file.
   'menu-rare-moving-picture': [
     'src/lib/export/movingPicture/frameRenderer.ts',
-    'src/lib/export/movingPicture/gifWriter.ts',
     'src/lib/export/movingPicture/mainSubjectFocus.ts',
     'src/lib/export/movingPicture/movingPictureEncode.ts',
     'src/lib/export/movingPicture/movingPicturePlan.ts',
-    'src/lib/export/movingPicture/mp4EncodeCore.ts',
-    'src/lib/export/movingPicture/mp4Writer.ts',
+    'src/lib/export/movingPicture/mp4Support.ts',
     'src/ui/dialogs/MovingPictureDialog.tsx',
     'src/ui/dialogs/movingPictureCopy.ts',
     'src/ui/dialogs/movingPictureSources.ts',
@@ -269,8 +267,9 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/panels/navigatorViewMemoryModel.ts',
     'src/ui/panels/useNavigatorViewMemory.ts',
   ],
-  // Compare: the photo as it was opened, and the even pixels every comparison is drawn with.
+  // Compare: the photo as it was opened, and the even pixels every comparison is drawn with. Moving Picture reads it too.
   'menu-rare-opened-photo': [
+    'src/lib/effect/openedPhotoPicture.ts',
     'src/lib/effect/openedPhotoPlacement.ts',
     'src/ui/canvas/overlay/OpenedPhotoBefore.tsx',
     'src/ui/canvas/overlay/evenPhotoPixels.ts',

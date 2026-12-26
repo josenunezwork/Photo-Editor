@@ -43,10 +43,7 @@ export interface HeldOpenedPhotoPicture {
   forget(): void;
 }
 
-/**
- * Shares a single decoded `OpenedPhoto` bitmap across Before/After canvas comparison
- * and Export Moving Picture so a 24 MP photo is decoded at most once.
- */
+/** The opened photo, decoded once for Before and After on the canvas and for a moving picture of it. */
 export function acquireOpenedPhotoPicture(photo: OpenedPhoto): HeldOpenedPhotoPicture {
   if (cached?.photo !== photo) {
     const previous = cached;
@@ -126,39 +123,19 @@ export function shrunkFor(picture: OpenedPhotoPicture, scale: number): OpenedPho
   return shrunk;
 }
 
-/**
- * Off-thread progressive halving via `createImageBitmap` so shrinking a 24 MP
- * photo for Moving Picture never freezes the main thread.
- */
-export async function shrinkPictureAsync(
-  picture: OpenedPhotoPicture,
-  scale: number,
-  signal?: AbortSignal,
-): Promise<OpenedPhotoPicture> {
-  if (scale > 0.5 || picture.width <= 1 || picture.height <= 1) return picture;
-  if (typeof createImageBitmap !== 'function') return shrunkFor(picture, scale);
-
-  let shrunk: OpenedPhotoPicture = picture;
-  try {
-    for (let left = scale; left <= 0.5 && shrunk.width > 1 && shrunk.height > 1; left *= 2) {
-      if (signal?.aborted) {
-        if (shrunk !== picture) releasePictureSurface(shrunk);
-        throw new DOMException('Cancelled', 'AbortError');
-      }
-      const nextW = Math.max(1, Math.ceil(shrunk.width / 2));
-      const nextH = Math.max(1, Math.ceil(shrunk.height / 2));
-      const half = await createImageBitmap(shrunk, {
-        resizeWidth: nextW,
-        resizeHeight: nextH,
-        resizeQuality: 'high',
-      });
-      if (shrunk !== picture) releasePictureSurface(shrunk);
-      shrunk = half;
-    }
-    return shrunk;
-  } catch (error) {
+/** The same halving by the browser beside the page: it takes longer, but a photo of 24 megapixels does not hold the page up. */
+export async function shrinkPictureAsync(picture: OpenedPhotoPicture, scale: number, signal: AbortSignal): Promise<OpenedPhotoPicture> {
+  let shrunk = picture;
+  for (let left = scale; left <= 0.5 && shrunk.width > 1 && shrunk.height > 1; left *= 2) {
+    const half = await createImageBitmap(shrunk, {
+      resizeWidth: Math.ceil(shrunk.width / 2), resizeHeight: Math.ceil(shrunk.height / 2), resizeQuality: 'high',
+    });
     if (shrunk !== picture) releasePictureSurface(shrunk);
-    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
-    return shrunkFor(picture, scale);
+    shrunk = half;
+    if (signal.aborted) {
+      releasePictureSurface(shrunk);
+      throw new DOMException('Cancelled', 'AbortError');
+    }
   }
+  return shrunk;
 }

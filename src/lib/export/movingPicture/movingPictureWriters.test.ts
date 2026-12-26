@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { DIGITAL_SOURCE_TYPE, exportMetadataXmp } from '@/lib/export/metadata';
 
 import { flattenRgbaOverWhite } from './frameRenderer';
-import { writeGifFile, writeGifStream } from './gifWriter';
-import { buildAvcCBoxPayload, convertAnnexBToAvc, MP4_XMP_UUID, writeMp4File } from './mp4Writer';
+import { writeGifStream } from './gifWriter';
+import { MP4_XMP_UUID, writeMp4File } from './mp4Writer';
 
 interface ParsedMp4Box {
   readonly type: string;
@@ -291,32 +291,6 @@ describe('mp4Writer', () => {
     expect(view.getUint32(ctts.payloadOffset + 20, false)).toBe(6000);
     expect(view.getUint32(ctts.payloadOffset + 28, false)).toBe(0);
   });
-
-  it('strips in-band SPS/PPS from Annex-B avc1 samples and appends High-Profile avcC extension bytes', () => {
-    const spsHigh = new Uint8Array([0x67, 0x64, 0x00, 0x28, 0xac, 0xd9]);
-    const pps = new Uint8Array([0x68, 0xeb, 0xe3, 0xcb]);
-    const idr = new Uint8Array([0x65, 0x88, 0x84, 0x21]);
-    const annexB = new Uint8Array([
-      0, 0, 0, 1, ...spsHigh,
-      0, 0, 0, 1, ...pps,
-      0, 0, 1, ...idr,
-    ]);
-
-    const converted = convertAnnexBToAvc(annexB);
-    expect(converted.sps).toEqual(spsHigh);
-    expect(converted.pps).toEqual(pps);
-    // Only the 4-byte length prefix + IDR NALU should remain in the avc1 sample.
-    expect(converted.avccSample).toEqual(new Uint8Array([0, 0, 0, 4, ...idr]));
-
-    const highAvcC = buildAvcCBoxPayload(spsHigh, pps);
-    const expectedBaseLen = 6 + 2 + spsHigh.length + 1 + 2 + pps.length;
-    expect(highAvcC.byteLength).toBe(expectedBaseLen + 4);
-    expect(Array.from(highAvcC.subarray(expectedBaseLen))).toEqual([0xfd, 0xf8, 0xf8, 0x00]);
-
-    const spsBaseline = new Uint8Array([0x67, 0x42, 0xe0, 0x1f]);
-    const baseAvcC = buildAvcCBoxPayload(spsBaseline, pps);
-    expect(baseAvcC.byteLength).toBe(6 + 2 + spsBaseline.length + 1 + 2 + pps.length);
-  });
 });
 
 describe('frameRenderer linear-light flattening', () => {
@@ -353,15 +327,19 @@ describe('gifWriter', () => {
       return rgba;
     };
 
-    const inputs = [
-      { rgba: makeFrame(0), delayCs: 5 },
-      { rgba: makeFrame(0.5), delayCs: 5 },
-      { rgba: makeFrame(1), delayCs: 5 },
-      { rgba: makeFrame(0), delayCs: 5 },
-    ];
-
-    const gifBytes = writeGifFile({ width, height, frames: inputs });
-    const decoded = decodeGif(gifBytes);
+    // One buffer for all frames, as the app does it.
+    const reveals = [0, 0.5, 1, 0];
+    const shared = new Uint8ClampedArray(width * height * 4);
+    const decoded = decodeGif(writeGifStream({
+      width,
+      height,
+      frameCount: reveals.length,
+      renderFrame: (index) => {
+        shared.set(makeFrame(reveals[index]!));
+        return shared;
+      },
+      delayCs: 5,
+    }));
 
     expect(decoded.width).toBe(width);
     expect(decoded.height).toBe(height);
@@ -398,19 +376,5 @@ describe('gifWriter', () => {
       count += 3;
     }
     expect(totalAbsErr / count).toBeLessThan(2.5);
-
-    // Verify two-pass streaming works identically while reusing a single mutable RGBA buffer.
-    const sharedBuf = new Uint8ClampedArray(width * height * 4);
-    const streamedBytes = writeGifStream({
-      width,
-      height,
-      frameCount: inputs.length,
-      renderFrame: (index) => {
-        sharedBuf.set(inputs[index]!.rgba);
-        return sharedBuf;
-      },
-      delayCsFor: (index) => inputs[index]!.delayCs,
-    });
-    expect(streamedBytes).toEqual(gifBytes);
   });
 });

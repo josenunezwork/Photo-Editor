@@ -17,11 +17,7 @@ import { effectComparisonSummary } from '@/lib/effect/effectComparison';
 import { formatExportBytes } from '@/lib/export/exportByteText';
 import { downloadBlob } from '@/lib/export/exportFormats';
 import { createMovingPictureRenderer, type MovingPictureFrameRenderer } from '@/lib/export/movingPicture/frameRenderer';
-import {
-  encodeMovingPicture,
-  isMp4EncodingSupported,
-  type MovingPictureEncodeResult,
-} from '@/lib/export/movingPicture/movingPictureEncode';
+import { encodeMovingPicture } from '@/lib/export/movingPicture/movingPictureEncode';
 import {
   clampFocus,
   computeCropRect,
@@ -41,6 +37,7 @@ import {
   type MovingPictureKind,
   type MovingPictureSize,
 } from '@/lib/export/movingPicture/movingPicturePlan';
+import { pickAvcConfig } from '@/lib/export/movingPicture/mp4Support';
 import { AI_MARK_COPY, aiMadeInExport, aiMarkChoice, chooseAiMark } from '@/lib/layer/aiMark';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
@@ -196,7 +193,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   const [hoveringPreview, setHoveringPreview] = useState(false);
   const [focusFlash, setFocusFlash] = useState(false);
 
-  const [measured, setMeasured] = useState<{ readonly key: string; readonly result: MovingPictureEncodeResult } | null>(null);
+  const [measured, setMeasured] = useState<{ readonly key: string; readonly file: Blob } | null>(null);
   const [suppressedMeasureKey, setSuppressedMeasureKey] = useState<string | null>(null);
   const [saveJob, setSaveJob] = useState<SaveJobState | null>(null);
   const saving = saveJob !== null;
@@ -213,7 +210,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   const inFlightRef = useRef<{
     readonly key: string;
     readonly controller: AbortController;
-    readonly promise: Promise<MovingPictureEncodeResult>;
+    readonly promise: Promise<Blob>;
     readonly progressListeners: Set<(fraction: number) => void>;
     lastFraction: number;
   } | null>(null);
@@ -249,10 +246,10 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   // Probe MP4 (WebCodecs VideoEncoder H.264) availability at the actual target dimensions.
   useEffect(() => {
     let active = true;
-    void isMp4EncodingSupported(mp4TargetDims.width, mp4TargetDims.height).then((supported) => {
+    void pickAvcConfig(mp4TargetDims.width, mp4TargetDims.height).then((config) => {
       if (!active) return;
-      setMp4Supported(supported);
-      if (!supported) setFormat('gif');
+      setMp4Supported(config !== null);
+      if (!config) setFormat('gif');
     });
     return () => { active = false; };
   }, [mp4TargetDims.height, mp4TargetDims.width]);
@@ -366,9 +363,9 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     [durationSec, effectiveFormat, kind, outputDims],
   );
 
-  const activeMeasured = measured && measured.key === settingsKey ? measured.result : null;
+  const activeMeasured = measured && measured.key === settingsKey ? measured.file : null;
   const sizeReadout = activeMeasured
-    ? COPY.measuredSize(formatExportBytes(activeMeasured.bytes))
+    ? formatExportBytes(activeMeasured.size)
     : COPY.aboutSize(formatExportBytes(estimatedBytes));
 
   useEffect(() => {
@@ -544,7 +541,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     key: string,
     onProgress?: (fraction: number) => void,
     externalSignal?: AbortSignal,
-  ): Promise<MovingPictureEncodeResult> => {
+  ): Promise<Blob> => {
     const existing = inFlightRef.current;
     if (existing && existing.key === key && !existing.controller.signal.aborted) {
       if (onProgress) {
@@ -574,13 +571,13 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
       controller,
       progressListeners,
       lastFraction: 0,
-      promise: null as unknown as Promise<MovingPictureEncodeResult>,
+      promise: null as unknown as Promise<Blob>,
     };
 
     const promise = (async () => {
       const exportSources = await ensureExportSources(controller.signal);
       if (controller.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-      const result = await encodeMovingPicture(
+      const file = await encodeMovingPicture(
         {
           format: effectiveFormat,
           kind,
@@ -597,8 +594,8 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
         },
         controller.signal,
       );
-      setMeasured({ key, result });
-      return result;
+      setMeasured({ key, file });
+      return file;
     })().finally(() => {
       externalSignal?.removeEventListener('abort', onExternalAbort);
       if (inFlightRef.current?.controller === controller) {
@@ -657,7 +654,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
 
     if (activeMeasured) {
       const fileName = movingPictureFileName(doc.name, jobFormat);
-      downloadBlob(activeMeasured.blob, fileName);
+      downloadBlob(activeMeasured, fileName);
       actions?.showToast(COPY.savedNotice(fileName), 'success');
       onClose();
       return;
@@ -698,7 +695,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     };
 
     try {
-      const result = await runEncodeForCurrentSettings(
+      const file = await runEncodeForCurrentSettings(
         jobKey,
         (fraction) => {
           if (!controller.signal.aborted) {
@@ -710,7 +707,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
       );
       if (controller.signal.aborted) return;
       const fileName = movingPictureFileName(doc.name, jobFormat);
-      downloadBlob(result.blob, fileName);
+      downloadBlob(file, fileName);
       actions?.showToast(COPY.savedNotice(fileName), 'success');
       stopSaving();
       onClose();
@@ -719,8 +716,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
         stopSaving();
         return;
       }
-      const message = error instanceof Error && error.message.trim() ? error.message.trim() : COPY.encodeFailed;
-      setEncodeError(message);
+      setEncodeError(COPY.encodeFailed);
       stopSaving();
     }
   }, [actions, activeMeasured, cancelWorkRef, doc, effectiveFormat, onClose, previewReady, runEncodeForCurrentSettings, settingsKey]);

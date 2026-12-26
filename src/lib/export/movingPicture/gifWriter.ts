@@ -1,27 +1,12 @@
-export interface GifFrameInput {
-  /** Tightly packed RGBA bytes (`width * height * 4`). */
-  readonly rgba: Uint8ClampedArray | Uint8Array;
-  /** Frame delay in centiseconds (1/100 s). */
-  readonly delayCs: number;
-}
-
-export interface GifEncodeOptions {
-  readonly width: number;
-  readonly height: number;
-  readonly frames: readonly GifFrameInput[];
-  /** Optional progress callback (`0..1`), called periodically during quantization and frame encoding. */
-  readonly onProgress?: (fraction: number) => void;
-}
-
 export interface GifStreamEncodeOptions {
   readonly width: number;
   readonly height: number;
   readonly frameCount: number;
   /** Returns RGBA bytes (`width * height * 4`) for frame `index`; the buffer may be reused across calls. */
-  readonly renderFrame: (index: number) => Uint8ClampedArray | Uint8Array;
-  /** Frame delay in centiseconds (1/100 s) for frame `index`. */
-  readonly delayCsFor: (index: number) => number;
-  /** Optional progress callback (`0..1`), called periodically across palette sampling and frame encoding. */
+  readonly renderFrame: (index: number) => Uint8ClampedArray;
+  /** How long each frame stays, in whole hundredths of a second: a GIF knows nothing finer. */
+  readonly delayCs: number;
+  /** From 0 to 1, over both passes. */
   readonly onProgress?: (fraction: number) => void;
 }
 
@@ -124,7 +109,7 @@ function partitionBox(
  */
 function buildGlobalPaletteStream(
   frameCount: number,
-  renderFrame: (index: number) => Uint8ClampedArray | Uint8Array,
+  renderFrame: (index: number) => Uint8ClampedArray,
   pixelCount: number,
   onProgress?: (fraction: number) => void,
 ): { readonly r: Uint8Array; readonly g: Uint8Array; readonly b: Uint8Array; readonly count: number } {
@@ -286,7 +271,7 @@ function createPaletteLookup(palR: Uint8Array, palG: Uint8Array, palB: Uint8Arra
  * banding and diagonal worm artifacts while keeping sharp edges clean.
  */
 function ditherFrameSerpentine(
-  rgba: Uint8ClampedArray | Uint8Array,
+  rgba: Uint8ClampedArray,
   width: number,
   height: number,
   palR: Uint8Array,
@@ -516,7 +501,7 @@ class GifLzwEncoder {
  * time) so even 8 s 800×800 GIFs keep peak RAM to a few megabytes.
  */
 export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
-  const { width, height, frameCount, renderFrame, delayCsFor, onProgress } = options;
+  const { width, height, frameCount, renderFrame, delayCs, onProgress } = options;
   if (width < 1 || height < 1 || frameCount < 1) {
     throw new Error('Cannot write a GIF with empty dimensions or zero frames.');
   }
@@ -560,11 +545,8 @@ export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
   const errB = new Float32Array((width + 2) * 3);
 
   for (let f = 0; f < frameCount; f += 1) {
-    const rgba = renderFrame(f);
-    const delayCs = Math.max(2, Math.round(delayCsFor(f)));
-
     ditherFrameSerpentine(
-      rgba,
+      renderFrame(f),
       width,
       height,
       palette.r,
@@ -664,17 +646,4 @@ export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
 
   out.u8(0x3b); // GIF trailer
   return out.finish();
-}
-
-/** Convenience wrapper over {@link writeGifStream} for an in-memory frame array. */
-export function writeGifFile(options: GifEncodeOptions): Uint8Array {
-  const { width, height, frames, onProgress } = options;
-  return writeGifStream({
-    width,
-    height,
-    frameCount: frames.length,
-    renderFrame: (index) => frames[index]!.rgba,
-    delayCsFor: (index) => frames[index]!.delayCs,
-    onProgress,
-  });
 }

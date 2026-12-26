@@ -16,7 +16,6 @@ export interface TransferredRgbaFrame {
 }
 
 export interface MovingPictureWorkerRequest {
-  readonly id: number;
   readonly format: MovingPictureFormat;
   readonly kind: MovingPictureKind;
   readonly width: number;
@@ -25,97 +24,51 @@ export interface MovingPictureWorkerRequest {
   readonly focus: FocalPoint;
   readonly after: TransferredRgbaFrame;
   readonly before: TransferredRgbaFrame | null;
+  /** The stages of Built up below the last one, which is `after`. */
   readonly stages: readonly TransferredRgbaFrame[];
-  readonly lastStageIsAfter?: boolean;
   readonly xmpPacket: string | null;
 }
 
 export type MovingPictureWorkerResponse =
-  | { readonly id: number; readonly type: 'progress'; readonly fraction: number }
-  | { readonly id: number; readonly type: 'done'; readonly buffer: ArrayBuffer }
-  | { readonly id: number; readonly type: 'fallback-main-thread' }
-  | { readonly id: number; readonly type: 'error'; readonly message: string };
+  | { readonly type: 'progress'; readonly fraction: number }
+  | { readonly type: 'done'; readonly buffer: ArrayBuffer }
+  | { readonly type: 'error'; readonly message: string };
 
-interface WorkerPostScope {
-  postMessage(message: MovingPictureWorkerResponse, transfer?: Transferable[]): void;
-}
+const page = self as unknown as { postMessage(message: MovingPictureWorkerResponse, transfer?: Transferable[]): void };
 
-const workerScope = self as unknown as WorkerPostScope;
+const toFrame = ({ buffer, height, width }: TransferredRgbaFrame): RgbaFrame => ({ width, height, data: new Uint8ClampedArray(buffer) });
 
-const toFrame = (item: TransferredRgbaFrame): RgbaFrame => ({
-  width: item.width,
-  height: item.height,
-  data: new Uint8ClampedArray(item.buffer),
-});
-
-function rebuildSources(req: MovingPictureWorkerRequest): MovingPictureFrameSet {
-  const after = toFrame(req.after);
-  const before = req.before ? toFrame(req.before) : null;
-  const stages = req.stages.map(toFrame);
-  if (req.lastStageIsAfter) stages.push(after);
-  return { after, before, stages };
-}
-
-function encodeGif(req: MovingPictureWorkerRequest): Uint8Array {
-  const renderer = createMovingPictureRenderer({
-    sources: rebuildSources(req),
-    kind: req.kind,
-    width: req.width,
-    height: req.height,
-    focus: req.focus,
-  });
-
+function encodeGif(
+  { durationSec, focus, height, kind, width }: MovingPictureWorkerRequest,
+  sources: MovingPictureFrameSet,
+  onProgress: (fraction: number) => void,
+): Uint8Array {
+  const renderer = createMovingPictureRenderer({ sources, kind, width, height, focus });
   try {
-    const totalFrames = frameCountFor(req.durationSec, 'gif');
-    const delayCs = Math.max(2, Math.round(100 / GIF_FPS));
-
+    const frameCount = frameCountFor(durationSec, 'gif');
     return writeGifStream({
-      width: req.width,
-      height: req.height,
-      frameCount: totalFrames,
-      renderFrame: (index) => renderer.renderRgba(index / totalFrames),
-      delayCsFor: () => delayCs,
-      onProgress: (fraction) => {
-        workerScope.postMessage({ id: req.id, type: 'progress', fraction });
-      },
+      width, height, frameCount, delayCs: 100 / GIF_FPS, onProgress, renderFrame: (index) => renderer.renderRgba(index / frameCount),
     });
   } finally {
     renderer.dispose();
   }
 }
 
-self.addEventListener('message', (event: MessageEvent<MovingPictureWorkerRequest>) => {
-  const req = event.data;
+self.addEventListener('message', ({ data: request }: MessageEvent<MovingPictureWorkerRequest>) => {
   void (async () => {
+    const onProgress = (fraction: number) => page.postMessage({ type: 'progress', fraction });
     try {
-      if (req.format === 'mp4') {
-        if (typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function' || typeof OffscreenCanvas === 'undefined') {
-          workerScope.postMessage({ id: req.id, type: 'fallback-main-thread' });
-          return;
-        }
-        const bytes = await encodeMp4Bytes({
-          kind: req.kind,
-          width: req.width,
-          height: req.height,
-          durationSec: req.durationSec,
-          focus: req.focus,
-          sources: rebuildSources(req),
-          xmpPacket: req.xmpPacket,
-          onProgress: (fraction) => {
-            workerScope.postMessage({ id: req.id, type: 'progress', fraction });
-          },
-        });
-        const outBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        workerScope.postMessage({ id: req.id, type: 'done', buffer: outBuffer }, [outBuffer]);
-        return;
-      }
-
-      const bytes = encodeGif(req);
-      const outBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      workerScope.postMessage({ id: req.id, type: 'done', buffer: outBuffer }, [outBuffer]);
+      const after = toFrame(request.after);
+      const sources: MovingPictureFrameSet = {
+        after, before: request.before && toFrame(request.before), stages: [...request.stages.map(toFrame), after],
+      };
+      const bytes = request.format === 'mp4'
+        ? await encodeMp4Bytes({ ...request, sources, onProgress })
+        : encodeGif(request, sources, onProgress);
+      const buffer = bytes.buffer as ArrayBuffer;
+      page.postMessage({ type: 'done', buffer }, [buffer]);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Moving picture encoding failed.';
-      workerScope.postMessage({ id: req.id, type: 'error', message });
+      page.postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) });
     }
   })();
 });

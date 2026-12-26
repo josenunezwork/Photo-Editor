@@ -44,7 +44,6 @@ export const MOVING_PICTURE_COPY = {
   cropHint: 'Drag to adjust framing',
   resetFocus: 'Reset point',
   aboutSize: (size: string) => `About ${size}`,
-  measuredSize: (size: string) => size,
   saveLabel: (format: MovingPictureFormat, sizeText: string) => `Save ${format.toUpperCase()} · ${sizeText}`,
   workingLabel: (format: MovingPictureFormat, percent: number | null) =>
     percent !== null && percent > 0 && percent < 100

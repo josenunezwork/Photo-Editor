@@ -32,9 +32,6 @@ export const MP4_XMP_UUID = new Uint8Array([
   0x9c, 0x71, 0x99, 0x94, 0x91, 0xe3, 0xaf, 0xac,
 ]);
 
-/** H.264 profiles requiring the 4 High-Profile extension bytes in `avcC` (ISO/IEC 14496-15 §5.3.3.1.2). */
-const HIGH_PROFILE_IDCS = new Set([100, 110, 122, 144]);
-
 const textEncoder = new TextEncoder();
 
 function ascii(value: string): Uint8Array {
@@ -103,128 +100,6 @@ export function mapWebCodecsColorSpace(cs: VideoColorSpaceInit | null | undefine
     matrix,
     fullRange: cs?.fullRange === true,
   };
-}
-
-/**
- * Extracts length-prefixed AVCC samples and parameter sets when an encoder
- * delivers Annex-B start-code NALUs. Strips in-band SPS (type 7) and PPS
- * (type 8) from the `avc1` sample payload per ISO/IEC 14496-15.
- */
-export function convertAnnexBToAvc(bytes: Uint8Array): { readonly avccSample: Uint8Array; readonly sps: Uint8Array | null; readonly pps: Uint8Array | null } {
-  const nalus: Uint8Array[] = [];
-  const len = bytes.byteLength;
-  const findStartCode = (from: number): { index: number; size: number } | null => {
-    for (let pos = from; pos + 2 < len; pos += 1) {
-      if (bytes[pos] === 0 && bytes[pos + 1] === 0) {
-        if (bytes[pos + 2] === 1) return { index: pos, size: 3 };
-        if (pos + 3 < len && bytes[pos + 2] === 0 && bytes[pos + 3] === 1) return { index: pos, size: 4 };
-      }
-    }
-    return null;
-  };
-
-  let cur = findStartCode(0);
-  while (cur) {
-    const start = cur.index + cur.size;
-    const next = findStartCode(start);
-    const end = next ? next.index : len;
-    if (end > start) nalus.push(bytes.subarray(start, end));
-    cur = next;
-  }
-
-  let sps: Uint8Array | null = null;
-  let pps: Uint8Array | null = null;
-  const outParts: Uint8Array[] = [];
-  for (const nalu of nalus) {
-    const naluType = nalu[0]! & 0x1f;
-    if (naluType === 7) {
-      if (!sps) sps = nalu;
-      continue;
-    }
-    if (naluType === 8) {
-      if (!pps) pps = nalu;
-      continue;
-    }
-    outParts.push(u32(nalu.byteLength), nalu);
-  }
-  return { avccSample: concatenateBytes(outParts), sps, pps };
-}
-
-/** Parses High-Profile chroma format and bit depths from an SPS NALU, falling back to 4:2:0 8-bit. */
-function parseHighProfileSpsExt(sps: Uint8Array): { chromaFormat: number; bitDepthLumaMinus8: number; bitDepthChromaMinus8: number } {
-  // Strip emulation-prevention 0x03 bytes from SPS RBSP after the 4-byte header (naluType, profile, compat, level).
-  const rbsp: number[] = [];
-  for (let i = 4; i < sps.byteLength; i += 1) {
-    if (i >= 6 && sps[i] === 3 && sps[i - 1] === 0 && sps[i - 2] === 0) continue;
-    rbsp.push(sps[i]!);
-  }
-  let bitPos = 0;
-  const readBit = (): number | null => {
-    const byteIdx = bitPos >> 3;
-    if (byteIdx >= rbsp.length) return null;
-    const bit = (rbsp[byteIdx]! >>> (7 - (bitPos & 7))) & 1;
-    bitPos += 1;
-    return bit;
-  };
-  const readUe = (): number | null => {
-    let zeros = 0;
-    while (zeros < 16) {
-      const b = readBit();
-      if (b === null) return null;
-      if (b === 1) break;
-      zeros += 1;
-    }
-    let val = 0;
-    for (let i = 0; i < zeros; i += 1) {
-      const b = readBit();
-      if (b === null) return null;
-      val = (val << 1) | b;
-    }
-    return (1 << zeros) - 1 + val;
-  };
-
-  // High-profile SPS RBSP begins with seq_parameter_set_id, chroma_format_idc, [separate_colour_plane_flag], bit_depth_luma_minus8, bit_depth_chroma_minus8.
-  if (readUe() === null) return { chromaFormat: 1, bitDepthLumaMinus8: 0, bitDepthChromaMinus8: 0 };
-  const chromaFormat = readUe();
-  if (chromaFormat === null || chromaFormat > 3) return { chromaFormat: 1, bitDepthLumaMinus8: 0, bitDepthChromaMinus8: 0 };
-  if (chromaFormat === 3 && readBit() === null) return { chromaFormat: 1, bitDepthLumaMinus8: 0, bitDepthChromaMinus8: 0 };
-  const bitDepthLumaMinus8 = readUe();
-  const bitDepthChromaMinus8 = readUe();
-  if (bitDepthLumaMinus8 === null || bitDepthChromaMinus8 === null || bitDepthLumaMinus8 > 6 || bitDepthChromaMinus8 > 6) {
-    return { chromaFormat, bitDepthLumaMinus8: 0, bitDepthChromaMinus8: 0 };
-  }
-  return { chromaFormat, bitDepthLumaMinus8, bitDepthChromaMinus8 };
-}
-
-export function buildAvcCBoxPayload(sps: Uint8Array, pps: Uint8Array): Uint8Array {
-  const profile = sps[1] ?? 0x42;
-  const compat = sps[2] ?? 0x00;
-  const level = sps[3] ?? 0x1f;
-  const parts: Uint8Array[] = [
-    new Uint8Array([
-      1, // configurationVersion
-      profile,
-      compat,
-      level,
-      0xff, // lengthSizeMinusOne = 3 (4-byte length prefix)
-      0xe1, // numOfSequenceParameterSets = 1
-    ]),
-    u16(sps.byteLength),
-    sps,
-    new Uint8Array([1]), // numOfPictureParameterSets = 1
-    u16(pps.byteLength),
-    pps,
-  ];
-  if (HIGH_PROFILE_IDCS.has(profile)) {
-    const ext = parseHighProfileSpsExt(sps);
-    parts.push(new Uint8Array([
-      0xfc | (ext.chromaFormat & 0x03),
-      0xf8 | (ext.bitDepthLumaMinus8 & 0x07),
-      0xf8 | (ext.bitDepthChromaMinus8 & 0x07),
-      0x00, // numOfSequenceParameterSetExt = 0
-    ]));
-  }
-  return concatenateBytes(parts);
 }
 
 function buildStts(samples: readonly Mp4Sample[]): Uint8Array {
