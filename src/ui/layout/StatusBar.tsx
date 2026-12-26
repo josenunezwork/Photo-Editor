@@ -107,6 +107,7 @@ function SaveDetailsEntry({ meta, savedProjectName, linked }: {
   meta: StatusBarMeta; savedProjectName: string | null; linked: boolean;
 }) {
   // The next step, saving, shows itself: unsaved changes read in full-strength text behind the tab's own small door.
+  // On a photo that was only opened there is nothing to lose yet: its door is grey.
   const unsaved = meta.label === 'Unsaved changes';
   const saved = meta.label.startsWith('Saved');
   // Its own view subscription: the active tab can change without an editor-store change.
@@ -135,7 +136,8 @@ function SaveDetailsEntry({ meta, savedProjectName, linked }: {
         }}>
         {saved ? <Check aria-hidden="true" className="h-3 w-3 shrink-0" />
           : unsaved ? <DoorMark className="shrink-0" />
-            : <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full border border-current" />}
+            : meta.label === 'Not saved yet' ? <DoorMark className="shrink-0 [--door:currentColor]" />
+              : <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full border border-current" />}
         <span aria-hidden="true" className="truncate">{meta.label}</span>
       </button>
     </Tooltip>

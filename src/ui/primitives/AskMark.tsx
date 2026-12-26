@@ -22,8 +22,8 @@ export interface AskMarkProps {
    * `engaged` (hover or focus on the control) turns the spark a quarter-eighth turn and twinkles two satellites once;
    * `working` (Ask is busy elsewhere) makes it breathe.
    * Under reduced motion nothing moves: the satellites simply stay lit while engaged or working.
-   * `waiting` (a draft waits and Ask is not showing) holds the logo's small door at the top right, and the spark
-   * steps back to make room; `working` wins over it.
+   * `waiting` (a draft waits and Ask is not showing) holds the logo's small door at the top right, clear of the spark,
+   * which stays as it is; `working` wins over it.
    */
   readonly live?: Readonly<{ engaged?: boolean; working?: boolean; waiting?: boolean }>;
 }
@@ -33,8 +33,11 @@ const EASE_OUT = MOTION_EASE.out;
 export const ASK_MARK_TWINKLE_MS = 300;
 const ASK_MARK_TURN_MS = 240;
 const MO = MOTION_MS;
-/** "A draft is waiting": the small door (`DoorMark`) in the mark's top-right corner, reaching a little out of its box. */
-export const ASK_MARK_WAITING_DOOR = { d: BRAND_DOOR_ALONE, transform: 'translate(9.8 -.75) scale(.07)' } as const;
+/**
+ * "A draft is waiting": the small door (`DoorMark`), 5 by 6 px, off the mark's top-right corner. Both have one color, so
+ * 1.75 px of the surface stays bare between them (at 14 px): any nearer, and a normal screen's smoothing joins them.
+ */
+export const ASK_MARK_WAITING_DOOR = { d: BRAND_DOOR_ALONE, transform: 'translate(10.84 -1.5) scale(.062)' } as const;
 
 /** A small four-point sparkle centred on (cx, cy), `r` units to each tip. */
 function satellitePath(cx: number, cy: number, r: number): string {
@@ -87,19 +90,13 @@ function LiveAskMark({ size, paint, className, engaged, working, waiting }: {
   return <svg data-ask-mark="true" data-ask-mark-live="true" data-ask-mark-engaged={engaged ? 'true' : undefined}
     data-ask-mark-working={working ? 'true' : undefined} data-ask-mark-waiting={held ? 'true' : undefined} aria-hidden="true" focusable="false" width={size} height={size}
     viewBox="0 0 16 16" className={className ? `shrink-0 overflow-visible ${className}` : 'shrink-0 overflow-visible'}>
-    <g data-ask-mark-room="true" style={{
-      transformOrigin: '7px 9px',
-      transform: held ? 'scale(0.85)' : 'scale(1)',
-      transition: reduced ? 'none' : `transform ${MO.enter}ms var(--ease-out)`,
-    }}>
-      <g ref={body} style={{ transformOrigin: '8px 8px' }}>
-        <g data-ask-mark-body="true" style={{
-          transformOrigin: '8px 8px',
-          transform: turned ? 'rotate(45deg)' : 'rotate(0deg)',
-          transition: reduced ? 'none' : `transform ${ASK_MARK_TURN_MS}ms var(--ease-out)`,
-        }}>
-          <path d={ASK_MARK_PATH} fill={paint} stroke={paint} strokeWidth={1.5} strokeLinejoin="round" />
-        </g>
+    <g ref={body} style={{ transformOrigin: '8px 8px' }}>
+      <g data-ask-mark-body="true" style={{
+        transformOrigin: '8px 8px',
+        transform: turned ? 'rotate(45deg)' : 'rotate(0deg)',
+        transition: reduced ? 'none' : `transform ${ASK_MARK_TURN_MS}ms var(--ease-out)`,
+      }}>
+        <path d={ASK_MARK_PATH} fill={paint} stroke={paint} strokeWidth={1.5} strokeLinejoin="round" />
       </g>
     </g>
     <path data-ask-mark-waiting-door="true" {...ASK_MARK_WAITING_DOOR} fill={paint} opacity={held ? 1 : 0}

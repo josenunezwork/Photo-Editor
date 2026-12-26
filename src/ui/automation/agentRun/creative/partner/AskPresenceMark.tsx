@@ -8,7 +8,6 @@ import { askPresenceState, type AskPresenceFacts } from './askPresence';
 
 const MO = MOTION_MS;
 const EASE_OUT = MOTION_EASE.out;
-const EASE_AI = MOTION_EASE.ai;
 
 /** `AskMark`'s own spark and small door, so the header mark is the same as the top-bar and rail ones. */
 const SPARK = ASK_MARK_PATH;
@@ -17,12 +16,8 @@ const SPARK = ASK_MARK_PATH;
  * themselves a comet of the same hue vanishes four times a turn, and the still comet at 12 o'clock would be hidden.
  */
 const RING_R = 6.75;
-const BURST_FROM_R = 4;
-const BURST_TO_R = 7.5;
 const ARC = 100;
 const PULSE_GAP_MS = 240;
-/** Work can end a moment before its draft is published; a draft that lands this soon after still gets its burst. */
-const DONE_EDGE_GRACE_MS = 600;
 
 const COMPOSER = 'textarea[data-ask-composer="true"]';
 const PANEL = '[data-ask-experience]';
@@ -63,14 +58,11 @@ export function AskPresenceMark() {
   const draft = useCanvasDraftPresent();
   const reduced = usePrefersReducedMotion();
   const [facts, setFacts] = useState<PanelFacts>(NO_FACTS);
-  const [burst, setBurst] = useState(false);
   const svg = useRef<SVGSVGElement>(null);
   const beat = useRef<SVGGElement>(null);
   const ring = useRef<SVGCircleElement>(null);
-  const burstRing = useRef<SVGCircleElement>(null);
   const reducedNow = useRef(reduced);
   const lastPulse = useRef(-Infinity);
-  const previous = useRef<{ state: string; thinkingEndedAt: number }>({ state: 'idle', thinkingEndedAt: -Infinity });
 
   const state = askPresenceState({ working, draft, ...facts });
 
@@ -111,26 +103,6 @@ export function AskPresenceMark() {
     };
   }, [working, draft]);
 
-  // Confirm, once: only when a draft arrives out of work. A draft that was already waiting when the panel opened,
-  // or one that follows typing, rests in the done pose without the burst.
-  useEffect(() => {
-    const before = previous.current;
-    const now = Date.now();
-    const fromThinking = before.state === 'thinking' || now - before.thinkingEndedAt < DONE_EDGE_GRACE_MS;
-    previous.current = { state, thinkingEndedAt: before.state === 'thinking' && state !== 'thinking' ? now : before.thinkingEndedAt };
-    if (state !== 'done' || !fromThinking || reduced) return undefined;
-    setBurst(true);
-    const timer = window.setTimeout(() => { setBurst(false); }, MO.arrive);
-    return () => { window.clearTimeout(timer); setBurst(false); };
-  }, [state, reduced]);
-
-  useEffect(() => {
-    if (!burst) return;
-    const from = BURST_FROM_R / BURST_TO_R;
-    burstRing.current?.animate?.([{ transform: `scale(${String(from)})`, opacity: 1 }, { transform: 'scale(1)', opacity: 0 }], { duration: MO.arrive, easing: EASE_AI });
-    beat.current?.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: MO.arrive, easing: EASE_AI });
-  }, [burst]);
-
   const ringed = state === 'listening' || state === 'thinking' || state === 'held';
   const held = state === 'held';
   // Held is the one pose where nothing moves at all, so its ring does not fade in either.
@@ -144,10 +116,11 @@ export function AskPresenceMark() {
   const moving = thinking && !reduced;
   useSvgLoopsPauseWhenHidden(svg, moving);
   const refused = state === 'refused';
-  const seated = state === 'done' || state === 'needs' || refused;
+  const seated = state === 'needs' || refused;
   const hue = held ? 'var(--border-control)' : refused ? 'var(--text-secondary)' : 'var(--ask)';
   const faint = held ? hue : 'color-mix(in srgb, var(--ask) 30%, transparent)';
-  // A mark in the top-right seat gets its room from the spark shrinking toward the lower left; listening leans in.
+  // A dot or a bar in the top-right seat gets its room from the spark shrinking toward the lower left; listening leans
+  // in. The small door stands clear of the spark, which stays as it is.
   const pose = seated ? about(7, 9, 0.85) : state === 'listening' ? about(8, 8, 1.08) : about(8, 8, 1);
   const swap = `${String(MO.swap)}ms var(--ease-out)`;
   const orbit = { cx: 8, cy: 8, r: RING_R, fill: 'none', strokeLinecap: 'round', pathLength: ARC } as const;
@@ -161,8 +134,6 @@ export function AskPresenceMark() {
       <circle {...orbit} strokeWidth={1.5} strokeDasharray="7 93" strokeDashoffset="3.5" transform="rotate(-90 8 8)" style={{ stroke: hue }} />
       {moving && <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={`${String(MO.tempo / 2000)}s`} repeatCount="indefinite" />}
     </g>}
-    {burst && <circle ref={burstRing} data-ask-presence-burst="true" cx={8} cy={8} r={BURST_TO_R} strokeWidth={1} vectorEffect="non-scaling-stroke"
-      style={{ stroke: hue, opacity: 0, transformOrigin: '8px 8px' }} />}
     <g data-ask-presence-pose="true" style={{ transformOrigin: '0 0', transform: pose, opacity: state === 'idle' ? 0.8 : 1, transition: reduced ? 'none' : `transform ${swap}, opacity ${swap}` }}>
       <g ref={beat} style={{ transformOrigin: '8px 8px' }}>
         <g transform="translate(8 8)">
@@ -176,6 +147,6 @@ export function AskPresenceMark() {
     </g>
     {state === 'needs' && <circle data-ask-presence-needs="true" cx={13} cy={3} r={2} style={{ fill: hue }} />}
     {refused && <path data-ask-presence-refused="true" d="M11 3H14.5" strokeWidth={1.5} style={{ stroke: hue }} />}
-    {state === 'done' && <path data-ask-presence-door="true" {...ASK_MARK_WAITING_DOOR} style={{ fill: hue }} />}
+    {state === 'done' && <path className="motion-safe:animate-fade-in" data-ask-presence-door="true" {...ASK_MARK_WAITING_DOOR} style={{ fill: hue }} />}
   </svg>;
 }
