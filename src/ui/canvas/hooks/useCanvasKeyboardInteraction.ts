@@ -10,6 +10,7 @@ import { svgFileFromText } from '@/lib/image/imageFileSupport';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
+import { attachFastPasteCarrier, pendingFastPasteCopy } from '@/lib/clipboard/clipboardFastPaste';
 import { CLIPBOARD_COPY, CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { isTextEntryTarget, rowPassesPasteToCanvas } from '@/lib/shell/shortcutBoundaries';
 import { shortcutDisplayLabel } from '@/lib/shell/shortcutLabels';
@@ -260,6 +261,26 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       if (copying) {
         // The event still carries what was on the clipboard before the copy the person just made.
         event.preventDefault();
+        const fast = intent === 'place' ? pendingFastPasteCopy() : null;
+        if (fast) {
+          fast.then((source) => {
+            if (ports.getViewState().document?.id !== view.document?.id) throw new FileOpenRefusal(PASTE_DOCUMENT_CHANGED);
+            if (source) {
+              const marker = attachFastPasteCarrier(
+                new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], `${PASTED_IMAGE_NAME}.png`, { type: 'image/png' }),
+                { source, fallback: () => copying },
+              );
+              return ports.openImage(marker, intent, { recordRecent: false });
+            }
+            return copying.then((copied) => {
+              if (ports.getViewState().document?.id !== view.document?.id) throw new FileOpenRefusal(PASTE_DOCUMENT_CHANGED);
+              const image = copied ? new File([copied], `${PASTED_IMAGE_NAME}.png`, { type: copied.type }) : pastedFile;
+              if (image) return ports.openImage(image, intent, { recordRecent: false });
+              ports.showNoImage?.();
+            });
+          }).catch(ports.showError);
+          return;
+        }
         copying.then(copied => {
           if (intent === 'place' && ports.getViewState().document?.id !== view.document?.id) throw new FileOpenRefusal(PASTE_DOCUMENT_CHANGED);
           const image = copied ? new File([copied], `${PASTED_IMAGE_NAME}.png`, { type: copied.type }) : pastedFile;

@@ -199,7 +199,20 @@ export function findStandingOut(
   const filled = starts.slice();
   for (let i = 0; i < total; i += 1) if (distance[i]! < rings - 1) outward[filled[Math.floor(distance[i]!)]!++] = i;
   const endOf = (to: number) => starts[Math.min(rings, Math.ceil(to))]!;
-  const sourceIndex = (i: number) => ((top + Math.floor(i / side)) * width + left + (i % side)) * 4;
+  // Precompute window-cell coordinates and image byte offsets once so `fitRim` and `difference` avoid millions of divisions.
+  const cellX = new Float64Array(total);
+  const cellY = new Float64Array(total);
+  const cellSrc = new Int32Array(total);
+  for (let y = 0, idx = 0; y < side; y += 1) {
+    const dy = y - cy;
+    const rowBase = (top + y) * width + left;
+    for (let x = 0; x < side; x += 1, idx += 1) {
+      cellX[idx] = x - cx;
+      cellY[idx] = dy;
+      cellSrc[idx] = (rowBase + x) * 4;
+    }
+  }
+  const sourceIndex = (i: number) => cellSrc[i]!;
 
   const pastEdge = center.x < radius || center.y < radius || center.x + radius > width || center.y + radius > height;
   const seenRim = pastEdge ? SEEN_RIM_PAST_EDGE : SEEN_RIM;
@@ -221,9 +234,18 @@ export function findStandingOut(
   const planes: [Plane, Plane, Plane] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   const residual = (i: number, c: number, from = data): number => {
     const plane = planes[c]!;
-    return (from[sourceIndex(i) + c] ?? 0) - plane[0] - plane[1] * ((i % side) - cx) - plane[2] * (Math.floor(i / side) - cy);
+    return (from[cellSrc[i]! + c] ?? 0) - plane[0] - plane[1] * cellX[i]! - plane[2] * cellY[i]!;
   };
-  const difference = (i: number): number => Math.max(Math.abs(residual(i, 0)), Math.abs(residual(i, 1)), Math.abs(residual(i, 2)));
+  const difference = (i: number): number => {
+    const off = cellSrc[i]!;
+    const x = cellX[i]!;
+    const y = cellY[i]!;
+    const p0 = planes[0], p1 = planes[1], p2 = planes[2];
+    const d0 = Math.abs((data[off] ?? 0) - p0[0] - p0[1] * x - p0[2] * y);
+    const d1 = Math.abs((data[off + 1] ?? 0) - p1[0] - p1[1] * x - p1[2] * y);
+    const d2 = Math.abs((data[off + 2] ?? 0) - p2[0] - p2[1] * x - p2[2] * y);
+    return d0 >= d1 ? (d0 >= d2 ? d0 : d2) : (d1 >= d2 ? d1 : d2);
+  };
 
   /** Fits the surroundings as a tilted plane that ignores the minority on the rim; returns its noise. */
   const fitRim = (count: number): number => {

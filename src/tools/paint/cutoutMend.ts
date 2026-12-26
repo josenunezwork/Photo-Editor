@@ -49,24 +49,80 @@ const TOUCHED_SIDE = 0.01;
 /** How near a side counts as touching it: the finder often stops a few pixels short of the end of the photo. */
 const NEAR_SIDE = 0.006;
 
+/**
+ * Counts 8-connected component pixel areas over `data > 0` inside `[x, x + w) × [y, y + h)` using scanline spans.
+ * Produces the exact same component pixel counts as `labelComponents(..., 8)` without allocating a 96 MB `Int32Array`
+ * labels plane or pushing millions of individual pixels on a 24 MP mask.
+ */
+function countMaskComponentSizes(data: Float32Array, width: number, x: number, y: number, w: number, h: number): number[] {
+  const visited = new Uint8Array(w * h);
+  const parts: number[] = [];
+  let stack = new Int32Array(Math.max(256, Math.min(w * h, 16_384)));
+  const pushSpan = (sp: number, row: number, col: number): number => {
+    if (sp + 2 > stack.length) {
+      const grown = new Int32Array(stack.length * 2);
+      grown.set(stack);
+      stack = grown;
+    }
+    stack[sp] = row;
+    stack[sp + 1] = col;
+    return sp + 2;
+  };
+  for (let sy = 0; sy < h; sy += 1) {
+    const vRow = sy * w;
+    const dRow = (y + sy) * width + x;
+    for (let sx = 0; sx < w; sx += 1) {
+      if (visited[vRow + sx] || data[dRow + sx]! <= 0) continue;
+      let sp = pushSpan(0, sy, sx);
+      let count = 0;
+      while (sp > 0) {
+        const col = stack[--sp]!;
+        const row = stack[--sp]!;
+        const vr = row * w;
+        const dr = (y + row) * width + x;
+        if (visited[vr + col] || data[dr + col]! <= 0) continue;
+        let left = col;
+        while (left > 0 && !visited[vr + left - 1] && data[dr + left - 1]! > 0) left -= 1;
+        let right = col;
+        while (right + 1 < w && !visited[vr + right + 1] && data[dr + right + 1]! > 0) right += 1;
+        visited.fill(1, vr + left, vr + right + 1);
+        count += right - left + 1;
+        const nLeft = left > 0 ? left - 1 : 0;
+        const nRight = right + 1 < w ? right + 1 : w - 1;
+        for (let step = -1; step <= 1; step += 2) {
+          const nr = row + step;
+          if (nr < 0 || nr >= h) continue;
+          const nvr = nr * w;
+          const ndr = (y + nr) * width + x;
+          let inRun = false;
+          for (let c = nLeft; c <= nRight; c += 1) {
+            const open = !visited[nvr + c] && data[ndr + c]! > 0;
+            if (open && !inRun) sp = pushSpan(sp, nr, c);
+            inRun = open;
+          }
+        }
+      }
+      parts.push(count);
+    }
+  }
+  return parts;
+}
+
 /** Reads a found cut-out for what the app can tell is doubtful, most serious first. `unsure` is the finder's own word on it. */
 export function cutoutDoubt({ bounds, data, height, width }: Selection, unsure: boolean): CutoutDoubt | null {
   if (!bounds) return { kind: 'nothing' };
   const { x, y, w, h } = bounds;
-  const covered = new Uint8Array(w * h);
   let kept = 0;
   for (let row = 0; row < h; row += 1) {
     const from = (y + row) * width + x;
     for (let column = 0; column < w; column += 1) {
       const value = data[from + column]!;
-      if (value <= 0) continue;
-      covered[row * w + column] = 1;
-      kept += value;
+      if (value > 0) kept += value;
     }
   }
   const share = kept / (width * height);
   if (share > ALMOST_ALL) return { kind: 'all' };
-  const parts = labelComponents(covered, w, h).components.map(({ pixels }) => pixels);
+  const parts = countMaskComponentSizes(data, width, x, y, w, h);
   const largest = parts.reduce((most, pixels) => Math.max(most, pixels), 0);
   const count = parts.filter((pixels) => pixels > largest * SPECK).length;
   if (count > 1) return { kind: 'parts', count };

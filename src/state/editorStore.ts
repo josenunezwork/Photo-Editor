@@ -7074,10 +7074,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Clone at this boundary so an immutable durable job can never share a
       // mutable object with UI or storage state after it was reviewed.
       const captured = JSON.parse(JSON.stringify(preset)) as OpPreset;
+      const bridge = get().resourceBridge;
       const nodes = instantiateOpPresetNodes(
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
-        measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256)),
+        measureLookPhoto(() => bridge?.captureCompositeSample(256), { document: before, scope: bridge }),
         strength,
       );
       if (nodes.length === 0) return;

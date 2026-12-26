@@ -23,15 +23,29 @@ export function labelComponentsInteriorPixelCount(): number { return interiorPix
  * labels and components are unchanged.
  */
 export function labelComponents(mask: Uint8Array, width: number, height: number, connectivity: 4 | 8 = 8): LabelledMask {
-  const labels = new Int32Array(mask.length), stack: number[] = [], components: MaskComponent[] = [];
+  const len = mask.length;
+  const labels = new Int32Array(len), components: MaskComponent[] = [];
+  // Typed stack avoids JS array resizing/boxing on 24 MP masks while keeping exact DFS push/pop order.
+  let stack = new Int32Array(Math.min(len, 65_536));
+  let sp = 0;
+  const push = (idx: number): void => {
+    if (sp === stack.length) {
+      const nextStack = new Int32Array(Math.min(len, stack.length * 2));
+      nextStack.set(stack);
+      stack = nextStack;
+    }
+    stack[sp++] = idx;
+  };
   const lastX = width - 1, lastY = height - 1, eight = connectivity === 8;
   let next = 0, interior = 0;
-  for (let start = 0; start < mask.length; start += 1) {
+  for (let start = 0; start < len; start += 1) {
     if (!mask[start] || labels[start]) continue;
-    next += 1; labels[start] = next; stack.push(start);
+    next += 1; labels[start] = next; stack[0] = start; sp = 1;
     let count = 0, minX = width, minY = height, maxX = -1, maxY = -1, touchesFrame = false;
-    while (stack.length) {
-      const i = stack.pop()!, x = i % width, y = (i - x) / width;
+    while (sp > 0) {
+      const i = stack[--sp]!;
+      const y = (i / width) | 0;
+      const x = i - y * width;
       count += 1;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
@@ -42,19 +56,19 @@ export function labelComponents(mask: Uint8Array, width: number, height: number,
         const up = i - width, down = i + width;
         let j: number;
         if (eight) {
-          j = up - 1; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
-          j = up; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
-          j = up + 1; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
-          j = i - 1; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
-          j = i + 1; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
-          j = down - 1; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
-          j = down; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
-          j = down + 1; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
+          j = up - 1; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
+          j = up; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
+          j = up + 1; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
+          j = i - 1; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
+          j = i + 1; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
+          j = down - 1; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
+          j = down; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
+          j = down + 1; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
         } else {
-          j = up; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
-          j = i - 1; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
-          j = i + 1; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
-          j = down; if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
+          j = up; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
+          j = i - 1; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
+          j = i + 1; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
+          j = down; if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
         }
         continue;
       }
@@ -65,7 +79,7 @@ export function labelComponents(mask: Uint8Array, width: number, height: number,
           const nx = x + dx, ny = y + dy;
           if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
           const j = ny * width + nx;
-          if (mask[j] && !labels[j]) { labels[j] = next; stack.push(j); }
+          if (mask[j] && !labels[j]) { labels[j] = next; push(j); }
         }
       }
     }

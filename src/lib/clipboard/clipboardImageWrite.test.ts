@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { attachFastPasteCarrier, beginFastPasteCopy, hasFastPasteCarrier, pendingFastPasteCopy, takeFastPasteCarrier } from './clipboardFastPaste';
 import { ImageCopyRefusal, imageCopyInProgress, writeImageToClipboard, type PreparedImageCopy } from './clipboardImageWrite';
 import { lastCopiedRegion, rememberCopiedRegion } from './pastePlacement';
 
@@ -92,4 +93,39 @@ it('stops holding pastes and later copies when the browser never answers', async
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('hands an in-flight fast-paste source to the next paste and drops superseded copies', async () => {
+  const first = beginFastPasteCopy();
+  const firstPending = pendingFastPasteCopy();
+  const second = beginFastPasteCopy();
+  expect(await firstPending).toBeNull();
+  const source = { kind: 'gpu-layer' as const, documentId: 'doc-1', layerId: 'layer-1', sourceRevision: 2, width: 10, height: 8, region: null };
+  second.set(source);
+  expect(await pendingFastPasteCopy()).toEqual(source);
+  const marker = attachFastPasteCarrier(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'pasted.png', { type: 'image/png' }), {
+    source,
+    fallback: async () => null,
+  });
+  expect(hasFastPasteCarrier(marker)).toBe(true);
+  expect(takeFastPasteCarrier(marker)?.source).toEqual(source);
+  expect(hasFastPasteCarrier(marker)).toBe(false);
+  expect(takeFastPasteCarrier(marker)).toBeNull();
+  first.clear();
+  second.clear();
+  expect(pendingFastPasteCopy()).toBeNull();
+});
+
+it('clears an earlier copy fast-paste slot as soon as a newer clipboard write starts', async () => {
+  const first = beginFastPasteCopy();
+  const source = { kind: 'gpu-layer' as const, documentId: 'doc-1', layerId: 'layer-1', sourceRevision: 1, width: 4, height: 4, region: null };
+  expect(first.set(source)).toBe(true);
+  expect(pendingFastPasteCopy()).not.toBeNull();
+
+  const next = deferred<PreparedImageCopy>();
+  const writing = writeImageToClipboard(next.promise);
+  expect(pendingFastPasteCopy()).toBeNull();
+  next.resolve(copyOf('second'));
+  await writing;
+  first.clear();
 });

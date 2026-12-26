@@ -23,7 +23,8 @@ export function putLookOn(
   const layer = activeLayerOf(before);
   if (!before || !layer || layer.type === 'group') return '';
   findLookAgain(layer.id, readSource);
-  const photo = lookSeenOn(before, layer.id)?.photo ?? measureLookPhoto(() => state.resourceBridge?.captureCompositeSample(256));
+  const photo = lookSeenOn(before, layer.id)?.photo
+    ?? measureLookPhoto(() => state.resourceBridge?.captureCompositeSample(256), { document: before, scope: state.resourceBridge });
   const placed = replaceLook(before, layer.id, preset ? lookNodes(before, layer.id, preset, photo, strength) : [], preset?.label ?? '');
   if (!placed.ok) return placed.message;
   if (preset) rememberLook({ preset, strength, photo, nodes: placed.nodes });

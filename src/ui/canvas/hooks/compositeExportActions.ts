@@ -16,6 +16,7 @@ import {
 import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
+import { beginFastPasteCopy } from '@/lib/clipboard/clipboardFastPaste';
 import { aiMadeInExport, exportAiMark } from '@/lib/layer/aiMark';
 import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import { exportedNames, exportSizeTag, freeExportName, rememberExportedName } from '@/lib/export/exportedNames';
@@ -481,22 +482,69 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
       const scope = requestedScope && requestedScope !== 'layers' ? requestedScope : selected ? 'selection' : 'document';
       if (scope === 'selection' && !selected) throw new ImageCopyRefusal(CLIPBOARD_SELECTION_COPY.empty);
       // Held before the first wait: a layer deleted right after the copy is still pasted.
-      const held = scope === 'document' ? holdLayers?.(compositor, currentDocument) : null;
+      const held = scope === 'document' ? (holdLayers?.(compositor, currentDocument) ?? null) : null;
+      const fastPaste = beginFastPasteCopy();
+      // Editable layer copies paste through `pasteCopiedLayers`; never flatten them through fast-paste.
+      if (held) fastPaste.clear();
       try {
+        // Plain full-canvas single-layer copy at 1x can paste directly via GPU texture duplicate while the PNG encodes for external apps.
+        const only = !held && scope === 'document' && (requestedScale === undefined || requestedScale === 1) && currentDocument.layers.length === 1
+          ? currentDocument.layers[0]
+          : null;
+        const onlyTexture = only && compositor.resources ? compositor.resources.getTexture(only.id) : null;
+        if (
+          only?.type === 'raster' && only.visible && only.parentId === null
+          && only.blendMode === 'normal' && only.opacity === 1
+          && !only.hasMask && !only.clipToBelow && !only.blendIf
+          && !only.text && !only.vector && !only.smartObject
+          && only.effects.length === 0 && only.styles.length === 0
+          && only.offset.x === 0 && only.offset.y === 0 && only.rotation === 0 && !only.quad
+          && only.size.w === currentDocument.width && only.size.h === currentDocument.height
+          && compositor.resources
+          && !compositor.resources.isLayerResourcePaged(only.id)
+          && onlyTexture !== null
+          && onlyTexture.width === currentDocument.width
+          && onlyTexture.height === currentDocument.height
+        ) {
+          fastPaste.set({
+            kind: 'gpu-layer',
+            documentId: currentDocument.id,
+            layerId: only.id,
+            sourceRevision: compositor.getSourceRevision(only.id),
+            width: currentDocument.width,
+            height: currentDocument.height,
+            region: copiedRegionOf(currentDocument, { x: 0, y: 0, w: currentDocument.width, h: currentDocument.height }, aiMadeInExport(currentDocument, scope)),
+          });
+        }
         const copied = await clipboardCopyPixels(compositor, currentDocument, scope);
         if (!copied || (scope !== 'document' && !hasVisiblePixels(copied.pixels.data))) {
           throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.transparent : CLIPBOARD_COPY_IMAGE_COPY.layerTransparent);
         }
         const { scale } = checkedClipboardImageTargetDimensions(copied.region.w, copied.region.h, requestedScale);
+        const region = scale === 1 ? copiedRegionOf(currentDocument, copied.region, aiMadeInExport(currentDocument, scope)) : null;
+        if (!held && scale === 1) {
+          if (!fastPaste.isSettled()) {
+            // Copy pixels into the fast-paste slot so `encodePixelsToBlob` can still transfer `copied.pixels` zero-copy to the worker.
+            fastPaste.set({
+              kind: 'pixels',
+              pixels: { width: copied.pixels.width, height: copied.pixels.height, data: copied.pixels.data.slice() },
+              region,
+            });
+          }
+        } else {
+          fastPaste.clear();
+        }
         const blob = await encodePixelsToBlob(copied.pixels, { format: 'png', scale }, true);
+        fastPaste.clear();
         return {
           blob,
-          region: scale === 1 ? copiedRegionOf(currentDocument, copied.region, aiMadeInExport(currentDocument, scope)) : null,
+          region,
           kept: held && keptForPaste({ ...held, picture: blob }),
           message: held ? CLIPBOARD_COPY_IMAGE_COPY.layersCopied(held.what) : scope === 'active-layer' ? CLIPBOARD_COPY_IMAGE_COPY.layerCopied
             : clipboardImageSuccessMessage(scope === 'selection' ? 'copy-selection' : 'copy-image', scale),
         };
       } catch (error) {
+        fastPaste.clear();
         held?.release();
         throw error;
       }
