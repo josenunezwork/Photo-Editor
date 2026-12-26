@@ -691,7 +691,8 @@ describe('MAGIC1 L2 item 2: a request Ask cannot do never costs the draft', () =
     expect(f.view().actions.keep.enabled).toBe(true);
     const shown = f.view().currentDraft;
     const after = await sayNothing(f, 'make it look like a painting');
-    expect(after.reply).toEqual({ kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood });
+    // A look the app has but Ask cannot draft is named, so the person knows where to find it.
+    expect(after.reply).toMatchObject({ kind: 'hint', reason: 'look-elsewhere', text: expect.stringContaining('Oil Painting') });
     expect(after.refusal).toBe('unsupported');
     expect(after.currentDraft).toBe(shown);
     // The draft stays keepable: the review the host already holds for this exact frame is given back.
@@ -733,9 +734,9 @@ describe('MAGIC1 L2 item 2: a request Ask cannot do never costs the draft', () =
 
   it('answers with a hint before any draft exists, and shows nothing', async () => {
     const f = fixture();
-    const after = await sayNothing(f, 'make it look like a painting');
+    const after = await sayNothing(f, 'make it smell like roses');
     expect(after.currentDraft).toBeNull();
-    expect(after.reply).toMatchObject({ kind: 'hint', reason: 'not-understood' });
+    expect(after.reply).toMatchObject({ kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood });
     expect(after.actions.keep.enabled).toBe(false);
   });
 
