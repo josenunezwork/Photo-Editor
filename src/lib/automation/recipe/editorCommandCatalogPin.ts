@@ -221,6 +221,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.rotate-180', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 180°' },
   { group: 'Image', id: 'editor.image.rotate-90-ccw', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 90° CCW' },
   { group: 'Image', id: 'editor.image.rotate-90-cw', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 90° CW' },
+  { group: 'Image', id: 'editor.image.screenshot', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Screenshot' },
   { group: 'Image', id: 'editor.image.selective-color', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Selective Color' },
   { group: 'Image', id: 'editor.image.sepia', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Sepia' },
   { group: 'Image', id: 'editor.image.shadows-highlights', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Shadows-Highlights' },
