@@ -161,6 +161,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/command/commandAliases.ts',
     'src/lib/command/commandPalette.ts',
     'src/lib/command/commandPaletteCopy.ts',
+    'src/lib/command/recentToolWords.ts',
     'src/lib/shell/askWorkspaceDraft.ts',
   ],
   'menu-rare-palette': [

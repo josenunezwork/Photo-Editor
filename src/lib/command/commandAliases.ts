@@ -14,6 +14,7 @@
  */
 
 import { APP_NAME } from '@/lib/brand';
+import { RECENT_TOOL_ALIASES, RECENT_TOOL_PHRASES } from './recentToolWords';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 function normalizeTitle(title: string): string {
@@ -24,7 +25,19 @@ function normalizeAliasTitle(title: string): string {
   return normalizeTitle(title).replace(/^export (?:as|image)$/u, 'export for web');
 }
 
-export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
+function mergeAliases(base: Readonly<Record<string, string>>, extra: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
+  const merged: Record<string, string> = { ...base };
+  for (const [key, value] of Object.entries(extra)) merged[key] = merged[key] ? `${merged[key]} ${value}` : value;
+  return merged;
+}
+
+function mergePhrases(base: Readonly<Record<string, readonly string[]>>, extra: Readonly<Record<string, readonly string[]>>): Readonly<Record<string, readonly string[]>> {
+  const merged: Record<string, readonly string[]> = { ...base };
+  for (const [key, list] of Object.entries(extra)) merged[key] = merged[key] ? [...merged[key]!, ...list] : list;
+  return merged;
+}
+
+export const COMMAND_ALIASES: Readonly<Record<string, string>> = mergeAliases({
   // File
   new: 'new document new canvas create blank document canvas start',
   'new collage from photos': 'collage grid layout side by side before and after mood board diptych triptych',
@@ -236,7 +249,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 
   // Blur / Sharpen
   'all filters': 'filter gallery effects browse previews pictures thumbnails artistic look at every filter',
-  'gaussian blur': 'soften smooth defocus blur the background',
+  'gaussian blur': 'soften smooth defocus',
   'box blur': 'soften smooth blur fast',
   'motion blur': 'directional speed streak blur',
   'smooth skin': 'skin face portrait retouch soften blotches redness shine pores blemish beauty',
@@ -420,14 +433,14 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'clear recent colors': 'recent colors swatches history clear reset remove',
   zoom: 'magnify scale view',
   hand: 'pan scroll grab view',
-};
+}, RECENT_TOOL_ALIASES);
 
 /**
  * Exact requests share one preference order across Search Commands and Ask, so a phrase here also gives Ask a tool
  * offer, and an offer stops the engine opening by itself for those words. Leave out what the engine or On-Device
  * Upscale answers ("upscale", "whiten teeth") and any phrase Ask already answers with another command.
  */
-export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
+export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = mergePhrases({
   'gaussian blur': ['blur'],
   'blur / sharpen brush': ['blur brush', 'sharpen brush', 'blur and sharpen', 'blur sharpen brush', 'sharpen the eyes', 'sharpen eyes'],
   'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise', 'make it less grainy', 'less grainy', 'less grain', 'reduce grain'],
@@ -539,7 +552,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   invert: ['invert colors', 'invert image', 'invert photo'],
   'add contact shadow': ['add drop shadow'],
   'browse looks': ['browse effect presets', 'effect presets', 'save effect preset', 'filters', 'photo filters', 'effects', 'presets'],
-};
+}, RECENT_TOOL_PHRASES);
 
 /** Articles carry no command meaning; content words remain available to the coverage check. */
 export function commandWordsWithoutArticles(query: string): string {
