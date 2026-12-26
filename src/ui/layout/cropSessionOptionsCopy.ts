@@ -5,6 +5,7 @@ export const cropSessionOptionsCopy = {
   freeName: 'Free: any shape',
   original: 'Original',
   originalName: 'Original: the shape of this photo',
+  squareLabel: 'Square',
   squareName: 'Square (1:1)',
   /** "18:13, for a 13 × 18 cm print" */
   printName: (ratio: string) => `${ratio}, for a 13 × 18 cm print`,

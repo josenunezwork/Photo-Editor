@@ -34,11 +34,8 @@ import {
 import { builtInRecipeStepLabel } from '@/lib/automation/recipe/builtInRecipeFit';
 import { recordedStepLabel } from '@/ui/automation/shared/recordedStepLabel';
 import { projectBatchActionPolicyErrors } from '@/lib/automation/project/projectBatchActionPolicy';
-import {
-  canonicalProjectMissionScopeV1Json,
-  createDetachedProjectMissionScopeV1,
-  type ProjectMissionScopeV1,
-} from '@/lib/automation/project/projectMissionScope';
+import { createDetachedProjectMissionScopeV1, type ProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
+import { canonicalProjectMissionScopeV1Json } from '@/lib/automation/project/validateProjectMissionScope';
 import { parseAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from '@/lib/automation/project/jobs/goalEnvelope';
 import { fingerprintAdaptiveGoalEnvelopeV1 } from '@/lib/automation/project/jobs/goalEnvelope';
 import { buildAdaptiveSubmissionFromCanary, type AdaptiveCanaryResult } from '@/lib/automation/project/jobs/adaptiveCanary';

@@ -6,6 +6,7 @@ import { invertHomography } from '@/lib/homography';
 import { unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { mappedLayer, settledMaskLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
 import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
+import { moveAddedLight } from '@/model/AddedLight';
 import { composeHomography, remapAdjustmentAreas, unitRectMap } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -302,8 +303,9 @@ export function documentInAnotherSize(document: Document, target: FrameSize, { m
     const back = invertHomography([map.a * document.width, 0, map.e, 0, map.d * document.height, map.f, 0, 0, 1]);
     const effects = back ? remapAdjustmentAreas(layer.effects, composeHomography(back, unitRectMap(0, 0, size.w, size.h))) : layer.effects;
     const settled = settledMaskLayer(layer), { feather = 0 } = settled.maskProperties ?? {};
+    const move = ({ x, y }: { x: number; y: number }) => ({ x: map.a * x + map.e, y: map.d * y + map.f }), from = { w: document.width, h: document.height };
     return { ...settled, ...(feather > 0 ? { maskProperties: { ...settled.maskProperties, feather: feather * scale } } : {}), styles, sourceSize: { ...size }, size: { ...size },
-      effects: moveFloorShadow(effects, ({ x, y }) => ({ x: map.a * x + map.e, y: map.d * y + map.f }), { w: document.width, h: document.height }, size) };
+      ...(layer.addedLight ? { addedLight: moveAddedLight(layer.addedLight, move, from, size) } : {}), effects: moveFloorShadow(effects, move, from, size) };
   });
   return { ...document, width: target.width, height: target.height, layers, selection: null, guides: [], layoutFrames: [], annotations: [] };
 }

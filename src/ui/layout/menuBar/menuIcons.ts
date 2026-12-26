@@ -7,7 +7,7 @@ import {
   Undo2, UserRound, WandSparkles, Waves,
 } from 'lucide-react';
 
-import { NewFromPhotos } from '@/ui/icons/glyphs/file';
+import { NewFromPhotos, Panorama } from '@/ui/icons/glyphs/file';
 import { NewFrame } from '@/ui/icons/glyphs/layer';
 import { SlidersHorizontal, Trash2 } from '@/ui/icons/startupIcons';
 
@@ -17,6 +17,7 @@ const picture = (icon: LucideIcon): ReactElement => createElement(icon, { size: 
 export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEntries(Object.entries<LucideIcon>({
   'File/New Canvas…': FilePlus2,
   'File/editor.file.new-from-photos': NewFromPhotos,
+  'File/editor.file.join-panorama': Panorama,
   'File/Open…': FolderOpen,
   'File/Open Recent…': Clock3,
   'File/Place as Layer…': ImagePlus,
@@ -43,6 +44,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'Image/Rotate & Flip': RotateCw,
   'Image/Crop to Selection': Crop,
   'Layer/New Layer…': SquarePlus,
+  'Layer/editor.layer.add-from-another-photo': ImagePlus,
   'Layer/New Adjustment Layer': SlidersHorizontal,
   'Layer/Add Text Layer…': Type,
   'Layer/New Frame': NewFrame,
@@ -65,6 +67,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'Select/editor.select.toggle-quick-mask': CircleDashed,
   'Select/editor.select.replace-background': Blend,
   'Filter/editor.filter.all-filters': WandSparkles,
+  'Filter/editor.filter.touch-up-portrait': UserRound,
   'Filter/editor.filter.repeat-last-filter': Repeat2,
   'Filter/Blur': Droplet,
   'Filter/Sharpen': Triangle,

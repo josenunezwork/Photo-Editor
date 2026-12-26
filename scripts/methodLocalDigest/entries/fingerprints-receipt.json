@@ -1,14 +1,14 @@
 {
-  "base": "3ac55f89a9b891ca4f86b2508c3c4f9625208887e0514137ebbf1f9de1caff58",
-  "result": "3bf792cf4b16fffdd14d56fed4cd10ede3ddcbf1abd5882298653351eacad3e6",
+  "base": "1d0e5098432341ebe7bb62559a47a11a434500c2eebe1e0c2216d6119ec61cb3",
+  "result": "df37e6bcb41570c7c535d967c615ab5f98d0c5cd86a4d6366b880a5f78b7a5cd",
   "declarations": [
     {
-      "lane": "mb-u5-newname",
+      "lane": "mb-u5-neon14a",
       "files": [
-        "src/lib/automation/recipe/recipeSchemas.ts"
+        "src/lib/automation/recipe/recipeValidation.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the title of three JSON schemas changes: the app's name in it. In covered code AUTOMATION_RECIPE_SCHEMA is read by methodRecipeSchema.ts alone, for the schema that describes a stored Look; recipeValidation.ts checks a recipe with its own code and never reads it, and a JSON schema checker ignores a title. Measured with the old and the new titles: what the method author is sent has the same SHA-256 for the command line and the browser and for all three recipients, because authoringSchema() replaces that part, and the stored schema has the same SHA-256 once its titles are left out."
+      "reason": "Token and id helpers moved out unchanged, to recipeVariables.ts and uniqueRecipeId.ts. No tone, method or program code called them; the method protocol reads only parseAutomationRecipeJson, which did not change."
     }
   ]
 }

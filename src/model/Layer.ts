@@ -2,6 +2,7 @@ import type { AiMade } from '@/lib/aiMadeType';
 import type { MaskProperties } from '@/lib/layer/maskProperties';
 import { isEmbeddedSourceId } from './EmbeddedSource';
 import { isRecord } from '@/lib/guards';
+import type { AddedLightContent } from './AddedLight';
 import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
 import type { VectorContent } from './VectorContent';
@@ -1270,6 +1271,8 @@ export interface Layer {
    * ("rasterize") detaches the geometry and keeps the pixels.
    */
   vector?: VectorContent;
+  /** The lights of Add Light, so they can be changed later: all of them on their group, and each one on its own layer. */
+  addedLight?: AddedLightContent;
   parentId: string | null;
   /** Clips this layer to the alpha of the nearest unclipped sibling below it. */
   clipToBelow: boolean;
@@ -1369,6 +1372,7 @@ export interface GroupLayerOptions {
   clipToBelow?: boolean;
   blendIf?: BlendIf;
   sourceSize?: Size;
+  addedLight?: AddedLightContent;
 }
 
 export interface AdjustmentLayerOptions {
@@ -1487,6 +1491,7 @@ export function createGroupLayer({
   clipToBelow = false,
   blendIf,
   sourceSize = { w: width, h: height },
+  addedLight,
 }: GroupLayerOptions): Layer {
   return {
     id,
@@ -1505,6 +1510,7 @@ export function createGroupLayer({
     maskLinked,
     effects: [],
     styles: [],
+    ...(addedLight ? { addedLight } : {}),
     parentId,
     clipToBelow,
     ...(blendIf && !isDefaultBlendIf(blendIf) ? { blendIf } : {}),

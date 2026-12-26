@@ -88,6 +88,9 @@ describe('HEIC decoder worker boundary', () => {
     const iccBinary = pageAssetFileName({ names: ['icc_transform.wasm'] });
     expect(iccBinary).toBe('heic-lazy/[name]-[hash][extname]');
     expect(pageAssetFileName({ names: ['filters.wasm'] })).toBe('assets/[name]-[hash][extname]');
+    // About 2 MB of sample photos, fetched on the first press; Start's own two tiles are small and always there.
+    expect(pageAssetFileName({ names: ['sample-photo-dog.jpg'] })).toBe('menu-rare-lazy/[name]-[hash][extname]');
+    expect(pageAssetFileName({ names: ['sample-tile-photo.webp'] })).toBe('assets/[name]-[hash][extname]');
     const emitted = [
       libheifPageChunkFileName(),
       binary.replace('[name]-[hash][extname]', 'libheif-12345678.wasm'),

@@ -6,6 +6,7 @@ import type { WholeLayerFilterMethod } from '@/ui/canvas/pixelOps/wholeLayerFilt
 import { type Compositor } from '@/engine/Compositor';
 import { type Layer, layerSourceSize, createId } from '@/model/Layer';
 import { type LayerResourceBridge, type CompletedResourceCommandOptions, useEditorStore, type DocumentCommitWitness, commandPublishedForDocument } from '@/state/editorStore';
+import { paintPastTransparencyLock } from '@/state/transparencyLock';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { type CanvasMutationOptions, type CanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
@@ -318,9 +319,9 @@ export async function executeWholeLayerPixelOp({
         showToast(reason, regionOriginal ? 'info' : 'error');
         return canvasActionNoOp(reason, revisionBefore);
       }
-      const uploadRegion = (): boolean => !!regionPlan && !!regionExpected && resourceBridge.applyImageRegion?.(
+      const uploadRegion = (): boolean => !!regionPlan && !!regionExpected && paintPastTransparencyLock(() => resourceBridge.applyImageRegion?.(
         layer.id, 'layer', layer.id, sourcePixels.width, sourcePixels.height, regionPlan.rect, regionExpected.data, 1, true,
-      ) === true;
+      )) === true;
       const readRegion = () => regionPlan ? compositor.readLayerRegionPixelsSrgb(layer, regionPlan.rect) : null;
       const isolation = options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined;
 
