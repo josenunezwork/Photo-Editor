@@ -55,7 +55,26 @@ export function useCompositeSample(maxEdge: number): CompositeSample | null | un
     };
 
     if (revision === null || !isTransientRenderRevision(revision) || sampledOwner.current?.bridge !== bridge) {
-      return afterPhotoDrawn(bridge, () => { if (ownerIsCurrent()) read(false); });
+      const controller = new AbortController();
+      const stop = afterPhotoDrawn(bridge, () => {
+        if (controller.signal.aborted || !ownerIsCurrent()) return;
+        if (bridge.captureCompositeSampleAsync) {
+          void bridge.captureCompositeSampleAsync(maxEdge, controller.signal).then((source) => {
+            if (controller.signal.aborted || !ownerIsCurrent()) return;
+            sampledOwner.current = { bridge, slowReads: 0 };
+            setSample(source && source.width > 0 && source.height > 0 ? { source, live: false } : null);
+          }, () => {
+            if (controller.signal.aborted || !ownerIsCurrent()) return;
+            setSample(null);
+          });
+        } else {
+          read(false);
+        }
+      });
+      return () => {
+        controller.abort();
+        stop();
+      };
     }
 
     // Mid-drag. A document that moved on while the GPU finished would be rendered again just for this read, so the read

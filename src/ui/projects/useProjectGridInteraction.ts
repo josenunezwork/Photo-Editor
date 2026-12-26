@@ -356,8 +356,12 @@ export function useProjectGridInteraction(ports: GridPorts) {
         + (Number.parseFloat(getComputedStyle(pane).paddingBottom) || 0) : 0;
       pane.style.setProperty('--project-sticky-h', `${Math.ceil(headerInset)}px`);
       pane.style.setProperty('--project-floating-inset', `${Math.ceil(floatingInset)}px`);
-      chrome?.style.setProperty('--hub-notice-start', `${Math.max(0, Math.round(pane.getBoundingClientRect().left - chrome.getBoundingClientRect().left))}px`);
-      chrome?.style.setProperty('--hub-notice-lift', `${Math.ceil(floatingInset)}px`);
+      if (!chrome) return;
+      const chromeBox = chrome.getBoundingClientRect();
+      chrome.style.setProperty('--hub-notice-start', `${Math.max(0, Math.round(pane.getBoundingClientRect().left - chromeBox.left))}px`);
+      // With few photos the bar stands right under them, higher than the foot of the page: notices stay above it there too.
+      const barTop = floating ? chromeBox.bottom - floating.getBoundingClientRect().top : 0;
+      chrome.style.setProperty('--hub-notice-lift', `${Math.ceil(Math.max(floatingInset, barTop))}px`);
     };
     const forgetNotices = () => { for (const name of ['--hub-notice-start', '--hub-notice-lift']) chrome?.style.removeProperty(name); };
     syncScrollPadding();
@@ -369,6 +373,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     observer.observe(pane);
     if (sticky) observer.observe(sticky);
     if (floating) observer.observe(floating);
+    if (gridRef.current) observer.observe(gridRef.current);
     return () => { observer.disconnect(); forgetNotices(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- measurements read current elements and window state through refs.
   }, [ports.pane, ports.projectId, ports.floatingBarVisible]);

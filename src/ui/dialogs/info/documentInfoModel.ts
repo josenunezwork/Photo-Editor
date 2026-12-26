@@ -28,7 +28,7 @@ export function documentInfoSections(document: Document, saving: DocumentInfoSav
       rows: infoRows([
         { label: COPY.name, value: document.name },
         { label: COPY.size, value: `${dimensionText(document.width, document.height)} · ${formatMegapixels(document.width * document.height)}` },
-        { label: COPY.resolution, value: `${formatDpi(document.dpi)} dpi` },
+        { label: COPY.resolution, value: `${formatDpi(document.dpi)} ppi` },
         { label: COPY.layers, value: countNoun(document.layers.length, 'layer') },
         { label: COPY.profile, value: profile.source === 'unmanaged' ? COPY.noProfile : profile.name },
       ]),

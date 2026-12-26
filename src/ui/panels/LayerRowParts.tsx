@@ -5,6 +5,7 @@ import { Eye, Link2, Link2Off, ScanEye, SquareDashed, X } from 'lucide-react';
 
 import { layerMaskActionMeta } from '@/lib/layer/layerPanelMeta';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { Layer } from '@/model/Layer';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Tooltip } from '@/ui/primitives';
@@ -18,9 +19,9 @@ export const ROW_PICTURE_CLASS = 'block max-h-full max-w-full rounded-sm outline
 /** Mid-gray squares behind the picture alone, so both a white card and dark dots show against them, and only real transparency is checkered. */
 export const ROW_CHECKER_CLASS = '[background:repeating-conic-gradient(color-mix(in_srgb,var(--text-primary)_24%,var(--bg-panel))_0_25%,color-mix(in_srgb,var(--text-primary)_31%,var(--bg-panel))_0_50%)_0_0/8px_8px]';
 /** A row's quick action: there under the pointer or the keyboard, and never where a finger could press it unseen. */
-const ROW_ACTION_HIDDEN_CLASS = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:hidden';
-/** Delete is for the keyboard only: under the pointer it appeared over the end of the name, and a press on the name took the layer. */
-const ROW_KEYBOARD_ACTION_CLASS = 'pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100';
+const ROW_ACTION_HIDDEN_CLASS = 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(pointer:coarse)]:hidden';
+/** Delete is for the keyboard only: collapsed out of pointer layout so it never crowds a masked layer's name. */
+const ROW_KEYBOARD_ACTION_CLASS = 'pointer-events-none !w-0 !border-0 overflow-hidden opacity-0 focus-visible:pointer-events-auto focus-visible:!w-6 focus-visible:!border focus-visible:overflow-visible focus-visible:opacity-100';
 export const ROW_ACTION_PX = 24;
 /** The edge is painted over the picture; a ring on the button itself sits under an opaque thumbnail. */
 export const ROW_TILE_CLASS = 'focus-ring relative grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded transition-shadow duration-150 ease-pro after:pointer-events-none after:absolute after:inset-0 after:rounded after:shadow-[inset_0_0_0_1px_var(--tile-edge)] after:content-[\'\'] hover:after:shadow-[inset_0_0_0_1px_var(--accent)] motion-reduce:transition-none';
@@ -30,6 +31,7 @@ export const ROW_TILE_TARGET_CLASS = 'shadow-[0_0_0_1.5px_var(--bg-panel),0_0_0_
 /** Row handlers, one identity for the panel's life; each receives the row's layer. */
 export interface LayerRowHandlers {
   onContextAction: (layer: Layer, action: string) => void;
+  onContextMenuCloseAutoFocus: () => boolean;
   onContextOpen: (layer: Layer) => void;
   onDragEnd: () => void;
   onDragOver: (layer: Layer, event: DragEvent<HTMLElement>) => void;
@@ -75,7 +77,7 @@ export function LayerRowMask({ handlers, layer, maskActive, thumbnail }: {
         <Tooltip content={layer.maskLinked ? 'Mask moves with the layer. Click to unlink' : 'Mask stays put when the layer moves. Click to link'} side="left">
           <button
             aria-label={(layer.maskLinked ? 'Unlink' : 'Link') + ' mask of ' + layer.name}
-            className={clsx('focus-ring mo-press grid h-8 w-4 place-items-center rounded hover:text-primary', layer.maskLinked ? 'text-muted' : 'text-accent')}
+            className={clsx('focus-ring mo-press grid h-8 w-6 place-items-center rounded hover:text-primary', layer.maskLinked ? 'text-muted' : 'text-accent')}
             data-layer-cell={'link' satisfies LayerRowCell}
             onClick={(event) => {
               event.stopPropagation();
@@ -134,7 +136,7 @@ export function LayerRowMask({ handlers, layer, maskActive, thumbnail }: {
 }
 
 /** Solo and lock, and Delete for the keyboard, over the end of the row; for a moment after a hide, the way back instead. A lock or solo that is on stays shown, in the place it is pressed. */
-export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount, layer, lockedGroupName, lockPreview, showsLock, soloed }: {
+export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount, layer, lockedGroupName, lockPreview, onEditStyles, showsLock, soloed }: {
   deleteLabel: string;
   dragging: boolean;
   handlers: LayerRowHandlers;
@@ -145,14 +147,17 @@ export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount
   lockedGroupName: string | null;
   /** The lock a swipe across this row will give it, else null. */
   lockPreview: boolean | null;
+  onEditStyles: () => void;
   showsLock: boolean;
   soloed: boolean;
 }) {
   const offered = hideUndoCount > 0;
   return (
-    <span className={clsx('absolute inset-y-0 right-2 flex items-center', dragging && 'invisible')} data-layer-row-actions="">
+    <span className={clsx('pointer-events-none absolute inset-y-0 right-2 flex items-center', dragging && 'invisible')} data-layer-row-actions="">
       {offered ? (
-        <LayerHideUndoButton count={hideUndoCount} layerName={layer.name} onHold={handlers.onHideUndoHold} onUndo={() => handlers.onHideUndo(layer)} />
+        <span className="pointer-events-auto inline-flex items-center">
+          <LayerHideUndoButton count={hideUndoCount} layerName={layer.name} onHold={handlers.onHideUndoHold} onUndo={() => handlers.onHideUndo(layer)} />
+        </span>
       ) : null}
       {offered ? null : <Tooltip content={deleteLabel} side="left">
         <button
@@ -173,7 +178,7 @@ export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount
         <button
           aria-label={'Show only ' + layer.name}
           aria-pressed={soloed}
-          className={clsx(BUTTON_ICON_SMALL, soloed ? 'bg-accent-surface-strong text-primary' : ROW_ACTION_HIDDEN_CLASS)}
+          className={clsx(BUTTON_ICON_SMALL, soloed ? 'pointer-events-auto bg-accent-surface-strong text-primary' : ROW_ACTION_HIDDEN_CLASS)}
           data-layer-cell={'solo' satisfies LayerRowCell}
           onClick={(event) => {
             event.stopPropagation();
@@ -187,6 +192,31 @@ export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount
       </Tooltip>}
       {offered && !showsLock && !soloed ? null
         : <LayerRowLock handlers={handlers} hiddenClass={ROW_ACTION_HIDDEN_CLASS} layer={layer} lockedGroupName={lockedGroupName} lockPreview={lockPreview} />}
+      {layer.styles.length > 0 ? (() => {
+        const allStylesHidden = layer.styles.every((style) => !style.enabled);
+        return (
+          <Tooltip content={allStylesHidden ? 'Layer styles hidden · Edit layer styles' : 'Edit layer styles'} side="left">
+            <button
+              aria-label={'Edit ' + countNoun(layer.styles.length, 'layer style') + (allStylesHidden ? ' (hidden)' : '') + ' on ' + layer.name}
+              className={clsx(
+                BUTTON_ICON_SMALL,
+                'pointer-events-auto text-[11px] font-medium tracking-tight text-secondary hover:bg-button-fill hover:text-primary',
+                allStylesHidden && 'opacity-dim',
+              )}
+              data-layer-cell={'styles' satisfies LayerRowCell}
+              data-layer-fx-trigger=""
+              onClick={(event) => {
+                event.stopPropagation();
+                onEditStyles();
+              }}
+              tabIndex={-1}
+              type="button"
+            >
+              fx
+            </button>
+          </Tooltip>
+        );
+      })() : null}
     </span>
   );
 }

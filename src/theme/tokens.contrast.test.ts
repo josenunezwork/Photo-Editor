@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import postcss from 'postcss';
+import tailwindcss from 'tailwindcss';
+import loadConfig from 'tailwindcss/loadConfig';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -396,5 +399,71 @@ describe('buttons on panels lift rather than sink', () => {
     }
     // Hover lifts quiet labels to primary (index.css), so only primary is judged on the hover fill.
     expect(contrastRatio(tokenValue(':root', 'text-primary'), hover())).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+  });
+});
+
+describe('large text, increased contrast, and reduced motion tokens', () => {
+  it('defines chrome bar and rail dimensions in rem so browser text zoom scales them', () => {
+    const root = tokenBlock(':root');
+    for (const name of ['toolbar-w', 'panel-w', 'topbar-h', 'optionsbar-h', 'statusbar-h']) {
+      expect(root, '--' + name).toMatch(new RegExp('--' + name + ':\\s*[\\d.]+rem;'));
+    }
+  });
+
+  it('strengthens quiet text and boundaries under prefers-contrast: more in both themes', () => {
+    const mediaStart = TOKENS_CSS.indexOf('@media (prefers-contrast: more)');
+    expect(mediaStart).toBeGreaterThanOrEqual(0);
+    const mediaBlock = TOKENS_CSS.slice(mediaStart);
+    const darkStart = mediaBlock.indexOf(':root {');
+    const lightStart = mediaBlock.indexOf(":root[data-theme='light'] {");
+    expect(darkStart).toBeGreaterThanOrEqual(0);
+    expect(lightStart).toBeGreaterThan(darkStart);
+    const blocks = {
+      dark: mediaBlock.slice(darkStart, mediaBlock.indexOf('}', darkStart)),
+      light: mediaBlock.slice(lightStart, mediaBlock.indexOf('}', lightStart)),
+    };
+    const hexFrom = (block: string, name: string) => {
+      const m = new RegExp('--' + name + ':\\s*(#[\\da-f]{6})').exec(block);
+      expect(m, name).not.toBeNull();
+      return m?.[1] ?? '';
+    };
+    for (const theme of THEMES) {
+      for (const surface of ['bg-panel', 'bg-panel-raised'] as const) {
+        const bg = tokenValue(SELECTOR[theme], surface);
+        for (const ink of ['text-secondary', 'text-muted'] as const) {
+          const ratio = contrastRatio(hexFrom(blocks[theme], ink), bg);
+          expect(ratio, `${theme} high-contrast ${ink} on ${surface}`).toBeGreaterThanOrEqual(7.0);
+          expect(ratio, `${theme} high-contrast ${ink} > default on ${surface}`)
+            .toBeGreaterThan(contrastRatio(tokenValue(SELECTOR[theme], ink), bg));
+        }
+        for (const boundary of ['border-control', 'button-disabled-text'] as const) {
+          const ratio = contrastRatio(hexFrom(blocks[theme], boundary), bg);
+          expect(ratio, `${theme} high-contrast ${boundary} on ${surface}`).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+          expect(ratio, `${theme} high-contrast ${boundary} > default on ${surface}`)
+            .toBeGreaterThan(contrastRatio(tokenValue(SELECTOR[theme], boundary), bg));
+        }
+      }
+    }
+  });
+
+  it('compiles arbitrary pixel text and leading utilities to rem inside the Tailwind utilities layer', async () => {
+    const config = loadConfig(resolve(import.meta.dirname, '../../tailwind.config.js'));
+    const raw = 'text-[12px] text-[22px] text-[24px] leading-[20px] text-sm sm:text-base [&>button]:text-[12px] [&_[role=group]]:text-[12px]';
+    const built = await postcss([tailwindcss({ ...config, content: [{ raw }] })]).process('@tailwind utilities;', { from: 'test.css' });
+    const decls = new Map<string, string>();
+    built.root.walkRules(rule => {
+      rule.walkDecls(decl => {
+        if (decl.prop === 'font-size' || decl.prop === 'line-height') decls.set(`${rule.selector}|${decl.prop}`, decl.value);
+      });
+    });
+    expect(decls.get('.text-\\[12px\\]|font-size')).toBe('0.75rem');
+    expect(decls.get('.text-\\[22px\\]|font-size')).toBe('1.375rem');
+    expect(decls.get('.text-\\[24px\\]|font-size')).toBe('1.5rem');
+    expect(decls.get('.leading-\\[20px\\]|line-height')).toBe('1.25rem');
+    expect(decls.get('.\\[\\&\\>button\\]\\:text-\\[12px\\]>button|font-size')).toBe('0.75rem');
+    expect(decls.get('.\\[\\&_\\[role\\=group\\]\\]\\:text-\\[12px\\] [role=group]|font-size')).toBe('0.75rem');
+    expect(built.css).not.toMatch(/font-size:\s*(?:12|22|24)px/);
+    expect(built.css).not.toMatch(/line-height:\s*20px/);
+    expect(built.css.indexOf('.sm\\:text-base')).toBeGreaterThan(built.css.indexOf('.text-\\[12px\\]'));
   });
 });

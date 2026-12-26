@@ -316,4 +316,11 @@ describe('Ask single decision and exact review presentation', () => {
     expect(keep).toHaveBeenCalledTimes(1);
     expect(input.onKeep).not.toHaveBeenCalled();
   });
+
+  it('offers no disabled Keep button while a new request is running with no preview on the photo', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const working: CreativeAssignmentViewV1 = { ...checked, execution: 'rendering', publication: 'none', publicationReview: null, displayedFrame: null, presentation: 'live-document' };
+    render(<AskDecisionSlot {...props(working)} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+  });
 });

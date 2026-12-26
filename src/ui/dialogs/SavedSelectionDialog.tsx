@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { BookmarkPlus, MousePointerSquareDashed, SquareDashed, TriangleAlert } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
@@ -8,7 +8,8 @@ import {
   savedSelectionSummary,
   type SavedSelection,
 } from '@/model/SavedSelection';
-import { dimensionText, numberText, percentText } from '@/lib/shell/copyFormat';
+import { dimensionText, percentText } from '@/lib/shell/copyFormat';
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { SAVED_SELECTION_METADATA_COPY } from '@/lib/selection/savedSelectionCopy';
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import type { Selection, SelectionBounds, SelectionCombineMode } from '@/model/Selection';
@@ -45,6 +46,7 @@ import {
   savedSelectionSaveActionLabel,
   savedSelectionSaveOutcome,
   savedSelectionSavesAsLine,
+  savedSelectionSizeLine,
   savedSelectionSlotAddressLine,
 } from './savedSelectionDialogCopy';
 import { selectionPreviewInk } from './selectionPreviewInk';
@@ -271,6 +273,11 @@ function cleanOptionLabel(entry: SavedSelection): string {
 
 /** Load and Manage own continuing visits; Save, Delete and the explicit fallback retain the compact form. */
 export function SavedSelectionDialog() {
+  const open = useEditorStore((state) => state.savedSelectionDialogRequest !== null);
+  useEffect(() => {
+    publishSelectionOverlayActive('saved-selection-dialog', open);
+    return () => publishSelectionOverlayActive('saved-selection-dialog', false);
+  }, [open]);
   return <SavedSelectionManagementHost fallback={<SavedSelectionLoadWorkflowHost compact={<SavedSelectionCompactDialog />} />} />;
 }
 
@@ -369,8 +376,7 @@ function SavedSelectionCompactDialog() {
   };
 
   const activeSizeLine = activeBounds
-    ? dimensionText(activeBounds.w, activeBounds.h)
-      + (activeSelection && activeSelection.feather > 0 ? ` · Feather ${numberText(activeSelection.feather, 1)} px` : '')
+    ? savedSelectionSizeLine(activeBounds, activeSelection?.feather ?? 0)
     : '';
   const isFullCanvas = Boolean(
     activeBounds
@@ -428,8 +434,7 @@ function SavedSelectionCompactDialog() {
     : [];
 
   const selectedSizeLine = selected
-    ? dimensionText(selected.bounds.w, selected.bounds.h)
-      + (selected.feather > 0 ? ` · Feather ${numberText(selected.feather, 1)} px` : '')
+    ? savedSelectionSizeLine(selected.bounds, selected.feather)
     : '';
 
   const actionLabel = mode === 'save'

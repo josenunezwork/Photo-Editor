@@ -9,7 +9,7 @@ import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/m
 import { addAdjustments } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
-import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
+import { isPhotoLayer, requestSmoothSkin, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import { useEditorStore } from '@/state/editorStore';
 
 /** The Filter menu's categories: the effects Filter ▸ Repeat (Cmd/Ctrl+F) can repeat, beside the filter dialogs. */
@@ -44,7 +44,7 @@ export const REPEAT_LAST_FILTER_COPY = {
   idle: 'Repeat Last Filter',
   recent: 'Recent',
   noFilter: 'Apply a filter first',
-  noLayer: 'Pick a layer that is not a group',
+  noLayer: 'Select a non-group layer first',
   noPhotoLayer: 'Pick an unlocked photo layer',
 } as const;
 
@@ -159,7 +159,7 @@ export function repeatLastFilterBlockReason(
   }
   if (!layer || layer.type === 'group') return REPEAT_LAST_FILTER_COPY.noLayer;
   if (!filter) return REPEAT_LAST_FILTER_COPY.noFilter;
-  if (opFindsItsArea(filter.type) && layer.type !== 'raster') return REPEAT_LAST_FILTER_COPY.noPhotoLayer;
+  if (opFindsItsArea(filter.type) && !isPhotoLayer(layer)) return SELECT_PHOTO_LAYER_REASON;
   return null;
 }
 

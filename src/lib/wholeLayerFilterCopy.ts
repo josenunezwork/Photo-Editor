@@ -23,13 +23,13 @@ const FILTER_PARAM_LABELS: Readonly<Record<string, Readonly<Record<string, strin
   anisotropicSmooth: { iterations: 'Passes', kappa: 'Edge threshold', lambda: 'Step size' },
   cannyEdges: { sigma: 'Blur', highPercentile: 'Edge threshold', lowRatio: 'Edge linking' },
   crosshatchImage: { spacing: 'Line spacing', lineWidth: 'Line width' },
-  dehazeImage: { patchRadius: 'Patch radius', omega: 'Haze removal', smoothRadius: 'Smoothing' },
+  dehazeImage: { patchRadius: 'Area size', omega: 'Haze removal', smoothRadius: 'Smoothing' },
   denoiseImage: DENOISE_FILTER_COPY.params,
   ditherImage: { colors: 'Colors' },
   generateNormalMap: { strength: 'Strength' },
   halftoneImage: { cellSize: 'Dot spacing' },
   inkSketch: { sigma: 'Line scale', k: 'Line width', sharpen: 'Sharpen', epsilon: 'Threshold', phi: 'Edge hardness' },
-  lowPolyImage: { cellSize: 'Cell size', jitter: 'Jitter', edgePoints: 'Edge points', seed: 'Seed' },
+  lowPolyImage: { cellSize: 'Cell size', jitter: 'Jitter', edgePoints: 'Edge detail', seed: 'Seed' },
   medianDenoise: { radius: 'Radius' },
   oilPaintImage: { radius: 'Brush size', tensorRadius: 'Stroke smoothing', anisotropy: 'Stroke length' },
   pixelArtImage: { targetSize: 'Grid size', colors: 'Colors' },
@@ -37,7 +37,7 @@ const FILTER_PARAM_LABELS: Readonly<Record<string, Readonly<Record<string, strin
   quantizeColors: { colors: 'Colors' },
   retinexImage: { alpha: 'Color', beta: 'Strength', clip: 'Contrast' },
   stippleImage: { density: 'Density', iterations: 'Passes', dotRadius: 'Dot size', seed: 'Seed' },
-  superpixelMosaic: { regionSize: 'Cell size', compactness: 'Compactness', iterations: 'Passes' },
+  superpixelMosaic: { regionSize: 'Cell size', compactness: 'Regularity', iterations: 'Passes' },
   surfaceBlur: { radius: 'Radius', rangeSigma: 'Edge threshold' },
   tvDenoise: { lambda: 'Strength', iterations: 'Passes' },
 };
@@ -56,7 +56,7 @@ export type FilterParamUnit = 'percent' | 'px';
  * defaults and automation names are unchanged; a percent param is only shown and typed x100.
  */
 const FILTER_PARAM_UNITS: Readonly<Record<string, Readonly<Record<string, FilterParamUnit>> | undefined>> = {
-  cannyEdges: { highPercentile: 'percent', lowRatio: 'percent' },
+  cannyEdges: { sigma: 'px', highPercentile: 'percent', lowRatio: 'percent' },
   crosshatchImage: { spacing: 'px', lineWidth: 'px' },
   dehazeImage: { patchRadius: 'px', omega: 'percent', smoothRadius: 'px' },
   denoiseImage: { patchRadius: 'px', searchRadius: 'px' },

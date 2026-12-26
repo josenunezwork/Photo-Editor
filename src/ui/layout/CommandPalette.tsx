@@ -59,6 +59,8 @@ import {
   toggleFavoriteCommand,
 } from '@/lib/shell/favoriteCommands';
 import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
+import { useEditorStore } from '@/state/editorStore';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
@@ -197,6 +199,7 @@ export function CommandPalette({
   onSearchSnapshotChange,
   typedAhead,
 }: CommandPaletteProps) {
+  const canvasActions = useOptionalCanvasActions();
   const [query, setQuery] = useState('');
   const [navigation, setNavigation] = useState(initialCommandPaletteNavigation);
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
@@ -875,22 +878,33 @@ export function CommandPalette({
                     {showStarterHome ? 'Start here' : showFreshCanvasHome ? 'Start your canvas' : 'Suggested next'}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-3">
-                    {contextualSuggestions.slice(0, MAX_CONTEXTUAL_COMMANDS).map((suggestion) => (
+                    {contextualSuggestions.slice(0, MAX_CONTEXTUAL_COMMANDS).map((suggestion) => {
+                      const title = (suggestion.edits === 'text' && suggestion.label) || commandPaletteDisplayTitle(suggestion.command);
+                      return (
                       <button
-                        aria-label={'Run suggested action ' + commandPaletteDisplayTitle(suggestion.command) + '. ' + suggestion.rationale}
+                        aria-label={'Run suggested action ' + title + '. ' + suggestion.rationale}
                         className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded-floating bg-control-fill p-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
                         data-contextual-command={suggestion.command.id}
                         key={suggestion.command.id}
-                        onClick={() => runCommand(suggestion.command)}
+                        onClick={() => runCommand(suggestion.edits === 'text' ? {
+                          ...suggestion.command,
+                          managesFocusOnClose: true,
+                          run: () => {
+                            const { activeLayerId, document } = useEditorStore.getState();
+                            if (!document || !activeLayerId || !canvasActions?.editActiveTextOnCanvas?.(document.id, activeLayerId)) {
+                              suggestion.command.run();
+                            }
+                          },
+                        } : suggestion.command)}
                         type="button"
                       >
                         <span className="flex w-full min-w-0 items-start justify-between gap-2">
-                          <span className="truncate text-[12px] font-medium text-primary">{commandPaletteDisplayTitle(suggestion.command)}</span>
+                          <span className="truncate text-[12px] font-medium text-primary">{title}</span>
                           <ArrowRight aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted transition-colors duration-150 ease-pro group-hover:text-accent-hover" />
                         </span>
                         <span className="mt-1 min-h-[32px] text-[11px] leading-4 text-secondary">{suggestion.rationale}</span>
                         <span className="mt-auto flex w-full items-center justify-between gap-2 pt-2 text-[11px] text-muted">
-                          <span className="truncate">{suggestion.command.group}</span>
+                          <span className="truncate">{suggestion.edits === 'text' ? 'Layer' : suggestion.command.group}</span>
                           {suggestion.command.shortcut ? (
                             <kbd className="numeric shrink-0 rounded bg-elevated px-1 py-0.5 leading-none">
                               {shortcutGlyphLabel(suggestion.command.shortcut)}
@@ -898,7 +912,8 @@ export function CommandPalette({
                           ) : null}
                         </span>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               ) : null}

@@ -334,7 +334,7 @@ export function ShortcutsDialog({ open, onOpenChange, onSearchAll, context: pinn
       // One height whatever is listed, so typing a search or changing screens never moves the field under the pointer.
       // Quick Look's handful of rows keep their own height.
       surfaceClassName={pinned ? undefined : 'h-[min(720px,calc(100vh-24px))] [&>.overflow-y-auto]:flex-1'}
-      surfaceWidthClass="w-[min(720px,calc(100vw-24px))]"
+      surfaceWidthClass="w-[min(45rem,calc(100vw-24px))]"
       title="Keyboard Shortcuts"
       tone="tool"
     >
@@ -349,7 +349,7 @@ export function ShortcutsDialog({ open, onOpenChange, onSearchAll, context: pinn
               field that fills the frame, the named clear button and the
               coarse-pointer floor, so no height is passed through `className`. */}
           <SearchInput
-            className="min-w-0 flex-1"
+            className="min-w-[14rem] flex-1"
             clearLabel="Clear shortcut search"
             countLabel={`${visibleShortcutCount.toString()} of ${totalShortcutCount.toString()}`}
             inputRef={searchRef}

@@ -10,6 +10,8 @@ export const cropActionStripCopy = {
   draw: 'Draw Horizon',
   drawShort: 'Horizon',
   drawHint: 'Drag along a line that should be level or upright',
+  revealAll: 'Reveal All',
+  revealAllHint: 'Bring back the parts cropped off earlier',
   drawing: 'Drag along a line that should be level or upright. Esc stops drawing.',
   constrain: 'Avoid empty corners',
   /** Ends in the Draw Horizon button. */

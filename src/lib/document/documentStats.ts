@@ -81,7 +81,7 @@ export type ProjectCollectionSaveStatus = {
   readonly projectName: string;
 } & ({ readonly state: 'saved' | 'unsaved' | 'saving' } | { readonly state: 'failed' | 'detached'; readonly reason: string });
 
-export const DOWNLOAD_REQUESTED = 'Download requested';
+export const DOWNLOAD_REQUESTED = 'Sent to Downloads';
 
 export function documentSaveStatusText(
   document: Document | null,
@@ -141,19 +141,21 @@ export function documentStatusCopyText(
   return [
     'Document: ' + document.name,
     'Status: ' + documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination, projectCollection),
-    'Size: ' + dimensionText(document.width, document.height) + ' @ ' + formatDpi(document.dpi) + ' dpi',
+    'Size: ' + dimensionText(document.width, document.height) + ' @ ' + formatDpi(document.dpi) + ' ppi',
     'Zoom: ' + zoomPercentLabel(zoom),
     'Structure: ' + documentStructureStatusText(document),
     'Memory: ' + byteSizeText(estimateDocumentMemoryBytes(document, history)),
   ].join('\n');
 }
 
-/** Formats a summed pixel count as a megapixel figure, e.g. `1.5 MP` or `12 MP`. */
+/** Formats a summed pixel count as a megapixel figure, e.g. `1.5 MP`, `12 MP`, or `< 0.1 MP`. */
 export function formatMegapixels(totalPixels: number): string {
   const pixels = Number.isFinite(totalPixels) && totalPixels > 0 ? totalPixels : 0;
+  if (pixels === 0) return '0 MP';
   const megapixels = pixels / 1_000_000;
   const tenths = Math.round(megapixels * 10) / 10;
-  const label = tenths >= 10 || tenths === 0 ? Math.round(megapixels).toString() : tenths.toFixed(1);
+  if (tenths === 0) return '< 0.1 MP';
+  const label = tenths >= 10 ? Math.round(megapixels).toString() : tenths.toFixed(1);
   return `${label} MP`;
 }
 

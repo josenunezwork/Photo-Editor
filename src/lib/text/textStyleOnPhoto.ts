@@ -40,7 +40,12 @@ const anchorShare = (align: TextAlign) => (align === 'center' ? 0.5 : align === 
  * alone would therefore throw the words sideways, off the photo. This moves the point instead, and the words stay.
  */
 export function textKeptInPlace(before: TextContent, after: TextContent): TextContent {
-  if (after.boxWidth !== undefined || before.align === after.align) return after;
+  if (before.align === after.align) return after;
+  // On a path the alignment is the place there: its beginning, its middle or its end. A closed one has none of these.
+  if (after.bend?.style === 'path') {
+    return after.bend.path.subpaths.some(({ closed }) => closed) ? after : { ...after, bend: { ...after.bend, start: anchorShare(after.align) } };
+  }
+  if (after.boxWidth !== undefined) return after;
   const from = frameOf(before);
   const to = frameOf(after);
   if (!from || !to) return after;
@@ -48,10 +53,10 @@ export function textKeptInPlace(before: TextContent, after: TextContent): TextCo
   return { ...after, x: Math.round(before.x + from.x + from.w * share - (to.x + to.w * share)) };
 }
 
-/** The point for `align`, as a change to a text layer. */
-export function alignmentInPlace(text: TextContent, align: TextAlign): Partial<Pick<TextContent, 'align' | 'x'>> {
-  const { x } = textKeptInPlace(text, { ...text, align });
-  return x === text.x ? { align } : { align, x };
+/** The point for `align`, or the place on a path, as a change to a text layer. */
+export function alignmentInPlace(text: TextContent, align: TextAlign): Partial<Pick<TextContent, 'align' | 'bend' | 'x'>> {
+  const { bend, x } = textKeptInPlace(text, { ...text, align });
+  return { align, ...(x === text.x ? {} : { x }), ...(bend === text.bend ? {} : { bend }) };
 }
 
 /** The sizes a style gives on this photo. A saved style is taken as it was saved. */
@@ -86,7 +91,7 @@ function scaledLettering(text: TextContent, scale: number): TextContent {
 
 /** Words too wide for the photo get smaller, and words that would hang over its edge move in. */
 function textOnPhoto(text: TextContent, photo: PhotoForTextStyle, origin: Point): TextContent {
-  if (text.boxWidth !== undefined) return text;
+  if (text.boxWidth !== undefined || text.bend?.style === 'path') return text;
   const edge = Math.round(Math.min(photo.width, photo.height) * TEXT_EDGE_SHARE);
   let placed = text;
   let frame = frameOf(placed);

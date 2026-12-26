@@ -267,7 +267,7 @@ it('lays Detail over the plain enlarging, again on Redo, and keeps it on storage
   const white = [['layer-0', 'layer', [{ role: 'resource-color', storage: 'rgba16f-half', x: 0, y: 0, glY: 0, width: 32, height: 24, data: new Uint16Array(32 * 24 * 4).fill(0x3c00) }]]];
   expect(restoreDrawableTiles.mock.calls).toEqual(white);
   expect(adapter.transform.mock.invocationCallOrder[0]).toBeLessThan(restoreDrawableTiles.mock.invocationCallOrder[0]!);
-  expect(host.toast).toHaveBeenCalledWith('Scale image applied.', 'success', undefined, undefined, expect.anything());
+  expect(host.toast).toHaveBeenCalledWith('Resized to 32 × 24 px.', 'success', undefined, undefined, expect.anything());
 
   const { spillController, disposeRetainedSnapshots } = getOptions() as { spillController: CommandSpillController; disposeRetainedSnapshots: () => void };
   expect(spillController.residentMemoryBytes()).toBe(0);
@@ -287,5 +287,5 @@ it('lays Detail over the plain enlarging, again on Redo, and keeps it on storage
   const plain = harness({ kind: 'scale-image', width: 32, height: 24 }, 1, small);
   await executeBoundedGeometry({ ...plain.host, detail: 0.5, precision: 'uint8' });
   expect(plain.adapter.transform).toHaveBeenCalledTimes(1);
-  expect(plain.host.toast).toHaveBeenCalledWith('Scale image applied without Detail, which this device can’t do at this size.', 'success', undefined, undefined, expect.anything());
+  expect(plain.host.toast).toHaveBeenCalledWith('Resized to 32 × 24 px without Detail, which this device can’t do at this size.', 'success', undefined, undefined, expect.anything());
 });
