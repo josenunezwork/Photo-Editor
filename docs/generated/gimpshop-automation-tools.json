@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-25T17:30:59.406Z",
+  "generatedAt": "2026-12-26T06:13:19.001Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -11801,7 +11801,7 @@
             "kind": "number",
             "integer": false,
             "max": 1,
-            "min": 0.5,
+            "min": -1,
             "name": "omega"
           },
           {

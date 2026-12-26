@@ -899,6 +899,8 @@ describe('the reserved roots agree across all four registration files', () => {
  * along with the thing it checks.
  */
 const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
+  'src/ui/canvas/pixelOps/photoLayerFilterRegistry.ts',
+  'src/ui/canvas/pixelOps/wholeLayerFilterCoreRegistry.ts',
   'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts',
   'src/lib/pixelOps/anisotropic.ts',
   'src/lib/pixelOps/bilateral.ts',
@@ -916,10 +918,12 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/median.ts',
   'src/lib/pixelOps/nlm.ts',
   'src/lib/pixelOps/normalMap.ts',
+  'src/lib/pixelOps/photoDehaze.ts',
   'src/lib/pixelOps/photoDenoise.ts',
   'src/lib/pixelOps/pixelArt.ts',
   'src/lib/pixelOps/pixelSort.ts',
   'src/lib/pixelOps/retinex.ts',
+  'src/lib/pixelOps/scalarFieldFilter.ts',
   'src/lib/pixelOps/slic.ts',
   'src/lib/pixelOps/stipple.ts',
   'src/lib/pixelOps/stippleDots.ts',
@@ -984,14 +988,38 @@ describe('the pinned filter set is derived from the registry, not remembered', (
   // the prefix pin, every fence green. Read the registry's own value imports
   // and require the pinned set to be exactly that set plus the registry.
   it('pins exactly the registry and every pixelOps module it statically imports', () => {
-    const registry = 'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts';
-    const source = readFileSync(resolve(process.cwd(), registry), 'utf8');
+    const registries = [
+      'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts',
+      'src/ui/canvas/pixelOps/wholeLayerFilterCoreRegistry.ts',
+      'src/ui/canvas/pixelOps/photoLayerFilterRegistry.ts',
+    ];
+    const sharedPixelOps = new Set(['rgbaImage', 'filtersWasm', 'filters2Wasm']);
     const imported = new Set<string>();
-    for (const match of source.matchAll(/^import\s+(?!type\s)[^;]*?from\s+'@\/lib\/pixelOps\/([A-Za-z0-9_]+)';/gm)) {
-      imported.add(`src/lib/pixelOps/${match[1]}.ts`);
+    const queue: string[] = [];
+    for (const registry of registries) {
+      const source = readFileSync(resolve(process.cwd(), registry), 'utf8');
+      for (const match of source.matchAll(/^import\s+(?!type\s)[^;]*?from\s+'@\/lib\/pixelOps\/([A-Za-z0-9_]+)';/gm)) {
+        const mod = `src/lib/pixelOps/${match[1]}.ts`;
+        if (!imported.has(mod)) {
+          imported.add(mod);
+          queue.push(mod);
+        }
+      }
+    }
+    while (queue.length > 0) {
+      const mod = queue.pop()!;
+      const source = readFileSync(resolve(process.cwd(), mod), 'utf8');
+      for (const match of source.matchAll(/^import\s+(?!type\s)[^;]*?from\s+'\.\/([A-Za-z0-9_]+)';/gm)) {
+        if (sharedPixelOps.has(match[1]!)) continue;
+        const dep = `src/lib/pixelOps/${match[1]}.ts`;
+        if (!imported.has(dep)) {
+          imported.add(dep);
+          queue.push(dep);
+        }
+      }
     }
     expect(imported.size).toBeGreaterThan(0);
-    const expected = [...imported, registry].sort();
+    const expected = [...imported, ...registries].sort();
     const pinned = MANUAL_CHUNK_SOURCE_PINS
       .filter((pin) => pin.chunk === 'whole-layer-filters')
       .map((pin) => pin.path)
@@ -1648,11 +1676,13 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/median.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelProvenance.ts': ['pixel-provenance', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelSort.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/retinex.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/scalarFieldFilter.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/slic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/stipple.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/stippleDots.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -2519,6 +2549,7 @@ describe('vite.config.ts worker-build output route', () => {
       expect(workerEntryFileName({ name: `${name}-other` })).toBe(workerOutputFileName('entry'));
     }
     expect(workerEntryFileName({ name: 'wholeLayerFilter.worker' })).toBe(workerOutputFileName('entry'));
+    expect(workerEntryFileName({ name: 'photoLayerFilter.worker' })).toBe(workerOutputFileName('entry'));
     expect(workerEntryFileName({ name: 'askPreparation.worker-other' })).toBe(workerOutputFileName('entry'));
     expect(workerOutput.chunkFileNames).toBe(workerOutputFileName('chunk'));
     expect(workerOutput.assetFileNames).toBe(workerOutputFileName('asset'));

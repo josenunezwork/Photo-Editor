@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { evenLighting } from './evenLighting';
 import { lowPolyDetail } from './lowPolyDetail';
+import { photoDehaze } from './photoDehaze';
 import type { RgbaImage } from './rgbaImage';
 import { stippleDots } from './stippleDots';
 
@@ -22,6 +23,8 @@ const luma = (p: readonly number[]): number => p[0]! * 0.2126 + p[1]! * 0.7152 +
 const KERNELS = {
   evenLighting: (img: RgbaImage) => evenLighting(img, { strength: 0.8, saturation: 1, contrast: 0.2 }),
   lowPolyDetail: (img: RgbaImage) => lowPolyDetail(img, { cellSize: 24, jitter: 0.5, edgePoints: 1, seed: 3 }),
+  photoDehaze: (img: RgbaImage) => photoDehaze(img, { patchRadius: 7, omega: 0.5, smoothRadius: 24 }),
+  photoDehazeAdd: (img: RgbaImage) => photoDehaze(img, { patchRadius: 7, omega: -0.35, smoothRadius: 24 }),
   stippleDots: (img: RgbaImage) => stippleDots(img, { density: 0.12, iterations: 3, dotRadius: 1, seed: 3 }),
 };
 
@@ -49,6 +52,74 @@ describe('the newer kernels of Even Out Lighting, Low Poly and Stipple', () => {
     const fall = luma(pixel(out, 20, 40)) - luma(pixel(out, 380, 40));
     expect(fall).toBeLessThan((wall(20) - wall(380)) * 0.6);
     expect(luma(pixel(out, 200, 150))).toBeLessThan(60);
+  });
+
+  it('evens a vignetted plain ground without casting a dark shade around a bright or dark object', () => {
+    const source = picture(320, 240, (x, y) => {
+      if (Math.hypot(x - 160, y - 120) < 28) return [245, 245, 245];
+      if (Math.hypot(x - 160, y - 92) < 18) return [45, 45, 45];
+      const edge = Math.hypot((x - 160) / 160, (y - 120) / 120);
+      const v = Math.round(224 - 22 * edge * edge);
+      return [v, v, v];
+    });
+    const out = KERNELS.evenLighting(source);
+    // Plain ground around the object never darkens below the original ground.
+    expect(luma(pixel(out, 115, 120))).toBeGreaterThanOrEqual(luma(pixel(source, 115, 120)));
+    // Vignetted corner of the plain ground is lifted more than halfway toward the center level.
+    const beforeFall = luma(pixel(source, 115, 120)) - luma(pixel(source, 6, 6));
+    const afterFall = luma(pixel(out, 115, 120)) - luma(pixel(out, 6, 6));
+    expect(afterFall).toBeLessThan(beforeFall * 0.45);
+
+    // A dark object near the left border never reflects into a bright padded peak that suppresses the edge lift.
+    const nearEdge = picture(320, 240, (x, y) => {
+      if (Math.hypot(x - 28, y - 120) < 16) return [35, 35, 35];
+      const edge = Math.hypot((x - 160) / 160, (y - 120) / 120);
+      const v = Math.round(220 - 20 * edge * edge);
+      return [v, v, v];
+    });
+    const nearOut = KERNELS.evenLighting(nearEdge);
+    expect(Math.abs(luma(pixel(nearOut, 4, 120)) - luma(pixel(nearOut, 315, 120)))).toBeLessThanOrEqual(2);
+  });
+
+  it('dehaze clears real haze, barely touches a clear dark room, and adds haze softly when negative', () => {
+    const darkRoom = picture(120, 90, (x, y) => {
+      const v = x > 100 && y < 15 ? 230 : 18 + ((x * 3 + y * 5) % 45);
+      return [v, Math.round(v * 0.92), Math.round(v * 0.85)];
+    });
+    const darkOut = photoDehaze(darkRoom, { patchRadius: 5, omega: 0.5, smoothRadius: 12 });
+    let darkDiff = 0;
+    for (let i = 0; i < darkRoom.data.length; i += 4) {
+      darkDiff += Math.abs(luma(Array.from(darkOut.data.subarray(i, i + 4))) - luma(Array.from(darkRoom.data.subarray(i, i + 4))));
+    }
+    expect(darkDiff / (120 * 90)).toBeLessThan(2);
+
+    const hazy = picture(120, 90, (x, y) => {
+      const base = ((x >> 3) + (y >> 3)) % 2 === 0 ? 45 : 190;
+      const v = Math.round(base * 0.4 + 235 * 0.6);
+      return [v, v, Math.min(255, v + 4)];
+    });
+    const clearOut = photoDehaze(hazy, { patchRadius: 5, omega: 0.7, smoothRadius: 12 });
+    const spread = (img: RgbaImage) => {
+      let lo = 255, hi = 0;
+      for (let i = 0; i < img.data.length; i += 4) {
+        const y = luma(Array.from(img.data.subarray(i, i + 4)));
+        if (y < lo) lo = y;
+        if (y > hi) hi = y;
+      }
+      return hi - lo;
+    };
+    expect(spread(clearOut)).toBeGreaterThan(spread(hazy) * 1.4);
+
+    // Light warm haze (25%) also clears noticeably at starting strength (0.5).
+    const warmHazy = picture(120, 90, (x, y) => {
+      const base = ((x >> 3) + (y >> 3)) % 2 === 0 ? 40 : 185;
+      return [Math.round(base * 0.72 + 242 * 0.28), Math.round(base * 0.72 + 226 * 0.28), Math.round(base * 0.72 + 204 * 0.28)];
+    });
+    expect(spread(photoDehaze(warmHazy, { patchRadius: 5, omega: 0.5, smoothRadius: 12 }))).toBeGreaterThan(spread(warmHazy) * 1.15);
+
+    const added = photoDehaze(darkRoom, { patchRadius: 5, omega: -0.4, smoothRadius: 12 });
+    expect(luma(pixel(added, 30, 50))).toBeGreaterThan(luma(pixel(darkRoom, 30, 50)) + 15);
+    expect(luma(pixel(added, 30, 50))).toBeLessThan(180);
   });
 
   it('gives a busy part more and smaller facets than a plain one, and leaves no pixel out', () => {

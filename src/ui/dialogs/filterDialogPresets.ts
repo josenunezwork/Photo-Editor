@@ -19,7 +19,7 @@ const PRESETS: Readonly<Record<string, readonly FilterDialogPreset[]>> = {
   anisotropicSmooth: [{ label: 'Subtle', values: { iterations: 8, kappa: 12 } }, STANDARD, { label: 'Smooth', values: { iterations: 25, kappa: 30 } }, { label: 'Painted', values: { iterations: 30, kappa: 70, lambda: 0.25 } }],
   cannyEdges: [{ label: 'Detailed', values: { sigma: 0.8, highPercentile: 0.8 } }, STANDARD, { label: 'Clean', values: { sigma: 2, highPercentile: 0.92, lowRatio: 0.5 } }, { label: 'Outline', values: { sigma: 3.5, highPercentile: 0.94, lowRatio: 0.5 } }],
   crosshatchImage: [{ label: 'Fine', values: { spacing: 3, lineWidth: 0.8 } }, STANDARD, { label: 'Bold', values: { spacing: 8, lineWidth: 2 } }, { label: 'Open', values: { spacing: 14, lineWidth: 1.5 } }],
-  dehazeImage: [STANDARD, { label: 'Medium', values: { omega: 0.7 } }, { label: 'Strong', values: { omega: 0.85 } }, { label: 'Full', values: { omega: 0.98 } }],
+  dehazeImage: [{ label: 'Add haze', values: { omega: -0.35 } }, STANDARD, { label: 'Strong', values: { omega: 0.8 } }, { label: 'Full', values: { omega: 1 } }],
   denoiseImage: [{ label: 'Light', values: { h: 15 } }, STANDARD, { label: 'Strong', values: { h: 60 } }, { label: 'Smooth', values: { h: 100 } }],
   ditherImage: [colors(2), colors(4), colors(16), colors(64)],
   generateNormalMap: [{ label: 'Soft', values: { strength: 1 } }, STANDARD, { label: 'Strong', values: { strength: 5 } }, { label: 'Deep', values: { strength: 10 } }],

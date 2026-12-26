@@ -36,7 +36,7 @@ photo filters always work on the whole layer, and their window says so.
 | Less grain in a dark photo | **Repair & Detail ▸ Denoise…**; start with **Light** |
 | Skin that looks rested, with its pores | **Filter ▸ Blur ▸ Smooth Skin** |
 | Dust and small scratches | **Edit ▸ Find Specks…** ([how](painting.md#take-something-away)) |
-| Less haze in the distance | **Dehaze…** |
+| Less haze in the distance | **Dehaze…**; slide left to add soft haze |
 | A photo that is bright on one side and dark on the other | **Even Out Lighting…** |
 | More detail in flat, gray places | **Local Contrast…** |
 | Smooth surfaces with sharp edges | **Surface Blur…** or **Edge-Preserving Smooth…** |
