@@ -1175,7 +1175,7 @@ function CombineGroupBody({
                 <button
                   aria-label={COPY.partNumber(idx + 1)}
                   className={
-                    'focus-ring absolute -translate-x-1/2 -translate-y-1/2 grid h-5 w-5 place-items-center rounded-full text-[10px] font-semibold shadow-floating transition-transform duration-[var(--mo-hover)] ease-pro '
+                    'focus-ring absolute -translate-x-1/2 -translate-y-1/2 grid h-5 w-5 place-items-center rounded-full text-[11px] font-semibold shadow-floating transition-transform duration-[var(--mo-hover)] ease-pro '
                     + (isSelected ? 'bg-[var(--ask)] text-white scale-110' : 'bg-elevated text-primary opacity-85 hover:opacity-100')
                   }
                   key={pick.id}
@@ -1242,7 +1242,7 @@ function CombineGroupBody({
                       type="button"
                     >
                       <img alt="" className="block h-[60px] w-[60px] rounded-[2px] object-cover" draggable={false} src={thumb.url} />
-                      <span className="w-full truncate text-center text-[10px] text-primary">
+                      <span className="w-full truncate text-center text-[11px] text-primary">
                         {thumb.covered ? shortName(thumb.name) : COPY.outsideShot}
                       </span>
                     </button>

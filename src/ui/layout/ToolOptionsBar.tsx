@@ -171,7 +171,7 @@ const BrushTipAngleDial = retryableSurface(async () => ({ default: (await import
 const POPOVER_SURFACE_CLASS = 'z-dialog max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-16px)] rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
 const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex items-center rounded bg-button-fill text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 /** One width for the Hardness slider and for the words that stand in for it, so Opacity starts at the same x after either. */
-const HARDNESS_SLOT_CLASS = 'w-[10.75rem] min-w-[170px]';
+const HARDNESS_SLOT_CLASS = 'w-[10.625rem]';
 const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary';
 
 const criteria = toolOptionsBarCopy.selectCriteria.map((criterion) => ({ ...criterion }));
@@ -1535,7 +1535,7 @@ export function ToolOptionsBar() {
           <Popover.Content
             align="end"
             aria-label={toolOptionsBarCopy.moreLabel(activeToolMeta.label)}
-            className={POPOVER_SURFACE_CLASS + ' flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] max-w-[calc(100vw-16px)] flex-col gap-1 overflow-y-auto p-2 outline-none'}
+            className={POPOVER_SURFACE_CLASS + ' flex flex-col gap-1 overflow-y-auto p-2 outline-none'}
             collisionPadding={8}
             data-options-more-content=""
             // Focus the panel, not its first control: that control's tooltip
@@ -1876,7 +1876,7 @@ function GradientRampEditor({
             <span className="col-start-2">Position</span>
             <span>Opacity</span>
           </div>
-          <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pb-1 pr-1">
+          <div className="max-h-56 min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pb-1 pr-1">
             {normalized.map((stop, index) => (
               <Fragment key={stop.id}>
               <div className="grid grid-cols-[22px_1fr_1fr_28px] items-center gap-2">
@@ -2439,7 +2439,7 @@ function BrushTipPicker({
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
               <span className="numeric text-[11px] text-secondary">{toolOptionsBarCopy.brushTipSize(options.brushSize)}</span>
             </div>
-            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
+            <div className="max-h-80 min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
               {rows.map(({ id, name, stored, tip }) => {
                 const round = id === ROUND_TIP_ID;
                 const active = round ? activeId === null : activeId === id;

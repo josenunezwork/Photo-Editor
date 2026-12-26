@@ -26,7 +26,7 @@ import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
 import { PHOTO_LAYOUT_COPY as COPY } from './photoLayoutCopy';
 import { useDialogVisit } from './useDialogVisit';
 
-const WIDTH_CLASS = 'w-[min(780px,calc(100vw-24px))]';
+const WIDTH_CLASS = 'w-[min(760px,calc(100vw-24px))]';
 const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
 /** The room for the preview; the canvas is fitted into it. */
 const PREVIEW: Size = { w: 392, h: 392 };
@@ -459,7 +459,7 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
   const hint = extra > 0 ? COPY.tooMany(extra) : pictures.length === 0 ? COPY.drop : null;
 
   return (
-    <form className="grid grid-cols-[minmax(0,1fr)_292px] gap-5" id={formId} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form className="grid grid-cols-[minmax(0,1fr)_272px] gap-5" id={formId} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div className="flex min-w-0 flex-col gap-2">
         <LayoutPreview
           background={background}
@@ -512,19 +512,19 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
                 const [w, h] = turned ? [entry.h, entry.w] : [entry.w, entry.h];
                 const edge = 18 / Math.max(w, h);
                 return (
-                  <button aria-label={entry.name} aria-pressed={chosen} className={'flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-floating px-0.5 ' + choiceCard(chosen)}
+                  <button aria-label={entry.name} aria-pressed={chosen} className={'flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-floating ' + choiceCard(chosen)}
                     data-dialog-choice="" key={entry.key} onClick={() => setShape(entry)} title={chosen ? `${entry.name} · ${dimensionText(canvas.w, canvas.h)}` : entry.name} type="button">
                     <span aria-hidden="true" className={'block shrink-0 rounded-[2px] border-[1.5px] ' + (chosen ? 'border-accent bg-accent-surface-strong' : 'border-control bg-button-fill')}
                       style={{ width: w * edge, height: h * edge }} />
-                    <span className="max-w-full truncate text-[10px] leading-3 text-secondary">{entry.name}</span>
+                    <span className="max-w-full truncate text-[11px] leading-3 text-secondary">{entry.name}</span>
                   </button>
                 );
               })}
               <button aria-label={COPY.turn} aria-pressed={isTurned}
-                className={'flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-floating px-0.5 disabled:opacity-45 disabled:pointer-events-none ' + choiceCard(isTurned)}
+                className={'flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-floating disabled:opacity-45 disabled:pointer-events-none ' + choiceCard(isTurned)}
                 data-dialog-choice="" disabled={!canTurn} onClick={() => setTurned(!turned)} title={COPY.turn} type="button">
                 {(shape.w > shape.h) !== turned ? <RectangleVertical aria-hidden size={16} /> : <RectangleHorizontal aria-hidden size={16} />}
-                <span className="max-w-full truncate text-[10px] leading-3 text-secondary">{COPY.turn}</span>
+                <span className="max-w-full truncate text-[11px] leading-3 text-secondary">{COPY.turn}</span>
               </button>
             </div>
           </div>

@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ArrowLeft, ChevronDown, Plus } from 'lucide-react';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -28,9 +28,9 @@ import { saveProductEdit, type ProductStep } from './productSave';
 import { useProductGroups } from './useProductGroups';
 
 const ROWS_AT_A_TIME = 60;
-/** Below this toolbar width (in root em), secondary product actions fold into More so the bar stays one row. */
-const COMPACT_TOOLBAR_REM = 63;
-const PRODUCTS_MENU_ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
+/** The toolbar's one row needs 64rem with every button on it; a narrower one keeps what is done with the whole list under More. */
+const IN_WIDE_BAR = 'hidden [@container(min-width:64rem)]:inline-flex';
+const IN_NARROW_BAR = '[@container(min-width:64rem)]:hidden';
 type Filter = 'all' | 'incomplete' | 'no-photos' | `shot:${string}`;
 type DialogName = 'import' | 'shots' | 'rename' | 'missing';
 
@@ -92,22 +92,7 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<DialogName | null>(null);
   const [status, setStatus] = useState<{ message: string; error?: boolean; file?: boolean } | null>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
-  const [compactToolbar, setCompactToolbar] = useState(false);
-  useLayoutEffect(() => {
-    const bar = toolbarRef.current;
-    if (!bar) return;
-    const measure = () => {
-      const width = bar.getBoundingClientRect().width;
-      const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      if (width > 0) setCompactToolbar(width < COMPACT_TOOLBAR_REM * rootPx);
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(bar);
-    return () => observer.disconnect();
-  }, []);
+  const moreRef = useRef<HTMLButtonElement>(null), handedOn = useRef(false);
   // Escape goes back to the photos, then out of the project as before.
   const close = useRef(onClose);
   close.current = onClose;
@@ -204,41 +189,36 @@ export function ProjectProductsView({ project, busy, reserve, onUndo, onOpenPhot
   const shown = matching.slice(0, limit);
   const rowKeys = shown.map(({ row }) => keyOf(row));
 
-  const missingDisabled = missing.length === 0 || progress !== null;
-  const renameDisabled = readOnly || !matching.some(({ row }) => row.photos.length > 0);
-  const exportCsvDisabled = rows.length === 0 || progress !== null;
+  const listActions = [
+    { label: COPY.shotList, disabled: readOnly, run: () => setDialog('shots') },
+    { label: COPY.missing, disabled: missing.length === 0 || progress !== null, run: () => setDialog('missing') },
+    { label: COPY.rename, disabled: readOnly || !matching.some(({ row }) => row.photos.length > 0), run: () => setDialog('rename') },
+    { label: COPY.exportCsv, disabled: rows.length === 0 || progress !== null, run: saveList },
+  ];
 
   return <section aria-label={COPY.title} className="mt-4 pb-24" data-project-products="true">
-    <div className="flex flex-wrap items-center gap-1" ref={toolbarRef}>
+    <div className="[container-type:inline-size]"><div className="flex flex-wrap items-center gap-1.5">
       <button className={GHOST} data-products-back="true" onClick={onClose} type="button"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />{COPY.back}</button>
-      <SearchInput className="w-48 xl:w-52" label={COPY.find} onChange={value => { setFind(value); setLimit(ROWS_AT_A_TIME); }} placeholder={COPY.find} value={find} />
-      <div className="ml-auto flex flex-wrap items-center gap-1">
-        {compactToolbar ? (
-          <DropdownMenu.Root modal={false}>
-            <DropdownMenu.Trigger asChild>
-              <button className={GHOST} data-products-more="true" type="button">
-                {COPY.more}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
-              </button>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content align="end" {...MENU_PLACEMENT} className={'min-w-[180px] ' + MENU_SURFACE_CLASS} sideOffset={4}>
-                <DropdownMenu.Item className={PRODUCTS_MENU_ITEM} disabled={readOnly} onSelect={() => setDialog('shots')}>{COPY.shotList}</DropdownMenu.Item>
-                <DropdownMenu.Item className={PRODUCTS_MENU_ITEM} disabled={missingDisabled} onSelect={() => setDialog('missing')}>{COPY.missing}</DropdownMenu.Item>
-                <DropdownMenu.Item className={PRODUCTS_MENU_ITEM} disabled={renameDisabled} onSelect={() => setDialog('rename')}>{COPY.rename}</DropdownMenu.Item>
-                <DropdownMenu.Item className={PRODUCTS_MENU_ITEM} disabled={exportCsvDisabled} onSelect={saveList}>{COPY.exportCsv}</DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
-        ) : <>
-          <button className={GHOST} disabled={readOnly} onClick={() => setDialog('shots')} type="button">{COPY.shotList}</button>
-          <button className={GHOST} disabled={missingDisabled} onClick={() => setDialog('missing')} type="button">{COPY.missing}</button>
-          <button className={GHOST} disabled={renameDisabled} onClick={() => setDialog('rename')} type="button">{COPY.rename}</button>
-          <button className={GHOST} disabled={exportCsvDisabled} onClick={saveList} type="button">{COPY.exportCsv}</button>
-        </>}
+      <SearchInput className="w-52" label={COPY.find} onChange={value => { setFind(value); setLimit(ROWS_AT_A_TIME); }} placeholder={COPY.find} value={find} />
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        {listActions.map(({ label, disabled, run }) => <button className={`${GHOST} ${IN_WIDE_BAR}`} disabled={disabled} key={label} onClick={run} type="button">{label}</button>)}
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger asChild>
+            <button className={`${GHOST} pr-2 ${IN_NARROW_BAR}`} data-products-more="true" ref={moreRef} type="button">{COPY.more}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content align="end" {...MENU_PLACEMENT} className={'min-w-[180px] ' + MENU_SURFACE_CLASS} sideOffset={4}
+              onCloseAutoFocus={event => { if (handedOn.current) { handedOn.current = false; event.preventDefault(); } }}>
+              {/* A dialog gives focus back to whatever held it when it opened, so that is More and not the closing row. */}
+              {listActions.map(({ label, disabled, run }) => <DropdownMenu.Item className={`${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`} disabled={disabled} key={label}
+                onSelect={() => { handedOn.current = true; moreRef.current?.focus({ preventScroll: true }); run(); }}>{label}</DropdownMenu.Item>)}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
         <button className={GHOST} disabled={readOnly} onClick={addProduct} type="button"><Plus aria-hidden="true" className="h-3.5 w-3.5" />{COPY.add}</button>
         <button className={SECONDARY} disabled={readOnly} onClick={() => setDialog('import')} type="button">{COPY.importList}</button>
       </div>
-    </div>
+    </div></div>
     {rows.length > 0 ? <>
       <h2 className="mt-5 text-[15px] font-semibold text-primary">{COPY.summary(rows.length, counts.incomplete)}</h2>
       <div className="mt-2 flex flex-wrap items-center gap-1">

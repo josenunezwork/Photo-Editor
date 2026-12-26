@@ -11,7 +11,8 @@ the result: Color Range already drew its match on the photo, where nobody could 
 ## Decision
 
 - A sheet that changes what is on the photo has no scrim and no blur. It stands at the top right of the canvas, 12 px in
-  and below the ruler, and is never taller than the canvas. On a canvas under 480 px wide it stays centred.
+  and below the ruler, and is never taller than the canvas. On a canvas under 960 px wide it stands over the panels
+  instead, so the photo stays in sight; with less than 480 px for both it stays centred (amended 2026-12-26).
 - It is still a modal dialog: the same focus trap, Escape, arrival and leaving. A press outside the canvas closes it.
 - Color Range takes a press or drag on the photo as the choice of color, averaged as the Eyedropper is set to. A press
   on the canvas beside the photo does nothing. Neither changes the document.

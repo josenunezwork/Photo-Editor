@@ -101,12 +101,12 @@ export function CombineGroupInspector({
                 <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[2px] bg-canvas">
                   <img alt="" className="block h-full w-full object-cover" draggable={false} src={shot.thumbUrl} />
                   {shot.index === bestBaseIndex ? (
-                    <span className="absolute bottom-0.5 left-0.5 rounded bg-elevated px-1 text-[9px] font-medium text-primary">
+                    <span className="absolute bottom-0.5 left-0.5 rounded bg-elevated px-1 text-[11px] font-medium leading-4 text-primary">
                       {COPY.bestBadge}
                     </span>
                   ) : null}
                 </div>
-                <span className="w-full truncate text-center text-[10px] text-primary">{shortName(shot.name)}</span>
+                <span className="w-full truncate text-center text-[11px] text-primary">{shortName(shot.name)}</span>
               </button>
             );
           })}
@@ -166,7 +166,7 @@ export function CombineGroupInspector({
                     type="button"
                   >
                     <img alt="" className="block aspect-square w-full rounded-[2px] object-cover" draggable={false} src={thumb.url} />
-                    <span className="w-full truncate text-center text-[10px] text-primary">
+                    <span className="w-full truncate text-center text-[11px] text-primary">
                       {thumb.covered ? shortName(thumb.name) : COPY.outsideShot}
                     </span>
                   </button>
