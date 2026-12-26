@@ -68,6 +68,16 @@ export function thingCell(x: number, y: number): number {
 
 export const hasCell = (bits: Uint32Array, cell: number): boolean => ((bits[cell >>> 5]! >>> (cell & 31)) & 1) === 1;
 
+/** A mark on a photo of `width` by `height` pixels (0 to 1 for each) as an outline of cells. */
+export function outlineOfMask(mask: Float32Array, width: number, height: number): Uint32Array {
+  const bits = new Uint32Array(WORDS);
+  for (let cell = 0; cell < CELLS; cell++) {
+    const x = Math.floor(((cell % THING_PLANE) + 0.5) * width / THING_PLANE), y = Math.floor((Math.floor(cell / THING_PLANE) + 0.5) * height / THING_PLANE);
+    if (mask[y * width + x]! >= 0.5) bits[cell >>> 5]! |= 1 << (cell & 31);
+  }
+  return bits;
+}
+
 function bitCount(value: number): number {
   let v = value - ((value >>> 1) & 0x55555555);
   v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
@@ -79,6 +89,11 @@ function shared(a: Uint32Array, b: Uint32Array): number {
   let n = 0;
   for (let i = 0; i < WORDS; i++) n += bitCount(a[i]! & b[i]!);
   return n / CELLS;
+}
+
+/** How much of the smaller of two outlines lies in the other. */
+export function sharedOutline(a: Uint32Array, b: Uint32Array): number {
+  return shared(a, b) / Math.max(1 / CELLS, Math.min(shared(a, a), shared(b, b)));
 }
 
 /** A box in shares of the photo. */

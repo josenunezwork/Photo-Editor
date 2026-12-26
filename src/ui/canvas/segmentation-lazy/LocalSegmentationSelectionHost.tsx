@@ -5,10 +5,12 @@ import { useEffect, useRef, useState } from 'react';
 
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
+import { SPATIAL_MASK_MAX_PIXELS } from '@/lib/automation/spatial/spatialMaskLimits';
 import { APP_NAME } from '@/lib/brand';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
+import { selectionPlaneAtSize } from './circleItCandidateModel';
 import { LocalSegmentationSelectionDialog } from './LocalSegmentationSelectionDialog';
 
 /*
@@ -35,12 +37,15 @@ export interface LocalSegmentationSourceNow {
   readonly height: number;
 }
 
+/** The photo's pixels; of a photo with more than the asked `maxPixels` a smaller copy, `rgbaWidth` x `rgbaHeight`. */
 export interface LocalSegmentationSourceCapture extends LocalSegmentationSourceNow {
   readonly rgba: Uint8Array;
+  readonly rgbaWidth: number;
+  readonly rgbaHeight: number;
 }
 
 /** A deliberately narrow Canvas-owned composite readback, invoked only after this host has loaded. */
-export type CaptureLocalSegmentationSource = () => LocalSegmentationSourceCapture | null | Promise<LocalSegmentationSourceCapture | null>;
+export type CaptureLocalSegmentationSource = (maxPixels?: number) => LocalSegmentationSourceCapture | null | Promise<LocalSegmentationSourceCapture | null>;
 
 export interface LocalSegmentationSelectionHostProps {
   readonly initialKind: LocalSegmentationSelectionKind;
@@ -74,7 +79,10 @@ export function LocalSegmentationSelectionHost({
   createRuntime,
   digestSource = (rgba) => sha256Bytes(rgba, { domain: 'gimpshop-web:local-selection-source:v1' }),
 }: LocalSegmentationSelectionHostProps) {
-  const [prepared, setPrepared] = useState<{ readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array } | null>(null);
+  // `binding` and `rgba` are what the finder looks at; `width` and `height` are the photo's own.
+  const [prepared, setPrepared] = useState<{
+    readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly width: number; readonly height: number;
+  } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const captureSourceRef = useRef(captureSource);
@@ -113,7 +121,7 @@ export function LocalSegmentationSelectionHost({
     void runtime.initialize(controller.signal).then(async () => {
       if (cancelled) return;
       let source: LocalSegmentationSourceCapture | null;
-      try { source = await captureSourceRef.current(); } catch { source = null; }
+      try { source = await captureSourceRef.current(SPATIAL_MASK_MAX_PIXELS); } catch { source = null; }
       if (cancelled) return;
       if (!source) {
         preparationFailureRef.current();
@@ -127,9 +135,9 @@ export function LocalSegmentationSelectionHost({
         const binding: LocalSegmentationSourceBinding = Object.freeze({
           source: Object.freeze({}), document: source.document, documentId: source.documentId,
           revision: source.revision, generation: source.generation, sourceDigest,
-          width: source.width, height: source.height,
+          width: source.rgbaWidth, height: source.rgbaHeight,
         });
-        setPrepared({ binding, rgba: new Uint8Array(source.rgba) });
+        setPrepared({ binding, rgba: new Uint8Array(source.rgba), width: source.width, height: source.height });
       }).catch(() => {
         if (!cancelled) {
           preparationFailureRef.current();
@@ -157,11 +165,14 @@ export function LocalSegmentationSelectionHost({
 
   if (!prepared) return <DialogWait name={initialKind === 'sky-estimate' ? 'Select Sky' : 'Local Selection'} onClose={handleClose}
     shape={{ widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 6 }} />;
+  const { binding, width, height } = prepared;
   return (
     <LocalSegmentationSelectionDialog
-      binding={prepared.binding}
+      binding={binding}
       initialKind={initialKind}
-      onAccept={(coverage, label, next) => publishRef.current(prepared.binding, coverage, label, next)}
+      onAccept={(coverage, label, next) => publishRef.current(
+        { ...binding, width, height }, selectionPlaneAtSize(coverage, binding.width, binding.height, width, height), label, next,
+      )}
       onOpenChange={(open) => { if (!open) closeRef.current(); }}
       open
       rgba={prepared.rgba}

@@ -2,6 +2,7 @@ import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import { histogramFromPixels } from '@/engine/histogram';
 import { encodePixelsToBlob } from '@/lib/export/exportFormats';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { Document } from '@/model/Document';
 import type { HistogramData } from '@/model/Histogram';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -120,7 +121,8 @@ export async function photosAsFiles(ports: OtherPhotoPorts, photos: readonly (Fi
       await awaitPendingFullResolutionUpgrade(document.id);
       const pixels = await visitPhoto(ports, document, (renderer) => renderer.readCompositePixelsSrgbAsync(document));
       if (!pixels) throw new Error('The photo was not read.');
-      files.push(new File([await encodePixelsToBlob(pixels, { format: 'png' }, true)], name, { type: 'image/png' }));
+      const aiMade = aiMadeIn(document);
+      files.push(new File([await encodePixelsToBlob(pixels, { format: 'png', ...(aiMade ? { aiMade } : {}) }, true)], name, { type: 'image/png' }));
     } catch {
       missed.push({ name, reason: 'stalled' });
     }

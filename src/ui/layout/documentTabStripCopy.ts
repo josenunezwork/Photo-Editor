@@ -3,7 +3,7 @@ import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 export const DOCUMENT_TAB_STRIP_COPY = {
   origin: (origin: DocumentTabSummary['origin']) => {
     if (!origin) return '';
-    // A .gimpshop is a file here: "project" on this strip is the collection the photo belongs to.
+    // A .gates is a file here: "project" on this strip is the collection the photo belongs to.
     const source = origin.kind === 'recovered' ? 'Recovered' : 'Opened file';
     return source + (origin.name ? ': ' + origin.name : '');
   },

@@ -3,7 +3,7 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
-import { inkAlpha, type CanvasInk } from './canvasInk';
+import { inkVeil, type CanvasInk } from './canvasInk';
 import { READOUT } from './markPainters';
 import { strokeDocumentPolylines, vectorPolylinesInDocumentSpace, type OverlayPolyline } from './overlayPainters';
 
@@ -100,7 +100,7 @@ export function drawPhotoFrames(
   }
   if (target?.vector) {
     const lines = vectorPolylinesInDocumentSpace(target, target.vector);
-    fillPolylines(context, toScreen, lines, inkAlpha(ink.ink, 0.22));
+    fillPolylines(context, toScreen, lines, inkVeil(0.24));
     strokeDocumentPolylines(context, toScreen, lines, ink, { width: 3 });
   }
   context.restore();

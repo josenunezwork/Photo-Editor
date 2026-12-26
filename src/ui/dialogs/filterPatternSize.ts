@@ -10,7 +10,7 @@ import type { Document } from '@/model/Document';
  */
 const STARTS: Readonly<Record<string, EditorCommandParameters>> = {
   cannyEdges: { highPercentile: 0.9 },
-  dehazeImage: { omega: 0.55, smoothRadius: 30 },
+  dehazeImage: { omega: 0.5, smoothRadius: 24 },
   generateNormalMap: { strength: 3 },
   inkSketch: { epsilon: 0.35, phi: 8 },
   oilPaintImage: { radius: 8 },

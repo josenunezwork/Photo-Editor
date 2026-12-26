@@ -589,6 +589,11 @@
     box-shadow: 0 0 0 1px var(--canvas-ink-casing);
   }
 
+  /* A ticked box is dark in Light, so its edge there is white. */
+  :root[data-theme='light'] .on-photo-check input[type='checkbox']:is(:checked, :indeterminate) {
+    box-shadow: 0 0 0 1px var(--mark-casing);
+  }
+
   /* A checkbox with role="switch" is the Switch: a 30x18 track and a 14px knob. */
   :where(input[type='checkbox'][role='switch']) {
     display: inline-flex;

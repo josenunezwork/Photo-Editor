@@ -20,6 +20,7 @@ import {
   type LocalSegmentationSelectionCandidate,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
+import { AREA_TINT } from '@/ui/canvas/overlay/canvasInk';
 import {
   LocalSegmentationCancelledError,
   LocalSegmentationRuntime,
@@ -84,15 +85,10 @@ export function localSegmentationPreviewPixel(rgba: Uint8Array, sourceOffset: nu
   const red = Math.round((rgba[sourceOffset] ?? 24) * alpha + checker * (1 - alpha));
   const green = Math.round((rgba[sourceOffset + 1] ?? 24) * alpha + checker * (1 - alpha));
   const blue = Math.round((rgba[sourceOffset + 2] ?? 24) * alpha + checker * (1 - alpha));
-  const coverage = typeof selected === 'number' ? Math.max(0, Math.min(1, selected)) : selected ? 1 : 0;
-  if (coverage <= 0) return [red, green, blue, 255];
-  const mix = coverage * 0.58;
-  return [
-    Math.round(red * (1 - mix) + 235 * mix),
-    Math.round(green * (1 - mix) + 92 * mix),
-    Math.round(blue * (1 - mix) + 64 * mix),
-    255,
-  ];
+  // Half tint where the area is fully taken, less where an edge takes only part of a pixel.
+  const mix = Math.max(0, Math.min(1, Number(selected))) / 2;
+  const tinted = (channel: number, tint: number) => Math.round(channel * (1 - mix) + tint * mix);
+  return [tinted(red, AREA_TINT[0]), tinted(green, AREA_TINT[1]), tinted(blue, AREA_TINT[2]), 255];
 }
 
 /**
@@ -249,10 +245,9 @@ export function LocalSegmentationSelectionDialog({
       setMessage('The photo changed before the selection could be applied. Find it again first.');
       return;
     }
+    // Not `Float32Array.from`: one call for each pixel of a large photo stops the window for a quarter of a second.
     const coverage = new Float32Array(alpha.length);
-    for (let index = 0; index < alpha.length; index += 1) {
-      coverage[index] = alpha[index]! / 255;
-    }
+    for (let index = 0; index < alpha.length; index += 1) coverage[index] = alpha[index]! / 255;
     if (onAccept(coverage, `Select ${labelFor(candidate.selectionDescriptor.candidate as SelectionKind)}`, next)) onOpenChange(false);
   };
 

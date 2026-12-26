@@ -81,14 +81,14 @@ Raise **Contrast** when the edge is faint.
 
 **Magic Wand.** Click a color. **Threshold** says how different a pixel may be: raise it when too little is taken.
 **Touching** takes only what is joined to the place you clicked, **Everywhere** the whole photo. **All layers** looks at what
-you see, **This layer** only at the chosen layer. While you point, a blue line shows what a click would take.
+you see, **This layer** only at the chosen layer. While you point, a dashed line shows what a click would take.
 
 **Quick Selection.** Paint over the thing; the selection grows to its edges. `[` and `]` change the brush size.
 
 **Feather**, in the settings of most tools, makes the edge soft from the start. Leave it at 0 for products.
 
 **Color Range…** takes a color from the whole photo. Click the color in the photo; ⇧-click adds a second shade and
-⌥-click takes one out. Then set **Threshold** until the blue line covers what you want, and press **Select Colors**.
+⌥-click takes one out. Then set **Threshold** until the outline goes round what you want, and press **Select Colors**.
 **Luminosity** (⌥⌘2) selects by brightness: light parts fully, dark parts hardly.
 
 ## Make the edge better

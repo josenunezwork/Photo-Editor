@@ -195,9 +195,9 @@ and every saved format are promises to people: they change only with a plan for 
 | Way | Code |
 | --- | --- |
 | Open a picture (JPEG, PNG, WebP, HEIC, TIFF, camera raw and more) | `src/lib/image/open.ts` |
-| The editor's own file, `.gimpshop` | `src/lib/project/gimpshop.ts`: a ZIP with a description and the layers |
+| The editor's own file, `.gates` (older: `.gimpshop`) | `src/lib/project/gimpshop.ts`: a ZIP with a description and the layers. The endings are in `projectFileKinds.ts` beside it |
 | Photoshop and OpenRaster | `src/lib/project/photoshop.ts`, `src/lib/project/openRaster.ts` |
-| A whole project, `.gimpshoproj` | `src/lib/project/projectArchive.ts` |
+| A whole project, `.gatesproject` (older: `.gimpshoproj`) | `src/lib/project/projectArchive.ts` |
 | Export | `src/lib/export/`: one list of formats and one set of encoders for the dialog, projects and the command line |
 
 - **Saving over a file** and picking folders go through `src/lib/platform/fsAccess.ts`. Not every browser can do it; there it

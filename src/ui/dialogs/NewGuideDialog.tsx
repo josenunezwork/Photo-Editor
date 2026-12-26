@@ -5,6 +5,7 @@ import { Grid3x3, Ruler, SeparatorHorizontal, SeparatorVertical, TriangleAlert }
 import { dimensionText, percentText } from '@/lib/shell/copyFormat';
 import { GUIDE_LAYOUT_MAX_PARTS, guideLayoutLines, type GuideLayout, type GuideLine } from '@/lib/shell/guideLayout';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
+import { GUIDE_DASH, casedDashBackground } from '@/ui/canvas/overlay/markPainters';
 import { DialogButtons, Dialog, DraftNumberInput, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { Margins } from '@/ui/icons/glyphs/place';
@@ -100,15 +101,21 @@ function GuidesOnPhoto({ documentHeight, documentWidth, lines }: { documentHeigh
         className="absolute overflow-hidden"
         style={{ height: documentHeight * viewport.zoom, left: viewport.panX - left, top: viewport.panY - top, width: documentWidth * viewport.zoom }}
       >
-        {lines.map(({ orientation, position }) => (
-          <div
-            className="absolute bg-[var(--canvas-ink)] shadow-[0_0_0_1px_var(--canvas-ink-casing)]"
-            key={orientation + position.toString()}
-            style={orientation === 'vertical'
-              ? { height: '100%', left: Math.round(position * viewport.zoom) - 0.5, top: 0, width: 2 }
-              : { height: 2, left: 0, top: Math.round(position * viewport.zoom) - 0.5, width: '100%' }}
-          />
-        ))}
+        {lines.map(({ orientation, position }) => {
+          const vertical = orientation === 'vertical';
+          return (
+            <div
+              className="absolute"
+              key={orientation + position.toString()}
+              style={{
+                background: casedDashBackground(vertical, 1, GUIDE_DASH),
+                ...(vertical
+                  ? { height: '100%', left: Math.round(position * viewport.zoom) - 1, top: 0, width: 3 }
+                  : { height: 3, left: 0, top: Math.round(position * viewport.zoom) - 1, width: '100%' }),
+              }}
+            />
+          );
+        })}
       </div>
     </div>,
     workspace,

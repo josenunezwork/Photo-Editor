@@ -15,7 +15,7 @@ answers these questions:
    use an owner-scoped metadata row and private snapshot storage?
 
 By default it does **not** store or process canvas pixels, layer textures,
-native `.gimpshop` projects, imported files, exports, undo history, clipboard
+native project files, imported files, exports, undo history, clipboard
 content, automation image context, or IndexedDB recovery archives — those remain
 on the user's device. There is now one deliberate, **opt-in** exception: the
 per-project **Cloud backup** feature (IMP7 "Projects, Round 2"). A signed-in

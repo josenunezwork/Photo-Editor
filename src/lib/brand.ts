@@ -4,9 +4,10 @@
  * package, the link picture and the icons.
  *
  * Never taken from here, because it is stored or exchanged and must outlive a name: storage keys and databases (`gimpshop:…`,
- * `gimpshop-library`), the `.gimpshop` and `.gimpshoproj` files and what is written in them, event, header and command
- * names (`editor.help.about-gimpshop-web`), environment variables, the desktop app's id, data folders and keychain
- * item, the words sent to a model, and the repository's address. Changing one of those loses people's projects or keys.
+ * `gimpshop-library`), the endings of our files (`src/lib/project/projectFileKinds.ts`) and what is written in them, event,
+ * header and command names (`editor.help.about-gimpshop-web`), environment variables, the desktop app's id, data folders and
+ * keychain item, instructions that only a model reads, and the repository's address. Changing one of those loses people's
+ * projects or keys.
  * `npm run ui:contract:check` names any other text that spells the name out.
  */
 export const APP_NAME = 'Creative Gates';

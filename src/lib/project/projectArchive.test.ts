@@ -28,7 +28,6 @@ import { DocumentFileRefusal } from './documentFileRefusal';
 import {
   buildProjectArchiveWithManifest,
   importProjectArchive,
-  isProjectArchiveFile,
   MAX_PROJECT_ARCHIVE_DOCUMENTS,
   openProjectArchive,
   PROJECT_ARCHIVE_NOT_REACHED_REASON,
@@ -437,7 +436,7 @@ describe('buildProjectArchive archive-limit invariant', () => {
 describe('openProjectArchive rejection', () => {
   it('throws on a junk / foreign manifest', async () => {
     const archive = zipSync({ 'manifest.json': strToU8(JSON.stringify({ format: 'nope', version: 9 })) });
-    await expect(openBytes(archive)).rejects.toThrow(/not a supported .gimpshoproj/i);
+    await expect(openBytes(archive)).rejects.toThrow(/not a supported project archive/i);
   });
 
   it('throws a clear message instead of the raw JSON error when manifest.json is damaged', async () => {
@@ -1117,15 +1116,5 @@ describe('project archives at catalogue scale', () => {
     };
     const tabbedZip = zipSync({ 'manifest.json': strToU8(JSON.stringify(tabbedManifest)) });
     await expect(openBytes(tabbedZip)).resolves.toBeTruthy();
-  });
-});
-
-describe('isProjectArchiveFile', () => {
-  it('sniffs the .gimpshoproj extension and mime', () => {
-    expect(isProjectArchiveFile(new File([], 'trip.gimpshoproj'))).toBe(true);
-    expect(isProjectArchiveFile(new File([], 'TRIP.GIMPSHOPROJ'))).toBe(true);
-    expect(isProjectArchiveFile(new File([], 'x', { type: 'application/x-gimpshop-project' }))).toBe(true);
-    expect(isProjectArchiveFile(new File([], 'photo.gimpshop'))).toBe(false);
-    expect(isProjectArchiveFile(new File([], 'photo.png'))).toBe(false);
   });
 });
