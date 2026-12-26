@@ -1943,7 +1943,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx',
     'src/ui/automation/agentRun/creative/partner/askProjectRestState.ts',
     'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx', 'src/ui/automation/agentRun/creative/partner/area/AskAreaThingsRow.tsx', 'src/ui/automation/agentRun/creative/partner/area/askAreaThings.ts',
-    'src/ui/automation/agentRun/creative/partner/area/askAreaAnchor.ts', 'src/ui/automation/agentRun/creative/partner/area/useAskAreaThingsLook.ts',
+    'src/ui/automation/agentRun/creative/partner/area/askAreaAnchor.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaLayerJobs.ts', 'src/ui/automation/agentRun/creative/partner/area/useAskAreaThingsLook.ts',
     // The engine door's body, its view and the worker's abilities: drawn when a person opens the door or a status
     // shows the engine needs something; GeneralImageConnectionStatus, GeneralImageReconnect and GeneralImageSetup
     // reach it through `import()`.
