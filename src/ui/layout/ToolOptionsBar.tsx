@@ -144,7 +144,7 @@ import { MoveSetSize } from './MoveSetPosition';
 import { GradientStrip, gradientModeStops, gradientPreviewStops } from './GradientStrip';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { EachLayerSize, MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
-import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
+import { countNoun, numberText, roundForDisplay } from '@/lib/shell/copyFormat';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
@@ -1327,6 +1327,7 @@ export function ToolOptionsBar() {
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
               defaultValue={0}
+              eased="length"
               key="framed-radius"
               label="Radius"
               max={Math.max(1, Math.floor(maxCornerRadius(framedRect)))}
@@ -1338,13 +1339,14 @@ export function ToolOptionsBar() {
               )}
               onSettle={layerEdit.end}
               tooltip={toolOptionsBarCopy.framedShape.radiusTooltip}
-              value={Math.round(framedRect.radius)}
+              value={Math.round(framedRect.radius * 10) / 10}
             />
           ) : activeTool === 'shape' && options.shapeKind === 'rect' ? (
             <SliderField
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
               defaultValue={0}
+              eased="length"
               label="Radius"
               max={VECTOR_SHAPE_MAX_CORNER_RADIUS}
               min={0}
@@ -1438,6 +1440,7 @@ export function ToolOptionsBar() {
               ariaLabel="Vector stroke width"
               unit="px"
               defaultValue={4}
+              eased="length"
               label="Width"
               // The Adjust panel allows a wider stroke than the slider offers; the slider still has to show it.
               max={Math.max(MAX_ROW_STROKE_WIDTH, framedShape?.stroke.width ?? 0)}
@@ -2710,8 +2713,11 @@ function SliderField({
   max?: number;
   step?: number;
   defaultValue?: number;
-  /** For a brush size: a longer track, most of it for small sizes, and Shift-drag for a finer step. */
-  eased?: boolean;
+  /**
+   * For a brush size: a longer track, most of it for small sizes, and Shift-drag for a finer step. `'length'` for a
+   * line's width or a corner's radius, which is read and set to a tenth.
+   */
+  eased?: boolean | 'length';
   /** What the value means, drawn as the track (see `SliderKind`). */
   kind?: SliderKind;
   onChange: (value: number) => void;
@@ -2720,14 +2726,15 @@ function SliderField({
   /** Appended to the readout: "px" (spaced), "%" or "°". Omit for a bare count. */
   unit?: 'px' | '%' | '°';
 }) {
-  const unitText = unit === 'px' ? ' px' : unit ?? '';
+  const isLength = eased === 'length';
+  const format = (next: number) => numberText(next, isLength ? 1 : 0) + (unit === 'px' ? ' px' : unit ?? '');
   return (
     // The slider sends no commit for a drag that ends on the value it began with; the release still ends the step.
     <div className="flex min-w-[140px] items-center gap-2" onLostPointerCapture={onSettle}>
       <Tooltip content={tooltip} side="bottom">
         <div className="flex shrink-0 items-center gap-2">
           <span className={clsx('shrink-0 whitespace-nowrap text-[11px] text-secondary', MORE_OWN_LABEL_CLASS)}>{label}</span>
-          <div className={clsx('shrink-0', eased ? 'w-[140px]' : 'w-16')}><Slider ariaLabel={ariaLabel} defaultValue={defaultValue} eased={eased} fineDrag={eased} kind={kind} label={label} max={max} min={min} onChange={onChange} onCommit={onSettle} step={step} value={value} valueText={Math.round(value).toString() + unitText} /></div>
+          <div className={clsx('shrink-0', isLength ? 'w-[176px]' : eased ? 'w-[140px]' : 'w-16')}><Slider ariaLabel={ariaLabel} defaultValue={defaultValue} eased={eased} fineDrag={Boolean(eased)} kind={kind} label={label} max={max} min={min} onChange={onChange} onCommit={onSettle} step={step} value={value} valueText={format(value)} /></div>
         </div>
       </Tooltip>
       {/*
@@ -2741,7 +2748,8 @@ function SliderField({
         className={clsx('shrink-0 whitespace-nowrap text-left text-[11px]', unit === 'px' ? 'w-[52px]' : 'w-10')}
         commit={onSettle ?? noopTransaction}
         defaultValue={defaultValue}
-        format={(next) => Math.round(next).toString() + unitText}
+        fineStep={isLength ? 0.1 : undefined}
+        format={format}
         label={ariaLabel}
         max={max}
         min={min}

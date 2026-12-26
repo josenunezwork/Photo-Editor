@@ -114,6 +114,8 @@ with the keyboard and says why it is off.
   lets go of the catch.
 - **The track covers the useful range.** Exposure goes from −4 to +4 stops on the track, and further when it is typed.
   That only changes the track, never what an effect accepts or what is saved.
+- **Lengths.** A line's width and a corner's radius (`eased="length"`) move in tenths up to 10 px, a pixel of the track
+  for each, and in whole pixels from there. Option with an arrow steps a tenth.
 - **Fine.** With `fineDrag`, Shift makes a drag on the slider four times slower.
 - **Back.** A double-click on the name or the slider goes back to the start, as one step of Undo.
 - **Without the slider:** drag the name left or right. Option makes that ten times finer, Shift ten times coarser.
