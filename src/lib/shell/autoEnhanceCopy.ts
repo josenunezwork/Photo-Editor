@@ -1,3 +1,4 @@
+import type { AutoEnhanceCommandLabel } from '@/lib/autoEnhance';
 import type { Layer } from '@/model/Layer';
 
 export const AUTO_ENHANCE_COMMAND_LABELS = [
@@ -5,9 +6,9 @@ export const AUTO_ENHANCE_COMMAND_LABELS = [
   'Auto Color',
   'Auto Contrast',
   'Auto White Balance',
-] as const;
+] as const satisfies readonly AutoEnhanceCommandLabel[];
 
-export type AutoEnhanceCommandLabel = (typeof AUTO_ENHANCE_COMMAND_LABELS)[number];
+export type { AutoEnhanceCommandLabel };
 export type AutoEnhanceHistogramRefusalReason = 'unavailable' | 'empty';
 
 /** The photo is neutral already, or shows no gray to go by. */

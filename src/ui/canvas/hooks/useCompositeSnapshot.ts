@@ -17,6 +17,7 @@ import { scopedExportPixelsAsync, scopedExportPixels } from '@/ui/canvas/lazyCan
 import { encodePhotoThumbnail } from '@/ui/canvas/snapshot/photoThumbnailEncode';
 import { blobToDataUrl, encodePreparedBoundedPng, prepareBoundedPngSource } from '@/ui/canvas/snapshot/snapshotEncode';
 import type { DocumentIOPorts } from './documentIoContracts';
+import { graphicsCaughtUp } from './graphicsCaughtUp';
 
 interface CompositeSnapshotPorts extends Pick<DocumentIOPorts, 'documentTabsRef'> {
   readonly compositorRef: MutableRefObject<Compositor | null>;
@@ -74,6 +75,10 @@ export function useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDoc
             && scope === 'document'
             && !trustedCropRect
             && typeof compositor.captureCompositeSampleAsync === 'function';
+          if (useAsyncDocumentSample) {
+            await graphicsCaughtUp(compositor);
+            if (!documentIsCurrent()) return null;
+          }
           const asyncPixels = useAsyncDocumentSample
             ? await readPixelOnlyDocumentOutput(
                 pixelOutputPurpose,

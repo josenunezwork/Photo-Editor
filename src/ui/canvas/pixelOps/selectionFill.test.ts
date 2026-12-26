@@ -76,9 +76,36 @@ describe('selection fill region', () => {
     expect(prepareSelectionFill(layer, photo(() => 0), part, 'texture', () => null)).toHaveProperty('skip');
   });
 
+  it.each([['turned', { rotation: 0.2 }], ['at a part of a pixel', { offset: { x: 0.5, y: 0.5 } }]])('fills a clear layer %s at the lower right of the photo', (_how, place) => {
+    const clear = createRasterLayer({ name: 'Clear', width: W, height: H, ...place });
+    const part = selection((x, y) => Number(box(x, y, 130, 100, 175, 140)));
+    // The canvas answers nothing at all when any part of what is asked for lies outside the photo.
+    const p = prepared(prepareSelectionFill(clear, photo(() => 0), part, 'texture', ({ x, y, w, h }) => {
+      if (x < 0 || y < 0 || x + w > W || y + h > H) return null;
+      const data = new Uint8Array(w * h * 4);
+      for (let n = 0; n < w * h; n += 1) data.set([x + n % w, y + Math.floor(n / w), 100, 255], n * 4);
+      return { data, width: w, height: h };
+    }));
+    expect([FILL_KNOWN, FILL_HOLE].every((state) => p.state.includes(state))).toBe(true);
+  });
+
   it('copies from see-through pixels when the photo has no solid ones', () => {
     const p = prepared(prepareSelectionFill(layer, photo(() => 120), selection((x, y) => Number(box(x, y, 80, 60, 120, 100))), 'texture'));
     expect(p.state.includes(FILL_KNOWN)).toBe(true);
+  });
+
+  it('leaves locked transparent pixels clear when it fills from the picture below', () => {
+    const locked = { ...layer, transparencyLocked: true };
+    const part = selection((x, y) => Number(box(x, y, 80, 60, 120, 100)));
+    const below = ({ w, h }: { w: number; h: number }) => ({ data: new Uint8Array(w * h * 4).fill(255), width: w, height: h });
+    const refusal = { skip: { message: 'Locked', tone: 'refused' } } as const;
+    // The layer holds a few pixels in the middle of the selection and nothing else.
+    const p = prepared(prepareSelectionFill(locked, photo((x, y) => (box(x, y, 95, 75, 105, 85) ? 255 : 0)), part, 'texture', below, refusal));
+    expect(p.seen).toBeDefined();
+    const { output } = applySelectionFill(p, flat(p));
+    const at = (x: number, y: number) => [...output.subarray(((y - 60) * 40 + x - 80) * 4, ((y - 60) * 40 + x - 80) * 4 + 4)];
+    expect([at(100, 80), at(82, 62)[3]]).toEqual([[255, 255, 255, 255], 0]);
+    expect(prepareSelectionFill(locked, photo(() => 0), part, 'texture', below, refusal)).toBe(refusal);
   });
 
   it('takes a selection at the corner of the photo', () => {

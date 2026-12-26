@@ -442,3 +442,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2120 | [Draft ADR — A style's pictures are as large as what the style covers](2120-draft-adr-a-style-s-pictures-are-as-large-as-what-the-style.md) |
 | 2121 | [Draft ADR: an outline is checked against the photo before it is released](2121-draft-adr-an-outline-is-checked-against-the-photo-before-it.md) |
 | 2122 | [Content-Aware Fill keeps enough of the photo to choose from](2122-content-aware-fill-keeps-enough-of-the-photo-to-choose-from.md) |
+| 2123 | [The sizes of one picture stay linked, and a change goes over at one press](2123-the-sizes-of-one-picture-stay-linked-and-a-change-goes-over.md) |
+| 2124 | [Draft ADR: a Look asks the object model before it holds a plain photo for old background](2124-draft-adr-a-look-asks-the-object-model-before-it-holds-a.md) |

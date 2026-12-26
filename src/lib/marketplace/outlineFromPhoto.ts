@@ -57,6 +57,9 @@ interface OutlineReading {
 /** The old backdrop shows on the new background past this many levels; a white sheet on white leaves only its own soft shade. */
 const SHOWS = 20;
 
+/** The side of a tile the outline is asked about piece by piece. */
+const tileOf = (unit: number): number => Math.max(8, Math.round(14 * unit));
+
 function readOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb): OutlineReading | null {
   const { width, height, rgba } = photo;
   let left = width, right = -1, top = height, bottom = -1;
@@ -74,7 +77,7 @@ function readOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb): O
   const inDepth = squaredDistanceTransform(outside, w, h), outDepth = squaredDistanceTransform(inside, w, h);
   for (let k = 0; k < n; k++) { inDepth[k] = Math.sqrt(inDepth[k]!); outDepth[k] = Math.sqrt(outDepth[k]!); }
 
-  const evidence = new Float32Array(n), tile = Math.max(8, Math.round(14 * unit)), far = reach + 14 * unit;
+  const evidence = new Float32Array(n), tile = tileOf(unit), far = reach + 14 * unit;
   const colour = (k: number, c: number) => rgba[((top + Math.floor(k / w)) * width + left + k % w) * 4 + c]!;
   /** Colours of the deepest pixels on one side near a tile: the side as it surely is, away from the edge in question. */
   const gather = (tx: number, ty: number, depth: Float64Array, tiles: number): Float64Array => {
@@ -131,7 +134,7 @@ function even(field: Float32Array, w: number, h: number, covered: Uint8Array): F
 /** How clearly a pixel itself must read as the other side for it to be a fault. */
 const OWN_READING = 0.2;
 
-function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb) {
+function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen: boolean) {
   const read = readOutline(photo, alpha, background);
   if (!read) return null;
   const { box, reach, unit, inDepth, outDepth, contour } = read, { width: w, height: h } = box;
@@ -149,7 +152,7 @@ function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb) {
     if (inDepth[k]! > 1.2 && score[k]! < -0.3 && read.evidence[k]! < -OWN_READING) fault[k] = -1;
     if (outDepth[k]! > 1.2 && score[k]! > 0.3 && read.evidence[k]! > OWN_READING) fault[k] = 1;
   }
-  const { label, move } = changesFor(photo, read, score, fault), deep = deepFaults(fault, read);
+  const { label, move } = changesFor(photo, read, score, fault, seen), deep = deepFaults(fault, read);
   dropNibbles(label, move, deep, w, h);
   const per = 1 / contour / unit, all = { tookIn: 0, leftOut: 0, sureIn: 0, sureOut: 0 }, holds = { tookIn: 0, leftOut: 0, sureIn: 0, sureOut: 0 };
   for (let k = 0; k < fault.length; k++) if (fault[k]) {
@@ -157,7 +160,7 @@ function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb) {
     all[side] += per; if (deep[k]) holds[side] += per;
     if (move[k]) { all[label[k] ? 'sureIn' : 'sureOut'] += per; if (deep[k]) holds[label[k] ? 'sureIn' : 'sureOut'] += per; }
   }
-  return { read, label, move, ...all, holds };
+  return { read, label, move, ...all, holds, bare: seen ? bareShare(photo, read, background, tileOf(unit)) : 0 };
 }
 
 /** An edge is itself this many pixels soft: a rim no deeper is the lens, or an outline a pixel off, not old backdrop. */
@@ -202,6 +205,53 @@ const CHANGE = 0.12;
 
 /** Levels the photo must step by where a mended outline runs, and how much more than where the old one ran. */
 const LEAST_STEP = 16, STEP_GAIN = 1.4;
+
+/** A weaker step is the photo's edge too on calm ground: this many levels, and this many times what the ground steps by itself. */
+const CALM_STEP = 8, CALM_GAIN = 2;
+
+/** How far the photo steps from a pixel inside an outline to three pixels outside it, asked at (x, y) towards (dx, dy). */
+function stepAcross(photo: OutlinePhoto, { x: left, y: top, width: w, height: h }: OutlineReading['box']) {
+  const colour = (x: number, y: number, c: number) => photo.rgba[((top + Math.max(0, Math.min(h - 1, y))) * photo.width + left + Math.max(0, Math.min(w - 1, x))) * 4 + c]!;
+  return (x: number, y: number, dx: number, dy: number): number => {
+    let most = 0;
+    for (let c = 0; c < 3; c++) most = Math.max(most, Math.abs(colour(x - dx, y - dy, c) - colour(x + 3 * dx, y + 3 * dy, c)));
+    return most;
+  };
+}
+
+/** The same step taken on the ground near `k`, well off the outline: a carpet's own is as large as a faint edge. */
+function groundStep({ box: { width: w, height: h }, outDepth, reach }: OutlineReading, step: ReturnType<typeof stepAcross>, k: number): number {
+  const cx = k % w, cy = Math.floor(k / w), far = 2 * reach;
+  let sum = 0, count = 0;
+  for (let y = Math.max(0, cy - far); y <= Math.min(h - 1, cy + far); y += 2) for (let x = Math.max(0, cx - far); x <= Math.min(w - 1, cx + far); x += 2) {
+    const d = outDepth[y * w + x]!;
+    if (d >= 6 && d <= far) { sum += step(x, y, 1, 0) + step(x, y, 0, 1); count += 2; }
+  }
+  return count ? sum / count : Infinity;
+}
+
+/**
+ * Share of an outline that runs where the photo has no edge, tile by tile, through ground that shows on the new background.
+ * On a product's own edge there is next to none, however much of it has the ground's colour; an outline drawn too wide runs
+ * through plain ground, and this sees that at any width, where colours alone see it only within `reach`.
+ */
+function bareShare(photo: OutlinePhoto, { box, inDepth }: OutlineReading, background: Rgb, tile: number): number {
+  const { width: w, height: h } = box, across = Math.ceil(w / tile), tiles = across * Math.ceil(h / tile), step = stepAcross(photo, box);
+  const sum = new Float64Array(tiles), count = new Int32Array(tiles), shown = new Int32Array(tiles);
+  let all = 0, bare = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!inDepth[y * w + x]) continue;
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h || inDepth[ny * w + nx]) continue;
+      const t = Math.floor(y / tile) * across + Math.floor(x / tile), p = ((box.y + ny) * photo.width + box.x + nx) * 4;
+      sum[t] += step(x, y, dx, dy); count[t]++; all++;
+      if (background.some((v, c) => Math.abs(photo.rgba[p + c]! - v) >= SHOWS)) shown[t]++;
+    }
+  }
+  for (let t = 0; t < tiles; t++) if (sum[t]! < CALM_STEP * count[t]!) bare += shown[t]!;
+  return bare / Math.max(1, all);
+}
 
 /** Levels within which a colour runs on, and within which it is the backdrop's very colour. */
 const RUNS_ON = 20, VERY_COLOUR = 14;
@@ -271,15 +321,14 @@ function ownPart(photo: OutlinePhoto, { box, inDepth, outDepth, reach }: Outline
  * Takes back every change the photo does not bear out. Backdrop the outline took in goes on outside it without a step and
  * steps where the product starts; a grey print at the edge of a cloth on a grey sheet does neither. Asked piece by piece,
  * a piece being the joined changes within one tile.
+ *
+ * With `seen` (see `mendOutline`) a piece that has the photo's own edge right at the outline is the product's own and no fault:
+ * a mug's shaded side on a sheet of its own blue. Old backdrop runs on past the outline without a step, so it still counts.
  */
-function dropUnsupported(photo: OutlinePhoto, read: OutlineReading, label: Uint8Array, move: Uint8Array, fault: Int8Array, tile: number): void {
-  const { box } = read, { width: w, height: h } = box, piece = new Int32Array(w * h), stack: number[] = [];
-  const colour = (x: number, y: number, c: number) => photo.rgba[((box.y + Math.max(0, Math.min(h - 1, y))) * photo.width + box.x + Math.max(0, Math.min(w - 1, x))) * 4 + c]!;
-  const step = (x: number, y: number, dx: number, dy: number) => {
-    let most = 0;
-    for (let c = 0; c < 3; c++) most = Math.max(most, Math.abs(colour(x - dx, y - dy, c) - colour(x + 3 * dx, y + 3 * dy, c)));
-    return most;
-  };
+function dropUnsupported(photo: OutlinePhoto, read: OutlineReading, label: Uint8Array, move: Uint8Array, fault: Int8Array, tile: number, seen: boolean): void {
+  const { box } = read, { width: w, height: h } = box, piece = new Int32Array(w * h), stack: number[] = [], step = stepAcross(photo, box);
+  /** Per piece: whether the photo has its edge at the outline there. Null for a piece no part of which lies on the outline. */
+  const edges: (boolean | null)[] = [null], inner: number[][] = [];
   // Asked of the patches as they came: one taken back early must not look like product to the next.
   const joins = markJoins(label, move, w, h, tile), asked = move.slice();
   for (let start = 0, id = 0; start < move.length; start++) {
@@ -299,13 +348,20 @@ function dropUnsupported(photo: OutlinePhoto, read: OutlineReading, label: Uint8
       }
     }
     const before = oldCount ? oldSum / oldCount : 0, after = newCount ? newSum / newCount : 0;
-    const own = was ? ownPart(photo, read, members, joins, label, asked) : null;
-    if (own || !oldCount || after < LEAST_STEP || after < STEP_GAIN * before) for (const k of members) { move[k] = 0; if (own === 'surely') fault[k] = 0; }
+    const own = was ? ownPart(photo, read, members, joins, label, asked) : null, stays = Boolean(own) || !oldCount || after < LEAST_STEP || after < STEP_GAIN * before;
+    edges[id] = oldCount ? stays && (before >= LEAST_STEP || seen && before >= Math.max(CALM_STEP, CALM_GAIN * groundStep(read, step, start))) : null;
+    if (seen && was && !oldCount) inner.push(members);
+    if (stays) for (const k of members) { move[k] = 0; if (own === 'surely' || seen && was && edges[id]) fault[k] = 0; }
+  }
+  // A piece that lies wholly inside goes by the pieces it hangs on. One that hangs on none may be an opening the outline closed over.
+  for (const members of inner) {
+    const beside = new Set(members.flatMap(k => neighbours(k, w, h).map(j => piece[j]!)).filter(id => id && edges[id] !== null));
+    if (beside.size && [...beside].every(id => edges[id])) for (const k of members) fault[k] = 0;
   }
 }
 
 /** Every fault with the weaker pixels beside it that read the same way, less what the photo does not bear out. */
-function changesFor(photo: OutlinePhoto, { box, inDepth, outDepth, reach, unit, ...rest }: OutlineReading, score: Float32Array, fault: Int8Array) {
+function changesFor(photo: OutlinePhoto, { box, inDepth, outDepth, reach, unit, ...rest }: OutlineReading, score: Float32Array, fault: Int8Array, seen: boolean) {
   const { width: w, height: h } = box, n = w * h, label = new Uint8Array(n), move = new Uint8Array(n), stack: number[] = [];
   for (let k = 0; k < n; k++) { label[k] = inDepth[k]! > 0 ? 1 : 0; if (fault[k]) { move[k] = 1; stack.push(k); } }
   while (stack.length) {
@@ -315,7 +371,7 @@ function changesFor(photo: OutlinePhoto, { box, inDepth, outDepth, reach, unit, 
       if (was ? score[j]! < -CHANGE : score[j]! > CHANGE) { move[j] = 1; stack.push(j); }
     }
   }
-  dropUnsupported(photo, { box, inDepth, outDepth, reach, unit, ...rest }, label, move, fault, Math.max(8, Math.round(14 * unit)));
+  dropUnsupported(photo, { box, inDepth, outDepth, reach, unit, ...rest }, label, move, fault, tileOf(unit), seen);
   return { label, move };
 }
 
@@ -471,17 +527,25 @@ const MENDS = 0.004, GAIN = 0.67;
 const HOLDS = 0.01, HOLDS_CUT = 0.02;
 /** An outline this wrong before the mend is held with the mended picture: what stays wrong in it (a gap closed over, a bitten strap) is past this reading. */
 const FAR_OFF = 0.2;
+/**
+ * The most of an outline a model drew that may run through plain ground. On ten photos right outlines measured 0.06 or less,
+ * and the same ones drawn a hundredth of the product too wide 0.77 to 0.96, where that ground shows. A rim or a strip only a
+ * few pixels wide can measure as little as a right outline: the colours see that one.
+ */
+const BARE = 0.08;
 
 /** Share of the left-out product that may still be missing for what came back to stand. */
 const PATCHY = 0.3;
 
+const ROUNDS = 3;
+
 type Judged = NonNullable<ReturnType<typeof judgeOutline>>;
-function mendRounds(photo: OutlinePhoto, alpha: Uint8Array, before: Judged, background: Rgb, rounds: number, giveBack: boolean) {
+function mendRounds(photo: OutlinePhoto, alpha: Uint8Array, before: Judged, background: Rgb, seen: boolean, giveBack: boolean) {
   let mended = alpha, judged = before;
   const sure = (j: Judged) => j.sureIn + (giveBack ? j.sureOut : 0), all = (j: Judged) => j.tookIn + (giveBack ? j.leftOut : 0);
-  for (let round = 0; round < rounds && sure(judged) > MENDS; round++) {
+  for (let round = 0; round < ROUNDS && sure(judged) > MENDS; round++) {
     const { label } = judged, move = giveBack ? judged.move : judged.move.map((on, k) => on && label[k] ? 1 : 0);
-    const next = mendOnce(photo, mended, { ...judged, move }), again = next && judgeOutline(photo, next, background);
+    const next = mendOnce(photo, mended, { ...judged, move }), again = next && judgeOutline(photo, next, background, seen);
     if (!next || !again || sure(again) > sure(judged) * GAIN || all(again) > all(judged)) break;
     mended = next; judged = again;
   }
@@ -495,18 +559,21 @@ function mendRounds(photo: OutlinePhoto, alpha: Uint8Array, before: Judged, back
  * the old one ran, and nothing else moves. Backdrop the colour of the new background shows nothing and is left alone.
  *
  * `held` names why nobody should release what is left. A right outline comes back as the same array.
+ *
+ * `seen`: the outline was drawn by a model that finds things, not by these same colours. It is then a second witness: where it
+ * and the photo's own edge agree, a product in the backdrop's colour is not counted as backdrop left in.
  */
-export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, rounds = 3) {
+export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen = false) {
   const grid = reduce(photo, alpha);
   if (!grid) return null;
   const { small, smallAlpha, x0, y0, by } = grid, { width: w, height: h } = small, whole = fillPinholes(small, smallAlpha, background) ?? smallAlpha;
-  const before = judgeOutline(small, whole, background);
+  const before = judgeOutline(small, whole, background, seen);
   if (!before) return null;
-  let { mended, judged } = mendRounds(small, whole, before, background, rounds, true);
+  let { mended, judged } = mendRounds(small, whole, before, background, seen, true);
   // Product given back in patches leaves bumps: all but a little of it comes back, or that side of the outline stays as it was.
-  if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, rounds, false));
+  if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, seen, false));
   const left = judged.holds;
-  const held = left.tookIn > HOLDS || before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
+  const held = left.tookIn > HOLDS || judged.bare > BARE || before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
   if (mended === smallAlpha) return { mask: alpha, before, after: judged, held };
   // Only the change goes back to full size: where nothing changed the outline keeps its own values.
   const mask = alpha.slice(), delta = (x: number, y: number) => x < 0 || y < 0 || x >= w || y >= h ? 0 : mended[y * w + x]! - smallAlpha[y * w + x]!;
@@ -520,4 +587,22 @@ export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: 
     mask[i] = Math.max(...all) === 0 ? 0 : Math.min(...all) === 255 ? 255 : Math.max(0, Math.min(255, Math.round(alpha[i]! + change)));
   }
   return { mask, before, after: judged, held };
+}
+
+/** What `mendOutline` said of `alpha` on `background` when the outline was chosen, kept beside it so that the run need not ask again. */
+export interface OutlineAnswer {
+  readonly alpha: Uint8Array;
+  readonly background: Rgb;
+  readonly mask: Uint8Array;
+  readonly held: NonNullable<ReturnType<typeof mendOutline>>['held'];
+}
+
+/** The kept answer when it is one about this very outline and background, else a new one. The caller answers for the photo being the same. */
+export function outlineAnswer(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen: boolean, kept: OutlineAnswer | undefined): Pick<OutlineAnswer, 'mask' | 'held'> | null {
+  if (kept && kept.alpha.length === alpha.length && kept.background.every((v, c) => v === background[c])) {
+    let i = 0;
+    while (i < alpha.length && kept.alpha[i] === alpha[i]) i++;
+    if (i === alpha.length) return kept.mask === kept.alpha ? { mask: alpha, held: kept.held } : kept;
+  }
+  return mendOutline(photo, alpha, background, seen);
 }

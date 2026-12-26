@@ -274,26 +274,33 @@ const DUPLICATE: Candidate = {
   rationale: 'Make a second copy to change on its own.',
 };
 
-/** What a pixel layer is to a person: one flat color all over, a flat drawing such as a logo, or a photo put on another picture. */
-export type PixelLayerKind = 'ground' | 'graphic' | 'placed';
+/** What a pixel layer is to a person: nothing yet, one flat color all over, a flat drawing such as a logo, or a photo put on another picture. */
+export type PixelLayerKind = 'empty' | 'ground' | 'graphic' | 'placed';
 
 const CENTER_LAYER: Candidate = {
   id: 'editor.layer.center-layer-in-canvas', label: 'Center', preview: { kind: 'place', place: 'center' }, rationale: 'Center the layer on the canvas.',
 };
+const PLACE_IMAGE: Candidate = { id: 'editor.file.place-as-layer', label: 'Place an Image…', seat: 1, rationale: 'Add an image on top.' };
+const SIZE: Candidate = { id: 'editor.edit.free-transform', label: 'Size', rationale: 'Drag the corners to make it larger or smaller.' };
 const PIXEL_LAYERS: Readonly<Record<PixelLayerKind, readonly Candidate[]>> = {
+  empty: [
+    { id: 'editor.edit.fill', label: 'Fill with a Color…', rationale: 'Cover this empty layer with a color.' },
+    { id: 'editor.layer.add-text-layer', label: 'Add Text', seat: 1, rationale: 'Add editable type over the image.' },
+    PLACE_IMAGE,
+  ],
   ground: [
     { id: 'editor.edit.fill', label: 'Change Color…', rationale: 'Give this ground another color.' },
     { id: 'editor.layer.add-text-layer', label: 'Add Text', seat: 1, rationale: 'Add editable type over the ground.' },
-    { id: 'editor.file.place-as-layer', label: 'Place an Image…', seat: 1, rationale: 'Add an image on top.' },
+    PLACE_IMAGE,
   ],
   graphic: [
-    { id: 'editor.edit.free-transform', label: 'Size', rationale: 'Drag the corners to make it larger or smaller.' },
+    SIZE,
     { id: 'editor.layer.fit-layer-to-canvas', label: 'Fit to Canvas', rationale: 'Make it as large as the canvas allows.' },
     CENTER_LAYER,
     DUPLICATE,
   ],
   placed: [
-    { id: 'editor.edit.free-transform', label: 'Size', rationale: 'Drag the corners to make it larger or smaller.' },
+    SIZE,
     { id: 'editor.select.subject', label: 'Select Subject', rationale: 'Find what stands in the photo, to cut it out.' },
     { id: 'editor.layer.add-contact-shadow', label: 'Add Shadow', rationale: 'Put a soft shadow where it touches the ground.' },
     { id: 'editor.image.match-color-to-layer-below', label: 'Match Color', rationale: 'Take over the light and color of the picture below.' },
@@ -302,13 +309,20 @@ const PIXEL_LAYERS: Readonly<Record<PixelLayerKind, readonly Candidate[]>> = {
   ],
 };
 
+/** Those of `candidates` that can run now. */
+const runnable = (candidates: readonly Candidate[], commands: readonly PaletteCommand[]) => candidates.flatMap((candidate) => {
+  const command = commands.find(({ enabled, id }) => enabled && id === candidate.id);
+  return command ? [suggestionFor(candidate, command)] : [];
+});
+
 /** The steps for a pixel layer once it is known what it is. Empty where none of them can run now. */
 export function pixelLayerSteps(kind: PixelLayerKind, commands: readonly PaletteCommand[], hasMask: boolean): ContextualCommandSuggestion[] {
-  return PIXEL_LAYERS[kind].flatMap((candidate) => {
-    if (hasMask && candidate.id === 'editor.select.subject') return [];
-    const command = commands.find(({ enabled, id }) => enabled && id === candidate.id);
-    return command ? [suggestionFor(candidate, command)] : [];
-  });
+  return runnable(PIXEL_LAYERS[kind].filter(({ id }) => !hasMask || id !== 'editor.select.subject'), commands);
+}
+
+/** The steps for a badge chosen as a whole, after the one for its words. */
+export function badgeSteps(commands: readonly PaletteCommand[], numbered: boolean): ContextualCommandSuggestion[] {
+  return runnable([SIZE, numbered ? { ...DUPLICATE, rationale: 'Put the next number beside it.' } : DUPLICATE], commands);
 }
 
 const TEXT_LAYER: readonly Candidate[] = [

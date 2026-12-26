@@ -11,7 +11,8 @@ changed at any time.
 4. Move the words with the Move tool, `V`.
 
 To change words later, double-click them. To change only some of them, mark those letters first: font, size and color then
-apply to just those.
+apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller; ⌥ with an arrow key gives them more or less room,
+← and → between the letters, ↑ and ↓ between the lines.
 
 **Move the words while typing** by holding ⌘ and dragging them.
 
@@ -19,6 +20,9 @@ apply to just those.
 
 **Readable**, in the tool's settings and in the **Adjust** panel, puts a soft shade around the letters, dark or light, only as
 strong as the photo behind them needs. It follows the words when you move them.
+
+To darken one side of the photo under the words, press ⌘K and type **Darken the Top**, or **Bottom**, **Left Side** or
+**Right Side**. A slider says how dark.
 
 ### Type styles
 
@@ -55,11 +59,13 @@ To put a photo inside letters, place the photo over the text layer and [clip it]
 
 **Layer ▸ Add Badge…** has twelve drawn badges for a price, a discount, "New" or "Sale", in colors taken from your photo. Press
 one, type your own words, done. It is a group of a shape and a text; both can be changed, and the words stay in the
-middle and get smaller before they would leave the shape.
+middle. A block, a pill or a price tag gets as long as its words; in every other shape the words get smaller before they
+would leave it. With a badge chosen, the bar below the photo sets its color and its number, and ⌘J puts the next number
+beside it.
 
 ## Shapes
 
-Press `⇧P` and choose rectangle, ellipse, line, arrow, polygon or star. Drag on the photo; ⇧ keeps it square or straight,
+Press `U` and choose rectangle, ellipse, line, arrow, polygon or star. Drag on the photo; ⇧ keeps it square or straight,
 ⌥ draws from the middle, and the space bar moves it while you draw. A rectangle has round corners if you raise its
 radius; a polygon and a star have 3 to 12 sides or points.
 

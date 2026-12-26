@@ -236,6 +236,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
       || (!authoring.choosingSizeGroup && authoring.brandMarksReady && samples.length > 0 && !authoring.allChosenChecked)
       || Boolean(substituteId && !checkedSubstitute)
     : plainPhotos === 'checking');
+  /** A photo can read as plain and still wait for the model: its quick outline keeps old background. Three good samples need no question. */
+  const samplesNeedModel = !trying && passedCount < 3 && authoring.trialNeed.photos > 0;
   const prepCompeting = trying || setupBusy;
   useEffect(() => { hostCallbacks.current.onTrying?.(prepCompeting); }, [prepCompeting]);
   const step: ProposalStep = availability !== 'available' ? { kind: 'wait' } : nextProposalStep({
@@ -262,6 +264,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     substitutesUsed,
     adjusted: chips.adjusted,
     stale: !chips.fresh,
+    ...(samplesNeedModel ? { missedModel: modelReady ? 'here' as const : 'asking' as const } : {}),
   });
 
   // A started step is finished when its trial has begun and ended; a step that never begins ends on its message.
@@ -295,6 +298,10 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
             size: before.size ?? HAND_BUILT_DEFAULTS.size, framings } : null);
         }
         a.retryWithSizingFix(a.sizingFix);
+        return;
+      case 'try-with-model':
+        setAwaiting('start');
+        a.tryWithModel();
         return;
       case 'try-remaining':
         if (!a.version) return;
@@ -420,7 +427,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     note,
     message,
     /** The look cannot run here without the model, and it is not here: the page's question stands in the button's place. */
-    waitsForModel: !modelReady && plainPhotos === 'needs',
+    waitsForModel: !modelReady && (plainPhotos === 'needs' || samplesNeedModel),
     asksForModel,
     goOnAfterModelAsk,
     appliesWithoutModel,

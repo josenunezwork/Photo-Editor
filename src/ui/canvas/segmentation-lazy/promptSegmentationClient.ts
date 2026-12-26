@@ -3,7 +3,7 @@ import { createLiteRtWorker } from './createLiteRtWorker';
 import { needsConnection } from '@/lib/segmentation/modelStart';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
 import type {
-  PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptRefinedMask, PromptSegmentationReply, PromptSegmentationRequest, PromptUnavailableReason,
+  PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptRefinedMask, PromptSegmentationReply, PromptSegmentationRequest, PromptThing, PromptThings, PromptUnavailableReason,
 } from './promptSegmentationProtocol';
 
 export type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptUnavailableReason } from './promptSegmentationProtocol';
@@ -194,6 +194,15 @@ export class PromptSegmentationClient {
     const { sampleKey, mask, points } = options;
     const reply = await this.request(id => ({ kind: 'refine', id, sampleKey, mask, points, ...(options.source ? { source: true } : {}) }), options);
     return reply.kind === 'refined' ? { ok: true, value: reply.mask } : failure(reply);
+  }
+
+  /**
+   * The things the resident photo shows, the likeliest first (about a second, in turns so short that a click never
+   * waits for it). A look that was aborted goes on where it stopped when asked again. Never downloads, never encodes.
+   */
+  async things(options: { sampleKey: string; words: readonly PromptThing['box'][]; signal?: AbortSignal }): Promise<PromptOutcome<PromptThings>> {
+    const reply = await this.request(id => ({ kind: 'things', id, wasmUrl: this.wasmUrl(), sampleKey: options.sampleKey, words: options.words }), options);
+    return reply.kind === 'things' ? { ok: true, value: reply.found } : failure(reply);
   }
 
   /**

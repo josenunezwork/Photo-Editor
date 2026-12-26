@@ -8,11 +8,10 @@ import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrig
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { effectName } from '@/lib/effect/effectName';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
-import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
-import { createTextSourceHistory } from './textSourceHistory';
+import { canSizeTextLayer, createTextSourceHistory, TextMemoryRefusedError } from './textSourceHistory';
 import { createVectorSourceHistory, rasterizedShapeReplay } from './vectorSourceHistory';
 import { createMaskRoom } from './maskRoom';
 import { canGrowVectorLayer } from './vectorTileChange';
@@ -131,7 +130,7 @@ import {
   withTransientRevision,
 } from './effectStateHelpers';
 
-import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
+import { autoCommandParams } from '@/lib/autoEnhance';
 import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import {
   autoEnhanceHistogramRefusalMessage,
@@ -147,7 +146,7 @@ import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelColumnId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import { mergeEditorStoreSlices, type EditorStoreCore } from './editorStoreSlices';
-import { createParkedTabCommands, type ParkedTabCommands } from './parkedTabCommands';
+import { createParkedTabCommands, withSizeLinkKept, type ParkedTabCommands } from './parkedTabCommands';
 import { noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -167,7 +166,6 @@ import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
 import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, layerSourceSize, normalizeBlendIf, normalizeTextRuns, parseTextTypographyDefaults, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
-import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import type { ReadableText } from '@/lib/text/readableText';
@@ -210,7 +208,6 @@ import { rememberPresetAddedStyles, stylesWithPresetAdded } from '@/lib/layer/pr
 import { normalizeHexColor } from '@/lib/color/color';
 import type { AppearanceState, ThemeMode } from '@/lib/platform/appearance';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
-import type { HistogramData } from '@/model/Histogram';
 import type { BlendMode, Point } from '@/model/types';
 import {
   combineSelections,
@@ -226,6 +223,7 @@ import type { DrawableKind } from '@/engine/Compositor';
 import type { ColorSamplerDocumentContext } from '@/lib/color/colorSamplers';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import { layingPixelsAnew } from '@/lib/document/layerPixelRecord';
 
 import {
   clearHistory as clearHistoryState,
@@ -2778,9 +2776,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       { label: '', do: () => {}, undo: () => {}, memoryBytes: additionalCommandHistoryBytes,
         retainedSelectionBuffers: documentPairRetainedBuffers(undoDocument ?? state.document, state.document) },
     ], []);
+    const openPhotosBytes = [...documents.values()].reduce((sum, bytes) => sum + bytes, 0);
     const verdict = admitPredictedDocumentByteGrowth({
       beforeDocument: state.document,
-      predictedAfterRetainedBytes: [...documents.values()].reduce((sum, bytes) => sum + bytes, workingBytes),
+      predictedAfterRetainedBytes: openPhotosBytes + workingBytes,
       // Source replacement keeps the selection, so the live mask history and the
       // document both reach is credited once on both sides of the comparison.
       historyBytes: existingHistoryBytes + untrackedBytes - (state.document.selection
@@ -2790,7 +2789,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       additionalCommandHistoryBytes: expectedHistoryBytes - existingHistoryBytes,
     });
     if (verdict.admitted) return true;
-    tellOverLimit(verdict.refusal, state.history, state.document);
+    tellOverLimit(verdict.refusal, state.history, state.document, undefined, openPhotosBytes - documents.get(state.document.id)!);
     return false;
   };
 
@@ -3934,19 +3933,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   /**
-   * Publishes a document that differs only in which groups are folded or which layers are shown: no History. It keeps
+   * Publishes a document that differs only in folded groups, shown layers or its other sizes: no History. It keeps
    * the checkpoint of `before`, without which the next Undo or Redo of a retained-pixel command refuses to run.
    */
   const publishViewedDocument = (before: Document, document: Document, patch?: Pick<EditorState, 'dirty'>): void => {
     set((state) => {
       if (state.document !== before) return state;
       recordIsolationDocument(state, undefined, document);
-      linkDocumentHistoryCheckpoint(before, document);
-      linkPublishedDocumentPair(before, document);
-      const command = publishedCommandsByDocument.get(before) ?? commandsUnderViewChange.get(before);
-      if (command) commandsUnderViewChange.set(document, command);
+      carryHistoryOver(before, document);
       return { document, ...patch };
     });
+  };
+  const carryHistoryOver = (before: Document, document: Document): void => {
+    linkDocumentHistoryCheckpoint(before, document);
+    linkPublishedDocumentPair(before, document);
+    const command = publishedCommandsByDocument.get(before) ?? commandsUnderViewChange.get(before);
+    if (command) commandsUnderViewChange.set(document, command);
   };
 
   const setGroupsCollapsed = (collapsedAfter: (group: Layer) => boolean): void => {
@@ -3996,7 +3998,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       viewHeldForRelease = { command, history, before, replayed: state.document };
       return;
     }
-    const document = groupFolds.keep(command, layerVisibility.keep(command, before, state.document));
+    const document = withSizeLinkKept(command, before, groupFolds.keep(command, layerVisibility.keep(command, before, state.document)));
     const dirty = state.dirty && !(layerVisibility.hasChanged(document.id) && cleanHistory.isCleanShowing(history, document));
     if (document === state.document) {
       if (dirty !== state.dirty) set({ dirty });
@@ -4015,7 +4017,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     label: string,
     layerId: string,
     buildNext: (document: Document) => Document,
-    options?: DocumentMutationOptions & { preserveTextSourceSize?: boolean },
+    options?: DocumentMutationOptions & { preserveTextSourceSize?: boolean; keepsTextCorner?: boolean },
     onResourceEntry?: () => void,
   ) => {
     settleRasterEditsBeforeHistoryMoves(options?.isolationToken !== undefined);
@@ -4037,7 +4039,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const bridgeMethods = source.resourceBridge && {
       copy: source.resourceBridge.copyLayerChecked, restore: source.resourceBridge.restoreLayerChecked,
       replace: source.resourceBridge.replaceLayerPixelsChecked, install: source.resourceBridge.installLayerPixelsChecked,
-      capture: source.resourceBridge.captureLayerResourceSnapshot, restoreSnapshot: source.resourceBridge.restoreLayerResourceSnapshotChecked,
+      readTiles: source.resourceBridge.captureDrawableTiles, writeTiles: source.resourceBridge.restoreDrawableTiles,
       maxTextureSize: source.resourceBridge.maxTextureSize,
     };
     const built = buildNext(sourceDocument);
@@ -4047,7 +4049,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (!candidateLayer.text) return true;
     const candidate = candidateLayer.styles === builtLayer.styles ? built : { ...built, layers: built.layers.map(entry => entry === builtLayer ? candidateLayer : entry) };
     const plan = source.resourceBridge && !options?.preserveTextSourceSize
-      ? planPointTextLayerV1(candidateLayer, candidateLayer.text, candidate.layers)
+      ? planPointTextLayerV1(candidateLayer, candidateLayer.text, candidate.layers, options?.keepsTextCorner)
       : { kind: 'legacy-source' as const, layer: candidateLayer };
     if (get().document !== sourceDocument || get().history !== source.history || get().resourceBridge !== source.resourceBridge
       || get().documentReplacementEpoch !== source.documentReplacementEpoch
@@ -4055,44 +4057,48 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       || get().activeEditTarget !== source.activeEditTarget || findLayerById(get().document?.layers, layerId) !== layer
       || (source.resourceBridge && bridgeMethods && (source.resourceBridge.copyLayerChecked !== bridgeMethods.copy
         || source.resourceBridge.restoreLayerChecked !== bridgeMethods.restore || source.resourceBridge.replaceLayerPixelsChecked !== bridgeMethods.replace
-        || source.resourceBridge.installLayerPixelsChecked !== bridgeMethods.install || source.resourceBridge.captureLayerResourceSnapshot !== bridgeMethods.capture
-        || source.resourceBridge.restoreLayerResourceSnapshotChecked !== bridgeMethods.restoreSnapshot || source.resourceBridge.maxTextureSize !== bridgeMethods.maxTextureSize))) return false;
+        || source.resourceBridge.installLayerPixelsChecked !== bridgeMethods.install || source.resourceBridge.captureDrawableTiles !== bridgeMethods.readTiles
+        || source.resourceBridge.restoreDrawableTiles !== bridgeMethods.writeTiles || source.resourceBridge.maxTextureSize !== bridgeMethods.maxTextureSize))) return false;
     if (plan.kind === 'refused') {
       tellRefusedEdit(TEXT_SOURCE_MEASUREMENT_REFUSAL);
       return false;
     }
-    const after = plan.kind === 'grow'
+    const after = plan.kind === 'resize'
       ? { ...candidate, layers: candidate.layers.map(entry => entry === candidateLayer ? plan.layer : entry) }
       : candidate;
-    const resizesSource = plan.layer.sourceSize.w !== layer.sourceSize.w || plan.layer.sourceSize.h !== layer.sourceSize.h;
-    if ((plan.kind === 'grow' || (resizesSource && Boolean(source.resourceBridge))) && (!source.resourceBridge?.captureLayerResourceSnapshot
-      || !source.resourceBridge.restoreLayerResourceSnapshotChecked || !source.resourceBridge.installLayerPixelsChecked
-      || !Number.isSafeInteger(source.resourceBridge.maxTextureSize)
-      || plan.layer.sourceSize.w > source.resourceBridge.maxTextureSize! || plan.layer.sourceSize.h > source.resourceBridge.maxTextureSize!)) {
+    const { sourceSize } = plan.layer;
+    if (source.resourceBridge && (sourceSize.w !== layer.sourceSize.w || sourceSize.h !== layer.sourceSize.h)
+      && !canSizeTextLayer(source.resourceBridge, sourceSize)) {
       tellRefusedEdit(TEXT_SOURCE_GROWTH_REFUSAL);
       return false;
     }
     const beforeId = createId('text-before');
-    const resources = createTextSourceHistory({
-      layer,
-      plannedLayer: plan.layer,
-      beforeId,
-      getState: get,
-      render: (next, width, height) => renderTextToPixels(next.text!, width, height),
-      renderCurrent: renderTextLayerPixels,
-      admit: (retainedBytes, workingBytes, exactWorkingBytes) => admitSourceHistoryOrWarn(layer, retainedBytes, workingBytes, undefined, exactWorkingBytes),
-      onResourceEntry,
-      onCleanupFailure: publishHistoryCleanupWarning,
-    });
+    let resources: ReturnType<typeof createTextSourceHistory>;
+    try {
+      resources = createTextSourceHistory({
+        layer,
+        plannedLayer: plan.layer,
+        beforeId,
+        getState: get,
+        renderCurrent: renderTextLayerPixels,
+        admit: (keptBytes, workingBytes) => admitSourceHistoryOrWarn(layer, keptBytes, 0, undefined, workingBytes),
+        onResourceEntry,
+        onCleanupFailure: publishHistoryCleanupWarning,
+      });
+    } catch (error) {
+      if (error instanceof TextMemoryRefusedError || tellGraphicsMemoryRefusal(error, 'edit')) return false;
+      throw error;
+    }
     const historyOptions = { ...options, onRetire: resources.retire };
     try {
       runDocumentCommand(label, (document) => document === sourceDocument ? after : document,
         resources.redo, resources.undo,
-        source.resourceBridge && resources.usesGpuBackup ? [beforeId] : undefined, resources.memoryBytes,
+        resources.usesGpuBackup ? [beforeId] : undefined, resources.memoryBytes,
         historyOptions, undefined, true);
       return after;
     } catch (error) {
-      if (resources.isAdmissionError(error)) return false;
+      // There was no room, on the card or within the limit, and the notice has said so.
+      if (error instanceof TextMemoryRefusedError || error instanceof TextureRefusedError) return false;
       throw error;
     }
   };
@@ -4104,7 +4110,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const bridge = source.resourceBridge;
     const methods = bridge && { copy: bridge.copyLayerChecked, restore: bridge.restoreLayerChecked,
       replace: bridge.replaceLayerPixelsChecked, install: bridge.installLayerPixelsChecked,
-      capture: bridge.captureLayerResourceSnapshot, restoreSnapshot: bridge.restoreLayerResourceSnapshotChecked,
+      readTiles: bridge.captureDrawableTiles, writeTiles: bridge.restoreDrawableTiles,
       maxTextureSize: bridge.maxTextureSize };
     const plannedText = planPointTextPlacementV1(layer, target, operation, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
     if (get().document !== document || get().history !== source.history || get().resourceBridge !== source.resourceBridge
@@ -4113,7 +4119,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       || findLayerById(get().document?.layers, layer.id) !== layer
       || (bridge && methods && (bridge.copyLayerChecked !== methods.copy || bridge.restoreLayerChecked !== methods.restore
         || bridge.replaceLayerPixelsChecked !== methods.replace || bridge.installLayerPixelsChecked !== methods.install
-        || bridge.captureLayerResourceSnapshot !== methods.capture || bridge.restoreLayerResourceSnapshotChecked !== methods.restoreSnapshot
+        || bridge.captureDrawableTiles !== methods.readTiles || bridge.restoreDrawableTiles !== methods.writeTiles
         || bridge.maxTextureSize !== methods.maxTextureSize))) return true;
     if (!plannedText) {
       tellRefusedEdit(TEXT_SOURCE_MEASUREMENT_REFUSAL);
@@ -4243,8 +4249,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     });
   };
 
-  /** `build` answers with the adjustment, or with why there is nothing to adjust. */
-  const buildAutoNode = (label: AutoEnhanceCommandLabel, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode | string) => {
+  const buildAutoNode = (label: AutoEnhanceCommandLabel) => {
     settleRasterEditsBeforeHistoryMoves();
     const document = get().document;
     const layer = activeLayerOf(document);
@@ -4263,9 +4268,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
 
-    const node = build(histogram);
-    if (typeof node === 'string') return tellRefusedEdit(node);
-    noteMeasuredOnPhoto(node.id, label, node.params);
+    const params = autoCommandParams(label, histogram);
+    if (!params) return tellRefusedEdit(NO_COLOR_CAST_FOUND);
+    const node = createAdjustmentNode(label === 'Auto White Balance' ? 'channel-mixer' : 'levels');
+    node.params = { ...node.params, ...params };
+    noteMeasuredOnPhoto(node.id, label, node.params, label);
     appendConfiguredNode(node, label);
   };
 
@@ -5931,7 +5938,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const resized = get().document;
       const resizeCommand = resized && resized !== before ? publishedCommandsByDocument.get(resized) : undefined;
       if (before && resized && resizeCommand?.label === 'Canvas size') {
-        attachHistoryRecordedWitnessV1(resizeCommand, { kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor }, before, resized);
+        attachHistoryRecordedWitnessV1(resizeCommand, { kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor, of: { width: before.width, height: before.height } }, before, resized);
       }
     },
     setActiveLayer: (layerId) => {
@@ -6546,6 +6553,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const unitMirror: Homography = horizontal
         ? [-1, 0, (2 * box.x + box.w) / layer.sourceSize.w, 0, 1, 0, 0, 0, 1]
         : [1, 0, 0, 0, -1, (2 * box.y + box.h) / layer.sourceSize.h, 0, 0, 1];
+      const mirror = new Map([[layer.id, { kind: 'mirror' as const, horizontal, vertical, within }]]);
       const runFlip = () => {
         const live = get().resourceBridge;
         if (within) live?.flipLayer(layer.id, horizontal, vertical, within);
@@ -6573,7 +6581,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       if (nextRotation !== layer.rotation || nextQuad !== layer.quad || nextOffset !== layer.offset || flipMovesMask || flipMovesAreas) {
-        runDocumentCommand(
+        layingPixelsAnew(mirror, runDocumentCommand)(
           label,
           (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
             current.type === 'raster' && !current.locked
@@ -6594,7 +6602,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       runFlip();
-      get().commitCompletedResourceCommand(label, runFlip, runFlip);
+      layingPixelsAnew(mirror, get().commitCompletedResourceCommand)(label, runFlip, runFlip);
     },
     cropLayerToBounds: (layerId, target = 'canvas') => {
       settleRasterEditsBeforeHistoryMoves();
@@ -6651,7 +6659,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
 
       let cropMade = false;
-      executeCommand({
+      layingPixelsAnew(new Map([[layer.id, { kind: 'cut', rect: cropped.sourceRect, to: cropped.sourceSize }]]), executeCommand)({
         label: LAYER_CROP_LABELS[target],
         do: () => {
           try {
@@ -7070,37 +7078,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         },
       }, options);
     },
-    applyAutoLevels: () => {
-      buildAutoNode('Auto Levels', (histogram) => {
-        const node = createAdjustmentNode('levels');
-        node.params = { ...node.params, levels: autoLevelsMap(histogram) };
-        return node;
-      });
-    },
-    applyAutoColor: () => {
-      buildAutoNode('Auto Color', (histogram) => {
-        const node = createAdjustmentNode('levels');
-        node.params = { ...node.params, levels: autoColorMap(histogram) };
-        return node;
-      });
-    },
-    applyAutoContrast: () => {
-      buildAutoNode('Auto Contrast', (histogram) => {
-        const node = createAdjustmentNode('levels');
-        node.params = { ...node.params, levels: autoContrastMap(histogram) };
-        return node;
-      });
-    },
-    applyAutoWhiteBalance: () => {
-      buildAutoNode('Auto White Balance', (histogram) => {
-        const gains = autoWhiteBalanceGains(histogram);
-        // An adjustment that changes nothing would pass for an answer.
-        if (histogram.neutral && Object.values(gains).every((gain) => Math.abs(gain - 1) < 0.01)) return NO_COLOR_CAST_FOUND;
-        const node = createAdjustmentNode('channel-mixer');
-        node.params = { ...node.params, rr: gains.rr, gg: gains.gg, bb: gains.bb };
-        return node;
-      });
-    },
+    applyAutoLevels: () => buildAutoNode('Auto Levels'),
+    applyAutoColor: () => buildAutoNode('Auto Color'),
+    applyAutoContrast: () => buildAutoNode('Auto Contrast'),
+    applyAutoWhiteBalance: () => buildAutoNode('Auto White Balance'),
     flipDocument: (axis) => {
       get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
@@ -7496,6 +7477,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const text = 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next;
           return text.fontSize === current.text.fontSize ? { ...current, text } : { ...current, offset: offsetKeepingWordsOnPhoto(current, text, document), text };
         }),
+        { keepsTextCorner: partial.x !== undefined || partial.y !== undefined },
       );
     },
     scaleTextLayerUniformly: (layerId, scale, nextOffset, undoDocument) => {
@@ -7512,16 +7494,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const bridge = source.resourceBridge;
       const resizesSource = nextW !== sourceSize.w || nextH !== sourceSize.h;
-      if (bridge && resizesSource) {
-        const oldArea = sourceSize.w * sourceSize.h;
-        const newArea = nextW * nextH;
-        if (!bridge.captureLayerResourceSnapshot || !bridge.restoreLayerResourceSnapshotChecked
-          || !bridge.installLayerPixelsChecked || !Number.isSafeInteger(bridge.maxTextureSize)
-          || nextW > bridge.maxTextureSize! || nextH > bridge.maxTextureSize!
-          || oldArea * 16 > MAX_RAW_TEXTURE_SNAPSHOT_BYTES || newArea * 16 > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
-          return false;
-        }
-      }
+      if (bridge && resizesSource && !canSizeTextLayer(bridge, plan.sourceSize)) return false;
 
       if (get().document !== sourceDocument || get().history !== source.history
         || get().documentReplacementEpoch !== source.documentReplacementEpoch
@@ -8406,6 +8379,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       recordUndo: (command, previous, next) => cleanHistory.replay(previous, next, command, 'undo'),
       park: (session) => { get().parkDocumentSession(session); },
       settle: disposeRetiredHistoryAfterPublish,
+      shown: () => get().document,
+      publishUnseen: (before, after, dirty) => {
+        assertDocumentMutationAllowed();
+        publishViewedDocument(before, after, { dirty: dirty || get().dirty });
+      },
+      carryHistory: carryHistoryOver,
     }), createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
       set,
       get,
@@ -8478,6 +8457,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       setGroupsCollapsed,
       changeLayerVisibility,
       admitDocumentGrowthOrWarn,
+      renderTextLayerPixels,
     }), createPhotoFrameSlice({
       get,
       settlePendingStroke: () => {

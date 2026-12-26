@@ -399,7 +399,7 @@ describe('text', () => {
     // Only words with every adjustment switched off grow their box.
     const layer = { ...shownLayer, effects: shownLayer.effects.map((node) => ({ ...node, enabled: false })) };
     const plan = planPointTextSourceV1(layer, layer.text!, { left: -2, top: -1, right: 13, bottom: 9 }, false);
-    if (plan.kind !== 'grow') throw new Error(plan.kind);
+    if (plan.kind !== 'resize') throw new Error(plan.kind);
     expect(plan.layer.size).toEqual({ w: 15, h: 10 });
     expect(shown({ ...picture(), layers: [plan.layer] })).toEqual({ photo: AREA });
   });

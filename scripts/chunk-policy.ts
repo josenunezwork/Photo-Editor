@@ -160,7 +160,16 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // The font button shows its font without them.
   'menu-rare-fonts': ['src/lib/shell/fontCatalogList.ts', 'src/lib/shell/fontShelf.ts', 'src/ui/panels/FontList.tsx', 'src/ui/panels/adjust/textPreviewFrame.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
-  'menu-rare-words-in-shape': ['src/state/photoUnderWords.ts', 'src/state/textInShape.ts'],
+  // Texts and shapes changed together: words in their shape, copies of a badge, one color for several.
+  'menu-rare-words-in-shape': [
+    'src/lib/color/inkThatReads.ts',
+    'src/state/badgeCopies.ts',
+    'src/state/labelGround.ts',
+    'src/state/photoUnderWords.ts',
+    'src/state/textInShape.ts',
+    'src/ui/panels/color/colorSelectedLayers.ts',
+    'src/ui/panels/color/recolorTogether.ts',
+  ],
   'menu-rare-command-words': [
     'src/lib/command/commandAliases.ts',
     'src/lib/command/commandPalette.ts',
@@ -326,11 +335,11 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts',
-    'src/lib/document/groundRoom.ts',
-    'src/lib/document/sameInAnotherSize.ts',
-    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx',
-    'src/ui/canvas/another-size-lazy/anotherSize.ts',
-    'src/ui/canvas/another-size-lazy/copy.ts',
+    'src/lib/document/groundRoom.ts', 'src/ui/canvas/another-size-lazy/SizeQuestionsDialog.tsx', 'src/ui/canvas/another-size-lazy/sizeQuestions.ts',
+    'src/lib/document/sameInAnotherSize.ts', 'src/lib/document/sizeNews.ts',
+    'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx', 'src/ui/canvas/another-size-lazy/pixelPrints.ts',
+    'src/ui/canvas/another-size-lazy/anotherSize.ts', 'src/ui/canvas/another-size-lazy/sizeWatch.ts',
+    'src/ui/canvas/another-size-lazy/copy.ts', 'src/ui/canvas/another-size-lazy/sizeWithNews.ts', 'src/ui/canvas/another-size-lazy/updateSizes.ts',
   ],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
@@ -355,13 +364,15 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
 } as const);
 
-/** Small files that start-up reads, and the bridge reads some of: unpinned, Rollup splits them into one more start-up chunk. */
+/** Small files that start-up reads, and the bridge or the coloring of layers reads some of: unpinned, Rollup splits them into more start-up chunks. */
 const START_UP_SHARED_SOURCE_PATHS = [
   'src/automationRuntime/automationJobCoordinatorStore.ts',
+  'src/lib/color/colorContrast.ts',
   'src/lib/platform/gpuTextureLimits.ts',
   'src/lib/platform/imageSizeLimitCopy.ts',
   'src/lib/platform/recoveryResourcePoolSize.ts',
   'src/lib/shell/runProgressTitle.ts',
+  'src/state/swatchLayers.ts',
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
 ] as const;
 
@@ -1279,7 +1290,7 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recorded/useRecordedReplayDraft.ts',
   // Loaded by the line above only when a photo with a recorded Look or filter is drawn.
   'src/lib/automation/recorded/recordedEffectRender.ts',
-  // Loaded the same way, for a recording with a crop.
+  // Loaded the same way, for a recording with a crop or a size rule.
   'src/lib/automation/recorded/recordedCropRender.ts',
   'src/lib/automation/recorded/recordedRoleAtlas.ts',
   // Beside recordedRoleAtlas (it imports that statically; the atlas loads it back with import(), so no cycle) and
@@ -1288,7 +1299,7 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recorded/recordedBackdrop.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts',
-  // Imported by the route above; the Automation sheet asks for it once a draft is saved.
+  // Imported by the route above and by the try-on; the Automation sheet asks for it as it opens.
   'src/lib/automation/recorded/recordedRunRefusal.ts',
   // The project batch run calls the try-on renderer (useRecordedReplayDraft) and must stay beside it: in
   // recorded-automation it gave that chunk a static edge back to the renderer's chunk, a cycle whose evaluation read

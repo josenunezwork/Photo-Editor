@@ -8,6 +8,8 @@ import type { Selection } from '@/model/Selection';
 
 /** From these shares on a pixel is wholly the thing's, or wholly the background's. */
 const SOLID = 247, CLEAR = 8;
+/** Below this share a spot inside the thing is a gap in it, as between curls. A fainter one is the finder's doubt: the color there is the thing's. */
+const GAP = 128;
 /** How many pixels deep the old background reaches into the thing, by the photo's shorter side. */
 const DEPTH_MIN = 3, DEPTH_MAX = 5, SIDE_PER_DEPTH = 900;
 /** Thing and background nearer to each other than this, squared in linear light, need no unmixing and allow none. */
@@ -47,10 +49,13 @@ function cutoutEdgeColors({ width, height, rgba, kept }: CutoutEdgePhoto): Cutou
   const count = rim.length;
   const share = new Float32Array(count).fill(-1), change = new Float32Array(count * 3);
   const slot = new Map<number, number>();
+  // Which of the rim's pixels could be told (1) and which could not (-1).
+  const told = new Int8Array(kept.length);
   for (let n = 0; n < count; n += 1) {
     const at = rim[n]!;
     if (rgba[at * 4 + 3]! === 0) continue;
     const mix = unmix(rgba, kept, depth, width, height, at, depths * 2 + 3);
+    told[at] = mix ? 1 : -1;
     if (!mix) continue;
     share[n] = mix.share;
     change.set(mix.change, n * 3);
@@ -59,8 +64,8 @@ function cutoutEdgeColors({ width, height, rgba, kept }: CutoutEdgePhoto): Cutou
   const found: number[] = [], colors: number[] = [];
   for (let n = 0; n < count; n += 1) {
     const at = rim[n]!, mine = share[n]!;
-    if (mine < 0 || mine >= 0.98 || isOwnRim(slot, share, at, width, depths + 2)) continue;
-    const deep = depth[at]!, much = kept[at]! < SOLID ? 1 : Math.min(1, (depths + 1 - deep) / (depths - 1));
+    if (mine < 0 || mine >= 0.98 || standsAlone(told, at, width) || isOwnRim(slot, share, at, width, depths + 2)) continue;
+    const much = Math.min(1, (depths + 1 - depth[at]!) / (depths - 1));
     found.push(at);
     for (let channel = 0; channel < 3; channel += 1) {
       colors.push(Math.min(1, Math.max(0, LINEAR[rgba[at * 4 + channel]!]! + much * change[n * 3 + channel]!)));
@@ -151,22 +156,26 @@ function findRim(kept: Uint8Array, width: number, height: number, depths: number
       if (depth[at] === 0) continue;
       const beside = (x > 0 && depth[at - 1] === 0) || (x < width - 1 && depth[at + 1] === 0)
         || (y > 0 && depth[at - width] === 0) || (y < height - 1 && depth[at + width] === 0);
-      if (beside || kept[at]! < SOLID) { depth[at] = 1; from.push(at); }
+      if (beside || kept[at]! < GAP) { depth[at] = 1; from.push(at); }
     }
+  }
+  const spread = (at: number, corners: boolean, take: (beside: number) => void) => {
+    const x = at % width;
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      const beside = at + dy * width + dx;
+      if ((corners || dx === 0 || dy === 0) && x + dx >= 0 && x + dx < width && beside >= 0 && beside < kept.length && depth[beside] === 255) take(beside);
+    }
+  };
+  // A soft edge is all outside, however wide it is.
+  for (let n = 0; n < from.length; n += 1) {
+    if (kept[from[n]!]! < SOLID) spread(from[n]!, true, (beside) => { if (kept[beside]! < SOLID) { depth[beside] = 1; from.push(beside); } });
   }
   for (let deep = 1; deep <= depths; deep += 1) {
     const next: number[] = [];
     for (const at of from) {
       rim.push(at);
-      if (deep === depths) continue;
-      const x = at % width;
       // Every other step also goes over the corners, which keeps the rim about round.
-      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
-        const beside = at + dy * width + dx;
-        if ((dx !== 0 && dy !== 0 && deep % 2 === 1) || x + dx < 0 || x + dx >= width || beside < 0 || beside >= kept.length || depth[beside] !== 255) continue;
-        depth[beside] = deep + 1;
-        next.push(beside);
-      }
+      if (deep < depths) spread(at, deep % 2 === 0, (beside) => { depth[beside] = deep + 1; next.push(beside); });
     }
     from = next;
   }
@@ -224,6 +233,13 @@ function unmix(rgba: Uint8Array | Uint8ClampedArray, kept: Uint8Array, depth: Ui
     return alike + trust * (near - alike) - behind[channel]! / behind[3]! - off[channel]!;
   });
   return { share: own, change };
+}
+
+/** Whether most pixels beside this one could not be told: changed alone, it would be a speck among them. */
+function standsAlone(told: Int8Array, at: number, width: number): boolean {
+  let sum = 0;
+  for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) if (dx !== 0 || dy !== 0) sum += told[at + dy * width + dx] ?? 0;
+  return sum < 0;
 }
 
 /** Whether the inner end of the rim round a pixel still has the outside's color: then the thing is that color itself. */

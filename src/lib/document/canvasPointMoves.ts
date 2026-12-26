@@ -2,6 +2,7 @@ import type { Point, Size } from '@/model/types';
 import type { Command } from '@/state/history';
 
 import type { DocumentGeometryPlan } from './documentGeometry';
+import { layingPixelsAnew, photoPixelMoves } from './layerPixelRecord';
 
 // A crop, Image Size, Canvas Size, turn or flip moves every point of the picture. What a person has drawn but not
 // finished, such as a Pen path, lives outside the document, so it learns from here how each such step moved it.
@@ -28,12 +29,13 @@ function inverseOf(map: PointMap): PointMap {
 
 /** Runs the synchronous commit of a whole-photo step, and ties the way its points moved to the History step it makes. */
 export function publishPointMove<Result>(
-  { expectedDocument: { width: w, height: h }, outputSize, mapPoint }: Pick<DocumentGeometryPlan, 'expectedDocument' | 'outputSize' | 'mapPoint'>,
+  plan: Pick<DocumentGeometryPlan, 'expectedDocument' | 'outputSize' | 'mapPoint' | 'operation' | 'resourceEntries'>,
   publish: () => Result,
 ): Result {
+  const { expectedDocument: { width: w, height: h }, outputSize, mapPoint } = plan;
   publishing = { from: { w, h }, to: outputSize, forward: mapPoint, back: inverseOf(mapPoint) };
   try {
-    return publish();
+    return layingPixelsAnew(photoPixelMoves(plan), publish)();
   } finally {
     publishing = null;
   }

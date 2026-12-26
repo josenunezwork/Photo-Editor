@@ -116,13 +116,13 @@ describe('recorded witnesses through the production store actions', () => {
     } finally { store().releaseDocumentIsolation(token, () => true); }
   });
 
-  it('resize canvas records width, height and anchor', () => {
+  it('resize canvas records width, height, anchor and the canvas before it', () => {
     const token = store().acquireDocumentIsolation(store().document!.id, { mode: 'strict' });
     store().resizeCanvas(300, 120, 'bottom-right', { isolationToken: token });
     const command = top();
     store().releaseDocumentIsolation(token, () => true);
     expect(command.label).toBe('Canvas size');
-    expect(payloadOf(command)).toEqual({ producer: 'operator-resize-canvas', payload: { kind: 'resize-canvas', width: 300, height: 120, anchor: 'bottom-right' } });
+    expect(payloadOf(command)).toEqual({ producer: 'operator-resize-canvas', payload: { kind: 'resize-canvas', width: 300, height: 120, anchor: 'bottom-right', of: { width: WIDTH, height: HEIGHT } } });
     expect(command.recipeMintWitness).toBeUndefined();
   });
 

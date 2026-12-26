@@ -52,7 +52,7 @@ export function brushRingMark(activeTool: ToolId, options: BrushRingMarkOptions,
     case 'sponge': return sign(options.spongeMode === 'saturate');
     case 'blurSharpen': return sign(options.blurSharpenMode === 'sharpen');
     case 'quickSelect': return quickSelectCombineMode(keys, options.quickSelectMode, hasSelection) === 'subtract' ? 'minus' : 'plus';
-    case 'brush': case 'pencil': case 'eraser': case 'clone': case 'heal': case 'smudge': return 'none';
+    case 'brush': case 'pencil': case 'eraser': case 'clone': case 'heal': case 'historyBrush': case 'smudge': return 'none';
     default: return activeTool satisfies never;
   }
 }

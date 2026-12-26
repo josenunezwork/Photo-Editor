@@ -11,7 +11,8 @@
  *   (`ruleSelectionOneOfSeveralV1`);
  * - selection inside the subject's box → `relative-box of subject` (`ruleSelectionInsideSubjectV1`);
  * - else `relative-box of canvas` (`ruleSelectionCanvasBoxV1`);
- * - text: `anchor` on the nearest role box it sits within 10% of, else the canvas (`ruleTextAnchorV1`);
+ * - text: `anchor` on the product when it lies on it or right beside it, else on the edge or corner of the canvas it is
+ *   nearest to (`ruleTextAnchorV1`);
  * - canvas size that keeps the subject with a uniform margin (±2%) → `frame` with that margin,
  *   otherwise `relative-box of canvas` (`ruleCanvasFrameV1`);
  * - kept Ask/engine LayerPrograms → `generalizeLayerProgramToRoleProgram` (`generalizeKeptLayerProgramStepsV1`).
@@ -36,8 +37,10 @@ import type { RecordedCanvasBoxV1, RecordedSelectionSummaryV1, RecordedStepConte
 export const RECORDED_GENERALIZE_THRESHOLDS = Object.freeze({
   /** Selection IoU with a role (or its inverse) that counts as "the same area". */
   roleIou: 0.9,
-  /** A text box within this canvas fraction of a role box is placed relative to it. */
-  textNear: 0.1,
+  /** Words no further from the product than this share of the short edge stand beside it. */
+  textBeside: 0.05,
+  /** Words this near the top or bottom edge are a caption of the frame, and those near a side as well are in its corner. */
+  textAtEdge: 0.1,
   /** Opposite margins equal within this fraction of the short edge count as uniform. */
   marginTolerance: 0.02,
   /** Box edges equal within this fraction count as inside. */
@@ -278,49 +281,159 @@ export function recordedResizeOffsetV1(
   return { x: Math.round((resize.width - before.width) * hx), y: Math.round((resize.height - before.height) * hy) };
 }
 
-function anchorFor(textBox: RecordedPixelBoxV1, reference: RecordedPixelBoxV1): RecordedBindingV1 | null {
+type AnchorBindingV1 = Extract<RecordedBindingV1, { kind: 'anchor' }>;
+type AnchorNumbersV1 = Pick<AnchorBindingV1, 'anchor' | 'offsetX' | 'offsetY' | 'size'>;
+
+/** A text's saved place on a reference box, read from one of its anchor points. */
+function anchoredAt(anchor: AutomationCanvasAnchor, textBox: RecordedPixelBoxV1, reference: RecordedPixelBoxV1, of: AnchorBindingV1['of']): AnchorBindingV1 | null {
   if (reference.width <= 0 || reference.height <= 0) return null;
-  const centreX = textBox.x + textBox.width / 2, centreY = textBox.y + textBox.height / 2;
-  let best = null as AutomationCanvasAnchor | null;
-  let bestDistance = Infinity;
-  for (const [anchor, [ax, ay]] of Object.entries(ANCHOR_POINTS) as [AutomationCanvasAnchor, readonly [number, number]][]) {
-    const distance = Math.hypot((reference.x + ax * reference.width - centreX) / reference.width, (reference.y + ay * reference.height - centreY) / reference.height);
-    if (distance < bestDistance - 1e-9) { best = anchor; bestDistance = distance; }
-  }
-  if (!best) return null;
-  const [ax, ay] = ANCHOR_POINTS[best];
+  const [ax, ay] = ANCHOR_POINTS[anchor];
   const size = recordedAnchorSizeV1(textBox.width, reference.width);
   const offsetX = round3((textBox.x + ax * textBox.width - reference.x - ax * reference.width) / reference.width);
   const offsetY = round3((textBox.y - reference.y - ay * reference.height) / reference.height);
   if (!inRange(offsetX) || !inRange(offsetY) || !(size > 0) || size > maxFraction) return null;
-  return { kind: 'anchor', of: 'canvas', anchor: best, offsetX, offsetY, size };
+  return { kind: 'anchor', of, anchor, offsetX, offsetY, size };
+}
+
+/** The point of the product that some words stand nearest to. */
+function anchorOnProduct(words: RecordedPixelBoxV1, product: RecordedPixelBoxV1): AutomationCanvasAnchor {
+  const centreX = words.x + words.width / 2, centreY = words.y + words.height / 2;
+  let best: AutomationCanvasAnchor = 'center';
+  let bestDistance = Infinity;
+  for (const [anchor, [ax, ay]] of Object.entries(ANCHOR_POINTS) as [AutomationCanvasAnchor, readonly [number, number]][]) {
+    const distance = Math.hypot((product.x + ax * product.width - centreX) / product.width, (product.y + ay * product.height - centreY) / product.height);
+    if (distance < bestDistance - 1e-9) { best = anchor; bestDistance = distance; }
+  }
+  return best;
+}
+
+/** The edge or corner of the frame that some words keep the smallest margin to; its middle when they are nearer to that. */
+function anchorInFrame(words: RecordedPixelBoxV1, frame: Readonly<{ width: number; height: number }>): AutomationCanvasAnchor {
+  const along = (before: number, after: number) => (Math.abs(before - after) / 2 <= Math.min(before, after) ? 0.5 : before <= after ? 0 : 1);
+  const ax = along(words.x, frame.width - words.x - words.width), ay = along(words.y, frame.height - words.y - words.height);
+  return (Object.keys(ANCHOR_POINTS) as AutomationCanvasAnchor[]).find((anchor) => ANCHOR_POINTS[anchor][0] === ax && ANCHOR_POINTS[anchor][1] === ay)!;
 }
 
 function pixelBox(bbox: RecordedCanvasBoxV1, size: RecordedStepContextV1['size']): RecordedPixelBoxV1 {
   return { x: bbox.x0 * size.width, y: bbox.y0 * size.height, width: (bbox.x1 - bbox.x0) * size.width, height: (bbox.y1 - bbox.y0) * size.height };
 }
 
-/** Distance between two pixel boxes in canvas fractions (0 when they touch or overlap). */
-function boxGap(a: RecordedPixelBoxV1, b: RecordedPixelBoxV1, size: RecordedStepContextV1['size']): number {
-  const dx = Math.max(0, b.x - (a.x + a.width), a.x - (b.x + b.width)) / Math.max(1, size.width);
-  const dy = Math.max(0, b.y - (a.y + a.height), a.y - (b.y + b.height)) / Math.max(1, size.height);
-  return Math.max(dx, dy);
+/** The words as a person sees them: the text layer measured at their place, else the estimate. */
+function shownWords(textBox: RecordedPixelBoxV1, context: RecordedStepContextV1): RecordedPixelBoxV1 {
+  const off = (box: RecordedPixelBoxV1) => Math.hypot(box.x - textBox.x, box.y - textBox.y);
+  return context.layers.filter((layer) => layer.type === 'text').map((layer) => pixelBox(layer.bbox, context.size))
+    .filter((box) => box.x < textBox.x + textBox.width && textBox.x < box.x + box.width && box.y < textBox.y + textBox.height && textBox.y < box.y + box.height)
+    .sort((a, b) => off(a) - off(b))[0] ?? textBox;
 }
 
-/** Text: an anchor on the nearest role box it sits within 10% of, else on the canvas. */
+/**
+ * Whether a person put these words on the product or beside it. Those in a corner, or along the top or bottom edge, are
+ * the frame's, however much of it the product fills, unless they stand far closer to the product than to that edge.
+ */
+function isByProduct(words: RecordedPixelBoxV1, product: RecordedPixelBoxV1, frame: Readonly<{ width: number; height: number }>): boolean {
+  const { textAtEdge, textBeside } = RECORDED_GENERALIZE_THRESHOLDS;
+  const short = Math.min(frame.width, frame.height);
+  const toSide = Math.min(words.x, frame.width - words.x - words.width) / short;
+  const toTopOrBottom = Math.min(words.y, frame.height - words.y - words.height) / short;
+  // Below zero they overlap.
+  const gap = Math.max(product.x - words.x - words.width, words.x - product.x - product.width,
+    product.y - words.y - words.height, words.y - product.y - product.height) / short;
+  if (gap > textBeside || (toTopOrBottom <= textAtEdge && toSide <= textAtEdge)) return false;
+  return toTopOrBottom > textAtEdge || (gap > 0 && gap <= toTopOrBottom / 2);
+}
+
+/** Text: anchored to the product when the person put it on or beside it, else to the frame. The other place is offered, never chosen. */
 export function ruleTextAnchorV1(textBox: RecordedPixelBoxV1, context: RecordedStepContextV1): RecordedRuleResultV1 | null {
-  const near = context.roles
-    .filter((entry) => !PLACEMENT_REFERENCE_EXCLUDED.has(entry.role))
-    .map((entry) => ({ entry, gap: boxGap(textBox, pixelBox(entry.bbox, context.size), context.size) }))
-    .filter(({ gap }) => gap <= RECORDED_GENERALIZE_THRESHOLDS.textNear)
-    .sort((a, b) => a.gap - b.gap || a.entry.role.localeCompare(b.entry.role));
-  const nearest = near[0];
-  if (nearest) {
-    const binding = anchorFor(textBox, pixelBox(nearest.entry.bbox, context.size));
-    if (binding && binding.kind === 'anchor') return decided({ ...binding, of: { role: nearest.entry.role } });
+  const frame = { x: 0, y: 0, width: context.size.width, height: context.size.height };
+  const words = shownWords(textBox, context);
+  const subject = context.roles.find((entry) => entry.role === 'subject');
+  const product = subject ? pixelBox(subject.bbox, context.size) : null;
+  const inFrame = anchoredAt(anchorInFrame(words, frame), textBox, frame, 'canvas');
+  const atProduct = product ? anchoredAt(anchorOnProduct(words, product), textBox, product, { role: 'subject' }) : null;
+  const places = (product && isByProduct(words, product, frame) ? [atProduct, inFrame] : [inFrame, atProduct]).filter((place) => place !== null);
+  if (!places[0]) return null;
+  // Copies: stored automations refuse a value shared between the binding and a candidate.
+  return { binding: places[0], candidates: places.length > 1 ? JSON.parse(JSON.stringify(places)) as RecordedBindingV1[] : [], status: 'decided' };
+}
+
+/** Of the short edge: what words keep clear of an edge they are not anchored to, when the recording left them as much. */
+const KEPT_CLEAR = 0.04;
+/** Letters may be drawn this much wider than `estimateTextBoxV1` takes them to be. */
+export const RECORDED_DRAWN_WIDER = 0.25;
+
+/** Which part of a text's width lies before its saved x: centred and right-aligned text is held at its middle and its end. */
+export function recordedTextLeadV1(align: 'left' | 'center' | 'right' | undefined): number {
+  return align === 'center' ? 0.5 : align === 'right' ? 1 : 0;
+}
+
+/**
+ * The size of the frame some words were recorded in, read back from their saved shares of it (kept to three places, so
+ * the largest share says most). `height` is null when they stand too near the top to tell. Null when the shares are not
+ * of one frame: then they were not saved with these words.
+ */
+function recordedFrameV1({ anchor, offsetX, offsetY, size }: AnchorNumbersV1, box: RecordedPixelBoxV1): Readonly<{ width: number; height: number | null }> | null {
+  const [ax, ay] = ANCHOR_POINTS[anchor];
+  const across = ax + offsetX, down = ay + offsetY, at = box.x + ax * box.width;
+  const width = across > size ? at / across : box.width / size;
+  if (!(width > 0) || Math.abs(box.width / width - size) > 0.001 || Math.abs(at / width - across) > 0.001) return null;
+  if (down >= 0.02) return { width, height: box.y / down };
+  return ay === 0 ? { width, height: null } : null;
+}
+
+/**
+ * Where words kept in the frame lie on a frame of another size or shape: their letters, and their distance from the edge,
+ * corner or middle they are anchored to, keep their share of the short edge, and they are made smaller only as far as it
+ * takes to stay inside. On the recorded size they lie where the person put them. Null when the frame they were recorded
+ * in cannot be read back.
+ */
+export function placeInFrameV1(binding: AnchorNumbersV1, text: Parameters<typeof estimateTextBoxV1>[0] & Readonly<{ align?: 'left' | 'center' | 'right' }>,
+  frame: Readonly<{ width: number; height: number }>, maxScale: number): Readonly<{ x: number; y: number; scale: number }> | null {
+  const box = estimateTextBoxV1(text);
+  if (!box || !(frame.width > 0) || !(frame.height > 0)) return null;
+  const now = anchoredAt(binding.anchor, box, { x: 0, y: 0, ...frame }, 'canvas');
+  if (now && now.offsetX === binding.offsetX && now.offsetY === binding.offsetY && now.size === binding.size) return { x: box.x, y: box.y, scale: 1 };
+  const was = recordedFrameV1(binding, box);
+  if (!was) return null;
+  const [ax, ay] = ANCHOR_POINTS[binding.anchor], lead = recordedTextLeadV1(text.align);
+  const wasShort = Math.min(was.width, was.height ?? Infinity);
+  /** How far the words may grow before the side `share` of the frame away from their anchor point is `KEPT_CLEAR` off. */
+  const room = (share: number, before: number, after: number, margin: number) =>
+    (share > 0 ? (share * after) / Math.max(1e-6, share * before - Math.max(0, margin - KEPT_CLEAR * wasShort)) : Infinity);
+  const left = box.x - lead * box.width, wider = RECORDED_DRAWN_WIDER * box.width;
+  const across = Math.min(room(ax, was.width, frame.width, left - lead * wider),
+    room(1 - ax, was.width, frame.width, was.width - left - box.width - (1 - lead) * wider));
+  const down = was.height === null ? Infinity : Math.min(room(ay, was.height, frame.height, box.y), room(1 - ay, was.height, frame.height, was.height - box.y - box.height));
+  const whole = Math.min(frame.width / was.width, was.height === null ? Infinity : frame.height / was.height);
+  const byShortEdge = was.height === null ? whole : Math.min(frame.width, frame.height) / wasShort;
+  // All of the recorded frame fits at `whole`, so its words do too, however wide they are drawn.
+  const scale = Math.min(maxScale, Math.max(whole, Math.min(byShortEdge, across, down)));
+  return { x: ax * frame.width + (box.x - ax * was.width) * scale, y: ay * frame.height + (box.y - ay * (was.height ?? 0)) * scale, scale };
+}
+
+/** Words beside a part are made smaller down to this share of their size, before they are left out of a photo. */
+const SMALLEST_BESIDE = 0.5;
+type TextAlignV1 = 'left' | 'center' | 'right';
+
+/**
+ * Where words that stood beside a part lie when the frame ends too soon there: nearer to it and smaller, else the same
+ * way on its other side if `maySwitch`. `words.x` holds them as `align` says. Null when there is no room for them.
+ */
+export function placeBesideV1(words: RecordedPixelBoxV1, align: TextAlignV1 | undefined, anchor: AutomationCanvasAnchor, part: RecordedPixelBoxV1,
+  frame: Readonly<{ width: number; height: number }>, maySwitch: boolean): Readonly<{ x: number; y: number; scale: number; align: TextAlignV1 | undefined }> | null {
+  const [ax, ay] = ANCHOR_POINTS[anchor], clear = 0.02 * Math.min(frame.width, frame.height), width = words.width * (1 + RECORDED_DRAWN_WIDER);
+  const across = (x: number) => 2 * part.x + part.width - x, down = (y: number) => 2 * part.y + part.height - y;
+  const reach = (from: number, to: number, length: number) => (to < from ? (from - clear) / (from - to) : to > from ? (length - clear - from) / (to - from) : 1);
+  const at = { x: part.x + ax * part.width, y: part.y + ay * part.height };
+  const sides = [{ align, at, x: words.x, y: words.y }];
+  if (maySwitch && ax !== 0.5) sides.push({ align: align === 'center' ? align : align === 'right' ? 'left' : 'right', at: { ...at, x: across(at.x) }, x: across(words.x), y: words.y });
+  if (maySwitch && ay !== 0.5) sides.push({ align, at: { ...at, y: down(at.y) }, x: words.x, y: down(words.y + words.height) });
+  for (const side of sides) {
+    const left = side.x - recordedTextLeadV1(side.align) * width;
+    const scale = Math.min(1, reach(side.at.x, left, frame.width), reach(side.at.x, left + width, frame.width),
+      reach(side.at.y, side.y, frame.height), reach(side.at.y, side.y + words.height, frame.height));
+    if (scale >= SMALLEST_BESIDE) return { x: side.at.x + (side.x - side.at.x) * scale, y: side.at.y + (side.y - side.at.y) * scale, scale, align: side.align };
   }
-  const onCanvas = anchorFor(textBox, { x: 0, y: 0, width: context.size.width, height: context.size.height });
-  return onCanvas ? decided(onCanvas) : null;
+  return null;
 }
 
 /** The recorded text box estimated from its content and font size (layout is not measured on device here). */
@@ -350,15 +463,18 @@ export function ruleCanvasFrameV1(
   resize: Readonly<{ width: number; height: number; anchor?: AutomationCanvasAnchor }>,
   context: RecordedStepContextV1,
 ): Readonly<{ kind: 'frame'; frame: Extract<RoleReframeSpec, { kind: 'frame' }> }> | Readonly<{ kind: 'box'; result: RecordedRuleResultV1 }> | null {
-  const { width: oldWidth, height: oldHeight } = context.size;
+  const { width: oldWidth, height: oldHeight } = context.sizeBefore ?? context.size;
   if (oldWidth <= 0 || oldHeight <= 0 || resize.width <= 0 || resize.height <= 0) return null;
   const [hx, hy] = ANCHOR_SHIFT[resize.anchor ?? 'center'];
   const dx = (resize.width - oldWidth) * hx, dy = (resize.height - oldHeight) * hy;
   const subject = context.roles.find((entry) => entry.role === 'subject');
   if (subject && subject.instances === 1) {
+    const product = pixelBox(subject.bbox, context.size);
+    // A recording often sees the product on the new canvas, where it has already moved.
+    const isMoved = context.size.width === resize.width && context.size.height === resize.height;
     const short = Math.min(resize.width, resize.height);
-    const left = subject.bbox.x0 * oldWidth + dx, right = resize.width - (subject.bbox.x1 * oldWidth + dx);
-    const top = subject.bbox.y0 * oldHeight + dy, bottom = resize.height - (subject.bbox.y1 * oldHeight + dy);
+    const left = product.x + (isMoved ? 0 : dx), right = resize.width - left - product.width;
+    const top = product.y + (isMoved ? 0 : dy), bottom = resize.height - top - product.height;
     const tolerance = RECORDED_GENERALIZE_THRESHOLDS.marginTolerance * short;
     const margin = round3(Math.min(left, right, top, bottom) / short);
     if (left >= 0 && top >= 0 && right >= 0 && bottom >= 0

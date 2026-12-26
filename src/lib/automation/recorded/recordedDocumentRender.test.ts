@@ -48,13 +48,32 @@ describe('renderRecordedDocumentStepsV1 (rec-textrun)', () => {
     expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([text('ABCDE', 2, 2)]), ['t'], { painter })).toEqual({ status: 'held', stepId: 't', reason: 'text-does-not-fit' });
     const missing = { ...painter, fontReady: () => false };
     expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([text('A', 2, 2)]), ['t'], { painter: missing })).toEqual({ status: 'held', stepId: 't', reason: 'font-missing', font: recordedQuoteFontFamilyV1(recordedFontFamiliesV1(createTextContent(20, 20).fontFamily)[0]!) });
-    expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([{ type: 'resize-canvas', width: 10, height: 10 }]), ['r'], { painter })).toEqual({ status: 'held', stepId: 'r', reason: 'needs-the-app' });
+    expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([{ type: 'isolate-subject' }]), ['i'], { painter })).toEqual({ status: 'held', stepId: 'i', reason: 'needs-the-app' });
     expect(recordedDocumentStepRendersV1(text('A', 2, 2))).toBe(true);
     expect(recordedDocumentStepRendersV1({ type: 'apply-look-preset', presetId: 'film-fade' })).toBe(true);
-    expect(recordedDocumentStepRendersV1({ type: 'resize-canvas', width: 10, height: 10 })).toBe(false);
+    expect(recordedDocumentStepRendersV1({ type: 'resize-canvas', width: 10, height: 10 })).toBe(true);
+    expect(recordedDocumentStepRendersV1({ type: 'isolate-subject' })).toBe(false);
     expect(recordedRenderHoldKeyV1('text-does-not-fit')).toBe('text-does-not-fit');
     expect(recordedRenderHoldKeyV1('font-missing')).toBe('font-missing');
     expect(recordedRenderHoldKeyV1('step-failed')).toBe('needs-the-app');
+  });
+
+  it('lays text out at the size of the photo and shrinks that for a small copy', async () => {
+    const painter = boxPainter(), seen: unknown[] = [];
+    const watched: RecordedTextPainterV1 = { ...painter, paint: (t, w, h, scale) => {
+      seen.push([t.fontSize, t.x, w, h, scale]);
+      return painter.paint({ ...t, fontSize: 2, x: 2, y: 2 }, w, h);
+    } };
+    const drawn = await renderRecordedDocumentStepsV1(grey(20, 10), recipe([text('A', 8, 8)]), ['t'], { painter: watched, photoSize: { width: 80, height: 40 } });
+    expect([drawn.status, seen]).toEqual(['rendered', [[8, 8, 20, 10, { x: 0.25, y: 0.25 }]]]);
+  });
+
+  it('sets a canvas size in its turn, clear around the photo, also on a small copy and with no painter', async () => {
+    const sized = await renderRecordedDocumentStepsV1(grey(20, 10), recipe([{ type: 'resize-canvas', width: 80, height: 80, anchor: 'bottom' }]), ['r'], { photoSize: { width: 40, height: 20 } });
+    if (sized.status !== 'rendered') throw new Error(sized.reason);
+    const { width, height, data } = sized.raster;
+    const inPhoto = Array.from({ length: width * height }, (_, at) => (at % width >= 10 && at % width < 30 && at >= 30 * width ? 255 : 0));
+    expect([width, height, inPhoto]).toEqual([40, 40, Array.from({ length: width * height }, (_, at) => data[at * 4 + 3])]);
   });
 
   it('holds with no painter available (no DOM) instead of guessing', async () => {

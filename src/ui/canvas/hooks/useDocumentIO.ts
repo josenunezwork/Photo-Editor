@@ -17,9 +17,10 @@ import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
+import { lastCopiedLayers } from '@/state/copiedLayers';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
-import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
@@ -93,7 +94,7 @@ import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/
 import { captureOpenPhoto } from './captureOpenPhoto';
 import { fileSavePolicy } from './fileSavePolicy';
 import { useCloseAfterSave } from './useCloseAfterSave';
-import { DOCUMENT_DEPTH_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, projectSaveChangedOnDiskReason, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { DOCUMENT_DEPTH_COPY, MISSING_MASK_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, projectSaveChangedOnDiskReason, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import { canAddDocumentTab as hasDocumentTabCapacity, createEmptyDocumentTab, documentTabLimitMessage, documentTabSessionCapacityError, documentTabTitle, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TABS_SESSION_BYTES, nextDocumentTabIdAfterClose, type DocumentTabSession } from '@/lib/document/documentTabs';
 // Only the synchronous file-kind sniffing and naming is static. The GIMPshop
 // and OpenRaster archive readers/writers are ~12 kB gzip of fflate-driven
@@ -163,12 +164,15 @@ import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextReopenSources';
 import type { Size } from '@/model/types';
 import type { SvgForEditor } from './openSvg';
+import { recordOpenedLayers } from './openedLayers';
 import { recordSavedRevertFile, savedRevertFileFor } from './savedRevertSource';
 import { recordOpenedPhoto } from '@/lib/effect/openedPhoto';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { loadPhotoAskedForLast, photoOwner, publishedPhotoOutcome, showPhotosOnTheirWay } from './photoAskedForLast';
+import { pixelBoundsAreKept } from '@/ui/canvas/keptPixelBounds';
+import { graphicsCaughtUp } from './graphicsCaughtUp';
 import { useLoadTabAhead } from './useLoadTabAhead';
 import { returningTabView } from './returningTabView';
 import { countAsWork, saveIsWaiting } from './saveAfterWork';
@@ -501,6 +505,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const opened = options?.reopenSource;
       recordSavedRevertFile(nextDocument.id, opened && 'file' in opened && !options?.dirty ? opened : null);
       if (opened?.kind === 'image') recordOpenedPhoto(nextDocument, opened.file);
+      if (opened) recordOpenedLayers(nextDocument.id, nextDocument.layers, opened);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
       // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
@@ -680,7 +685,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
       if (sourceDocumentEditIsActive()) {
-        throw new FileOpenRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+        throw new OpenEditRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+      }
+      const copiedLayers = options.pasted && !options.into ? lastCopiedLayers() : null;
+      const pastedLayers = copiedLayers && await (await import('./pasteCopiedLayers')).pasteCopiedLayers({ file, layers: copiedLayers, renderer: compositor,
+        mayPaste: () => !options.placing?.signal.aborted && !tabTransitionRef.current && !sourceDocumentEditIsActive() });
+      if (pastedLayers) {
+        if (options.placing?.signal.aborted) throw new OpeningCancelled();
+        if (pastedLayers.refusal) throw new FileOpenRefusal(pastedLayers.refusal);
+        if (pastedLayers.scale < 1) showToast(CLIPBOARD_PASTE_COPY.scaled(Math.max(1, Math.floor(pastedLayers.scale * 100))), 'info');
+        return;
       }
       const documentWitness = {
         document: currentDocument,
@@ -699,7 +713,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (useEditorStore.getState().document !== currentDocument) throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
         const title = file.name.replace(/\.[^.]+$/, '');
         placeSvgLayer(svg, placed(svg.size), {
-          compositor, document: currentDocument, pasted: options.pasted === true, placedSet: options.placedSet,
+          compositor, document: currentDocument, pasted: options.pasted, into: options.into, placedSet: options.placedSet,
           name: title === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : title,
         });
         if (options.recordRecent !== false) {
@@ -844,13 +858,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
 
-      const { documentWithProjectSelection, parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+      const { documentWithProjectSelection, fitCanvasMask, parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
       const { readProjectLayerDepth } = await import('./documentDepth');
       const project = await parseGimpshopProject(file);
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(project.document);
       const layerAssets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
       const loadedLayers: LoadedProjectLayer[] = [];
+      const fittedMasks: string[] = [];
       let selection: Selection | null = null;
 
       try {
@@ -886,25 +901,20 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               ? await decodeBlobToImageData(projectAssetBlob(project, maskAsset))
               : null;
 
+            let mask: LoadedProjectLayer['mask'] = null;
+
             if (maskImage) {
               assertLayerAssetFitsTextureLimit(layer, maskImage, compositor.caps.maxTextureSize, 'mask');
+              const stored = { width: maskImage.width, height: maskImage.height, data: imageDataToMask(maskImage) };
+              mask = fitCanvasMask(layer, stored, runtimeProject.document);
+              if (mask !== stored) fittedMasks.push(layer.name);
 
-              if (maskImage.width !== sourceSize.w || maskImage.height !== sourceSize.h) {
+              if (mask.width !== sourceSize.w || mask.height !== sourceSize.h) {
                 throw new Error(`Project mask "${layer.name}" source dimensions do not match its layer.`);
               }
             }
 
-            loadedLayers.push({
-              layer,
-              bitmap,
-              mask: maskImage
-                ? {
-                    width: maskImage.width,
-                    height: maskImage.height,
-                    data: imageDataToMask(maskImage),
-                  }
-                : null,
-            });
+            loadedLayers.push({ layer, bitmap, mask });
             bitmap = null;
           } finally {
             bitmap?.close();
@@ -995,6 +1005,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
           if (project.document.bitDepth === 16 && !compositor.caps.colorBufferFloat) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
           else if (unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(unusableDepthLayers), 'info');
+          if (fittedMasks.length > 0) showToast(MISSING_MASK_COPY.fitted(fittedMasks), 'info', undefined, undefined, operationNotificationPolicy(opened.id, 'info'));
           showMissingAreaNotice(opened, opened.id, showToast);
         });
       } catch (error) {
@@ -1349,6 +1360,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       : sample.document;
 
     setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
+    recordOpenedLayers(sample.document.id, sample.document.layers, { kind: 'sample' });
     noteOpened('Opened the sample document');
 
     if (hasRemainder) {
@@ -1479,6 +1491,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!renderer) return;
     try {
       const unloaded = await (await import('./documentTabPaging')).hydrateDocumentResources(renderer, document);
+      // The options bar asks for this layer's box as soon as the photo is in front.
+      const active = document.layers.find(({ id }) => id === document.activeLayerId);
+      if (active?.type === 'raster' && !pixelBoundsAreKept(renderer, active.id)) await graphicsCaughtUp(renderer);
       const notice = unloaded?.length ? (await import('./documentHistoryCopies')).historyCopiesNotice(renderer, unloaded) : null;
       // Bound to this photo: it is not the open one yet, and a notice for the outgoing tab would close with it.
       if (notice) showToast(notice, 'error', undefined, undefined, { subject: { kind: 'document', documentId: document.id }, ending: { kind: 'dismissed' } });
@@ -1492,6 +1507,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!renderer || !session?.document) return;
     const source = session.document;
     await awaitPendingFullResolutionUpgrade(source.id);
+    await graphicsCaughtUp(renderer);
     const { pageTransitionDocument, captureDocumentTabPreview, keepLeftDocumentLoaded } = await import('./documentTabPaging');
     let preview = tab.preview;
     let previewRevision = tab.previewRevision;
@@ -4676,6 +4692,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         if (!tabOptions.retainBusyOnSuccess && !tabOptions.executionGateAlreadyOwned) {
           flushSync(() => announceAskPhotoOpened(runtimeDocument.id));
         }
+        recordOpenedLayers(runtimeDocument.id, runtimeDocument.layers, { kind: 'version', tileDocumentId });
         setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
         compositor.invalidate();
         showMissingAreaNotice(runtimeDocument, runtimeDocument.id, showToast);

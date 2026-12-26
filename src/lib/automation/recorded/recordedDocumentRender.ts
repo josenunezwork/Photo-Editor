@@ -11,6 +11,7 @@ import { normalizeHexColor } from '@/lib/color/color';
 import { isGenericFontFamily, pageFontIsReady } from '@/lib/text/fontPresence';
 import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
 import { recordedFontFamiliesV1, recordedQuoteFontFamilyV1, type RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
+import { recordedResizeOffsetV1 } from './recordedGeneralize';
 
 /** A Look, or a filter the CPU path has no kernel for: drawn on the photo by the editor's renderer (`recordedEffectRender.ts`). */
 export type RecordedEffectStepV1 = Extract<AutomationRecipeStep, { type: 'apply-look-preset' | 'minted-effect-add' | 'minted-adjustment-add' }>;
@@ -23,9 +24,14 @@ export function isRecordedEffectStepV1(step: AutomationRecipeStep): step is Reco
     || (step.type === 'apply-look-preset' && step.snapshot === undefined);
 }
 
+/** Drawn in turn on what the looks and adjustments leave. */
+function isDrawnInTurn(step: AutomationRecipeStep): boolean {
+  return step.type === 'add-text-layer' || step.type === 'resize-canvas';
+}
+
 /** Whether a run draws this step without the editor; any other step stays "needs the app". */
 export function recordedDocumentStepRendersV1(step: AutomationRecipeStep): boolean {
-  return step.type === 'add-text-layer' || isRecordedEffectStepV1(step);
+  return isDrawnInTurn(step) || isRecordedEffectStepV1(step);
 }
 
 export type RecordedDocumentRenderReasonV1 = 'text-does-not-fit' | 'font-missing' | 'step-failed' | 'needs-the-app';
@@ -43,13 +49,16 @@ export interface RecordedTextPainterV1 {
   /** Null when the ink cannot be measured; the step then holds, since its fit cannot be checked. */
   inkBounds(text: TextContent): { left: number; top: number; right: number; bottom: number } | null;
   /** Straight-alpha RGBA, `width * height * 4`. Throws when it cannot paint (the step then holds). */
-  paint(text: TextContent, width: number, height: number): Uint8Array;
+  paint(text: TextContent, width: number, height: number, scale?: RecordedPaintScaleV1): Uint8Array;
   /**
    * Optional: paints only `region` (document pixels) and returns its straight-alpha RGBA, `region.width * region.height * 4`.
    * The result equals the same crop of `paint`'s. Painters without it are drawn full frame.
    */
-  paintRegion?(text: TextContent, region: RecordedPaintRegionV1): Uint8Array;
+  paintRegion?(text: TextContent, region: RecordedPaintRegionV1, scale?: RecordedPaintScaleV1): Uint8Array;
 }
+
+/** The copy's size as a share of the photo `text` is laid out on. A small font has its letters spaced in whole pixels, so the layout shrinks, not the font. */
+export type RecordedPaintScaleV1 = Readonly<{ x: number; y: number }>;
 
 export type RecordedPaintRegionV1 = Readonly<{ x: number; y: number; width: number; height: number }>;
 
@@ -83,6 +92,13 @@ function ownedPixels(data: Uint8ClampedArray): Uint8Array {
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 }
 
+/**
+ * Keeps the text off the GPU, whose first paint of large letters can be a shade off the next. A result is drawn again
+ * before it is shown at full size or exported, and is turned down unless it is the same to the byte. On an
+ * OffscreenCanvas: the first <canvas> of the page made for reading can stop the window for seconds on a Mac.
+ */
+const SAME_EVERY_TIME: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+
 async function buildPagePainter(): Promise<RecordedTextPainterV1> {
   const { fragmentFontShorthand, measureTextInkBounds, paintText } = await import('@/lib/text/text');
   return {
@@ -93,14 +109,13 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
     inkBounds: (text) => measureTextInkBounds(text),
     // renderTextToPixels' own steps, except a missing 2D context throws instead of returning blank pixels, and
     // the canvas is shrunk afterwards so a long run does not keep one full-size backing store per photo.
-    paint: (text, width, height) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, width);
-      canvas.height = Math.max(1, height);
+    paint: (text, width, height, scale) => {
+      const canvas = new OffscreenCanvas(Math.max(1, width), Math.max(1, height));
       try {
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', SAME_EVERY_TIME);
         if (!ctx) throw new Error('No 2D canvas context for text.');
         ctx.clearRect(0, 0, width, height);
+        if (scale) ctx.setTransform(scale.x, 0, 0, scale.y, 0, 0);
         paintText(ctx, text);
         return ownedPixels(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
       } finally {
@@ -110,15 +125,14 @@ async function buildPagePainter(): Promise<RecordedTextPainterV1> {
     },
     // The same paint on a canvas of just the region: the layer is moved by the whole-pixel region origin (all of
     // paintText's layout is relative to the layer's x and y), so each pixel equals the full frame's.
-    paintRegion: (text, region) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, region.width);
-      canvas.height = Math.max(1, region.height);
+    paintRegion: (text, region, scale) => {
+      const canvas = new OffscreenCanvas(Math.max(1, region.width), Math.max(1, region.height));
       try {
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', SAME_EVERY_TIME);
         if (!ctx) throw new Error('No 2D canvas context for text.');
         ctx.clearRect(0, 0, region.width, region.height);
-        paintText(ctx, { ...text, x: text.x - region.x, y: text.y - region.y });
+        if (scale) ctx.setTransform(scale.x, 0, 0, scale.y, -region.x, -region.y);
+        paintText(ctx, scale ? text : { ...text, x: text.x - region.x, y: text.y - region.y });
         return ownedPixels(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
       } finally {
         canvas.width = 0;
@@ -150,18 +164,6 @@ function textContentOf(step: AutomationTextLayerStep, width: number, height: num
   };
   if (!step.position) return text;
   return { ...text, x: Math.max(0, Math.min(width - 1, Math.round(step.position.x))), y: Math.max(0, Math.min(height - 1, Math.round(step.position.y))) };
-}
-
-/** A text layer made on the photo, drawn on a `width` × `height` copy of it. */
-function scaledTextContentOf(text: TextContent, photo: Readonly<{ width: number; height: number }>, width: number, height: number): TextContent {
-  if (photo.width === width && photo.height === height) return text;
-  const sx = width / photo.width, sy = height / photo.height;
-  return {
-    ...text,
-    fontSize: text.fontSize * sx,
-    x: Math.max(0, Math.min(width - 1, Math.round(text.x * sx))),
-    y: Math.max(0, Math.min(height - 1, Math.round(text.y * sy))),
-  };
 }
 
 /** Normal blend, opacity 1, straight alpha: one pixel of the layer flattened onto the document in place. */
@@ -215,6 +217,17 @@ function paintedNothingIn(layer: Uint8Array, width: number, ink: InkBoxV1): bool
   return true;
 }
 
+/** The picture on a canvas of another size, as Canvas Size leaves it: clear where the picture does not reach. */
+function onCanvas({ width, height, data }: RecordedRasterV1, size: Readonly<{ width: number; height: number }>, x: number, y: number): RecordedRasterV1 {
+  const out = new Uint8Array(size.width * size.height * 4);
+  const left = Math.max(0, x), right = Math.min(size.width, x + width);
+  for (let row = Math.max(0, y); right > left && row < Math.min(size.height, y + height); row += 1) {
+    const from = (row - y) * width - x;
+    out.set(data.subarray((from + left) * 4, (from + right) * 4), (row * size.width + left) * 4);
+  }
+  return { width: size.width, height: size.height, data: out };
+}
+
 /**
  * Runs a bound recipe's steps on a detached copy of `source` and returns the flattened raster. `stepIds[i]` names
  * the recorded step of `recipe.steps[i]`. All or nothing: the first step that cannot be drawn holds the photo.
@@ -225,20 +238,28 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
   const { signal } = options;
   signal?.throwIfAborted();
   const idOf = (index: number) => stepIds[index] ?? '*';
-  const refused = recipe.steps.findIndex((step) => !(step.type === 'add-text-layer'));
+  const refused = recipe.steps.findIndex((step) => !isDrawnInTurn(step));
   if (refused >= 0) return { status: 'held', stepId: idOf(refused), reason: 'needs-the-app' };
-  const painter = options.painter === undefined ? await pagePainter() : options.painter;
-  if (!painter) return { status: 'held', stepId: idOf(0), reason: 'step-failed' };
-  const { width, height } = source;
-  const flat = Uint8Array.from(source.data);
+  const firstText = recipe.steps.findIndex((step) => step.type === 'add-text-layer');
+  const painter = firstText < 0 ? null : options.painter === undefined ? await pagePainter() : options.painter;
+  if (firstText >= 0 && !painter) return { status: 'held', stepId: idOf(firstText), reason: 'step-failed' };
+  let raster: RecordedRasterV1 = { width: source.width, height: source.height, data: Uint8Array.from(source.data) };
+  // With a photo size, a text layer is made, checked for its font and measured for fit on the photo, exactly as the
+  // run on the full photo does; only the drawing is scaled to the copy.
+  let photo: Readonly<{ width: number; height: number }> = options.photoSize ?? source;
   for (const [index, step] of recipe.steps.entries()) {
     signal?.throwIfAborted();
-    if (step.type !== 'add-text-layer') return { status: 'held', stepId: idOf(index), reason: 'needs-the-app' };
-    // With a photo size, the layer is made, checked for its font and measured for fit on the photo, exactly as the
-    // run on the full photo does; only the drawing is scaled to the copy.
-    const photo = options.photoSize ?? { width, height };
+    if (step.type === 'resize-canvas') {
+      const across = raster.width / photo.width, down = raster.height / photo.height, { x, y } = recordedResizeOffsetV1(step, photo);
+      raster = onCanvas(raster, { width: Math.max(1, Math.round(step.width * across)), height: Math.max(1, Math.round(step.height * down)) },
+        Math.round(x * across), Math.round(y * down));
+      photo = step;
+      continue;
+    }
+    if (step.type !== 'add-text-layer' || !painter) return { status: 'held', stepId: idOf(index), reason: 'needs-the-app' };
+    const { width, height, data: flat } = raster;
     const text = textContentOf(step.text, photo.width, photo.height);
-    const drawn = options.photoSize ? scaledTextContentOf(text, photo, width, height) : text;
+    const scale = photo.width === width && photo.height === height ? undefined : { x: width / photo.width, y: height / photo.height };
     let layer: Uint8Array;
     let ink: InkBoxV1 | null;
     let region = null as RecordedPaintRegionV1 | null;
@@ -249,18 +270,10 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
       if (photoInk.left < 0 || photoInk.top < 0 || photoInk.right > photo.width || photoInk.bottom > photo.height) {
         return { status: 'held', stepId: idOf(index), reason: 'text-does-not-fit' };
       }
-      // On the copy, the painted-something check covers the drawn layer's own ink (its place is rounded there) and the
-      // photo's ink scaled down, one pixel wider: it only guards against a layer that painted nothing at all.
-      const sx = width / photo.width, sy = height / photo.height;
-      const drawnInk = drawn === text ? null : painter.inkBounds(drawn);
-      ink = drawn === text ? photoInk : {
-        left: Math.min(photoInk.left * sx, drawnInk?.left ?? Infinity) - 1,
-        top: Math.min(photoInk.top * sy, drawnInk?.top ?? Infinity) - 1,
-        right: Math.max(photoInk.right * sx, drawnInk?.right ?? -Infinity) + 1,
-        bottom: Math.max(photoInk.bottom * sy, drawnInk?.bottom ?? -Infinity) + 1,
-      };
+      // One pixel wider on the copy, for the blur of a line that falls between two of its pixels.
+      ink = scale ? { left: photoInk.left * scale.x - 1, top: photoInk.top * scale.y - 1, right: photoInk.right * scale.x + 1, bottom: photoInk.bottom * scale.y + 1 } : photoInk;
       region = painter.paintRegion ? regionOfInk(ink, width, height) : null;
-      layer = region ? painter.paintRegion!(drawn, region) : painter.paint(drawn, width, height);
+      layer = region ? painter.paintRegion!(text, region, scale) : painter.paint(text, width, height, scale);
     } catch {
       return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
     }
@@ -277,7 +290,7 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
     }
   }
   signal?.throwIfAborted();
-  return { status: 'rendered', raster: { width, height, data: flat } };
+  return { status: 'rendered', raster };
 }
 
 /** The family that is actually missing, as a one-family CSS list: the first family of the list the painter can't use alone. */

@@ -6,6 +6,9 @@ import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextMetric, captureTextMetricOwner } from '@/ui/panels/adjust/textMetricEntryModel';
 import { TEXT_SOURCE_GROWTH_REFUSAL, TEXT_SOURCE_MEASUREMENT_REFUSAL } from '@/lib/text/textSourceCopy';
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
+import { snapshotTiles } from '@/test/snapshotTiles';
+import { useDocumentTabsStore } from './documentTabsStore';
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
 
 vi.mock('@/lib/text/text', async (importOriginal) => ({
@@ -44,11 +47,10 @@ function setup(align: 'left' | 'center' | 'right' = 'left', selectionBounds?: { 
       data: new Float32Array(width * height * 4).fill(fill) },
   });
   const resources = new Map([[layer.id, snapshot(layer.id, 20, 10, 0.125)]]);
-  const capture = vi.fn((id: string) => {
-    const current = resources.get(id);
-    return current ? { ...current, source: { ...current.source, data: current.source.data.slice() } } as LayerResourceSnapshot : null;
-  });
-  const restore = vi.fn((value: LayerResourceSnapshot) => { resources.set(value.id, value); });
+  const tiles = snapshotTiles(resources, (id, width, height) => snapshot(id, width, height, 0));
+  const capture = vi.fn(tiles.captureDrawableTiles);
+  const restore = vi.fn(tiles.restoreDrawableTiles);
+  const copy = (from: string, to: string) => { const current = resources.get(from); if (!current) return false; resources.set(to, { ...current, id: to }); return true; };
   const install = vi.fn((target: Layer, width: number, height: number) => {
     if (resources.has(target.id)) return false;
     resources.set(target.id, snapshot(target.id, width, height, 0.625));
@@ -56,14 +58,13 @@ function setup(align: 'left' | 'center' | 'right' = 'left', selectionBounds?: { 
   });
   const dispose = vi.fn((id: string) => { resources.delete(id); });
   const bridge: LayerResourceBridge = {
-    maxTextureSize: 4096, captureLayerResourceSnapshot: capture, restoreLayerResourceSnapshotChecked: restore, installLayerPixelsChecked: install,
-    copyLayerChecked: (from, to) => { const current = capture(from); if (!current) return false; resources.set(to, { ...current, id: to }); return true; },
-    restoreLayerChecked: (from, to) => { const current = capture(from); if (!current) return false; resources.set(to, { ...current, id: to }); return true; },
+    ...tiles, captureDrawableTiles: capture, restoreDrawableTiles: restore,
+    maxTextureSize: 4096, installLayerPixelsChecked: install, copyLayerChecked: copy, restoreLayerChecked: copy,
     replaceLayerPixelsChecked: (target, width, height) => { resources.set(target.id, snapshot(target.id, width, height, 0.625)); return true; },
     applyCoverage: () => {}, applyCoverageRegion: () => {}, applyDisplacementWarp: () => {}, applyImage: () => {}, applyMask: () => {},
-    captureCompositeSample: () => null, captureHistogram: () => null, clearLayer: () => {}, copyLayer: () => {}, copyMask: () => {}, createLayer: () => {},
+    captureCompositeSample: () => null, captureHistogram: () => null, clearLayer: () => {}, copyLayer: () => {}, copyMask: () => {},
     createMask: () => {}, deleteMask: () => {}, disposeBackup: dispose, disposeLayer: () => {}, duplicateLayer: () => {}, flipLayer: () => {},
-    getPerfStats: () => null, invalidateEffectCache: () => {}, invalidateEffectCaches: () => {}, replaceLayer: () => {}, replaceMask: () => {},
+    getPerfStats: () => null, invalidateEffectCache: () => {}, invalidateEffectCaches: () => {}, replaceMask: () => {},
     resampleDrawable: () => {}, restoreLayer: () => {}, restoreMask: () => {}, rotateLayer: () => {}, runBenchmark: () => null, uploadMask: () => {},
   };
   useEditorStore.getState().setResourceBridge(bridge);
@@ -85,9 +86,9 @@ describe('native point-text source growth', () => {
       baseContent: 'New text', splices: [{ start: 0, end: 8, insert: 'An ordinary caption' }], finalContent: 'An ordinary caption' })).toBe('committed');
     const after = useEditorStore.getState().document!;
     const edited = after.layers.find(entry => entry.id === layer.id)!;
-    const expectedBytes = 16 * (layer.sourceSize.w * layer.sourceSize.h + edited.sourceSize.w * edited.sourceSize.h);
-    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(expectedBytes);
-    expect(expectedBytes).toBeLessThan(2_000_000);
+    // Tiles in runs of one colour, not a copy of either layer.
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBeGreaterThan(0);
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBeLessThan(layer.sourceSize.w * layer.sourceSize.h);
     expect(useEditorStore.getState().documentByteAdmissionWarning).toBeNull();
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(before);
@@ -140,6 +141,28 @@ describe('native point-text source growth', () => {
     expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
   });
 
+  it.each([20, 28])('draws a copy that was given other words from those words, on Redo too, in a layer %i wide', (w) => {
+    const { bridge, layer } = setup();
+    const shown = new Map([[layer.id, '20 Hi']]);
+    useEditorStore.getState().setResourceBridge({ ...bridge,
+      createLayer: ({ id, sourceSize }) => { shown.set(id, `${sourceSize.w} `); },
+      disposeLayer: (id) => { shown.delete(id); },
+      duplicateLayer: (from, { id }) => { shown.set(id, shown.get(from)!); },
+      installLayerPixelsChecked: () => false,
+      // As in the app: new pixels never change the size of a layer.
+      replaceLayerPixelsChecked: ({ id }, width) => Boolean(shown.get(id)?.startsWith(`${width} `)
+        && shown.set(id, `${width} ${vi.mocked(renderTextToPixels).mock.lastCall![0].content}`)),
+    });
+    useEditorStore.getState().duplicateActiveLayer({ moved: { layerIds: [layer.id], place: (withCopies, copyIds) => ({ ...withCopies,
+      layers: withCopies.layers.map((copy) => (copy.id === copyIds.get(layer.id) ? { ...copy, sourceSize: { w, h: 10 }, text: { ...copy.text!, content: 'Ho' } } : copy)) }) } });
+    const copyId = useEditorStore.getState().document!.activeLayerId!;
+    expect(shown.get(copyId)).toBe(`${w} Ho`);
+    useEditorStore.getState().undo();
+    expect([...shown]).toEqual([[layer.id, '20 Hi']]);
+    useEditorStore.getState().redo();
+    expect(shown.get(copyId)).toBe(`${w} Ho`);
+  });
+
   it('does not publish a newly measured text source over a changed document', () => {
     const { ctx, bridge } = setup();
     const foreign = createDocument({ name: 'Foreign', width: 100, height: 60, layers: [], activeLayerId: null });
@@ -156,7 +179,8 @@ describe('native point-text source growth', () => {
   });
 
   it('grows the source and restores exact native before/after through Undo and Redo', () => {
-    const { document, layer, resources, install, dispose } = setup();
+    const { document, layer, resources } = setup();
+    vi.mocked(renderTextToPixels).mockClear();
     useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
     const after = useEditorStore.getState().document!;
     const grown = after.layers[0]!;
@@ -164,8 +188,6 @@ describe('native point-text source growth', () => {
     expect(grown.offset.x + grown.text!.x).toBe(layer.offset.x + layer.text!.x);
     expect(resources.get(layer.id)?.source.width).toBe(grown.sourceSize.w);
     expect(resources.get(layer.id)?.source.data[0]).toBe(0.625);
-    expect(install).toHaveBeenCalledOnce();
-    expect(dispose).toHaveBeenCalledOnce();
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(document);
     expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);
@@ -173,7 +195,27 @@ describe('native point-text source growth', () => {
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document).toBe(after);
     expect(resources.get(layer.id)?.source.data[0]).toBe(0.625);
-    expect(install).toHaveBeenCalledOnce();
+    expect(renderTextToPixels).toHaveBeenCalledOnce();
+    expect([...resources.keys()]).toEqual([layer.id]);
+  });
+
+  it('gives a layer back its size when its words are smaller again, and undoes both steps with the layer hidden', () => {
+    const { document, layer, resources } = setup();
+    const state = useEditorStore.getState();
+    state.setTextContent(layer.id, { content: 'A much longer label\nthat goes on\nand on' });
+    const large = useEditorStore.getState().document!.layers[0]!;
+    state.setTextContent(layer.id, { content: 'Hey' });
+    const small = useEditorStore.getState().document!.layers[0]!;
+    expect(small.sourceSize.w * small.sourceSize.h).toBeLessThan(large.sourceSize.w * large.sourceSize.h / 5);
+    expect(resources.get(layer.id)!.source.width).toBe(small.sourceSize.w);
+    expect(small.offset.x + small.text!.x).toBe(large.offset.x + large.text!.x);
+    // No History step, but a new layer all the same.
+    state.setLayerVisibility(layer.id, false, false);
+    state.undo();
+    expect(resources.get(layer.id)!.source.width).toBe(large.sourceSize.w);
+    state.undo();
+    expect(useEditorStore.getState().document!.layers[0]!.text).toBe(document.layers[0]!.text);
+    expect(resources.get(layer.id)!.source.data[0]).toBe(0.125);
   });
   it('reports the exact grown publication for inline text splices', () => {
     const { document, layer } = setup();
@@ -188,7 +230,7 @@ describe('native point-text source growth', () => {
   });
 
   it.each([90, -90, 31])('commits longer inline text at %i° without moving the draft anchor', degrees => {
-    const { layer, resources, install } = setup();
+    const { layer, resources } = setup();
     const state = useEditorStore.getState();
     state.setTextContent(layer.id, { content: 'AV\nAV' });
     state.rotateLayerByDegrees(layer.id, degrees);
@@ -211,8 +253,6 @@ describe('native point-text source growth', () => {
     const anchorAfter = sourceToDocumentPoint(grown, grown.text!);
     expect(anchorAfter.x).toBeCloseTo(anchorBefore.x, 10);
     expect(anchorAfter.y).toBeCloseTo(anchorBefore.y, 10);
-    expect(install).toHaveBeenLastCalledWith(expect.objectContaining({ rotation: original.rotation }),
-      grown.sourceSize.w, grown.sourceSize.h, expect.any(Uint8Array));
     const grownSource = resources.get(layer.id)!.source;
     expect(grownSource.width).toBe(grown.sourceSize.w);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(oldHistoryDepth + 1);
@@ -241,7 +281,7 @@ describe('native point-text source growth', () => {
   });
 
   it('keeps the existing centered source geometry for rotated text', () => {
-    const { layer, install } = setup();
+    const { layer } = setup();
     const state = useEditorStore.getState();
     state.rotateLayerByDegrees(layer.id, 90);
     const before = useEditorStore.getState().document!.layers[0]!;
@@ -256,7 +296,6 @@ describe('native point-text source growth', () => {
     expect(centered.sourceSize).toBe(before.sourceSize);
     expect(centered.size).toBe(before.size);
     expect(centered.offset).toBe(before.offset);
-    expect(install).not.toHaveBeenCalled();
   });
 
   it('confirms the exact grown publication from a numeric text metric', () => {
@@ -381,8 +420,8 @@ describe('native point-text source growth', () => {
     expect(expanded.offset.x).toBeLessThan(0);
     useEditorStore.getState().setTextContent(layer.id, { content: 'Short' });
     const shortened = useEditorStore.getState().document!.layers[0]!;
-    expect(shortened.sourceSize.w).toBe(expanded.sourceSize.w);
-    expect(shortened.text!.x).toBeGreaterThan(100);
+    expect(shortened.sourceSize.w).toBeLessThan(expanded.sourceSize.w);
+    expect(shortened.offset.x + shortened.text!.x).toBe(expanded.offset.x + expanded.text!.x);
     useEditorStore.getState().fitTextLayerToWidth(layer.id, 'canvas');
     const fitted = useEditorStore.getState().document!.layers[0]!;
     const width = fitted.text!.content.length * fitted.text!.fontSize / 3;
@@ -440,10 +479,10 @@ describe('native point-text source growth', () => {
     const after = useEditorStore.getState().document!;
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(document);
-    const replay = vi.fn<NonNullable<LayerResourceBridge['restoreLayerResourceSnapshotChecked']>>()
+    const replay = vi.fn<NonNullable<LayerResourceBridge['restoreDrawableTiles']>>()
       .mockImplementationOnce(() => { throw new Error('redo refused'); })
-      .mockImplementation(snapshot => { restore(snapshot); });
-    useEditorStore.getState().setResourceBridge({ ...bridge, restoreLayerResourceSnapshotChecked: replay });
+      .mockImplementation((...tiles) => { restore(...tiles); });
+    useEditorStore.getState().setResourceBridge({ ...bridge, restoreDrawableTiles: replay });
     const history = useEditorStore.getState().history;
     expect(() => useEditorStore.getState().redo()).toThrow('redo refused');
     expect(useEditorStore.getState().document).toBe(document);
@@ -481,7 +520,7 @@ describe('native point-text source growth', () => {
 
   it('refuses missing growth ports before resource entry', () => {
     const { document, layer, bridge, capture, install } = setup();
-    bridge.restoreLayerResourceSnapshotChecked = undefined;
+    bridge.restoreDrawableTiles = undefined;
     useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
@@ -489,36 +528,47 @@ describe('native point-text source growth', () => {
     expect(install).not.toHaveBeenCalled();
     expect(useEditorStore.getState().documentByteAdmissionWarning?.message).toBe(TEXT_SOURCE_GROWTH_REFUSAL);
   });
-  it('refuses a snapshot with an unexpected mask before staging', () => {
-    const { document, layer, capture, install } = setup();
-    capture.mockImplementationOnce(() => ({ id: layer.id, source: { version: 1, role: 'resource-color', storage: 'rgba8', origin: 'webgl-lower-left', width: 20, height: 10, data: new Uint8Array(800) }, mask: { version: 1, role: 'resource-mask', storage: 'r8', origin: 'webgl-lower-left', width: 20, height: 10, data: new Uint8Array(200) } }));
-    expect(() => useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' })).toThrow();
-    expect(useEditorStore.getState().document).toBe(document);
-    expect(install).not.toHaveBeenCalled();
-  });
 
   it('refuses a memory-heavy source before capture or allocation', () => {
     const { document, layer, bridge, ctx, capture, install } = setup();
-    useEditorStore.getState().setResourceBridge({ ...bridge, maxTextureSize: 3_000_000 });
-    ctx.measureText = () => ({ width: 2_000_000, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 2_000_000, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 5 });
+    useEditorStore.getState().setResourceBridge({ ...bridge, maxTextureSize: 30_000_000 });
+    ctx.measureText = () => ({ width: 20_000_000, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 20_000_000, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 5 });
     useEditorStore.getState().setTextContent(layer.id, { content: 'Huge' });
     expect(useEditorStore.getState().document).toBe(document);
     expect(capture).not.toHaveBeenCalled();
     expect(install).not.toHaveBeenCalled();
     expect(useEditorStore.getState().documentByteAdmissionWarning).not.toBeNull();
   });
+
+  it('says that closing other photos helps when those hold the room', () => {
+    // All but 44 kB of the limit.
+    const page = createRasterLayer({ id: 'page', name: 'Page', width: 11_585, height: 11_585 });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Large', width: 11_585, height: 11_585, layers: [page], activeLayerId: page.id }));
+    const session = useEditorStore.getState().captureDocumentSession();
+    const { document, layer, capture } = setup();
+    useDocumentTabsStore.setState({ tabs: [{ ...createEmptyDocumentTab('large'), kind: 'document', session }], activeTabId: 'growth' });
+    try {
+      useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(capture).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().documentByteAdmissionWarning?.message).toContain('Close other photos');
+    } finally {
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+    }
+  });
+
   it('does not install into a foreign document after capture reenters the store', () => {
-    const { document, layer, capture, install, resources } = setup();
+    const { document, layer, capture, restore, resources } = setup();
     const foreign = { ...document, id: 'foreign' };
     const priorCapture = capture.getMockImplementation()!;
-    capture.mockImplementationOnce((id: string) => {
-      const result = priorCapture(id);
+    capture.mockImplementationOnce((...asked) => {
+      const result = priorCapture(...asked);
       useEditorStore.setState({ document: foreign });
       return result;
     });
     expect(() => useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' })).toThrow();
     expect(useEditorStore.getState().document).toBe(foreign);
-    expect(install).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
     expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);
   });
   it('keeps the old source and cursor when the checked live restore fails', () => {
@@ -543,11 +593,15 @@ describe('native point-text source growth', () => {
     expect(useEditorStore.getState().resourceBridge).toBe(foreignBridge);
   });
   it('does not publish over a foreign owner installed by a cleanup-warning subscriber', () => {
-    const { document, layer, dispose, bridge } = setup();
+    const { document, layer, dispose, restore, bridge } = setup();
     const foreign = { ...document, id: 'foreign-warning' };
     const foreignHistory = { ...useEditorStore.getState().history };
     const foreignBridge = { ...bridge };
-    dispose.mockImplementationOnce(() => { throw new Error('cleanup failed'); });
+    const write = restore.getMockImplementation()!;
+    restore.mockImplementationOnce((...tiles) => {
+      write(...tiles);
+      dispose.mockImplementationOnce(() => { throw new Error('cleanup failed'); });
+    });
     const stop = useEditorStore.subscribe((next, previous) => {
       if (next.historyMemoryWarning !== previous.historyMemoryWarning) useEditorStore.setState({ document: foreign, history: foreignHistory, resourceBridge: foreignBridge });
     });
@@ -559,10 +613,11 @@ describe('native point-text source growth', () => {
     } finally { stop(); }
   });
 
-  it('keeps the prior document and native source when stage installation fails', () => {
+  it('keeps the prior document and native source when stage installation fails, and says so', () => {
     const { document, layer, resources, install } = setup();
     install.mockReturnValue(false);
-    expect(() => useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' })).toThrow();
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    expect(useEditorStore.getState().historyMemoryWarning).not.toBeNull();
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);

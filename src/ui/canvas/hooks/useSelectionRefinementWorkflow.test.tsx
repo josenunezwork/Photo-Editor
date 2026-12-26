@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
-import { createBlankDocument } from '@/model/Document';
+import { bumpRevision, createBlankDocument } from '@/model/Document';
 import { type Selection, createSelectionFromMask, featherSelection, growSelection, shrinkSelection, borderSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
@@ -146,6 +146,15 @@ describe('selection refinement publication', () => {
     expect(hook.result.current.view?.preview).toBeNull();
     act(() => hook.result.current.apply(view.token, hook.result.current.view!.decision));
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+  it('looks at the edge again after a stroke or its Undo, which change only the revision', () => {
+    const hook = open(), { token } = hook.result.current.view!;
+    act(() => hook.result.current.change(token, 'edge', 2));
+    const view = hook.result.current.view!;
+    act(() => hook.result.current.preview(token, view.decision, refinementMask(view.source!, 'feather', 2)));
+    expect(hook.result.current.view?.previewBusy).toBe(false);
+    act(() => useEditorStore.setState(({ document }) => ({ document: bumpRevision(document!) })));
+    expect(hook.result.current.view).toMatchObject({ ready: true, preview: null, previewBusy: true });
   });
   it('retires a draft after a document change and closing a preview writes no History', () => {
     const hook = open(), view = hook.result.current.view!;
