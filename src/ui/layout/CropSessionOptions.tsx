@@ -179,7 +179,7 @@ export function CropSessionOptions({ choose, restart }: {
   const value = session.custom ? 'custom' : standing ? '16:9' : preset;
   const items = SHAPES.map((shape) => {
     const turned = shape === value && canFlip && session.flipped !== standing;
-    const label = shape === 'free' ? WORDS.free : shape === 'original' ? WORDS.original : turned ? shape.split(':').reverse().join(':') : shape;
+    const label = shape === 'free' ? WORDS.free : shape === 'original' ? WORDS.original : shape === '1:1' ? WORDS.squareLabel : turned ? shape.split(':').reverse().join(':') : shape;
     const name = shape === 'free' ? WORDS.freeName : shape === 'original' ? WORDS.originalName : shape === '1:1' ? WORDS.squareName
       : shape === '18:13' ? WORDS.printName(label) : undefined;
     return {
