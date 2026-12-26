@@ -39,7 +39,7 @@ function readyCommand(id: string) {
 }
 
 /** Specks in the sky and on the water that Find Specks rings at its first setting: fractions of the photo, and a radius in its pixels. */
-const DUST = [[0.08, 0.1, 2.4], [0.29, 0.06, 2], [0.43, 0.18, 2.8], [0.6, 0.09, 2.2], [0.88, 0.13, 2.6], [0.2, 0.38, 2.4], [0.75, 0.18, 2]] as const;
+const DUST = [[0.08, 0.1, 2.4], [0.29, 0.06, 2.4], [0.43, 0.18, 2.8], [0.6, 0.09, 2.4], [0.88, 0.13, 2.6], [0.2, 0.38, 2.4], [0.75, 0.18, 2.4]] as const;
 
 /** Small enough to show the specks at first sight. On a full-size photo specks this plain would have to be as large as buttons, and those the finder leaves alone. */
 const DUSTY_WIDTH = 1280;
