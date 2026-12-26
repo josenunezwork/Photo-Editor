@@ -1,6 +1,6 @@
 # Browser Transport Snippets
 
-Use these snippets inside a browser automation context after opening GIMPshop Web.
+Use these snippets inside a browser automation context after opening Creative Gates.
 
 1. Prefer window-api-plan-creative-brief.js when window.gimpshopAutomation is reachable.
 2. Use openai-mock-ai-edit-smoke.js when proving the deterministic image-edit loop without sending a network request or storing a provider key.
