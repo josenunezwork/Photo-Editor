@@ -7,7 +7,7 @@ import {
   Undo2, UserRound, WandSparkles, Waves,
 } from 'lucide-react';
 
-import { NewFromPhotos } from '@/ui/icons/glyphs/file';
+import { NewFromDesign, NewFromPhotos } from '@/ui/icons/glyphs/file';
 import { NewFrame } from '@/ui/icons/glyphs/layer';
 import { SlidersHorizontal, Trash2 } from '@/ui/icons/startupIcons';
 
@@ -16,6 +16,7 @@ const picture = (icon: LucideIcon): ReactElement => createElement(icon, { size: 
 /** Keyed by menu, then by the row's command id, or its label where it declares none. Only the rows a person reaches for most. */
 export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEntries(Object.entries<LucideIcon>({
   'File/New Canvas…': FilePlus2,
+  'File/editor.file.new-from-design': NewFromDesign,
   'File/editor.file.new-from-photos': NewFromPhotos,
   'File/Open…': FolderOpen,
   'File/Open Recent…': Clock3,

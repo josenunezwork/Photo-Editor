@@ -77,6 +77,10 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
   [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'look like old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
   [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
+  [['File > New from a Design'], [
+    'design', 'designs', 'card', 'birthday card', 'birthday', 'invitation', 'invite', 'wedding', 'wedding invitation', 'save the date',
+    'thank you', 'thank-you', 'thank you card', 'menu', 'dinner menu', 'sale sign', 'sale poster', 'poster', 'flyer',
+    'story', 'instagram story', 'post', 'social post', 'greeting card', 'holiday card', 'seasons greetings', 'party invite', 'template', 'templates']],
   [['File > New Collage from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
     'collage', 'photo grid', 'grid', 'grid of photos', 'layout', 'template', 'mood board', 'moodboard',
     'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos',
@@ -177,7 +181,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Filter > Oil Paint', 'Image > Painterly (Anisotropic Kuwahara)'], ['painting', 'like painting', 'into painting', 'oil painting', 'painted', 'watercolor', 'watercolour']],
   [['Filter > Sketch', 'Image > Ink Sketch (XDoG)'], ['drawing', 'like drawing', 'into drawing', 'pencil drawing', 'line art', 'line drawing']],
   [['Tools > Color Picker'], ['pick color', 'pick color from', 'match this color', 'what color', 'get color', 'copy color']],
-  [['Window > Go to Color Panel', 'Tools > Color Picker'], ['color wheel', 'color palette', 'choose color', 'palette']],
+  [['Window > Go to Color Panel', 'Tools > Color Picker'], ['color wheel', 'color palette', 'choose color', 'palette', 'design colors', 'design palette', 'card colors']],
   [['Select > Subject', 'Select > Replace Background'], ['cut out dog', 'cut out product', 'cut out of', 'cut out from']],
   [['Help > Keyboard Shortcuts', `Help > About ${APP_NAME}`], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support']],
   [['File > Print', 'File > New Collage from Photos'], ['print two on page', 'print two photos on page']],

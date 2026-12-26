@@ -1,4 +1,4 @@
-import { createContext, forwardRef, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
+import { createContext, forwardRef, memo, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { clsx } from 'clsx';
 import { useShallow } from 'zustand/react/shallow';
@@ -12,6 +12,8 @@ import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pipette } from '@/ui/icons/toolIcons';
 
 import { useCanvasActions, useInlineTextScope } from '@/ui/canvas/CanvasActionsContext';
+import { isDesignDocument } from '@/lib/design/designLayerRoles';
+import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { useEditorStore } from '@/state/editorStore';
 import { maskInkColor, maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
@@ -166,6 +168,8 @@ function useCompactFieldHeight(root: HTMLElement | null, enabled: boolean): numb
 
 // ── 2. Color Panel Closure ────────────────────────────────────────────────────
 
+const DesignColorSection = retryableLazy(async () => ({ default: (await import('@/ui/designs/DesignColorStrip')).DesignColorSection }));
+
 function ColorPanelBody() {
   const actions = useCanvasActions();
   const paletteReview = usePaletteReview();
@@ -186,6 +190,7 @@ function ColorPanelBody() {
   const backgroundColor = useEditorStore(paintBackgroundColor);
   const maskPainting = useEditorStore(maskPaintActive);
   const hasDocument = useEditorStore((state) => state.document !== null);
+  const isDesign = useEditorStore((state) => isDesignDocument(state.document));
   const documentRevision = useEditorStore((state) => state.document && state.document.id + ':' + state.document.revision.toString());
   const layerThumbnails = useEditorStore((state) => state.layerThumbnails);
   const documentColors = useDocumentColors(16, useMemo(() => [documentRevision, layerThumbnails], [documentRevision, layerThumbnails]));
@@ -596,6 +601,7 @@ function ColorPanelBody() {
   );
   const swatchGrid = (
     <SwatchUseContext.Provider value={swatchUse}>
+      {isDesign ? <Suspense fallback={null}><DesignColorSection /></Suspense> : null}
       {documentColors.length > 0 ? (
         <ColorSwatchGrid
           activeColor={activeColor}

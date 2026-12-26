@@ -8,6 +8,7 @@ import * as g from './index';
  */
 export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.file.new': g.NewCanvas,
+  'editor.file.new-from-design': g.NewFromDesign,
   'editor.file.new-from-photos': g.NewFromPhotos,
   'editor.file.open': g.OpenPhoto,
   'editor.file.open-folder': g.ImportFolder,

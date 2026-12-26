@@ -55,6 +55,8 @@ after opening lists what was changed. Colors above 8 bits become 8 bits.
 **File ▸ New Canvas…** (⌘N) has sizes for posts, stories, banners, postcards, Letter and A4, or type your own. Choose what it is
 filled with; **Transparent** leaves it see-through.
 
+**File ▸ New from a Design…** starts from a ready-made card, invitation, menu, sale sign, poster or social story across six groups, each in two or three sizes. Drop your own photos into its frames, double-click words to edit them, and swap all its colors at once from the canvas bar or the Color panel (including a set pulled from your photo). Every part stays a live layer.
+
 **File ▸ New Collage from Photos…** puts two to nine photos into one picture. Pick one of the layouts drawn with your photos and a shape
 (square, 4:5, 9:16, 3:2 or a paper size), drag one photo onto another to swap them or drag inside one to move what shows, and set the gap, the margin, round corners and the ground
 color. Each photo stays its own layer in its own frame, so you can replace or move it later. The photos that are open are in it already, with their edits; click a small picture to leave one out.

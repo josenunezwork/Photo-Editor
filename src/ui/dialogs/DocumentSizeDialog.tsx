@@ -89,6 +89,7 @@ export interface DocumentSizeDialogProps {
   onFillChange: (fill: NewDocumentFill) => void;
   onHeightChange: (height: number) => void;
   onOpenChange: (open: boolean) => void;
+  onStartFromDesign?: () => void;
   onSubmit: () => void;
   onWidthChange: (width: number) => void;
   open: boolean;
@@ -107,6 +108,7 @@ export function DocumentSizeDialog({
   onFillChange,
   onHeightChange,
   onOpenChange,
+  onStartFromDesign,
   onSubmit,
   onWidthChange,
   open,
@@ -154,6 +156,15 @@ export function DocumentSizeDialog({
 
   const footer = (
     <>
+      {onStartFromDesign ? (
+        <button
+          className="btn btn-ghost focus-ring mo-press mr-auto inline-flex h-8 items-center rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+          onClick={onStartFromDesign}
+          type="button"
+        >
+          Or start from a design…
+        </button>
+      ) : null}
       <button
         className={DIALOG_CANCEL_BUTTON_CLASS}
         onClick={() => onOpenChange(false)}
