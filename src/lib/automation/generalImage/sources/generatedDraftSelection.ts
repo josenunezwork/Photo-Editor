@@ -335,7 +335,7 @@ export function measureSegmentedMarkContour(
 
 /** A core pixel this many levels away from the photo, on any channel, was repainted rather than re-encoded. */
 const REPAINTED_LEVELS = 24;
-const UNCHANGED_REPLY_MAX_SHARE = 0.08;
+export const UNCHANGED_REPLY_MAX_SHARE = 0.08;
 const LOCAL_REPAINT_MIN_SHARE = 0.4;
 
 /**
@@ -343,7 +343,7 @@ const LOCAL_REPAINT_MIN_SHARE = 0.4;
  * it. The local share is what keeps a faint watermark out, where a correct removal also moves every pixel only a little.
  * Saved replies (198 removals, 2026-12-16): the three that kept the object moved 0.1-3.3% of it, every other 14% or more.
  */
-function replyKeepsObject(before: Raster, local: Raster, paid: Raster, core: Uint8Array): boolean {
+export function replyKeepsObject(before: Raster, local: Raster, paid: Raster, core: Uint8Array): boolean {
   let total = 0, paidMoved = 0, localMoved = 0;
   const moved = (draft: Raster, i: number) => Math.max(Math.abs(draft.data[i]! - before.data[i]!),
     Math.abs(draft.data[i + 1]! - before.data[i + 1]!), Math.abs(draft.data[i + 2]! - before.data[i + 2]!)) > REPAINTED_LEVELS;

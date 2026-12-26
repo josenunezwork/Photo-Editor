@@ -20,11 +20,14 @@ const MAX_CARRIER_PIXELS = 2400 * 1792;
 export function geminiGeometryAdmitted(width: number, height: number, maxPixels: number): boolean {
   return Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0 && width * height <= maxPixels;
 }
+/** How far a picture may be scaled to lie in a canvas, and how much more it may be squeezed one way than the other. */
+export const GEMINI_FRAME_LIMITS = Object.freeze({ minScale: 0.25, maxScale: 8, maxSqueeze: 1.25 });
 /** Pixel-center coordinates map as carrier = source * scale + offset, with full edge coverage. */
 export function createGeminiFrameMapping(sourceWidth: number, sourceHeight: number, carrierWidth: number, carrierHeight: number): GeminiFrameMapping | null {
   if (!geminiGeometryAdmitted(sourceWidth, sourceHeight, GENERAL_IMAGE_LIMITS.maxPixels) || !geminiGeometryAdmitted(carrierWidth, carrierHeight, MAX_CARRIER_PIXELS)) return null;
   const scaleX = carrierWidth / sourceWidth, scaleY = carrierHeight / sourceHeight;
-  if (Math.min(scaleX, scaleY) < 0.25 || Math.max(scaleX, scaleY) > 8 || Math.max(scaleX / scaleY, scaleY / scaleX) > 1.25) return null;
+  const { minScale, maxScale, maxSqueeze } = GEMINI_FRAME_LIMITS;
+  if (Math.min(scaleX, scaleY) < minScale || Math.max(scaleX, scaleY) > maxScale || Math.max(scaleX / scaleY, scaleY / scaleX) > maxSqueeze) return null;
   return Object.freeze({ sourceWidth, sourceHeight, carrierWidth, carrierHeight, scaleX, scaleY, offsetX: (scaleX - 1) / 2, offsetY: (scaleY - 1) / 2 });
 }
 export interface GeminiFocusWindow {

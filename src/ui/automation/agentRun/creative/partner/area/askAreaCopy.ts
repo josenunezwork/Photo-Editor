@@ -24,6 +24,9 @@ export const ASK_AREA_COPY = Object.freeze({
   composerQuestion: 'What should change here?',
   pendingDragHint: (prompt: string) => /\bEsc\b/u.test(prompt) ? prompt : `${prompt} · Esc cancels`,
   cancelPendingDrag: 'Cancel',
+  /** Beside a request that waits for a click, where Google can make the picture from the words alone. */
+  pictureInstead: 'Let Google Do It…',
+  pictureInsteadTooltip: 'One picture made by Google from your words, no click needed. First you see what goes there and what it costs.',
   findingObject: 'Finding object…',
   /** The one question before the object finder's download; the size is the pinned files' own. */
   finderAsk: (megabytes: number) => `To outline the object you mark, Ask needs a one-time ${megabytes} MB download. It runs on this device.`,

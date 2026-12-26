@@ -9,6 +9,8 @@ export const ASK_ENGINE_TURN_COPY = Object.freeze({
     /** The panel's on-device work (a larger copy, a frame or a straighten): no provider is asked. */
     device: 'This one runs on this device.',
   }),
+  /** In place of that line once the person kept the one picture made for their words. */
+  pictureKept: 'Google made this change.',
   show: 'Show',
   /** The link's full name; it starts with its visible word. */
   showName: Object.freeze({ engine: 'Show image engine', device: 'Show this step' }),

@@ -9,6 +9,8 @@ export const ASK_LIVE_LINE_COPY = Object.freeze({
   doing: Object.freeze({ reading: 'Reading your photo', planning: 'Planning the edit', painting: 'Drafting the change', checking: 'Checking the draft' }),
   still: Object.freeze({ reading: 'Still reading', planning: 'Still planning', painting: 'Still drafting', checking: 'Still checking' }),
   step: Object.freeze({ reading: 'Reading', planning: 'Planning', painting: 'Drafting', checking: 'Checking' }),
+  /** One direct picture, late. */
+  stillPicture: 'Still making the picture',
   paused: 'Paused',
   finishing: 'Keeping at full size',
   longer: 'longer than usual',
@@ -62,9 +64,10 @@ export interface AskLiveLine {
 /**
  * The live line's words from the phase, the elapsed time and the usual time. "Past" is judged against the usual
  * time as it is said (rounded), not the raw figure: a line that read "of about 2 min" must not call 1:50 late.
- * `doing` replaces the phase's own words while the request is within its usual time ("Drafting the new background").
+ * `doing` replaces the phase's own words while the request is within its usual time ("Drafting the new background"), and
+ * `still` its words after that. With `grace` the clock stands alone past the usual time until that many times as long.
  */
-export function askLiveLine(input: Readonly<{ phase: AskLivePhase; elapsedMs: number; usualMs: number | null; doing?: string | null }>): AskLiveLine {
+export function askLiveLine(input: Readonly<{ phase: AskLivePhase; elapsedMs: number; usualMs: number | null; doing?: string | null; still?: string | null; grace?: number }>): AskLiveLine {
   const clock = askLiveClock(input.elapsedMs);
   const usual = askLiveUsualRoundedMs(input.usualMs);
   const doing = input.doing?.trim() || ASK_LIVE_LINE_COPY.doing[input.phase];
@@ -73,6 +76,7 @@ export function askLiveLine(input: Readonly<{ phase: AskLivePhase; elapsedMs: nu
   if (usual === null) return line('elapsed', doing, clock);
   const elapsed = Number.isFinite(input.elapsedMs) ? Math.max(0, input.elapsedMs) : 0;
   if (elapsed <= usual) return line('timing', doing, `${clock}${NBSP}of${NBSP}${usualWords(usual)}`);
+  if (elapsed <= usual * (input.grace ?? 1)) return line('elapsed', doing, clock);
   const late = `${clock},${NBSP}${ASK_LIVE_LINE_COPY.longer.replaceAll(' ', NBSP)}`;
-  return line(elapsed >= usual * 2 ? 'twice' : 'past', ASK_LIVE_LINE_COPY.still[input.phase], late);
+  return line(elapsed >= usual * 2 ? 'twice' : 'past', input.still ?? ASK_LIVE_LINE_COPY.still[input.phase], late);
 }

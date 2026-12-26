@@ -33,7 +33,11 @@ export function isGeneralImagePersonSegmentationClass(label: string | null | und
   const normalized = label.trim().toLowerCase().replace(/^(?:a|an|the|two|three|four|both|all)\s+/u, '').trim();
   return PERSON_SEGMENTATION_CLASSES.has(normalized);
 }
-export const generalImageDeliveryGateVetoCopy = (result: GeneralImageDeliveryGateResult): string => result.failures.length > 0 && result.failures.every(failure => failure.startsWith('gate-error:') || failure === 'gate-pending') ? GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY : GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY;
+/** False when the check itself failed or has not answered yet: it found nothing, because it measured nothing. */
+export const generalImageDeliveryGateMeasured = (result: GeneralImageDeliveryGateResult): boolean =>
+  !(result.failures.length > 0 && result.failures.every(failure => failure.startsWith('gate-error:') || failure === 'gate-pending'));
+export const generalImageDeliveryGateVetoCopy = (result: GeneralImageDeliveryGateResult): string =>
+  generalImageDeliveryGateMeasured(result) ? GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY : GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY;
 
 export interface GeneralImageDeliveryGateNumericMetrics {
   readonly productsDeP95: number | null;

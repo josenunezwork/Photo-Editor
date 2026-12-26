@@ -20,6 +20,10 @@ export interface AreaEditProviderTarget {
   readonly candidateCount?: 1 | 3;
   /** Pixels of the images attached to the request. They share its limit with the photo, which is sent smaller to leave them room. */
   readonly attachedPixels?: number;
+  /** One direct picture (`directPicture.ts`): the photo goes in its own shape and as large as a request may hold it. */
+  readonly onePicture?: true;
+  /** The part of the photo its card showed (`directPicturePart.ts`): exactly this box is cut out, with no room added. */
+  readonly part?: AreaEditRect;
 }
 
 export interface AreaEditResolutionReport {
@@ -264,9 +268,12 @@ function expandCenteredSpan(start: number, span: number, targetSpan: number, lim
   return { start: clampedStart, span: clampedSpan };
 }
 
+const holdsRect = (outer: AreaEditRect, inner: AreaEditRect): boolean => inner.x >= outer.x && inner.y >= outer.y
+  && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+
 /**
  * Plans a context-padded crop around the marked area and chooses the highest admissible provider resolution.
- * Returns `null` when the mask is empty or covers every pixel at full weight.
+ * Returns `null` when the mask is empty or covers every pixel at full weight, or does not lie in the `part` that was asked for.
  */
 export function planAreaEditCrop(
   mask: Float32Array,
@@ -286,8 +293,12 @@ export function planAreaEditCrop(
   let cropW = x1 - x0;
   let cropH = y1 - y0;
 
+  const part = target?.part;
+  if (part) {
+    if (!holdsRect(part, bounds) || !holdsRect({ x: 0, y: 0, width: documentWidth, height: documentHeight }, part)) return null;
+    ({ x: x0, y: y0, width: cropW, height: cropH } = part);
   // Keep crop aspect within [1/3, 3] when the photo's own dimensions allow it so extreme strip selections never trip provider ratio guards.
-  if (cropW / cropH < 1 / 3 && documentWidth > cropW) {
+  } else if (cropW / cropH < 1 / 3 && documentWidth > cropW) {
     const expanded = expandCenteredSpan(x0, cropW, Math.ceil(cropH / 3), documentWidth);
     x0 = expanded.start;
     cropW = expanded.span;
