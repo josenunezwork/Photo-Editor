@@ -6,8 +6,8 @@ import { nextGridIndex } from '@/lib/shell/gridRoving';
 
 import { Tooltip } from './Tooltip';
 
-/** Twelve 19px swatches with 4px gaps fill the picker's 272px. */
-const COLUMNS = 12;
+/** Eight swatches with 4px gaps fill the picker's 272px, matching the Color panel's 8-column grids. */
+const COLUMNS = 8;
 
 export interface PickerSwatchColor {
   hex: string;
@@ -35,7 +35,7 @@ export function ColorPickerSwatches({ colors, current, label, name, onPick }: {
   return (
     <div aria-label={label} className="grid gap-1.5" data-color-picker-swatches={name} role="group">
       <span aria-hidden="true" className="text-[11px] text-secondary">{label}</span>
-      <div className="grid grid-cols-12 gap-1" ref={row}>
+      <div className="grid grid-cols-8 gap-1" ref={row}>
         {colors.map((color, index) => (
           <Tooltip content={<>{color.source ? `${color.source} ` : null}<span className="numeric font-mono uppercase">{color.hex}</span></>} key={color.hex} side="top">
             <button
