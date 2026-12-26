@@ -7,6 +7,7 @@ import { Suspense, useEffect, useRef, type ComponentProps } from 'react';
 
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import { useAddLightDialog } from '@/lib/shell/addLightState';
+import { useLineUpPhotosDialog } from '@/lib/shell/lineUpPhotosState';
 import { useAnotherSizeDialog, useSizeQuestions } from '@/lib/shell/anotherSizeState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
@@ -26,6 +27,7 @@ const ShopReady = retryableSurface(async () => ({ default: (await import('@/ui/c
 const PutBehind = retryableSurface(async () => ({ default: (await import('@/ui/canvas/put-behind-lazy/PutBehind')).PutBehind }), 'Put Behind', 'corner', false);
 const AnotherSize = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/AnotherSizeDialog')).AnotherSizeDialog }), 'Same in Another Size', 'dialog', { rows: 4 });
 const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/canvas/light-lazy/AddLightDialog')).AddLightDialog }), 'Add Light', 'dialog', { rows: 4 });
+const LineUpPhotos = retryableSurface(async () => ({ default: (await import('@/ui/canvas/line-up-lazy/LineUpPhotosDialog')).LineUpPhotosDialog }), 'Line Up Photos', 'dialog', { rows: 4 });
 const SizeQuestions = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/SizeQuestionsDialog')).SizeQuestionsDialog }), 'Update Sizes', 'dialog', { rows: 2 });
 const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
 
@@ -73,6 +75,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const behind = usePutBehindRequest();
   const anotherSize = useAnotherSizeDialog((state) => state.asked);
   const addLight = useAddLightDialog((state) => state.asked);
+  const lineUpPhotos = useLineUpPhotosDialog((state) => state.asked);
   const answer = useSizeQuestions((state) => state.answer), asksWhich = useOnceNeeded(answer !== null);
   useSizeWatch();
   useEffect(() => registerSmoothSkin((settings) => { void countAsWork(import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin(settings),
@@ -84,6 +87,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {behind ? <Suspense fallback={null}><PutBehind key={behind.layerId} request={behind} /></Suspense> : null}
       {anotherSize ? <Suspense fallback={null}><AnotherSize /></Suspense> : null}
       {addLight ? <Suspense fallback={null}><AddLight /></Suspense> : null}
+      {lineUpPhotos ? <Suspense fallback={null}><LineUpPhotos /></Suspense> : null}
       {asksWhich ? <Suspense fallback={null}><SizeQuestions onLoadClose={() => answer?.(null)} /></Suspense> : null}
     </>
   );

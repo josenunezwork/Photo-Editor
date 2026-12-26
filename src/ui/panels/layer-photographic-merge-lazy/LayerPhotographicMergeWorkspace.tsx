@@ -1,9 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Layers, SunMedium, X } from 'lucide-react';
+import { Layers, SunMedium, Users, X } from 'lucide-react';
 import { Aperture } from '@/ui/icons/moreIcons';
+import { Sparkles } from '@/ui/icons/startupIcons';
 
-import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { multiLayerMergeMinInputs, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
@@ -36,11 +37,19 @@ export interface LayerPhotographicMergeWorkspaceProps {
 const PAGER_BUTTON = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-2 text-[12px] font-medium text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
 const PAGE_SIZE = 50;
 const STRIP_MAX = 6;
-const KIND_ICON = { 'exposure-fusion': SunMedium, 'focus-stack': Aperture } as const;
+const KIND_ICON = {
+  'exposure-fusion': SunMedium,
+  'focus-stack': Aperture,
+  'take-people-away': Users,
+  'less-noise': Sparkles,
+} as const;
+const ALL_KINDS: readonly MultiLayerMergeKind[] = ['exposure-fusion', 'focus-stack', 'take-people-away', 'less-noise'];
 
 /** Browsing and changing the draft never loads a kernel, reads pixels or changes selection; thumbnails are the Layers panel's published ones. */
 export function LayerPhotographicMergeWorkspace({ review, documentName, phase, message, bindContent, onPresent, onApply, onClose, onRefresh }: LayerPhotographicMergeWorkspaceProps) {
-  const [kind, setKind] = useState<MultiLayerMergeKind>('exposure-fusion');
+  const [kind, setKind] = useState<MultiLayerMergeKind>(() => (
+    ALL_KINDS.find((k) => review.proposals[k] !== null && !review.memoryBlockedByKind[k]) ?? 'exposure-fusion'
+  ));
   const [page, setPage] = useState(0);
   const contentRef = useRef<HTMLElement | null>(null);
   const composingRef = useRef(false);
@@ -49,10 +58,11 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const enabled = phase === 'ready';
   const settled = phase === 'refused' || phase === 'retired' || phase === 'uncertain';
   const proposal = review.proposals[kind];
+  const kindMemoryBlocked = review.memoryBlockedByKind[kind];
   const start = page * PAGE_SIZE, end = Math.min(review.members.length, start + PAGE_SIZE);
   const refreshable = phase === 'refused' || phase === 'retired';
-  const blocked = !enabled || Boolean(review.reason) || !proposal;
-  const closeLabel = WORKFLOW.close;
+  const blocked = !enabled || Boolean(review.reason) || !proposal || kindMemoryBlocked;
+  const closeLabel = phase === 'running' ? WORKFLOW.cancel : WORKFLOW.close;
   const statusId = fieldId + '-status';
   const primaryRef = useRef<HTMLButtonElement>(null);
   // The merge button leaves with the outcome; focus moves to the button that replaces it, but never from elsewhere.
@@ -63,11 +73,29 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const closeMeta = dialogCloseMeta(COPY.title);
   const closeTooltip = useQuietCloseTooltip(true);
   const close = () => { if (!composingRef.current) onClose(); };
-  const choices: DialogChoice<MultiLayerMergeKind>[] = (['exposure-fusion', 'focus-stack'] as const).map((value) => ({
-    value, label: COPY.kinds[value], hint: COPY.purposes[value], icon: KIND_ICON[value], disabled: !enabled,
-  }));
+  const choices: DialogChoice<MultiLayerMergeKind>[] = ALL_KINDS.map((value) => {
+    const min = multiLayerMergeMinInputs(value);
+    const shortOfCount = !review.reason && !review.proposals[value] && review.members.length < min;
+    const memoryBlocked = !review.reason && !shortOfCount && review.memoryBlockedByKind[value];
+    return {
+      value,
+      label: COPY.kinds[value],
+      hint: shortOfCount
+        ? COPY.needsMoreLayers(min, review.members.length)
+        : memoryBlocked
+          ? COPY.memoryLimit
+          : COPY.purposes[value],
+      icon: KIND_ICON[value],
+      disabled: !enabled || shortOfCount || memoryBlocked,
+    };
+  });
+  const kindNotice = !review.reason && !proposal
+    ? COPY.needsMoreLayers(multiLayerMergeMinInputs(kind), review.members.length)
+    : !review.reason && kindMemoryBlocked
+      ? COPY.memoryLimit
+      : '';
   // While something blocks the merge, only what to fix is listed: a promised result would contradict it.
-  const facts: DialogFact[] = review.reason || !proposal
+  const facts: DialogFact[] = review.reason || !proposal || kindMemoryBlocked
     ? review.members.filter((member) => member.block).map((member): DialogFact => ({ label: COPY.blockedRow(member.path, member.block!), tone: 'danger' }))
     : [
       { label: COPY.name(proposal.name, proposal.above), tone: 'success' },
@@ -75,9 +103,11 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
       { label: COPY.dimensions(review.width, review.height), tone: 'muted' },
       { label: COPY.sources, tone: 'success' },
     ];
-  const factsHeading = review.reason || !proposal ? COPY.toFix : COPY.placement;
-  const status = message || review.reason || '';
+  const factsHeading = review.reason || !proposal || kindMemoryBlocked ? COPY.toFix : COPY.placement;
+  const status = message || review.reason || kindNotice || '';
   const statusTone = phase === 'running' ? 'bg-control-fill' : 'bg-warn-surface';
+  const progressMatch = phase === 'running' ? /\((\d+)%\)/.exec(status) : null;
+  const progressPct = progressMatch ? Math.max(4, Math.min(100, Number(progressMatch[1]))) : null;
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
@@ -129,18 +159,25 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             <DialogChecklist facts={facts} label={factsHeading} />
           </section> : null}
           {/* Mounted while empty: a live region that arrives with its words is not read out. */}
-          <div className={status ? 'flex items-start gap-2 rounded-floating px-3 py-2 ' + statusTone : 'sr-only'}>
-            {phase === 'running' ? <span className="flex h-5 shrink-0 items-center"><BusyMark size={14} /></span> : null}
-            <p aria-atomic="true" className="min-w-0 flex-1 break-words text-[12px] leading-5 text-primary" data-merge-status={phase === 'uncertain' ? 'unconfirmed' : phase} id={statusId} role="status">
-              {status}
-            </p>
+          <div className={status ? 'space-y-2 rounded-floating px-3 py-2 ' + statusTone : 'sr-only'}>
+            <div className="flex items-start gap-2">
+              {phase === 'running' ? <span className="flex h-5 shrink-0 items-center"><BusyMark size={14} /></span> : null}
+              <p aria-atomic="true" className="min-w-0 flex-1 break-words text-[12px] leading-5 text-primary" data-merge-status={phase === 'uncertain' ? 'unconfirmed' : phase} id={statusId} role="status">
+                {status}
+              </p>
+            </div>
+            {progressPct !== null ? (
+              <div aria-valuemax={100} aria-valuemin={0} aria-valuenow={progressPct} className="h-1.5 w-full overflow-hidden rounded-full bg-button-fill" role="progressbar">
+                <div className="h-full rounded-full transition-[width] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none" style={{ width: `${progressPct}%`, background: 'var(--door)' }} />
+              </div>
+            ) : null}
           </div>
           <DialogDetails summary={COPY.howItWorks}>
             <div className="space-y-2 leading-5">
               <p>{COPY.complete}</p>
               <p>{COPY.behavior}</p>
               <p>{COPY.fidelity}</p>
-              <p className="tabular-nums">{COPY.memory(review.inputBytes, review.workingBytes, review.inputLimit, review.workingLimit)}</p>
+              <p className="tabular-nums">{COPY.memory(review.inputBytes, review.workingBytesByKind[kind], review.inputLimit, review.workingLimit)}</p>
               <p>{COPY.memoryCaveat}</p>
             </div>
           </DialogDetails>

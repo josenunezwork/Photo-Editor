@@ -1,11 +1,15 @@
+import { alignPhotoStack, pickMiddleExposureIndex } from '@/lib/align/warpRgba';
 import {
   MULTI_LAYER_MERGE_MAX_INPUTS,
-  MULTI_LAYER_MERGE_MIN_INPUTS,
+  multiLayerMergeMinInputs,
   type MultiLayerMergeKind,
 } from '@/lib/multiLayerMerge';
 import { fuseExposures } from '@/lib/pixelOps/exposureFusion';
 import { loadFilters2Wasm } from '@/lib/pixelOps/filters2Wasm';
 import { focusStack } from '@/lib/pixelOps/focusStack';
+import { removeMovingObjects } from '@/lib/pixelOps/removeMoving';
+import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
+import { stackDenoise } from '@/lib/pixelOps/stackDenoise';
 import type {
   MultiLayerMergeJobIdentity,
   MultiLayerMergeWorkerFailure,
@@ -41,6 +45,7 @@ interface RawMergeEnvelope {
   readonly identity: MultiLayerMergeJobIdentity;
   readonly width: number;
   readonly height: number;
+  readonly align?: boolean;
   readonly inputs: readonly ArrayBuffer[];
 }
 
@@ -57,7 +62,7 @@ function hasValidIdentity(
 }
 
 function isKnownKind(kind: string): kind is MultiLayerMergeKind {
-  return kind === 'exposure-fusion' || kind === 'focus-stack';
+  return kind === 'exposure-fusion' || kind === 'focus-stack' || kind === 'take-people-away' || kind === 'less-noise';
 }
 
 function isMergeEnvelope(value: unknown): value is RawMergeEnvelope {
@@ -83,7 +88,7 @@ function isMergeEnvelope(value: unknown): value is RawMergeEnvelope {
 function isValidMergeRequest(value: unknown): value is MultiLayerMergeWorkerRequest {
   return isMergeEnvelope(value)
     && isKnownKind(value.kind)
-    && value.inputs.length >= MULTI_LAYER_MERGE_MIN_INPUTS
+    && value.inputs.length >= multiLayerMergeMinInputs(value.kind)
     && value.inputs.length <= MULTI_LAYER_MERGE_MAX_INPUTS;
 }
 
@@ -107,7 +112,11 @@ scope.addEventListener('message', (event: MessageEvent) => {
     enqueueAfter(pendingTail, raw);
     return;
   }
-  if (!filters2LoadSettled && isValidMergeRequest(raw)) {
+  if (
+    !filters2LoadSettled
+    && isValidMergeRequest(raw)
+    && (raw.kind === 'exposure-fusion' || raw.kind === 'focus-stack')
+  ) {
     // `loadFilters2Wasm()` resolves `false` on every failure; settle the flag either way before the
     // kernel runs so a missing/unsupported binary falls back cleanly to the JS reference path.
     const load = loadFilters2Wasm().then(
@@ -132,24 +141,63 @@ function handleMessage(raw: unknown): void {
     return;
   }
 
+  const minInputs = multiLayerMergeMinInputs(raw.kind);
   if (
-    raw.inputs.length < MULTI_LAYER_MERGE_MIN_INPUTS
+    raw.inputs.length < minInputs
     || raw.inputs.length > MULTI_LAYER_MERGE_MAX_INPUTS
   ) {
     fail('bad-request');
     return;
   }
 
-  const images = raw.inputs.map((buffer) => ({
+  let images: readonly RgbaImage[] = raw.inputs.map((buffer) => ({
     width: raw.width,
     height: raw.height,
     // Transferred buffers belong exclusively to this worker thread; wrap directly with zero copy.
     data: new Uint8ClampedArray(buffer),
   }));
 
-  let result;
+  const notices: string[] = [];
+  if (raw.align) {
+    const postProgress = (fraction: number, step: string): void => {
+      scope.postMessage({ kind: 'progress', identity: raw.identity, fraction, step }, []);
+    };
+    try {
+      const refIdx = raw.kind === 'exposure-fusion' ? pickMiddleExposureIndex(images) : 0;
+      const aligned = alignPhotoStack(images, {
+        referenceIndex: refIdx,
+        quality: 'bilinear',
+        onProgress: (f, step) => postProgress(f * 0.72, step),
+      });
+      images = aligned.images;
+      if (aligned.unalignedIndices.length > 0) {
+        const count = aligned.unalignedIndices.length;
+        notices.push(
+          count === 1
+            ? 'One photo had too little in common to line up and was kept as placed.'
+            : `${count} photos had too little in common to line up and were kept as placed.`,
+        );
+      }
+      postProgress(0.75, 'Combining photos…');
+    } catch {
+      fail('kernel-threw');
+      return;
+    }
+  }
+
+  let result: RgbaImage;
   try {
-    result = raw.kind === 'exposure-fusion' ? fuseExposures(images) : focusStack(images);
+    if (raw.kind === 'exposure-fusion') {
+      result = fuseExposures(images);
+    } else if (raw.kind === 'focus-stack') {
+      result = focusStack(images);
+    } else if (raw.kind === 'take-people-away') {
+      const rm = removeMovingObjects(images);
+      result = rm.image;
+      if (rm.notice) notices.push(rm.notice);
+    } else {
+      result = stackDenoise(images);
+    }
   } catch {
     // Never reflect exception messages or stacks across the boundary; host maps closed reasons to copy.
     fail('kernel-threw');
@@ -171,8 +219,9 @@ function handleMessage(raw: unknown): void {
     ? result.data.buffer
     : result.data.slice().buffer;
 
+  const notice = notices.length > 0 ? notices.join(' ') : undefined;
   scope.postMessage(
-    { kind: 'ok', identity: raw.identity, width: result.width, height: result.height, pixels },
+    { kind: 'ok', identity: raw.identity, width: result.width, height: result.height, pixels, ...(notice ? { notice } : {}) },
     [pixels],
   );
 }

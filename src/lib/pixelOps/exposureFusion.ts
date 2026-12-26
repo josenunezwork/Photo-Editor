@@ -17,6 +17,7 @@
 import {
   assertMergeInputs,
   blendImagesByWeightMaps,
+  blendImagesByWeightProvider,
   laplacian3x3,
   visibleLumaPlane,
 } from './imagePyramid';
@@ -88,5 +89,8 @@ export function exposureFusionWeights(image: RgbaImage): Float32Array {
  */
 export function fuseExposures(images: readonly RgbaImage[]): RgbaImage {
   assertMergeInputs(images);
-  return blendImagesByWeightMaps(images, images.map((image) => exposureFusionWeights(image)));
+  if (images.length <= 2) {
+    return blendImagesByWeightMaps(images, images.map((image) => exposureFusionWeights(image)));
+  }
+  return blendImagesByWeightProvider(images, (index) => exposureFusionWeights(images[index]!));
 }

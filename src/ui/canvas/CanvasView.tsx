@@ -7275,7 +7275,7 @@ export function CanvasView() {
     commitCompletedDocumentResourceCommand,
     commitCropRef,
     compositorRef,
-    deferHeavyWork,
+    deferHeavyWork, setBusyLabel, setCancellableBusyWork,
     reviewedWorkIsAvailable: photographicMergeWorkIsAvailable,
     showToast,
   });

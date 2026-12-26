@@ -38,8 +38,17 @@ export interface MultiLayerMergeWorkerRequest {
   readonly identity: MultiLayerMergeJobIdentity;
   readonly width: number;
   readonly height: number;
+  /** When true, line up shots onto the reference frame before merging. */
+  readonly align?: boolean;
   /** `N` fresh isolated-layer RGBA readback buffers (`width * height * 4` bytes each), transferred. */
   readonly inputs: readonly ArrayBuffer[];
+}
+
+export interface MultiLayerMergeWorkerProgress {
+  readonly kind: 'progress';
+  readonly identity: MultiLayerMergeJobIdentity;
+  readonly fraction: number;
+  readonly step: string;
 }
 
 export interface MultiLayerMergeWorkerSuccess {
@@ -49,6 +58,8 @@ export interface MultiLayerMergeWorkerSuccess {
   readonly height: number;
   /** Merged RGBA output buffer (`width * height * 4` bytes), transferred back zero-copy. */
   readonly pixels: ArrayBuffer;
+  /** Optional plain-language note (e.g., where all shots differed in Take People Away). */
+  readonly notice?: string;
 }
 
 export type MultiLayerMergeWorkerFailureReason =
@@ -65,5 +76,6 @@ export interface MultiLayerMergeWorkerFailure {
 }
 
 export type MultiLayerMergeWorkerResponse =
+  | MultiLayerMergeWorkerProgress
   | MultiLayerMergeWorkerSuccess
   | MultiLayerMergeWorkerFailure;

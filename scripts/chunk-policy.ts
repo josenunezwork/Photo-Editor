@@ -603,6 +603,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
   'src/lib/shell/addLightState.ts',
+  'src/lib/shell/lineUpPhotosState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   'src/engine/gl/rasterTileRects.ts',
@@ -928,6 +929,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/canvas/agent/layerFromAreaRefusal.ts',
   'src/ui/canvas/agent/partner/askPreparationWorkerClient.ts',
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts',
+  'src/ui/canvas/overlay/CanvasSplitCompareSurface.tsx',
   'src/ui/canvas/overlay/ResultSplitCompare.tsx',
   'src/ui/canvas/overlay/resultSplitCompareCopy.ts',
   'src/ui/canvas/overlay/resultSplitGeometry.ts',

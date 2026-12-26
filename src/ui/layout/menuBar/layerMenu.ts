@@ -7,6 +7,7 @@ import type { LayerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import type { MultiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
+import { openLineUpPhotos, type LineUpPhotosActionMeta } from '@/lib/shell/lineUpPhotosState';
 import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/adjustPanelState';
 import type { GroupCollapseActionMeta } from '@/lib/shell/groupCollapse';
@@ -124,6 +125,9 @@ export interface LayerMenuContext extends Pick<EditorState,
   expandAllGroupsMeta: GroupCollapseActionMeta;
   exposureFusionMeta: MultiLayerMergeActionMeta;
   focusStackMeta: MultiLayerMergeActionMeta;
+  takePeopleAwayMeta: MultiLayerMergeActionMeta;
+  lessNoiseMeta: MultiLayerMergeActionMeta;
+  lineUpPhotosMeta: LineUpPhotosActionMeta;
   hasActiveLayer: boolean;
   hasDocument: boolean;
   hasPhotoLayout: boolean;
@@ -168,7 +172,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     deleteLayer, deleteSelectedLayers, document, editingSmartObjectContents,
     expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds, fitTextLayerToBounds,
     fitTextLayerToWidth, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasPhotoLayout, hasSelection,
-    isolateLayerVisibility, layerBlocks, layerBoundsToSelection, maskClipboard, mergeDownMeta, mergeDownOrSelection,
+    isolateLayerVisibility, layerBlocks, layerBoundsToSelection, lessNoiseMeta, lineUpPhotosMeta, maskClipboard, mergeDownMeta, mergeDownOrSelection,
     mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openLayerViaCopy, openNewGroupDialog, openNewLayerDialog, openPhotoLayout, openRenameLayerDialog,
@@ -176,7 +180,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     rasterizeSmartObject, rasterizeTextLayer, rasterizeVectorLayer, resetLayerTransform, selectedLayerIds,
     selectFromActiveLayerMask, setAdjustmentScope, setAllGroupsCollapsed, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, showAllLayers, snapLayerToAnchor, stampVisibleMeta,
-    textLayerToSelection, toggleLayerMaskEnabled, turnSet, turnSetReason, vectorLayerToSelection,
+    takePeopleAwayMeta, textLayerToSelection, toggleLayerMaskEnabled, turnSet, turnSetReason, vectorLayerToSelection,
   } = context;
   const { runEdit } = inlineTextDraftAdmission(actions);
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
@@ -541,6 +545,15 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
         ],
       },
       {
+        commandId: 'editor.layer.line-up-photos',
+        label: 'Line Up Photos…',
+        opensDialog: true,
+        sideEffect: 'reversible-edit',
+        disabled: lineUpPhotosMeta.disabled,
+        disabledReason: !hasDocument ? noDocumentReason : lineUpPhotosMeta.disabledReason,
+        onSelect: () => openLineUpPhotos(),
+      },
+      {
         label: 'Selected Layers',
         ...(selectedLayerIds.length > 1 ? {} : { disabled: true, disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers }),
         children: [
@@ -590,6 +603,22 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
             disabled: focusStackMeta.disabled,
             disabledReason: !hasDocument ? noDocumentReason : focusStackMeta.disabledReason,
             onSelect: () => void actions?.runMultiLayerMerge('focus-stack'),
+          },
+          {
+            commandId: 'editor.layer.take-people-away',
+            label: takePeopleAwayMeta.label,
+            sideEffect: 'reversible-edit',
+            disabled: takePeopleAwayMeta.disabled,
+            disabledReason: !hasDocument ? noDocumentReason : takePeopleAwayMeta.disabledReason,
+            onSelect: () => void actions?.runMultiLayerMerge('take-people-away'),
+          },
+          {
+            commandId: 'editor.layer.less-noise',
+            label: lessNoiseMeta.label,
+            sideEffect: 'reversible-edit',
+            disabled: lessNoiseMeta.disabled,
+            disabledReason: !hasDocument ? noDocumentReason : lessNoiseMeta.disabledReason,
+            onSelect: () => void actions?.runMultiLayerMerge('less-noise'),
           },
         ],
       },

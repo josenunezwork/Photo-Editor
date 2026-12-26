@@ -20,6 +20,7 @@
 import {
   assertMergeInputs,
   blendImagesByWeightMaps,
+  blendImagesByWeightProvider,
   gaussianBlurPlane,
   laplacian3x3,
   visibleLumaPlane,
@@ -137,5 +138,79 @@ export function focusStackWeights(images: readonly RgbaImage[]): Float32Array[] 
  */
 export function focusStack(images: readonly RgbaImage[]): RgbaImage {
   assertMergeInputs(images);
-  return blendImagesByWeightMaps(images, focusStackWeights(images));
+  if (images.length <= 2) {
+    return blendImagesByWeightMaps(images, focusStackWeights(images));
+  }
+
+  // Stream sharpness argmax one frame at a time into compact winner/contested arrays (2 bytes/px)
+  // instead of holding N sharpness planes + N decision planes (`8N` bytes/px) simultaneously.
+  const { width, height } = images[0]!;
+  const pixelCount = width * height;
+  const bestScore = new Float32Array(pixelCount).fill(-Infinity);
+  const winner = new Int8Array(pixelCount).fill(-1);
+  const candidates = new Uint8Array(pixelCount);
+
+  for (let k = 0; k < images.length; k += 1) {
+    const img = images[k]!;
+    const sharp = focusSharpness(img);
+    const data = img.data;
+    for (let p = 0, iAlpha = 3; p < pixelCount; p += 1, iAlpha += 4) {
+      if (data[iAlpha] === 0) continue;
+      candidates[p] = candidates[p]! + 1;
+      const score = sharp[p]!;
+      if (score > bestScore[p]!) {
+        bestScore[p] = score;
+        winner[p] = k;
+      }
+    }
+  }
+
+  let anyForced = false;
+  for (let p = 0; p < pixelCount; p += 1) {
+    if (candidates[p] === 1) {
+      anyForced = true;
+      break;
+    }
+  }
+
+  let contestedCover: Float32Array | null = null;
+  if (anyForced) {
+    const contested = new Float32Array(pixelCount);
+    for (let p = 0; p < pixelCount; p += 1) {
+      if (candidates[p]! >= 2) contested[p] = 1;
+    }
+    contestedCover = gaussianBlurPlane({ width, height, data: contested }, FOCUS_DECISION_SIGMA).data;
+  }
+
+  const computeWeight = (k: number): Float32Array => {
+    const decision = new Float32Array(pixelCount);
+    if (contestedCover === null) {
+      for (let p = 0; p < pixelCount; p += 1) {
+        if (winner[p] === k) decision[p] = 1;
+      }
+      const smoothed = gaussianBlurPlane({ width, height, data: decision }, FOCUS_DECISION_SIGMA).data;
+      const source = images[k]!.data;
+      for (let p = 0, i = 3; p < pixelCount; p += 1, i += 4) {
+        smoothed[p] *= source[i]! / 255;
+      }
+      return smoothed;
+    }
+
+    const votes = new Float32Array(pixelCount);
+    for (let p = 0; p < pixelCount; p += 1) {
+      if (winner[p] === k) {
+        decision[p] = 1;
+        if (candidates[p]! >= 2) votes[p] = 1;
+      }
+    }
+    const smoothed = gaussianBlurPlane({ width, height, data: votes }, FOCUS_DECISION_SIGMA).data;
+    const source = images[k]!.data;
+    for (let p = 0, i = 3; p < pixelCount; p += 1, i += 4) {
+      const value = candidates[p]! >= 2 ? smoothed[p]! / contestedCover[p]! : decision[p]!;
+      smoothed[p] = value * (source[i]! / 255);
+    }
+    return smoothed;
+  };
+
+  return blendImagesByWeightProvider(images, computeWeight);
 }

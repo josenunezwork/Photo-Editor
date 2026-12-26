@@ -1,6 +1,6 @@
 import {
   MULTI_LAYER_MERGE_MAX_INPUTS,
-  MULTI_LAYER_MERGE_MIN_INPUTS,
+  multiLayerMergeMinInputs,
   type MultiLayerMergeKind,
 } from '@/lib/multiLayerMerge';
 import type {
@@ -30,12 +30,16 @@ export interface MultiLayerMergeWorkerRunInput {
   readonly kind: MultiLayerMergeKind;
   readonly width: number;
   readonly height: number;
+  /** When true, line up shots before merging (default false for direct pre-aligned calls). */
+  readonly align?: boolean;
+  /** Optional progress observer for long 24 MP multi-shot runs. */
+  readonly onProgress?: (fraction: number, step: string) => void;
   /** `N` fresh isolated-layer readbacks. Full unique backing buffers are transferred zero-copy. */
   readonly inputs: readonly Uint8ClampedArray[];
 }
 
 export type MultiLayerMergeWorkerOutcome =
-  | { readonly kind: 'ok'; readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
+  | { readonly kind: 'ok'; readonly width: number; readonly height: number; readonly data: Uint8ClampedArray; readonly notice?: string }
   | { readonly kind: 'cancelled'; readonly reason: string }
   | { readonly kind: 'failed'; readonly reason: string };
 
@@ -67,15 +71,21 @@ function isWorkerResponse(value: unknown): value is MultiLayerMergeWorkerRespons
   if (typeof identity.requestId !== 'number' || typeof identity.generation !== 'number') return false;
   if (typeof identity.documentId !== 'string' || typeof identity.revision !== 'number') return false;
   if (candidate.kind === 'failed') return typeof candidate.reason === 'string';
+  if (candidate.kind === 'progress') {
+    const prog = candidate as Partial<Extract<MultiLayerMergeWorkerResponse, { kind: 'progress' }>>;
+    return typeof prog.fraction === 'number' && typeof prog.step === 'string';
+  }
   if (candidate.kind !== 'ok') return false;
   const ok = candidate as Partial<Extract<MultiLayerMergeWorkerResponse, { kind: 'ok' }>>;
-  return Number.isInteger(ok.width) && Number.isInteger(ok.height) && ok.pixels instanceof ArrayBuffer;
+  return Number.isInteger(ok.width) && Number.isInteger(ok.height) && ok.pixels instanceof ArrayBuffer
+    && (ok.notice === undefined || typeof ok.notice === 'string');
 }
 
 interface PendingMergeJob {
   readonly identity: MultiLayerMergeJobIdentity;
   readonly width: number;
   readonly height: number;
+  readonly onProgress?: (fraction: number, step: string) => void;
   readonly settle: (outcome: MultiLayerMergeWorkerOutcome) => void;
   readonly detach: () => void;
   settled: boolean;
@@ -143,10 +153,11 @@ export class MultiLayerMergeWorkerHost {
         reason: 'The multi-layer merge was canceled.',
       });
     }
+    const minInputs = multiLayerMergeMinInputs(input.kind);
     if (
       !Number.isInteger(input.width) || input.width <= 0
       || !Number.isInteger(input.height) || input.height <= 0
-      || input.inputs.length < MULTI_LAYER_MERGE_MIN_INPUTS
+      || input.inputs.length < minInputs
       || input.inputs.length > MULTI_LAYER_MERGE_MAX_INPUTS
     ) {
       return Promise.resolve({
@@ -187,6 +198,7 @@ export class MultiLayerMergeWorkerHost {
       identity: input.identity,
       width: input.width,
       height: input.height,
+      ...(input.align ? { align: true } : {}),
       inputs: inputBuffers,
     };
 
@@ -199,6 +211,7 @@ export class MultiLayerMergeWorkerHost {
         identity: input.identity,
         width: input.width,
         height: input.height,
+        onProgress: input.onProgress,
         settled: false,
         settle: resolve,
         detach: () => {
@@ -286,6 +299,11 @@ export class MultiLayerMergeWorkerHost {
     if (response.identity.generation !== this.#generation) return;
     if (!identityMatches(pending.identity, response.identity)) return;
 
+    if (response.kind === 'progress') {
+      pending.onProgress?.(response.fraction, response.step);
+      return;
+    }
+
     pending.settled = true;
     pending.detach();
     this.#pending = null;
@@ -313,6 +331,7 @@ export class MultiLayerMergeWorkerHost {
       width: response.width,
       height: response.height,
       data: new Uint8ClampedArray(response.pixels),
+      ...(response.notice ? { notice: response.notice } : {}),
     });
   }
 }

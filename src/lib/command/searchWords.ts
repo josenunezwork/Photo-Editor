@@ -64,6 +64,12 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
   [['Edit > Combine Group Photos'], [
     'group photo', 'group shot', 'blinking', 'blinked', 'closed eyes', 'open eyes', 'eyes closed', 'swap face', 'face swap', 'best take', 'everyone smiling', 'everyone looks good', 'merge group', 'combine group']],
+  [['Layer > Line Up Photos'], [
+    'line up', 'line up photos', 'align photos', 'align layers', 'auto align', 'register photos', 'match two photos', 'same place', 'before and after same place', 'old photo and new photo']],
+  [['Layer > Take People Away'], [
+    'take people away', 'remove people from street', 'remove tourists', 'remove crowd', 'empty street', 'remove moving objects', 'remove cars', 'pedestrians']],
+  [['Layer > Less Noise'], [
+    'stack denoise', 'average shots', 'combine shots less noise', 'multi shot noise reduction', 'low light stack']],
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [

@@ -129,6 +129,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'agent-lazy/subjectCutoutFull.worker': 7 * KB,
   'segmentation-lazy/objectSegmentation.worker': 208 * KB,
   'segmentation-lazy/promptSegmentation.worker': 208 * KB,
+  // 2026-12-26: dedicated worker for Layer -> Line Up Photos (10.94 kB measured esbuild gzip-9).
+  'worker-lazy/alignPhotos.worker': 14 * KB,
   'worker-lazy/areaMask.worker': 5 * KB,
   'worker-lazy/askStarterThumbnailEncode.worker': 4 * KB,
   'worker-lazy/codec-worker-decode': 49 * KB,
@@ -141,7 +143,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/lightField.worker': 6 * KB,
   'worker-lazy/livewire.worker': 6 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
-  'worker-lazy/multiLayerMerge.worker': 9 * KB,
+  // 2026-12-26: raised from 9 kB; adds shared alignment-first (src/lib/align), Take People Away, and Less Noise (21.58 kB measured).
+  'worker-lazy/multiLayerMerge.worker': 25 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast, noise and surface-blur filters (~17.57 kB esbuild gzip-9).
   'worker-lazy/photoLayerFilter.worker': 19 * KB,
   // 2026-12-25: raised from 390 kB; a product's outline is mended from the photo itself here (390.88 kB measured).
