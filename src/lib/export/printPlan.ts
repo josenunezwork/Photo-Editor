@@ -957,7 +957,6 @@ export function computePrintDocumentPlan(input: PrintPlanInput): PrintDocumentPl
       });
 
       const trimBox: RectMm = { x: 0, y: 0, w: sheetW, h: sheetH };
-      const cutMarks = input.cutMarks ? buildSheetCutMarks(cells, sheetW, sheetH) : [];
       const header = input.projectTitle
         ? {
             text: pageCount > 1
@@ -978,7 +977,7 @@ export function computePrintDocumentPlan(input: PrintPlanInput): PrintDocumentPl
         bleedBox: trimBox,
         printerMarginMm,
         cells,
-        cutMarks,
+        cutMarks: [],
         ...(header ? { header } : {}),
       });
     }

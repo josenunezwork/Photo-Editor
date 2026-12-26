@@ -1,3 +1,4 @@
+import { renderPaperProofPreviewsInWorker } from '@/lib/export/printRenderClient';
 import { isLibraryThumbnailReference, storedThumbnailMimeType } from '@/lib/library/documentThumbnailStore';
 import { readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 import { isAnyLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
@@ -169,4 +170,68 @@ export async function resolveProjectPhotoBlob(
     return file;
   }
   return null;
+}
+
+/**
+ * Loads preview blobs for a batch of project refs on-device: stored IndexedDB / inline
+ * thumbnails first (delivered immediately via `onBatch`), falling back off-thread to bounded
+ * photo decodes when a ref has no thumbnail.
+ */
+export async function loadProjectPreviewBlobs(
+  refs: readonly LibraryDocumentRef[],
+  options: {
+    readonly maxEdge: number;
+    readonly signal: AbortSignal;
+    readonly onBatch?: (batch: Readonly<Record<string, Blob>>) => void;
+  },
+): Promise<{ readonly blobs: Readonly<Record<string, Blob>>; readonly failedIds: readonly string[] }> {
+  const { maxEdge, onBatch, signal } = options;
+  const blobs: Record<string, Blob> = {};
+  const failedIds: string[] = [];
+  if (refs.length === 0 || signal.aborted) return { blobs, failedIds };
+
+  const thumbBlobs = await resolveProjectThumbnailBlobs(refs);
+  if (signal.aborted) return { blobs, failedIds };
+
+  const missingThumbRefs: LibraryDocumentRef[] = [];
+  const immediateBatch: Record<string, Blob> = {};
+  for (const ref of refs) {
+    const thumb = thumbBlobs[ref.id];
+    if (thumb) {
+      blobs[ref.id] = thumb;
+      immediateBatch[ref.id] = thumb;
+    } else {
+      missingThumbRefs.push(ref);
+    }
+  }
+  if (Object.keys(immediateBatch).length > 0) onBatch?.(immediateBatch);
+  if (missingThumbRefs.length === 0) return { blobs, failedIds };
+
+  const loadedItems: { readonly photoId: string; readonly blob: Blob }[] = [];
+  for (const ref of missingThumbRefs) {
+    if (signal.aborted) return { blobs, failedIds };
+    const blob = await resolveProjectPhotoBlob(ref, { signal, prompt: false }).catch(() => null);
+    if (signal.aborted) return { blobs, failedIds };
+    if (blob) loadedItems.push({ photoId: ref.id, blob });
+    else failedIds.push(ref.id);
+  }
+  if (signal.aborted || loadedItems.length === 0) return { blobs, failedIds };
+
+  const resized = await renderPaperProofPreviewsInWorker({
+    items: loadedItems,
+    maxEdge,
+    paperProof: false,
+    shadowLift: false,
+    paperStock: 'matt',
+    signal,
+  }).catch(() => null);
+  if (signal.aborted) return { blobs, failedIds };
+
+  if (resized) {
+    for (const [photoId, blob] of Object.entries(resized)) blobs[photoId] = blob;
+    if (Object.keys(resized).length > 0) onBatch?.(resized);
+  } else {
+    for (const item of loadedItems) failedIds.push(item.photoId);
+  }
+  return { blobs, failedIds };
 }

@@ -13,7 +13,7 @@ import {
 
 import { PRINT_COPY as COPY } from './printCopy';
 
-const STAGE_W = 472;
+const STAGE_W = 504;
 const STAGE_H = 388;
 const STAGE_PAD = 28;
 
@@ -203,14 +203,26 @@ export function PrintSheetStage({
       >
         <div className="relative" style={{ width: sheetW, height: sheetH }}>
           <div
-            className="absolute inset-0 shadow-floating transition-colors duration-[var(--motion-fast)]"
-            style={{ backgroundColor: sheetBg }}
+            className="absolute inset-0 transition-colors duration-[var(--motion-fast)]"
+            style={{
+              backgroundColor: sheetBg,
+              boxShadow: '0 0 0 1px rgba(0, 0, 0, 0.16), 0 8px 24px -6px rgba(0, 0, 0, 0.42)',
+            }}
           />
 
-          {/* Dimmed overhang outside each cropped frame so the person sees what will be trimmed while dragging */}
+          {/* Dimmed overhang outside each cropped frame: shown while actively dragging, when a print
+              overflows the sheet, or outside a borderless single-sheet Fill print — never staining
+              white paper margins while resting. */}
           {page.cells.map((cell) => {
             const url = previewUrls[cell.photoId];
+            const isDraggingCell = draggingPhotoId === cell.photoId;
+            const isBorderlessSingleFill = !showBleedGuide
+              && page.printerMarginMm <= 0.05
+              && page.cells.length === 1
+              && Math.abs(cell.trimRect.w - page.mediaWidthMm) < 0.25
+              && Math.abs(cell.trimRect.h - page.mediaHeightMm) < 0.25;
             if (!cell.isCropped || !url || page.cells.length > 9) return null;
+            if (!isDraggingCell && !plan.overflowsPaper && !isBorderlessSingleFill) return null;
             const boundLeft = Math.min(cell.bleedRect.x, cell.imgRect.x);
             const boundTop = Math.min(cell.bleedRect.y, cell.imgRect.y);
             const boundRight = Math.max(cell.bleedRect.x + cell.bleedRect.w, cell.imgRect.x + cell.imgRect.w);
@@ -414,9 +426,9 @@ export function PrintSheetStage({
                           data-print-bleed-guide=""
                           fill="none"
                           height={page.bleedBox.h}
-                          stroke="var(--door)"
+                          stroke="var(--ask-action)"
                           strokeDasharray="2 2"
-                          strokeOpacity={0.65}
+                          strokeOpacity={0.85}
                           strokeWidth={1}
                           vectorEffect="non-scaling-stroke"
                           width={page.bleedBox.w}
@@ -437,19 +449,35 @@ export function PrintSheetStage({
                         />
                       </>
                     ) : page.cells.map((cell) => (
-                      <rect
-                        data-print-trim-guide=""
-                        fill="none"
-                        height={cell.trimRect.h}
-                        key={`trim-${cell.cellId}`}
-                        stroke="rgba(28, 28, 30, 0.6)"
-                        strokeDasharray="3 2"
-                        strokeWidth={1}
-                        vectorEffect="non-scaling-stroke"
-                        width={cell.trimRect.w}
-                        x={cell.trimRect.x}
-                        y={cell.trimRect.y}
-                      />
+                      <g key={`guides-${cell.cellId}`}>
+                        {cell.bleedRect.w > cell.trimRect.w + 0.05 ? (
+                          <rect
+                            data-print-bleed-guide=""
+                            fill="none"
+                            height={cell.bleedRect.h}
+                            stroke="var(--ask-action)"
+                            strokeDasharray="2 2"
+                            strokeOpacity={0.85}
+                            strokeWidth={1}
+                            vectorEffect="non-scaling-stroke"
+                            width={cell.bleedRect.w}
+                            x={cell.bleedRect.x}
+                            y={cell.bleedRect.y}
+                          />
+                        ) : null}
+                        <rect
+                          data-print-trim-guide=""
+                          fill="none"
+                          height={cell.trimRect.h}
+                          stroke="rgba(28, 28, 30, 0.68)"
+                          strokeDasharray="3 2"
+                          strokeWidth={1}
+                          vectorEffect="non-scaling-stroke"
+                          width={cell.trimRect.w}
+                          x={cell.trimRect.x}
+                          y={cell.trimRect.y}
+                        />
+                      </g>
                     ))}
                   </>
                 ) : null}
@@ -471,14 +499,25 @@ export function PrintSheetStage({
           </div>
         </div>
 
-        {/* Quiet bottom-left legend for active guides */}
+        {/* Quiet bottom-left legend for active guides (high contrast on dark canvas in both themes) */}
         {(showPrinterMarginGuide || showBleedGuide) ? (
           <div className="pointer-events-none absolute bottom-2 left-2.5 flex items-center gap-3 rounded bg-canvas px-2 py-0.5 text-[10px] text-on-canvas">
-            {showPrinterMarginGuide ? <span>{COPY.marginLegend}</span> : null}
+            {showPrinterMarginGuide ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="inline-block w-2.5 border-t border-dashed border-on-canvas opacity-60" />
+                {COPY.marginLegend}
+              </span>
+            ) : null}
             {showBleedGuide ? (
               <>
-                <span>{COPY.trimLegend}</span>
-                <span className="text-ask">{COPY.bleedLegend}</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="inline-block w-2.5 border-t border-dashed border-on-canvas" />
+                  {COPY.trimLegend}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="inline-block w-2.5 border-t border-dashed" style={{ borderColor: 'var(--ask-action)' }} />
+                  {COPY.bleedLegend}
+                </span>
               </>
             ) : null}
           </div>

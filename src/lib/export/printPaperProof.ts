@@ -28,34 +28,34 @@ export const PRINT_PAPER_PROFILES: Readonly<Record<PrintPaperStock, PaperStockPr
     id: 'glossy',
     label: 'Glossy',
     sheetColorHex: '#fcfbf9',
-    blackFloorLinear: 0.0045,
-    whiteCeilingLinear: 0.96,
-    shadowCrush: 0.06,
+    blackFloorLinear: 0.004,
+    whiteCeilingLinear: 0.965,
+    shadowCrush: 0.05,
     saturation: 0.96,
-    paperTintLinear: [1.0, 0.992, 0.976],
-    shadowLiftAmount: 0.055,
+    paperTintLinear: [1.0, 0.993, 0.978],
+    shadowLiftAmount: 0.45,
   },
   matt: {
     id: 'matt',
     label: 'Matt',
     sheetColorHex: '#f6f4ef',
-    blackFloorLinear: 0.018,
-    whiteCeilingLinear: 0.91,
-    shadowCrush: 0.18,
-    saturation: 0.87,
-    paperTintLinear: [0.985, 0.972, 0.94],
-    shadowLiftAmount: 0.13,
+    blackFloorLinear: 0.01,
+    whiteCeilingLinear: 0.925,
+    shadowCrush: 0.14,
+    saturation: 0.89,
+    paperTintLinear: [0.988, 0.976, 0.948],
+    shadowLiftAmount: 1.15,
   },
   plain: {
     id: 'plain',
     label: 'Plain',
     sheetColorHex: '#f0eee7',
-    blackFloorLinear: 0.042,
-    whiteCeilingLinear: 0.84,
-    shadowCrush: 0.3,
-    saturation: 0.72,
-    paperTintLinear: [0.96, 0.945, 0.9],
-    shadowLiftAmount: 0.21,
+    blackFloorLinear: 0.021,
+    whiteCeilingLinear: 0.875,
+    shadowCrush: 0.22,
+    saturation: 0.78,
+    paperTintLinear: [0.968, 0.954, 0.916],
+    shadowLiftAmount: 2.5,
   },
 };
 
@@ -77,25 +77,25 @@ const LINEAR_TO_SRGB_LUT = (() => {
 })();
 
 const SHADOW_LUT_MAX = 4096;
-/** Precomputed `(1 - lum)^3 * (lum + 0.008)^0.45` curve so 24 MP shadow lift avoids per-pixel `Math.pow`. */
-const SHADOW_LIFT_CURVE_LUT = (() => {
+/**
+ * Precomputed shadow-recovery gain factor anchored at 0:
+ * `(lum / (lum + 0.003)) * (1 - lum)^3 / (1 + lum / 0.055)`.
+ * Keeps pure black at 0 and caps gain near black so dark JPEG chroma noise never blooms,
+ * while opening lower-mid shadows cleanly and leaving highlights untouched.
+ */
+const SHADOW_LIFT_GAIN_LUT = (() => {
   const lut = new Float32Array(SHADOW_LUT_MAX + 1);
   for (let i = 0; i <= SHADOW_LUT_MAX; i += 1) {
     const lum = i / SHADOW_LUT_MAX;
     const inv = 1 - lum;
-    lut[i] = inv * inv * inv * Math.pow(lum + 0.008, 0.45);
+    const toeFade = lum / (lum + 0.003);
+    lut[i] = (toeFade * inv * inv * inv) / (1 + lum / 0.055);
   }
   return lut;
 })();
 
-function linearToByte(v: number): number {
-  if (v <= 0) return 0;
-  if (v >= 1) return 255;
-  return LINEAR_TO_SRGB_LUT[(v * LINEAR_LUT_MAX + 0.5) | 0]!;
-}
-
 /**
- * Lifts deep shadows in linear light while keeping highlights anchored and hues steady.
+ * Lifts deep shadows in linear light while keeping blacks grounded, highlights anchored, and hues steady.
  * Applied ONLY to the print / PDF output when the person turns on shadow lift — never
  * changes the open photo or History.
  */
@@ -106,7 +106,7 @@ export function applyPrintShadowLift(source: PixelBuffer, stock: PrintPaperStock
   const out = new Uint8Array(data.byteLength);
   const s2l = SRGB_TO_LINEAR_LUT;
   const l2s = LINEAR_TO_SRGB_LUT;
-  const curve = SHADOW_LIFT_CURVE_LUT;
+  const gainLut = SHADOW_LIFT_GAIN_LUT;
 
   for (let i = 0; i < data.byteLength; i += 4) {
     const lr = s2l[data[i]!]!;
@@ -114,25 +114,26 @@ export function applyPrintShadowLift(source: PixelBuffer, stock: PrintPaperStock
     const lb = s2l[data[i + 2]!]!;
 
     const lum = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
-    const lumIdx = lum <= 0 ? 0 : lum >= 1 ? SHADOW_LUT_MAX : ((lum * SHADOW_LUT_MAX + 0.5) | 0);
-    // Smooth toe boost concentrated in shadows (lum < 0.25) and vanishing toward highlights.
-    const boost = amount * curve[lumIdx]!;
-    const targetLum = lum + boost >= 1 ? 1 : lum + boost;
-
-    if (lum <= 1e-5) {
-      const toe = linearToByte(targetLum);
-      out[i] = toe;
-      out[i + 1] = toe;
-      out[i + 2] = toe;
-    } else {
-      const ratio = targetLum / lum;
-      const rr = lr * ratio;
-      const rg = lg * ratio;
-      const rb = lb * ratio;
-      out[i] = rr <= 0 ? 0 : rr >= 1 ? 255 : l2s[(rr * LINEAR_LUT_MAX + 0.5) | 0]!;
-      out[i + 1] = rg <= 0 ? 0 : rg >= 1 ? 255 : l2s[(rg * LINEAR_LUT_MAX + 0.5) | 0]!;
-      out[i + 2] = rb <= 0 ? 0 : rb >= 1 ? 255 : l2s[(rb * LINEAR_LUT_MAX + 0.5) | 0]!;
+    if (lum <= 1e-6) {
+      out[i] = data[i]!;
+      out[i + 1] = data[i + 1]!;
+      out[i + 2] = data[i + 2]!;
+      out[i + 3] = data[i + 3]!;
+      continue;
     }
+
+    const lumIdx = lum >= 1 ? SHADOW_LUT_MAX : ((lum * SHADOW_LUT_MAX + 0.5) | 0);
+    const ratio = 1 + amount * gainLut[lumIdx]!;
+    // Slightly restrain chroma amplification in the deepest toe so dark compression noise stays neutral.
+    const chromaMix = lum < 0.012 ? 0.85 + (lum / 0.012) * 0.15 : 1;
+    const targetLum = lum * ratio;
+    const rr = targetLum + (lr * ratio - targetLum) * chromaMix;
+    const rg = targetLum + (lg * ratio - targetLum) * chromaMix;
+    const rb = targetLum + (lb * ratio - targetLum) * chromaMix;
+
+    out[i] = rr <= 0 ? 0 : rr >= 1 ? 255 : l2s[(rr * LINEAR_LUT_MAX + 0.5) | 0]!;
+    out[i + 1] = rg <= 0 ? 0 : rg >= 1 ? 255 : l2s[(rg * LINEAR_LUT_MAX + 0.5) | 0]!;
+    out[i + 2] = rb <= 0 ? 0 : rb >= 1 ? 255 : l2s[(rb * LINEAR_LUT_MAX + 0.5) | 0]!;
     out[i + 3] = data[i + 3]!;
   }
 

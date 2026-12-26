@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { NO_COMMAND_FOR, SEARCH_ONLY_PHRASES } from '@/lib/command/searchWords';
 
+import type { PdfBoxV1 } from './pdfProduction';
 import { mirrorSampleIndex, renderPrintCellPixels } from './printBleed';
 import { applyPaperSoftProof, applyPrintShadowLift } from './printPaperProof';
-import { buildPrintPdf, inspectPrintPdf, type PrintPdfImageAsset } from './printPdf';
+import { buildPrintPdf, pdfPtToMm, type PrintPdfImageAsset } from './printPdf';
 import {
   computePrintDocumentPlan,
   defaultExactPresetId,
@@ -22,6 +23,89 @@ import {
 } from './printPlan';
 
 const TINY_JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x01, 0x02, 0xff, 0xd9]);
+const latin1 = new TextDecoder('latin1');
+
+interface InspectedPdfPlacement {
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly wMm: number;
+  readonly hMm: number;
+  readonly name: string;
+}
+
+interface InspectedPdfPage {
+  readonly mediaWidthMm: number;
+  readonly mediaHeightMm: number;
+  readonly bleedWidthMm: number;
+  readonly bleedHeightMm: number;
+  readonly trimWidthMm: number;
+  readonly trimHeightMm: number;
+  readonly images: readonly InspectedPdfPlacement[];
+  readonly cropMarkCount: number;
+  readonly captions: readonly string[];
+}
+
+function parsePdfBox(pageDict: string, name: string): PdfBoxV1 {
+  const match = new RegExp(`/${name}\\s*\\[\\s*([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s+([-\\d.]+)\\s*\\]`).exec(pageDict);
+  if (!match) throw new Error(`PDF page is missing /${name}.`);
+  return [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])];
+}
+
+function inspectPrintPdf(bytes: Uint8Array): readonly InspectedPdfPage[] {
+  const text = latin1.decode(bytes);
+  const objectBodies = new Map<number, string>();
+  const objRegex = /(\d+) 0 obj\n([\s\S]*?)\nendobj\n/g;
+  let match: RegExpExecArray | null;
+  while ((match = objRegex.exec(text)) !== null) objectBodies.set(Number(match[1]), match[2]!);
+
+  const pages: InspectedPdfPage[] = [];
+  for (const [, body] of objectBodies) {
+    if (!body.includes('/Type /Page') || body.includes('/Type /Pages')) continue;
+    const mediaBoxPt = parsePdfBox(body, 'MediaBox');
+    const bleedBoxPt = parsePdfBox(body, 'BleedBox');
+    const trimBoxPt = parsePdfBox(body, 'TrimBox');
+    parsePdfBox(body, 'ArtBox');
+    const contentsMatch = /\/Contents\s+(\d+)\s+0\s+R/.exec(body);
+    const contentBody = contentsMatch ? (objectBodies.get(Number(contentsMatch[1])) ?? '') : '';
+    const streamStart = contentBody.indexOf('stream\n');
+    const streamEnd = contentBody.lastIndexOf('\nendstream');
+    const stream = streamStart >= 0 && streamEnd > streamStart ? contentBody.slice(streamStart + 7, streamEnd) : '';
+
+    const images: InspectedPdfPlacement[] = [];
+    const imgRegex = /([-\d.]+)\s+0\s+0\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+cm\n\/(Im\d+)\s+Do/g;
+    let imgMatch: RegExpExecArray | null;
+    while ((imgMatch = imgRegex.exec(stream)) !== null) {
+      images.push({
+        wMm: pdfPtToMm(Number(imgMatch[1])),
+        hMm: pdfPtToMm(Number(imgMatch[2])),
+        xMm: pdfPtToMm(Number(imgMatch[3])),
+        yMm: pdfPtToMm(Number(imgMatch[4])),
+        name: imgMatch[5]!,
+      });
+    }
+
+    const cropMarkCount = stream.match(/[-\d.]+\s+[-\d.]+\s+m\s+[-\d.]+\s+[-\d.]+\s+l\s+S/g)?.length ?? 0;
+    const captions: string[] = [];
+    const capRegex = /\(((?:\\.|[^\\)])*)\)\s+Tj/g;
+    let capMatch: RegExpExecArray | null;
+    while ((capMatch = capRegex.exec(stream)) !== null) {
+      captions.push(capMatch[1]!.replace(/\\\(/g, '(').replace(/\\\)/g, ')').replace(/\\\\/g, '\\'));
+    }
+
+    pages.push({
+      mediaWidthMm: pdfPtToMm(mediaBoxPt[2] - mediaBoxPt[0]),
+      mediaHeightMm: pdfPtToMm(mediaBoxPt[3] - mediaBoxPt[1]),
+      bleedWidthMm: pdfPtToMm(bleedBoxPt[2] - bleedBoxPt[0]),
+      bleedHeightMm: pdfPtToMm(bleedBoxPt[3] - bleedBoxPt[1]),
+      trimWidthMm: pdfPtToMm(trimBoxPt[2] - trimBoxPt[0]),
+      trimHeightMm: pdfPtToMm(trimBoxPt[3] - trimBoxPt[1]),
+      images,
+      cropMarkCount,
+      captions,
+    });
+  }
+  return pages;
+}
 
 function buildPdfForPlan(plan: PrintDocumentPlan): Uint8Array {
   const assets: PrintPdfImageAsset[] = [];
@@ -374,14 +458,16 @@ describe('mirrored bleed, sharpness verdicts, paper proof, and command search', 
     expect(verdict.detail).toBe('Good up to 10.8 × 7.2 cm');
   });
 
-  it('lifts dark shadows without washing out highlights or mutating input, and simulates glossy/matt/plain paper', () => {
+  it('lifts dark shadows without washing out blacks/highlights, amplifying near-black chroma noise, or mutating input, and simulates glossy/matt/plain paper', () => {
     const source = {
-      width: 3,
+      width: 5,
       height: 1,
       data: Uint8Array.from([
         30, 30, 30, 255, // deep shadow
         128, 128, 128, 255, // midtone
         250, 250, 250, 255, // highlight
+        0, 0, 0, 255, // pure black stays anchored
+        1, 3, 1, 255, // near-black JPEG chroma noise must not bloom
       ]),
     };
     const snapshot = Uint8Array.from(source.data);
@@ -390,6 +476,8 @@ describe('mirrored bleed, sharpness verdicts, paper proof, and command search', 
     expect(Array.from(source.data)).toEqual(Array.from(snapshot)); // pure: source untouched
     expect(liftedPlain.data[0]!).toBeGreaterThan(50); // shadow meaningfully opened
     expect(liftedPlain.data[8]!).toBeGreaterThanOrEqual(249); // highlight anchored
+    expect(liftedPlain.data[12]!).toBe(0); // pure black stays pure black (not milky grey)
+    expect(liftedPlain.data[17]! - liftedPlain.data[16]!).toBeLessThanOrEqual(4); // no green chroma noise bloom
 
     const glossy = applyPaperSoftProof(source, 'glossy');
     const matt = applyPaperSoftProof(source, 'matt');
