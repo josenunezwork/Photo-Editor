@@ -611,7 +611,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts' },
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/photoThingsLook.ts' },
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/photoPeople.ts' },
-  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/lib/segmentation/photoThings.ts' },
+  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/sameThingLook.ts' },
+  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/lib/segmentation/sameThing.ts' },
+  // Its outlines are read on the page too, beside the client.
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/photoThings.ts' },
   // Shared by three on-demand features; in `look-photo-analysis` every install carried it for the hash compare alone.
   { chunk: 'menu-rare-photo-measurements', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoHashDistance.ts' },
