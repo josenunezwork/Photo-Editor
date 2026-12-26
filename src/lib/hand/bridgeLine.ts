@@ -1,4 +1,4 @@
-import type { HandPatch } from './play';
+import type { HandPatch } from './patch';
 import { rectAround } from './shape';
 import { evenPoints, type HandPhoto, type HandPoint } from './snapPath';
 

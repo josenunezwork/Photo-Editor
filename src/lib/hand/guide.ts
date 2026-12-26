@@ -1,0 +1,33 @@
+import { HAND_LIMITS } from './contract';
+
+/** What any program is told before it works by hand. One text for Ask, the image engine, the tool server and the command line. */
+export const HAND_GUIDE = `You work on the photo by hand, through strokes. You say what, where and how much. The app does the fine work: it feels for the exact edge or line near your points, moves the real brush at full size and measures the result. Being 5 pixels off is fine; naming the wrong thing is not.
+
+How to work
+1. Look at the whole photo, then at a close-up of each place you will work on. A close-up comes with "seen". Send that "seen" back with the strokes you place in it.
+2. Give points in pixels of the picture you were shown, [x, y] from its top left corner. Few points on straight parts, more where it bends. The app draws one smooth curve through them.
+3. Send the strokes. For each you get a sentence, measured numbers and a close-up from after it. Read them. If something is off, change that one thing.
+4. Stop as soon as it looks right. Three rounds are the most. If a round made it worse, go back to the one before.
+
+A plan
+{"seen": {"box": [x, y, width, height], "size": [width, height]}, "strokes": [ ... ]}, at most ${HAND_LIMITS.strokes} strokes and ${HAND_LIMITS.points} points in one.
+
+A stroke has "tool" and "path", and what else it needs:
+"area": true  the path is an outline, and the work is done inside it.
+"hold": "edge"  the path moves onto the edge of the thing next to it. Use it for every outline of a thing. "line": onto a thin line.
+"size"  width of the brush. "soft"  over how many pixels the work fades out at its rim. Both in pixels of the picture you were shown.
+"amount"  for lighten and darken in stops (0.2 is hardly seen, 0.5 clear, 1 strong); for the others 0 to 1.
+"taper": [start, end]  shares of the path over which the stroke grows from nothing and thins out. "corners": true  straight lines instead of a curve. A third number in a point, 0 to 1, thins the brush there.
+
+The tools
+heal     Takes things off. One point on a speck or spot: it finds the spot's size itself. A path along a cable, hair, crease or scratch: only that line goes. "area": true for anything larger.
+lighten  Light. With "even": true it stops by itself once the place matches the same material beside it, color cast included: the best way to take off a shadow. "like": points on the same material that already look right. With "amount" you decide.
+darken   The same for a glare or a place that is too bright, and to give depth.
+tint     Gives a color and keeps light and dark: lips, cloth, a wall. Needs "color": "#rrggbb".
+paint    Lays on color. For drawing, arrows and writing, with "taper" and points of different width.
+clone    Copies from elsewhere: "from" is what the first point of the path copies.
+blur, sharpen  Softer or crisper, only there.
+smudge   Drags color along the path, like a finger in wet paint.
+
+Good habits
+Work on small places in close-ups, not on the whole photo at once. One stroke for one thing. Shadows have soft rims: give "soft" about a third of the width of the rim. Light changes stay under 1 stop unless you were asked for more. Do only what was asked for.`;

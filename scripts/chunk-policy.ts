@@ -389,6 +389,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Runs once a healing stroke has ended. Until it is stored a stroke keeps what its dabs made of it.
   'menu-rare-heal-scratch': [
     'src/lib/fill/smoothFill.ts',
+    'src/tools/paint/healAlong.ts',
     'src/tools/paint/healScratch.ts',
     'src/tools/paint/healShade.ts',
     'src/tools/paint/healStain.ts',

@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
 import { createRasterLayer } from '@/model/Layer';
+import { healAlong } from '@/tools/paint/healAlong';
+import type { HealRect } from '@/tools/paint/healRect';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
-import { healAlong } from './healScratchRepair';
 import { healScratchAgain, HealScratchStroke, preloadHealScratchRepair } from './healScratchStroke';
 import type { PixelRegionRect } from './regionTileHistory';
 
@@ -18,6 +19,12 @@ const paint = (rect: PixelRegionRect, tone: (x: number, y: number) => number) =>
   width: rect.w, height: rect.h,
   data: new Uint8Array(rect.w * rect.h * 4).map((_, i) => i % 4 === 3 ? 255 : tone(rect.x + (i >> 2) % rect.w, rect.y + Math.floor((i >> 2) / rect.w))),
 });
+
+/** Fills a piece the way the brush does, through the worker that `run` stands for. */
+const fill = async (region: HealRect, pixels: Uint8ClampedArray, state: Uint8Array): Promise<Uint8ClampedArray | null> => {
+  const result = await (run as (make: null, job: object) => Promise<{ kind: string; pixels: Uint8ClampedArray }>)(null, { kind: 'texture', region, pixels, state });
+  return result.kind === 'ok' ? result.pixels : null;
+};
 
 /** The red tone a healed stroke gives a layer pixel; undefined where it gives none. */
 const toneIn = ({ rect, healed }: { readonly rect: PixelRegionRect; readonly healed: Uint8Array }) => (x: number, y: number) =>
@@ -71,7 +78,7 @@ describe('healing a stroke again', () => {
       kind: 'ok', pixels: job.pixels.map((value, i) => i % 4 === 3 ? value : 200),
     }));
     const done = await healAlong(click(5_000), {
-      rest: [{ x: 200, y: 200 }], size: SIZE, read, strengthAt: (x) => x < 200 ? 1 : 0.5, signal: new AbortController().signal,
+      rest: [{ x: 200, y: 200 }], size: SIZE, read, strengthAt: (x) => x < 200 ? 1 : 0.5, signal: new AbortController().signal, fill,
     });
     const job = run.mock.calls[0]![1] as { pixels: Uint8ClampedArray };
     expect(job.pixels.every((value, i) => value === (i % 4 === 3 ? 255 : 90))).toBe(true);
@@ -90,7 +97,7 @@ describe('healing a stroke again', () => {
     stroke.keep(grown, flat(grown, 90), { data: flat(grown, 160), spotAt: () => 1 });
     const at = toneIn((await healAlong(stroke, {
       rest: [], size: SIZE, read: (part) => paint(part, (x, y) => Math.abs(y - 200) < 10 && Math.abs(x - 200) < 155 ? 160 : 90),
-      strengthAt: () => 1, signal: new AbortController().signal,
+      strengthAt: () => 1, signal: new AbortController().signal, fill,
     }))!);
     expect([at(48, 200), at(352, 200), at(48, 100)]).toEqual([200, 200, 90]);
   });
@@ -113,7 +120,7 @@ describe('healing a stroke again', () => {
     }
     const at = toneIn((await healAlong(stroke, {
       rest: [{ x: 300, y: 200 }], size: SIZE, read: (part) => paint(part, (x, y) => x < 156 || dot(x, y) ? 90 : before(x, y)),
-      strengthAt: () => 1, signal: new AbortController().signal,
+      strengthAt: () => 1, signal: new AbortController().signal, fill,
     }))!);
     expect([at(100, 200), at(100, 165), at(80, 225), at(200, 200)]).toEqual([90, 90, 90, 90]);
     expect(at(240, 222)).toBe(20);
