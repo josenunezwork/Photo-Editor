@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { rectPathWithRadius } from '@/lib/vector/rectCorners';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createVectorFill, createVectorStroke, validateVectorContent } from '@/model/VectorContent';
 
-import { buildLayerStageDocuments } from './movingPictureSources';
+import { buildLayerStageDocuments, canCompareBeforeAfter } from './movingPictureSources';
 
 describe('buildLayerStageDocuments', () => {
   it('builds bottom-to-top cumulative layer stages only when at least two visible layers exist', () => {
@@ -48,5 +50,71 @@ describe('buildLayerStageDocuments', () => {
       layers: [outer, visibleChild, hiddenInner, childInHidden, zeroOpacityInner, childInZero],
     });
     expect(buildLayerStageDocuments(doc)).toHaveLength(0);
+  });
+
+  it('groups clipped siblings with their base layer inside a single top-level group', () => {
+    const group = createGroupLayer({ name: 'Collage', width: 400, height: 400 });
+    const frame1 = createRasterLayer({ name: 'Frame 1', width: 400, height: 400, parentId: group.id });
+    const photo1 = { ...createRasterLayer({ name: 'Photo 1', width: 400, height: 400, parentId: group.id }), clipToBelow: true };
+    const frame2 = createRasterLayer({ name: 'Frame 2', width: 400, height: 400, parentId: group.id });
+    const photo2 = { ...createRasterLayer({ name: 'Photo 2', width: 400, height: 400, parentId: group.id }), clipToBelow: true };
+
+    const twoSteps = createDocument({
+      name: 'grouped-collage',
+      width: 400,
+      height: 400,
+      layers: [group, frame1, photo1, frame2, photo2],
+    });
+    const stages = buildLayerStageDocuments(twoSteps);
+    expect(stages).toHaveLength(2);
+    expect(stages[0]!.layers.filter((l) => l.visible).map((l) => l.name)).toEqual(['Collage', 'Frame 1', 'Photo 1']);
+    expect(stages[1]!.layers.filter((l) => l.visible).map((l) => l.name)).toEqual(['Collage', 'Frame 1', 'Photo 1', 'Frame 2', 'Photo 2']);
+
+    const oneStep = createDocument({
+      name: 'grouped-single-clipped',
+      width: 400,
+      height: 400,
+      layers: [group, frame1, photo1],
+    });
+    expect(buildLayerStageDocuments(oneStep)).toHaveLength(0);
+  });
+});
+
+describe('canCompareBeforeAfter', () => {
+  it('refuses a vector backdrop as a Before frame while allowing a multi-layer raster stack', () => {
+    const vector = validateVectorContent({
+      shapes: [{
+        id: 'bg-rect',
+        path: rectPathWithRadius({ x: 0, y: 0, w: 400, h: 400, radius: 0 }, 0),
+        fill: createVectorFill({ color: '#ffffff' }),
+        stroke: createVectorStroke(),
+      }],
+    })!;
+    const backdropDoc = createDocument({
+      name: 'collage-like',
+      width: 400,
+      height: 400,
+      layers: [
+        { ...createRasterLayer({ name: 'Background Color', width: 400, height: 400 }), vector },
+        createRasterLayer({ name: 'Frame 1', width: 400, height: 400 }),
+        { ...createRasterLayer({ name: 'Photo 1', width: 400, height: 400 }), clipToBelow: true },
+      ],
+    });
+    expect(canCompareBeforeAfter(backdropDoc)).toBe(false);
+    // Clipped photo stays grouped with its frame in Built up stages.
+    const stages = buildLayerStageDocuments(backdropDoc);
+    expect(stages).toHaveLength(2);
+    expect(stages[1]!.layers.filter((l) => l.visible).map((l) => l.name)).toEqual(['Background Color', 'Frame 1', 'Photo 1']);
+
+    const rasterStack = createDocument({
+      name: 'layered-photo',
+      width: 400,
+      height: 400,
+      layers: [
+        createRasterLayer({ name: 'Base Photo', width: 400, height: 400 }),
+        createRasterLayer({ name: 'Retouch', width: 400, height: 400 }),
+      ],
+    });
+    expect(canCompareBeforeAfter(rasterStack)).toBe(true);
   });
 });

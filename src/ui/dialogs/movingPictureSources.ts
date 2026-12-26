@@ -16,6 +16,7 @@ import {
 } from '@/lib/effect/openedPhotoPicture';
 import { openedPhotoPlacement } from '@/lib/effect/openedPhotoPlacement';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { photoLayoutIn } from '@/lib/layer/photoLayouts';
 import type { MovingPictureFrameSet, RgbaFrame } from '@/lib/movingPicture/frameRenderer';
 import { detectMainSubjectFocus } from '@/lib/movingPicture/mainSubjectFocus';
 import { MAX_BUILT_UP_STAGES, type FocalPoint } from '@/lib/movingPicture/movingPicturePlan';
@@ -40,6 +41,24 @@ function isVisibleContributor(layer: Layer, layers: ReadonlyMap<string, Layer>):
   return groupHasEffectivelyVisibleContent(layer, layers);
 }
 
+/** Groups `clipToBelow` siblings with their base layer so a frame and its clipped photo appear together as one step. */
+function groupClippedSteps(
+  entries: readonly Layer[],
+  idsFor: (layer: Layer) => Iterable<string>,
+): readonly ReadonlySet<string>[] {
+  const grouped: { readonly parentId: string | null; readonly ids: Set<string> }[] = [];
+  for (const layer of entries) {
+    const ids = idsFor(layer);
+    const prev = grouped[grouped.length - 1];
+    if (layer.clipToBelow && prev && prev.parentId === layer.parentId) {
+      for (const id of ids) prev.ids.add(id);
+    } else {
+      grouped.push({ parentId: layer.parentId, ids: new Set(ids) });
+    }
+  }
+  return grouped.map((step) => step.ids);
+}
+
 /**
  * Cumulative bottom-to-top document stages for "Built up". Returns an empty
  * array when there are fewer than two effectively visible build steps.
@@ -50,7 +69,9 @@ export function buildLayerStageDocuments(document: Document): readonly Document[
 
   let stepLayerIds: readonly ReadonlySet<string>[];
   if (topVisible.length >= 2) {
-    stepLayerIds = topVisible.map((layer) => getLayerAndDescendantIds(document, layer.id));
+    const grouped = groupClippedSteps(topVisible, (layer) => getLayerAndDescendantIds(document, layer.id));
+    if (grouped.length < 2) return [];
+    stepLayerIds = grouped;
   } else if (topVisible.length === 1 && topVisible[0]!.type === 'group') {
     const groupId = topVisible[0]!.id;
     const descendants = getLayerAndDescendantIds(document, groupId);
@@ -62,8 +83,7 @@ export function buildLayerStageDocuments(document: Document): readonly Document[
         && layers.get(layer.id) === layer
         && isEffectivelyVisible(layer, layers),
     );
-    if (leaves.length < 2) return [];
-    stepLayerIds = leaves.map((leaf) => {
+    const grouped = groupClippedSteps(leaves, (leaf) => {
       const set = new Set<string>([leaf.id]);
       let parentId = leaf.parentId;
       while (parentId) {
@@ -72,6 +92,8 @@ export function buildLayerStageDocuments(document: Document): readonly Document[
       }
       return set;
     });
+    if (grouped.length < 2) return [];
+    stepLayerIds = grouped;
   } else {
     return [];
   }
@@ -102,6 +124,23 @@ export function buildLayerStageDocuments(document: Document): readonly Document[
       )),
     };
   });
+}
+
+/**
+ * Whether the bottom visible stage of a multi-layer document is a real photo (not a collage or solid fill backdrop)
+ * that makes sense as a "Before" frame when no opened file or effect comparison exists.
+ */
+function hasMeaningfulBottomBefore(doc: Document, stageDocs: readonly Document[]): boolean {
+  if (stageDocs.length < 2 || photoLayoutIn(doc) !== null) return false;
+  const firstStage = stageDocs[0];
+  if (!firstStage) return false;
+  return firstStage.layers.some((layer) => layer.visible && layer.type === 'raster' && !layer.vector && !layer.text);
+}
+
+/** Whether "Before and after" has a genuine before state for this document. */
+export function canCompareBeforeAfter(doc: Document): boolean {
+  if (effectComparisonSummary(doc).available) return true;
+  return hasMeaningfulBottomBefore(doc, buildLayerStageDocuments(doc));
 }
 
 /** A copy of `document` with live effects, layer styles, and adjustment layers switched off. */
@@ -305,8 +344,8 @@ async function captureBeforeFrame(
     if (bypassed && !signal.aborted) return sampleToRgbaFrame(bypassed);
   }
 
-  // Multi-layer document with no opened file or effect stack: bottom layer serves as Before.
-  if (stageDocs.length >= 2) {
+  // Multi-layer document with no opened file or effect stack: bottom raster photo serves as Before (never a solid fill or collage backdrop).
+  if (hasMeaningfulBottomBefore(doc, stageDocs)) {
     const bottom = await readSample(compositor, effectsBypassedDocument(stageDocs[0]!), maxEdge, signal);
     if (bottom && !signal.aborted) return sampleToRgbaFrame(bottom);
   }
@@ -355,7 +394,7 @@ export async function captureMovingPictureSources(params: {
   const stageDocs = buildLayerStageDocuments(doc);
   const hasBuiltUp = stageDocs.length >= 2;
   const comparison = effectComparisonSummary(doc);
-  const hasBefore = comparison.available || hasBuiltUp;
+  const hasBefore = comparison.available || hasMeaningfulBottomBefore(doc, stageDocs);
 
   const before = includeBefore && hasBefore
     ? (canReuseExisting && existing.before

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, loadLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
@@ -63,7 +63,9 @@ function PanoramaVisit({ chosen, onClose, open }: {
   readonly open: boolean;
 }) {
   const actions = useCanvasActions();
+  const formId = useId();
   const start = useRef<HTMLButtonElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
   const [openPhotos] = useState(readOpenTabPhotos);
   const [photos, setPhotos] = useState<readonly PanoramaPhoto[]>(() => (
     chosen.map((ref) => ({ id: ref.id, name: ref.title, projectRef: ref, url: isLibraryThumbnailReference(ref.thumbnail) ? null : ref.thumbnail }))
@@ -245,14 +247,14 @@ function PanoramaVisit({ chosen, onClose, open }: {
             {COPY.changePhotos}
           </button>
           {cancel}
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-create="" disabled={working} onClick={() => void create()} type="button">
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-create="" disabled={working} form={formId} type="submit">
             {COPY.create}
           </button>
         </>
       ) : working ? cancel : (
         <>
           {cancel}
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-join="" disabled={photos.length < MIN_PHOTOS} onClick={() => void join()} type="button">
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-join="" disabled={photos.length < MIN_PHOTOS} form={formId} ref={submitRef} type="submit">
             {COPY.join}
           </button>
         </>
@@ -266,7 +268,11 @@ function PanoramaVisit({ chosen, onClose, open }: {
       title={COPY.title}
     >
       {shown ? (
-        <div className="space-y-3">
+        <form
+          className="space-y-3"
+          id={formId}
+          onSubmit={(event) => { event.preventDefault(); if (!working) void create(); }}
+        >
           {notice ? <p className="rounded-floating bg-danger-surface px-3.5 py-2 text-[12px] leading-4 text-primary" role="alert">{notice}</p> : null}
           {missing.length > 0 ? (
             <p className="rounded-floating bg-control-fill px-3.5 py-2 text-[12px] leading-4 text-secondary" data-panorama-excluded="" role="status">
@@ -309,21 +315,24 @@ function PanoramaVisit({ chosen, onClose, open }: {
           {shown.size.wasReduced ? (
             <p className="px-1 text-[12px] text-secondary" data-panorama-size="">{COPY.reducedSize(shown.size.nativeWidth, shown.size.nativeHeight)}</p>
           ) : null}
-        </div>
+        </form>
       ) : progress ? <PhotoWorkProgress progress={progress} /> : (
-        <MultiPhotoPickStage
-          chooseRef={start}
-          copy={COPY}
-          maxPhotos={MAX_PHOTOS}
-          minPhotos={MIN_PHOTOS}
-          notice={notice}
-          onAddFiles={add}
-          onRemove={remove}
-          onToggleOpen={toggleOpen}
-          openPhotos={openPhotos}
-          photos={photos}
-          shape="wide"
-        />
+        <form id={formId} onSubmit={(event) => { event.preventDefault(); if (photos.length >= MIN_PHOTOS) void join(); }}>
+          <MultiPhotoPickStage
+            chooseRef={start}
+            copy={COPY}
+            maxPhotos={MAX_PHOTOS}
+            minPhotos={MIN_PHOTOS}
+            notice={notice}
+            onAddFiles={add}
+            onRemove={remove}
+            onToggleOpen={toggleOpen}
+            openPhotos={openPhotos}
+            photos={photos}
+            shape="wide"
+            submitRef={submitRef}
+          />
+        </form>
       )}
     </Dialog>
   );

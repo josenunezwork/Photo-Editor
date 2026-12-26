@@ -1,5 +1,5 @@
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type PointerEvent, type RefObject,
 } from 'react';
 import { Eye, Layers, Redo2, Undo2, X } from 'lucide-react';
@@ -14,7 +14,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 
 import { CombineGroupInspector, type ShotDisplay, type SpotThumbItem } from './CombineGroupInspector';
 import {
-  CombineGroupPickStage, MAX_SHOTS, MIN_SHOTS, ShotLine, shortName, type ChosenPhoto,
+  CombineGroupPickStage, MAX_SHOTS, MIN_SHOTS, shortName, type ChosenPhoto,
 } from './CombineGroupPickStage';
 import {
   basePointToRef, openCombinedGroupDocument, prepareGroupPhotoFile, refSpotToBase, rgbaToDataUrl,
@@ -80,6 +80,7 @@ function CombineGroupBody({
   readonly registerFooter: (node: React.ReactNode) => void;
 }) {
   const actions = useCanvasActions();
+  const formId = useId();
   const [phase, setPhase] = useState<Phase>({ kind: 'pick', notice: null });
   const [buildingProgress, setBuildingProgress] = useState<CombineProgress | null>(null);
   const [editNotice, setEditNotice] = useState<string | null>(null);
@@ -790,8 +791,9 @@ function CombineGroupBody({
           <button
             className={DIALOG_SUBMIT_BUTTON_CLASS}
             disabled={photos.length < MIN_SHOTS}
-            onClick={() => void startAlign()}
-            type="button"
+            form={formId}
+            ref={pickSubmitRef}
+            type="submit"
           >
             {COPY.alignAction}
           </button>
@@ -851,19 +853,22 @@ function CombineGroupBody({
         </div>,
       );
     }
-  }, [buildAndOpenDocument, canRedo, canUndo, cancelWork, isBuilding, phase.kind, photos.length, redo, registerFooter, startAlign, undo]);
+  }, [buildAndOpenDocument, canRedo, canUndo, cancelWork, formId, isBuilding, phase.kind, photos.length, redo, registerFooter, startAlign, undo]);
 
   if (phase.kind === 'pick') {
     return (
-      <CombineGroupPickStage
-        chooseRef={chooseRef}
-        notice={phase.notice}
-        onAddFiles={addFiles}
-        onRemove={removePhoto}
-        onToggleOpen={toggleOpenPhoto}
-        openPhotos={openPhotos}
-        photos={photos}
-      />
+      <form id={formId} onSubmit={(event) => { event.preventDefault(); if (photos.length >= MIN_SHOTS) void startAlign(); }}>
+        <CombineGroupPickStage
+          chooseRef={chooseRef}
+          notice={phase.notice}
+          onAddFiles={addFiles}
+          onRemove={removePhoto}
+          onToggleOpen={toggleOpenPhoto}
+          openPhotos={openPhotos}
+          photos={photos}
+          submitRef={pickSubmitRef}
+        />
+      </form>
     );
   }
 
@@ -882,18 +887,13 @@ function CombineGroupBody({
   const minDim = Math.min(baseW, baseH);
   const minRadius = Math.max(24, Math.round(minDim * 0.035));
   const maxRadius = Math.max(minRadius + 20, Math.round(minDim * 0.32));
-  const activePick = activeSpot?.pickId ? currentEdit.picks.find((p) => p.id === activeSpot.pickId) ?? null : null;
+  const activePickIndex = activeSpot?.pickId ? currentEdit.picks.findIndex((p) => p.id === activeSpot.pickId) : -1;
+  const activePick = activePickIndex >= 0 ? currentEdit.picks[activePickIndex] ?? null : null;
   const activeShotIndex = activePick ? activePick.shotIndex : currentEdit.baseIndex;
   const activeOutline = activeSpot?.pickId ? outlines.find((o) => o.pickId === activeSpot.pickId) ?? null : null;
   const activeSpotInBase = activeSpot
     ? refSpotToBase(activeSpot.cx, activeSpot.cy, activeSpot.radius, activeBaseShot.transform, phase.refWidth, phase.refHeight, baseW, baseH)
     : null;
-
-  // Position floating spot popover to the side of the clicked spot so it never hides the face being judged.
-  const spotNx = activeSpotInBase ? activeSpotInBase.x / baseW : 0.5;
-  const spotNy = activeSpotInBase ? activeSpotInBase.y / baseH : 0.5;
-  const placeLeft = spotNx > 0.58;
-  const placeAbove = spotNy > 0.68;
 
   const onCanvasPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -1142,65 +1142,13 @@ function CombineGroupBody({
               );
             }) : null}
           </div>
-
-          {/* Floating spot choices popover beside the clicked spot (kept out of the way of the clicked face). */}
-          {activeSpot && spotThumbs.length > 0 && !showingOriginal && zoomMode === 'fit' ? (
-            <div
-              className="absolute z-10 w-fit max-w-[calc(100%-24px)] rounded-floating bg-elevated p-2.5 shadow-floating [box-shadow:0_0_0_1px_var(--control-hairline),var(--shadow-floating)]"
-              data-combine-spot-popover=""
-              onPointerDown={(event) => event.stopPropagation()}
-              style={{
-                left: placeLeft ? '12px' : undefined,
-                right: placeLeft ? undefined : '12px',
-                top: placeAbove ? '12px' : undefined,
-                bottom: placeAbove ? undefined : '12px',
-              }}
-            >
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-secondary">{COPY.spotTitle}</span>
-                <button
-                  aria-label={COPY.closeSpot}
-                  className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:bg-control-fill hover:text-primary"
-                  onClick={() => { setActiveSpot(null); setSpotThumbs([]); }}
-                  type="button"
-                >
-                  <X aria-hidden size={12} />
-                </button>
-              </div>
-              <div className="flex gap-2 overflow-x-auto pb-0.5">
-                {spotThumbs.map((thumb) => {
-                  const chosen = thumb.shotIndex === activeShotIndex;
-                  return (
-                    <button
-                      aria-label={shortName(thumb.name)}
-                      aria-pressed={chosen}
-                      className={
-                        'focus-ring flex w-[68px] shrink-0 flex-col items-center gap-1 rounded p-1 transition-colors duration-[var(--mo-hover)] ease-pro '
-                        + (chosen
-                          ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--ask)]'
-                          : 'bg-control-fill hover:bg-control-fill-hover')
-                        + (!thumb.covered ? ' opacity-45' : '')
-                      }
-                      data-spot-shot={thumb.shotIndex}
-                      disabled={!thumb.covered}
-                      key={thumb.shotIndex}
-                      onClick={() => chooseShotForActiveSpot(thumb.shotIndex, thumb.url)}
-                      type="button"
-                    >
-                      <img alt="" className="block h-[60px] w-[60px] rounded-[2px] object-cover" draggable={false} src={thumb.url} />
-                      <ShotLine covered={thumb.covered} name={thumb.name} />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
         </div>
       </div>
 
-      {/* Right: calm inspector panel for Base shot, active spot size, and Taken parts list */}
+      {/* Right: calm inspector panel for Base shot, active spot shot-choices/size, and Taken parts list */}
       <CombineGroupInspector
         activePickId={activePick?.id ?? null}
+        activePickNumber={activePickIndex >= 0 ? activePickIndex + 1 : null}
         activeShotIndex={activeShotIndex}
         activeSpotInBase={activeSpotInBase}
         baseIndex={currentEdit.baseIndex}
@@ -1211,6 +1159,7 @@ function CombineGroupBody({
         minDim={minDim}
         minRadius={minRadius}
         onChooseSpotShot={chooseShotForActiveSpot}
+        onCloseSpot={() => { setActiveSpot(null); setSpotThumbs([]); }}
         onRemovePick={removePick}
         onResizeSpotInRef={resizeActiveSpot}
         onSelectPick={(pick) => {
@@ -1225,7 +1174,6 @@ function CombineGroupBody({
         pickThumbs={pickThumbs}
         shots={phase.shots}
         spotThumbs={spotThumbs}
-        zoomMode={zoomMode}
       />
       </div>
     </div>

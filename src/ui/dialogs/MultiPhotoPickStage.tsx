@@ -1,6 +1,7 @@
-import { useRef, useState, type DragEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { Check, ImagePlus, X } from 'lucide-react';
 
+import { findDialogPrimaryAction } from '@/ui/primitives/dialogChoiceEnter';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -76,6 +77,7 @@ export function MultiPhotoPickStage({
   openPhotos,
   photos,
   shape,
+  submitRef,
 }: {
   readonly chooseRef: RefObject<HTMLButtonElement>;
   readonly copy: MultiPhotoPickCopy;
@@ -88,8 +90,12 @@ export function MultiPhotoPickStage({
   readonly openPhotos: readonly ChosenPhoto[];
   readonly photos: readonly ChosenPhoto[];
   readonly shape: keyof typeof SHAPE_CLASS;
+  readonly submitRef?: RefObject<HTMLButtonElement>;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const pendingFocusRef = useRef(false);
+  const prevCountRef = useRef(photos.length);
   const [dragging, setDragging] = useState(false);
   const { grid, picture } = SHAPE_CLASS[shape];
 
@@ -97,11 +103,57 @@ export function MultiPhotoPickStage({
   const handleDrop = (event: DragEvent) => {
     event.preventDefault();
     setDragging(false);
-    onAddFiles(Array.from(event.dataTransfer.files));
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length > 0) pendingFocusRef.current = true;
+    onAddFiles(files);
   };
 
+  // Move focus to the ready primary action after picking files, and recover focus if an unmounted button dropped it.
+  useEffect(() => {
+    const prevCount = prevCountRef.current;
+    prevCountRef.current = photos.length;
+    const fromFiles = pendingFocusRef.current;
+    pendingFocusRef.current = false;
+    const dialog = rootRef.current?.closest('[role="dialog"]') ?? null;
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body || (dialog !== null && !dialog.contains(active));
+    if (!fromFiles && !focusLost) return undefined;
+    if (photos.length === prevCount && !focusLost) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      if (photos.length >= minPhotos && submitRef?.current && !submitRef.current.disabled) {
+        submitRef.current.focus();
+      } else if (photos.length > 0 && photos.length < minPhotos && (prevCount === 0 || focusLost)) {
+        chooseRef.current?.focus();
+      } else if (focusLost) {
+        chooseRef.current?.focus();
+      }
+    });
+    return () => { window.cancelAnimationFrame(frame); };
+  }, [chooseRef, minPhotos, photos.length, submitRef]);
+
+  // Allow unmodified Enter to advance from non-button focus inside the pick dialog once enough photos are chosen.
+  useEffect(() => {
+    if (photos.length < minPhotos) return undefined;
+    const dialog = rootRef.current?.closest('[role="dialog"]');
+    if (!dialog) return undefined;
+    const onKeyDown = (event: Event) => {
+      if (!(event instanceof KeyboardEvent)) return;
+      if (event.key !== 'Enter' || event.defaultPrevented || event.repeat || event.isComposing
+        || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (!(event.target instanceof Element)) return;
+      if (event.target.closest('[role="dialog"], [role="alertdialog"]') !== dialog) return;
+      if (event.target.closest('button, [role="button"], a[href], input, textarea, select, [contenteditable]')) return;
+      const action = findDialogPrimaryAction(dialog);
+      if (!action) return;
+      event.preventDefault();
+      action.click();
+    };
+    dialog.addEventListener('keydown', onKeyDown);
+    return () => { dialog.removeEventListener('keydown', onKeyDown); };
+  }, [minPhotos, photos.length]);
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" ref={rootRef}>
       <p className="text-[13px] leading-5 text-secondary">{copy.pickIntro}</p>
 
       {notice ? (
@@ -171,7 +223,12 @@ export function MultiPhotoPickStage({
           aria-label={copy.choosePhotos}
           className="hidden"
           multiple
-          onChange={(event) => { onAddFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }}
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            if (files.length > 0) pendingFocusRef.current = true;
+            onAddFiles(files);
+            event.target.value = '';
+          }}
           ref={fileInput}
           tabIndex={-1}
           type="file"
@@ -189,20 +246,31 @@ export function MultiPhotoPickStage({
                   aria-label={photo.name}
                   aria-pressed={selected}
                   className={
-                    'focus-ring relative h-11 w-11 overflow-hidden rounded bg-control-fill transition-opacity duration-[var(--mo-hover)] ease-pro '
-                    + (selected ? 'shadow-[0_0_0_1.5px_var(--accent)]' : 'opacity-70 hover:opacity-100')
+                    'focus-ring flex w-16 flex-col items-center gap-1 rounded p-0.5 transition-opacity duration-[var(--mo-hover)] ease-pro '
+                    + (selected ? '' : 'opacity-75 hover:opacity-100')
                   }
+                  data-dialog-choice=""
                   key={photo.id}
                   onClick={() => onToggleOpen(photo)}
                   title={photo.name}
                   type="button"
                 >
-                  <SmallPicture photo={photo} />
-                  {selected ? (
-                    <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-elevated text-primary">
-                      <Check size={10} strokeWidth={3} />
-                    </span>
-                  ) : null}
+                  <span
+                    className={
+                      'relative block aspect-[4/3] w-full overflow-hidden rounded bg-control-fill '
+                      + (selected ? 'shadow-[0_0_0_1.5px_var(--accent)]' : 'shadow-[0_0_0_1px_var(--control-hairline)]')
+                    }
+                  >
+                    <SmallPicture photo={photo} />
+                    {selected ? (
+                      <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-elevated text-primary">
+                        <Check size={10} strokeWidth={3} />
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="w-full truncate text-center text-[10px] leading-3 text-secondary">
+                    {shortName(photo.name)}
+                  </span>
                 </button>
               );
             })}

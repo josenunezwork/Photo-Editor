@@ -13,7 +13,6 @@ import {
 import { Film, Pause, Play, RotateCcw } from 'lucide-react';
 import { useStore } from 'zustand';
 
-import { effectComparisonSummary } from '@/lib/effect/effectComparison';
 import { formatExportBytes } from '@/lib/export/exportByteText';
 import { downloadBlob } from '@/lib/export/exportFormats';
 import { AI_MARK_COPY, aiMadeInExport, aiMarkChoice, chooseAiMark } from '@/lib/layer/aiMark';
@@ -51,7 +50,7 @@ import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 import { MOVING_PICTURE_COPY as COPY } from './movingPictureCopy';
 import {
-  buildLayerStageDocuments,
+  canCompareBeforeAfter,
   captureMovingPictureSources,
   type CapturedMovingPictureSources,
 } from './movingPictureSources';
@@ -64,11 +63,12 @@ const STAGE_PAD = 16;
 const PREVIEW_MAX_SOURCE_EDGE = 960;
 const PREVIEW_STAGE_MAX_EDGE = 760;
 const MEASURE_DEBOUNCE_MS = 500;
-const PROGRESS_DELAY_MS = 1000;
 const PLAYBACK_UI_STEP_MS = 80;
 const FOCUS_FLASH_MS = 900;
 /** Skip automatic background GIF measurement above ~40M frame-pixels so heavy GIFs stay on "About …" until Save. */
 const AUTO_MEASURE_GIF_PIXEL_LIMIT = 40_000_000;
+/** Show a quiet note recommending MP4 when a GIF will be larger than this. */
+const LARGE_GIF_WARN_BYTES = 12_000_000;
 const LOAD_RETRIES = 20;
 const LOAD_RETRY_MS = 180;
 
@@ -144,13 +144,11 @@ const PlaybackBar = memo(forwardRef<PlaybackBarHandle, PlaybackBarProps>(functio
 
 interface SaveJobState {
   readonly format: MovingPictureFormat;
-  readonly showProgress: boolean;
   readonly percent: number | null;
 }
 
 interface FooterState {
   readonly busy: boolean;
-  readonly showProgress: boolean;
   readonly progressPercent: number | null;
   readonly canSave: boolean;
   readonly saveLabel: string;
@@ -205,7 +203,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   const phaseRef = useRef(initialPhase);
   const focusRef = useRef(focus);
   const focusFlashTimerRef = useRef<number | null>(null);
-  const showProgressRef = useRef(false);
   const highResCacheRef = useRef<CapturedMovingPictureSources | null>(null);
   const inFlightRef = useRef<{
     readonly key: string;
@@ -225,7 +222,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   } | null>(null);
 
   focusRef.current = focus;
-  showProgressRef.current = saveJob?.showProgress ?? false;
 
   const pulseFocusReticle = useCallback(() => {
     setFocusFlash(true);
@@ -262,7 +258,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     kindInitializedRef.current = false;
     setSources(null);
     setLoadError(null);
-    const initialHasBefore = effectComparisonSummary(doc).available || buildLayerStageDocuments(doc).length >= 2;
+    const initialHasBefore = canCompareBeforeAfter(doc);
     void (async () => {
       for (let attempt = 0; attempt < LOAD_RETRIES && !controller.signal.aborted; attempt += 1) {
         const compositor = shopReadyPort()?.renderer();
@@ -375,7 +371,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   useEffect(() => {
     onFooterState({
       busy: saving,
-      showProgress: saveJob?.showProgress ?? false,
       progressPercent: saveJob?.percent ?? null,
       canSave: previewReady && loadError === null && mp4Supported !== null,
       saveLabel: COPY.saveLabel(effectiveFormat, sizeReadout),
@@ -663,19 +658,9 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     const controller = new AbortController();
     savingRef.current = true;
     savingControllerRef.current = controller;
-    setSaveJob({ format: jobFormat, showProgress: false, percent: null });
-
-    let progressTimer: number | null = window.setTimeout(() => {
-      if (!controller.signal.aborted) {
-        setSaveJob((current) => (current ? { ...current, showProgress: true } : current));
-      }
-    }, PROGRESS_DELAY_MS);
+    setSaveJob({ format: jobFormat, percent: null });
 
     const stopSaving = () => {
-      if (progressTimer !== null) {
-        window.clearTimeout(progressTimer);
-        progressTimer = null;
-      }
       savingRef.current = false;
       savingControllerRef.current = null;
       cancelWorkRef.current = null;
@@ -683,13 +668,12 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     };
 
     cancelWorkRef.current = (options) => {
-      const hadVisibleProgress = showProgressRef.current;
       controller.abort();
       inFlightRef.current?.controller.abort();
       inFlightRef.current = null;
       setSuppressedMeasureKey(jobKey);
       stopSaving();
-      if (options?.close || !hadVisibleProgress) {
+      if (options?.close) {
         onClose();
       }
     };
@@ -990,18 +974,25 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
               {COPY.mp4Unavailable}
             </p>
           ) : (
-            <ToggleGroup
-              coarse="floor"
-              items={[
-                { disabled: saving, label: COPY.formats.mp4, value: 'mp4' },
-                { disabled: saving, label: COPY.formats.gif, value: 'gif' },
-              ]}
-              label={COPY.format}
-              onValueChange={(next) => {
-                if (!saving && (next === 'mp4' || next === 'gif')) setFormat(next);
-              }}
-              value={effectiveFormat}
-            />
+            <>
+              <ToggleGroup
+                coarse="floor"
+                items={[
+                  { disabled: saving, label: COPY.formats.mp4, value: 'mp4' },
+                  { disabled: saving, label: COPY.formats.gif, value: 'gif' },
+                ]}
+                label={COPY.format}
+                onValueChange={(next) => {
+                  if (!saving && (next === 'mp4' || next === 'gif')) setFormat(next);
+                }}
+                value={effectiveFormat}
+              />
+              {effectiveFormat === 'gif' && (activeMeasured?.size ?? estimatedBytes) >= LARGE_GIF_WARN_BYTES ? (
+                <p className="text-[11px] leading-4 text-secondary" data-moving-picture-large-gif-note="">
+                  {COPY.largeGifNote}
+                </p>
+              ) : null}
+            </>
           )}
         </div>
 
@@ -1038,7 +1029,6 @@ export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenCha
   const [subtitle, setSubtitle] = useState('');
   const [footerState, setFooterState] = useState<FooterState>({
     busy: false,
-    showProgress: false,
     progressPercent: null,
     canSave: false,
     saveLabel: 'Save MP4',
@@ -1075,7 +1065,7 @@ export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenCha
             {...busyRefusal(footerState.busy)}
           >
             <SteadyLabel
-              busy={footerState.showProgress}
+              busy={footerState.busy}
               rest={footerState.saveLabel}
               working={COPY.workingLabel(footerState.workingFormat, footerState.progressPercent)}
             />
