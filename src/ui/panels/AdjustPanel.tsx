@@ -162,6 +162,7 @@ import { LEVELS_INLINE_COPY } from './adjust/levelsAndCurvesCopy';
 import { AdjustmentDisclosure } from './adjust/AdjustmentDisclosure';
 import { InspectorMoreFold } from './adjust/InspectorMoreFold';
 import { LevelsReviewLauncher } from './adjust/LevelsReviewLauncher';
+import { MatchAgain } from './adjust/MatchAgain';
 import { ChannelMixerReviewLauncher } from './adjust/ChannelMixerReviewLauncher';
 import { EffectSettingsReuseLauncher } from './adjust/EffectSettingsReuseLauncher';
 import { supportsSettingsReuse } from './adjust/effectSettingsReuseOwner';
@@ -3907,46 +3908,17 @@ function EffectStrengthSummary({ layerId, nodeId }: { layerId: string; nodeId: s
   return opacityPercent === 100 ? null : <>{ADJUSTMENT_LIST_COPY.strength} {opacityPercent}%</>;
 }
 
-function LutFileLine({ layerId, lutAssets, node }: { layerId: string; lutAssets: DocumentLutAssets | undefined; node: AdjustmentNode }) {
-  const actions = useCanvasActions();
-  const [matching, setMatching] = useState(false);
+function LutFileLine({ lutAssets, node }: { lutAssets: DocumentLutAssets | undefined; node: AdjustmentNode }) {
   const assetId = typeof node.params.assetId === 'string' ? node.params.assetId : '';
   const asset = assetId && lutAssets && Object.prototype.hasOwnProperty.call(lutAssets, assetId) ? lutAssets[assetId] : undefined;
   const matched = madeByMatchColor(node);
-  const canRematch = madeByPlacedLight(node);
   const source = matched && asset?.title ? matchedReference(asset.title) : asset?.title;
-  const rematch = async () => {
-    if (matching) return;
-    setMatching(true);
-    try {
-      const { rematchPlacedLayerLight } = await import('@/ui/dialogs/add-from-photo-lazy/rematchPlacedLight');
-      const ok = await rematchPlacedLayerLight(layerId);
-      actions?.showToast(ok ? 'Matched light to where it stands.' : 'Could not match light here.', ok ? 'success' : 'info');
-    } catch {
-      actions?.showToast('Could not match light here.', 'error');
-    } finally {
-      setMatching(false);
-    }
-  };
   return (
-    <div className="flex items-center justify-between gap-2 py-1 text-[11px]">
-      <div className="flex min-w-0 items-baseline gap-2">
-        <span className="shrink-0 text-muted">{matched ? ADJUSTMENT_LIST_COPY.matchedTo : ADJUSTMENT_LIST_COPY.lutFile}</span>
-        <span className="min-w-0 truncate text-secondary" title={source ?? undefined}>
-          {source || ADJUSTMENT_LIST_COPY.lutUntitled}
-        </span>
-      </div>
-      {canRematch ? (
-        <button
-          className="focus-ring mo-press shrink-0 rounded bg-control-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-control-fill-hover disabled:opacity-50"
-          data-match-light-again="true"
-          disabled={matching}
-          onClick={() => void rematch()}
-          type="button"
-        >
-          {matching ? 'Matching…' : 'Match again'}
-        </button>
-      ) : null}
+    <div className="flex items-baseline justify-between gap-2 py-1 text-[11px]">
+      <span className="shrink-0 text-muted">{matched ? ADJUSTMENT_LIST_COPY.matchedTo : ADJUSTMENT_LIST_COPY.lutFile}</span>
+      <span className="min-w-0 truncate text-secondary" title={source ?? undefined}>
+        {source || ADJUSTMENT_LIST_COPY.lutUntitled}
+      </span>
     </div>
   );
 }
@@ -3987,6 +3959,8 @@ function NodeEditor({
   const rangeLayout = rangeAdjustmentLayout(node, definition);
   // Measured from the face when Smooth Skin is added, so few people need it.
   const foldedParam = node.type === 'smooth-skin' ? 'spotSize' : 'space';
+  // The light of a thing from another photo: its strength is all there is to set.
+  const placed = madeByPlacedLight(node);
 
   return (
     <div className="min-h-0"
@@ -3994,14 +3968,16 @@ function NodeEditor({
       onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
       <div className="space-y-3 pb-2">
         {tone.composite ? <div className="text-[11px] text-secondary">{LEVELS_INLINE_COPY.compositeSource}</div> : null}
-        {node.type === '3d-lut' ? (
-          // The LUT reference is set only by importing a file or Match Color. Strength sits directly
-          // below it so the person can adjust light/color match strength without opening More settings.
-          <div className="space-y-2">
-            <LutFileLine layerId={layerId} lutAssets={lutAssets} node={node} />
+        {placed ? (
+          <>
+            <MatchAgain layerId={layerId} />
             <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
               setEffectOpacity={setEffectOpacity} />
-          </div>
+          </>
+        ) : node.type === '3d-lut' ? (
+          // The LUT reference is set only by importing a file. Its registry params are choices
+          // whose one option is "none", so rendering them would offer a one-click unlink.
+          <LutFileLine lutAssets={lutAssets} node={node} />
         ) : definition.params.length === 0 ? (
           <p className="py-2 text-[11px] text-secondary">
             {ADJUSTMENT_LIST_COPY.noSettings}
@@ -4023,15 +3999,13 @@ function NodeEditor({
           />
         )}
       </div>
-      {node.type === '3d-lut' ? null : (
-        <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
-          <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
-            setEffectOpacity={setEffectOpacity} />
-          {definition.params.filter(spec => spec.name === foldedParam).map(spec => <ParamControl
-            createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
-            setParam={setParam} spec={spec} />)}
-        </AdjustmentDisclosure>
-      )}
+      {placed ? null : <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
+        <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
+          setEffectOpacity={setEffectOpacity} />
+        {definition.params.filter(spec => spec.name === foldedParam).map(spec => <ParamControl
+          createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
+          setParam={setParam} spec={spec} />)}
+      </AdjustmentDisclosure>}
     </div>
   );
 }

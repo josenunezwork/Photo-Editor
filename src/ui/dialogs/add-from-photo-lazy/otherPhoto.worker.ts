@@ -23,8 +23,8 @@ export type OtherPhotoRequest =
   | { readonly id: number; readonly kind: 'settle' | 'cut'; readonly mark: Float32Array; readonly width: number; readonly height: number };
 export type OtherPhotoAnswer = { readonly id: number } & ({ readonly error: string } | { readonly value: PhotoPixels | CutThing | Float32Array | null });
 
-/** The strip round the thing, as a share of its longer side. */
-const ROOM = 0.25;
+/** The strip round the thing in which its edge is looked for, as a share of its longer side; and the one it keeps, narrow so that the handles of its layer lie close round it. */
+const ROOM = 0.25, KEPT = 0.04, LEAST_KEPT = 16;
 
 let photo: ImageBitmap | null = null;
 
@@ -66,6 +66,20 @@ function settle(mark: Float32Array, width: number, height: number): Float32Array
   return mark;
 }
 
+/** All that is seen of a thing, and the strip it keeps. */
+function trimmed({ box, data, height, mask, width }: CutThing): CutThing {
+  const seen = boxOf(mask, width, height, 0.02)!, strip = Math.max(LEAST_KEPT, Math.round(Math.max(box.w, box.h) * KEPT));
+  const left = Math.max(0, Math.min(seen.x, box.x - strip)), top = Math.max(0, Math.min(seen.y, box.y - strip));
+  const w = Math.min(width, Math.max(seen.x + seen.w, box.x + box.w + strip)) - left, h = Math.min(height, Math.max(seen.y + seen.h, box.y + box.h + strip)) - top;
+  const part = { data: new Uint8Array(w * h * 4), mask: new Float32Array(w * h) };
+  for (let row = 0; row < h; row += 1) {
+    const from = (top + row) * width + left;
+    part.data.set(data.subarray(from * 4, (from + w) * 4), row * w * 4);
+    part.mask.set(mask.subarray(from, from + w), row * w);
+  }
+  return { ...part, width: w, height: h, box: { ...box, x: box.x - left, y: box.y - top } };
+}
+
 /** Reads the outline of the marked thing at the photo's own size, and takes the old background out of its rim. */
 async function cut(mark: Float32Array, width: number, height: number): Promise<CutThing | null> {
   const round = partRound(mark, width, height);
@@ -83,7 +97,7 @@ async function cut(mark: Float32Array, width: number, height: number): Promise<C
       pixels.data.set(own.subarray(row * rect.w * 4, (row + 1) * rect.w * 4), ((rect.y + row) * part.w + rect.x) * 4);
     }
   }
-  return { ...pixels, mask, box };
+  return trimmed({ ...pixels, mask, box });
 }
 
 async function answer(request: OtherPhotoRequest): Promise<PhotoPixels | CutThing | Float32Array | null> {

@@ -1,290 +1,180 @@
-import { createAdjustmentNode, createNewAdjustmentNode } from '@/engine/ops/registry';
-import { madeByMatchColor, madeByPlacedLight } from '@/lib/effect/effectName';
-import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
+import { createNewAdjustmentNode } from '@/engine/ops/registry';
+import { madeByPlacedLight } from '@/lib/effect/effectName';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
-import { planNewShapeLayer } from '@/lib/vector/shapeSourcePlan';
-import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
+import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 import { pruneUnreferencedLutAssets, updateLayer, withLutAsset, type Document } from '@/model/Document';
-import { createRasterLayer, findLayerById, type Layer } from '@/model/Layer';
+import { createId, createRasterLayer, findLayerById, type Layer } from '@/model/Layer';
 import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
-import type { VectorContent } from '@/model/VectorContent';
-import type { ActiveEditTarget } from '@/state/editorStore';
-import type { Command } from '@/state/history';
+import { layerName } from '@/state/editorStateHelpers';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
-import { insertLayer, insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
+import { insertionIndexAboveActive, insertLayer } from '@/state/layerStateHelpers';
 
-export interface AddFromAnotherPhotoInput {
-  readonly source: Document;
-  readonly layerName: string;
+/** A shadow on the ground. */
+export interface ShadowPixels {
+  /** Black, as dark as its alpha says; rows top down. */
+  readonly data: Uint8Array;
   readonly width: number;
   readonly height: number;
-  readonly pixels: Uint8Array;
-  readonly mask: Float32Array;
-  readonly offset: { readonly x: number; readonly y: number };
-  readonly size: { readonly w: number; readonly h: number };
-  readonly lightAsset: LutAsset;
-  readonly lightOpacity: number;
-  readonly blurSourcePx: number;
-  readonly grain: { readonly intensity: number; readonly size: number; readonly monochrome: boolean } | null;
-  readonly shadow: { readonly content: VectorContent; readonly blur: number; readonly opacity: number } | null;
+  /** Where these pixels lie in the photo. */
+  readonly at: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  readonly opacity: number;
 }
 
+/** What the place a thing stands in does to it. Lengths are in the layer's own pixels. */
+export interface PlaceFit {
+  readonly light: LutAsset;
+  /** Sigma of the blur that makes the thing as soft as the photo round it; 0 for none. */
+  readonly blur: number;
+  readonly grain: { readonly strength: number; readonly size: number; readonly colored: boolean } | null;
+  /** Null where the thing touches no ground, or none is wanted. */
+  readonly shadow: ShadowPixels | null;
+}
+
+/** A layer's pixels and mask at their own size, rows top down; the mask 0 to 1. */
+export interface CutPixels { readonly data: Uint8Array; readonly mask: Float32Array }
+
 export interface AddFromAnotherPhotoSlice {
+  /** Puts a cut-out over the current layer, with its shadow under it. False when nothing was changed; a lack of memory has been said then. */
+  addFromAnotherPhoto: (source: Document, cutOut: Layer, pixels: CutPixels, fit: PlaceFit) => boolean;
   /**
-   * Inserts a thing cut from another photo as its own masked layer (keeping all its source pixels),
-   * with non-destructive sharpness/light/grain adjustments and an optional Contact Shadow layer below it,
-   * all in one Undo step.
+   * Fits such a thing to where it stands now; its new shadow has as many pixels as the old one. What the person set
+   * stays: the strength of the light, and a shadow taken away.
    */
-  addFromAnotherPhoto: (input: AddFromAnotherPhotoInput) => { readonly layerId: string; readonly shadowLayerId: string | null } | null;
-  /**
-   * Updates (or adds) the Match Color 3D LUT adjustment on `layerId` in one Undo step, preserving its
-   * existing strength slider value when replacing a prior light match.
-   */
-  replaceLayerMatchColor: (layerId: string, asset: LutAsset, label?: string) => boolean;
+  matchPlaceAgain: (source: Document, layerId: string, fit: PlaceFit) => boolean;
 }
 
 interface AddFromAnotherPhotoPorts {
-  readonly get: () => {
-    readonly document: Document | null;
-    readonly resourceBridge: LayerResourceBridge | null;
-    readonly selectedLayerIds: string[];
-    readonly activeEditTarget: ActiveEditTarget | null;
-  };
-  readonly set: (partial: {
-    readonly selectedEffectId?: string | null;
-    readonly effectSoloTarget?: EffectSoloTarget | null;
-  }) => void;
-  readonly hasPendingRasterCommit: () => boolean;
+  readonly get: () => { readonly document: Document | null; readonly resourceBridge: LayerResourceBridge | null };
   readonly settlePendingStroke: () => void;
-  readonly layerName: (document: Document, baseName: string) => string;
-  readonly admitDocumentGrowthOrWarn: (before: Document, after: Document) => boolean;
-  readonly renderVectorLayerPixels: (layer: Layer) => void;
-  readonly executeCommand: (command: Command) => void;
-  readonly setDocumentFromCommand: (
-    next: Document,
-    isolationToken?: undefined,
-    selectedLayerIds?: string[],
-    activeEditTarget?: ActiveEditTarget | null,
+  readonly runDocumentCommand: (
+    label: string,
+    buildNext: (document: Document) => Document,
+    resourceDo?: () => void,
+    resourceUndo?: () => void,
+    backupIds?: string[],
+    memoryBytes?: number,
+    options?: undefined,
+    selectAfter?: () => readonly string[],
   ) => void;
+  readonly admitDocumentGrowthOrWarn: (before: Document, after: Document) => boolean;
 }
 
-export function createAddFromAnotherPhotoSlice(ports: AddFromAnotherPhotoPorts): AddFromAnotherPhotoSlice {
+function node(type: AdjustmentOpType, params: AdjustmentNode['params'], old?: AdjustmentNode): AdjustmentNode {
+  const made = old ?? createNewAdjustmentNode(type);
+  return { ...made, params: { ...made.params, ...params } };
+}
+
+/** The adjustments with those of the place renewed. They lie next to one another: blur, light, grain. */
+function fitted(effects: readonly AdjustmentNode[], { blur, grain, light }: PlaceFit): AdjustmentNode[] {
+  const at = effects.findIndex(madeByPlacedLight), old = at < 0 ? undefined : effects[at];
+  const under = at > 0 && effects[at - 1]!.type === 'gaussian-blur' ? effects[at - 1] : undefined;
+  const over = at >= 0 && effects[at + 1]?.type === 'film-grain' ? effects[at + 1] : undefined;
+  const { disabledReason, ...lit } = node('3d-lut', { assetId: light.id, digest: light.digest }, old);
+  return [
+    ...effects.slice(0, at < 0 ? undefined : at - (under ? 1 : 0)),
+    ...(blur > 0 ? [node('gaussian-blur', { stdDevX: blur, stdDevY: blur }, under)] : []),
+    { ...lit, enabled: lit.enabled || disabledReason !== undefined },
+    ...(grain ? [node('film-grain', { intensity: grain.strength, size: grain.size, monochrome: !grain.colored }, over)] : []),
+    ...(at < 0 ? [] : effects.slice(at + (over ? 2 : 1))),
+  ];
+}
+
+/** Its edge as soft as the rest of it, or as the person made it. */
+function softened(layer: Layer, blur: number): Layer['maskProperties'] {
+  const { feather, ...properties } = layer.maskProperties ?? {}, at = layer.effects.findIndex(madeByPlacedLight), under = layer.effects[at - 1];
+  if (feather && !(under?.type === 'gaussian-blur' && under.params.stdDevX === feather)) return layer.maskProperties;
+  return blur > 0 ? { ...properties, feather: blur } : Object.keys(properties).length > 0 ? properties : undefined;
+}
+
+const lyingAt = ({ h, w, x, y }: ShadowPixels['at']) => ({ offset: { x, y }, quad: undefined, rotation: 0, size: { w, h } });
+
+/** The shadow that `addFromAnotherPhoto` put under a thing, unless the person made it their own. */
+export function shadowOfThing({ layers }: Document, thing: Layer): Layer | null {
+  const beside = layers.filter((layer) => layer.parentId === thing.parentId), under = beside[beside.indexOf(thing) - 1];
+  return under?.type === 'raster' && !under.vector && !under.text && !under.locked && under.name.startsWith(CONTACT_SHADOW_COPY.layer) ? under : null;
+}
+
+export function createAddFromAnotherPhotoSlice({ admitDocumentGrowthOrWarn, get, runDocumentCommand, settlePendingStroke }: AddFromAnotherPhotoPorts): AddFromAnotherPhotoSlice {
+  /** A light the document already holds goes by the name it has there. */
+  const withItsLight = (document: Document, fit: PlaceFit) => ({ ...fit, light: lutAssetForDigest(document.lutAssets, fit.light.digest) ?? fit.light });
+  const canvas = () => {
+    const live = get().resourceBridge;
+    if (!live) throw new Error('The canvas backing store is unavailable for a thing from another photo.');
+    return live;
+  };
+  /** Runs a step. False when the graphics card had no room; the notice has said so. */
+  const hadRoom = (step: () => void): boolean => {
+    try {
+      step();
+      return true;
+    } catch (error) {
+      if (error instanceof TextureRefusedError) return false;
+      throw error;
+    }
+  };
+
   return {
-    addFromAnotherPhoto: (input) => {
-      ports.settlePendingStroke();
-      const beforeState = ports.get();
-      const before = beforeState.document;
-      const bridge = beforeState.resourceBridge;
-      if (
-        !before
-        || before !== input.source
-        || !bridge
-        || ports.hasPendingRasterCommit()
-        || !(input.width > 0 && input.height > 0)
-        || input.pixels.length !== input.width * input.height * 4
-        || input.mask.length !== input.width * input.height
-      ) {
-        return null;
-      }
-
-      const parentId = parentForNewLayer(before);
-      const insertAt = insertionIndexAboveActive(before, parentId);
-      const existingLut = lutAssetForDigest(before.lutAssets, input.lightAsset.digest);
-      const canonicalLut = existingLut ?? input.lightAsset;
-
-      // Physical order: optical softness first -> scene light & color -> matching film grain last.
-      const effects: AdjustmentNode[] = [];
-      if (Number.isFinite(input.blurSourcePx) && input.blurSourcePx >= 0.2) {
-        const blur = createAdjustmentNode('gaussian-blur');
-        blur.params.stdDevX = input.blurSourcePx;
-        blur.params.stdDevY = input.blurSourcePx;
-        effects.push(blur);
-      }
-      const matchNode = createAdjustmentNode('3d-lut');
-      matchNode.params.assetId = canonicalLut.id;
-      matchNode.params.digest = canonicalLut.digest;
-      matchNode.opacity = Math.min(1, Math.max(0.05, input.lightOpacity));
-      effects.push(matchNode);
-
-      if (input.grain && input.grain.intensity > 0) {
-        const grain = createNewAdjustmentNode('film-grain');
-        grain.params.intensity = input.grain.intensity;
-        grain.params.size = input.grain.size;
-        grain.params.monochrome = input.grain.monochrome;
-        effects.push(grain);
-      }
-
-      const placedLayer: Layer = {
-        ...createRasterLayer({
-          name: ports.layerName(before, input.layerName || 'Added object'),
-          width: input.width,
-          height: input.height,
-          parentId,
-        }),
-        offset: { x: input.offset.x, y: input.offset.y },
-        size: { w: input.size.w, h: input.size.h },
-        sourceSize: { w: input.width, h: input.height },
-        hasMask: true,
-        maskEnabled: true,
-        maskLinked: true,
-        effects,
+    addFromAnotherPhoto: (source, cutOut, pixels, given) => {
+      settlePendingStroke();
+      const { document: before, resourceBridge } = get();
+      if (!before || before !== source || !resourceBridge) return false;
+      const fit = withItsLight(before, given), { h: height, w: width } = cutOut.sourceSize;
+      const maskProperties = softened(cutOut, fit.blur), thing: Layer = { ...cutOut, effects: fitted(cutOut.effects, fit), ...(maskProperties ? { maskProperties } : {}) };
+      const shadow = fit.shadow && {
+        ...fit.shadow,
+        layer: {
+          ...createRasterLayer({ name: layerName(before, CONTACT_SHADOW_COPY.layer), width: fit.shadow.width, height: fit.shadow.height, opacity: fit.shadow.opacity, parentId: thing.parentId }),
+          ...lyingAt(fit.shadow.at),
+        },
       };
+      const parts: Layer[] = shadow ? [shadow.layer, thing] : [thing], at = insertionIndexAboveActive(before, thing.parentId);
+      // The light last: a document drops the ones that no layer in it uses.
+      const after = { ...withLutAsset(parts.reduce((document, layer, index) => insertLayer(document, layer, at + index), before), fit.light), activeLayerId: thing.id };
+      if (!admitDocumentGrowthOrWarn(before, after)) return false;
 
-      let shadowLayer: Layer | null = null;
-      if (input.shadow) {
-        const wholeShadow = createRasterLayer({
-          name: ports.layerName(before, CONTACT_SHADOW_COPY.layer),
-          width: before.width,
-          height: before.height,
-          parentId,
-        });
-        const blur = createAdjustmentNode('gaussian-blur');
-        blur.params.stdDevX = input.shadow.blur;
-        blur.params.stdDevY = input.shadow.blur;
-        wholeShadow.opacity = input.shadow.opacity;
-        wholeShadow.blendMode = 'multiply';
-        wholeShadow.effects = [blur];
-        shadowLayer = planNewShapeLayer(
-          wholeShadow,
-          input.shadow.content,
-          bridge.maxTextureSize ?? Infinity,
-          bridge.effectReach?.(wholeShadow.effects, before),
-        );
-      }
-
-      // Insert layers BEFORE `withLutAsset`: `insertLayer` prunes unreferenced LUT assets, so the
-      // placed layer that references `input.lightAsset` must be in the document first.
-      let after = before;
-      if (shadowLayer) {
-        after = insertLayer(after, shadowLayer, insertAt);
-        after = insertLayer(after, placedLayer, insertAt + 1);
-      } else {
-        after = insertLayer(after, placedLayer, insertAt);
-      }
-      after = withLutAsset(after, input.lightAsset);
-      after = { ...after, activeLayerId: placedLayer.id };
-
-      if (!ports.admitDocumentGrowthOrWarn(before, after)) return null;
-
-      const memoryBytes =
-        input.pixels.byteLength
-        + input.mask.byteLength
-        + (existingLut ? 0 : lutAssetByteLength(input.lightAsset));
-
-      const beforeSelected = beforeState.selectedLayerIds;
-      const beforeTarget = beforeState.activeEditTarget;
-
-      ports.executeCommand({
-        label: 'Add from another photo',
-        memoryBytes,
-        do: () => {
-          const live = ports.get().resourceBridge;
-          if (!live) throw new Error('The canvas backing store is unavailable.');
-          let placedCreated = false;
-          let shadowCreated = false;
-          try {
-            if (live.installLayerPixelsChecked) {
-              const ok = live.installLayerPixelsChecked(placedLayer, input.width, input.height, input.pixels);
-              if (!ok) throw new Error('Could not upload the added photo layer.');
-              placedCreated = true;
-            } else {
-              live.createLayer(placedLayer);
-              placedCreated = true;
-              live.applyImage(placedLayer.id, 'layer', input.width, input.height, input.pixels, 1, true, 'srgb');
-            }
-            live.createMask(placedLayer, 1);
-            (live.uploadMaskTopDown ?? live.uploadMask)(placedLayer.id, input.width, input.height, input.mask);
-
-            if (shadowLayer) {
-              live.createLayer(shadowLayer);
-              shadowCreated = true;
-              ports.renderVectorLayerPixels(shadowLayer);
-            }
-          } catch (error) {
-            if (shadowCreated && shadowLayer) {
-              try { live.disposeLayer(shadowLayer.id); } catch { /* preserve install error */ }
-            }
-            if (placedCreated) {
-              try { live.disposeLayer(placedLayer.id); } catch { /* preserve install error */ }
-            }
-            throw error;
-          }
-          ports.setDocumentFromCommand(after, undefined, [placedLayer.id], { kind: 'layer', layerId: placedLayer.id });
-          ports.set({ selectedEffectId: matchNode.id, effectSoloTarget: null });
-        },
-        undo: () => {
-          const live = ports.get().resourceBridge;
-          if (!live) throw new Error('The canvas backing store is unavailable.');
-          live.disposeLayer(placedLayer.id);
-          if (shadowLayer) live.disposeLayer(shadowLayer.id);
-          ports.setDocumentFromCommand(before, undefined, beforeSelected, beforeTarget);
-          ports.set({ selectedEffectId: null, effectSoloTarget: null });
-        },
-      });
-
-      return ports.get().document === after
-        ? { layerId: placedLayer.id, shadowLayerId: shadowLayer?.id ?? null }
-        : null;
+      const install = () => {
+        const live = canvas(), lay = (layer: Layer, w: number, h: number, data: Uint8Array) => {
+          if (live.installLayerPixelsChecked?.(layer, w, h, data) !== true) throw new TextureRefusedError('No room for the pixels of the added thing.');
+        };
+        try {
+          lay(thing, width, height, pixels.data);
+          live.createMask(thing, 1);
+          (live.uploadMaskTopDown ?? live.uploadMask)(thing.id, width, height, pixels.mask);
+          if (shadow) lay(shadow.layer, shadow.width, shadow.height, shadow.data);
+        } catch (error) {
+          for (const { id } of parts) live.disposeLayer(id);
+          throw error;
+        }
+      };
+      return hadRoom(() => {
+        runDocumentCommand('Add from another photo', () => after, install, () => { for (const { id } of parts) get().resourceBridge?.disposeLayer(id); },
+          undefined, pixels.data.byteLength + pixels.mask.byteLength + (shadow?.data.byteLength ?? 0) + lutAssetByteLength(fit.light), undefined, () => parts.map(({ id }) => id));
+      }) && (get().document?.layers.some(({ id }) => id === thing.id) ?? false);
     },
 
-    replaceLayerMatchColor: (layerId, asset, label = 'Match light again') => {
-      ports.settlePendingStroke();
-      const before = ports.get().document;
-      const layer = before ? findLayerById(before.layers, layerId) : null;
-      if (!before || !layer || layer.type !== 'raster' || layer.locked || ports.hasPendingRasterCommit()) return false;
+    matchPlaceAgain: (source, layerId, given) => {
+      settlePendingStroke();
+      const before = get().document, thing = findLayerById(before?.layers, layerId);
+      if (!before || before !== source || !thing || layerHasLockedAncestry(before, thing)) return false;
+      const fit = withItsLight(before, given), old = shadowOfThing(before, thing), { shadow } = fit;
+      let after = updateLayer(before, thing.id, (layer) => ({ ...layer, effects: fitted(layer.effects, fit), maskProperties: softened(layer, fit.blur) }));
+      if (old) after = updateLayer(after, old.id, (layer) => (shadow ? { ...layer, ...lyingAt(shadow.at) } : { ...layer, visible: false }));
+      after = pruneUnreferencedLutAssets(withLutAsset(after, fit.light));
 
-      const existingLut = lutAssetForDigest(before.lutAssets, asset.digest);
-      const canonical = existingLut ?? asset;
-      const existingNode = layer.effects.find((node) => madeByPlacedLight(node))
-        ?? layer.effects.find((node) => madeByMatchColor(node))
-        ?? null;
-
-      let targetNodeId: string;
-      let withAsset = withLutAsset(before, asset);
-      if (existingNode) {
-        targetNodeId = existingNode.id;
-        withAsset = updateLayer(withAsset, layerId, (current) => ({
-          ...current,
-          effects: current.effects.map((node) => (
-            node.id === existingNode.id
-              ? {
-                  ...node,
-                  enabled: true,
-                  disabledReason: undefined,
-                  params: { ...node.params, assetId: canonical.id, digest: canonical.digest },
-                }
-              : node
-          )),
-        }));
-        withAsset = pruneUnreferencedLutAssets(withAsset);
-      } else {
-        const added = createAdjustmentNode('3d-lut');
-        added.params.assetId = canonical.id;
-        added.params.digest = canonical.digest;
-        added.opacity = 0.85;
-        targetNodeId = added.id;
-        withAsset = updateLayer(withAsset, layerId, (current) => ({
-          ...current,
-          effects: [...current.effects, added],
-        }));
-      }
-      const after = { ...withAsset, revision: before.revision + 1 };
-
-      ports.executeCommand({
-        label,
-        memoryBytes: existingLut ? 0 : lutAssetByteLength(asset),
-        do: () => {
-          ports.get().resourceBridge?.invalidateEffectCache(targetNodeId);
-          ports.setDocumentFromCommand(after);
-          ports.set({ selectedEffectId: targetNodeId, effectSoloTarget: null });
-        },
-        undo: () => {
-          ports.get().resourceBridge?.invalidateEffectCache(targetNodeId);
-          ports.setDocumentFromCommand(before);
-          ports.set({ selectedEffectId: existingNode ? existingNode.id : null, effectSoloTarget: null });
-        },
+      const light = lutAssetByteLength(fit.light), kept = createId('shadow-before');
+      let hasCopy = false;
+      const redraw = old && shadow && (() => {
+        const live = canvas();
+        if (!hasCopy) live.copyLayer(old.id, kept);
+        hasCopy = true;
+        if (live.replaceLayerPixelsChecked?.(old, shadow.width, shadow.height, shadow.data) !== true) throw new TextureRefusedError('No room for the new shadow.');
       });
-      return ports.get().document === after;
+      return hadRoom(() => {
+        if (redraw) runDocumentCommand('Match again', () => after, redraw, () => { canvas().restoreLayer(kept, old.id); }, [kept], light + shadow.data.byteLength * 3);
+        else runDocumentCommand('Match again', () => after, undefined, undefined, undefined, light);
+      }) && get().document !== before;
     },
   };
 }

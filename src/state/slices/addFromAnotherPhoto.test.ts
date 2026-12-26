@@ -1,172 +1,84 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { PLACED_LIGHT_LUT_ID, madeByMatchColor, madeByPlacedLight, matchColorLutTitle } from '@/lib/effect/effectName';
+import { madeByPlacedLight, matchColorLutTitle, PLACED_LIGHT_LUT_ID } from '@/lib/effect/effectName';
 import { createDocument } from '@/model/Document';
-import { createId, createRasterLayer } from '@/model/Layer';
+import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { createLutAsset } from '@/model/LutAsset';
-import { shapePathFromRect, validateVectorContent } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 
-function createStubBridge(): LayerResourceBridge & {
-  readonly createdLayers: string[];
-  readonly createdMasks: string[];
-  readonly disposedLayers: string[];
-} {
-  const createdLayers: string[] = [];
-  const createdMasks: string[] = [];
-  const disposedLayers: string[] = [];
+import type { PlaceFit } from './addFromAnotherPhoto';
+
+const editor = () => useEditorStore.getState();
+const layers = () => editor().document!.layers;
+
+/** Holds the pixels of layers and of the copies kept for Undo, by their first byte. */
+function canvas() {
+  const held = new Map<string, number>(), copy = (from: string, to: string) => { held.set(to, held.get(from)!); };
+  const lay = (layer: Layer, _width: number, _height: number, data: Uint8Array) => { held.set(layer.id, data[0]!); return true; };
+  const bridge = {
+    installLayerPixelsChecked: lay, replaceLayerPixelsChecked: lay, copyLayer: copy, restoreLayer: copy,
+    disposeLayer: (id: string) => { held.delete(id); }, disposeBackup: (id: string) => { held.delete(id); },
+    createMask: () => undefined, uploadMask: () => undefined, invalidateEffectCache: () => undefined, invalidateEffectCaches: () => undefined,
+  } as unknown as LayerResourceBridge;
+  return { bridge, held };
+}
+
+async function place(gain: number, shadowX: number, ink: number): Promise<PlaceFit> {
   return {
-    createdLayers,
-    createdMasks,
-    disposedLayers,
-    createLayer: vi.fn((layer) => { createdLayers.push(layer.id); }),
-    installLayerPixelsChecked: vi.fn((layer) => { createdLayers.push(layer.id); return true; }),
-    duplicateLayer: vi.fn(),
-    disposeLayer: vi.fn((layerId) => { disposedLayers.push(layerId); }),
-    disposeBackup: vi.fn(),
-    flipLayer: vi.fn(),
-    rotateLayer: vi.fn(),
-    clearLayer: vi.fn(),
-    createMask: vi.fn((layer) => { createdMasks.push(layer.id); }),
-    deleteMask: vi.fn(),
-    copyLayer: vi.fn(),
-    restoreLayer: vi.fn(),
-    replaceLayer: vi.fn(),
-    copyMask: vi.fn(),
-    restoreMask: vi.fn(),
-    replaceMask: vi.fn(),
-    uploadMask: vi.fn(),
-    uploadMaskTopDown: vi.fn(),
-    applyMask: vi.fn(),
-    applyCoverage: vi.fn(),
-    applyCoverageRegion: vi.fn(),
-    applyImage: vi.fn(),
-    applyDisplacementWarp: vi.fn(),
-    resampleDrawable: vi.fn(),
-    invalidateEffectCache: vi.fn(),
-    invalidateEffectCaches: vi.fn(),
-    captureHistogram: vi.fn(() => null),
-    captureCompositeSample: vi.fn(() => null),
-    getPerfStats: vi.fn(() => null),
-    runBenchmark: vi.fn(() => null),
+    light: await createLutAsset(createId(PLACED_LIGHT_LUT_ID), {
+      title: matchColorLutTitle('Room'), size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1],
+      data: Float32Array.from({ length: 24 }, (_, at) => ((Math.floor(at / 3) >> (at % 3)) & 1) * gain),
+    }),
+    blur: 1.5, grain: null,
+    shadow: { at: { x: shadowX, y: 200, w: 60, h: 20 }, data: new Uint8Array(6 * 2 * 4).fill(ink), width: 6, height: 2, opacity: 0.9 },
   };
 }
 
-async function makeLut(gain: number, label: string) {
-  const data = Float32Array.from({ length: 24 }, (_, at) => ((Math.floor(at / 3) >> (at % 3)) & 1) * gain);
-  return createLutAsset(createId(PLACED_LIGHT_LUT_ID), {
-    title: matchColorLutTitle(label),
-    size: 2,
-    domainMin: [0, 0, 0],
-    domainMax: [1, 1, 1],
-    data,
-  });
-}
-
-describe('addFromAnotherPhoto store slice', () => {
-  beforeEach(() => {
-    const doc = createDocument({
-      name: 'Living Room',
-      width: 400,
-      height: 300,
-      layers: [createRasterLayer({ name: 'Background', width: 400, height: 300 })],
-    });
-    useEditorStore.getState().setDocument(doc);
+describe('a thing from another photo', () => {
+  let held: Map<string, number>, dog: Layer;
+  beforeEach(async () => {
+    const stand = canvas();
+    held = stand.held;
+    editor().setDocument(createDocument({ name: 'Room', width: 400, height: 300, layers: [createRasterLayer({ name: 'Room', width: 400, height: 300 })] }));
+    editor().setResourceBridge(stand.bridge);
+    dog = { ...createRasterLayer({ name: 'Dog', width: 4, height: 4, hasMask: true }), offset: { x: 100, y: 100 }, size: { w: 80, h: 110 } };
+    expect(editor().addFromAnotherPhoto(editor().document!, dog, { data: new Uint8Array(64).fill(1), mask: new Float32Array(16).fill(1) }, await place(0.8, 110, 2))).toBe(true);
   });
 
-  it('adds masked layer, adjustments, LUT, and ground shadow in one Undo step and restores on Redo', async () => {
-    const bridge = createStubBridge();
-    useEditorStore.getState().setResourceBridge(bridge);
-    const before = useEditorStore.getState().document!;
-    const lut = await makeLut(0.8, 'Living Room');
-    const shadowContent = validateVectorContent({
-      shapes: [{
-        id: createId('shape'),
-        path: shapePathFromRect('ellipse', { x: 120, y: 210, w: 120, h: 24 }),
-        fill: { color: '#000000', alpha: 0.8, enabled: true },
-        stroke: { color: '#000000', alpha: 1, enabled: false, width: 0 },
-      }],
-    })!;
+  it('comes with its shadow and its light in one step, and goes with one Undo', () => {
+    const [, shadow, thing] = layers();
+    expect(thing).toMatchObject({ id: dog.id, name: 'Dog', maskProperties: { feather: 1.5 } });
+    expect(thing!.effects.map(({ type }) => type)).toEqual(['gaussian-blur', '3d-lut']);
+    expect(shadow).toMatchObject({ offset: { x: 110, y: 200 }, size: { w: 60, h: 20 }, opacity: 0.9 });
+    // Both are chosen, so they move as one.
+    expect(editor().selectedLayerIds).toEqual([shadow!.id, thing!.id]);
 
-    const result = useEditorStore.getState().addFromAnotherPhoto({
-      source: before,
-      layerName: 'Dog',
-      width: 10,
-      height: 10,
-      pixels: new Uint8Array(10 * 10 * 4).fill(200),
-      mask: new Float32Array(10 * 10).fill(1),
-      offset: { x: 100, y: 100 },
-      size: { w: 120, h: 120 },
-      lightAsset: lut,
-      lightOpacity: 0.85,
-      blurSourcePx: 0.9,
-      grain: { intensity: 0.08, size: 1.4, monochrome: true },
-      shadow: { content: shadowContent, blur: 10, opacity: 0.4 },
-    });
-
-    expect(result).not.toBeNull();
-    const after = useEditorStore.getState().document!;
-    expect(after.layers).toHaveLength(3);
-    expect(after.layers[1]!.name).toMatch(/^Contact Shadow/);
-    expect(after.layers[1]!.blendMode).toBe('multiply');
-    expect(after.layers[2]!.name).toMatch(/^Dog/);
-    expect(after.layers[2]!.hasMask).toBe(true);
-    expect(after.layers[2]!.effects.map((e) => e.type)).toEqual(['gaussian-blur', '3d-lut', 'film-grain']);
-    const matchNode = after.layers[2]!.effects.find((e) => e.type === '3d-lut')!;
-    expect(madeByMatchColor(matchNode)).toBe(true);
-    expect(madeByPlacedLight(matchNode)).toBe(true);
-    expect(after.lutAssets[String(matchNode.params.assetId)]?.title).toContain('Living Room');
-    expect(after.activeLayerId).toBe(result!.layerId);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-
-    // One single Undo removes both the added layer and its Contact Shadow layer + LUT asset.
-    useEditorStore.getState().undo();
-    const undone = useEditorStore.getState().document!;
-    expect(undone.layers).toHaveLength(1);
-    expect(Object.keys(undone.lutAssets)).toHaveLength(0);
-    expect(bridge.disposedLayers).toContain(result!.layerId);
-    expect(bridge.disposedLayers).toContain(result!.shadowLayerId);
-
-    // One Redo brings everything back.
-    useEditorStore.getState().redo();
-    expect(useEditorStore.getState().document!.layers).toHaveLength(3);
+    editor().undo();
+    expect(layers()).toHaveLength(1);
+    expect(editor().document!.lutAssets).toEqual({});
+    expect(held.size).toBe(0);
+    editor().redo();
+    expect([held.get(shadow!.id), held.get(thing!.id)]).toEqual([2, 1]);
+    expect(layers()).toHaveLength(3);
   });
 
-  it('replaces Match Color LUT on Match again in one Undo step while preserving strength opacity', async () => {
-    const bridge = createStubBridge();
-    useEditorStore.getState().setResourceBridge(bridge);
-    const before = useEditorStore.getState().document!;
-    const lut1 = await makeLut(0.9, 'Window');
-    const lut2 = await makeLut(0.5, 'Corner');
+  it('is matched again in one step that keeps the strength of its light, and a shadow that was taken away', async () => {
+    const shadowId = layers()[1]!.id, light = () => layers()[2]!.effects.find(madeByPlacedLight)!, first = light().params.digest;
+    editor().setEffectOpacity(dog.id, light().id, 0.4);
+    expect(editor().matchPlaceAgain(editor().document!, dog.id, await place(0.5, 30, 3))).toBe(true);
+    expect(light().opacity).toBe(0.4);
+    expect(light().params.digest).not.toBe(first);
+    expect(layers()[1]).toMatchObject({ id: shadowId, offset: { x: 30, y: 200 }, visible: true });
+    expect(held.get(shadowId)).toBe(3);
 
-    const added = useEditorStore.getState().addFromAnotherPhoto({
-      source: before,
-      layerName: 'Mug',
-      width: 4,
-      height: 4,
-      pixels: new Uint8Array(4 * 4 * 4).fill(180),
-      mask: new Float32Array(4 * 4).fill(1),
-      offset: { x: 10, y: 10 },
-      size: { w: 40, h: 40 },
-      lightAsset: lut1,
-      lightOpacity: 0.65,
-      blurSourcePx: 0,
-      grain: null,
-      shadow: null,
-    })!;
+    editor().undo();
+    expect(light().params.digest).toBe(first);
+    expect(layers()[1]!.offset.x).toBe(110);
+    expect(held.get(shadowId)).toBe(2);
 
-    expect(useEditorStore.getState().document!.layers).toHaveLength(2);
-    const replaced = useEditorStore.getState().replaceLayerMatchColor(added.layerId, lut2, 'Match light again');
-    expect(replaced).toBe(true);
-
-    const updatedLayer = useEditorStore.getState().document!.layers.find((l) => l.id === added.layerId)!;
-    const matchNode = updatedLayer.effects.find((e) => e.type === '3d-lut')!;
-    expect(matchNode.params.digest).toBe(lut2.digest);
-    expect(matchNode.opacity).toBeCloseTo(0.65, 5);
-
-    useEditorStore.getState().undo();
-    const restoredLayer = useEditorStore.getState().document!.layers.find((l) => l.id === added.layerId)!;
-    expect(restoredLayer.effects.find((e) => e.type === '3d-lut')!.params.digest).toBe(lut1.digest);
+    editor().setLayerVisibility(shadowId, false, false);
+    editor().matchPlaceAgain(editor().document!, dog.id, await place(0.5, 30, 3));
+    expect(layers()[1]!.visible).toBe(false);
   });
 });

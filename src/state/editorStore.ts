@@ -8491,17 +8491,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       renderVectorLayerPixels,
     }), createAddFromAnotherPhotoSlice({
       get,
-      set,
-      hasPendingRasterCommit,
       settlePendingStroke: () => {
         settleRasterEditsBeforeHistoryMoves();
         retireActiveMaskPropertiesDraftToBefore();
       },
-      layerName,
+      runDocumentCommand,
       admitDocumentGrowthOrWarn,
-      renderVectorLayerPixels,
-      executeCommand,
-      setDocumentFromCommand,
     }), createPhotoFrameSlice({
       get,
       settlePendingStroke: () => {
