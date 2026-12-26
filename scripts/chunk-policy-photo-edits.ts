@@ -66,23 +66,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
-  // File ▸ New Photo Mosaic: its window, 3×3 matcher, streaming print PNG / A2-A1 PDF writers, and worker pool client.
+  // File ▸ New Photo Mosaic: its window, 3×3 matcher, streaming print PNG / A2-A1 PDF writers, and worker client.
   'menu-rare-photo-mosaic': [
-    'src/lib/image/photoMosaic/photoMosaicAnalysis.ts',
-    'src/lib/image/photoMosaic/photoMosaicDecode.ts',
-    'src/lib/image/photoMosaic/photoMosaicGeometry.ts',
-    'src/lib/image/photoMosaic/photoMosaicMatch.ts',
-    'src/lib/image/photoMosaic/photoMosaicStreamingPng.ts',
-    'src/lib/image/photoMosaic/photoMosaicTiledPdf.ts',
-    'src/lib/image/photoMosaic/photoMosaicTint.ts',
-    'src/lib/image/photoMosaic/photoMosaicTypes.ts',
+    'src/lib/image/photoMosaic/photoMosaicCore.ts',
+    'src/lib/image/photoMosaic/photoMosaicPrint.ts',
     'src/lib/image/photoMosaic/photoMosaicWorkerClient.ts',
-    'src/lib/image/photoMosaic/photoMosaicWorkerProtocol.ts',
     'src/ui/dialogs/photoMosaic/PhotoMosaicDialog.tsx',
     'src/ui/dialogs/photoMosaic/PhotoMosaicStage.tsx',
-    'src/ui/dialogs/photoMosaic/PhotoMosaicTilePanel.tsx',
-    'src/ui/dialogs/photoMosaic/photoMosaicCopy.ts',
-    'src/ui/dialogs/photoMosaic/photoMosaicExport.ts',
-    'src/ui/dialogs/photoMosaic/photoMosaicSources.ts',
+    'src/ui/dialogs/photoMosaic/photoMosaicIO.ts',
   ],
 } as const;
