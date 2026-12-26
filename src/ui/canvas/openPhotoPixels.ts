@@ -11,16 +11,25 @@ export function openPhotoNow(generation: number): LocalSegmentationSourceNow | n
   return document && { document, documentId: document.id, revision: document.revision, generation, width: document.width, height: document.height };
 }
 
-/** The whole open photo, for the windows that find something in it. Null when it cannot be read, or changed while it was. */
-export async function readOpenPhotoPixels(compositor: Compositor | null, readGeneration: () => number): Promise<LocalSegmentationSourceCapture | null> {
+/**
+ * The whole open photo, for the windows that find something in it: every pixel of it, or, when it has more than `maxPixels`,
+ * a smaller averaged copy. Null when it cannot be read, or changed while it was.
+ */
+export async function readOpenPhotoPixels(
+  compositor: Compositor | null, readGeneration: () => number, maxPixels = Infinity,
+): Promise<LocalSegmentationSourceCapture | null> {
   const { document } = useEditorStore.getState();
   const source = openPhotoNow(readGeneration());
   if (!compositor || !document || !source) return null;
+  const whole = source.width * source.height <= maxPixels;
   try {
     await graphicsCaughtUp(compositor);
-    const pixels = await readPixelOnlyDocumentOutput('editor-composite-readback', document, (target) => compositor.readCompositePixelsSrgbAsync(target));
-    if (pixels?.width !== source.width || pixels.height !== source.height) return null;
-    return useEditorStore.getState().document === document && readGeneration() === source.generation ? Object.freeze({ ...source, rgba: pixels.data }) : null;
+    const pixels = await readPixelOnlyDocumentOutput('editor-composite-readback', document, (target) => whole
+      ? compositor.readCompositePixelsSrgbAsync(target)
+      : compositor.captureCompositeSampleAsync(target, Math.floor(Math.sqrt(maxPixels)), undefined, undefined, true));
+    if (!pixels || (whole && (pixels.width !== source.width || pixels.height !== source.height))) return null;
+    return useEditorStore.getState().document === document && readGeneration() === source.generation
+      ? Object.freeze({ ...source, rgba: pixels.data, rgbaWidth: pixels.width, rgbaHeight: pixels.height }) : null;
   } catch {
     return null;
   }

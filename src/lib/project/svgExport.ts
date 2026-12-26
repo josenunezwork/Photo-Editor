@@ -5,6 +5,9 @@
  */
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { encodeExactPngsInWorker } from '@/lib/export/encoderWorker';
+import { embedPngExportMetadata, exportMetadataXmp, fileMetadata } from '@/lib/export/metadata';
+import { aiMadeIn } from '@/lib/layer/aiMade';
+import { aiMadeInLayers, aiMarkChoice, exportAiMark } from '@/lib/layer/aiMark';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { paintText } from '@/lib/text/text';
@@ -289,7 +292,9 @@ export async function createSvgExport({ document: source, only, drawPixels, save
         if (parts.length > 0 && cut.soft) seeThrough.push(...item.layers.map(({ name }) => name));
         boxes.push(cut.box);
         const [png] = await encodeExactPngsInWorker([cut.pixels]);
-        parts.push(`<image x="${cut.box.x.toString()}" y="${cut.box.y.toString()}" width="${cut.box.w.toString()}" height="${cut.box.h.toString()}" xlink:href="data:image/png;base64,`, await base64(png!), '"/>');
+        const itemAiMade = aiMarkChoice.getState().on ? aiMadeIn({ ...source, layers: withInside(item.layers) }) : undefined;
+        const taggedPng = itemAiMade ? embedPngExportMetadata(png!, fileMetadata(undefined, itemAiMade)) : png!;
+        parts.push(`<image x="${cut.box.x.toString()}" y="${cut.box.y.toString()}" width="${cut.box.w.toString()}" height="${cut.box.h.toString()}" xlink:href="data:image/png;base64,`, await base64(taggedPng), '"/>');
       }
     }
   };
@@ -309,7 +314,9 @@ export async function createSvgExport({ document: source, only, drawPixels, save
     const x = Math.floor(Math.min(...boxes.map((box) => box.x))), y = Math.floor(Math.min(...boxes.map((box) => box.y)));
     page = { x, y, w: Math.ceil(Math.max(...boxes.map((box) => box.x + box.w))) - x, h: Math.ceil(Math.max(...boxes.map((box) => box.y + box.h))) - y };
   }
-  const head = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${page.w.toString()}" height="${page.h.toString()}" viewBox="${page.x.toString()} ${page.y.toString()} ${page.w.toString()} ${page.h.toString()}">`;
+  const aiMade = only ? (aiMarkChoice.getState().on ? aiMadeInLayers(source, only) : undefined) : exportAiMark(source);
+  const metadata = aiMade ? `<metadata>${exportMetadataXmp({ aiMade })}</metadata>` : '';
+  const head = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${page.w.toString()}" height="${page.h.toString()}" viewBox="${page.x.toString()} ${page.y.toString()} ${page.w.toString()} ${page.h.toString()}">${metadata}`;
   return { blob: new Blob([head, ...parts, '</svg>'], { type: SVG_MIME_TYPE }), width: page.w, height: page.h, warnings };
 }
 

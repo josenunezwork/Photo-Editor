@@ -28,7 +28,7 @@ Nothing is told by color alone. A state that matters is also written in words.
 | Sliders | Arrows change by one, ⇧ and arrows by ten, Home and End go to the ends |
 | Looks | Arrows show each one on the photo, Enter keeps it, Esc puts the photo back |
 | Open photos | ← and → change tabs, Delete closes one |
-| Windows | Tab stays inside, Esc closes |
+| Windows | Tab stays inside, Enter presses the main button except in multi-line text, Esc closes |
 
 ## Edit without a mouse
 

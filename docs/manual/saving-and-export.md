@@ -8,6 +8,7 @@ website, a shop, a print or a friend. You usually do both.
 | To go on working later | Save, ⌘S |
 | A finished picture | **File ▸ Export Image…** (⇧⌘E), or click the small photo at the top right |
 | The same export again, without the window | **File ▸ Quick Export** (⇧⌘') |
+| Paper from your own printer | **File ▸ Print…** (⌘P) — pick the paper size, fill, fit or exact centimetres or inches, copies on one sheet, and cut marks |
 | The picture in another program right now | ⌘C, or drag that small photo out of the window |
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
 
@@ -18,8 +19,8 @@ website, a shop, a print or a friend. You usually do both.
 - **A photo from a project** gets a new version in that project. The older versions stay, see
   [Version history](project-hub.md#version-history).
 - **A photo you just opened** goes into **Projects** on this computer.
-- **A `.gimpshop` file you opened** is written back to that file. Browsers other than Chrome and Edge cannot do that and download a new
-  file instead.
+- **A `.gates` file you opened**, or an older `.gimpshop` one, is written back to that file, under the name it has. Browsers other
+  than Chrome and Edge cannot do that and download a new file instead.
 
 To have a file to keep somewhere else or send on, choose **File ▸ Save Project File**, or **Save Project As…** for a name of
 your own (**Save a Copy as File…** for a photo from a project). **File ▸ Save All** saves every open photo.
@@ -46,7 +47,7 @@ steps you can undo.
 4. Press the large button at the bottom right. It names the format and the size of the file.
 
 When AI painted a part of the picture, the file says so in the entry that Google and shops read, without your name or your words;
-the switch in the window turns that off.
+the same switch in Export, Export Photos and Export Layered File turns that off, and a marked file keeps its entry when opened again.
 
 ### Which format
 

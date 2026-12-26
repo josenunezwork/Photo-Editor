@@ -1,4 +1,4 @@
-# GIMPshop Automation Validation Commands
+# Creative Gates Automation Validation Commands
 
 Run these before asking a browser agent to mutate the editor.
 

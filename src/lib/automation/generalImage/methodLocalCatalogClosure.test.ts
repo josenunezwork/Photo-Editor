@@ -122,6 +122,7 @@ const CATALOGUE_OFF_ROUTE: Readonly<Record<string, string>> = {
   'src/model/Document.ts': 'editable .gimpshop container; result.png pixels come from the listed pngWriter',
   'src/model/Layer.ts': 'editable .gimpshop container; result.png pixels come from the listed pngWriter',
   'src/lib/project/gimpshop.ts': 'editable .gimpshop container; result.png pixels come from the listed pngWriter',
+  'src/lib/project/projectFileKinds.ts': 'names the ending of the editable file; no output pixel, matte or hold depends on it',
 };
 
 // The catalogue role-program renderer behind a saved Look (catalogueLayerRunner). Unlike the Method browser route, a catalogue

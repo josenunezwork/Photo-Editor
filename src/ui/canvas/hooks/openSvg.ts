@@ -1,6 +1,8 @@
 /** An SVG on its way into the editor: as a shape layer that stays sharp, else as a large picture, else a plain refusal. */
 import type { Compositor } from '@/engine/Compositor';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { readXmpAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { imageSubject } from '@/lib/image/imageSubject';
 import { drawSvgPicture } from '@/lib/image/svgPicture';
@@ -8,7 +10,7 @@ import { drawnOnPhoto, planNewShapeLayer } from '@/lib/vector/shapeSourcePlan';
 import { placedSvgShapes, readSvgDrawing, type SvgDrawing, type SvgPictureReason, type SvgRefusalReason } from '@/lib/vector/svgShapes';
 import { renderVectorToPixels } from '@/lib/vector/vector';
 import { createDocument, replaceLayers, type Document as EditorDocument } from '@/model/Document';
-import { createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { createRasterLayer, layerSourceSize, type AiMade, type Layer } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
@@ -47,7 +49,7 @@ const PICTURE_BECAUSE: Readonly<Record<SvgPictureReason, string>> = {
 };
 
 export type SvgForEditor =
-  | { readonly kind: 'shapes'; readonly drawing: Extract<SvgDrawing, { kind: 'shapes' }>; readonly size: Size }
+  | { readonly kind: 'shapes'; readonly drawing: Extract<SvgDrawing, { kind: 'shapes' }>; readonly size: Size; readonly aiMade?: AiMade }
   | { readonly kind: 'picture'; readonly file: File; readonly size: Size; readonly note: string };
 
 /** How large the drawing lands on a photo: its own size, but never too small to find nor larger than the photo. */
@@ -69,17 +71,20 @@ export async function readSvgForEditor(file: File, photo: Size | null, maxTextur
   const refuse = (reason: keyof typeof REFUSED) => new FileOpenRefusal(REFUSED[reason](subject), 'svg');
   if (file.size > MAX_SVG_BYTES) throw refuse('too-large');
   const text = await file.text();
+  const aiMade = readXmpAiMark(text);
   const drawing = readSvgDrawing(text);
   if (drawing.kind === 'refused') throw refuse(drawing.reason);
   const sized = (size: Size) => photo ? sizeOnPhoto(size, photo) : sizeOnItsOwn(size, maxTextureSize);
-  if (drawing.kind === 'shapes') return { kind: 'shapes', drawing, size: sized(drawing.size) };
+  if (drawing.kind === 'shapes') return { kind: 'shapes', drawing, size: sized(drawing.size), ...(aiMade ? { aiMade } : {}) };
   const own = drawing.size && sized(drawing.size);
   const edge = Math.round(Math.min(maxTextureSize, MAX_PICTURE_EDGE, photo ? Math.max(PICTURE_EDGE, own ? 2 * Math.max(own.w, own.h) : 0) : own ? Math.max(own.w, own.h) : PICTURE_EDGE));
   const pixels = await drawSvgPicture(text, edge).catch(() => null);
   if (!pixels) throw refuse('too-complex');
+  const encoded = encodeRgba8Png(pixels);
+  const bytes = aiMade ? embedPngExportMetadata(encoded, fileMetadata(undefined, aiMade)) : encoded;
   return {
     kind: 'picture',
-    file: new File([encodeRgba8Png(pixels) as Uint8Array<ArrayBuffer>], file.name, { type: 'image/png', lastModified: file.lastModified }),
+    file: new File([bytes as BlobPart], file.name, { type: 'image/png', lastModified: file.lastModified }),
     size: own ?? sized({ w: pixels.width, h: pixels.height }),
     note: `${subject} came in as a picture ${Math.max(pixels.width, pixels.height).toString()} px long, because ${PICTURE_BECAUSE[drawing.reason]}. Made larger than that it gets soft.`,
   };
@@ -88,10 +93,10 @@ export async function readSvgForEditor(file: File, photo: Size | null, maxTextur
 type SvgShapes = Extract<SvgForEditor, { kind: 'shapes' }>;
 
 /** The drawing as a layer of a photo of this size, its pixels already on the graphics card. */
-function installSvgLayer({ drawing }: SvgShapes, { offset, size }: { readonly offset: Point; readonly size: Size },
+function installSvgLayer({ aiMade, drawing }: SvgShapes, { offset, size }: { readonly offset: Point; readonly size: Size },
   { compositor, name, page, parentId = null }: { readonly compositor: Compositor; readonly name: string; readonly page: Size; readonly parentId?: string | null },
   admit?: (layer: Layer) => void): Layer {
-  const whole = createRasterLayer({ name, width: page.w, height: page.h, parentId });
+  const whole = createRasterLayer({ name, width: page.w, height: page.h, parentId, aiMade });
   const layer = planNewShapeLayer(whole, placedSvgShapes(drawing, offset, size.w), compositor.caps.maxTextureSize);
   admit?.(layer);
   const { w, h } = layerSourceSize(layer);

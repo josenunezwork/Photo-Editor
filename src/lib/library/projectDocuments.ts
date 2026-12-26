@@ -1809,6 +1809,18 @@ export async function projectDocumentAiMark(tileDocumentId: string): Promise<AiM
   return header ? exportAiMark(header.document) : undefined;
 }
 
+/** Which saved photos in a batch were painted with AI, ignoring the on/off switch so Export Photos can still show it. */
+export async function projectDocumentsAiMade(tileDocumentIds: readonly string[]): Promise<Map<string, AiMade>> {
+  const result = new Map<string, AiMade>();
+  if (tileDocumentIds.length === 0) return result;
+  const headers = await loadProjectDocumentSnapshotHeaders(tileDocumentIds).catch(() => new Map());
+  for (const [id, header] of headers) {
+    const mark = header ? aiMadeIn(header.document) : undefined;
+    if (mark) result.set(id, mark);
+  }
+  return result;
+}
+
 /**
  * Flattened export/materialization only: reconstructs the rendered composite of
  * a snapshot-backed document ref and encodes it to a PNG {@link File}. It does

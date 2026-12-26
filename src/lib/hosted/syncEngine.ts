@@ -37,6 +37,7 @@ import {
   remoteRowFromProject,
 } from '@/lib/hosted/projectSync';
 import { syncArchiveTooLargeErrorText, syncTooManyPhotosErrorText } from '@/lib/hosted/syncErrorCopy';
+import { CLOUD_BACKUP_REMOVED_ELSEWHERE } from '@/lib/library/cloudBackupFailure';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import type {
   ProjectColorTag,
@@ -467,6 +468,10 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     generation: number;
     pendingBackup: boolean;
     pendingRefresh: RemoteProjectRow | null | undefined;
+    /** `cloudCopySeq` when the list behind `pendingRefresh` was asked for: a later `confirmedSeq` outdates a missing row. */
+    pendingRefreshListSeq: number;
+    /** `cloudCopySeq` when this engine last confirmed the project's cloud copy (pushed, pulled or matched). */
+    confirmedSeq: number;
     runner: Promise<void> | null;
     busyToken: symbol | null;
     remoteFence: ProjectBackupFenceV2 | null;
@@ -478,6 +483,15 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let unsubscribe: (() => void) | null = null;
   let active = true;
+  // Orders list reads against cloud-copy confirmations. A counter, not the clock: a confirmation in the same
+  // millisecond as the list read, or after the clock stepped back, must still count as later.
+  let cloudCopySeq = 0;
+  const confirmCloudCopy = (owner: ProjectOperationOwner): void => {
+    owner.confirmedSeq = ++cloudCopySeq;
+  };
+  const confirmCloudCopyAt = (owner: ProjectOperationOwner, seq: number): void => {
+    if (seq > owner.confirmedSeq) owner.confirmedSeq = seq;
+  };
 
   function ownerFor(projectId: string): ProjectOperationOwner {
     let owner = owners.get(projectId);
@@ -487,6 +501,8 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         generation: 0,
         pendingBackup: false,
         pendingRefresh: undefined,
+        pendingRefreshListSeq: 0,
+        confirmedSeq: 0,
         runner: null,
         busyToken: null,
         remoteFence: null,
@@ -617,6 +633,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     owner.generation += 1;
     owner.pendingBackup = false;
     owner.pendingRefresh = undefined;
+    owner.pendingRefreshListSeq = 0;
     owner.remoteFence = null;
     owner.committed = null;
     clearTimer(projectId);
@@ -678,7 +695,9 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     row: RemoteProjectRow,
     owner: ProjectOperationOwner,
     generation: number,
+    observedSeq: number,
   ): Promise<ProjectSyncMutationResultV1> {
+    confirmCloudCopyAt(owner, observedSeq);
     const result = await store.adoptRemote(fence, (fresh) => (
       ownerIsCurrent(owner, generation) ? buildRemoteProject(fresh, row) : fresh
     ));
@@ -704,6 +723,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     owner: ProjectOperationOwner,
     generation: number,
   ): Promise<ProjectSyncMutationResultV1> {
+    confirmCloudCopy(owner);
     const result = await store.adoptRemote(fence, (fresh) => (ownerIsCurrent(owner, generation) ? {
       ...fresh,
       updatedAt: Math.max(now(), fresh.updatedAt + 1, row.updatedAtMs + 1),
@@ -1001,13 +1021,20 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     generation: number,
     authority: Extract<ProjectSyncAuthorityStateV1, { status: 'enabled' }>,
     row: RemoteProjectRow | null,
+    listSeq: number,
   ): Promise<boolean> {
     if (row === null) {
+      // No cloud copy was ever confirmed (`remoteRev` null): a first backup that failed or has not run yet. Nobody
+      // removed anything, so the person's choice stays on and the next attempt tries again; turning it off here
+      // would leave the project unprotected without a word.
+      if (authority.project.sync?.remoteRev == null) return false;
+      // A backup confirmed after the list was asked for means the list is out of date, not that the copy is gone.
+      if (owner.confirmedSeq > listSeq) return false;
       const result = await store.disableConsent(authority.fence, {
         enabled: false,
         syncedAt: null,
         remoteRev: null,
-        lastError: 'Cloud backup removed on another device',
+        lastError: CLOUD_BACKUP_REMOVED_ELSEWHERE,
         replacedRemoteAt: null,
         remoteCopyState: 'absent',
       });
@@ -1017,10 +1044,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         && (result.reason === 'project-changed' || result.reason === 'sync-changed');
     }
     if (row.updatedAtMs > authority.project.updatedAt) {
-      const result = await pullRemote(authority.fence, row, owner, generation);
+      const result = await pullRemote(authority.fence, row, owner, generation, listSeq);
       return result.status === 'conflict'
         && (result.reason === 'project-changed' || result.reason === 'sync-changed');
     }
+    confirmCloudCopyAt(owner, listSeq);
     if (authority.project.updatedAt > row.updatedAtMs) {
       if (api.mutations) owner.pendingBackup = true;
       return false;
@@ -1067,6 +1095,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         if (resumed.outcome === 'committed' || resumed.outcome === 'current') {
           await store.clearOperation(local.id, replay.operationId);
           if (!ownerIsCurrent(owner, generation)) return false;
+          confirmCloudCopy(owner);
           const result = await store.commitSyncMeta(fence, {
             enabled: true,
             syncedAt: now(),
@@ -1118,7 +1147,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       let replaced = false;
       if (remote && remote.rev !== local.sync?.remoteRev) {
         if (remote.updatedAtMs > local.updatedAt) {
-          const result = await pullRemote(fence, remote, owner, generation);
+          const result = await pullRemote(fence, remote, owner, generation, ++cloudCopySeq);
           return result.status === 'conflict'
             && (result.reason === 'project-changed' || result.reason === 'sync-changed');
         }
@@ -1146,6 +1175,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       if (!ownerIsCurrent(owner, generation)) return false;
       const acknowledgedDocuments = acknowledgePushed(local.documents);
       owner.committed = { rev, acknowledged: new Map(acknowledgedDocuments.map((entry) => [entry.id, entry.tileDocumentId])) };
+      confirmCloudCopy(owner);
       const result = await store.commitSyncMeta(fence, {
         enabled: true,
         syncedAt: now(),
@@ -1183,6 +1213,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     let retries = 0;
     while (ownerIsCurrent(owner, generation)) {
       const refreshRow = owner.pendingRefresh;
+      const listSeq = owner.pendingRefreshListSeq;
       const wantsBackup = owner.pendingBackup;
       owner.pendingRefresh = undefined;
       owner.pendingBackup = false;
@@ -1192,8 +1223,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       store.publishAuthority(authority);
       if (authority.status !== 'enabled') return;
       if (refreshRow !== undefined) {
-        const retry = await reconcile(owner, generation, authority, refreshRow);
-        if (retry) owner.pendingRefresh = refreshRow;
+        const retry = await reconcile(owner, generation, authority, refreshRow, listSeq);
+        if (retry && owner.pendingRefresh === undefined) {
+          owner.pendingRefresh = refreshRow;
+          owner.pendingRefreshListSeq = listSeq;
+        }
       }
       if (!ownerIsCurrent(owner, generation)) return;
       if (wantsBackup || owner.pendingBackup) {
@@ -1254,10 +1288,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     return startDrain(projectId);
   }
 
-  function requestReconcile(projectId: string, row: RemoteProjectRow | null): Promise<void> {
+  function requestReconcile(projectId: string, row: RemoteProjectRow | null, listSeq: number): Promise<void> {
     const owner = ownerFor(projectId);
     if (!active) return Promise.resolve();
     owner.pendingRefresh = row;
+    owner.pendingRefreshListSeq = listSeq;
     return startDrain(projectId);
   }
 
@@ -1269,6 +1304,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       // The server retains pending cleanup inventory for the next refresh.
     }
     if (!active) return;
+    const listSeq = ++cloudCopySeq;
     const descriptors = await api.listRemote();
     if (!active) return;
     const remoteIds = new Set(descriptors.map((descriptor) => descriptor.project.id));
@@ -1287,11 +1323,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         summaries.push(summaryFromRow(row));
         continue;
       }
-      reconciles.push(requestReconcile(row.id, row));
+      reconciles.push(requestReconcile(row.id, row, listSeq));
     }
 
     for (const project of store.getProjects()) {
-      if (!remoteIds.has(project.id)) reconciles.push(requestReconcile(project.id, null));
+      if (!remoteIds.has(project.id)) reconciles.push(requestReconcile(project.id, null, listSeq));
     }
     await Promise.all(reconciles);
     const retainedReconciles = store.getProjects()

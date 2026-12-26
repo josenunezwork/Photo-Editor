@@ -39,6 +39,7 @@ import {
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
 } from './agentRunProtocol';
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import { GEMINI_AGENT_RUN_MODEL, GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
@@ -399,7 +400,7 @@ function automationRootReadyPreambleLines(): string[] {
     '    });',
     '    const timer = window.setTimeout(() => {',
     '      observer.disconnect();',
-    '      reject(new Error(\'The GIMPshop automation bridge did not report ' + AUTOMATION_READY_ATTRIBUTE + '="ready" within \' + budgetMs + \'ms. Open GIMPshop Web and try again.\'));',
+    '      reject(new Error(\'The ' + APP_SHORT_NAME + ' automation bridge did not report ' + AUTOMATION_READY_ATTRIBUTE + '="ready" within \' + budgetMs + \'ms. Open ' + APP_NAME + ' and try again.\'));',
     '    }, budgetMs);',
     '',
     '    observer.observe(document.documentElement, {',
@@ -461,8 +462,8 @@ function automationReadyPreambleLines(): string[] {
     '      const api = window.gimpshopAutomation;',
     '',
     '      reject(new Error(api',
-    '        ? \'window.gimpshopAutomation is missing required methods after \' + timeoutMs + \'ms: \' + missingMethods(api).join(\', \') + \'. Refresh GIMPshop Web and try again.\'',
-    '        : \'window.gimpshopAutomation was not installed within \' + timeoutMs + \'ms. Open GIMPshop Web, or fall back to dom-event-plan-creative-brief.js.\'));',
+    '        ? \'window.gimpshopAutomation is missing required methods after \' + timeoutMs + \'ms: \' + missingMethods(api).join(\', \') + \'. Refresh ' + APP_NAME + ' and try again.\'',
+    '        : \'window.gimpshopAutomation was not installed within \' + timeoutMs + \'ms. Open ' + APP_NAME + ', or fall back to dom-event-plan-creative-brief.js.\'));',
     '    }, timeoutMs);',
     '',
     '    observer.observe(document.documentElement, {',
@@ -507,7 +508,7 @@ function automationPanelReadyPreambleLines(): string[] {
     '    });',
     '    const timer = window.setTimeout(() => {',
     '      observer.disconnect();',
-    '      reject(new Error(\'Timed out after \' + budgetMs + \'ms waiting for \' + selector + \'. Open the Automation panel in GIMPshop Web and try again.\'));',
+    '      reject(new Error(\'Timed out after \' + budgetMs + \'ms waiting for \' + selector + \'. Open the Automation panel in ' + APP_NAME + ' and try again.\'));',
     '    }, budgetMs);',
     '',
     '    observer.observe(document.body, { childList: true, subtree: true });',
@@ -521,7 +522,7 @@ function browserReadmeMarkdown(): string {
   return [
     '# Browser Transport Snippets',
     '',
-    'Use these snippets inside a browser automation context after opening GIMPshop Web.',
+    'Use these snippets inside a browser automation context after opening ' + APP_NAME + '.',
     '',
     '1. Prefer window-api-plan-creative-brief.js when window.gimpshopAutomation is reachable.',
     '2. Use openai-mock-ai-edit-smoke.js when proving the deterministic image-edit loop without sending a network request or storing a provider key.',
@@ -823,7 +824,7 @@ function validateBrowserSnippets(snippets: AutomationAgentKitFile[]): { errors: 
 
 function validationCommandsMarkdown(): string {
   return [
-    '# GIMPshop Automation Validation Commands',
+    '# ' + APP_SHORT_NAME + ' Automation Validation Commands',
     '',
     'Run these before asking a browser agent to mutate the editor.',
     '',
@@ -856,9 +857,9 @@ function validationCommandsMarkdown(): string {
 
 function readmeMarkdown(manifest: AutomationManifestPayload): string {
   return [
-    '# GIMPshop Web Automation Agent Kit',
+    '# ' + APP_NAME + ' Automation Agent Kit',
     '',
-    'This folder is a local, offline handoff for LLMs and browser agents working with GIMPshop Web automation.',
+    'This folder is a local, offline handoff for LLMs and browser agents working with ' + APP_NAME + ' automation.',
     '',
     'Read AGENT_RULES.md first for local batch work. Run npm run automation:agent-preflight, then use prompts/headless-codex.md or prompts/headless-antigravity.md with the shared prompts/headless-task.md. These coding-agent recipes run the same offline pipelines.',
     '',

@@ -9,13 +9,18 @@ import { OPEN_RASTER_MIME_TYPE } from './projectFileKinds';
 export { OPEN_RASTER_MIME_TYPE, isOpenRasterFile, openRasterDownloadName } from './projectFileKinds';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
+import { pngAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
+import { aiMadeIn } from '@/lib/layer/aiMade';
+import { exportAiMark } from '@/lib/layer/aiMark';
+import { effectivelyVisibleLayers } from '@/lib/stampVisible';
 import {
   ArchiveLimitError, assertArchiveCompressedSize, assertArchiveReadable, assertPlannedArchiveReadable, limitedUnzipSync, plannedEntries, zippableBytes,
 } from '@/lib/platform/archiveLimits';
 import { checkedRgba8BufferByteLength, validateProjectDimension } from '@/lib/dimensions';
 import { clamp01 } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, isDefaultBlendIf, layerSourceSize, type Layer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, isDefaultBlendIf, layerSourceSize, type AiMade, type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 import { DocumentFileRefusal } from './documentFileRefusal';
 import type { ReadingLoss } from './layersLeftOut';
@@ -78,6 +83,7 @@ interface OpenRasterNodeBase {
 }
 
 export interface OpenRasterLayerNode extends OpenRasterNodeBase {
+  aiMade?: AiMade;
   height: number | null;
   kind: 'layer';
   png: OpenRasterPngInfo | null;
@@ -202,8 +208,9 @@ interface XmlElement {
 interface ExportContext {
   childrenByParent: Map<string | null, Layer[]>;
   nextAsset: number;
-  pendingAssets: Array<{ label: string; path: string; pixels: ReadbackPixels }>;
+  pendingAssets: Array<{ aiMade?: AiMade; label: string; path: string; pixels: ReadbackPixels }>;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
+  visibleRasterIds: ReadonlySet<string>;
   warnings: OpenRasterWarning[];
 }
 
@@ -261,11 +268,17 @@ export async function createOpenRasterArchive({
   if (document.layers.filter((layer) => layer.type !== 'adjustment').length > MAX_ORA_XML_ELEMENTS - 2) {
     throw new DocumentFileRefusal('content', documentFileRefusalCopy.openRasterTooManyLayers(MAX_ORA_XML_ELEMENTS - 2));
   }
+  const visibleRasterIds = new Set(
+    effectivelyVisibleLayers(document)
+      .filter((layer) => layer.type === 'raster' && layer.opacity > 0)
+      .map((layer) => layer.id),
+  );
   const context: ExportContext = {
     childrenByParent,
     nextAsset: 1,
     pendingAssets: [],
     readLayerPixels,
+    visibleRasterIds,
     warnings,
   };
 
@@ -322,17 +335,26 @@ export async function createOpenRasterArchive({
     [MIMETYPE_PATH]: [strToU8(OPEN_RASTER_MIME_TYPE), { level: 0 }],
     [STACK_PATH]: strToU8(stackXml),
   };
+  const docAiMade = exportAiMark(document);
+  const tagPng = (png: Uint8Array, aiMade: AiMade | undefined): Uint8Array =>
+    aiMade ? embedPngExportMetadata(png, fileMetadata(undefined, aiMade)) : png;
   let mergedPng: Uint8Array;
   let thumbnailPng: Uint8Array;
   if (encodePng === encodeOpenRasterPng) {
     const { encodeExactPngsInWorker } = await import('@/lib/export/encoderWorker');
     const encoded = await encodeExactPngsInWorker([...context.pendingAssets.map((e) => e.pixels), mergedPixels, thumbnailPixels]);
-    context.pendingAssets.forEach((e, i) => { files[e.path] = [validateEncodedPng(encoded[i]!, e.pixels, e.label), { level: 0 }]; });
-    mergedPng = validateEncodedPng(encoded[context.pendingAssets.length]!, mergedPixels, 'OpenRaster merged image');
+    context.pendingAssets.forEach((e, i) => {
+      const validated = validateEncodedPng(encoded[i]!, e.pixels, e.label);
+      files[e.path] = [tagPng(validated, docAiMade ? e.aiMade : undefined), { level: 0 }];
+    });
+    mergedPng = tagPng(validateEncodedPng(encoded[context.pendingAssets.length]!, mergedPixels, 'OpenRaster merged image'), docAiMade);
     thumbnailPng = validateEncodedPng(encoded[context.pendingAssets.length + 1]!, thumbnailPixels, 'OpenRaster thumbnail');
   } else {
-    for (const e of context.pendingAssets) files[e.path] = [await encodeAndValidatePng(e.pixels, encodePng, e.label), { level: 0 }];
-    mergedPng = await encodeAndValidatePng(mergedPixels, encodePng, 'OpenRaster merged image');
+    for (const e of context.pendingAssets) {
+      const validated = await encodeAndValidatePng(e.pixels, encodePng, e.label);
+      files[e.path] = [tagPng(validated, docAiMade ? e.aiMade : undefined), { level: 0 }];
+    }
+    mergedPng = tagPng(await encodeAndValidatePng(mergedPixels, encodePng, 'OpenRaster merged image'), docAiMade);
     thumbnailPng = await encodeAndValidatePng(thumbnailPixels, encodePng, 'OpenRaster thumbnail');
   }
   const mergedInfo = readOpenRasterPngInfo(mergedPng, 'OpenRaster merged image');
@@ -420,11 +442,13 @@ export async function createFlattenedOpenRasterArchive(
     '</image>',
     '',
   ].join('\n');
-  const mergedPng = await encodeAndValidatePng(
+  const docAiMade = exportAiMark(document);
+  const rawMergedPng = await encodeAndValidatePng(
     mergedPixels,
     encodePng,
     'Flattened OpenRaster merged image',
   );
+  const mergedPng = docAiMade ? embedPngExportMetadata(rawMergedPng, fileMetadata(undefined, docAiMade)) : rawMergedPng;
   const mergedInfo = readOpenRasterPngInfo(mergedPng, 'Flattened OpenRaster merged image');
 
   if (mergedInfo.bitDepth !== 8 && mergedInfo.bitDepth !== 16) {
@@ -611,7 +635,8 @@ function readOpenRasterFiles(
     }
   }
 
-  const converted = openRasterDocument(root, width, height, resolution.x, options.documentName ?? 'OpenRaster document', warnings);
+  const mergedAiMade = pngAiMark(mergedBytes);
+  const converted = openRasterDocument(root, width, height, resolution.x, options.documentName ?? 'OpenRaster document', warnings, mergedAiMade);
 
   if (Object.values(converted.layerAssets).some((path) => readOpenRasterPngInfo(files[path]!).bitDepth > 8)) {
     addWarning(warnings, 'precision-converted', '16-bit OpenRaster layers were converted to 8 bits per channel.', 'lossy');
@@ -805,7 +830,8 @@ function serializeExportLayer(
   validatePixels(pixels, `OpenRaster layer "${layer.name}"`);
   const path = `data/layer${context.nextAsset.toString().padStart(4, '0')}.png`;
   context.nextAsset += 1;
-  context.pendingAssets.push({ label: `OpenRaster layer "${layer.name}"`, path, pixels });
+  const layerAiMade = layer.aiMade && context.visibleRasterIds.has(layer.id) ? layer.aiMade : undefined;
+  context.pendingAssets.push({ ...(layerAiMade ? { aiMade: layerAiMade } : {}), label: `OpenRaster layer "${layer.name}"`, path, pixels });
   const x = roundedOffset(layer.offset.x, layer, 'x', context.warnings);
   const y = roundedOffset(layer.offset.y, layer, 'y', context.warnings);
   const compositeOp = exportCompositeOp(layer.blendMode, layer, context.warnings);
@@ -983,8 +1009,10 @@ function parseLayerElement(element: XmlElement, path: string, context: ImportCon
   }
 
   const compositeOp = element.attributes['composite-op'] ?? 'svg:src-over';
+  const aiMade = png ? pngAiMark(source) : undefined;
 
   return {
+    ...(aiMade ? { aiMade } : {}),
     blendMode: importCompositeOp(compositeOp, path, context.warnings),
     compositeOp,
     height: png?.height ?? null,
@@ -1007,6 +1035,7 @@ function openRasterDocument(
   dpi: number,
   name: string,
   warnings: OpenRasterWarning[],
+  mergedAiMade?: AiMade,
 ): { document: Document; layerAssets: Record<string, string> } {
   const layers: Layer[] = [];
   const layerAssets: Record<string, string> = {};
@@ -1044,6 +1073,7 @@ function openRasterDocument(
           visible: node.visible,
           blendMode: node.blendMode,
           parentId,
+          aiMade: node.aiMade,
         }));
         layerAssets[id] = node.src;
       } else {
@@ -1057,8 +1087,18 @@ function openRasterDocument(
     ?? layers[layers.length - 1]?.id
     ?? null;
 
+  let document = createDocument({ activeLayerId, dpi, height, layers, name, width });
+  if (mergedAiMade && !aiMadeIn(document)) {
+    const visibleRasters = effectivelyVisibleLayers(document).filter((layer) => layer.type === 'raster' && layer.opacity > 0);
+    const targets = mergedAiMade === 'all' ? visibleRasters : visibleRasters.slice(-1);
+    if (targets.length > 0) {
+      const ids = new Set(targets.map((layer) => layer.id));
+      document = { ...document, layers: document.layers.map((layer) => (ids.has(layer.id) ? { ...layer, aiMade: mergedAiMade } : layer)) };
+    }
+  }
+
   return {
-    document: createDocument({ activeLayerId, dpi, height, layers, name, width }),
+    document,
     layerAssets,
   };
 }

@@ -44,7 +44,7 @@ export interface ImportUpgradeSizeSummary {
   readonly differentShapeCount: number;
 }
 
-const KNOWN_PHOTO_EXTENSION = /\.(?:jpe?g|jpe|png|webp|gif|tiff?|bmp|avif|heic|heif|hif|psd|psb|ora|gimpshop)$/iu;
+const KNOWN_PHOTO_EXTENSION = /\.(?:jpe?g|jpe|png|webp|gif|tiff?|bmp|avif|heic|heif|hif|psd|psb|ora|gates|gimpshop)$/iu;
 const TRAILING_PAREN_COPY = /\s*\(\d{1,4}\)$/u;
 const TRAILING_WORD_COPY = /(?:\s*[-_]\s*|\s+)copy(?:\s*[-_]?\s*\d{1,4})?$/iu;
 

@@ -68,7 +68,7 @@ import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusa
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAskQuestionV1, describeCreativeAssignmentGraphSummaryV1, isNearestToolReplyV1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAskQuestionV1, describeCreativeAssignmentGraphSummaryV1, describeNearestOnDeviceV1, isNearestToolReplyV1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { AskDecisionSlot } from './AskDecisionSlot';
@@ -526,7 +526,7 @@ export function AskExperience(props: AskExperienceProps) {
   const pointRequest = !activeAskArea.hasArea && askPointRequest(latestWords), engineAvailable = onOpenEngine !== undefined || onConnectEngine !== undefined;
   // Ask's own sentence for a request the on-device edits cannot serve: first person, naming the tool that can.
   const sayFailure = (text: string | null, engine = engineAvailable): string | null => text !== ASK_REFUSAL_COPY.unsupported ? text : causeLine ? causeLine : activeAskArea.hasArea ? text
-    : pointRequest ? ASK_THREAD_COPY.pointCannot : removalTarget ? ASK_THREAD_COPY.removeCannot(removalTarget, engine) : describeAskQuestionV1(latestWords) ?? ASK_THREAD_COPY.cannot;
+    : pointRequest ? ASK_THREAD_COPY.pointCannot : removalTarget ? ASK_THREAD_COPY.removeCannot(removalTarget, engine) : describeAskQuestionV1(latestWords) ?? describeNearestOnDeviceV1(latestWords) ?? ASK_THREAD_COPY.cannot;
   /** Where no engine can be offered, Ask's sentence never points at one. */
   const onDeviceWords = (text: string | null): string | null => !engineAvailable && text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestRetouch
     ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestRetouchOnDevice : text;

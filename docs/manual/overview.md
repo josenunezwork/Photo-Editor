@@ -1,6 +1,6 @@
 # First steps
 
-GIMPshop Web is a photo editor that runs in your browser. It has layers, masks, selections, text and adjustments you
+Creative Gates is a photo editor that runs in your browser. It has layers, masks, selections, text and adjustments you
 can change later, and **Ask**, which makes an edit you describe in words. There is nothing to install and no account to
 make, and your photos stay on your computer unless you choose to send one.
 

@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 
+import { startBackupAutoRetry, type BackupAutoRetry } from '@/lib/hosted/backupAutoRetry';
 import { asSyncClient, createProjectSyncApi } from '@/lib/hosted/projectSync';
 import { createSyncEngine, type ProjectSyncEngine } from '@/lib/hosted/syncEngine';
+import { isNoConnectionSyncError } from '@/lib/library/cloudBackupFailure';
 import {
   adoptRemoteProjectIfCurrentV1,
   beginProjectSyncConsentV1,
@@ -27,6 +29,7 @@ import { snapshotToSyncArchive, syncArchiveToSnapshot } from '@/lib/library/sync
 import {
   registerProjectSyncBackend,
   registerProjectSyncBootstrap,
+  projectSyncAuthorityProjection,
   useLibraryStore,
 } from '@/state/libraryStore';
 
@@ -66,10 +69,34 @@ export default function ProjectSyncController({
 }): null {
   useEffect(() => {
     let activeEngine: ProjectSyncEngine | null = null;
+    // Lives exactly as long as `activeEngine`: started once an engine is registered, stopped wherever it is disposed.
+    let autoRetry: BackupAutoRetry | null = null;
+    const stopAutoRetry = () => {
+      autoRetry?.stop();
+      autoRetry = null;
+    };
     let cancelled = false;
     let attemptGeneration = 0;
     const binding = { userId, sessionGeneration, leaseId };
     const current = () => !cancelled && isAuthorityCurrent(binding);
+    const startAutoRetry = (engine: ProjectSyncEngine) => startBackupAutoRetry({
+      listStopped: () => {
+        const state = useLibraryStore.getState();
+        return state.projects.flatMap((project) => (
+          projectSyncAuthorityProjection(state, project.id, userId) === 'enabled'
+            && isNoConnectionSyncError(project.sync?.lastError)
+            ? [project.id] : []
+        ));
+      },
+      retry: (projectId) => (current() && activeEngine === engine ? engine.backupNow(projectId) : Promise.resolve()),
+      isOnline: () => navigator.onLine,
+      watchOnline: (onOnline) => {
+        window.addEventListener('online', onOnline);
+        return () => window.removeEventListener('online', onOnline);
+      },
+      setTimer: (run, ms) => window.setTimeout(run, ms),
+      clearTimer: (handle) => window.clearTimeout(handle as number),
+    });
     const bootstrap = async (attempt: number) => {
       let candidate: ProjectSyncEngine | null = null;
       const attemptIsCurrent = () => current() && attempt === attemptGeneration;
@@ -152,6 +179,7 @@ export default function ProjectSyncController({
           candidate.dispose();
           return;
         }
+        stopAutoRetry();
         activeEngine?.dispose();
         activeEngine = candidate;
         registerProjectSyncBackend(candidate);
@@ -163,7 +191,17 @@ export default function ProjectSyncController({
           )),
         );
         candidate.watchStore((listener) => useLibraryStore.subscribe(
-          (state, previous) => listener(state.projects, previous.projects),
+          (state, previous) => {
+            listener(state.projects, previous.projects);
+            if (
+              state.projects !== previous.projects
+              || state.syncAuthorityByProjectId !== previous.syncAuthorityByProjectId
+              || state.syncAuthorityReady !== previous.syncAuthorityReady
+              || state.syncAuthorityAccountId !== previous.syncAuthorityAccountId
+            ) {
+              autoRetry?.notifyChanged();
+            }
+          },
         ));
         if (!attemptIsCurrent()) {
           candidate.dispose();
@@ -171,6 +209,7 @@ export default function ProjectSyncController({
           registerProjectSyncBackend(null);
           return;
         }
+        autoRetry = startAutoRetry(candidate);
         for (const authority of authorities) {
           if (authority.status === 'enabled') void candidate.backupNow(authority.project.id);
         }
@@ -178,7 +217,10 @@ export default function ProjectSyncController({
       } catch {
         candidate?.dispose();
         const wasRegistered = candidate !== null && activeEngine === candidate;
-        if (wasRegistered) activeEngine = null;
+        if (wasRegistered) {
+          activeEngine = null;
+          stopAutoRetry();
+        }
         if (attemptIsCurrent()) {
           if (wasRegistered) registerProjectSyncBackend(null);
           useLibraryStore.getState().failSyncAuthorityProjection(userId);
@@ -189,6 +231,7 @@ export default function ProjectSyncController({
       if (!current()) return;
       attemptGeneration += 1;
       if (activeEngine) {
+        stopAutoRetry();
         activeEngine.dispose();
         activeEngine = null;
         registerProjectSyncBackend(null);
@@ -202,6 +245,7 @@ export default function ProjectSyncController({
 
     return () => {
       cancelled = true;
+      stopAutoRetry();
       attemptGeneration += 1;
       unregisterBootstrap();
       activeEngine?.dispose();
