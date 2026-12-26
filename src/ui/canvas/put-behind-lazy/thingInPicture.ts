@@ -55,6 +55,11 @@ async function subjectOf(picture: PressedPicture, pressed: PressPoint | null, si
       const outline = await import('@/lib/selection/hardCutoutEdge').catch(() => null);
       return outline?.hasHardOutline(subject, width, height) ? outline.fitHardCutoutEdge(subject, picture.read(edge)) : subject;
     },
+    // Without the last look a mug on a table is no subject, and shoes on a box bring its lid along. A pressed one is a patch of colour, which it would take for sure.
+    ...(pressed ? {} : { finish: async (_source, subject) => {
+      const { finishSubject } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+      return finishSubject(subject, width, height, { preview: () => sample(1500), full: () => sample(edge), refine: (seed, grid) => picture.refine(seed, grid, signal) }, signal);
+    } } satisfies Partial<Parameters<typeof createSubjectSelection>[0]>),
     publish: (_source, selection) => { found = selection; return true; },
     // Nothing found is no refusal here: the press is looked at by itself next.
     notify: () => undefined,
