@@ -36,25 +36,40 @@ export function applyWholeLayerFilter(
   spec: WholeLayerFilterSpec,
   image: CarveImage,
   params: EditorCommandParameters = {},
+  preserveAlpha = false,
 ): CarveImage {
   const declared = spec.workingEdge;
   const longEdge = Math.max(image.width, image.height);
-  if (declared === undefined) return spec.process(image, params);
+  if (declared === undefined) return spec.process(image, params, preserveAlpha);
 
   const cap = Math.max(MIN_WORKING_EDGE, Math.floor(declared));
-  if (longEdge <= cap) return spec.process(image, params);
+  if (longEdge <= cap) return spec.process(image, params, preserveAlpha);
 
   const scale = cap / longEdge;
   const workWidth = Math.max(1, Math.round(image.width * scale));
   const workHeight = Math.max(1, Math.round(image.height * scale));
-  const processed = spec.process(resampleBilinearUncached(image, workWidth, workHeight), params);
+  const processed = spec.process(resampleBilinearUncached(image, workWidth, workHeight), params, preserveAlpha);
   if (processed.width !== workWidth || processed.height !== workHeight) {
     return processed;
   }
 
   const restored = resampleBilinearUncached(processed, image.width, image.height);
-  for (let a = 3; a < restored.data.length; a += 4) {
-    restored.data[a] = image.data[a];
+  if (preserveAlpha) {
+    for (let i = 0; i < restored.data.length; i += 4) {
+      const a = image.data[i + 3]!;
+      if (a === 0) {
+        restored.data[i] = image.data[i]!;
+        restored.data[i + 1] = image.data[i + 1]!;
+        restored.data[i + 2] = image.data[i + 2]!;
+        restored.data[i + 3] = 0;
+      } else {
+        restored.data[i + 3] = a;
+      }
+    }
+  } else {
+    for (let a = 3; a < restored.data.length; a += 4) {
+      restored.data[a] = image.data[a];
+    }
   }
   return restored;
 }

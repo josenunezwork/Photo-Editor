@@ -10,6 +10,11 @@ import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/captureLoo
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { aiTreatmentExecutionPolicy } from '@/lib/automation/project/aiTreatmentRun';
 import { editorCommandAutomationMeta, type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { pasteClipboardImage } from '@/ui/canvas/hooks/pasteInto';
 
 import { AutomationMutationExecutor } from './automationMutationExecutor';
 
@@ -363,5 +368,49 @@ describe('AutomationMutationExecutor', () => {
     await expect(executor.runEditorCommand({ id: 'editor.edit.undo' }))
       .rejects.toThrow('document tab is still loading');
     expect(getEditorCommands).not.toHaveBeenCalled();
+  });
+
+  it('finishes Paste through runEditorCommand without deadlocking the execution gate, and explains when nothing is on the clipboard', async () => {
+    const previous = useEditorStore.getState();
+    const base = createBlankDocument(10, 10);
+    useEditorStore.setState({ document: base, hubOpen: false });
+    try {
+      let clipboardFile: File | null = new File([new Uint8Array([1])], 'pasted.png', { type: 'image/png' });
+      const showToast = vi.fn();
+      const openImage = vi.fn(async (_file: File, _mode: 'open' | 'place', options: { executionGateAlreadyOwned?: boolean }) => {
+        const place = async () => {
+          const current = useEditorStore.getState().document!;
+          useEditorStore.setState({ document: { ...current, revision: current.revision + 1 } });
+          return true;
+        };
+        // Mirrors `openImageInDocumentTab`: re-entering `automationExecutionGate.runExclusive` here deadlocks `runEditorCommand`.
+        return options.executionGateAlreadyOwned ? place() : automationExecutionGate.runExclusive(place);
+      });
+      const pasteSource: EditorCommandSource = {
+        automation: editorCommandAutomationMeta('Edit', 'Paste Photo', {
+          id: 'editor.edit.paste-place-image', sideEffect: 'external',
+        }),
+        enabled: true,
+        group: 'Edit',
+        id: 'paste-place-image',
+        run: () => pasteClipboardImage({ readFile: async () => clipboardFile, openImage, showToast, into: false }),
+        title: 'Paste Photo',
+      };
+      const { executor } = subject({
+        getEditorCommands: () => [pasteSource],
+        getStatus: () => revisionStatus(useEditorStore.getState().document?.revision ?? 0),
+      });
+
+      const result = await executor.runEditorCommand({ id: 'editor.edit.paste-place-image', confirmed: true });
+      expect(result.outcome).toBe('completed');
+      expect(result.status.document?.revision).toBe(base.revision + 1);
+      expect(openImage).toHaveBeenCalledWith(clipboardFile, 'place', expect.objectContaining({ executionGateAlreadyOwned: true, pasted: true }));
+
+      clipboardFile = null;
+      await expect(executor.runEditorCommand({ id: 'editor.edit.paste-place-image', confirmed: true }))
+        .rejects.toMatchObject({ code: 'run-no-op', reason: CLIPBOARD_COPY.noImage });
+    } finally {
+      useEditorStore.setState({ document: previous.document, hubOpen: previous.hubOpen });
+    }
   });
 });

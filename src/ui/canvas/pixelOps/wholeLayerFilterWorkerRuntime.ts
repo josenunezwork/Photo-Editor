@@ -67,6 +67,20 @@ function isWorkerCoverage(
   return candidate.bytes instanceof ArrayBuffer && candidate.bytes.byteLength === w * h;
 }
 
+function enforceLockedTransparency(original: Uint8ClampedArray, output: Uint8ClampedArray): void {
+  for (let i = 0; i < output.length; i += 4) {
+    const a = original[i + 3]!;
+    if (a === 0) {
+      output[i] = original[i]!;
+      output[i + 1] = original[i + 1]!;
+      output[i + 2] = original[i + 2]!;
+      output[i + 3] = 0;
+    } else {
+      output[i + 3] = a;
+    }
+  }
+}
+
 function isRunRequest(value: unknown): value is WholeLayerFilterRunRequest {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<WholeLayerFilterRunRequest>;
@@ -80,6 +94,7 @@ function isRunRequest(value: unknown): value is WholeLayerFilterRunRequest {
     && candidate.pixels instanceof ArrayBuffer
     && candidate.pixels.byteLength === width * height * 4
     && (candidate.coverage === undefined || isWorkerCoverage(candidate.coverage, width, height))
+    && (candidate.preserveAlpha === undefined || typeof candidate.preserveAlpha === 'boolean')
     && hasValidIdentity(candidate.identity);
 }
 
@@ -116,6 +131,7 @@ function isBandRequest(value: unknown): value is WholeLayerFilterBandRequest {
     && candidate.pixels instanceof ArrayBuffer
     && candidate.pixels.byteLength === width * height * 4
     && (candidate.coverage === undefined || isWorkerCoverage(candidate.coverage, width, keepHeight))
+    && (candidate.preserveAlpha === undefined || typeof candidate.preserveAlpha === 'boolean')
     && hasValidIdentity(candidate.identity);
 }
 
@@ -151,6 +167,7 @@ function isResampleBandRequest(value: unknown): value is WholeLayerFilterResampl
         && candidate.originalPixels.byteLength === dstWidth * dstRowCount * 4))
     && (candidate.coverage === undefined
       || (hasOriginal && isWorkerCoverage(candidate.coverage, dstWidth, dstRowCount)))
+    && (candidate.preserveAlpha === undefined || typeof candidate.preserveAlpha === 'boolean')
     && hasValidIdentity(candidate.identity);
 }
 
@@ -244,8 +261,12 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
     let pixels: ArrayBuffer = out.buffer;
     if (request.originalPixels) {
       const originalBand = new Uint8ClampedArray(request.originalPixels);
-      for (let a = 3; a < out.length; a += 4) {
-        out[a] = originalBand[a]!;
+      if (request.preserveAlpha) {
+        enforceLockedTransparency(originalBand, out);
+      } else {
+        for (let a = 3; a < out.length; a += 4) {
+          out[a] = originalBand[a]!;
+        }
       }
       if (request.coverage) {
         const merged = mergeInsideSelection(originalBand, out, request.dstWidth, {
@@ -310,7 +331,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
     const startByte = request.trimTop * rowBytes;
     const keepBytes = request.keepHeight * rowBytes;
     const inputData = new Uint8ClampedArray(request.pixels);
-    const originalKeep = request.coverage ? inputData.slice(startByte, startByte + keepBytes) : null;
+    const originalKeep = request.coverage || request.preserveAlpha ? inputData.slice(startByte, startByte + keepBytes) : null;
     let result;
     try {
       result = spec.process(
@@ -320,6 +341,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
           data: inputData,
         },
         request.params,
+        request.preserveAlpha === true,
       );
     } catch {
       fail('kernel-threw');
@@ -334,19 +356,22 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
     let pixels: ArrayBuffer;
     if (request.coverage && originalKeep) {
       const filteredKeep = result.data.subarray(startByte, startByte + keepBytes);
+      if (request.preserveAlpha) enforceLockedTransparency(originalKeep, filteredKeep);
       const merged = mergeInsideSelection(originalKeep, filteredKeep, request.width, {
         rect: request.coverage.rect,
         bytes: request.coverage.bytes ? new Uint8Array(request.coverage.bytes) : null,
       });
       pixels = merged.buffer as ArrayBuffer;
     } else {
-      pixels = startByte === 0
+      const keepSlice = startByte === 0
         && keepBytes === result.data.byteLength
         && result.data.buffer instanceof ArrayBuffer
         && result.data.byteOffset === 0
         && result.data.byteLength === result.data.buffer.byteLength
-        ? result.data.buffer
-        : result.data.slice(startByte, startByte + keepBytes).buffer;
+        ? result.data
+        : result.data.slice(startByte, startByte + keepBytes);
+      if (request.preserveAlpha && originalKeep) enforceLockedTransparency(originalKeep, keepSlice);
+      pixels = keepSlice.buffer as ArrayBuffer;
     }
     scope.postMessage(
       {
@@ -389,7 +414,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
     }
 
     const inputData = new Uint8ClampedArray(request.pixels);
-    const original = request.coverage ? inputData.slice() : null;
+    const original = request.coverage || request.preserveAlpha ? inputData.slice() : null;
     let result;
     try {
       const params = request.method === PHOTO_NOISE_METHOD
@@ -412,6 +437,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
           data: inputData,
         },
         params,
+        request.preserveAlpha === true,
       );
     } catch {
       fail('kernel-threw');
@@ -425,6 +451,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
       return;
     }
 
+    if (request.preserveAlpha && original) enforceLockedTransparency(original, result.data);
     const finalData = request.coverage && original
       ? mergeInsideSelection(original, result.data, request.width, {
           rect: request.coverage.rect,
