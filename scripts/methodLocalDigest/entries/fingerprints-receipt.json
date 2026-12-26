@@ -1,15 +1,14 @@
 {
-  "base": "6280b46a0695ec774ab45c76b59b56f9feec747cc5a924147c6dfad420600afc",
-  "result": "d055e4e7ab883ca0833bc239b9f6300b34dfdb5c9ce74bf7922989631cf005fb",
+  "base": "d055e4e7ab883ca0833bc239b9f6300b34dfdb5c9ce74bf7922989631cf005fb",
+  "result": "1d0e5098432341ebe7bb62559a47a11a434500c2eebe1e0c2216d6119ec61cb3",
   "declarations": [
     {
-      "lane": "mb-u5-emptyopen",
+      "lane": "mb-u5-neon55",
       "files": [
-        "src/lib/image/decode.worker.ts",
-        "src/lib/image/decodeWorkerClient.ts"
+        "src/lib/image/isobmffColorProfile.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the moment the decode worker ends has changed: when every bitmap it handed over is closed, instead of right after its reply or 30 s later. The decode itself (decodeImageSurface.ts, foreignImageDecode.ts) and the reply handed to the caller are untouched, so a photo that arrived whole before has the same pixels now; one that arrived empty is no longer empty. open.test.ts runs the real worker file against the client for both."
+      "reason": "The word export was put before readBoxHeader, so that Convert Photos can read the camera data of a HEIC file with it. Not a line of the function or of its callers changed."
     }
   ]
 }

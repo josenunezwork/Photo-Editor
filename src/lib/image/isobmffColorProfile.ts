@@ -7,7 +7,7 @@ interface BoxRange {
   readonly end: number;
 }
 
-function readBoxHeader(bytes: Uint8Array, view: DataView, offset: number, limit: number): BoxRange | null {
+export function readBoxHeader(bytes: Uint8Array, view: DataView, offset: number, limit: number): BoxRange | null {
   if (offset + 8 > limit) return null;
   let size = view.getUint32(offset, false);
   let headerSize = 8;

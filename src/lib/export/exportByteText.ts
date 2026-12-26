@@ -4,6 +4,9 @@ import { numberText } from '@/lib/shell/copyFormat';
 const KB = 1_000;
 const MB = 1_000_000;
 
+/** To keep a file under its limit, quality is lowered no further than this (or the chosen quality, when lower); then the picture gets smaller. */
+export const FILE_SIZE_QUALITY_FLOOR = 60;
+
 /** `'412 KB'`, `'1.20 MB'`: a measured or estimated file size. */
 export function formatExportBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) {
