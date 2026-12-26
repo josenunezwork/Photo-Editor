@@ -2,7 +2,7 @@ import { createElement, type ReactElement } from 'react';
 
 import {
   Blend, CircleDashed, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Folder,
-  FolderOpen, Frame, Grid3x3, Grip, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PencilLine, Pipette, Printer, Redo2, Repeat2,
+  FolderOpen, Frame, Grid3x3, Grip, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PanelsTopLeft, PencilLine, Pipette, Printer, Redo2, Repeat2,
   RotateCw, Save, Scaling, Scissors, Search, Settings, Shapes, SquareDashed, SquareDashedMousePointer, SquarePlus, Sun, Triangle, Type,
   Undo2, UserRound, WandSparkles, Waves,
 } from 'lucide-react';
@@ -17,6 +17,7 @@ const picture = (icon: LucideIcon): ReactElement => createElement(icon, { size: 
 export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEntries(Object.entries<LucideIcon>({
   'File/New Canvas…': FilePlus2,
   'File/editor.file.new-from-photos': NewFromPhotos,
+  'File/editor.file.join-panorama': PanelsTopLeft,
   'File/Open…': FolderOpen,
   'File/Open Recent…': Clock3,
   'File/Place as Layer…': ImagePlus,

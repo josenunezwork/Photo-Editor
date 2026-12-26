@@ -95,7 +95,7 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button"><span className={RESERVE_LABEL} data-reserve={COPY.selectPhotos}>{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</span></button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpen, onRemove, onRating, onFlag, onClearProductDetails, onBackToOriginal, onShopReady, onRename, onAskSet, onMakeConsistent, onCheckConsistency, leaveAlone }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpen, onRemove, onRating, onFlag, onClearProductDetails, onBackToOriginal, onShopReady, onRename, onAskSet, onMakeConsistent, onCheckConsistency, onJoinPanorama, leaveAlone }: {
   /** The look's own action on the selected photos, drawn by the look's lazy module. */
   leaveAlone?: ReactNode;
   onRename: () => void;
@@ -104,6 +104,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   onAskSet?: () => void;
   onMakeConsistent?: () => void;
   onCheckConsistency?: () => void;
+  onJoinPanorama?: () => void;
   onShopReady?: () => void;
   onInvertSelection?: () => void;
   onSelectSample?: () => void;
@@ -255,6 +256,12 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               {onCheckConsistency ? <SelectionMenuRow data-project-selection-consistency="true" disabled={busy} refusedBy={noneSelected}
                 onSelect={() => runOverlayAction(() => onCheckConsistency())}>
                 <RowLabel>{PROJECT_DETAIL_COPY.checkConsistency}</RowLabel>
+              </SelectionMenuRow> : null}
+              {onJoinPanorama ? <SelectionMenuRow data-project-selection-panorama="true" disabled={busy}
+                reason={total > 0 && (total < 2 || total > 8) ? COPY.joinPanoramaRange : undefined}
+                refusedBy={noneSelected}
+                onSelect={() => runOverlayAction(opener => { opener.focus({ preventScroll: true }); onJoinPanorama(); })}>
+                <RowLabel>{COPY.joinPanorama}</RowLabel>
               </SelectionMenuRow> : null}
               <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(() => onCull())}>
                 <RowLabel>{COPY.cull}</RowLabel>

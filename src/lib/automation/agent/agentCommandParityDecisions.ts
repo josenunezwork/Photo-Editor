@@ -431,6 +431,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.file.export-openraster-flattened-ora': { tier: 'manual-only', rationale: 'Export and download; the open-save capability is manual-only.' },
   'editor.file.export-openraster-ora': { tier: 'manual-only', rationale: 'Export and download; the open-save capability is manual-only.' },
   'editor.file.export-photoshop-psd': { tier: 'manual-only', rationale: 'Export and download; the open-save capability is manual-only.' },
+  'editor.file.join-panorama': { tier: 'manual-only', rationale: 'Local photo picker and interactive panorama stitcher; a person chooses the photos and opens the new document.' },
   'editor.file.new': { tier: 'manual-only', rationale: 'Replaces the working document; a person chooses when a session starts.' },
   'editor.file.open': { tier: 'manual-only', rationale: 'Browser file picker; the agent cannot obtain file authority.' },
   'editor.file.open-folder': { tier: 'manual-only', rationale: 'Browser directory picker; the agent cannot obtain file authority.' },

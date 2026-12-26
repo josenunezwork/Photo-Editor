@@ -138,6 +138,7 @@ src/
     library/         # local Project Hub and Library persistence
       organization-lazy/ # subset, collection append, product-list CSV matching, and import-replacement planners
     marketplace/     # marketplace main-image batch core: profiles, layout, composite, checker, report schema
+    panorama/        # feature matching, bundle adjustment, seam finding, multiband blending, and worker client for Join into a Panorama
     pixelOps/        # lazy whole-image and whole-layer pixel algorithms
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs

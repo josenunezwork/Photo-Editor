@@ -1,0 +1,1730 @@
+/**
+ * Exposure/white-balance compensation, exact 2D min-cut seam finding (with moving-object & ghost avoidance),
+ * fast Catmull-Rom bicubic warping, and linear-light normalized Burt-Adelson multiband (Laplacian pyramid) blending.
+ * Designed for streaming tiled execution so 6 x 12 MP panoramas stay fast and within tight memory bounds.
+ */
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Global Linear-Light Exposure & White-Balance Gain Compensation — Robust trimmed-median log-ratios + global WLS per-channel gains.
+//   2. Exact 2D Min-Cut Seam Finding (Dinic Max-Flow on Overlap Grid) — Iterative Dinic max-flow with adaptive moving-object and anti-ghost corridors.
+//   3. Normalized Linear-Light Burt-Adelson Multiband Pyramid Blender — Zero-allocation warping and 4–6 level normalized Laplacian pyramid blending.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
+
+import { solveLinearSystem } from './linearSystem';
+import {
+  panoramaPointToSource,
+  sourcePointToPanorama,
+  type CameraModel,
+  type PanoramaCanvasBounds,
+  type SolvedPanoramaGeometry,
+} from './panoramaGeometry';
+
+export interface RgbGain {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+export interface RgbaSourceImage {
+  readonly data: Uint8Array | Uint8ClampedArray;
+  readonly width: number;
+  readonly height: number;
+  /** Offset of this buffer inside the shot's full-res pixel grid (0,0 when whole image or scaled preview). */
+  readonly originX: number;
+  readonly originY: number;
+  /** Scale from full-res coordinates to this buffer's coordinates (`1` for full-res tiles, `< 1` for previews). */
+  readonly scaleX: number;
+  readonly scaleY: number;
+}
+
+export interface SeamLabelGrid {
+  readonly width: number;
+  readonly height: number;
+  /** Untilted full-res panorama origin and extent covered by this label grid. */
+  readonly minX: number;
+  readonly minY: number;
+  readonly spanX: number;
+  readonly spanY: number;
+  /** Camera index in `geom.cameras` (`0..M-1`), or `255` for uncovered pixels. */
+  readonly labels: Uint8Array;
+}
+
+export interface PanoramaBlendScratch {
+  camBits: Uint8Array;
+  tileOwner: Uint8Array;
+  unionValid: Float32Array;
+  camRgb: Float32Array;
+  camValid: Float32Array;
+  rawMask: Float32Array;
+  accRgb: Float32Array[];
+  accW: Float32Array[];
+}
+
+/** Allocates a reusable scratch container so streaming full-res tile renders avoid repeated TypedArray churn. */
+export function createPanoramaBlendScratch(): PanoramaBlendScratch {
+  return {
+    camBits: new Uint8Array(0),
+    tileOwner: new Uint8Array(0),
+    unionValid: new Float32Array(0),
+    camRgb: new Float32Array(0),
+    camValid: new Float32Array(0),
+    rawMask: new Float32Array(0),
+    accRgb: [],
+    accW: [],
+  };
+}
+
+export interface RenderRegionSpec {
+  /** Output image width and height in pixels. */
+  readonly outWidth: number;
+  readonly outHeight: number;
+  /** Output sub-rectangle to render (for full-res tiling; equal to `(0, 0, outWidth, outHeight)` for previews). */
+  readonly tileX: number;
+  readonly tileY: number;
+  readonly tileW: number;
+  readonly tileH: number;
+  /** Centered full-res panorama coordinate of output pixel `(0, 0)`. */
+  readonly panOriginX: number;
+  readonly panOriginY: number;
+  /** Full-res panorama units per output pixel (`1` at native full res, `> 1` when downscaled/preview). */
+  readonly fullUnitsPerOutPx: number;
+  /** User horizon tilt in degrees. */
+  readonly horizonTiltDeg: number;
+  /** Number of Laplacian pyramid levels (4 for fast drag preview, 5 for sharp preview and full-res). */
+  readonly pyramidLevels: number;
+  /** Use Catmull-Rom bicubic sampling when true, bilinear when false (fast drag). */
+  readonly bicubic: boolean;
+  /** When true, `dstRgba` is sized `tileW * tileH * 4` (local to the tile instead of the full panorama). */
+  readonly dstIsTileLocal?: boolean;
+  /** Optional reusable scratch buffers shared across tiles to keep worker peak RAM flat. */
+  readonly scratch?: PanoramaBlendScratch;
+}
+
+// ── sRGB <-> Linear LUTs + Precomputed Catmull-Rom Cubic LUT ─────────────────
+
+export const SRGB_TO_LINEAR = new Float32Array(256);
+for (let i = 0; i < 256; i += 1) {
+  SRGB_TO_LINEAR[i] = srgbToLinear(i / 255);
+}
+
+const LINEAR_LUT_SIZE = 4096;
+const LINEAR_TO_SRGB8 = new Uint8Array(LINEAR_LUT_SIZE + 1);
+for (let i = 0; i <= LINEAR_LUT_SIZE; i += 1) {
+  LINEAR_TO_SRGB8[i] = Math.max(0, Math.min(255, Math.round(linearToSrgb(i / LINEAR_LUT_SIZE) * 255)));
+}
+
+export function linearToSrgbByte(v: number): number {
+  if (v <= 0) return 0;
+  if (v >= 1) return 255;
+  return LINEAR_TO_SRGB8[Math.round(v * LINEAR_LUT_SIZE)]!;
+}
+
+const CUBIC_STEPS = 256;
+const CUBIC_LUT = new Float32Array((CUBIC_STEPS + 1) * 4);
+for (let i = 0; i <= CUBIC_STEPS; i += 1) {
+  const f = i / CUBIC_STEPS;
+  const f2 = f * f;
+  const f3 = f2 * f;
+  // Exact Catmull-Rom basis weights for samples at [-1, 0, +1, +2].
+  CUBIC_LUT[i * 4] = -0.5 * f + f2 - 0.5 * f3;
+  CUBIC_LUT[i * 4 + 1] = 1 - 2.5 * f2 + 1.5 * f3;
+  CUBIC_LUT[i * 4 + 2] = 0.5 * f + 2 * f2 - 1.5 * f3;
+  CUBIC_LUT[i * 4 + 3] = -0.5 * f2 + 0.5 * f3;
+}
+
+// ── 1. Global Linear-Light Exposure & White-Balance Gain Compensation ────────
+
+function sampleLinearBilinear(
+  src: RgbaSourceImage,
+  fullU: number,
+  fullV: number,
+  outRgb: Float32Array,
+): boolean {
+  const bx = fullU * src.scaleX - src.originX;
+  const by = fullV * src.scaleY - src.originY;
+  if (bx < 0 || by < 0 || bx > src.width - 1 || by > src.height - 1) return false;
+  const x0 = Math.floor(bx);
+  const y0 = Math.floor(by);
+  const x1 = x0 + 1 < src.width ? x0 + 1 : src.width - 1;
+  const y1 = y0 + 1 < src.height ? y0 + 1 : src.height - 1;
+  const fx = bx - x0;
+  const fy = by - y0;
+  const d = src.data;
+  const i00 = (y0 * src.width + x0) * 4;
+  const i10 = (y0 * src.width + x1) * 4;
+  const i01 = (y1 * src.width + x0) * 4;
+  const i11 = (y1 * src.width + x1) * 4;
+  if (d[i00 + 3]! < 245 || d[i10 + 3]! < 245 || d[i01 + 3]! < 245 || d[i11 + 3]! < 245) return false;
+  const w00 = (1 - fx) * (1 - fy);
+  const w10 = fx * (1 - fy);
+  const w01 = (1 - fx) * fy;
+  const w11 = fx * fy;
+  outRgb[0] = SRGB_TO_LINEAR[d[i00]!]! * w00 + SRGB_TO_LINEAR[d[i10]!]! * w10 + SRGB_TO_LINEAR[d[i01]!]! * w01 + SRGB_TO_LINEAR[d[i11]!]! * w11;
+  outRgb[1] = SRGB_TO_LINEAR[d[i00 + 1]!]! * w00 + SRGB_TO_LINEAR[d[i10 + 1]!]! * w10 + SRGB_TO_LINEAR[d[i01 + 1]!]! * w01 + SRGB_TO_LINEAR[d[i11 + 1]!]! * w11;
+  outRgb[2] = SRGB_TO_LINEAR[d[i00 + 2]!]! * w00 + SRGB_TO_LINEAR[d[i10 + 2]!]! * w10 + SRGB_TO_LINEAR[d[i01 + 2]!]! * w01 + SRGB_TO_LINEAR[d[i11 + 2]!]! * w11;
+  return true;
+}
+
+/**
+ * Solves per-camera linear-light R, G, B gain multipliers across all overlapping pairs using robust median log-ratios
+ * + global weighted least squares, evening out both exposure and white balance with zero overall brightness drift.
+ */
+export function computeGlobalColorGains(
+  geom: SolvedPanoramaGeometry,
+  bounds: PanoramaCanvasBounds,
+  previewsByCamera: readonly RgbaSourceImage[],
+): readonly RgbGain[] {
+  const M = geom.cameras.length;
+  if (M <= 1) return Array.from({ length: M }, () => ({ r: 1, g: 1, b: 1 }));
+
+  // Sample overlapping pixels on a fast ~360 px panorama grid.
+  const gridLong = 360;
+  const scale = Math.min(1, gridLong / Math.max(bounds.uncroppedFullW, bounds.uncroppedFullH));
+  const gw = Math.max(24, Math.round(bounds.uncroppedFullW * scale));
+  const gh = Math.max(16, Math.round(bounds.uncroppedFullH * scale));
+  const stepX = bounds.uncroppedFullW / gw;
+  const stepY = bounds.uncroppedFullH / gh;
+
+  // Store log-ratios per pair (a < b) and channel (0=R, 1=G, 2=B).
+  const pairMap = new Map<number, [number[], number[], number[]]>();
+  const rgbA = new Float32Array(3);
+  const rgbB = new Float32Array(3);
+  const validCams: number[] = [];
+  const validRgb: [number, number, number][] = [];
+
+  for (let gy = 0; gy < gh; gy += 1) {
+    const Y = bounds.minY + (gy + 0.5) * stepY;
+    for (let gx = 0; gx < gw; gx += 1) {
+      const X = bounds.minX + (gx + 0.5) * stepX;
+      validCams.length = 0;
+      validRgb.length = 0;
+      for (let c = 0; c < M; c += 1) {
+        const pt = panoramaPointToSource(geom.cameras[c]!, geom.projection, geom.outputFocalFullPx, X, Y, 1, 0);
+        if (!pt) continue;
+        if (!sampleLinearBilinear(previewsByCamera[c]!, pt.u, pt.v, rgbA)) continue;
+        validCams.push(c);
+        validRgb.push([rgbA[0]!, rgbA[1]!, rgbA[2]!]);
+      }
+      if (validCams.length < 2) continue;
+      for (let i = 0; i < validCams.length; i += 1) {
+        for (let j = i + 1; j < validCams.length; j += 1) {
+          const ca = validCams[i]!;
+          const cb = validCams[j]!;
+          const key = ca * M + cb;
+          let bucket = pairMap.get(key);
+          if (!bucket) { bucket = [[], [], []]; pairMap.set(key, bucket); }
+          const va = validRgb[i]!;
+          const vb = validRgb[j]!;
+          rgbA[0] = va[0]; rgbA[1] = va[1]; rgbA[2] = va[2];
+          rgbB[0] = vb[0]; rgbB[1] = vb[1]; rgbB[2] = vb[2];
+          // Exclude dark shadows & clipped highlights where ratios distort.
+          for (let ch = 0; ch < 3; ch += 1) {
+            const a = rgbA[ch]!;
+            const b = rgbB[ch]!;
+            if (a >= 0.015 && a <= 0.92 && b >= 0.015 && b <= 0.92) {
+              const lr = Math.log(b / a);
+              if (Math.abs(lr) < 1.8) bucket[ch]!.push(lr);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const channelGains: [Float64Array, Float64Array, Float64Array] = [
+    new Float64Array(M).fill(1),
+    new Float64Array(M).fill(1),
+    new Float64Array(M).fill(1),
+  ];
+
+  // Solve per-channel log-gains k_i minimizing sum w_ij (k_i - k_j - median(ln(I_j/I_i)))^2 + reg * sum k_i^2.
+  const A = new Float64Array(M * M);
+  const rhs = new Float64Array(M);
+  for (let ch = 0; ch < 3; ch += 1) {
+    A.fill(0);
+    rhs.fill(0);
+    let edgesUsed = 0;
+    for (const [key, buckets] of pairMap) {
+      const vals = buckets[ch]!;
+      if (vals.length < 20) continue;
+      vals.sort((x, y) => x - y);
+      // Trimmed mean around the median (middle 40%) rejects moving objects and suppresses quantization noise.
+      const lo = Math.floor(vals.length * 0.3);
+      const hi = Math.max(lo + 1, Math.ceil(vals.length * 0.7));
+      let sum = 0;
+      for (let t = lo; t < hi; t += 1) sum += vals[t]!;
+      const dAB = sum / (hi - lo); // target k_a - k_b = ln(I_b / I_a)
+      const ca = Math.floor(key / M);
+      const cb = key % M;
+      const w = Math.min(200, vals.length);
+      A[ca * M + ca] = A[ca * M + ca]! + w;
+      A[cb * M + cb] = A[cb * M + cb]! + w;
+      A[ca * M + cb] = A[ca * M + cb]! - w;
+      A[cb * M + ca] = A[cb * M + ca]! - w;
+      rhs[ca] = rhs[ca]! + w * dAB;
+      rhs[cb] = rhs[cb]! - w * dAB;
+      edgesUsed += 1;
+    }
+    if (edgesUsed === 0) continue;
+    // Small regularization anchors average log-gain near 0 without distorting pairwise matching.
+    const reg = 0.08;
+    for (let i = 0; i < M; i += 1) A[i * M + i] = A[i * M + i]! + reg;
+    const k = solveLinearSystem(A, rhs, M);
+    if (!k) continue;
+    let meanK = 0;
+    for (let i = 0; i < M; i += 1) meanK += k[i]!;
+    meanK /= M;
+    for (let i = 0; i < M; i += 1) {
+      const gain = Math.exp(Math.max(-0.85, Math.min(0.85, k[i]! - meanK)));
+      channelGains[ch]![i] = Math.max(0.42, Math.min(2.35, gain));
+    }
+  }
+
+  return Array.from({ length: M }, (_, i) => ({
+    r: channelGains[0]![i]!,
+    g: channelGains[1]![i]!,
+    b: channelGains[2]![i]!,
+  }));
+}
+
+// ── 2. Exact 2D Min-Cut Seam Finding (Dinic Max-Flow on Overlap Grid) ────────
+
+/**
+ * Exact 2D grid Dinic max-flow for separating source pixels (`srcMask`) from sink pixels (`snkMask`)
+ * across a 4-connected region `activeMask` with positive integer edge costs.
+ * Zero heap object allocations inside the flow loop; runs in ~10-25 ms on a 16k-node overlap.
+ */
+function solveGridMinCut(
+  w: number,
+  h: number,
+  activeMask: Uint8Array,
+  srcMask: Uint8Array,
+  snkMask: Uint8Array,
+  nodeCost: Float32Array,
+): Uint8Array {
+  const N = w * h;
+  const S = N;
+  const T = N + 1;
+  const INF = 1_000_000_000;
+
+  // Count upper bound of directed edges (each active pixel has up to 4 grid neighbors + 1 terminal edge -> <= 10 half-edges).
+  let activeCount = 0;
+  for (let i = 0; i < N; i += 1) if (activeMask[i]) activeCount += 1;
+  const maxEdges = Math.max(16, activeCount * 10 + 16);
+
+  const head = new Int32Array(N + 2).fill(-1);
+  const to = new Int32Array(maxEdges);
+  const cap = new Int32Array(maxEdges);
+  const next = new Int32Array(maxEdges);
+  let edgeCount = 0;
+
+  const addEdge = (u: number, v: number, cFwd: number, cRev: number) => {
+    to[edgeCount] = v; cap[edgeCount] = cFwd; next[edgeCount] = head[u]!; head[u] = edgeCount++;
+    to[edgeCount] = u; cap[edgeCount] = cRev; next[edgeCount] = head[v]!; head[v] = edgeCount++;
+  };
+
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      const i = row + x;
+      if (!activeMask[i]) continue;
+      if (srcMask[i]) addEdge(S, i, INF, 0);
+      if (snkMask[i]) addEdge(i, T, INF, 0);
+      const ci = nodeCost[i]!;
+      if (x + 1 < w && activeMask[i + 1]) {
+        const wEdge = Math.max(1, Math.min(200_000, Math.round((ci + nodeCost[i + 1]!) * 200)));
+        addEdge(i, i + 1, wEdge, wEdge);
+      }
+      if (y + 1 < h && activeMask[i + w]) {
+        const wEdge = Math.max(1, Math.min(200_000, Math.round((ci + nodeCost[i + w]!) * 200)));
+        addEdge(i, i + w, wEdge, wEdge);
+      }
+    }
+  }
+
+  const level = new Int32Array(N + 2);
+  const queue = new Int32Array(N + 2);
+  const curArc = new Int32Array(N + 2);
+
+  const bfs = (): boolean => {
+    level.fill(-1);
+    level[S] = 0;
+    let qh = 0;
+    let qt = 0;
+    queue[qt++] = S;
+    while (qh < qt) {
+      const u = queue[qh++]!;
+      const lu = level[u]! + 1;
+      for (let e = head[u]!; e !== -1; e = next[e]!) {
+        if (cap[e]! <= 0) continue;
+        const v = to[e]!;
+        if (level[v] === -1) {
+          level[v] = lu;
+          if (v === T) return true;
+          queue[qt++] = v;
+        }
+      }
+    }
+    return level[T] !== -1;
+  };
+
+  // Iterative DFS stack to avoid JS recursion stack overflow on tall overlaps.
+  const stackNode = new Int32Array(N + 2);
+  const stackEdge = new Int32Array(N + 2);
+  const stackFlow = new Int32Array(N + 2);
+
+  const sendFlow = (): number => {
+    let pushedTotal = 0;
+    while (true) {
+      let sp = 0;
+      stackNode[0] = S;
+      stackEdge[0] = -1;
+      stackFlow[0] = INF;
+      let reachedT = false;
+
+      while (sp >= 0) {
+        const u = stackNode[sp]!;
+        if (u === T) {
+          reachedT = true;
+          break;
+        }
+        let e = curArc[u]!;
+        const targetLvl = level[u]! + 1;
+        while (e !== -1) {
+          const v = to[e]!;
+          if (cap[e]! > 0 && level[v] === targetLvl) break;
+          e = next[e]!;
+        }
+        curArc[u] = e;
+        if (e === -1) {
+          level[u] = -1;
+          sp -= 1;
+        } else {
+          const v = to[e]!;
+          const avail = Math.min(stackFlow[sp]!, cap[e]!);
+          sp += 1;
+          stackNode[sp] = v;
+          stackEdge[sp] = e;
+          stackFlow[sp] = avail;
+        }
+      }
+
+      if (!reachedT) break;
+      const bottleneck = stackFlow[sp]!;
+      pushedTotal += bottleneck;
+      for (let k = sp; k >= 1; k -= 1) {
+        const e = stackEdge[k]!;
+        cap[e] = cap[e]! - bottleneck;
+        cap[e ^ 1] = cap[e ^ 1]! + bottleneck;
+      }
+    }
+    return pushedTotal;
+  };
+
+  let guard = 0;
+  while (bfs() && guard < 2500) {
+    curArc.set(head);
+    if (sendFlow() === 0) break;
+    guard += 1;
+  }
+
+  // Final reachability BFS from S along residual edges gives exact min-cut partition (1 = source side, 0 = sink side).
+  const onSource = new Uint8Array(N);
+  let qh = 0;
+  let qt = 0;
+  queue[qt++] = S;
+  while (qh < qt) {
+    const u = queue[qh++]!;
+    for (let e = head[u]!; e !== -1; e = next[e]!) {
+      if (cap[e]! <= 0) continue;
+      const v = to[e]!;
+      if (v < N && !onSource[v]) {
+        onSource[v] = 1;
+        queue[qt++] = v;
+      }
+    }
+  }
+  return onSource;
+}
+
+/** 2D separable box blur of a Float32 grid within an active mask (radius `rad`). */
+function boxBlurMasked(src: Float32Array, mask: Uint8Array, w: number, h: number, rad: number): Float32Array {
+  const tmp = new Float32Array(w * h);
+  const dst = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      if (!mask[row + x]) continue;
+      let sum = 0;
+      let n = 0;
+      const x0 = Math.max(0, x - rad);
+      const x1 = Math.min(w - 1, x + rad);
+      for (let k = x0; k <= x1; k += 1) {
+        if (mask[row + k]) { sum += src[row + k]!; n += 1; }
+      }
+      tmp[row + x] = n > 0 ? sum / n : src[row + x]!;
+    }
+  }
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      if (!mask[row + x]) continue;
+      let sum = 0;
+      let n = 0;
+      const y0 = Math.max(0, y - rad);
+      const y1 = Math.min(h - 1, y + rad);
+      for (let k = y0; k <= y1; k += 1) {
+        const idx = k * w + x;
+        if (mask[idx]) { sum += tmp[idx]!; n += 1; }
+      }
+      dst[row + x] = n > 0 ? sum / n : tmp[row + x]!;
+    }
+  }
+  return dst;
+}
+
+/**
+ * Computes optimal 2D seam labels on an untilted panorama grid (~200 px tall):
+ * 1. Voronoi initialization from distance to each photo's valid edge.
+ * 2. Pairwise exact 2D min-cut (Dinic) minimizing color + gradient difference while heavily protecting moving objects
+ *    (dilated high-diff regions + anti-ghost corridor penalty between paired moving blobs).
+ */
+export function computePanoramaSeamMap(
+  geom: SolvedPanoramaGeometry,
+  bounds: PanoramaCanvasBounds,
+  previewsByCamera: readonly RgbaSourceImage[],
+  gains: readonly RgbGain[],
+): SeamLabelGrid {
+  const M = geom.cameras.length;
+  // Choose seam grid height ~180..220 px (capped at 720 px wide) so every pairwise overlap is ~6k-18k nodes (< 25 ms).
+  const aspect = bounds.uncroppedFullW / Math.max(1, bounds.uncroppedFullH);
+  let sh = Math.min(210, bounds.uncroppedFullH);
+  let sw = Math.max(16, Math.round(sh * aspect));
+  if (sw > 720) {
+    sw = 720;
+    sh = Math.max(16, Math.round(sw / Math.max(0.1, aspect)));
+  }
+
+  const N = sw * sh;
+  const stepX = bounds.uncroppedFullW / sw;
+  const stepY = bounds.uncroppedFullH / sh;
+
+  // Warp each camera's gain-compensated sRGB preview onto the seam grid + compute distance-to-valid-border.
+  const validMasks: Uint8Array[] = [];
+  const warpedSrgb: Float32Array[] = [];
+  const distMaps: Int16Array[] = [];
+  const rgbTmp = new Float32Array(3);
+
+  for (let c = 0; c < M; c += 1) {
+    const cam = geom.cameras[c]!;
+    const prev = previewsByCamera[c]!;
+    const gain = gains[c]!;
+    const valid = new Uint8Array(N);
+    const srgb = new Float32Array(N * 3);
+    for (let y = 0; y < sh; y += 1) {
+      const Y = bounds.minY + (y + 0.5) * stepY;
+      const row = y * sw;
+      for (let x = 0; x < sw; x += 1) {
+        const X = bounds.minX + (x + 0.5) * stepX;
+        const pt = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, 1, 0);
+        if (!pt) continue;
+        if (!sampleLinearBilinear(prev, pt.u, pt.v, rgbTmp)) continue;
+        const idx = row + x;
+        valid[idx] = 1;
+        // Perceptual sRGB [0..1] after gain compensation.
+        const o = idx * 3;
+        srgb[o] = linearToSrgbByte(rgbTmp[0]! * gain.r) * (1 / 255);
+        srgb[o + 1] = linearToSrgbByte(rgbTmp[1]! * gain.g) * (1 / 255);
+        srgb[o + 2] = linearToSrgbByte(rgbTmp[2]! * gain.b) * (1 / 255);
+      }
+    }
+
+    // Two-pass L1 distance transform to invalid pixels (or image boundary).
+    const dist = new Int16Array(N);
+    const maxD = 10000;
+    for (let y = 0; y < sh; y += 1) {
+      const row = y * sw;
+      for (let x = 0; x < sw; x += 1) {
+        const i = row + x;
+        if (!valid[i]) { dist[i] = 0; continue; }
+        let d = (x === 0 || y === 0) ? 1 : maxD;
+        if (x > 0 && dist[i - 1]! + 1 < d) d = dist[i - 1]! + 1;
+        if (y > 0 && dist[i - sw]! + 1 < d) d = dist[i - sw]! + 1;
+        dist[i] = d;
+      }
+    }
+    for (let y = sh - 1; y >= 0; y -= 1) {
+      const row = y * sw;
+      for (let x = sw - 1; x >= 0; x -= 1) {
+        const i = row + x;
+        if (!valid[i]) continue;
+        let d = dist[i]!;
+        if (x === sw - 1 || y === sh - 1) d = Math.min(d, 1);
+        if (x + 1 < sw && dist[i + 1]! + 1 < d) d = dist[i + 1]! + 1;
+        if (y + 1 < sh && dist[i + sw]! + 1 < d) d = dist[i + sw]! + 1;
+        dist[i] = d;
+      }
+    }
+    validMasks.push(valid);
+    warpedSrgb.push(srgb);
+    distMaps.push(dist);
+  }
+
+  // Initial Voronoi assignment: at every pixel choose camera farthest from its own frame border.
+  const labels = new Uint8Array(N).fill(255);
+  for (let i = 0; i < N; i += 1) {
+    let bestC = 255;
+    let bestD = 0;
+    for (let c = 0; c < M; c += 1) {
+      const d = distMaps[c]![i]!;
+      if (d > bestD) { bestD = d; bestC = c; }
+    }
+    labels[i] = bestC;
+  }
+
+  if (M <= 1) {
+    return { width: sw, height: sh, minX: bounds.minX, minY: bounds.minY, spanX: bounds.uncroppedFullW, spanY: bounds.uncroppedFullH, labels };
+  }
+
+  // Refine every overlapping adjacent pair with exact 2D Dinic min-cut.
+  const passes = M >= 3 ? 2 : 1;
+  for (let pass = 0; pass < passes; pass += 1) {
+    for (let a = 0; a < M; a += 1) {
+      for (let b = a + 1; b < M; b += 1) {
+        const valA = validMasks[a]!;
+        const valB = validMasks[b]!;
+        // Find tight bounding box of overlap pixels currently assigned to a or b.
+        let bx0 = sw;
+        let by0 = sh;
+        let bx1 = -1;
+        let by1 = -1;
+        let ovCount = 0;
+        for (let y = 0; y < sh; y += 1) {
+          const row = y * sw;
+          for (let x = 0; x < sw; x += 1) {
+            const i = row + x;
+            if (!valA[i] || !valB[i]) continue;
+            const l = labels[i]!;
+            if (l !== a && l !== b) continue;
+            ovCount += 1;
+            if (x < bx0) bx0 = x;
+            if (x > bx1) bx1 = x;
+            if (y < by0) by0 = y;
+            if (y > by1) by1 = y;
+          }
+        }
+        if (ovCount < 32 || bx1 - bx0 < 2 || by1 - by0 < 2) continue;
+
+        const bw = bx1 - bx0 + 1;
+        const bh = by1 - by0 + 1;
+        const bN = bw * bh;
+        const active = new Uint8Array(bN);
+        const srcMask = new Uint8Array(bN);
+        const snkMask = new Uint8Array(bN);
+        const rawDiff = new Float32Array(bN);
+        const gradDiff = new Float32Array(bN);
+        const srgbA = warpedSrgb[a]!;
+        const srgbB = warpedSrgb[b]!;
+        let srcCount = 0;
+        let snkCount = 0;
+
+        for (let ly = 0; ly < bh; ly += 1) {
+          const gy = by0 + ly;
+          const gRow = gy * sw;
+          const lRow = ly * bw;
+          for (let lx = 0; lx < bw; lx += 1) {
+            const gx = bx0 + lx;
+            const gi = gRow + gx;
+            if (!valA[gi] || !valB[gi]) continue;
+            const l = labels[gi]!;
+            if (l !== a && l !== b) continue;
+            const li = lRow + lx;
+            active[li] = 1;
+
+            // Terminal attachment: pixels bordering outside-overlap regions owned by `a` or `b`.
+            const touchA = (gx > 0 && labels[gi - 1] === a && !valB[gi - 1])
+              || (gx + 1 < sw && labels[gi + 1] === a && !valB[gi + 1])
+              || (gy > 0 && labels[gi - sw] === a && !valB[gi - sw])
+              || (gy + 1 < sh && labels[gi + sw] === a && !valB[gi + sw]);
+            const touchB = (gx > 0 && labels[gi - 1] === b && !valA[gi - 1])
+              || (gx + 1 < sw && labels[gi + 1] === b && !valA[gi + 1])
+              || (gy > 0 && labels[gi - sw] === b && !valA[gi - sw])
+              || (gy + 1 < sh && labels[gi + sw] === b && !valA[gi + sw]);
+            if (touchA && !touchB) { srcMask[li] = 1; srcCount += 1; }
+            else if (touchB && !touchA) { snkMask[li] = 1; snkCount += 1; }
+
+            const o = gi * 3;
+            const dr = srgbA[o]! - srgbB[o]!;
+            const dg = srgbA[o + 1]! - srgbB[o + 1]!;
+            const db = srgbA[o + 2]! - srgbB[o + 2]!;
+            rawDiff[li] = Math.sqrt(dr * dr + dg * dg + db * db);
+
+            // Gradient mismatch penalty: cutting across a displaced edge or person outline is very costly.
+            if (gx > 0 && gx + 1 < sw && gy > 0 && gy + 1 < sh && valA[gi - 1] && valA[gi + 1] && valB[gi - 1] && valB[gi + 1] && valA[gi - sw] && valA[gi + sw] && valB[gi - sw] && valB[gi + sw]) {
+              const lumA_R = srgbA[(gi + 1) * 3 + 1]!;
+              const lumA_L = srgbA[(gi - 1) * 3 + 1]!;
+              const lumA_D = srgbA[(gi + sw) * 3 + 1]!;
+              const lumA_U = srgbA[(gi - sw) * 3 + 1]!;
+              const lumB_R = srgbB[(gi + 1) * 3 + 1]!;
+              const lumB_L = srgbB[(gi - 1) * 3 + 1]!;
+              const lumB_D = srgbB[(gi + sw) * 3 + 1]!;
+              const lumB_U = srgbB[(gi - sw) * 3 + 1]!;
+              gradDiff[li] = Math.hypot((lumA_R - lumA_L) - (lumB_R - lumB_L), (lumA_D - lumA_U) - (lumB_D - lumB_U));
+            }
+          }
+        }
+        if (srcCount === 0 || snkCount === 0) continue;
+
+        // Blur difference map (radius 3) to fill interiors of moving people/dogs so seams cannot slice through solid clothes.
+        const blurredDiff = boxBlurMasked(rawDiff, active, bw, bh, 3);
+
+        // Adaptive moving-object threshold: stays sensitive to dark-clothed walkers on clean static scenes while
+        // resisting false triggers on noisy or slightly parallaxed foliage.
+        const diffSamples: number[] = [];
+        const sampleStride = Math.max(1, Math.floor(bN / 400));
+        for (let i = 0; i < bN; i += sampleStride) {
+          if (active[i]) diffSamples.push(blurredDiff[i]!);
+        }
+        diffSamples.sort((x, y) => x - y);
+        const medianDiff = diffSamples.length > 0 ? diffSamples[Math.floor(diffSamples.length * 0.5)]! : 0.02;
+        const movingThreshold = Math.min(0.16, Math.max(0.085, medianDiff * 3.2 + 0.04));
+
+        // Detect moving-object blobs (high blurred diff) and dilate by 2 cells for a clean safety margin around people.
+        const moving = new Uint8Array(bN);
+        for (let i = 0; i < bN; i += 1) {
+          if (active[i] && blurredDiff[i]! > movingThreshold) moving[i] = 1;
+        }
+        const dilatedMoving = new Uint8Array(bN);
+        for (let ly = 0; ly < bh; ly += 1) {
+          for (let lx = 0; lx < bw; lx += 1) {
+            if (!moving[ly * bw + lx]) continue;
+            for (let dy = -2; dy <= 2; dy += 1) {
+              const ny = ly + dy;
+              if (ny < 0 || ny >= bh) continue;
+              for (let dx = -2; dx <= 2; dx += 1) {
+                const nx = lx + dx;
+                if (nx >= 0 && nx < bw && active[ny * bw + nx]) dilatedMoving[ny * bw + nx] = 1;
+              }
+            }
+          }
+        }
+
+        // Anti-ghost corridor: if 2+ moving blobs exist across a row (e.g. a walking person appearing at two x positions
+        // inside the overlap), add a bridge penalty between the leftmost and rightmost moving pixel on that row whenever
+        // clean background space exists outside them, so the seam routes cleanly around BOTH blobs (zero ghosts!).
+        const ghostBridge = new Uint8Array(bN);
+        const minMargin = Math.max(4, Math.round(bw * 0.08));
+        let globalMovMinX = bw;
+        let globalMovMaxX = -1;
+        let movPixCount = 0;
+        for (let ly = 0; ly < bh; ly += 1) {
+          const row = ly * bw;
+          for (let lx = 0; lx < bw; lx += 1) {
+            if (dilatedMoving[row + lx]) {
+              movPixCount += 1;
+              if (lx < globalMovMinX) globalMovMinX = lx;
+              if (lx > globalMovMaxX) globalMovMaxX = lx;
+            }
+          }
+        }
+        const hasCleanSide = movPixCount > 24 && (globalMovMinX >= minMargin || (bw - 1 - globalMovMaxX) >= minMargin);
+        if (hasCleanSide) {
+          for (let ly = 0; ly < bh; ly += 1) {
+            const row = ly * bw;
+            let rMin = bw;
+            let rMax = -1;
+            for (let lx = 0; lx < bw; lx += 1) {
+              if (dilatedMoving[row + lx]) {
+                if (lx < rMin) rMin = lx;
+                if (lx > rMax) rMax = lx;
+              }
+            }
+            if (rMax > rMin + 4) {
+              for (let lx = rMin; lx <= rMax; lx += 1) {
+                if (active[row + lx]) ghostBridge[row + lx] = 1;
+              }
+            }
+          }
+        }
+
+        // Build final per-pixel seam cost: color diff + gradient diff + moving-object shield + gentle edge margin bias.
+        const nodeCost = new Float32Array(bN);
+        for (let ly = 0; ly < bh; ly += 1) {
+          const gy = by0 + ly;
+          const gRow = gy * sw;
+          const lRow = ly * bw;
+          for (let lx = 0; lx < bw; lx += 1) {
+            const li = lRow + lx;
+            if (!active[li]) continue;
+            const gi = gRow + bx0 + lx;
+            const dMinBorder = Math.min(distMaps[a]![gi]!, distMaps[b]![gi]!);
+            // Tiny nudge away from the outermost 2 pixels of either photo so multiband pyramid has breathing room.
+            const borderBias = dMinBorder <= 2 ? 0.12 : 0.015;
+            const base = rawDiff[li]! + 1.5 * gradDiff[li]! + 0.8 * blurredDiff[li]! + borderBias;
+            let pen = base * base * 4 + base;
+            if (dilatedMoving[li]) pen += 18.0 + 35.0 * blurredDiff[li]!;
+            else if (ghostBridge[li]) pen += 9.5;
+            nodeCost[li] = Math.max(0.01, pen);
+          }
+        }
+
+        const onSource = solveGridMinCut(bw, bh, active, srcMask, snkMask, nodeCost);
+        for (let ly = 0; ly < bh; ly += 1) {
+          const gRow = (by0 + ly) * sw;
+          const lRow = ly * bw;
+          for (let lx = 0; lx < bw; lx += 1) {
+            const li = lRow + lx;
+            if (!active[li]) continue;
+            labels[gRow + bx0 + lx] = onSource[li] ? a : b;
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    width: sw,
+    height: sh,
+    minX: bounds.minX,
+    minY: bounds.minY,
+    spanX: bounds.uncroppedFullW,
+    spanY: bounds.uncroppedFullH,
+    labels,
+  };
+}
+
+// ── 3. Normalized Linear-Light Burt-Adelson Multiband Pyramid Blender ────────
+
+function downsampleNormalizedRgb(
+  rgb: Float32Array,
+  valid: Float32Array,
+  w: number,
+  h: number,
+): { readonly rgb: Float32Array; readonly valid: Float32Array; readonly w: number; readonly h: number } {
+  const ow = Math.max(1, (w + 1) >> 1);
+  const oh = Math.max(1, (h + 1) >> 1);
+  const tmpR = new Float32Array(ow * h * 3);
+  const tmpV = new Float32Array(ow * h);
+
+  // Horizontal 5-tap [1, 4, 6, 4, 1] normalized by valid weight, decimated by 2 (zero inner allocations).
+  for (let y = 0; y < h; y += 1) {
+    const sRow = y * w;
+    const dRow = y * ow;
+    for (let ox = 0; ox < ow; ox += 1) {
+      const cx = ox * 2;
+      const x0 = cx - 2 < 0 ? 0 : cx - 2;
+      const x1 = cx - 1 < 0 ? 0 : cx - 1;
+      const x2 = cx >= w ? w - 1 : cx;
+      const x3 = cx + 1 >= w ? w - 1 : cx + 1;
+      const x4 = cx + 2 >= w ? w - 1 : cx + 2;
+      const w0 = valid[sRow + x0]!;
+      const w1 = 4 * valid[sRow + x1]!;
+      const w2 = 6 * valid[sRow + x2]!;
+      const w3 = 4 * valid[sRow + x3]!;
+      const w4 = valid[sRow + x4]!;
+      const sv = w0 + w1 + w2 + w3 + w4;
+      const di = dRow + ox;
+      if (sv > 1e-5) {
+        const inv = 1 / sv;
+        const p0 = (sRow + x0) * 3;
+        const p1 = (sRow + x1) * 3;
+        const p2 = (sRow + x2) * 3;
+        const p3 = (sRow + x3) * 3;
+        const p4 = (sRow + x4) * 3;
+        tmpR[di * 3] = (rgb[p0]! * w0 + rgb[p1]! * w1 + rgb[p2]! * w2 + rgb[p3]! * w3 + rgb[p4]! * w4) * inv;
+        tmpR[di * 3 + 1] = (rgb[p0 + 1]! * w0 + rgb[p1 + 1]! * w1 + rgb[p2 + 1]! * w2 + rgb[p3 + 1]! * w3 + rgb[p4 + 1]! * w4) * inv;
+        tmpR[di * 3 + 2] = (rgb[p0 + 2]! * w0 + rgb[p1 + 2]! * w1 + rgb[p2 + 2]! * w2 + rgb[p3 + 2]! * w3 + rgb[p4 + 2]! * w4) * inv;
+        tmpV[di] = Math.min(1, sv * 0.0625);
+      }
+    }
+  }
+
+  // Vertical 5-tap normalized, decimated by 2.
+  const outR = new Float32Array(ow * oh * 3);
+  const outV = new Float32Array(ow * oh);
+  for (let oy = 0; oy < oh; oy += 1) {
+    const cy = oy * 2;
+    const dRow = oy * ow;
+    const y0 = cy - 2 < 0 ? 0 : cy - 2;
+    const y1 = cy - 1 < 0 ? 0 : cy - 1;
+    const y2 = cy >= h ? h - 1 : cy;
+    const y3 = cy + 1 >= h ? h - 1 : cy + 1;
+    const y4 = cy + 2 >= h ? h - 1 : cy + 2;
+    const r0 = y0 * ow, r1 = y1 * ow, r2 = y2 * ow, r3 = y3 * ow, r4 = y4 * ow;
+    for (let ox = 0; ox < ow; ox += 1) {
+      const w0 = tmpV[r0 + ox]!;
+      const w1 = 4 * tmpV[r1 + ox]!;
+      const w2 = 6 * tmpV[r2 + ox]!;
+      const w3 = 4 * tmpV[r3 + ox]!;
+      const w4 = tmpV[r4 + ox]!;
+      const sv = w0 + w1 + w2 + w3 + w4;
+      const di = dRow + ox;
+      if (sv > 1e-5) {
+        const inv = 1 / sv;
+        const p0 = (r0 + ox) * 3, p1 = (r1 + ox) * 3, p2 = (r2 + ox) * 3, p3 = (r3 + ox) * 3, p4 = (r4 + ox) * 3;
+        outR[di * 3] = (tmpR[p0]! * w0 + tmpR[p1]! * w1 + tmpR[p2]! * w2 + tmpR[p3]! * w3 + tmpR[p4]! * w4) * inv;
+        outR[di * 3 + 1] = (tmpR[p0 + 1]! * w0 + tmpR[p1 + 1]! * w1 + tmpR[p2 + 1]! * w2 + tmpR[p3 + 1]! * w3 + tmpR[p4 + 1]! * w4) * inv;
+        outR[di * 3 + 2] = (tmpR[p0 + 2]! * w0 + tmpR[p1 + 2]! * w1 + tmpR[p2 + 2]! * w2 + tmpR[p3 + 2]! * w3 + tmpR[p4 + 2]! * w4) * inv;
+        outV[di] = Math.min(1, sv * 0.0625);
+      }
+    }
+  }
+  return { rgb: outR, valid: outV, w: ow, h: oh };
+}
+
+/** Upsamples coarse RGB (`cw x ch`) to fine `(fw x fh)` using smooth bilinear + 5-tap reconstruction. */
+function upsampleRgb(src: Float32Array, cw: number, ch: number, fw: number, fh: number): Float32Array {
+  const out = new Float32Array(fw * fh * 3);
+  for (let y = 0; y < fh; y += 1) {
+    const sy = (y + 0.5) * 0.5 - 0.5;
+    const y0 = Math.max(0, Math.min(ch - 1, Math.floor(sy)));
+    const y1 = Math.min(ch - 1, y0 + 1);
+    const fy = Math.max(0, Math.min(1, sy - y0));
+    const r0 = y0 * cw;
+    const r1 = y1 * cw;
+    const dRow = y * fw;
+    for (let x = 0; x < fw; x += 1) {
+      const sx = (x + 0.5) * 0.5 - 0.5;
+      const x0 = Math.max(0, Math.min(cw - 1, Math.floor(sx)));
+      const x1 = Math.min(cw - 1, x0 + 1);
+      const fx = Math.max(0, Math.min(1, sx - x0));
+      const w00 = (1 - fx) * (1 - fy);
+      const w10 = fx * (1 - fy);
+      const w01 = (1 - fx) * fy;
+      const w11 = fx * fy;
+      const i00 = (r0 + x0) * 3;
+      const i10 = (r0 + x1) * 3;
+      const i01 = (r1 + x0) * 3;
+      const i11 = (r1 + x1) * 3;
+      const di = (dRow + x) * 3;
+      out[di] = src[i00]! * w00 + src[i10]! * w10 + src[i01]! * w01 + src[i11]! * w11;
+      out[di + 1] = src[i00 + 1]! * w00 + src[i10 + 1]! * w10 + src[i01 + 1]! * w01 + src[i11 + 1]! * w11;
+      out[di + 2] = src[i00 + 2]! * w00 + src[i10 + 2]! * w10 + src[i01 + 2]! * w01 + src[i11 + 2]! * w11;
+    }
+  }
+  return out;
+}
+
+/** Downsamples a single-channel mask normalized over the union-valid mask (keeps border alpha pure). */
+function downsampleMaskNormalized(
+  mask: Float32Array,
+  unionValid: Float32Array,
+  w: number,
+  h: number,
+): { readonly mask: Float32Array; readonly union: Float32Array; readonly w: number; readonly h: number } {
+  const ow = Math.max(1, (w + 1) >> 1);
+  const oh = Math.max(1, (h + 1) >> 1);
+  const tmpM = new Float32Array(ow * h);
+  const tmpU = new Float32Array(ow * h);
+  for (let y = 0; y < h; y += 1) {
+    const sRow = y * w;
+    const dRow = y * ow;
+    for (let ox = 0; ox < ow; ox += 1) {
+      const cx = ox * 2;
+      const x0 = cx - 2 < 0 ? 0 : cx - 2;
+      const x1 = cx - 1 < 0 ? 0 : cx - 1;
+      const x2 = cx >= w ? w - 1 : cx;
+      const x3 = cx + 1 >= w ? w - 1 : cx + 1;
+      const x4 = cx + 2 >= w ? w - 1 : cx + 2;
+      const u0 = unionValid[sRow + x0]!;
+      const u1 = 4 * unionValid[sRow + x1]!;
+      const u2 = 6 * unionValid[sRow + x2]!;
+      const u3 = 4 * unionValid[sRow + x3]!;
+      const u4 = unionValid[sRow + x4]!;
+      const su = u0 + u1 + u2 + u3 + u4;
+      if (su > 1e-5) {
+        tmpM[dRow + ox] = (mask[sRow + x0]! * u0 + mask[sRow + x1]! * u1 + mask[sRow + x2]! * u2 + mask[sRow + x3]! * u3 + mask[sRow + x4]! * u4) / su;
+        tmpU[dRow + ox] = Math.min(1, su * 0.0625);
+      }
+    }
+  }
+  const outM = new Float32Array(ow * oh);
+  const outU = new Float32Array(ow * oh);
+  for (let oy = 0; oy < oh; oy += 1) {
+    const cy = oy * 2;
+    const dRow = oy * ow;
+    const r0 = (cy - 2 < 0 ? 0 : cy - 2) * ow;
+    const r1 = (cy - 1 < 0 ? 0 : cy - 1) * ow;
+    const r2 = (cy >= h ? h - 1 : cy) * ow;
+    const r3 = (cy + 1 >= h ? h - 1 : cy + 1) * ow;
+    const r4 = (cy + 2 >= h ? h - 1 : cy + 2) * ow;
+    for (let ox = 0; ox < ow; ox += 1) {
+      const u0 = tmpU[r0 + ox]!;
+      const u1 = 4 * tmpU[r1 + ox]!;
+      const u2 = 6 * tmpU[r2 + ox]!;
+      const u3 = 4 * tmpU[r3 + ox]!;
+      const u4 = tmpU[r4 + ox]!;
+      const su = u0 + u1 + u2 + u3 + u4;
+      if (su > 1e-5) {
+        outM[dRow + ox] = (tmpM[r0 + ox]! * u0 + tmpM[r1 + ox]! * u1 + tmpM[r2 + ox]! * u2 + tmpM[r3 + ox]! * u3 + tmpM[r4 + ox]! * u4) / su;
+        outU[dRow + ox] = Math.min(1, su * 0.0625);
+      }
+    }
+  }
+  return { mask: outM, union: outU, w: ow, h: oh };
+}
+
+/** 1-pass gentle `[1, 2, 1]/4` micro-feather of level-0 binary mask (switches fine detail over ~3 pixels). */
+function microFeatherMask(mask: Float32Array, unionValid: Float32Array, w: number, h: number): Float32Array {
+  const tmp = new Float32Array(w * h);
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    const r = y * w;
+    for (let x = 0; x < w; x += 1) {
+      if (unionValid[r + x]! <= 0) continue;
+      const xl = x > 0 ? x - 1 : 0;
+      const xr = x + 1 < w ? x + 1 : w - 1;
+      const wl = unionValid[r + xl]!;
+      const wc = 2 * unionValid[r + x]!;
+      const wr = unionValid[r + xr]!;
+      const s = wl + wc + wr;
+      tmp[r + x] = s > 0 ? (mask[r + xl]! * wl + mask[r + x]! * wc + mask[r + xr]! * wr) / s : mask[r + x]!;
+    }
+  }
+  for (let y = 0; y < h; y += 1) {
+    const r = y * w;
+    const ru = (y > 0 ? y - 1 : 0) * w;
+    const rd = (y + 1 < h ? y + 1 : h - 1) * w;
+    for (let x = 0; x < w; x += 1) {
+      if (unionValid[r + x]! <= 0) continue;
+      const wu = unionValid[ru + x]!;
+      const wc = 2 * unionValid[r + x]!;
+      const wd = unionValid[rd + x]!;
+      const s = wu + wc + wd;
+      out[r + x] = s > 0 ? (tmp[ru + x]! * wu + tmp[r + x]! * wc + tmp[rd + x]! * wd) / s : tmp[r + x]!;
+    }
+  }
+  return out;
+}
+
+/**
+ * Projects camera `cam` across tile `(px0, py0, pw, ph)`.
+ * When `coverageBits` is provided (and `reuseRgb` is omitted for coverage-only mode), only sets `coverageBitMask`
+ * wherever `cam` has a valid opaque source pixel (0 RGB allocations). Otherwise warps linear-light gain-compensated
+ * RGB into `rgb`/`valid` using Catmull-Rom bicubic or bilinear sampling.
+ */
+function warpCameraIntoLinearTile(
+  cam: CameraModel,
+  src: RgbaSourceImage,
+  gain: RgbGain,
+  geom: SolvedPanoramaGeometry,
+  px0: number,
+  py0: number,
+  pw: number,
+  ph: number,
+  panOriginX: number,
+  panOriginY: number,
+  unitsPerPx: number,
+  cosT: number,
+  sinT: number,
+  bicubic: boolean,
+  reuseRgb?: Float32Array,
+  reuseValid?: Float32Array,
+  coverageBits?: Uint8Array,
+  coverageBitMask = 0,
+): { readonly rgb: Float32Array; readonly valid: Float32Array; readonly validCount: number } {
+  const n = pw * ph;
+  const coverageOnly = coverageBits !== undefined;
+  const rgb = coverageOnly
+    ? new Float32Array(0)
+    : (reuseRgb && reuseRgb.length >= n * 3 ? reuseRgb : new Float32Array(n * 3));
+  const valid = coverageOnly
+    ? new Float32Array(0)
+    : (reuseValid && reuseValid.length >= n ? reuseValid : new Float32Array(n));
+  if (!coverageOnly && reuseValid) valid.fill(0, 0, n);
+  const d = src.data;
+  const sw = src.width;
+  const sh = src.height;
+  const ox = src.originX;
+  const oy = src.originY;
+  const sx = src.scaleX;
+  const sy = src.scaleY;
+  const gr = gain.r;
+  const gg = gain.g;
+  const gb = gain.b;
+  let validCount = 0;
+
+  const swM1 = sw - 1;
+  const shM1 = sh - 1;
+  const swM2 = sw - 2;
+  const shM2 = sh - 2;
+  const fullWM1 = cam.fullWidth - 1;
+  const fullHM1 = cam.fullHeight - 1;
+  const halfFullW = cam.fullWidth * 0.5;
+  const halfFullH = cam.fullHeight * 0.5;
+  const invOutF = 1 / geom.outputFocalFullPx;
+  const fCam = cam.focalFullPx;
+  const k1 = cam.k1;
+  const hasK1 = Math.abs(k1) > 1e-7;
+  const invHalfDiagSq = hasK1 ? 4 / (cam.fullWidth * cam.fullWidth + cam.fullHeight * cam.fullHeight) : 0;
+  const isCyl = geom.projection === 'cylindrical';
+  const backH = cam.planarBackH;
+  const Rt = cam.Rt;
+  const r0 = Rt[0], r1 = Rt[1], r2 = Rt[2];
+  const r3 = Rt[3], r4 = Rt[4], r5 = Rt[5];
+  const r6 = Rt[6], r7 = Rt[7], r8 = Rt[8];
+  const untilted = Math.abs(sinT) < 1e-9;
+
+  // When untilted cylindrical, precompute per-column sin(theta) and cos(theta) once instead of pw*ph times.
+  let colSin: Float64Array | null = null;
+  let colCos: Float64Array | null = null;
+  let colValid: Uint8Array | null = null;
+  if (isCyl && !backH && untilted) {
+    colSin = new Float64Array(pw);
+    colCos = new Float64Array(pw);
+    colValid = new Uint8Array(pw);
+    for (let x = 0; x < pw; x += 1) {
+      const theta = (panOriginX + (px0 + x + 0.5) * unitsPerPx) * invOutF;
+      if (Math.abs(theta) <= Math.PI * 0.98) {
+        colSin[x] = Math.sin(theta);
+        colCos[x] = Math.cos(theta);
+        colValid[x] = 1;
+      }
+    }
+  }
+
+  for (let y = 0; y < ph; y += 1) {
+    const Y = panOriginY + (py0 + y + 0.5) * unitsPerPx;
+    const wyConst = Y * invOutF;
+    const row = y * pw;
+    for (let x = 0; x < pw; x += 1) {
+      let u: number;
+      let v: number;
+
+      if (backH) {
+        const X = panOriginX + (px0 + x + 0.5) * unitsPerPx;
+        const rx = cosT * X + sinT * Y;
+        const ry = -sinT * X + cosT * Y;
+        const wH = backH[6] * rx + backH[7] * ry + backH[8];
+        if (wH <= 1e-4) continue;
+        const uUnd = (backH[0] * rx + backH[1] * ry + backH[2]) / wH;
+        const vUnd = (backH[3] * rx + backH[4] * ry + backH[5]) / wH;
+        if (hasK1) {
+          const uu = uUnd - halfFullW;
+          const vu = vUnd - halfFullH;
+          const rn2 = (uu * uu + vu * vu) * invHalfDiagSq;
+          if (rn2 > 1.65 || (k1 < 0 && 1 + 3 * k1 * rn2 <= 0.05)) continue;
+          const s = 1 + k1 * rn2;
+          u = uu * s + halfFullW;
+          v = vu * s + halfFullH;
+        } else {
+          u = uUnd;
+          v = vUnd;
+        }
+      } else {
+        let wx: number;
+        let wy: number;
+        let wz: number;
+        if (colSin !== null && colCos !== null && colValid !== null) {
+          if (!colValid[x]) continue;
+          wx = colSin[x]!;
+          wy = wyConst;
+          wz = colCos[x]!;
+        } else {
+          const X = panOriginX + (px0 + x + 0.5) * unitsPerPx;
+          const rx = cosT * X + sinT * Y;
+          const ry = -sinT * X + cosT * Y;
+          if (isCyl) {
+            const theta = rx * invOutF;
+            if (Math.abs(theta) > Math.PI * 0.98) continue;
+            wx = Math.sin(theta);
+            wy = ry * invOutF;
+            wz = Math.cos(theta);
+          } else {
+            wx = rx * invOutF;
+            wy = ry * invOutF;
+            wz = 1;
+          }
+        }
+        const qz = r6 * wx + r7 * wy + r8 * wz;
+        if (qz <= 0.05) continue;
+        const invQzF = fCam / qz;
+        const uu = (r0 * wx + r1 * wy + r2 * wz) * invQzF;
+        const vu = (r3 * wx + r4 * wy + r5 * wz) * invQzF;
+        if (hasK1) {
+          const rn2 = (uu * uu + vu * vu) * invHalfDiagSq;
+          // Keep radial distortion strictly inside its monotonic region so k1 < 0 never folds far off-axis rays back in.
+          if (rn2 > 1.65 || (k1 < 0 && 1 + 3 * k1 * rn2 <= 0.05)) continue;
+          const s = 1 + k1 * rn2;
+          u = uu * s + halfFullW;
+          v = vu * s + halfFullH;
+        } else {
+          u = uu + halfFullW;
+          v = vu + halfFullH;
+        }
+      }
+
+      if (u < 0 || v < 0 || u > fullWM1 || v > fullHM1) continue;
+      const bx = u * sx - ox;
+      const by = v * sy - oy;
+      if (bx < 0 || by < 0 || bx > swM1 || by > shM1) continue;
+      const ix = Math.floor(bx);
+      const iy = Math.floor(by);
+      const di = row + x;
+
+      if (coverageOnly) {
+        if (d[(iy * sw + ix) * 4 + 3]! < 245) continue;
+        coverageBits[di] = coverageBits[di]! | coverageBitMask;
+        validCount += 1;
+        continue;
+      }
+
+      const fx = bx - ix;
+      const fy = by - iy;
+      const o = di * 3;
+
+      if (bicubic && ix >= 1 && iy >= 1 && ix < swM2 && iy < shM2) {
+        if (d[(iy * sw + ix) * 4 + 3]! < 245) continue;
+        const idxX = Math.round(fx * CUBIC_STEPS) * 4;
+        const idxY = Math.round(fy * CUBIC_STEPS) * 4;
+        const wx0 = CUBIC_LUT[idxX]!;
+        const wx1 = CUBIC_LUT[idxX + 1]!;
+        const wx2 = CUBIC_LUT[idxX + 2]!;
+        const wx3 = CUBIC_LUT[idxX + 3]!;
+        const wy0 = CUBIC_LUT[idxY]!;
+        const wy1 = CUBIC_LUT[idxY + 1]!;
+        const wy2 = CUBIC_LUT[idxY + 2]!;
+        const wy3 = CUBIC_LUT[idxY + 3]!;
+
+        const p0 = ((iy - 1) * sw + ix - 1) * 4;
+        const p1 = p0 + sw * 4;
+        const p2 = p1 + sw * 4;
+        const p3 = p2 + sw * 4;
+
+        const r = (SRGB_TO_LINEAR[d[p0]!]! * wx0 + SRGB_TO_LINEAR[d[p0 + 4]!]! * wx1 + SRGB_TO_LINEAR[d[p0 + 8]!]! * wx2 + SRGB_TO_LINEAR[d[p0 + 12]!]! * wx3) * wy0
+          + (SRGB_TO_LINEAR[d[p1]!]! * wx0 + SRGB_TO_LINEAR[d[p1 + 4]!]! * wx1 + SRGB_TO_LINEAR[d[p1 + 8]!]! * wx2 + SRGB_TO_LINEAR[d[p1 + 12]!]! * wx3) * wy1
+          + (SRGB_TO_LINEAR[d[p2]!]! * wx0 + SRGB_TO_LINEAR[d[p2 + 4]!]! * wx1 + SRGB_TO_LINEAR[d[p2 + 8]!]! * wx2 + SRGB_TO_LINEAR[d[p2 + 12]!]! * wx3) * wy2
+          + (SRGB_TO_LINEAR[d[p3]!]! * wx0 + SRGB_TO_LINEAR[d[p3 + 4]!]! * wx1 + SRGB_TO_LINEAR[d[p3 + 8]!]! * wx2 + SRGB_TO_LINEAR[d[p3 + 12]!]! * wx3) * wy3;
+        const g = (SRGB_TO_LINEAR[d[p0 + 1]!]! * wx0 + SRGB_TO_LINEAR[d[p0 + 5]!]! * wx1 + SRGB_TO_LINEAR[d[p0 + 9]!]! * wx2 + SRGB_TO_LINEAR[d[p0 + 13]!]! * wx3) * wy0
+          + (SRGB_TO_LINEAR[d[p1 + 1]!]! * wx0 + SRGB_TO_LINEAR[d[p1 + 5]!]! * wx1 + SRGB_TO_LINEAR[d[p1 + 9]!]! * wx2 + SRGB_TO_LINEAR[d[p1 + 13]!]! * wx3) * wy1
+          + (SRGB_TO_LINEAR[d[p2 + 1]!]! * wx0 + SRGB_TO_LINEAR[d[p2 + 5]!]! * wx1 + SRGB_TO_LINEAR[d[p2 + 9]!]! * wx2 + SRGB_TO_LINEAR[d[p2 + 13]!]! * wx3) * wy2
+          + (SRGB_TO_LINEAR[d[p3 + 1]!]! * wx0 + SRGB_TO_LINEAR[d[p3 + 5]!]! * wx1 + SRGB_TO_LINEAR[d[p3 + 9]!]! * wx2 + SRGB_TO_LINEAR[d[p3 + 13]!]! * wx3) * wy3;
+        const b = (SRGB_TO_LINEAR[d[p0 + 2]!]! * wx0 + SRGB_TO_LINEAR[d[p0 + 6]!]! * wx1 + SRGB_TO_LINEAR[d[p0 + 10]!]! * wx2 + SRGB_TO_LINEAR[d[p0 + 14]!]! * wx3) * wy0
+          + (SRGB_TO_LINEAR[d[p1 + 2]!]! * wx0 + SRGB_TO_LINEAR[d[p1 + 6]!]! * wx1 + SRGB_TO_LINEAR[d[p1 + 10]!]! * wx2 + SRGB_TO_LINEAR[d[p1 + 14]!]! * wx3) * wy1
+          + (SRGB_TO_LINEAR[d[p2 + 2]!]! * wx0 + SRGB_TO_LINEAR[d[p2 + 6]!]! * wx1 + SRGB_TO_LINEAR[d[p2 + 10]!]! * wx2 + SRGB_TO_LINEAR[d[p2 + 14]!]! * wx3) * wy2
+          + (SRGB_TO_LINEAR[d[p3 + 2]!]! * wx0 + SRGB_TO_LINEAR[d[p3 + 6]!]! * wx1 + SRGB_TO_LINEAR[d[p3 + 10]!]! * wx2 + SRGB_TO_LINEAR[d[p3 + 14]!]! * wx3) * wy3;
+
+        rgb[o] = r > 0 ? r * gr : 0;
+        rgb[o + 1] = g > 0 ? g * gg : 0;
+        rgb[o + 2] = b > 0 ? b * gb : 0;
+        valid[di] = 1;
+        validCount += 1;
+      } else {
+        const x1 = ix + 1 < sw ? ix + 1 : swM1;
+        const y1 = iy + 1 < sh ? iy + 1 : shM1;
+        const i00 = (iy * sw + ix) * 4;
+        const i10 = (iy * sw + x1) * 4;
+        const i01 = (y1 * sw + ix) * 4;
+        const i11 = (y1 * sw + x1) * 4;
+        if (d[i00 + 3]! < 245 && d[i10 + 3]! < 245 && d[i01 + 3]! < 245 && d[i11 + 3]! < 245) continue;
+        const w00 = (1 - fx) * (1 - fy);
+        const w10 = fx * (1 - fy);
+        const w01 = (1 - fx) * fy;
+        const w11 = fx * fy;
+        rgb[o] = (SRGB_TO_LINEAR[d[i00]!]! * w00 + SRGB_TO_LINEAR[d[i10]!]! * w10 + SRGB_TO_LINEAR[d[i01]!]! * w01 + SRGB_TO_LINEAR[d[i11]!]! * w11) * gr;
+        rgb[o + 1] = (SRGB_TO_LINEAR[d[i00 + 1]!]! * w00 + SRGB_TO_LINEAR[d[i10 + 1]!]! * w10 + SRGB_TO_LINEAR[d[i01 + 1]!]! * w01 + SRGB_TO_LINEAR[d[i11 + 1]!]! * w11) * gg;
+        rgb[o + 2] = (SRGB_TO_LINEAR[d[i00 + 2]!]! * w00 + SRGB_TO_LINEAR[d[i10 + 2]!]! * w10 + SRGB_TO_LINEAR[d[i01 + 2]!]! * w01 + SRGB_TO_LINEAR[d[i11 + 2]!]! * w11) * gb;
+        valid[di] = 1;
+        validCount += 1;
+      }
+    }
+  }
+  return { rgb, valid, validCount };
+}
+
+/** Liang-Barsky 2D segment-vs-AABB clip returning `[t0, t1]` inside `[0, 1]` when the segment intersects the box. */
+function clipSegmentToRect(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): readonly [number, number] | null {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-12) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  if (!clip(-dx, x0 - minX)) return null;
+  if (!clip(dx, maxX - x0)) return null;
+  if (!clip(-dy, y0 - minY)) return null;
+  if (!clip(dy, maxY - y0)) return null;
+  return [t0, t1];
+}
+
+/**
+ * Computes the exact full-res source bounding rectangle in camera `cam` needed to render an output region `(px0, py0, pw, ph)`.
+ * Combines a 24x24 backward grid with Liang-Barsky clipping of all 4 camera borders against the tile rectangle so thin
+ * camera-edge strips between grid lines are never clipped off.
+ */
+export function sourceBoundsForPanoramaTile(
+  cam: CameraModel,
+  geom: SolvedPanoramaGeometry,
+  px0: number,
+  py0: number,
+  pw: number,
+  ph: number,
+  panOriginX: number,
+  panOriginY: number,
+  unitsPerPx: number,
+  horizonTiltDeg: number,
+): { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null {
+  const tiltRad = (horizonTiltDeg * Math.PI) / 180;
+  const cosT = Math.cos(tiltRad);
+  const sinT = Math.sin(tiltRad);
+  let minU = Infinity;
+  let minV = Infinity;
+  let maxU = -Infinity;
+  let maxV = -Infinity;
+  let hits = 0;
+
+  const include = (u: number, v: number) => {
+    hits += 1;
+    if (u < minU) minU = u;
+    if (v < minV) minV = v;
+    if (u > maxU) maxU = u;
+    if (v > maxV) maxV = v;
+  };
+
+  // 1. Backward 24x24 grid across the tile captures interior extrema and tile corners.
+  const steps = 24;
+  for (let sy = 0; sy <= steps; sy += 1) {
+    const Y = panOriginY + (py0 + (sy * ph) / steps) * unitsPerPx;
+    for (let sx = 0; sx <= steps; sx += 1) {
+      const X = panOriginX + (px0 + (sx * pw) / steps) * unitsPerPx;
+      const pt = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, cosT, sinT);
+      if (pt) include(pt.u, pt.v);
+    }
+  }
+
+  // 2. Forward-project the camera's 4 borders and clip each segment against the tile's panorama box so camera edges
+  //    falling between backward grid points are captured with sub-pixel accuracy (zero dropped edge strips).
+  const panX0 = panOriginX + px0 * unitsPerPx;
+  const panY0 = panOriginY + py0 * unitsPerPx;
+  const panX1 = panOriginX + (px0 + pw) * unitsPerPx;
+  const panY1 = panOriginY + (py0 + ph) * unitsPerPx;
+  const maxStepX = geom.outputFocalFullPx * Math.PI;
+  const edgeSegs = 64;
+  const maxUIdx = cam.fullWidth - 1;
+  const maxVIdx = cam.fullHeight - 1;
+  const edges: readonly (readonly [number, number, number, number])[] = [
+    [0, 0, maxUIdx, 0],
+    [maxUIdx, 0, maxUIdx, maxVIdx],
+    [maxUIdx, maxVIdx, 0, maxVIdx],
+    [0, maxVIdx, 0, 0],
+  ];
+  for (const [uA, vA, uB, vB] of edges) {
+    let prevPt = sourcePointToPanorama(cam, geom.projection, geom.outputFocalFullPx, uA, vA, cosT, sinT);
+    let prevU = uA;
+    let prevV = vA;
+    for (let s = 1; s <= edgeSegs; s += 1) {
+      const t = s / edgeSegs;
+      const curU = uA + (uB - uA) * t;
+      const curV = vA + (vB - vA) * t;
+      const curPt = sourcePointToPanorama(cam, geom.projection, geom.outputFocalFullPx, curU, curV, cosT, sinT);
+      if (prevPt && curPt && Math.abs(curPt.X - prevPt.X) < maxStepX) {
+        const clipped = clipSegmentToRect(prevPt.X, prevPt.Y, curPt.X, curPt.Y, panX0, panY0, panX1, panY1);
+        if (clipped) {
+          include(prevU + (curU - prevU) * clipped[0], prevV + (curV - prevV) * clipped[0]);
+          include(prevU + (curU - prevU) * clipped[1], prevV + (curV - prevV) * clipped[1]);
+        }
+      }
+      prevPt = curPt;
+      prevU = curU;
+      prevV = curV;
+    }
+  }
+
+  if (hits === 0) return null;
+  const pad = Math.max(12, Math.ceil(unitsPerPx * 6));
+  const x0 = Math.max(0, Math.floor(minU) - pad);
+  const y0 = Math.max(0, Math.floor(minV) - pad);
+  const x1 = Math.min(cam.fullWidth, Math.ceil(maxU) + pad);
+  const y1 = Math.min(cam.fullHeight, Math.ceil(maxV) + pad);
+  if (x1 <= x0 || y1 <= y0) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * Renders one tile (or the whole preview) into `dstRgba` using exact seam labels and linear-light Burt-Adelson
+ * multiband blending. Warps and accumulates one camera at a time into optional reusable scratch buffers so peak RAM
+ * stays flat regardless of how many cameras touch the tile, and single-camera tiles bypass the pyramid completely.
+ */
+export function renderPanoramaRegion(
+  dstRgba: Uint8Array,
+  geom: SolvedPanoramaGeometry,
+  seamGrid: SeamLabelGrid,
+  gains: readonly RgbGain[],
+  sourcesByCamera: readonly (RgbaSourceImage | null)[],
+  spec: RenderRegionSpec,
+): void {
+  const {
+    outWidth,
+    outHeight,
+    tileX,
+    tileY,
+    tileW,
+    tileH,
+    panOriginX,
+    panOriginY,
+    fullUnitsPerOutPx,
+    horizonTiltDeg,
+    pyramidLevels,
+    bicubic,
+    dstIsTileLocal = false,
+    scratch,
+  } = spec;
+  const tiltRad = (horizonTiltDeg * Math.PI) / 180;
+  const cosT = Math.cos(tiltRad);
+  const sinT = Math.sin(tiltRad);
+
+  const activeCamIndices: number[] = [];
+  for (let c = 0; c < geom.cameras.length; c += 1) {
+    if (sourcesByCamera[c]) activeCamIndices.push(c);
+  }
+  if (activeCamIndices.length === 0) return;
+
+  const writeSolo = (camIdx: number) => {
+    const tN = tileW * tileH;
+    const reuseRgb = scratch ? (scratch.camRgb.length < tN * 3 ? (scratch.camRgb = new Float32Array(tN * 3)) : scratch.camRgb) : undefined;
+    const reuseValid = scratch ? (scratch.camValid.length < tN ? (scratch.camValid = new Float32Array(tN)) : scratch.camValid) : undefined;
+    const warped = warpCameraIntoLinearTile(
+      geom.cameras[camIdx]!,
+      sourcesByCamera[camIdx]!,
+      gains[camIdx]!,
+      geom,
+      tileX,
+      tileY,
+      tileW,
+      tileH,
+      panOriginX,
+      panOriginY,
+      fullUnitsPerOutPx,
+      cosT,
+      sinT,
+      bicubic,
+      reuseRgb,
+      reuseValid,
+    );
+    for (let y = 0; y < tileH; y += 1) {
+      const dstRow = (dstIsTileLocal ? y * tileW : (tileY + y) * outWidth + tileX) * 4;
+      const srcRow = y * tileW;
+      for (let x = 0; x < tileW; x += 1) {
+        const si = srcRow + x;
+        if (warped.valid[si]! <= 0) continue;
+        const p = dstRow + x * 4;
+        const o = si * 3;
+        dstRgba[p] = linearToSrgbByte(warped.rgb[o]!);
+        dstRgba[p + 1] = linearToSrgbByte(warped.rgb[o + 1]!);
+        dstRgba[p + 2] = linearToSrgbByte(warped.rgb[o + 2]!);
+        dstRgba[p + 3] = 255;
+      }
+    }
+  };
+
+  // Fast path: only one camera provided for this tile.
+  if (activeCamIndices.length === 1) {
+    writeSolo(activeCamIndices[0]!);
+    return;
+  }
+
+  // Exact pyramid support padding: for 5 levels reach is 62 px -> pad = 64; for 6 levels -> pad = 128.
+  const pad = Math.min(128, Math.max(24, (1 << pyramidLevels) * 2));
+  const px0 = Math.max(0, tileX - pad);
+  const py0 = Math.max(0, tileY - pad);
+  const px1 = Math.min(outWidth, tileX + tileW + pad);
+  const py1 = Math.min(outHeight, tileY + tileH + pad);
+  const pw = px1 - px0;
+  const ph = py1 - py0;
+  if (pw <= 0 || ph <= 0) return;
+
+  const pN = pw * ph;
+  const camBits = scratch
+    ? (scratch.camBits.length < pN ? (scratch.camBits = new Uint8Array(pN)) : scratch.camBits)
+    : new Uint8Array(pN);
+  camBits.fill(0, 0, pN);
+
+  // Lightweight coverage pass (1 byte/pixel for up to 8 cameras) determines which cameras actually touch this tile
+  // without holding multiple Float32 RGB tiles in memory simultaneously.
+  const hitCams: number[] = [];
+  for (const c of activeCamIndices) {
+    const slot = hitCams.length;
+    if (slot >= 8) break;
+    const hits = warpCameraIntoLinearTile(
+      geom.cameras[c]!,
+      sourcesByCamera[c]!,
+      gains[c]!,
+      geom,
+      px0,
+      py0,
+      pw,
+      ph,
+      panOriginX,
+      panOriginY,
+      fullUnitsPerOutPx,
+      cosT,
+      sinT,
+      false,
+      undefined,
+      undefined,
+      camBits,
+      1 << slot,
+    ).validCount;
+    if (hits > 0) hitCams.push(c);
+  }
+  if (hitCams.length === 0) return;
+  if (hitCams.length === 1) {
+    writeSolo(hitCams[0]!);
+    return;
+  }
+
+  // Build unionValid and per-pixel seam owner from the compact bitmask.
+  const unionValid = scratch
+    ? (scratch.unionValid.length < pN ? (scratch.unionValid = new Float32Array(pN)) : scratch.unionValid)
+    : new Float32Array(pN);
+  const tileOwner = scratch
+    ? (scratch.tileOwner.length < pN ? (scratch.tileOwner = new Uint8Array(pN)) : scratch.tileOwner)
+    : new Uint8Array(pN);
+
+  const invSpanX = seamGrid.width / Math.max(1e-6, seamGrid.spanX);
+  const invSpanY = seamGrid.height / Math.max(1e-6, seamGrid.spanY);
+  const sLabels = seamGrid.labels;
+  const sw = seamGrid.width;
+  const sh = seamGrid.height;
+  const camToSlot = new Int16Array(geom.cameras.length).fill(-1);
+  hitCams.forEach((camIdx, slot) => { camToSlot[camIdx] = slot; });
+
+  for (let y = 0; y < ph; y += 1) {
+    const Y = panOriginY + (py0 + y + 0.5) * fullUnitsPerOutPx;
+    const row = y * pw;
+    for (let x = 0; x < pw; x += 1) {
+      const di = row + x;
+      const bits = camBits[di]!;
+      if (bits === 0) {
+        unionValid[di] = 0;
+        tileOwner[di] = 255;
+        continue;
+      }
+      unionValid[di] = 1;
+      const X = panOriginX + (px0 + x + 0.5) * fullUnitsPerOutPx;
+      const rx = cosT * X + sinT * Y;
+      const ry = -sinT * X + cosT * Y;
+      const sx = Math.max(0, Math.min(sw - 1, Math.floor((rx - seamGrid.minX) * invSpanX)));
+      const sy = Math.max(0, Math.min(sh - 1, Math.floor((ry - seamGrid.minY) * invSpanY)));
+      const lbl = sLabels[sy * sw + sx]!;
+      const slot = lbl < camToSlot.length ? camToSlot[lbl]! : -1;
+      if (slot >= 0 && (bits & (1 << slot)) !== 0) {
+        tileOwner[di] = slot;
+      } else {
+        let picked = 255;
+        for (let s = 0; s < hitCams.length; s += 1) {
+          if ((bits & (1 << s)) !== 0) { picked = s; break; }
+        }
+        tileOwner[di] = picked;
+      }
+    }
+  }
+
+  // Determine actual pyramid depth supported by this tile size.
+  let levels = 1;
+  let tw = pw;
+  let th = ph;
+  while (levels < pyramidLevels && tw >= 8 && th >= 8) {
+    tw = (tw + 1) >> 1;
+    th = (th + 1) >> 1;
+    levels += 1;
+  }
+
+  // Allocate or reuse accumulated output Laplacian pyramid + weight pyramid.
+  const lvlW: number[] = [];
+  const lvlH: number[] = [];
+  const accRgb: Float32Array[] = [];
+  const accW: Float32Array[] = [];
+  let cw = pw;
+  let ch = ph;
+  for (let l = 0; l < levels; l += 1) {
+    lvlW.push(cw);
+    lvlH.push(ch);
+    const nL = cw * ch;
+    let aR = scratch?.accRgb[l];
+    if (!aR || aR.length < nL * 3) {
+      aR = new Float32Array(nL * 3);
+      if (scratch) scratch.accRgb[l] = aR;
+    } else {
+      aR.fill(0, 0, nL * 3);
+    }
+    let aW = scratch?.accW[l];
+    if (!aW || aW.length < nL) {
+      aW = new Float32Array(nL);
+      if (scratch) scratch.accW[l] = aW;
+    } else {
+      aW.fill(0, 0, nL);
+    }
+    accRgb.push(aR);
+    accW.push(aW);
+    cw = Math.max(1, (cw + 1) >> 1);
+    ch = Math.max(1, (ch + 1) >> 1);
+  }
+
+  const camRgbBuf = scratch
+    ? (scratch.camRgb.length < pN * 3 ? (scratch.camRgb = new Float32Array(pN * 3)) : scratch.camRgb)
+    : new Float32Array(pN * 3);
+  const camValidBuf = scratch
+    ? (scratch.camValid.length < pN ? (scratch.camValid = new Float32Array(pN)) : scratch.camValid)
+    : new Float32Array(pN);
+  const rawMask = scratch
+    ? (scratch.rawMask.length < pN ? (scratch.rawMask = new Float32Array(pN)) : scratch.rawMask)
+    : new Float32Array(pN);
+
+  // Warp and accumulate ONE camera at a time into the shared pyramid buffers so memory stays O(1) in camera count.
+  for (let slot = 0; slot < hitCams.length; slot += 1) {
+    const camIdx = hitCams[slot]!;
+    const warped = warpCameraIntoLinearTile(
+      geom.cameras[camIdx]!,
+      sourcesByCamera[camIdx]!,
+      gains[camIdx]!,
+      geom,
+      px0,
+      py0,
+      pw,
+      ph,
+      panOriginX,
+      panOriginY,
+      fullUnitsPerOutPx,
+      cosT,
+      sinT,
+      bicubic,
+      camRgbBuf,
+      camValidBuf,
+    );
+    if (warped.validCount === 0) continue;
+
+    for (let i = 0; i < pN; i += 1) {
+      rawMask[i] = tileOwner[i] === slot ? 1 : 0;
+    }
+
+    // Build image Gaussian pyramid (normalized over this camera's valid mask -> zero border halos).
+    const imgG: Float32Array[] = [warped.rgb];
+    const imgV: Float32Array[] = [warped.valid];
+    for (let l = 1; l < levels; l += 1) {
+      const down = downsampleNormalizedRgb(imgG[l - 1]!, imgV[l - 1]!, lvlW[l - 1]!, lvlH[l - 1]!);
+      imgG.push(down.rgb);
+      imgV.push(down.valid);
+    }
+
+    // Build seam-weight Gaussian pyramid (micro-feathered at level 0 for ~3 px fine-detail switch, wide at coarse levels).
+    const mask0 = microFeatherMask(rawMask, unionValid, pw, ph);
+    const maskG: Float32Array[] = [mask0];
+    let curU: Float32Array = unionValid;
+    for (let l = 1; l < levels; l += 1) {
+      const downM = downsampleMaskNormalized(maskG[l - 1]!, curU, lvlW[l - 1]!, lvlH[l - 1]!);
+      maskG.push(downM.mask);
+      curU = downM.union;
+    }
+
+    // Accumulate Laplacian bands (levels 0..levels-2) and base low-frequency band (level levels-1).
+    for (let l = 0; l < levels; l += 1) {
+      const wL = lvlW[l]!;
+      const hL = lvlH[l]!;
+      const nL = wL * hL;
+      const gCur = imgG[l]!;
+      const vCur = imgV[l]!;
+      const mCur = maskG[l]!;
+      const aR = accRgb[l]!;
+      const aW = accW[l]!;
+
+      if (l === levels - 1) {
+        for (let i = 0; i < nL; i += 1) {
+          const wt = mCur[i]!;
+          if (wt <= 1e-6 || vCur[i]! <= 1e-5) continue;
+          const o = i * 3;
+          aR[o] = aR[o]! + gCur[o]! * wt;
+          aR[o + 1] = aR[o + 1]! + gCur[o + 1]! * wt;
+          aR[o + 2] = aR[o + 2]! + gCur[o + 2]! * wt;
+          aW[i] = aW[i]! + wt;
+        }
+      } else {
+        const up = upsampleRgb(imgG[l + 1]!, lvlW[l + 1]!, lvlH[l + 1]!, wL, hL);
+        for (let i = 0; i < nL; i += 1) {
+          const wt = mCur[i]!;
+          if (wt <= 1e-6 || vCur[i]! <= 1e-5) continue;
+          const o = i * 3;
+          aR[o] = aR[o]! + (gCur[o]! - up[o]!) * wt;
+          aR[o + 1] = aR[o + 1]! + (gCur[o + 1]! - up[o + 1]!) * wt;
+          aR[o + 2] = aR[o + 2]! + (gCur[o + 2]! - up[o + 2]!) * wt;
+          aW[i] = aW[i]! + wt;
+        }
+      }
+    }
+  }
+
+  // Collapse blended Laplacian pyramid from coarsest band down to level 0.
+  let curOut = accRgb[levels - 1]!;
+  {
+    const aW = accW[levels - 1]!;
+    const nTop = lvlW[levels - 1]! * lvlH[levels - 1]!;
+    for (let i = 0; i < nTop; i += 1) {
+      const wv = aW[i]!;
+      if (wv > 1e-6) {
+        const inv = 1 / wv;
+        const o = i * 3;
+        curOut[o] = curOut[o]! * inv;
+        curOut[o + 1] = curOut[o + 1]! * inv;
+        curOut[o + 2] = curOut[o + 2]! * inv;
+      }
+    }
+  }
+  for (let l = levels - 2; l >= 0; l -= 1) {
+    const wL = lvlW[l]!;
+    const hL = lvlH[l]!;
+    const up = upsampleRgb(curOut, lvlW[l + 1]!, lvlH[l + 1]!, wL, hL);
+    const lap = accRgb[l]!;
+    const aW = accW[l]!;
+    const nL = wL * hL;
+    for (let i = 0; i < nL; i += 1) {
+      const wv = aW[i]!;
+      const o = i * 3;
+      if (wv > 1e-6) {
+        const inv = 1 / wv;
+        up[o] = up[o]! + lap[o]! * inv;
+        up[o + 1] = up[o + 1]! + lap[o + 1]! * inv;
+        up[o + 2] = up[o + 2]! + lap[o + 2]! * inv;
+      }
+    }
+    curOut = up;
+  }
+
+  // Write the inner unpadded tile into dstRgba (converting linear light -> sRGB8).
+  const offX = tileX - px0;
+  const offY = tileY - py0;
+  for (let y = 0; y < tileH; y += 1) {
+    const dstRow = (dstIsTileLocal ? y * tileW : (tileY + y) * outWidth + tileX) * 4;
+    const srcRow = (offY + y) * pw + offX;
+    for (let x = 0; x < tileW; x += 1) {
+      const si = srcRow + x;
+      if (unionValid[si]! <= 0) continue;
+      const p = dstRow + x * 4;
+      const o = si * 3;
+      dstRgba[p] = linearToSrgbByte(curOut[o]!);
+      dstRgba[p + 1] = linearToSrgbByte(curOut[o + 1]!);
+      dstRgba[p + 2] = linearToSrgbByte(curOut[o + 2]!);
+      dstRgba[p + 3] = 255;
+    }
+  }
+}
