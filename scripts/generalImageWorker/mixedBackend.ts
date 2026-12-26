@@ -4,6 +4,7 @@ import type { GeneralImageOriginalReferenceCapability } from '@/lib/automation/g
 import { parseGeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceProtocol';
 import type { OriginalReferenceCall } from './originalReferenceBinding';
 import type { GeneralImageProviderRefusal } from '@/lib/automation/generalImage/imageProviderRefusal';
+import type { DirectPictureCall } from './geminiDirectPicture';
 
 export interface GeneralImageImageService {
   /** With the service a running task was approved for, says that one while it can still take the task. */
@@ -12,6 +13,8 @@ export interface GeneralImageImageService {
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   originalReferenceCapability?():GeneralImageOriginalReferenceCapability;
   imageEditWithOriginalReference?(request:GeneralImageServiceRequest,signal:AbortSignal,reference:OriginalReferenceCall):Promise<GeneralImageServiceResult>;
+  /** One call with the person's own words (ADR draft-quickedit). Absent where the service has no such call. */
+  directPicture?: DirectPictureCall;
 }
 
 /** A task chooses one image service; planner failure or image failure never changes recipients. */
@@ -45,6 +48,7 @@ export function createGeneralImageMixedBackend(options: Readonly<{
     ...(options.imageService.imageEditWithOriginalReference?{imageEditWithOriginalReference:(request,signal,reference)=>options.imageService.imageEditWithOriginalReference!(request,signal,reference)} satisfies Pick<GeneralImageWorkerBackend,'imageEditWithOriginalReference'>:{}),
     ...(options.imageService.imageEditMany ? { imageEditMany: (request, count, signal, onPartial) => onPartial ? options.imageService.imageEditMany!(request, count, signal, onPartial) : options.imageService.imageEditMany!(request, count, signal) } satisfies Pick<GeneralImageWorkerBackend, 'imageEditMany'> : {}),
     imageEdit: (request, signal, onPartial) => onPartial ? options.imageService.imageEdit(request, signal, onPartial) : options.imageService.imageEdit(request, signal),
+    ...(options.imageService.directPicture ? { directPicture: options.imageService.directPicture } : {}),
     ...(options.planner.warmup ? { warmup: () => options.planner.warmup!() } satisfies Pick<GeneralImageWorkerBackend, 'warmup'> : {}),
     ...(options.planner.close ? { close: () => options.planner.close!() } satisfies Pick<GeneralImageWorkerBackend, 'close'> : {}),
   };

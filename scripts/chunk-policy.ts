@@ -28,6 +28,7 @@ import { EDITOR_BOOT_COLOCATION_DOMAIN_SOURCE_PATHS } from './chunk-policy-boot-
 import { LATER_EDIT_SOURCE_PATHS } from './chunk-policy-photo-edits';
 import { PROJECT_WORK_SOURCE_PATHS } from './chunk-policy-project-work';
 import { SHARED_EDIT_SOURCE_PATHS } from './chunk-policy-shared-edits';
+import { IMAGE_ENGINE_ASK_SOURCE_PATHS } from './image-engine-program-paths';
 
 // ── 1. Module Lookup Types ───────────────────────────────────────────────────
 
@@ -160,6 +161,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/command/commandAliases.ts',
     'src/lib/command/commandPalette.ts',
     'src/lib/command/commandPaletteCopy.ts',
+    'src/lib/command/recentToolWords.ts',
     'src/lib/shell/askWorkspaceDraft.ts',
   ],
   'menu-rare-palette': [
@@ -331,9 +333,9 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-print': [
-    'src/ui/dialogs/PrintDialog.tsx',
-    'src/ui/dialogs/PrintSheetPortal.tsx',
-    'src/ui/dialogs/printCopy.ts',
+    'src/lib/export/printPdf.ts', 'src/lib/export/printPixels.ts',
+    'src/lib/export/printPlan.ts', 'src/lib/export/printRenderClient.ts',
+    'src/ui/dialogs/PrintDialog.tsx', 'src/ui/dialogs/PrintSheetPortal.tsx', 'src/ui/dialogs/PrintSheetStage.tsx', 'src/ui/dialogs/printCopy.ts', 'src/ui/dialogs/printProjectPhotos.ts',
   ],
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts', 'src/lib/export/sizeExports.ts',
@@ -586,7 +588,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
-  'src/lib/shell/addLightState.ts', 'src/ui/canvas/hand/handCanvasPort.ts',
+  'src/lib/shell/addLightState.ts', 'src/ui/canvas/hand/handCanvasPort.ts', 'src/lib/shell/screenshotState.ts',
   'src/lib/shell/skyMoodState.ts', 'src/lib/shell/turnIntoShapesState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
@@ -673,11 +675,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/recipe/agentTextContentUpdate.ts',
   'src/lib/automation/agent/trust/agentExportAuthority.ts',
   'src/lib/automation/core/agentTurnWireBudget.ts',
-  'src/lib/automation/generalImage/discovery.ts',
-  'src/lib/automation/generalImage/engineProblem.ts',
-  'src/lib/automation/generalImage/localFrameRequest.ts',
-  'src/lib/automation/generalImage/markedSpotHeal.ts',
-  'src/lib/automation/generalImage/money.ts',
+  ...IMAGE_ENGINE_ASK_SOURCE_PATHS,
   'src/lib/command/askEditorCommands.ts',
   'src/lib/command/askProjectExport.ts',
   'src/lib/command/imageEngineFallbackKind.ts',

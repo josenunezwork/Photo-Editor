@@ -3,6 +3,7 @@ import { ASK_ARIA_KEYS, askComposerEnterKeeps, askEscapeClosesOverlay, askKeyAct
 import type { KeyboardEvent } from 'react';
 import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_STEP_COPY } from '@/ui/automation/agentRun/creative/partner/askStepCopy';
 import { AskTip } from '@/ui/automation/agentRun/creative/partner/AskTip';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
@@ -47,7 +48,9 @@ export function firstDraftWithDirection(known: ReadonlySet<string>, candidates: 
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
 export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement>; readonly withDirection?: boolean; readonly onEnterKeepsChange?: (keeps: boolean) => void;
   /** The panel's Discard hides the draft and offers Bring back (a settled result). Absent or false, it stops the run for good. */
-  readonly discardBringsBack?: boolean }) {
+  readonly discardBringsBack?: boolean;
+  /** One picture that ended without one: the same words on a new card, in place of a Discard of nothing and the planner's own form. */
+  readonly onAskAgain?: () => void }) {
   const [composing, setComposing] = useState(false);
   const [directionFocused, setDirectionFocused] = useState(false);
   // A first Esc on a costly or long result that Discard would end for good asks for a second one within the window.
@@ -285,9 +288,10 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       {/* While the progress rail shows Stop it also shows the pause, so the run has one control group. */}
       {pauseOffered ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} {...busyRefusal(view?.holdRequested ? pauseHeld : false, view?.holdRequested ? props.onCancelHold : props.onHold)}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
       {!answering || freshTaskRequired ? stopAction : null}
-      {result && !props.resultOnPhoto ? <AskTip content={askKeyTitle(COPY.discardResult, 'Esc')}><button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onDiscard}
+      {props.onAskAgain && !retry ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onAskAgain}>{ASK_STEP_COPY.askAgain}</button> : null}
+      {result && !props.resultOnPhoto && !props.onAskAgain ? <AskTip content={askKeyTitle(COPY.discardResult, 'Esc')}><button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onDiscard}
         aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discardResult}</button></AskTip> : null}
-      {newTaskAvailable && !result ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
+      {newTaskAvailable && !result && !props.onAskAgain ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
       {result && props.selected && !retry && !providerRefused && !props.resultOnPhoto && props.onRequestRetry ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || props.resultSwapPending} onClick={props.onRequestRetry}>{RESULT_COPY.fixSomething}</button> : null}
       {continuation && view?.canContinue && someRemain ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow || direction.length > 0} {...busyRefusal(startHeld, () => props.onContinue(true))}>{COPY.continueRemaining}</button> : null}
       {continuation && props.refiningResult && view?.canContinue ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow} {...busyRefusal(startHeld, () => props.onContinue(false))}>{COPY.continueAssignment}</button> : null}
@@ -298,8 +302,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} {...busyRefusal(startHeld, props.onRetry)}>{ACTION_COPY.tryAgain}</button> : null}
     </div> : null}
 
-    {/* The continuation's cost sits directly above the box whose button starts it, once for the whole group. */}
-    {continuation && view?.canContinue && !continuationBlocked ? <GeneralImagePaidHoldDisclosure entry="continue" summary={props.continueHoldSummary} /> : null}
+    {/* The continuation's cost sits directly above the box whose button starts it, once for the whole group. One picture has neither. */}
+    {continuation && view?.canContinue && !continuationBlocked && view.directPicture === undefined ? <GeneralImagePaidHoldDisclosure entry="continue" summary={props.continueHoldSummary} /> : null}
     {inputVisible && !props.suppressDirection && answering ? <GeneralImagePaidHoldDisclosure entry="answer" summary={props.answerHoldSummary !== undefined ? props.answerHoldSummary : (props.sendHoldSummary ?? props.continueHoldSummary)} /> : null}
     {inputVisible && !props.suppressDirection && !answering && !(continuation && !props.refiningResult) && (!followupResult || direction) ? <GeneralImagePaidHoldDisclosure entry="send" summary={followupResult && sendHold ? COPY.possibleFollowupHold(sendHold) : sendHold} /> : null}
     {inputVisible && !props.suppressDirection ? <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
