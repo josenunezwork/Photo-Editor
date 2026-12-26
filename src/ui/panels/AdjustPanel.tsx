@@ -141,7 +141,7 @@ import { FoldMotion, ListMotion } from '@/ui/primitives/layoutMotion';
 import { FontBrowser } from './FontBrowser';
 import { READABLE_TEXT_COPY, useReadableText } from './useReadableText';
 import { readableTextOf } from '@/lib/text/readableText';
-import { textBoxRoomV1 } from '@/lib/text/pointTextSourcePlan';
+import { pointTextGrowthEligibleV1, textBoxRoomV1 } from '@/lib/text/pointTextSourcePlan';
 import { alignmentInPlace } from '@/lib/text/textStyleOnPhoto';
 import { BlendIfWidget } from './adjust/BlendIfWidget';
 import { ParamControl, ParamControlList } from './adjust/ParamControl';
@@ -190,6 +190,7 @@ import { useSelectedTextFormatting } from '@/ui/panels/adjust/useSelectedTextFor
 import { useTextMetricEntry } from '@/ui/panels/adjust/useTextMetricEntry';
 import { InspectorMetricCell, type MetricGlyphName } from '@/ui/panels/adjust/InspectorMetricCell';
 import { INSPECTOR_TEXT_COPY } from '@/ui/panels/adjust/inspectorTextCopy';
+import { textMetricValue } from '@/ui/panels/adjust/textMetricEntryModel';
 import { TextMetricField, textMetricHintId } from '@/ui/panels/adjust/TextMetricField';
 import { TEXT_METRIC_ENTRY_COPY, textMetricMessageIsRoutine } from '@/ui/panels/adjust/textMetricEntryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/adjust/selectedTextFormattingCopy';
@@ -2462,8 +2463,10 @@ function TextEditorSection({
   }
 
   const textSourceSize = layerSourceSize(layer);
-  const maxTextX = Math.max(0, textSourceSize.w - 1);
-  const maxTextY = Math.max(0, textSourceSize.h - 1);
+  // X and Y count on the photo, also a little outside it; words with a mask are placed within their layer.
+  const placedOnPhoto = currentDocument !== null && pointTextGrowthEligibleV1(layer);
+  const maxTextX = Math.max(0, (placedOnPhoto ? currentDocument.width : textSourceSize.w) - 1);
+  const maxTextY = Math.max(0, (placedOnPhoto ? currentDocument.height : textSourceSize.h) - 1);
   const locked = currentDocument ? layerHasLockedAncestry(currentDocument, layer) : layer.locked;
   // Null while the text has one style and nothing in it is selected: the layer's own fields then edit it.
   const letters = typeStyle.summary;
@@ -2580,9 +2583,9 @@ function TextEditorSection({
         : INSPECTOR_TEXT_COPY.noBox}>
       <div className="grid grid-cols-2 gap-1.5">
         <TextMetricField caption="X" disabled={locked} entry={metricEntry} field="x" label={textPlacementCopy.boxX}
-          max={maxTextX} min={0} step={1} value={Math.round(text.x)} />
+          max={maxTextX} min={placedOnPhoto ? -maxTextX : 0} step={1} value={Math.round(textMetricValue(layer, 'x'))} />
         <TextMetricField caption="Y" disabled={locked} entry={metricEntry} field="y" label={textPlacementCopy.boxY}
-          max={maxTextY} min={0} step={1} value={Math.round(text.y)} />
+          max={maxTextY} min={placedOnPhoto ? -maxTextY : 0} step={1} value={Math.round(textMetricValue(layer, 'y'))} />
         <TextMetricField caption="Width" disabled={locked} entry={metricEntry} field="boxWidth" label="Box width"
           max={maxBoxWidth} min={1} step={1} value={Math.round(text.boxWidth ?? textSourceSize.w)} />
         <TextMetricField caption="Height" disabled={locked} entry={metricEntry} field="boxHeight" label="Box height"
