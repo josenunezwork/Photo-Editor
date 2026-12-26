@@ -2,9 +2,9 @@ import type { RefObject } from 'react';
 
 import { COMBINE_GROUP_COPY as COPY } from './combineGroupPhotosCopy';
 import { MultiPhotoPickStage } from './MultiPhotoPickStage';
-import { PHOTO_ACCEPT, shortName, type ChosenPhoto } from './multiPhotoDocument';
+import { shortName, type ChosenPhoto } from './multiPhotoDocument';
 
-export { PHOTO_ACCEPT, shortName, type ChosenPhoto };
+export { shortName, type ChosenPhoto };
 export const MAX_SHOTS = 5;
 export const MIN_SHOTS = 2;
 
@@ -18,43 +18,14 @@ export function ShotLine({ covered = true, name }: { readonly covered?: boolean;
 }
 
 /** Pick 2 to 5 shots from disk or open tabs for Edit ▸ Combine Group Photos…. */
-export function CombineGroupPickStage({
-  chooseRef,
-  notice,
-  onAddFiles,
-  onRemove,
-  onThumbError,
-  onToggleOpen,
-  openPhotos,
-  photos,
-}: {
+export function CombineGroupPickStage(props: {
   readonly chooseRef: RefObject<HTMLButtonElement>;
   readonly notice: string | null;
   readonly onAddFiles: (files: readonly File[]) => void;
   readonly onRemove: (id: string) => void;
-  readonly onThumbError: (id: string) => void;
   readonly onToggleOpen: (photo: ChosenPhoto) => void;
   readonly openPhotos: readonly ChosenPhoto[];
   readonly photos: readonly ChosenPhoto[];
 }) {
-  return (
-    <MultiPhotoPickStage
-      chooseRef={chooseRef}
-      copy={COPY}
-      dropOutlineClass="outline-[var(--ask)]"
-      gridColsClass="grid-cols-5"
-      inputDataAttribute="data-combine-group-input"
-      maxPhotos={MAX_SHOTS}
-      minPhotos={MIN_SHOTS}
-      notice={notice}
-      onAddFiles={onAddFiles}
-      onRemove={onRemove}
-      onThumbError={onThumbError}
-      onToggleOpen={onToggleOpen}
-      openPhotos={openPhotos}
-      photos={photos}
-      selectedRingClass="shadow-[0_0_0_1.5px_var(--accent)]"
-      thumbAspectClass="aspect-square"
-    />
-  );
+  return <MultiPhotoPickStage {...props} copy={COPY} maxPhotos={MAX_SHOTS} minPhotos={MIN_SHOTS} shape="square" />;
 }

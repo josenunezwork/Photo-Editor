@@ -263,7 +263,6 @@ import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInsp
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectShownActionsBar } from './ProjectShownActionsBar';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
-import { openPanoramaWithProjectPhotos } from '@/ui/layout/menuBar/panoramaEvent';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 import { useProjectTitleRow } from './useProjectTitleRow';
 import { hotFolderAvailable, scheduleRunAvailable } from './desktopRunsAvailable';
@@ -4862,7 +4861,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             .catch(() => actions.showToast(PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed, 'error')).finally(request.finish);
         }}
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount} shown={visibleDocuments.length}
-        busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
+        busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView} readSelected={captureSelectedDocuments}
         onSelectShown={() => selection.selectShown(visibleDocuments)}
         onInvertSelection={() => selection.invertShown(visibleDocuments)}
         onSelectSample={() => selection.selectSample(visibleDocuments)}
@@ -4891,7 +4890,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           rememberDialogOpener(selectionTriggerRef.current);
           setConsistencyCheck({ projectId: project.id, selectedIds: captureSelectedDocuments().map(ref => ref.id) });
         }}
-        onJoinPanorama={() => openPanoramaWithProjectPhotos(captureSelectedDocuments())}
         onAskSet={__AGENT_RUNS__ ? () => {
           const ids = captureSelectedDocuments().map(ref => ref.id);
           const captured = new Set(ids);

@@ -21,7 +21,7 @@ import {
 } from './combineGroupDocument';
 import { COMBINE_GROUP_COPY as COPY } from './combineGroupPhotosCopy';
 import { PhotoWorkProgress } from './MultiPhotoPickStage';
-import { drawRgbaToCanvas, isAbortError, readOpenTabPhotos } from './multiPhotoDocument';
+import { drawRgbaToCanvas, isAbortError, isPhotoFile, readOpenTabPhotos } from './multiPhotoDocument';
 import { useDialogVisit } from './useDialogVisit';
 
 const PICK_WIDTH_CLASS = 'w-[min(680px,calc(100vw-32px))]';
@@ -244,10 +244,7 @@ function CombineGroupBody({
   }, [activeSpot, canRedo, canUndo, isBuilding, phase.kind, redo, undo]);
 
   const addFiles = useCallback((files: readonly File[]) => {
-    const valid = files.filter((file) => (
-      file.type.startsWith('image/')
-      || /\.(?:avif|heic|heif|hif|dng|nef|arw|tiff?|jpe?g|png|webp)$/iu.test(file.name)
-    ));
+    const valid = files.filter(isPhotoFile);
     if (valid.length === 0) return;
     const prev = photosRef.current;
     const room = Math.max(0, MAX_SHOTS - prev.length);
@@ -271,12 +268,6 @@ function CombineGroupBody({
     photosRef.current = next;
     setPhotos(next);
     setPhase((cur) => (cur.kind === 'pick' && cur.notice === COPY.maxFive ? { kind: 'pick', notice: null } : cur));
-  }, []);
-
-  const clearBrokenThumb = useCallback((id: string) => {
-    const next = photosRef.current.map((p) => (p.id === id ? { ...p, url: null } : p));
-    photosRef.current = next;
-    setPhotos(next);
   }, []);
 
   const toggleOpenPhoto = useCallback((photo: ChosenPhoto) => {
@@ -869,7 +860,6 @@ function CombineGroupBody({
         notice={phase.notice}
         onAddFiles={addFiles}
         onRemove={removePhoto}
-        onThumbError={clearBrokenThumb}
         onToggleOpen={toggleOpenPhoto}
         openPhotos={openPhotos}
         photos={photos}

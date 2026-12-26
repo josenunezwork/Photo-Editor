@@ -16,15 +16,14 @@ export interface MultiPhotoPickCopy {
   readonly needMore: string;
 }
 
-/** Progress panel shared by multi-photo analysis and full-size document build stages. */
-export function PhotoWorkProgress({
-  progress,
-}: {
+/** How far the work is: where the photos were, or, with `beside`, in a row under the picture. */
+export function PhotoWorkProgress({ beside = false, progress }: {
+  readonly beside?: boolean;
   readonly progress: { readonly fraction: number; readonly step: string };
 }) {
   const pct = Math.max(4, Math.min(100, Math.round(progress.fraction * 100)));
   return (
-    <div className="flex min-h-[260px] flex-col items-center justify-center gap-4 px-6 py-8">
+    <div className={beside ? 'grid min-h-9 justify-items-center' : 'flex min-h-[260px] flex-col items-center justify-center gap-4 px-6 py-8'}>
       <div className="w-full max-w-sm space-y-2.5">
         <div className="flex items-baseline justify-between gap-3 text-[13px]">
           <span className="text-primary">{progress.step}</span>
@@ -47,44 +46,52 @@ export function PhotoWorkProgress({
   );
 }
 
-/** Shared photo picker stage (drop zone, thumbnail grid, and open-tab strip) for multi-photo dialogs. */
-export function MultiPhotoPickStage<T extends ChosenPhoto>({
+/** A photo's small picture, or its name where the browser cannot show the file. */
+function SmallPicture({ photo }: { readonly photo: ChosenPhoto }) {
+  const [broken, setBroken] = useState(false);
+  return photo.url && !broken ? (
+    <img alt="" className="block h-full w-full object-cover" draggable={false} onError={() => setBroken(true)} src={photo.url} />
+  ) : (
+    <span className="grid h-full w-full place-items-center overflow-hidden px-0.5 text-center text-[11px] leading-tight text-secondary">
+      <span className="line-clamp-2 break-words">{shortName(photo.name)}</span>
+    </span>
+  );
+}
+
+const SHAPE_CLASS = {
+  square: { grid: 'grid-cols-5', picture: 'aspect-square' },
+  wide: { grid: 'grid-cols-4', picture: 'aspect-[4/3]' },
+} as const;
+
+/** Choosing the photos, from disk or from the open ones, for the windows that make one picture of several. */
+export function MultiPhotoPickStage({
   chooseRef,
   copy,
-  dropOutlineClass,
-  gridColsClass,
-  inputDataAttribute,
   maxPhotos,
   minPhotos,
   notice,
   onAddFiles,
   onRemove,
-  onThumbError,
   onToggleOpen,
   openPhotos,
   photos,
-  selectedRingClass,
-  thumbAspectClass,
+  shape,
 }: {
   readonly chooseRef: RefObject<HTMLButtonElement>;
   readonly copy: MultiPhotoPickCopy;
-  readonly dropOutlineClass: string;
-  readonly gridColsClass: string;
-  readonly inputDataAttribute: 'data-combine-group-input' | 'data-panorama-input';
   readonly maxPhotos: number;
   readonly minPhotos: number;
   readonly notice: string | null;
   readonly onAddFiles: (files: readonly File[]) => void;
   readonly onRemove: (id: string) => void;
-  readonly onThumbError: (id: string) => void;
-  readonly onToggleOpen: (photo: T) => void;
-  readonly openPhotos: readonly T[];
-  readonly photos: readonly T[];
-  readonly selectedRingClass: string;
-  readonly thumbAspectClass: string;
+  readonly onToggleOpen: (photo: ChosenPhoto) => void;
+  readonly openPhotos: readonly ChosenPhoto[];
+  readonly photos: readonly ChosenPhoto[];
+  readonly shape: keyof typeof SHAPE_CLASS;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const { grid, picture } = SHAPE_CLASS[shape];
 
   const openPicker = () => fileInput.current?.click();
   const handleDrop = (event: DragEvent) => {
@@ -92,10 +99,6 @@ export function MultiPhotoPickStage<T extends ChosenPhoto>({
     setDragging(false);
     onAddFiles(Array.from(event.dataTransfer.files));
   };
-
-  const inputMarker = inputDataAttribute === 'data-combine-group-input'
-    ? { 'data-combine-group-input': '' }
-    : { 'data-panorama-input': '' };
 
   return (
     <div className="space-y-4">
@@ -110,7 +113,7 @@ export function MultiPhotoPickStage<T extends ChosenPhoto>({
       <div
         className={
           'rounded-floating bg-control-fill p-4 transition-colors duration-[var(--mo-hover)] ease-pro motion-reduce:transition-none '
-          + (dragging ? `outline outline-2 outline-offset-1 ${dropOutlineClass}` : 'shadow-[inset_0_0_0_1px_var(--control-hairline)]')
+          + (dragging ? 'outline outline-2 outline-offset-1 outline-[var(--ask)]' : 'shadow-[inset_0_0_0_1px_var(--control-hairline)]')
         }
         onDragLeave={() => setDragging(false)}
         onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
@@ -128,23 +131,11 @@ export function MultiPhotoPickStage<T extends ChosenPhoto>({
           </div>
         ) : (
           <div className="space-y-3">
-            <div className={`grid ${gridColsClass} gap-2.5`}>
+            <div className={`grid ${grid} gap-2.5`}>
               {photos.map((photo) => (
                 <div className="group relative flex flex-col gap-1.5" key={photo.id}>
-                  <div className={`relative ${thumbAspectClass} w-full overflow-hidden rounded bg-elevated shadow-[0_0_0_1px_var(--control-hairline)]`}>
-                    {photo.url ? (
-                      <img
-                        alt=""
-                        className="block h-full w-full object-cover"
-                        draggable={false}
-                        onError={() => onThumbError(photo.id)}
-                        src={photo.url}
-                      />
-                    ) : (
-                      <span className="grid h-full w-full place-items-center px-2 text-center text-[11px] text-secondary">
-                        {shortName(photo.name)}
-                      </span>
-                    )}
+                  <div className={`relative ${picture} w-full overflow-hidden rounded bg-elevated shadow-[0_0_0_1px_var(--control-hairline)]`}>
+                    <SmallPicture photo={photo} />
                     <button
                       aria-label={copy.removePhoto(photo.name)}
                       className="focus-ring absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-elevated text-primary opacity-90 shadow-floating transition-opacity duration-[var(--mo-hover)] ease-pro hover:opacity-100"
@@ -160,7 +151,7 @@ export function MultiPhotoPickStage<T extends ChosenPhoto>({
               {photos.length < maxPhotos ? (
                 <button
                   aria-label={copy.addMore}
-                  className={`focus-ring flex ${thumbAspectClass} w-full flex-col items-center justify-center gap-1 rounded bg-control-fill text-secondary transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-control-fill-hover hover:text-primary`}
+                  className={`focus-ring flex ${picture} w-full flex-col items-center justify-center gap-1 rounded bg-control-fill text-secondary transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-control-fill-hover hover:text-primary`}
                   onClick={openPicker}
                   ref={chooseRef}
                   type="button"
@@ -184,7 +175,6 @@ export function MultiPhotoPickStage<T extends ChosenPhoto>({
           ref={fileInput}
           tabIndex={-1}
           type="file"
-          {...inputMarker}
         />
       </div>
 
@@ -200,20 +190,14 @@ export function MultiPhotoPickStage<T extends ChosenPhoto>({
                   aria-pressed={selected}
                   className={
                     'focus-ring relative h-11 w-11 overflow-hidden rounded bg-control-fill transition-opacity duration-[var(--mo-hover)] ease-pro '
-                    + (selected ? selectedRingClass : 'opacity-70 hover:opacity-100')
+                    + (selected ? 'shadow-[0_0_0_1.5px_var(--accent)]' : 'opacity-70 hover:opacity-100')
                   }
                   key={photo.id}
                   onClick={() => onToggleOpen(photo)}
                   title={photo.name}
                   type="button"
                 >
-                  {photo.url ? (
-                    <img alt="" className="block h-full w-full object-cover" draggable={false} src={photo.url} />
-                  ) : (
-                    <span className="grid h-full w-full place-items-center overflow-hidden px-0.5 text-center text-[11px] leading-tight text-secondary">
-                      <span className="line-clamp-2 break-words">{shortName(photo.name)}</span>
-                    </span>
-                  )}
+                  <SmallPicture photo={photo} />
                   {selected ? (
                     <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-elevated text-primary">
                       <Check size={10} strokeWidth={3} />

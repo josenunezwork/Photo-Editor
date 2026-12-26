@@ -1,267 +1,84 @@
-/**
- * Graphics/memory limit detection, EXIF-preserving photo preparation, off-thread project-photo loading,
- * and streaming transactional single-layer document creation for File ▸ Join into a Panorama….
- */
+/** Reads the chosen photos for Join into a Panorama, and opens the finished picture as a document of one layer. */
 
 import { documentByteAdmissionCeilingBytes } from '@/lib/document/documentByteAdmission';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import type {
-  FullResStartInfo,
-  FullResTileChunk,
-  PanoramaWorkerClient,
-} from '@/lib/panorama/panoramaWorkerClient';
-import { createDocument, type Document as EditorDocument } from '@/model/Document';
+import type { PanoramaLimits, PanoramaPhotoInput, PanoramaView } from '@/lib/panorama/panoramaProtocol';
+import type { PanoramaProgress, PanoramaWorkerClient } from '@/lib/panorama/panoramaWorkerClient';
+import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-import {
-  encodePixelsToPngFile,
-  openTransactionalNewDocument,
-  preparePhotoFile,
-  shortName,
-  type PreparedPhotoFile,
-} from './multiPhotoDocument';
+import { encodePixelsToPngFile, openTransactionalNewDocument, preparePhotoFile, shortName, type ChosenPhoto } from './multiPhotoDocument';
 import { PANORAMA_COPY as COPY } from './panoramaCopy';
 
-export interface PanoramaDeviceLimits {
-  readonly maxTextureSize: number;
-  readonly maxOutputPixels: number;
+export interface PanoramaPhoto extends ChosenPhoto {
+  /** A photo that was chosen in a project. */
+  readonly projectRef?: LibraryDocumentRef;
 }
 
-let cachedWebGlMaxTextureSize: number | null = null;
+async function readProjectPhoto({ source, title }: LibraryDocumentRef, signal: AbortSignal): Promise<File | null> {
+  if (source.kind === 'handle' || source.kind === 'folder') {
+    const read = await readLinkedFile(source, { prompt: true, stillWanted: () => !signal.aborted });
+    return read.ok ? read.file : null;
+  }
+  if (source.kind !== 'snapshot') return null;
+  const composite = await loadProjectDocumentComposite(source.tileDocumentId);
+  return composite && encodePixelsToPngFile(composite, `${shortName(title)}.png`, signal);
+}
 
-/** Probes hardware WebGL2 MAX_TEXTURE_SIZE once when opening Panorama from Hub/Projects before the canvas boots. */
-function probeWebGlMaxTextureSize(): number {
-  if (cachedWebGlMaxTextureSize !== null) return cachedWebGlMaxTextureSize;
+/** The photo as a file the worker can open, or null when it is not there or cannot be read. */
+export async function readPanoramaPhoto(photo: PanoramaPhoto, actions: CanvasActions, signal: AbortSignal): Promise<PanoramaPhotoInput | null> {
   try {
-    const canvas = typeof OffscreenCanvas !== 'undefined'
-      ? new OffscreenCanvas(1, 1)
-      : typeof globalThis.document !== 'undefined'
-        ? globalThis.document.createElement('canvas')
-        : null;
-    const gl = canvas?.getContext('webgl2') as WebGL2RenderingContext | null;
-    if (gl) {
-      const raw = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE));
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      if (Number.isFinite(raw) && raw >= 2048) {
-        cachedWebGlMaxTextureSize = Math.min(16384, raw);
-        return cachedWebGlMaxTextureSize;
-      }
-    }
-  } catch {
-    // Non-WebGL test environment; fall back cleanly.
-  }
-  return 8192;
-}
-
-/** Reads the app's live graphics texture dimension limit and memory admission pixel limit for one RGBA16F layer. */
-export function readPanoramaDeviceLimits(): PanoramaDeviceLimits {
-  const bridge = useEditorStore.getState().resourceBridge;
-  const detectedTex = bridge?.maxTextureSize ?? probeWebGlMaxTextureSize();
-  const maxTextureSize = Math.max(2048, Math.min(16384, detectedTex));
-  const ceilingBytes = documentByteAdmissionCeilingBytes();
-  // One RGBA16F layer uses 8 bytes/px plus composite buffer overhead (~16 bytes/px total); reserve generous margin.
-  const maxByMem = Math.floor((ceilingBytes * 0.45) / 16);
-  const maxOutputPixels = Math.max(4_000_000, Math.min(64_000_000, maxByMem));
-  return { maxTextureSize, maxOutputPixels };
-}
-
-/**
- * Normalizes any photo file off the main thread so `panorama.worker.ts` can read it with `createImageBitmap`,
- * preserving the original file's <= 256 KiB EXIF header whenever TIFF/HEIC/RAW transcoding runs.
- */
-export async function preparePanoramaPhotoFile(file: File, signal: AbortSignal): Promise<PreparedPhotoFile> {
-  return preparePhotoFile(file, signal, { captureExifHeader: true });
-}
-
-/**
- * Loads a photo file from a project document reference without blocking the main thread:
- * - Snapshots read their stored composite and encode to PNG in a worker (`encodeCancelableInWorker`).
- * - Linked handles / folder grants read through `readLinkedFile`.
- */
-export async function loadProjectRefFileForPanorama(ref: LibraryDocumentRef, signal: AbortSignal): Promise<File | null> {
-  if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-  if (ref.source.kind === 'snapshot') {
-    const composite = await loadProjectDocumentComposite(ref.source.tileDocumentId);
-    if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-    if (!composite) return null;
-    const base = shortName(ref.title).replace(/[\\/:*?"<>|]+/gu, '_').trim() || 'photo';
-    return encodePixelsToPngFile(composite, `${base}.png`, signal);
-  }
-  if (ref.source.kind === 'handle' || ref.source.kind === 'folder') {
-    try {
-      const read = await readLinkedFile(ref.source, {
-        prompt: true,
-        stillWanted: () => !signal.aborted,
-      });
-      return read.ok ? read.file : null;
-    } catch {
-      return null;
-    }
-  }
+    const file = photo.file
+      ?? (photo.projectRef && await readProjectPhoto(photo.projectRef, signal))
+      ?? (photo.tabId && (await actions.photoLayouts?.readPhotos([photo.tabId]))?.files[0]);
+    if (file) return { name: photo.name, ...await preparePhotoFile(file, signal, { captureExifHeader: true }) };
+  } catch { /* The window names it, as it names one that is gone. */ }
+  signal.throwIfAborted();
   return null;
 }
 
-const PANORAMA_DOCUMENT_MESSAGES = {
-  rendererUnavailable: COPY.rendererUnavailable,
-  tooLargeForGpu: COPY.tooLargeForGpu,
-  memoryRefused: COPY.memoryRefused,
-  installFailed: COPY.installFailed,
-  openingStep: 'Opening panorama…',
-} as const;
-
-/**
- * Ensures the WebGL2 renderer is live so `maxTextureSize` is authoritative, then streams 384x384 tiles directly
- * from `panorama.worker.ts` onto the new GPU layer texture via `applyImageRegion` with zero monolithic CPU buffer
- * and full transactional rollback on Cancel, refusal, or failure.
- */
-export async function buildAndOpenStreamingPanorama(options: {
-  readonly client: PanoramaWorkerClient;
-  readonly cropToRectangle: boolean;
-  readonly horizonTiltDeg: number;
-  readonly actions: CanvasActions;
-  readonly signal: AbortSignal;
-  readonly onProgress?: (fraction: number, step: string) => void;
-}): Promise<boolean> {
-  const { actions, client, cropToRectangle, horizonTiltDeg, onProgress, signal } = options;
-  if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-  onProgress?.(0.03, 'Preparing canvas…');
+/** The largest picture this computer can open as one layer: 16 bytes a pixel, in a little less than half of what is allowed. */
+export async function readPanoramaLimits(actions: CanvasActions): Promise<PanoramaLimits> {
   await actions.ensureRendererReady?.();
-  if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-
-  const limits = readPanoramaDeviceLimits();
-  let startInfo: FullResStartInfo | null = null;
-  let resolveStart!: (info: FullResStartInfo) => void;
-  let rejectStart!: (error: Error) => void;
-  const startPromise = new Promise<FullResStartInfo>((res, rej) => {
-    resolveStart = res;
-    rejectStart = rej;
-  });
-
-  let resolveStartDecision!: (proceed: boolean) => void;
-  const startDecisionPromise = new Promise<boolean>((res) => {
-    resolveStartDecision = res;
-  });
-
-  let tileSink: ((tile: FullResTileChunk) => void) | null = null;
-
-  // Kick off the worker stream; it pauses after `full-res-start` until the transactional GPU layer is allocated.
-  const streamPromise = client.buildFullResStreaming(
-    {
-      cropToRectangle,
-      horizonTiltDeg,
-      maxTextureSize: limits.maxTextureSize,
-      maxOutputPixels: limits.maxOutputPixels,
-    },
-    {
-      onStart: async (info) => {
-        startInfo = info;
-        resolveStart(info);
-        return startDecisionPromise;
-      },
-      onTile: (tile) => {
-        tileSink?.(tile);
-      },
-      onProgress: (p) => {
-        onProgress?.(0.03 + p.fraction * 0.05, p.step);
-      },
-    },
-    signal,
-  );
-  streamPromise.catch((error: unknown) => {
-    if (!startInfo) {
-      rejectStart(error instanceof Error ? error : new Error(COPY.installFailed));
-    }
-  });
-
-  const info = await startPromise;
-  const layer = createRasterLayer({
-    name: 'Panorama',
-    width: info.width,
-    height: info.height,
-  });
-  const title = COPY.documentTitle(info.baseTitle || 'Wide');
-  const nextDocument: EditorDocument = createDocument({
-    name: title,
-    width: info.width,
-    height: info.height,
-    layers: [layer],
-    activeLayerId: layer.id,
-  });
-
-  let decided = false;
-  const decide = (proceed: boolean) => {
-    if (decided) return;
-    decided = true;
-    resolveStartDecision(proceed);
+  const maxTextureSize = useEditorStore.getState().resourceBridge?.maxTextureSize;
+  if (!maxTextureSize) throw new Error(COPY.rendererUnavailable);
+  return {
+    maxTextureSize: Math.min(16_384, maxTextureSize),
+    maxOutputPixels: Math.max(4_000_000, Math.min(64_000_000, Math.floor(documentByteAdmissionCeilingBytes() * 0.45 / 16))),
   };
+}
 
-  try {
-    const opened = await openTransactionalNewDocument({
-      actions,
-      signal,
-      nextDocument,
-      title,
-      closeHubOnSuccess: true,
-      onProgress,
-      messages: PANORAMA_DOCUMENT_MESSAGES,
-      install: async (bridge, registerLayer) => {
-        if (bridge.applyImageRegion) {
-          bridge.createLayer(layer, [0, 0, 0, 0]);
-          registerLayer(layer.id);
-          tileSink = (tile) => {
-            if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-            const ok = bridge.applyImageRegion!(
-              layer.id,
-              'layer',
-              layer.id,
-              info.width,
-              info.height,
-              { x: tile.x, y: tile.y, w: tile.w, h: tile.h },
-              tile.rgba,
-              1,
-              true,
-            );
-            if (!ok) throw new Error(COPY.installFailed);
-            const frac = 0.08 + ((tile.tileIndex + 1) / Math.max(1, tile.tileCount)) * 0.88;
-            onProgress?.(frac, COPY.creatingPanorama);
-          };
-          decide(true);
-          await streamPromise;
-        } else {
-          // Fallback for minimal non-streaming test bridges: assemble into one RGBA buffer and install checked.
-          const assembled = new Uint8Array(info.width * info.height * 4);
-          tileSink = (tile) => {
-            for (let y = 0; y < tile.h; y += 1) {
-              const srcOff = y * tile.w * 4;
-              const dstOff = ((tile.y + y) * info.width + tile.x) * 4;
-              assembled.set(tile.rgba.subarray(srcOff, srcOff + tile.w * 4), dstOff);
-            }
-            const frac = 0.08 + ((tile.tileIndex + 1) / Math.max(1, tile.tileCount)) * 0.65;
-            onProgress?.(frac, COPY.creatingPanorama);
-          };
-          decide(true);
-          await streamPromise;
-          if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-          const ok = bridge.installLayerPixelsCheckedAsync
-            ? await bridge.installLayerPixelsCheckedAsync(layer, info.width, info.height, assembled, { signal, stripRows: 256 })
-            : bridge.installLayerPixelsChecked?.(layer, info.width, info.height, assembled) === true;
-          if (!ok) throw new Error(COPY.installFailed);
-          registerLayer(layer.id);
-        }
-      },
-    });
-    if (!opened) {
-      decide(false);
-      await streamPromise.catch(() => undefined);
-    }
-    return opened;
-  } catch (error) {
-    decide(false);
-    await streamPromise.catch(() => undefined);
-    throw error;
-  }
+/** Builds the picture straight onto the new layer, tile by tile. False when no tab could be opened; a cancel or an error leaves nothing behind. */
+export async function createPanoramaDocument({ actions, client, name, onProgress, signal, view }: {
+  readonly actions: CanvasActions;
+  readonly client: PanoramaWorkerClient;
+  readonly name: string;
+  readonly onProgress: (progress: PanoramaProgress) => void;
+  readonly signal: AbortSignal;
+  readonly view: PanoramaView;
+}): Promise<boolean> {
+  const { sizeInfo: { finalHeight: height, finalWidth: width } } = await client.preview(view, false, signal);
+  const layer = createRasterLayer({ name: 'Panorama', width, height });
+  const title = COPY.documentTitle(name);
+  return openTransactionalNewDocument({
+    actions,
+    signal,
+    title,
+    nextDocument: createDocument({ name: title, width, height, layers: [layer], activeLayerId: layer.id }),
+    messages: { ...COPY, openingStep: COPY.creating },
+    closeHubOnSuccess: true,
+    install: async (bridge, registerLayer) => {
+      bridge.createLayer(layer, [0, 0, 0, 0]);
+      registerLayer(layer.id);
+      await client.build(view, ({ h, tileCount, tileIndex, w, x, y }, rgba) => {
+        const drawn = bridge.applyImageRegion?.(layer.id, 'layer', layer.id, width, height, { x, y, w, h }, rgba, 1, true);
+        if (!drawn) throw new Error(COPY.installFailed);
+        onProgress({ fraction: (tileIndex + 1) / tileCount, step: COPY.creating });
+      }, signal);
+    },
+  });
 }

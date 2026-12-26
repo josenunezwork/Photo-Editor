@@ -6,8 +6,8 @@
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { decodeImageInWorker } from '@/lib/image/decodeWorkerClient';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
-import { toBrowserDecodableImageFile } from '@/lib/image/foreignImageFormat';
-import { isTiffSignature } from '@/lib/image/openableImageFile';
+import { hasForeignImageExtension, toBrowserDecodableImageFile } from '@/lib/image/foreignImageFormat';
+import { isRasterImageFileName, isTiffSignature } from '@/lib/image/openableImageFile';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -24,6 +24,11 @@ export interface ChosenPhoto {
   readonly url: string | null;
   readonly file?: File;
   readonly tabId?: string;
+}
+
+/** What was dropped or chosen may hold other files. Some photo formats come without a type, so the name counts too. */
+export function isPhotoFile({ name, type }: File): boolean {
+  return type.startsWith('image/') || isRasterImageFileName(name) || hasForeignImageExtension(name);
 }
 
 export interface PreparedPhotoFile {

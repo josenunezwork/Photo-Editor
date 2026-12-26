@@ -1,15 +1,32 @@
-/**
- * Typed protocol between the Panorama dialog and `panorama.worker.ts`.
- */
-
-import type { PanoramaProjection } from './panoramaGeometry';
+/** What the window of Join into a Panorama and `panorama.worker.ts` say to each other. */
 
 export interface PanoramaPhotoInput {
-  readonly id: string;
   readonly name: string;
   readonly file: File;
-  /** Original <= 256 KiB header preserved when TIFF/HEIC/RAW was transcoded before entering the worker. */
+  /** The first bytes of the original, where `file` is a copy made from it: the copy has lost the length of the lens. */
   readonly exifHeader?: ArrayBuffer;
+}
+
+/** The largest picture this computer can open. */
+export interface PanoramaLimits {
+  readonly maxTextureSize: number;
+  readonly maxOutputPixels: number;
+}
+
+/** What the photos turned out to be. */
+export interface PanoramaFound {
+  readonly matchedCount: number;
+  /** Photos that do not overlap the others, and photos that could not be opened: both are left out. */
+  readonly excludedNames: readonly string[];
+  readonly unreadableNames: readonly string[];
+  /** The one at the left end. */
+  readonly firstName: string;
+}
+
+/** The two choices a person has. */
+export interface PanoramaView {
+  readonly cropToRectangle: boolean;
+  readonly horizonTiltDeg: number;
 }
 
 export interface PanoramaOutputSizeInfo {
@@ -23,96 +40,28 @@ export interface PanoramaOutputSizeInfo {
   readonly wasReduced: boolean;
 }
 
-export type PanoramaWorkerRequest =
-  | {
-    readonly kind: 'analyze';
-    readonly requestId: number;
-    readonly inputs: readonly PanoramaPhotoInput[];
-    readonly maxTextureSize: number;
-    readonly maxOutputPixels: number;
-  }
-  | {
-    readonly kind: 'render-preview';
-    readonly requestId: number;
-    readonly cropToRectangle: boolean;
-    readonly horizonTiltDeg: number;
-    readonly quality: 'fast' | 'sharp';
-    readonly maxTextureSize: number;
-    readonly maxOutputPixels: number;
-  }
-  | {
-    readonly kind: 'build-full-res';
-    readonly requestId: number;
-    readonly cropToRectangle: boolean;
-    readonly horizonTiltDeg: number;
-    readonly maxTextureSize: number;
-    readonly maxOutputPixels: number;
-  }
-  | {
-    readonly kind: 'ack-tile';
-    readonly requestId: number;
-    readonly proceed: boolean;
-  };
+export interface PanoramaTile {
+  readonly tileIndex: number;
+  readonly tileCount: number;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
 
-export type PanoramaWorkerResponse =
-  | {
-    readonly kind: 'progress';
-    readonly requestId: number;
-    readonly fraction: number;
-    readonly step: string;
-  }
-  | {
-    readonly kind: 'analyzed';
-    readonly requestId: number;
-    readonly matchedCount: number;
-    readonly excludedNames: readonly string[];
-    readonly projection: PanoramaProjection;
-    readonly previewWidth: number;
-    readonly previewHeight: number;
-    readonly previewRgba: ArrayBuffer;
-    readonly sizeInfo: PanoramaOutputSizeInfo;
-  }
-  | {
-    readonly kind: 'preview-rendered';
-    readonly requestId: number;
-    readonly quality: 'fast' | 'sharp';
-    readonly width: number;
-    readonly height: number;
-    readonly rgba: ArrayBuffer;
-    readonly sizeInfo: PanoramaOutputSizeInfo;
-  }
-  | {
-    readonly kind: 'full-res-start';
-    readonly requestId: number;
-    readonly width: number;
-    readonly height: number;
-    readonly sizeInfo: PanoramaOutputSizeInfo;
-    readonly baseTitle: string;
-    readonly tileCount: number;
-  }
-  | {
-    readonly kind: 'full-res-tile';
-    readonly requestId: number;
-    readonly tileIndex: number;
-    readonly tileCount: number;
-    readonly x: number;
-    readonly y: number;
-    readonly w: number;
-    readonly h: number;
-    readonly rgba: ArrayBuffer;
-  }
-  | {
-    readonly kind: 'full-res-done';
-    readonly requestId: number;
-    readonly width: number;
-    readonly height: number;
-    readonly sizeInfo: PanoramaOutputSizeInfo;
-    readonly baseTitle: string;
-    readonly peakTrackedBytes: number;
-    readonly peakJsHeapBytes: number | null;
-  }
-  | {
-    readonly kind: 'error';
-    readonly requestId: number;
-    readonly message: string;
-  };
+export type PanoramaWorkerRequest = { readonly requestId: number } & (
+  | { readonly kind: 'analyze'; readonly inputs: readonly PanoramaPhotoInput[]; readonly limits: PanoramaLimits }
+  | { readonly kind: 'preview'; readonly view: PanoramaView; readonly sharp: boolean }
+  | { readonly kind: 'build'; readonly view: PanoramaView }
+  /** The answer to a tile. The next one is made only then, so that never more than one is on its way. */
+  | { readonly kind: 'tile-done'; readonly proceed: boolean }
+);
+
+export type PanoramaWorkerReply = { readonly requestId: number } & (
+  | { readonly kind: 'progress'; readonly fraction: number; readonly step: string }
+  | { readonly kind: 'analyzed' } & PanoramaFound
+  | { readonly kind: 'previewed'; readonly width: number; readonly height: number; readonly rgba: ArrayBuffer; readonly sizeInfo: PanoramaOutputSizeInfo }
+  | { readonly kind: 'tile'; readonly rgba: ArrayBuffer } & PanoramaTile
+  | { readonly kind: 'built' }
+  | { readonly kind: 'error'; readonly message: string }
+);
