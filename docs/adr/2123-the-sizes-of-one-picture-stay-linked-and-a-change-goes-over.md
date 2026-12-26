@@ -25,6 +25,9 @@ two of them. Now the picture and the sizes made from it share a link.
   others; one that never did takes the format of the picture beside it, in its own pixels. How a size went out is kept in
   the browser under the size's own id, so it holds after the file was closed. Sizes that lack a change are brought up to
   date first where the button says so; Quick Export asks before it does.
+- **Saved together.** The first save of a size puts it into the project that holds the picture or another open size of it.
+  Where there is none yet, the new project gets the picture's name, not that of its square. A photo that lies in a project
+  counts as changed when sizes are made from it, because the copy there does not know them yet.
 - **Pixels are compared, not painted over.** The prints of a layer's pixels are taken once the hand has rested, and again
   before an update, so a stroke made in one size is not lost to another.
 
