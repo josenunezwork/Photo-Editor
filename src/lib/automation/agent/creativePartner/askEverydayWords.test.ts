@@ -9,7 +9,9 @@ const answerTo = (wording: string, inArea = false) => describeCreativeAssignment
 })?.text;
 
 it('reads everyday phrases and slips of the finger', () => {
-  expect(readEverydayAskWordsV1('vintage film look')).toBe('vintage');
+  expect(readEverydayAskWordsV1('old film look')).toBe('vintage');
+  // Another look than the vintage recipe, so it is not read as one.
+  expect(readEverydayAskWordsV1('vintage film look')).toBe('vintage film look');
   expect(readStraightenIntentV1('straghten')).toEqual({ kind: 'auto' });
   expect(readSubjectBackgroundRequest('blur behind', 'local')?.[0]?.operations[0]?.kind).toBe('gaussian-blur');
   expect(readSubjectBackgroundRequest('blurr behind', 'local')?.[0]?.operations[0]?.kind).toBe('gaussian-blur');

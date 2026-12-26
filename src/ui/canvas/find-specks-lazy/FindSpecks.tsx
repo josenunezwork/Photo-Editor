@@ -11,6 +11,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { closeFindSpecks } from '@/ui/canvas/findSpecksState';
 import { healLayerRefusal } from '@/ui/canvas/hooks/gesturePolicies';
@@ -267,18 +268,14 @@ function FindSpecksOverlay({
   const stopRef = useRef(stop);
   stopRef.current = stop;
   // The status bar promises "Esc closes it"; honor Escape even when focus moved to a panel, unless a dialog or menu owns it.
-  useEffect(() => {
-    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (globalThis.document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
-      const el = event.target instanceof HTMLElement ? event.target : null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-      event.preventDefault();
-      stopRef.current();
-    };
-    window.addEventListener('keydown', onWindowKeyDown);
-    return () => window.removeEventListener('keydown', onWindowKeyDown);
-  }, []);
+  useEffect(() => addCanvasKeyListener(window, 'keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (globalThis.document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+    const el = event.target instanceof HTMLElement ? event.target : null;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+    event.preventDefault();
+    stopRef.current();
+  }), []);
 
   const localPoint = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
