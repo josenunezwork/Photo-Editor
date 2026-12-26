@@ -19,6 +19,8 @@ export interface PixelArtOptions {
   targetSize?: number;
   /** Adaptive palette size. Default 16. */
   colors?: number;
+  /** Lock Transparent Pixels: keep alpha-0 pixels untouched and preserve each pixel's alpha byte. */
+  preserveAlpha?: boolean;
 }
 
 /**
@@ -33,10 +35,24 @@ export function pixelArt(img: RgbaImage, options: PixelArtOptions = {}): RgbaIma
 
   const target = Math.max(8, Math.floor(options.targetSize ?? 96));
   const colors = options.colors ?? 16;
+  const preserveAlpha = options.preserveAlpha === true;
   const cell = Math.max(1, Math.round(Math.max(width, height) / target));
   if (cell <= 1) {
     // Already at or below the target resolution — just quantize the palette.
-    return { width, height, data: medianCut(img, { colors }).image.data };
+    const quantized = medianCut(img, { colors }).image.data;
+    if (!preserveAlpha) return { width, height, data: quantized };
+    for (let i = 0; i < quantized.length; i += 4) {
+      const a = data[i + 3]!;
+      if (a === 0) {
+        quantized[i] = data[i]!;
+        quantized[i + 1] = data[i + 1]!;
+        quantized[i + 2] = data[i + 2]!;
+        quantized[i + 3] = 0;
+      } else {
+        quantized[i + 3] = a;
+      }
+    }
+    return { width, height, data: quantized };
   }
   const gw = Math.ceil(width / cell);
   const gh = Math.ceil(height / cell);
@@ -89,10 +105,11 @@ export function pixelArt(img: RgbaImage, options: PixelArtOptions = {}): RgbaIma
       if (gx >= gw) gx = gw - 1;
       const si = (gy * gw + gx) * 4;
       const o = (y * width + x) * 4;
+      if (preserveAlpha && data[o + 3] === 0) continue;
       out.data[o] = q.data[si];
       out.data[o + 1] = q.data[si + 1];
       out.data[o + 2] = q.data[si + 2];
-      out.data[o + 3] = q.data[si + 3];
+      out.data[o + 3] = preserveAlpha ? data[o + 3] : q.data[si + 3];
     }
   }
 

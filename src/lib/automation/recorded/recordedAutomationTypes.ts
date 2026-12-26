@@ -185,11 +185,27 @@ export interface RecordedLookPartV1 {
   readonly node: Extract<RoleLayer, { kind: 'adjust' }>['node'] | null;
 }
 
+/** One adjustment inside a Look's carried copy. */
+export interface RecordedLookCopyNodeV1 {
+  readonly type: Extract<RoleLayer, { kind: 'adjust' }>['node']['type'];
+  readonly params: Extract<RoleLayer, { kind: 'adjust' }>['node']['params'];
+  readonly opacity?: number;
+  readonly enabled?: boolean;
+}
+
+/** A frozen copy of the Look's name and settings, so steps repeat if the Look is changed, deleted or moved to another device. */
+export interface RecordedLookCopyV1 {
+  readonly name: string;
+  readonly nodes: readonly RecordedLookCopyNodeV1[];
+}
+
 /** Beside an `apply-look-preset`: how a person left the Look. The rest of it is fitted to each photo. */
 export interface RecordedLookLeftV1 {
   /** Its strength, below 1; absent at full strength. */
   readonly strength?: number;
   readonly parts?: readonly RecordedLookPartV1[];
+  /** A copy of the Look as recorded; the stored Look is used only if it is still the same. */
+  readonly preset?: RecordedLookCopyV1;
 }
 
 /** The shape of an area that is no plain box, such as an oval or a soft edge, as cells over the box it lies in. */

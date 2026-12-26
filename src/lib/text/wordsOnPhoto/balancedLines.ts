@@ -24,6 +24,7 @@ export function balancedLines(words: readonly string[], count: number, widthOf: 
   }
   if (count >= total) return null;
   const even = widthOf(words.join(' ')) / count;
+  if (!Number.isFinite(even) || even <= 0) return [words.join(' ')];
   // cheapest[end] and startOf[line][end]: the best way to set the first `end` words on the lines so far, and where its last line starts.
   let cheapest = Array.from({ length: total + 1 }, (_, end) => (end === 0 ? 0 : Infinity));
   const startOf: number[][] = [];
