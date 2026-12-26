@@ -155,6 +155,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Filter', id: 'editor.filter.smooth-skin', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Smooth Skin' },
   { group: 'Filter', id: 'editor.filter.spread', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Spread' },
   { group: 'Filter', id: 'editor.filter.tilt-shift', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Tilt-Shift' },
+  { group: 'Filter', id: 'editor.filter.touch-up-portrait', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Touch Up Portrait' },
   { group: 'Filter', id: 'editor.filter.twirl', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Twirl' },
   { group: 'Filter', id: 'editor.filter.unsharp-mask', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Unsharp Mask' },
   { group: 'Filter', id: 'editor.filter.vignette', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Vignette' },

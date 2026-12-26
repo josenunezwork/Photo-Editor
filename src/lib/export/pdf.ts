@@ -77,7 +77,9 @@ function ascii(value: string): Uint8Array {
 /** A run of the file: bytes in memory, or a picture's Blob, which is only pointed at. */
 type PdfPart = Uint8Array | Blob;
 
-const partLength = (part: PdfPart) => part instanceof Uint8Array ? part.byteLength : part.size;
+// Told apart by what they have: `instanceof` misses bytes that were made in another realm.
+const isBytes = (part: PdfPart): part is Uint8Array => 'byteLength' in part;
+const partLength = (part: PdfPart) => isBytes(part) ? part.byteLength : part.size;
 
 function indirectObject(objectNumber: number, body: readonly PdfPart[]): PdfPart[] {
   return [
@@ -96,7 +98,7 @@ function streamObject(objectNumber: number, dictionaryEntries: string, stream: P
 }
 
 async function jpegLooksValid(data: PdfPart): Promise<boolean> {
-  const bytes = data instanceof Uint8Array ? data
+  const bytes = isBytes(data) ? data
     : new Uint8Array(await new Blob([data.slice(0, 2), data.slice(-2)]).arrayBuffer());
   return partLength(data) >= 4
     && bytes[0] === 0xff

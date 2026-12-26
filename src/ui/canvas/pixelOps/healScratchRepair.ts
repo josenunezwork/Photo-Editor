@@ -275,7 +275,7 @@ async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cov
   /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
   const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<boolean> => {
     const { own, state, pixels, put } = pieceAt(piece, surround, (other) => !done(other));
-    const result = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind, region: own, pixels, state }, { signal });
+    const result = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind, region: own, pixels, state }, { signal, idea: 'if-here' });
     if (result.kind !== 'ok' || signal.aborted) return false;
     put(result.pixels);
     return true;
