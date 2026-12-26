@@ -4,6 +4,7 @@ import type { Document } from '@/model/Document';
 import { photoshopSupportCopy } from './photoshopCopy';
 
 type PhotoshopModule = typeof import('./photoshop');
+type ParsedPhotoshopDocument = import('./photoshop').ParsedPhotoshopDocument;
 
 export class PhotoshopSupportUnavailableError extends Error {
   constructor(cause: unknown) {
@@ -44,7 +45,7 @@ function withDocumentAiMark(
 export function createPhotoshopLoader(importModule: () => Promise<PhotoshopModule>) {
   return async (): Promise<PhotoshopModule> => {
     try {
-      const [module, { readFileAiMark }, { embeddedSourceAiMarkOf }, { effectivelyVisibleLayers }, { aiMadeIn }] = await Promise.all([
+      const [module, { readBlobAiMark, readFileAiMark }, { embeddedSourceAiMarkOf }, { effectivelyVisibleLayers }, { aiMadeIn }] = await Promise.all([
         importModule(),
         import('@/lib/export/metadata'),
         import('./photoshopEmbeddedSources'),
@@ -52,20 +53,16 @@ export function createPhotoshopLoader(importModule: () => Promise<PhotoshopModul
         import('@/lib/layer/aiMade'),
       ]);
       if (!module) throw new TypeError('Photoshop module preload returned no module.');
-      if (typeof module.parsePhotoshopBuffer !== 'function') return module;
+      const marked = (parsed: ParsedPhotoshopDocument, aiMade: AiMade | undefined): ParsedPhotoshopDocument => {
+        const document = withDocumentAiMark(parsed.document, aiMade, embeddedSourceAiMarkOf, effectivelyVisibleLayers, aiMadeIn);
+        return document === parsed.document ? parsed : { ...parsed, document };
+      };
       return {
         ...module,
-        parsePhotoshopBuffer(bytes, options) {
-          const parsed = module.parsePhotoshopBuffer(bytes, options);
-          const document = withDocumentAiMark(parsed.document, readFileAiMark(bytes), embeddedSourceAiMarkOf, effectivelyVisibleLayers, aiMadeIn);
-          return document === parsed.document ? parsed : { ...parsed, document };
-        },
-        async parsePhotoshopFile(file, options) {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          const parsed = module.parsePhotoshopBuffer(bytes, { ...options, sourceName: file.name });
-          const document = withDocumentAiMark(parsed.document, readFileAiMark(bytes), embeddedSourceAiMarkOf, effectivelyVisibleLayers, aiMadeIn);
-          return document === parsed.document ? parsed : { ...parsed, document };
-        },
+        parsePhotoshopBuffer: (bytes, options) => marked(module.parsePhotoshopBuffer(bytes, options), readFileAiMark(bytes)),
+        // The parser reads the file itself, because it refuses one over the size limit before reading it. The mark comes from small parts.
+        parsePhotoshopFile: async (file, options) =>
+          marked(await module.parsePhotoshopFile(file, options), await readBlobAiMark(file).catch(() => undefined)),
       };
     } catch (error) {
       throw new PhotoshopSupportUnavailableError(error);
