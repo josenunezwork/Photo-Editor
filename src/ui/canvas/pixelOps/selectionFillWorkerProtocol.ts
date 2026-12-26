@@ -1,4 +1,5 @@
-export type SelectionFillKind = 'texture' | 'smooth';
+/** `healing` is `texture` for all that a healing ring went over: a cable that crosses it with nothing on it has to go, too. */
+export type SelectionFillKind = 'texture' | 'smooth' | 'strokes' | 'healing';
 
 export interface SelectionFillWorkerRequest {
   readonly kind: SelectionFillKind;

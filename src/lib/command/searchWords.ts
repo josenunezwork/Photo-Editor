@@ -35,7 +35,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Color Balance', 'Image > Selective Color', 'Image > Auto White Balance'], [
     'less green', 'too green', 'more green', 'less red', 'too red', 'more red', 'less pink', 'too pink', 'less purple', 'less magenta']],
   [['Image > Auto Color', 'Image > Auto White Balance'], ['fix color', 'fix colors', 'wrong colors', 'colors look wrong']],
-  [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
+  [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color', 'Image > Choose by Eye'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
+  [['Image > Choose by Eye'], ['variations', 'compare versions', 'which looks better', 'lighter or darker', 'warmer or cooler']],
   [['Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
     'sharp', 'sharper', 'crisper', 'clearer', 'more sharp', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus', 'focus']],
   // "Blurry" alone complains; "make it blurry" asks.
@@ -43,6 +44,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur face', 'hide face', 'blur part']],
   [['Image > Dehaze'], ['remove haze', 'remove fog', 'less hazy', 'less foggy', 'hazy', 'foggy', 'too hazy']],
   [['Image > Add Light'], ['add light', 'lamp', 'relight', 'fill light', 'brighten corner', 'dark corner', 'face in shade', 'backlit', 'against the window', 'studio light']],
+  [['Image > Sky'], ['change sky', 'better sky', 'blue sky', 'bluer sky', 'gray sky', 'dull sky', 'dark sky', 'dramatic sky', 'evening', 'sunset', 'golden hour', 'dusk', 'clouds']],
   [['Filter > Film Grain'], ['add grain', 'more grain', 'grainier']],
   [['Image > Canvas Size'], [
     'bigger canvas', 'larger canvas', 'smaller canvas', 'wider canvas', 'taller canvas', 'increase canvas', 'increase canvas size', 'extend canvas', 'expand canvas', 'enlarge canvas',
@@ -58,6 +60,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'remove', 'remove something', 'remove thing', 'get rid of something', 'remove spot', 'remove spots', 'remove dust', 'remove scratch', 'remove scratches', 'remove pimple', 'remove acne',
     'remove blemish', 'remove blemishes', 'remove wrinkles', 'remove mole', 'remove wires', 'remove stain', 'remove watermark', 'remove text', 'remove shadow', 'fix skin', 'clean up', 'retouch']],
   [['Layer > Add Text Layer', 'Tools > Text'], ['write', 'write on', 'add words', 'add writing', 'add letters', 'put text on', 'text on', 'type on', 'add name', 'add date', 'meme', 'copyright']],
+  [['Layer > Words on Photo', 'Tools > Text'], ['title', 'add title', 'headline', 'add headline', 'subtitle', 'heading', 'quote', 'add quote', 'saying', 'cover', 'magazine', 'poster', 'flyer', 'invitation']],
+  [['Edit > Change Words in Photo'], ['change words', 'change text', 'replace words', 'replace text', 'edit text in photo', 'words in photo', 'change sign', 'change label', 'change date', 'change price', 'fix typo', 'wrong word']],
   [['Tools > Brush', 'Tools > Pencil'], ['draw', 'draw on', 'paint on', 'doodle', 'scribble', 'chalk', 'sign']],
   [['Tools > Measure'], ['measure', 'measuring tool', 'ruler tool', 'dimensions', 'add dimensions', 'size line', 'add size', 'how long', 'how wide', 'straighten by line']],
   [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
@@ -112,7 +116,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'remove tear', 'remove fold', 'remove crease', 'remove crack', 'fix tear', 'fix fold', 'fix crease',
     'stains', 'remove stains', 'coffee', 'coffee ring', 'coffee stain', 'remove coffee stain', 'wine stain', 'ink stain']],
   [['Edit > Content-Aware Fill', 'Tools > Clone', 'Tools > Crop'], ['torn corner', 'torn edge', 'missing corner', 'missing piece', 'missing part']],
-  [['Tools > Healing Brush', 'Image > Auto Color', 'Looks > Browse Looks'], [
+  [['Image > Restore Old Photo', 'Tools > Healing Brush', 'Image > Auto Color', 'Looks > Browse Looks'], [
     'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
   [['Tools > History Brush', 'File > Revert to Saved', 'Tools > Healing Brush'], ['restore']],
   [['Window > Go to History Panel', 'Tools > History Brush', 'File > Revert to Saved'], ['earlier', 'earlier version', 'previous version', 'older version']],
@@ -143,7 +147,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],
   [['Layer > Add Contact Shadow', 'Layer Effects Presets > Apply Soft Shadow FX'], ['shadow under product', 'shadow under', 'add shadow', 'shadow', 'product shadow', 'soft shadow', 'floor shadow']],
   [['Layer > Duplicate Layer', 'Layer > Flip Layer Vertical'], ['reflection', 'add reflection', 'mirror reflection', 'water reflection']],
-  [['Tools > Text', 'Layer > Add Text Layer'], ['bold', 'italic', 'change font', 'font size', 'bigger text', 'text size', 'edit text', 'change text', 'emoji', 'add emoji', 'letters', 'words', 'lettering', 'typography', 'title', 'subtitle', 'headline', 'quote', 'underline']],
+  [['Tools > Text', 'Layer > Add Text Layer'], ['bold', 'italic', 'change font', 'font size', 'bigger text', 'text size', 'edit text', 'change text', 'emoji', 'add emoji', 'letters', 'words', 'lettering', 'typography', 'underline']],
   [['Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line', 'triangle', 'draw arrow line', 'draw shape']],
   [['Tools > Shape', 'Tools > Marquee'], ['rectangle', 'oval', 'ellipse', 'draw rectangle around']],
   [['Tool Options > Rounded Corners'], ['round corners', 'rounded edges', 'round edges', 'rounded']],
@@ -170,6 +174,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Move Layer to Top'], ['bring to front', 'to front', 'on top']],
   [['Layer > Move Layer to Bottom'], ['send to back', 'to back']],
   [['Layer > Put Behind', 'Layer > Move Layer to Bottom'], ['behind', 'words behind', 'text behind', 'text behind person', 'text behind subject', 'behind person', 'behind object', 'stand behind', 'depth effect']],
+  [['Layer > Add from Another Photo', 'File > Place as Layer'], ['from another photo', 'add object', 'insert object', 'add person', 'insert person', 'add someone', 'composite', 'compositing', 'put in photo', 'match light', 'match lighting']],
   [['Filter > All Filters', 'Looks > Browse Looks'], ['filters', 'see filters', 'every filter', 'filter previews', 'try filters']],
   [['Layer > Lock Transparent Pixels'], ['alpha lock', 'lock alpha', 'lock transparency', 'preserve transparency']],
   [['File > Save All'], ['save everything', 'save all photos']],

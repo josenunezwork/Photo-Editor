@@ -4,6 +4,7 @@
 // declared, or a slice left out of the merge is a type error that names the key. This replaces a pinned key list.
 import type { EditorState } from './editorStore';
 import type { createParkedTabCommands } from './parkedTabCommands';
+import type { createAddFromAnotherPhotoSlice } from './slices/addFromAnotherPhoto';
 import type { createAnnotationSlice } from './slices/annotationSlice';
 import type { createBrushTipLibrarySlice } from './slices/brushTipSlice';
 import type { createChannelsSlice } from './slices/channelsSlice';
@@ -26,7 +27,7 @@ import type { createWorkspaceSlice } from './slices/workspaceSlice';
 
 /** Every key a slice supplies. A new slice goes here and in the merge, or its keys are demanded of the literal. */
 type EditorStoreSliceKeys = keyof (
-  ReturnType<typeof createAnnotationSlice> & ReturnType<typeof createBrushTipLibrarySlice>
+  ReturnType<typeof createAddFromAnotherPhotoSlice> & ReturnType<typeof createAnnotationSlice> & ReturnType<typeof createBrushTipLibrarySlice>
   & ReturnType<typeof createChannelsSlice> & ReturnType<typeof createColorSamplerSlice> & ReturnType<typeof createGuideSlice>
   & ReturnType<typeof createLayerMaskSlice>
   & ReturnType<typeof createLayerPlacementSlice> & ReturnType<typeof createLayerPropertyDraftSlice>

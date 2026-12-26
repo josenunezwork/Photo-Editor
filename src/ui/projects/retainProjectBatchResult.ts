@@ -5,6 +5,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { savedCopyNotes } from '@/lib/project/layersLeftOut';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { readProjectCollectionSaveReceipt } from './projectCollectionSaveState';
 import { unseenLossNotes } from './projectDocumentLinkState';
 import { saveProjectEdit } from './saveProjectEdit';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
@@ -24,7 +25,8 @@ export async function retainProjectBatchResult(actions: CanvasActions, projectId
   assertActive();
   const saved = await saveProjectEdit(projectId, ref, document, actions, 'editable', { assertMaySave: assertActive });
   if (saved.source.kind !== 'snapshot') throw new Error(COPY.changed);
-  const notes = unseenLossNotes(document);
+  const keptDepth = readProjectCollectionSaveReceipt(document, projectId, ref.id)?.storedDepth === 16;
+  const notes = unseenLossNotes(document, keptDepth);
   if (notes.length > 0) savedCopyNotes.set(saved.source.tileDocumentId, notes.join(' '));
   const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
   if (!project || project.documents.find(item => item.id === expected.id) !== saved) throw new Error(COPY.changed);

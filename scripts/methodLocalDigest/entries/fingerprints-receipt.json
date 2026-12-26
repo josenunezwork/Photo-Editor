@@ -1,16 +1,15 @@
 {
-  "base": "3bf792cf4b16fffdd14d56fed4cd10ede3ddcbf1abd5882298653351eacad3e6",
-  "result": "c259d6757c5298ef9cd903e64e62ec43c057386245e72eea59eb56d03e08e2bf",
+  "base": "6280b46a0695ec774ab45c76b59b56f9feec747cc5a924147c6dfad420600afc",
+  "result": "d055e4e7ab883ca0833bc239b9f6300b34dfdb5c9ce74bf7922989631cf005fb",
   "declarations": [
     {
-      "lane": "mb-u5-samplecheck",
+      "lane": "mb-u5-emptyopen",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSam.ts",
-        "src/lib/marketplace/outlineFromPhoto.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts"
+        "src/lib/image/decode.worker.ts",
+        "src/lib/image/decodeWorkerClient.ts"
       ],
       "kind": "equivalent",
-      "reason": "The question a run asks of a quick outline moved, whole, from a closure in methodLocalSam.ts to quickOutlineAnswer in outlineFromPhoto.ts: the same conditions, the same mendOutline call, the same answer kept beside the outline. mendOutline is unchanged. The sample checking worker asks it too, only when a request names a background; the picker's requests name none and get the recorded bytes of projectMethodSampleSubject.worker.test.ts. methodLocalSam.freeStanding, methodLocalSam.person, methodLocalRunner.heldPicture, methodLocalRunner.leftOutBackdrop and localMethodSubject pass unchanged, so no saved Look can come out or be held differently."
+      "reason": "Only the moment the decode worker ends has changed: when every bitmap it handed over is closed, instead of right after its reply or 30 s later. The decode itself (decodeImageSurface.ts, foreignImageDecode.ts) and the reply handed to the caller are untouched, so a photo that arrived whole before has the same pixels now; one that arrived empty is no longer empty. open.test.ts runs the real worker file against the client for both."
     }
   ]
 }
