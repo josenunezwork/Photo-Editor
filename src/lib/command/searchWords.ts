@@ -110,8 +110,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Curves', 'Image > Levels', 'Image > Shadows-Highlights'], ['tone', 'tone curve', 'midtones']],
   [['Image > Auto Levels', 'Image > Auto Contrast', 'Image > Auto Color'], ['one click fix', 'one click', 'quick fix', 'one tap', 'fix', 'fix everything', 'auto', 'automatic']],
   [['Filter > Sharpen', 'Filter > Unsharp Mask'], ['unblur', 'deblur', 'remove blur', 'fix blur', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
-  [['Select > Background', 'Filter > Gaussian Blur', 'Filter > Tilt-Shift'], [
-    'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field', 'shallow depth of field', 'out of focus background']],
+  [['Filter > Background Blur', 'Filter > Tilt-Shift', 'Select > Background'], [
+    'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'soft background', 'blur behind', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field',
+    'shallow depth of field', 'out of focus background', 'bokeh', 'lens blur', 'aperture']],
   [['Edit > Hide Private Details', 'Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
     'censor', 'pixelate', 'pixelate face', 'mosaic', 'blur face', 'hide face', 'hide faces', 'cover face',
     'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'hide plate', 'blur plate', 'car plate',
@@ -130,6 +131,11 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Color Temperature', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],
   [['Image > Auto Color', 'Image > Auto White Balance', 'Image > Color Temperature'], ['neutral', 'neutral colors', 'neutral tones', 'faded colors', 'faded photo']],
   [['Tool Options > Straighten', 'Tools > Crop'], ['scan', 'scanned', 'scanner']],
+  [['Image > Clean Up a Page'], [
+    'clean up page', 'clean up a page', 'clean page', 'clean document', 'photographed page', 'document', 'document scan',
+    'scan document', 'scan page', 'scan receipt', 'receipt', 'letter', 'notes', 'handwriting', 'page', 'pdf',
+    'whiteboard', 'flatten page', 'straighten page', 'whiten paper', 'white paper', 'paper shadow', 'desk shadow',
+    'remove shadow from paper', 'save as pdf', 'multi page pdf']],
   [['File > Export Image', 'Tool Options > Crop: 13 × 18 cm (18:13)'], ['13×18', '18×13', '13×18 cm']],
   [['File > Export Image', 'Tool Options > Crop: 3:2'], ['10×15', '10×15 cm', '4×6']],
   [['File > Export Image', 'Tools > Crop'], ['5×7', '8×10', 'a4', 'a3', 'paper', 'print size']],

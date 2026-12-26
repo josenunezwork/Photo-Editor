@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { Eye, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { UserRound } from 'lucide-react';
 
 import { closeTouchUpPortrait, useTouchUpPortraitDialog } from '@/lib/shell/touchUpPortraitState';
 import type { Point } from '@/model/types';
@@ -7,14 +7,11 @@ import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
+import { PhotoSheetFooter, PhotoSheetSlider, PhotoSheetTrouble } from '@/ui/dialogs/PhotoSheetParts';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
-import { useBeforePress } from '@/ui/hooks/useBeforePress';
-import { Dialog, DraftNumberInput, Slider, Tooltip } from '@/ui/primitives';
-import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
-import { busyRefusal } from '@/ui/primitives/busyRefusal';
-import { BUTTON_GHOST, BUTTON_SECONDARY, BUTTON_TOGGLE } from '@/ui/primitives/buttonStyles';
-import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS } from '@/ui/primitives/dialogLayout';
+import { Dialog } from '@/ui/primitives';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
+import { ClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 
 import { PortraitCanvasOverlay } from './PortraitCanvasOverlay';
 import { spotAt, type Spot } from './portraitSpots';
@@ -29,22 +26,6 @@ const START: Amounts = { spots: 100, shine: 50, eyes: 50 };
 /** What was clicked and drawn on the photo so far. */
 interface Marks { readonly spots: readonly Spot[]; readonly leftOut: ReadonlySet<string>; readonly lines: readonly (readonly Point[])[] }
 const NO_MARKS: Marks = { spots: [], leftOut: new Set(), lines: [] };
-
-function TouchUpRow({ id, amount, isOff, note, thumbRef, waiting, children, onChange, onNotice }: Readonly<{
-  id: TouchUpId; amount: number; isOff: boolean; note: string; thumbRef?: Ref<HTMLSpanElement>; waiting: string; children?: ReactNode;
-  onChange: (amount: number) => void; onNotice: (notice: HeldClampNotice | null) => void;
-}>) {
-  const label = COPY.names[id], change = (next: number) => { onNotice(null); onChange(Math.round(next)); };
-  return <div className="flex flex-col gap-1.5" data-touch-up-row={id}>
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[12px] leading-4 text-primary">{label}</span>
-      <DraftNumberInput aria-label={`${label} value`} disabled={isOff} flush label="" math max={100} min={0} onClamp={(typed, kept) => onNotice(heldClampNotice(label, typed, kept, '%'))}
-        onCommit={change} step={1} unit="%" value={amount} variant="inline" />
-    </div>
-    <Slider defaultValue={START[id]} disabled={isOff} disabledTooltip={waiting} label={label} max={100} min={0} onChange={change} thumbRef={thumbRef} value={amount} valueText={`${amount.toString()}%`} />
-    {note ? <div className="flex h-4 items-center justify-between gap-2 text-[12px] leading-4 text-secondary"><p aria-live="polite" role="status">{note}</p>{children}</div> : null}
-  </div>;
-}
 
 function TouchUpPortraitSheet() {
   usePhotoSheetPreviewHold();
@@ -114,37 +95,24 @@ function TouchUpPortraitSheet() {
     const reason = layers.current ? layers.current.keep(amounts) : COPY.changed;
     if (reason) setTrouble(reason); else closeTouchUpPortrait();
   };
-  const isReady = portrait !== null && trouble === null, canKeep = isReady && making === 0 && Boolean(layers.current?.has(amounts)), waiting = trouble ?? COPY.looking;
-  const beforePress = useBeforePress({ showing: showsBefore, onChange: setShowsBefore });
+  const isReady = portrait !== null && trouble === null, canKeep = isReady && making === 0 && Boolean(layers.current?.has(amounts));
   // The same lines from the start, so that the window keeps its height when the photo has been read.
   const notes: Record<TouchUpId, string> = { spots: portrait ? COPY.spots(spots.length - leftOut.size) : COPY.looking, shine: !portrait || portrait.shine ? '' : COPY.noShine, eyes: COPY.lines(lines.length) };
 
   return <>
     {isReady ? <PortraitCanvasOverlay leftOut={leftOut} lineReach={LINE_REACH * portrait.marks.look.face * portrait.marks.look.step} onLine={(line) => mark({ lines: [...lines, line] })} onPress={press} spots={spots} /> : null}
     <Dialog
-      footer={<>
-        <Tooltip content={showsBefore ? BEFORE_COPY.backTip : BEFORE_COPY.tip} side="top">
-          <button aria-disabled={!canKeep || undefined} aria-pressed={showsBefore} className={`${BUTTON_TOGGLE} mr-auto select-none`} type="button" {...(canKeep ? beforePress : {})}>
-            <Eye aria-hidden="true" className="h-3.5 w-3.5" />{BEFORE_COPY.before}
-          </button>
-        </Tooltip>
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={closeTouchUpPortrait} type="button">{COPY.cancel}</button>
-        <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}`} type="button" {...busyRefusal(!canKeep, keep)}>{COPY.keep}</button>
-      </>}
+      footer={<PhotoSheetFooter canKeep={canKeep} copy={COPY} onBefore={setShowsBefore} onCancel={closeTouchUpPortrait} onKeep={keep} showsBefore={showsBefore} />}
       icon={UserRound} initialFocusRef={firstRef} onOpenChange={(next) => { if (!next) closeTouchUpPortrait(); }} open overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       surfaceClassName="!z-[51]" surfaceStyle={surfaceStyle} surfaceWidthClass="w-[min(372px,calc(100vw-24px))]" title={COPY.title} tone="tool">
       <div aria-busy={!isReady && !trouble} className="flex flex-col gap-4">
-        {TOUCH_UPS.map((id) => <TouchUpRow amount={amounts[id]} id={id} isOff={!isReady || (id === 'shine' && !portrait.shine)} key={id} note={trouble ? '' : notes[id]}
-          onChange={(amount) => { setShowsBefore(false); setAmounts({ ...amounts, [id]: amount }); }} onNotice={setNotice} thumbRef={id === 'spots' ? firstRef : undefined}
-          waiting={isReady ? COPY.noShine : waiting}>
+        {TOUCH_UPS.map((id) => <PhotoSheetSlider isOff={!isReady || (id === 'shine' && !portrait.shine)} key={id} label={COPY.names[id]} note={trouble ? '' : notes[id]}
+          onChange={(amount) => { setShowsBefore(false); setAmounts({ ...amounts, [id]: amount }); }} onNotice={setNotice} start={START[id]} thumbRef={id === 'spots' ? firstRef : undefined}
+          value={amounts[id]} waiting={isReady ? COPY.noShine : trouble ?? COPY.looking}>
           {id === 'eyes' && lines.length ? <button className={BUTTON_GHOST} onClick={() => mark({ lines: [] })} type="button">{COPY.clear}</button> : null}
-        </TouchUpRow>)}
+        </PhotoSheetSlider>)}
         <ClampNotice text={heldClampText(notice, Object.fromEntries(TOUCH_UPS.map((id) => [COPY.names[id], amounts[id]])))} />
-        {trouble ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary">
-          <p role="alert">{trouble}</p>
-          {trouble === COPY.occupied ? <button className={BUTTON_SECONDARY} type="button"
-            onClick={() => { useEditorStore.getState().setCompareEffectsEnabled(false); setTrouble(null); setLaid((count) => count + 1); }}>{COPY.turnOffCompare}</button> : null}
-        </div> : null}
+        <PhotoSheetTrouble copy={COPY} onCompareOff={() => { setTrouble(null); setLaid((count) => count + 1); }} trouble={trouble} />
       </div>
     </Dialog>
   </>;
