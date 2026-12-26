@@ -205,6 +205,7 @@ import { ProjectPhotoFilterEmpty } from './ProjectPhotoFilterEmpty';
 import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
 import { ProjectAddMenu, type ProjectAddAction } from './ProjectAddMenu';
 import { PHOTOS_IMPORT_COPY, photosImportNotice } from '@/ui/hub/startSectionCopy';
+import { StartMoon } from '@/ui/hub/StartMoon';
 import {
   PROJECT_HEADER_GHOST_ICON as HEADER_GHOST_ICON, PROJECT_HEADER_PRIMARY as HEADER_PRIMARY,
   PROJECT_HEADER_SECONDARY as HEADER_SECONDARY, PROJECT_TOOLBAR_GHOST as TOOLBAR_GHOST,
@@ -330,7 +331,6 @@ import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 import { type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
 import { mergePreSkippedSummary, projectImportFeedback } from './projectImportResult';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
-import { Spot } from '@/ui/primitives/Spot';
 
 /** The receipt's scope name for a one-click export of every deliverable photo. */
 const QUICK_EXPORT_SCOPE_NAMES = {
@@ -4680,9 +4680,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           data-project-documents-empty="true"
           data-project-documents-empty-drop={dragActive && !ingestBusy ? 'true' : undefined}
         >
-          {/* A new key while files hover, so the photo drops into the tray again as the answer to the drag. */}
-          <Spot className={`mb-4 ${dragActive && !ingestBusy ? 'text-accent' : 'text-secondary'}`} key={dragActive && !ingestBusy ? 'drop' : 'rest'} name="photoDrop" size={120} />
-          <p className="max-w-md text-[15px] font-semibold leading-5 text-primary">{dragActive && !ingestBusy ? PROJECT_DETAIL_COPY.dropToAdd(project.name) : EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
+          <StartMoon files={dragActive && !ingestBusy ? 'held' : undefined} size={116} />
+          <p className="mt-4 max-w-md text-[15px] font-semibold leading-5 text-primary">{dragActive && !ingestBusy ? PROJECT_DETAIL_COPY.dropToAdd(project.name) : EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
           <p className="mt-1 max-w-md text-[12px] text-secondary [text-wrap:balance]">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
