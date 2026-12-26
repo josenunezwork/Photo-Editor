@@ -55,11 +55,16 @@ describe('documentTabsStore', () => {
 
     // Tied to its other sizes it is unsaved, but still the photo its file was read into, so Save goes on writing there.
     const opened = first.session!.document!, link = { family: 'poster', size: 'whole', fit: 'whole' as const, keys: {}, layers: {} };
-    useEditorStore.setState({ document: opened, dirty: false });
+    useEditorStore.setState({ document: opened });
+    store.markDocumentSaved('first.gimpshop');
     store.linkSizes('first', link, true);
     const { dirty, document: linked } = useEditorStore.getState();
     expect([dirty, linked?.sizeLink]).toEqual([true, link]);
     expect(documentsSharePublishedLineage(opened, linked!)).toBe(true);
+    // The file does not know the sizes yet, so no Undo leads back to it.
+    store.commitDocumentChange('Rename', linked!, { ...linked!, name: 'renamed' });
+    store.undo();
+    expect(useEditorStore.getState()).toMatchObject({ dirty: true, document: { name: 'first', sizeLink: link } });
   });
 
   it('keeps display suffixes on publication and leaves document and save names exact', () => {

@@ -8382,6 +8382,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       shown: () => get().document,
       publishUnseen: (before, after, dirty) => {
         assertDocumentMutationAllowed();
+        if (dirty) cleanHistory.invalidate(get().history);
         publishViewedDocument(before, after, { dirty: dirty || get().dirty });
       },
       carryHistory: carryHistoryOver,
