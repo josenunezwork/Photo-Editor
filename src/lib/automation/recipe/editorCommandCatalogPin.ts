@@ -372,6 +372,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Layer', id: 'editor.layer.toggle-transparency-lock', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Lock Transparent Pixels' },
   { group: 'Layer', id: 'editor.layer.ungroup-layer', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Ungroup Layer' },
   { group: 'Layer', id: 'editor.layer.vector-path-to-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Vector Path to Selection' },
+  { group: 'Layer', id: 'editor.layer.words-on-photo', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Words on Photo' },
   { group: 'Layer Effects Presets', id: 'editor.preset.fx.beveled-button', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Apply Beveled Button FX' },
   { group: 'Layer Effects Presets', id: 'editor.preset.fx.chrome', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Apply Chrome FX' },
   { group: 'Layer Effects Presets', id: 'editor.preset.fx.embossed', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Apply Embossed FX' },
