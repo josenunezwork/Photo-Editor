@@ -1,8 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Layers, SunMedium, Users, X } from 'lucide-react';
+import { Grip, Layers, SunMedium, Users, X } from 'lucide-react';
 import { Aperture } from '@/ui/icons/moreIcons';
-import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { multiLayerMergeMinInputs, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
@@ -41,7 +40,7 @@ const KIND_ICON = {
   'exposure-fusion': SunMedium,
   'focus-stack': Aperture,
   'take-people-away': Users,
-  'less-noise': Sparkles,
+  'less-noise': Grip,
 } as const;
 const ALL_KINDS: readonly MultiLayerMergeKind[] = ['exposure-fusion', 'focus-stack', 'take-people-away', 'less-noise'];
 
