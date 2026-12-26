@@ -6,7 +6,7 @@
  * or key changed them.
  */
 
-import { instantiateOpPresetNodes, OP_PRESETS, opPresetInstanceKey } from '@/engine/ops/presets';
+import { instantiateOpPresetNodes, loadCustomPresets, OP_PRESETS, opPresetInstanceKey } from '@/engine/ops/presets';
 import { historyRecordedWitnessV1, readHistoryRecipeMintWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { HistoryRecipeRangeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import { LOOK_AREA_LAYER_RULES } from '@/lib/automation/recipe/lookArea';
@@ -111,10 +111,10 @@ function looksTouchedBy({ after, before }: RecordedChangeV1): Touched | null {
   };
 }
 
-/** The Look that comes with the app and that a command just put on as these `nodes`. */
+/** The Look, one of the app's or a saved one, that a command just put on as these `nodes`. */
 function wornOf(nodes: readonly AdjustmentNode[], { after, before }: RecordedChangeV1): Worn | null {
   if (nodes.some(({ area, id }) => area || !id.startsWith('node-preset-'))) return null;
-  const presets = OP_PRESETS.filter((preset) => preset.nodes.length === nodes.length);
+  const presets = [...OP_PRESETS, ...loadCustomPresets()].filter((preset) => preset.nodes.length === nodes.length);
   const layerIds = new Set([after.activeLayerId, before.activeLayerId, ...before.layers.map(({ id }) => id)].filter((id) => id !== null));
   // The parts are named after the photo's revision when the Look was put on, which taps on its strength have since moved on from.
   for (let revision = after.revision - 1; revision >= before.revision; revision -= 1) for (const layerId of layerIds) for (const preset of presets) {

@@ -43,6 +43,8 @@ export interface PromptThing {
   readonly person: boolean;
   /** 0 or 255 per pixel, at the encoded photo's size. */
   readonly alpha: Uint8Array;
+  /** What it was put together from, outlined like `alpha`: the shade and the foot of a lamp. */
+  readonly parts?: readonly Uint8Array[];
   /** The thing cut out on nothing, square, straight alpha. */
   readonly picture: { readonly size: number; readonly rgba: Uint8ClampedArray };
 }
