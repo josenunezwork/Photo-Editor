@@ -26,6 +26,8 @@ export type EngineErrorKind =
 export interface EngineErrorState {
   body: string;
   kind: EngineErrorKind;
+  /** How often the engine failed to start. The panel comes in anew each time, so a second try is answered too. */
+  attempt?: number;
 }
 
 export interface EngineErrorPresentation {
@@ -38,15 +40,14 @@ export interface EngineErrorPresentation {
 /** The sentence createGL throws, word for word. Written here again because the engine loads later than this file. */
 export const WEBGL2_REQUIRED_SENTENCE = `WebGL2 is required for ${APP_NAME}.`;
 
-export const WEBGL2_REMEDY_SENTENCE =
-  'Turn on hardware acceleration in your browser settings, then reload. You can also try another browser that supports WebGL2.';
-
 export const ENGINE_CONTEXT_LOST_BODY = 'The photo display was interrupted. Your saved files are unchanged. Waiting for the browser to restore the display…';
 
 export const ENGINE_CONTEXT_VALIDATING_BODY = 'The display is back. Checking whether the editor can resume with all your edits…';
 
 const RECOVERY_AFTER_RELOAD = 'Reload to check for a recovery copy. Restored tabs start with no Undo history.';
-export const ENGINE_UNSUPPORTED_BODY = 'This browser could not start the photo display. Your files are unchanged.';
+/** The only message a person gets when they open a photo here, so it says what is wrong, that the photo is fine, and what helps. */
+export const ENGINE_UNSUPPORTED_BODY = 'Photos can’t be opened in this browser, because its graphics support (WebGL2) is off or missing. Your photos are fine and unchanged. '
+  + 'Turn on graphics acceleration in the browser’s settings and restart it, or use another browser.';
 export const ENGINE_DEGRADED_BODY = `The photo display returned, but the editor could not resume this session. Your saved files are unchanged. ${RECOVERY_AFTER_RELOAD}`;
 export const ENGINE_FAILURE_BODY = `The editor could not display the photo. Your saved files are unchanged. ${RECOVERY_AFTER_RELOAD}`;
 /**
@@ -94,12 +95,16 @@ export function engineFailureState(failure: 'display' | 'idle-cleanup' = 'displa
 /**
  * An engine that never started is either a browser without WebGL2 — which the
  * user can act on — or a genuine failure, which they cannot. Only the first
- * earns the remedy sentence.
+ * earns a remedy. `shown` is what the panel says now.
  */
-export function engineInitFailureState(message: string): EngineErrorState {
-  return message === WEBGL2_REQUIRED_SENTENCE
-    ? { body: `${ENGINE_UNSUPPORTED_BODY} ${WEBGL2_REMEDY_SENTENCE}`, kind: 'unsupported' }
-    : engineFailureState();
+export function engineInitFailureState(message: string, shown: EngineErrorState | null = null): EngineErrorState {
+  const state: EngineErrorState = message === WEBGL2_REQUIRED_SENTENCE ? { body: ENGINE_UNSUPPORTED_BODY, kind: 'unsupported' } : engineFailureState();
+  return { ...state, attempt: (shown?.attempt ?? 0) + 1 };
 }
 
-export const rendererFirstUseFailure = 'The photo display could not start. Your files are unchanged. Try opening the photo again.';
+/** For a place that gives its own reason, such as a project page. When the canvas has `told` why, trying again is no help, so it is not advised. */
+export function rendererFirstUseFailure(told: boolean): string {
+  return `The photo display could not start. Your photos are fine and unchanged.${told ? '' : ' Try opening the photo again.'}`;
+}
+/** The display's own code did not arrive: no connection, or a newer version of the app has replaced it. */
+export const rendererLoadFailure = 'The photo display could not load. Your photos are fine and unchanged. Check your internet connection and try again, or reload the page.';
