@@ -20,7 +20,7 @@ export function lutImportFailedMessage(reason: string | null): string {
   if (!reason) return LUT_IMPORT_FAILED;
   const sizeRange = /^LUT_3D_SIZE must be between 2 and (\d+)\.$/.exec(reason);
   if (sizeRange) {
-    return `This color table needs 2 to ${sizeRange[1]} steps. Export a standard 3D .cube file and try again. Your photo is unchanged.`;
+    return `The size of this color table must be between 2 and ${sizeRange[1]}. Export a standard 3D .cube file and try again. Your photo is unchanged.`;
   }
   if (reason === '1D LUTs are not supported.') {
     return '1D color tables are not supported. Choose a 3D .cube file instead. Your photo is unchanged.';
