@@ -1,3 +1,4 @@
+import { APP_SLUG } from '@/lib/brand';
 import type { Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 import { layerCssCopySuccess, layerHtmlCopySuccess, layerHtmlCssCopySuccess } from './layerCssCopy';
@@ -51,7 +52,7 @@ export function layerCssSelector(layerName: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
-  return '.' + (slug || 'gimpshop-layer');
+  return '.' + (slug || `${APP_SLUG}-layer`);
 }
 
 export function layerCssClassName(layerName: string): string {
@@ -74,7 +75,7 @@ function cssBlendMode(blendMode: BlendMode): string | null {
 }
 
 export function layerCss(layer: Layer, selector = layerCssSelector(layer.name)): string {
-  const cleanSelector = selector.trim() || '.gimpshop-layer';
+  const cleanSelector = selector.trim() || `.${APP_SLUG}-layer`;
   const blendMode = cssBlendMode(layer.blendMode);
   const rotationDegrees = Number.isFinite(layer.rotation) ? layer.rotation * 180 / Math.PI : 0;
   const lines = [

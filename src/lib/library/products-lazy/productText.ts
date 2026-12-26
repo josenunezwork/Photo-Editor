@@ -6,5 +6,5 @@ export function nameTokens(text: string): string[] {
 }
 
 export function withoutImageExtension(name: string): string {
-  return name.trim().replace(/\.(?:jpe?g|png|webp|gif|bmp|tiff?|avif|heic|heif|psd|psb|ora|gimpshop)$/iu, '');
+  return name.trim().replace(/\.(?:jpe?g|png|webp|gif|bmp|tiff?|avif|heic|heif|psd|psb|ora|gates|gimpshop)$/iu, '');
 }

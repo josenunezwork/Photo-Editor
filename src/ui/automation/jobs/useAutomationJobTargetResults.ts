@@ -10,6 +10,7 @@ import type {
   AutomationJobTargetResultsReadResult,
   AutomationJobTargetResultsSnapshot,
 } from '@/lib/automation/project/jobs/targetResultsSnapshot';
+import { APP_SLUG } from '@/lib/brand';
 import { saveTextFile } from '@/lib/export/exportFormats';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -56,7 +57,7 @@ function requestSnapshotDownload(snapshot: AutomationJobTargetResultsSnapshot): 
   try {
     const csv = serializeAutomationJobTargetResultsSnapshotCsv(snapshot);
     if (csv.rowCount === 0) return AUTOMATION_JOB_TARGET_RESULTS_COPY.noDownload;
-    const filename = `gimpshop-job-${snapshot.jobId}-target-results.csv`;
+    const filename = `${APP_SLUG}-job-${snapshot.jobId}-target-results.csv`;
     // The helper can throw after clicking its anchor; an attempted delivery
     // cannot honestly become a claim that no download was requested.
     deliveryAttempted = true;
@@ -239,7 +240,7 @@ export function useAutomationJobTargetResults(
         if (!currentExport()) return;
         if (csv.rowCount === 0) { setReviewFeedback(AUTOMATION_JOB_TARGET_RESULTS_COPY.noMatchingDownload); return; }
         deliveryAttempted = true;
-        saveTextFile(`gimpshop-job-${heldSnapshot.jobId}-matching-target-results.csv`, csv.csv, 'text/csv;charset=utf-8');
+        saveTextFile(`${APP_SLUG}-job-${heldSnapshot.jobId}-matching-target-results.csv`, csv.csv, 'text/csv;charset=utf-8');
         if (currentExport()) setReviewFeedback(automationJobMatchingTargetResultsDownloadRequested(csv.rowCount));
       } catch {
         if (currentExport()) setReviewFeedback(deliveryAttempted

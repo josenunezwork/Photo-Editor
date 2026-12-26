@@ -1,8 +1,9 @@
 import { createDocument } from '@/model/Document';
-import { createRasterLayer, type Layer, type RasterSourceImportMode, type RasterSourceProvenance } from '@/model/Layer';
+import { createRasterLayer, type AiMade, type Layer, type RasterSourceImportMode, type RasterSourceProvenance } from '@/model/Layer';
 import type { Point } from '@/model/types';
 
 import type { ResourceManager } from '@/engine/ResourceManager';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { createDocumentColorSettings, extractColorProfileFromBytes, TIFF_PROFILE_NOT_APPLIED, type ColorProfileSummary } from './colorProfile';
 import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';
@@ -38,6 +39,8 @@ export interface OpenedImage {
   /** Density the file declares, in dots per inch, or null when it declares none. */
   dpi: number | null;
   sourceProvenance: RasterSourceProvenance;
+  /** AI mark read from the opened file's XMP metadata, if present. */
+  aiMade?: AiMade;
   /** What the 8-bit sRGB open dropped or approximated (see {@link imageImportNotes}); absent when nothing. */
   importNotes?: readonly string[];
 }
@@ -257,6 +260,7 @@ async function openImageFileInternal(
   const dpi = extractImageDensityFromBytes(sourceBytes);
   // Read here: the worker decode below takes the bytes over and leaves this view empty.
   const importNotes = imageImportNotes(sourceBytes, documentNameFromFile(file));
+  const aiMade = readFileAiMark(sourceBytes);
   // Provenance names the file the person chose (HEIC), not the PNG it was converted to.
   const sourceProvenancePromise = pickedFile === file || options.sourceSha256
     ? createRasterSourceProvenance(pickedFile, sourceImportMode, pickedFile === file ? content : undefined, options.sourceSha256)
@@ -280,7 +284,7 @@ async function openImageFileInternal(
   const surface: OpenedSurface | null = workerSurface
     ?? await decodeExactPng(target, sourceBytes)
     ?? (typeof createImageBitmap === 'function' ? { bitmap: await decodeWithBrowser(file, target, sourceBytes) } : null);
-  if (!surface) return { ...await loadWithImageElement(file, target, extractedProfile, dpi, await sourceProvenancePromise), importNotes };
+  if (!surface) return { ...await loadWithImageElement(file, target, extractedProfile, dpi, await sourceProvenancePromise), ...(aiMade ? { aiMade } : {}), importNotes };
   let sourceProvenance = null as Awaited<typeof sourceProvenancePromise> | null;
   try {
     sourceProvenance = await sourceProvenancePromise;
@@ -294,7 +298,7 @@ async function openImageFileInternal(
     originalWidth: dimensions.width, originalHeight: dimensions.height,
     name: documentNameFromFile(file), resized: target.resized,
     colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
-    dpi, sourceProvenance, importNotes,
+    dpi, sourceProvenance, ...(aiMade ? { aiMade } : {}), importNotes,
   };
 }
 
@@ -314,13 +318,15 @@ async function openedForeignImage(pickedFile: File, foreign: ForeignImageSurface
   try {
     const header = await (await import('./foreignImageDecode')).standInPngHeader(details.iccProfile);
     const extractedProfile = extractColorProfileFromBytes(header);
-    const sourceProvenance = await createRasterSourceProvenance(pickedFile, sourceImportMode, await pickedFile.arrayBuffer());
+    const pickedBytes = await pickedFile.arrayBuffer();
+    const sourceProvenance = await createRasterSourceProvenance(pickedFile, sourceImportMode, pickedBytes);
+    const aiMade = readFileAiMark(new Uint8Array(pickedBytes));
     return {
       ...surface, width: details.width, height: details.height,
       originalWidth: details.width, originalHeight: details.height,
       name: documentNameFromFile(pickedFile), resized: false,
       colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
-      dpi: extractImageDensityFromBytes(header), sourceProvenance,
+      dpi: extractImageDensityFromBytes(header), sourceProvenance, ...(aiMade ? { aiMade } : {}),
     };
   } catch (error) {
     closeBitmap(surface.bitmap);
@@ -605,6 +611,7 @@ async function openWithPreviewSession(
     embeddedColorProfile: extractedProfile.data,
     dpi: extractImageDensityFromBytes(sourceBytes),
     sourceProvenance: await createRasterSourceProvenance(file, 'open', read.value),
+    aiMade: readFileAiMark(sourceBytes),
     importNotes: imageImportNotes(sourceBytes, documentNameFromFile(file)),
   };
   const deepSource = options.uploadDeepToLayer !== undefined && await sourceKeepsDepth(sourceBytes, target);
@@ -655,6 +662,7 @@ export async function decodeToLayer(
     width: opened.width,
     height: opened.height,
     offset,
+    aiMade: opened.aiMade,
     sourceProvenance: opened.sourceProvenance,
   });
   uploadLayerSource(resources, layer.id, opened.bitmap, () => {
@@ -674,6 +682,7 @@ function documentForImage(image: OpenedImageDetails, deep: boolean): { layer: La
     name: image.name,
     width: image.width,
     height: image.height,
+    aiMade: image.aiMade,
     sourceProvenance: image.sourceProvenance,
   });
   const document = createDocument({

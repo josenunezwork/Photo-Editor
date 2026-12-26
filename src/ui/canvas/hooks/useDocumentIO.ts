@@ -105,11 +105,13 @@ import { canAddDocumentTab as hasDocumentTabCapacity, createEmptyDocumentTab, do
 // used since it shipped.
 import {
   OPEN_RASTER_MIME_TYPE,
+  hasProjectFileExtension,
   isGimpshopProjectFile,
   isOpenRasterFile,
   openRasterDownloadName,
   projectDownloadName,
   sanitizeFileName,
+  withoutProjectFileExtension,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type CanvasActions, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
@@ -500,7 +502,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // A backing handle names a particular opened archive, not merely a tab.
       // Replacing a tab's document must retire it before publication so an
       // image/Library/sample opened into that tab can never overwrite the old
-      // `.gimpshop` file on its next Cmd+S. The project opener binds a fresh
+      // project file on its next Cmd+S. The project opener binds a fresh
       // handle only after this replacement succeeds.
       refuseCancelledOpening(options?.transitionToken);
       documentFileHandlesRef.current.delete(activeDocumentTabIdRef.current);
@@ -2350,7 +2352,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   ): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
     const refused: { size: SizeRefusal | null } = { size: null };
-    const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async (transitionToken) => {
+    const opened = await runAsNewDocumentTab(withoutProjectFileExtension(file.name) || 'Project', async (transitionToken) => {
       await openProject(file, { ...options, transitionToken, deferPublication: (effect) => publicationEffects.push(effect) });
     }, {
       origin: { kind: 'project', name: file.name },
@@ -3207,7 +3209,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       documentId: currentDocument?.id ?? null,
       documentEpoch: state.documentReplacementEpoch,
       kind: !currentDocument ? 'no-document' : !handle ? 'download' : corresponds ? 'opened-file' : 'correspondence-review',
-      fileName: currentDocument ? projectSavePresentationText(state.savedProjectName ?? projectDownloadName(currentDocument)) : null,
+      fileName: currentDocument ? projectSavePresentationText(state.savedProjectName ?? handle?.name ?? projectDownloadName(currentDocument)) : null,
       openedFileName: handle ? projectSavePresentationText(handle.name) : null,
     });
   }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef]);
@@ -3437,8 +3439,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       saveStage = 'permission';
       if (writableHandle && !(await ensureReadWritePermission(writableHandle))) {
-        const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
-        return refuse(`Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`);
+        return refuse(`Save needs permission to write ${useEditorStore.getState().savedProjectName ?? writableHandle.name}. Grant permission and try again, or use Save Project As…`);
       }
       // Building the file and writing it can take seconds, and only the status bar says so. A project photo's status
       // is its project's. Building a large photo's file holds the main thread, so "Saving…" gets one paint first.
@@ -3504,7 +3505,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!exactSaveSource()) return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
       let fileName = requestedFileName
         ? normalizeProjectFileName(requestedFileName)
-        : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
+        // A photo that changed while its first save was written is linked to its file, but was never marked saved to it.
+        : savingSession.savedProjectName ?? writableHandle?.name ?? projectDownloadName(currentDocument);
       if (!writableHandle && supportsSaveFilePicker()) {
         // Ask only once the bytes exist: the browser empties an existing file
         // as soon as it is chosen, so a failed archive must come first.
@@ -3559,7 +3561,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           dropHeldCopies(copiedAhead, thisDialog);
         }
       }
-      if (pickedHandle && !/\.gimpshop$/i.test(pickedHandle.name)) return refuse(projectSaveNameReason(pickedHandle.name, liveTabIsDirty(savingTabId)), 'error');
+      if (pickedHandle && !hasProjectFileExtension(pickedHandle.name)) return refuse(projectSaveNameReason(pickedHandle.name, liveTabIsDirty(savingTabId)), 'error');
       const targetHandle = writableHandle ?? pickedHandle;
       const destination = targetHandle ? 'on-disk' as const : 'downloaded' as const;
       // A project photo's file is a separate copy: its edits still belong to
@@ -3718,7 +3720,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // The bytes landed before this error, so the save must not read as failed.
       if (pickedHandle && delivery === 'on-disk') return refuse(projectSaveTabChangedReason(deliveredFileName ?? pickedHandle.name, 'on-disk'));
       if (pickedHandle) return refuse(projectSaveChosenFileFailedReason(pickedHandle.name, saveStage, liveTabIsDirty(savingTabId)), 'error');
-      const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
+      const name = useEditorStore.getState().savedProjectName ?? documentFileHandlesRef.current.get(savingTabId)?.name ?? projectDownloadName(initialDocument);
       const recovery = saveStage === 'admission' || saveStage === 'prepare'
         ? IO_COPY.prepareSave
         : saveStage === 'permission'
@@ -4181,8 +4183,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       try {
         if (file.size === 0) throw await explainedFailure(file, new Error('The file is empty.'));
 
-        // `.gimpshoproj` is a portable PROJECT, not a document — dispatch it FIRST
-        // (before `.gimpshop`) so it can never be shadowed by a lax sniff, and route
+        // `.gatesproject` (older: `.gimpshoproj`) is a portable PROJECT, not a document — dispatch it
+        // FIRST (before one photo's file) so it can never be shadowed by a lax sniff, and route
         // it to a Library import instead of a tab. `mode` is irrelevant here: a
         // project archive is never placeable or openable-as-tab.
         if (isProjectArchiveFileCandidate(file)) {
@@ -4197,7 +4199,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
           // Only the exact picker/drop/recent capability passed with this file
           // may become its writable backing file. Filename lookup is unsafe:
-          // two folders can both contain `poster.gimpshop`.
+          // two folders can both contain `poster.gates`.
           const opened = await openProjectInDocumentTab(file, { ...options, recentCaptureToken }, handle);
           return createOpenFileResult(opened === true);
         }

@@ -72,6 +72,8 @@ export const ASK_AREA_COPY = Object.freeze({
   /** The photo was edited while Cut Out was at work, or could not take it. */
   menuPhotoChanged: 'The photo changed meanwhile. Try again.',
   menuNotDone: 'That did not work here. The photo has not changed.',
+  menuAllPhotos: 'In All Photos…',
+  menuAllPhotosTooltip: 'Find what looks the same in the other photos of this project',
   menuMore: 'More',
   menuMoreLabel: 'More changes for this area',
   menuMarkLess: 'Mark less',

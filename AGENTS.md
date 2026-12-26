@@ -1,4 +1,4 @@
-# GIMPshop Web — what no check can hold for you
+# Creative Gates — what no check can hold for you
 
 Mechanical rules live in checks: run `npm run verify:quick` after each change. Landings run fast
 checks before merge and the full `npm run gate` on main after; changes touching spending, consent,
