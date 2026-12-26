@@ -241,6 +241,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'motion blur': 'directional speed streak blur',
   'smooth skin': 'skin face portrait retouch soften blotches redness shine pores blemish beauty',
   'touch up portrait': 'retouch face skin spots blemish pimple acne shine shiny oily tired under eyes dark circles bags',
+  'background blur': 'soft background portrait mode depth of field bokeh lens blur out of focus behind person product',
   'tilt-shift': 'miniature depth of field bokeh blur',
   'unsharp mask': 'sharpen clarity crisp detail usm',
   sharpen: 'crisp clarity detail',
