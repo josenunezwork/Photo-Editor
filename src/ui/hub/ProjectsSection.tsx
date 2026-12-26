@@ -1623,7 +1623,7 @@ export function ProjectsSection() {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
       <ProjectStatusProbes jobsByProject={jobsByProject} lookLabels={lookLabels} projects={projects} />
-      <ProjectDeletionNotice floating hiddenKind={lifecycleView === 'deleted' ? 'deleted' : lifecycleView === 'archived' ? 'archived' : undefined} />
+      <ProjectDeletionNotice floating />
       {!selectedProject ? selecting && home && lifecycleView === 'active' ? <home.ProjectSelectBar actions={actions} isBusy={id => ingestOwnersRef.current.has(id)}
         onDone={stopSelecting} onSelected={setSelecting} selected={selecting} shownIds={visibleProjects.map(project => project.id)} /> : pageHeader : null}
       {!selectedProject ? importNotices : null}

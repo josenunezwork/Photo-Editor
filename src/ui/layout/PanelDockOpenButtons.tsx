@@ -1,5 +1,5 @@
 import { PanelsLeftRight } from 'lucide-react';
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import type { RefObject } from 'react';
 import { panelDockRestoreLabel, panelDockRestoreTooltip } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -18,39 +18,6 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
  */
 const STAGE_FLOATING_BUTTON_CLASS = 'absolute right-2 top-11 z-page';
 
-/**
- * Publishes the top-right floating button's width + air on `:root` so top-right
- * canvas bars (`CropActionStrip`) sit beside it instead of under it when All Panels
- * is off or the narrow drawer trigger is showing.
- */
-const PANEL_DOCK_FLOATING_WIDTH_VAR = '--panel-dock-floating-w';
-const FLOATING_BUTTON_GAP_PX = 8;
-
-function usePublishFloatingButtonInset(
-  ref: RefObject<HTMLDivElement>,
-  visible: boolean,
-  fallbackWidthPx: number,
-) {
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    if (!visible) {
-      root.style.removeProperty(PANEL_DOCK_FLOATING_WIDTH_VAR);
-      return;
-    }
-    const publish = () => {
-      const width = Math.ceil(ref.current?.getBoundingClientRect().width ?? 0) || fallbackWidthPx;
-      root.style.setProperty(PANEL_DOCK_FLOATING_WIDTH_VAR, `${(width + FLOATING_BUTTON_GAP_PX).toString()}px`);
-    };
-    publish();
-    const observer = typeof ResizeObserver !== 'undefined' && ref.current ? new ResizeObserver(publish) : null;
-    if (observer && ref.current) observer.observe(ref.current);
-    return () => {
-      observer?.disconnect();
-      root.style.removeProperty(PANEL_DOCK_FLOATING_WIDTH_VAR);
-    };
-  }, [ref, visible, fallbackWidthPx]);
-}
-
 export function NarrowPanelDockOpenButton({
   buttonRef,
   onClick,
@@ -60,9 +27,6 @@ export function NarrowPanelDockOpenButton({
   onClick: () => void;
   open: boolean;
 }) {
-  const seatRef = useRef<HTMLDivElement>(null);
-  usePublishFloatingButtonInset(seatRef, !open, 80);
-
   return (
     <div
       className={
@@ -70,7 +34,7 @@ export function NarrowPanelDockOpenButton({
           ? `pointer-events-none invisible ${STAGE_FLOATING_BUTTON_CLASS}`
           : STAGE_FLOATING_BUTTON_CLASS
       }
-      ref={seatRef}
+      data-open-panels="drawer"
     >
       <Tooltip content="Open the Adjust panel as a temporary drawer" side="left">
         <button
@@ -94,11 +58,9 @@ export function NarrowPanelDockOpenButton({
 
 export function PanelDockRestoreButton({ onClick }: { onClick: () => void }) {
   const experienceMode = useEditorStore((state) => state.experienceMode);
-  const seatRef = useRef<HTMLDivElement>(null);
-  usePublishFloatingButtonInset(seatRef, true, 28);
 
   return (
-    <div className={STAGE_FLOATING_BUTTON_CLASS} ref={seatRef}>
+    <div className={STAGE_FLOATING_BUTTON_CLASS} data-open-panels="dock">
       <Tooltip content={panelDockRestoreTooltip(experienceMode)} side="left">
         <IconButton
           className="border-border bg-panel shadow-xl shadow-black/20 backdrop-blur-sm"

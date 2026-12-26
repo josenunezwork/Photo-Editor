@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { foldSearchText } from '@/lib/library/searchFold';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -27,22 +28,13 @@ import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
  * The one lifecycle Undo bar: the most recent Archive or move to Recently deleted, named, with Undo and ⌘Z. On the
  * Hub it floats over the foot of the list, so archiving one project never moves the next one under the pointer.
  */
-export function ProjectLifecycleNotice({ floating = false, hiddenKind }: { floating?: boolean; hiddenKind?: 'archived' | 'deleted' }) {
+export function ProjectLifecycleNotice({ floating = false }: { floating?: boolean }) {
   const deletedId = useLibraryStore(state => state.lastDeletedProjectId);
   const archivedId = useLibraryStore(state => state.lastArchivedProjectId);
   const deleted = useLibraryStore(state => state.projects.find(item => item.id === deletedId && item.deletedAt !== undefined));
   const archived = useLibraryStore(state => state.projects.find(item => item.id === archivedId && item.archivedAt !== undefined && item.deletedAt === undefined));
   const notice = deleted ? { kind: 'deleted' as const, project: deleted } : archived ? { kind: 'archived' as const, project: archived } : null;
-  const hasNotice = notice !== null;
-  // Leaving the hub (or opening it from the editor) withdraws the offer, like opening a project —
-  // even while the bar is hidden on Archived or Recently deleted.
-  useEffect(() => {
-    if (!hasNotice) return;
-    return useEditorStore.subscribe((state, before) => {
-      if (state.hubOpen !== before.hubOpen) useLibraryStore.getState().clearLifecycleUndo();
-    });
-  }, [hasNotice]);
-  if (!notice || notice.kind === hiddenKind) return null;
+  if (!notice) return null;
   return <LifecycleUndoBar key={`${notice.kind}:${notice.project.id}`} floating={floating} kind={notice.kind} project={notice.project} />;
 }
 
@@ -88,6 +80,10 @@ function LifecycleUndoBar({ floating, kind, project }: { floating: boolean; kind
       ownerDocument.querySelector<HTMLElement>('button[data-project-card][tabindex="0"], [data-project-scope] button[aria-current="page"], [data-project-create]')?.focus();
     });
   };
+  // Leaving the hub (or opening it from the editor) withdraws the offer, like opening a project.
+  useEffect(() => useEditorStore.subscribe((state, before) => {
+    if (state.hubOpen !== before.hubOpen) useLibraryStore.getState().clearLifecycleUndo();
+  }), []);
   useEffect(() => {
     // Bubble phase, after every surface's own handler: one that handled Cmd+Z marks it
     // defaultPrevented. Acts only on the hub's project list, never on a surface that owns Undo.
@@ -124,16 +120,14 @@ const FIND_FROM_ROWS = 8;
 export function ProjectLifecycleNavigation({ view, onChange, counts }: {
   view: ProjectLifecycleView;
   onChange: (view: ProjectLifecycleView) => void;
-  counts?: Partial<Record<ProjectLifecycleView, number>>;
+  counts: Record<Exclude<ProjectLifecycleView, 'active'>, number>;
 }) {
   return <nav aria-label={COPY.views} className={SEGMENT_TRACK} data-project-scope>
     {(['active', 'archived', 'deleted'] as const).map(value => {
-      const count = value !== 'active' ? counts?.[value] : undefined;
-      return <button aria-current={value === view ? 'page' : undefined} aria-label={COPY[value]}
-        className={BUTTON_SEGMENT} key={value}
-        onClick={() => onChange(value)} type="button">
-        {COPY[value]}
-        {count && count > 0 ? <span aria-hidden="true" className="ml-1 text-[11px] tabular-nums text-muted">{count}</span> : null}
+      const count = value === 'active' ? 0 : counts[value];
+      return <button aria-current={value === view ? 'page' : undefined} aria-description={count > 0 ? countNoun(count, 'project') : undefined}
+        className={BUTTON_SEGMENT} key={value} onClick={() => onChange(value)} type="button">
+        {COPY[value]}{count > 0 ? <span aria-hidden="true" className="numeric ml-1 text-[11px] text-muted">{countText(count)}</span> : null}
       </button>;
     })}
   </nav>;

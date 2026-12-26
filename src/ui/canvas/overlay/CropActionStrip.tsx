@@ -270,7 +270,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       <p className="sr-only" id={statusId} role="status">{status}</p>
       {idle ? null : <Popover.Root onOpenChange={setMoreOpen} open={moreOpen}>
         <LeaveWithTheBox strip={stripRef} />
-        <div className={'pointer-events-none absolute right-[calc(0.5rem+var(--panel-dock-floating-w,0px))] flex max-w-[calc(100%-1rem-var(--panel-dock-floating-w,0px))] animate-slide-up-fade flex-col items-start gap-1 motion-reduce:animate-none ' + (showRulers ? 'top-9' : 'top-2')}>
+        <div className={'pointer-events-none absolute right-[calc(0.5rem+var(--open-panels-w,0px))] flex max-w-[calc(100%-1rem-var(--open-panels-w,0px))] animate-slide-up-fade flex-col items-start gap-1 motion-reduce:animate-none ' + (showRulers ? 'top-9' : 'top-2')}>
           <div
             className="floating-material pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-2 p-1 pl-2.5 text-[12px] shadow-xl shadow-black/25 ring-1 ring-inset ring-border"
             data-crop-bar="true"

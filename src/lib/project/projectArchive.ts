@@ -39,6 +39,7 @@ import { APP_SHORT_NAME } from '@/lib/brand';
 import { isRecord } from '@/lib/guards';
 import { createId } from '@/model/Layer';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
+import { fittingProjectName } from '@/model/projectName';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import {
   ArchiveLimitError,
@@ -745,33 +746,24 @@ function placeholderReason(reason: 'remote-handle' | 'remote-pending'): string {
     : 'Its cloud copy has not been downloaded to this device yet.';
 }
 
-/** Matches `MAX_PROJECT_NAME_CHARS` in `projectNames.ts` without crossing the layer boundary. */
-const MAX_IMPORTED_PROJECT_NAME_CHARS = 200;
-
-function fitImportedProjectName(base: string, ending = ''): string {
-  if (base.length + ending.length <= MAX_IMPORTED_PROJECT_NAME_CHARS) return base + ending;
-  return base.slice(0, MAX_IMPORTED_PROJECT_NAME_CHARS - ending.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + ending;
-}
-
 /**
  * De-collides an imported project name against the existing library, appending
- * ` (2)`, ` (3)`… — the same convention `planProjectExport` uses for filenames —
- * while keeping the suffix inside the 200-character project name limit.
+ * ` (2)`, ` (3)`… — the same convention `planProjectExport` uses for filenames.
  */
 function decollideProjectName(name: string, existing: readonly string[]): string {
   const used = new Set(existing.map((value) => value.toLowerCase()));
-  const plain = fitImportedProjectName(name);
+  const plain = fittingProjectName(name);
 
   if (!used.has(plain.toLowerCase())) {
     return plain;
   }
 
   let suffix = 2;
-  let candidate = fitImportedProjectName(name, ` (${suffix.toString()})`);
+  let candidate = fittingProjectName(name, ` (${suffix.toString()})`);
 
   while (used.has(candidate.toLowerCase())) {
     suffix += 1;
-    candidate = fitImportedProjectName(name, ` (${suffix.toString()})`);
+    candidate = fittingProjectName(name, ` (${suffix.toString()})`);
   }
 
   return candidate;

@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { Select } from '@/ui/primitives';
 import { FoldMotion } from '@/ui/primitives/layoutMotion';
-import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
+import { BUTTON_CHIP, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import {
   PROJECT_PHOTO_TITLE_LIMIT, projectStageOfFilter, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
@@ -175,13 +175,13 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           {query.title ? (
             <button
               aria-label={COPY.clearOne(COPY.titleLabel)}
-              className="btn btn-ghost focus-ring mo-press absolute right-1 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted hover:text-primary"
+              className={BUTTON_ICON_SMALL + ' absolute inset-y-0 right-0.5 my-auto'}
               data-project-photo-title-clear="true"
               onClick={() => { onChange({ title: '' }); titleInputRef.current?.focus(); }}
               title={COPY.clearOne(COPY.titleLabel)}
               type="button"
             >
-              <X aria-hidden="true" className="h-3 w-3" />
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           ) : <FindFieldKeyCap />}
         </div>

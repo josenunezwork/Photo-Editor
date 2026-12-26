@@ -978,6 +978,14 @@
   clip-path: inset(50%);
 }
 
+/* While the panels are closed, the button that opens them floats where the crop bar ends: the bar stops beside it. */
+main:has(> [data-open-panels='dock']) {
+  --open-panels-w: 2.25rem;
+}
+main:has(> [data-open-panels='drawer']) {
+  --open-panels-w: 5.25rem;
+}
+
 /*
  * The Activity button floats over the corner of these scrolling pages, so their last row can scroll clear of it: its
  * 1rem seat, its height and 1rem of air. A selection bar already holds that much room, and a pane's padding lifts it.
