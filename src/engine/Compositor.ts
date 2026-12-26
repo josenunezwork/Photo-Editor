@@ -81,7 +81,7 @@ import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { keepGlState } from './gl/keptGlState';
 import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
-import { waitGpuFenceAsync } from './gl/waitGpuFence';
+import { whenGpuCaughtUp } from './gl/waitGpuFence';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
   DISPLAY_PYRAMID_MIN_EDGE,
@@ -6680,16 +6680,7 @@ export class Compositor {
 
   /** Waits, without blocking the page, for everything drawn so far; a stopped wait simply resolves. */
   async whenGpuIdle(signal?: AbortSignal): Promise<void> {
-    const gl = this.gl;
-    if (signal?.aborted || this.disposed || this.isContextLost() || typeof gl.fenceSync !== 'function') return;
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    if (!sync) return;
-    gl.flush();
-    try {
-      await waitGpuFenceAsync(gl, sync, signal);
-    } finally {
-      gl.deleteSync(sync);
-    }
+    if (!this.disposed && !this.isContextLost()) await whenGpuCaughtUp(this.gl, signal);
   }
 
   /**

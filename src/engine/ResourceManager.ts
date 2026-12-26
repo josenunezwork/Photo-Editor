@@ -35,6 +35,7 @@ import {
   type CaptureRawTextureTilesOptions,
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
+import { whenGpuCaughtUp } from './gl/waitGpuFence';
 import { makeWholeTexture, requireGraphicsMemory } from './gl/wholeTexture';
 import {
   normalizeAgentLayerResourceSnapshot,
@@ -272,6 +273,11 @@ export class ResourceManager {
     const page = this.pagedResources.get(id);
     if (!page) return;
     const hydration = (async () => {
+      // Every step from here asks the card whether it had room, and the answer waits for all the card still has to do. So the
+      // page goes on until the card has caught up: once before the first of them, which makes the empty textures, and again
+      // before each strip. A hidden window goes without: its timers run once a second or less, and nobody sees it stand.
+      const cardReady = async () => { if (!globalThis.document?.hidden) await whenGpuCaughtUp(this.gl); };
+      await cardReady();
       // A full graphics card says so only when asked, and an empty texture in the photo's place would show as a black photo.
       const { source, mask } = page;
       // A History copy of a mask is an RGBA8 source, not a photo-format one: its tiles fit only the storage they were read from.
@@ -283,7 +289,7 @@ export class ResourceManager {
       try {
         if (mask) next.mask = makeWholeTexture(this.gl, (keep) => { keep(this.createRgba8Texture(mask.width, mask.height)); });
         await page.restore((kind, tile) => requireGraphicsMemory(this.gl, () => restoreRawTextureTiles(this.gl, kind === 'layer' ? next.texture : next.mask!,
-          kind === 'layer' ? 'resource-color' : 'resource-mask', [tile])));
+          kind === 'layer' ? 'resource-color' : 'resource-mask', [tile])), cardReady);
         if (this.pagingSuspended || this.gl.isContextLost() || this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
         this.resources.set(id, next);
       } catch (error) { next.texture.destroy(); next.mask?.destroy(); throw error; }
