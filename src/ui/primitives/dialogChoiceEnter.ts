@@ -50,27 +50,44 @@ function formNativeSubmit(form: HTMLFormElement, scope: Element | null): HTMLBut
   return formAssociatedButton(scope, form.id, 'button[type="submit"], button:not([type])');
 }
 
-/** Finds the primary non-destructive action button of the enclosing non-alert dialog, if enabled. */
-export function findDialogPrimaryAction(from: Element): HTMLButtonElement | null {
+/** Finds the primary non-destructive action button of the enclosing non-alert dialog, before filtering disabled state. */
+export function findDialogPrimaryActionCandidate(
+  from: Element,
+  options?: { readonly includePlainFormSubmit?: boolean },
+): HTMLButtonElement | null {
   const dialog = from.closest('[role="dialog"]');
   if (!dialog) return null;
   const form = from.closest('form');
   if (form) {
     const visibleFormMarked = form.querySelector<HTMLButtonElement>('button[data-dialog-form-submit]:not([aria-hidden="true"])')
       ?? formAssociatedButton(dialog, form.id, 'button[data-dialog-form-submit]:not([aria-hidden="true"])');
-    if (visibleFormMarked) return isActionableButton(visibleFormMarked) ? visibleFormMarked : null;
+    if (visibleFormMarked) return visibleFormMarked;
+    const visibleDialogMarked = dialog.querySelector<HTMLButtonElement>('button[data-dialog-form-submit]:not([aria-hidden="true"])');
+    if (visibleDialogMarked) return visibleDialogMarked;
     const hiddenFormMarked = form.querySelector<HTMLButtonElement>('button[data-dialog-form-submit]');
-    if (hiddenFormMarked) return isActionableButton(hiddenFormMarked) ? hiddenFormMarked : null;
+    if (hiddenFormMarked) {
+      // When a form holds an aria-hidden proxy beside a visible form-associated footer submit (e.g. Trim / Canvas Size),
+      // prefer the visible footer button so its disabled or aria-disabled state is honoured.
+      const visibleFormSubmit = formAssociatedButton(dialog, form.id, 'button[type="submit"]:not([aria-hidden="true"])');
+      return visibleFormSubmit ?? hiddenFormMarked;
+    }
   }
   const visibleMarked = dialog.querySelector<HTMLButtonElement>('button[data-dialog-form-submit]:not([aria-hidden="true"])');
-  if (visibleMarked) return isActionableButton(visibleMarked) ? visibleMarked : null;
+  if (visibleMarked) return visibleMarked;
   const marked = dialog.querySelector<HTMLButtonElement>('button[data-dialog-form-submit]');
-  if (marked) return isActionableButton(marked) ? marked : null;
-  const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]:not([aria-hidden="true"])');
-  if (submit) return isActionableButton(submit) ? submit : null;
+  if (marked) return marked;
+  if (options?.includePlainFormSubmit !== false) {
+    const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]:not([aria-hidden="true"])');
+    if (submit) return submit;
+  }
   // Never fall back to a destructive button: only an explicit form submit or primary non-danger action qualifies.
-  const primary = dialog.querySelector<HTMLButtonElement>('button.btn-solid:not(.btn-danger):not([aria-hidden="true"])');
-  return isActionableButton(primary) ? primary : null;
+  return dialog.querySelector<HTMLButtonElement>('button.btn-solid:not(.btn-danger):not([aria-hidden="true"])');
+}
+
+/** Finds the primary non-destructive action button of the enclosing non-alert dialog, if enabled. */
+export function findDialogPrimaryAction(from: Element): HTMLButtonElement | null {
+  const candidate = findDialogPrimaryActionCandidate(from);
+  return isActionableButton(candidate) ? candidate : null;
 }
 
 /**
@@ -80,8 +97,11 @@ export function findDialogPrimaryAction(from: Element): HTMLButtonElement | null
  */
 export function pressDialogActionFromChoice(event: KeyboardEvent<HTMLElement>): void {
   if (event.key !== 'Enter' || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing
-    || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(event.target instanceof Element)) return;
+    || event.nativeEvent.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+    || !(event.target instanceof Element)) return;
   const target = event.target;
+  // Portaled child layers bubble React events to their parent dialog; only the innermost dialog owns the key.
+  if (target.closest('[role="dialog"], [role="alertdialog"]') !== event.currentTarget) return;
   if (target.closest(OWNS_ENTER)) return;
 
   const isChosen = Boolean(target.closest(CHOSEN));

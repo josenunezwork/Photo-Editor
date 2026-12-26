@@ -225,4 +225,84 @@ describe('Dialog Enter submits from controls except multiline text', () => {
     expect(onNumberCommit).toHaveBeenCalledWith(24);
     expect(onButtonSubmit).toHaveBeenCalledTimes(1);
   });
+
+  it('commits DraftNumberInput into btn-solid dialogs, blocks aria-disabled visible footers over hidden proxies, and isolates portaled child dialogs', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const onCommit = vi.fn();
+    const onDisabledSubmit = vi.fn();
+    const onOuterApply = vi.fn();
+    const { rerender } = render(
+      <TooltipProvider>
+        <Dialog
+          footer={
+            <button className="btn btn-solid" onClick={onSave} type="button">
+              Save
+            </button>
+          }
+          onOpenChange={() => undefined}
+          open
+          title="Destination"
+        >
+          <DraftNumberInput label="Width" max={4000} min={10} onCommit={onCommit} value={1200} />
+        </Dialog>
+      </TooltipProvider>,
+    );
+
+    const width = screen.getByRole('spinbutton', { name: 'Width' });
+    await user.click(width);
+    fireEvent.change(width, { target: { value: '1600' } });
+    await user.keyboard('{Enter}');
+    expect(onCommit).toHaveBeenCalledWith(1600);
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    // Hidden in-form proxy must not bypass an aria-disabled visible footer submit when Enter is pressed in a number field.
+    const onProxyCommit = vi.fn();
+    rerender(
+      <TooltipProvider>
+        <Dialog
+          footer={
+            <button aria-disabled="true" className="btn btn-solid" form="f-proxy" onClick={(e) => e.preventDefault()} type="submit">
+              Trim
+            </button>
+          }
+          onOpenChange={() => undefined}
+          open
+          title="Trim"
+        >
+          <form id="f-proxy" onSubmit={(e) => { e.preventDefault(); onDisabledSubmit(); }}>
+            <DraftNumberInput label="Margin" max={100} min={0} onCommit={onProxyCommit} value={0} />
+            <button aria-hidden="true" className="sr-only" data-dialog-form-submit="" tabIndex={-1} type="submit" />
+          </form>
+        </Dialog>
+      </TooltipProvider>,
+    );
+
+    const margin = screen.getByRole('spinbutton', { name: 'Margin' });
+    await user.click(margin);
+    fireEvent.change(margin, { target: { value: '12' } });
+    await user.keyboard('{Enter}');
+    expect(onProxyCommit).toHaveBeenCalledWith(12);
+    expect(onDisabledSubmit).not.toHaveBeenCalled();
+
+    // A portaled child alertdialog bubbling a React keydown must never fire the outer dialog's primary action.
+    rerender(
+      <TooltipProvider>
+        <Dialog
+          footer={<button className="btn btn-solid" onClick={onOuterApply} type="button">Outer Apply</button>}
+          onOpenChange={() => undefined}
+          open
+          title="Outer"
+        >
+          <div role="alertdialog" aria-label="Inner confirm">
+            <Checkbox checked label="Confirm inner" onChange={() => undefined} />
+          </div>
+        </Dialog>
+      </TooltipProvider>,
+    );
+
+    screen.getByRole('checkbox', { name: 'Confirm inner' }).focus();
+    await user.keyboard('{Enter}');
+    expect(onOuterApply).not.toHaveBeenCalled();
+  });
 });

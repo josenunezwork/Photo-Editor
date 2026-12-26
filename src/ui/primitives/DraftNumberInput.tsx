@@ -7,6 +7,7 @@ import { isBesidePhoto } from '@/lib/shell/photoKeyboard';
 import { scrubMultiplier } from '@/lib/shell/scrub';
 
 import { clampRangeText } from './clampNotice';
+import { findDialogPrimaryActionCandidate } from './dialogChoiceEnter';
 import { readNumberEntry, resolveNumericDraft, type NumberEntryReader } from './draftInput';
 import { NumberInput, type NumberInputProps } from './NumberInput';
 
@@ -216,8 +217,7 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
     if (event.key === 'Enter') {
       const entered = math ? (readEntry(field.value, value) ?? Number.NaN) : field.valueAsNumber;
       const dialogSubmit = !onEnterCommit && inModal
-        ? (field.form?.querySelector<HTMLButtonElement>('[data-dialog-form-submit]')
-          ?? field.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button[data-dialog-form-submit]'))
+        ? findDialogPrimaryActionCandidate(field, { includePlainFormSubmit: false })
         : null;
       if (dialogSubmit) {
         // Render the typed value before submission reads the dialog state.
@@ -226,14 +226,20 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
         // A caller that explains clamping gets to show the size before it is
         // used: "20000 Enter" must not create a canvas at a size never on screen.
         const clamped = Boolean(onClamp && clampToFieldBounds(entered, rest.min, rest.max) !== entered);
-        if (invalid || clamped) event.preventDefault();
+        const disabled = dialogSubmit.disabled || dialogSubmit.getAttribute('aria-disabled') === 'true';
+        if (invalid || clamped || disabled) event.preventDefault();
         flushSync(commitDraft);
-        // When the dialog's main button is outside this field's <form>, there is no <form>, or it is type="button",
-        // native form submission will not fire — press the main button directly unless held or disabled.
-        const nativeSubmit = Boolean(field.form && dialogSubmit.form === field.form && dialogSubmit.type === 'submit');
+        // When the dialog's main button is outside this field's <form> with no in-form submit proxy, there is no
+        // <form>, or it is type="button", native form submission will not fire — press the main button directly.
+        const nativeSubmit = Boolean(
+          field.form
+          && dialogSubmit.form === field.form
+          && dialogSubmit.type === 'submit'
+          && (field.form.contains(dialogSubmit) || field.form.querySelector('button[type="submit"], input[type="submit"]')),
+        );
         if (!nativeSubmit) {
           event.preventDefault();
-          if (!invalid && !clamped && !dialogSubmit.disabled && dialogSubmit.getAttribute('aria-disabled') !== 'true') {
+          if (!invalid && !clamped && !disabled) {
             dialogSubmit.click();
           }
         }

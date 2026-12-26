@@ -242,7 +242,10 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                           const text = boundedChannelMixerText(event.currentTarget.value);
                           setDraft((previous) => ({ ...previous, [field]: text })); setFeedback('');
                         }} onKeyDown={(event) => {
-                          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing()) return;
+                          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing()) {
+                            if (event.key === 'Enter') event.stopPropagation();
+                            return;
+                          }
                           if (event.key === 'Escape' && escapeBelongsToActiveDraft(event.currentTarget)) {
                             event.preventDefault(); event.stopPropagation();
                             const focus = interactionRef.current.focus;
@@ -252,7 +255,7 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                             event.currentTarget.value = text;
                             event.currentTarget.removeAttribute('data-draft-active');
                             setDraft((previous) => ({ ...previous, [field]: text })); setFeedback('');
-                          } else if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); event.currentTarget.blur(); }
+                          }
                         }} type="text" />
                       <span className="truncate text-right text-[11px] text-muted tabular-nums">{COPY.originalValue(original[field])}</span>
                     </div>;

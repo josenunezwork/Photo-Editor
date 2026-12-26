@@ -161,7 +161,7 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
           <span className="text-[12px] text-secondary">Tolerance</span>
           <div className="flex min-w-0 items-center gap-3">
             <div className="min-w-0 flex-1">
-              <Slider defaultValue={START.tolerance} label="Tolerance" max={100} min={0} onChange={(tolerance) => change({ tolerance })} value={draft.tolerance} valueText={`${String(draft.tolerance)}%`} />
+              <Slider defaultValue={START.tolerance} label="Tolerance" max={100} min={0} onChange={(tolerance) => change({ tolerance })} value={draft.tolerance} valueText={`${String(draft.tolerance)} of 255`} />
             </div>
             <span aria-hidden="true" className="numeric w-7 text-right text-[12px] text-primary">{draft.tolerance}</span>
           </div>

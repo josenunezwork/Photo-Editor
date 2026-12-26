@@ -170,7 +170,7 @@ export function DestinationsWindow({
   const footer = view === 'edit' && editing ? <div className="flex items-center justify-end gap-2">
     {saveError ? <p role="alert" className="min-w-0 flex-1 text-[12px] text-primary">{COPY.editor.saveFailed}</p> : null}
     <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={leaveEditor}>{COPY.editor.cancel}</button>
-    <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={saving || Boolean(problems?.name ?? problems?.template) || undefined} onClick={() => void save()}>
+    <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} data-dialog-form-submit="" aria-disabled={saving || Boolean(problems?.name ?? problems?.template) || undefined} onClick={() => void save()}>
       {editing.id === null ? COPY.editor.add : COPY.editor.save}</button>
   </div> : view === 'one' || view === 'all' ? <div className="flex w-full flex-wrap items-center gap-2" data-destinations-run="true">
     <Select className="w-[210px]" label={COPY.run.where} value={to} onChange={value => { setTo(value as BatchExportDestination['kind']); setRunError(null); }} options={[
