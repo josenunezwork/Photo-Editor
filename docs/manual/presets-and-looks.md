@@ -42,6 +42,10 @@ puts a look in a group of its own at the top, **Favorites**.
 It appears under **Saved** and works like the others. Its **⋯** menu renames, copies and deletes it. Deleting a look
 changes no photo you used it on.
 
+To get the look of pictures you like, choose **Make a Look from Photos…** in the **⋯** menu beside the search field and
+drop one to ten of them. The open photo shows the look at once. Set its **Strength**, leave out a picture that does not
+fit, name the look and save it.
+
 To put one look on many photos, see [The same on other photos](adjustments.md#the-same-on-other-photos), and for whole
 folders [Saved looks from the command line](saved-look-cli.md).
 
