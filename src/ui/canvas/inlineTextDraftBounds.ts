@@ -1,4 +1,5 @@
 import { measureTextInkBounds } from '@/lib/text/text';
+import { activeTextBend } from '@/lib/text/textBend';
 import { textToSelection } from '@/lib/text/textSelection';
 import { measureTextEditingLayout, textFrameBox } from '@/lib/text/textFrame';
 import type { TextContent } from '@/model/Layer';
@@ -14,12 +15,15 @@ export function draftTextShown(text: TextContent, placeholder: string): TextCont
 export function inlineTextDraftBounds(text: TextContent, opened: Bounds, openedText: Pick<TextContent, 'x' | 'y'> = text): Bounds {
   // Emptied text has no lines to measure: the bounds it opened with stand in, carried along if the draft was moved.
   const fallback = { ...opened, x: opened.x + text.x - openedText.x, y: opened.y + text.y - openedText.y };
-  const frame = text.content.trim() ? textFrameBox(text, measureTextEditingLayout(text)) : null;
+  if (text.content.trim()) {
+    const frame = textFrameBox(text, measureTextEditingLayout(text));
+    return { x: text.x + frame.x, y: text.y + frame.y, w: frame.w, h: frame.h };
+  }
   return {
-    x: text.boxWidth ? text.x : frame ? text.x + frame.x : fallback.x,
-    y: text.boxWidth || frame ? text.y : fallback.y,
-    w: text.boxWidth ?? frame?.w ?? fallback.w,
-    h: text.boxHeight ?? frame?.h ?? fallback.h,
+    x: text.boxWidth ? text.x : fallback.x,
+    y: text.boxWidth ? text.y : fallback.y,
+    w: text.boxWidth ?? fallback.w,
+    h: text.boxHeight ?? fallback.h,
   };
 }
 
@@ -33,8 +37,8 @@ export function textSourceInkBounds(text: TextContent, source: { readonly w: num
   if (!ink) return textToSelection(text, source.w, source.h).bounds;
   // Blank text measures as an all-zero box, which is no ink at all.
   if (ink.right <= ink.left || ink.bottom <= ink.top) return null;
-  // The measurement does not see the box clip that the painter applies.
-  const clip = (text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight
+  // The measurement does not see the box clip that the painter applies; bent text is not box-clipped.
+  const clip = !activeTextBend(text) && (text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight
     ? { x: text.x, y: text.y, right: text.x + text.boxWidth, bottom: text.y + text.boxHeight }
     : { x: 0, y: 0, right: source.w, bottom: source.h };
   const x = Math.max(0, clip.x, Math.floor(ink.left));

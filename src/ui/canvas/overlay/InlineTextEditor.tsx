@@ -6,6 +6,7 @@ import type { Point } from '@/model/types';
 import type { TextEditingLayout } from '@/lib/text/textEditing';
 import { measureTextEditingLayout, textFrameBox } from '@/lib/text/textFrame';
 import { renderTextToPixels } from '@/lib/text/text';
+import { activeTextBend, placeTextBendStops } from '@/lib/text/textBend';
 import { readableTextFilter, type ReadableText } from '@/lib/text/readableText';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
@@ -162,14 +163,21 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
   const editorRef = useRef<HTMLDivElement>(null);
   const lastClickRef = useRef<ClickRecord | null>(null);
   const visibleLines = layout.editingLines.slice(0, layout.maxLines);
-  const frame = textFrameBox(text, layout);
+  const frame = useMemo(() => textFrameBox(text, layout), [layout, text]);
+  const bend = activeTextBend(text);
+  const bentStops = useMemo(() => (bend ? placeTextBendStops(bend, layout, text) : null), [bend, layout, text]);
   const width = text.boxWidth ?? frame.w + Math.min(0, frame.x);
   const { h: height } = frame;
   const previewPadding = Math.ceil(Math.max(1, ...visibleLines.flatMap(line => line.fragments.map(fragment => fragment.style.fontSize))));
-  const previewLeft = Math.floor(Math.min(0, ...visibleLines.map(line => lineOffsetX(line, text)))) - previewPadding - (text.x - Math.floor(text.x));
-  const previewTop = -previewPadding - (text.y - Math.floor(text.y));
-  const previewWidth = Math.ceil(Math.max(width, ...visibleLines.map(line => lineOffsetX(line, text) + line.width)) - previewLeft + previewPadding);
-  const previewHeight = Math.ceil(Math.max(height, ...visibleLines.map(line => line.top + line.height)) + previewPadding * 2);
+  // Bent words are painted round their curve, straight ones along their lines.
+  const painted = bend ? { left: frame.x, top: frame.y, right: frame.x + frame.w, bottom: frame.y + frame.h } : {
+    left: Math.min(0, ...visibleLines.map(line => lineOffsetX(line, text))), top: 0,
+    right: Math.max(width, ...visibleLines.map(line => lineOffsetX(line, text) + line.width)), bottom: Math.max(height, ...visibleLines.map(line => line.top + line.height)),
+  };
+  const previewLeft = Math.floor(painted.left) - previewPadding - (text.x - Math.floor(text.x));
+  const previewTop = Math.floor(painted.top) - previewPadding - (text.y - Math.floor(text.y));
+  const previewWidth = Math.ceil(painted.right - previewLeft + previewPadding);
+  const previewHeight = Math.ceil(painted.bottom - previewTop + previewPadding);
   useLayoutEffect(() => {
     const canvas = previewRef.current;
     if (!canvas) return;
@@ -218,7 +226,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
   const sourcePointAt = (event: Pick<InlineTextPress, 'clientX' | 'clientY'>) => {
     if (pointerToSource) return pointerToSource({ x: event.clientX, y: event.clientY });
     const rect = editorRef.current?.getBoundingClientRect();
-    return rect ? { x: (event.clientX - rect.left) / zoom + frame.x, y: (event.clientY - rect.top) / zoom } : null;
+    return rect ? { x: (event.clientX - rect.left) / zoom + frame.x, y: (event.clientY - rect.top) / zoom + frame.y } : null;
   };
   // Source points are relative to the text's origin, which the drag itself moves, so both ends are taken from the layer's.
   const beginMove = (event: PointerEvent<HTMLElement>) => {
@@ -264,6 +272,18 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     if (!sourcePoint) return null;
     const { x, y } = sourcePoint;
     if (empty) return { stop: layout.editingLines[0]!.caretStops[0]!, line: { ...layout.editingLines[0]!, start: 0, end: 0, paintEnd: 0 } };
+    if (bentStops) {
+      // Bent words: the caret place whose middle is nearest to the press.
+      let nearest = Infinity;
+      let best: { stop: CaretStop; line: TextEditingLayout['editingLines'][number] } | null = null;
+      visibleLines.forEach((line, lineIndex) => bentStops[lineIndex]?.forEach((place, stopIndex) => {
+        const stop = line.caretStops[stopIndex];
+        const up = line.ascent * 0.5;
+        const away = Math.hypot(x - (place.x - text.x + up * Math.sin(place.angle)), y - (place.y - text.y - up * Math.cos(place.angle)));
+        if (stop && away < nearest) { nearest = away; best = { stop, line }; }
+      }));
+      if (best) return best;
+    }
     // Hit-test against the measured line boxes rather than dividing by a
     // constant: with paragraph spacing the stack no longer advances by one.
     const hit = visibleLines.findIndex((candidate) => y < candidate.top + candidate.height);
@@ -360,7 +380,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
   const selectionBand = inlineTextSelectionBand(text.color, inputFocused);
   const selectionRects = (() => {
     const start = Math.min(selection.anchor, selection.focus); const end = Math.max(selection.anchor, selection.focus);
-    if (start === end) return [] as Array<{ left: number; top: number; height: number; width: number }>;
+    if (start === end || bentStops) return [] as Array<{ left: number; top: number; height: number; width: number }>;
     return visibleLines.flatMap((line) => {
       const from = Math.max(start, line.start); const to = Math.min(end, line.end);
       if (from >= to) return [];
@@ -368,7 +388,16 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
       return [{ left: Math.min(a.x, b.x), top: line.top, height: line.height, width: Math.max(2, Math.abs(b.x - a.x)) }];
     });
   })();
+  // Bent words: one closed band for each line, as high as the line everywhere along the curve.
+  const selectionCurve = bentStops && selection.anchor !== selection.focus ? visibleLines.map((line, lineIndex) => {
+    const from = Math.max(Math.min(selection.anchor, selection.focus), line.start); const to = Math.min(Math.max(selection.anchor, selection.focus), line.end);
+    const places = (bentStops[lineIndex] ?? []).filter((_place, index) => { const offset = line.caretStops[index]?.offset ?? -1; return offset >= from && offset <= to; });
+    const edge = (up: number) => places.map(({ angle, x, y }) => `${(x - text.x + up * Math.sin(angle)).toFixed(2)} ${(y - text.y - up * Math.cos(angle)).toFixed(2)}`);
+    return places.length > 1 ? `M${[...edge(line.ascent), ...edge(line.ascent - line.height).reverse()].join('L')}Z` : '';
+  }).join('') : '';
   const caret = positionForOffset(layout, text, selection.focus, selection.focusAffinity);
+  const caretLine = layout.editingLines[caret.line]!;
+  const caretPlace = bentStops?.[caret.line]?.[Math.max(0, caretLine.caretStops.indexOf(caret.stop))] ?? null;
   const onArrowKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const homeEnd = event.key === 'Home' || event.key === 'End';
     if (homeEnd || event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') {
@@ -435,7 +464,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     presentation.current = { onArrowKey, onSelect: readSelection };
     return () => { presentation.current = null; };
   });
-  const project = projectFrame ?? (({ x, y }: Point) => ({ x: (x - frame.x) * zoom, y: y * zoom }));
+  const project = projectFrame ?? (({ x, y }: Point) => ({ x: (x - frame.x) * zoom, y: (y - frame.y) * zoom }));
   const frameMarks = onLayoutChange
     ? <InlineTextFrame box={frame} onLayoutChange={onLayoutChange} onScale={onScale} overflowing={overflowing} pointAt={sourcePointAt} project={project} room={room} shown={shown} text={text} />
     : null;
@@ -453,7 +482,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     onPointerMove={(event) => { continueMove(event); extendPointerSelection(event); }}
     onPointerUp={(event) => { endMove(event, false); endPointerSelection(event, true); }}
     ref={editorRef}
-    style={{ left: frame.x * zoom, width: frame.w * zoom, height: height * zoom }}
+    style={{ left: frame.x * zoom, ...(bend ? { top: frame.y * zoom } : {}), width: frame.w * zoom, height: height * zoom }}
   >
     {onLayoutChange ? (['top', 'right', 'bottom', 'left'] as const).map((side) => {
       const reach = -FRAME_GRAB_PX / safeScreenScale;
@@ -461,11 +490,12 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
       return <div aria-hidden="true" className="absolute cursor-crop-move" data-inline-text-move={side} key={side} onPointerDown={beginMove}
         style={{ [side]: reach, ...(horizontal ? { left: reach, right: reach } : { top: 0, bottom: 0 }), [horizontal ? 'height' : 'width']: -reach }} />;
     }) : null}
-    <div className="absolute" data-inline-text-box="true" style={{ left: -frame.x * zoom, top: 0, width: width * zoom, height: height * zoom }}>
+    <div className="absolute" data-inline-text-box="true" style={{ left: -frame.x * zoom, top: -frame.y * zoom, width: width * zoom, height: height * zoom }}>
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped && !bend ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
       {selectionRects.map((rect, index) => <span className="absolute" data-inline-text-selection="true" key={'selection-' + index.toString()}
         style={{ backgroundColor: selectionBand.backgroundColor, opacity: selectionBand.opacity, left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
+      {selectionCurve ? <svg className="absolute left-0 top-0 h-px w-px overflow-visible"><path d={selectionCurve} data-inline-text-selection="true" fill={selectionBand.backgroundColor} opacity={selectionBand.opacity} /></svg> : null}
       <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ ...(empty ? { opacity: PLACEHOLDER_OPACITY } : {}), filter: readableTextFilter(text, readable), left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
       {selection.anchor === selection.focus ? (
         <span
@@ -474,12 +504,13 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
           ref={caretRef}
           style={{
             opacity: inputFocused ? 1 : CARET_RESTING_OPACITY,
-            left: caret.x,
-            top: caret.top,
-            height: caret.height,
+            left: caretPlace ? caretPlace.x - text.x : caret.x,
+            top: caretPlace ? caretPlace.y - text.y - caretLine.ascent : caret.top,
+            height: caretPlace ? caretLine.height : caret.height,
             width: Math.max(1, 2 / safeScreenScale),
             backgroundColor: text.color,
             boxShadow: `0 0 0 ${Math.max(0.5, 0.75 / safeScreenScale)}px ${inlineTextCaretCasing(text.color)}`,
+            ...(caretPlace ? { transform: `rotate(${caretPlace.angle}rad)`, transformOrigin: `0px ${caretLine.ascent}px` } : {}),
           }}
         />
       ) : null}

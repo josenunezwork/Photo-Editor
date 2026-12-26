@@ -1,15 +1,19 @@
 import { normalizeHexColor } from '@/lib/color/color';
 import { applyTextSplice, deriveCanonicalTextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import type { TextCenterAxis } from '@/lib/text/textSelection';
+import { vectorPathMapped } from '@/lib/vector/shapeSourcePlan';
 import type { TextLayerOptions } from '@/model/EditorValueTypes';
 import {
+  isTextBendActive,
   layerSourceSize,
   MAX_TEXT_BASELINE_SHIFT_PX,
   MAX_TEXT_PARAGRAPH_METRIC_PX,
   normalizeTextParagraphs,
   normalizeTextRuns,
   parseTextAlign,
+  parseTextBend,
   parseTextTypographyDefaults,
+  sameTextBend,
   TEXT_TYPOGRAPHY_DEFAULT_FIELDS,
   type Layer,
   type TextContent,
@@ -167,6 +171,13 @@ export function tryNormalizeTextUpdate(
   delete base.runs;
   delete patch.content;
   delete patch.runs;
+  // A bend is checked like a stored one. Straight is no key at all, and an equal bend keeps the current object: the
+  // store compares by identity, and a new object for the same bend would write an empty History step.
+  const bendAsked = parseTextBend(Object.prototype.hasOwnProperty.call(partial, 'bend') ? partial.bend : currentText.bend);
+  const bend = !isTextBendActive(bendAsked) ? undefined
+    : sameTextBend(bendAsked, currentText.bend) ? currentText.bend : bendAsked;
+  delete base.bend;
+  delete patch.bend;
 
   return {
     ok: true,
@@ -177,6 +188,7 @@ export function tryNormalizeTextUpdate(
     ...typography,
     ...(runs ? { runs } : {}),
     ...(paragraphs ? { paragraphs } : {}),
+    ...(bend ? { bend } : {}),
     align: parseTextAlign(partial.align) ?? currentText.align,
     color: partial.color === undefined ? currentText.color : normalizeHexColor(partial.color) ?? currentText.color,
     fontFamily: partial.fontFamily === undefined ? currentText.fontFamily : partial.fontFamily.trim() || currentText.fontFamily,
@@ -379,6 +391,8 @@ export function scaleTextContentUniformly(text: TextContent, scale: number): Tex
     ...(boxHeight !== undefined ? { boxHeight } : {}),
     ...(runs ? { runs } : {}),
     ...(paragraphs ? { paragraphs } : {}),
+    // The path a text runs on is drawn in the same pixels as its letters.
+    ...(text.bend?.style === 'path' ? { bend: { ...text.bend, path: vectorPathMapped(text.bend.path, ({ x, y }) => ({ x: x * scale, y: y * scale })) } } : {}),
   };
 }
 

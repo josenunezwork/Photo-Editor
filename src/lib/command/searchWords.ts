@@ -160,6 +160,10 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],
   [['Layer > Add Contact Shadow', 'Layer Effects Presets > Apply Soft Shadow FX'], ['shadow under product', 'shadow under', 'add shadow', 'shadow', 'product shadow', 'soft shadow', 'floor shadow']],
   [['Layer > Duplicate Layer', 'Layer > Flip Layer Vertical'], ['reflection', 'add reflection', 'mirror reflection', 'water reflection']],
+  // Bend lives in the Text tool's options row; Put Text on This Path sits on the Pen and Text options rows.
+  [['Tools > Text', 'Layer > Add Text Layer'], ['curved text', 'curve text', 'text on curve', 'arc text', 'arched text', 'circular text',
+    'text in circle', 'bend text', 'warp text', 'wavy text', 'round text', 'badge text']],
+  [['Tools > Pen', 'Tools > Text'], ['text on path', 'text along path', 'type on path', 'put text on path', 'put text on this path']],
   [['Tools > Text', 'Layer > Add Text Layer'], ['bold', 'italic', 'change font', 'font size', 'bigger text', 'text size', 'edit text', 'change text', 'emoji', 'add emoji', 'letters', 'words', 'lettering', 'typography', 'underline']],
   [['Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line', 'triangle', 'draw arrow line', 'draw shape']],
   [['Layer > Turn into Shapes'], [
@@ -227,8 +231,6 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
     words: ['animate', 'animated', 'animation', 'gif', 'gifs'] },
   { says: 'There is no code maker. A code saved as a picture can be placed:', nearest: ['File > Place as Layer'], anywhere: true,
     words: ['qr', 'qr code', 'qrcode', 'barcode', 'bar code'] },
-  { says: 'Text cannot follow a curve. Closest:', nearest: ['Tools > Text', 'Layer > Add Text Layer'],
-    words: ['curved text', 'curve text', 'text on curve', 'text on path', 'arc text', 'arched text', 'circular text', 'text in circle', 'bend text', 'warp text', 'wavy text'] },
   { says: 'There is no ready shape for this. Build it from simple ones, or draw it with the Pen:', nearest: ['Tools > Shape', 'Tools > Pen'],
     words: ['speech bubble', 'add speech bubble', 'speech balloon', 'thought bubble', 'heart', 'add heart', 'heart shape'] },
   { says: 'This is not one step here. Its two halves:', nearest: ['Filter > Smooth Skin', 'Filter > High Pass'],
