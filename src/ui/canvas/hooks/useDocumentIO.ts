@@ -4045,6 +4045,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
 export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const {
+    ensureRendererReady,
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
     captureRecentAssetRef,
@@ -4077,6 +4078,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     switchDocumentTab,
     withTransientDocumentLease,
   } = ports;
+  const readMaxTextureSize = useCallback(async (): Promise<number> => {
+    await ensureRendererReady?.();
+    return compositorRef.current?.caps.maxTextureSize ?? 0;
+  }, [compositorRef, ensureRendererReady]);
   /** Read when the notice's button is pressed; the openers are made after the one that shows it. */
   const projectPhotoOpenersRef = useRef<Pick<CanvasActions, 'closeDocumentTab' | 'openFileByMode' | 'openLibrarySnapshotInTab' | 'showToast' | 'switchDocumentTab'> | null>(null);
   const tabShowingFile = useCallback((file: File, handle: FileSystemFileHandle | null | undefined): Promise<string | null> => (
@@ -4203,7 +4208,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           // A TIFF with Photoshop layers opens as those layers, as project ingest stores it. Every doubt the
           // reader has (and a document above this GPU's texture limit, which the flat path can resize)
           // opens the flat first image exactly as before. Placing always takes the flat image.
-          const layeredTiff = mode === 'open' ? await (opening ? opening.race(readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0)) : readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0)) : null;
+          const readingLayers = mode === 'open' ? readEditorLayeredTiff(file, readMaxTextureSize) : null;
+          const layeredTiff = await (readingLayers && opening ? opening.race(readingLayers) : readingLayers);
           if (layeredTiff) {
             const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken }, layeredTiff);
             noteIfAlsoInProject(opened === true);
@@ -4245,7 +4251,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       }
   },
-    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, compositorRef, documentTabsRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf, rememberReopenedFile, showToast, switchDocumentTab, tabShowingFile],
+    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, documentTabsRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, readMaxTextureSize, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf, rememberReopenedFile, showToast, switchDocumentTab, tabShowingFile],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops

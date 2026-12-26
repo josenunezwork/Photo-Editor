@@ -8,6 +8,7 @@ import { initializeCanvas, writePsd } from 'ag-psd';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { photoshopImageSourceData, psdLayerInfo, writeTiff } from '@/../scripts/bench/compat/writers';
+import type { Compositor } from '@/engine/Compositor';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { readTiffPhotoshopLayersFromFile } from '@/lib/image/tiffLayers';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -59,12 +60,15 @@ afterEach(() => {
   useEditorStore.getState().setDocument(null);
 });
 
-function ioPorts(maxTextureSize: number) {
+function ioPorts(maxTextureSize: number, hasCanvas = true) {
   const openImage = vi.fn().mockResolvedValue(true);
   const openPhotoshop = vi.fn().mockResolvedValue(true);
+  const compositor = { caps: { maxTextureSize } } as unknown as Compositor;
+  const compositorRef = { current: hasCanvas ? compositor : null };
   const ports: DocumentIOPorts = {
+    ensureRendererReady: async () => { compositorRef.current = compositor; },
     activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(),
-    compositorRef: { current: { caps: { maxTextureSize } } } as unknown as DocumentIOPorts['compositorRef'],
+    compositorRef,
     documentTabsRef: { current: [] }, documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null },
     filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
     isOpenable: () => true, isOpenableName: () => true, isPhotoshop: (file) => /\.ps[db]$/i.test(file.name), isProjectArchive: () => false,
@@ -113,8 +117,8 @@ function lifecyclePorts(compositor: object, captureRecentAsset = vi.fn()): Docum
 }
 
 describe('editor File > Open / drop of a TIFF with Photoshop layers', () => {
-  it('routes a layered TIFF to the layered open with the reader\'s layers', async () => {
-    const { ports, openImage, openPhotoshop } = ioPorts(4096);
+  it.each([['', true], [' as the first photo, while there is no canvas yet', false]])('routes a layered TIFF to the layered open with the reader\'s layers%s', async (_when, hasCanvas) => {
+    const { ports, openImage, openPhotoshop } = ioPorts(4096, hasCanvas);
     const { result } = renderHook(() => useDocumentIO(ports));
     const file = tiff(layeredBytes, 'poster.tif');
     await expect(result.current.openFileByMode(file, 'open')).resolves.toEqual({ opened: true });

@@ -7388,6 +7388,7 @@ export function CanvasView() {
     // CR9 § 3A — one additive action: the exact-editable transient lease.
     withTransientLibrarySnapshotDocument,
   } = useDocumentIO({
+    ensureRendererReady,
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
     captureRecentAssetRef,

@@ -90,6 +90,7 @@ export interface LoadedProjectLayer {
 }
 
 export interface DocumentIOPorts {
+  readonly ensureRendererReady?: () => Promise<void>;
   readonly activeDocumentTabIdRef: { readonly current: string };
   readonly documentTabsRef: { readonly current: readonly DocumentTabSession[] };
   readonly fileInputRef: MutableRefObject<HTMLInputElement | null>;
