@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import type { SelectionTransformBox } from '@/lib/selection/transformSelection';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -11,6 +12,7 @@ const listeners = new Set<() => void>();
 function publish(next: boolean): void {
   if (open === next) return;
   open = next;
+  publishSelectionOverlayActive('transform-selection', next);
   for (const listener of [...listeners]) listener();
 }
 

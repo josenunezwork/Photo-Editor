@@ -80,7 +80,7 @@ export type TextBoxDragMark = 'start' | 'move';
 
 /** Fields a drag, a scrub or an open color picker streams. Bold, font and the like are single choices, each its own step. */
 const STREAMED: Readonly<Partial<Record<keyof TextDraftLayout, string>>> = {
-  boxWidth: 'box', boxHeight: 'box', x: 'origin', y: 'origin',
+  bend: 'bend', boxWidth: 'box', boxHeight: 'box', x: 'origin', y: 'origin',
   color: 'color', fontSize: 'fontSize', letterSpacing: 'letterSpacing', lineHeight: 'lineHeight',
 };
 

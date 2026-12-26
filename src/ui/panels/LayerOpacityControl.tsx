@@ -173,6 +173,11 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
         if (gesture.current.handle) finish();
         start();
       }}
+      onPointerUpCapture={event => {
+        if (gesture.current.pointer === event.pointerId) {
+          queueMicrotask(() => { givePhotoTheKeyboard(); });
+        }
+      }}
       onPointerCancelCapture={event => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
       onLostPointerCapture={event => { if (gesture.current.pointer === event.pointerId) endGesture(); }}>
       <Slider kind="opacity" defaultValue={100} onThumbDoubleClick={() => { if (mixed || value !== 100) setOpacity(100); }} deferKeyboardCommit ariaLabel={label} label={label} disabledTooltip={tooltip} tooltip={quiet ? undefined : tooltip} disabled={!layerId}
