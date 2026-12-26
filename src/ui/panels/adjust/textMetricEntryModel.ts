@@ -18,8 +18,8 @@ export interface TextMetricOwner {
   readonly bridge: WeakRef<NonNullable<Editor['resourceBridge']>>;
   readonly replacePixels: WeakRef<NonNullable<NonNullable<Editor['resourceBridge']>['replaceLayerPixelsChecked']>> | null;
   readonly installPixels: WeakRef<NonNullable<NonNullable<Editor['resourceBridge']>['installLayerPixelsChecked']>> | null;
-  readonly captureSnapshot: WeakRef<NonNullable<NonNullable<Editor['resourceBridge']>['captureLayerResourceSnapshot']>> | null;
-  readonly restoreSnapshot: WeakRef<NonNullable<NonNullable<Editor['resourceBridge']>['restoreLayerResourceSnapshotChecked']>> | null;
+  readonly readTiles: WeakRef<NonNullable<NonNullable<Editor['resourceBridge']>['captureDrawableTiles']>> | null;
+  readonly writeTiles: WeakRef<NonNullable<NonNullable<Editor['resourceBridge']>['restoreDrawableTiles']>> | null;
   readonly maxTextureSize: number | undefined;
   readonly selected: WeakRef<Editor['selectedLayerIds']>;
   readonly editTarget: WeakRef<NonNullable<Editor['activeEditTarget']>> | null;
@@ -56,8 +56,8 @@ export function captureTextMetricOwner(documentId: string | null, layerId: strin
     history: new WeakRef(state.history), bridge: new WeakRef(state.resourceBridge), selected: new WeakRef(state.selectedLayerIds),
     replacePixels: state.resourceBridge.replaceLayerPixelsChecked ? new WeakRef(state.resourceBridge.replaceLayerPixelsChecked) : null,
     installPixels: state.resourceBridge.installLayerPixelsChecked ? new WeakRef(state.resourceBridge.installLayerPixelsChecked) : null,
-    captureSnapshot: state.resourceBridge.captureLayerResourceSnapshot ? new WeakRef(state.resourceBridge.captureLayerResourceSnapshot) : null,
-    restoreSnapshot: state.resourceBridge.restoreLayerResourceSnapshotChecked ? new WeakRef(state.resourceBridge.restoreLayerResourceSnapshotChecked) : null,
+    readTiles: state.resourceBridge.captureDrawableTiles ? new WeakRef(state.resourceBridge.captureDrawableTiles) : null,
+    writeTiles: state.resourceBridge.restoreDrawableTiles ? new WeakRef(state.resourceBridge.restoreDrawableTiles) : null,
     maxTextureSize: state.resourceBridge.maxTextureSize,
     editTarget: state.activeEditTarget ? new WeakRef(state.activeEditTarget) : null,
     documentId: document.id, layerId, revision: document.revision, epoch: state.documentReplacementEpoch,
@@ -72,8 +72,8 @@ function contextMatches(owner: TextMetricOwner, state: Editor): boolean {
     && state.resourceBridge === owner.bridge.deref() && state.setTextContent === owner.setter.deref()
     && state.resourceBridge?.replaceLayerPixelsChecked === (owner.replacePixels?.deref() ?? undefined)
     && state.resourceBridge?.installLayerPixelsChecked === (owner.installPixels?.deref() ?? undefined)
-    && state.resourceBridge?.captureLayerResourceSnapshot === (owner.captureSnapshot?.deref() ?? undefined)
-    && state.resourceBridge?.restoreLayerResourceSnapshotChecked === (owner.restoreSnapshot?.deref() ?? undefined)
+    && state.resourceBridge?.captureDrawableTiles === (owner.readTiles?.deref() ?? undefined)
+    && state.resourceBridge?.restoreDrawableTiles === (owner.writeTiles?.deref() ?? undefined)
     && state.resourceBridge?.maxTextureSize === owner.maxTextureSize
     && state.experienceMode === owner.experienceMode && state.showPanels === owner.showPanels
     && state.activeEssentialPanel === owner.essentialPanel && state.selectedEffectId === owner.selectedEffectId;
@@ -146,12 +146,8 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
   if (needsCompanion && sameFields(candidate.text, baseline.text)) return 'unchanged';
   // Enlarged words stay on the photo, so the store may move the layer with its size.
   const placed = field === 'fontSize' ? { ...layer, offset: offsetKeepingWordsOnPhoto(layer, candidate.text, before.document) } : layer;
-  const sourcePlan = planPointTextLayerV1(placed, candidate.text, before.document.layers);
+  const sourcePlan = planPointTextLayerV1(placed, candidate.text, before.document.layers, field === 'x' || field === 'y');
   if (sourcePlan.kind === 'refused' || !presented() || !ownsTextMetric(owner, useEditorStore.getState())) return 'refused';
-  if (sourcePlan.kind === 'grow' && (!before.resourceBridge?.captureLayerResourceSnapshot
-    || !before.resourceBridge.restoreLayerResourceSnapshotChecked || !before.resourceBridge.installLayerPixelsChecked
-    || !Number.isSafeInteger(before.resourceBridge.maxTextureSize)
-    || sourcePlan.layer.sourceSize.w > before.resourceBridge.maxTextureSize! || sourcePlan.layer.sourceSize.h > before.resourceBridge.maxTextureSize!)) return 'refused';
   let dispatched = false;
   let interrupted = false;
   let publishedDocument: Document | null = null;
@@ -198,6 +194,8 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
     dispatched = true;
     before.setTextContent(owner.layerId, patch);
     const after = useEditorStore.getState();
+    // Too large for the memory limit or the device: the store has said so, and what helps.
+    if (!interrupted && after.document === before.document && after.history === before.history) return 'unchanged';
     const command = commandPublishedForDocument(after.document);
     return !interrupted && presented() && successor(after)
       && command !== null && after.history.undoStack[after.history.undoStack.length - 1] === command

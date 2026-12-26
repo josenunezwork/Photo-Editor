@@ -74,15 +74,25 @@ export function historyRoomFor(history: HistoryState, document: Document | null,
   return room(low, undone);
 }
 
-/** What a person reads when the photo's memory limit refused an edit. Deleting a layer alone frees nothing: Undo still holds it. */
-export function memoryLimitNotice(refusal: DocumentByteAdmissionRefusal, history: HistoryState, document: Document | null, during?: 'undo' | 'redo'): MemoryLimitNotice {
-  const room = refusal.code === 'document-bytes-over-ceiling'
-    ? historyRoomFor(history, document, refusal.predictedBytes - refusal.ceilingBytes, during) : null;
-  const lead = `This would pass the photo's ${byteSizeText(refusal.ceilingBytes)} memory limit, so `;
+/**
+ * What a person reads when the photo's memory limit refused an edit. Deleting a layer alone frees nothing: Undo still
+ * holds it. `otherPhotosBytes` is what the other open photos take of the refused sum, where they are counted in it.
+ */
+export function memoryLimitNotice(
+  refusal: DocumentByteAdmissionRefusal, history: HistoryState, document: Document | null, during?: 'undo' | 'redo', otherPhotosBytes = 0,
+): MemoryLimitNotice {
+  const isOver = refusal.code === 'document-bytes-over-ceiling';
+  const excess = refusal.predictedBytes - refusal.ceilingBytes;
+  const room = isOver ? historyRoomFor(history, document, excess, during) : null;
+  const limit = `${byteSizeText(refusal.ceilingBytes)} memory limit`;
+  const lead = `This would pass the photo's ${limit}, so `;
   const kept = during ? `the step could not be ${during === 'undo' ? 'undone' : 'redone'} yet.` : 'nothing was changed.';
   if (!room) {
-    return { message: during && refusal.code === 'document-bytes-over-ceiling'
-      ? `${lead}${kept} It is still in History. Close other photos, then try again.` : refusal.message, room };
+    if (isOver && during) return { message: `${lead}${kept} It is still in History. Close other photos, then try again.`, room };
+    if (isOver && otherPhotosBytes >= excess) {
+      return { message: `With your other open photos this would pass the ${limit}, so ${kept} Close other photos, then try again, or choose a smaller size.`, room };
+    }
+    return { message: refusal.message, room };
   }
   // Short: beside its button the card shows four lines.
   const holds = room.undoSteps === 0 ? 'Undone steps' : room.undoneSteps === 0 ? 'Old Undo steps' : 'History steps';
