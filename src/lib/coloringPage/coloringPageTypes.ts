@@ -17,8 +17,6 @@ export const PAINT_COLORS_MAX = 24;
 
 export interface ColoringPageSubjectGuide {
   readonly subjectAlpha: Uint8Array | null;
-  readonly thingAlphas?: readonly Uint8Array[];
-  readonly isPersonSubject?: boolean;
   readonly faceBoxes?: readonly { readonly x: number; readonly y: number; readonly width: number; readonly height: number }[];
   readonly userPicked?: boolean; readonly width: number; readonly height: number;
 }

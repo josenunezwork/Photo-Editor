@@ -2,7 +2,7 @@ import type { VectorContent, VectorShape, VectorStroke, VectorSubpath } from '@/
 
 import { fitCalmCurve } from './coloringPageCurves';
 import { traceBorders } from './coloringPageFields';
-import { drawColoringPage } from './coloringPageLines';
+import { drawColoringPage, joinThrough } from './coloringPageLines';
 import { oklabDistSq, segmentColoringPage } from './coloringPageRegions';
 import { ColoringPageCancelledError, type ColoringPageOptions, type ColoringPageResult, type ColoringPageSubjectGuide, type FieldNumberPlacement } from './coloringPageTypes';
 
@@ -37,11 +37,9 @@ const buildNumberShapes = (numbers: readonly FieldNumberPlacement[]): VectorCont
 
 export function buildColoringPage(
   rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, options: ColoringPageOptions,
-  guide: ColoringPageSubjectGuide | null = null, hooks: Readonly<{ signal?: AbortSignal; onProgress?: (p: number) => void }> = {},
+  guide: ColoringPageSubjectGuide | null = null, hooks: Readonly<{ signal?: AbortSignal; onProgress?: (p: number) => void }> = {}, photoKey = '',
 ): ColoringPageResult {
-  if (options.kind === 'coloring') {
-    return drawColoringPage(rgba, srcW, srcH, options, guide, hooks);
-  }
+  if (options.kind === 'coloring') return drawColoringPage(rgba, srcW, srcH, options, guide, hooks, photoKey);
   const page = segmentColoringPage(rgba, srcW, srcH, options, guide, hooks.signal, hooks.onProgress);
   if (hooks.signal?.aborted) throw new ColoringPageCancelledError();
   const { width: w, height: h, subjectMask } = page;
@@ -70,12 +68,12 @@ export function buildColoringPage(
     return samples > 0 && hits / samples >= 0.45;
   };
   const outerSubs: VectorSubpath[] = []; const innerSubs: VectorSubpath[] = [];
-  for (const ch of chains) {
-    if (ch.isFrame) continue;
+  const lines = joinThrough(chains.filter((ch) => !ch.isFrame).map((ch) => {
     const sal = ch.meanGrad * 0.65 + Math.sqrt(ch.colorJumpSq) * 0.35;
-    const isOuter = ch.isThing || (sal >= 0.06 && hugsSub(ch.points)) || (sal >= strong && ch.points.length >= 14);
-    const sub = fitPaintBorderCurve(ch.points, ch.closed, isOuter ? outerW : innerW, t, w, h); if (!sub) continue;
-    if (isOuter) outerSubs.push(sub); else innerSubs.push(sub);
+    return { points: ch.points, closed: ch.closed, strong: ch.isThing || (sal >= 0.06 && hugsSub(ch.points)) || (sal >= strong && ch.points.length >= 14) };
+  }));
+  for (const line of lines) {
+    const sub = fitPaintBorderCurve(line.points, line.closed, line.strong ? outerW : innerW, t, w, h); if (sub) (line.strong ? outerSubs : innerSubs).push(sub);
   }
   if (!subjectOnly) { const pad = r2(outerW * 0.5); outerSubs.push({ closed: true, anchors: [{ x: pad, y: pad }, { x: r2(w - pad), y: pad }, { x: r2(w - pad), y: r2(h - pad) }, { x: pad, y: r2(h - pad) }] }); }
   const toContent = (subs: VectorSubpath[], pfx: string, width: number): VectorContent => ({

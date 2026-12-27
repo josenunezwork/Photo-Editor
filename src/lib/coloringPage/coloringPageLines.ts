@@ -22,6 +22,8 @@ export interface PhotoLines {
   readonly lab: LabPlanes;
   /** Sides that differ, from three distances. */
   readonly evidence: LineEvidence;
+  /** The same from the wide distances only, which a weave does not reach; a soft shadow has none, seen from near. */
+  readonly wide: Float32Array;
   /** How dense lines stand around each pixel. */
   readonly crowd: Float32Array;
   /** 1 for a photo of clear edges, less for white on white: what counts as a line there is fainter. */
@@ -77,7 +79,7 @@ function trustedSubject(guide: ColoringPageSubjectGuide | null, evidence: Float3
   if (area < 0.01 * w * h || area > 0.92 * w * h) return null;
   if (guide.userPicked) return mask;
   let rim = 0; let held = 0;
-  for (let i = 0; i < w * h; i += 1) if (isRim(mask, w, h, i, 1)) { rim += 1; if (evidence[i]! > 0.025) held += 1; }
+  for (let i = 0; i < w * h; i += 1) if (isRim(mask, w, h, i, 1)) { rim += 1; if (evidence[i]! > 0.05) held += 1; }
   return held >= (guide.faceBoxes?.length ? 0.4 : 0.75) * rim ? mask : null;
 }
 
@@ -97,12 +99,15 @@ export function readPhotoLines(rgba: Uint8Array | Uint8ClampedArray, srcW: numbe
   const crowd = boxBlurSeparable(near.strength, w, h, Math.round(20 * scale));
   const mid = evidenceAtHalf(lab, w, h, Math.max(4, 12 * scale)); step(0.55);
   const far = evidenceAtHalf(lab, w, h, Math.max(6, 24 * scale)); step(0.7);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const i = y * w + x; near.strength[i] = Math.max(near.strength[i]! * 0.42 + mid(x, y) * 0.38 + far(x, y) * 0.2, near.strength[i]! * 0.75); }
+  const wide = new Float32Array(n);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const i = y * w + x; const m = mid(x, y); const f = far(x, y); wide[i] = Math.min(m * 0.5 + f * 0.25, near.strength[i]! * 1.2); near.strength[i] = Math.max(near.strength[i]! * 0.42 + m * 0.38 + f * 0.2, near.strength[i]! * 0.75); }
   const ranked = near.strength.filter((_, i) => i % 23 === 0).sort(); const contrast = Math.max(0.45, Math.min(1, ranked[Math.floor(ranked.length * 0.97)]! / 0.13));
   const subject = trustedSubject(guide, near.strength, w, h);
   // The subject's outline is one line: what runs close beside it, a welt or a rim of light, steps back.
   const exact = subject !== null && Boolean(guide?.userPicked || guide?.faceBoxes?.length);
   if (subject && exact) for (let i = 0; i < n; i += 1) near.strength[i] = isRim(subject, w, h, i, 2) ? near.strength[i]! * 1.5 + 0.03 : isRim(subject, w, h, i, Math.round(13 * scale)) ? near.strength[i]! * 0.35 : near.strength[i]!;
+  // A coarse outline only speaks up for edges that the photo has anyway.
+  if (subject && !exact) for (let i = 0; i < n; i += 1) if (isRim(subject, w, h, i, 4)) { near.strength[i]! *= 1.6; wide[i]! *= 1.6; }
   let face: Uint8Array | null = null;
   for (const box of guide?.faceBoxes ?? []) {
     face ??= new Uint8Array(n);
@@ -111,7 +116,7 @@ export function readPhotoLines(rgba: Uint8Array | Uint8ClampedArray, srcW: numbe
     for (let y = Math.max(0, Math.floor(cy - ry)); y < Math.min(h, cy + ry); y += 1) for (let x = Math.max(0, Math.floor(cx - rx)); x < Math.min(w, cx + rx); x += 1) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1) face[y * w + x] = 1;
   }
   const strokes = darkStrokes(lab[0], w, h, Math.max(2, 3.2 * scale)); step(0.8);
-  return { w, h, lab, evidence: near, crowd, contrast, strokes, subject, exact, face, light: sum / n, spread: Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2)) };
+  return { w, h, lab, evidence: near, wide, crowd, contrast, strokes, subject, exact, face, light: sum / n, spread: Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2)) };
 }
 
 interface Line { points: CurvePt[]; closed: boolean; strong: boolean }
@@ -211,12 +216,12 @@ function followStrokes({ strokes: { strength, turn }, w, h, face }: PhotoLines, 
 
 /** Clean lines on white: closed fields first, then the few strokes that say what a thing is. */
 export function drawPhotoLines(photo: PhotoLines, options: ColoringPageOptions, { signal, onProgress }: Hooks = {}): ColoringPageResult {
-  const { w, h, evidence, crowd, contrast, subject, exact, face } = photo; const long = Math.max(w, h);
+  const { w, h, evidence, wide, crowd, contrast, subject, exact, face } = photo; const long = Math.max(w, h);
   const detail = Math.max(0, Math.min(100, Number.isFinite(options.detail) ? options.detail : 50)) / 100;
   const subjectOnly = options.scope === 'subject' && subject !== null; const size = (long / LONG_EDGE) ** 2;
   const outerW = r2(long * (0.0046 - detail * 0.0022)); const innerW = r2(outerW * 0.55);
-  const strength = Float32Array.from(evidence.strength, (v, i) => (face?.[i] ? v * 0.25 : Math.max(0, v - crowd[i]! * (0.85 - detail * 0.35)) / contrast));
-  const fields = closedFields({ strength, turn: evidence.turn }, photo.lab, w, h, { keep: 0.062 - detail * 0.036, calmArea: size * 9000 * (1 - detail) ** 1.5 + size * 700, calmWidth: outerW * 3.4 });
+  const strength = Float32Array.from(evidence.strength, (v, i) => (face?.[i] ? v * 0.25 : Math.max(wide[i]!, v - crowd[i]! * (0.85 - detail * 0.35)) / contrast));
+  const fields = closedFields({ strength, turn: evidence.turn }, photo.lab, w, h, { keep: 0.062 - detail * 0.036, calmArea: size * 5500 * (1 - detail) ** 1.5 + size * 700, calmWidth: outerW * 3.4 });
   if (signal?.aborted) throw new ColoringPageCancelledError();
   onProgress?.(0.9);
   if (subjectOnly) {
@@ -252,5 +257,12 @@ export function drawPhotoLines(photo: PhotoLines, options: ColoringPageOptions, 
   };
 }
 
-export const drawColoringPage = (rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, options: ColoringPageOptions, guide: ColoringPageSubjectGuide | null, hooks: Hooks = {}): ColoringPageResult =>
-  drawPhotoLines(readPhotoLines(rgba, srcW, srcH, guide, hooks), options, hooks);
+/** The last photo read: moving the slider draws anew, but the photo is only looked at once. */
+let last: { key: string; photo: PhotoLines } | null = null;
+
+/** `photoKey` names the photo and its guide; without one nothing is kept. */
+export function drawColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, options: ColoringPageOptions, guide: ColoringPageSubjectGuide | null, hooks: Hooks = {}, photoKey = ''): ColoringPageResult {
+  const photo = photoKey && last?.key === photoKey ? last.photo : readPhotoLines(rgba, srcW, srcH, guide, hooks);
+  last = photoKey ? { key: photoKey, photo } : null;
+  return drawPhotoLines(photo, options, hooks);
+}

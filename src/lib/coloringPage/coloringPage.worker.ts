@@ -17,7 +17,7 @@ self.onmessage = ({ data }: MessageEvent<ColoringPageWorkerRequest>) => {
     if (!cachedRgba || cachedKey !== data.photoKey) throw new Error('Photo missing in worker.');
     const result = buildColoringPage(cachedRgba, data.width, data.height, data.options, data.guide, {
       onProgress: (progress) => self.postMessage({ id: data.id, kind: 'progress', progress } satisfies ColoringPageWorkerResponse),
-    });
+    }, `${data.photoKey}|${data.guide ? 'g' : 'n'}`);
     const transfer = result.referenceImage?.rgba.buffer instanceof ArrayBuffer ? [result.referenceImage.rgba.buffer] : [];
     self.postMessage({ id: data.id, kind: 'result', result } satisfies ColoringPageWorkerResponse, { transfer });
   } catch (e) { self.postMessage({ id: data.id, kind: 'error', message: e instanceof Error ? e.message : 'Could not build the coloring page.' } satisfies ColoringPageWorkerResponse); }

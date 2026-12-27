@@ -217,6 +217,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Filter ▸ Coloring Page…: its window, vector tracing/PDF code, and worker client.
   'menu-rare-coloring-page': [
     'src/lib/coloringPage/coloringPageCurves.ts',
+    'src/lib/coloringPage/coloringPageFields.ts',
     'src/lib/coloringPage/coloringPageLayerPlan.ts',
     'src/lib/coloringPage/coloringPageLines.ts',
     'src/lib/coloringPage/coloringPagePdf.ts',
