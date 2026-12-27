@@ -5,9 +5,9 @@ import { activeLayerOf } from '@/model/Layer';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { selectionStatusCopyText } from '@/lib/selection/selectionBarCopy';
 import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/shell/navigator';
-import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { useEditorStore } from '@/state/editorStore';
 import type { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { photoMenusForRow } from '@/ui/layout/menuBar/lazyPhotoMenus';
 
 /** The menu's view-fitting and status-copy commands: selection status, fit-to-target, Navigator and workspace summaries. */
 export function useViewAndStatusCommands(actions: ReturnType<typeof useCanvasActions>) {
@@ -93,7 +93,7 @@ export function useViewAndStatusCommands(actions: ReturnType<typeof useCanvasAct
 
   const copyWorkspaceSummary = useCallback(() => {
     const state = useEditorStore.getState();
-    const payload = workspaceSummaryPayload({
+    const payload = photoMenusForRow(actions)?.workspaceSummaryPayload({
       activeEssentialPanel: state.activeEssentialPanel,
       collapsedPanels: state.collapsedPanels,
       compareEffectsEnabled: state.compareEffectsEnabled,
@@ -110,6 +110,7 @@ export function useViewAndStatusCommands(actions: ReturnType<typeof useCanvasAct
       showGuides: state.showGuides,
       snapToGuides: state.snapToGuides,
     });
+    if (!payload) return;
 
     void copyTextToClipboard(payload.text)
       .then(() => actions?.showToast(payload.successMessage, 'success'))

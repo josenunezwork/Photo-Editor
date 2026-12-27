@@ -6,11 +6,8 @@ import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { geometryEditNotReadyMessage, geometryEditRotate180Label } from '@/ui/canvas/geometryEditCopy';
-import { hasPhotoColors } from '@/ui/layout/menuBar/lookMenuRows';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
-
-export { hasPhotoColors };
 
 /**
  * Run a whole-document flip or rotate, or say why it cannot run.
