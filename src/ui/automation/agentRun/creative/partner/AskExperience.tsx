@@ -1158,7 +1158,7 @@ export function AskExperience(props: AskExperienceProps) {
     : latestMessage?.replyDrafted === false ? (latestMessage.reply === unboundRefusal ? null : latestMessage.reply ?? null)
     : removalHint ? sayFailure(ASK_REFUSAL_COPY.unsupported)
     : draftOffer.withNote(onDeviceWords(askReplyLineV1(view)))));
-  const replyLine = areaWords(askedReplyLine);
+  const replyLine = toolsAnswerAll && view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' ? null : areaWords(askedReplyLine); // The Undo button stands there.
   // A request refused while an area is marked is answered with up to three things that do work in an area.
   const areaRefused = !engineRouted && activeAskArea.hasArea && hasOpenPhoto && replySettled && !kept && !undone && !currentRequestDrafted
     && latestMessage != null && !hasTools && !setReviewOpen && !taskWorkspaceActive && view.execution !== 'stopped';
