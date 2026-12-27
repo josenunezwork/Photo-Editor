@@ -369,7 +369,8 @@ describe('what a program may ask', () => {
   it('darkens a washed-out place without turning its white gray, and darkens as before where nobody asked for that', async () => {
     const photo = picture((x) => (x < 160 ? [255, 255, 255] : [230, 230, 230])), dark = { tool: 'darken', area: true, corners: true, amount: 1, soft: 1, path: [[-9, -9], [330, -9], [330, 210], [-9, 210]] };
     const red = async (stroke: object) => { const { data } = (await playHand(photo, plan([stroke]), ports)).photo; return [80, 240].map((x) => data[(100 * W + x) * 4]!); };
-    const [white, under] = await red({ ...dark, keep: 'white' }), plain = await red(dark);
+    const [white, under] = await red({ ...dark, keep: 'white' }), plain = await red(dark), said = (await playHand(photo, plan([dark]), ports)).works[0]!.report.say;
+    expect(said).toContain('turned gray');
     expect(plain).toEqual([188, 169]);
     expect(white).toBe(255);
     expect(under).toBeLessThan(215);

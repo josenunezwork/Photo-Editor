@@ -51,6 +51,8 @@ const BURNT = 250;
 /** Where so much of a place is burnt out, darkening it leaves a flat patch; less than that is only said, down to the second share. */
 const LOST = 0.25, WORTH_SAYING = 0.02;
 
+/** From this share of pure white on, a darkened place looks like gray paint. */
+const MUCH_GRAY = 0.1;
 /** Up to here lightened values rise as asked; above it they lean towards white and never reach it. */
 const KNEE = 0.75;
 /** `v` (linear) lightened `k` times, its brightest parts rolled off: wool, wax and skin in the light keep their threads and pores. */
@@ -108,12 +110,13 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
   const factor = (peak: number, k: number) => (up && peak > 0 ? lifted(peak, k) / peak : white ? k / (1 - peak * (1 - k)) : k);
   const fullBy = Float32Array.from(LINEAR, (v) => factor(v, all));
   const rimChange = hasRim ? (own: readonly [number, number, number]) => { const by = factor(Math.max(own[0], own[1], own[2]), all); return (white ? own.map((v) => v * factor(v, all)) : [own[0] * by, own[1] * by, own[2] * by]) as unknown as typeof own; } : null;
-  let any = false;
+  let any = false, inside = 0, grayed = 0;
   for (let y = 0; y < rh; y += 1) {
     let i = y * rw, o = i * 4, p = ((y + ry) * pw + rx) * 4;
     for (let x = 0; x < rw; x += 1, i += 1, o += 4, p += 4) {
       const v = cov[i]!, srcA = src[p + 3]!;
       if (!(v > 0.002) || srcA === 0) continue;
+      if (v > 0.5) { inside += 1; if (Math.min(src[p]!, src[p + 1]!, src[p + 2]!) >= 250) grayed += 1; }
       const shared = srcA === 255 && hasRim?.(i) ? mix(i, rimChange!, 1) : null;
       if (shared) { data[o] = shared[0]; data[o + 1] = shared[1]; data[o + 2] = shared[2]; data[o + 3] = 255; any = true; continue; }
       const alpha = srcA === 255 ? 255 : (v * srcA + 0.5) | 0;
@@ -128,5 +131,5 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
   if (!any) return { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
   const patch = { rect, data };
   numbers.lighterAfter = rounded(up || white ? lighterThanAround(photo, cover, patch) : numbers.lighterBefore + most);
-  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${white ? ' What was pure white stays white, as it should: do not darken it again.' : ''}${note}`, patch, path: line, numbers };
+  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${white ? ' What was pure white stays white, as it should: do not darken it again.' : !up && grayed > inside * MUCH_GRAY ? ' Much pure white turned gray. If light had washed the place out, do it again with "keep": "white" and "amount": 1.8.' : ''}${note}`, patch, path: line, numbers };
 }
