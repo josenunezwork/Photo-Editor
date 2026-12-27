@@ -202,7 +202,7 @@ export function prepareEditorCommandExecution(
 
     if (!specs) {
       // A command with a window says so below, whether or not values came with it.
-      if (!found.descriptor.requiresInput) errors.push(found.descriptor.title + ' takes no values. Run it without parameters; it then works with its usual settings. Nothing was changed.');
+      if (!found.descriptor.requiresInput) errors.push(found.descriptor.title + ' takes no values, and nothing was changed. Without parameters it runs with its starting settings; some adjustments start at 0 and change nothing until a person moves a slider, so look at the photo afterwards.');
       refusals.push('params-not-declared');
     } else {
       const parsed = parseEditorCommandParameters(specs, request.parameters);
