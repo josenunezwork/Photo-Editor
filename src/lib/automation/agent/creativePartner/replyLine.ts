@@ -752,7 +752,7 @@ export function describeAskQuestionV1(wording: string): string | null {
   if (/^(?:what can (?:you|i|it) do(?: here| with (?:this|it|(?:the|this|my) (?:photo|image|picture)))?|what does (?:this|it) do|what can i ask(?: here| you)?|how does (?:this|it) work|how (?:do|can) i use (?:this|it))$/u.test(spoken)) {
     return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.askCapabilities;
   }
-  if (/^(?:how (?:do|can) i (?:save|export|download|share)|where do i (?:save|export|download|share))(?: (?:it|this|a copy|(?:the|this|my) (?:photo|image|picture|work|file)))?(?: as (?:an? )?(?:jpe?g|png|webp|pdf|heic|tiff?|file|image|photo|picture))?(?: (?:to|on) (?:my |this )?(?:computer|device|mac|pc|desktop|downloads?|disk|drive|folder))?$/u.test(spoken)) {
+  if (/^(?:how|where) (?:do|can) i (?:save|export|download|share)(?: (?:it|this|a copy|(?:the|this|my) (?:photo|image|picture|work|file)))?(?: as (?:an? )?(?:jpe?g|png|webp|pdf|heic|tiff?|file|image|photo|picture))?(?: (?:to|on) (?:my |this )?(?:computer|device|mac|pc|desktop|downloads?|disk|drive|folder))?$/u.test(spoken)) {
     return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.askHowToSave;
   }
   const whyLook = /^(?:why(?:'s| is| does) (?:it|this|(?:the|this|my) (?:photo|image|picture)))(?: look(?:ing)?)?(?: (?:so|too|very|really|a bit|a little|kind of|kinda))? (gr[ae]y|dull|flat|dark|bright|yellow|orange|blue|blurry)$/u.exec(spoken)?.[1];
@@ -783,7 +783,7 @@ function nearestCapabilityCopy(wording: string, inArea = false): string | null {
   const nearestOnDevice = describeNearestOnDeviceV1(wording);
   if (nearestOnDevice) return nearestOnDevice;
   // With nothing marked, “it” is the photo or the product in it.
-  if (!inArea && (/\b(?:make|making) (?:it|this|(?:the|this|my) (?:photo|image|picture)) (?:a (?:bit|little) |much )?(?:bigger|smaller|larger)\b/iu.test(wording) || /^\W*(?:(?:a (?:bit|little)|much) )?(?:bigger|smaller|larger)\W*$/iu.test(wording))) return copy.nearestSize;
+  if (!inArea && (/\b(?:make|making) (?:it|this|(?:the|this|my) (?:photo|image|picture)) (?:a (?:little )?(?:bit )?|much |slightly )?(?:bigger|smaller|larger)\b/iu.test(wording) || /^\W*(?:(?:a (?:bit|little)|much) )?(?:bigger|smaller|larger)\W*$/iu.test(wording))) return copy.nearestSize;
   // Moving or resizing part of the photo by words is not built; a lifted layer can be moved by hand.
   if (/\b(?:move|drag|nudge|reposition)\b|\b(?:make|making) (?:it|this|that|the \w+) (?:a (?:bit|little) )?(?:bigger|smaller|larger)\b|^\W*(?:(?:a (?:bit|little)|much) )?(?:bigger|smaller|larger)\W*$/iu.test(wording)) return copy.nearestMoveResize;
   if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;

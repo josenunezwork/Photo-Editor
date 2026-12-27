@@ -488,6 +488,7 @@ it('answers plain questions about Ask, saving and photo problems, and leaves off
     ['how do i save my work?', copy.askHowToSave],
     ['how do i save this to my computer?', copy.askHowToSave],
     ['where do i share this?', copy.askHowToSave],
+    ['where can i save this?', copy.askHowToSave],
     ['why is it gray?', copy.askWhyPhotoLooks('more vivid')],
     ['why does the photo look dull?', copy.askWhyPhotoLooks('more vivid')],
     ['why is it so dark?', copy.askWhyPhotoLooks('brighter')],
@@ -531,6 +532,7 @@ it('answers plain questions about Ask, saving and photo problems, and leaves off
     'can you make it a little bit smaller so i can email it',
     'make it smaller for email',
   ]) {
+    expect(answerTo(phrase), phrase).toBe(copy.nearestSize);
     expect(askEditorCommands(commands, phrase, true)[0]?.title, phrase).toBe('Image Size');
   }
   for (const phrase of ['can you save it smaller so i can email it', 'export it smaller for email']) {
