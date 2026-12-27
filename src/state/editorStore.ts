@@ -220,6 +220,7 @@ import {
   createFullSelection,
   createSelectionFromMask,
   invertSelection as invertSelectionMask,
+  isKnownFullSelection,
   rasterizePolygon,
   type Selection,
   type SelectionCombineMode,
@@ -359,6 +360,7 @@ function selectionIsFullyOpaque(selection: Selection | null, width: number, heig
     || !bounds || bounds.x !== 0 || bounds.y !== 0 || bounds.w !== width || bounds.h !== height) {
     return false;
   }
+  if (isKnownFullSelection(selection)) return true;
   const { data } = selection;
   for (let index = 0; index < data.length; index += 1) {
     if (data[index] !== 1) return false;

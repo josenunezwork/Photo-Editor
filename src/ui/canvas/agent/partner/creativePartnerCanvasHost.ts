@@ -90,7 +90,7 @@ import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/c
 import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
-import { createSelectionFromMask, type PointShape, type Selection } from '@/model/Selection';
+import { createSelectionFromMask, isKnownFullSelection, type PointShape, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { historyIconForCommand } from '@/state/history';
 import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1,
@@ -239,6 +239,7 @@ export function selectionCoverageV1(
   const data = selection.data;
   const length = width * height;
   if (selection.width !== width || selection.height !== height || data.length !== length) return null;
+  if (isKnownFullSelection(selection)) return Object.freeze({ edited: true, protected: false });
   // Edited when the weight rounds to a nonzero 8-bit alpha; NaN counts as edited, as in the per-pixel count.
   const protects = (value: number) => value * 255 < 0.5;
   let edited = false, protectedFound = false;

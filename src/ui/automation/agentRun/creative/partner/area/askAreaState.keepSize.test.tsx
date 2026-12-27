@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { noteOnePictureKept } from '@/ui/automation/agentRun/creative/partner/host/onePictureOffer';
 import {
@@ -77,5 +78,10 @@ describe('a mark that a kept picture used up (takeAskMarkedArea)', () => {
     const since = mark();
     editor.undo();
     expect(area().featheredMask).toBe(since);
+  });
+
+  it('treats createFullSelection as covering the whole photo (not a partial mark), including mismatched sizes', () => {
+    expect(resolveActiveAskArea({ ...photo(1, 16, 8), selection: createFullSelection(16, 8) }).hasArea).toBe(false);
+    expect(resolveActiveAskArea({ ...photo(1, 16, 8), selection: createFullSelection(12, 8) }).hasArea).toBe(false);
   });
 });

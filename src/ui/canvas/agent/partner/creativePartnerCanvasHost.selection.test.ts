@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
-import { rasterizeRectangle } from '@/model/Selection';
+import { createEmptySelection, createFullSelection, createSelectionFromMask, rasterizeRectangle } from '@/model/Selection';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CreativePartnerCandidateAdapterDependenciesV1, CreativePartnerCandidateAdapterV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1,
+import { createCreativePartnerCanvasSessionV1, selectionCoverageV1, type CreativePartnerCanvasDependenciesV1,
   type CreativePartnerCanvasSessionWithProgressiveV1 } from './creativePartnerCanvasHost';
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
@@ -129,5 +129,18 @@ describe('an editor selection marks the area without changing the photo', () => 
     f.addHistory('Select All', 'selection');
     f.setDocument({ ...plain, revision: plain.revision + 1, layers: [{ ...plain.layers[0]!, name: 'Renamed' }] });
     expect(f.session.selectionOnlyChange?.()).toBe(false);
+  });
+
+  it('selectionCoverageV1 keeps exact answers for full, empty, tiny, hairline, and mismatched selections', () => {
+    expect(selectionCoverageV1(createFullSelection(13, 9), 13, 9)).toEqual({ edited: true, protected: false });
+    expect(selectionCoverageV1(createFullSelection(13, 9), 10, 9)).toBeNull();
+    expect(selectionCoverageV1(createFullSelection(0, 0), 0, 0)).toEqual({ edited: false, protected: false });
+    expect(selectionCoverageV1(createEmptySelection(13, 9), 13, 9)).toEqual({ edited: false, protected: true });
+    // Tiny (1 pixel) and hairline (1 px wide) selections edit some and protect some.
+    const tiny = new Float32Array(13 * 9);
+    tiny[4 * 13 + 7] = 0.5 / 255;
+    expect(selectionCoverageV1(createSelectionFromMask(13, 9, tiny), 13, 9)).toEqual({ edited: true, protected: true });
+    const hairline = rasterizeRectangle({ x: 5, y: 0, w: 1, h: 9 }, { width: 13, height: 9, antialias: false });
+    expect(selectionCoverageV1(hairline, 13, 9)).toEqual({ edited: true, protected: true });
   });
 });

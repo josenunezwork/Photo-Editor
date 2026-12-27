@@ -33,6 +33,7 @@ import type { Guide, GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
 import { shapeWithWords } from '@/model/shapeWithWords';
 import { createSelectionFromNormalizedMask, type PointShape, type RectShape, type Selection } from '@/model/Selection';
+import { attachTranslatedSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { textSourceInkBounds } from '@/ui/canvas/inlineTextDraftBounds';
 import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
@@ -543,8 +544,10 @@ export function translateSelectionMask(selection: Selection, delta: LocalPoint):
     const from = (bounds.y + row) * selection.width + bounds.x;
     data.set(selection.data.subarray(from, from + bounds.w), (bounds.y + row + delta.y) * selection.width + bounds.x + delta.x);
   }
-  return createSelectionFromNormalizedMask(selection.width, selection.height, data, selection.feather,
+  const moved = createSelectionFromNormalizedMask(selection.width, selection.height, data, selection.feather,
     { x: bounds.x + delta.x, y: bounds.y + delta.y, w: bounds.w, h: bounds.h });
+  attachTranslatedSelectionBlockSummary(selection, moved, delta.x, delta.y);
+  return moved;
 }
 
 /** A freehand lasso press that never really travelled (screen px) is a click, not a shape. */

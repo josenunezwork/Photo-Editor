@@ -4,10 +4,15 @@ import { clamp01 } from '@/lib/mathUtils';
 import {
   attachCombinedSelectionBlockSummary,
   attachInteriorSpanBlockSummary,
+  attachInvertedSelectionBlockSummary,
   attachSelectionBlockSummary,
   attachUniformSelectionBlockSummary,
   ensureSelectionBlockSummary,
   getSelectionBlockSummary,
+  invertSelectionMaskData,
+  isKnownFullSelection,
+  markKnownFullSelection,
+  positiveBoundsFromMask,
   SELECTION_BLOCK_INSIDE,
   SELECTION_BLOCK_OUTSIDE,
 } from './selectionBlockSummary';
@@ -23,7 +28,7 @@ import {
 
 // ── 1. Types and Construction ────────────────────────────────────────────────
 
-export { clamp01 };
+export { clamp01, isKnownFullSelection };
 
 export type SelectionCombineMode = 'replace' | 'add' | 'subtract' | 'intersect';
 
@@ -164,6 +169,7 @@ export function createFullSelection(width: number, height: number): Selection {
   const bounds = width > 0 && height > 0 ? { x: 0, y: 0, w: width, h: height } : null;
   const selection = createSelectionFromNormalizedMask(width, height, data, 0, bounds);
   attachUniformSelectionBlockSummary(selection, SELECTION_BLOCK_INSIDE);
+  if (bounds) markKnownFullSelection(selection);
   return selection;
 }
 
@@ -557,40 +563,21 @@ export function invertSelection(selection: Selection | null, width: number, heig
   if (!selection) {
     return createEmptySelection(width, height);
   }
-
   const total = width * height;
-  const result = new Float32Array(total);
-  const src = selection.data;
-  const sameSize = src.length === total;
-  let minX = width, minY = height, maxX = -1, maxY = -1;
-  let hadHalf = !sameSize;
-
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width;
-    for (let x = 0; x < width; x += 1) {
-      const s = sameSize ? src[row + x]! : (src[row + x] ?? 0);
-      if (s === 0.5) hadHalf = true;
-      const value = sameSize ? (s <= 0 ? 1 : s >= 1 ? 0 : 1 - s) : clamp01(1 - s);
-      result[row + x] = value;
-      if (value > 0) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
+  const sameSize = selection.data.length === total;
+  if (sameSize && selection.feather === 0 && isKnownFullSelection(selection)) {
+    return createEmptySelection(width, height);
   }
-
-  const bounds = maxX >= minX && maxY >= minY ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } : null;
+  const { result, hadHalf, allZero, hadNaN } = invertSelectionMaskData(selection.data, total, sameSize);
+  if (allZero && selection.feather === 0 && total > 0) {
+    const full = createSelectionFromNormalizedMask(width, height, result, 0, { x: 0, y: 0, w: width, h: height });
+    attachUniformSelectionBlockSummary(full, SELECTION_BLOCK_INSIDE);
+    markKnownFullSelection(full);
+    return full;
+  }
+  const bounds = hadNaN ? positiveBoundsFromMask(width, height, result) : boundsFromMask(width, height, result);
   const inverted = createSelectionFromNormalizedMask(width, height, result, selection.feather, bounds);
-  const prev = sameSize && !hadHalf ? getSelectionBlockSummary(selection) : null;
-  if (prev && prev.width === width && prev.height === height) {
-    const states = new Uint8Array(prev.states.length);
-    for (let i = 0; i < states.length; i += 1) states[i] = 2 - prev.states[i]!;
-    attachSelectionBlockSummary(inverted, { width, height, cols: prev.cols, rows: prev.rows, states });
-  } else {
-    ensureSelectionBlockSummary(inverted);
-  }
+  attachInvertedSelectionBlockSummary(selection, inverted, sameSize && !hadHalf);
   return inverted;
 }
 
