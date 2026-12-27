@@ -15,7 +15,9 @@ const SEEK_EDGE = 640;
 const READ_EDGE = 1600;
 /** How much of blue a film takes at least, as a logarithm, and the least and greatest part of the print it covers. */
 const FILM = 0.12;
-const LEAST_AREA = 0.004;
+/** Dried water is thin. What takes more of the blue than this is skin or cloth in the shade. */
+const MOST_FILM = 0.7;
+const LEAST_AREA = 0.012;
 const MOST_AREA = 0.45;
 /** How much more of blue its rim takes: shaded skin and hair have the colors of a film, but no rim of dirt. */
 const RIM = 0.25;
@@ -296,7 +298,7 @@ function measured(logs: Logs, w: number, h: number, first: Uint8Array, scale: nu
   ({ far } = grown(last, nearest, rims, w, h, 1));
   const inner = profile.map((values) => -middleOf(Array.from(values.subarray(SPAN - 14)))), taken = profile.map((values) => values.map((value) => -value));
   // Blue is taken most and red least, all the way in: anything else is a thing in the picture.
-  if (inner[2]! < FILM || inner[0]! > 0.6 * inner[2]! || inner[1]! > 0.85 * inner[2]! || inner[1]! < 0.2 * inner[2]!) return null;
+  if (inner[2]! < FILM || inner[2]! > MOST_FILM || inner[0]! > 0.6 * inner[2]! || inner[1]! > 0.85 * inner[2]! || inner[1]! < 0.2 * inner[2]!) return null;
   let peak = OUTSIDE;
   for (let k = OUTSIDE; k < OUTSIDE + 12; k += 1) if (taken[2]![k]! > taken[2]![peak]!) peak = k;
   const rim = [0, 1, 2].map((c) => Math.max(0, taken[c]![peak]! - inner[c]!)), rimPower = rim.reduce((sum, value) => sum + value * value, 0), hasRim = rim[2]! > RIM;

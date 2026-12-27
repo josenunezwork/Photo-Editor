@@ -48,6 +48,9 @@ const NEAR = 8;
 const THIN = 2;
 /** The same for one as frayed as torn paper. */
 const DEEP = 3;
+/** The rim of dried water is lifted by a gain of blue below this. What needs more is a thing with a color of its own, as syrup is. */
+const RIM_BLUE = 1.7;
+
 export interface OldPhotoOptions {
   readonly native: TextureFillNative | null;
   /** Whether a print may be laid straight, which crops the canvas to it. */
@@ -127,7 +130,7 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   onProgress(0.4);
 
   // A warm patch without a rim is as often the light of a lamp: it is lifted only from a print that is damaged as well.
-  const hasRing = stains.some(({ extra }) => (extra?.length ?? 0) > 1), others = [print !== null, hasFaded, hasRing].some(Boolean);
+  const hasRing = stains.some(({ extra }) => (extra?.length ?? 0) > 1 && extra!.every(({ gains }) => gains[2] < RIM_BLUE)), others = [print !== null, hasFaded, hasRing].some(Boolean);
   const isDusty = plain >= DUSTY.alone || (plain >= DUSTY.besideDamage && (others || speaks));
   const isPair = all.filter(({ certainty, among, isFold, points }) => !isFold && certainty >= PAIR.certainty && among >= PAIR.among && lengthOf(points) >= PAIR.long * Math.max(look.width, look.height)).length >= PAIR.lines;
   const isScratched = speaks || ((seen.length > 0 || isPair) && (others || isDusty));
