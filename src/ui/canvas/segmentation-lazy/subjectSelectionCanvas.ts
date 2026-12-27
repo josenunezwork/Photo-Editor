@@ -1,4 +1,4 @@
-import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
+import { isBackgroundDraftUnderWay, type SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { Compositor } from '@/engine/Compositor';
 import { createSubjectSelection, type SubjectSelectionPorts } from '@/lib/selection/subjectSelection';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
@@ -6,10 +6,15 @@ import type { SubjectFinishPorts } from '@/lib/selection/subjectFinish';
 import { useEditorStore } from '@/state/editorStore';
 import type { Document } from '@/model/Document';
 import { photoToRead, placeOnPhoto } from './subjectOneLayer';
-import { startSubjectCutoutIdle } from './subjectCutoutIdle';
+import { startPhotoHeadStart } from './photoHeadStart';
 import { combineSelectionsOwned, invertSelection, type Selection, type SelectionCombineMode } from '@/model/Selection';
 import { cutoutDoubt, CutoutMend, doubtNeedsMending, type CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
+import { headStartAllowed } from '@/lib/selection/headStartChoice';
+import { dropPreparedLooks } from '@/lib/selection/preparedSubjectLook';
+import { objectModelAllowed } from '@/lib/segmentation/objectModelChoice';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { saveIsWaiting } from '@/ui/canvas/hooks/saveAfterWork';
 
 const publicationTokens = new WeakMap<object, object>();
 
@@ -74,9 +79,13 @@ export const MEND_TINT = 'tint';
 /** Long side of the photo the object under a click is looked for in. */
 const PICK_EDGE = 1024;
 let pickSamples = 0;
+/** Nobody reads this: it ends a preparation. */
+const LOST = 'The photo changed while it was prepared.';
 
 export function createCanvasSubjectSelection(readRenderer: () => Compositor | null, editIsActive: () => boolean, notify: (message: string) => void, markDirty: () => void) {
+  /** The photo is being prepared before anybody asked: what is read for it shows nothing, so the canvas is not drawn again. */
   let warming = false;
+  const drewOver = () => { if (!warming) markDirty(); };
   let answersRefusals = false;
   let lastNeedsObjectFinder = false;
   const withoutSelection = (document: Document): Document => photoToRead(document, readRenderer()).document;
@@ -110,6 +119,13 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     const after = useEditorStore.getState().document;
     return !!after && after.id === state.document?.id && after.revision !== source.revision && after.selection !== null;
   };
+  /** The photo in front while it is `source`, or shows the same pixels: a selection made meanwhile leaves them as they were. */
+  const photoIn = (source: SubjectBackgroundSource): Document | null => {
+    const document = useEditorStore.getState().document;
+    if (document === source.identity) return document;
+    const live = warming ? read() : null;
+    return live?.versionKey === source.versionKey && live?.cacheScope === source.cacheScope ? document : null;
+  };
   /** Right after an edit the graphics card is still drawing it, and the first question put to it holds the window until it has: the read waits for that first. */
   const readOnceDrawn = async (renderer: NonNullable<ReturnType<typeof readRenderer>>, document: Document, edge: number, signal: AbortSignal, current: () => boolean) => {
     await renderer.whenGpuIdle?.(signal);
@@ -122,7 +138,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       if (signal.aborted || !renderer || !document) return null;
       const read = typeof renderer.captureCompositeSampleAsync === 'function'
         ? await readOnceDrawn(renderer, document, edge, signal, () => photo() !== null) : renderer.captureCompositeSample(document, edge);
-      markDirty();
+      drewOver();
       return signal.aborted ? null : read;
     };
     const full = () => sample(Math.max(size.width, size.height));
@@ -132,7 +148,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         const renderer = readRenderer(), document = photo();
         if (signal.aborted || !renderer || !document) return null;
         const fitted = await renderer.refineSubjectCutoutGpu(document, seed, grid, signal);
-        markDirty();
+        drewOver();
         if (fitted || signal.aborted) return fitted;
         const read = await full();
         const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
@@ -143,66 +159,56 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
   const selection = createSubjectSelection({
     read,
     capture: source => {
-      const renderer = readRenderer(), document = useEditorStore.getState().document;
-      if (!renderer || document !== source.identity) return null;
+      const renderer = readRenderer(), document = photoIn(source);
+      if (!renderer || !document) return null;
       const sample = renderer.captureCompositeSample(withoutSelection(document), Math.max(source.width, source.height));
-      markDirty();
+      drewOver();
       return sample.data;
     },
     captureAsync: async (source, signal) => {
-      const renderer = readRenderer(), document = useEditorStore.getState().document;
-      if (!renderer || document !== source.identity) return null;
+      const renderer = readRenderer(), document = photoIn(source);
+      if (!renderer || !document) return null;
       if (typeof renderer.captureCompositeSampleAsync !== 'function') {
         const sample = renderer.captureCompositeSample(withoutSelection(document), Math.max(source.width, source.height));
-        markDirty();
+        drewOver();
         return sample.data;
       }
       // Same full-size exact-texel read as `capture`, through PBO + fence instead of a synchronous readPixels.
-      const sample = await readOnceDrawn(renderer, withoutSelection(document), Math.max(source.width, source.height), signal, () => useEditorStore.getState().document === source.identity);
-      if (!sample || signal.aborted || useEditorStore.getState().document !== source.identity
+      const sample = await readOnceDrawn(renderer, withoutSelection(document), Math.max(source.width, source.height), signal, () => photoIn(source) !== null);
+      if (!sample || signal.aborted || !photoIn(source)
         || sample.width !== source.width || sample.height !== source.height) return null;
-      // The async read restores GL state; idle warming must not trip its own frame-activity guard.
-      if (!warming) markDirty();
+      drewOver();
       return sample.data;
     },
     capturePreview: source => {
-      const renderer = readRenderer(), document = useEditorStore.getState().document;
-      if (!renderer || document !== source.identity) return null;
+      const renderer = readRenderer(), document = photoIn(source);
+      if (!renderer || !document) return null;
       const sample = renderer.captureCompositeSample(withoutSelection(document), 1500);
-      // Shader compilation is synchronous; idle preparation leaves it for the explicit selection command.
-      // Offscreen composite sampling preserves GL state, so idle warming must not mark the canvas dirty
-      // and trip its own frame-activity guard into an abort-and-reschedule loop.
-      if (!warming) {
-        renderer.warmSubjectCutoutGpuRefiner();
-        markDirty();
-      }
+      renderer.warmSubjectCutoutGpuRefiner();
+      drewOver();
       return sample;
     },
     capturePreviewAsync: async (source, signal) => {
-      const renderer = readRenderer(), document = useEditorStore.getState().document;
-      if (!renderer || document !== source.identity) return null;
+      const renderer = readRenderer(), document = photoIn(source);
+      if (!renderer || !document) return null;
       if (typeof renderer.captureCompositeSampleAsync !== 'function') {
         const sample = renderer.captureCompositeSample(withoutSelection(document), 1500);
-        if (!warming) {
-          renderer.warmSubjectCutoutGpuRefiner();
-          markDirty();
-        }
+        renderer.warmSubjectCutoutGpuRefiner();
+        drewOver();
         return sample;
       }
-      const sample = await readOnceDrawn(renderer, withoutSelection(document), 1500, signal, () => useEditorStore.getState().document === source.identity);
-      if (!sample || signal.aborted || useEditorStore.getState().document !== source.identity) return null;
-      if (!warming) {
-        renderer.warmSubjectCutoutGpuRefiner();
-        markDirty();
-      }
+      const sample = await readOnceDrawn(renderer, withoutSelection(document), 1500, signal, () => photoIn(source) !== null);
+      if (!sample || signal.aborted || !photoIn(source)) return null;
+      renderer.warmSubjectCutoutGpuRefiner();
+      drewOver();
       return sample;
     },
     refineFullFromSource: async (source, seed, grid, signal) => {
-      const renderer = readRenderer(), document = useEditorStore.getState().document;
-      if (signal.aborted || !renderer || document !== source.identity) return null;
+      const renderer = readRenderer(), document = photoIn(source);
+      if (signal.aborted || !renderer || !document) return null;
       const result = await renderer.refineSubjectCutoutGpu(withoutSelection(document), seed, grid, signal);
       if (signal.aborted) return null;
-      markDirty();
+      drewOver();
       return result;
     },
     cutout: async (source, rgba, signal, options) => {
@@ -212,7 +218,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       ]);
       return computeSubjectCutoutWithFinder(source, rgba, useEditorStore.getState().document?.id ?? '', signal, {
         computeQuickBase: (src, stop, onRefusalReason) => computeSubjectCutout(src, stop, undefined, { retainRuntime: true, litBackdrop: true, onRefusalReason }),
-      }, options);
+      }, warming ? { ...options, storedOnly: true } : options);
     },
     canUpgradeQuickCutout: async () => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).isSubjectObjectFinderReady(),
     publish: (source, own, mode, label) => {
@@ -222,19 +228,29 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     fitEdge: async (source, subject) => {
       // Loaded on first use; without it the outline is as the finder left it.
       const edge = await import('@/lib/selection/hardCutoutEdge').catch(() => null);
-      const renderer = readRenderer(), document = useEditorStore.getState().document;
-      if (!edge || !renderer || document !== source.identity || !edge.hasHardOutline(subject, source.width, source.height)) return subject;
+      const renderer = readRenderer(), document = photoIn(source);
+      if (warming && !document) throw new Error(LOST);
+      if (!edge || !renderer || !document || !edge.hasHardOutline(subject, source.width, source.height)) return subject;
       const sample = renderer.captureCompositeSample(withoutSelection(document), Math.max(source.width, source.height));
-      markDirty();
+      drewOver();
       return edge.fitHardCutoutEdge(subject, sample);
     },
     finish: async (source, found, signal) => {
-      const ports = lookPorts(() => (useEditorStore.getState().document === source.identity ? withoutSelection(source.identity as Document) : null), source, signal);
+      let isLost = false;
+      const ports = lookPorts(() => {
+        const document = photoIn(source);
+        isLost ||= document === null;
+        return document && withoutSelection(document);
+      }, source, signal);
       if (typeof Worker !== 'undefined') {
         try {
           const { runSubjectFinishWorker } = await import('./subjectCutoutWorkerClient');
-          return await runSubjectFinishWorker(found, source.width, source.height, ports, signal);
-        } catch {
+          const looked = await runSubjectFinishWorker(found, source.width, source.height, ports, signal);
+          // A look that lost sight of the photo is not one to keep for a press.
+          if (warming && isLost) throw new Error(LOST);
+          return looked;
+        } catch (error) {
+          if (warming) throw error;
           if (signal.aborted) return found;
         }
       }
@@ -242,6 +258,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       const last = await import('@/lib/selection/subjectFinish').catch(() => null);
       return last ? last.finishFoundSubject(found, source.width, source.height, ports) : found;
     },
+    lastLook: async (...input) => (await import('./askCutoutFinish')).finishAskCutout(...input),
     notify: message => { if (!answersRefusals || !ANSWERED_ON_PHOTO[message]) notify(message); },
   });
   const review = ({ accept, action, back, backdrop = null, doubt, found, history, inverted = false, mend, mode = 'replace' }: SubjectReviewRequest): SubjectReview | null => {
@@ -347,45 +364,66 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         return doubt && open(null, doubt) ? { status: 'review' as const } : result;
       } finally { answersRefusals = false; }
     },
-    async warmPhoto(signal: AbortSignal) {
-      warming = true;
-      try { await selection.warmPhoto(signal); }
-      finally { warming = false; }
-    },
-    async warmModel(signal: AbortSignal) {
-      const { warmSubjectCutoutRuntime } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-      await warmSubjectCutoutRuntime(signal);
+    /**
+     * Prepares the photo in front, the step that saves most first: the thing in it for Select Subject, Replace Background
+     * and Quick Selection, then Ask's own last look, then the finder's look for the first click. Only with models that are
+     * on this device already.
+     */
+    async prepare(signal: AbortSignal, turn: () => Promise<void>) {
+      const [{ isSubjectObjectModelOnDevice, warmCachedSubjectObjectFinder }, { warmSubjectCutoutRuntime }] = await Promise.all([
+        import('@/ui/canvas/cutout-finder/subjectObjectFinder'), import('@/ui/projects/marketplace-batch-lazy/subjectCutout'),
+      ]);
+      // Allowed but not here yet: a press downloads it and then finds more than could be prepared without it.
+      if (objectModelAllowed() && !await isSubjectObjectModelOnDevice()) return;
       if (signal.aborted) return;
-      void import('@/ui/canvas/cutout-finder/subjectObjectFinder').then(({ warmCachedSubjectObjectFinder }) => warmCachedSubjectObjectFinder()).catch(() => undefined);
+      await Promise.all([warmSubjectCutoutRuntime(signal), warmCachedSubjectObjectFinder()]);
+      const quietly = async (step: () => Promise<unknown>) => {
+        await turn();
+        if (signal.aborted) return;
+        warming = true;
+        try { await step(); } finally { warming = false; }
+      };
+      await quietly(() => selection.lookAhead(signal, turn));
+      await quietly(() => selection.lookAheadForAsk(signal));
+      await quietly(async () => {
+        const renderer = readRenderer(), { document } = useEditorStore.getState();
+        if (renderer && document) await (await import('./thingAtClick')).prepareThingAtClick(renderer, document, () => undefined).catch(() => undefined);
+      });
     },
   };
 }
 
+/** A larger photo is looked at only when somebody asks. */
+const MOST_PIXELS = 40_000_000;
 
 export function createCanvasSubjectSelectionController(readRenderer: () => Compositor | null,
   ports: () => { editIsActive(): boolean; canWarm(): boolean; notify(message: string): void; markDirty(): void }) {
   let selecting = false;
   const service = createCanvasSubjectSelection(readRenderer, () => ports().editIsActive(), message => ports().notify(message), () => ports().markDirty());
-  const idle = startSubjectCutoutIdle({
-    canRun: () => !selecting && ports().canWarm(),
+  const ahead = startPhotoHeadStart({
+    canRun: () => !selecting && headStartAllowed() && !saveIsWaiting() && !isBackgroundDraftUnderWay() && ports().canWarm(),
     version: () => {
       const document = useEditorStore.getState().document, renderer = readRenderer();
-      return document && renderer ? subjectPhotoContentKey(photoToRead(document, renderer).document, renderer) : null;
+      return document && renderer && document.width * document.height <= MOST_PIXELS ? subjectPhotoContentKey(photoToRead(document, renderer).document, renderer) : null;
     },
-    warmModel: signal => service.warmModel(signal),
-    warmPhoto: signal => service.warmPhoto(signal),
+    prepare: service.prepare,
+  });
+  // What was prepared leaves with the photo it belongs to.
+  const stopTabs = useDocumentTabsStore.subscribe(({ tabs }) => {
+    const renderer = readRenderer(), front = useEditorStore.getState().document?.id;
+    if (renderer) dropPreparedLooks(renderer, key => [front, ...tabs.map(({ session }) => session?.document?.id)].some(id => id !== undefined && key.startsWith(`{"id":${JSON.stringify(id)}`)));
   });
   return {
-    pause: idle.pause,
-    resume: idle.resume,
+    pause: ahead.hold,
+    resume: ahead.resume,
     review: service.review,
     needsObjectFinder: service.needsObjectFinder,
     invalidateForFinder: service.invalidateForFinder,
     async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal: AbortSignal, onReview?: (review: SubjectReview) => void, next?: Parameters<typeof service.select>[4]) {
-      selecting = true; idle.pause();
+      selecting = true; ahead.hold();
       try { return await service.select(target, mode, signal, onReview, next); }
-      finally { selecting = false; idle.resume(); }
+      finally { selecting = false; ahead.resume(); }
     },
-    dispose() { idle.dispose(); service.dispose(); },
+    dispose() { stopTabs(); ahead.dispose(); service.dispose(); },
   };
 }

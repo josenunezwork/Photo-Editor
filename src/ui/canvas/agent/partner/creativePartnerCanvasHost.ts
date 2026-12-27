@@ -2496,7 +2496,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       },
       cutout: async (source, rgba, signal, options) => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).computeSubjectCutoutWithFinder(source, rgba, (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '', signal, { computeQuickBase: async (src, stop, onRefusalReason) => (await import('@/ui/projects/marketplace-batch-lazy/subjectCutout')).computeSubjectCutout(src, stop, undefined, { retainRuntime: true, litBackdrop: true, onRefusalReason }) }, options),
       canUpgradeQuickCutout: async () => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).isSubjectObjectFinderReady(),
-      lastLook: async (...input) => (await import('./creativePartnerCutoutFinish')).finishAskCutout(...input),
+      lastLook: async (...input) => (await import('@/ui/canvas/segmentation-lazy/askCutoutFinish')).finishAskCutout(...input),
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });
     if (disposed) subjectBackground.dispose();

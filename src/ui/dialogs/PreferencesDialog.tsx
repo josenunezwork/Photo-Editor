@@ -16,6 +16,7 @@ import {
   experienceModeOption,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
+import { allowHeadStart, headStartAllowed } from '@/lib/selection/headStartChoice';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
@@ -72,6 +73,7 @@ export function PreferencesDialog({
   const showAskOnPhotoOpen = useAgentWorkspaceStore(state => state.showAskOnPhotoOpen);
   const setShowAskOnPhotoOpen = useAgentWorkspaceStore(state => state.setShowAskOnPhotoOpen);
   const paidImageGeneration = usePaidImageGenerationPreference(state => state.choice ?? true);
+  const [headStart, setHeadStart] = useState(headStartAllowed);
   const [resolvedSystemTheme, setResolvedSystemTheme] = useState<ResolvedThemeMode>(() => resolveThemeMode('system'));
   useEffect(() => {
     if (!open || appearance.theme !== 'system') return;
@@ -221,6 +223,12 @@ export function PreferencesDialog({
               description={COPY.pixelGridDescription}
               label={COPY.pixelGrid}
               onChange={onTogglePixelGrid}
+            />
+            <PreferenceCheck
+              checked={headStart}
+              description={COPY.headStartDescription}
+              label={COPY.headStart}
+              onChange={() => { allowHeadStart(!headStart); setHeadStart(headStartAllowed()); }}
             />
             <PreferenceRow
               description={canResetWorkspace ? COPY.resetWorkspaceHelp : COPY.resetWorkspaceReason}

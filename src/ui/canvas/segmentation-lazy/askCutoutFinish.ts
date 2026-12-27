@@ -1,7 +1,7 @@
 import { withoutDoubtedPieces, withPaleUpperParts } from '@/lib/automation/agent/creativePartner/regions/cutoutLastLook';
 import type { WorkingSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import { fitHardCutoutEdge, hasHardOutline } from '@/lib/selection/hardCutoutEdge';
-import { finishSubject } from '@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient';
+import { finishSubject } from './subjectCutoutWorkerClient';
 
 /** Ask's cut-out with the edge that Select Subject and Cut Out give, looked over in the worker so that the page goes on moving. */
 export async function finishAskCutout(work: WorkingSubjectCutout, data: Uint8Array, person: boolean, signal: AbortSignal): Promise<Uint8Array | null> {
