@@ -5,7 +5,7 @@ import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { canApplyCropTip, documentForCropRotation } from './cropGeometry';
 import { CROP_TIP_FOCAL, cropInversePoint, cropMapPoint, cropOutputRect } from './cropOutput';
-import { proposeSureAutoLevel, proposeSurePerspectiveFromLines } from './surePerspective';
+import { proposeSureAutoLevel, voteOfHorizon, voteOfScene, voteOfThing } from './surePerspective';
 import type { PhotoLine } from './sureStraighten';
 
 const DEG = Math.PI / 180;
@@ -21,7 +21,9 @@ function fanUpright(place: number, width: number, height: number, tipDeg: number
   return { place, lean, seen, contrast: 20, crosses: false };
 }
 
-describe('proposeSurePerspectiveFromLines', () => {
+const scene = ({ upright, level }: { upright: PhotoLine[]; level: PhotoLine[] }, size: { width: number; height: number }) => voteOfScene(upright, level, size);
+
+describe('voteOfScene', () => {
   const landscape = { width: 600, height: 400 }; // span 1.5, middle 0.75
   const portrait = { width: 400, height: 600 }; // span 1.0, middle 0.50
 
@@ -30,7 +32,7 @@ describe('proposeSurePerspectiveFromLines', () => {
     [14, 0],
     [-10, 3.2],
   ])('recovers tip %s° and turn %s° from three evenly leaning uprights and an agreeing level line', (tipDeg, turnDeg) => {
-    const result = proposeSurePerspectiveFromLines({
+    const result = scene({
       upright: [
         fanUpright(0.2, landscape.width, landscape.height, tipDeg, turnDeg),
         fanUpright(0.75, landscape.width, landscape.height, tipDeg, turnDeg),
@@ -40,12 +42,12 @@ describe('proposeSurePerspectiveFromLines', () => {
     }, landscape);
     expect(result).not.toBeNull();
     expect(result!.tip / DEG).toBeCloseTo(tipDeg, 1);
-    expect(result!.angle / DEG).toBeCloseTo(-turnDeg, 1);
+    expect(result!.turn / DEG).toBeCloseTo(turnDeg, 1);
   });
 
   it('refuses a vase: two tapering sides or densely ribbed tapered vessel', () => {
     // Two sides leaning symmetrically inward on a level table.
-    expect(proposeSurePerspectiveFromLines({
+    expect(scene({
       upright: [line(0.32, 6, 0.55), line(0.68, -6, 0.55)],
       level: [line(0.85, 0, 0.95, 25, true)],
     }, portrait)).toBeNull();
@@ -54,21 +56,21 @@ describe('proposeSurePerspectiveFromLines', () => {
       const place = 0.34 + i * 0.022;
       return line(place, (0.5 - place) * 28, 0.55);
     });
-    expect(proposeSurePerspectiveFromLines({
+    expect(scene({
       upright: ribs,
       level: [line(0.85, 0, 0.9, 20, true)],
     }, portrait)).toBeNull();
   });
 
   it('refuses a bag: thick double-edged tapering sides with nothing beside them', () => {
-    expect(proposeSurePerspectiveFromLines({
+    expect(scene({
       upright: [line(0.32, 5.5, 0.45), line(0.39, 4.6, 0.35), line(1.11, -4.6, 0.35), line(1.18, -5.5, 0.45)],
       level: [line(0.88, 0, 1.1, 20, true)],
     }, landscape)).toBeNull();
   });
 
   it('refuses an oblique scene whose level lines disagree with the upright fan', () => {
-    expect(proposeSurePerspectiveFromLines({
+    expect(scene({
       upright: [
         fanUpright(0.2, landscape.width, landscape.height, 12, 0),
         fanUpright(0.75, landscape.width, landscape.height, 12, 0),
@@ -85,25 +87,46 @@ describe('proposeSurePerspectiveFromLines', () => {
       fanUpright(1.0, landscape.width, landscape.height, -12, 0),
       fanUpright(1.4, landscape.width, landscape.height, -12, 0),
     ];
-    const street = proposeSurePerspectiveFromLines({
+    const street = scene({
       upright: uprights,
       level: [line(0.9, 3.2, 0.42, 12, false), line(0.45, -7.5, 0.22, 14, false), line(0.65, -0.2, 0.17, 14, false), line(0.75, 0.3, 0.16, 12, false)],
     }, landscape);
     expect(street).not.toBeNull();
     expect(street!.tip / DEG).toBeCloseTo(-12, 0);
     // A crossing horizon that strongly disagrees with the fan still vetoes it.
-    expect(proposeSurePerspectiveFromLines({
+    expect(scene({
       upright: uprights,
       level: [line(0.85, 5.5, 1.1, 20, true), line(0.65, -0.1, 0.2, 12, false)],
     }, landscape)).toBeNull();
   });
 
-  it('refuses a photo that is only turned, and a photo without lines', () => {
-    expect(proposeSurePerspectiveFromLines({
-      upright: [line(0.2, 4, 0.6), line(0.75, 4, 0.6), line(1.3, 4, 0.6)],
-      level: [line(0.5, 4, 1.1, 25, true)],
-    }, landscape)).toBeNull();
-    expect(proposeSurePerspectiveFromLines({ upright: [], level: [] }, landscape)).toBeNull();
+  it('levels a room by many short uprights on one side, whatever its level lines run to, and tips nothing', () => {
+    const wall = [0.02, 0.09, 0.16, 0.23, 0.3].map((place, i) => line(place, 2.3 + (i % 2 ? 0.2 : -0.2), 0.3));
+    const found = scene({ upright: [...wall, line(0.9, -9, 0.2)], level: [line(0.6, -5, 0.4)] }, landscape);
+    expect(found!.turn / DEG).toBeCloseTo(2.3, 0);
+    expect(found!.tip).toBe(0);
+    // Laces side by side above a long floor line that lies otherwise.
+    expect(scene({ upright: wall, level: [line(0.8, -5, 1.1, 20, true)] }, landscape)).toBeNull();
+    expect(scene({ upright: [], level: [] }, landscape)).toBeNull();
+  });
+});
+
+describe('one thing and a horizon', () => {
+  const portrait = { width: 400, height: 600 };
+
+  it('takes the axis of a mug in the middle, and says nothing off the middle, for a pen, or against a table edge', () => {
+    const mug = [line(0.26, 6, 0.3), line(0.74, -1, 0.28)];
+    expect(voteOfThing(mug, [], portrait)!.turn / DEG).toBeCloseTo(2.5, 1);
+    expect(voteOfThing([line(0.1, 6, 0.3), line(0.58, -1, 0.28)], [], portrait)).toBeNull();
+    expect(voteOfThing([line(0.48, 7, 0.6), line(0.53, 7, 0.6)], [], portrait)).toBeNull();
+    expect(voteOfThing(mug, [line(0.8, -2, 0.7)], portrait)).toBeNull();
+  });
+
+  it('believes a horizon that posts stand square on, and not a shore with few of them or one that bends', () => {
+    const sea = line(0.4, 2, 0.9), posts = [0.1, 0.3, 0.5, 0.8, 1.1].map((place, i) => line(place, i % 2 ? 1 : 3, 0.2));
+    expect(voteOfHorizon(posts, [sea])!.turn / DEG).toBeCloseTo(2, 5);
+    expect(voteOfHorizon(posts.slice(0, 3), [sea])).toBeNull();
+    expect(voteOfHorizon(posts, [{ ...sea, kink: 1.5 * DEG }])).toBeNull();
   });
 });
 

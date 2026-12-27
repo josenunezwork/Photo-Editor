@@ -26,7 +26,8 @@ import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/pa
 import { peekAskVagueReadings } from '@/ui/automation/agentRun/creative/partner/askNextWordsChoiceReadings';
 import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { buildGeometryKeepOperationV1, cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
-import { proposeSureStraighten, straightenTenths } from '@/tools/sureStraighten';
+import { proposeSureAutoLevel } from '@/tools/surePerspective';
+import { straightenTenths } from '@/tools/sureStraighten';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
 import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from '@/ui/panels/recorded-lazy/recordedContextCapture';
@@ -1201,7 +1202,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const pixels = createTiltedHorizonPixels(400, 300, 2.6);
     const ask = await conversing(pixels);
     await ask.say('straighten it');
-    const found = proposeSureStraighten({ width: 400, height: 300, data: pixels })!;
+    const found = proposeSureAutoLevel({ width: 400, height: 300, data: pixels })!;
     expect(ask.operation('straighten')).toMatchObject({ angleMillidegrees: straightenTenths(found.angle) * 100 });
   });
 

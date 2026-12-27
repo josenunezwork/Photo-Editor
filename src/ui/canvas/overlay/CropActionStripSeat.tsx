@@ -134,7 +134,7 @@ export function CropActionStripSeat({
             setInteraction(original);
             dirtyRef.current = true;
           }
-          const [{ proposeSureStraighten, straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE }, { proposeSureAutoLevel }, { findPrintOnBed, frameInPrint, PRINT_SAMPLE_EDGE }]
+          const [{ straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE }, { proposeSureAutoLevel }, { findPrintOnBed, frameInPrint, PRINT_SAMPLE_EDGE }]
             = await Promise.all([import('@/tools/sureStraighten'), import('@/tools/surePerspective'), import('@/tools/printOnBed')]);
           if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
           const look = <Found,>(edge: number, find: (sample: ReadbackPixels) => Found | null) => proposeStraightenForDocument(source, shown => {
@@ -148,14 +148,9 @@ export function CropActionStripSeat({
           // The sample comes back empty where the graphics card had no room, which says nothing about the photo.
           if (!proposal && graphicsMemoryJustRefused()) throw new Error('No graphics memory to read the photo.');
           if (!proposal) return 'unsure';
-          let angle = straightenTenths(proposal.angle) * Math.PI / 1800;
+          const angle = straightenTenths(proposal.angle) * Math.PI / 1800;
           let tip = straightenTenths(proposal.tip) * Math.PI / 1800;
-          if (tip !== 0 && !canApplyCropTip(source, angle, tip)) {
-            const roll = look(SURE_STRAIGHTEN_SAMPLE_EDGE, proposeSureStraighten);
-            if (!roll) return 'unsure';
-            angle = straightenTenths(roll.angle) * Math.PI / 1800;
-            tip = 0;
-          }
+          if (tip !== 0 && !canApplyCropTip(source, angle, tip)) tip = 0;
           // A frame that the person has drawn stays as it is.
           const framed = print !== null && cropFrameAtRest({ ...original, angle: 0, tip: undefined }, source);
           const rect = framed ? frameInPrint(print, source, angle, sessionCropRatio(useEditorStore.getState().toolOptions.cropAspectRatio, source)) : original.rect;
