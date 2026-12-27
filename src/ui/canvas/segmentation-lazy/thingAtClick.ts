@@ -62,7 +62,7 @@ export async function prepareThingAtClick(compositor: Compositor, document: Docu
 
 /**
  * Shows what stands under a document pixel as soon as it is found. Where the object finder is on this device, that is its
- * answer, and then the same thing with each part of its outline where color and edge tell it better. Without the finder it
+ * answer with a quick edge, and then the same thing with a fine one, in each place as the finder or as color and edge tell it better. Without the finder it
  * is what color and edge tell, and then the photo's subject in its place where that was only a part of it. Shows nothing
  * where nothing stands apart. `onDrawn` is told after each look at the photo, which uses the canvas's own GPU.
  */
@@ -99,11 +99,11 @@ export async function findThingAtClick(compositor: Compositor, document: Documen
   }
   if (signal.aborted) return;
   if (outline) {
-    const marked = await cut({ outline }), whole = selectionOf(marked);
-    if (marked && whole) {
-      show(whole);
-      const joined = selectionOf(await cut({ marked }));
-      if (joined) show(joined);
+    const draft = selectionOf(await cut({ outline, draft: true }));
+    if (draft) {
+      show(draft);
+      const whole = selectionOf(await cut({ outline }));
+      if (whole) show(whole);
       return;
     }
   }

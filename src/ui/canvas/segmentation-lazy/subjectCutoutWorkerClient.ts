@@ -16,8 +16,8 @@ import {
 import type { PointObjectJobInput, PointObjectJobResult, PointObjectSample } from './pointObjectWorkerJob';
 type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
 
-/** What is known of a thing before it is looked for: the `ring` drawn round it, 1 inside at the preview's size; its `outline` by the object finder, of which only the edge is drawn; or that same thing as drawn, `marked`, to be held against what the click tells, or against `own` where that is known too. */
-export type ToldThing = { readonly ring: Uint8Array } | { readonly outline: ObjectOutline } | { readonly marked: Uint8Array; readonly own?: Uint8Array };
+/** What is known of a thing before it is looked for: the `ring` drawn round it, 1 inside at the preview's size; its `outline` by the object finder, to be held against what the click tells, or only drawn for the wait (`draft`); or both looks at it as drawn, `marked` by the finder and `own`, to be made one. */
+export type ToldThing = { readonly ring: Uint8Array } | { readonly outline: ObjectOutline; readonly draft?: true } | { readonly marked: Uint8Array; readonly own: Uint8Array };
 
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'warm' }
@@ -324,7 +324,7 @@ export function runCutoutEdgeWorker({ kept, photo, ...rest }: CutoutEdgeJob): Pr
   });
 }
 
-/** The thing under a click at `x`, `y` (0 to 1), and what it stands on (`cutThingUnderClick`), in the worker as well; with `told`, by what is known of it already (`cutThingInRing`, `drawMarkedThing`). */
+/** The thing under a click at `x`, `y` (0 to 1), and what it stands on (`cutThingUnderClick`), in the worker as well; with `told`, by what is known of it already (`cutThingInRing`, `draftOutlined`, `thingFromTwoLooks`). */
 export async function runThingUnderClickWorker(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, signal: AbortSignal, told?: ToldThing): Promise<ThingCutOut | null> {
   const small = await ports.preview();
   if (!small) return null;

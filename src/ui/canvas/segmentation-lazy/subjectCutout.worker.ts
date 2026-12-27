@@ -236,12 +236,12 @@ async function runLastLook(
   const moved = (...masks: (Uint8Array | null | undefined)[]) => masks.flatMap(mask => mask?.buffer instanceof ArrayBuffer ? [mask.buffer] : []);
   try {
     if (data.kind === 'thing') {
-      const [{ cutThingInRing, cutThingUnderClick, drawMarkedThing }, { thingFromTwoLooks }] = await Promise.all([import('@/lib/selection/subjectFinish'), import('@/lib/selection/thingFromTwoLooks')]);
+      const [{ cutThingInRing, cutThingUnderClick, draftOutlined }, { thingFromTwoLooks }] = await Promise.all([import('@/lib/selection/subjectFinish'), import('@/lib/selection/thingFromTwoLooks')]);
       const { told } = data;
       const thing: ThingCutOut | null = await (told && 'ring' in told ? cutThingInRing(told.ring, width, height, ports)
-        : told && 'outline' in told ? drawMarkedThing(told.outline, width, height, ports)
-          : told?.own ? { thing: thingFromTwoLooks(told.own, told.marked, width, height, preview), larger: null }
-            : cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports, told?.marked));
+        : told && 'own' in told ? { thing: thingFromTwoLooks(told.own, told.marked, width, height, preview), larger: null }
+          : told?.draft ? draftOutlined(told.outline, width, height, ports)
+            : cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports, told?.outline));
       return { response: { id, ok: true, kind: 'thing', thing }, transfer: moved(thing?.thing, thing?.larger, thing?.holes?.data) };
     }
     const { finishFoundSubject } = await import('@/lib/selection/subjectFinish');

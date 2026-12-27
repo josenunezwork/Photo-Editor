@@ -136,7 +136,7 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
     if ((r - l) * wide.width >= tight.width * FILLS * told.width && (b - t) * wide.height >= tight.height * FILLS * told.height) break;
   }
   if (!outline) return own;
-  const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
+  const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline, draft: true }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
   signal.throwIfAborted();
   if (!drawn || !marked || (own && fills(own) && !fills(marked))) return own;
   if (!ownHere) return marked;

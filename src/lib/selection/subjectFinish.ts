@@ -213,10 +213,15 @@ export interface ThingCutOut {
   readonly holes?: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null;
 }
 
-/** The thing under a click at `x`, `y` (0 to 1) at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`). With `marked`, the same thing as a finder that knows things tells it (`drawMarkedThing`), the better of the two in each place. */
-export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, marked?: Uint8Array): Promise<ThingCutOut | null> {
+/**
+ * The thing under a click at `x`, `y` (0 to 1) at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`).
+ * With the `outline` a finder that knows things has given of it, the better of the two in each place.
+ */
+export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, outline?: ObjectOutline): Promise<ThingCutOut | null> {
   const small = await ports.preview(), found = small && thingUnderClick(small, x, y);
-  if (!small || !found) return null;
+  if (!small) return null;
+  const marked = outline ? await drawOutlined(outline, width, height, small, ports.full) : null;
+  if (!found) return marked && { thing: marked, larger: null };
   const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
     const closer = seed === found.seed ? lookCloser(small, found, x, y) : null, outlined = closer ?? fitSubjectOutline(seed, found.width, found.height, small);
     // The closer look has its line where the thing ends; fitted once more it goes to the nearest strong edge, which may be one inside the thing.
@@ -224,20 +229,26 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
     return alpha?.length === width * height ? (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha : null;
   };
-  const thing = await cut(found.seed);
+  const own = await cut(found.seed), thing = own && marked ? thingFromTwoLooks(own, marked, width, height, small) : own ?? marked;
   return thing && {
-    thing: marked ? thingFromTwoLooks(thing, marked, width, height, small) : thing,
+    thing,
     larger: withLarger && found.larger ? await cut(found.larger) : null,
     holes: found.holes ? { width: found.width, height: found.height, data: found.holes } : null,
   };
 }
 
-/** A thing as a finder outlined it on a coarse grid of its own, at the photo's own size, its edge drawn as that of a clicked thing is. */
-export async function drawMarkedThing(outline: ObjectOutline, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
-  const small = await ports.preview();
-  if (!small) return null;
+/** A thing as a finder outlined it on a coarse grid of its own, its edge drawn as that of a clicked thing is. */
+async function drawOutlined(outline: ObjectOutline, width: number, height: number, small: Photo, full: SubjectFinishPorts['full']): Promise<Uint8Array> {
   const alpha = enlarged(outline.alpha, outline.width, outline.height, width, height);
-  return { thing: (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha, larger: null };
+  return (await drawnAnew(alpha, width, height, small, full, null))?.alpha ?? alpha;
+}
+
+/** That thing at the photo's own size, with an edge no finer than the preview's: there in a fraction of the time, for the wait. */
+export async function draftOutlined(outline: ObjectOutline, width: number, height: number, { preview }: Pick<SubjectFinishPorts, 'preview'>): Promise<ThingCutOut | null> {
+  const small = await preview();
+  if (!small) return null;
+  const drawn = await drawOutlined(outline, small.width, small.height, small, () => Promise.resolve(small));
+  return { thing: small.width === width && small.height === height ? drawn : enlarged(drawn, small.width, small.height, width, height), larger: null };
 }
 
 /** The thing a ring was drawn round, at the photo's own size, its edge drawn as that of a clicked thing is. `ring` is 1 inside, at the size of the preview. */
