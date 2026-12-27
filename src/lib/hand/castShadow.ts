@@ -15,9 +15,9 @@ import type { HandPoint } from './snapPath';
 /** Longer side of the picture the shadow is worked out on. */
 const GRID = 640;
 /** How far a shadow falls, as shares of the foot's width: away from the light, and up the picture, where the ground goes back. */
-const FALLS: Readonly<Record<'left' | 'right' | 'above' | 'behind', HandPoint>> = { left: { x: 0.85, y: -0.24 }, right: { x: -0.85, y: -0.24 }, above: { x: 0, y: 0 }, behind: { x: 0, y: 0.3 } };
+const FALLS: Readonly<Record<'left' | 'right' | 'above' | 'behind', HandPoint>> = { left: { x: 1.1, y: -0.24 }, right: { x: -1.1, y: -0.24 }, above: { x: 0, y: 0 }, behind: { x: 0, y: 0.3 } };
 /** Shares of the strength that the line at the foot has: all around the thing, and away from the light. */
-const AROUND = 0.5, AWAY = 0.95;
+const AROUND = 0.65, AWAY = 0.95;
 /** How unlike the ground beside it a place may look and still be ground. */
 const LIKE = 0.05, UNLIKE = 0.11, NEXT = 0.03;
 /** Rows the edge of the ground may climb from one column to the next and still be the foot, not the thing's side. */
@@ -92,8 +92,8 @@ export async function castShadow({ photo, stroke, scale }: HandTask): Promise<Ha
     return gauss(out, w, h, Math.max(0.6, soft));
   };
   // On the side of the light the ground is lit up to the foot.
-  const falls = FALLS[stroke.lightFrom!], lee = falls.x * long * 0.09, touch = print(lee / 3, long * 0.006, long * 0.02), around = print(lee, long * 0.02, long * 0.08), away = new Float32Array(w * h), STEPS = 14;
-  if (falls.x || falls.y) for (let s = 1; s <= STEPS; s += 1) { const t = s / STEPS, one = print(falls.x * long * t, falls.y * long * t, long * (0.03 + 0.1 * t)), strong = (1 - t) ** 0.7; for (let i = 0; i < w * h; i += 1) away[i] = Math.max(away[i]!, one[i]! * strong); }
+  const falls = FALLS[stroke.lightFrom!], lee = falls.x * long * 0.09, touch = print(lee / 3, long * 0.006, long * 0.02), around = print(lee, long * 0.02, long * 0.11), away = new Float32Array(w * h), STEPS = 14;
+  if (falls.x || falls.y) for (let s = 1; s <= STEPS; s += 1) { const t = s / STEPS, one = print(falls.x * long * t, falls.y * long * t, long * (0.03 + 0.1 * t)), strong = (1 - t) ** 0.5; for (let i = 0; i < w * h; i += 1) away[i] = Math.max(away[i]!, one[i]! * strong); }
   // A running mean may end a hair below nothing.
   const deep = Float32Array.from(touch, (v, i) => 1 - (1 - Math.min(1, Math.max(0, 2 * v)) ** 1.5) * (1 - AROUND * Math.min(1, 2 * around[i]!)) * (1 - AWAY * away[i]!));
 
