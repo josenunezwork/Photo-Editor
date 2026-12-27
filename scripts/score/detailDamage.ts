@@ -80,7 +80,7 @@ function addGrain(planes: readonly Float32Array[], width: number, height: number
 /** The photo with its focus, hand and grain damage; `smaller` and `saves` are done by the canvas afterwards. */
 export function damagePixels({ width, height, data }: Pixels, damage: Damage, seed: number): Pixels {
   if (!damage.disk && !damage.smear && !damage.grain) return { width, height, data };
-  let planes = [0, 1, 2].map((c) => { const plane = new Float32Array(width * height); for (let i = 0; i < plane.length; i += 1) plane[i] = LINEAR[data[i * 4 + c]!]!; return plane; });
+  let planes: Float32Array[] = [0, 1, 2].map((c) => { const plane = new Float32Array(width * height); for (let i = 0; i < plane.length; i += 1) plane[i] = LINEAR[data[i * 4 + c]!]!; return plane; });
   if (damage.disk || damage.smear) { const offsets = spread(damage); planes = planes.map((plane) => blurred(plane, width, height, offsets)); }
   if (damage.grain) addGrain(planes, width, height, damage.grain, seed);
   const out = new Uint8ClampedArray(data.length);
