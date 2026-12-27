@@ -142,8 +142,7 @@ export function askToolsFor(commands: readonly PaletteCommand[], ...said: readon
     const found = settle(part, byName(part, !picture));
     if (found.length > 0 || !asksForNewPicture(message)) return found;
     // A guess at one part would stand for all the others, so it has to be a good one.
-    if (job !== message) return nearestInsteadOfACard(commands, job, true);
-    return nearestInsteadOfACard(commands, job);
+    return nearestInsteadOfACard(commands, job, job !== message);
   }
   const offered = byName(job, !picture || surely);
   return settle(job, offered.length > 0 ? offered : byName(part, !picture));
@@ -157,7 +156,8 @@ function takeOutByClick(commands: readonly PaletteCommand[], job: string): Palet
   if (named.length > 0) return named;
   if (likeliest && likeliest.share >= LIMITS.overrules && !TAKES_OUT.test(likeliest.id)) return [];
   // Over an open selection there is no click, and then the brush does it as well.
-  return ['editor.edit.content-aware-fill', 'tool:heal'].flatMap(id => commands.find(command => command.id === id) ?? []);
+  const [fill, brush] = ['editor.edit.content-aware-fill', 'tool:heal'].map(id => commands.find(command => command.id === id));
+  return fill ? [fill, ...brush ? [brush] : []] : [];
 }
 
 const isForNamedLayer = ({ id }: PaletteCommand): boolean => readLayerCommandId(id).layerId !== null;
