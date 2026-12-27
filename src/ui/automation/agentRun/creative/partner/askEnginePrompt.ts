@@ -53,6 +53,8 @@ export type AskEnginePromptDecision =
       readonly forCompoundRemainder: boolean;
     }>;
 
+export { hardlyANewPicture } from '@/lib/command/learned/learnedCommands';
+
 const NON_GENERATION_NOUNS = /^(?:contrast|brightness|exposure|warmth|temperature|tint|saturation|vibrance|clarity|sharpness|grain|vignette|highlights|shadows|light|color|colour|tone|mood)\b/i;
 
 const DOCUMENT_OR_DATA = /\b(?:spreadsheet|workbook|csv|database|customer list|mailing list|contact list|to-do list|grocery list|invoice|budget|presentation|email|e-mail|calendar|appointment|meeting|account|sales figures|sales data|report|program|essay|poem|memo|joke)s?\b/u;
@@ -232,6 +234,13 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   if (away.length > 0) return offer(away.map(command => [command, message]), true);
   const several = ofMessage || drafted && open.length > 0 ? readAskJobs(message, words => askToolsFor(commands, words, message, words), (command, words) => isForNamedLayer(command) || commandKnowsAWord(commands, command, words), drafted ? open : null) : null;
   const jobs = several?.jobs.map(job => [job.command, job.words] as const) ?? [];
+  // "Scale and turn this layer by hand" is one job, and its halves alone sound like others; "hide the rulers and the guides" is two.
+  const oneJob = ofMessage && !drafted && last === null && several ? likeliestCommand(message) : null;
+  const knowsJob = ([command, words]: readonly [PaletteCommand, string]) => { const known = likeliestCommand(words); return known !== null && known.share >= LIMITS.overrules && known.id === editorCommandDescriptor(command).id; };
+  if (oneJob && oneJob.share >= LIMITS.oneJob && !(jobs.length > 1 && jobs.every(knowsJob))) {
+    const named = read(message);
+    if (named[0] && editorCommandDescriptor(named[0]).id === oneJob.id) return offer(named.map(command => [command, message]), true);
+  }
   if (several?.twice && jobs.length > 0 && several.missed.length === 0) return { ...offer(jobs, true, several.ordered), twice: several.twice };
   if (several && jobs.length > 1 && several.missed.length === 0) return offer(jobs, true, several.ordered);
   // An amount or a place that settles the command was read with every word around it.

@@ -25,6 +25,10 @@ export const LIMITS = {
   quiet: 0.15,
   /** So sure that the tables' words, which name another command, only sounded alike. */
   overrules: 0.65,
+  /** Enough for another job to doubt a phrase that was found by its sound. */
+  clearlyOther: 0.5, unlike: 0.25,
+  /** So sure of all the words together that they are not cut at their "and": "scale and turn this layer by hand". */
+  oneJob: 0.9,
   /** A clause that speaks for the whole sentence. */
   clause: 0.6,
   /** Two clauses name two jobs, and the whole sentence is this sure of one of them. */
@@ -43,8 +47,10 @@ export const LIMITS = {
   noPictureRow: 0.9,
   /** A new picture is meant, and no job of the app: at least this for it, and more than for any job. */
   picture: 0.3,
+  /** Less than this, and the words were no wish for one. On sentences by people that kept 63 of 274 from the paid card, and at most 2 of them could have meant a picture. */
+  hardly: 0.1,
   /** Without that the likeliest jobs stand where the paid card would open, when the first is at least so likely and each other one this part of it. */
-  noCardFirst: 0.2, noCardNear: 0.12,
+  noCardFirst: 0.25, noCardNear: 0.12,
   /** So likely that it stands beside a button that is sure enough: two to choose from are better than one that may be wrong. */
   second: 0.1,
 };
@@ -108,6 +114,11 @@ export function commandCertainty(sentence: string): number {
 export function likeliestCommand(sentence: string): CommandGuess | null {
   return reader && (clearestReading(reader, sentence).find(({ id }) => !isNone(id)) ?? null);
 }
+/** Talk, a question or something no photo editor does, and hardly a new picture: "everything is in a different place" in a complaint about the program. No reason to ask for money. */
+export function hardlyANewPicture(sentence: string): boolean {
+  const guesses = reader ? read(reader, sentence) : [], [first] = guesses;
+  return first !== undefined && isNone(first.id) && first.id !== 'none.picture' && (guesses.find(({ id }) => id === 'none.picture')?.share ?? 0) < LIMITS.hardly;
+}
 /** One job of the app, whatever joins its words ("mix the red and blue channels"). */
 export const meansOneCommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.sure;
 /** Beyond doubt a job of the app, or one of two or three near ones, though it may read like a wish for a new picture ("get rid of the fog") or a question ("how do I save it for my sister"). */
@@ -138,8 +149,11 @@ export function nearestInsteadOfACard(commands: readonly PaletteCommand[], sente
  * A command called by its own name, or by a phrase written down for it, stays.
  */
 export function settleOffer(commands: readonly PaletteCommand[], sentence: string, offered: PaletteCommand[]): PaletteCommand[] {
-  const said = sentence.trim().toLowerCase().replace(/[.!?]+$/u, '');
-  return !reader || offered.length === 0 || offered.some(command => command.title.toLowerCase() === said || commandPhraseRank(command.title, said) !== null) ? offered : offerWithLearned(commands, sentence, sentence, offered);
+  if (!reader || offered.length === 0) return offered;
+  const said = sentence.trim().toLowerCase().replace(/[.!?]+$/u, ''), guesses = read(reader, sentence), [first] = guesses;
+  // A phrase that only sounds alike ("balck and white" for Auto White Balance) does not count where the reader is sure of another job.
+  const isElsewhere = (command: PaletteCommand) => first !== undefined && !isNone(first.id) && first.share >= LIMITS.clearlyOther && (guesses.find(({ id }) => id === catalogId(command))?.share ?? 0) < first.share * LIMITS.unlike;
+  return offered.some(command => command.title.toLowerCase() === said || commandPhraseRank(command.title, said) !== null && !isElsewhere(command)) ? offered : offerWithLearned(commands, sentence, sentence, offered);
 }
 
 /** What the tables found and what the learned reader makes of the sentence, in one answer. `plain`: the same words without greeting and reason. `told`: they are no order. */
