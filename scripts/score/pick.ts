@@ -169,6 +169,7 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
     if (out) await writePicture(page, index, outline, bits);
   }
   await closePhoto(page);
+  console.error(`${index.toString()} ${one.kind} ${one.thing}: ${hold ? complaint(hold) ?? 'right' : 'stopped'}`);
   return { index, case: one, said, asked, hold, seconds };
 }
 /** The photo with what was not taken in red and the true outline in white. */

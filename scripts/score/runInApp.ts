@@ -78,8 +78,8 @@ export async function runInApp<Case, Result>(cases: readonly Case[], nameOf: (on
     const openPage = async () => {
       const page = await context.newPage();
       await page.goto(url, { waitUntil: 'commit' });
-      await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 90_000 });
-      await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 60_000 }));
+      await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 300_000 });
+      await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
       return page;
     };
     // The first window fills the cache for the others.
