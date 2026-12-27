@@ -1,4 +1,5 @@
-import { runExact, type ExactAsk, type ExactDone, type ExactTools } from '@/lib/hand/exactRun';
+import { runExact, type ExactAsk, type ExactTools } from '@/lib/hand/exactRun';
+import type { HandAnswer } from '@/lib/hand/play';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { fillSpecks, searchForSpecks } from '@/ui/canvas/find-specks-lazy/speckWorkerHost';
 import { mendNamedFoldsInWorker } from '@/ui/canvas/restore-old-photo-lazy/restoreWorkerHost';
@@ -27,4 +28,4 @@ const tools: ExactTools = {
   },
 };
 
-export const runExactHere = (ask: ExactAsk, signal: AbortSignal): Promise<ExactDone | null> => runExact(ask, tools, signal);
+export const runExactHere = (ask: ExactAsk, signal: AbortSignal): Promise<HandAnswer> => runExact(ask, tools, signal);

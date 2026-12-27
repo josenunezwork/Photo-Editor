@@ -2,8 +2,7 @@ import type { HairStroke } from '@/lib/selection/hairBand';
 import type { FoundFold } from '@/tools/paint/healAlong';
 import type { HandPlan, HandStroke, HandTool } from './contract';
 import { formatIgnoredFieldsNote, ignoredStrokeFields } from './ignoredFields';
-import type { ExactAsk, ExactDone } from './exactRun';
-import { playExact } from './playExact';
+import type { ExactAsk } from './exactRun';
 import { playFocus } from './playFocus';
 import { playHeal } from './playHeal';
 import { playLight } from './playLight';
@@ -44,8 +43,8 @@ export interface HandPorts {
   readonly hair?: (mask: Float32Array, width: number, height: number, photo: HandPhoto, strokes: readonly HairStroke[], signal: AbortSignal) => Promise<Float32Array | null>;
   /** Detects a paper fold or scratch along `way`; optional so `hand.worker` delegates to `restoreOldPhoto.worker`. */
   readonly fold?: (photo: { readonly width: number; readonly height: number; readonly data: Uint8Array }, way: readonly HandPoint[], radius: number, signal: AbortSignal) => Promise<FoundFold | null>;
-  /** Runs one of the app's own tools where it lives, in a worker of its own. Null when it did not finish. */
-  readonly exact?: (ask: ExactAsk, signal: AbortSignal) => Promise<ExactDone | null>;
+  /** Runs one of the app's own tools where it lives, in a worker of its own, and says what came of it. */
+  readonly exact?: (ask: ExactAsk, signal: AbortSignal) => Promise<HandAnswer | null>;
 }
 
 /** `thing`: what a stroke without a path works on. */
@@ -54,6 +53,9 @@ export interface HandTask { readonly photo: HandPhoto; readonly stroke: HandStro
 export interface HandAnswer { readonly say: string; readonly patch: HandPatch | null; readonly path: readonly HandPoint[]; readonly numbers?: Readonly<Record<string, number>>; readonly spotFound?: boolean; readonly lineFound?: boolean }
 
 export const rounded = (value: number, digits = 2): number => Number(value.toFixed(digits));
+
+const playExact = async ({ photo, stroke: { exact, amount, path }, ports, signal }: HandTask): Promise<HandAnswer> =>
+  await ports.exact?.({ ...exact!, photo, amount }, signal) ?? { say: 'This tool did not run: use strokes.', patch: null, path };
 
 const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promise<HandAnswer>>> = {
   heal: playHeal, lighten: playLight, darken: playLight, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush, select: playSelect, exact: playExact,

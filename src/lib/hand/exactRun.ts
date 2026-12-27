@@ -3,16 +3,17 @@ import type { Patch } from '@/lib/restoreOldPhoto/patches';
 import type { SpeckFind } from '@/lib/specks/findSpecks';
 import { leastSpeckScore } from '@/lib/specks/speckAmount';
 import { planSpeckPatches, type SpeckMask, type SpeckPatchPlan } from '@/lib/specks/speckPatches';
-import type { ExactUse } from './exactUses';
+import { EXACT_USES, type ExactUse } from './exactUses';
 import { cutOut, type HandPatch } from './patch';
-import type { HandRect } from './shape';
+import type { HandAnswer } from './play';
+import { cornersOf, type HandRect } from './shape';
 import type { HandPhoto } from './snapPath';
 
 /** What an exact stroke asks for: which tool, on which photo, and where a thing must lie to be meant. */
 export interface ExactAsk { readonly use: ExactUse; readonly photo: HandPhoto; readonly box: HandRect; /** How readily a mark counts, 0 to 1. */ readonly amount: number }
 
 /** What came of it; `missing` when the tool cannot run here. */
-export type ExactDone = { readonly found: number; readonly patch: HandPatch | null } | 'missing';
+type ExactDone = { readonly found: number; readonly patch: HandPatch | null } | 'missing';
 
 /** Each tool's own finder and repair, wherever they run: in their workers beside the page, or right here without one. Null when stopped. */
 export interface ExactTools {
@@ -42,7 +43,7 @@ function joined(pieces: readonly Piece[]): HandPatch | null {
 }
 
 /** Finds and mends with one tool. Null when it was stopped. */
-export async function runExact({ use, photo, box, amount }: ExactAsk, tools: ExactTools, signal: AbortSignal): Promise<ExactDone | null> {
+async function mendExactly({ use, photo, box, amount }: ExactAsk, tools: ExactTools, signal: AbortSignal): Promise<ExactDone | null> {
   if (use === 'folds') {
     const done = await tools.mendFolds(photo, box, signal);
     return done && { found: done.lines.length, patch: joined(done.patches.map(({ x, y, width, height, data }) => ({ rect: { x, y, w: width, h: height }, pixels: data, covers: (at) => data[at * 4 + 3] === 255 }))) };
@@ -61,4 +62,13 @@ export async function runExact({ use, photo, box, amount }: ExactAsk, tools: Exa
     found: finds.length,
     patch: joined(jobs.flatMap(({ plan: { rect, mask } }, i) => { const pixels = filled[i]; return pixels ? [{ rect, pixels, covers: (at: number) => mask[at] === 1 && pixels[at * 4 + 3] === 255 }] : []; })),
   };
+}
+
+/** One exact stroke, and what is said of it. Where the tool finds nothing, the photo stays as it is. */
+export async function runExact(ask: ExactAsk, tools: ExactTools, signal: AbortSignal): Promise<HandAnswer> {
+  const { name } = EXACT_USES[ask.use], path = cornersOf(ask.box), done = await mendExactly(ask, tools, signal).catch(() => null);
+  if (!done || done === 'missing') return { say: `${name} ${done ? 'cannot run here' : 'did not finish'}. The photo is as it was: do it with strokes.`, patch: null, path };
+  const { found, patch } = done;
+  if (!patch) return { say: `${name} found nothing there. The photo is as it was: do what you see with strokes.`, patch: null, path, numbers: { found: 0 } };
+  return { say: `${name}: found ${found} and mended ${found === 1 ? 'it' : 'them'}. Do what you still see with strokes.`, patch, path: cornersOf(patch.rect), numbers: { found } };
 }

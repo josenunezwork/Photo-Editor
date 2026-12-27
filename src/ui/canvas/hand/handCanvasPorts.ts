@@ -240,7 +240,7 @@ function ensureHandWorker(): Worker | null {
     }
     if (data.kind === 'exact') {
       void import('./handExact').then(({ runExactHere }) => runExactHere(data.ask, job.over.signal)).catch(() => null).then((done) => {
-        const buf = done && done !== 'missing' && done.patch ? ownBuffer(done.patch.data) : null;
+        const buf = done?.patch ? ownBuffer(done.patch.data) : null;
         handWorker?.postMessage({ kind: 'exacted', id: data.id, done } satisfies HandWorkerAsk, buf ? [buf] : []);
       });
       return;

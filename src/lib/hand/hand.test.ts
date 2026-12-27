@@ -364,15 +364,16 @@ describe('what a program may ask', () => {
   it('lets an exact tool work only in its box, leaves the photo alone where it finds nothing, and goes on with strokes from what it left', async () => {
     const speck = (x: number, y: number) => Math.min(Math.hypot(x - 80, y - 60), Math.hypot(x - 240, y - 140)) < 4, photo = picture((x, y) => (speck(x, y) ? [30, 30, 30] : null));
     const boxed = (box: number[]) => plan([{ tool: 'exact', use: 'specks', box }, { tool: 'heal', path: [[240, 140]] }]), withExact: HandPorts = { ...ports, exact: async ({ photo: { data }, box }) => {
-      const at = [80, 240].filter((x) => x >= box.x && x < box.x + box.w), rect = { x: 74, y: 54, w: 12, h: 12 }, clean = new Uint8ClampedArray(rect.w * rect.h * 4).fill(128);
+      const at = [80, 240].filter((x) => x >= box.x && x < box.x + box.w), rect = { x: 74, y: 54, w: 12, h: 12 }, clean = Uint8ClampedArray.from({ length: rect.w * rect.h * 4 }, (_, i) => (i % 4 === 3 ? 255 : 128));
       expect(data.length).toBe(W * H * 4);
-      return at.includes(80) ? { found: 1, patch: { rect, data: clean } } : { found: 0, patch: null };
+      return at.includes(80) ? { say: 'One.', patch: { rect, data: clean }, path: [] } : { say: 'None.', patch: null, path: [] };
     } };
     const { works, photo: after } = await playHand(photo, boxed([40, 20, 90, 90]), withExact);
     expect(works.map(({ report }) => report.done)).toEqual([true, true]);
-    for (const [x, y] of [[80, 60], [240, 140]]) expect(after.data[(y! * W + x!) * 4]).toBeGreaterThan(100);
+    expect(after.data[(60 * W + 80) * 4]).toBe(128);
+    expect(after.data[(140 * W + 240) * 4]).toBeGreaterThan(60);
     const nothing = await playHand(photo, { strokes: boxed([130, 20, 40, 40]).strokes.slice(0, 1) }, withExact);
-    expect(nothing.works[0]).toMatchObject({ patch: null, report: { done: false, numbers: { found: 0 } } });
+    expect(nothing.works[0]).toMatchObject({ patch: null, report: { done: false, say: 'None.' } });
     expect(nothing.photo.data).toBe(photo.data);
     expect((await playHand(photo, { strokes: boxed([40, 20, 90, 90]).strokes.slice(0, 1) }, ports)).works[0]).toMatchObject({ patch: null, report: { done: false } });
   });

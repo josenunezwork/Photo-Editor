@@ -1,7 +1,7 @@
 import type { HandPlan } from '@/lib/hand/contract';
-import type { ExactAsk, ExactDone } from '@/lib/hand/exactRun';
+import type { ExactAsk } from '@/lib/hand/exactRun';
 import type { HandLook } from '@/lib/hand/look';
-import type { HandWork } from '@/lib/hand/play';
+import type { HandAnswer, HandWork } from '@/lib/hand/play';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import type { HandThing } from '@/lib/hand/thing';
 import type { HairStroke } from '@/lib/selection/hairBand';
@@ -14,7 +14,7 @@ export type HandWorkerAsk =
   | { readonly kind: 'filled'; readonly id: number; readonly pixels: Uint8ClampedArray | null }
   | { readonly kind: 'haired'; readonly id: number; readonly mask: Float32Array | null }
   | { readonly kind: 'folded'; readonly id: number; readonly fold: FoundFold | null }
-  | { readonly kind: 'exacted'; readonly id: number; readonly done: ExactDone | null };
+  | { readonly kind: 'exacted'; readonly id: number; readonly done: HandAnswer | null };
 
 export type HandWorkerAnswer =
   | { readonly kind: 'looked'; readonly req: number; readonly look: HandLook }
