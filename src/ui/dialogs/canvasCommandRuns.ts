@@ -9,7 +9,7 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import { multiLayerMergeInputs } from '@/lib/multiLayerMerge';
 import { gatherNotices, noticesAreGathered } from '@/lib/platform/notifications';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { guideAxisLength, guidePositionInBounds } from '@/lib/shell/guides';
 import { isLineUpLayerLocked } from '@/lib/shell/lineUpPhotosState';
 import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
@@ -132,7 +132,7 @@ const fill: Work = async (values, document, actions) => {
     if (blend !== 'normal' || opacity !== 100 || onNewLayer || preserveTransparency) {
       throw new Refusal('Content-Aware fills the layer itself, whole: set blend to normal, opacity to 100, onNewLayer and preserveTransparency to false.');
     }
-    await actions.contentAwareFill();
+    await actions.contentAwareFill({ unattended: true });
     return;
   }
   if (onNewLayer && preserveTransparency) throw new Refusal(`${FILL_COPY.newLayerKeeps}. Set onNewLayer or preserveTransparency to false.`);
@@ -157,7 +157,7 @@ const fill: Work = async (values, document, actions) => {
 function layerFromTop(document: Document, number: number): Layer {
   const layers = flattenLayerTreeTopDown(document, new Set(document.layers.map((layer) => layer.id)));
   const layer = number === 0 ? activeLayerOf(document) : layers[number - 1];
-  if (!layer) throw new Refusal(number === 0 ? 'No layer is chosen. Give its number from the top.' : `This photo has ${String(layers.length)} layers. Give a number from 1 to ${String(layers.length)}.`);
+  if (!layer) throw new Refusal(number === 0 ? 'No layer is chosen. Give its number from the top.' : `This photo has ${countNoun(layers.length, 'layer')}. Give a number from 1 to ${String(layers.length)}.`);
   return layer;
 }
 
