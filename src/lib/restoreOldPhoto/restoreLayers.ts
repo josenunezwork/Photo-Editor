@@ -5,10 +5,11 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { createSavedSelection } from '@/model/SavedSelection';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
+import { RESTORE_FAULTS } from '@/lib/repairChoices';
 import type { Point } from '@/model/types';
 
 import type { Rect } from './patches';
-import { RESTORE_FAULTS, RESTORE_NAMES, type OldPhoto, type RestoreFaultId, type Stain } from './restoreTypes';
+import { RESTORE_NAMES, type OldPhoto, type RestoreFaultId, type Stain } from './restoreTypes';
 
 /** Sepia of this strength warms a gray photo as a toned print looks. */
 const WARM = 0.48;

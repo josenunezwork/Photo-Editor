@@ -1,0 +1,305 @@
+/**
+ * The windows that change a photo's look and background, run by a program that brings the values along: no window, one step
+ * of History, made by the same functions as the window's Keep. `commandValues/look.ts` says what each one takes.
+ */
+import type { Compositor } from '@/engine/Compositor';
+import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import { addedLightEditRefusalReason, lightToEdit } from '@/lib/shell/addLightState';
+import { shopReadyPort, type ShopReadyPort } from '@/lib/shell/shopReadyState';
+import { normalizeAddedLamp } from '@/model/AddedLight';
+import { activeLayerOf, createId } from '@/model/Layer';
+import type { Document } from '@/model/Document';
+import type { Selection } from '@/model/Selection';
+import { flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { doubtNeedsMending } from '@/tools/paint/cutoutMend';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { graphicsCaughtUp } from '@/ui/canvas/hooks/graphicsCaughtUp';
+
+const COPY = {
+  changed: 'The photo changed while this ran, so nothing was kept. Run the command again.',
+  busy: 'Another edit is still open. Finish it or cancel it, then run the command again.',
+  noCanvas: 'The photo cannot be read right now. Run the command again in a moment.',
+  failed: 'That did not work. The photo is as it was.',
+  compare: 'Before/After compare is on. Run editor.view.toggle-before-after-compare, then this command again.',
+  noSubject: 'The app cannot tell what the subject is. Select it first, for example with editor.select.color-range on the background and then editor.select.invert.',
+  selectThing: 'Nothing is selected. Select the thing first, for example with editor.select.color-range, then run this command again.',
+  notAThing: 'The selection is the surroundings and not a thing in them. Run editor.select.invert, or select less.',
+  face: 'The selection holds a face. Faces and skin are never changed. Select only the thing.',
+  nothingStandsOut: 'Nothing in the selection stands out from what is around it.',
+  nothingToKeep: 'With a strength of 0 there is nothing to keep. Send a higher strength.',
+  emptyBox: 'The box is too small to hold words. Send a right well past left, and a bottom well past top.',
+  noWords: 'No words found in that box. Send a box close around one line of words, as shares of the photo from its upper left corner.',
+  sameColor: 'This color already lies behind the photo.',
+  alreadyClear: 'Nothing lies behind the cut-out already.',
+  photoLayer: 'Choose an unlocked photo layer first.',
+} as const;
+
+interface Job {
+  readonly actions: CanvasActions;
+  readonly port: ShopReadyPort;
+  readonly renderer: Compositor;
+  readonly signal: AbortSignal;
+  readonly source: Document;
+  readonly values: EditorCommandParameters;
+}
+/** What was made. `found` counts what the app looked for itself; `note` is what a person would be told about it. */
+interface Made { readonly found?: number; readonly note?: string }
+
+/** Why the photo stays as it was, for a program to read. */
+class Refusal extends Error {}
+/** The app looked, and there is nothing of the kind in the photo. */
+class NothingFound extends Error {}
+
+/** A window's own reason, unless it tells a person to open that window again. */
+function refuseWith(reason: string | null, copy: Readonly<{ changed: string }>): void {
+  if (reason) throw new Refusal(reason === copy.changed ? COPY.changed : reason);
+}
+
+/** What is selected, or else the subject the app finds. It never opens the cut-out for mending: nobody sits there. */
+async function subjectOf({ port, source }: Job): Promise<{ readonly subject: Selection; readonly note?: string }> {
+  const { selection } = source;
+  if (selection?.bounds) return { subject: selection };
+  const found = await port.find();
+  if (!found?.selection || doubtNeedsMending(found.doubt)) throw new Refusal(COPY.noSubject);
+  if (!found.doubt) return { subject: found.selection };
+  const { cutoutDoubtLine } = await import('@/ui/canvas/overlay/cutoutDoubtLine');
+  return { subject: found.selection, note: cutoutDoubtLine(found.doubt) };
+}
+
+async function replaceBackground(job: Job): Promise<Made> {
+  const { renderer, source, values } = job, color = values.background === 'color' ? values.color as string : null;
+  const { findCutOutPhoto, findPhotoMaskTarget, groundUnder } = await import('@/ui/canvas/photoMask');
+  const refuse = (reason: string) => { throw new Refusal(reason); };
+  const { replaceLayerBackground, resourceBridge } = useEditorStore.getState();
+  if (!resourceBridge) throw new Refusal(COPY.noCanvas);
+  const keep = async (target: NonNullable<ReturnType<typeof findPhotoMaskTarget>>, subject: Selection | null) => {
+    await target.readyEdges?.();
+    if (job.port.editIsActive() || !replaceLayerBackground(source, resourceBridge, subject, color, target)) throw new Refusal(COPY.failed);
+  };
+
+  const cutOut = findCutOutPhoto(source, renderer, refuse);
+  if (cutOut) {
+    const ground = groundUnder(source, cutOut.layer, renderer);
+    if (color === null && !ground) throw new Refusal(COPY.alreadyClear);
+    if (color === null && ground?.layer.locked) throw new Refusal(`“${ground.layer.name}” is locked. Unlock it first.`);
+    if (ground?.fills && ground.color === color) throw new Refusal(COPY.sameColor);
+    await keep(ground && !ground.layer.locked ? { ...cutOut, ground: ground.layer } : cutOut, null);
+    return {};
+  }
+  const { note, subject } = await subjectOf(job), target = findPhotoMaskTarget(source, subject, renderer, refuse);
+  if (!target) throw new Refusal(COPY.failed);
+  await keep(target, subject);
+  return { note };
+}
+
+async function blurBackground(job: Job): Promise<Made> {
+  const { actions, signal, source, values } = job;
+  const [{ openBlurOnPhoto }, { BACKGROUND_BLUR_COPY }, { sharpSelection }] = await Promise.all([
+    import('@/ui/canvas/background-blur-lazy/blurOnPhoto'), import('@/ui/canvas/background-blur-lazy/backgroundBlurCopy'), import('@/ui/canvas/background-blur-lazy/whatStaysSharp'),
+  ]);
+  const selected = sharpSelection(source), { note, subject } = selected ? { subject: selected, note: undefined } : await subjectOf(job);
+  const refusal = (reason: string) => new Refusal(reason === BACKGROUND_BLUR_COPY.occupied ? COPY.compare : reason === BACKGROUND_BLUR_COPY.changed ? COPY.changed : reason);
+  let isReady: () => void = () => undefined, isInTheWay: (reason: Refusal) => void = () => undefined;
+  const drawn = new Promise<void>((resolve, reject) => { isReady = resolve; isInTheWay = reject; });
+  drawn.catch(() => undefined);
+  const photo = await openBlurOnPhoto(actions, subject, signal, { onReady: () => isReady(), onTrouble: (reason) => isInTheWay(refusal(reason)) });
+  if (typeof photo === 'string') {
+    if (photo === BACKGROUND_BLUR_COPY.noBackground) throw new NothingFound(photo);
+    throw refusal(photo);
+  }
+  const height = values.groundHeight as number;
+  photo.draw({ amount: (values.blur as number) / 100, line: values.ground === 'found' ? photo.line : values.ground === 'height' && height > 0 ? 1 - height / 100 : null });
+  await drawn;
+  refuseWith(photo.keep(), BACKGROUND_BLUR_COPY);
+  return { note };
+}
+
+async function changeSky({ renderer, signal, source, values }: Job): Promise<Made> {
+  const [{ findSky }, { keepSky }, { SKY_MOOD_COPY }, { buildSkyMoodPlan, createSkyMoodLayerIds, keptSkyMood, landMask8 }] = await Promise.all([
+    import('@/ui/canvas/sky-lazy/findSky'), import('@/ui/canvas/sky-lazy/keepSky'), import('@/ui/canvas/sky-lazy/skyMoodCopy'), import('@/lib/sky/skyMood'),
+  ]);
+  const kept = keptSkyMood(source), strength = (values.strength as number) / 100;
+  if (strength === 0 && !kept) throw new Refusal(COPY.nothingToKeep);
+  const seen = await renderer.readCompositePixelsSrgbAsync(kept?.under ?? source, signal);
+  if (!seen || seen.width !== source.width || seen.height !== source.height) throw new Refusal(COPY.noCanvas);
+  const sky = await findSky(seen.data, seen.width, seen.height, { strictness: 0.55, signal });
+  if (!sky.hasSky) throw new NothingFound(SKY_MOOD_COPY.noSky);
+  refuseWith(keepSky(source, buildSkyMoodPlan({
+    document: source, mood: values.mood as Parameters<typeof buildSkyMoodPlan>[0]['mood'], strength, landLight: (values.landLight as number) / 100,
+    sky, land8: landMask8(sky.alpha8), ids: createSkyMoodLayerIds('sky'), kept,
+  })), SKY_MOOD_COPY);
+  return { found: 1 };
+}
+
+async function addLight({ renderer, signal, source, values }: Job): Promise<Made> {
+  const [{ keepLights }, { ADD_LIGHT_COPY }, { lightsInGroup }, { createLightFieldSession }] = await Promise.all([
+    import('@/ui/canvas/light-lazy/keepLights'), import('@/ui/canvas/light-lazy/addLightCopy'), import('@/lib/light/addLightPlan'), import('@/lib/light/lightFieldWorkerClient'),
+  ]);
+  const group = lightToEdit(source), lights = group ? lightsInGroup(source, group) : [], at = (values.light as number) - 1;
+  if (group) refuseWith(addedLightEditRefusalReason(source, group) ?? null, ADD_LIGHT_COPY);
+  if (at > lights.length) throw new Refusal(`This photo has ${String(lights.length)} added lights. Send light ${String(lights.length + 1)} for the next one.`);
+  const { size, softness, strength, warmth, x, y } = values as Record<string, number>;
+  const light = normalizeAddedLamp({ id: lights[at]?.id ?? createId('lamp'), x, y, size, softness, strength, warmth });
+  const lamps = [...lights.slice(0, at), light, ...lights.slice(at + 1)];
+  if (lamps.every((lamp) => lamp.strength === 0)) throw new Refusal(COPY.nothingToKeep);
+
+  // What faces which way is read from the photo without its light, and without whatever lies over the light.
+  const unlit = group ? { ...source, layers: source.layers.slice(0, source.layers.indexOf(group)), revision: nextTransientRenderRevision(0) } : source;
+  const seen = await renderer.readCompositePixelsSrgbAsync(unlit, signal);
+  if (!seen || seen.width !== source.width || seen.height !== source.height) throw new Refusal(COPY.noCanvas);
+  const session = createLightFieldSession();
+  try {
+    await session.analyze(seen.data, seen.width, seen.height, { signal, transfer: true });
+    const alpha8ByLampId = await session.renderFullMasks(lamps, source.width, source.height, { signal, terminateOnAbort: true });
+    refuseWith(await keepLights({ source, existingGroupId: group?.id ?? null, lamps, alpha8ByLampId }, signal), ADD_LIGHT_COPY);
+  } finally { session.dispose(); }
+  return {};
+}
+
+async function matchColor({ actions, signal, source, values }: Job): Promise<Made> {
+  const [{ matchColorReferences }, { readMatchColorLook }, { useDocumentTabsStore }] = await Promise.all([
+    import('@/ui/canvas/hooks/matchColorReference'), import('@/ui/canvas/hooks/matchColorLook'), import('@/state/documentTabsStore'),
+  ]);
+  const target = activeLayerOf(source), { activeTabId, tabs } = useDocumentTabsStore.getState(), at = values.reference as number, tab = tabs[at - 1];
+  if (target?.type !== 'raster') throw new Refusal(COPY.photoLayer);
+  if (!tab) throw new Refusal(`There is no photo ${String(at)}: ${String(tabs.length)} are open. Open the reference in a tab of its own first.`);
+  if (tab.id === activeTabId) throw new Refusal(`Photo ${String(at)} is the one that changes. Send the number of another open photo.`);
+  const references = matchColorReferences(source, tabs, activeTabId), reference = references.find(({ key }) => key === `tab:${tab.id}`);
+  if (!reference) throw new Refusal(`Photo ${String(at)} cannot be read. Bring its tab to the front once, then go back and run this command again.`);
+  const review = { source, target, references };
+  const look = await readMatchColorLook(review, reference, (...asked) => actions.matchColorTo.sample(...asked, true), signal);
+  if (!look) throw new Refusal(COPY.noCanvas);
+  if (!actions.matchColorTo.keep(review, reference, look.asset, (values.strength as number) / 100, {})) throw new Refusal(COPY.changed);
+  return {};
+}
+
+/** The selection at the size of the small copy the colors are read from. */
+function selectionAt({ data, height, width }: Selection, columns: number, rows: number): Float32Array {
+  return Float32Array.from({ length: columns * rows }, (_, i) => {
+    const x = Math.floor(((i % columns) + 0.5) * width / columns), y = Math.floor((Math.floor(i / columns) + 0.5) * height / rows);
+    return data[y * width + x]!;
+  });
+}
+
+async function quietThing({ renderer, signal, source, values }: Job): Promise<Made> {
+  const { selection } = source;
+  if (!selection?.bounds) throw new Refusal(COPY.selectThing);
+  const [{ excludeFaces, facesIn, keepQuietThings, nameForThing, seedOfThing }, { QUIET_THING_COPY }, { faceOverlapShare, measureQuietThing }, { isSurroundings, QUIET_SAMPLE_EDGE }] = await Promise.all([
+    import('@/ui/canvas/quiet-thing-lazy/keepQuietThings'), import('@/ui/canvas/quiet-thing-lazy/quietThingCopy'), import('@/ui/canvas/quiet-thing-lazy/quietThingMath'), import('@/ui/canvas/quiet-thing-lazy/quietThingRules'),
+  ]);
+  const bare: Document = { ...source, selection: null }, seen = await renderer.captureCompositeSampleAsync(bare, QUIET_SAMPLE_EDGE, signal);
+  if (!seen) throw new Refusal(COPY.noCanvas);
+  const { height, width } = seen, sample = { width, height, data: Uint8Array.from(seen.data) }, thing = selectionAt(selection, width, height);
+  if (isSurroundings(thing, width, height)) throw new Refusal(COPY.notAThing);
+  const faces = await facesIn(sample, source, signal);
+  if (faceOverlapShare(thing, width, height, source.width, source.height, faces) > 0.004) throw new Refusal(COPY.face);
+  const exclude = new Uint8Array(width * height);
+  excludeFaces(exclude, sample, source, faces);
+  const analysis = measureQuietThing(sample, thing, exclude);
+  if (!analysis) throw new NothingFound(COPY.nothingStandsOut);
+  refuseWith(await keepQuietThings({ source, bare, sample, faces, things: [{
+    name: nameForThing(analysis.thingHex, source.layers), analysis, quietness: values.quiet as number, seedAlpha8: seedOfThing(sample, thing, analysis, exclude),
+  }] }, signal), QUIET_THING_COPY);
+  return {};
+}
+
+async function changeWords({ signal, source, values }: Job): Promise<Made> {
+  const [{ readOldWords }, { planReplacementText }, { commitChangedWords }, { CHANGE_WORDS_COPY }] = await Promise.all([
+    import('@/ui/canvas/change-words-lazy/readOldWords'), import('@/lib/text/changeWords/layoutText'),
+    import('@/ui/canvas/change-words-lazy/commitChangedWords'), import('@/ui/canvas/change-words-lazy/changeWordsCopy'),
+  ]);
+  const { bottom, left, right, top } = values as Record<string, number>;
+  // As small as the window lets a person draw it.
+  if ((right! - left!) * source.width < 8 || (bottom! - top!) * source.height < 8) throw new Refusal(COPY.emptyBox);
+  const at = (x: number, y: number) => ({ x: x * source.width, y: y * source.height });
+  const read = await readOldWords(source, [at(left!, top!), at(right!, top!), at(right!, bottom!), at(left!, bottom!)], true, signal);
+  if (read === null) throw new Refusal(COPY.failed);
+  if (read === CHANGE_WORDS_COPY.noLetters) throw new NothingFound(COPY.noWords);
+  if (typeof read === 'string') throw new Refusal(read);
+  const { matches: { allCaps, fonts, style }, patch } = read;
+  const plan = planReplacementText({ words: values.words as string, font: fonts[0]!, color: style.inkHex, allCaps, quad: style.tightQuad, style });
+  if (!commitChangedWords(source, plan, patch)) throw new Refusal(useEditorStore.getState().document === source ? COPY.failed : COPY.changed);
+  return { found: 1 };
+}
+
+async function frameScreenshot({ port, renderer, signal, source, values }: Job): Promise<Made> {
+  const [{ analyzeScreenshot, tightenTrim }, { buildScreenshotPlan, DEFAULT_LOOK, screenshotRefusal }, { commitScreenshotPlan }] = await Promise.all([
+    import('@/ui/canvas/screenshot-lazy/screenshotDetect'), import('@/ui/canvas/screenshot-lazy/screenshotPlan'), import('@/ui/canvas/screenshot-lazy/screenshotResources'),
+  ]);
+  const inTheWay = screenshotRefusal(source);
+  if (inTheWay) throw new Refusal(`${inTheWay} The command for it is editor.image.flatten-image.`);
+  const seen = await renderer.captureCompositeSampleAsync(source, 640, signal);
+  if (!seen) throw new Refusal(COPY.noCanvas);
+  const analysis = await tightenTrim(analyzeScreenshot({ width: seen.width, height: seen.height, data: new Uint8Array(seen.data) }, source), Math.max(seen.width, seen.height),
+    async (rect) => { const part = await renderer.readCompositeRegionPixelsSrgbAsync(source, rect, signal); return part && { ...part, data: new Uint8Array(part.data) }; });
+  const plan = buildScreenshotPlan({
+    before: source, analysis, backdropPhoto: null, maxTextureSize: useEditorStore.getState().resourceBridge?.maxTextureSize ?? 8192, idPrefix: createId('shot'),
+    look: {
+      ...DEFAULT_LOOK, sizePreset: values.size as typeof DEFAULT_LOOK.sizePreset, backgroundMode: values.background as typeof DEFAULT_LOOK.backgroundMode,
+      softenedIndex: (values.softened as number) - 1, plainColor: values.color as string, frame: values.frame as typeof DEFAULT_LOOK.frame, trimEmptyRim: values.trimEmptyRim as boolean,
+      padding: values.space as number, cornerRadius: values.corners as number, shadow: values.shadow as typeof DEFAULT_LOOK.shadow,
+    },
+  });
+  const kept = commitScreenshotPlan(source, plan);
+  if (!kept.ok) throw new Refusal(kept.reason);
+  port.markDirty();
+  return {};
+}
+
+async function turnIntoShapes({ signal, source, values }: Job): Promise<Made> {
+  const [{ createShapesTracer }, { TRACE_PRINT_MIN_COLORS }, { keepShapes }, { readPictureToTrace }, { TURN_INTO_SHAPES_COPY }] = await Promise.all([
+    import('@/lib/vector/shapesTracer'), import('@/lib/vector/traceChoices'), import('@/ui/dialogs/turn-into-shapes-lazy/keepShapes'),
+    import('@/ui/dialogs/turn-into-shapes-lazy/pictureToTrace'), import('@/ui/dialogs/turn-into-shapes-lazy/turnIntoShapesCopy'),
+  ]);
+  const { colors, detail, kind, leaveBackgroundOut, smoothness } = values as { colors: number; detail: number; kind: 'line-art' | 'logo' | 'print'; leaveBackgroundOut: boolean; smoothness: number };
+  if (kind === 'line-art' && colors !== 1) throw new Refusal('A line-art drawing has one color. Send colors 1, or the kind logo.');
+  if (kind === 'print' && colors < TRACE_PRINT_MIN_COLORS) throw new Refusal(`The kind print needs at least ${String(TRACE_PRINT_MIN_COLORS)} colors. Send more, or the kind logo.`);
+  const picture = await readPictureToTrace(signal);
+  if (!picture) throw new Refusal(COPY.noCanvas);
+  if (picture.document !== source) throw new Refusal(COPY.changed);
+  const tracer = createShapesTracer();
+  try {
+    const seen = await tracer.look(picture.pixels, signal);
+    if (leaveBackgroundOut && kind !== 'line-art' && !seen.uniformBackground) throw new Refusal('This picture has no plain background to leave out. Send leaveBackgroundOut false.');
+    const result = await tracer.trace({ preset: kind, colors, detail, smoothness, leaveBackgroundOut }, signal);
+    if (result.layers.length === 0) throw new NothingFound('No shapes are left with these values. Send a higher detail.');
+    refuseWith(await keepShapes(picture, result, signal, () => undefined), TURN_INTO_SHAPES_COPY);
+    return { found: result.layers.length };
+  } finally { tracer.close(); }
+}
+
+const RUN = {
+  'add-light': addLight,
+  'background-blur': blurBackground,
+  'change-words': changeWords,
+  'match-color': matchColor,
+  'quiet-a-thing': quietThing,
+  'replace-background': replaceBackground,
+  screenshot: frameScreenshot,
+  sky: changeSky,
+  'turn-into-shapes': turnIntoShapes,
+} satisfies Record<string, (job: Job) => Promise<Made>>;
+export type LookCommand = keyof typeof RUN;
+
+export async function runLookCommand(command: LookCommand, values: EditorCommandParameters, actions: CanvasActions | null): Promise<unknown> {
+  const { document: source } = useEditorStore.getState(), port = shopReadyPort(), renderer = port?.renderer();
+  if (!source) return { status: 'no-op', code: 'run-document-missing', reason: 'Open a photo first.' };
+  if (!actions || !port || !renderer || renderer.isContextLost()) return { status: 'no-op', code: 'run-canvas-unavailable', reason: COPY.noCanvas };
+  const stop = new AbortController();
+  try {
+    flushPendingRasterCommit();
+    if (port.editIsActive() || hasPendingRasterCommit()) throw new Refusal(COPY.busy);
+    await awaitPendingFullResolutionUpgrade(source.id);
+    await graphicsCaughtUp(renderer);
+    if (useEditorStore.getState().document !== source) throw new Refusal(COPY.changed);
+    const made = await RUN[command]({ actions, port, renderer, signal: stop.signal, source, values });
+    const { document: after } = useEditorStore.getState();
+    if (!after || after === source) throw new Refusal(COPY.failed);
+    return { ...made, status: 'applied', sideEffect: 'document', documentRevisionBefore: source.revision, documentRevisionAfter: after.revision };
+  } catch (error) {
+    if (error instanceof NothingFound) return { status: 'nothing-done', found: 0, reason: error.message };
+    return { status: 'no-op', code: 'run-no-op', reason: error instanceof Refusal ? error.message : COPY.failed };
+  } finally { stop.abort(); }
+}

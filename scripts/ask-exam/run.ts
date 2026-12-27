@@ -2,12 +2,16 @@
  * The exam of Ask's on-device reading: every sentence against what a careful person would expect.
  *   npx vite-node scripts/ask-exam/run.ts                 the table, by kind and by menu, and every sentence that failed
  *   … --file <path> --numbers-only                        another list in the same form; prints counts and nothing of its text
+ *   … --first-button-only                             counts a second button as half an answer
+ *   … --tables-only                                       without the learned reader, as before its file is there
  *   … --json <path>                                       also writes every result, to compare two runs
  * Development only: nothing in the app imports this folder. No browser, no network, no photo.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { agentCommandParityDecisionV1 } from '@/lib/automation/agent/agentCommandParityDecisions';
+import { openCommandReader } from '@/lib/command/learned/commandReader';
+import { setCommandReader } from '@/lib/command/learned/learnedCommands';
 import { askOutcome, type Outcome, type Step, type Values } from './ask.testkit';
 import { readExamCommands } from './catalog.testkit';
 
@@ -19,6 +23,8 @@ const ORDER: readonly Mark[] = ['right', 'part', 'none', 'wrong'];
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const numbersOnly = process.argv.includes('--numbers-only');
+/** The stricter count: only the first button can be right, so a sentence with two jobs for two buttons never is. */
+const firstButtonOnly = process.argv.includes('--first-button-only');
 
 const COLORS: Readonly<Record<string, string>> = { white: 'ffffff', black: '000000', red: 'ff0000', blue: '0000ff', green: '00ff00', gray: '808080', orange: 'ffa500', yellow: 'ffff00' };
 function sameValue(name: string, wanted: string | number, got: string | number | undefined): boolean {
@@ -35,14 +41,14 @@ const choices = (want: Want): readonly Want[] => want.any?.flatMap(choices) ?? [
 
 function mark(want: Want, outcome: Outcome): Mark {
   if (want.any) return want.any.map(one => mark(one, outcome)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))[0]!;
-  const { steps, offers } = outcome;
+  const { steps, offers, offered: carried } = outcome;
   const idle = steps.length === 0 && offers.length === 0;
   if (want.nothing) return idle ? 'right' : 'wrong';
   if (want.asks) return steps.length > 0 ? 'wrong' : outcome.asks || idle ? 'right' : 'part';
   if (idle) return 'none';
   const wanted = (want.steps ?? [want]).map(choices);
   const left = new Set(steps);
-  let full = 0, some = 0;
+  let full = 0, some = 0, buttons = 0;
   for (const oneOf of wanted) {
     const hit = [...left].find(step => oneOf.some(one => step.does.includes(one.command!) && sameValues(one, step)))
       ?? [...left].find(step => oneOf.some(one => step.does.includes(one.command!)));
@@ -50,8 +56,12 @@ function mark(want: Want, outcome: Outcome): Mark {
     const shared = hit ?? steps.find(step => oneOf.some(one => step.does.includes(one.command!)));
     const offered = oneOf.find(one => offers.includes(one.command!));
     if (shared) { left.delete(shared); if (oneOf.some(one => shared.does.includes(one.command!) && sameValues(one, shared))) full += 1; else some += 1; }
-    else if (offered && offers[0] === offered.command && !offered.values) full += 1;
-    else if (offered) some += 1;
+    // Several jobs are several buttons, right when they stand in the order the jobs were said.
+    else if (offered) {
+      const at = firstButtonOnly ? 0 : buttons;
+      if (offers[at] === offered.command && sameValues(offered, { does: [], values: carried[at]! })) full += 1; else some += 1;
+      buttons += 1;
+    }
   }
   if (left.size > 0) return 'wrong';
   if (full === wanted.length) return 'right';
@@ -68,6 +78,10 @@ const quiet = console.error;
 console.error = () => undefined;
 const commands = await readExamCommands();
 console.error = quiet;
+if (!process.argv.includes('--tables-only')) {
+  const weights = readFileSync(option('--reader') ?? new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url));
+  setCommandReader(openCommandReader(new Uint8Array(weights).buffer));
+}
 const descriptors = commands.map(editorCommandDescriptor);
 const byId = new Map(descriptors.map(entry => [entry.id, entry]));
 const titled = groupBy(descriptors, entry => entry.title.toLowerCase());
@@ -80,7 +94,7 @@ const sentences = file ? written : [...names, ...written];
 
 const leaves = (want: Want): readonly Want[] => [...(want.command ? [want] : []), ...(want.any ?? []).flatMap(leaves), ...(want.steps ?? []).flatMap(leaves)];
 /** Layer opacity and blend are the assistant's own tool, not a menu command. */
-const unknown = [...new Set(sentences.flatMap(sentence => leaves(sentence.want)).map(want => want.command!))].filter(id => !byId.has(id) && id !== 'set-layer-properties');
+const unknown = [...new Set(sentences.flatMap(sentence => leaves(sentence.want)).map(want => want.command!))].filter(id => !byId.has(id));
 if (unknown.length > 0) console.log(numbersOnly ? `${unknown.length} commands in this list are not in the catalog.` : `Not in the catalog: ${unknown.join(', ')}`);
 
 const results = sentences.map(sentence => {
@@ -103,7 +117,7 @@ if (!numbersOnly) {
     console.log(`\n${bad}`);
     for (const { sentence, outcome } of results.filter(result => result.mark === bad)) {
       const said = sentence.after ? `${sentence.after} / ${sentence.say}` : sentence.say;
-      const got = [...outcome.steps.map(step => `drafts ${step.does[0]?.replace('editor.', '')} ${JSON.stringify(step.values)}`), ...outcome.offers.map(id => `offers ${id.replace('editor.', '')}`)].join(', ');
+      const got = [...outcome.steps.map(step => `drafts ${step.does[0]?.replace('editor.', '')} ${JSON.stringify(step.values)}`), ...outcome.offers.map((id, at) => `offers ${id.replace('editor.', '')} ${JSON.stringify(outcome.offered[at])}`)].join(', ');
       console.log(`  [${sentence.kind}] ${said}  ->  ${got || (outcome.asks ? 'asks' : 'nothing')}  (wanted ${leaves(sentence.want).slice(0, 3).map(want => want.command!.replace('editor.', '')).join(' / ') || 'nothing'})`);
     }
   }

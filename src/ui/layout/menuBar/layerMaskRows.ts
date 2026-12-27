@@ -15,6 +15,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { runMaskCommand } from '@/ui/dialogs/maskCommandStore';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
+import { selectionRefinementCommand } from '@/ui/layout/menuBar/selectionValueCommands';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
 export interface LayerMaskRowsContext extends Pick<EditorState,
@@ -85,8 +86,8 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
   const pasteMaskItem: DropdownItem = { commandId: 'editor.layer.mask-paste', label: MASK_COMMAND_COPY.paste, sideEffect: 'reversible-edit', disabled: !activeLayer || maskLockedReason !== undefined || !maskClipboard,
     disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : activeLayer.locked ? MASK_COMMAND_COPY.locked : maskLockedReason ?? MASK_COMMAND_COPY.noClipboard,
     onSelect: () => activeLayer && useEditorStore.getState().pasteLayerMask(activeLayer.id) };
-  const featherSelectionItem: DropdownItem = { commandId: 'editor.layer.mask-refine-selection', label: MASK_COMMAND_COPY.refineCommand, sideEffect: 'view', opensDialog: true, managesFocusOnClose: true,
-    disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: () => openSelectionAdjustDialog('feather') };
+  const featherSelectionItem: DropdownItem = { commandId: 'editor.layer.mask-refine-selection', label: MASK_COMMAND_COPY.refineCommand, sideEffect: 'reversible-edit', opensDialog: true, managesFocusOnClose: true,
+    disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MENU_BAR_SELECTION_COPY.makeSelectionFirst, onSelect: selectionRefinementCommand(actions, () => openSelectionAdjustDialog('feather')) };
   const maskStateRows: DropdownItem[] = [
     {
       commandId: 'editor.layer.toggle-layer-mask',

@@ -1,0 +1,1214 @@
+# editor.tool.blursharpen
+get the blur brush
+brush to soften spots
+sharpen with a brush
+i want to paint blur on
+pick the sharpening brush
+paint softness onto one area
+local blur tool
+brush that sharpens where i paint
+only her eyes look soft, let me make just those crisper by painting over them
+i want to rub over the number plate until it goes fuzzy
+some edges are jagged, let me stroke along them to soften just there
+the background sign is distracting, i want to smudge focus off it by painting, not smear it
+make the eyelashes pop by going over them, leave the rest alone
+i need to hand paint a little haze on that one corner
+the cut out edge looks harsh, i'd like to brush it gentler
+let me add crispness to the fur only where my mouse goes
+i want to dab away sharpness from the wrinkles with a round tip
+the lettering on the jar is mushy, let me go over only the letters to tighten them
+give me something to defocus small bits by dragging over them
+hi, could you hand me the brush that blurs? i only want to soften a face in the crowd
+please, i'd like to sharpen just the bird and not the sky, with my own strokes
+could i have the tool for softening small patches by painting, thank you
+my photo is fine except the flower centre, can i brush some sharpness onto it
+would you switch me to the brush for blurring parts, the rest must stay clear
+good evening, i need to gently blur a house number by painting over it
+blur brsh
+sharpen bursh pls
+i wnat to paint blurr
+softnbrush
+shapren just a spot with brush
+i want brush for make blurry only one part
+how to do more sharp with painting on the eyes
+give me the pencil of blur, to pass over the face
+need tool that i pass and it becomes not focus
+blur brush
+sharpen brush
+softening brush
+brush blur over the license plate
+let me sharpen the clock face by hand
+paint a soft patch on the red door
+
+# editor.tool.brush
+get the paintbrush
+i want to paint
+let me draw with color
+switch to the brush
+paint on the picture
+pick up a soft brush
+freehand painting please
+take the paint brush
+i want to scribble something in red over it with soft edges
+let me colour in this shape by hand
+i'd like to add some paint strokes of my own
+i need to circle the problem so my neighbour can see it, drawing with my mouse
+dab a few white dots like falling snow, by hand
+let me daub color wherever i drag
+i want rosy cheeks i can dab on myself
+give me something round and soft that leaves color behind
+i want to write my name by hand in ink on the corner, not typed
+let me touch in the gap on the fence with color
+so i can draw smooth lines on top
+hello, could i have the paintbrush? i'd like to doodle on my holiday snap
+please switch to painting mode with a brush, i want to add highlights myself
+could you give me the brush so my kid can scribble on grandpa's photo
+i would like to hand paint a little heart next to the baby, thank you
+may i have a normal painting brush, nothing fancy
+when you're ready, hand me the brush, i'm going to tint the petals by hand
+bursh tool
+pant on photo
+i wnat to drwa
+paintbrsh pls
+letme paint
+i want make draw with the hand on picture
+give me the pincel for painting
+how to put color with mouse like painter
+i like to paint over image, open brush
+paint brush
+brush tool
+start painting
+brush some yellow onto the lamp
+paint a green line round the pond
+a 40 pixel brush to color the sky
+
+# editor.tool.bucket
+fill an area with color
+get the paint bucket
+flood this with color
+pour color in
+bucket tool please
+fill that shape in one click
+pick the fill bucket
+click to fill a region
+i want to click once and have the whole white wall turn my color
+this outline drawing has empty parts, let me tip color into them
+let me splash one solid color into the patch i click
+the flat background should become another color with a single tap
+i don't want to brush it all, one click should colour the whole area
+dump my front color into the closed circle
+i have line art, i want to colour inside the lines by clicking each bit
+make the blank square solid where i press
+something like pouring a tin of paint into one spot
+each balloon in my sketch needs its own flat color, one click apiece
+let me recolour the even blue patch just by clicking on it with paint
+hi, can i have the bucket? i'm colouring in a drawing for my daughter
+please give me the tool that fills enclosed areas when clicked
+could you switch to the fill bucket so i don't have to paint every corner
+i'd like to flood the empty border of the card with color by clicking, thanks
+would you hand me the paint pot tool, i have several shapes to fill
+good afternoon, i need to fill a region of matching pixels in one press
+bucet fill
+paintbucket pls
+fil with colour
+buket tool
+fillthe area
+i want pour the paint inside
+give bucket for put color all the zone
+how i fill the figure with one click color
+tool of the balde of paint please
+paint bucket
+bucket fill
+fill tool
+fill the heart shape with red
+click the sky and flood it orange
+bucket black into the letter o
+
+# editor.tool.clone
+get the clone stamp
+copy one spot onto another
+stamp pixels from elsewhere
+clone tool please
+duplicate part of the photo by painting
+pick the cloning brush
+i want to clone an area
+paint a copy from a source point
+let me pick a clean patch of grass and paint it over the litter
+i want a second seagull, painted from the first one
+there is a gap in the hedge, i'd fill it by copying leaves from right beside it
+let me choose exactly where the new pixels come from, then brush them on
+rebuild the missing bit of railing using the good bit next to it
+i want to paint more bricks from the part of the wall that is fine
+make the crowd bigger by stamping people from the left side over to the right
+alt click somewhere and then paint that same stuff over here
+repeat this pebble a few times around the beach with a stamp
+the pattern must carry on exactly, copy it across by hand without any auto blending
+cover the sign with a piece of sky that i choose myself
+hello, i'd like the stamp that copies from one place to another, if you would
+please let me paint over the bin using pavement taken from a spot i select
+could you give me the cloning tool, the automatic healing keeps smearing near the edge
+i'm restoring a torn portrait and want to borrow texture from the other cheek exactly
+would you switch to clone, i need to replicate a window on the house
+kindly hand me the rubber stamp so i can extend the fence
+clon stamp
+clonetool pls
+i wnat to copy a part with brush
+stmap tool
+dupicate spot with brsh
+i want copy piece of photo and paint it in other side
+tool for make twin of a zone painting
+how use the stamp of clone
+put same texture from here to there with brush
+clone stamp
+copy brush
+clone tool
+clone a third sheep into the field
+copy the left lamp to the right side by painting
+stamp clean wood over the scratch from a plank i pick
+
+# editor.tool.crop
+crop the photo
+i want to crop
+cut the picture down
+get the crop tool
+trim by dragging a frame
+crop it myself
+open cropping
+choose what part to keep
+there is too much empty space around my son, let me tighten the frame
+get rid of the stranger at the far left edge by cutting that side off
+make it square by dragging a box around what matters
+i only want the middle bit, the rest can go
+the horizon is crooked and i want to tilt the frame and cut at the same time
+move the subject off centre by slicing away one side
+drag corners inward to keep just the cake
+the top has a huge boring ceiling, chop it off
+i need it in a tall phone wallpaper shape, i'll place the box
+change the framing so the lighthouse fills more of the picture
+my thumb is in the bottom corner, cut the picture so it's gone
+hi, could you help me crop this? i want to print only the faces
+please let me draw a rectangle and discard everything outside it
+could you bring up the cropping frame, the composition feels off
+i'd like to reframe my landscape to a wider shape by hand, thank you
+would you mind giving me the crop handles so i can adjust the borders
+good morning, i want to trim the sides of this team picture myself
+corp
+crop pls
+crp the pic
+i wnat to crpo
+cutthe edges off
+i want cut the photo for keep only center
+how to make picture smaller cutting the sides
+please recorte, the tool for cut borders
+i need to cut around in rectangle the image
+crop tool
+crop this
+reframe picture
+crop to 4 by 5
+cut it to a 16:9 frame around the boat
+crop out the parked car on the right
+
+# editor.tool.directselect
+edit single points of a path
+get direct selection
+move one anchor
+the white arrow tool please
+adjust a curve's handles
+select individual path nodes
+tweak the vector points
+grab one corner of the shape outline
+i drew a star and want to drag just one tip somewhere else
+the curve i traced bulges too much, let me pull its little handle
+one dot on my outline is in the wrong place, i need to nudge only that dot
+reshape the drawn line by moving its points one at a time
+i want to stretch one side of the vector triangle without moving the whole thing
+let me click a node and drag it
+the bend between two anchors needs to be flatter
+show me the dots along the path so i can move them
+pick up a single vertex of my polygon
+i don't want to move the whole shape, only one of its points
+fix the wobbly bit of my pen outline by shifting the node there
+hello, could you switch me to the arrow that edits anchor points? my logo curve is off
+please give me the tool to adjust the handles on the path i already made
+could i move just one point of this rounded shape, thank you very much
+i traced a leaf and one corner misses it, can i get the point editing tool
+would you hand me direct selection, the shape needs small refinements
+when possible, let me fine tune the nodes of the outline i drew around the cup
+direct selecton
+move anchr point
+edit piont on path
+dircet select tool
+nodeedit pls
+i want move only one point of the line drawn
+tool for change the curve of vector
+how to take the dot of the path and move
+arrow for edit the knots of the shape
+direct selection
+edit anchors
+node tool
+drag the third anchor a bit left
+bend the top edge of the blue shape by its handles
+pull one corner point of the arrow outline
+
+# editor.tool.dodgeburn
+get the dodge and burn brush
+lighten an area by painting
+darken spots with a brush
+dodge tool please
+burn in the edges by hand
+brush light onto parts
+pick the burn tool
+paint shadows darker
+her face is in shade, let me brighten just that by brushing over it
+i want to deepen the corners myself, stroke by stroke
+make the teeth a bit lighter where i paint, nothing else
+the sky patch near the sun is washed out, let me paint it darker
+sculpt the cheekbones with light and shade
+the eyes look dull, i want to dab some brightness into them
+bring up the dark doorway only, using a brush
+like in a darkroom, hold back light in some places and give more to others
+i want the folds in the dress to look deeper where i trace them
+just the shiny forehead should get a little darker under my cursor
+add highlights to the waves by hand
+hi, could you give me the brush for lightening small areas? the dog's black fur is lost
+please let me darken the bright tablecloth by painting over it
+could you switch to dodging, the whole photo is fine apart from the faces
+i'd like to burn the foreground rocks a little with my own strokes, thank you
+would you hand me the tool that brightens or dims wherever i brush
+i'm working on an old wedding picture and need to shade some spots by hand
+dodg tool
+brun brush pls
+lightn with brush
+dogde and burn
+darkn just here paint
+i want make more light only one part with the brush
+tool for obscure some zone painting
+how i can clear the face with pencil of light
+paint for put more dark in shadows
+dodge and burn
+burn tool
+dodge brush
+dodge the eyes of the owl a touch
+burn the white wall behind the vase by hand
+brush a little light onto the hiker in the valley
+
+# editor.tool.eraser
+get the eraser
+rub things out
+erase by hand
+i want to delete bits with a brush
+pick the rubber
+erase some pixels
+eraser please
+wipe parts away myself
+let me scrub out the doodle until it is see through
+i painted over the line and need to take some of it off again with a rubber
+rub away the layer in places so what's underneath shows
+i want to make holes wherever i drag
+remove the extra bit of the cut out by hand, leaving it transparent
+gently fade off the edge of this pasted picture with a soft rubber
+wipe out my messy sketch lines one by one
+i need something that removes paint as i move over it
+clear the leftover white crumbs round the sticker by rubbing them
+let the bottom photo peek through where i scrub the top one
+take away part of this drawing like with a school rubber
+hello, may i have the eraser? i made a few stray marks
+please switch to the tool that deletes pixels as i brush over them
+could you give me a soft eraser so i can blend the two layers by hand
+i'd like to rub out the overlap on the top picture myself, thanks
+would you hand me the rubber, the outline went past the shape
+when you can, let me manually erase the fringe around the hair
+ereser
+erase tool pls
+i wnat to rbu it out
+eraserr
+earse by hand
+i want delete with the goma
+give me the rubber for cancel part of the draw
+how to take away what i painted, passing over
+tool for erasing please, i make mistake
+eraser tool
+rubber tool
+erase manually
+erase the top of the hat until transparent
+rub out the red scribble near the tree
+a 20 pixel eraser for the gaps between the fingers
+
+# editor.tool.gradient
+draw a gradient
+get the gradient tool
+drag a color fade
+blend from color to nothing
+make a soft color ramp
+fade tool please
+pick gradient
+drag to shade smoothly
+i want the color to melt away from top to bottom as i drag a line
+give the sky a sunset wash that gets weaker toward the horizon
+paint a smooth transition across the empty area
+one side strong color, the other side clear, and i set the direction
+lay a gentle fade over the lower part so my caption reads better
+i want to pull a line and get color that thins out along it
+like an ombre effect that i drag on myself
+darken the top softly with a drag, not with strokes
+on the mask i want a smooth fade from black so the two photos melt together
+a slow change of color across the card, no hard edge
+tint the left side and let it disappear toward the middle
+hi, could you give me the gradient? i want a backdrop for a birthday invitation
+please let me drag a fading color over the floor of this product shot
+could you switch to the fade tool, a flat fill looks too harsh
+i'd like to create a smooth wash from my chosen color, thank you
+would you mind handing me the tool for graduated color
+good morning, i want to draw a soft transition from the bottom edge upwards
+gradiant
+gradeint tool
+make a fad with drag
+gradent pls
+colorfade tool
+i want color that go slowly to transparent
+tool of degraded color please
+how make the color disappear little by little with line
+i need put a shade from strong to weak
+gradient tool
+color fade
+drag gradient
+a blue fade coming down from the top
+gradient from orange to clear across the banner
+drag a black wash up from the floor of the portrait
+
+# editor.tool.hand
+get the hand tool
+pan around the picture
+drag the view
+i want to scroll the canvas
+move my view not the photo
+grab and slide the screen
+pan tool please
+pick the grabby hand
+i'm zoomed in and want to get to the other side without changing anything
+let me drag the screen to see the bottom right corner
+the part i want to look at is off the edge of the window, i need to scoot over
+slide the whole view around like pushing a map
+i want to hold and drag just to look elsewhere
+nothing should move in the image, i only want to shift what i'm seeing
+let me wander across the large panorama while staying close up
+when i drag i keep moving the layer, i just want to move the view
+i need to travel over to the face on the far left while magnified
+pull the picture under the window so the top comes into sight
+a tool for navigating by dragging, no editing
+hello, could you give me the hand? i can't see the lower half while zoomed
+please switch to panning so i don't accidentally paint anything
+could you let me drag the view around, i'm checking every corner for dust
+i'd like to move across the enlarged photo without altering it, thanks
+would you hand me the pan tool, my laptop screen is tiny
+when you have a moment, i want to scroll around by grabbing the canvas
+hnd tool
+pna around
+i wnat to scrool the view
+dragview pls
+pan tol
+i want move the vision of photo not the photo
+tool with the hand for go around
+how can i displace the screen to see other part
+let me slide for watch the corner, without change
+hand tool
+pan view
+grab canvas
+pan over to the church tower
+drag the view to the upper left corner
+let me slide across to the red car while at 400 percent
+
+# editor.tool.heal
+get the healing brush
+paint away a blemish
+heal this spot
+fix skin marks by hand
+brush out dust specks
+remove a scratch by painting
+healing tool please
+spot healer
+there is a pimple on her chin, let me dab it away so it blends
+the old scan has a crease, i want to stroke along it and have it vanish
+little specks in the sky from a dirty lens, i'll click each one
+paint over the stray wire and let the surroundings fill it in smoothly
+get rid of the coffee ring on the paper by brushing round it
+i want to tap on freckles i don't like and have the skin look natural
+a crumb on the tablecloth should just disappear when i paint it
+there are white dots all over grandma's portrait, let me touch them out
+brush over the crack in the wall and match it to what's around
+i don't want to choose a source, it should figure out the texture as i paint
+take the food off his shirt with a quick dab
+hi, could you give me the healing brush? i have a few scratches to mend
+please let me paint out a mosquito bite on my arm so it looks like plain skin
+could you switch to spot fixing, the print has many tiny flecks
+i'd like to clean up the leaves on the floor one by one with a brush, thank you
+would you hand me the tool that repairs small flaws and blends them in
+good evening, there's a hair on the lens shot and i want to brush it away
+heel brush
+healng tool pls
+remvoe spot with brush
+pimpel remover brush
+helaing
+i want cure the marks of the face with brush
+tool for disappear the stain painting it
+how to repair the scratch of old picture by hand
+i need delete the small points dirty
+healing brush
+heal tool
+blemish brush
+heal the mole on his neck
+brush away the gum on the sidewalk
+dab out 3 dust spots near the moon
+
+# editor.tool.historybrush
+get the history brush
+paint the original back
+restore one area by brushing
+undo only where i paint
+brush back an earlier state
+pick history painting
+revert just this patch
+paint it back to how it opened
+i changed the whole photo but want her eyes as they were before, by brushing
+i went too far smoothing the face, let me bring the nose back only
+the filter looks great except on the dog, paint the dog back to untouched
+let me rub over a spot to get back the way it was at the start
+i made everything black and white, now return the colour of the rose with strokes
+an undo that works like a brush, not for the whole picture
+bring back the texture of the sweater where i drag, keep the other edits
+some of my retouching went wrong in one corner, i want to paint the old version there
+uncover the unedited pixels just around the mouth
+i erased too much of the tree and want to stroke it back as it was when opened
+keep the new sky everywhere but restore the chimney by painting
+hi, could you give me the brush that restores the original? only part of my edit is wrong
+please let me paint back the freckles that the smoothing removed
+could you switch to history brush, i'd hate to undo all my other work
+i'd like to recover the earlier look in the background only, thank you
+would you hand me the tool to selectively reverse changes with strokes
+when you can, i need to brush the first version back onto the shoes
+histroy brush
+undobrush
+paint bak original
+histry brsh pls
+restor with brush a part
+i want return only one part like before with painting
+brush for go back in time in one zone
+how to recover the original only here with mouse
+tool that paint the photo of before
+history brush
+restore brush
+undo brush
+brush the original sky back over the hills
+get back the red of the scarf by hand
+paint the window as it was before the blur
+
+# editor.tool.lasso
+get the lasso
+draw a selection by hand
+freehand select
+loop around it
+lasso tool please
+trace a rough outline to select
+circle an area to pick it
+polygon select
+i want to draw a loose ring around the flower so only that gets edited
+the thing is an odd shape, let me trace its border freely with the mouse
+let me click corner after corner around the roof to mark it
+drag a wobbly loop round those three apples
+i want to outline a blotchy area by hand, not a box
+mark out just this irregular bit of wall
+i'll scribble a fence around the part i mean
+select the kite by clicking straight edges point to point
+my own hand drawn border that becomes the selected region
+rope in the cluster of pebbles with a free line
+i want marching ants along whatever squiggle i draw
+hello, could i have the lasso? i need to mark a strange shaped puddle
+please let me sketch around the statue's head to select it roughly
+could you give me the freehand selection tool, rectangles include too much
+i'd like to select the triangle of sky between the branches by clicking its corners, thanks
+would you switch to lasso so i can draw around my bicycle
+good afternoon, i want to encircle one person loosely with my stylus
+laso
+lasoo tool
+draw arond to selct
+freehnd selection
+lasso pls
+i want select making a circle with the hand
+tool for draw the border and take that part
+how to mark irregular zone with mouse
+i need the rope tool for choose area
+lasso tool
+freehand lasso
+polygonal lasso
+loop a selection round the duck
+click around the six corners of the sign
+draw around the cloud on the left to select it
+
+# editor.tool.liquify
+open liquify
+push pixels around
+warp with a brush
+reshape parts of the photo
+liquify this
+nudge shapes by dragging
+pinch and bloat tool
+bend the picture locally
+i want to push the waistline in a little by dragging it
+the collar sticks out, let me shove it back into place
+make the cartoon eyes bigger by puffing them up with a brush
+pull the smile up a bit at the corners
+the chair leg bowed in the lens, i want to nudge it straight by pushing
+swirl the coffee foam into a twist
+squeeze the nose a tiny bit narrower
+i'd like to stretch the flame taller as if it were jelly
+mould the outline of the pumpkin like clay
+a bulge in the jacket needs to be pressed flat by moving the picture itself
+make the middle of the balloon swell outward
+hi, could you open liquify? a few strands of the hairstyle need more volume
+please let me gently reshape the sculpture's edge by pushing it around
+could you give me the warping brush, one ear of the plush toy looks squashed
+i'd like to slim the trunk of the tree by pushing its sides in, thank you
+would you mind switching to the tool that moves parts of an image like putty
+for a funny card i want to distort my friend's face with swirls and puffs
+liqify
+liquidfy pls
+warp brsh
+liquefy tool
+pushpixels tool
+i want deform the face pushing with mouse
+tool for make more thin the arm dragging
+how to move the shape like liquid
+brush for inflate one part of picture
+liquify
+warp brush
+push tool
+bloat the frog's belly
+twirl the center of the flower
+push the hat brim 10 pixels upward with a warp brush
+
+# editor.tool.magneticlasso
+get the magnetic lasso
+selection that snaps to edges
+trace and stick to the outline
+magnetic select please
+edge following lasso
+pick the sticky lasso
+follow the border automatically
+snapping selection tool
+i want to move along the rim of the vase and have the line cling to it
+let me guide the pointer near the edge and it grabs it for me
+the shape has a clear border, the line should glue itself there as i go round
+trace around the mountain ridge with a line that hugs it
+i keep wobbling when i outline by hand, make the line snap onto the contour
+click once on the edge then just coast along it
+a lasso that finds where the object ends while i follow it
+go round the guitar and let the outline latch on to its sides
+the dark cat against the white sofa has a sharp edge, i want the line to stick to it
+drop anchors along the boundary as i move so it stays on the edge
+select by following the silhouette, with a bit of automatic help
+hello, could you give me the magnetic lasso? my hand is shaky and the edge is clear
+please switch to the lasso that snaps, i'm cutting around a teapot
+could i have the tool that clings to edges while i trace the building
+i'd like to follow the outline of the leaf and have it stick, thank you
+would you hand me the self snapping selection, the contrast is strong
+good morning, i want to outline the car body with the edge hugging line
+magnetc lasso
+magnet laso pls
+snpa to edge select
+magentic lasso
+stickylasso
+i want line that stick to the border when i move
+lasso with magnet please
+how select following the edge automatic with mouse
+tool that the selection glue to the shape
+magnetic lasso
+snapping lasso
+edge lasso
+magnet round the horse's back
+let the line snap along the blue boat's hull
+trace the edge of the lamp shade with the clinging lasso
+
+# editor.tool.marquee
+get the marquee
+select a rectangle
+draw a box selection
+oval selection please
+select a circle
+rectangular select tool
+drag out a selection box
+ellipse marquee
+i want to drag a plain square around the window and only touch that
+let me mark a perfectly round area over the plate
+a straight edged box selected from one corner to the other
+i need a neat oval region around the face for a vignette look
+pick exactly a 300 by 200 area
+select a strip across the bottom by dragging
+the clock is round, i want a circular selection on it
+a selection with four right angles, drawn by dragging
+keep shift down and get an exact square of marching ants
+i want to frame a tile of the mosaic as a selected block without cropping
+grab a rectangular chunk to copy later
+hello, could you give me the box selector? i want to copy a block of the page
+please switch to elliptical selection, the mirror is oval
+could i draw a rectangle to limit my edits to the poster on the wall
+i'd like to select an exact sized area in the middle, thank you
+would you hand me the marquee so i can mark a square around the stamp
+when you are free, i need a circle shaped selection starting from its centre
+marque tool
+rectange select
+selct a box
+cirlce selection pls
+marqee
+i want select in form of square dragging
+tool for choose a round part
+how to make selection like rectangle
+i need mark one box in the image
+marquee tool
+box select
+elliptical marquee
+a circle selection around the sun
+box in the red mailbox
+marquee a 500 pixel square in the top left
+
+# editor.tool.measure
+get the measure tool
+measure a distance
+how long is this line
+use the ruler tool on it
+check an angle in the picture
+measure between two points
+add size lines
+pick the measuring tool
+i want to drag from one end of the table to the other and read the length
+how many pixels apart are those two buttons
+i know the door is a certain height, use it to tell me the width of the shelf
+tell me how tilted the fence is in degrees
+draw dimension lines showing the size of the cabinet
+let me set the real scale from the coin and then check other things
+i need arrows with lengths written on the furniture
+what is the slope of that roof, i'll trace along it
+straighten the photo by drawing along the shoreline and reading its tilt
+show the distance as i pull a line across the gap
+label my sofa picture with its width and depth
+hi, could you give me the measuring line? i need the spacing between the holes
+please let me check how wide the frame is in centimetres
+could you help me find the angle of the staircase rail, thank you
+i'm selling a bench and would like to mark its dimensions on the photo
+would you hand me the tool that reads length and angle
+good morning, i want to compare the lengths of two shadows
+measur
+mesure tool pls
+how lnog is it
+meassure distance
+angel measure
+i want know the distance from here to there
+tool for calculate the size of object in photo
+how to put centimeters on the table picture
+i need meter for check the inclination
+measure tool
+measure length
+dimension lines
+mark the box as 60 cm wide
+find the angle of the leaning post
+measure from the floor to the top of the window
+
+# editor.tool.move
+get the move tool
+drag this layer
+reposition the picture on top
+move it somewhere else
+shift the object layer
+pick the arrow to move layers
+slide my sticker over
+drag things into place
+the pasted cat sits too high, let me pull it down
+i want to put the caption a bit more to the left by dragging it
+the logo layer is covering her face, i need to slide it away
+line up the overlay by hand
+grab the inserted picture and drop it in the corner
+nudge the top layer with the arrow keys
+when i drag i want the layer itself to travel, not the view
+carry the moon layer across the sky to the other side
+my text ended up off centre, let me just drag it
+the second photo should sit lower in the collage, i'll pull it there
+change where this cut out stands without resizing it
+hello, could you give me the move tool? the hat is not on the head yet
+please let me drag the watermark down to the bottom edge
+could you switch to moving, i placed the flower in the wrong spot
+i'd like to shift the whole pasted layer a little, thank you
+would you hand me the pointer that drags layers around
+when you can, i need to reposition the banner above the people
+mvoe tool
+drag layr
+i wnat to mvoe it
+moveit pls
+shfit the picture up
+i want change the position of the image on top
+tool for displace the layer
+how to carry this thing to other place in canvas
+i need transport the sticker with mouse
+move tool
+drag layer
+reposition it
+move the star to the upper right
+slide the price tag layer beside the shoe
+nudge the frame layer 5 pixels down
+
+# editor.tool.pen
+get the pen tool
+draw a path with points
+make a bezier curve
+vector pen please
+plot anchor points
+create a precise outline path
+pick the path drawing pen
+draw curves point by point
+i want to click dots and have smooth curves run between them
+let me build a clean outline of the bottle that i can adjust later
+i need perfectly smooth bends, not my shaky freehand
+place points around the logo to make a vector shape
+click and drag to shape each curve of a new line
+start a fresh path along the neck of the swan
+a way to draw crisp scalable outlines of my own design
+i want to trace the petal with nodes and handles
+make a custom shape corner by corner as a vector
+draw an s shaped line that stays sharp at any size
+i'd like to construct a path to use for a precise selection later
+hi, could you give me the pen? i'm tracing my signature as a smooth vector
+please let me create a path with curves around the apple
+could you switch to the bezier tool so i can draw an exact arch
+i'd like to lay down anchor points for a new icon, thank you
+would you hand me the pen, the freehand lines look too rough
+good evening, i want to draw a curved track with control points
+pne tool
+bezeir curve
+draw pahts
+vectorpen pls
+anchr points draw
+i want make line with points that become curve
+tool of the pluma for trace path
+how to create vector drawing clicking
+i need the feather tool of paths
+pen tool
+bezier pen
+draw path
+draw a curved path round the teacup
+plot a wave with anchor points across the bottom
+a vector outline of the red kite, point by point
+
+# editor.tool.pencil
+get the pencil
+draw with hard edges
+pixel drawing please
+pencil tool
+sketch a crisp line
+pick the hard pencil
+draw one pixel lines
+freehand with no softness
+i want lines that are stepped and sharp, not fuzzy
+let me place single pixels for a tiny game sprite
+my marks should have a solid edge with no smoothing at all
+like drawing on graph paper, square by square
+i need to make an 8 bit style doodle by hand
+the brush looks too soft, i want a firm jagged stroke
+sketch over the picture as if with a sharpened lead
+touch up the little icon dot by dot
+a thin aliased line that i draw myself
+i want every pixel either fully colored or not at all while i draw
+scribble notes with a hard little point
+hello, may i have the pencil? i'm drawing pixel art of a house
+please switch to the tool for crisp unsmoothed lines
+could you give me a pencil so the edges of my sketch stay hard
+i'd like to hand draw a small black grid, pixel by pixel, thank you
+would you hand me the pencil, my child wants to draw like on paper
+when you're able, i need the pencil to fix single pixels in the icon
+pencl
+pensil tool
+pixle drawing
+i wnat the pencli
+hardline draw pls
+i want draw with the lapiz
+tool of pencil for make thin line
+how to paint only one pixel
+i like draw without soft border
+pencil
+pixel pencil
+hard pencil
+pencil a 1 pixel outline on the robot
+sketch a black mustache with the pencil
+dot white pixels for stars with a hard point
+
+# editor.tool.picker
+pick a color from the photo
+get the eyedropper
+sample a color
+what color is this pixel
+use the color picker
+grab that shade
+dropper tool please
+copy a colour from the image
+i love the green of that leaf, make it my paint color
+i want to click on the sunset and use exactly that orange
+tell me the code of the blue on the door
+match my brush to the color of her dress
+suck up the shade from the wall so i can use it
+i need the exact tone of the skin next to the mark before painting
+click a spot and have it become the front color
+find out the hex value of the lettering
+take the color under my cursor
+i want my text to be the same red as the bus, first grab it
+read the rgb numbers of the dark corner
+hi, could you give me the eyedropper? i want to reuse the color of the roof
+please let me sample the yellow from the flower
+could you tell me which shade the car is by letting me click it
+i'd like to lift a color out of this picture for my invitation, thank you
+would you hand me the tool that picks up colors
+good afternoon, i need the precise colour of the ribbon for painting
+eydropper
+colr picker
+pik a color
+eye droper pls
+samplecolor
+i want copy the color of one point
+tool for take colour from photo
+how to know what color is here
+i need the gotero for catch the tone
+eyedropper
+color picker
+sample shade
+sample the pink of the peony
+get the hex of the brand new gate, the gray one
+pick up the gold from the ring
+
+# editor.tool.quickselect
+get quick selection
+paint to select
+brush over it to select
+smart selection brush
+quick select tool
+select by scrubbing
+grow a selection as i paint
+pick the selection brush that finds edges
+i want to swipe across the dog and have the selection spread to its outline
+let me dab on the sofa and it works out where the sofa ends
+drag roughly inside the shape and let the ants reach the borders
+stroke over the sky between the roofs so it gets marked up to the edges
+i don't want to trace, i want to scribble inside and have it catch the whole thing
+keep adding bits to the selected area by brushing more of them
+select the sweater by rubbing over its different stripes
+a brush that picks up the object, not paint
+i'll run over the leaves and it should expand to fit them
+mark the loaf of bread with a few careless strokes
+hold alt and brush to remove spill from what i selected, using the smart brush
+hello, could i have quick selection? i want to brush over the jacket to pick it
+please give me the tool where painting roughly selects the object neatly
+could you switch to the selecting brush, tracing by hand takes me forever
+i'd like to highlight the grass with strokes so only it gets changed, thank you
+would you hand me the quick select, the chair has many colours
+good morning, i need to brush a selection onto the rock formation
+quik select
+quickselction tool
+selct by painting
+qucik selection pls
+paintselect
+i want select passing the brush over the thing
+tool fast for choose object with strokes
+how mark the person dress painting and it find border
+i need the quick selector brush
+quick selection
+selection brush
+quick select
+brush over the pumpkin to select it
+a 30 pixel selecting brush for the handbag
+scrub across the green bench until it's all selected
+
+# editor.tool.shape
+get the shape tool
+draw a rectangle shape
+add a circle graphic
+make an arrow
+draw a polygon
+insert a star shape
+draw a straight line object
+shape tool please
+i want to put a solid box behind where the words will go
+drag out a red arrow pointing at the broken tile
+add a ring around the face as a drawn outline i can restyle
+i need a triangle sign on top of the photo
+place a rounded rectangle button on my flyer
+a clean oval in one color that stays editable
+draw me a five point star for the rating
+i want a divider line across the card
+stick a hexagon badge in the corner
+make a perfect circle graphic i can fill and outline
+add geometric forms on top of the picture
+hi, could you give me the shapes? i'd like to draw an arrow for the directions
+please let me add a white rectangle as a background for a label
+could you switch to drawing shapes, my poster needs some circles
+i'd like to create an ellipse with a thick border and no fill, thank you
+would you hand me the tool for lines and boxes
+good afternoon, i want to draw a few squares for a floor plan overlay
+shpae tool
+draw a arow
+rectangel shape
+add cirlce
+polygn pls
+i want put a figure like square on photo
+tool for make forms geometric
+how draw one line straight with arrow point
+i need insert a star in the picture
+shape tool
+add rectangle
+a yellow arrow toward the exit door
+draw an 8 sided polygon on the map
+put a black bar shape along the bottom
+
+# editor.tool.smudge
+get the smudge tool
+smear the paint
+smudge with a finger
+drag colors into each other
+smear tool please
+pick the smudger
+blend by dragging
+rub it like wet paint
+i want to drag the edge of the cloud so it streaks
+make the colours run together where i pull my finger through
+let me soften the charcoal look by pushing pigment along
+pull little wisps out of the smoke
+draw the fur outwards in tiny streaks by hand
+i want it to look like someone ran a thumb across the wet ink
+drag the candle glow into a short trail
+mix these two painted stripes by stroking between them
+give the drawing that smeared pastel feel where i rub
+tease out strands at the edge of the painted hair
+carry some of the color along with the stroke so it trails off
+hello, could you give me the smudge tool? i'm blending a digital painting
+please let me finger paint the sunset so the bands merge
+could you switch to smearing, i want streaky motion behind the ball by hand
+i'd like to drag the pigments around like oil paint, thank you
+would you hand me the smudge so the pencil shading looks smoother
+when you have time, i need to smear the reflection in the water a little
+smuge
+smudg tool pls
+smer the colors
+smudeg
+fingerpaint smear
+i want spread the color with the finger
+tool for stain and drag the paint
+how to mix colors rubbing on them
+i need the dedo for blend
+smudge tool
+finger smear
+smudge it
+smudge the mane of the painted horse
+smear the red into the orange
+streak the tail of the comet with a finger stroke
+
+# editor.tool.sponge
+get the sponge
+brush more color into parts
+desaturate by painting
+sponge tool please
+paint saturation onto an area
+soak color out with a brush
+pick the sponge brush
+boost color where i paint
+just the lips should be more vivid, let me brush over them
+i want to drain the colour from the bright sign by rubbing on it
+the yellow teeth need less tint, only where i dab
+make the flowers richer by stroking them, leave the leaves alone
+tone down that neon jacket by hand
+let me wipe the redness out of his nose with a brush that removes color
+punch up the fish scales by going over them
+grey out bits of the crowd with strokes so the singer stands out
+the grass is dull in one patch, paint some juice into it
+soften the orange cast on the hands locally, by brushing
+i need a brush that only changes how colorful things are
+hi, could you give me the sponge? only the parrot needs brighter colors
+please let me paint away some of the colour behind the bride
+could you switch to the saturation brush, the whole image doesn't need it
+i'd like to calm the pink cheeks by dabbing them, thank you
+would you hand me the tool that adds or removes color with strokes
+good morning, i want to make only the balloon more intense with a brush
+spnge
+sponge tol pls
+saturaton brush
+desatrate with brush
+colorboost brush
+i want take out color only in one part painting
+brush for make more strong the colors here
+how to do gray one zone with the mouse
+i need the esponja tool
+sponge tool
+saturation brush
+desaturate brush
+sponge the color out of the red fire hydrant
+brush extra blue into the pool
+turn down the green on the wall behind the chair by hand
+
+# editor.tool.text
+type on the photo
+write words here
+get the text tool
+put a caption
+insert lettering
+add a title by typing
+text please
+i want the words happy birthday across the top
+the picture needs a price written in big letters
+let me put a date in the corner in a neat font
+i'd like a funny line under the cat, typed
+my flyer has no headline yet, let me write one
+click somewhere and start typing
+label each jar with its name in print letters
+add a quote over the empty sky
+sign it with typed initials at the bottom
+i need letters on this so it works as a greeting card
+put our opening hours onto the shopfront picture
+hello, could you let me add a message for my parents on the family photo
+please give me the typing tool, the invitation needs an address
+could you help me write a heading above the mountains
+i'd like to include a short description under the chair, thank you
+would you mind letting me type the names of the people on the picture
+good evening, i want to put words on my poster
+add txt
+typ on picture
+wrtie something
+textt tool
+addcaption pls
+i want write letters on the image
+tool for put phrase in the photo
+how to insert word over picture
+please one title with letters here
+text tool
+add caption
+type words
+write SALE 50 on the banner
+type the year 1998 in white
+put menu headings in black lettering
+
+# editor.tool.transform
+free transform this layer
+resize the layer by dragging
+rotate the object by hand
+scale this thing
+skew the layer
+stretch it with handles
+turn and size the pasted picture
+get transform handles
+the sticker is too big, let me pull a corner to shrink just it
+tilt the added logo so it follows the roof line
+i want to spin the hat a bit to fit the head
+make the inserted moon larger while the background stays the same
+lean the text sideways like it's slanted
+flip and size the pasted bird by dragging its box
+squash the overlay so it fits the frame on the wall
+drag the corners to fit my artwork onto the billboard in the photo
+this layer came in huge, i need grips around it to make it fit
+widen only the ribbon layer without touching anything else
+turn the arrow graphic until it points down
+hi, could you help me resize the second picture i placed on top
+please give me the handles so i can rotate and enlarge the cut out
+could you let me adjust the size and angle of this layer, it looks wrong
+i'd like to make the butterfly smaller and tip it slightly, thank you
+would you bring up free transform, the label must sit in perspective
+when you can, i want to stretch the shadow layer a little longer
+free tranform
+resze layer
+rotaet this thing
+trasnform pls
+scalelayer
+i want make bigger only the object on top
+tool for turn and stretch the layer
+how to change size of the pasted photo with corners
+i need incline the image that i added
+resize layer
+rotate and scale
+rotate the flag layer 15 degrees by hand
+shrink the pasted car to fit the driveway
+skew the poster layer onto the brick wall
+
+# editor.tool.wand
+get the magic wand
+click to select one color
+select similar pixels
+wand please
+pick areas of the same shade
+one click color selection
+use the wand tool
+select the flat background by clicking
+i want to tap the white and have all that touching white selected
+click the plain blue sky and get it marked in one go
+the backdrop is one solid color, a single click should grab it
+select everything connected that looks like this spot
+i'd click inside the letter to catch its whole fill
+grab the green screen area by pointing at it
+pick up the black area around my scanned coin with one tap
+raise the tolerance and click to catch more of the same tones
+choose a region by how alike the colours are
+tap the wall once and only the matching paint gets selected
+let me select the yellow petals by clicking their color
+hello, could you give me the magic wand? the studio background is evenly gray
+please let me click a color and select the patch it fills
+could you switch to the wand, i only need that uniform red panel selected
+i'd like to pick out the white paper around my drawing with a click, thank you
+would you hand me the tool that selects by colour where i press
+good morning, i want to select the flat sky without tracing anything
+magic wnad
+wnad tool
+selct same color
+magicwand pls
+magc wand
+i want select all the same colour with click
+the stick magic for choose background
+how mark zone of one color touching
+i need the varita tool
+magic wand
+color wand
+wand select
+wand the white behind the sneaker
+click the purple stripe to select it
+magic wand with tolerance 30 on the sand
+
+# editor.tool.zoom
+get the zoom tool
+zoom in on this
+magnify the picture
+let me look closer
+zoom by clicking
+pick the magnifying glass
+zoom into an area
+make the view bigger
+i can't see the tiny details, bring them up close
+everything looks too small on my screen, enlarge just how i see it
+i want to drag a box and have that part fill the window
+click on the eye to inspect it up close
+let me peer at the edge of the cut out
+i need a magnifier to check for grain
+get nearer to the writing so i can read it, don't resize the file
+alt click to back away from the picture a step
+i'd like to see the stitching on the bag much larger on screen
+closer please, the face is just a dot
+let me go in and out by clicking with a loupe
+hi, could you give me the zoom? my eyes aren't what they were
+please let me magnify the corner to check for dust
+could you switch to the magnifying glass, i want to inspect the print
+i'd like to view the lettering closely before i carry on, thank you
+would you hand me the tool that enlarges the view where i click
+good afternoon, i want to take a closer look at the flowers without changing them
+zom
+zoom inn
+magnfy
+i wnat to zooom
+lupe tool pls
+i want see more near the detail
+tool of the magnifier glass
+how to make big the vision only
+i need approach to the face for watch
+zoom tool
+magnifying glass
+zoom in
+zoom into the top right window
+drag a zoom box round the bee
+use the loupe on the stamp in the corner

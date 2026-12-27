@@ -1,0 +1,61 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { askedValuesFor, clearAskedValues, handOverAskedValues } from './askedValues';
+import type { PaletteCommand } from './commandPaletteCore';
+import { commandForFigures, readCommandValues } from './commandValues';
+
+const command = (id: string, title: string): PaletteCommand => ({ id, title, group: 'Image', enabled: true, run: () => undefined });
+const size = command('editor.image.image-size', 'Image Size'), canvas = command('editor.image.canvas-size', 'Canvas Size');
+const file = command('editor.file.export-as', 'Export As'), portrait = command('tool-options:crop:4-5', 'Crop: 4:5');
+const all = [size, canvas, file, portrait];
+const photo = { width: 4000, height: 3000, dpi: 254 };
+const read = (entry: PaletteCommand, words: string) => readCommandValues(entry, words, photo, all);
+
+describe('the figures of a sentence', () => {
+  it('fill a size without ever stretching the photo', () => {
+    expect(read(size, 'shrink it to 640 by 480')?.window).toMatchObject({ width: 640, height: 480 });
+    expect(read(size, 'make the picture 20 cm wide')?.window).toMatchObject({ width: 2000, height: 1500, unit: 'cm' });
+    const stretched = read(size, 'resize to 1080 x 1350');
+    expect(stretched?.window).toMatchObject({ width: 1080, height: 810 });
+    expect(stretched?.beside).toBe(portrait);
+  });
+
+  it('are left out and said when they do not fit, not bent', () => {
+    const tooLarge = read(size, '90000 wide');
+    expect(tooLarge?.window).toBeUndefined();
+    expect(tooLarge?.note).toBeTruthy();
+    const enlarged = read(file, 'export a png 9000 wide');
+    expect(enlarged?.export).toMatchObject({ format: 'png', longEdge: undefined });
+    expect(enlarged?.note).toBeTruthy();
+  });
+
+  it('set a layer’s opacity, angle and blend mode', () => {
+    const layer = (id: string, words: string, parameters: Parameters<typeof readCommandValues>[4]) => readCommandValues(command(id, 'Layer'), words, photo, all, parameters);
+    const opacity = (words: string) => layer('editor.layer.set-opacity', words, [{ kind: 'number', name: 'percent' }])?.parameters?.percent;
+    expect(['opacity 40', 'make this layer 60% transparent', 'let it be half see-through'].map(opacity)).toEqual([40, 40, 50]);
+    expect(opacity('opacity 400')).toBeUndefined();
+    const turn = (words: string) => layer('editor.layer.turn-layer', words, [{ kind: 'number', name: 'degrees' }]);
+    expect(turn('tilt the logo 12 degrees to the left')).toMatchObject({ parameters: { degrees: -12 }, label: 'to 12° left' });
+    const mode = (words: string) => layer('editor.layer.set-blend-mode', words, [{ kind: 'enum', name: 'mode', options: ['light', 'soft-light', 'color', 'color-burn'] }])?.parameters?.mode;
+    expect(['put it on soft light', 'color burn please', 'blend it better'].map(mode)).toEqual(['soft-light', 'color-burn', undefined]);
+  });
+
+  it('choose the command: ratios Crop, sizes Image Size, space around it Canvas Size', () => {
+    expect(commandForFigures(all, '4 by 5')).toBe(portrait);
+    expect(commandForFigures(all, '1200 wide')).toBe(size);
+    expect(commandForFigures(all, 'add 200 pixels of space on every side')).toBe(canvas);
+    expect(commandForFigures(all, 'add 3 red apples')).toBeNull();
+  });
+});
+
+describe('values handed to a window', () => {
+  afterEach(() => { clearAskedValues(); vi.useRealTimers(); });
+  it('reach only that window, for that photo, and not one opened by hand later', () => {
+    vi.useFakeTimers();
+    handOverAskedValues('photo', { window: 'image-size', width: 640, height: 480, unit: 'px' });
+    expect(askedValuesFor('canvas-size', 'photo')).toBeNull();
+    expect(askedValuesFor('image-size', 'other')).toBeNull();
+    expect(askedValuesFor('image-size', 'photo')).toMatchObject({ width: 640 });
+    vi.advanceTimersByTime(60_000);
+    expect(askedValuesFor('image-size', 'photo')).toBeNull();
+  });
+});

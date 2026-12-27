@@ -25,6 +25,13 @@ for (const preset of CROP_PRESETS.filter(preset => preset.value !== 'free')) {
 const id = (title: string) => commands.find(command => command.title === title)!.id;
 
 describe('Ask editor command offers', () => {
+  it('never offers a switch that would do the opposite', () => {
+    const rulers = commands.find(command => command.id === 'editor.view.toggle-rulers')!;
+    const reads = (title: string, words: string) => askEditorCommands([{ ...rulers, title, enabled: true }], words, true).map(command => [command.title, command.enabled]);
+    for (const words of ['hide the rulers', 'please turn off the rulers']) expect([reads('Hide Rulers', words), reads('Show Rulers', words)], words).toEqual([[['Hide Rulers', true]], [['Hide Rulers', false]]]);
+    expect([reads('Show Rulers', 'show the rulers'), reads('Hide Rulers', 'show the rulers')]).toEqual([[['Show Rulers', true]], [['Show Rulers', false]]]);
+  });
+
   it.each([
     ['rotate left', [id('Rotate 90° CCW'), id('Rotate Layer 90° CCW')]],
     ['crop to square', ['tool-options:crop:square', 'tool.crop']],

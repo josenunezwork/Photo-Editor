@@ -1,8 +1,8 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
-import { openChangeWords } from '@/ui/canvas/changeWordsState';
 import { openFindSpecks } from '@/ui/canvas/findSpecksState';
+import { menuRepairCommand } from '@/ui/layout/menuRepairCommand';
 import { closeMaskCommand, useMaskCommandStore } from '@/ui/dialogs/maskCommandStore';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { getHubFileMenuCommands, subscribeHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
@@ -15,6 +15,7 @@ import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWo
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
+import { canvasCommandWithValues } from '@/ui/layout/menuBar/canvasCommandWithValues';
 import { foldRefusedSubmenu } from '@/ui/layout/menuBar/menuFamilies';
 import { filterTitle, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { usePaletteCommands } from '@/ui/layout/menuBar/usePaletteCommands';
@@ -205,6 +206,7 @@ import { useCombineGroupPhotosDialog } from '@/ui/layout/menuBar/useCombineGroup
 import { useHidePrivateDetailsDialog } from '@/ui/layout/menuBar/useHidePrivateDetailsDialog';
 import { usePanoramaDialog } from '@/ui/layout/menuBar/usePanoramaDialog';
 import { layerCommandBlocks } from '@/ui/layout/menuBar/layerCommandBlocks';
+import { changeWordsCommand } from '@/ui/layout/menuBar/lookCommand';
 import { usePrintDialog } from '@/ui/layout/menuBar/usePrintDialog';
 import { usePassportPhotoDialog } from '@/ui/layout/menuBar/usePassportPhotoDialog';
 import { useMovingPictureDialog } from '@/ui/layout/menuBar/useMovingPictureDialog';
@@ -1708,8 +1710,9 @@ export function MenuBar() {
             { label: projectRedoName ? 'Redo ' + projectRedoName : 'Redo', commandTitle: 'Redo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.redo,
               disabled: projectUndoMenu.busy || !projectRedoName, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToRedoInProject, onSelect: projectUndoMenu.redo },
           ] satisfies DropdownItem[] : []),
-          { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndoStep, onSelect: undoNewest },
-          { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedoStep, onSelect: redoNewest },
+          // Declared: the label carries the step's name, and "Undo Save selection" would read as a file leaving the app.
+          { commandId: 'editor.edit.undo', sideEffect: 'reversible-edit', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndoStep, onSelect: undoNewest },
+          { commandId: 'editor.edit.redo', sideEffect: 'reversible-edit', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedoStep, onSelect: redoNewest },
           { label: '-' },
           {
             commandId: 'editor.edit.cut-pixels',
@@ -1784,7 +1787,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           ...transformAgainRows(actions),
-          { commandId: 'editor.edit.fill', label: 'Fill…', opensDialog: true, shortcut: SHORTCUTS.fill, disabled: !hasActiveLayer, disabledReason: hasDocument ? 'Select a layer first' : noDocumentReason, onSelect: () => openFillDialog(actions?.showToast) },
+          { commandId: 'editor.edit.fill', label: 'Fill…', opensDialog: true, shortcut: SHORTCUTS.fill, disabled: !hasActiveLayer, disabledReason: hasDocument ? 'Select a layer first' : noDocumentReason, onSelect: canvasCommandWithValues('fill', actions, () => openFillDialog(actions?.showToast)) },
           {
             label: 'Retouch & Fix',
             children: [
@@ -1792,10 +1795,10 @@ export function MenuBar() {
               { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
               { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
               { label: '-' },
-              { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : undefined, onSelect: openFindSpecks },
+              { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : undefined, onSelect: menuRepairCommand(actions, 'specks', openFindSpecks) },
               { commandId: 'editor.edit.move-a-thing', label: 'Move a Thing…', managesFocusOnClose: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: () => document && openMoveThing(document.id) },
-              { commandId: 'editor.edit.hide-private-details', label: 'Hide Private Details…', sideEffect: 'reversible-edit', opensDialog: true, disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openHidePrivateDetails },
-              { label: 'Change Words in Photo…', opensDialog: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: openChangeWords },
+              { commandId: 'editor.edit.hide-private-details', label: 'Hide Private Details…', sideEffect: 'reversible-edit', opensDialog: true, disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: menuRepairCommand(actions, 'private', openHidePrivateDetails) },
+              { label: 'Change Words in Photo…', opensDialog: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: changeWordsCommand(actions) },
               { commandId: 'editor.edit.combine-group-photos', label: 'Combine Group Photos…', opensDialog: true, onSelect: openCombineGroupPhotos },
             ],
           },
@@ -1926,7 +1929,7 @@ export function MenuBar() {
         centerLayer, centerTextLayer, collapseAllGroupsMeta, convertToSmartObject, copyActiveLayerHandoff,
         copyActiveTextLayer, copyLayerStackSummary, cropLayerToBounds, deleteLayer, deleteSelectedLayers, document,
         editingSmartObjectContents, expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds,
-        fitLayerToBounds, fitTextLayerToBounds, fitTextLayerToWidth, focusStackMeta, groupActiveLayer, hasActiveLayer,
+        fitLayerToBounds, fitTextLayerToBounds, fitTextLayerToWidth, focusStackMeta, goToPanel, groupActiveLayer, hasActiveLayer,
         hasDocument, hasPhotoLayout, hasSelection, isolateLayerVisibility, layerBlocks, layerBoundsToSelection,
         lessNoiseMeta, lineUpPhotosMeta, maskClipboard, mergeDownMeta, mergeDownOrSelection, mergeKeyMergesSelection, mergeLayersMeta,
         mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary, openAddFromAnotherPhoto, openApplyLayerMaskDialog,

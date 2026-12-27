@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { pressedCommandMovedLast } from '@/lib/command/commandFollowUp';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -18,15 +19,17 @@ function engineKeepMovedLast(): boolean {
 
 /**
  * Ask goes on by itself where the change of the photo is no news to the person: an editor selection, which marks the area
- * to change and leaves the photo as it was, and the engine's Keep they pressed here, or its Undo. Without this Ask stands
- * on "The photo changed" and the next Enter does nothing.
+ * to change and leaves the photo as it was, the engine's Keep and a command they pressed here, or the Undo of either.
+ * Without this Ask stands on "The photo changed" and the next Enter does nothing.
  */
-export function useAskTakesUpPhoto({ session, changed, document, engineKept, checking, admit }: Readonly<{
+export function useAskTakesUpPhoto({ session, changed, document, engineKept, drafted, checking, admit }: Readonly<{
   session: CreativePartnerCanvasSessionV1 | null;
   changed: boolean;
   document: Document | null;
   /** The newest step of History is a Keep of the engine's, made here. */
   engineKept: boolean;
+  /** A draft waits for Keep: taking up the photo would drop it, so that stays the person's own press. */
+  drafted: boolean;
   checking: () => boolean;
   admit: () => void;
 }>): void {
@@ -37,9 +40,9 @@ export function useAskTakesUpPhoto({ session, changed, document, engineKept, che
   useEffect(() => {
     if (!session || !changed || checking()) return undefined;
     if (session.selectionOnlyChange?.()) { admit(); return undefined; }
-    if (!engineKeepMovedLast()) return undefined;
+    if (!engineKeepMovedLast() && (drafted || !pressedCommandMovedLast())) return undefined;
     const timer = window.setTimeout(admit, UNDO_ADMISSION_DELAY_MS);
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `admit` and `checking` read live refs; the photo, its status and the Keep decide when.
-  }, [session, changed, document, engineKept]);
+  }, [session, changed, document, engineKept, drafted]);
 }

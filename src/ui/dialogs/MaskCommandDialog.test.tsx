@@ -96,4 +96,16 @@ describe('mask property dialog', () => {
       closeMaskCommand();
     }
   });
+  it('numbers Copy Mask to Layer destinations top-down to match the Layers panel and automation index', () => {
+    state().setDocument(createDocument({ name: 'Stack', width: 2, height: 1, activeLayerId: 'mid', layers: [
+      createRasterLayer({ id: 'bottom', name: 'Bottom', width: 2, height: 1 }),
+      createRasterLayer({ id: 'mid', name: 'Middle', width: 2, height: 1, hasMask: true }),
+      createRasterLayer({ id: 'top', name: 'Top', width: 2, height: 1 }),
+    ] }));
+    openMaskCommand('copyTo', 'mid');
+    render(<TooltipProvider><MaskCommandDialog request={useMaskCommandStore.getState().request!} /></TooltipProvider>);
+    const select = screen.getByRole('combobox', { name: COPY.destination });
+    // Top-down: 1 = Top, 2 = Middle (source), 3 = Bottom; initial pick is #1 Top.
+    expect(select.textContent).toContain('1. Top');
+  });
 });

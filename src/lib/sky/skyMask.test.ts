@@ -8,15 +8,14 @@ import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 
 import { computeSkyMask, type SkyMaskResult } from './skyMask';
 import {
-  SKY_MOOD_OPTIONS,
   admitSkyMoodKeep,
   alpha8ToFloatMask,
   buildSkyMoodPlan,
   createSkyMoodLayerIds,
   keptSkyMood,
   landMask8,
-  type SkyMoodId,
 } from './skyMood';
+import { SKY_MOOD_OPTIONS, type SkyMoodId } from './skyMoods';
 
 function setPixel(rgba: Uint8Array, w: number, x: number, y: number, r: number, g: number, b: number): void {
   const o = (y * w + x) * 4;

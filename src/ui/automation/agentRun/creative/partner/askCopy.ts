@@ -83,6 +83,8 @@ export const ASK_COPY = Object.freeze({
     },
   },
   editorTools: 'You do this one by hand with the editor’s tool.',
+  editorToolsInOrder: 'The editor’s tools do this. Press them in this order.',
+  partLeftOut: (parts: readonly string[]) => `I left out ${parts.map(part => `“${part}”`).join(' and ')}. Ask for ${parts.length === 1 ? 'it' : 'each'} on its own.`,
   /** Under a request to add a logo that Ask did not draft, when a kit on this device has one. */
   brandKitLogo: 'Your brand kit has a logo. File ▸ Brand Kits… places it for you.',
   editorToolsAlternative: 'Or use the editor’s tool',

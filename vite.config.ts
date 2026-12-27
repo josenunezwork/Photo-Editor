@@ -644,6 +644,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/digest.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
+  { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/spokenNumbers.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/guards.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/document/documentTabs.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/project/projectFileKinds.ts' },
@@ -814,6 +815,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/recoveryResourceHash.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterDialog.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/ownFilterValues.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
@@ -1228,6 +1230,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // this root and a precached chunk, which Rollup extracts into `assets/` — the
   // cr8c failure mode, measured rather than assumed.
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/responsesProtocol.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/localOnlyStatus.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiSmoke.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowser.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowserApiResult.ts' },
