@@ -247,6 +247,9 @@ describe('selection fill region', () => {
     }
     const feathered = createSelectionFromMask(sw, sh, featheredMask);
     expect(prepared(prepareSelectionFill(skyLayer, sky, feathered, 'texture')).changed).toEqual(feathered.bounds);
+    // An explicitly feathered 1 px selection (selection.feather > 0) is also left as it is.
+    const feathered1 = createSelectionFromMask(sw, sh, tightMask, 1);
+    expect(prepared(prepareSelectionFill(skyLayer, sky, feathered1, 'texture')).changed).toEqual(feathered1.bounds);
     // Filling a clear layer from the picture below (`seen`) leaves the selection unchanged.
     const clear: ReadbackPixels = { data: new Uint8Array(sw * sh * 4), width: sw, height: sh };
     const seen = prepared(prepareSelectionFill(skyLayer, clear, tight, 'texture', ({ x, y, w, h }) => {

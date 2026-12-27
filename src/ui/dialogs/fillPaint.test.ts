@@ -14,7 +14,7 @@ vi.mock('@/ui/canvas/pixelOps/selectionFillWorkerFactory', async () => {
   return {
     createSelectionFillWorker: () => { throw new Error('no worker here'); },
     enlargedFillCoverage,
-    prepareSelectionFill: (...[layer, source, selection, kind]: Parameters<typeof Fill.prepareSelectionFill>) => prepareSelectionFill(layer, source, selection, kind),
+    prepareSelectionFill: (...[layer, source, selection, kind, options]: Parameters<typeof Fill.prepareSelectionFill>) => prepareSelectionFill(layer, source, selection, kind, undefined, undefined, options),
     // The fill of the small copy: red.
     runSelectionFillWorker: (_create: unknown, { pixels }: { pixels: Uint8ClampedArray }) => (
       Promise.resolve({ kind: 'ok', pixels: pixels.map((value, n) => (n % 4 === 3 ? value : n % 4 === 0 ? 200 : 0)) })
@@ -73,4 +73,29 @@ it('shows the grown soft rim in the Content-Aware Fill dialog preview when softR
   const rect = applyImageRegion.mock.calls[0]![5]!;
   expect(rect.x).toBeLessThan(selRect.x);
   expect(rect.w).toBeGreaterThan(selRect.w);
+
+  // Even on a 24 MP photo downsampled ~6x for live preview, rimScale clears the rim without overshooting.
+  applyImageRegion.mockClear();
+  const big = createBlankDocument(6000, 4000);
+  const bigSel = { x: 2800, y: 1800, w: 396, h: 396 };
+  useEditorStore.setState({
+    document: { ...big, selection: rasterizeRectangle(bigSel, { height: 4000, width: 6000 }) },
+    resourceBridge: { applyImageRegion, disposeLayer: vi.fn(), duplicateLayer: vi.fn() } as unknown as LayerResourceBridge,
+  });
+  const pw = 1000, ph = 667, sx = pw / 6000, sy = ph / 4000;
+  const bigSky = new Uint8Array(pw * ph * 4);
+  for (let y = 0; y < ph; y += 1) for (let x = 0; x < pw; x += 1) {
+    const d = Math.hypot((x + 0.5) / sx - 2998, (y + 0.5) / sy - 1998);
+    const a = d >= 220 ? 0 : d <= 184 ? 1 : (220 - d) / 36;
+    bigSky.set([Math.round(150 * (1 - a) + 142 * a), Math.round(182 * (1 - a) + 144 * a), Math.round(218 * (1 - a) + 146 * a), 255], (y * pw + x) * 4);
+  }
+  const bigActions = {
+    previewTransientDocument: () => ({ code: 'shown', leaseToken: 'lease' }),
+    sampleActiveLayerPixels: () => ({ pixels: { data: bigSky, height: ph, width: pw } }),
+  } as unknown as CanvasActions;
+  expect(await previewContentAware(bigActions, 1000, new AbortController().signal)).toHaveProperty('dispose');
+  const bigRect = applyImageRegion.mock.calls[0]![5]!;
+  expect(bigRect.x).toBeLessThan(bigSel.x);
+  expect(bigRect.w).toBeGreaterThan(bigSel.w);
+  expect(bigRect.w).toBeLessThanOrEqual(bigSel.w + 60);
 });

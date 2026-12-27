@@ -14,16 +14,11 @@ const DIRECTIONS = 24;
 const RING = 2;
 export const SOFT_RIM_MAX_REACH = 24;
 const MAX_SHARE = 0.15;
-const MIN_SHORTER = Math.ceil((RING * 2) / MAX_SHARE);
 const OUTER_NEAR = 1.5;
 const OUTER_FAR = 3;
-/** Minimum color offset at the outline (in 0..255) for a rim to count as soiled. */
 const START_OFF = 4;
-/** Largest change between consecutive 2-pixel rings along a soft fade; more is a hard edge. */
 const MAX_STEP = 12;
-/** Largest change across the selection outline itself; rejects crisp objects and shadows beside them. */
 const OUTLINE_STEP = 18;
-/** Maximum average plane residual on calm ground. */
 const CALM_FIT = 3;
 const CLEAN_DIR_LIMIT = 8;
 const MIN_CLEAN_DIRS = Math.ceil(DIRECTIONS * 0.6);
@@ -37,18 +32,14 @@ const TILE_MASK = (1 << TILE_SHIFT) - 1;
 const TILE_SIZE = 1 << (TILE_SHIFT * 2);
 
 const T1 = Math.tan(Math.PI / 12), T2 = Math.tan(Math.PI / 6), T4 = Math.tan(Math.PI / 3), T5 = Math.tan((5 * Math.PI) / 12);
-const RING_OF = new Uint8Array(SOFT_RIM_MAX_REACH * SOFT_RIM_MAX_REACH + 1);
-for (let d2 = 1; d2 < RING_OF.length; d2 += 1) RING_OF[d2] = Math.min(SOFT_RIM_MAX_REACH / RING - 1, Math.floor((Math.sqrt(d2) - 1e-6) / RING));
+const SQRT_LUT = new Float32Array(SOFT_RIM_MAX_REACH * SOFT_RIM_MAX_REACH + 1);
+for (let d2 = 1; d2 < SQRT_LUT.length; d2 += 1) SQRT_LUT[d2] = Math.sqrt(d2);
 
 export interface SoftRimBox { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 export interface SoftRimResult {
-  /** Largest outward growth in pixels (including fade); 0 when the selection stays as it is. */
   readonly grow: number;
-  /** Grown bounding box in region coordinates. */
   readonly box: SoftRimBox;
-  /** Region pixel indices (`y * w + x`) of the added band (plus grown outline pixels); empty when `grow === 0`. */
   readonly pixels: Int32Array;
-  /** Per-pixel strength (0..1) matching `pixels`; empty when `grow === 0`. */
   readonly strength: Float32Array;
 }
 
@@ -62,16 +53,19 @@ function sectorOf(dx: number, dy: number): number {
   return dy < 0 ? (dx < 0 ? k : 11 - k) : (dx >= 0 ? 12 + k : 23 - k);
 }
 
-/** True when partial coverage runs deeper than a single anti-aliased boundary ring. */
+/** True when partial coverage runs deeper than a single AA outline (ignoring isolated pixels inside a sharp lasso corner). */
 export function isFeatheredCoverage(coverage: Float32Array, w: number, h: number): boolean {
-  for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
+  let partial = 0, inner = 0;
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const c = coverage[y * w + x]!;
     if (c <= 0.05 || c >= 0.95) continue;
-    if (coverage[(y - 1) * w + x - 1]! > 0 && coverage[(y - 1) * w + x]! > 0 && coverage[(y - 1) * w + x + 1]! > 0
+    partial += 1;
+    if (y > 0 && y < h - 1 && x > 0 && x < w - 1
+      && coverage[(y - 1) * w + x - 1]! > 0 && coverage[(y - 1) * w + x]! > 0 && coverage[(y - 1) * w + x + 1]! > 0
       && coverage[y * w + x - 1]! > 0 && coverage[y * w + x + 1]! > 0
-      && coverage[(y + 1) * w + x - 1]! > 0 && coverage[(y + 1) * w + x]! > 0 && coverage[(y + 1) * w + x + 1]! > 0) return true;
+      && coverage[(y + 1) * w + x - 1]! > 0 && coverage[(y + 1) * w + x]! > 0 && coverage[(y + 1) * w + x + 1]! > 0) inner += 1;
   }
-  return false;
+  return inner >= 16 && inner * 4 >= partial;
 }
 
 interface HoleComponent {
@@ -81,11 +75,8 @@ interface HoleComponent {
   seeds: number[];
 }
 
-/**
- * Splits `FILL_HOLE` into 8-connected components and identifies the 4-connected exterior non-hole component using
- * scanline runs, so enclosed unselected islands (donut selections) never leak seeds and large holes skip interior scans.
- */
-function findExteriorComponents(state: Uint8Array, w: number, h: number): HoleComponent[] {
+/** Splits `FILL_HOLE` into 8-connected components and marks the 4-connected exterior via scanline runs. */
+function findExteriorComponents(state: Uint8Array, w: number, h: number, ring: number, minShorter: number): HoleComponent[] {
   let hx0 = w, hy0 = h, hx1 = -1, hy1 = -1;
   for (let y = 0; y < h; y += 1) {
     const row = state.subarray(y * w, (y + 1) * w), first = row.indexOf(FILL_HOLE);
@@ -96,15 +87,12 @@ function findExteriorComponents(state: Uint8Array, w: number, h: number): HoleCo
     if (y < hy0) hy0 = y;
     hy1 = y + 1;
   }
-  if (hx1 < 0 || Math.min(hx1 - hx0, hy1 - hy0) < MIN_SHORTER) return [];
+  if (hx1 < 0 || Math.min(hx1 - hx0, hy1 - hy0) < minShorter) return [];
 
   const px0 = Math.max(0, hx0 - 1), py0 = Math.max(0, hy0 - 1), px1 = Math.min(w, hx1 + 1), py1 = Math.min(h, hy1 + 1);
-  const rows = py1 - py0;
-  let rStart = new Int32Array(Math.max(1024, rows * 6)), rEnd = new Int32Array(rStart.length);
-  let rHole = new Uint8Array(rStart.length), rPar = new Int32Array(rStart.length);
-  const rowOff = new Int32Array(rows + 1);
-  let nRuns = 0;
-
+  const rows = py1 - py0, rowOff = new Int32Array(rows + 1);
+  let cap = Math.max(1024, rows * 6), nRuns = 0;
+  let rStart = new Int32Array(cap), rEnd = new Int32Array(cap), rPar = new Int32Array(cap), rHole = new Uint8Array(cap);
   const find = (x: number): number => { let r = x; while (rPar[r]! !== r) { rPar[r] = rPar[rPar[r]!]!; r = rPar[r]!; } return r; };
   const union = (a: number, b: number): void => { const ra = find(a), rb = find(b); if (ra !== rb) rPar[ra < rb ? rb : ra] = ra < rb ? ra : rb; };
 
@@ -115,11 +103,11 @@ function findExteriorComponents(state: Uint8Array, w: number, h: number): HoleCo
       const isHole = state[base + x] === FILL_HOLE ? 1 : 0, sx = x;
       if (isHole) while (x < px1 && state[base + x] === FILL_HOLE) x += 1;
       else { const nxt = state.indexOf(FILL_HOLE, base + x); x = nxt < 0 || nxt >= base + px1 ? px1 : nxt - base; }
-      if (nRuns === rStart.length) {
-        const nc = rStart.length * 2;
-        const growI = (src: Int32Array) => { const d = new Int32Array(nc); d.set(src); return d; };
-        const h2 = new Uint8Array(nc); h2.set(rHole);
-        rStart = growI(rStart); rEnd = growI(rEnd); rPar = growI(rPar); rHole = h2;
+      if (nRuns === cap) {
+        cap *= 2;
+        const grow = (src: Int32Array) => { const d = new Int32Array(cap); d.set(src); return d; };
+        const h2 = new Uint8Array(cap); h2.set(rHole);
+        rStart = grow(rStart); rEnd = grow(rEnd); rPar = grow(rPar); rHole = h2;
       }
       rStart[nRuns] = sx; rEnd[nRuns] = x; rHole[nRuns] = isHole; rPar[nRuns] = nRuns; nRuns += 1;
     }
@@ -149,22 +137,19 @@ function findExteriorComponents(state: Uint8Array, w: number, h: number): HoleCo
   extRoot = find(extRoot);
 
   const isExt = new Uint8Array(nRuns), compsByRoot = new Map<number, HoleComponent>();
-  for (let ry = 0; ry < rows; ry += 1) {
-    const y = py0 + ry;
-    for (let r = rowOff[ry]!; r < rowOff[ry + 1]!; r += 1) {
-      const root = find(r);
-      if (!rHole[r]) { if (root === extRoot) isExt[r] = 1; continue; }
-      let c = compsByRoot.get(root);
-      if (!c) { c = { x0: w, y0: h, x1: 0, y1: 0, cxSum: 0, cySum: 0, area: 0, boundary: [], seeds: [] }; compsByRoot.set(root, c); }
-      const sx = rStart[r]!, ex = rEnd[r]!, len = ex - sx;
-      if (sx < c.x0) c.x0 = sx; if (ex > c.x1) c.x1 = ex; if (y < c.y0) c.y0 = y; if (y + 1 > c.y1) c.y1 = y + 1;
-      c.cxSum += len * (sx + ex - 1) * 0.5; c.cySum += len * y; c.area += len;
-    }
+  for (let ry = 0; ry < rows; ry += 1) for (let r = rowOff[ry]!; r < rowOff[ry + 1]!; r += 1) {
+    const root = find(r);
+    if (!rHole[r]) { if (root === extRoot) isExt[r] = 1; continue; }
+    let c = compsByRoot.get(root);
+    if (!c) { c = { x0: w, y0: h, x1: 0, y1: 0, cxSum: 0, cySum: 0, area: 0, boundary: [], seeds: [] }; compsByRoot.set(root, c); }
+    const y = py0 + ry, sx = rStart[r]!, ex = rEnd[r]!, len = ex - sx;
+    if (sx < c.x0) c.x0 = sx; if (ex > c.x1) c.x1 = ex; if (y < c.y0) c.y0 = y; if (y + 1 > c.y1) c.y1 = y + 1;
+    c.cxSum += len * (sx + ex - 1) * 0.5; c.cySum += len * y; c.area += len;
   }
 
   const eligible: HoleComponent[] = [], rootToIdx = new Map<number, number>();
   for (const [root, c] of compsByRoot) {
-    if (Math.min(c.x1 - c.x0, c.y1 - c.y0) < MIN_SHORTER || c.x0 < RING || c.y0 < RING || c.x1 > w - RING || c.y1 > h - RING) continue;
+    if (Math.min(c.x1 - c.x0, c.y1 - c.y0) < minShorter || c.x0 < ring || c.y0 < ring || c.x1 > w - ring || c.y1 > h - ring) continue;
     rootToIdx.set(root, eligible.length);
     eligible.push(c);
   }
@@ -173,21 +158,25 @@ function findExteriorComponents(state: Uint8Array, w: number, h: number): HoleCo
   const rowMarks = new Int32Array(px1 - px0).fill(-1);
   for (let ry = 0; ry < rows; ry += 1) {
     const y = py0 + ry, r0 = rowOff[ry]!, r1 = rowOff[ry + 1]!;
-    const a0 = ry > 0 ? rowOff[ry - 1]! : 0, a1 = ry > 0 ? rowOff[ry]! : 0;
-    const b0 = ry + 1 < rows ? rowOff[ry + 1]! : 0, b1 = ry + 1 < rows ? rowOff[ry + 2]! : 0;
-    let ia = a0, ib = b0;
+    const a1 = ry > 0 ? rowOff[ry]! : 0, b1 = ry + 1 < rows ? rowOff[ry + 2]! : 0;
+    let ia = ry > 0 ? rowOff[ry - 1]! : 0, ib = ry + 1 < rows ? rowOff[ry + 1]! : 0;
     for (let r = r0; r < r1; r += 1) {
-      if (!rHole[r]) continue;
-      const ci = rootToIdx.get(find(r));
+      const ci = rHole[r] ? rootToIdx.get(find(r)) : undefined;
       if (ci === undefined) continue;
       const comp = eligible[ci]!, sx = rStart[r]!, ex = rEnd[r]!;
       const addB = (x: number): void => { if (rowMarks[x - px0] !== ry) { rowMarks[x - px0] = ry; comp.boundary.push(y * w + x); } };
       if (r > r0 && isExt[r - 1]) { addB(sx); comp.seeds.push(sx - 1, y, 3); }
       if (r + 1 < r1 && isExt[r + 1]) { addB(ex - 1); comp.seeds.push(ex, y, 5); }
-      while (ia < a1 && rEnd[ia]! <= sx) ia += 1;
-      for (let k = ia; k < a1 && rStart[k]! < ex; k += 1) if (isExt[k]) for (let x = Math.max(sx, rStart[k]!); x < Math.min(ex, rEnd[k]!); x += 1) { addB(x); comp.seeds.push(x, y - 1, 1); }
-      while (ib < b1 && rEnd[ib]! <= sx) ib += 1;
-      for (let k = ib; k < b1 && rStart[k]! < ex; k += 1) if (isExt[k]) for (let x = Math.max(sx, rStart[k]!); x < Math.min(ex, rEnd[k]!); x += 1) { addB(x); comp.seeds.push(x, y + 1, 7); }
+      const adj = (start: number, end: number, ey: number, dc: number): number => {
+        let k = start;
+        while (k < end && rEnd[k]! <= sx) k += 1;
+        for (let j = k; j < end && rStart[j]! < ex; j += 1) if (isExt[j]) {
+          for (let x = Math.max(sx, rStart[j]!); x < Math.min(ex, rEnd[j]!); x += 1) { addB(x); comp.seeds.push(x, ey, dc); }
+        }
+        return k;
+      };
+      ia = adj(ia, a1, y - 1, 1);
+      ib = adj(ib, b1, y + 1, 7);
     }
   }
   return eligible;
@@ -198,11 +187,7 @@ interface BandGrid {
   readonly tw: number; readonly step: number; readonly tiles: (Uint16Array | undefined)[]; readonly activeTiles: number[];
 }
 
-/**
- * Bounded exterior-only vector-propagation BFS storing exact `(dx, dy)` pixel offsets in sparse 64x64 `Uint16Array`
- * tiles (0 = unvisited, else `((dy + 128) << 8) | (dx + 128)`). Never crosses `FILL_HOLE`, so enclosed unselected
- * islands remain unreachable and large holes pay only their narrow exterior perimeter.
- */
+/** Bounded exterior-only vector-propagation BFS in sparse 64x64 tiles (never enters enclosed islands or hole interiors). */
 function exteriorBandBfs(
   state: Uint8Array, w: number, h: number, bx0: number, by0: number, bx1: number, by1: number,
   seeds: readonly number[], radius: number, step: 1 | 2,
@@ -229,10 +214,7 @@ function exteriorBandBfs(
 
   for (let i = 0; i < seeds.length; i += 3) {
     const ex = seeds[i]!, ey = seeds[i + 1]!, dc = seeds[i + 2]!, sdx = (dc % 3) - 1, sdy = ((dc / 3) | 0) - 1;
-    if (step === 1) {
-      if (ex >= bx0 && ey >= by0 && ex < bx1 && ey < by1) relax(ex - bx0, ey - by0, sdx, sdy, true);
-      continue;
-    }
+    if (step === 1) { if (ex >= bx0 && ey >= by0 && ex < bx1 && ey < by1) relax(ex - bx0, ey - by0, sdx, sdy, true); continue; }
     let rx = ((ex - bx0) & 1) !== 0 ? (sdx !== 0 ? ex + sdx : ex - 1) : ex;
     let ry = ((ey - by0) & 1) !== 0 ? (sdy !== 0 ? ey + sdy : ey - 1) : ey;
     if (rx < bx0 || ry < by0 || rx >= bx1 || ry >= by1 || state[ry * w + rx] === FILL_HOLE) {
@@ -259,7 +241,6 @@ function exteriorBandBfs(
   return { bx0, by0, gw, gh, tw, step, tiles, activeTiles };
 }
 
-/** Walks every populated cell in `grid` at stride `stride` (in grid cells); returning `false` stops early. */
 function visitGrid(grid: BandGrid, stride: number, visit: (x: number, y: number, d2: number) => boolean | void): boolean {
   const { bx0, by0, gw, gh, tw, step, tiles, activeTiles } = grid;
   for (let ai = 0; ai < activeTiles.length; ai += 1) {
@@ -286,28 +267,36 @@ const addSample = (acc: Float64Array, slot: number, pixels: Uint8ClampedArray | 
 };
 
 interface ComponentBand { readonly grow: number; readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number; readonly pixels: number[]; readonly strength: number[] }
+interface ScaleParams { readonly ring: number; readonly maxReach: number; readonly fade: number; readonly maxStep: number; readonly outlineStep: number }
 
-function softRimForComponent(pixels: Uint8ClampedArray | Uint8Array, state: Uint8Array, w: number, h: number, comp: HoleComponent): ComponentBand | null {
+function scaleParams(scale: number): ScaleParams {
+  if (scale >= 0.9) return { ring: RING, maxReach: SOFT_RIM_MAX_REACH, fade: FADE, maxStep: MAX_STEP, outlineStep: OUTLINE_STEP };
+  const s = Math.max(0.1, Math.min(1, scale)), ring = s <= 0.65 ? 1 : RING, ratio = Math.min(3, ring / (RING * s));
+  return { ring, maxReach: Math.max(2, Math.round(SOFT_RIM_MAX_REACH * s)), fade: Math.max(1, Math.round(FADE * s)), maxStep: MAX_STEP * ratio, outlineStep: OUTLINE_STEP * ratio };
+}
+
+function softRimForComponent(
+  pixels: Uint8ClampedArray | Uint8Array, state: Uint8Array, w: number, h: number, comp: HoleComponent, sp: ScaleParams,
+): ComponentBand | null {
   const { x0: hx0, y0: hy0, x1: hx1, y1: hy1, boundary, seeds } = comp;
   if (boundary.length === 0 || seeds.length === 0) return null;
-  const shorter = Math.min(hx1 - hx0, hy1 - hy0), cap = Math.min(SOFT_RIM_MAX_REACH, Math.floor(shorter * MAX_SHARE));
-  const numRings = Math.floor(cap / RING);
+  const shorter = Math.min(hx1 - hx0, hy1 - hy0), cap = Math.min(sp.maxReach, Math.floor(shorter * MAX_SHARE));
+  const numRings = Math.floor(cap / sp.ring);
   if (numRings < 2) return null;
-  const ringEnd = numRings * RING, outerNear = OUTER_NEAR * ringEnd, outerFar = Math.ceil(OUTER_FAR * ringEnd);
+  const ringEnd = numRings * sp.ring, outerNear = OUTER_NEAR * ringEnd, outerFar = Math.max(Math.ceil(outerNear) + 4, Math.ceil(OUTER_FAR * ringEnd));
   const cx = comp.cxSum / comp.area, cy = comp.cySum / comp.area;
   const bx0 = Math.max(0, hx0 - outerFar), by0 = Math.max(0, hy0 - outerFar), bx1 = Math.min(w, hx1 + outerFar), by1 = Math.min(h, hy1 + outerFar);
-  const step: 1 | 2 = shorter >= 120 ? 2 : 1;
+  const step: 1 | 2 = sp.ring === RING && shorter >= 120 ? 2 : 1;
   const grid = exteriorBandBfs(state, w, h, bx0, by0, bx1, by1, seeds, outerFar, step);
 
   const slots = DIRECTIONS * numRings;
   const ringAcc = new Float64Array(slots * 6), outAcc = new Float64Array(DIRECTIONS * 6);
-  // Sample both the outermost hole ring (`in0`) and 1 px deeper inside (`in1`) to catch AA object edges onto shadows.
   const in0 = new Float64Array(DIRECTIONS * 6), in1 = new Float64Array(DIRECTIONS * 6);
   for (let i = 0; i < boundary.length; i += 1) {
     const p = boundary[i]!, y = (p / w) | 0, x = p - y * w;
     addSample(in0, sectorOf(x - cx, y - cy), pixels, p, x, y);
     for (const q of [p - 1, p + 1, p - w, p + w]) {
-      if (state[q] === FILL_HOLE && (state[q - 1]! & state[q + 1]! & state[q - w]! & state[q + w]!) === FILL_HOLE) {
+      if (q > w && q < w * (h - 1) && state[q] === FILL_HOLE && (state[q - 1]! & state[q + 1]! & state[q - w]! & state[q + w]!) === FILL_HOLE) {
         const qy = (q / w) | 0;
         addSample(in1, sectorOf(q - qy * w - cx, qy - cy), pixels, q, q - qy * w, qy);
       }
@@ -318,7 +307,7 @@ function softRimForComponent(pixels: Uint8ClampedArray | Uint8Array, state: Uint
   visitGrid(grid, 1, (x, y, d2) => {
     const p = y * w + x;
     if (state[p] !== FILL_KNOWN || pixels[p * 4 + 3]! < SOLID_ALPHA) return;
-    if (d2 <= ringEnd2) addSample(ringAcc, sectorOf(x - cx, y - cy) * numRings + RING_OF[d2]!, pixels, p, x, y);
+    if (d2 <= ringEnd2) addSample(ringAcc, sectorOf(x - cx, y - cy) * numRings + Math.min(numRings - 1, Math.floor((SQRT_LUT[d2]! - 1e-6) / sp.ring)), pixels, p, x, y);
     else if (d2 >= outerNear2 && (!strideOuter || ((x | y) & 1) === 0)) addSample(outAcc, sectorOf(x - cx, y - cy), pixels, p, x, y);
   });
 
@@ -334,8 +323,8 @@ function softRimForComponent(pixels: Uint8ClampedArray | Uint8Array, state: Uint
 
   const blkErrSum = new Float64Array(DIRECTIONS), blkCount = new Uint32Array(DIRECTIONS);
   const edgeZones = new Uint8Array(DIRECTIONS), blocked = new Uint8Array(DIRECTIONS);
-  const nearEdge2 = 16, farEdge2 = Math.max(0, ringEnd - 4) ** 2;
-  visitGrid(grid, step === 1 ? 4 : 2, (x, y, dist2) => {
+  const nearEdge2 = (sp.ring * 2) ** 2, farEdge2 = Math.max(0, ringEnd - sp.ring * 2) ** 2;
+  visitGrid(grid, sp.ring === 1 ? 2 : (step === 1 ? 4 : 2), (x, y, dist2) => {
     if (x + 3 >= bx1 || y + 3 >= by1) return;
     let sr = 0, sg = 0, sb = 0, lo = 255, hi = 0;
     for (let j = 0; j < 4; j += 1) for (let i = 0; i < 4; i += 1) {
@@ -360,15 +349,17 @@ function softRimForComponent(pixels: Uint8ClampedArray | Uint8Array, state: Uint
   for (let d = 0; d < DIRECTIONS; d += 1) if (edgeZones[d] === 7) return null;
 
   const isClean = new Uint8Array(DIRECTIONS);
+  const outResR = new Float64Array(DIRECTIONS), outResG = new Float64Array(DIRECTIONS), outResB = new Float64Array(DIRECTIONS), outErr = new Float64Array(DIRECTIONS);
   let cleanDirs = 0, cleanFitSum = 0, blkFitSum = 0, blkFitN = 0;
   for (let d = 0; d < DIRECTIONS; d += 1) {
     const s = d * 6, n = outAcc[s + 5]!;
     if (n < 4) continue;
     const mx = outAcc[s + 3]! / n, my = outAcc[s + 4]! / n;
-    const outErr = maxDiff(outAcc[s]! / n - planeR(mx, my), outAcc[s + 1]! / n - planeG(mx, my), outAcc[s + 2]! / n - planeB(mx, my));
-    const dirBlkErr = blkCount[d]! > 0 ? blkErrSum[d]! / blkCount[d]! : outErr;
-    if (outErr > CLEAN_DIR_LIMIT || dirBlkErr > CALM_FIT * 1.5) { blocked[d] = 1; continue; }
-    isClean[d] = 1; cleanDirs += 1; cleanFitSum += outErr;
+    outResR[d] = outAcc[s]! / n - planeR(mx, my); outResG[d] = outAcc[s + 1]! / n - planeG(mx, my); outResB[d] = outAcc[s + 2]! / n - planeB(mx, my);
+    outErr[d] = maxDiff(outResR[d]!, outResG[d]!, outResB[d]!);
+    const dirBlkErr = blkCount[d]! > 0 ? blkErrSum[d]! / blkCount[d]! : outErr[d]!;
+    if (outErr[d]! > CLEAN_DIR_LIMIT || dirBlkErr > Math.max(CALM_FIT * 1.5, outErr[d]! + 1.5)) { blocked[d] = 1; continue; }
+    isClean[d] = 1; cleanDirs += 1; cleanFitSum += outErr[d]!;
     if (blkCount[d]! > 0) { blkFitSum += blkErrSum[d]!; blkFitN += blkCount[d]!; }
   }
   if (cleanDirs < MIN_CLEAN_DIRS) return null;
@@ -392,8 +383,8 @@ function softRimForComponent(pixels: Uint8ClampedArray | Uint8Array, state: Uint
       if (allHigh) return null;
     }
     if (!isClean[d] || !isClean[next]) {
-      let allJump = true;
       const d0r = resR[s0]! - resR[n0]!, d0g = resG[s0]! - resG[n0]!, d0b = resB[s0]! - resB[n0]!;
+      let allJump = true;
       for (let k = 0; k < numRings; k += 1) {
         const sk = s0 + k, nk = n0 + k;
         if (!hasRing(sk) || !hasRing(nk)) { allJump = false; break; }
@@ -422,7 +413,7 @@ function softRimForComponent(pixels: Uint8ClampedArray | Uint8Array, state: Uint
       const ix = acc[s + 3]! / n, iy = acc[s + 4]! / n;
       const ir = acc[s]! / n - planeR(ix, iy), ig = acc[s + 1]! / n - planeG(ix, iy), ib = acc[s + 2]! / n - planeB(ix, iy);
       const stepIn = maxDiff(ir - resR[base]!, ig - resG[base]!, ib - resB[base]!);
-      return stepIn <= OUTLINE_STEP && stepIn <= slopeScale * stepOut + tol
+      return stepIn <= sp.outlineStep && stepIn <= slopeScale * stepOut + tol
         && ir * resR[base]! + ig * resG[base]! + ib * resB[base]! > 0 && maxDiff(ir, ig, ib) >= e0 - noiseTol * 1.5;
     };
     if (!checkInner(in0, 1.8, Math.max(3.5, noiseTol * 2)) || !checkInner(in1, 2.3, Math.max(4.5, noiseTol * 2.5))) { blocked[d] = 1; continue; }
@@ -430,21 +421,24 @@ function softRimForComponent(pixels: Uint8ClampedArray | Uint8Array, state: Uint
     let minErr = e0, soiledRings = 0, ok = true;
     for (let k = 0; k < numRings - 1; k += 1) {
       const s = base + k, nxt = s + 1;
-      if (!hasRing(s) || !hasRing(nxt) || maxDiff(resR[nxt]! - resR[s]!, resG[nxt]! - resG[s]!, resB[nxt]! - resB[s]!) > MAX_STEP) { ok = false; break; }
+      if (!hasRing(s) || !hasRing(nxt) || maxDiff(resR[nxt]! - resR[s]!, resG[nxt]! - resG[s]!, resB[nxt]! - resB[s]!) > sp.maxStep) { ok = false; break; }
       const en = ringErr[nxt]!;
       if (en < minErr) minErr = en;
       if (soiledRings === 0) {
         if (en > ringErr[s]! + noiseTol) { ok = false; break; }
-        if (en <= cleanStop || (en <= CALM_FIT && ringErr[s]! - en < 0.5)) soiledRings = k + 1;
+        // Stop once the ring meets the global plane OR the sector's own curved outer sky (vignetting/haze).
+        const localClean = isClean[d] && en <= outErr[d]! + noiseTol
+          && maxDiff(resR[nxt]! - outResR[d]!, resG[nxt]! - outResG[d]!, resB[nxt]! - outResB[d]!) <= cleanStop;
+        if (en <= cleanStop || localClean || (en <= CALM_FIT && ringErr[s]! - en < 0.5)) soiledRings = k + 1;
       } else if (!isClean[d] && en > CLEAN_DIR_LIMIT) { ok = false; break; }
     }
     if (!ok) { blocked[d] = 1; continue; }
     if (isClean[d]) {
       if (soiledRings === 0) { if (minErr <= e0 * 0.65 && e0 - minErr >= 2) soiledRings = numRings; else { blocked[d] = 1; continue; } }
       if (e0 >= START_OFF) soiledDirs += 1;
-      totalReach[d] = Math.min(cap, soiledRings * RING + FADE);
-    } else if (soiledRings > 0 && soiledRings * RING + FADE <= ringEnd) {
-      totalReach[d] = Math.min(cap, soiledRings * RING + FADE);
+      totalReach[d] = Math.min(cap, soiledRings * sp.ring + sp.fade);
+    } else if (soiledRings > 0 && soiledRings * sp.ring + sp.fade <= ringEnd) {
+      totalReach[d] = Math.min(cap, soiledRings * sp.ring + sp.fade);
       blocked[d] = 0;
     }
   }
@@ -456,11 +450,14 @@ function softRimForComponent(pixels: Uint8ClampedArray | Uint8Array, state: Uint
   const maxGrow = Math.ceil(maxTotal);
   if (hx0 - maxGrow < 0 || hy0 - maxGrow < 0 || hx1 + maxGrow > w || hy1 + maxGrow > h) return null;
 
-  // Never interpolate positive reach into a blocked (edge/object) sector; taper cleanly into clean ground sectors.
+  // Stay strictly 0 inside any blocked sector and ramp smoothly across the neighbor half-sector so no radial cliff appears.
   const reachAt = (dx: number, dy: number): number => {
     const pos = ((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI)) * DIRECTIONS - 0.5;
-    const fl = Math.floor(pos), i0 = ((fl % DIRECTIONS) + DIRECTIONS) % DIRECTIONS, i1 = (i0 + 1) % DIRECTIONS;
-    return blocked[i0] || blocked[i1] ? 0 : totalReach[i0]! + (totalReach[i1]! - totalReach[i0]!) * (pos - fl);
+    const fl = Math.floor(pos), t = pos - fl, i0 = ((fl % DIRECTIONS) + DIRECTIONS) % DIRECTIONS, i1 = (i0 + 1) % DIRECTIONS;
+    if (blocked[i0] && blocked[i1]) return 0;
+    if (blocked[i0]) return t <= 0.5 ? 0 : totalReach[i1]! * (t * 2 - 1);
+    if (blocked[i1]) return t >= 0.5 ? 0 : totalReach[i0]! * (1 - t * 2);
+    return totalReach[i0]! + (totalReach[i1]! - totalReach[i0]!) * t;
   };
 
   const fine = step === 1 ? grid : exteriorBandBfs(state, w, h, hx0 - maxGrow, hy0 - maxGrow, hx1 + maxGrow, hy1 + maxGrow, seeds, maxGrow, 1);
@@ -477,7 +474,7 @@ function softRimForComponent(pixels: Uint8ClampedArray | Uint8Array, state: Uint
     const pr = pixels[o]! - planeR(x, y), pg = pixels[o + 1]! - planeG(x, y), pb = pixels[o + 2]! - planeB(x, y);
     const pErr = maxDiff(pr, pg, pb);
     if (pErr > ringErr[base]! + pixJumpTol || (pErr > pixJumpTol && pr * resR[base]! + pg * resG[base]! + pb * resB[base]! < 0)) return;
-    const dist = Math.sqrt(d2), fade = Math.min(FADE, total), full = total + 0.5 - fade;
+    const dist = SQRT_LUT[d2]!, fade = Math.min(sp.fade, total), full = total + 0.5 - fade;
     const s = dist <= full ? 1 : Math.min(1, (total + 0.5 - dist) / fade);
     if (s <= 0) return;
     outPixels.push(p); outStrength.push(s);
@@ -496,12 +493,16 @@ function softRimForComponent(pixels: Uint8ClampedArray | Uint8Array, state: Uint
 /**
  * Measures whether the exterior outline of any `FILL_HOLE` component in `state` sits inside a soft stain on calm
  * ground, and returns how far the hole must grow plus the sparse indices and strengths of the added band.
+ * `scale` (`<= 1`) adjusts ring spacing and caps when running on a downsampled preview copy.
  */
-export function softRim(pixels: Uint8ClampedArray | Uint8Array, state: Uint8Array, region: Pick<SoftRimBox, 'w' | 'h'>): SoftRimResult {
-  const { w, h } = region, comps = findExteriorComponents(state, w, h);
+export function softRim(
+  pixels: Uint8ClampedArray | Uint8Array, state: Uint8Array, region: Pick<SoftRimBox, 'w' | 'h'>, scale = 1,
+): SoftRimResult {
+  const sp = scaleParams(scale), minShorter = Math.ceil((sp.ring * 2) / MAX_SHARE);
+  const { w, h } = region, comps = findExteriorComponents(state, w, h, sp.ring, minShorter);
   if (comps.length === 0) return NONE;
   const bands: ComponentBand[] = [];
-  for (const c of comps) { const band = softRimForComponent(pixels, state, w, h, c); if (band) bands.push(band); }
+  for (const c of comps) { const band = softRimForComponent(pixels, state, w, h, c, sp); if (band) bands.push(band); }
   if (bands.length === 0) return NONE;
   if (bands.length === 1) {
     const b = bands[0]!;

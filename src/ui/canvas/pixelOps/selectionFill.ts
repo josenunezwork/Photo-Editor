@@ -46,6 +46,8 @@ export interface PreparedSelectionFill {
 export interface PrepareSelectionFillOptions {
   /** Allow `softRim` to clear a soft outer stain rim on calm ground (default true). */
   readonly growSoftRim?: boolean;
+  /** Preview downsample ratio (`<= 1`) so downsampled live previews match full-size rim clearing. */
+  readonly rimScale?: number;
 }
 
 /** Reads the picture as it shows up to the layer, in document pixels. */
@@ -198,11 +200,14 @@ export function prepareSelectionFill(
   };
   const baseRegion = regionFor(changed);
   if (baseRegion.w < 3 || baseRegion.h < 3) return skip('Selection is too small for this fill.');
-  const maxGrow = options?.growSoftRim !== false && (kind === 'texture' || kind === 'healing') && !isFeatheredCoverage(coverage, changed.w, changed.h)
-    ? Math.min(SOFT_RIM_MAX_REACH, Math.floor(Math.min(changed.w, changed.h) * 0.15))
+  const rimScale = options?.rimScale ?? 1;
+  const rimCap = rimScale < 0.9 ? Math.max(2, Math.round(SOFT_RIM_MAX_REACH * Math.max(0.1, rimScale))) : SOFT_RIM_MAX_REACH;
+  const maxGrow = options?.growSoftRim !== false && (kind === 'texture' || kind === 'healing')
+    && !(selection.feather > 0) && !isFeatheredCoverage(coverage, changed.w, changed.h)
+    ? Math.min(rimCap, Math.floor(Math.min(changed.w, changed.h) * 0.15))
     : 0;
   // Pre-pad one eligible read by the soft-rim cap so growing a rim never triggers a second GPU readback.
-  const canGrowRim = maxGrow >= 4;
+  const canGrowRim = maxGrow >= (rimScale <= 0.65 ? 2 : 4);
   const readRegion = canGrowRim
     ? regionFor({ x: changed.x - maxGrow, y: changed.y - maxGrow, w: changed.w + maxGrow * 2, h: changed.h + maxGrow * 2 })
     : baseRegion;
@@ -249,7 +254,7 @@ export function prepareSelectionFill(
   } else {
     const readState = markRegion(readOriginal.data, readRegion, changed, coverage, SOLID_ALPHA);
     if (canGrowRim && readState.includes(FILL_KNOWN)) {
-      const rim = softRim(readOriginal.data, readState, readRegion);
+      const rim = softRim(readOriginal.data, readState, readRegion, rimScale);
       if (rim.grow > 0 && rim.pixels.length > 0) {
         const rx0 = Math.min(changed.x, readRegion.x + rim.box.x), ry0 = Math.min(changed.y, readRegion.y + rim.box.y);
         const rx1 = Math.max(changed.x + changed.w, readRegion.x + rim.box.x + rim.box.w), ry1 = Math.max(changed.y + changed.h, readRegion.y + rim.box.y + rim.box.h);

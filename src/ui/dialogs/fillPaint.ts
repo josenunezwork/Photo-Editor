@@ -355,7 +355,10 @@ export async function previewContentAware(
   }
   if (!sampled || signal.aborted) return null;
   const { data, height, width } = sampled.pixels;
-  const prepared = prepareSelectionFill({ ...layer, sourceSize: { h: height, w: width } }, { data: new Uint8Array(data), height, width }, document.selection, 'texture');
+  const full = layerSourceSize(layer), rimScale = Math.min(1, width / full.w, height / full.h);
+  const prepared = prepareSelectionFill(
+    { ...layer, sourceSize: { h: height, w: width } }, { data: new Uint8Array(data), height, width }, document.selection, 'texture', rimScale < 0.9 ? { rimScale } : undefined,
+  );
   if ('skip' in prepared) return { refusal: prepared.skip.message };
   const outcome = await runSelectionFillWorker(createSelectionFillWorker, prepared, { signal, idea: 'if-here' });
   if (outcome.kind !== 'ok' || signal.aborted) return outcome.kind === 'failed' ? { refusal: outcome.reason } : null;

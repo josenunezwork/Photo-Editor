@@ -150,7 +150,26 @@ describe('softRim', () => {
       for (let y = by0; y < by0 + 8; y += 1) for (let x = bx0; x < bx0 + 10; x += 1) {
         expect(map.get(y * W + x) ?? 0).toBe(0);
       }
+      // Strength tapers smoothly beside the blocked sector (no 1.0 -> 0.0 radial cliff).
+      let maxStep = 0;
+      for (let y = cy - 75; y < cy + 75; y += 1) for (let x = cx; x < cx + 75; x += 1) {
+        const d = Math.hypot(x - cx, y - cy);
+        if (d < 60 || d > 72) continue;
+        const s = map.get(y * W + x) ?? 0;
+        maxStep = Math.max(maxStep, Math.abs(s - (map.get(y * W + x + 1) ?? 0)), Math.abs(s - (map.get((y + 1) * W + x) ?? 0)));
+      }
+      expect(maxStep).toBeLessThan(0.7);
     }
+
+    // 2b. Gently curved sky (6-level haze on one side) still clears the stain rim on that side too.
+    const curvedSky = skyImage(W, H, (x, y, [r, g, b]) => {
+      const haze = x > cx + 50 ? Math.min(6.5, (x - (cx + 50)) * 0.09) : 0;
+      const d = Math.hypot(x - cx, y - cy);
+      const a = d >= 72 ? 0 : d <= 50 ? 1 : (72 - d) / 22;
+      return [r - haze * (1 - a) - (r - 142) * a, g - haze * (1 - a) - (g - 144) * a, b - haze * (1 - a) - (b - 146) * a, 255];
+    });
+    const curvedRim = softRim(curvedSky, circleHole(W, H, cx, cy, 58), { w: W, h: H });
+    expect(strengthMap(curvedRim).get(cy * W + cx + 64)).toBe(1);
 
     // 3. Multi-part selection (two Shift+selected sky stains 260 px apart) clears both rims.
     const MW = 640, MH = 320, c1 = 190, c2 = 450, cy2 = 160;
