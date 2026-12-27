@@ -917,7 +917,7 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
     // Marking an area would not help a request no area can serve: say what can be done instead.
     const nearest = targetClause.wording && !canDraftInArea ? nearestCapabilityCopy(targetClause.wording) : null;
     if (nearest) return hintOf('not-understood', nearest);
-    const part = canDraftInArea ? readPlacedWish(targetClause.wording!)?.place.replace(/\bmy\b/gu, 'your') ?? readCreativeAssignmentTargetPartV1(targetClause.wording!) : null;
+    const part = canDraftInArea ? readPlacedWish(targetClause.wording!)?.place?.replace(/\bmy\b/gu, 'your') ?? readCreativeAssignmentTargetPartV1(targetClause.wording!) : null;
     return hintOf('needs-area', part ? copy.dragOverPart(part) : copy.needsArea);
   }
   if (unserved.some(clause => clause.support === 'needs-clarification')) return hintOf('unclear', copy.unclear);

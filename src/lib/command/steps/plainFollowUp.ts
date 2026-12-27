@@ -1,4 +1,4 @@
-import { readPlace } from '../values/places';
+import { readPlace } from '@/lib/command/values/places';
 import { amountOf, isWrapped, plainWords, readPlainWish, sayJob } from './plainWish';
 
 /**
@@ -7,11 +7,14 @@ import { amountOf, isWrapped, plainWords, readPlainWish, sayJob } from './plainW
  * sentence before with the new figure in it. Null when it says something of its own.
  */
 
-const PUT_BACK = /\bundo\b|\b(?:put|change|bring|turn|switch|get|set) (?:it|that|this|her|him|them|everything|(?:the|my) [a-z]+) back(?: to)? (?:how|like|the way|to (?:how|what|the way)|as) (?:it|they|she|he|that|things) (?:was|were|looked)\b|\bback (?:to )?(?:how|the way) (?:it|they|she|he) (?:was|were)\b|\b(?:take|get) (?:it|that|this) (?:back |all )?(?:off|away)\b|\bgo back\b(?=.*\b(?:before|fine|better)\b)|\b(?:looked|was) (?:fine|better|nicer|good) before\b/u;
+const PUT_BACK = /\bundo\b|\b(?:put|change|bring|turn|switch|get|set) (?:it|that|this|her|him|them|everything|(?:the|my) [a-z]+) back(?: to)? (?:how|like|the way|to (?:how|what|the way)|as) (?:it|they|she|he|that|things) (?:was|were|looked)\b|\bback (?:to )?(?:how|the way) (?:it|they|she|he) (?:was|were)\b|\b(?:take|get) (?:it|that|this) (?:back |all )?(?:off|away)\b|\bgo back\b(?=.*\b(?:before|fine|better)\b)|\b(?:looked|was|were) (?:fine|better|nicer|good|right|straight) before\b|\bput (?:it|that|this|them|him|her) back(?=$|[.,!?;]| please| like| how| the way)|\bback (?:a step|to (?:just )?one\b)|\bi (?:did(?:n't| not) (?:ask|want)|only wanted|just wanted)\b(?!.*\b(?:bring|less|softer|more|bit)\b)/u;
+/** "Take the glow away", "lose the vignette": the step before, by its name. */
+const NAMED_AWAY = /\b(?:take|get|lose|drop|remove) the ([a-z]+)(?: (?:away|off|out|again|completely))?(?=$|[.,!?;]| and\b)/u;
+const GONE_TOO = /\b(?:gone|missing|disappeared|put .* back|leave|keep|bring .* back)\b/u;
 const KEEPS_SOME = /\b(?:still (?:want|need)|not all of it|keep the [a-z]+ [a-z]+ in|only on|on the [a-z]+ only)\b/u;
 const OTHER_WAY = /\b(?:other|opposite|wrong) (?:way|direction|side)\b/u;
-const TOO_MUCH = /\btoo (?:much|strong|heavy|intense|fake|harsh|blurry|thick|big|large|noisy|grainy|blocky|sharp|crunchy|soft|colorful)\b|\bnot (?:that|so|as) (?:much|strong|thick|blurry|heavy)\b|\b(?:dial|pull|bring|tone|take|knock|turn) (?:it|that|this) (?:way |right )?(?:back|down)\b|\bless (?:of (?:it|that)|strong|[a-z]+)\b|\bsofter\b|\bhalf (?:of )?that\b/u;
-const MORE = /\b(?:more of (?:it|that)|go on|keep going|even more|still (?:not enough|too (?:little|weak|small|dark)|(?:way |kinda |kind of |so |a bit |pretty )*(?:tiny|small|weak|little|tilted|crooked))|not enough|(?:way |much |even |go )?(?:bigger|stronger|larger|higher))\b|(?:^|, )more$/u;
+const TOO_MUCH = /\b(?:way |far |much |a (?:bit|little) )?too (?:much|far|strong|heavy|intense|fake|harsh|blurry|thick|big|large|noisy|grainy|blocky|sharp|crunchy|soft|colorful|crazy|dramatic|loud)\b|\bnot (?:that|so|as) (?:much|strong|thick|blurry|heavy)\b|\b(?:dial|pull|bring|tone|take|knock|turn|ease) (?:it|that|this) (?:all )?(?:way |right |just )?(?:back|down)\b|\b(?:back|ease) (?:it |that )?off\b|\btake (?:some|a (?:bit|little)) (?:of (?:it|that) )?(?:back|off)\b|\b(?:less (?:of (?:it|that)|strong|[a-z]+)|softer|subtler|gentler|milder|lighter touch|over the top|over ?done|half (?:of )?that)\b/u;
+const MORE = /\b(?:more of (?:it|that)|go on|keep going|even more|(?:push|crank|pump) (?:it|that) (?:up|more|harder|further)|still (?:not enough|too (?:little|weak|small|dark)|(?:way |kinda |kind of |so |a bit |pretty )*(?:tiny|small|weak|little|tilted|crooked))|not enough|barely (?:see|notice|bigger|changed?|any)|(?:can't|cannot|don't) (?:really |even )?(?:see|notice) (?:any|a|the|much)? ?(?:difference|change)|(?:way |much |even |go )?(?:bigger|stronger|larger|higher))\b|(?:^|, )more$/u;
 const SIZE_BEFORE = /\b(?:bigger|larger|smaller)\b/u;
 
 const SWAP: Readonly<Record<string, string>> = { left: 'right', right: 'left', clockwise: 'counterclockwise', counterclockwise: 'clockwise' };
@@ -22,28 +25,79 @@ const FORMAT = /\b(?:jpe?g|png|webp|tiff?|pdf|avif)\b/gu;
 /** "Put some back", "leave a little color in there": some of what was taken away returns. */
 const SOME_BACK = /\b(?:put|bring|leave|keep|give)\b.*\b(?:some|little|bit)\b.*\b(?:back|in)\b/u;
 
+/** What each kind of step looks like when there is too much or too little of it, and how less and more of it are said when "a little less" does not serve. */
+interface Kind { readonly step: RegExp; readonly own: readonly string[]; readonly less: RegExp; readonly more: RegExp; readonly sayLess?: string; readonly sayMore?: string }
+const KINDS: readonly Kind[] = [
+  { step: /\bblur\b.*\bbackground\b/u, own: ['sharp', 'blur'], less: /\bsharper\b|\btoo (?:blurry|soft|much)\b|\bless blur/u, more: /\bsoften\b|\bsofter\b|\btoo sharp\b|\bblurrier\b|\bmore blur/u, sayLess: 'blur the background a little', sayMore: 'blur the background more' },
+  { step: /\b(?:blur|feather|glow|soften|softer)\b/u, own: ['sharp', 'blur'], less: /\b(?:sharper|crisper|tight|tighter)\b|\btoo (?:blurry|soft|fuzzy|dreamy)\b|\bdream\b/u, more: /\bsoften\b|\bsofter\b|\bblurrier\b|\bhard and\b|\btoo (?:sharp|hard)\b/u },
+  { step: /\b(?:sharpen|sharper|clarity)\b/u, own: ['sharp', 'blur'], less: /\b(?:softer|smoother|crunchy|harsh|grain)\b|\btoo sharp\b/u, more: /\bstill\b.*\b(?:blurry|fuzzy|soft)\b|\bsharper\b/u },
+  { step: /\bvignette\b/u, own: ['light'], less: /\b(?:tunnel|too (?:dark|black|heavy|strong))\b|\blighter\b/u, more: /\bdarker\b|\bcan(?:'t|not) see it\b/u },
+  { step: /\bgrain\b/u, own: [], less: /\btoo (?:grainy|noisy|rough)\b/u, more: /\btoo clean\b|\bmore grain\b/u },
+  { step: /\bcontrast\b/u, own: ['contrast', 'pop', 'light'], less: /\bharsh\b(?<!not too harsh)/u, more: /\bflat\b|\bpush it\b|\bmore pop\b/u },
+  { step: /\bdown the highlights\b/u, own: ['light'], less: /\btoo (?:dark|dull|flat|gray)\b|\bbright (?:bits|spots|parts) back\b/u, more: /\bstill\b.*\b(?:white|bright|glowing|blown)\b|\b(?:glare|it) (?:back )?down\b/u },
+  { step: /\blift the shadows\b/u, own: ['shadows', 'light'], less: /\b(?:washed out|gray and flat|too (?:bright|light|flat))\b/u, more: /\bstill\b.*\bdark\b|\bdark still\b|\bthem more\b/u, sayMore: 'more' },
+  { step: /\bsepia\b/u, own: ['light', 'warmth'], less: /\b(?:lighten|less brown|too (?:brown|orange|yellow)|hints?)\b/u, more: /\bmore brown\b/u },
+  { step: /\b(?:reduce|less|remove) (?:the )?(?:noise|grain)\b/u, own: ['sharp'], less: /\b(?:plastic|waxy|smeared|losing|lost|washed out)\b/u, more: /\bstill\b.*\b(?:there|grainy|noisy|speckles?|grain)\b/u },
+  { step: /\bhaze\b/u, own: ['contrast'], less: /\bease it back\b|\bpart of the mood\b|\btoo (?:clear|harsh|dark)\b/u, more: /\bstill\b|\bless (?:foggy|hazy)\b/u, sayLess: 'reduce the haze a little', sayMore: 'reduce the haze more' },
+  { step: /\b(?:take|less|reduce)\b.*\bcolors?\b/u, own: ['saturation'], less: /\btoo (?:gray|dull|pale|much|far)\b|\bcolors? back\b|\bbring some back\b/u, more: /\bstill too (?:colorful|bright|strong)\b/u, sayLess: 'a little more saturated', sayMore: 'less saturated' },
+  { step: /\b(?:saturated|saturation|colorful|stronger)\b/u, own: ['saturation', 'light', 'pop'], less: /\b(?:shouting|loud|neon|garish|cartoon|softer)\b|\btoo (?:bright|colorful)\b/u, more: /\bpush it\b|\bstill\b(?!.*\btoo\b)|\bpop\b/u },
+  { step: /\b(?:posterize|pixelate)\b/u, own: ['sharp', 'light'], less: /\b(?:smaller|flatter|comic|recogni[sz]able|too)\b/u, more: /\b(?:bigger|chunkier|bolder)\b/u },
+];
+
+/** The figure a person gives instead: "like 3 px", "make it like 10", "go down to 4". Years are no figures. */
+function newFigure(text: string, old: string): string | null {
+  const found = [...text.matchAll(/(?<!not |[\d.:])\b(\d+(?:\.\d+)?)(?= ?(px|pixels?|degrees?|°)?(?:\b|$|[.,!?]))(?! (?:is|was) too)/gu)]
+    .filter(([figure], index, all) => !(/^(?:1[89]|20)\d\d$/u.test(figure) && !/^\d{4}$/u.test(old)) && (all[index]![2] || new RegExp(`\\b(?:like|to|about|around|maybe|be|just|only|at|try) ${figure.replace('.', '\\.')}\\b`, 'u').test(text)));
+  return found.at(-1)?.[1] ?? null;
+}
+
 export function sayNextPlainly(message: string, last: string): string | null {
   const text = plainWords(message), before = plainWords(last);
   if (!before || !isWrapped(message) && text.split(' ').length < 5 || text.length > 400) return null;
-  if (SOME_BACK.test(text) && !/\bonly\b/u.test(text)) return 'a little less';
-  if (KEEPS_SOME.test(text)) return null;
-  const jobs = readPlainWish(message.replace(/\bundo (?:it|that|this)\b(?: and)?/giu, ','), true);
-  if (PUT_BACK.test(text)) {
-    const next = /\bundo\b/u.test(text) ? jobs?.filter(({ place }) => place === null) : null;
-    return next && next.length > 0 ? `undo that and make it ${next.map(sayJob).join(' and ')}` : 'undo that';
-  }
-  const degrees = /(\d+(?:\.\d+)?) ?(?:degrees?|°)/u, turned = degrees.exec(before)?.[1];
-  if (OTHER_WAY.test(text)) {
+  const isTurn = /\b(?:rotate|turn|tilt)\b.*\d/u.test(before), degrees = /(\d+(?:\.\d+)?) ?(?:degrees?|°)/u, turned = degrees.exec(before)?.[1];
+  // Flipped twice is as it was.
+  if (/\b(?:flip|mirror)\b/u.test(before) && (OTHER_WAY.test(text) || PUT_BACK.test(text))) return 'undo that';
+  if (OTHER_WAY.test(text) && (isTurn || !PUT_BACK.test(text))) {
+    if (/^turn (?:the|my) [a-z]+ \d/u.test(before) && !/\b(?:left|right|clockwise)\b/u.test(before)) return `${before} to the left`;
     if (!turned || !/\b(?:bit|little|just|back)\b/u.test(text) || Number(turned) % 90 === 0) return 'the other way';
     const to = degrees.exec(text)?.[1] ?? '1', side = /\b(?:left|right|clockwise|counterclockwise)\b/u.exec(before)?.[0];
     return side ? before.replace(turned, to).replace(side, SWAP[side]!) : `${before.replace(turned, to)} to the left`;
+  }
+  const isColorless = /\bblack and white\b|\bsepia\b/u.test(before);
+  if (isColorless && !SOME_BACK.test(text) && /\bcolou?rs? (?:back|again)\b|\bback (?:to|in) (?:the )?(?:full )?colou?r\b/u.test(text)) return 'undo that';
+  const isLessColor = /\b(?:take|less|reduce)\b.*\bcolors?\b/u.test(before);
+  if (SOME_BACK.test(text) && !/\b(?:only|just the)\b/u.test(text) && !isLessColor && !/\bcontrast\b/u.test(text)) return 'a little less';
+  if (KEEPS_SOME.test(text)) return null;
+  const named = NAMED_AWAY.exec(text)?.[1];
+  const isUndo = PUT_BACK.test(text) || named !== undefined && before.includes(named) || /\b(?:remove|delete|cut out)\b/u.test(before) && GONE_TOO.test(text) || /^hide\b/u.test(before) && /\bi (?:need|want) (?:it|that|the)\b/u.test(text);
+  const jobs = readPlainWish(isUndo ? text.replace(new RegExp(PUT_BACK, 'gu'), ', ').replace(/\bundo (?:it|that|this)\b(?: whole thing)?(?: and)?/gu, ', ') : text, true);
+  if (isUndo) {
+    const next = jobs?.filter(({ place }) => place === null);
+    return next && next.length > 0 ? `undo that and make it ${next.map(sayJob).join(' and ')}` : 'undo that';
   }
   // A size, a border, a see-through layer: the sentence before with another figure or color in it.
   const amount = amountOf(text), share = /\b(half|two thirds|three quarters|a third|a quarter)\b/u.exec(text)?.[1];
   const part = share ? { half: 50, 'two thirds': 67, 'three quarters': 75, 'a third': 33, 'a quarter': 25 }[share]! : amount.percent;
   const number = /\d+(?:\.\d+)?(?= ?(?:px|pixels?)\b)/u.exec(before)?.[0];
+  const old = number ?? turned, wanted = old ? newFigure(text, old) : null;
+  if (old && wanted && wanted !== old) return last.replace(old, wanted);
+  if (old && wanted && /\b(?:should be|only|make it|do)\b/u.test(text)) return last;
+  if (number && /\bborder\b/u.test(before)) {
+    const by = /\b(?:thin(?:ner)?|too (?:thick|wide|big|much)|thick edge|narrow(?:er)?|smaller)\b/u.test(text) ? 0.5 : /\b(?:thicker|wider|too thin)\b/u.test(text) ? 2 : null;
+    if (by && !part) return last.replace(number, figured(Number(number) * by));
+  }
   if (number && part && /\bthat\b|\bas\b/u.test(text)) return last.replace(number, figured(Number(number) * part / 100));
   if (/\b(?:transparent|see-through|opacity)\b/u.test(before) && part) return `${before.replace(/\b(?:half|\d+%) ?/u, '')}`.replace(/\b(transparent|see-through)\b/u, `${/\b(?:solid|opaque|visible)\b/u.test(text) ? 100 - part : part}% transparent`);
+  const thing = /\b(?:the|my) (?:headline|logo|title|text)\b/u.exec(before)?.[0];
+  if (thing && /\b(?:transparent|see-through|opacity)\b/u.test(before)) {
+    if (/\b(?:fainter|more (?:see[- ]?thr\w+|transparent)|can still see|too (?:strong|solid|visible))\b/u.test(text)) return `make ${thing} 75% transparent`;
+    if (/\b(?:more (?:solid|visible)|too (?:faint|weak|light)|stronger|(?:can't|cannot|hardly|barely) see|disappear\w*)\b/u.test(text)) return `make ${thing} 25% transparent`;
+  }
+  if (thing && SIZE_BEFORE.test(before)) {
+    const way = /\b(?:smaller|shrink|too (?:big|large|huge)|crowd\w*|down)\b/u.test(text) ? 'smaller' : /\b(?:bigger|larger|still|too small|barely)\b/u.test(text) ? 'bigger' : null;
+    if (way) return `make ${thing} ${amount.size === 'small' ? 'a little ' : amount.size === 'large' ? 'much ' : ''}${way}`;
+  }
+  if (/\bhalf (?:the|its) size\b/u.test(before) && /\b(?:bigger|larger|too small)\b/u.test(text) && !part) return 'resize it to 75%';
   if (/\b(?:size|big|small|wide)\b/u.test(before) && !SIZE_BEFORE.test(before) && part) return `resize it to ${part}%`;
   if (/\bbackground\b/u.test(before) && COLOR.test(before)) {
     const colors = [...text.replace(/\bnot (?:pure )?[a-z]+\b|\b[a-z]+ is \w+/gu, ' ').matchAll(new RegExp(COLOR, 'gu'))].map(([color]) => color);
@@ -52,16 +106,27 @@ export function sayNextPlainly(message: string, last: string): string | null {
   if (/\bblack and white\b/u.test(text) && !/\b(?:not|keep|except)\b/u.test(text)) return 'black and white';
   if (/^(?:save|export|download)\b/u.test(before) || /\bfile\b/u.test(text)) {
     if (/\b(?:smaller|too (?:big|large|heavy)|huge)\b/u.test(text)) return 'make the file smaller';
-    const format = text.match(FORMAT)?.at(-1);
+    const format = text.replace(/\b(?:not|instead of)(?: an?)? \w+|\b(?:the )?\w+ (?:is|was) .*$/gu, ' ').match(FORMAT)?.at(-1) ?? text.match(FORMAT)?.at(-1);
     if (format) return `export as ${format}`;
   }
-  if (/\bzoom/u.test(before)) { const to = /\b\d{2,4}\b/u.exec(text)?.[0]; return to ? `zoom to ${to}%` : null; }
+  if (/\bzoom/u.test(before)) {
+    const to = /\b\d{2,4}\b/u.exec(text)?.[0];
+    return to ? `zoom to ${to}%` : /\b(?:whole|all of it|entire|fit)\b/u.test(text) ? 'fit on screen' : /\b(?:too|back|out|less|smaller)\b/u.test(text) ? 'zoom out' : /\b(?:closer|more|bigger)\b/u.test(text) ? 'zoom in' : null;
+  }
   if (/^(?:hide|show)\b/u.test(before) && /\bstill (?:there|visible|showing|hidden|gone)\b/u.test(text)) return last;
-  const thing = /^(?:move|put|place) ((?:the|my) [a-z]+(?: [a-z]+)?) (?:to|in|on|at)\b/u.exec(before)?.[1], corner = thing ? readPlace(text.replace(/^.*\b(?:i want|put|move|should be)\b/u, '')) : null;
-  const wanted = /\b(?:i want|put|move|should be)\b.*$/u.exec(text)?.[0];
-  if (thing && corner && wanted) {
-    const down = /\b(?:up|top|upper)\b/u.test(wanted) ? 'top' : /\b(?:down|bottom|lower)\b/u.test(wanted) ? 'bottom' : null, across = /\b(left|right)\b/u.exec(wanted)?.[1];
-    return `move ${thing} to the ${/\bcorner\b/u.test(wanted) && down && across ? `${down} ${across}` : corner.name}`;
+  const moved = /^(?:move|put|place) ((?:the|my) [a-z]+(?: [a-z]+)?) (?:to|in|on|at)\b/u.exec(before)?.[1], corner = moved ? readPlace(text.replace(/^.*\b(?:i want|put|move|should be)\b/u, '')) : null;
+  const asked = /\b(?:i want|put|move|should be)\b.*$/u.exec(text)?.[0];
+  if (moved && corner && asked) {
+    const down = /\b(?:up|top|upper)\b/u.test(asked) ? 'top' : /\b(?:down|bottom|lower)\b/u.test(asked) ? 'bottom' : null, across = /\b(left|right)\b/u.exec(asked)?.[1];
+    return `move ${moved} to the ${/\bcorner\b/u.test(asked) && down && across ? `${down} ${across}` : corner.name}`;
+  }
+  const kind = KINDS.find(({ step }) => step.test(before));
+  // A wish about something else, or at a place, is a step of its own; "sharper" after a blur is less of the blur.
+  const isOther = jobs?.some(({ place, quality }) => place !== null || !quality || !kind?.own.includes(quality)) ?? false;
+  if (kind && !isOther) {
+    const isMore = kind.more.test(text) && !kind.less.test(text), isLess = !isMore && (kind.less.test(text) || !jobs && TOO_MUCH.test(text));
+    if (isLess) return kind.sayLess ?? (part === 50 || /\bhalf(?:way)?\b/u.test(text) ? 'half as much' : amount.size === 'large' ? 'much less' : 'a little less');
+    if (isMore || !jobs && MORE.test(text)) return kind.sayMore ?? 'more';
   }
   if (jobs) return jobs.map(sayJob).join(', ');
   if (SIZE_BEFORE.test(before) && MORE.test(text)) return last;

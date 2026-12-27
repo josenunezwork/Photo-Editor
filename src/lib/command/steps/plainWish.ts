@@ -12,6 +12,8 @@ export interface PlainJob {
   readonly say: string;
   /** Where it was asked for, in the person's words; null for the whole photo. */
   readonly place: string | null;
+  /** What it changes, when it is a change of light, color or sharpness. */
+  readonly quality?: Quality;
 }
 
 const FIGURES: Readonly<Record<string, string>> = { five: '5', ten: '10', fifteen: '15', twenty: '20', thirty: '30', forty: '40', fifty: '50', sixty: '60', seventy: '70', eighty: '80' };
@@ -20,9 +22,9 @@ const CHATTER = /\b(?:lol|lmao|haha|tbh|rn|btw|ugh|hmm+|umm?|oh|kinda|kind of|so
 export const plainWords = (text: string): string => text.toLowerCase().replace(/[’‘]/gu, "'").replace(/["“”()]|\p{Extended_Pictographic}/gu, ' ')
   .replace(/\blike,\s*/gu, 'like ').replace(/\bu\b/gu, 'you').replace(/\b(?:pls|plz)\b/gu, 'please').replace(/\bcolour/gu, 'color').replace(/\bgrey/gu, 'gray')
   .replace(new RegExp(`\\b(?:${Object.keys(FIGURES).join('|')})\\b(?=(?: \\w+)? ?(?:percent|%|degrees|or so|out of))`, 'gu'), word => FIGURES[word]!)
-  .replace(/ percent\b/gu, '%').replace(CHATTER, ' ').replace(/\s+/gu, ' ').replace(/\bi (?:want|need|would like|'d like) (it|them|that|(?:the|that) \w+) (?=(?:(?:a (?:bit|little)|much|way|more) )?(?:brighter|lighter|darker|warmer|cooler|sharper|softer|clearer|greener|bluer|bright|dark|warm)\b)/gu, 'make $1 ').replace(/\bmake (it|them|that) (bright|dark|warm)(?![a-z])/gu, 'make $1 $2er').trim();
+  .replace(/ percent\b/gu, '%').replace(/\b(make (?:it|this|that|them|the \w+)) bit (?=\w+er\b)/gu, '$1 a bit ').replace(CHATTER, ' ').replace(/\s+/gu, ' ').replace(/\bi (?:want|need|would like|'d like) (it|them|that|(?:the|that) \w+) (?=(?:(?:a (?:bit|little)|much|way|more) )?(?:brighter|lighter|darker|warmer|cooler|sharper|softer|clearer|greener|bluer|bright|dark|warm)\b)/gu, 'make $1 ').replace(/\bmake (it|them|that) (bright|dark|warm)(?![a-z])/gu, 'make $1 $2er').trim();
 
-const VERB = '(?:make|brighten|lighten|darken|dim|tone|bring|turn|pull|push|bump|crank|lift|raise|lower|drop|reduce|soften|blur|sharpen|warm|cool|knock|take|shift|give|dial|boost|fade|calm|get|wipe|clean|remove|erase|rotate|tilt|straighten|increase|decrease|light|open|go|add|put|fix|smooth|move|shrink|enlarge|resize|crop|replace|change|swap|hide|try|flip|mirror|undo|select|save|export|duplicate|auto|copy|paste|draw|write|zoom|invert)';
+const VERB = '(?:make|brighten|lighten|darken|dim|tone|bring|turn|pull|push|bump|crank|lift|raise|lower|drop|reduce|soften|blur|sharpen|warm|cool(?= (?:it|this|that|the|down|off)\\b)|knock|take|shift|give|dial|boost|fade|calm|get|wipe|clean|remove|erase|rotate|tilt|straighten|increase|decrease|light|open|go|add|put|fix|smooth|move|shrink|enlarge|resize|crop|replace|change|swap|hide|try|flip|mirror|undo|select|save|export|duplicate|auto|copy|paste|draw|write|zoom|invert|kill|cut|restore|send|center|rename|dehaze|pixelate|posterize|scale|color(?= (?:it|this|the|that)\\b))';
 /** The editor's own things have commands that read them. */
 const EDITOR_WORDS = /\b(?:filter|layers?|brush|mask|selection|tool|preset|highlights|noise|film grain|vignette|headline|logo|text|title|format|file)\b/u;
 const LEAD = /^(?:(?:ok|okay|so|and|also|then|now|hey|well|please|maybe|perhaps|just|only|like|can|could|would|will|you|we|ya|kindly|i want you to|i'd like you to|i would like you to|i want to)[\s,]+)+/u;
@@ -33,7 +35,6 @@ const GUARD_INSIDE = /\s+(?:without (?:touching|changing|affecting)|and not|but 
 /** Where a new thought starts in dictated words that carry no commas. */
 const NEW_THOUGHT = new RegExp(`[.!?;]+\\s*|,\\s*|\\s+(?:but|so(?! it'?s (?:a |more |really )?(?:bit |little )?[a-z]+(?:y|er)\\b)|because|cuz|cause|since|although|though)\\s+|\\s+(?=(?:can|could|would) (?:you|we) )|\\s+and\\s+(?=(?:also |then |maybe |please |just |can you |could you )*${VERB}\\b|leave\\b|keep\\b|you\\b|i\\b|its?\\b)|\\s+(?=(?:his|her|its|their|it's|it|they|he|she|i) (?:[a-z]+ ){0,2}(?:is|are|looks?|can't|cant|cannot)\\b)`, 'u');
 
-const COLD = 'blue|cold|icy|cool';
 /** What is wrong, and so which way it has to go. */
 const COMPLAINTS: readonly (readonly [RegExp, Quality, boolean])[] = [
   [/\b(?:too|so|looks?|looking|very|all) (?:gray and cold|cold|blue)\b/u, 'warmth', true],
@@ -52,7 +53,7 @@ const QUALITIES: readonly (readonly [RegExp, Quality, boolean | null])[] = [
   [wordsFor('contrast'), 'contrast', null],
   [/\b(?:lift|raise|bump|bring|open|pull)\b.*\bshadows\b|\bshadow detail\b|\bshadows\b.*\bup\b/u, 'shadows', true],
   [wordsFor('saturation|saturated|saturate|colorful|vivid|(?:the|more|less|some) colors? (?:on .+ )?(?:up|down|out|back)|more colou?r|less color'), 'saturation', null],
-  [wordsFor('less (?:blurry|fuzzy|soft)|sharper|sharpen|crisper|clearer'), 'sharp', true],
+  [wordsFor('less (?:blurry|fuzzy|soft)|(?:make|get|be|look)\\b.* (?:sharp|crisp|clear)|sharper|sharpen|crisper|clearer'), 'sharp', true],
   [wordsFor('sharpness'), 'sharp', null],
   [wordsFor('(?:less|not so|reduce the|pull the|take the|knock the|drop the|get the) (?:orange|yellow|warm|warmth|orangey)|cooler|colder|cool'), 'warmth', false],
   [wordsFor('warmer|warmth|warm|toward orange|(?:more|bit) (?:yellow|orange|golden)'), 'warmth', null],
@@ -77,14 +78,14 @@ function changeOf(part: string, complaints: string): (Change & Readonly<{ isPlai
   const wrong = COMPLAINTS.find(([pattern]) => pattern.test(complaints));
   if (/\b(?:inch(?:es)?|cm|mm|px|pixels?|closer|degrees?|bigger|smaller|size)\b/u.test(part)) return null;
   // "Tone it down", "bring him up": what goes up or down is what was wrong, and otherwise the light.
-  if (/\b(?:tone|knock|dial|bring|turn|pull|take|bump|drop|push|lower|calm|dim|soften)\b/u.test(part) && (DOWN.test(part) || /\bsoften\b/u.test(part))) {
+  if (/\b(?:tone|knock|dial|bring|turn|pull|take|bump|drop|push|lower|calm|dim|soften)\b/u.test(part) && (DOWN.test(part.replace(/\bout\b/gu, '')) || /\bsoften\b/u.test(part))) {
     return wrong && !(wrong[1] === 'light' && wrong[2]) ? { quality: wrong[1], up: wrong[2], isPlain: true } : { quality: 'light', up: false, isPlain: true };
   }
   if (/\b(?:lift|bring|bump|turn|light|crank|pull|push)\b/u.test(part) && UP.test(part)) return wrong && wrong[1] === 'warmth' ? { quality: 'warmth', up: wrong[2], isPlain: true } : { quality: 'light', up: true, isPlain: true };
   return null;
 }
 
-const SMALL_STEP = "(?:(?:ever so )?(?:slightly|gently)|(?:a |the |just )(?:(?:tiny|little|wee|small|slight|lightest|teeny) )*(?:bit|little|touch|tad|hair|smidge|smidgen|notch|nudge|shade|hint|whisper|brush)(?! (?:of (?!light|it\\b)|or two|thing|girl|boy|kid|one|bits?\\b|[a-z]+ (?:corner|part|side|of|on|in|at)))|(?:tiny|little) bit(?! of)|barely)";
+const SMALL_STEP = '(?:(?:ever so )?(?:slightly|gently)|(?:a |the |just )(?:(?:tiny|little|wee|small|slight|lightest|teeny) )*(?:bit|little|touch|tad|hair|smidge|smidgen|notch|nudge|shade|hint|whisper|brush)(?! (?:of (?!light|it\\b)|or two|thing|girl|boy|kid|one|bits?\\b|[a-z]+ (?:corner|part|side|of|on|in|at)))|(?:tiny|little) bit(?! of)|barely)';
 const SMALL = new RegExp(`\\b${SMALL_STEP}\\b`, 'u');
 const LARGE = /\b(?:a (?:whole )?lot|way(?! (?:too|down|up|back))|much (?=more|less|\w+er\b)|a (?:good|great) deal|a ton|crank|nearly (?:black|white|gone)|almost (?:\w+ )?(?:black|dark|gone|glowing)|really (?:push|blurry|dark|bright|strong)|very strong)\b/u;
 const SPARING = /\bnot (?:too much|a lot|much|by much)\b/gu;
@@ -130,7 +131,7 @@ function sayChange({ quality, up }: Change, { size, percent, stops }: Amount, is
 }
 
 const DETERMINER = "(?:the|that|this|those|these|his|her|its|their|my|our|him|them|it|everything|[a-z]+'s)";
-const WHOLE = /^(?:(?:the|this|that|my|our) )?(?:(?:whole|entire|overall) )?(?:room|house|space|photo|picture|pic|image|photograph|shot|thing|scene|page|lot|colors?|light|lighting)$|^(?:everything|it all|all of it)$/u;
+const WHOLE = /^(?:(?:the|this|that|my|our) )?(?:(?:whole|entire|overall) )?(?:room|house|space|photo|picture|pic|image|photograph|shot|thing|scene|page|paper|slide|scan|document|writing|handwriting|pencil|lot|colors?|light|lighting)$|^(?:everything|it all|all of it)$/u;
 const POINTS_BACK = /^(?:it|that|this|them|those|these|him|her|there|(?:(?:just |only )?(?:that|this|those|these|the)) (?:(?:one|little|whole|same|dark|bright) )*(?:one|spots?|corner|part|area|bits?|patch|strip|edge|light|leg|side|place|glow))$/u;
 /** Where the thing ends and what is to happen with it begins. */
 const NP_END = new RegExp(`\\s+(?:${SMALL_STEP}|look(?:s|ing)?|more|less|much|way|really|almost|nearly|bright(?:er)|lighter|darker|warmer|cooler|sharper|softer|clearer|blurry|paler|greener|bluer|pop|stand out|dimmer|(?:twice|half) as|toward|see-through|go away|showing|up(?! (?:in|at|by|near|on))|down(?! (?:at|in|on|under|near|by the))|back(?! (?:row|wall|side|of|leg|part|door|garden|yard))|by (?:about|around|like|maybe|\\d|half|a )|about|around(?= (?:a |\\d))|like|maybe|roughly|until|so|where|which|who|that|and|than|please|only|just|itself|as|enough|to be|a (?:normal|lot|good|whole|third|quarter|few|couple)|\\d)(?:\\s.*)?$|\\s+(?:is|are)\\s.*$`, 'u');
@@ -148,6 +149,8 @@ function subjectOf(part: string): string | null {
   const said = part.replace(LEAD, '');
   if (/^(?:it|that|this|they|there|he|she|what|here|i|we|you)(?:'s| (?:is|was|are|looks?))\b|^(?:i|you|we) /u.test(said)) return null;
   const found = new RegExp(`^(${DETERMINER} .+?|(?:up|down|over)? ?(?:in |at |by |on |near )?(?:the )?(?:very |far )?(?:top|bottom|left|right|upper|lower|middle|corner).*?)(?:(?:'s(?= (?:way|too|so|really|very|a|kind|not|sitting|coming|looking|gone|blown|all|just|pretty|basically)\\b)|\\s+(?:is|are|looks?|seems?|feels?|gets?|has|was|were|goes|comes))\\s+(.*))?$`, 'u').exec(said);
+  // "The lamp makes everybody look yellow": the lamp is not what looks wrong.
+  if (/\b(?:makes?|made|making|turns?|turned)\b/u.test(found?.[1] ?? '')) return null;
   const name = found?.[1]?.replace(/\s+where\s.*$/u, '');
   if (!name || POINTS_BACK.test(name) || WHOLE.test(name)) return null;
   const spot = /\b(?:on|in|at) the (?:\w+ )?(?:left|right|top|bottom|upper|lower|middle)(?: (?:side|corner|edge|half|part))?\b/u.exec(found?.[2] ?? '')?.[0];
@@ -182,12 +185,13 @@ const TAKES_AWAY = new RegExp(`\\b(?:get rid of|thin|fewer|half as many|less|wip
  * The wishes of a message, plainly. `goesOn`: something was done just before, so "it" is that and not a thing in the photo.
  */
 export function readPlainWish(message: string, goesOn = false): readonly PlainJob[] | null {
-  if (message.length > 600) return null;
+  // A color by its code is a color to paint with, not a step of light.
+  if (message.length > 600 || /#[0-9a-f]{3,8}\b/iu.test(message)) return null;
   const parts = plainWords(message).split(NEW_THOUGHT).map(part => part?.trim().replace(/^(?:like|maybe|and|or)\s+/u, '')).filter((part): part is string => !!part);
   const speck = new RegExp(`\\b${SPECKS}\\b`, 'u').exec(message.toLowerCase())?.[0];
   const jobs: { change: Change; place: string | null; amount: Amount; /** A wish of another kind, in the words its command knows. */ say?: string }[] = [];
   const remarks: string[] = [];
-  let about: string | null = null;
+  let about: string | null = null, points = false;
   for (const part of parts) {
     const before = jobs.at(-1), wish = part.replace(LEAD, '').replace(/^(?:it|that|this) be (?=an? |much |more |less |\w+er\b)/u, 'make it ');
     if (GUARD.test(part)) { if (before && /^not (?:too much|a lot|much)/u.test(part)) before.amount = joined(before.amount, { size: 'small' }); continue; }
@@ -204,12 +208,16 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
     if (!REQUEST.test(BARE.test(wish) ? `make it ${wish}` : wish)) {
       // "Like just a tiny bit" after a wish says how much; anything else says what is wrong, or names the thing.
       if (before && !/\b(?:is|are|looks?|i|want|enough)\b/u.test(part)) before.amount = joined(before.amount, amount);
-      else if (!before) { remarks.push(part); about ??= goesOn ? null : subjectOf(part); }
+      else if (!before) {
+        // "Clarity +20 and sharpen": a figure without a verb is a wish of its own.
+        if (/\d/u.test(part) && !/\b(?:is|are|was|were|looks?|have|has|i|we)\b/u.test(part)) return null;
+        remarks.push(part); about ??= goesOn ? null : subjectOf(part);
+      }
       continue;
     }
     const change = EDITOR_WORDS.test(wish) ? null : changeOf(wish, remarks.join(', '));
     // After something was done, "bring it down" means that, and is Ask's own follow-up.
-    if (change?.isPlain && goesOn) return null;
+    if (change?.isPlain && goesOn) { points = true; continue; }
     if (!change) {
       // "Go like 40 percent": more of the wish before.
       if (before && /^(?:go|push|crank|double|make it|turn it|move it)\b/u.test(wish) && hasAmount(amount)) { before.amount = joined(before.amount, amount); continue; }
@@ -222,20 +230,22 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
     const place = object === '' ? wrongThing : object === null ? about ?? before?.place ?? (goesOn ? null : pointedAt(wish)) : object.startsWith('~') ? ownSpot(object.slice(1), about) : object;
     // Darker corners are a vignette, which Ask makes without a place.
     if (place && change.quality === 'light' && /^(?:the |these |those )?(?:corners|edges)$/u.test(place)) return null;
-    jobs.push({ change, amount, place });
+    const behind = change.quality === 'blur' && change.up && place !== null && /^(?:the |my )?(?:whole )?background$/u.test(place);
+    jobs.push({ change, amount, place: behind ? null : place, ...(behind && { say: `blur the background${amount.size === 'small' ? ' a little' : ''}` }) });
     // "Make it brighter and warmer": the second change is for the same thing.
     for (const more of wish.split(/ and (?:a (?:bit|little) )?/u).slice(1)) {
       const also = changeOf(more, '');
       if (also && !also.isPlain && also.quality !== change.quality) jobs.push({ change: also, amount: amountOf(more), place });
     }
   }
-  if (jobs.length === 0 && speck && /\b(?:just|only|please)\b/u.test(message) && !parts.some(part => REQUEST.test(part.replace(LEAD, '')))) return [{ say: `remove the ${speck}`, place: null }];
-  if (jobs.length === 0 || jobs.length > 4) return null;
+  if (jobs.length === 0 && speck && /\b(?:just|only|please)\b/u.test(message) && !parts.some(part => GUARD.test(part) || /\b(?:leave|keep)\b/u.test(part) || REQUEST.test(part.replace(LEAD, '')))) return [{ say: `remove the ${speck}`, place: null }];
+  if (jobs.length === 0 || jobs.length > 4 || points && jobs.some(({ place }) => place !== null)) return null;
   return jobs.map(({ change, place, amount, say }): PlainJob => {
     // Green in a lawn and blue in a sky are a range of colors, which needs no mark.
-    const scene = place && change.up && (change.quality === 'green' && /\b(?:grass|lawn|leaves|trees|foliage|plants)$/u.exec(place) || change.quality === 'blue' && /\b(?:sky|water)$/u.exec(place))?.[0];
+    const colored = change.quality === 'green' ? /\b(?:grass|lawn|leaves|trees|foliage|plants)$/u : change.quality === 'blue' ? /\b(?:sky|water)$/u : null;
+    const scene = place && change.up ? colored?.exec(place)?.[0] : undefined;
     if (scene) return { say: `${amount.size === 'small' ? 'a little ' : ''}${change.quality === 'green' ? 'greener' : 'bluer'} ${scene.replace('lawn', 'grass')}`, place: null };
-    return { say: say ?? sayChange(change, amount, place === null), place };
+    return { say: say ?? sayChange(change, amount, place === null), place, ...(!say && { quality: change.quality }) };
   });
 }
 
