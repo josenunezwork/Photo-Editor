@@ -61,6 +61,8 @@ export interface HandStroke {
   readonly natural: HandNatural | null;
   /** Lighten and darken: measure across the rim how much light is missing, or too much, and give exactly that back. */
   readonly even: boolean;
+  /** Darken: white stays white and darker places get the whole amount, as where light has washed a window out. */
+  readonly keep: 'white' | null;
   /** Clone: what the first point of the path copies. */
   readonly from: HandPoint | null;
   /** Push: where the path belongs, a point for each of its points, or two for a straight line. */
@@ -87,7 +89,7 @@ export interface HandPlan { readonly strokes: readonly HandStroke[] }
 
 interface Size { readonly width: number; readonly height: number }
 
-const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'natural', 'even', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign', 'use', 'box'] as const;
+const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'natural', 'even', 'keep', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign', 'use', 'box'] as const;
 /** What a stroke with one of the app's own tools may say: no more than a person sets there. */
 const EXACT_FIELDS: ReadonlySet<string> = new Set(['tool', 'seen', 'use', 'box', 'amount']);
 const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'blur', 'sharpen', 'smudge', 'select']);
@@ -138,7 +140,7 @@ function readExactStroke(s: Readonly<Record<string, unknown>>, seen: HandSeen, p
   const box = from ? { x: from.x, y: from.y, w: b![2] as number * seen.box[2] / seen.size[0], h: b![3] as number * seen.box[3] / seen.size[1] } : { x: 0, y: 0, w: photo.width, h: photo.height };
   return {
     tool: 'exact', exact: { use, box }, amount: s.amount === undefined ? 0.5 : s.amount as number, path: cornersOf(box).map((p) => ({ ...p, press: 1 })),
-    pen: 'fine', drawn: null, area: true, thing: [], not: [], hold: 'none', size: 0, soft: 0, hair: 0, color: [0, 0, 0], natural: null, even: false, from: null, to: [], grow: null, taper: [0, 0], corners: true,
+    pen: 'fine', drawn: null, area: true, thing: [], not: [], hold: 'none', size: 0, soft: 0, hair: 0, color: [0, 0, 0], natural: null, even: false, keep: null, from: null, to: [], grow: null, taper: [0, 0], corners: true,
   };
 }
 
@@ -212,6 +214,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     const natural = s.natural === undefined ? null : HAND_NATURALS.find((name) => name === s.natural);
     if (s.natural !== undefined && tool !== 'tint') return wrong('"natural" is for tint.');
     if (s.natural !== undefined && !natural) return wrong(`"natural" is one of ${HAND_NATURALS.join(', ')}.`);
+    if (s.keep !== undefined && (s.keep !== 'white' || tool !== 'darken' || s.even === true)) return wrong('"keep" is "white", for darken without "even".');
     const from = s.from === undefined ? null : placed(s.from, seen, false);
     if ((s.from !== undefined && !from) || (tool === 'clone' && !from)) return wrong('"from" is the point that the first point of the path copies.');
     const taper = s.taper === undefined ? [0, 0] : readDenseDataArray(s.taper, 2);
@@ -228,7 +231,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       amount: s.amount === undefined ? 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
       natural: natural ?? null,
-      even: s.even === true && !own, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height),
+      even: s.even === true && !own, keep: s.keep === 'white' ? 'white' : null, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height),
       given: FIELDS.filter((field) => s[field] !== undefined),
     });
   }
