@@ -28,7 +28,7 @@ describe('Ask editor command offers', () => {
   it('never offers a switch that would do the opposite', () => {
     const rulers = commands.find(command => command.id === 'editor.view.toggle-rulers')!;
     const reads = (title: string, words: string) => askEditorCommands([{ ...rulers, title }], words, true).length;
-    for (const words of ['hide the rulers', 'please turn the rulers off']) expect([reads('Hide Rulers', words), reads('Show Rulers', words)], words).toEqual([1, 0]);
+    for (const words of ['hide the rulers', 'please turn off the rulers']) expect([reads('Hide Rulers', words), reads('Show Rulers', words)], words).toEqual([1, 0]);
     expect([reads('Show Rulers', 'show the rulers'), reads('Hide Rulers', 'show the rulers')]).toEqual([1, 0]);
   });
 
