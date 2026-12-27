@@ -3,7 +3,7 @@ import { resolveSetFollowUp, type AskSetTileDescriptor } from './setFollowUpReso
 
 const kept = (ordinal: number): AskSetTileDescriptor => ({ ordinal, id: `tile-${ordinal}`, name: `Photo ${ordinal}`, hasFace: false, isBlurry: false,
   matteConfidence: 'none', warmthScore: 0, brightnessScore: 0.5, skipped: false, kept: true });
-const state = { lastFocusedOrdinals: [], lastChangedOrdinals: [1, 2, 3] };
+const state = { lastFocusedOrdinals: [], lastChangedOrdinals: [1, 2, 3], pendingClarification: null };
 
 describe('taking back a Keep All in everyday words', () => {
   it.each(['No wait, change it back', 'change them back', 'I liked it before', 'undo that'])('"%s" undoes the newest change on every photo of it', words => {
