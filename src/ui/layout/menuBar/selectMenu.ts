@@ -14,6 +14,7 @@ import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
 import { menuFamily } from '@/ui/layout/menuBar/menuFamilies';
 import { savedSelectionCommand, selectionRefinementCommand } from '@/ui/layout/menuBar/selectionValueCommands';
+import { selectRectangleCommand } from '@/ui/layout/menuBar/selectRectangleCommand';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
@@ -238,6 +239,17 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
         disabled: !hasDocument,
         disabledReason: noDocumentReason,
         onSelect: lookCommand('replace-background', actions, () => actions?.openBackgroundReplacement()),
+      },
+    ],
+    paletteOnly: [
+      {
+        commandId: 'editor.select.rectangle',
+        label: 'Select Rectangle',
+        opensDialog: true,
+        sideEffect: 'reversible-edit',
+        disabled: !hasDocument,
+        disabledReason: noDocumentReason,
+        onSelect: selectRectangleCommand(),
       },
     ],
   };

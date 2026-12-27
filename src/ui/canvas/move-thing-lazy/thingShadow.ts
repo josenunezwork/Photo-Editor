@@ -69,11 +69,11 @@ export function shadePlace(mask: Uint8Array, { columns, h, rows, w }: Cells): Fl
 
 /**
  * The shadow in `dark`: where the photo is the ground that was drawn there, only darker; a dark sofa behind the thing is
- * drawn as dark as it is. `dark`, `thing` and `mask` are in cells. `strength` is the share of the light that is taken from
- * each pixel, and `all` tells whether `dark` was all shadow. Null when there is none.
+ * drawn as dark as it is. `dark`, `thing`, `mask` and `strength` are in cells. `strength` is the share of the light that is
+ * taken, and `all` tells whether `dark` was all shadow. Null when there is none.
  */
 export function shadowIn(dark: Uint8Array, thing: Uint8Array, before: Uint8Array, drawn: Uint8Array, cells: Cells): { mask: Uint8Array; strength: Float32Array; all: boolean } | null {
-  const { columns, h, rows, w } = cells, photo = lightOf(before, cells), ground = lightOf(drawn, cells);
+  const { columns, rows } = cells, photo = lightOf(before, cells), ground = lightOf(drawn, cells);
   const smooth = (plane: Float32Array) => ensureFeatheredAreaMask(plane, columns, rows, { featherRadiusPx: SOFT });
   // Read beside the thing, and so carried on under its edge from there.
   const light = (data: Float32Array) => smooth(Float32Array.from(thing, (on, i) => (on ? 0 : linearLuma709(data[i * 3]!, data[i * 3 + 1]!, data[i * 3 + 2]!))));
@@ -95,5 +95,5 @@ export function shadowIn(dark: Uint8Array, thing: Uint8Array, before: Uint8Array
   });
   if (!sure.some(Boolean)) return null;
   const whole = Uint8Array.from(labels, (label) => Number(label > 0 && sure[label - 1]!)), mask = dark.includes(ON) ? dilate(whole, columns, rows, FAINT) : whole, edge = smooth(Float32Array.from(mask));
-  return { mask, strength: enlargeMask(left.map((share, i) => Math.max(0, 1 - share) * edge[i]!), columns, rows, w, h), all: dark.every((on, i) => !on || mask[i]! > 0) };
+  return { mask, strength: left.map((share, i) => Math.max(0, 1 - share) * edge[i]!), all: dark.every((on, i) => !on || mask[i]! > 0) };
 }

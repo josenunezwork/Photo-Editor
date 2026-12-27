@@ -44,9 +44,6 @@ export const useCalendarUiState = create<CalendarUiState>(() => ({
   revision: 0,
 }));
 
-export const bumpCalendarUiRevision = () => useCalendarUiState.setState((s) => ({ revision: s.revision + 1 }));
 export const openNewCalendarDialog = () => useCalendarUiState.setState({ mounted: true, dialogOpen: true, dialogMode: 'create', editCalendarId: null });
-export const openEditCalendarDialog = (calendarId: string) => useCalendarUiState.setState({ mounted: true, dialogOpen: true, dialogMode: 'edit', editCalendarId: calendarId });
-export const openExportCalendarDialog = (calendarId: string) => useCalendarUiState.setState({ mounted: true, exportOpen: true, exportCalendarId: calendarId });
 export const closeCalendarDialog = () => useCalendarUiState.setState({ dialogOpen: false });
 export const closeCalendarExportDialog = () => useCalendarUiState.setState({ exportOpen: false });

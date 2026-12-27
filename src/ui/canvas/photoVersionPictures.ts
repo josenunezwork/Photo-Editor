@@ -6,7 +6,7 @@ import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { Document } from '@/model/Document';
 import type { HistogramData } from '@/model/Histogram';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
+import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { acquireDocumentResourceVisit, captureDocumentTabPreview, loadDocumentAhead, pageInactiveDocument, photosFitTogether } from './hooks/documentTabPaging';
 import type { OpenBatchFailure } from './hooks/openImportCopy';
 
@@ -106,24 +106,34 @@ export async function drawPhotoPart(ports: OtherPhotoPorts, document: Document, 
 }
 
 /** Photos ready to be placed: a file as it is, and the photo of a tab, given by its id, as it looks now: whole and with every edit. */
-export async function photosAsFiles(ports: OtherPhotoPorts, photos: readonly (File | string)[]): Promise<PhotosForLayout> {
+export async function photosAsFiles(ports: OtherPhotoPorts, photos: readonly (File | string)[], signal?: AbortSignal): Promise<PhotosForLayout> {
   const files: File[] = [];
   const missed: OpenBatchFailure[] = [];
+  const readPorts = signal ? { ...ports, isChangingTab: () => ports.isChangingTab() || signal.aborted } : ports;
   // One after another: a photo's pixels take up to 200 MB until they are packed.
   for (const photo of photos) {
+    if (signal?.aborted) break;
     if (typeof photo !== 'string') { files.push(photo); continue; }
     const { activeTabId, tabs } = useDocumentTabsStore.getState();
+    if (photo === activeTabId) {
+      try { flushPendingRasterCommit(); } catch { /* Best-effort flush before reading the active tab. */ }
+    }
     const tab = tabs.find(({ id }) => id === photo);
     const document = photo === activeTabId ? useEditorStore.getState().document : tab?.session?.document;
     if (!tab || !document) continue;
     const name = `${tab.displayTitle ?? tab.title}.png`;
     try {
       await awaitPendingFullResolutionUpgrade(document.id);
-      const pixels = await visitPhoto(ports, document, (renderer) => renderer.readCompositePixelsSrgbAsync(document));
+      if (signal?.aborted) break;
+      const pixels = await visitPhoto(readPorts, document, (renderer) => renderer.readCompositePixelsSrgbAsync(document));
+      if (signal?.aborted) break;
       if (!pixels) throw new Error('The photo was not read.');
       const aiMade = aiMadeIn(document);
-      files.push(new File([await encodePixelsToBlob(pixels, { format: 'png', ...(aiMade ? { aiMade } : {}) }, true)], name, { type: 'image/png' }));
+      const blob = await encodePixelsToBlob(pixels, { format: 'png', ...(aiMade ? { aiMade } : {}) }, true, signal);
+      if (signal?.aborted) break;
+      files.push(new File([blob], name, { type: 'image/png' }));
     } catch {
+      if (signal?.aborted) break;
       missed.push({ name, reason: 'stalled' });
     }
   }

@@ -1,32 +1,14 @@
 {
-  "base": "3c85ac3ea0fcf8be7d38fd27125466bd828c7ccac6fdfd77199a913863919abf",
-  "result": "9181593b5d2edf68d0e533a95d368e261a29ce5c01562ca511e3c6c7decc7c28",
+  "base": "9181593b5d2edf68d0e533a95d368e261a29ce5c01562ca511e3c6c7decc7c28",
+  "result": "5f4ef77b0c160a17bfa7223bdfcfa21228f87461ad8886fc596d9f1aeb5b7bc7",
   "declarations": [
     {
-      "lane": "neon80",
+      "lane": "mb-u5-scorelight",
       "files": [
-        "src/engine/ops/presets.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the upper highlight curve points of the Pencil Sketch and Retro Dither Looks in OP_PRESETS changed so pure white stays white. Saved methods do not read OP_PRESETS, so no saved method or role run output changes."
-    },
-    {
-      "lane": "neon81",
-      "files": [
-        "src/engine/ops/presets.ts",
-        "src/engine/ops/registry.ts",
-        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Hue-Saturation gained the hidden setting `smoothRanges`, and only a node that carries it uses the smooth border blend. `createAdjustmentNode` does not add it, no saved Look or stored automation carries it yet, and saved methods do not read built-in `OP_PRESETS`. Both WebGL2 and CPU paths run the untouched older lines when `smoothRanges` is absent, verified bit-exact on 4,096 colors and by `layerProgramAdjustments.parity.test.ts`."
-    },
-    {
-      "lane": "neon90",
-      "files": [
-        "src/engine/ops/registry.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Only renamed the 3D LUT display label on line 674; no shader, parameter, or pixel behavior changed."
+      "reason": "Only the admitted range of one field grew: tint on the device from -250..250 to -1000..1000 permille. Every Look saved before holds a tint inside the old range, parses to the same value and maps to the same effect; no default, field order or canonical rank changed. The range a model may propose is untouched."
     }
   ]
 }
