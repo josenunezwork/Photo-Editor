@@ -133,6 +133,16 @@ describe('--success / --warn state hues', () => {
     });
   }
 
+  it('gives a notice no hue: coral is Ask and red is failed or delete', () => {
+    for (const theme of THEMES) {
+      for (const name of ['warn', 'warn-surface', 'warn-border']) {
+        const hex = tokenValue(SELECTOR[theme], name);
+        const channels = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+        expect(Math.max(...channels) - Math.min(...channels), theme + ' --' + name).toBeLessThanOrEqual(8);
+      }
+    }
+  });
+
   it('keeps success and warn distinguishable from danger on both themes', () => {
     for (const theme of THEMES) {
       const danger = tokenValue(SELECTOR[theme], 'danger');
