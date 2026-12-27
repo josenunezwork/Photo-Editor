@@ -329,6 +329,18 @@ describe('Find Cables and Wires', () => {
     expect(found.some((c) => c.points.some((p) => p.x > 240))).toBe(true);
   });
 
+  it('does not bridge a cord behind a same-color foreground pillar within 24% of the short side', () => {
+    const W = 360, H = 200; // 24% short side = 48px; pillar is 40px wide
+    const photo = makeImage(W, H, (x, y) => (x >= 160 && x <= 200 && y >= 30 ? [28, 28, 32] : [200, 195, 188]));
+    drawLine(photo, (x) => 100 + 8 * Math.sin((x / W) * Math.PI), 2.5, [28, 28, 32], 0, W - 1, [160, 200]);
+
+    const found = findCables(photo).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(2);
+    for (const cable of found) {
+      for (const p of cable.points) expect(p.x < 163 || p.x > 197).toBe(true);
+    }
+  });
+
   it('rejects a sharp horizon step edge and a dense ribbed grating', () => {
     const W = 420, H = 280;
     const horizon = makeImage(W, H, (_x, y) => (y < 140 ? [210, 224, 240] : [55, 72, 48]));

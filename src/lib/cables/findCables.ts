@@ -225,10 +225,9 @@ function traceAndBridge(field: RidgeField): RawSegment[] {
         const lx = Math.round(cx - nx * sideD), ly = Math.round(cy - ny * sideD), rx = Math.round(cx + nx * sideD), ry = Math.round(cy + ny * sideD);
         if (lx < 0 || ly < 0 || lx >= w || ly >= h || rx < 0 || ry < 0 || rx >= w || ry >= h) continue;
         const ql = ly * w + lx, qr = ry * w + rx; if (!opaque[ql] || !opaque[qr]) continue;
-        let ok = false;
-        if (bSign === 1) ok = ch[0][ql]! - c0 >= minC && ch[0][qr]! - c0 >= minC;
-        else if (bSign === -1) ok = c0 - ch[0][ql]! >= minC && c0 - ch[0][qr]! >= minC;
-        else ok = twoSided(c0, c1, c2, [ch[0][ql]!, ch[1][ql]!, ch[2][ql]!], [ch[0][qr]!, ch[1][qr]!, ch[2][qr]!]) >= minC;
+        const ok = bSign !== 2
+          ? bSign * (ch[0][ql]! - c0) >= minC && bSign * (ch[0][qr]! - c0) >= minC
+          : twoSided(c0, c1, c2, [ch[0][ql]!, ch[1][ql]!, ch[2][ql]!], [ch[0][qr]!, ch[1][qr]!, ch[2][qr]!]) >= minC;
         if (ok) { hits += 1; break; }
       }
     }
@@ -271,7 +270,8 @@ function traceAndBridge(field: RidgeField): RawSegment[] {
             }
             if (mv < 64) continue;
           }
-          const cost = gap * (2.2 - alI - alJ) + 0.08 * gap + 0.18 * Math.sqrt(colSq);
+          // Long bridges already proved the cable via bridgeSeen, so omit the extra 0.2*gap penalty that lets crooked eyebrow detours win on 24 MP portraits.
+          const cost = gap * ((isLong ? 2.0 : 2.2) - alI - alJ) + 0.08 * gap + 0.18 * Math.sqrt(colSq);
           if (cost < bestCost) { bestCost = cost; bestPair = { i, j, eI, eJ, isLong }; }
         }
       }
@@ -361,33 +361,24 @@ function refineGaps(image: CableImage, pts: CablePoint[], rawGaps: readonly RawG
   const n = pts.length; if (n < 3) return [];
   const cum = new Float64Array(n);
   const recomputeCum = () => { cum[0] = 0; for (let i = 1; i < n; i += 1) cum[i] = cum[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y); };
+  const locate = (d: number): readonly [number, number] => {
+    const tgt = Math.max(0, Math.min(cum[n - 1]!, d)); let lo = 0, hi = n - 1;
+    while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (cum[mid]! <= tgt) lo = mid; else hi = mid; }
+    return [lo, cum[hi]! > cum[lo]! ? (tgt - cum[lo]!) / (cum[hi]! - cum[lo]!) : 0];
+  };
   recomputeCum();
   const side = Math.max(3.5, medW * 0.65 + 3), maxCD = Math.max(28, medC * 0.68), minC = Math.max(10, medC * 0.3), margin = Math.max(16, Math.round(medW * 1.4));
   const ownTol = Math.max(6, medC * 0.12), span = medW * 0.35, minGap = medW * 2, oneCD = Math.max(18, medC * 0.38);
   const trackCD = Math.min(maxCD, Math.max(24, medC * 0.45)), trackOneCD = Math.min(oneCD, 30);
   const polTwo = (dlL: number, dlR: number) => pol === 0 || (pol * dlL >= -2 && pol * dlR >= -2 && pol * (dlL + dlR) >= minC * 0.5);
   const polOne = (dlL: number, dlR: number) => pol === 0 || Math.max(pol * dlL, pol * dlR) >= minC * 0.4;
-  const trackScore = (cx: number, cy: number, nx: number, ny: number): number => {
-    const pr = probeLine(image, cx, cy, nx, ny, side);
-    if (!pr.ok) return 0;
-    const cd = Math.hypot(pr.l - mean[0], pr.a - mean[1], pr.b - mean[2]);
-    if (pr.c >= minC && cd <= trackCD && polTwo(pr.dlL, pr.dlR)) return 20 + Math.min(60, pr.c) - cd * 0.5;
-    if (pr.one >= minC && cd <= trackOneCD && polOne(pr.dlL, pr.dlR)) return 10 + Math.min(30, pr.one * 0.4) - cd * 0.5;
-    return 0;
-  };
   let gapsNow: readonly RawGap[] = rawGaps;
   let longRanges = mergeGaps(rawGaps.filter((g) => g[2]).map(([a, b]): [number, number] => [a, b]), cum[n - 1]!);
   if (longRanges.length > 0) {
     // Save fractional vertex positions so all gap bounds remap accurately after vertices move.
-    const distToParam = (d: number): readonly [number, number] => {
-      const tgt = Math.max(0, Math.min(cum[n - 1]!, d)); let lo = 0, hi = n - 1;
-      while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (cum[mid]! <= tgt) lo = mid; else hi = mid; }
-      return [lo, cum[hi]! > cum[lo]! ? (tgt - cum[lo]!) / (cum[hi]! - cum[lo]!) : 0];
-    };
-    const gapParams = rawGaps.map(([a, b, lg]) => [distToParam(a), distToParam(b), lg] as const);
-    const longParams = longRanges.map(([a, b]) => [distToParam(a), distToParam(b)] as const);
+    const gapParams = rawGaps.map(([a, b, lg]) => [locate(a), locate(b), lg] as const);
     const reach = Math.max(6, Math.min(18, Math.round(shrink * 3))), S = reach * 2 + 1, maxStep = 2;
-    const origPts = [...pts], nms = normalsOf(origPts), moved = new Uint8Array(n);
+    const origPts = [...pts], nms = normalsOf(origPts);
     for (const [g0, g1] of longRanges) {
       const lo = g0 - margin, hi = g1 + margin, idxs: number[] = [];
       for (let i = 1; i < n - 1; i += 1) if (cum[i]! >= lo && cum[i]! <= hi) idxs.push(i);
@@ -397,8 +388,14 @@ function refineGaps(image: CableImage, pts: CablePoint[], rawGaps: readonly RawG
       for (let k = 0; k < M; k += 1) {
         const i = idxs[k]!, p = origPts[i]!, nm = nms[i]!, endAnchor = k === 0 || k === M - 1;
         for (let s = 0; s < S; s += 1) {
-          const o = s - reach;
-          const sc = trackScore(p.x + nm.x * o, p.y + nm.y * o, nm.x, nm.y) - 0.35 * Math.abs(o) - (endAnchor ? 6 * o * o : 0);
+          const o = s - reach, pr = probeLine(image, p.x + nm.x * o, p.y + nm.y * o, nm.x, nm.y, side);
+          let sc = 0;
+          if (pr.ok) {
+            const cd = Math.hypot(pr.l - mean[0], pr.a - mean[1], pr.b - mean[2]);
+            if (pr.c >= minC && cd <= trackCD && polTwo(pr.dlL, pr.dlR)) sc = 20 + Math.min(60, pr.c) - cd * 0.5;
+            else if (pr.one >= minC && cd <= trackOneCD && polOne(pr.dlL, pr.dlR)) sc = 10 + Math.min(30, pr.one * 0.4) - cd * 0.5;
+          }
+          sc -= 0.35 * Math.abs(o) + (endAnchor ? 6 * o * o : 0);
           if (k === 0) { cur[s] = sc; continue; }
           let best = -Infinity, bs = s;
           for (let ps = Math.max(0, s - maxStep); ps <= Math.min(S - 1, s + maxStep); ps += 1) {
@@ -413,31 +410,28 @@ function refineGaps(image: CableImage, pts: CablePoint[], rawGaps: readonly RawG
       for (let s = 0; s < S; s += 1) if (prev[s]! > prev[bestS]!) bestS = s;
       const offs = new Array<number>(M);
       for (let k = M - 1; k >= 0; k -= 1) { offs[k] = bestS - reach; if (k > 0) bestS = back[k * S + bestS]!; }
+      let anyMoved = false;
       for (let k = 0; k < M; k += 1) {
         const i = idxs[k]!, p = origPts[i]!, nm = nms[i]!, o = medianOf(offs.slice(Math.max(0, k - 2), k + 3));
         if (o !== 0) {
           pts[i] = { x: Math.max(0, Math.min(image.width - 1, p.x + nm.x * o)), y: Math.max(0, Math.min(image.height - 1, p.y + nm.y * o)) };
-          moved[i] = 1;
+          anyMoved = true;
         }
       }
-    }
-    for (let i = 1; i < n - 1; i += 1) {
-      if (!moved[i]) continue;
-      let e = i; while (e + 1 < n - 1 && moved[e + 1]) e += 1;
-      const s0 = Math.max(0, i - 2), s1 = Math.min(n - 1, e + 2), smoothed = calmLine(pts.slice(s0, s1 + 1), false, 2);
-      for (let k = 1; k < smoothed.length - 1; k += 1) pts[s0 + k] = smoothed[k]!;
-      i = e;
+      if (anyMoved) {
+        const s0 = Math.max(0, idxs[0]! - 2), s1 = Math.min(n - 1, idxs.at(-1)! + 2), smoothed = calmLine(pts.slice(s0, s1 + 1), false, 2);
+        for (let k = 1; k < smoothed.length - 1; k += 1) pts[s0 + k] = smoothed[k]!;
+      }
     }
     recomputeCum();
-    const paramToDist = ([lo, t]: readonly [number, number]) => cum[lo]! + (cum[Math.min(n - 1, lo + 1)]! - cum[lo]!) * t;
-    gapsNow = gapParams.map(([p0, p1, lg]): RawGap => [paramToDist(p0), paramToDist(p1), lg]);
-    longRanges = longParams.map(([p0, p1]): [number, number] => [paramToDist(p0), paramToDist(p1)]);
+    const atParam = ([lo, t]: readonly [number, number]) => cum[lo]! + (cum[Math.min(n - 1, lo + 1)]! - cum[lo]!) * t;
+    gapsNow = gapParams.map(([p0, p1, lg]): RawGap => [atParam(p0), atParam(p1), lg]);
+    longRanges = mergeGaps(gapsNow.filter((g) => g[2]).map(([a, b]): [number, number] => [a, b]), cum[n - 1]!);
   }
   const total = cum[n - 1]!;
   const hitAt = (dist: number, strictPol: boolean) => {
-    const tgt = Math.max(0, Math.min(total, dist)); let lo = 0, hi = n - 1;
-    while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (cum[mid]! <= tgt) lo = mid; else hi = mid; }
-    const t = cum[hi]! > cum[lo]! ? (tgt - cum[lo]!) / (cum[hi]! - cum[lo]!) : 0, x = pts[lo]!.x + (pts[hi]!.x - pts[lo]!.x) * t, y = pts[lo]!.y + (pts[hi]!.y - pts[lo]!.y) * t;
+    const [lo, t] = locate(dist), hi = Math.min(n - 1, lo + 1);
+    const x = pts[lo]!.x + (pts[hi]!.x - pts[lo]!.x) * t, y = pts[lo]!.y + (pts[hi]!.y - pts[lo]!.y) * t;
     const ta = pts[Math.max(0, lo - 1)]!, tb = pts[Math.min(n - 1, hi + 1)]!, l = Math.hypot(tb.x - ta.x, tb.y - ta.y) || 1, nx = -(tb.y - ta.y) / l, ny = (tb.x - ta.x) / l;
     for (let o = -2; o <= 2; o += 1) {
       const cx = x + nx * o, cy = y + ny * o, pr = probeLine(image, cx, cy, nx, ny, side);
