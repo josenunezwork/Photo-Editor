@@ -2,6 +2,8 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 
 /** One wish, whatever joins its words. */
 const ONE_WISH = /\b(?:black (?:and|&|n) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal|cut (?:and|&) paste|copy (?:and|&) paste|before (?:and|&) after|shadows (?:and|&) highlights|highlights (?:and|&) shadows|(?:(?:red|green|blue),? )+(?:and|&) (?:red|green|blue)(?: channels?)?|\w+ and an? (?:half|quarter))\b/giu;
+/** Words in quotes belong whole to the wish they stand in, also after a comma: `a caption at the bottom, "June, 1968"`. */
+const QUOTED = /,?\s*(["“][^"“”]+["”])/gu;
 const FILLER = /^(?:i'd|i would|i want|i'd like|can you|could you|a|an|the|some|it|this|that|too|also|please|make it|add|give it|thanks?|thank you)$/u;
 /** How a wish begins: a verb of the editor, or a word that says how the photo should be. */
 const BEGINS = '(?:make|crop|cut|turn|rotate|flip|mirror|save|export|download|print|add|bump|raise|lower|trim|fix|merge|flatten|group|lock|unlock|align|draw|paint|open|close|find|fit|extend|zoom|print|deselect|put|place|write|remove|delete|erase|hide|show|blur|sharpen|brighten|darken|lighten|resize|scale|straighten|select|invert|fill|center|move|duplicate|copy|undo|convert|change|set|give|take|get|reduce|increase|lift|boost|smooth|soften|share|zoom|bring|more|less|warmer|cooler|brighter|darker|sharper|smaller|bigger|lighter|square|black|sepia|vintage|denoise|dehaze|posterize|pixelate|desaturate|colorize|whiten|enlarge|shrink|restore|clean|correct|apply|feather|tint|fade|retouch|censor|warm|cool|adjust|color|colour|tone|mute|saturate|expand|stretch|swap|replace|push|pull|drop|use|let|frame|round|stamp|type|liven|have)';
@@ -141,8 +143,8 @@ export function sayEachWishInFull(message: string): string | null {
 /** The wishes of a message, each in its own words and in the order in which they are to be done. One wish comes back as one. */
 export function splitWishes(message: string): string[] {
   const spoken = inTheOrderDone(stripConversationalEdgesV1(message.replace(/\b(can|could|would|will) u\b/giu, '$1 you')).replace(/\bb ?[&/]? ?w\b|\bblack white\b/giu, 'black and white').replace(TYPED_AND, ' and '));
-  const said = spoken.replace(ONE_WISH, wish => wish.replaceAll(' ', '\u0001')).split(JOINERS)
-    .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' ').replace(LEAD, '')))
+  const said = spoken.replace(QUOTED, (_all, words: string) => ` ${words.replaceAll(' ', '\u0001').replaceAll(',', '\u0002')}`).replace(ONE_WISH, wish => wish.replaceAll(' ', '\u0001')).split(JOINERS)
+    .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' ').replaceAll('\u0002', ',').replace(LEAD, '')))
     .filter(piece => piece.length > 0 && !FILLER.test(piece));
   const isSquare = said.some(piece => /\bsquare\b/iu.test(piece));
   const pieces = said.flatMap(piece => {
