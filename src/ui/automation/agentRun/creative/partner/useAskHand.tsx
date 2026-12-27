@@ -8,7 +8,6 @@ import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askHandName, createAskHand, type AskHandHost, type AskHandMemory } from './askHandControl';
 import { ASK_HAND_COPY as COPY } from './askHandCopy';
@@ -76,7 +75,7 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     },
   };
   const [hand] = useState(() => createAskHand(() => hostRef.current)), view = useSyncExternalStore(hand.subscribe, hand.getView);
-  // Without a model a person clicks the place that the app found (`askNumbersControl.ts`).
+  // The free way comes first, with a key and without one: a person clicks the place that the app found (`askNumbersControl.ts`).
   const [numbers] = useState(() => createAskNumbers(() => ({ ...hostRef.current, 
     onStep: (command, turn) => {
       handSteps.add(command);
@@ -85,7 +84,7 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     },
    }))), found = useSyncExternalStore(numbers.subscribe, numbers.getView);
   useEffect(() => numbers.leave, [numbers, photo, onePhoto]);
-  const numbered = (words: string): boolean => onePhoto && stored === null && !view.rows && generalImageConnection.get().phase !== 'connected' && numbers.takes(words);
+  const numbered = (words: string): boolean => onePhoto && !view.rows && numbers.takes(words);
   useEffect(() => {
     if (photo.hand) void hand.enter(photo.hand);
     return () => { photo.hand = hand.leave(); };
@@ -155,15 +154,15 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     event.stopPropagation();
   };
   const pointing = !mine && found.turn !== null && found.turn.id === latest?.id && found.turn.words === latest.text, looking = pointing && found.show === 'looking';
-  const reply: ReactNode = pointing && !looking ? <Suspense fallback={null}><AskNumbersTurn numbers={numbers} view={found} /></Suspense> : mine && !working && (view.show !== 'ended' && view.show !== 'away' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} waits={host.draftOpen()} /></Suspense> : null;
+  const reply: ReactNode = pointing && !looking ? <Suspense fallback={null}><AskNumbersTurn numbers={numbers} view={found} onModel={provider ? () => { numbers.close(); hand.start(found.turn!.words, provider); } : undefined} /></Suspense> : mine && !working && (view.show !== 'ended' && view.show !== 'away' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} waits={host.draftOpen()} /></Suspense> : null;
   return {
     /** Whether a service key is loaded or strokes are active, so memoized routes recompute when keys arrive. */
     ready: provider !== null || onPhoto,
     /** Whether Send leads to the hand for these words. */
-    takes: (words: string): boolean => hand.takes(words, provider) || numbered(words),
+    takes: (words: string): boolean => numbered(words) || hand.takes(words, provider),
     /** Words about the strokes on the photo, or a new wish for the hand; false leaves them to the rest of Ask. */
     hears: (words: string): boolean => numbers.hears(words) || hand.hears(words, provider),
-    start: (words: string): void => { if (provider) hand.start(words, provider); else if (numbered(words)) numbers.start(words); },
+    start: (words: string): void => { if (numbered(words)) numbers.start(words); else if (provider) hand.start(words, provider); },
     /** The turn stands under the person's words, so Ask's own line, offers and refusals from before step aside. */
     turn: pointing ? { reply, strokes: found.show === 'open', undoes: true } : mine ? { reply, strokes: onPhoto, undoes: onPhoto || view.show === 'kept' } : null,
     /** Discard was a slip: Ask's own Bring Back, on the discarded turn. */

@@ -1,3 +1,4 @@
+import { saysByHand } from '@/lib/automation/agent/creativePartner/hand/handWords';
 import { lightSaid, placeNamed } from '@/lib/automation/agent/creativePartner/hand/placeWords';
 import type { HandFault, HandLightFrom } from '@/lib/hand/contract';
 import type { OfferedPlace } from '@/lib/hand/placesStain';
@@ -31,7 +32,7 @@ const now = useEditorStore.getState;
 const NOTHING: AskNumbersView = { turn: null, what: 'stain', show: 'ended', rows: [], busy: null, note: null, again: false };
 
 /**
- * A stain, a dark face or a missing shadow, for a person without a model: the app finds the places on this device and
+ * A stain, a dark face or a missing shadow, the free way: the app finds the places on this device and
  * numbers them on the photo, and a click mends the one that was meant. Each click is one step in History; nothing is sent.
  */
 export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep: (command: Command, turn: { readonly id: string; readonly words: string }) => void }) {
@@ -137,7 +138,7 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
   return {
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getView: () => view,
-    takes: (words: string): boolean => placeNamed(words) !== null && !hostNow().placeMarked(),
+    takes: (words: string): boolean => placeNamed(words) !== null && !saysByHand(words) && !hostNow().placeMarked(),
     start(words: string): void {
       end();
       const host = hostNow();

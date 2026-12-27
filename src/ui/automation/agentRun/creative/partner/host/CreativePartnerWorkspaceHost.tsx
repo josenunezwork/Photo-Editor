@@ -38,7 +38,9 @@ import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/a
 import { isAskHoldWhyQuestion } from '@/ui/automation/agentRun/creative/partner/askProjectHoldWhy';
 import { readAskHoldWhyAnswer } from '@/ui/automation/agentRun/creative/partner/useAskProjectEarlierChoices';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
-import { readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
+import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
+import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
+import { hasCableProbe } from '@/ui/canvas/findSpecksState';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
@@ -2157,6 +2159,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return document !== null && (generalImageTasksAvailable && (generalImageUpscaleRequestForSource(text, document) !== null
       || askPerspectiveServedOnDevice(text, activeArea.hasArea))
       || askOnDeviceHasOwnWayV1(text) || askCutoutServedOnDevice(text)
+      // The Healing Brush and Find Cables and Wires are free: they are offered before anything is sent.
+      || !activeArea.hasArea && (isSpotHealRequest(text) || hasCableProbe() && isCableRemovalRequest(text))
       || readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(activeArea) })?.supported === true && !onePicture.takesOutMarked(text)
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
