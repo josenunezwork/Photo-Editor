@@ -22,6 +22,7 @@ import { rasterizeRectangle } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { strokeCoverageSource, strokeDirtyRect, type BrushStroke } from '@/tools/paint/brush';
 import { convolveKernel, convolveStroke, type ConvolveMode } from '@/tools/paint/convolve';
+import * as steadyLoad from '@/ui/canvas/hand/steadyLoad';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import {
@@ -167,6 +168,8 @@ function useHarness(
   const editor = useEditorStore();
   const container = document.createElement('div');
   container.getBoundingClientRect = () => new DOMRect(0, 0, WIDTH, HEIGHT);
+  container.hasPointerCapture = vi.fn(() => false);
+  container.releasePointerCapture = vi.fn();
   const containerRef = useRef(container);
   const compositorRef = useRef<Compositor | null>(compositor);
   const dirtyRef = useRef(false);
@@ -594,5 +597,194 @@ describe('Blur/Sharpen frames on a large photo', () => {
     expect(showToast).toHaveBeenCalledWith(paintStrokeCopy.displayUnavailable, 'info');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     unmount2();
+  });
+
+  function splitEdgePixels(): Uint8Array {
+    const pixels = new Uint8Array(WIDTH * HEIGHT * 4);
+    for (let y = 0; y < HEIGHT; y += 1) {
+      for (let x = 0; x < WIDTH; x += 1) {
+        const i = (y * WIDTH + x) * 4;
+        if (x < 400) {
+          const grain = ((x + y) & 1) ? 16 : -16;
+          pixels[i] = 220 + grain;
+          pixels[i + 1] = 214 + grain;
+          pixels[i + 2] = 202 + grain;
+        } else {
+          const stripe = (x % 4 < 2) ? 24 : 72;
+          pixels[i] = stripe;
+          pixels[i + 1] = Math.round(stripe * 0.7);
+          pixels[i + 2] = Math.round(stripe * 0.5);
+        }
+        pixels[i + 3] = 255;
+      }
+    }
+    return pixels;
+  }
+
+  function withSteadyCompositor(backend: ReturnType<typeof createPixelBackend>, readCounts?: { composite: number }) {
+    const readComposite = (rx: number, ry: number, rw: number, rh: number) => {
+      if (readCounts) readCounts.composite += 1;
+      const src = backend.drawables.get(LAYER_ID)!;
+      const data = new Uint8ClampedArray(rw * rh * 4);
+      for (let row = 0; row < rh; row += 1) {
+        const start = ((ry + row) * WIDTH + rx) * 4;
+        data.set(src.subarray(start, start + rw * 4), row * rw * 4);
+      }
+      return { width: rw, height: rh, data };
+    };
+    const readSample = (r: { x: number; y: number; width: number; height: number }, maxPx: number) => {
+      if (readCounts) readCounts.composite += 1;
+      const src = backend.drawables.get(LAYER_ID)!;
+      const scale = r.width * r.height > maxPx ? Math.sqrt(maxPx / (r.width * r.height)) : 1;
+      const sw = Math.max(1, Math.round(r.width * scale));
+      const sh = Math.max(1, Math.round(r.height * scale));
+      const data = new Uint8ClampedArray(sw * sh * 4);
+      for (let y = 0; y < sh; y += 1) {
+        const sy = Math.min(HEIGHT - 1, r.y + Math.floor((y + 0.5) * (r.height / sh)));
+        for (let x = 0; x < sw; x += 1) {
+          const sx = Math.min(WIDTH - 1, r.x + Math.floor((x + 0.5) * (r.width / sw)));
+          const s = (sy * WIDTH + sx) * 4;
+          const d = (y * sw + x) * 4;
+          data[d] = src[s]!; data[d + 1] = src[s + 1]!; data[d + 2] = src[s + 2]!; data[d + 3] = src[s + 3]!;
+        }
+      }
+      return { width: sw, height: sh, data };
+    };
+    return Object.assign(Object.create(backend.compositor), {
+      ...backend.compositor,
+      isContextLost: () => false,
+      readCompositeRegionPixelsSrgb: (_doc: unknown, r: Rect) => readComposite(r.x, r.y, r.w, r.h),
+      captureCompositeRectSample: (_doc: unknown, r: { x: number; y: number; width: number; height: number }, maxPx: number) => readSample(r, maxPx),
+    }) as Compositor;
+  }
+
+  it('Steady Blur bypasses GPU dabs, keeps blur inside edge, skips throwaway pre-refine flush, and rolls back cleanly on Undo and Esc', async () => {
+    await steadyLoad.loadSteadyRuntime();
+    const original = splitEdgePixels();
+    const backend = createPixelBackend(original, true);
+    const gpuDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => true);
+    const readCounts = { composite: 0 };
+    const compositor = withSteadyCompositor(backend, readCounts);
+    openPhoto({ bridge: { ...backend.bridge, applyGpuBrushDabs: gpuDabs } }, 'blur');
+    useEditorStore.setState({
+      hubOpen: false,
+      viewport: { zoom: 0.25, panX: 0, panY: 0 },
+      toolOptions: { ...useEditorStore.getState().toolOptions, blurSharpenSteady: true, blurSharpenRate: 100, brushSize: 80, brushOpacity: 100 },
+    });
+
+    const { result, unmount } = renderHook(() => useHarness(compositor));
+    // Stroke crosses x=400 edge from light side (340) into dark striped side (460).
+    act(() => result.current.api.onPointerDown(pointer('pointerdown', 340 * 0.25, 450 * 0.25)));
+    act(() => result.current.api.onPointerMove(pointer('pointermove', 460 * 0.25, 450 * 0.25)));
+    const uploadsBeforeRelease = backend.uploads.length;
+    // Release with needsFullSizeRefine=true (zoom 0.25 straddles edge): must NOT do a throwaway flush before async refine.
+    act(() => result.current.api.endPointer(pointer('pointerup', 460 * 0.25, 450 * 0.25)));
+    expect(backend.uploads.length).toBe(uploadsBeforeRelease);
+    expect(gpuDabs).not.toHaveBeenCalled();
+
+    // Wait for async refine + chunked sparse upload to settle and commit History.
+    await vi.waitFor(() => {
+      expect(useEditorStore.getState().history.undoStack.map((e) => e.label)).toEqual(['Blur stroke']);
+    });
+    const after = backend.drawables.get(LAYER_ID)!;
+    let insideDiff = 0;
+    let outsideMaxDiff = 0;
+    for (let y = 430; y <= 470; y += 1) {
+      for (let x = 330; x <= 470; x += 1) {
+        const i = (y * WIDTH + x) * 4;
+        const d = Math.abs(after[i]! - original[i]!) + Math.abs(after[i + 1]! - original[i + 1]!) + Math.abs(after[i + 2]! - original[i + 2]!);
+        if (x <= 396) insideDiff += d;
+        if (x >= 404) outsideMaxDiff = Math.max(outsideMaxDiff, d);
+      }
+    }
+    expect(insideDiff).toBeGreaterThan(200);
+    expect(outsideMaxDiff).toBe(0);
+
+    // Undo restores original pixels cleanly.
+    act(() => useEditorStore.getState().undo());
+    expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
+
+    // Esc mid-stroke restores original pixels and leaves History untouched.
+    act(() => result.current.api.onPointerDown(pointer('pointerdown', 340 * 0.25, 450 * 0.25)));
+    act(() => result.current.api.onPointerMove(pointer('pointermove', 460 * 0.25, 450 * 0.25)));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    unmount();
+  });
+
+  it('holds off committing unmasked blur during cold-start steadyRuntime load and commits masked blur once loaded', async () => {
+    const realRuntime = await steadyLoad.loadSteadyRuntime();
+    let resolveLoad!: (rt: typeof realRuntime) => void;
+    const delayed = new Promise<typeof realRuntime>((resolve) => { resolveLoad = resolve; });
+    const ifLoadedSpy = vi.spyOn(steadyLoad, 'steadyRuntimeIfLoaded').mockReturnValue(null);
+    const loadSpy = vi.spyOn(steadyLoad, 'loadSteadyRuntime').mockReturnValue(delayed);
+    try {
+      const original = splitEdgePixels();
+      const backend = createPixelBackend(original, true);
+      const compositor = withSteadyCompositor(backend);
+      openPhoto(backend, 'blur');
+      useEditorStore.setState({
+        toolOptions: { ...useEditorStore.getState().toolOptions, blurSharpenSteady: true, blurSharpenRate: 100, brushSize: 80 },
+      });
+
+      const { result, unmount } = renderHook(() => useHarness(compositor));
+      // Quick drag across x=400 edge and pointerup BEFORE steadyRuntime resolves.
+      act(() => result.current.api.onPointerDown(pointer('pointerdown', 350, 450)));
+      act(() => result.current.api.onPointerMove(pointer('pointermove', 450, 450)));
+      act(() => result.current.api.endPointer(pointer('pointerup', 450, 450)));
+
+      // No unmasked pixels uploaded and no unmasked History commit while runtime is still loading.
+      expect(backend.uploads).toHaveLength(0);
+      expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+      // Now runtime resolves: async finish builds the edge-keep mask and commits masked blur with zero spill past x=400.
+      ifLoadedSpy.mockReturnValue(realRuntime);
+      resolveLoad(realRuntime);
+      await vi.waitFor(() => {
+        expect(useEditorStore.getState().history.undoStack.map((e) => e.label)).toEqual(['Blur stroke']);
+      });
+      const after = backend.drawables.get(LAYER_ID)!;
+      let insideDiff = 0;
+      let outsideMaxDiff = 0;
+      for (let y = 430; y <= 470; y += 1) {
+        for (let x = 330; x <= 470; x += 1) {
+          const i = (y * WIDTH + x) * 4;
+          const d = Math.abs(after[i]! - original[i]!) + Math.abs(after[i + 1]! - original[i + 1]!) + Math.abs(after[i + 2]! - original[i + 2]!);
+          if (x <= 396) insideDiff += d;
+          if (x >= 404) outsideMaxDiff = Math.max(outsideMaxDiff, d);
+        }
+      }
+      expect(insideDiff).toBeGreaterThan(200);
+      expect(outsideMaxDiff).toBe(0);
+      unmount();
+    } finally {
+      ifLoadedSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
+  });
+
+  it('skips building the Steady edge-keep mask when Strength is 0%', async () => {
+    await steadyLoad.loadSteadyRuntime();
+    const original = splitEdgePixels();
+    const backend = createPixelBackend(original, true);
+    const readCounts = { composite: 0 };
+    const compositor = withSteadyCompositor(backend, readCounts);
+    openPhoto(backend, 'blur');
+    useEditorStore.setState({
+      toolOptions: { ...useEditorStore.getState().toolOptions, blurSharpenSteady: true, blurSharpenRate: 0 },
+    });
+
+    const { result, unmount } = renderHook(() => useHarness(compositor));
+    act(() => result.current.api.onPointerDown(pointer('pointerdown', 350, 450)));
+    act(() => result.current.api.onPointerMove(pointer('pointermove', 450, 450)));
+    act(() => result.current.api.endPointer(pointer('pointerup', 450, 450)));
+
+    expect(readCounts.composite).toBe(0);
+    expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
+    unmount();
   });
 });

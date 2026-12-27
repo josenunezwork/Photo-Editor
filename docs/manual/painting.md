@@ -46,7 +46,7 @@ around its middle.
 
 A **mode** makes the paint mix with what is there: **Multiply** darkens, **Color** changes the color and keeps light and
 shade. **Steady** turns a Brush or Eraser stroke into a smooth line, arc or circle when you hold still for half a second,
-and keeps Dodge, Burn, Sponge, Color-mode Brush and mask strokes inside the edge where you began. Settings go back to their first values when you reload the page.
+and keeps Dodge, Burn, Sponge, Blur, Sharpen, Color-mode Brush and mask strokes inside the edge where you began. Settings go back to their first values when you reload the page.
 
 ### Brush tips
 

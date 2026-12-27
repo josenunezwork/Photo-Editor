@@ -96,6 +96,7 @@ export function convolveRegion(
   kernel: ConvolveKernel,
   out?: Uint8Array,
   opacity = 1,
+  edgeMask?: ((x: number, y: number) => number) | null,
 ): Uint8Array {
   const { x: rx, y: ry, w: rw, h: rh } = rect;
   const bytes = rw * rh * 4;
@@ -113,69 +114,181 @@ export function convolveRegion(
   }
 
   const src = source.data;
-  const weights = kernelWeights(kernel);
+  const srcStride = source.width * 4;
+  const rowBytes = rw * 4;
+  for (let row = 0; row < rh; row += 1) {
+    const srcStart = (ry + row - source.y) * srcStride + (rx - source.x) * 4;
+    output.set(src.subarray(srcStart, srcStart + rowBytes), row * rowBytes);
+  }
   const clampedOpacity = Math.min(1, Math.max(0, opacity));
+  if (clampedOpacity <= 0 || gain === 0) return output;
 
-  // Across: alpha-weighted colour and alpha, for the rows the pass down the columns reads.
-  const across = new Float32Array(rw * needed.h * 4);
-  for (let row = 0; row < needed.h; row += 1) {
-    const start = ((needed.y + row - source.y) * source.width - source.x) * 4;
-    for (let col = 0; col < rw; col += 1) {
-      const x = rx + col;
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let a = 0;
-      for (let offset = -radius; offset <= radius; offset += 1) {
-        const tap = start + Math.min(width - 1, Math.max(0, x + offset)) * 4;
-        const weight = weights[Math.abs(offset)]! * (src[tap + 3]! / 255);
-        r += src[tap]! * weight;
-        g += src[tap + 1]! * weight;
-        b += src[tap + 2]! * weight;
-        a += weight;
-      }
-      const target = (row * rw + col) * 4;
-      across[target] = r;
-      across[target + 1] = g;
-      across[target + 2] = b;
-      across[target + 3] = a;
-    }
+  const weights = kernelWeights(kernel);
+  const tapCount = radius * 2 + 1;
+  const fullWeights = new Float64Array(tapCount);
+  for (let offset = -radius; offset <= radius; offset += 1) {
+    fullWeights[offset + radius] = weights[Math.abs(offset)]!;
   }
 
-  for (let row = 0; row < rh; row += 1) {
-    const y = ry + row;
-    for (let col = 0; col < rw; col += 1) {
-      const target = (row * rw + col) * 4;
-      const self = ((y - source.y) * source.width + rx + col - source.x) * 4;
-      const selfAlpha = src[self + 3]!;
-      const rawCoverage = coverage[row * rw + col] ?? 0;
-      const amount = (rawCoverage >= 1 ? 1 : rawCoverage > 0 ? rawCoverage : 0) * clampedOpacity;
-      output[target] = src[self]!;
-      output[target + 1] = src[self + 1]!;
-      output[target + 2] = src[self + 2]!;
-      output[target + 3] = selfAlpha;
-      // Nothing of a clear texel is visible; its stored colour is not image content.
-      if (!(amount > 0) || selfAlpha === 0) continue;
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let a = 0;
-      for (let offset = -radius; offset <= radius; offset += 1) {
-        const tap = ((Math.min(height - 1, Math.max(0, y + offset)) - needed.y) * rw + col) * 4;
-        const weight = weights[Math.abs(offset)]!;
-        r += across[tap]! * weight;
-        g += across[tap + 1]! * weight;
-        b += across[tap + 2]! * weight;
-        a += across[tap + 3]! * weight;
+  // Tile large sparse rects into 64 px blocks so uncovered regions skip edgeMask evaluation and horizontal passes.
+  const stride = edgeMask ? 5 : 4;
+  const blockSize = rw <= 128 && rh <= 128 ? Math.max(rw, rh) : 64;
+  let maskWin: Float32Array | null = null;
+  let across: Float32Array | null = null;
+
+  for (let by0 = 0; by0 < rh; by0 += blockSize) {
+    const by1 = Math.min(rh, by0 + blockSize);
+    for (let bx0 = 0; bx0 < rw; bx0 += blockSize) {
+      const bx1 = Math.min(rw, bx0 + blockSize);
+      let cx0 = bx1;
+      let cx1 = bx0;
+      let cy0 = by1;
+      let cy1 = by0;
+      for (let row = by0; row < by1; row += 1) {
+        const covRow = row * rw;
+        const srcRow = (ry + row - source.y) * srcStride + (rx - source.x) * 4;
+        for (let col = bx0; col < bx1; col += 1) {
+          const raw = coverage[covRow + col] ?? 0;
+          if (!(raw > 0) || src[srcRow + col * 4 + 3] === 0) continue;
+          if (col < cx0) cx0 = col;
+          if (col + 1 > cx1) cx1 = col + 1;
+          if (row < cy0) cy0 = row;
+          if (row + 1 > cy1) cy1 = row + 1;
+        }
       }
-      const mixed = (channel: number, blurred: number): number => {
-        const own = src[self + channel]!;
-        const filtered = Math.min(255, Math.max(0, own + gain * (blurred - own * a)));
-        return Math.round(own + (filtered - own) * amount);
-      };
-      output[target] = mixed(0, r);
-      output[target + 1] = mixed(1, g);
-      output[target + 2] = mixed(2, b);
+      if (cx1 <= cx0 || cy1 <= cy0) continue;
+
+      const bw = cx1 - cx0;
+      const nx0 = Math.max(0, rx + cx0 - radius);
+      const ny0 = Math.max(0, ry + cy0 - radius);
+      const nx1 = Math.min(width, rx + cx1 + radius);
+      const ny1 = Math.min(height, ry + cy1 + radius);
+      const nw = nx1 - nx0;
+      const nh = ny1 - ny0;
+
+      if (edgeMask) {
+        const maskLen = nw * nh;
+        if (!maskWin || maskWin.length < maskLen) maskWin = new Float32Array(maskLen);
+        for (let row = 0; row < nh; row += 1) {
+          const y = ny0 + row;
+          const rowOffset = row * nw;
+          for (let col = 0; col < nw; col += 1) {
+            const m = edgeMask(nx0 + col, y);
+            maskWin[rowOffset + col] = m <= 0 ? 0 : m >= 1 ? 1 : m;
+          }
+        }
+      }
+
+      const acrossLen = bw * nh * stride;
+      if (!across || across.length < acrossLen) across = new Float32Array(acrossLen);
+
+      // Across: alpha-weighted colour and alpha (plus edge-mask weight when edge-kept), for the rows the vertical pass reads.
+      for (let row = 0; row < nh; row += 1) {
+        const start = ((ny0 + row - source.y) * source.width - source.x) * 4;
+        const maskRow = row * nw - nx0;
+        const acrossRowOffset = row * bw * stride;
+        for (let col = 0; col < bw; col += 1) {
+          const x = rx + cx0 + col;
+          let r = 0;
+          let g = 0;
+          let b = 0;
+          let a = 0;
+          let mSum = 0;
+          if (x - radius >= 0 && x + radius < width) {
+            for (let t = 0; t < tapCount; t += 1) {
+              const tx = x + t - radius;
+              const m = maskWin ? maskWin[maskRow + tx]! : 1;
+              if (m === 0) continue;
+              const tap = start + tx * 4;
+              const base = fullWeights[t]! * m;
+              const weight = base * (src[tap + 3]! / 255);
+              r += src[tap]! * weight;
+              g += src[tap + 1]! * weight;
+              b += src[tap + 2]! * weight;
+              a += weight;
+              if (maskWin) mSum += base;
+            }
+          } else {
+            for (let t = 0; t < tapCount; t += 1) {
+              const tx = Math.min(width - 1, Math.max(0, x + t - radius));
+              const m = maskWin ? maskWin[maskRow + tx]! : 1;
+              if (m === 0) continue;
+              const tap = start + tx * 4;
+              const base = fullWeights[t]! * m;
+              const weight = base * (src[tap + 3]! / 255);
+              r += src[tap]! * weight;
+              g += src[tap + 1]! * weight;
+              b += src[tap + 2]! * weight;
+              a += weight;
+              if (maskWin) mSum += base;
+            }
+          }
+          const target = acrossRowOffset + col * stride;
+          across[target] = r;
+          across[target + 1] = g;
+          across[target + 2] = b;
+          across[target + 3] = a;
+          if (maskWin) across[target + 4] = mSum;
+        }
+      }
+
+      for (let row = cy0; row < cy1; row += 1) {
+        const y = ry + row;
+        const covRow = row * rw;
+        const outRow = row * rowBytes;
+        const srcRow = (y - source.y) * srcStride + (rx - source.x) * 4;
+        const interiorY = y - radius >= 0 && y + radius < height;
+        for (let col = cx0; col < cx1; col += 1) {
+          const rawCoverage = coverage[covRow + col] ?? 0;
+          const amount = (rawCoverage >= 1 ? 1 : rawCoverage > 0 ? rawCoverage : 0) * clampedOpacity;
+          const self = srcRow + col * 4;
+          const selfAlpha = src[self + 3]!;
+          // Nothing of a clear texel is visible; its stored colour is not image content.
+          if (!(amount > 0) || selfAlpha === 0) continue;
+          const localCol = col - cx0;
+          let r = 0;
+          let g = 0;
+          let b = 0;
+          let a = 0;
+          let mSum = 0;
+          if (interiorY) {
+            let tap = ((y - radius - ny0) * bw + localCol) * stride;
+            const step = bw * stride;
+            for (let t = 0; t < tapCount; t += 1) {
+              const weight = fullWeights[t]!;
+              r += across[tap]! * weight;
+              g += across[tap + 1]! * weight;
+              b += across[tap + 2]! * weight;
+              a += across[tap + 3]! * weight;
+              if (maskWin) mSum += across[tap + 4]! * weight;
+              tap += step;
+            }
+          } else {
+            for (let t = 0; t < tapCount; t += 1) {
+              const ty = Math.min(height - 1, Math.max(0, y + t - radius));
+              const tap = ((ty - ny0) * bw + localCol) * stride;
+              const weight = fullWeights[t]!;
+              r += across[tap]! * weight;
+              g += across[tap + 1]! * weight;
+              b += across[tap + 2]! * weight;
+              a += across[tap + 3]! * weight;
+              if (maskWin) mSum += across[tap + 4]! * weight;
+            }
+          }
+          const invM = maskWin ? (mSum > 1e-4 ? 1 / mSum : 0) : 1;
+          const alphaNorm = a * invM;
+          const target = outRow + col * 4;
+          const ownR = src[self]!;
+          const ownG = src[self + 1]!;
+          const ownB = src[self + 2]!;
+          const filtR = Math.min(255, Math.max(0, ownR + gain * (r * invM - ownR * alphaNorm)));
+          const filtG = Math.min(255, Math.max(0, ownG + gain * (g * invM - ownG * alphaNorm)));
+          const filtB = Math.min(255, Math.max(0, ownB + gain * (b * invM - ownB * alphaNorm)));
+          output[target] = Math.round(ownR + (filtR - ownR) * amount);
+          output[target + 1] = Math.round(ownG + (filtG - ownG) * amount);
+          output[target + 2] = Math.round(ownB + (filtB - ownB) * amount);
+        }
+      }
     }
   }
 
@@ -196,6 +309,7 @@ export function convolveStroke(
   rect: StrokeDirtyRect | null,
   kernel: ConvolveKernel,
   opacity = 1,
+  edgeMask?: ((x: number, y: number) => number) | null,
 ): Uint8Array {
   const output = new Uint8Array(width * height * 4);
   if (source instanceof Uint8Array && source.length >= output.length) {
@@ -229,7 +343,7 @@ export function convolveStroke(
   // `output` still holds the source here and the region result lands in its own
   // buffer, so the whole drawable can serve as the source window without a copy.
   const whole: ConvolveSourceWindow = { x: 0, y: 0, width, height, data: output };
-  const pixels = convolveRegion(whole, width, height, regionCoverage, region, kernel, undefined, opacity);
+  const pixels = convolveRegion(whole, width, height, regionCoverage, region, kernel, undefined, opacity, edgeMask);
   for (let row = 0; row < region.h; row += 1) {
     output.set(pixels.subarray(row * region.w * 4, (row + 1) * region.w * 4), ((region.y + row) * width + region.x) * 4);
   }
