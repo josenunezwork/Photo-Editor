@@ -6,6 +6,7 @@ import { snapToLine } from '@/lib/hand/snapLine';
 import { evenPoints, type HandPhoto, type HandPoint } from '@/lib/hand/snapPath';
 import { ramp } from '@/lib/specks/mark';
 import type { HealRect } from '@/tools/paint/healRect';
+import { withWholeSides } from './cableSides';
 
 export type CableImage = HandPhoto;
 export type CablePoint = HandPoint;
@@ -497,7 +498,7 @@ export function findCables(image: CableImage): CableSearch {
   const field = buildRidgeField(image), { w, h } = field.work;
   const shortlist = traceAndBridge(field).filter((s) => polyLen(s.points) >= Math.max(w, h) * 0.036).sort((a, b) => polyLen(b.points) * b.meanResp ** 2 - polyLen(a.points) * a.meanResp ** 2).slice(0, 48);
   const kept: EvalCable[] = [];
-  for (const c of shortlist.map((s, i) => evaluateCandidate(image, field, s, i)).filter((r): r is EvalCable => r !== null).sort((a, b) => b.find.score - a.find.score)) {
+  for (const c of shortlist.map((s, i) => evaluateCandidate(image, field, s, i)).filter((r): r is EvalCable => r !== null).map((r) => ({ ...r, find: withWholeSides(image, r.find) })).sort((a, b) => b.find.score - a.find.score)) {
     const dup = kept.some((p) => {
       const th = c.pol !== 0 && p.pol !== 0 && c.pol !== p.pol && c.medC < p.medC * 0.78 ? Math.max(12, (c.find.width + p.find.width) * 1.6) : Math.max(5, (c.find.width + p.find.width) * 0.7);
       const st = Math.max(1, Math.floor(c.find.points.length / 20)); let near = 0, tot = 0;
