@@ -118,6 +118,8 @@ describe('readHandRepair catches paid local-repair orders and complaints without
       'Hey, can you iron the shirt?',
       'Is there any way to fix the scratch on the table?',
       'Would you mind ironing the shirt?',
+      'remove the stain on the back of the shirt',
+      'even out the floor',
     ];
     for (const words of [...repairs, ...natural]) {
       expect([words, readHandRepair(words)]).toEqual([words, true]);
@@ -186,6 +188,11 @@ describe('readHandRepair catches paid local-repair orders and complaints without
       'the vertical lines are crooked',
       'the light is uneven',
       'the tone is uneven',
+      'fix his chipped tooth',
+      'his tooth is crooked',
+      'his back is crooked',
+      'the floor is crooked',
+      'the ceiling is crooked',
     ];
     for (const words of [...rejected, ...guardCases]) {
       expect([words, readHandRepair(words)]).toEqual([words, false]);
