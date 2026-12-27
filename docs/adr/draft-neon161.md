@@ -1,7 +1,7 @@
 # Draft ADR (neon161) — Menu cut-outs share Ask's on-device object model choice and cache
 
 Status: proposed (lane neon161, 2026-12-27). Extends [ADR 0319](0319-the-look-model-downloads-only-on-the-person-s-yes.md) and
-[draft-neon154](draft-neon154.md). Decided by the lane under the owner's delegation of product choices.
+[ADR 2142](2142-draft-adr-neon154-ask-s-cut-out-may-ask-the-on-device-object.md). Decided by the lane under the owner's delegation of product choices.
 
 ## Context
 

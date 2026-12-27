@@ -182,6 +182,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/shell/favoriteCommands.ts',
     'src/ui/layout/CommandPalette.tsx',
     'src/ui/icons/glyphs/commandGlyphs.ts',
+    'src/ui/icons/glyphs/quickEdit.ts',
     'src/ui/layout/commandPaletteAgentOffer.ts',
     'src/ui/layout/commandPaletteGlyph.ts',
     'src/ui/layout/commandPaletteNavigation.ts',
