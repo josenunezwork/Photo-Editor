@@ -6,8 +6,8 @@ const AMOUNT_ALONE = new RegExp(`^(?:${HEDGE} )*(?:${FIGURE}|${HALF})(?: (?:stro
 
 /** What a size in pixels is the amount of. "Make it square, 1080 pixels" is a crop and then a size. */
 const HAS_RADIUS = /\b(?:blur|soften|feather|pixelate|sharpen|glow)/iu;
-/** "Brighter 30 percent" is "brighter by 30 percent", as the readers know it. */
-const COMPARED = new RegExp(`^((?:.* )?(?:\\p{L}+er|(?:more|less) \\p{L}+)),? (?:${HEDGE} )*(?=${FIGURE}(?: please)?$)`, 'iu');
+/** "Brighter 30 percent" is "brighter by 30 percent", as the readers know it. "Brighter to 30 percent" names where it ends, and stays. */
+const COMPARED = new RegExp(`^((?:.* )?(?:\\p{L}+er|(?:more|less) \\p{L}+)),? (?:(?!to )${HEDGE} )*(?=${FIGURE}(?: please)?$)`, 'iu');
 
 /** "Soft glow, about 30 percent" is one wish: a figure that stands alone belongs to what was said before it. */
 export function joinSpokenAmountsV1(pieces: readonly string[]): readonly string[] {
