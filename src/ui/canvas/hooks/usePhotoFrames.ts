@@ -82,12 +82,12 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
   }, [documentPoint]);
 
   const photoLayouts = useMemo<PhotoLayoutActions>(() => ({
-    create: async ({ focus, height, layout, photos, signal, slots, width }: NewPhotoLayoutRequest) => {
+    create: async ({ dpi, focus, height, layout, photos, signal, slots, width }: NewPhotoLayoutRequest) => {
       if (signal?.aborted) return null;
       const before = useEditorStore.getState().document?.id;
       const beforeTabId = useDocumentTabsStore.getState().activeTabId;
       const loadModule = slots && (slots.length > 0 || photos.missed.length > 0) ? import('@/ui/canvas/collageLoad') : null;
-      await portsRef.current.createNewDocument({ width, height, dpi: 72, fill: 'transparent' });
+      await portsRef.current.createNewDocument({ width, height, dpi: dpi ?? 72, fill: 'transparent' });
       const createdTabId = useDocumentTabsStore.getState().activeTabId;
       // Starting from the Hub populates its empty placeholder tab rather than adding one, so `!before` still owns it.
       const created = createdTabId && (createdTabId !== beforeTabId || !before) ? { tabId: createdTabId } : null;

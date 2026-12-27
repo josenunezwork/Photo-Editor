@@ -131,6 +131,7 @@ export interface NewDocumentRequest {
 export interface NewPhotoLayoutRequest {
   readonly width: number;
   readonly height: number;
+  readonly dpi?: number;
   readonly layout: PhotoLayoutRequest;
   readonly photos: PhotosForLayout;
   /** Disk files and open-tab snapshots with any already-probed size and small preview, for progressive worker loading. */

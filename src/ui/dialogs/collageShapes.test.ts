@@ -11,7 +11,8 @@ import { readSourcePixelCache } from '@/ui/canvas/another-size-lazy/anotherSize'
 import { printsOf } from '@/ui/canvas/another-size-lazy/pixelPrints';
 import { clearCollagePhotoSources, collageUpgradeNeed, registerCollagePhotoSource } from '@/ui/canvas/collagePhotoUpgrade';
 
-import { COLLAGE_MOST_PIXELS, COLLAGE_SHAPES, collageCanvasSize } from './collageShapes';
+import { COLLAGE_MOST_PIXELS, COLLAGE_SHAPES, collageCanvasSize, collagePaperDpi } from './collageShapes';
+import { createSubjectQueue, shareFor } from './collageSubject';
 
 function makeFakeCompositor(initialRev: number, initialSize: { w: number; h: number }) {
   let rev = initialRev;
@@ -77,6 +78,47 @@ describe('the size of a collage and of its photos', () => {
     expect(fitted.w >= frame.w && fitted.h >= frame.h).toBe(true);
     expect(fitted.w * fitted.h).toBeLessThan(6000 * 4000 / 2);
     expect(collagePhotoSize({ w: 800, h: 600 }, frame)).toEqual({ w: 800, h: 600 });
+  });
+
+  it('centers a photo horizontally on its subject when there is spare width, and clamps at the edges', () => {
+    // No horizontal spare: stays centered regardless of subject x.
+    expect(shareFor(0.85, { w: 400, h: 600 }, { w: 400, h: 400 })).toEqual({ x: 0.5, y: 0.5 });
+    // Subject in the middle: stays at 0.5.
+    expect(shareFor(0.5, { w: 600, h: 400 }, { w: 200, h: 400 })).toEqual({ x: 0.5, y: 0.5 });
+    // Subject off-center: shifts further than x itself so the subject lands in the middle of the frame.
+    expect(shareFor(0.7, { w: 600, h: 400 }, { w: 200, h: 400 })).toEqual({ x: 0.8, y: 0.5 });
+    // Subject near either edge: clamped to [0, 1], vertical always stays 0.5.
+    expect(shareFor(0.05, { w: 600, h: 400 }, { w: 200, h: 400 })).toEqual({ x: 0, y: 0.5 });
+    expect(shareFor(0.95, { w: 600, h: 400 }, { w: 200, h: 400 })).toEqual({ x: 1, y: 0.5 });
+  });
+
+  it('deduplicates queued subject detections and lets submit resolve them immediately', async () => {
+    let finishFirst!: (x: number | null) => void;
+    const detect = vi.fn((url: string) => (url === 'u1' ? new Promise<number | null>((resolve) => { finishFirst = resolve; }) : Promise.resolve(0.72)));
+    const queue = createSubjectQueue(detect);
+    const seen: Array<[string, number]> = [];
+    queue.enqueue('k1', 'u1', (x) => seen.push(['k1', x]));
+    queue.enqueue('k2', 'u2', (x) => seen.push(['k2', x]));
+
+    // Resolving a queued item runs it right away without waiting for k1; resolving k1 shares the in-flight call.
+    const r2 = queue.resolve('k2', 'u2');
+    const r1 = queue.resolve('k1', 'u1');
+    expect(await r2).toBe(0.72);
+    finishFirst(0.31);
+    expect(await r1).toBe(0.31);
+    expect(detect).toHaveBeenCalledTimes(2);
+    expect(seen).toEqual([['k2', 0.72], ['k1', 0.31]]);
+    expect(queue.peek('k1')).toBe(0.31);
+    queue.dispose();
+  });
+
+  it('computes print DPI only for paper collage shapes', () => {
+    const eightByTen = COLLAGE_SHAPES.find((shape) => shape.key === 'photo-8-10')!;
+    const square = COLLAGE_SHAPES.find((shape) => shape.key === 'square')!;
+    const tall = COLLAGE_SHAPES.find((shape) => shape.key === '9:16')!;
+    expect(collagePaperDpi(eightByTen, { w: 3576, h: 4472 })).toBe(447);
+    expect(collagePaperDpi(square, { w: 4000, h: 4000 })).toBeUndefined();
+    expect(collagePaperDpi(tall, { w: 3000, h: 5332 })).toBeUndefined();
   });
 
   it('decides when swapping, enlarging a frame, or scaling the collage needs a larger decode from the original file', () => {

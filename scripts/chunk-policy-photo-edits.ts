@@ -280,12 +280,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/export/passportRules.ts',
     'src/lib/export/printLayout.ts',
   ],
+  // On-device subject focus finder shared by Photo Collage, Moving Picture and Photo Film.
+  'menu-rare-subject-focus': [
+    'src/lib/movingPicture/mainSubjectFocus.ts',
+  ],
   // File ▸ Export Moving Picture… and File ▸ Export Before and After…: their windows, frame renderers, and shared worker host.
   'menu-rare-moving-picture': [
     'src/lib/movingPicture/beforeAfterPlan.ts',
     'src/lib/movingPicture/beforeAfterRenderer.ts',
     'src/lib/movingPicture/frameRenderer.ts',
-    'src/lib/movingPicture/mainSubjectFocus.ts',
     'src/lib/movingPicture/movingPictureEncode.ts',
     'src/lib/movingPicture/movingPicturePlan.ts',
     'src/lib/movingPicture/mp4Support.ts',
