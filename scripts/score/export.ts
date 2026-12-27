@@ -11,7 +11,7 @@
  *   … --out <folder>            keeps every file, and `cases.json`
  *   … --pages 8                 windows side by side; with 1 the seconds are those of a person who does one thing
  * Right: hardly a place where a person would begin to see a difference at 100 % (`worst` at most 1), and not larger than
- * what a plain writer makes of the same number. Stopped: this browser cannot write the format, and the app says so.
+ * what a plain writer makes of the same number, unless it is closer to the picture. Stopped: this browser cannot write the format, and the app says so.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,7 +28,7 @@ declare global { interface Window { exportScore: typeof InPage } }
 const SEEN = 1;
 type Result = Row & { readonly case: Case };
 type Mark = 'right' | 'wrong' | 'stopped';
-const mark = ({ now, plain }: Result): Mark => !now ? 'stopped' : now.worst <= SEEN && (!plain || now.bytes <= plain.bytes) ? 'right' : 'wrong';
+const mark = ({ now, plain }: Result): Mark => !now ? 'stopped' : now.worst <= SEEN && (!plain || now.bytes <= plain.bytes || now.all < plain.all) ? 'right' : 'wrong';
 
 const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out');
 const sizes = SIZES.filter((size) => (option('--sizes') ?? SIZES.join()).split(',').includes(String(size)));

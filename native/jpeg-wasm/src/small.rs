@@ -77,7 +77,7 @@ struct Table {
 }
 
 #[inline(never)]
-fn table(base: &[u8; 64], quality: u8, broad: f32, fine: f32) -> Table {
+fn table(base: &[u8; 64], quality: u8, need: f32, broad: f32, fine: f32) -> Table {
     let q = quality as u32;
     let percent = if q < 50 { 5000 / q } else { 200 - 2 * q };
     const AAN: [f32; 8] = [1.0, 1.387_039_9, 1.306_563, 1.175_875_6, 1.0, 0.785_694_96, 0.541_196_1, 0.275_899_38];
@@ -86,7 +86,7 @@ fn table(base: &[u8; 64], quality: u8, broad: f32, fine: f32) -> Table {
         let (u, v) = (i % 8, i / 8);
         let far = ((u * u + v * v) as f32).sqrt() / 9.899_495;
         let bend = broad + (fine - broad) * far;
-        let step = (((base[i] as u32 * percent) as f32 * bend + 50.0) / 100.0) as u32;
+        let step = (((base[i] as u32 * percent) as f32 * bend * need + 50.0) / 100.0) as u32;
         out.step[i] = step.clamp(1, 255) as u16;
         out.scale[i] = 1.0 / (out.step[i] as f32 * AAN[u] * AAN[v] * 8.0);
     }
@@ -740,7 +740,7 @@ unsafe fn halve(block: &Block, out: *mut i16, stride: usize) -> f32 {
         let whole = i32x4_trunc_sat_f32x4(f32x4_nearest(f32x4_mul(mean, f32x4_splat(16.0))));
         v128_store64_lane::<0>(i16x8_narrow_i32x4(whole, whole), out.add(pair * stride) as *mut u64);
     }
-    f32x4_extract_lane::<0>(lost) + f32x4_extract_lane::<1>(lost) + f32x4_extract_lane::<2>(lost) + f32x4_extract_lane::<3>(lost)
+    all(lost)
 }
 
 impl Half {
@@ -771,11 +771,41 @@ impl Half {
     }
 }
 
+/// How coarse the steps may be for this picture against others at the same quality: a lively one hides more than a smooth one.
+/// From one block in nine; the line was laid through 25 photos (`scripts/score/export.ts` has the measure).
+#[target_feature(enable = "simd128")]
+fn need(pixels: &[u8], width: usize, height: usize) -> f32 {
+    let (mut logs, mut blocks) = (0.0, 0.0);
+    for y in (0..height.div_ceil(8)).step_by(3) {
+        for x in (0..width.div_ceil(8)).step_by(3) {
+            let [light, _, _] = block_at(pixels, width, height, x * 8, y * 8);
+            let (mut sum, mut squares) = (f32x4_splat(0.0), f32x4_splat(0.0));
+            for half in light.as_flattened() {
+                sum = f32x4_add(sum, *half);
+                squares = f32x4_add(squares, f32x4_mul(*half, *half));
+            }
+            let mean = all(sum) / 64.0;
+            logs += (1.0 + (all(squares) / 64.0 - mean * mean).max(0.0).sqrt()).ln();
+            blocks += 1.0;
+        }
+    }
+    let contrast = (logs / blocks).exp() - 1.0;
+    (0.89 + 0.1 * (contrast / 0.95).max(1.0).ln()).min(1.16)
+}
+
+/// The four numbers together.
+#[inline]
+#[target_feature(enable = "simd128")]
+fn all(v: v128) -> f32 {
+    f32x4_extract_lane::<0>(v) + f32x4_extract_lane::<1>(v) + f32x4_extract_lane::<2>(v) + f32x4_extract_lane::<3>(v)
+}
+
 /// `pixels` is RGBA, its alpha ignored; the sides and the length are checked by the caller.
 #[target_feature(enable = "simd128")]
 pub fn encode(out: &mut Vec<u8>, pixels: &[u8], width: usize, height: usize, quality: u8, progressive: bool, set: Settings) {
-    let light = table(&LUMA, quality, set.broad, set.light_fine);
-    let color = table(&CHROMA, quality, set.color_broad, set.color_fine);
+    let need = need(pixels, width, height);
+    let light = table(&LUMA, quality, need, set.broad, set.light_fine);
+    let color = table(&CHROMA, quality, need, set.color_broad, set.color_fine);
     let (across, down) = (width.div_ceil(8), height.div_ceil(8));
     let mut bright = Plane::new(across * down);
     let (mut blue, mut red) = (Plane::new(0), Plane::new(0));
