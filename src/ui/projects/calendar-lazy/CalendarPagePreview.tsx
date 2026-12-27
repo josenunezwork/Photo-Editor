@@ -16,7 +16,7 @@ function renderRuns(content: string, runs: readonly TextRun[] | undefined, scale
   let cur = 0;
   for (const r of runs) {
     if (r.start > cur) out.push(<span key={`g${cur}`}>{content.slice(cur, r.start)}</span>);
-    out.push(<span key={`r${r.start}`} style={{ ...(r.style.color ? { color: r.style.color } : {}), ...(r.style.fontWeight ? { fontWeight: r.style.fontWeight } : {}), ...(r.style.fontSize ? { fontSize: Math.max(3, r.style.fontSize * scale) } : {}) }}>{content.slice(r.start, r.end)}</span>);
+    out.push(<span key={`r${r.start}`} style={{ ...(r.style.color ? { color: r.style.color } : {}), ...(r.style.fontWeight ? { fontWeight: r.style.fontWeight } : {}), ...(r.style.fontSize ? { fontSize: Math.max(3, r.style.fontSize * scale) } : {}), ...(r.style.letterSpacing !== undefined ? { letterSpacing: r.style.letterSpacing * scale } : {}) }}>{content.slice(r.start, r.end)}</span>);
     cur = r.end;
   }
   if (cur < content.length) out.push(<span key={`t${cur}`}>{content.slice(cur)}</span>);
@@ -38,7 +38,7 @@ function renderText(text: CalendarTextSpec, scale: number) {
       const start = off, end = off + line.length; off = end + 1;
       if (!line.trim()) return null;
       const lineRuns = text.runs?.map((run) => ({ start: Math.max(start, run.start) - start, end: Math.min(end, run.end) - start, style: run.style })).filter((run) => run.end > run.start);
-      return <div key={`${text.id}-${r}`} style={{ ...base, top: (text.y + r * step) * scale, lineHeight: 1, whiteSpace: 'pre' }}>{renderRuns(line, lineRuns, scale)}</div>;
+      return <div key={`${text.id}-${r}`} style={{ ...base, top: (text.y + r * step) * scale, lineHeight: 1, whiteSpace: 'pre', ...(text.overflow === 'clip' ? { overflowX: 'clip' } : {}) }}>{renderRuns(line, lineRuns, scale)}</div>;
     });
   }
   const wraps = text.boxWidth !== undefined && text.boxHeight !== undefined;

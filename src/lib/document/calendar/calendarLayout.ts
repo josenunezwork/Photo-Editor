@@ -121,13 +121,47 @@ const ownByDayMap = (list: readonly CalendarOwnDay[], month: number) => {
   return map;
 };
 
-function packFootnotes(entries: readonly { readonly text: string; readonly isOwnDay: boolean }[], maxLine: number, maxLines: number, colors: CalendarColors) {
-  const groups: (typeof entries[number])[][] = [[]];
+const footCharUnits = (s: string) => {
+  let u = 0;
+  for (const ch of s) {
+    const cp = ch.codePointAt(0) ?? 0;
+    u += cp > 0x2e7f ? 1.8 : ch === ' ' || ch === '·' || ch === 'i' || ch === 'l' || ch === '1' || ch === '.' ? 0.6 : (ch >= 'A' && ch <= 'Z') || ch === '●' ? 1.2 : 1;
+  }
+  return u;
+};
+
+function packFootnotes(entries: readonly { readonly text: string; readonly isOwnDay: boolean }[], maxLine: number, maxLines: number, colors: CalendarColors, hardMax?: number) {
+  type Entry = { readonly text: string; readonly isOwnDay: boolean };
+  const groups: Entry[][] = [[]];
   let len = 0;
-  for (const e of entries) {
-    const step = e.text.length + (e.isOwnDay ? 2 : 0);
-    if (len > 0 && len + 5 + step > maxLine && groups.length < maxLines) { groups.push([e]); len = step; }
-    else { groups[groups.length - 1]!.push(e); len += (len > 0 ? 5 : 0) + step; }
+  if (hardMax !== undefined) {
+    const sepU = 3, itemU = (e: Entry) => footCharUnits(e.text) + (e.isOwnDay ? 1.8 : 0);
+    const fitEntry = (e: Entry): Entry => (itemU(e) <= hardMax ? e : { ...e, text: shortStr(e.text, Math.max(8, Math.floor(hardMax - 3))) });
+    let dropped = 0;
+    for (let idx = 0; idx < entries.length; idx += 1) {
+      const e = fitEntry(entries[idx]!), step = itemU(e);
+      if (groups.length < maxLines) {
+        if (len > 0 && len + sepU + step > maxLine) { groups.push([e]); len = step; }
+        else { groups[groups.length - 1]!.push(e); len += (len > 0 ? sepU : 0) + step; }
+      } else if ((len > 0 ? len + sepU : 0) + step <= hardMax) {
+        groups[groups.length - 1]!.push(e); len += (len > 0 ? sepU : 0) + step;
+      } else {
+        dropped = entries.length - idx;
+        break;
+      }
+    }
+    if (dropped > 0) {
+      const last = groups[groups.length - 1]!;
+      const lineU = () => last.reduce((sum, e, i) => sum + (i > 0 ? sepU : 0) + itemU(e), 0);
+      while (last.length > 0 && lineU() + sepU + footCharUnits(`+${dropped} more`) > hardMax) { last.pop(); dropped += 1; }
+      last.push({ text: `+${dropped} more`, isOwnDay: false });
+    }
+  } else {
+    for (const e of entries) {
+      const step = e.text.length + (e.isOwnDay ? 2 : 0);
+      if (len > 0 && len + 5 + step > maxLine && groups.length < maxLines) { groups.push([e]); len = step; }
+      else { groups[groups.length - 1]!.push(e); len += (len > 0 ? 5 : 0) + step; }
+    }
   }
   const parts: string[] = [], runs: TextRun[] = [];
   let cur = 0;
@@ -312,54 +346,87 @@ export function computeCalendarPageLayout(spec: CalendarSpec, pageIndex: number,
     for (const o of ownByDay.get(d) ?? []) footItems.push({ text: `${d} ${o.label}`, isOwnDay: true });
     for (const h of holByDay.get(d) ?? []) footItems.push({ text: `${d} ${h.name}`, isOwnDay: false });
   }
-  const packed = footItems.length ? packFootnotes(footItems, isLand ? 92 : 68, 2, spec.colors) : null;
-  const bandH = Math.round(height * (isLand ? (packed?.lineCount === 2 ? 0.268 : 0.245) : (packed?.lineCount === 2 ? 0.194 : 0.175))), gap = Math.round(shortEdge * 0.024);
+  const fSize = Math.max(4, Math.round(shortEdge * 0.0155));
+  const footWrap = isLand ? 66 : 49, footHardMax = Math.max(footWrap, Math.floor((innerW / fSize) / 0.78));
+  const packed = footItems.length ? packFootnotes(footItems, footWrap, 2, spec.colors, footHardMax) : null;
+  const twoRows = !isLand;
+  const bandFracFor = (lines: number) => (isLand ? (lines === 2 ? 0.268 : 0.245) : spec.paper === 'square' ? 0.21 : (lines === 2 ? 0.194 : 0.175));
+  const bandFrac = bandFracFor(packed?.lineCount ?? 0);
+  const bandH = Math.round(height * bandFrac), gap = Math.round(shortEdge * 0.024);
   const photoFrame: RectShape = { x: margin, y: margin, w: innerW, h: Math.max(100, height - 2 * margin - bandH - gap) };
   const headY = photoFrame.y + photoFrame.h + gap, mSize = Math.round(shortEdge * 0.036), ySize = Math.round(shortEdge * 0.022), ruleY = headY + Math.round(mSize * 1.38);
   putText({ id: 'st-m', name: 'Month', content: mName!, x: margin, y: headY, boxWidth: Math.round(innerW * 0.65), fontFamily: typo.displayFont, fontSize: mSize, letterSpacing: Math.round(-mSize * 0.01) });
   putText({ id: 'st-y', name: 'Year', content: mRef!.year.toString(), x: margin + Math.round(innerW * 0.65), y: headY + Math.round((mSize - ySize) * 0.48), boxWidth: Math.round(innerW * 0.35), fontSize: ySize, fontWeight: 300, color: muted, align: 'right', letterSpacing: Math.round(ySize * 0.08) });
   putRule('st-r', margin, ruleY, width - margin, ruleY);
   const mono = 'Menlo, "SF Mono", Monaco, Consolas, ui-monospace, monospace';
-  const maxCols = 31 * 3 - 1;
-  const daySize = Math.max(10, Math.min(Math.floor(innerW / (maxCols * 0.605)), Math.round(shortEdge * 0.0165)));
-  const adv = daySize * 0.602, dotR = Math.max(2.5, Math.round(shortEdge * 0.0028));
-  const stripStartX = margin;
-  const wkStartDow = spec.weekStart === 'sunday' ? 0 : 1;
-  const wkY = ruleY + Math.round(shortEdge * 0.01), wdY = spec.showWeekNumbers ? wkY + Math.round(daySize * 1.35) : ruleY + Math.round(shortEdge * 0.018);
-  const dayY = wdY + Math.round(daySize * 1.48), dotY = dayY + Math.round(daySize * 1.42);
+  const fLineH = 1.22, footHeightFor = (lines: number) => (lines > 0 ? Math.round(fSize * fLineH * lines) : 0);
+  const fH = footHeightFor(packed?.lineCount ?? 0);
+  const footGap = packed ? Math.max(2, Math.round(fSize * 0.48)) : 0;
+  const rawRoom = Math.max(12, height - margin - fH - footGap - ruleY);
+  // Keep daySize monotonic when bandH steps up for a 2nd footnote line on A4/A3/Letter.
+  const room1 = packed?.lineCount === 2 ? Math.max(12, Math.round(height * bandFracFor(1)) - Math.round(mSize * 1.38) - footHeightFor(1) - footGap) : rawRoom;
+  const room = Math.min(rawRoom, room1);
+  const hasDotIn = (s: number, e: number) => {
+    for (let d = s; d <= e; d += 1) if (ownByDay.has(d) || holByDay.has(d)) return true;
+    return false;
+  };
+  const r1Dots = hasDotIn(1, twoRows ? 16 : totalDays), r2Dots = twoRows && hasDotIn(17, totalDays);
+  const topPadF = spec.showWeekNumbers ? 0.16 : 0.26, wkStepF = spec.showWeekNumbers ? 0.68 : 0, wdStepF = spec.showWeekNumbers ? 1.16 : 1.20;
+  const dotOffF = 1.32, dotBotF = 1.45, rowGapF = spec.showWeekNumbers ? 0.30 : 0.44;
+  const r1H = wkStepF + wdStepF + (r1Dots ? dotBotF : 1.0), r2H = wkStepF + wdStepF + (r2Dots ? dotBotF : 1.0);
+  const rowsNeed = twoRows ? topPadF + r1H + rowGapF + r2H : topPadF + r1H;
+  const maxCols = twoRows ? 16 * 3 - 1 : 31 * 3 - 1, padPx = Math.max(2, Math.round(shortEdge * 0.0015));
+  const daySize = Math.max(3, Math.min(Math.floor(innerW / (maxCols * 0.605)), Math.floor((room - padPx) / rowsNeed)));
+  const adv = daySize * 0.602, dotR = Math.max(1, Math.round(Math.min(daySize * 0.13, shortEdge * 0.0036)));
+  const wkSize = Math.max(2, Math.round(daySize * 0.54)), wdWideSize = Math.max(3, Math.round(daySize * 0.84));
+  const hasWideWd = narrow.some((w) => (Array.from(w)[0]?.codePointAt(0) ?? 0) > 0x2e7f);
+  const stripStartX = margin, wkStartDow = spec.weekStart === 'sunday' ? 0 : 1;
 
-  const wdChunks: string[] = [], dayChunks: string[] = [], wkChunks: string[] = [];
-  const stripRuns: TextRun[] = [];
-  let wdCur = 0;
-  for (let d = 1; d <= totalDays; d += 1) {
-    if (d > 1) { wdChunks.push(' '); dayChunks.push(' '); wkChunks.push(' '); wdCur += 1; }
-    const dow = dayOfWeek(mRef!.year, mRef!.month, d), weekend = dow === 0 || dow === 6;
-    const ch = Array.from(narrow[dow] ?? ' ')[0] ?? ' ', wdTok = (ch.codePointAt(0) ?? 0) > 0x2e7f ? ch : `${ch} `;
-    wdChunks.push(wdTok);
-    stripRuns.push({ start: wdCur, end: wdCur + wdTok.length, style: { fontWeight: 400, color: weekend ? accent : muted } });
-    wdCur += wdTok.length;
-    dayChunks.push(d < 10 ? `${d} ` : d.toString());
-    const wn = spec.weekStart === 'monday' ? isoWeekNumber(mRef!.year, mRef!.month, d) : sundayWeekNumber(mRef!.year, mRef!.month, d);
-    wkChunks.push(spec.showWeekNumbers && (dow === wkStartDow || d === 1) ? wn.toString().padStart(2, '0') : '  ');
-  }
-  if (spec.showWeekNumbers) {
-    putText({ id: 'st-wk', name: 'Week numbers', group: 'days', content: wkChunks.join(''), x: stripStartX, y: wkY, boxWidth: innerW, fontFamily: mono, fontSize: daySize, color: muted, lineHeight: 1.1 });
-  }
-  const wdLine = wdChunks.join(''), dayLine = dayChunks.join(''), stripContent = `${wdLine}\n${dayLine}`;
-  let dayCur = wdLine.length + 1;
-  for (let d = 1; d <= totalDays; d += 1) {
-    if (d > 1) dayCur += 1;
-    const dow = dayOfWeek(mRef!.year, mRef!.month, d), weekend = dow === 0 || dow === 6, hasOwn = ownByDay.has(d), hasHol = holByDay.has(d);
-    stripRuns.push({ start: dayCur, end: dayCur + 2, style: { fontSize: daySize, fontWeight: hasOwn ? 600 : weekend ? 400 : 500, color: weekend ? muted : ink } });
-    if (hasOwn || hasHol) {
-      dots.push({ id: `st-dot-${d}`, cx: Math.round(stripStartX + ((d - 1) * 3 + (d < 10 ? 0.5 : 1)) * adv), cy: dotY, radius: hasOwn ? dotR : Math.max(2, Math.round(dotR * 0.72)), color: hasOwn ? accent : muted });
+  const addStripRow = (startDay: number, endDay: number, rowTop: number, suffix: '' | '-2', rowHasDots: boolean) => {
+    const wkY = rowTop, wdY = spec.showWeekNumbers ? wkY + Math.round(daySize * wkStepF) : rowTop;
+    const dayY = wdY + Math.round(daySize * wdStepF), dotY = dayY + Math.round(daySize * dotOffF);
+    const wdChunks: string[] = [], dayChunks: string[] = [], stripRuns: TextRun[] = [];
+    let wdCur = 0, firstWk = true;
+    for (let d = startDay; d <= endDay; d += 1) {
+      const col = d - startDay, dow = dayOfWeek(mRef!.year, mRef!.month, d), weekend = dow === 0 || dow === 6;
+      if (col > 0) { wdChunks.push(' '); dayChunks.push(' '); wdCur += 1; }
+      const ch = Array.from(narrow[dow] ?? ' ')[0] ?? ' ';
+      if (hasWideWd) {
+        putText({ id: `st-wd-${d}`, name: `Weekday ${d}`, group: 'days', content: ch, x: Math.round(stripStartX + col * 3 * adv), y: wdY, boxWidth: Math.max(4, Math.ceil(wdWideSize * 1.35)), fontFamily: typo.bodyFont, fontSize: wdWideSize, fontWeight: 400, color: weekend ? accent : muted, lineHeight: 1.1 });
+      } else {
+        const wdTok = `${ch} `;
+        wdChunks.push(wdTok);
+        stripRuns.push({ start: wdCur, end: wdCur + wdTok.length, style: { fontWeight: 400, color: weekend ? accent : muted } });
+        wdCur += wdTok.length;
+      }
+      dayChunks.push(d < 10 ? `${d} ` : d.toString());
+      if (spec.showWeekNumbers && (dow === wkStartDow || d === startDay)) {
+        const wn = spec.weekStart === 'monday' ? isoWeekNumber(mRef!.year, mRef!.month, d) : sundayWeekNumber(mRef!.year, mRef!.month, d);
+        putText({ id: firstWk ? `st-wk${suffix}` : `st-wk${suffix}-d${d}`, name: firstWk ? (suffix ? 'Week numbers (row 2)' : 'Week numbers') : `Week ${wn}`, group: 'days', content: wn.toString().padStart(2, '0'), x: Math.round(stripStartX + col * 3 * adv), y: wkY, boxWidth: Math.max(6, Math.ceil(wkSize * 1.6)), fontFamily: mono, fontSize: wkSize, color: muted, lineHeight: 1.1 });
+        firstWk = false;
+      }
     }
-    dayCur += 2;
-  }
-  putText({ id: 'st-days', name: 'Days', group: 'days', content: stripContent, x: stripStartX, y: wdY, boxWidth: innerW, fontFamily: mono, fontSize: daySize, fontWeight: 500, lineHeight: (dayY - wdY) / daySize, runs: stripRuns });
+    const dayLine = dayChunks.join(''), wdLine = hasWideWd ? '' : wdChunks.join('');
+    let dayCur = hasWideWd ? 0 : wdLine.length + 1;
+    for (let d = startDay; d <= endDay; d += 1) {
+      const col = d - startDay;
+      if (col > 0) dayCur += 1;
+      const dow = dayOfWeek(mRef!.year, mRef!.month, d), weekend = dow === 0 || dow === 6, hasOwn = ownByDay.has(d), hasHol = holByDay.has(d);
+      stripRuns.push({ start: dayCur, end: dayCur + 2, style: { fontSize: daySize, fontWeight: hasOwn ? 600 : weekend ? 400 : 500, color: weekend ? muted : ink } });
+      if (hasOwn || hasHol) {
+        dots.push({ id: `st-dot-${d}`, cx: Math.round(stripStartX + (col * 3 + (d < 10 ? 0.5 : 1)) * adv), cy: dotY, radius: hasOwn ? dotR : Math.max(1, Math.round(dotR * 0.72)), color: hasOwn ? accent : muted });
+      }
+      dayCur += 2;
+    }
+    putText({ id: `st-days${suffix}`, name: suffix ? 'Days (row 2)' : 'Days', group: 'days', content: hasWideWd ? dayLine : `${wdLine}\n${dayLine}`, x: stripStartX, y: hasWideWd ? dayY : wdY, boxWidth: innerW, fontFamily: mono, fontSize: daySize, fontWeight: 500, lineHeight: hasWideWd ? 1.1 : (dayY - wdY) / daySize, runs: stripRuns });
+    return rowHasDots ? dotY + dotR : dayY + daySize;
+  };
+
+  const row1Top = ruleY + Math.round(daySize * topPadF);
+  const row1Bottom = addStripRow(1, twoRows ? 16 : totalDays, row1Top, '', r1Dots);
+  const lastStripBottom = twoRows ? addStripRow(17, totalDays, row1Bottom + Math.round(daySize * rowGapF), '-2', r2Dots) : row1Bottom;
   if (packed) {
-    const fSize = Math.max(9, Math.round(shortEdge * 0.0112)), fH = Math.round(fSize * 1.25 * 2 + fSize * 0.25);
-    putText({ id: 'st-foot', name: 'Days & Holidays', group: 'annotations', content: packed.content, x: margin, y: Math.min(height - margin - fH, dotY + Math.round(shortEdge * 0.018)), boxWidth: innerW, boxHeight: fH, fontSize: fSize, color: muted, lineHeight: 1.25, runs: packed.runs, overflow: 'clip' });
+    putText({ id: 'st-foot', name: 'Days & Holidays', group: 'annotations', content: packed.content, x: margin, y: lastStripBottom + footGap, boxWidth: innerW, boxHeight: fH, fontSize: fSize, color: muted, lineHeight: fLineH, runs: packed.runs, overflow: 'clip' });
   }
   return { width, height, dpi, pageIndex: idx, kind: 'month', title, shortLabel: mShort, paperColor: paper, photoFrame, rules, dots, texts };
 }

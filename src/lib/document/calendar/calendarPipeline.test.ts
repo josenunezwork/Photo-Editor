@@ -111,7 +111,11 @@ describe('calendar live-layer documents and print-shop PDF export', () => {
             expect(layout.foldLineY).toBe(Math.round(layout.height / 2));
           }
           if (design.id === 'strip') {
-            expect(layout.texts.find((t) => t.id === 'st-days')?.x).toBe(layout.texts.find((t) => t.id === 'st-m')?.x);
+            const monthX = layout.texts.find((t) => t.id === 'st-m')?.x;
+            expect(layout.texts.find((t) => t.id === 'st-days')?.x).toBe(monthX);
+            const secondRow = layout.texts.find((t) => t.id === 'st-days-2');
+            if (layout.width > layout.height) expect(secondRow).toBeUndefined();
+            else expect(secondRow?.x).toBe(monthX);
           }
         }
       }
@@ -295,5 +299,187 @@ describe('calendar live-layer documents and print-shop PDF export', () => {
     expect(decoded?.width).toBe(16);
     expect(decoded?.height).toBe(12);
     expect(decoded?.data[0]).toBe(180);
+  });
+
+  it('keeps two-row standing/square and full-width lying strip texts and dots inside margins without overlap across all papers, months, locales, and low DPI', () => {
+    const base = createDefaultCalendarSpec('en-US', new Date(Date.UTC(2026, 11, 26)));
+    // A4 standing default gives >= 6 mm figures.
+    const a4Standing = computeCalendarPageLayout({ ...base, design: 'strip', paper: 'a4', orientation: 'portrait', year: 2027 }, 1);
+    const a4DayPx = a4Standing.texts.find((t) => t.id === 'st-days')!.fontSize;
+    expect((a4DayPx / a4Standing.dpi) * 25.4).toBeGreaterThanOrEqual(6);
+
+    const oneDayPerMonth = Array.from({ length: 12 }, (_, mIdx) => ({
+      id: `one-${mIdx + 1}`,
+      month: mIdx + 1,
+      day: 7,
+      label: 'Anna 7',
+    }));
+    const tenDaysPerMonth = Array.from({ length: 12 }, (_, mIdx) =>
+      [1, 4, 7, 11, 15, 17, 20, 23, 26, 28].map((day, i) => ({
+        id: `m${mIdx + 1}-d${i}`,
+        month: mIdx + 1,
+        day,
+        label: `Event ${i + 1}`,
+      })),
+    ).flat();
+    const baselineMinPx: Record<string, number> = {
+      'a4:portrait': 39, 'a4:landscape': 41, 'a3:portrait': 44, 'a3:landscape': 46,
+      'letter:portrait': 40, 'letter:landscape': 42, 'square:portrait': 39,
+    };
+
+    const textBox = (t: (typeof a4Standing.texts)[number]) => {
+      const lines = t.content.split('\n');
+      const h = t.boxHeight ?? Math.round((lines.length - 1) * t.lineHeight * t.fontSize + t.fontSize);
+      const isMono = t.fontFamily.includes('monospace');
+      const w = isMono
+        ? Math.max(...lines.map((l) => l.length)) * t.fontSize * 0.602
+        : (t.boxWidth ?? t.content.length * t.fontSize * 0.55);
+      return { left: t.x, right: t.x + w, top: t.y, bottom: t.y + h };
+    };
+
+    const assertStripGeometry = (layout: ReturnType<typeof computeCalendarPageLayout>, showWeekNumbers: boolean, minDayPx?: number) => {
+      const margin = Math.round(Math.min(layout.width, layout.height) * 0.056);
+      const twoRows = layout.width <= layout.height;
+      const rule = layout.rules.find((r) => r.id === 'st-r')!;
+
+      const stDays = layout.texts.find((t) => t.id === 'st-days')!;
+      const stDays2 = layout.texts.find((t) => t.id === 'st-days-2');
+      const stWk1 = layout.texts.filter((t) => t.id === 'st-wk' || t.id.startsWith('st-wk-d'));
+      const stWk2 = layout.texts.filter((t) => t.id === 'st-wk-2' || t.id.startsWith('st-wk-2-d'));
+      const stFoot = layout.texts.find((t) => t.id === 'st-foot');
+
+      expect(stDays).toBeDefined();
+      expect(new Set(layout.texts.map((t) => t.id)).size).toBe(layout.texts.length);
+      if (minDayPx !== undefined) expect(stDays.fontSize).toBeGreaterThanOrEqual(minDayPx);
+      expect(Boolean(stDays2)).toBe(twoRows);
+      expect(stWk1.length > 0).toBe(showWeekNumbers);
+      expect(stWk2.length > 0).toBe(twoRows && showWeekNumbers);
+      if (stDays2) expect(stDays2.x).toBe(stDays.x);
+
+      // Every text stays within page margins.
+      for (const t of layout.texts) {
+        const b = textBox(t);
+        expect(b.left).toBeGreaterThanOrEqual(margin - 1);
+        expect(b.right).toBeLessThanOrEqual(layout.width - margin + 1);
+        expect(b.top).toBeGreaterThanOrEqual(margin - 1);
+        expect(b.bottom).toBeLessThanOrEqual(layout.height - margin + 1);
+      }
+
+      // Every dot stays within margins and below the rule, and no two dots overlap.
+      for (let i = 0; i < layout.dots.length; i += 1) {
+        const d = layout.dots[i]!;
+        expect(d.cx - d.radius).toBeGreaterThanOrEqual(margin);
+        expect(d.cx + d.radius).toBeLessThanOrEqual(layout.width - margin);
+        expect(d.cy - d.radius).toBeGreaterThan(rule.y1);
+        expect(d.cy + d.radius).toBeLessThanOrEqual(layout.height - margin);
+        for (let j = i + 1; j < layout.dots.length; j += 1) {
+          const o = layout.dots[j]!;
+          expect(Math.hypot(d.cx - o.cx, d.cy - o.cy)).toBeGreaterThan(d.radius + o.radius);
+        }
+      }
+
+      // Strict vertical non-overlap: rule -> (wk1) -> (wd1) -> days1 -> row1 dots -> (wk2) -> (wd2) -> days2 -> row2 dots -> foot.
+      const days1Box = textBox(stDays);
+      const row1Dots = stDays2 ? layout.dots.filter((d) => Number(d.id.slice('st-dot-'.length)) <= 16) : layout.dots;
+      const row2Dots = stDays2 ? layout.dots.filter((d) => Number(d.id.slice('st-dot-'.length)) >= 17) : [];
+      const row1Wd = layout.texts.filter((t) => t.id.startsWith('st-wd-') && (!stDays2 || Number(t.id.slice('st-wd-'.length)) <= 16));
+      const row2Wd = stDays2 ? layout.texts.filter((t) => t.id.startsWith('st-wd-') && Number(t.id.slice('st-wd-'.length)) >= 17) : [];
+      const row1TopBound = row1Wd.length ? Math.min(...row1Wd.map((t) => t.y)) : days1Box.top;
+
+      expect(row1TopBound).toBeGreaterThan(rule.y1);
+      for (const wd of row1Wd) expect(textBox(wd).bottom).toBeLessThanOrEqual(days1Box.top);
+      for (let i = 0; i < stWk1.length; i += 1) {
+        const b = textBox(stWk1[i]!);
+        expect(b.top).toBeGreaterThan(rule.y1);
+        expect(b.bottom).toBeLessThanOrEqual(row1TopBound);
+        if (i > 0) expect(b.left).toBeGreaterThan(textBox(stWk1[i - 1]!).right);
+      }
+      for (const d of row1Dots) {
+        expect(d.cy - d.radius).toBeGreaterThanOrEqual(days1Box.bottom);
+      }
+      if (stDays2) {
+        const days2Box = textBox(stDays2);
+        const row1Bottom = row1Dots.length ? Math.max(...row1Dots.map((d) => d.cy + d.radius)) : days1Box.bottom;
+        const row2TopBound = row2Wd.length ? Math.min(...row2Wd.map((t) => t.y)) : days2Box.top;
+        for (const wd of row2Wd) expect(textBox(wd).bottom).toBeLessThanOrEqual(days2Box.top);
+        if (stWk2.length) {
+          for (let i = 0; i < stWk2.length; i += 1) {
+            const b = textBox(stWk2[i]!);
+            expect(b.top).toBeGreaterThan(row1Bottom);
+            expect(b.bottom).toBeLessThanOrEqual(row2TopBound);
+            if (i > 0) expect(b.left).toBeGreaterThan(textBox(stWk2[i - 1]!).right);
+          }
+        } else {
+          expect(row2TopBound).toBeGreaterThan(row1Bottom);
+        }
+        for (const d of row2Dots) {
+          expect(d.cy - d.radius).toBeGreaterThanOrEqual(days2Box.bottom);
+        }
+      }
+      if (stFoot) {
+        const footBox = textBox(stFoot);
+        const lastStripBottom = layout.dots.length
+          ? Math.max(...layout.dots.map((d) => d.cy + d.radius))
+          : textBox(stDays2 ?? stDays).bottom;
+        expect(footBox.top).toBeGreaterThan(lastStripBottom);
+        expect(stFoot.content.split('\n').length).toBeLessThanOrEqual(2);
+      }
+    };
+
+    for (const paper of CALENDAR_PAPERS) {
+      const orientations: readonly CalendarOrientation[] = paper.id === 'square' ? ['portrait'] : ['portrait', 'landscape'];
+      for (const orientation of orientations) {
+        const minPx = baselineMinPx[`${paper.id}:${orientation}`]!;
+        for (const showWeekNumbers of [false, true]) {
+          for (let pageIndex = 1; pageIndex <= 12; pageIndex += 1) {
+            const none = computeCalendarPageLayout({ ...base, design: 'strip', paper: paper.id, orientation, year: 2027, showWeekNumbers, holidayCountry: null, ownDays: [] }, pageIndex);
+            const one = computeCalendarPageLayout({ ...base, design: 'strip', paper: paper.id, orientation, year: 2027, showWeekNumbers, holidayCountry: null, ownDays: oneDayPerMonth }, pageIndex);
+            const many = computeCalendarPageLayout({ ...base, design: 'strip', paper: paper.id, orientation, year: 2027, showWeekNumbers, holidayCountry: 'US', ownDays: tenDaysPerMonth }, pageIndex);
+            assertStripGeometry(none, showWeekNumbers, minPx);
+            assertStripGeometry(one, showWeekNumbers, minPx);
+            assertStripGeometry(many, showWeekNumbers, minPx);
+            // Day size decreases monotonically as footnotes grow (never jumps up on 2 lines).
+            const sizeOf = (l: typeof none) => l.texts.find((t) => t.id === 'st-days')!.fontSize;
+            expect(sizeOf(none)).toBeGreaterThanOrEqual(sizeOf(one));
+            expect(sizeOf(one)).toBeGreaterThanOrEqual(sizeOf(many));
+            // Overflowing standing footnotes truncate at whole entries with "+N more" instead of mid-entry clipping.
+            const footContent = many.texts.find((t) => t.id === 'st-foot')!.content;
+            if (orientation === 'portrait') expect(footContent).toMatch(/\+\d+ more$/);
+            for (const line of footContent.split('\n')) expect(line.length).toBeLessThanOrEqual(orientation === 'landscape' ? 128 : 88);
+          }
+        }
+      }
+    }
+
+    // Low-DPI builds (dpiOverride = 36) also stay strictly in bounds without overlapping row 2 and footnotes.
+    for (const paper of ['a4', 'square'] as const) {
+      const low = computeCalendarPageLayout(
+        { ...base, design: 'strip', paper, orientation: 'portrait', year: 2027, showWeekNumbers: true, holidayCountry: 'US', ownDays: oneDayPerMonth },
+        1,
+        36,
+      );
+      assertStripGeometry(low, true);
+    }
+
+    // CJK and Korean weekdays sit at exact column x positions in both standing and lying orientations.
+    for (const locale of ['ja-JP', 'ko-KR', 'zh-CN'] as const) {
+      for (const orientation of ['portrait', 'landscape'] as const) {
+        const layout = computeCalendarPageLayout(
+          { ...base, design: 'strip', paper: 'a4', orientation, year: 2027, locale, showWeekNumbers: true, holidayCountry: 'US', ownDays: oneDayPerMonth },
+          1,
+        );
+        assertStripGeometry(layout, true, baselineMinPx[`a4:${orientation}`]!);
+        const stDays = layout.texts.find((t) => t.id === 'st-days')!;
+        const adv = stDays.fontSize * 0.602;
+        const margin = Math.round(Math.min(layout.width, layout.height) * 0.056);
+        const twoRows = orientation === 'portrait';
+        for (let d = 1; d <= 31; d += 1) {
+          const wd = layout.texts.find((t) => t.id === `st-wd-${d}`)!;
+          expect(wd).toBeDefined();
+          const col = twoRows && d >= 17 ? d - 17 : d - 1;
+          expect(wd.x).toBe(Math.round(margin + col * 3 * adv));
+        }
+      }
+    }
   });
 });
