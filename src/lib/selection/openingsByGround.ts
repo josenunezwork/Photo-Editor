@@ -22,6 +22,8 @@ const STEP = 0.5, PLAIN = 5;
 const ENCLOSED = 0.97, UNBROKEN = 0.97;
 /** Between a hole and the outside the thing is no wider than half the hole and this share of the photo's longer side, along so much of its rim: a print or a glint lies far inside, or comes near at one end. */
 const BEHIND = 0.006, BESIDE = 0.2;
+/** A hole that the finder has opened by the first share needs no thin part; one of which less than the second is still filled has its line already. */
+const BEGUN = 0.3, UNDONE = 0.2;
 /** Least half width of a hole, as a share of that of a disc as large: the pages of a book between its covers is a strip. And the least in cells: what is narrower is a line in a print. */
 const ROUND = 0.35, NARROW = 3;
 /** From this share of the rectangle round it on, a place is a blank label, a screen or the inside of a frame, which look no different. */
@@ -168,7 +170,7 @@ function ofRectangle(cells: readonly number[], w: number): number {
   return cells.length / least;
 }
 
-/** The holes of the thing in `on` (1 inside) that were left filled. */
+/** The holes of the thing in `on` (1 inside), those that it has already among them. */
 export function openingsByGround(on: Uint8Array, photo: Photo): SubjectOpening[] {
   const by = Math.max(1, Math.round(Math.max(photo.width, photo.height) / LOOK)), w = Math.floor(photo.width / by), h = Math.floor(photo.height / by);
   const n = w * h, sides = [-1, 1, -w, w];
@@ -201,11 +203,11 @@ export function openingsByGround(on: Uint8Array, photo: Photo): SubjectOpening[]
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
         for (const side of sides) if (like[i + side]) { like[i + side] = 0; cells.push(i + side); }
       }
-      if (cells.length < least || cells.length > area * MOST || cells.filter(i => held[i]).length < least) continue;
+      if (cells.length < least || cells.length > area * MOST) continue;
       const box = { x0, y0, x1, y1 }, { enclosed, filled, rim, round } = rimOf(cells, look, box), sharp = middle(Float32Array.from(rim, step));
       if (enclosed < ENCLOSED || cells.length < filled * UNBROKEN || sharp <= Math.max(PLAIN, own * STEP) || middle(Float32Array.from(cells, i => off[i]!)) >= SAME) continue;
       const half = round(), near = deep ??= depthOf(inside, w, h);
-      if (half >= Math.max(NARROW, ROUND * Math.sqrt(cells.length / Math.PI)) && rim.filter(i => near[i]! <= half + reach).length >= rim.length * BESIDE && ofRectangle(cells, w) < PANEL) found.push({ cells, box, sharp });
+      if (half >= Math.max(NARROW, ROUND * Math.sqrt(cells.length / Math.PI)) && (cells.filter(i => !held[i]).length >= cells.length * BEGUN || rim.filter(i => near[i]! <= half + reach).length >= rim.length * BESIDE) && ofRectangle(cells, w) < PANEL) found.push({ cells, box, sharp });
     }
   }
   // Of places within each other the one with the sharpest rim.
@@ -219,6 +221,9 @@ export function openingsByGround(on: Uint8Array, photo: Photo): SubjectOpening[]
 
 /** The thing in a part of the photo (`near` in the small photo) at the photo's own size, open where the ground shows through it. `on` is the thing in the small photo. */
 export function openToGround(thing: Uint8Array, part: Photo, on: Uint8Array, small: Photo, { h, w, x, y }: PhotoPart): Uint8Array {
-  const openings = openingsByGround(on, small).map(({ box, cells, doubtful }) => ({ doubtful, box: { x0: box.x0 - x, x1: box.x1 - x, y0: box.y0 - y, y1: box.y1 - y }, cells: cells.map(i => (Math.floor(i / small.width) - y) * w + i % small.width - x) }));
+  // The small photo may have a hole that the thing at full size has not: what is still filled there counts.
+  const filled = (i: number): boolean => thing[Math.floor((Math.floor(i / small.width) - y + 0.5) * part.height / h) * part.width + Math.floor((i % small.width - x + 0.5) * part.width / w)]! >= 128;
+  const openings = openingsByGround(on, small).filter(({ cells }) => cells.filter(filled).length >= Math.max(cells.length * UNDONE, Math.max(small.width, small.height) ** 2 * LEAST))
+    .map(({ box, cells, doubtful }) => ({ doubtful, box: { x0: box.x0 - x, x1: box.x1 - x, y0: box.y0 - y, y1: box.y1 - y }, cells: cells.map(i => (Math.floor(i / small.width) - y) * w + i % small.width - x) }));
   return openings.length ? clearSubjectOpenings(thing, part, openings, w, h) : thing;
 }
