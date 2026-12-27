@@ -211,3 +211,15 @@ export function isCleanOnPaper(reading: PaperReading, alpha: Uint8Array): boolea
   const faults = paperFaults(reading, alpha);
   return faults !== null && faults.leftOut <= LEFT_OUT && faults.opening <= OPENING.share && faults.open <= OPEN;
 }
+
+/** How far beside an outline a point that is no paper still belongs to it: a model draws a thin arm too narrow by as much. */
+const BESIDE = 3;
+
+/**
+ * The points in and beside a clean outline that are surely product, 255 each: what lies deep inside, and what is no paper, all but
+ * the outermost points, which are half paper. A model that is unsure of a thin, shiny or pale part leaves it half clear or out.
+ */
+export function sureProduct(reading: PaperReading, alpha: Uint8Array): Uint8Array {
+  const { width: w, height: h } = reading, isPaper = paperTest(reading), mask = alpha.map((value) => Number(value >= 128)), deep = erode(mask, w, h, 3);
+  return erode(dilate(mask, w, h, BESIDE).map((near, i) => Number(near && (deep[i] || !isPaper(i)))), w, h, 1).map((on) => on * 255);
+}

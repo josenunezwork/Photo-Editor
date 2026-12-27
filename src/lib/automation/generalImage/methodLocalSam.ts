@@ -3,8 +3,7 @@ import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { mendOutline, quickOutlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
-import { erode } from '@/lib/marketplace/morphology';
-import { isCleanOnPaper, readPaper } from '@/lib/marketplace/plainPaper';
+import { isCleanOnPaper, readPaper, sureProduct } from '@/lib/marketplace/plainPaper';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { notCloser } from './methodLocalCloserOutline';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
@@ -65,6 +64,11 @@ interface MethodSubjectOptions {
 }
 
 type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba' | 'markEvidence'>;
+/**
+ * Share of the product at its edge that has the old paper's color, past which an outline is held though it looks clean on the paper:
+ * a white sole on pale paper measured 0.07 where the model had bitten it, and right outlines 0.05 or less.
+ */
+const MOST_PAPER_BY_COLOR = 0.06;
 type ObjectFrame = Parameters<LocalObjectModelPorts['segmentPeople']>[0];
 type Detection = { mask: Uint8Array; score: number };
 type Evidence = NonNullable<LocalMethodSource['evidence']>;
@@ -655,13 +659,14 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     runSignal?.throwIfAborted();
     if (object) attempts.push(object.attempt);
     if (object?.status !== 'admitted') return null;
-    // Inside an outline that is clean on paper all is product: where the model was unsure of a part of it, nothing shows through.
-    const { confidence } = object, inside = erode(onWorkingGrid(object.alpha).map(value => Number(value >= 128)), working.width, working.height, 3);
-    const solid = upsampleAlpha8Bilinear(inside.map(value => value * 255), working.width, working.height, source.width, source.height);
+    const { confidence } = object, solid = upsampleAlpha8Bilinear(sureProduct(paper, onWorkingGrid(object.alpha)), working.width, working.height, source.width, source.height);
     const alpha = object.alpha.map((value, i) => Math.max(value, solid[i]!));
-    const mask = [mendOutline(cleanSource, alpha, newGround, true)?.mask ?? alpha, alpha].find(one => isCleanOnPaper(paper, onWorkingGrid(one)));
+    // The mend goes by color, as the quick outline does. It may give a part back, but what it would take off is no paper.
+    const mended = mendOutline(cleanSource, alpha, newGround, true), whole = mended ? alpha.map((value, i) => Math.max(value, mended.mask[i]!)) : alpha;
+    const mask = [whole, alpha].find(one => isCleanOnPaper(paper, onWorkingGrid(one)));
     if (!mask) return null;
-    return outcome(LOCAL_OBJECT_ROUTE, { alpha, confidence, outline: { alpha, background: newGround, mask, held: null } });
+    const held = mended && mended.before.sureIn > MOST_PAPER_BY_COLOR ? 'background-residual' as const : null;
+    return outcome(LOCAL_OBJECT_ROUTE, { alpha, confidence, outline: { alpha, background: newGround, mask, held } });
   };
   const savedNoun = artifact.subjectPrompt?.toLowerCase();
   const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';
