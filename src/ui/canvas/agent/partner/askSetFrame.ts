@@ -1,26 +1,29 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { cropRectFromOperationV1 } from '@/lib/automation/agent/creativePartner/cropOperationRect';
-import { reachesPastPhoto, setGeometryOf } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
+import { reachesPastPhoto, setGeometryOf, setMatchRedrawOf, type SetMatchRedraw } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { CropOperation } from '@/lib/document/documentGeometry';
 import { cropOutputRect } from '@/tools/cropOutput';
-import { carryBackdropOn } from './carryBackdropOn';
+import { redrawForSet } from './redrawForSet';
 
 type Size = Readonly<{ width: number; height: number }>;
+/** A frame, with what a set match changes in the pixels while cutting it. */
+export type AskSetFrame = CropOperation & { readonly redraw?: SetMatchRedraw };
 
 /**
  * The frame a set draft's crop and straighten leave of a photo, or null when they leave it whole. The tile's preview,
  * the 100% view and Keep all read it from here, each at its own size, so none can cut a different place from the
  * others: `reviewed` is the size the operations were written in, `target` the size being cut.
  */
-export function askSetFrame(target: Size, operations: readonly CreativeAssignmentOperationValueV1[], reviewed: Size = target): CropOperation | null {
+export function askSetFrame(target: Size, operations: readonly CreativeAssignmentOperationValueV1[], reviewed: Size = target): AskSetFrame | null {
   const { crop, straighten } = setGeometryOf(operations);
   if (!crop && !straighten) return null;
   const angle = straighten ? (straighten.angleMillidegrees * Math.PI) / 180_000 : 0;
   const scaleX = target.width / reviewed.width, scaleY = target.height / reviewed.height;
-  if (crop && !straighten && reachesPastPhoto(crop)) {
+  const redraw = crop && setMatchRedrawOf(crop);
+  if (crop && !straighten && (redraw || reachesPastPhoto(crop))) {
     const x = Math.round(crop.leftPixels * scaleX), y = Math.round(crop.topPixels * scaleY);
-    return { kind: 'crop', x, y, width: target.width - Math.round(crop.rightPixels * scaleX) - x, height: target.height - Math.round(crop.bottomPixels * scaleY) - y };
+    return { kind: 'crop', x, y, width: target.width - Math.round(crop.rightPixels * scaleX) - x, height: target.height - Math.round(crop.bottomPixels * scaleY) - y, ...(redraw ? { redraw } : {}) };
   }
   const rect = cropRectFromOperationV1(reviewed, crop);
   const out = cropOutputRect({ x: rect.x * scaleX, y: rect.y * scaleY, w: rect.w * scaleX, h: rect.h * scaleY }, target, angle, true);
@@ -36,12 +39,13 @@ export function askSetFrame(target: Size, operations: readonly CreativeAssignmen
   return { kind: 'crop', x: out.x, y: out.y, width: out.w, height: out.h, ...(angle ? { angle } : {}), ...(square > 0 ? { outputSquarePixels: square } : {}) };
 }
 
-export const framePastPhoto = ({ x, y, width, height }: CropOperation, size: Size): boolean => x < 0 || y < 0 || x + width > size.width || y + height > size.height;
+/** The pixels themselves change, and not only which of them the frame shows. */
+export const frameRedraws = ({ x, y, width, height, redraw }: AskSetFrame, size: Size): boolean => redraw !== undefined || x < 0 || y < 0 || x + width > size.width || y + height > size.height;
 
 /** The frame cut from a photo's pixels, for a preview. An unturned frame copies pixels; a turned one samples them in linear light. */
-export function cutAskSetFrame(rgba: Uint8Array, size: Size, frame: CropOperation): { readonly width: number; readonly height: number; readonly data: Uint8Array } {
+export function cutAskSetFrame(rgba: Uint8Array, size: Size, frame: AskSetFrame): { readonly width: number; readonly height: number; readonly data: Uint8Array } {
   const { x: left, y: top, width, height } = frame;
-  if (framePastPhoto(frame, size)) return { width, height, data: carryBackdropOn(rgba, size, frame) };
+  if (frameRedraws(frame, size)) return { width, height, data: redrawForSet(rgba, size, frame) };
   const data = new Uint8Array(width * height * 4);
   if (!frame.angle) {
     for (let y = 0; y < height; y += 1) {

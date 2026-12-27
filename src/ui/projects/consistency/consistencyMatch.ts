@@ -1,22 +1,30 @@
 /**
  * Everything a set needs to look alike, as one draft: each photo gets the light, tint, background and framing that bring
- * it to what the set shares (or to the one photo chosen as the pattern). Pure numbers in, one intent out. Color is read
+ * it to what the set shares (or to the one photo chosen as the pattern). Pure numbers in, one intent out. Where most
+ * photos show one product, that product's own tones say what the light did; in a set of different products color is read
  * from the backdrop alone, so a red product stays red beside a blue one. A photo of another kind is named, never bent.
  */
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { MeasuredPhotoCorrection } from '@/lib/automation/agent/creativePartner/measuredPhotoCorrection';
 import type { AskSetBackgroundFillIntent, AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { SetMatchTrait } from '@/lib/automation/agent/creativePartner/setMatchWords';
+import type { SetCropOperation } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import type { ConsistencyMeasurement, ConsistencySettings } from '@/lib/library/projectConsistencyStore';
 import { MAX_FIX_PHOTOS } from '@/lib/shell/askSetFixRequest';
 import { backdropFinding, consistencyNormals, MIN_SET_PHOTOS, tintDistance, type ConsistencyKind, type ConsistencyNormals, type ConsistencyPhoto } from './consistencyFindings';
 import { castFor, exposureFor, framing, hex, shapeFrame } from './consistencyFixes';
 import { luma, tintOf } from './consistencyMeasurement';
+import { beforeOperations, isSameColor, labOf, productLight, tonesOf, type Rgb } from './productLight';
+import { fitOutline, type OutlineFit } from './productOutline';
 
 /** Side by side these are the smallest differences a person sees; the check's own bands are wider, as it only warns. */
 const SEEN_TINT = 0.008, SEEN_LIGHT = 0.012, SEEN_FILL = 0.08, SEEN_PLACE = 0.028, SEEN_SLOPE = 0.07;
-/** A paper this close to the set's in tint and light is brought there by a light and color change; cutting the product out for it does more harm. */
+/** A paper this close to the set's in tint and light may be the same paper in another light; past it, it is another paper. */
 const NEAR_TINT = 0.13, NEAR_LIGHT = 0.16;
+/** Outlines this alike are one product seen from one side (or its mirror image). */
+const SAME_OUTLINE = 0.06, SURE_TURN = 0.035;
+/** A smaller turn is not seen, and a larger one is a pose and not a mistake. */
+const SEEN_TURN = 1.5, MOST_TURN = 5;
 
 export interface SetMatch {
   readonly refIds: readonly string[];
@@ -45,7 +53,7 @@ function agreedBackdrop(photos: readonly ConsistencyPhoto[]): ConsistencyNormals
  * The frame that shows this photo's product as large and in the same place as the set's. The whole photo moves in it, with
  * its own shadow and backdrop; where the frame reaches past the photo, that plain backdrop is carried on.
  */
-function frameLike({ width, height, framing: own }: ConsistencyMeasurement, { fill, aspect }: ConsistencyNormals, place: { readonly x: number; readonly y: number }): CreativeAssignmentOperationValueV1 | null {
+function frameLike({ width, height, framing: own }: ConsistencyMeasurement, { fill, aspect }: ConsistencyNormals, place: { readonly x: number; readonly y: number }): SetCropOperation | null {
   if (!own || !fill) return null;
   const scale = own.fill / fill, shape = aspect ?? width / height;
   let w = width * scale, h = height * scale;
@@ -55,6 +63,35 @@ function frameLike({ width, height, framing: own }: ConsistencyMeasurement, { fi
 }
 
 const middle = (values: readonly number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
+
+/** The photos that show one and the same product, each laid on the one that stands for them. */
+interface OneProduct { readonly lead: ConsistencyMeasurement; readonly fits: ReadonlyMap<string, OutlineFit>; readonly turn: number; readonly scale: number }
+
+const looks = ({ product, backdrop }: ConsistencyMeasurement) => ({ tones: tonesOf(product!), paper: backdrop! });
+/** The product as the most photos on the set's own paper show it, among `fits`. */
+function leadOf(photos: readonly ConsistencyPhoto[], backdrop: Rgb): ConsistencyMeasurement {
+  const onPaper = photos.filter(({ measurement: { backdrop: own } }) => tintDistance(tintOf(own!), tintOf(backdrop)) <= SEEN_TINT && Math.abs(luma(...own!) - luma(...backdrop)) <= SEEN_LIGHT);
+  const from = (onPaper.length ? onPaper : photos).slice(0, 24).map(({ measurement }) => ({ measurement, labs: tonesOf(measurement.product!).map(labOf) }));
+  const apart = from.map(a => from.reduce((sum, b) => sum + Math.sqrt(a.labs.reduce((all, lab, k) => all + lab.reduce((one, v, c) => one + (v - b.labs[k]![c]!) ** 2, 0), 0)), 0));
+  return from[apart.indexOf(Math.min(...apart))]!.measurement;
+}
+function oneProductOf(photos: readonly ConsistencyPhoto[], backdrop: Rgb, pattern: string | null): OneProduct | null {
+  const able = photos.filter(({ measurement }) => measurement.product && measurement.backdrop);
+  const seeds = pattern === null ? able.filter((_, i) => i % Math.max(1, Math.floor(able.length / 8)) === 0).slice(0, 8) : able.filter(photo => photo.refId === pattern);
+  let group: readonly ConsistencyPhoto[] = [];
+  for (const { measurement: seed } of seeds) {
+    const same = able.filter(({ measurement }) => fitOutline(measurement.product!, seed.product!).apart <= SAME_OUTLINE && isSameColor(looks(measurement), looks(seed)));
+    if (same.length > group.length) group = same;
+  }
+  const plain = photos.filter(({ measurement }) => measurement.kind === 'plain').length;
+  if (group.length < (pattern === null ? 3 : 2) || group.length <= plain / 2) return null;
+  const lead = pattern === null ? leadOf(group, backdrop) : seeds[0]!.measurement;
+  const fits = new Map(group.map(({ refId, measurement }) => [refId, fitOutline(measurement.product!, lead.product!)]));
+  const upright = [...fits.values()].map(({ turn, mirrored }) => mirrored ? -turn : turn), sizes = group.map(({ refId, measurement: { width, height } }) => fits.get(refId)!.scale / frameSide(width, height, lead));
+  return { lead, fits, turn: pattern === null ? middle(upright) : 0, scale: pattern === null ? middle(sizes) : 1 };
+}
+/** The reach is a share of the longer side; a frame of another shape shows it against another side. */
+const frameSide = (width: number, height: number, lead: ConsistencyMeasurement) => Math.min(width, height) / Math.max(width, height) / (Math.min(lead.width, lead.height) / Math.max(lead.width, lead.height));
 
 interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: ConsistencyKind | null }
 
@@ -76,34 +113,50 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
     && (Math.abs(Math.log(own.fill / normals.fill)) > SEEN_FILL || Math.max(Math.abs(own.x - placeFor(own.x).x), Math.abs(own.y - placeFor(own.x).y)) > SEEN_PLACE);
   const reshaped = (photo: ConsistencyMeasurement) => normals.aspect !== null && Math.abs(Math.log(photo.width / photo.height / normals.aspect)) > 0.01;
 
-  const changeFor = (photo: ConsistencyMeasurement): Change => {
+  const one = oneProductOf(plain, backdrop, target.kind === 'photo' ? target.refId : null), leadLooks = one && looks(one.lead);
+
+  const changeFor = (refId: string, photo: ConsistencyMeasurement): Change => {
     const own = photo.backdrop, moves = wants.has('size') && !photo.cropped && (misplaced(photo) || reshaped(photo));
-    let operations: readonly CreativeAssignmentOperationValueV1[] = [], replace = photo.kind === 'cutout', unable: ConsistencyKind | null = null;
+    let operations: readonly CreativeAssignmentOperationValueV1[] = [], paper: { readonly to: Rgb; readonly wholePhoto: boolean } | null = null, replace = photo.kind === 'cutout', unable: ConsistencyKind | null = null;
     if (own && photo.kind === 'plain') {
       const found = backdropFinding(photo, normals, bands, false), sloped = photo.uneven !== null && photo.uneven > slope;
       const differs = tintDistance(tintOf(own), tintOf(backdrop)) > SEEN_TINT || Math.abs(luma(...own) - luma(...backdrop)) > SEEN_LIGHT;
       const near = tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
-      if ((found === 'background' && !near) || sloped) replace = true;
+      const light = () => { const cast = castFor(photo, normals), only = cast.length ? null : exposureFor(photo, normals); return only ? [only] : cast; };
+      const read = one?.fits.has(refId) && wants.has('light') ? productLight(looks(photo), leadLooks!, differs ? light() : [], differs) : null;
+      const other = found === 'background' && !near;
+      if (read) {
+        operations = read.operations;
+        if (read.paper || sloped) paper = { to: beforeOperations(backdrop, operations), wholePhoto: false };
+      } else if (sloped || (other && photo.smooth)) paper = { to: backdrop, wholePhoto: !other };
+      else if (other) replace = true;
       else if (differs && wants.has('light')) {
-        operations = castFor(photo, normals);
-        if (!operations.length) { const light = exposureFor(photo, normals); if (light) operations = [light]; }
+        operations = light();
         if (!operations.length && found) unable = found;
-      } else if (differs && wants.has('background')) replace = true;
-      if (replace && !wants.has('background')) { replace = false; if (found) unable = found; }
+      } else if (differs && wants.has('background')) paper = { to: backdrop, wholePhoto: false };
+      if (paper && !photo.smooth) { paper = null; replace = true; operations = []; }
+      if ((paper || replace) && !wants.has('background')) { paper = null; replace = false; if (found) unable = found; }
     }
     // The new backdrop is drawn in the set's own color, so nothing may be laid over it afterwards.
     // Cutting a photo out centers it, so that is done to its frame only where the frame is off as well.
-    const frame = replace && moves ? framing(normals, shapeFrame(normals) ?? {}) : null;
-    if (replace) return { operations: [], fill: { ...newBackdrop, ...(frame ? { ...frame, preserveBackground: false, rgb: newBackdrop.rgb, hex: newBackdrop.hex, label: newBackdrop.label } : {}) }, unable: null };
+    const newFrame = replace && moves ? framing(normals, shapeFrame(normals) ?? {}) : null;
+    if (replace) return { operations: [], fill: { ...newBackdrop, ...(newFrame ? { ...newFrame, preserveBackground: false, rgb: newBackdrop.rgb, hex: newBackdrop.hex, label: newBackdrop.label } : {}) }, unable: null };
+    const fits = wants.has('size') ? one?.fits.get(refId) : undefined, leaning = fits && one ? fits.turn - (fits.mirrored ? -one.turn : one.turn) : 0;
+    const turn = fits && fits.apart <= SURE_TURN && Math.abs(leaning) >= SEEN_TURN && Math.abs(leaning) <= MOST_TURN && photo.framing ? -leaning : 0;
     const moved = moves && photo.framing ? frameLike(photo, normals, placeFor(photo.framing.x)) : null;
-    return { operations: moved ? [moved, ...operations] : operations, fill: null, unable };
+    if (!moved && !paper && !turn) return { operations, fill: null, unable };
+    const frame: SetCropOperation = {
+      ...moved ?? { kind: 'crop', leftPixels: 0, topPixels: 0, rightPixels: 0, bottomPixels: 0, aspectWidth: 0, aspectHeight: 0 },
+      ...(paper || turn ? { redraw: { paper: paper && paper.to.map(Math.round) as [number, number, number], wholePhoto: paper?.wholePhoto ?? false, turnMillidegrees: Math.round(turn * 1000), aboutX: photo.framing?.x ?? 0.5, aboutY: photo.framing?.y ?? 0.5 } } : {}),
+    };
+    return { operations: [frame, ...operations], fill: null, unable };
   };
 
   const photoOperations: Record<string, MeasuredPhotoCorrection> = {}, photoFills: Record<string, AskSetBackgroundFillIntent> = {};
   const changed: string[] = [], leftOut: { refId: string; kind: ConsistencyKind }[] = [];
   for (const { refId, sourceKey, measurement } of others) {
     if (measurement.kind === 'scene') { leftOut.push({ refId, kind: 'scene' }); continue; }
-    const { operations, fill, unable } = changeFor(measurement);
+    const { operations, fill, unable } = changeFor(refId, measurement);
     if (unable) leftOut.push({ refId, kind: unable });
     else if (wants.has('size') && measurement.cropped && normals.fill !== null) leftOut.push({ refId, kind: 'cropped' });
     if (!operations.length && !fill) continue;

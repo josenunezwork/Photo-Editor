@@ -31,7 +31,7 @@ import {
   renderSetTilePreviewInWorker,
 } from './askSetWorkerOps';
 import { FRAME_FREE_EFFECTS } from './frameFreeEffects';
-import { askSetFrame, cutAskSetFrame, framePastPhoto } from './askSetFrame';
+import { askSetFrame, cutAskSetFrame, frameRedraws } from './askSetFrame';
 import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
@@ -66,10 +66,10 @@ export interface AskSetFullSizeApplyRequest {
   readonly geometrySize?: { readonly width: number; readonly height: number };
 }
 
-/** A photo whose frame reaches past it, drawn whole with its backdrop carried on; null for any other frame. */
+/** A photo a set match redraws: another light on its paper, a small turn, or a frame past its edge. Null for any other frame. */
 function carriedPhoto(renderer: Compositor, document: Document, request: Pick<AskSetFullSizeApplyRequest, 'operations' | 'geometrySize'>) {
   const frame = askSetFrame(document, request.operations, request.geometrySize);
-  if (!frame || !framePastPhoto(frame, document)) return null;
+  if (!frame || !frameRedraws(frame, document)) return null;
   if (Math.max(frame.width, frame.height) > (renderer.caps?.maxTextureSize ?? Infinity)) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
   const { width, height, data } = cutAskSetFrame(renderer.readCompositePixelsSrgb(document).data, document, frame);
   return { width, height, rgba: data, alpha: null };

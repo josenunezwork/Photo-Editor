@@ -8,7 +8,7 @@ import { matchSet, type SetMatch } from './consistencyMatch';
 
 const good: ConsistencyMeasurement = {
   width: 1500, height: 1500, kind: 'plain', backdrop: [240, 240, 239], uneven: 0.01, mean: 0.8, highlight: 0.94, shadow: 0.1,
-  neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6,
+  neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: null,
 };
 const set = (...changes: Partial<ConsistencyMeasurement>[]): ConsistencyPhoto[] => changes.map((change, i) => ({ refId: `p${i}`, sourceKey: `key${i}`, measurement: { ...good, ...change } }));
 const all = new Set(['light', 'background', 'size'] as const);

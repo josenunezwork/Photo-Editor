@@ -8,7 +8,21 @@ import type { CreativeAssignmentSubjectBoundsV1 } from './geometryAndNoise';
  */
 type Operation = CreativeAssignmentOperationValueV1;
 type Size = Readonly<{ width: number; height: number }>;
-export type SetCropOperation = Extract<Operation, { kind: 'crop' }>;
+/**
+ * What a set match changes in the pixels while it cuts the frame, all in one step: the paper's color, and a small turn of
+ * the product about its own middle. Only a set match writes one; no words and no model can.
+ */
+export interface SetMatchRedraw {
+  /** The color the photo's paper is lit to, or null to leave it. */
+  readonly paper: readonly [number, number, number] | null;
+  /** The light differs over the whole photo and not on the paper alone. */
+  readonly wholePhoto: boolean;
+  /** Clockwise, about this place, given as shares of the photo. */
+  readonly turnMillidegrees: number;
+  readonly aboutX: number;
+  readonly aboutY: number;
+}
+export type SetCropOperation = Extract<Operation, { kind: 'crop' }> & { readonly redraw?: SetMatchRedraw };
 export type SetStraightenOperation = Extract<Operation, { kind: 'straighten' }>;
 
 const isGeometry = (op: Operation): op is SetCropOperation | SetStraightenOperation => op.kind === 'crop' || op.kind === 'straighten';
@@ -23,6 +37,8 @@ export const withoutSetGeometry = (operations: readonly Operation[]): readonly O
  */
 export const reachesPastPhoto = (op: SetCropOperation): boolean => Math.min(op.leftPixels, op.topPixels, op.rightPixels, op.bottomPixels) < 0;
 
+export const setMatchRedrawOf = (op: SetCropOperation): SetMatchRedraw | null => op.redraw ?? null;
+
 export function setGeometryOf(operations: readonly Operation[]): { readonly crop: SetCropOperation | null; readonly straighten: SetStraightenOperation | null } {
   let crop: SetCropOperation | null = null, straighten: SetStraightenOperation | null = null;
   for (const op of operations) {
@@ -36,7 +52,7 @@ export function setGeometryOf(operations: readonly Operation[]): { readonly crop
 export function withoutIdleSetGeometry(operations: readonly Operation[], size: Size): readonly Operation[] {
   const idle = (op: Operation) => {
     if (op.kind === 'straighten') return op.angleMillidegrees === 0;
-    if (op.kind !== 'crop') return false;
+    if (op.kind !== 'crop' || setMatchRedrawOf(op)) return false;
     const square = op.outputSquarePixels ?? 0;
     return ![op.leftPixels, op.topPixels, op.rightPixels, op.bottomPixels].some(Boolean)
       && (square === 0 || square === size.width && square === size.height);

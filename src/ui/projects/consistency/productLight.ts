@@ -1,0 +1,140 @@
+/**
+ * The light, contrast and color strength that make one photo of a product look like another photo of the same product,
+ * found from the product's own tones. The paper says what the light did only where the product agrees with it: a product
+ * alike on another paper stands on another paper, and must not be tinted for it.
+ */
+import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { MAX_MEASURED_BRIGHTNESS_PERMILLE, MAX_MEASURED_CONTRAST_PERMILLE, MAX_MEASURED_MILLI_EV, MAX_MEASURED_SATURATION_PERMILLE, MAX_MEASURED_TEMPERATURE_PERMILLE, MAX_MEASURED_TINT_PERMILLE } from '@/lib/automation/agent/creativePartner/measuredPhotoCorrection';
+import type { ConsistencyProduct } from '@/lib/library/projectConsistencyStore';
+
+export type Rgb = readonly [number, number, number];
+type Triple = [number, number, number];
+
+const clamp = (value: number) => Math.max(0, Math.min(1, value));
+const toLinear = (v: number) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+const toSrgb = (v: number) => v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+
+/** CIELAB from 0-255 sRGB, on the photo's own white (sRGB's). */
+export function labOf([r, g, b]: Rgb): Triple {
+  const f = (v: number) => v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116, R = toLinear(r / 255), G = toLinear(g / 255), B = toLinear(b / 255);
+  const x = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.9505), y = f(0.2126 * R + 0.7152 * G + 0.0722 * B), z = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.089);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+export const tonesOf = ({ tones }: ConsistencyProduct): Rgb[] => Array.from({ length: tones.length / 3 }, (_, i) => [tones[i * 3]!, tones[i * 3 + 1]!, tones[i * 3 + 2]!]);
+
+/** Temperature, tint, exposure, brightness, contrast, saturation, each as a share of 1 (exposure in stops). */
+type Knobs = readonly [number, number, number, number, number, number];
+const NONE: Knobs = [0, 0, 0, 0, 0, 0];
+const LIMITS: Knobs = [MAX_MEASURED_TEMPERATURE_PERMILLE / 1000, MAX_MEASURED_TINT_PERMILLE / 1000, MAX_MEASURED_MILLI_EV / 1000, MAX_MEASURED_BRIGHTNESS_PERMILLE / 1000, MAX_MEASURED_CONTRAST_PERMILLE / 1000, MAX_MEASURED_SATURATION_PERMILLE / 1000];
+
+/** The editor's own adjustments in the order the draft lists them (`methodLocalOperations.ts` holds the same math per pixel). */
+function relit(color: Rgb, [temperature, tint, stops, brightness, contrast, saturation]: Knobs): Triple {
+  const gains = [1 + 0.3 * temperature + 0.06 * tint, 1 - 0.12 * tint, 1 - 0.3 * temperature + 0.06 * tint], slant = Math.tan((contrast + 1) * Math.PI / 4), lift = brightness * 0.5;
+  const out = color.map((value, c) => {
+    let s = clamp(toSrgb(clamp(toLinear(clamp(value / 255 * gains[c]!)) * 2 ** stops)));
+    s = lift < 0 ? s * (1 + lift) : s + (1 - s) * lift;
+    return clamp((s - 0.5) * slant + 0.5);
+  }) as Triple;
+  const level = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2], factor = Math.max(0, 1 + saturation);
+  return out.map(value => clamp(level + (value - level) * factor) * 255) as Triple;
+}
+const knobsOf = (operations: readonly CreativeAssignmentOperationValueV1[]): Knobs => {
+  const knobs = [...NONE] as [number, number, number, number, number, number];
+  for (const op of operations) {
+    if (op.kind === 'temperature') { knobs[0] = op.temperaturePermille / 1000; knobs[1] = op.tintPermille / 1000; }
+    else if (op.kind === 'exposure') knobs[2] = op.exposureMilliEv / 1000;
+    else if (op.kind === 'brightness-contrast') { knobs[3] = op.brightnessPermille / 1000; knobs[4] = op.contrastPermille / 1000; }
+    else if (op.kind === 'vibrance') knobs[5] = op.saturationPermille / 1000;
+  }
+  return knobs;
+};
+function operationsOf(knobs: Knobs): CreativeAssignmentOperationValueV1[] {
+  const [temperaturePermille, tintPermille, exposureMilliEv, brightnessPermille, contrastPermille, saturationPermille] = knobs.map(value => Math.round(value * 1000)) as [number, number, number, number, number, number];
+  return [
+    ...(Math.max(Math.abs(temperaturePermille), Math.abs(tintPermille)) >= 6 ? [{ kind: 'temperature', temperaturePermille, tintPermille } as const] : []),
+    ...(Math.abs(exposureMilliEv) >= 20 ? [{ kind: 'exposure', exposureMilliEv } as const] : []),
+    ...(Math.max(Math.abs(brightnessPermille), Math.abs(contrastPermille)) >= 8 ? [{ kind: 'brightness-contrast', brightnessPermille, contrastPermille } as const] : []),
+    ...(Math.abs(saturationPermille) >= 15 ? [{ kind: 'vibrance', vibrancePermille: 0, saturationPermille } as const] : []),
+  ];
+}
+
+/** How far the tones are from the wanted ones, in CIELAB steps; the darkest and lightest count half, as clipping and glints sit there. */
+const WEIGHTS = [0.5, 1, 1, 1, 1, 0.5];
+function gaps(own: readonly Rgb[], wanted: readonly Triple[], paper: { own: Rgb; wanted: Triple } | null, knobs: Knobs): number[] {
+  const out = own.flatMap((color, k) => { const lab = labOf(relit(color, knobs)), w = WEIGHTS[k] ?? 1; return lab.map((value, c) => (value - wanted[k]![c]!) * w); });
+  if (paper) out.push(...labOf(relit(paper.own, knobs)).map((value, c) => (value - paper.wanted[c]!) * 2));
+  return out;
+}
+const size = (values: readonly number[]) => Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / (values.length / 3));
+
+/** Damped least squares over the knobs named in `free`; a knob costs a little, so none turns for nothing. */
+function fit(measure: (knobs: Knobs) => number[], free: readonly number[], start: Knobs): Knobs {
+  const COST = [3, 6, 2, 8, 8, 6], all = (knobs: Knobs) => [...measure(knobs), ...free.map(k => knobs[k]! * COST[k]!)];
+  let knobs = start, now = all(knobs), error = now.reduce((sum, v) => sum + v * v, 0), damp = 0.01;
+  for (let round = 0; round < 40 && damp < 1e6; round += 1) {
+    const slopes = free.map(k => all(knobs.map((v, i) => i === k ? v + 0.002 : v) as unknown as Knobs).map((v, i) => (v - now[i]!) / 0.002));
+    const n = free.length, rows = slopes.map((a, i) => [...slopes.map((b, j) => a.reduce((sum, v, m) => sum + v * b[m]!, 0) * (i === j ? 1 + damp : 1)), -a.reduce((sum, v, m) => sum + v * now[m]!, 0)]);
+    for (let i = 0; i < n; i += 1) for (let j = 0; j < n; j += 1) if (j !== i) { const f = rows[j]![i]! / (rows[i]![i]! || 1e-9); for (let k = i; k <= n; k += 1) rows[j]![k]! -= f * rows[i]![k]!; }
+    const next = knobs.map((v, k) => { const at = free.indexOf(k); return at < 0 ? v : Math.max(-LIMITS[k]!, Math.min(LIMITS[k]!, v + rows[at]![n]! / (rows[at]![at]! || 1e-9))); }) as unknown as Knobs;
+    const values = all(next), after = values.reduce((sum, v) => sum + v * v, 0);
+    if (after < error) { const gain = error - after; knobs = next; now = values; error = after; damp /= 4; if (gain < 0.002) break; } else damp *= 8;
+  }
+  return knobs;
+}
+
+/** Below this a person sees no difference between two photos of one product. */
+const ALIKE = 1.6;
+/** What a further kind of change must win, so that a plainer reading is kept where both fit. */
+const LIGHT_PAPER_COST = 1.2, CONTRAST_COST = 2.2;
+/** A fit no better than this is no fit: the photo is not simply the other one in another light. */
+const NO_FIT = 9;
+
+export interface ProductLight {
+  readonly operations: readonly CreativeAssignmentOperationValueV1[];
+  /** The paper is another one: it is to be brought to the set's color by itself. */
+  readonly paper: boolean;
+}
+
+/**
+ * `byPaper`: the change that brings the paper alone to the set's. Null where nothing fits, and the paper is all there is
+ * to go by.
+ */
+export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted: { tones: readonly Rgb[]; paper: Rgb }, byPaper: readonly CreativeAssignmentOperationValueV1[], paperDiffers: boolean): ProductLight | null {
+  const goal = wanted.tones.map(labOf), paper = { own: own.paper, wanted: labOf(wanted.paper) };
+  const off = (knobs: Knobs) => size(gaps(own.tones, goal, null, knobs)), offWithPaper = (knobs: Knobs) => size(gaps(own.tones, goal, paper, knobs));
+  const asIs = off(NONE), asPaper = byPaper.length ? off(knobsOf(byPaper)) : Infinity;
+  if (!paperDiffers && asIs <= ALIKE) return { operations: [], paper: false };
+  type Reading = ProductLight & { readonly cost: number; readonly off: number };
+  const readings: Reading[] = [{ operations: [], paper: paperDiffers, cost: asIs, off: asIs }];
+  if (byPaper.length) readings.push({ operations: byPaper, paper: false, cost: asPaper, off: asPaper });
+  if (Math.min(asIs, asPaper) > ALIKE) {
+    const light = fit(knobs => gaps(own.tones, goal, null, knobs), [0, 1, 2], NONE);
+    readings.push({ operations: operationsOf(light), paper: true, cost: off(light) + LIGHT_PAPER_COST, off: off(light) });
+    for (const start of [NONE, knobsOf(byPaper)]) {
+      const all = fit(knobs => gaps(own.tones, goal, paper, knobs), [0, 1, 2, 3, 4, 5], start);
+      readings.push({ operations: operationsOf(all), paper: false, cost: offWithPaper(all) + CONTRAST_COST, off: offWithPaper(all) });
+    }
+  }
+  const best = readings.reduce((a, b) => b.cost < a.cost ? b : a);
+  return best.off <= NO_FIT ? { operations: best.operations, paper: best.paper } : null;
+}
+
+/** The color a paper must have before `operations`, so that it has the color `wanted` after them. */
+export function beforeOperations(wanted: Rgb, operations: readonly CreativeAssignmentOperationValueV1[]): Rgb {
+  if (!operations.length) return wanted;
+  const knobs = knobsOf(operations);
+  let color = [...wanted] as Triple;
+  for (let round = 0; round < 24; round += 1) { const now = relit(color, knobs); color = color.map((value, c) => Math.max(8, Math.min(255, value + (wanted[c]! - now[c]!) * 0.8))) as Triple; }
+  return color;
+}
+
+/** One product in two photos, as far as its colors can say: the light may differ, or how strong the colors are, but not which. */
+export function isSameColor(a: { tones: readonly Rgb[]; paper: Rgb }, b: { tones: readonly Rgb[]; paper: Rgb }): boolean {
+  const mean = (tones: readonly Rgb[]) => { const labs = tones.map(labOf); return [0, 1, 2].map(c => labs.reduce((sum, lab) => sum + lab[c]!, 0) / labs.length) as Triple; };
+  const close = (p: Triple, q: Triple) => {
+    const strong = Math.hypot(q[1], q[2]), k = strong < 1 ? 1 : Math.max(0.5, Math.min(2, (p[1] * q[1] + p[2] * q[2]) / (strong * strong)));
+    return Math.hypot(p[1] - q[1] * k, p[2] - q[2] * k) < 9 && Math.abs(p[0] - q[0]) < 14;
+  };
+  const wanted = mean(b.tones), gains = a.paper.map((channel, c) => toLinear(b.paper[c]! / 255) / Math.max(0.002, toLinear(channel / 255)));
+  return close(mean(a.tones), wanted) || close(mean(a.tones.map(tone => tone.map((value, c) => clamp(toSrgb(toLinear(value / 255) * gains[c]!)) * 255) as Triple)), wanted);
+}
