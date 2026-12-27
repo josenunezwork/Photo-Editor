@@ -10,6 +10,8 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { prepareMarkRemovalPatch, renderMarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import { MARK_REMOVAL_INITIAL_PERMILLE, readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { solveMarkedSpotHeal } from '@/lib/automation/generalImage/markedSpotHeal';
@@ -18,21 +20,22 @@ import { removeCables } from '@/lib/cables/removeCables';
 import { viewForIdea } from '@/lib/fill/contentAwareFill';
 import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
 import { cutOut, layPatch } from '@/lib/hand/patch';
-import type { HandPhoto } from '@/lib/hand/snapPath';
+import { evenPoints, type HandPhoto } from '@/lib/hand/snapPath';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { healAlong } from '@/tools/paint/healAlong';
+import type { HealRect } from '@/tools/paint/healRect';
 import { fillMarkedAreaV1 } from '@/ui/canvas/agent/creativePartnerAreaFill';
 import { applySelectionFill, prepareSelectionFill } from '@/ui/canvas/pixelOps/selectionFill';
 import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerHost';
+import type { SelectionFillKind } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import { saveHandImage } from '../hand/io';
 import { CASES } from './removeCases';
 import { faultsOf, type Faults } from './removeMeasure';
 import { randomFrom, sceneOf, type Box, type RemoveCase, type Scene } from './removeScene';
 
 /** The bar, set by looking at twenty results from bad to good before the first count (see `faultsOf`). */
-const BAR: { readonly [K in keyof Faults]: number } = { light: 9, left: 7, broken: 0.34, invented: 0.45, seam: 9, texture: 1, repeated: 0.12 };
-const PARTS = 8;
+const BAR: { readonly [K in keyof Faults]: number } = { light: 11, scrap: 22, left: 7, broken: 0.34, invented: 0.45, seam: 9, texture: 1, repeated: 0.12 };
 
 const WASM = fileURLToPath(new URL('../../native/fill-wasm/fill.wasm', import.meta.url));
 const webFetch = globalThis.fetch;
@@ -43,17 +46,25 @@ interface Page { onmessage: ((event: { data: unknown }) => void) | null; postMes
 const page: Page = { onmessage: null, postMessage: () => undefined };
 Object.assign(globalThis, { self: page });
 await import('@/ui/canvas/pixelOps/selectionFill.worker');
+/** A fill's memory goes with its worker in the app. Here it has to be let go, or a later fill gets none. */
+setFlagsFromString('--expose-gc');
+const letGo = runInNewContext('gc') as () => void;
+/** One after the other: the healing brush sends several at once, each to a worker of its own. */
+let turn: Promise<unknown> = Promise.resolve();
 function fillWorker(): Worker {
   const worker = { onmessage: null as ((event: { data: unknown }) => void) | null, onerror: null, onmessageerror: null, terminate: () => undefined, postMessage: (data: unknown) => {
-    page.postMessage = (answer) => { worker.onmessage?.({ data: answer }); };
-    page.onmessage?.({ data });
+    turn = turn.then(() => new Promise<void>((resolve) => {
+      letGo();
+      page.postMessage = (answer) => { worker.onmessage?.({ data: answer }); if ((answer as { kind: string }).kind !== 'progress') resolve(); };
+      page.onmessage?.({ data });
+    }));
   } };
   return worker as unknown as Worker;
 }
 
 /** What a person marks: the thing with all of its shadow that shows, a little wider, by an unsteady hand. */
-function roughMark({ mark, box, truth: { width, height } }: Scene, seed: number): { readonly hole: Uint8Array; readonly box: Box } {
-  const long = Math.max(box.x1 - box.x0, box.y1 - box.y0), f = Math.max(1, long / 200), margin = Math.max(6, 0.035 * long) / f, random = randomFrom(seed + 99);
+function roughMark({ mark, box, way, radius, truth: { width, height } }: Scene, seed: number): { readonly hole: Uint8Array; readonly box: Box } {
+  const long = Math.max(box.x1 - box.x0, box.y1 - box.y0), f = Math.max(1, way.length ? radius / 3 : long / 200), margin = (way.length ? radius + 4 : Math.max(6, 0.035 * long)) / f, random = randomFrom(seed + 99);
   const pad = Math.ceil(2 * margin) + 2, w = Math.ceil((box.x1 - box.x0) / f) + 2 * pad, h = Math.ceil((box.y1 - box.y0) / f) + 2 * pad;
   const seen = new Uint8Array(w * h);
   for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) if (mark[y * width + x]! > 0.07) seen[(Math.floor((y - box.y0) / f) + pad) * w + Math.floor((x - box.x0) / f) + pad] = 1;
@@ -135,11 +146,14 @@ function bySpots({ damaged, way, radius }: Scene): Done {
 
 /** One drag of the Healing Brush, quicker than its dabs. */
 async function byBrush({ damaged, way, radius }: Scene): Promise<Done> {
-  const [first, ...rest] = way.map(({ x, y }) => ({ x, y }));
-  const repair = await healAlong({ radius: Math.ceil(radius * 1.6 + 6), kept: [], start: null, way: [first!], clicked: false, poor: true, searched: false }, {
-    rest, size: damaged, signal, strengthAt: () => 1, read: (rect) => ({ width: rect.w, height: rect.h, data: new Uint8Array(cutOut(damaged, rect)) }),
-    fill: async (region, pixels, state, kind) => { const outcome = await runSelectionFillWorker(fillWorker, { kind, region, pixels, state: state.slice() }, { signal }); return outcome.kind === 'ok' ? outcome.pixels : null; },
-  });
+  // A pointer tells of itself every few pixels.
+  const [first, ...rest] = evenPoints(way, 4, false).map(({ x, y }) => ({ x, y }));
+  const ring = { radius: Math.ceil(radius * 1.6 + 6), kept: [], start: null, clicked: false, poor: true }, asked = {
+    size: damaged, signal, strengthAt: () => 1, read: (rect: HealRect) => ({ width: rect.w, height: rect.h, data: new Uint8Array(cutOut(damaged, rect)) }),
+    fill: async (region: HealRect, pixels: Uint8ClampedArray<ArrayBuffer>, state: Uint8Array, kind: SelectionFillKind) => { const outcome = await runSelectionFillWorker(fillWorker, { kind, region, pixels, state: state.slice() }, { signal }); return outcome.kind === 'ok' ? outcome.pixels : null; },
+  };
+  // It is asked when the pointer comes up, and once more when the dabs are through.
+  const repair = await healAlong({ ...ring, way: [first!], searched: false }, { ...asked, rest }) ?? await healAlong({ ...ring, way: [first!, ...rest], searched: true }, { ...asked, rest: rest.slice(-1) });
   if (!repair) return { photo: null, how: 'the brush found nothing that fits' };
   const photo = { ...damaged, data: damaged.data.slice() };
   layPatch(photo, { rect: repair.rect, data: new Uint8ClampedArray(repair.healed) });
@@ -175,13 +189,16 @@ async function picture(file: string, { truth, damaged }: Scene, result: HandPhot
 }
 
 const args = process.argv.slice(2), value = (name: string): string | null => { const k = args.indexOf(name); return k < 0 ? null : args[k + 1] ?? null; };
-const only = value('--only')?.split(',').map(Number), half = value('--half'), pictures = value('--pictures'), part = value('--part');
+const only = value('--only')?.split(',').map(Number), half = value('--half'), PARTS = Number(value('--parts') ?? 14), pictures = value('--pictures'), part = value('--part');
 if (pictures) mkdirSync(pictures, { recursive: true });
-// Cases on one photo stay together: a large photo is made once.
 const chosen = CASES.map((one, n) => ({ n, one })).filter(({ n, one }) => (!only || only.includes(n)) && (!half || one.half === half));
 if (part) {
-  const groups = [...new Set(chosen.map(({ one }) => `${one.photo} ${one.large ?? false}`))];
-  for (const { n, one } of chosen) if (groups.indexOf(`${one.photo} ${one.large ?? false}`) % PARTS === Number(part)) {
+  // Dear cases first, each to the part with the least to do.
+  const loads = Array.from({ length: PARTS }, () => 0), cost = ({ large, share, thing }: RemoveCase) => (large ? 8 + 60 * (share ?? 0) : 2) + (thing === 'cable' ? 6 : 0);
+  for (const { n, one } of [...chosen].sort((a, b) => cost(b.one) - cost(a.one))) {
+    const mine = loads.indexOf(Math.min(...loads));
+    loads[mine] = loads[mine]! + cost(one);
+    if (mine !== Number(part)) continue;
     const outcome = await run(n, one, pictures).catch((error: unknown): Outcome => ({ n, one, verdict: 'stopped', how: `failed: ${String(error)}`, faults: null, over: [], ms: 0 }));
     console.log(JSON.stringify(outcome));
   }

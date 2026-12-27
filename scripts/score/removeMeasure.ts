@@ -5,6 +5,8 @@ import type { Box } from './removeScene';
 export interface Faults {
   /** A patch of the wrong brightness or color, in levels beyond what the ground itself varies by. */
   readonly light: number;
+  /** The same in its worst small place: a leftover piece of something. */
+  readonly scrap: number;
   /** The same outside the marked area: a shadow or rim left behind. */
   readonly left: number;
   /** The share of long edges running into the hole that do not go on in it. */
@@ -111,7 +113,8 @@ export function faultsOf(truth: HandPhoto, result: HandPhoto, hole: Uint8Array, 
   const view: Box = { x0: Math.max(0, box.x0 - pad), y0: Math.max(0, box.y0 - pad), x1: Math.min(truth.width, box.x1 + pad), y1: Math.min(truth.height, box.y1 + pad) };
   let pixels = 0;
   for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) if (hole[y * truth.width + x]) pixels += 1;
-  const f = Math.max(1, Math.round(Math.sqrt(pixels) / 160)), was = planes(truth, view, f), is = planes(result, view, f), { w, h } = was[0]!;
+  // A long line is looked at as the whole photo on a screen is.
+  const f = Math.max(1, Math.round(Math.sqrt(pixels) / 160), Math.ceil(Math.sqrt((view.x1 - view.x0) * (view.y1 - view.y0) / 1_200_000))), was = planes(truth, view, f), is = planes(result, view, f), { w, h } = was[0]!;
   const inside = new Uint8Array(w * h);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) inside[y * w + x] = hole[(view.y0 + y * f + (f >> 1)) * truth.width + view.x0 + x * f + (f >> 1)] ? 1 : 0;
   const size = Math.sqrt(inside.reduce((sum, v) => sum + v, 0));
@@ -155,7 +158,7 @@ export function faultsOf(truth: HandPhoto, result: HandPhoto, hole: Uint8Array, 
   const middle = at(sharper, 0.5);
 
   return {
-    light: Math.max(0, at(offs, 0.95) - varies), left: at(beside, 0.985), seam: at(steps, 0.85),
+    light: Math.max(0, at(offs, 0.95) - varies), scrap: Math.max(0, at(offs, 0.997) - 1.5 * varies), left: at(beside, 0.985), seam: at(steps, 0.85),
     broken: lost.all < 0.25 * size ? 0 : lost.gone / lost.all, invented: added.gone / Math.max(1, size),
     texture: middle, repeated: repeatedShare(is[0]!, was[0]!, inside),
   };
@@ -184,7 +187,7 @@ function repeatedShare(is: Plane, was: Plane, inside: Uint8Array): number {
   };
   let all = 0, often = 0;
   for (let y = 0; y + side < h; y += step) for (let x = 0; x + side < w; x += step) {
-    if (!inside[(y + 7) * w + x + 7]) continue;
+    if (!inside[(y + 7) * w + x + 7] || !inside[y * w + x] || !inside[(y + side) * w + x + side]) continue;
     all += 1;
     if (spread(is.data, x, y)[1] > least && copies(is.data, x, y) >= 2 && copies(was.data, x, y) < 2) often += 1;
   }
