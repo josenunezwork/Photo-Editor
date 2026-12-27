@@ -105,10 +105,10 @@ export type HealPlace = HandCover & { readonly aside?: HandCover };
 /**
  * Grows `cover` over clipped rims and the thing's own cast shadow while refusing neighbors, edges, folds and staying
  * shadows. A rough `outline` that is mostly clean ground around scattered marks is split into them; a `spot` is one mark;
- * the outline of a named `thing` is exact, so only its shadow is looked for.
+ * the outline of a named `thing` is exact, so only its shadow is looked for; `large` is a large outline that found its edge.
  */
-export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number, kind: 'outline' | 'spot' | 'thing'): readonly HealPlace[] {
-  const { width, data } = photo, { rect } = cover, size = Math.sqrt(rect.w * rect.h);
+export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number, kind: 'outline' | 'spot' | 'thing' | 'large'): readonly HealPlace[] {
+  const { width, data } = photo, { rect } = cover, size = Math.sqrt(rect.w * rect.h), large = kind === 'large';
   const maybeMulti = kind === 'outline' && Math.min(rect.w, rect.h) >= 68 * fine && rect.w * rect.h >= 9500 * fine * fine;
   const reach = Math.min(92 * fine, Math.max(26 * fine, size * 0.92));
   const around = rectAround([{ x: rect.x, y: rect.y }, { x: rect.x + rect.w, y: rect.y + rect.h }], maybeMulti ? Math.min(reach * 1.45 + 4, Math.max(48 * fine, size * 0.45)) : reach * 1.5 + 4, photo);
@@ -195,7 +195,12 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
   }
 
   // Where most of what lies around is not one even ground, as between a basket and a floor, nothing tells what is shadow: then only the place itself is healed.
-  if (!split && kind !== 'spot' && ground.noiseL > UNEVEN && ring.filter((i) => diff3(raw, ground.gRef, i) > UNLIKE).length > MOSTLY * ring.length) return [cover];
+  if (!split && kind !== 'spot') {
+    const smDiffs = large ? ring.map((i) => diff3(sm, ground.gRef, i)) : null;
+    const flatMottled = large && quantile(smDiffs!, 0.9) < 1.7 && quantile(ring.map((i) => delta(sm, i)[1]), 0.9) < 0.2;
+    const splitLarge = large && quantile(smDiffs!, 0.75) > 2.5;
+    if (splitLarge || (!flatMottled && ground.noiseL > UNEVEN && ring.filter((i) => diff3(raw, ground.gRef, i) > UNLIKE).length > MOSTLY * ring.length)) return [cover];
+  }
 
   // Phase 1: absorb bounded clipped rims touching `core`; if bright grain leaks, retry with pure chromatic contrast.
   const coreAway = split ? distanceFrom(core, w, h) : initAway, coreWithRem = core.slice(), remSeen = new Uint8Array(n);
@@ -214,7 +219,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
     if (comp) for (const c of comp) coreWithRem[c] = 1;
   });
   // A colored rim that runs into something else is followed as far as it looks like the thing it belongs to.
-  if (kind !== 'thing') {
+  if (kind !== 'thing' && !large) {
     const own: number[] = [], follow = (nb: number, cur: number) => { if (!coreWithRem[nb] && coreAway[nb]! <= remReach && isChromaRim(nb) && apart(raw, nb, cur) < 0.5 * rawOff(nb)) { coreWithRem[nb] = 1; own.push(nb); } };
     for (let i = 0; i < n; i += 1) if (core[i]) nbrs(i, w, n, (nb) => follow(nb, i));
     for (let at = 0; at < own.length; at += 1) nbrs(own[at]!, w, n, (nb) => follow(nb, own[at]!));
@@ -232,8 +237,8 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
   const minDrop = Math.max(0.05, 2.2 * ground.noiseL), uphillSlack = clamp(0.65 * ground.noiseL, 0.014, 0.026), sharpStep = Math.max(0.28, 2.8 * ground.rawNoise);
   const shFar = split ? Math.min(far, (14 * fine) / k) : Math.min(far, Math.max((24 * fine) / k, (fullDiam * 1.05) / k));
   const peakZone = Math.max(2, Math.min(shFar * 0.18, (3.2 * fine) / k)), foreignCut = Math.max(0.38, 3.4 * ground.rawNoise);
-  const isShadowAt = (i: number, cut: number) => shDrop[i]! > cut && shTint[i]! < Math.max(0.14, 0.34 * shDrop[i]! + 2.5 * ground.noiseTint) && rawDrop[i]! < 2.6;
-  const rfMark = new Uint16Array(n), visMark = new Uint16Array(n), floor = new Float32Array(n), shadowMask = new Uint8Array(n), stayDark = new Uint8Array(n), hitUphill = new Uint8Array(n);
+  const isShadowAt = (i: number, cut: number) => shDrop[i]! > cut && shTint[i]! < Math.max(0.14, 0.34 * shDrop[i]! + 2.5 * ground.noiseTint) && (large || rawDrop[i]! < 2.6);
+  const rfMark = new Uint16Array(n), visMark = new Uint16Array(n), floor = new Float32Array(n), shadowMask = new Uint8Array(n), stayDark = new Uint8Array(n), hitUphill = new Uint8Array(n), shadowWt = large ? new Float32Array(n) : null;
   let rfGen = 0, visGen = 0;
   const runsFar = (seed: number, cut: number): boolean => {
     rfGen += 1; const q = [seed]; rfMark[seed] = rfGen;
@@ -268,23 +273,35 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
     if (visitedSeed[first] || shadowMask[first]) continue;
     let res = floodLobe(first, minDrop);
     if (res.runsOn && res.farMax < Math.min(0.32, res.peak * 0.36)) { const cut2 = Math.max(minDrop * 1.45, res.farMax * 1.25); if (isShadowAt(first, cut2)) { const retry = floodLobe(first, cut2); if (!retry.runsOn) res = retry; } }
+    // A deep shadow of a large thing that runs on is taken where it stays above a third of its deepest, fading softly below that.
+    const takeRuns = large && res.runsOn && res.peak > 1;
+    const cut3 = Math.max(minDrop, res.peak / 3);
+    const wtOf = (c: number) => (takeRuns ? smoothstep(minDrop, cut3, shDrop[c]!) * smoothstep(shFar * 0.92, shFar * 0.58, away[c]!) : 1);
+    const kept = takeRuns ? res.comp.filter((c) => wtOf(c) >= 0.08) : res.comp;
     const maxLobe = res.peak < minDrop * 2.8 ? Math.max(40, fullCore * 1.8) : Math.max(80, fullCore * 3.5);
     const thinCrease = res.maxDist > Math.max(6, (fullDiam * 0.48) / k) && res.comp.length < res.maxDist * res.maxDist * 0.36 && res.peak < minDrop * 2.2;
-    const reject = res.runsOn || res.peak < minDrop * 1.22 || (res.peak < minDrop * 1.32 && res.comp.length < 32) || (res.peak < minDrop * 2.0 && res.comp.length < 12)
-      || res.comp.length > maxLobe || shadowCells + res.comp.length > Math.max(90, fullCore * 3.5) || thinCrease || (res.peak < Math.max(0.24, minDrop * 2.6) && runsFar(first, minDrop * 0.72));
-    for (const c of res.comp) { visitedSeed[c] = 1; if (reject) stayDark[c] = 1; else { shadowMask[c] = 1; maxShDist = Math.max(maxShDist, away[c]!); shadowCells += 1; } }
-    if (!reject) for (const b of res.blocked) hitUphill[b] = 1;
+    const reject = (res.runsOn && !takeRuns) || !kept.length || res.peak < minDrop * 1.22 || (res.peak < minDrop * 1.32 && res.comp.length < 32) || (res.peak < minDrop * 2.0 && res.comp.length < 12)
+      || kept.length > maxLobe || shadowCells + kept.length > Math.max(90, fullCore * 3.5) || thinCrease || (res.peak < Math.max(0.24, minDrop * 2.6) && runsFar(first, minDrop * 0.72));
+    for (const c of res.comp) { visitedSeed[c] = 1; if (reject) stayDark[c] = 1; }
+    if (!reject) {
+      for (const c of kept) {
+        shadowMask[c] = 1;
+        if (shadowWt) shadowWt[c] = Math.max(shadowWt[c]!, wtOf(c));
+        maxShDist = Math.max(maxShDist, away[c]!); shadowCells += 1;
+      }
+      for (const b of res.blocked) hitUphill[b] = 1;
+    }
   }
 
   // Adaptive downhill pad onto clean ground so Poisson seam-blending anchors off the shadow tail.
   const padSteps = maxShDist >= 2.2 ? clamp(Math.round(Math.max((2.5 * fine) / k, maxShDist * 0.30)), 2, split ? Math.max(2, Math.round((3 * fine) / k)) : Math.max(4, Math.round((6 * fine) / k))) : 0;
-  let frontier = Array.from({ length: n }, (_, i) => i).filter((i) => shadowMask[i] && !hitUphill[i]);
+  let frontier = Array.from({ length: n }, (_, i) => i).filter((i) => shadowMask[i] && !hitUphill[i] && (!shadowWt || shadowWt[i]! >= 0.5));
   const padded = shadowMask.slice(), nearBad = (i: number) => { let b = false; nbrs(i, w, n, (nb) => { if (!coreWithRem[nb] && (stayDark[nb] || rawOff(nb) > foreignCut)) b = true; }); return b; };
   for (let s = 0; s < padSteps && frontier.length; s += 1) {
     const next: number[] = [];
     for (const cur of frontier) nbrs(cur, w, n, (nb) => {
       if (!coreWithRem[nb] && !padded[nb] && !stayDark[nb] && away[nb]! <= shFar * 1.05 && shTint[nb]! < Math.max(0.13, 2.4 * ground.noiseTint)
-        && rawOff(nb) < Math.max(0.22, 2.5 * ground.rawNoise) && rawGrad[nb]! < sharpStep && shDrop[nb]! <= minDrop * 1.05 && shDrop[nb]! <= shDrop[cur]! + 0.012 && !nearBad(nb)) { padded[nb] = 1; next.push(nb); }
+        && rawOff(nb) < Math.max(0.22, 2.5 * ground.rawNoise) && rawGrad[nb]! < sharpStep && shDrop[nb]! <= minDrop * 1.05 && shDrop[nb]! <= shDrop[cur]! + 0.012 && !nearBad(nb)) { padded[nb] = 1; if (shadowWt) shadowWt[nb] = shadowWt[cur]!; next.push(nb); }
     });
     frontier = next;
   }
@@ -295,7 +312,10 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
     // A dark remnant that the healed shadow encloses belongs to it.
     const whole = finalCell.map((v, i) => (v || core[i] ? 1 : 0)), before = whole.slice();
     closeSmallHoles(whole, new Uint8Array(n).fill(1), w, h, Math.max(12, Math.round(((10 * fine) / k) ** 2)));
-    for (let i = 0; i < n; i += 1) if (whole[i] && !before[i]) { finalCell[i] = 1; padded[i] = 1; }
+    for (let i = 0; i < n; i += 1) if (whole[i] && !before[i]) {
+      finalCell[i] = 1; padded[i] = 1;
+      if (shadowWt) { let mw = 0; nbrs(i, w, n, (nb) => { if (before[nb]) mw = Math.max(mw, core[nb] ? 1 : shadowWt[nb]!); }); shadowWt[i] = mw || 1; }
+    }
   }
 
   // Other things nearby of about the same size, but no grain and no mere shadow: copied from, they would stand there again.
@@ -311,7 +331,8 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
     return any ? { rect: around, data: Float32Array.from({ length: around.w * around.h }, (_, i) => marks[Math.floor(Math.floor(i / around.w) / k) * w + Math.floor((i % around.w) / k)]!) } : undefined;
   };
   if (!split && !hasRem && !finalCell.some(Boolean)) return [{ ...cover, aside: asideOf() }];
-  const bad = Float32Array.from({ length: n }, (_, i) => (!coreWithRem[i] && !padded[i] && (stayDark[i] || rawOff(i) > foreignCut || shDrop[i]! > Math.max(0.11, minDrop * 1.4)) ? 1 : 0));
+  const isDarkNear = (i: number) => large && away[i]! <= 4 && shDrop[i]! > minDrop && shTint[i]! < Math.max(0.14, 0.34 * shDrop[i]! + 2.5 * ground.noiseTint);
+  const bad = Float32Array.from({ length: n }, (_, i) => (!coreWithRem[i] && !padded[i] && !(visitedSeed[i] && !stayDark[i]) && !isDarkNear(i) && (stayDark[i] || rawOff(i) > foreignCut || shDrop[i]! > Math.max(0.11, minDrop * 1.4)) ? 1 : 0));
   const hasBad = bad.some(Boolean), cPad = Math.max(2, Math.ceil((2.4 * fine) / k) + 1), sigMask = Math.max(0.8, (0.95 * fine) / k);
 
   const rasterize = (cells: readonly number[], includeOrig: boolean): HandCover | null => {
@@ -323,16 +344,38 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
     bx0 = Math.max(0, bx0); by0 = Math.max(0, by0);
     const bw = Math.min(around.w, bx1) - bx0, bh = Math.min(around.h, by1) - by0;
     if (bw <= 0 || bh <= 0) return null;
-    const grid = new Float32Array(gw * gh), growRim = k <= fine * 2;
-    for (const i of cells) { grid[(Math.floor(i / w) - gy0) * gw + (i % w) - gx0] = 1; if (!padded[i] && growRim) nbrs(i, w, n, (nb) => { if (!bad[nb]) grid[(Math.floor(nb / w) - gy0) * gw + (nb % w) - gx0] = 1; }); }
+    const grid = new Float32Array(gw * gh), growRim = large || k <= fine * 2;
+    for (const i of cells) { const at = (Math.floor(i / w) - gy0) * gw + (i % w) - gx0; grid[at] = Math.max(grid[at]!, shadowWt && padded[i] ? shadowWt[i]! : 1); if (!padded[i] && growRim) nbrs(i, w, n, (nb) => { if (!bad[nb]) grid[(Math.floor(nb / w) - gy0) * gw + (nb % w) - gx0] = 1; }); }
+    // Under the thing itself the shadow's cover goes on for two cells, gated to the seam so it never bleeds past non-shadow edges.
+    let seamSoft: Float32Array | null = null;
+    if (includeOrig) {
+      const seamGrid = new Float32Array(gw * gh);
+      let hasSeam = false;
+      for (const i of cells) if (padded[i]) {
+        const sw = shadowWt ? shadowWt[i]! : 1;
+        nbrs(i, w, n, (a) => {
+          if (!coreWithRem[a]) return;
+          const put = (c: number) => { const x = (c % w) - gx0, y = Math.floor(c / w) - gy0, idx = y * gw + x; if (x >= 0 && y >= 0 && x < gw && y < gh && grid[idx] === 0 && sw > seamGrid[idx]!) { seamGrid[idx] = sw; hasSeam = true; } };
+          put(a);
+          nbrs(a, w, n, (b) => { if (coreWithRem[b]) put(b); });
+        });
+      }
+      if (hasSeam) seamSoft = gauss(seamGrid, gw, gh, sigMask);
+    }
     const soft = gauss(grid, gw, gh, sigMask), shape = new Float32Array(bw * bh);
     for (let y = 0; y < bh; y += 1) {
       const fy = (y + by0 + 0.5) / k - 0.5, ly = fy - gy0;
       if (ly < -1 || ly > gh) continue;
+      const oy = y + by0 + around.y - rect.y;
       for (let x = 0; x < bw; x += 1) {
         const fx = (x + bx0 + 0.5) / k - 0.5, lx = fx - gx0;
         if (lx < -1 || lx > gw) continue;
         let v = bilinear(soft, gw, gh, lx, ly);
+        if (seamSoft) {
+          const ox = x + bx0 + around.x - rect.x;
+          const orig = includeOrig && ox >= 0 && oy >= 0 && ox < rect.w && oy < rect.h ? cover.data[oy * rect.w + ox]! : 0;
+          if (orig > 0 || v >= 0.02) v += bilinear(seamSoft, gw, gh, lx, ly) * Math.max(smoothstep(0, 0.15, orig), smoothstep(0.02, 0.2, v));
+        }
         if (v >= 0.002 && hasBad) v *= smoothstep(0.5, 0.05, bilinear(bad, w, h, fx, fy));
         if (v >= 0.002) shape[y * bw + x] = Math.min(1, v);
       }

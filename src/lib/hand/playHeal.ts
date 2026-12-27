@@ -220,11 +220,14 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke, scale } = task, { path, size } = stroke, fine = Math.max(1, scale);
   if (stroke.area) {
     const { line, cover: found, note, numbers } = await strokeCover(task);
-    // A small outline that found its edge is widened like a named thing, so that its soft fringe never stays as a sharp rim. Around a large one the ground differs too much from side to side.
-    const snapped = stroke.hold === 'edge' && (numbers.sure ?? 0) >= LEAST_SURE && found !== null && Math.min(found.rect.w, found.rect.h) < LARGE * fine;
-    const cover = task.thing || snapped ? found && widened(paddedCover(found, Math.ceil(6 * fine), photo), scale) : coverInside(line, stroke.soft, photo);
+    // An outline that found its edge is widened like a named thing, so that its soft fringe never stays as a sharp rim.
+    const snapped = stroke.hold === 'edge' && (numbers.sure ?? 0) >= LEAST_SURE && found !== null;
+    const large = snapped && Math.min(found.rect.w, found.rect.h) >= LARGE * fine;
+    const base = snapped && !stroke.hair && stroke.soft > 3 * fine ? (coverInside(line, 0, photo) ?? found) : found;
+    const pad = large ? Math.max(4, Math.ceil(5 * fine) - 1) : Math.ceil(6 * fine);
+    const cover = task.thing || snapped ? base && widened(paddedCover(base, pad, photo), scale) : coverInside(line, stroke.soft, photo);
     if (!cover) return { say: OUTSIDE, patch: null, path: line };
-    const patch = await fillCovers(photo, withWhatIsLeft(photo, cover, fine, task.thing ? 'thing' : 'outline'), task.signal, (...one) => fillUnder(task, ...one));
+    const patch = await fillCovers(photo, withWhatIsLeft(photo, cover, fine, task.thing ? 'thing' : large ? 'large' : 'outline'), task.signal, (...one) => fillUnder(task, ...one));
     if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: line, numbers };
     return { say: patch ? `Filled the area from its surroundings.${note}` : NOTHING, patch, path: line, numbers };
   }
