@@ -40,6 +40,9 @@ describe('the numbered map of a photo', () => {
     expect(measured(`the rim of ${ground}, 8 wide`).box).toEqual([0, 0, 90, 60]);
     expect(measured(`${blue}, grow 8`).box).toEqual([33, 22, 16, 16]);
     expect(select(`${red} & ${blue}`)).toBeNull();
+    // What a program may have forgotten to name, the longest shared edge first.
+    expect(select(String(red))!.beside).toEqual([ground, blue]);
+    expect(select(`${red} + ${blue}`)!.beside).toEqual([ground]);
   });
 
   it('says what to write instead of what it does not know', () => {

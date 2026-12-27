@@ -143,6 +143,23 @@ export interface SelectedParts {
   /** Percent of the photo, and left, top, width and height in its pixels. */
   readonly share: number;
   readonly box: readonly [number, number, number, number];
+  /** Numbers that lie against it and are not in it, the longest shared edge first: what a program may have forgotten. */
+  readonly beside: readonly number[];
+}
+
+/** How much of each pixel of the map is selected. */
+export const onMap = (mask: Float32Array, { width, height }: Pick<MapPicture, 'width' | 'height'>, map: PartMap): Float32Array =>
+  Float32Array.from(map.labels, (_, i) => mask[Math.floor((Math.floor(i / map.width) + 0.5) * height / map.height) * width + Math.floor(((i % map.width) + 0.5) * width / map.width)]!);
+
+function numbersBeside(mask: Float32Array, photo: MapPicture, map: PartMap): number[] {
+  const own = onMap(mask, photo, map), meets = new Float64Array(map.parts + 1), held = new Float64Array(map.parts + 1), size = new Float64Array(map.parts + 1);
+  own.forEach((v, i) => {
+    const part = map.labels[i]!;
+    size[part]! += 1; held[part]! += v;
+    if (v < 0.5) for (const j of [i % map.width > 0 ? i - 1 : -1, i % map.width < map.width - 1 ? i + 1 : -1, i - map.width, i + map.width]) if (j >= 0 && j < own.length && own[j]! >= 0.5) meets[part]! += 1;
+  });
+  // A part that is in it for a good piece was named; and a few pixels of shared edge are no neighbor.
+  return [...meets.keys()].filter((part) => meets[part]! >= 6 && held[part]! < 0.2 * size[part]!).sort((a, b) => meets[b]! - meets[a]!);
 }
 
 /** What a sum selects on the photo as it looks now; null when nothing is left of it. */
@@ -184,5 +201,5 @@ export function selectParts(node: PartNode, photo: MapPicture, map: PartMap): Se
   const mask = new Float32Array(photo.width * photo.height);
   let sum = 0;
   for (let y = 0; y < height; y += 1) for (let x = 0, to = (y + window.top) * photo.width + window.left; x < width; x += 1) { const v = own[y * width + x]!; if (v) { mask[to + x] = v / 255; sum += v; } }
-  return { mask, share: 100 * sum / 255 / mask.length, box: [box[0] + window.left, box[1] + window.top, box[2] - box[0], box[3] - box[1]] };
+  return { mask, share: 100 * sum / 255 / mask.length, box: [box[0] + window.left, box[1] + window.top, box[2] - box[0], box[3] - box[1]], beside: numbersBeside(mask, photo, map) };
 }

@@ -39,6 +39,7 @@ export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommand
   // Selects by a sum over those numbers. `partExpression.ts` holds every word it may have.
   'editor.select.parts': [
     { about: 'a sum over the numbers of editor.select.photo-map: "12 + 13 - 4, grow 3, soft 2", "the darker half of 7", "the left third of (9 + 10)", "the lighter 20% of 5", "the rim of 5, 8 wide", "all - 6"; changes after a comma are grow, shrink, soft, smooth (pixels) and fill (closes holes)', kind: 'text', maxLength: LONGEST_EXPRESSION, minLength: 1, multiline: false, name: 'parts' },
+    { about: 'true for a picture of what is selected too, as a JPEG: the rest is dark, and the numbers are on it', default: false, kind: 'boolean', name: 'picture' },
     { default: 'replace', kind: 'enum', name: 'mode', options: COLOR_RANGE_MODE_OPTIONS.map(({ value }) => value) },
   ],
   // Finds the sky and selects it; nothing is changed when the photo has none.

@@ -51,13 +51,14 @@ function asJpeg(pixels: Uint8ClampedArray<ArrayBuffer>, width: number, height: n
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
+async function sample(bare: Document, renderer: Reader, edge: number, signal: AbortSignal): Promise<MapPicture | null> {
+  const read = await renderer.captureCompositeSampleAsync(bare, edge, signal, undefined, true);
+  return read && { width: read.width, height: read.height, data: new Uint8Array(read.data) };
+}
+
 /** Every number with its facts, and with `picture` the photo with the numbers on it. `renew` numbers the photo anew. */
 export async function readPhotoMap(source: Document, renderer: Reader, { picture, renew }: { readonly picture: boolean; readonly renew: boolean }, signal: AbortSignal): Promise<{ readonly wrong: string } | { readonly map: object }> {
-  const bare: Document = { ...source, selection: null }, sample = async (edge: number): Promise<MapPicture | null> => {
-    const read = await renderer.captureCompositeSampleAsync(bare, edge, signal, undefined, true);
-    return read && { width: read.width, height: read.height, data: new Uint8Array(read.data) };
-  };
-  const small = await sample(PART_MAP_EDGE), shown = picture ? await sample(SHOWN_EDGE) : null;
+  const bare: Document = { ...source, selection: null }, small = await sample(bare, renderer, PART_MAP_EDGE, signal), shown = picture ? await sample(bare, renderer, SHOWN_EDGE, signal) : null;
   if (!small || (picture && !shown)) return { wrong: COPY.unread };
   const before = kept.get(source.id), known = !renew && before?.width === source.width && before.height === source.height ? before.map : null;
   const things = known ? [] : await findThings(bare, renderer, small.width, small.height, signal);
@@ -70,17 +71,23 @@ export async function readPhotoMap(source: Document, renderer: Reader, { picture
   } };
 }
 
-/** What a sum over the numbers selects. */
-export async function selectPartsBySum(source: Document, renderer: Pick<Reader, 'readCompositeRegionPixelsSrgbAsync'>, sum: string, signal: AbortSignal): Promise<{ readonly wrong: string } | { readonly selection: Selection; readonly note: string }> {
+/** What a sum over the numbers selects; with `picture` also the photo with the rest dark, and the numbers. */
+export async function selectPartsBySum(source: Document, renderer: Reader, sum: string, picture: boolean, signal: AbortSignal): Promise<{ readonly wrong: string } | { readonly selection: Selection; readonly note: string; readonly picture?: string }> {
   const known = kept.get(source.id);
   if (!known) return { wrong: COPY.noMap };
   if (known.width !== source.width || known.height !== source.height) return { wrong: COPY.newSize };
   const read = readPartExpression(sum, Math.min(MOST_PARTS, known.map.parts + known.map.things.length));
   if ('wrong' in read) return read;
-  const seen = await renderer.readCompositeRegionPixelsSrgbAsync({ ...source, selection: null }, { x: 0, y: 0, w: source.width, h: source.height }, signal);
+  const bare: Document = { ...source, selection: null }, shown = picture ? await sample(bare, renderer, SHOWN_EDGE, signal) : null;
+  const seen = await renderer.readCompositeRegionPixelsSrgbAsync(bare, { x: 0, y: 0, w: source.width, h: source.height }, signal);
   if (!seen || seen.width !== source.width || seen.height !== source.height) return { wrong: COPY.unread };
   const data = new Uint8Array(seen.data.buffer as ArrayBuffer, seen.data.byteOffset, seen.data.byteLength);
-  const found = await selectByMap({ photo: { width: seen.width, height: seen.height, data: data.byteLength === data.buffer.byteLength ? data : data.slice() }, map: known.map, node: read.node }, signal);
+  const found = await selectByMap({ photo: { width: seen.width, height: seen.height, data: data.byteLength === data.buffer.byteLength ? data : data.slice() }, map: known.map, node: read.node, shown }, signal);
   if (!found) return { wrong: COPY.nothing };
-  return { selection: createSelectionFromNormalizedMask(source.width, source.height, found.mask), note: `Selected ${found.share < 1 ? found.share.toFixed(2) : found.share.toFixed(1)}% of the photo, box ${found.box.join(',')}.` };
+  const { beside, box, share } = found;
+  return {
+    selection: createSelectionFromNormalizedMask(source.width, source.height, found.mask),
+    note: `Selected ${share < 1 ? share.toFixed(2) : share.toFixed(1)}% of the photo, box ${box.join(',')}.${beside.length > 0 ? ` Beside it and not selected: ${beside.slice(0, 8).join(' ')}. If one of them is part of the same thing, name it too.` : ''}`,
+    ...(found.picture && shown ? { picture: asJpeg(found.picture, shown.width, shown.height) } : {}),
+  };
 }

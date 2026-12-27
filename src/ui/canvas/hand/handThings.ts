@@ -15,7 +15,7 @@ const holds = ({ rect, data }: HandCover, p: HandPoint): boolean => {
 
 /** All of a number of the photo's map, cut to where it lies. */
 async function partOfMap(photo: Document, renderer: Pick<Compositor, 'readCompositeRegionPixelsSrgbAsync'>, part: number, signal: AbortSignal): Promise<HandThing | null> {
-  const { selectPartsBySum } = await import('@/ui/canvas/look-commands-lazy/photoMapCommands'), found = await selectPartsBySum(photo, renderer, String(part), signal);
+  const { selectPartsBySum } = await import('@/ui/canvas/look-commands-lazy/photoMapCommands'), found = await selectPartsBySum(photo, renderer, false, String(part), signal);
   if ('wrong' in found || !found.selection.bounds) return null;
   const { data, bounds: rect, width } = found.selection, own = new Float32Array(rect.w * rect.h);
   for (let y = 0; y < rect.h; y += 1) own.set(data.subarray((y + rect.y) * width + rect.x, (y + rect.y) * width + rect.x + rect.w), y * rect.w);

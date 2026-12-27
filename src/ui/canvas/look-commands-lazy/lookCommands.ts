@@ -49,7 +49,7 @@ interface Job {
   readonly values: EditorCommandParameters;
 }
 /** What was made. `found` counts what the app looked for itself; `note` is what a person would be told about it. */
-interface Made { readonly found?: number; readonly note?: string; /** For a command that only reads: what it read. The photo stays as it is. */ readonly read?: object }
+interface Made { readonly found?: number; readonly note?: string; /** What a program may look at, as the address of a JPEG. */ readonly picture?: string; /** For a command that only reads: what it read. The photo stays as it is. */ readonly read?: object }
 
 /** Why the photo stays as it was, for a program to read. */
 class Refusal extends Error {}
@@ -167,13 +167,13 @@ async function photoMap({ renderer, signal, source, values }: Job): Promise<Made
 
 async function selectParts({ port, renderer, signal, source, values }: Job): Promise<Made> {
   const { selectPartsBySum } = await import('./photoMapCommands');
-  const found = await selectPartsBySum(source, renderer, values.parts as string, signal);
+  const found = await selectPartsBySum(source, renderer, values.parts as string, values.picture as boolean, signal);
   if ('wrong' in found) throw new Refusal(found.wrong);
   const { applySelection, document } = useEditorStore.getState();
   if (document !== source) throw new Refusal(COPY.changed);
   applySelection(found.selection, values.mode as SelectionCombineMode, 'Select parts');
   port.markDirty();
-  return { note: found.note };
+  return { note: found.note, ...(found.picture ? { picture: found.picture } : {}) };
 }
 
 async function changeSky({ renderer, signal, source, values }: Job): Promise<Made> {

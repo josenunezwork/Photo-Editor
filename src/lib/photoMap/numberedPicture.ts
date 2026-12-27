@@ -6,10 +6,11 @@ const ROWS: readonly (readonly number[])[] = [
   [7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 2, 2, 2], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7],
 ];
 
-/** The photo with a thin line round every part and its number in the middle of it. Four bytes a pixel, as large as `picture`. */
-export function numberedPicture({ width, height, data }: MapPicture, map: PartMap): Uint8ClampedArray<ArrayBuffer> {
-  const out = Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => ((i & 3) === 3 ? 255 : data[i]!));
-  const at = (x: number, y: number) => map.labels[Math.min(map.height - 1, Math.floor((y + 0.5) * map.height / height)) * map.width + Math.min(map.width - 1, Math.floor((x + 0.5) * map.width / width))]!;
+/** The photo with a thin line round every part and its number in the middle of it. Four bytes a pixel, as large as `picture`. With `selected`, one value for each pixel of the map, the rest is dark. */
+export function numberedPicture({ width, height, data }: MapPicture, map: PartMap, selected?: Float32Array): Uint8ClampedArray<ArrayBuffer> {
+  const cell = (x: number, y: number) => Math.min(map.height - 1, Math.floor((y + 0.5) * map.height / height)) * map.width + Math.min(map.width - 1, Math.floor((x + 0.5) * map.width / width));
+  const at = (x: number, y: number) => map.labels[cell(x, y)]!;
+  const out = Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => ((i & 3) === 3 ? 255 : selected && selected[cell((i >> 2) % width, Math.floor((i >> 2) / width))]! < 0.5 ? data[i]! * 0.25 : data[i]!));
   const put = (x: number, y: number, v: number) => { if (x >= 0 && y >= 0 && x < width && y < height) out.fill(v, (y * width + x) * 4, (y * width + x) * 4 + 3); };
   // White beside black, so that the line shows on any ground.
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
