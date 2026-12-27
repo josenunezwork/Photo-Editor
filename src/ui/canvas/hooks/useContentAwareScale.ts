@@ -123,7 +123,7 @@ export function useContentAwareScale({
         });
       };
 
-      void (async () => {
+      return (async () => {
         let publishedWitness: DocumentCommitWitness | null = null;
         try {
           let source: CarveImage | null = null;

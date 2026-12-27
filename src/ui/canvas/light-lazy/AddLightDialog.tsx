@@ -5,16 +5,13 @@ import { Eye, Plus, Sun, Trash2 } from 'lucide-react';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import {
-  admitAddLightKeep,
   buildAddLightPlan,
   createAddLightLayerIds,
   createInitialLamp,
   lightsInGroup,
-  type LightMaskPayload,
 } from '@/lib/light/addLightPlan';
 import {
   alpha8ToBottomUpFloatMask,
-  alpha8ToFloatMask,
   computeLampMasks,
   LightFieldCancelledError,
   suggestLampPosition,
@@ -56,6 +53,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 
 import { ADD_LIGHT_COPY as COPY } from './addLightCopy';
+import { disposeLayerIds, installFullMasksAsync, keepLights } from './keepLights';
 import { LightCanvasOverlay } from './LightCanvasOverlay';
 import { LightKeys } from './LightKeys';
 import { LIGHT_VALUES, LightValueRow } from './LightValueRow';
@@ -68,13 +66,6 @@ interface PreparedLight {
   readonly existingGroupId: string | null;
   readonly analysis: LightPhotoAnalysis;
   readonly initialLamps: readonly AddedLightLamp[];
-}
-
-interface CapturedOldMask {
-  readonly layerId: string;
-  readonly width: number;
-  readonly height: number;
-  readonly alpha8: Uint8Array;
 }
 
 interface InstalledSettledMasks {
@@ -91,164 +82,6 @@ interface SettledMaskCache {
 interface SettledInFlight {
   readonly lamps: readonly AddedLightLamp[];
   readonly promise: Promise<ReadonlyMap<string, Uint8Array>>;
-}
-
-function nextFrame(): Promise<void> {
-  return new Promise<void>((resolve) => {
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(() => resolve());
-    } else {
-      setTimeout(resolve, 0);
-    }
-  });
-}
-
-function disposeLayerIds(bridge: LayerResourceBridge, layerIds: readonly string[]): void {
-  if (useEditorStore.getState().resourceBridge !== bridge) return;
-  for (let i = layerIds.length - 1; i >= 0; i -= 1) {
-    try { bridge.disposeLayer(layerIds[i]!); } catch { /* Best-effort GPU cleanup. */ }
-  }
-}
-
-/**
- * Installs full-resolution lamp masks onto uncommitted layer ids without stalling the main thread.
- * Prefers `installLayerMaskCheckedAsync` (8 ms yielding slices, no 96 MB Float32Array on 24 MP)
- * and falls back to `createMask` + `uploadMaskTopDown` with frame yields when unavailable.
- */
-async function installFullMasksAsync(
-  bridge: LayerResourceBridge,
-  document: Document,
-  items: readonly LightMaskPayload[],
-  signal: AbortSignal,
-): Promise<string[] | null> {
-  const installed: string[] = [];
-  const isLarge = document.width * document.height > 4_000_000;
-  try {
-    for (let i = 0; i < items.length; i += 1) {
-      if (signal.aborted || useEditorStore.getState().resourceBridge !== bridge) {
-        disposeLayerIds(bridge, installed);
-        return null;
-      }
-      const item = items[i]!;
-      const layer = findLayerById(document.layers, item.layerId);
-      if (!layer) continue;
-
-      if (typeof bridge.installLayerMaskCheckedAsync === 'function') {
-        const ok = await bridge.installLayerMaskCheckedAsync(layer, item.width, item.height, item.alpha8, { signal });
-        if (!ok || signal.aborted || useEditorStore.getState().resourceBridge !== bridge) {
-          if (ok) installed.push(layer.id);
-          disposeLayerIds(bridge, installed);
-          return null;
-        }
-        installed.push(layer.id);
-      } else {
-        bridge.createMask(layer, 1);
-        installed.push(layer.id);
-        if (bridge.uploadMaskTopDown) {
-          bridge.uploadMaskTopDown(layer.id, item.width, item.height, alpha8ToFloatMask(item.alpha8));
-        } else {
-          bridge.uploadMask(layer.id, item.width, item.height, alpha8ToBottomUpFloatMask(item.alpha8, item.width, item.height));
-        }
-        if (isLarge && i + 1 < items.length) {
-          await nextFrame();
-        }
-      }
-    }
-    if (signal.aborted || useEditorStore.getState().resourceBridge !== bridge) {
-      disposeLayerIds(bridge, installed);
-      return null;
-    }
-    return installed;
-  } catch {
-    disposeLayerIds(bridge, installed);
-    return null;
-  }
-}
-
-/** Reads masks of replaced lamp adjustment children asynchronously so 24 MP re-edit Keep never stalls or corrupts Undo. */
-async function captureExistingLampMasksAsync(
-  document: Document,
-  existingGroupId: string | null,
-  signal: AbortSignal,
-): Promise<CapturedOldMask[] | null> {
-  if (!existingGroupId) return [];
-  const renderer = shopReadyPort()?.renderer();
-  const bridge = useEditorStore.getState().resourceBridge;
-  const captured: CapturedOldMask[] = [];
-
-  for (const layer of document.layers) {
-    if (!isLightLayer(layer, existingGroupId) || !layer.hasMask) continue;
-    if (signal.aborted) return null;
-    const pixels = renderer && typeof renderer.readMaskPixelsSrgbAsync === 'function'
-      ? await renderer.readMaskPixelsSrgbAsync(layer, signal)
-      : bridge?.readMaskPixels?.(layer) ?? null;
-    if (signal.aborted || !pixels) return null;
-    const alpha8 = new Uint8Array(pixels.width * pixels.height);
-    for (let i = 0, off = 0; i < alpha8.length; i += 1, off += 4) {
-      alpha8[i] = pixels.data[off]!;
-    }
-    captured.push({ layerId: layer.id, width: pixels.width, height: pixels.height, alpha8 });
-  }
-  return captured;
-}
-
-function uploadMaskItemsSync(
-  document: Document,
-  items: ReadonlyArray<Pick<LightMaskPayload, 'layerId' | 'width' | 'height' | 'alpha8'>>,
-): string[] {
-  const bridge = useEditorStore.getState().resourceBridge;
-  if (!bridge) throw new Error('The canvas backing store is unavailable for light masks.');
-  const installed: string[] = [];
-  try {
-    for (const item of items) {
-      const layer = findLayerById(document.layers, item.layerId);
-      if (!layer) continue;
-      bridge.createMask(layer, 1);
-      installed.push(layer.id);
-      if (bridge.uploadMaskTopDown) {
-        bridge.uploadMaskTopDown(layer.id, item.width, item.height, alpha8ToFloatMask(item.alpha8));
-      } else {
-        bridge.uploadMask(layer.id, item.width, item.height, alpha8ToBottomUpFloatMask(item.alpha8, item.width, item.height));
-      }
-    }
-    if (useEditorStore.getState().resourceBridge !== bridge) {
-      throw new Error('The canvas backing store changed while creating light masks.');
-    }
-    return installed;
-  } catch (error) {
-    for (const id of installed.reverse()) {
-      try { bridge.disposeLayer(id); } catch { /* Preserve original upload error. */ }
-    }
-    throw error;
-  }
-}
-
-function installCommittedLightMasks(
-  before: Document,
-  after: Document,
-  newMasks: readonly LightMaskPayload[],
-  oldMasks: readonly CapturedOldMask[],
-): { redo: () => void; undo: () => void } {
-  const redo = () => {
-    uploadMaskItemsSync(after, newMasks);
-    const bridge = useEditorStore.getState().resourceBridge;
-    if (bridge) {
-      for (const old of oldMasks) {
-        try { bridge.disposeLayer(old.layerId); } catch { /* Best-effort cleanup of replaced children. */ }
-      }
-    }
-  };
-  const undo = () => {
-    const bridge = useEditorStore.getState().resourceBridge;
-    if (!bridge) throw new Error('The canvas backing store is unavailable for light mask undo.');
-    for (let i = newMasks.length - 1; i >= 0; i -= 1) {
-      bridge.disposeLayer(newMasks[i]!.layerId);
-    }
-    if (oldMasks.length > 0) {
-      uploadMaskItemsSync(before, oldMasks);
-    }
-  };
-  return { redo, undo };
 }
 
 /** The photo without its lights. The group stays, for whatever a person put into it. */
@@ -913,99 +746,14 @@ function AddLightSheet() {
       }
       if (abort.signal.aborted) return;
 
-      // 2. Capture replaced lamp masks asynchronously before touching any live resource.
-      const oldMasks = await captureExistingLampMasksAsync(prepared.source, prepared.existingGroupId, abort.signal);
+      const refusal = await keepLights({ source: prepared.source, existingGroupId: prepared.existingGroupId, lamps, alpha8ByLampId }, abort.signal, () => {
+        cancelPendingPreviewWork();
+        previewGenRef.current += 1;
+        clearPreview();
+        disposeSettledPreviewMasks();
+      });
       if (abort.signal.aborted) return;
-      if (oldMasks === null) {
-        setStatus(COPY.unavailable);
-        return;
-      }
-
-      const store = useEditorStore.getState();
-      if (store.document !== prepared.source) {
-        setStatus(COPY.changed);
-        return;
-      }
-
-      const plan = buildAddLightPlan({
-        document: prepared.source,
-        lamps,
-        alpha8ByLampId,
-        maskWidth: prepared.source.width,
-        maskHeight: prepared.source.height,
-        ids: createAddLightLayerIds(lamps.length, 'add-light'),
-        existingGroupId: prepared.existingGroupId,
-        isPreview: false,
-      });
-
-      // 3. Verify document + History memory admission before allocating durable GPU masks.
-      const retainedOldMaskBytes = oldMasks.reduce((sum, item) => sum + item.alpha8.byteLength, 0);
-      const newMaskBytes = plan.masks.reduce((sum, item) => sum + item.alpha8.byteLength, 0);
-      const admission = admitAddLightKeep({
-        beforeDocument: prepared.source,
-        plan,
-        retainedOldMaskBytes,
-        historyBytes: store.history.estimatedMemoryBytes,
-        history: store.history,
-      });
-      if (!admission.admitted) {
-        setStatus(admission.refusal.message);
-        return;
-      }
-
-      // 4. Release transient preview textures BEFORE durable allocation so VRAM is reused, not doubled.
-      cancelPendingPreviewWork();
-      previewGenRef.current += 1;
-      clearPreview();
-      disposeSettledPreviewMasks();
-
-      const bridge = useEditorStore.getState().resourceBridge;
-      if (!bridge) {
-        setStatus(COPY.unavailable);
-        return;
-      }
-
-      // 5. Install committed masks asynchronously in yielding 8 ms slices (zero 24 MP main-thread freeze).
-      const installedIds = await installFullMasksAsync(bridge, plan.after, plan.masks, abort.signal);
-      if (!installedIds) {
-        if (!abort.signal.aborted) setStatus(COPY.unavailable);
-        return;
-      }
-
-      if (abort.signal.aborted || useEditorStore.getState().document !== prepared.source || useEditorStore.getState().resourceBridge !== bridge) {
-        disposeLayerIds(bridge, installedIds);
-        if (!abort.signal.aborted) setStatus(COPY.changed);
-        return;
-      }
-
-      const { redo, undo } = installCommittedLightMasks(prepared.source, plan.after, plan.masks, oldMasks);
-      const memoryBytes = newMaskBytes + retainedOldMaskBytes;
-
-      try {
-        const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
-          plan.historyLabel,
-          prepared.source,
-          plan.after,
-          redo,
-          undo,
-          [],
-          memoryBytes,
-        );
-        if (!witness) {
-          disposeLayerIds(bridge, installedIds);
-          setStatus(COPY.changed);
-          return;
-        }
-        // Only dispose replaced old lamp masks AFTER the new document committed cleanly.
-        for (const old of oldMasks) {
-          try { bridge.disposeLayer(old.layerId); } catch { /* Best-effort cleanup of replaced children. */ }
-        }
-        shopReadyPort()?.markDirty();
-        closeAddLight();
-      } catch {
-        disposeLayerIds(bridge, installedIds);
-        setStatus(COPY.unavailable);
-      }
+      if (refusal) setStatus(refusal); else closeAddLight();
     } catch (error) {
       if (abort.signal.aborted || error instanceof LightFieldCancelledError) return;
       setStatus(COPY.unavailable);

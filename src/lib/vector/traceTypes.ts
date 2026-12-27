@@ -1,7 +1,6 @@
 import type { VectorContent } from '@/model/VectorContent';
 
-/** The three starting points offered by Layer ▸ Turn into Shapes…. */
-export type TracePreset = 'logo' | 'line-art' | 'print';
+import type { TracePreset } from './traceChoices';
 
 /** Settings chosen by the app or tuned by the person in Turn into Shapes…. */
 export interface TraceOptions {
@@ -70,10 +69,6 @@ export class TraceCancelledError extends Error {
     this.name = 'TraceCancelledError';
   }
 }
-
-export const TRACE_MIN_COLORS = 1;
-export const TRACE_MAX_COLORS = 24;
-export const TRACE_PRINT_MIN_COLORS = 6;
 
 /** Working pixel cap for final quality trace (~2 MP keeps 2 MP native and scales 24 MP down cleanly). */
 export const TRACE_MAX_WORKING_PIXELS = 2_000_000;

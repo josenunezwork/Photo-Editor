@@ -85,29 +85,29 @@ function photoBeneath(photo: RgbaImage, document: Document, corners: ReturnType<
   return { width, height, data };
 }
 
-/**
- * Reads the code back the way it will stand on the photo and says what would keep it from being scanned: null for nothing,
- * undefined while it has not been looked at.
- */
+/** Reads the code back the way it will stand on the photo and says what would keep it from being scanned; null for nothing. */
+export function readCodeProblem(made: BuiltCode, spec: VectorCodeSpec, place: CodePlace, layer: Layer | null, document: Document, photo: RgbaImage | null): CodeProblem | null {
+  const { tall } = made, corners = codeCorners(place, tall, layer), width = codeWidth(corners);
+  // As many pixels as it has on the photo, but no more than reading it takes.
+  const across = Math.round(Math.min(width, Math.max(360, made.dots * 4), 1600));
+  const down = Math.round(across * tall);
+  return codeProblem({
+    spec, built: made, width, dpi: document.dpi, cutOff: isCutOff(corners, document),
+    room: Math.min(document.width, document.height / tall),
+    drawn: () => {
+      const drawn = buildCode(spec, { x: 0, y: 0, w: across })!;
+      return { width: across, height: down, data: renderVectorToPixels(drawn.content, across, down) };
+    },
+    beneath: photo && !spec.backgroundEnabled ? photoBeneath(photo, document, corners, across, down) : null,
+  });
+}
+
+/** `readCodeProblem` whenever the hand rests; undefined while the code has not been looked at. */
 export function useCodeProblem(made: BuiltCode | null, spec: VectorCodeSpec, place: CodePlace, layer: Layer | null, document: Document, photo: RgbaImage | null): CodeProblem | null | undefined {
   const [found, setFound] = useState<CodeProblem | null | undefined>(undefined);
   useEffect(() => {
     if (!made) { setFound(undefined); return undefined; }
-    const timer = window.setTimeout(() => {
-      const { tall } = made, corners = codeCorners(place, tall, layer), width = codeWidth(corners);
-      // As many pixels as it has on the photo, but no more than reading it takes.
-      const across = Math.round(Math.min(width, Math.max(360, made.dots * 4), 1600));
-      const down = Math.round(across * tall);
-      setFound(codeProblem({
-        spec, built: made, width, dpi: document.dpi, cutOff: isCutOff(corners, document),
-        room: Math.min(document.width, document.height / tall),
-        drawn: () => {
-          const drawn = buildCode(spec, { x: 0, y: 0, w: across })!;
-          return { width: across, height: down, data: renderVectorToPixels(drawn.content, across, down) };
-        },
-        beneath: photo && !spec.backgroundEnabled ? photoBeneath(photo, document, corners, across, down) : null,
-      }));
-    }, REST_MS);
+    const timer = window.setTimeout(() => { setFound(readCodeProblem(made, spec, place, layer, document, photo)); }, REST_MS);
     return () => window.clearTimeout(timer);
   }, [document, layer, made, photo, place, spec]);
   return found;

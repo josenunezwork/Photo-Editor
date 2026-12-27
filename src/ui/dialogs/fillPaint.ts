@@ -1,5 +1,6 @@
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
+import type { FillBlend, FillWith } from '@/lib/document/canvasWindowChoices';
 import { maskGeometry } from '@/lib/layer/maskProperties';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
@@ -14,8 +15,21 @@ import {
 } from '@/ui/canvas/lazyCanvasEditing';
 import { eraseCoverageForTarget, type DrawableTarget, type SelectionEditCoverage } from '@/ui/canvas/pixelOps/coverage';
 
-export type FillWith = 'background' | 'black' | 'color' | 'content-aware' | 'foreground' | 'gray' | 'white';
-export type FillBlend = 'multiply' | 'normal' | 'screen';
+/** The step in History for each color a fill can take. */
+export const FILL_STEPS: Record<Exclude<FillWith, 'content-aware'>, string> = {
+  background: 'Fill with background color', black: 'Fill with black', color: 'Fill with a color',
+  foreground: 'Fill with foreground color', gray: 'Fill with 50% gray', white: 'Fill with white',
+};
+export const FIXED_FILLS = { black: '#000000', gray: '#808080', white: '#ffffff' } as const;
+export const FILL_COPY = {
+  failed: 'Could not fill. Nothing was changed.',
+  mask: 'A mask holds no picture to fill from',
+  misses: 'The selection does not overlap this layer.',
+  newLayerKeeps: 'A new layer has no transparency to keep',
+  noSelection: 'Make a selection first',
+  noSurround: 'Everything is selected: nothing is left to fill from',
+  unreadable: 'Could not read this layer’s transparency.',
+} as const;
 
 export interface FillPaint {
   readonly blend: FillBlend;
@@ -41,6 +55,16 @@ export function fillTarget(): { coverage: SelectionEditCoverage | null; target: 
   const { h: height, w: width } = layerSourceSize(layer);
   const target: DrawableTarget = { height, kind, layer: drawable, offset: drawable.offset, width };
   return { coverage: eraseCoverageForTarget(target, document.selection), target };
+}
+
+/** Why Content-Aware has nothing to work from here, or null. */
+export function contentAwareRefusal(own: ReturnType<typeof fillTarget>): string | null {
+  if (own?.target.kind === 'mask') return FILL_COPY.mask;
+  if (!useEditorStore.getState().document?.selection?.bounds) return FILL_COPY.noSelection;
+  if (!own?.coverage) return null;
+  const { bytes, rect } = own.coverage;
+  const coversAll = rect.w >= own.target.width && rect.h >= own.target.height && (!bytes || bytes.every((strength) => strength > 0));
+  return coversAll ? FILL_COPY.noSurround : null;
 }
 
 /** How opaque each pixel of the layer is, 0 to 1, row by row from the top. */

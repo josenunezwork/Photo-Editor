@@ -18,15 +18,13 @@ import {
   type PaletteSamples,
 } from './tracePalette';
 import {
-  TRACE_MAX_COLORS,
-  TRACE_MIN_COLORS,
   TRACE_QUICK_PIXELS,
   TraceCancelledError,
   type TraceCancelSignal,
   type TraceOptions,
   type TracePictureAnalysis,
-  type TracePreset,
 } from './traceTypes';
+import { TRACE_MAX_COLORS, TRACE_MIN_COLORS, type TracePreset } from './traceChoices';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)

@@ -52,16 +52,21 @@ function editorCommandSideEffectRequiresConfirmation(sideEffect: EditorCommandSi
 /**
  * The closed scalar vocabulary a command may accept through automation.
  *
- * Deliberately narrow: bounded numbers, closed enums, booleans, and canonical
- * `#rrggbb`. No arrays, no free text, no seeds, no paths, and no identifiers —
- * a parameter answers *what*, never *may I*, and never *where*.
+ * Deliberately narrow: bounded numbers, closed enums, booleans, canonical
+ * `#rrggbb`, and words that are shown as words. No arrays, no seeds, no paths,
+ * and no identifiers — a parameter answers *what*, never *may I*, and never *where*.
  */
 export type EditorCommandParamSpec =
   | { readonly kind: 'boolean'; readonly name: string }
   /** Canonical lowercase `#rrggbb`. Shorthand and uppercase are refused, not repaired. */
   | { readonly kind: 'color'; readonly name: string }
   | { readonly kind: 'enum'; readonly name: string; readonly options: readonly string[] }
-  | { readonly kind: 'number'; readonly integer: boolean; readonly max: number; readonly min: number; readonly name: string };
+  | { readonly kind: 'number'; readonly integer: boolean; readonly max: number; readonly min: number; readonly name: string }
+  /**
+   * What a layer says, is called, or holds as a code (docs/adr/draft-vallayer.md). It is never read as a path, a command
+   * or an address to open. `minLength` counts without the blanks around it.
+   */
+  | { readonly kind: 'text'; readonly maxLength: number; readonly minLength: number; readonly multiline: boolean; readonly name: string };
 
 export type EditorCommandParamValue = boolean | number | string;
 export type EditorCommandParameters = Readonly<Record<string, EditorCommandParamValue>>;
@@ -242,6 +247,18 @@ export function parseEditorCommandParameters(
       continue;
     }
 
+    if (spec.kind === 'text') {
+      if (typeof raw !== 'string' || HIDDEN_CHARACTERS.test(spec.multiline ? raw.replaceAll('\n', '') : raw)) {
+        return { code: 'params-invalid', ok: false };
+      }
+      if (raw.length > spec.maxLength || raw.trim().length < spec.minLength) {
+        return { code: 'params-out-of-bounds', ok: false };
+      }
+
+      parsed[spec.name] = raw;
+      continue;
+    }
+
     if (typeof raw !== 'number' || !Number.isFinite(raw) || (spec.integer && !Number.isSafeInteger(raw))) {
       return { code: 'params-invalid', ok: false };
     }
@@ -405,6 +422,8 @@ export const EDITOR_COMMAND_REFUSAL_CODES_V1 = [
 export const EDITOR_COMMAND_OUTCOMES_V1 = ['completed', 'invoked', 'opened-ui', 'unverified'] as const;
 export const OWN_PROPERTY = Object.prototype.hasOwnProperty;
 export const CANONICAL_HEX_COLOR = /^#[0-9a-f]{6}$/;
+/** Control characters, broken halves of letters, and the marks that turn the reading direction: with those a name can show another address than it holds. */
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u;
 export function ownDataValue(source: Record<string, unknown>, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(source, key);
   return descriptor && OWN_PROPERTY.call(descriptor, 'value') ? descriptor.value : undefined;

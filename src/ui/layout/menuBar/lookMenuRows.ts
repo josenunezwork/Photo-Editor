@@ -21,8 +21,10 @@ import { openFindCables } from '@/ui/canvas/findSpecksState';
 import type { WholeLayerFilterMethod } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { hasPhotoColors } from '@/ui/layout/menuBar/hasPhotoColors';
+import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
 import { menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
 import { menuFilterCommand } from '@/ui/layout/menuFilterCommand';
+import { menuRepairCommand } from '@/ui/layout/menuRepairCommand';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
 const EFFECT_SHORTCUTS: Partial<Record<AdjustmentOpType, string>> = {
@@ -164,7 +166,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           opensDialog: true,
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: () => openAddLight(),
+          onSelect: lookCommand('add-light', actions, () => openAddLight()),
         }),
         fromImage({
           label: 'Sky…',
@@ -173,7 +175,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           opensDialog: true,
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openSkyMood,
+          onSelect: lookCommand('sky', actions, openSkyMood),
         }),
         fromImage({ label: 'Equalize', ...bakedFilterAvailability, onSelect: () => actions?.equalizeImage() }),
         sep,
@@ -202,7 +204,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           opensDialog: true,
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openQuietThing,
+          onSelect: lookCommand('quiet-a-thing', actions, openQuietThing),
         }),
         fromImage({
           label: MATCH_COLOR_COPY.menu,
@@ -211,7 +213,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           opensDialog: true,
           disabled: !canCutPixels || !hasMatchColorReference,
           disabledReason: !canCutPixels ? paletteDisabledReason('Image', 'Match Color to Layer Below') : !hasMatchColorReference ? MATCH_COLOR_COPY.needsReference : undefined,
-          onSelect: () => actions?.openMatchColorReference(),
+          onSelect: lookCommand('match-color', actions, () => actions?.openMatchColorReference()),
         }),
         fromImage({
           label: 'Match Color to Layer Below',
@@ -248,7 +250,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           sideEffect: 'reversible-edit',
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openBackgroundBlur,
+          onSelect: lookCommand('background-blur', actions, openBackgroundBlur),
         },
         sep,
         bakedRow('Surface Blur…', 'surfaceBlur', 'Surface Blur'),
@@ -265,7 +267,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           sideEffect: 'reversible-edit',
           disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
           disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
-          onSelect: openRestoreOldPhoto,
+          onSelect: menuRepairCommand(actions, 'restore', openRestoreOldPhoto),
         }),
         fromImage({
           label: 'Clean Up a Page…',
@@ -274,7 +276,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           sideEffect: 'reversible-edit',
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openCleanPage,
+          onSelect: menuRepairCommand(actions, 'page', openCleanPage),
         }),
         {
           label: 'Find Cables and Wires…',
@@ -284,7 +286,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           disabled: !hasDocument || bakedFilterAvailability.disabled,
           disabledReason: !hasDocument ? noDocumentReason
             : bakedFilterAvailability.disabledReason ?? (bakedFilterAvailability.disabled ? 'Select an unlocked raster layer first' : undefined),
-          onSelect: () => openFindCables(),
+          onSelect: menuRepairCommand(actions, 'cables', openFindCables),
         },
         sep,
         bakedRow(DENOISE_FILTER_COPY.title + '…', 'denoiseImage', DENOISE_FILTER_COPY.title, {
@@ -300,7 +302,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           sideEffect: 'reversible-edit',
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openTouchUpPortrait,
+          onSelect: menuRepairCommand(actions, 'portrait', openTouchUpPortrait),
         },
         effectRow('smooth-skin', 'Filter'),
         sep,

@@ -1,10 +1,9 @@
 import type { QuadCorners } from '@/lib/homography';
+import { RESTORE_FAULTS } from '@/lib/repairChoices';
 import type { Point } from '@/model/types';
 
 import type { Patch, Rect } from './patches';
 
-/** What can be wrong with an old photo, from the lowest repair to the one on top. */
-export const RESTORE_FAULTS = ['angle', 'dust', 'lines', 'stains', 'contrast', 'faded', 'yellowing', 'soft', 'toning'] as const;
 export type RestoreFaultId = (typeof RESTORE_FAULTS)[number];
 
 /** What the window calls a fault, and the layer that repairs it. */
