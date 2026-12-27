@@ -3,6 +3,7 @@ import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHealContract';
+import { rememberPressedCommand } from '@/lib/command/commandFollowUp';
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
@@ -21,6 +22,11 @@ export interface AskEditorToolsProps {
   readonly composerRef: RefObject<HTMLTextAreaElement>;
   readonly alternative: boolean;
   readonly introduced?: boolean;
+  /** The words each command answers, by its id; the next message goes on from them. */
+  readonly commandWords?: ReadonlyMap<string, string>;
+  readonly numbered?: boolean;
+  /** Parts of the request no command answers. */
+  readonly missed?: readonly string[];
   readonly spotRequestKey?: string;
   readonly cableRequestKey?: string;
   readonly onCableMissed?: (key: string | null) => void;
@@ -29,7 +35,7 @@ export interface AskEditorToolsProps {
 
 /** The human click invokes the same live menu closure as Search Commands. */
 export function AskEditorTools({
-  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete,
+  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete, commandWords, numbered, missed = [],
 }: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
@@ -89,6 +95,7 @@ export function AskEditorTools({
     const command = getCommands().find(entry => entry.id === id);
     if (!command?.enabled) return;
     setFailed(false);
+    rememberPressedCommand(command, commandWords?.get(id) ?? command.title);
     persistRecentCommands(recentCommandsWith(loadRecentCommands(), id));
     try {
       let invoked = false;
@@ -155,16 +162,17 @@ export function AskEditorTools({
         }}>{ASK_COPY.discard}</button>
       </div>
     </> : uniqueCommands.length > 0 ? <>
-      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p> : null}
+      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : numbered ? ASK_COPY.editorToolsInOrder : ASK_COPY.editorTools}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
-        {uniqueCommands.map(command => <div key={command.id} className="grid max-w-full gap-1">
+        {uniqueCommands.map((command, index) => <div key={command.id} className="grid max-w-full gap-1">
           <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
             data-ask-editor-command={command.id} disabled={!command.enabled} title={command.enabled ? undefined : command.disabledReason}
             aria-describedby={!command.enabled && command.disabledReason ? `${command.id}-ask-reason` : undefined}
-            onClick={() => run(command.id)}>{command.title}{command.automation?.requiresInput ? '…' : ''}</button>
+            onClick={() => run(command.id)}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{command.automation?.requiresInput ? '…' : ''}</button>
           {!command.enabled && command.disabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}
         </div>)}
       </div>
+      {missed.length > 0 ? <p className="break-words text-[12px] leading-5 text-secondary" data-ask-left-out="true">{ASK_COPY.partLeftOut(missed)}</p> : null}
     </> : null}
     {spotReceipt && newestCommand === spotReceipt.command ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary">
       {ASK_COPY.spotsRepaired(spotReceipt.count)}

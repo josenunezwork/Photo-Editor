@@ -42,7 +42,7 @@ function mark(want: Want, outcome: Outcome): Mark {
   if (idle) return 'none';
   const wanted = (want.steps ?? [want]).map(choices);
   const left = new Set(steps);
-  let full = 0, some = 0;
+  let full = 0, some = 0, buttons = 0;
   for (const oneOf of wanted) {
     const hit = [...left].find(step => oneOf.some(one => step.does.includes(one.command!) && sameValues(one, step)))
       ?? [...left].find(step => oneOf.some(one => step.does.includes(one.command!)));
@@ -50,8 +50,8 @@ function mark(want: Want, outcome: Outcome): Mark {
     const shared = hit ?? steps.find(step => oneOf.some(one => step.does.includes(one.command!)));
     const offered = oneOf.find(one => offers.includes(one.command!));
     if (shared) { left.delete(shared); if (oneOf.some(one => shared.does.includes(one.command!) && sameValues(one, shared))) full += 1; else some += 1; }
-    else if (offered && offers[0] === offered.command && !offered.values) full += 1;
-    else if (offered) some += 1;
+    // Several jobs are several buttons, right when they stand in the order the jobs were said.
+    else if (offered) { if (offers[buttons] === offered.command && !offered.values) full += 1; else some += 1; buttons += 1; }
   }
   if (left.size > 0) return 'wrong';
   if (full === wanted.length) return 'right';

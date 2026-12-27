@@ -210,3 +210,23 @@ export function readCommandSentence(commands: readonly PaletteCommand[], sentenc
   if (first < SURE && (first < LIKELY || first - second < LEAD)) return [];
   return ranked.filter(([, score]) => score >= first * NEARLY_AS_GOOD).slice(0, 3).map(([entry]) => commands[entry]!);
 }
+
+const wordsKnownTo = ({ all }: CommandWords, text: string): string[] => wordsIn(stripConversationalEdgesV1(text), word => SAME_WORD.has(word) || all.has(word));
+
+/** Whether nothing a sentence says is foreign to this command: no word is left that may be a second wish. */
+export function commandKnowsEveryWord(commands: readonly PaletteCommand[], command: PaletteCommand, sentence: string): boolean {
+  const words = commandWords(commands), known = words.known[commands.indexOf(command)];
+  return known !== undefined && wordsKnownTo(words, sentence).every(word => known.has(word));
+}
+
+/** Whether a sentence says anything this command is known by. */
+export function commandKnowsAWord(commands: readonly PaletteCommand[], command: PaletteCommand, sentence: string): boolean {
+  const words = commandWords(commands), known = words.known[commands.indexOf(command)];
+  return known !== undefined && wordsKnownTo(words, sentence).some(word => known.has(word));
+}
+
+/** Whether a sentence says the command's whole name, in any order: "blur the background" for Background Blur. */
+export function saysCommandName(commands: readonly PaletteCommand[], command: PaletteCommand, sentence: string): boolean {
+  const words = commandWords(commands), said = wordsKnownTo(words, sentence), name = wordsKnownTo(words, command.title);
+  return name.length > 0 && name.every(word => said.includes(word));
+}

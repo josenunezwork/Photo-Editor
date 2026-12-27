@@ -10,7 +10,7 @@ import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
-import { answerWithoutAnEdit, askToolsFor, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { answerWithoutAnEdit, isNonPhotoRequest, readAskToolOffer } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askRequestParts } from '@/ui/automation/agentRun/creative/partner/askRequestParts';
 import { EXAM_PHOTO } from './catalog.testkit';
 
@@ -113,9 +113,17 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   if (isNonPhotoRequest(text)) return { steps: [], offers: [], asks: false };
   const before = after === undefined ? null : interpret(after, null, null);
   const device = readDevice(text, before, after ?? null) ?? { steps: [], unmet: [text], asks: true };
+  // The sentence before was answered with a button: the person pressed the first one.
+  const first = after === undefined || before && readDevice(after, null, null)?.steps.length ? null : readAskToolOffer(commands, [after], after, false, null);
+  const pressed = first?.commands[0];
+  const last = pressed ? { id: pressed.id, title: pressed.title, group: pressed.group, words: first!.words.get(pressed.id)! } : null;
+  const followUp = last && device.steps.length === 0 ? readAskToolOffer(commands, [text], text, false, last) : null;
+  if (followUp?.followsUp) return { steps: [], offers: followUp.commands.map(command => editorCommandDescriptor(command).id), asks: false };
   if (device.steps.length === 0 && answerWithoutAnEdit(text, null, commands) === 'nothing') return { steps: [], offers: [], asks: false };
+  const drafted = device.steps.length > 0;
+  const wordings = device.unmet.length > 0 && imageEngineFallbackKind(text) && !drafted ? [text] : device.unmet;
+  const offer = readAskToolOffer(commands, wordings, text, drafted, last);
   const parts = device.asks && askRequestParts(stripConversationalEdgesV1(text));
-  const wordings = device.unmet.length === 0 || parts ? [] : imageEngineFallbackKind(text) && device.steps.length === 0 ? [text] : device.unmet;
-  const offers = wordings.flatMap(words => askToolsFor(commands, words, text)).slice(0, 3).map(command => editorCommandDescriptor(command).id);
-  return { steps: device.steps, offers: [...new Set(offers)], asks: device.asks };
+  const offers = parts && !offer.complete ? [] : offer.commands;
+  return { steps: device.steps, offers: [...new Set(offers.map(command => editorCommandDescriptor(command).id))], asks: device.asks };
 }
