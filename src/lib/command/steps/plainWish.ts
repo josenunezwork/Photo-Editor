@@ -46,7 +46,7 @@ const REQUEST = new RegExp(`^${VERB}\\b(?! (?:is|was)\\b)`, 'u');
 const GUARD = /^(?:and |but |or )?(?:not\b|nothing\b|no\b|without\b|leave\b|keep\b|don'?t\b|do not\b|(?:just |only )?(?:the |everything |everybody |anything )?(?:rest|else)\b)/u;
 const GUARD_INSIDE = /\s+(?:without (?:touching|changing|affecting)|and not|but not|not) .*$/u;
 /** Where a new thought starts in dictated words that carry no commas. */
-const NEW_THOUGHT = new RegExp(`[.!?;]+\\s*|,\\s*|\\s+(?:but|(?<!\\b(?:not|looks?|is|are|was|were|feels?|gets?|it's|that's) )so(?! it'?s (?:a |more |really )?(?:bit |little )?[a-z]+(?:y|er)\\b)|because|cuz|cause|since|although|though)\\s+|\\s+(?=(?:can|could|would) (?:you|we) )|\\s+and\\s+(?=(?:also |then |maybe |please |just |can you |could you )*${VERB}\\b|leave\\b|keep\\b|you\\b|i\\b|its?\\b)|(?<!\\b(?:make|makes|making|let|how))\\s+(?=(?:his|her|its|their|it's|it|they|he|she|i) (?:[a-z]+ ){0,2}(?:is|are|looks?|can't|cant|cannot)\\b)`, 'u');
+const NEW_THOUGHT = new RegExp(`[.!?;]+\\s*|,\\s*|\\s+(?:but|(?<!\\b(?:not|looks?|is|are|was|were|feels?|gets?|it's|that's) )so(?! it'?s (?:a |more |really )?(?:bit |little )?[a-z]+(?:y|er)\\b)|because|cuz|cause|since|although|though)\\s+|\\s+(?=(?:can|could|would) (?:you|we) )|\\s+and\\s+(?=(?:also |then |maybe |please |just |can you |could you )*${VERB}\\b|leave\\b|keep\\b|you\\b|i\\b|its?\\b)|(?<!\\b(?:make|makes|making|let|how|of|in|on|at|under|behind|near|by|around|over|above|below|beside|to|from|with))\\s+(?=(?:his|her|its|their|it's|it|they|he|she|i) (?:[a-z]+ ){0,2}(?:is|are|looks?|can't|cant|cannot)\\b)`, 'u');
 
 /** What is wrong, and so which way it has to go. */
 const COMPLAINTS: readonly (readonly [RegExp, Quality, boolean])[] = [
@@ -126,7 +126,7 @@ const joined = (first: Amount, next: Amount): Amount => (next.percent !== undefi
 
 const SHARES: Readonly<Record<string, number>> = { half: 50, halfway: 50, 'a third': 33, 'a quarter': 25, 'two thirds': 67, 'three quarters': 75, 'three-quarters': 75, 'a tenth': 10, 'a fifth': 20 };
 const ONE_SHARE = `(${Object.keys(SHARES).sort((a, b) => b.length - a.length).join('|')})`;
-const SHARE = new RegExp(`(?:^|\\b(?:by|about|around|down|up|like|maybe|perhaps|roughly|back|call it|say|almost) )${ONE_SHARE}\\b`, 'u');
+const SHARE = new RegExp(`(?:^|\\b(?:by|about|around|down|up|like|maybe|perhaps|roughly|back|it|say|almost) )${ONE_SHARE}\\b`, 'u');
 /** "To a third of what it is now", "half of how it was": what is left of it. */
 const LEFT = new RegExp(`\\bto (?:(?:about|maybe|like|around|roughly) )*${ONE_SHARE}\\b|\\b${ONE_SHARE} of (?:what|how) (?:it|he|she|they)\\b`, 'u');
 
@@ -324,7 +324,7 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
     if (!goesOn && !before && change.isPlain && !SPEAKS_OF_LIGHT.test(parts.join(' ')) && !COMPLAINTS.some(([pattern]) => pattern.test(parts.join(', ')))) return null;
     // The same wish in other words: "way bluer, like crank the blue up a lot", "warmer, turn it up a good bit".
     if (before && !before.say && object === null && change.isPlain && (before.change.quality !== 'light' || before.change.up === change.up)) { before.amount = joined(before.amount, amount); continue; }
-    if (before && !before.say && (object === '' || object === '*') && (change.isPlain || change.quality === before.change.quality && change.up === before.change.up)) { before.amount = joined(before.amount, amount); continue; }
+    if (before && !before.say && (object === '' || object === '*' || object === null && /\b(?:it|that)\b/u.test(wish)) && (change.isPlain || change.quality === before.change.quality && change.up === before.change.up)) { before.amount = joined(before.amount, amount); continue; }
     const whose = fronted && ONE_OF_SEVERAL.test(fronted) ? /^(?:his|her|their|its) (\w+)$/u.exec(object ?? '')?.[1] : undefined;
     // "Lad at the far right, bring his face up a bit": his, and nobody else's.
     const place = whose ? `the ${whose} of ${fronted!.replace(/^(?!(?:the|that|this|my|his|her) )/u, 'the ')}` : object === '*' ? null : object === null && spot ? spot : object === '' ? fronted ?? about : object === null ? fronted ?? about ?? before?.place ?? placeIn(remarks) ?? (goesOn ? null : pointedAt(wish)) : object.startsWith('~') ? ownSpot(object.slice(1), fronted ?? about) : object;
@@ -349,7 +349,7 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
 }
 
 /** "Less yellow?", "a bit brighter" */
-const BARE = /^(?:(?:a (?:tiny |little )?(?:bit|little|touch)|much|way|slightly) )?(?:(?:more|less) [a-z]+|brighter|darker|lighter|warmer|cooler|sharper)(?: (?:a (?:tiny |little )?(?:bit|little|touch)|by .*|please|(?:on|in|at|around|near|over) (?:the|his|her|my) .*))?$/u;
+const BARE = /^(?:(?:a (?:tiny |little )?(?:bit|little|touch)|much|way|slightly) )?(?:(?:more|less) (?!than\b)[a-z]+|brighter|darker|lighter|warmer|cooler|sharper)(?: (?:a (?:tiny |little )?(?:bit|little|touch)|by .*|please|(?:on|in|at|around|near|over) (?:the|his|her|my) .*))?$/u;
 /** "Make it look like a sunrise", after the wish itself: what it is for. */
 const RETELLS = /^(?:make (?:it|them|that|him|her) look\b|go no\b|go as\b|do (?:it|that) \b|or more\b)/u;
 const IDIOM = /^(?:take the (?:edge|chill) off|take the harsh|go crazy|push it$|really push it|make sure\b)/u;
