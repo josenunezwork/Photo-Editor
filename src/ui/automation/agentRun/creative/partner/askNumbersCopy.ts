@@ -2,13 +2,13 @@ import type { HandFault, HandLightFrom } from '@/lib/hand/contract';
 
 interface FaultCopy {
   readonly name: string; readonly looking: string; readonly one: string; readonly none: string; readonly step: string;
-  readonly done: (count: number) => string; readonly byHand: string;
+  readonly done: (count: number) => string; /** What the thread keeps when it was more than one. */ readonly several: string; readonly byHand: string;
 }
 
 const FAULTS: Readonly<Record<HandFault, FaultCopy>> = {
-  stain: { name: 'Stain', looking: 'Looking for the stain…', one: 'Is this the stain? Click it.', none: 'No stain found. Brush over it with the Healing Brush.', step: 'Clean Stain', done: (n) => (n === 1 ? 'Cleaned.' : `Cleaned ${n} places.`), byHand: 'Use the Healing Brush' },
-  'dark face': { name: 'Face', looking: 'Looking for the face…', one: 'Is this the face? Click it.', none: 'No dark face found. Brush over it with Dodge.', step: 'Brighten Face', done: (n) => (n === 1 ? 'Brightened.' : `Brightened ${n} faces.`), byHand: 'Use the Dodge brush' },
-  'missing shadow': { name: 'Place', looking: 'Looking for the missing shadow…', one: 'Is this the place? Click it.', none: 'No place for a shadow found. Brush it in with Burn.', step: 'Add Shadow', done: (n) => (n === 1 ? 'Shadow added.' : `Added ${n} shadows.`), byHand: 'Use the Burn brush' },
+  stain: { name: 'Stain', looking: 'Looking for the stain…', one: 'Is this the stain? Click it.', none: 'No stain found. Brush over it with the Healing Brush.', step: 'Clean Stain', done: (n) => (n === 1 ? 'Stain cleaned.' : `Cleaned ${n} places.`), several: 'Stains cleaned.', byHand: 'Use the Healing Brush' },
+  'dark face': { name: 'Face', looking: 'Looking for the face…', one: 'Is this the face? Click it.', none: 'No dark face found. Brush over it with Dodge.', step: 'Brighten Face', done: (n) => (n === 1 ? 'Face brightened.' : `Brightened ${n} faces.`), several: 'Faces brightened.', byHand: 'Use the Dodge brush' },
+  'missing shadow': { name: 'Place', looking: 'Looking for the missing shadow…', one: 'Is this the place? Click it.', none: 'No place for a shadow found. Brush it in with Burn.', step: 'Add Shadow', done: (n) => (n === 1 ? 'Shadow added.' : `Added ${n} shadows.`), several: 'Shadows added.', byHand: 'Use the Burn brush' },
 };
 
 export const ASK_NUMBERS_COPY = Object.freeze({

@@ -1739,6 +1739,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx': ['menu-rare-ask-object-finder-ui', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx': ['agent-ask-hand', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskKeptPill.tsx': ['agent-ask-surfaces', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskNumbers.tsx': ['agent-ask-numbers', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskRefineRow.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx': ['ask-set-compare', 'agent-run'],

@@ -87,6 +87,13 @@ request can cover up to 300 photos. Write what should always hold for a project,
 
 To carry over a change you just kept to other photos, use **Apply to Other Photos…**.
 
+## A stain, a dark face or a missing shadow
+
+Without a model and without sending anything, say "take out the stain", "her face is too dark" or "the shoe has no shadow". Ask
+draws a thin line around each place it could be and gives it a number. Click the right one, or press its number: each click is
+one step in History, and **Smaller**, **Larger** and **Undo** stand beside it. Esc takes the numbers away. If the right place is not
+among them, choose the brush that Ask offers under your words.
+
 ## When Ask cannot do it
 
 Ask tells you when it cannot do something, and does not do something else instead. It then offers one of these:

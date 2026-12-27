@@ -77,7 +77,13 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
   };
   const [hand] = useState(() => createAskHand(() => hostRef.current)), view = useSyncExternalStore(hand.subscribe, hand.getView);
   // Without a model a person clicks the place that the app found (`askNumbersControl.ts`).
-  const [numbers] = useState(() => createAskNumbers(() => ({ ...hostRef.current, onStep: (command) => { handSteps.add(command); } }))), found = useSyncExternalStore(numbers.subscribe, numbers.getView);
+  const [numbers] = useState(() => createAskNumbers(() => ({ ...hostRef.current, 
+    onStep: (command, turn) => {
+      handSteps.add(command);
+      recordAskKeepCommand(command);
+      rememberAskKeepReceipt(command, { restorable: null, requests: [], turns: [askTurnKey({ id: turn.id, text: turn.words })] });
+    },
+   }))), found = useSyncExternalStore(numbers.subscribe, numbers.getView);
   useEffect(() => numbers.leave, [numbers, photo, onePhoto]);
   const numbered = (words: string): boolean => onePhoto && provider === null && !view.rows && generalImageConnection.get().phase !== 'connected' && numbers.takes(words);
   useEffect(() => {

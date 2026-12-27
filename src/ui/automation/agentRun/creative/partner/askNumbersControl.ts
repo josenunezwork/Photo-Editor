@@ -33,12 +33,17 @@ const NOTHING: AskNumbersView = { turn: null, what: 'stain', show: 'ended', rows
  * A stain, a dark face or a missing shadow, for a person without a model: the app finds the places on this device and
  * numbers them on the photo, and a click mends the one that was meant. Each click is one step in History; nothing is sent.
  */
-export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep: (command: Command) => void }) {
+export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep: (command: Command, turn: { readonly id: string; readonly words: string }) => void }) {
   let view = NOTHING, work: AbortController | null = null, unwatch: (() => void) | null = null, next: number | null = null;
   const listeners = new Set<() => void>();
   const set = (change: Partial<AskNumbersView>): void => { view = { ...view, ...change }; for (const listener of listeners) listener(); };
   const mended = () => view.rows.filter((row) => isMended(row, now().history)).length;
 
+  /** What the thread keeps of the turn: how many places it mended. */
+  const tell = (count: number): void => {
+    const { turn, what } = view;
+    if (count && turn) hostNow().settle((messages) => messages.map((message) => (message.id === turn.id && message.text === turn.words ? { ...message, reply: count === 1 ? COPY.fault[what].done(1) : COPY.fault[what].several, replyDrafted: true } : message)));
+  };
   const end = (note: string | null = null, again = false): void => {
     work?.abort(); work = null; unwatch?.(); unwatch = null; next = null;
     set({ show: 'ended', busy: null, note, again });
@@ -47,6 +52,7 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
   const close = (): void => {
     if (view.show === 'ended') return;
     const count = mended();
+    tell(count);
     end(count ? COPY.fault[view.what].done(count) : COPY.untouched);
   };
 
@@ -88,9 +94,9 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
     set({ busy: at, note: null });
     if (again) now().undo();
     const command = await load().then((door) => door.mendNumberedPlace(view.what, wanted, COPY.fault[view.what].step, mine.signal)).catch(() => null);
-    if (command) hostNow().onStep(command);
+    if (command) hostNow().onStep(command, view.turn!);
     if (work !== mine) return;
-    if (command) set({ busy: null, rows: view.rows.map((one, i) => (i === at ? { ...wanted, command } : one)) });
+    if (command) { set({ busy: null, rows: view.rows.map((one, i) => (i === at ? { ...wanted, command } : one)) }); tell(mended()); }
     else {
       if (again && now().document?.id === id && now().history.redoStack.at(-1) === row.command) now().redo();
       set({ busy: null, note: mine.signal.aborted ? null : COPY.unchanged });
@@ -109,6 +115,7 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
     if (!document) return;
     const sizes = rows.map(({ place }) => { const xs = place.outline.map((p) => p.x), ys = place.outline.map((p) => p.y), w = Math.max(...xs) - Math.min(...xs); return what === 'missing shadow' ? w / 3 : Math.min(w, Math.max(...ys) - Math.min(...ys)) * 0.7; }).sort((a, b) => a - b);
     const size = sizes[sizes.length >> 1] ?? Math.min(document.width, document.height) / (what === 'stain' ? 16 : 8), brushSize = Math.round(Math.min(what === 'stain' ? 384 : 1000, Math.max(12, size)));
+    tell(count);
     end(rows.length ? count ? COPY.fault[what].done(count) : null : COPY.fault[what].none);
     setActiveTool(what === 'stain' ? 'heal' : 'dodgeBurn');
     updateToolOptions(what === 'stain' ? { healAutomatic: true, brushSize, brushOpacity: 100, cloneSourceArmed: false } : { dodgeBurnMode: what === 'dark face' ? 'dodge' : 'burn', brushSize });
