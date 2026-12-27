@@ -12,7 +12,7 @@ import {
   assertAllowedPath, compositeTransparentPatches, defaultLookPath, defaultSheetPath, defaultSidecarPath,
   loadHandImage, saveHandImage, type HandImageMeta,
 } from './io';
-import { strokeLike } from './likePlace';
+import { strokeLike } from '@/lib/hand/likePlace';
 import { ports } from './ports';
 
 const USAGE = [

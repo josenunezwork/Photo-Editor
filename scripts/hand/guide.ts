@@ -1,7 +1,7 @@
 import { HAND_LIMITS } from '@/lib/hand/contract';
 
 /** Complete guide printed by `npm --silent run hand -- guide` (under 800 words). */
-export const CLI_HAND_GUIDE = `You retouch a photo through strokes: you say what, where and how much; the app finds the exact edge or line near your points, moves the real brush at full size and measures. Being 5 pixels off is fine; guessing light or color is not.
+export const CLI_HAND_GUIDE = `You retouch a photo through strokes: you say what, where and how much; the app finds the exact edge or line near your points, moves the real brush at full size and measures. Being 5 pixels off is fine.
 
 Coordinates
 Count every [x, y] from the top-left [0, 0] of the picture you were shown, in pixels of its "size" in "seen", never in 0..1 fractions. Send "seen" back unchanged; a stroke from another close-up carries its own.
@@ -32,12 +32,13 @@ Plan and fields
 "grow": [wide, high]  scales a pushed outline while keeping its foot (e.g. [1.1, 1]).
 
 One example for each tool
-exact         {"tool":"exact","use":"specks","box":[0,0,900,300]}   the app's own finder, first choice for dust all over ("specks") and an old print's scratches ("folds"); no box: whole photo
+exact         {"tool":"exact","use":"specks","box":[0,0,900,300]}   first choice for dust all over ("specks") and an old print's scratches ("folds"); no box: whole photo
 heal (spot)   {"tool":"heal","path":[[240,180]]}
 heal (cable)  {"tool":"heal","path":[[20,410],[260,390],[520,405]]}
 heal (area)   {"tool":"heal","area":true,"hold":"edge","soft":4,"path":[[100,120],[180,115],[175,200],[95,195]]}
 lighten       {"tool":"lighten","area":true,"like":[250,420],"soft":28,"path":[[220,180],[340,175],[330,290],[210,280]]}
 darken        {"tool":"darken","area":true,"corners":true,"keep":"white","amount":1.8,"soft":64,"path":[[-200,-200],[300,-200],[260,250],[-200,330]]}
+darken (shadow) {"tool":"darken","lightFrom":"left","path":[[200,410],[240,428],[300,434],[360,429],[400,412]]}
 tint          {"tool":"tint","area":true,"hold":"edge","soft":2,"color":"#1a3560","amount":0.85,"path":[[140,260],[260,240],[380,290],[360,360],[130,350]]}
 paint (line)  {"tool":"paint","like":[90,300],"path":[[110,290],[240,250]]}   a broken line: from where it stops to where it goes on
 paint (write) {"tool":"paint","write":"mine","hand":"friendly","pen":"brush","color":"#ffffff","size":44,"path":[[420,180],[560,175]]}
@@ -50,12 +51,12 @@ smudge        {"tool":"smudge","size":18,"soft":6,"amount":0.5,"path":[[300,300]
 select        {"tool":"select","area":true,"hold":"edge","path":[[100,100],[260,100],[260,260],[100,260]]}
 
 Which stroke for what
-Face or thing too dark: lighten, area, "like" on the same stuff in good light (a lit ear, hand or neck), wide "soft". Then look: too little or too much, redo with your own "amount".
-Window, mirror or corner washed out by light: darken, area, "corners": true, "keep": "white", "amount": 1.8 (white stays white). Outline all of the pale part, not only the panes: also the frame, curtain and wall that look too pale, and where it meets the photo's border put the points a fifth of the picture outside it. "soft" a sixteenth of the picture's longer side.
-Shadow or stain on one surface: always lighten, area, "even": true, never "like", "amount" or tint: it measures missing light and color cast across the rim. In a close-up put a point on the rim at every bend, 16 to 28 of them; "soft" as wide as the rim is (3 for a sharp stain).
+Face or thing too dark: lighten, area, "like" on the same stuff in good light (neck, lit ear or hand). Outline all that is dark, a face from hairline to chin and ear to ear. Then look: too little or too much, redo with your own "amount".
+Window, mirror or corner washed out by light: darken, area, "corners": true, "keep": "white", "amount": 1.8 (white stays white). Outline all of the pale part, not only the panes: also frame, curtain and wall that look too pale. At the photo's border put the points a fifth of the picture outside. "soft": a sixteenth of the picture's longer side.
+Shadow or stain on one surface: always lighten, area, "even": true, never "like", "amount" or tint: it measures light and color across the rim. In a close-up put a point on the rim at every bend, 16 to 28; "soft" as wide as the rim (3 for a sharp stain).
 Color gone in one place: tint, area, "like" beside it on the same surface, outline just outside the place, "amount": 1.
 Whole thing needs a color: tint, area, "hold": "edge", 12 or more points around it ("corners": true for straight sides).
-Missing shadow: darken, "lightFrom": "left" | "right" | "above" | "behind". "path" is only the line where the thing rests on the ground, 6 or more points from its left end to its right end, on its lower edge; no "area", no "size". The app does the rest. If too faint or strong, "amount" (1.9 when not said).
+Missing shadow: darken, "lightFrom": "left" | "right" | "above" | "behind". "path" is only the line where the thing rests on the ground, 6 or more points from its left end to its right end, on its lower edge; no "area", no "size". Too faint or strong: "amount" (1.9 when not said).
 
 Good habits
-One stroke per spot or thing; never ring many specks together. Never push a face or body. "select" goes in its own plan. Do only what was asked.`;
+One stroke per spot or thing. Never push a face or body. "select" goes in its own plan. Do only what was asked.`;

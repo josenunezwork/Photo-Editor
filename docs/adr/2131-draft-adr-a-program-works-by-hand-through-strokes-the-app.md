@@ -52,6 +52,10 @@ softening, touching a thing (`thing`, `not`, `hair`), and `push` with `to` and `
 that the person sees. `select` is held back, and so is whatever hides, erases, changes a layer that exists or reads a file,
 until it has a decision of its own.
 
+Ask's model may also point at a place that already looks right (`like`) instead of guessing a number. The app measures
+there, in the picture that the model was shown, and keeps only plain numbers in the plan. Nothing more is sent for it, and
+nothing is asked more often.
+
 ## What this does not allow
 
 - The strokes change what is on the photo and nothing else. A plan holds numbers and colors: no code, files, addresses,

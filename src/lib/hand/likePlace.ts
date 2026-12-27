@@ -1,8 +1,8 @@
-import { parseHandSeen, readHandPlan, type HandSeen, type HandStroke } from '@/lib/hand/contract';
-import { measurePoints } from '@/lib/hand/look';
-import { LINEAR, middleOfList, shrunk, toByte } from '@/lib/hand/patch';
-import { coverAlong, coverInside, curveThrough, rectAround } from '@/lib/hand/shape';
-import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
+import { parseHandSeen, readHandPlan, type HandSeen, type HandStroke } from './contract';
+import { measurePoints } from './look';
+import { LINEAR, middleOfList, shrunk, toByte } from './patch';
+import { coverAlong, coverInside, curveThrough, rectAround } from './shape';
+import type { HandPhoto, HandPoint } from './snapPath';
 
 /**
  * "like": a stroke points at a place that is as it should be, instead of guessing numbers. Programs see well where the neck
@@ -17,8 +17,10 @@ export type LikeAnswer = { readonly stroke: Raw; readonly told: string } | { rea
 const MEASURED: Readonly<Record<string, readonly string[] | undefined>> = { lighten: ['amount', 'even'], darken: ['amount', 'even'], tint: ['color'], paint: ['color', 'size', 'pen', 'taper', 'soft'] };
 /** Less than so many stops is no difference anybody sees. */
 const SAME_LIGHT = 0.08;
-/** Beyond this a place falls apart into noise, and the point was more likely on something else. */
-const MOST_STOPS = 2;
+/** Beyond this a place falls apart into noise, and the point was more likely on something else, or in the sun. */
+const MOST_STOPS = 1.6;
+/** Light that is missing on a face or a thing ends softly. This share of the place's shorter side is the least over which it fades: a narrower rim shows as a line. */
+const LEAST_FADE = 0.2;
 /** Where so much of a place is as good as white, light has washed it out: white stays white there, and only what lies under it gets darker. "like" is other stuff there more often than not, so it only says that something is to be done, up to so many stops. */
 const WHITE = 0.9, MUCH_WHITE = 0.1, MOST_FOR_WASHED = 1.8;
 /** Stops on the scale on which nothing gets whiter than white. */
@@ -183,5 +185,7 @@ export function strokeLike(photo: HandPhoto, raw: Raw, seen: HandSeen | undefine
   const goal = lightOfStuff(photo, parsed, at), stops = Math.log2(goal / under.light) * (tool === 'lighten' ? 1 : -1);
   if (stops < SAME_LIGHT) return { wrong: `the place is already ${stops < -SAME_LIGHT ? `${Math.abs(stops).toFixed(2)} stops ${tool === 'lighten' ? 'lighter' : 'darker'} than` : 'as light as'} "like". Point at a place with the light it should have, or give "amount".` };
   const white = tool === 'darken' && (stroke.keep === 'white' || under.white > MUCH_WHITE), amount = Number((white ? Math.min(MOST_FOR_WASHED, underWhite(under.light) - underWhite(goal)) : Math.min(MOST_STOPS, stops)).toFixed(2));
-  return { stroke: { ...stroke, amount, ...(white ? { keep: 'white', corners: true } : {}) }, told: white ? `Light has washed the place out: it gets ${amount} stops and white stays white ("keep": "white").` : `The place needs ${amount} stops to be as light as "like". If it still looks wrong, redo it with your own "amount".` };
+  const each = own ? own.size[0] / own.box[2] : 1, span = (of: 'x' | 'y') => Math.max(...parsed.path.map((p) => p[of])) - Math.min(...parsed.path.map((p) => p[of])), fade = LEAST_FADE * Math.min(span('x'), span('y'));
+  const soft = tool === 'lighten' && parsed.area && !parsed.thing.length && parsed.soft < fade ? { soft: Number((fade * each).toFixed(1)), hold: 'none' } : {};
+  return { stroke: { ...stroke, amount, ...soft, ...(white ? { keep: 'white', corners: true } : {}) }, told: white ? `Light has washed the place out: it gets ${amount} stops and white stays white ("keep": "white").` : `The place needs ${amount} stops to be as light as "like". If it still looks wrong, redo it with your own "amount".` };
 }

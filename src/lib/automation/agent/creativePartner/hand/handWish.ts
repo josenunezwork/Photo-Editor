@@ -63,7 +63,7 @@ export async function runHandWish({ wish, change = null, ports, signal, onStage,
     if (!urls) return { refused: 'invalid-request' };
     const pictures = shown.map((one, i) => ({ shows: one.shows, seen: one.look.seen, url: urls[i]! }));
     const turn = await agreement.ask(purpose, handRequest(agreement.model, { step, wish, photo, pictures, ...(change ? { asked: change.wish } : {}), ...more }), signal);
-    return 'refused' in turn ? turn : readHandAnswer(turn.answer, step, { photo, shown: pictures.map((picture) => picture.seen), wish });
+    return 'refused' in turn ? turn : readHandAnswer(turn.answer, step, { photo, shown: pictures.map((picture) => picture.seen), looks: shown.map((one) => one.look), wish });
   };
   /** Each place of these strokes, before and after them, and what the app measured there. */
   const compare = async ({ input, plan }: HandTry, reports: readonly HandReport[], strengths?: readonly number[]) => {
