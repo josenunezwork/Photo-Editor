@@ -16,6 +16,9 @@ const publicationTokens = new WeakMap<object, object>();
 /** Takes a found subject somewhere other than the selection. False when it has said why it cannot. */
 export type ReviewedSubjectReceiver = (source: Document, selection: Selection, doubt: CutoutDoubt | null, mend: CutoutMend | null) => boolean;
 
+/** Offers the one-time object-finder download prompt for `expectedDoc`, returning a cancel function for session close. */
+export type SubjectFinderOffer = (expectedDoc: Document, rerun: () => void) => () => void;
+
 /** Where a found subject goes instead of the selection. */
 export interface SubjectNextStep {
   readonly accept: ReviewedSubjectReceiver;
@@ -23,6 +26,8 @@ export interface SubjectNextStep {
   readonly backdrop: string | null;
   /** Takes a refusal a person could answer by pointing at the product; without it that is said or opened for mending. */
   readonly refused?: (doubt: CutoutDoubt) => void;
+  /** Called when the stronger object finder would help; callers that omit it opt out of the menu download prompt. */
+  readonly onFinderNeeded?: (offer: SubjectFinderOffer) => void;
 }
 
 /** A cut-out open for mending on the photo. Nothing reaches the document before `keep`. */
@@ -73,6 +78,7 @@ let pickSamples = 0;
 export function createCanvasSubjectSelection(readRenderer: () => Compositor | null, editIsActive: () => boolean, notify: (message: string) => void, markDirty: () => void) {
   let warming = false;
   let answersRefusals = false;
+  let lastNeedsObjectFinder = false;
   const withoutSelection = (document: Document): Document => photoToRead(document, readRenderer()).document;
   /** What was found in the chosen photo alone, where that photo lies. */
   const placed = (source: SubjectBackgroundSource, found: Selection, inverted = false): Selection => {
@@ -199,19 +205,16 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       markDirty();
       return result;
     },
-    cutout: async (source, rgba, signal) => {
-      const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-      let refusalReason: import('@/ui/projects/marketplace-batch-lazy/subjectCutout').SubjectCutoutRefusalReason | null = null;
-      const outcome = await computeSubjectCutout(
-        { ...source, rgba, documentId: useEditorStore.getState().document?.id ?? '' },
-        signal,
-        undefined,
-        { retainRuntime: true, litBackdrop: true, onRefusalReason: reason => { refusalReason = reason; } },
-      );
-      // The same answer as Ask's, which keeps it for this photo as well.
-      if (outcome?.method === 'contrast') return (await import('./subjectCutoutWorkerClient')).surelyWhole(outcome, source, rgba, signal);
-      return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
+    cutout: async (source, rgba, signal, options) => {
+      const [{ computeSubjectCutoutWithFinder }, { computeSubjectCutout }] = await Promise.all([
+        import('@/ui/canvas/cutout-finder/subjectObjectFinder'),
+        import('@/ui/projects/marketplace-batch-lazy/subjectCutout'),
+      ]);
+      return computeSubjectCutoutWithFinder(source, rgba, useEditorStore.getState().document?.id ?? '', signal, {
+        computeQuickBase: (src, stop, onRefusalReason) => computeSubjectCutout(src, stop, undefined, { retainRuntime: true, litBackdrop: true, onRefusalReason }),
+      }, options);
     },
+    canUpgradeQuickCutout: async () => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).isSubjectObjectFinderReady(),
     publish: (source, own, mode, label) => {
       const found = placed(source, own, label === SUBJECT_SELECTION_COPY.background);
       return own.bounds && !found.bounds ? outOfPicture() : publish(source, found, mode, label);
@@ -297,8 +300,10 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     };
   };
   return { ...selection, review,
+    needsObjectFinder: () => lastNeedsObjectFinder,
     async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal?: AbortSignal,
       onReview?: (review: SubjectReview) => void, next?: SubjectNextStep) {
+      lastNeedsObjectFinder = false;
       const history = SUBJECT_SELECTION_COPY[target], accept = next?.accept;
       const open = (found: Selection | null, doubt: CutoutDoubt | null) => {
         const opened = review({
@@ -308,10 +313,12 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         if (opened) onReview?.(opened);
         return opened !== null;
       };
+      let reportedDoubt = null as CutoutDoubt | null;
       const reviewOrPublish: SubjectSelectionPorts['publish'] = (source, own, acceptedMode, label) => {
         if (!validate(source)) return false;
         // Judged in the photo it was found in: a small thing in a large room is not "almost nothing".
         const doubt = cutoutDoubt(own, selection.isUnsure()), found = placed(source, own);
+        reportedDoubt = doubt;
         if (own.bounds && !found.bounds) return outOfPicture();
         // A person or a table that runs out of the picture is ordinary for a selection; it is said where a new background is chosen.
         if (onReview && (doubtNeedsMending(doubt) || (!accept && doubt?.kind === 'unsure')) && open(found, doubt)) return 'review';
@@ -325,6 +332,14 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       try {
         const result = await selection.select(target, mode, signal, target === 'subject' && (onReview || accept) ? reviewOrPublish : undefined);
         const doubt = answersRefusals && result.status === 'no-op' ? ANSWERED_ON_PHOTO[result.reason] : undefined;
+        const refused = result.status === 'no-op' && (result.reason === SUBJECT_SELECTION_COPY.noSubject || result.reason === SUBJECT_SELECTION_COPY.moreThanOneProduct);
+        const completed = result.status !== 'no-op' || refused;
+        lastNeedsObjectFinder = completed && selection.wasFinderUnavailable() && !selection.isRealPortrait() && (
+          refused
+          || selection.isDoubtfulForFinder()
+          || selection.isUnsure()
+          || (reportedDoubt !== null && reportedDoubt.kind !== 'edge')
+        );
         if (doubt && next?.refused) {
           next.refused(doubt);
           return { status: 'review' as const };
@@ -340,6 +355,8 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     async warmModel(signal: AbortSignal) {
       const { warmSubjectCutoutRuntime } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
       await warmSubjectCutoutRuntime(signal);
+      if (signal.aborted) return;
+      void import('@/ui/canvas/cutout-finder/subjectObjectFinder').then(({ warmCachedSubjectObjectFinder }) => warmCachedSubjectObjectFinder()).catch(() => undefined);
     },
   };
 }
@@ -362,6 +379,8 @@ export function createCanvasSubjectSelectionController(readRenderer: () => Compo
     pause: idle.pause,
     resume: idle.resume,
     review: service.review,
+    needsObjectFinder: service.needsObjectFinder,
+    invalidateForFinder: service.invalidateForFinder,
     async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal: AbortSignal, onReview?: (review: SubjectReview) => void, next?: Parameters<typeof service.select>[4]) {
       selecting = true; idle.pause();
       try { return await service.select(target, mode, signal, onReview, next); }

@@ -11,8 +11,9 @@ const MOST_PIXELS = 4_000_000;
 /** Partly kept pixels per outline pixel from which an outline is soft already. */
 const SOFT_SHARE = 0.25;
 
-/** Whether nearly every pixel of the outline is wholly in or wholly out. */
+/** Whether nearly every pixel of the outline is wholly in or wholly out. False above `MOST_PIXELS` where `fitHardCutoutEdge` is a no-op. */
 export function hasHardOutline(mask: Uint8Array, width: number, height: number): boolean {
+  if (mask.length > MOST_PIXELS) return false;
   let outline = 0, partial = 0;
   for (let y = 1; y < height - 1; y += 1) for (let i = y * width + 1, end = i + width - 2; i < end; i += 1) {
     const m = mask[i]!;

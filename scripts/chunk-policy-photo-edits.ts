@@ -542,14 +542,18 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/hooks/openRasterPixelDiff.ts',
     'src/ui/canvas/hooks/openRasterLooksDifferent.worker.ts',
   ],
-  // Pure worker-safe choice and cleanup math for Ask's cut-out object finder: dynamically loaded by askPreparation.worker.
+  // Pure worker-safe choice and cleanup math for the cut-out object finder: dynamically loaded by subjectCutout.worker.
   'menu-rare-ask-object-finder': [
-    'src/ui/canvas/agent/partner/creativePartnerCutoutChoice.ts',
+    'src/ui/canvas/cutout-finder/subjectObjectCutoutChoice.ts',
   ],
-  // Ask's cut-out object finder page orchestration and one-time download line: loaded only when a cut-out runs.
+  // Shared cut-out object finder orchestration and visit-scoped menu prompt: loaded only when a cut-out runs.
+  'menu-rare-subject-object-finder': [
+    'src/ui/canvas/cutout-finder/menuCutoutFinderQuestion.ts',
+    'src/ui/canvas/cutout-finder/subjectObjectFinder.ts',
+  ],
+  // Ask's cut-out object finder one-time download line in Ask's rail.
   'menu-rare-ask-object-finder-ui': [
     'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx',
-    'src/ui/canvas/agent/partner/creativePartnerObjectFinder.ts',
   ],
   // Lens Correction's Auto: fits one radial bend off-thread from long opposite edges; loaded only when Auto is clicked.
   'menu-rare-auto-lens-correction': [

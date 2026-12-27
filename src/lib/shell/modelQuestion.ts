@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /** The question before a small model's one-time download, or how that download is going. */
 export interface ModelQuestion {
-  readonly model: 'finder' | 'fill';
+  readonly model: 'finder' | 'fill' | 'subject';
   readonly stage: 'ask' | 'download-failed' | 'offline' | 'downloading';
   readonly progress?: { readonly loaded: number; readonly total: number };
   /** A window that shows a picture of its own: the question lies over that one, not over the open photo. */
