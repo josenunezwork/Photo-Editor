@@ -92,19 +92,23 @@ async function sit(source: string) {
     const first = gestureOf(chosen);
     let draft = first && await session.show(first);
     if (!draft) { await end('left', 'No product stands out in the place it named.'); return; }
+    let doubt: string | null = null;
     for (let left = 2; ; left -= 1) {
       const names = draft.places.map(({ name, what }) => `${name}: ${what === 'left-out' ? 'stands in the frame and was left out (coral)' : 'the edge is not clear'}`).join('; ');
-      const seen = await asked(draft.picture, checkDraft(product, names ? ` Doubtful places are enlarged below: ${names}.` : '', draft.wouldHold));
-      if (seen.right === true) {
+      const seen = await asked(draft.picture, checkDraft(product, `${names ? ` Doubtful places are enlarged below: ${names}.` : ''}${doubt ? ` Somebody who looked at the finished picture says: "${doubt}" Correct that, or leave it.` : ''}`, draft.wouldHold));
+      if (seen.right === true && !doubt) {
         const { picture, held } = await session.finish();
         if (!picture) { await end('left', `The checks held it: ${held.join('; ')}`); return; }
-        const last = await asked(picture, LAST), why = doubtOf(text(last.missing) || 'no answer', text(last.left_over) || 'no answer');
-        if (why) { await end('left', why); return; }
-        await inTurn(() => session.keep(REVIEWER, 'The exam was started by the owner of this computer.'));
-        await end('kept', null); return;
+        const last = await asked(picture, LAST);
+        doubt = doubtOf(text(last.missing) || 'no answer', text(last.left_over) || 'no answer');
+        if (!doubt) { await inTurn(() => session.keep(REVIEWER, 'The exam was started by the owner of this computer.')); await end('kept', null); return; }
+        if (!left) { await end('left', doubt); return; }
+        // The same draft once more, now with the doubt; it takes no correction away.
+        left += 1; continue;
       }
-      const act = gestureOf({ ...seen, number: null });
-      if (text(seen.leave) || !act || !left) { await end('left', text(seen.leave) || 'It is still not right after two corrections.'); return; }
+      const act = seen.right === true ? null : gestureOf({ ...seen, number: null });
+      if (text(seen.leave) || !act || !left) { await end('left', doubt ?? (text(seen.leave) || 'It is still not right after two corrections.')); return; }
+      doubt = null;
       const next = await session.show(act).catch((error: Error) => { steps.push({ refused: error.message }); return null; });
       if (next) draft = next; else steps.push({ nothing: 'No part stands out there.' });
     }
