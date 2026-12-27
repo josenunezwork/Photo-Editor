@@ -543,6 +543,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/backdropKeys.ts',
   'src/engine/compositeDirtyRegion.ts',
   'src/engine/layerExchange.ts',
+  'src/engine/layerPixelBoxes.ts',
   'src/engine/gl/context.ts',
   'src/engine/gl/fboPool.ts',
   'src/engine/gl/framebuffer.ts',

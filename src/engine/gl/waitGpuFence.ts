@@ -1,3 +1,5 @@
+import { glBatchClean, glErrorsSeen } from './glErrorPolicy';
+
 export function waitGpuFenceAsync(
   gl: WebGL2RenderingContext,
   sync: WebGLSync,
@@ -46,4 +48,17 @@ export async function whenGpuCaughtUp(gl: WebGL2RenderingContext, signal?: Abort
     }
     if (performance.now() - sentAt < CAUGHT_UP_MS) return;
   }
+}
+
+/**
+ * The batch check of a long upload between two of its parts. Asked at once, it would hold the page until the card has taken
+ * them in; so the page goes on until then. An error somebody else met meanwhile may have been this batch's, and counts too.
+ */
+export async function gpuBatchCleanLater(gl: WebGL2RenderingContext, signal?: AbortSignal): Promise<boolean> {
+  const before = glErrorsSeen(gl);
+  // A hidden window's timers run once a second or less, and nobody sees it stand.
+  if (!globalThis.document?.hidden) await whenGpuCaughtUp(gl, signal);
+  const clean = glBatchClean(gl) && glErrorsSeen(gl) === before;
+  await new Promise<void>(resolve => { setTimeout(resolve, 0); });
+  return clean;
 }

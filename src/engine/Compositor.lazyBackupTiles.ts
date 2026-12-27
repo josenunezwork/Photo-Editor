@@ -118,3 +118,11 @@ export function blitLazyBackupTileRuns(
     gl.deleteFramebuffer(drawFbo);
   }
 }
+
+/** The copies still filled from `sourceId`: all, or those of one drawable, or with `strokes` only those of a brush stroke. */
+export function lazyBackupsOf(
+  entries: ReadonlyMap<string, LazyBackupEntry> | undefined, sourceId: string, kind?: DrawableKind, strokes = false,
+): string[] {
+  return [...entries ?? []].filter(([, lazy]) => lazy.sourceId === sourceId && (kind === undefined || lazy.kind === kind) && !(strokes && lazy.held))
+    .map(([id]) => id);
+}

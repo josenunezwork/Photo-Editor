@@ -2,9 +2,8 @@ import type { CompositorReadback } from './CompositorReadback';
 import type { RegionRect } from './compositeDirtyRegion';
 import { glWorkAccepted } from './gl/glErrorPolicy';
 import type { Texture } from './gl/texture';
+import type { KnownPixelBounds } from './layerPixelBoxes';
 import { sameStorage, type ResourceManager } from './ResourceManager';
-
-export interface KnownPixelBounds { texture: Texture; revision: number; generation: number; box: RegionRect | null }
 
 export interface LayerExchangeHost {
   readonly gl: WebGL2RenderingContext;
@@ -17,7 +16,7 @@ export interface LayerExchangeHost {
   /** Gives the copies that are still filled from the layer their pixels before it changes: all, or only those of a brush stroke. */
   completeCopies(layerId: string, which?: 'stroke'): void;
   /** From here on `copyId` is filled from the layer: before the layer changes, or when somebody asks for the copy. */
-  fillOnDemand(copyId: string, layerId: string): void;
+  fillOnDemand(copyId: string, layerId: string, size: Texture): void;
   /** Fills a copy now. Throws when the graphics card refuses; the copy then stays on demand. */
   fill(copyId: string): void;
   /** The copy an Undo or Redo here left to be filled from the layer; there is never more than one. */
@@ -81,7 +80,7 @@ export class LayerExchange {
     // Pressed again before the last copy was made: that copy takes the pixels the layer has, so no press waits or is refused.
     this.leaveToCopy(layerId);
     if (!this.swap(layerId, copyId, copyId)) return null;
-    host.fillOnDemand(copyId, layerId);
+    host.fillOnDemand(copyId, layerId, kept);
     const known = host.pixelBounds.get(layerId);
     if (known) this.noteBounds(copyId, known.box);
     void this.makeCopyAgain(copyId, layerId);
@@ -127,7 +126,7 @@ export class LayerExchange {
       host.fill(copyId);
       if (await host.readback.texturesMatchBitExactAsync(kept, copy) || !current()) return;
       // It did not come out right, or could not be compared: made once more, and whoever has begun to read it starts again.
-      host.fillOnDemand(copyId, layerId);
+      host.fillOnDemand(copyId, layerId, copy);
       host.fill(copyId);
       resources.renewResource(copyId);
       host.bumpSourceRevision(copyId);

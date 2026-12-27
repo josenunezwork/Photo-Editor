@@ -64,7 +64,8 @@ import { closingStroke, isStyleBeyondRim, RimPainter } from './rimPainter';
 import { DrawArea } from './drawArea';
 import { changedPhotoPart, clippingRunPart, entryReach, finishedRun, type DrawnEntries } from './entryPhotoPart';
 import type { StylePart } from './layerPhotoPart';
-import { LayerExchange, type KnownPixelBounds } from './layerExchange';
+import { LayerExchange } from './layerExchange';
+import { layerPixelBoxIsKnown, readLayerPixelBox, type KnownPixelBounds, type LayerPixelBoxHost } from './layerPixelBoxes';
 import { goesByColour } from './ops/opSpatialClass';
 import { onPart, partPicture } from './stylePartOnPhoto';
 import { effectReach, maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
@@ -83,7 +84,7 @@ import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { keepGlState } from './gl/keptGlState';
 import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
-import { waitGpuFenceAsync, whenGpuCaughtUp } from './gl/waitGpuFence';
+import { gpuBatchCleanLater, waitGpuFenceAsync, whenGpuCaughtUp } from './gl/waitGpuFence';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
   DISPLAY_PYRAMID_MIN_EDGE,
@@ -170,6 +171,7 @@ import { fullscreenVertexShader } from './shaders/common';
 import {
   blitLazyBackupTileRuns,
   createLazyBackupEntry,
+  lazyBackupsOf,
   forEachLazyBackupTile,
   type LazyBackupEntry,
 } from './Compositor.lazyBackupTiles';
@@ -813,9 +815,7 @@ export class Compositor {
           return false;
         }
         if (y + bandH < height && performance.now() - sliceStart >= 6) {
-          // Boundary before yielding: another caller's stale-error drain must not consume this batch's error.
-          if (!glBatchClean(this.gl)) return false;
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          if (!await gpuBatchCleanLater(this.gl, signal)) return false;
           sliceStart = performance.now();
         }
       }
@@ -885,13 +885,10 @@ export class Compositor {
       gl: this.gl, resources: this.resources, readback: this.readback, pixelBounds: this.pixelBounds,
       gone: () => this.disposed || this.isContextLost(), copyTexture: (source, destination) => { this.copyTexture(source, destination); },
       whenIdle: () => this.whenGpuIdle(), filledBy: id => { const lazy = this.lazyLayerBackups.get(id); return lazy ? lazy.held ? 'step' : 'stroke' : null; },
-      fillOnDemand: (id, layerId) => {
-        const { width, height } = this.resources.textureAsItIs(id)!;
-        this.lazyLayerBackups.set(id, { ...createLazyBackupEntry(layerId, 'layer', width, height), held: true });
-      },
+      fillOnDemand: (id, layerId, { width, height }) => { this.lazyLayerBackups.set(id, { ...createLazyBackupEntry(layerId, 'layer', width, height), held: true }); },
       fill: id => { this.materializeLazyBackup(id); },
       completeCopies: (layerId, which) => {
-        for (const [id, lazy] of [...this.lazyLayerBackups]) if (lazy.sourceId === layerId && !(which && lazy.held)) this.materializeLazyBackup(id);
+        for (const id of lazyBackupsOf(this.lazyLayerBackups, layerId, undefined, which === 'stroke')) this.materializeLazyBackup(id);
         this.previewTargetSizes.delete(layerId);
       },
       filledFrom: layerId => [...this.lazyLayerBackups].find(([, lazy]) => lazy.held && lazy.sourceId === layerId)?.[0],
@@ -4550,8 +4547,7 @@ export class Compositor {
           if (!glCallClean(this.gl)) throw new Error('upload-failed');
           options?.onProgress?.(((y + bandH) / height) * 0.6);
           if (y + bandH < height && performance.now() - sliceStart >= 8) {
-            if (!glBatchClean(this.gl)) throw new Error('upload-failed');
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            if (!await gpuBatchCleanLater(this.gl, signal)) throw new Error('upload-failed');
             sliceStart = performance.now();
           }
         }
@@ -4757,14 +4753,13 @@ export class Compositor {
           });
           if (!glCallClean(this.gl)) throw new Error('mask-upload-failed');
           if (y + bandH < height && performance.now() - sliceStart >= 8) {
-            if (!glBatchClean(this.gl)) throw new Error('mask-upload-failed');
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            if (!await gpuBatchCleanLater(this.gl, signal)) throw new Error('mask-upload-failed');
             sliceStart = performance.now();
           }
         }
 
         // Boundary before the verify awaits: the whole allocation + upload batch.
-        if (!glBatchClean(this.gl)) throw new Error('mask-upload-failed');
+        if (!await gpuBatchCleanLater(this.gl, signal)) throw new Error('mask-upload-failed');
         const installed = this.resources.getMask(layer.id);
         if (
           signal?.aborted
@@ -5972,28 +5967,19 @@ export class Compositor {
     };
   }
 
-  /**
-   * The box of a raster layer's pixels with any opacity, in top-left source pixels, or null when it is empty or was
-   * never measured. Measured on first ask and kept until the layer's pixels change. A layer put aside with its tab
-   * answers with its last box: the options row and the canvas marks ask while they draw, where a throw ends the editor.
-   */
-  readLayerPixelBounds(layer: Layer): RegionRect | null {
-    if (this.disposed || layer.type !== 'raster') return null;
-    const revision = this.getSourceRevision(layer.id);
-    const known = this.pixelBounds.get(layer.id);
-    if (this.resources.isLayerResourcePaged(layer.id)) return known?.revision === revision ? known.box : null;
-    const texture = this.resources.getTexture(layer.id);
-    const { w, h } = layerSourceSize(layer);
-    if (!texture || texture.width !== w || texture.height !== h) return null;
-    if (known?.texture === texture && known.revision === revision && known.generation === texture.storageMutationGeneration) return known.box;
-    if (this.isContextLost()) return null;
-    const read = this.withGlState(() => this.withScissorDisabled(() => this.layerStyles.readVisibleBounds(texture)));
-    if (!glBatchClean(this.gl)) return null;
-    // Texture rows run bottom up.
-    const box = read && read[2] <= w && read[3] <= h
-      ? { x: read[0], y: h - read[3], w: read[2] - read[0], h: read[3] - read[1] } : null;
-    this.pixelBounds.set(layer.id, { texture, revision, generation: texture.storageMutationGeneration, box });
-    return box;
+  readLayerPixelBounds(layer: Layer): RegionRect | null { return this.disposed ? null : readLayerPixelBox(this.pixelBoxes, layer); }
+
+  /** Whether {@link readLayerPixelBounds} answers at once; else it makes the page wait for the graphics card. */
+  layerPixelBoundsAreKnown(layer: Layer): boolean { return layerPixelBoxIsKnown(this.pixelBoxes, layer); }
+
+  private get pixelBoxes(): LayerPixelBoxHost {
+    return {
+      resources: this.resources, known: this.pixelBounds, gone: () => this.disposed || this.isContextLost(), sourceRevision: id => this.getSourceRevision(id),
+      measure: texture => {
+        const read = this.withGlState(() => this.withScissorDisabled(() => this.layerStyles.readVisibleBounds(texture)));
+        return glBatchClean(this.gl) ? read : undefined;
+      },
+    };
   }
 
   /**
@@ -8445,18 +8431,10 @@ export class Compositor {
   }
 
   private materializeLazyBackupsForSource(layerId: string, kind?: DrawableKind): void {
-    if (!this.lazyLayerBackups || this.lazyLayerBackups.size === 0) return;
-    for (const [backupId, lazy] of [...this.lazyLayerBackups.entries()]) {
-      if (lazy.sourceId === layerId && (kind === undefined || lazy.kind === kind)) {
-        this.materializeLazyBackup(backupId);
-      }
-    }
+    if (this.lazyLayerBackups?.size) for (const id of lazyBackupsOf(this.lazyLayerBackups, layerId, kind)) this.materializeLazyBackup(id);
   }
 
   private materializeAllLazyBackups(): void {
-    if (!this.lazyLayerBackups || this.lazyLayerBackups.size === 0) return;
-    for (const backupId of [...this.lazyLayerBackups.keys()]) {
-      this.materializeLazyBackup(backupId);
-    }
+    for (const backupId of [...this.lazyLayerBackups?.keys() ?? []]) this.materializeLazyBackup(backupId);
   }
 }
