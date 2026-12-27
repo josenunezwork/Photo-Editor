@@ -125,5 +125,8 @@ describe('proposalStandInPhotos', () => {
 
     const tenEditedWithReject = [doc('r', { flag: 'reject' }), edited('e1'), doc('u1'), edited('e2'), doc('u2')];
     expect(proposalStandInPhotos(tenEditedWithReject).map(p => p.id)).toEqual(['u1', 'u2', 'e1']);
+
+    const withPlaceholder = [doc('missing', { source: { kind: 'placeholder', reason: 'remote-pending' } }), doc('a'), edited('b'), doc('c'), doc('d')];
+    expect(proposalStandInPhotos(withPlaceholder).map(p => p.id)).toEqual(['a', 'c', 'd']);
   });
 });

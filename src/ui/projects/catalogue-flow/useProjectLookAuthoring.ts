@@ -99,15 +99,13 @@ export function firstSamplePhotos(photos: readonly LibraryDocumentRef[], selecte
   // others than the batch, read every one of them first and fill up with edited photos, then rejects.
   const notRejected = unchosen.filter(photo => photo.flag !== 'reject');
   const unedited = notRejected.filter(photo => !hasOwnEdit(photo));
-  if (unedited.length > 0 && unedited.length < count) {
+  const tier = unedited.length > 0 ? unedited : notRejected;
+  if (tier.length > 0 && tier.length < count) {
     const edited = notRejected.filter(hasOwnEdit);
     const rejected = unchosen.filter(photo => photo.flag === 'reject');
     return [...first, ...unedited, ...edited, ...rejected].slice(0, first.length + count);
   }
-  if (unedited.length === 0 && notRejected.length > 0 && notRejected.length < count) {
-    return [...first, ...notRejected, ...unchosen.filter(photo => photo.flag === 'reject').slice(0, count - notRejected.length)];
-  }
-  const remaining = unedited.length >= count ? unedited : notRejected.length >= count ? notRejected : unchosen;
+  const remaining = tier.length >= count ? tier : unchosen;
   const size = representativeProjectMethodSize(photos);
   const matching = size ? remaining.filter(photo => withinProjectMethodSizeGroup(photo, size)) : remaining;
   const pool = matching.length >= count ? matching : remaining;

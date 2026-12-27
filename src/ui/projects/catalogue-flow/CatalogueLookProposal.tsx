@@ -44,6 +44,7 @@ export function proposalStandInPhotos(documents: readonly LibraryDocumentRef[]):
   const edited: LibraryDocumentRef[] = [];
   const rejected: LibraryDocumentRef[] = [];
   for (const photo of documents) {
+    if (photo.source.kind === 'placeholder') continue;
     if (photo.flag === 'reject') rejected.push(photo);
     else if (hasOwnEdit(photo)) edited.push(photo);
     else unedited.push(photo);

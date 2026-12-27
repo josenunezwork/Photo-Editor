@@ -138,23 +138,16 @@ export function suggestProjectSamples(options: readonly (MethodSampleOption & { 
   if (distinctCount(notRejected) >= MIN_SUGGESTED_SAMPLES) {
     const selected = suggestMethodSamples(notRejected, count).selected;
     if (!unedited.length || !selected.length) return selected.map(o => o.sample.id);
-    const picked: MethodSampleOption[] = [];
-    const digests = new Set<string>();
-    const pushDistinct = (option: MethodSampleOption) => {
+    const picked: MethodSampleOption[] = [], digests = new Set<string>();
+    const add = (option: MethodSampleOption) => {
       if (picked.length >= selected.length || digests.has(option.sample.originalByteDigest)) return;
       digests.add(option.sample.originalByteDigest);
       picked.push(option);
     };
     const selectedIds = new Set(selected.map(o => o.sample.id));
-    const orderedUnedited = [...unedited].sort((a, b) =>
-      (selectedIds.has(b.sample.id) ? 1 : 0) - (selectedIds.has(a.sample.id) ? 1 : 0)
-      || ((b.subjectConfidence ?? 0) > 0 ? 1 : 0) - ((a.subjectConfidence ?? 0) > 0 ? 1 : 0)
-      || (a.sample.id < b.sample.id ? -1 : a.sample.id > b.sample.id ? 1 : 0));
-    for (const option of orderedUnedited) pushDistinct(option);
-    for (const option of selected) pushDistinct(option);
-    if (picked.length < selected.length) {
-      for (const option of notRejected) pushDistinct(option);
-    }
+    const rank = (o: MethodSampleOption) => (selectedIds.has(o.sample.id) ? 2 : 0) + ((o.subjectConfidence ?? 0) > 0 ? 1 : 0);
+    for (const option of [...unedited].sort((a, b) => rank(b) - rank(a) || (a.sample.id < b.sample.id ? -1 : a.sample.id > b.sample.id ? 1 : 0))) add(option);
+    for (const option of [...selected, ...notRejected]) add(option);
     return picked.map(o => o.sample.id);
   }
   return suggestMethodSamples(options, count).selected.map(o => o.sample.id);

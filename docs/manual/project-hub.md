@@ -62,8 +62,8 @@ draft that Ask makes on this device is refused when it breaks one. Other lines a
 
 ## Give every photo the same look
 
-With three photos or more, the page suggests a look, such as *White · Square · Medium framing*, and shows it on three of
-your photos.
+With three photos or more, the page suggests a look, such as *White · Square · Medium framing*, and shows it on three
+untouched photos. When every photo is already edited, the strip stays out of the way and **Looks…** remains in the header.
 
 1. Change it with **Adjust** (size, background, room around the product, shadow), or say what you want in **Ask**.
 2. Press **Use This Look on All**. The results are drafts: your photos do not change yet.
