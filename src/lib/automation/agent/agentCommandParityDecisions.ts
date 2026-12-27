@@ -419,6 +419,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.edit.send-last-pick-to-opposite-swatch': { tier: 'reviewed-local', rationale: 'Local color-instrument state; no typed tool touches swatches.' },
   'editor.edit.set-readable-background': { tier: 'reviewed-local', rationale: 'Local color-instrument state; no typed tool touches swatches.' },
   'editor.edit.set-readable-foreground': { tier: 'reviewed-local', rationale: 'Local color-instrument state; no typed tool touches swatches.' },
+  'editor.edit.paste-adjustments-to-other-photos': { tier: 'reviewed-local', rationale: 'Opens the window in which a person picks what to paste and where. With the numbers of open photos a local program gives the same adjustments to them, one step that Undo takes back in each; photos of a project that are not open stay untouched.' },
   'editor.edit.smooth-fill-poisson': { tier: 'reviewed-local', rationale: 'Needs a human-chosen region; the harness cannot target pixels.' },
   'editor.edit.sort-saved-palette-by-hue': { tier: 'manual-only', rationale: 'Rewrites a stored palette artifact; human gesture required.' },
   'editor.edit.step-backward': { tier: 'reviewed-local', rationale: 'History navigation is a local instrument; the harness reverts only its own last change.' },

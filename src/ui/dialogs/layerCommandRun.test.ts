@@ -134,10 +134,16 @@ describe('opacity, blend mode, place and turn commands', () => {
       sideEffect: 'document',
       documentRevisionBefore: before.revision,
       documentRevisionAfter: state().document!.revision,
+      // Where it stands now, for a program that cannot see it.
+      ...(name === 'placeLayer' ? { at: { x: 120, y: 80, width: 200, height: 100 } } : {}),
     });
     expect(state().history.undoStack).toHaveLength(1);
     state().undo();
     expect(state().document!.layers).toEqual(before.layers);
+  });
+
+  it('says when a layer lies partly off the photo', async () => {
+    expect(await run('placeLayer', 'place-layer', { x: -40, y: 10 })).toMatchObject({ at: { x: -40, y: 10 }, offPhoto: true });
   });
 
   it('places a layer keeping its size without a width, scales proportionally for positive width, and turns from upright', async () => {
@@ -324,7 +330,7 @@ describe('editing adjustments and text layers that are already there', () => {
     expect(state().document).toBe(beforeDraft);
 
     const beforeWords = state().document!;
-    expect(await run('changeText', 'change-text', { text: 'Winter sale' })).toEqual({
+    expect(await run('changeText', 'change-text', { text: 'Winter sale' })).toMatchObject({
       status: 'applied', sideEffect: 'document', documentRevisionBefore: beforeWords.revision, documentRevisionAfter: state().document!.revision,
     });
     expect(state().document!.layers[0]!.name).toBe('Winter sale');
@@ -341,7 +347,7 @@ describe('editing adjustments and text layers that are already there', () => {
     state().undo();
 
     const beforeStyled = state().document!;
-    expect(await run('changeText', 'change-text', { alignment: 'center', color: '#112233', size: 64, text: 'Spring\nsale' })).toEqual({
+    expect(await run('changeText', 'change-text', { alignment: 'center', color: '#112233', size: 64, text: 'Spring\nsale' })).toMatchObject({
       status: 'applied', sideEffect: 'document', documentRevisionBefore: beforeStyled.revision, documentRevisionAfter: state().document!.revision,
     });
     expect(state().document!.layers[0]!.name).toBe('Spring sale');

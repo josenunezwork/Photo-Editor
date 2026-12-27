@@ -61,6 +61,7 @@ export const LAYER_COMMAND_VALUES: Readonly<Record<string, readonly EditorComman
     color('color'), oneOf('place', PLACES),
     ...[
       whole('size', MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE), oneOf('align', ALIGNS), oneOf('font', TEXT_FONT_OPTIONS.map(({ label }) => label)),
+      { ...whole('edge', 0, 100_000), about: 'pixels between the words and the edge of the photo; 5 percent of its shorter side when left out' },
     ].map((spec): EditorCommandParamSpec => ({ ...spec, optional: true })),
   ],
   'editor.layer.words-on-photo': [

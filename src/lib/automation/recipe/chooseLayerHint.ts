@@ -17,9 +17,13 @@ const LAYER_KIND_REFUSAL = new RegExp(
 
 const MULTI_LAYER_REFUSAL = /\bselect (?:multiple|two or more|\d+ or more) layers\b|\bselect a layer with pixels too\b/i;
 
+/** Select Subject found several things. A person points at one; a program says which with a box. */
+const SEVERAL_THINGS = /\bmore than one product was found\b/i;
+
 /** Names `choose-layer` or `choose-layers` when a command refuses because another layer kind or count is active. */
 export function withChooseLayerHint(message: string): string {
   if (message.includes('choose-layer')) return message;
+  if (SEVERAL_THINGS.test(message)) return 'More than one thing was found. Run editor.select.subject again with x, y, width and height of a box around the one you want, in pixels of the photo.';
   if (LAYER_KIND_REFUSAL.test(message)) {
     return message.replace(/\.?$/, '') + '. Use editor.layer.choose-layer with a top-down layer number (1 is the top layer).';
   }
@@ -31,6 +35,8 @@ export function withChooseLayerHint(message: string): string {
 
 /** True when a parameterized command that leaves the document alone (a view, or a saved file) returned its explicit completion receipt. */
 export function isReceiptBesideDocument(sideEffect: string, result: unknown): boolean {
+  // The same edits on other open photos: the one in front may stay as it is.
+  if (sideEffect === 'reversible-edit' && isRecord(result) && result.sideEffect === 'other-photos') return result.status === 'applied' && Array.isArray(result.photos);
   return (sideEffect === 'view' || sideEffect === 'external') && isRecord(result) && result.sideEffect === sideEffect && result.status === 'applied';
 }
 

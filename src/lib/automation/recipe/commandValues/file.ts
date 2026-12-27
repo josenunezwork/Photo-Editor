@@ -18,6 +18,11 @@ export const FILE_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommand
     optionalWhole('maxKilobytes', 1, 1_000_000, 'the file gets the best quality that stays under this many times 1000 bytes'),
     { about: 'what the file says about the photo; without-place leaves out where it was taken', default: 'without-place', kind: 'enum', name: 'photoData', options: EXPORT_COMMAND_PHOTO_DATA },
   ],
+  // Numbers as in the status. The clipboard a person filled is neither read nor changed.
+  'editor.edit.paste-adjustments-to-other-photos': [
+    { about: 'the number of the open photo whose adjustments the others get, from the status', integer: true, kind: 'number', max: 1000, min: 1, name: 'from' },
+    { about: 'the numbers of the open photos that get them, with commas, or all', kind: 'text', maxLength: 400, minLength: 1, multiline: false, name: 'to' },
+  ],
   // The photo's place in the row of tabs, from the left, as the status lists it under `openPhotos`.
   'editor.window.open-documents': [{ about: 'the number of the open photo to bring to the front, from the status', integer: true, kind: 'number', max: 1000, min: 1, name: 'photo' }],
 };

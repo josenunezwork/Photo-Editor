@@ -21,7 +21,7 @@ const UNDO_ALL_MS = 30_000;
 const NOTICE_KEY = 'paste-adjustments';
 
 /** The photo in a tab as it is now: the store's own for the one on screen, whose tab may lag it by a render. */
-function photoInTab(tab: DocumentTabSession): Document | null {
+export function photoInTab(tab: DocumentTabSession): Document | null {
   return tab.id === useDocumentTabsStore.getState().activeTabId ? useEditorStore.getState().document : tab.session?.document ?? null;
 }
 
@@ -103,7 +103,7 @@ export function previewPaste(tab: DocumentTabSession, items: readonly CopiedAdju
 
 interface PastedStep { readonly tabId: string; readonly command: Command; readonly documentId: string }
 
-function pasteInto(tab: DocumentTabSession, items: readonly CopiedAdjustment[], layerId: string | null): PastedStep | PasteRefusal {
+export function pasteInto(tab: DocumentTabSession, items: readonly CopiedAdjustment[], layerId: string | null): PastedStep | PasteRefusal {
   const outcome = previewPaste(tab, items, layerId);
   if (!outcome.ok) return outcome.reason;
   const before = photoInTab(tab)!;
