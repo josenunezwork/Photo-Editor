@@ -9,11 +9,18 @@ import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/s
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
-import { asksForNewPicture, continuesRequest } from '@/lib/automation/generalImage/newPictureRequest';
+import { asksForNewPicture, continuesRequest, namesAColorLast } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
-import { askEditorCommands } from '@/lib/command/askEditorCommands';
+import { askEditorCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
+import { commandForFigures } from '@/lib/command/commandValues';
+import { readLayerCommandId } from '@/lib/command/layerNames';
+import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
+import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
+import { meansOneCommand, settleOffer, surelyMeansACommand, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
+import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { isAskEditStep } from './askEditStep';
+import { readAskJobs, wordingsOfLatest } from './askRequestParts';
 
 export interface AskEnginePromptInput {
   readonly canConnect: boolean;
@@ -50,6 +57,8 @@ const PHOTO_QUESTION = /\b(?:photos?|images?|pictures?|draft|edit|changed?|colou
 const INFORMATION_REQUEST = /^(?:(?:what|who|where|when|why|how|is|are)\b|(?:do|does) (?:i|you|we|they|it)\b|tell me (?:about|the)\b|explain\b|calculate\b)/u;
 const IMAGE_ENGINE_DIRECTIVE = /^(?:use|using) (?:the )?(?:image engine|(?:paid )?image service)(?: to |,\s*)(\S.+)$/u;
 
+const GREETING = /^(?:hello|hi|hey|good (?:morning|afternoon|evening|day))$/u;
+
 export function isExplicitImageEngineRequest(text: string): boolean {
   return IMAGE_ENGINE_DIRECTIVE.test(stripConversationalEdgesV1(text));
 }
@@ -60,11 +69,21 @@ export function isGlassRealismEdit(text: string): boolean {
   return /^(?:make|help make) [^.!?]*\b(?:glass|window panes?)\b[^.!?]*\b(?:look|feel) (?:more )?(?:real(?:istic)?|natural|believable|photorealistic)\b/u.test(words);
 }
 
+/**
+ * "Could you make the mug blue": one picture answers "make the mug blue", but the card reads the words as typed and would
+ * open on the longer and dearer planned way. Ask keeps its line and button for these; the card opens by a press.
+ */
+export function engineWaitsForAPress(text: string): boolean {
+  const wish = stripConversationalEdgesV1(text);
+  return namesAColorLast(wish) && !asksForNewPicture(text) && asksForNewPicture(wish);
+}
+
 /** Requests for other kinds of work should never open the image engine. */
 export function isNonPhotoRequest(text: string): boolean {
   const normalized = stripConversationalEdgesV1(text);
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
-  if (/^(?:hello|hi|hey|good morning|good evening)$/u.test(words)) return true;
+  // Also read as typed: a greeting that stands alone is an opening with nothing behind it.
+  if (GREETING.test(words) || GREETING.test(text.trim().toLowerCase().replace(/[\s,.!]+$/u, ''))) return true;
   if (INFORMATION_REQUEST.test(words) && !PHOTO_QUESTION.test(words)
     && !isCreativeAssignmentInspectionQuestionV1(words)
     && describeAskQuestionV1(words) === null) return true;
@@ -79,15 +98,83 @@ export function isNonPhotoRequest(text: string): boolean {
 export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
   if (!asksForNoChange(words)) return null;
   if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
-  return ordersTheAppItself(words) && askEditorCommands(commands, words, true).length > 0 ? 'tool' : 'nothing';
+  return (ordersTheAppItself(words) || surelyMeansACommand(words)) && (askEditorCommands(commands, words, true).length > 0 || readAskToolOffer(commands, [words], words, false, null).complete) ? 'tool' : 'nothing';
 }
 
 /**
  * The editor's tools for one part of a message. A wish for a new picture ("open the door", "a new sofa") only gets the
- * tool it names outright: any tool offered here keeps the image engine's Send card from opening.
+ * tool it names outright: any tool offered here keeps the image engine's Send card from opening. `job`: the words that
+ * belong to one job, when the message names several.
  */
-export function askToolsFor(commands: readonly PaletteCommand[], part: string, message: string): PaletteCommand[] {
-  return askEditorCommands(commands, part, ![part, message].some(said => asksForNewPicture(said) || continuesRequest(said)));
+export function askToolsFor(commands: readonly PaletteCommand[], part: string, message: string, job = message): PaletteCommand[] {
+  const byFigures = commandForFigures(commands, part);
+  if (byFigures) return [byFigures];
+  const picture = [part, message].some(said => asksForNewPicture(said) || continuesRequest(said));
+  const byName = (words: string, wholeSentence: boolean) => askEditorCommandsByName(commands, words, wholeSentence);
+  // What the learned reader makes of it has the last word, but not over a layer called by its name.
+  const settle = (words: string, found: PaletteCommand[]) => (found.some(isForNamedLayer) ? found : withoutOppositeSwitch(settleOffer(commands, words, found), words));
+  if (!meansOneCommand(job)) return settle(part, byName(part, !picture));
+  const offered = byName(job, !picture || surelyMeansACommand(job));
+  return settle(job, offered.length > 0 ? offered : byName(part, !picture));
+}
+
+const isForNamedLayer = ({ id }: PaletteCommand): boolean => readLayerCommandId(id).layerId !== null;
+
+/** `askEditorCommands`, after the names a menu gives: "select all", "invert the selection" and "center the text" for Center Text in Canvas. */
+function askEditorCommandsByName(commands: readonly PaletteCommand[], words: string, wholeSentence: boolean): PaletteCommand[] {
+  const spoken = commandWordsWithoutArticles(stripConversationalEdgesV1(words));
+  const title = (command: PaletteCommand) => command.title.toLowerCase();
+  const found = askEditorCommands(commands, words, wholeSentence);
+  // A layer called by its name is meant before the menu's words that sound alike.
+  if (found.some(isForNamedLayer)) return found;
+  if (wholeSentence && !commands.some(command => title(command) === spoken)) {
+    const inSelectMenu = (/^select (.+)$/u.exec(spoken) ?? /^(\S+) selection(?: bit| little)?$/u.exec(spoken))?.[1];
+    const selects = inSelectMenu ? commands.filter(command => command.group === 'Select' && title(command) === inSelectMenu) : [];
+    if (selects.length > 0) return selects;
+    if (/ (?:layer|text)$/u.test(spoken)) {
+      const begun = commands.filter(command => title(command).startsWith(`${spoken} `)).slice(0, 3);
+      if (begun.length > 0) return begun;
+    }
+  }
+  // "Rotate left" turns the photo; the layer has the same command under its own name, for who says so.
+  if (/\blayer/u.test(spoken)) return found;
+  return [...new Set(found.map(command => (title(command).includes(' layer ') && commands.find(other => other.group === 'Image' && title(other) === title(command).replace(' layer ', ' '))) || command))];
+}
+
+export interface AskToolOffer {
+  readonly commands: readonly PaletteCommand[];
+  /** The words that led to each command, by its id: what the next sentence goes on from. */
+  readonly words: ReadonlyMap<string, string>;
+  readonly numbered: boolean;
+  /** Pieces no command answers, in the person's words. */
+  readonly missed: readonly string[];
+  /** The buttons and `missed` account for the whole message, so there is nothing to ask back. */
+  readonly complete: boolean;
+  /** It goes on from the last command, so what Ask says of its own drafts ("nothing to repeat") does not apply. */
+  readonly followsUp?: true;
+}
+
+/**
+ * The buttons that answer a message. `open` holds the wordings Ask did not draft; `drafted` says that it drafted others.
+ * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
+ */
+export function readAskToolOffer(commands: readonly PaletteCommand[], open: readonly string[], message: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
+  const read = (words: string) => askToolsFor(commands, words, message);
+  // The reader of layer names takes a sentence only when it understands all of it.
+  const knowsAll = (command: PaletteCommand, words: string) => isForNamedLayer(command) || commandKnowsEveryWord(commands, command, words);
+  const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
+    commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed });
+  const ofMessage = !drafted && message.length > 0 && wordingsOfLatest(open, message).length > 0;
+  const followed = ofMessage && last ? withoutLearnedReader(() => readCommandFollowUp(commands, message, last, words => askEditorCommandsByName(commands, words, true))) : null;
+  if (followed) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
+  const several = ofMessage || drafted && open.length > 0 ? readAskJobs(message, words => askToolsFor(commands, words, message, words), (command, words) => isForNamedLayer(command) || commandKnowsAWord(commands, command, words), drafted ? open : null) : null;
+  const jobs = several?.jobs.map(job => [job.command, job.words] as const) ?? [];
+  if (several && jobs.length > 1 && several.missed.length === 0) return offer(jobs, true, several.ordered);
+  const whole = ofMessage ? read(message).slice(0, 3) : [];
+  if (whole[0] && knowsAll(whole[0], message)) return offer(whole.map(command => [command, message]), true);
+  if (several && jobs.length > 0) return offer(jobs, jobs.every(([command, words]) => knowsAll(command, words) && (isForNamedLayer(command) || saysCommandName(commands, command, words))), several.ordered, several.missed);
+  // These wordings are the message with some of its words left out, and a figure may be among those.
+  return offer(open.flatMap(words => read(words).map(command => [command, ofMessage ? message : words] as const)).slice(0, 3), false);
 }
 
 /**
@@ -179,6 +266,9 @@ export function askCompoundHandoffs(
     }
     if (start >= 0) end = start + step.length;
   }
+  // The splitter leaves out a closing "thank you very much"; what goes to the engine keeps every word that was typed.
+  const last = groups.at(-1), closing = text.slice(end).trimEnd();
+  if (last && /\p{L}/u.test(closing)) last.wording += closing;
   const pending = groups.filter(group => isUnmet(group.lead));
   const upscale = pending.find(group => parseGeneralImageUpscaleRequest(group.wording) !== null);
   const engineSteps = pending.filter(({ wording }) => imageEngineFallbackKind(wording) !== 'extension'

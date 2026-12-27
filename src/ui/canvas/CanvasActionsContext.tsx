@@ -38,6 +38,9 @@ import type {
   DisplayedTransientFrameInspectionRequestV1,
   DisplayedTransientFrameV1,
 } from './agent/agentDisplayedTransientFrameInspection';
+import type { MatchColorSampler } from '@/ui/canvas/hooks/matchColorLook';
+import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
+import type { LutAsset } from '@/model/LutAsset';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { DocumentTabTransitionObserver } from '@/lib/document/documentTabTransitionOutcome';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
@@ -438,8 +441,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openPhotoshopFile: (file: File) => Promise<boolean | void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: () => Promise<boolean>;
-  /** Opens human selection review only; absent from the automation action interface. */
-  openSelectionRefinement: (kind: RefinementKind) => void;
+  /** Opens the panel for the person's review. With a radius it applies that adjustment at once and answers with a receipt. */
+  openSelectionRefinement: (kind: RefinementKind, radius?: number) => unknown;
   /**
    * `onRefusal` receives the sentence the save already computed for its toast.
    * A modal can show that reason above the toast stack. `onOutcome` observes
@@ -510,15 +513,15 @@ export interface CanvasActions extends AutomationCanvasActions {
   pasteImageFromClipboard: (into?: boolean) => Promise<CanvasActionOutcome>;
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void | Promise<unknown>;
   /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
-  resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;
-  trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void;
+  resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void | Promise<unknown>;
+  trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void | Promise<unknown>;
   /** Turns the whole image clockwise by any angle; the canvas grows to hold it. */
   turnCanvas?: (degrees: number) => void;
   /** Grows the canvas to hold all of every visible layer. */
   revealAll?: () => void | Promise<unknown>;
   /** `dpi` sets the print resolution too, and alone when the size is the photo's own. `detail` is Image Size's Detail, 0 (natural) to 1 (crisp). */
-  scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest'; detail?: number }) => void;
-  contentAwareScale: (request: SizeRequest) => void;
+  scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest'; detail?: number }) => void | Promise<unknown>;
+  contentAwareScale: (request: SizeRequest) => void | Promise<unknown>;
   contentAwareFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   smoothFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   /** Human-only selected-region red-eye repair; absent from AutomationCanvasActions and command catalogs. */
@@ -548,6 +551,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   equalizeImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   matchColorToBelow: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   openMatchColorReference: () => void;
+  /** What the Match Color window reads and keeps with, for a command that brings its values along. */
+  matchColorTo: { readonly sample: (...args: [...Parameters<MatchColorSampler>, byAutomation?: boolean]) => ReturnType<MatchColorSampler>; readonly keep: (review: MatchColorReview, reference: MatchColorReference, asset: LutAsset, opacity: number, automation?: CanvasMutationOptions) => boolean };
   extractImagePalette: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   previewLayerBlendMode: (request: LayerBlendModePreviewRequest) => boolean;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;

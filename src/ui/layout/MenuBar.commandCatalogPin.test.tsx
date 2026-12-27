@@ -281,10 +281,12 @@ describe('editor command catalog pin', () => {
     const source = sources.find((entry) => editorCommandDescriptor(entry).id === 'editor.layer.ungroup-layer');
     expect(source).toBeDefined();
     expect(editorCommandDescriptor(source!)).toMatchObject({ id: 'editor.layer.ungroup-layer', requiresInput: true, sideEffect: 'reversible-edit', requiresConfirmation: false });
-    expect(editorCommandDescriptor(source!).parameters).toBeUndefined();
     const before = useEditorStore.getState();
     expect(prepareEditorCommandExecution(sources, { id: 'editor.layer.ungroup-layer' }).refusals).toContain('input-required');
-    expect(prepareEditorCommandExecution(sources, { id: 'editor.layer.ungroup-layer', parameters: { layerId: group.id } }).refusals).toContain('params-not-declared');
+    expect(prepareEditorCommandExecution(sources, { id: 'editor.layer.ungroup-layer', parameters: { layerId: group.id } }).refusals).toContain('params-unknown-key');
+    // With its values given it still may not decide for the person: this group's opacity would be lost.
+    await expect(executePreparedEditorCommand(prepareEditorCommandExecution(sources, { id: 'editor.layer.ungroup-layer', parameters: { layer: 0 } }))).rejects.toThrow('50% opacity');
+    expect(useEditorStore.getState().document).toBe(before.document);
     await act(async () => {
       await executePreparedEditorCommand(prepareEditorCommandExecution(sources, { id: 'editor.layer.ungroup-layer', allowUi: true }));
     });

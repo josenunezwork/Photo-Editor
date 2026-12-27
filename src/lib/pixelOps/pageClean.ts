@@ -1,3 +1,5 @@
+import type { CLEAN_PAGE_MODES } from '@/lib/repairChoices';
+
 import { REC709, type RgbaImage } from './rgbaImage';
 import {
   boxBlurExtrapolated,
@@ -19,7 +21,7 @@ import {
  * simultaneously.
  */
 
-export type CleanPageMode = 'color' | 'gray' | 'bw' | 'photo';
+export type CleanPageMode = (typeof CLEAN_PAGE_MODES)[number];
 
 export interface PageIlluminationField {
   readonly width: number;

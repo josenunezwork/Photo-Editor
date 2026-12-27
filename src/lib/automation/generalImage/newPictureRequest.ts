@@ -1,4 +1,4 @@
-import { asksForNoChange, bareRequest, namesTheAppsOwn } from './noChangeRequest';
+import { asksForNoChange, asksForTheAppsOwn, bareRequest, namesTheAppsOwn } from './noChangeRequest';
 import { isRemovalRequest } from './removalRequest';
 import { readSceneStagingRequest } from './sceneStagingRequest';
 
@@ -62,6 +62,9 @@ export function tunesColorOrLight(words: string): boolean {
   return TUNES.some(pattern => pattern.test(asked)) || TUNED.test(asked) && MORE_OR_LESS.test(asked) && !NAMES_A_COLOR.test(asked);
 }
 
+/** "Make the mug light blue": a color is all that is asked. */
+export const namesAColorLast = (words: string): boolean => new RegExp(`^make .* ${COLOR}$`, 'u').test(plain(words));
+
 /** Work the device or the planner does better and for nothing: size, crop, light and tone, a plain background, lettering, a brand graphic. */
 const NOT_A_NEW_PICTURE = [
   /\b(?:upscale|upsize|enlarge the (?:photo|image|picture)|resize|crop|uncrop|straighten(?! (?:his|her|their|my)\b)|level|deskew|flip|mirror|pixels? wide|megapixels?|dpi)\b/u,
@@ -83,6 +86,33 @@ const NOT_A_NEW_PICTURE = [
   new RegExp(`^fill (?:it|this|that|the (?:area|selection|photo|image|canvas|layer)) (?:with|in) (?:\\S+ )?${COLOR}$`, 'u'),
   // Another photo has to go along, and one picture is made from this one alone.
   /^(?:replace|swap|exchange|substitute|switch)\b.* (?:with|for|by|to) (?:this|that|these|those)(?: (?:photo|image|picture|one)s?)?$|\blike (?:this|that|the one in the) (?:photo|image|picture)$|\b(?:like|as|from|with|for|to|match(?:ing|es)?) (?:in )?the (?:other|attached|reference|previous) (?:photo|image|picture|one)s?$/u,
+];
+
+/**
+ * Whole wishes that one of the app's own commands answers on this device and for nothing. Each ends where the wish ends, so a
+ * second job ("… and remove the man") or a thing of the same name ("the fog machine") still asks for a picture. As with
+ * `asksForTheAppsOwn`, add only words that a command answers.
+ */
+const THE_PHOTO = '(?:it|(?:the|this|my) (?:photo|image|picture))';
+const A_COMMAND_DOES_IT = [
+  // Dehaze. Fog on a window or on glasses is a thing in the photo.
+  new RegExp(`^(?:remove|get rid of) (?:the |this )?fog(?: (?:in|from) ${THE_PHOTO})?$`, 'u'),
+  // Restore Old Photo. What is torn or missing has to be made up.
+  /^(?:(?:restore|repair) (?:this|the|my|an?) (?:old (?:scratched|damaged)|(?:scratched|damaged) old)|(?:restore|repair|fix) (?:this|the|my|an?) (?:old faded|faded old)) (?:photo|picture)$/u,
+  // Clean Up a Page.
+  /^clean up (?:this|the|my|a) (?:scanned|photographed) page$/u,
+  // Healing Brush.
+  /^(?:remove|get rid of) (?:the|this|that|my) (?:pimple|acne)$/u,
+  // Add Light: only the light itself. A lamp is a thing.
+  new RegExp(`^(?:add a lamp light from the side|(?:add|put) some light (?:on|to) ${THE_PHOTO})$`, 'u'),
+  // Canvas Size.
+  new RegExp(`^add (?:some |more )?(?:(?:empty|blank|extra|white) )?space around ${THE_PHOTO}$`, 'u'),
+  /^make (?:my|the|this) screenshot look (?:nice|good) in a window frame$/u,
+  /^give it a dither(?:ed)? (?:pattern|look)$/u,
+  new RegExp(`^make ${THE_PHOTO} look (?:cross[- ]processed|like portra(?: film)?)$`, 'u'),
+  /^put an outline around the (?:letters|text|words)$/u,
+  // What only the view changes.
+  new RegExp(`^show (?:me )?${THE_PHOTO} (?:at (?:100 percent|actual size)|(?:the way|like) it was before)$`, 'u'),
 ];
 
 /** The other ways also read `isRemovalRequest`, which knows neither "take the lamp away" nor "make him disappear". */
@@ -266,11 +296,8 @@ export function movesAThing(words: string): 'in-photo' | 'to-a-place' | null {
   return said.some(part => GOES_SOMEWHERE.some(pattern => pattern.test(part))) ? 'to-a-place' : said.some(part => MOVES_A_THING.test(part)) ? 'in-photo' : null;
 }
 
-/**
- * Whether the words ask for something only a new picture can show: a thing taken out, put in, replaced, or changed into
- * something else. Only then does the send card offer one direct picture before the planned way.
- */
-export function asksForNewPicture(words: string): boolean {
+/** Whether one picture answers the words once the person has chosen the image engine, also where a command of the app does the job for nothing. */
+export function onePictureAnswers(words: string): boolean {
   if (asksForNoChange(words) || namesTheAppsOwn(words)) return false;
   const asked = plain(words);
   // The planner turns every new scene down, whatever else the words hold, so those come first.
@@ -278,4 +305,12 @@ export function asksForNewPicture(words: string): boolean {
   if (asked === '' || NOT_A_NEW_PICTURE.some(pattern => pattern.test(asked))) return false;
   return takesOut(asked) || [...NEW_PICTURE, ...A_BACKGROUND, ...GOES_SOMEWHERE].some(pattern => pattern.test(asked))
     || (SHOULD_BE.test(asked) || THE_BACKGROUND.test(asked)) && !MORE_OR_LESS.test(asked);
+}
+
+/**
+ * Whether the words ask for something only a new picture can show: a thing taken out, put in, replaced, or changed into
+ * something else. Only for these does Ask go to the image engine by itself.
+ */
+export function asksForNewPicture(words: string): boolean {
+  return onePictureAnswers(words) && !asksForTheAppsOwn(words) && !A_COMMAND_DOES_IT.some(pattern => pattern.test(plain(words)));
 }

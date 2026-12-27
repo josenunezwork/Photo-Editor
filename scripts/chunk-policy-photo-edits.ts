@@ -82,6 +82,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/line-up-lazy/LineUpPhotosDialog.tsx',
     'src/ui/canvas/line-up-lazy/ManualPointsStage.tsx',
     'src/ui/canvas/line-up-lazy/lineUpBase.ts',
+    'src/ui/canvas/line-up-lazy/lineUpPhotosJob.ts',
   ],
   // Image Size's Detail: its picture code, and the client that runs it in workers.
   'menu-rare-detail-upscale': [
@@ -100,6 +101,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/light-lazy/LightKeys.tsx',
     'src/ui/canvas/light-lazy/LightValueRow.tsx',
     'src/ui/canvas/light-lazy/addLightCopy.ts',
+    'src/ui/canvas/light-lazy/keepLights.ts',
   ],
   // Image ▸ Screenshot…: detector, rim/palette analysis, live-layer framing planner, and sheet.
   'menu-rare-screenshot': [
@@ -159,6 +161,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/ChangeWords.tsx',
     'src/ui/canvas/change-words-lazy/changeWordsCopy.ts',
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
+    'src/ui/canvas/change-words-lazy/readOldWords.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
   ],
   // What stands under a press: Put Behind, Add from Another Photo, Move a Thing and Hide Private Details ask it.
@@ -195,6 +198,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/wordsOnPhoto/WordsOnCanvas.tsx',
     'src/ui/dialogs/wordsOnPhoto/WordsOnPhotoDialog.tsx',
     'src/ui/dialogs/wordsOnPhoto/WordsTile.tsx',
+    'src/ui/dialogs/wordsOnPhoto/addWords.ts',
     'src/ui/dialogs/wordsOnPhoto/usePhotoForWords.ts',
   ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
@@ -261,6 +265,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/codes/qrEncode.ts',
     'src/ui/dialogs/codes/CodeDialog.tsx',
     'src/ui/dialogs/codes/CodeOnPhoto.tsx',
+    'src/ui/dialogs/codes/addCode.ts',
     'src/ui/dialogs/codes/codeCopy.ts',
     'src/ui/dialogs/codes/codePlace.ts',
     'src/ui/dialogs/codes/readCodeLogo.ts',
@@ -336,9 +341,20 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/pixelOps/hidePrivate/hidePrivateTypes.ts',
     'src/lib/pixelOps/hidePrivate/redactPixels.ts',
     'src/ui/dialogs/HidePrivateDetailsDialog.tsx',
+    'src/ui/dialogs/findPrivateRegions.ts',
     'src/ui/dialogs/hidePrivateDetailsCommit.ts',
     'src/ui/dialogs/hidePrivateDetailsCopy.ts',
     'src/ui/dialogs/hidePrivateLayerErase.ts',
+  ],
+  // The windows that find and repair, run by a program with values. Each brings the chunk of its own window along.
+  'menu-rare-repair-with-values': [
+    'src/ui/canvas/repair-with-values-lazy/cleanPage.ts',
+    'src/ui/canvas/repair-with-values-lazy/hidePrivate.ts',
+    'src/ui/canvas/repair-with-values-lazy/removeMarks.ts',
+    'src/ui/canvas/repair-with-values-lazy/repairAnswer.ts',
+    'src/ui/canvas/repair-with-values-lazy/repairWithValues.ts',
+    'src/ui/canvas/repair-with-values-lazy/restorePhoto.ts',
+    'src/ui/canvas/repair-with-values-lazy/touchUpPortrait.ts',
   ],
   // Layer ▸ Turn into Shapes…: its window, what builds the layers, and the host of its worker, which does the drawing.
   'menu-rare-turn-into-shapes': [
@@ -430,6 +446,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-sky': [
     'src/lib/sky/skyMood.ts',
     'src/ui/canvas/sky-lazy/findSky.ts',
+    'src/ui/canvas/sky-lazy/keepSky.ts',
     'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
     'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
   ],
@@ -438,7 +455,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/quiet-thing-lazy/quietThingMath.ts',
     'src/ui/canvas/quiet-thing-lazy/quietThingMask.worker.ts',
     'src/ui/canvas/quiet-thing-lazy/QuietThingDialog.tsx',
+    'src/ui/canvas/quiet-thing-lazy/keepQuietThings.ts',
+    'src/ui/canvas/quiet-thing-lazy/quietThingCopy.ts',
+    'src/ui/canvas/quiet-thing-lazy/quietThingRules.ts',
   ],
+  // The windows above, run by a program that brings the values along (`commandValues/look.ts`). Each loads its own part.
+  'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts'],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
   // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them

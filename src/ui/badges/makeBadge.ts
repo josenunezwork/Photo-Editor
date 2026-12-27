@@ -1,6 +1,8 @@
 import { outlineColor, type BadgeColors } from '@/lib/badge/badgeColors';
-import { badgeMeasure, seatBadge, type BadgeDesign, type BadgePlace, type BadgeSeat } from '@/lib/badge/badgeDesigns';
-import { rotatePointAround } from '@/lib/layer/layerTransform';
+import { badgeMeasure, badgePlaces, seatBadge, type BadgeDesign, type BadgePlace, type BadgeSeat } from '@/lib/badge/badgeDesigns';
+import { calmestPlace, colorUnder, type SmallPicture } from '@/lib/badge/calmCorner';
+import { layerContentBounds, type ContentBox } from '@/lib/layer/layerContentBounds';
+import { layerHasVisibleAncestry, rotatePointAround } from '@/lib/layer/layerTransform';
 import { measureTextInkBounds } from '@/lib/text/text';
 import { planNewPointTextLayerV1 } from '@/lib/text/pointTextSourcePlan';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
@@ -72,6 +74,19 @@ export function badgeHolds(design: BadgeDesign, text: TextContent, frame: Size):
   if (LABEL_END_ROOM[design.name] !== undefined) return true;
   const sizeOf = (words: string) => layOutBadge({ colors: { fill: '#000000', ink: '#ffffff' }, design, fontFamily: text.fontFamily, frame, place: { corner: 'top-left' }, under: null, words }).text.fontSize;
   return sizeOf(ownBadgeWords(text)) >= sizeOf('SALE') / 2;
+}
+
+/** The texts and shapes on the photo that a new badge keeps clear of. */
+export function badgeNeighbours(document: Document, except: Layer | null = null): ContentBox[] {
+  return document.layers.filter((layer) => layer !== except && (layer.text || layer.vector) && layerHasVisibleAncestry(document, layer)).map(layerContentBounds);
+}
+
+/** Where a new badge covers the least, and the photo's color there; its first place while the photo cannot be read. */
+export function findBadgePlace(design: BadgeDesign, frame: Size, measure: number, picture: SmallPicture | null, taken: readonly ContentBox[]): { readonly place: BadgePlace; readonly under: string | null } {
+  const kinds = badgePlaces(design, frame, measure).map((kind) => kind.map((place) => ({ place, box: seatBadge(design, frame, place, measure).box })));
+  if (!picture) return { place: kinds[0]![0]!.place, under: null };
+  const { box, place } = calmestPlace(picture, frame, kinds, taken, measure * 0.14);
+  return { place, under: colorUnder(picture, frame.w, box) };
 }
 
 /** The text's layer turned about `center`, a point of the photo; a layer itself turns about its own middle. */

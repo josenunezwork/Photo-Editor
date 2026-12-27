@@ -1,13 +1,14 @@
 import { beforeEach, expect, it } from 'vitest';
 
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { layerContentPosition, layerContentSize } from '@/lib/layer/layerContentGeometry';
 import { mapBetweenFrames, mappedLayer } from '@/lib/layer/layerSetTransform';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer, type Layer } from '@/model/Layer';
+import { createRasterLayer, createTextContent, layerSourceSize, type Layer } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, shapePathFromRect, type VectorShape } from '@/model/VectorContent';
 
 import { useEditorStore } from './editorStore';
-import { shapeAtScale, sizeLayer } from './sharpLayerScale';
+import { placeLayer, shapeAtScale, sizeLayer } from './sharpLayerScale';
 
 // A 40 x 30 shape at 60, 50 in a layer as large as the 200 x 200 photo.
 const shape = (more: Partial<Layer> = {}): Layer => ({
@@ -91,4 +92,48 @@ it('leaves a locked layer alone', () => {
   const before = useEditorStore.getState().document;
   sizeLayer('shape', { w: 80, h: 60 });
   expect(useEditorStore.getState().document).toBe(before);
+});
+
+it('keeps a tight sourceSize when placing and resizing a vector layer across a 24 MP photo', () => {
+  const badge: Layer = {
+    ...createRasterLayer({ id: 'badge', name: 'Badge', width: 384, height: 256 }),
+    offset: { x: 5504, y: 3584 },
+    vector: { shapes: [{
+      id: 'q', path: shapePathFromRect('rect', { x: 92, y: 28, w: 200, h: 200 }),
+      fill: createVectorFill(), stroke: { ...createVectorStroke(), enabled: false, width: 0 },
+    }] },
+  };
+  useEditorStore.getState().setDocument(createDocument({
+    id: 'big', name: 'big', width: 6000, height: 4000, layers: [badge], activeLayerId: 'badge',
+  }));
+  const before = useEditorStore.getState().document!;
+  placeLayer('badge', { x: 100, y: 100 }, { w: 280, h: 280 });
+  const after = live();
+  expect(layerContentPosition(after)).toEqual({ x: 100, y: 100 });
+  expect(layerContentSize(after).w).toBeCloseTo(280, 1);
+  expect(layerContentSize(after).h).toBeCloseTo(280, 1);
+  expect(layerSourceSize(after).w).toBeLessThanOrEqual(512);
+  expect(layerSourceSize(after).h).toBeLessThanOrEqual(512);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  expect(useEditorStore.getState().history.undoStack[0]!.label).toBe('Place layer');
+  useEditorStore.getState().undo();
+  expect(useEditorStore.getState().document).toEqual(before);
+});
+
+it('records Place layer on rotated text layers and skips a repeat call with the same values', () => {
+  const words: Layer = {
+    ...createRasterLayer({ id: 'words', name: 'Words', width: 600, height: 120 }),
+    text: { ...createTextContent(600, 120), content: 'ALPINE LAKE', fontSize: 90 },
+    rotation: -12 * Math.PI / 180,
+  };
+  useEditorStore.getState().setDocument(createDocument({
+    id: 'txt', name: 'txt', width: 1200, height: 800, layers: [words], activeLayerId: 'words',
+  }));
+  placeLayer('words', { x: 200, y: 150 }, { w: 400, h: 80 });
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  expect(useEditorStore.getState().history.undoStack[0]!.label).toBe('Place layer');
+  const afterFirst = useEditorStore.getState().document!;
+  placeLayer('words', { x: 200, y: 150 }, { w: 400, h: 80 });
+  expect(useEditorStore.getState().document).toBe(afterFirst);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
 });

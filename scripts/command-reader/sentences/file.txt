@@ -1,0 +1,1216 @@
+# editor.file.export-as
+save a jpg copy
+make a small file for my website
+export this with quality settings
+i need a webp version
+download it and let me pick the format
+export for the web
+save the picture as a jpeg at lower quality
+let me choose how big the exported file is
+this photo is way too heavy to upload, make me a lighter copy
+i want to see the file size before i download it
+the blog only takes pictures under a certain weight
+give me a version that loads fast on a page
+i want a normal picture file my aunt can open, and i want to pick which kind
+it needs to be narrower in pixels when it comes out, original stays as is
+can i get a finished copy with the transparent parts kept as webp
+turn my work into a picture file but ask me the settings first
+show me the options for saving it out as an image
+my forum rejects anything this large, shrink the output file
+i want to compare how blurry it gets at different jpeg settings before saving
+hello, could you help me produce a compressed copy for an email? it keeps bouncing
+please open the export window so i can set width and quality for the gallery page
+i finished retouching the garden shot and would like a web ready jpeg, please
+could you let me pick a format and size before the download starts
+good morning, i need this as a light file for our club newsletter site
+when you get a chance, i'd like to output the image with a smaller width for the web
+exprt as jpg
+savefor web
+i wnat to downlaod a smaler version
+export optoins pls
+jpeg qualty 70 export
+how i can export picture for internet site
+please make file more small for send to web
+i want take out the photo in format jpg with less weight
+where is window for choose type of file when download
+export for web
+save as jpeg
+choose export format
+export it 1200 pixels wide as a jpg
+get me this under 500 kb for the upload
+i need the dog portrait as a webp at 80 percent quality
+
+# editor.file.quick-export-png
+save a png right now
+png please, no questions
+download as png straight away
+one click png of this
+just export a png
+give me the picture as png immediately
+quick png download
+dump it to a png file
+i want it lossless in my downloads folder without any settings window
+drop a full quality png on my computer in one go
+skip all the dialogs and hand me a png
+i cut out the background, now just give me the png with the see through part
+get this sticker out as a transparent png fast
+a crisp copy with no compression mess, straight to downloads
+i dont want to pick anything, png and done
+the logo edges must stay sharp, download a png without asking me stuff
+send the whole picture to a png file in one step
+no format menu, just the png
+i need the flattened result as a png this second
+hi, could you simply download a png of this for me? i'm in a bit of a hurry
+please save me a png copy at once, my printer friend is waiting for it
+would you mind exporting a png without opening any options, thank you
+i'm done editing the cat drawing, could you pop out a png straight away please
+kindly give me a png file directly, i don't understand the export settings
+my colleague needs it in two minutes, a plain png download would be lovely
+quik png
+pngg now plz
+downlod png fast
+expot png no dialog
+justgiveme a png
+please do fast the png, i have not time for options
+make me png file direct, without window
+i want only download in png quick
+save the image like png in one press
+quick export png
+instant png
+png right away
+png of the blue mug, no settings
+download a transparent png of the shoe now
+one png of this map into downloads, straight off
+
+# editor.file.passport-photo
+make a passport photo
+id photo from this picture
+crop for a visa photo
+prepare a passport print
+make an id picture
+size this for my passport
+visa application photo
+passport sheet from this face
+i need little pictures of my face for official papers
+the embassy wants a photo with the head a certain size
+turn my selfie into something the passport office will accept
+i want several small copies of my face on one page to cut out
+my new travel document needs a picture with chin and crown in the right place
+get the background and head height right for a license card
+this has to meet the rules for an identity card
+line up my chin and the top of my head for the application
+i am renewing my travel papers and need the right size of photo
+the form asks for two identical face shots 35 by 45
+make a picture fit for a student card from this portrait
+could you help me make a passport photo from this, please
+hi, my visa appointment is tomorrow, i need a compliant photo
+would you mind turning this into an id photo i can print
+i took a picture of my son for his first passport, can you set it up
+please prepare the official sized photo from this portrait
+could you make the photo booth style sheet for my residence permit, thanks
+pasport photo
+make id pic pls
+passportfoto
+viza photo size
+foto for pasport
+please i need photo for document of identity
+i want make picture for passport
+how prepare photo to visa
+photo of face for official card
+passport photo
+id picture
+visa photo
+2x2 inch passport photo
+35x45 mm photo for a schengen visa
+passport photo for canada
+
+# editor.file.convert-photos
+convert photos
+change these files to jpg
+batch convert my pictures
+turn many photos into webp
+convert images to another format
+make a pile of photos smaller
+combine photos into one pdf
+change the file type of a folder of shots
+my phone pictures wont open anywhere, make them ordinary jpegs
+i have a hundred files that are too heavy to email, shrink them all
+all these heic files need to become something normal
+i want my scans bundled together as a single pdf document
+the website refuses this format, switch the whole lot at once
+reduce the megabytes on a stack of images without opening each one
+turn a whole batch of pngs into lighter files
+i need every picture in this folder no wider than a set size
+change many files in one go, no editing
+the camera saved tiffs and i need jpegs of all of them
+one job to reformat dozens of pictures
+could you convert these photos to jpeg for me, please
+hi, i need to make forty pictures smaller for an upload, can you help
+would you mind turning my images into a pdf i can send
+my relative cannot open the files, can you change their format
+please take a set of photos and save copies in a lighter format
+could you shrink a whole folder of pictures, thank you
+convrt photos
+chnage to jpg many
+convertphotos
+batch resise pics pls
+make all png to jpeg
+please to convert the images in other format
+i want change many photos to small
+how make pdf from pictures
+transform the files heic to jpg
+bulk format change
+batch to jpeg
+shrink many files
+convert 50 heic files to jpg
+make all of them webp under 2000 px
+put 12 receipts into one pdf
+
+# editor.file.prepare-image-sizes
+prepare image sizes
+make exact sizes from many files
+pad my pictures to a set size
+batch make square versions with white borders
+fit a pile of images to fixed dimensions
+add white around photos to reach a shape
+produce size copies for a list
+resize files to exact pixels without cropping
+every picture has to be exactly the same dimensions and nothing cut off
+my images are all different shapes, put white margins so they match
+the upload form demands a precise width and height for each file
+i need copies of these files in three required dimensions
+dont chop anything, just fill the gap with white to make it square
+a stack of jpegs that must all come out 1000 by 1000
+the supplier list wants each photo at its own exact measurements
+make them fit the slots without stretching the things in them
+keep the whole object visible and pad out to the right shape
+turn these pngs into uniform sized copies for my catalogue
+i want fixed pixel sizes, originals left as they are
+could you prepare these images in exact sizes for me, please
+hi, my web shop needs identical dimensions, can you make copies
+would you mind padding a folder of photos to squares
+i have many files to size to a specification, can you set that up
+please make size versions of these pictures without cropping them
+could you get all my files to 1200 by 1500 with white around, thanks
+prepar image sizes
+make exat size pics
+prepareimagesizes
+pad to sqare pls many
+all same siez white border
+please make the images with the exact measures
+i want photos same size no cut
+how add white to get size for many
+prepare pictures in fix dimension
+set dimension copies
+exact size copies
+pad to square
+make 1080x1350 copies of 30 files
+white borders to 2000 by 2000
+size 15 jpegs to 800 x 600
+
+# editor.file.print
+print
+print it
+print this photo
+send it to the printer
+put this on paper
+make a hard copy
+print the picture
+print out my design
+i want to hold this in my hand
+i need it on glossy paper from the machine in the office
+get me a sheet with this image on it
+four small copies of this on one page from my printer please
+i want to hang this on the wall, run it off
+my mum likes real pictures, make her one on paper
+a contact sheet of these on real paper would help
+i need a pdf with bleed and crop marks for the print shop
+fit this onto a postcard sized sheet and run it
+let me see the page layout and send it to the printer
+i want to hand out copies of this flyer
+could you print this photo for me, please
+hi, i need this on a4 for a meeting in ten minutes
+would you mind printing it so that it fills the whole page
+i am making a gift, can you help me put this on paper
+please send the picture to my home printer
+could you set up the printing of this poster, thank you
+prnt
+print tihs pic
+printphoto
+pritn on a4 pls
+can u print it
+please to print the image
+i want print this on paper
+how take out this on printer
+make impression of the photo
+print photo
+paper copy
+page printout
+print 2 copies 10x15
+print it on letter paper
+print the menu on a5
+
+# editor.file.make-marketplace-ready-images
+make marketplace ready images
+prepare product photos for online selling
+get these ready for my web store listings
+white background listing pictures for many items
+make shop listing images
+batch prepare pictures for selling
+make my product shots sale ready
+format photos for a marketplace
+i am selling lots of things online and the pictures need to meet the rules
+the site rejects my listing photos, make them all acceptable
+i want every item centred on clean white like the big online sellers
+turn my kitchen table snapshots into proper listing images
+a folder of goods to be sold needs to look right for the store page
+each product should fill the frame the way listing rules ask
+get my inventory pictures up to selling standard in one go
+i have twenty used items to list, prepare their photos
+the main image for each article must pass the shop requirements
+clean up my merchandise shots for the online stall
+make export ready selling pictures from these files
+could you make these product photos ready for a marketplace, please
+hi, i opened a little online shop and need listing images that comply
+would you mind preparing my pictures of handmade soaps for selling
+i am listing furniture this weekend, can you get the photos in order
+please check my product images against selling rules and export them
+could you turn this batch into listing quality pictures, thanks
+make marketplce ready
+prep prodct pics for selling
+marketplacereadyimages
+listing fotos white bg pls
+get pics redy for online shop
+please prepare the photos of product for internet selling
+i want make images for sell in market online
+how make picture ok for shop listing
+photos of articles ready for store web
+marketplace images
+listing photos
+sale ready shots
+prepare 40 product photos for listings
+make my 12 shoe pictures ready to sell
+listing images for jewelry on white
+
+# editor.file.close-document
+close this photo
+close the file
+close this tab
+shut this picture
+close the current document
+put this image away
+exit this photo
+dismiss the open picture
+i am finished with this one, take it off the screen
+i opened the wrong file, get it out of here
+this tab is in my way, shut it
+i dont want to work on this picture any more today
+remove this one from the tabs along the top
+done with it, back to where i was before
+press the little cross on the current image
+let go of this document but leave the others open
+there are too many tabs, get rid of the one i am on
+stop showing this photo, i will not edit it
+i want this picture gone from the workspace, not deleted from my computer
+could you close this photo for me, please
+hi, i am done editing here, can you shut the file
+would you mind closing the current tab, the others stay
+i have saved already, please put this picture away
+please close the document i am looking at
+could you shut this one so i can concentrate on the next, thanks
+clsoe photo
+close thsi tab
+closefile
+cloes this pic
+shut teh image
+please to close the picture
+i want close this file now
+how exit from this photo
+make off the current tab
+close photo
+shut tab
+close document
+close only the 3rd tab i am on
+close this beach photo
+close the invoice scan
+
+# editor.file.copy-to-clipboard
+copy to clipboard
+put the image on the clipboard
+send this picture to the clipboard
+clipboard the whole image
+copy the finished picture to my clipboard
+get the image into the clipboard
+copy photo to clipboard
+place the artwork on the clipboard
+i want to press ctrl v in a chat and see my finished photo
+make this whole picture pasteable in another app
+i need the image ready to drop into an email body, no file
+so i can stick it straight into a document without saving first
+hold the final look of the whole canvas for pasting outside
+i want to share it by pasting, not by downloading
+the whole photo should be waiting when i switch to my slides
+have the edited picture available to paste anywhere
+no file please, only the clipboard
+i want to paste the entire result into a message window
+get the whole canvas where other programs can reach it by pasting
+could you put this image on my clipboard, please
+hi, i want to paste my photo into a form, can you copy it to the clipboard
+would you mind sending the whole picture to the clipboard
+i am in a hurry, please make it pasteable for my colleague
+please copy the complete image to the clipboard for another program
+could you place the finished design on the clipboard, thank you
+copy to clipbord
+cpy to clip board
+copytoclipboard
+send pic to clipbaord pls
+img to clipboard
+please copy the photo to the clipboard of computer
+i want image in clipboard for paste
+how put picture to clip board
+copy all photo to memory of paste
+to clipboard
+clipboard the image
+image to clipboard
+copy the 4000 px photo to the clipboard
+clipboard my poster for the chat
+put the finished logo on the clipboard
+
+# editor.file.copy-to-clipboard-at-25-percent
+copy to clipboard at 25%
+clipboard a quarter size image
+send a 25 percent version to the clipboard
+put a quarter scale picture on the clipboard
+clipboard copy at one fourth
+image to clipboard, shrunk to 25
+quarter resolution to clipboard
+get a tiny 25% version into the clipboard
+i want to paste a little version of the photo into a chat, a quarter as wide
+the whole picture, very small, ready to paste outside
+it is too heavy to paste, make the clipboard one a fourth of the size
+a thumbnail of the finished image on my clipboard, 25 percent
+i need something small enough for an email signature to paste, a quarter
+do not save a file, just a miniature at a quarter on the clipboard
+when i paste in my notes it should be only a quarter as big
+a mini preview of the entire canvas for pasting elsewhere
+the clipboard should get the picture reduced four times
+send a small stand in of my photo to the clipboard, 25%
+the full one swamps the message, a fourth will do
+could you put a 25 percent copy of the image on my clipboard, please
+hi, can you send a quarter size version to the clipboard for my post draft
+would you mind clipboarding the photo at one quarter so it is light
+i only need a small one, please copy it to the clipboard at 25%
+please place a quarter scale image on the clipboard for my colleague
+could you get me a tiny pasteable version, a quarter of real, thanks
+clipboard 25
+copy to clipbord quater
+clipboard25percent
+quarter siz to clipboard pls
+25 % img clipbaord
+please copy to clipboard the image in quarter size
+i want to clipboard the photo 25 procent
+how copy small quarter to clip board
+put to clipboard one fourth
+clipboard at 25
+quarter to clipboard
+25% to clipboard
+clipboard a 1500 px copy of my 6000 px photo, quarter
+quarter size of the map to clipboard
+clipboard the avatar at a quarter
+
+# editor.file.copy-to-clipboard-at-50-percent
+copy to clipboard at 50%
+clipboard a half size image
+send a 50 percent version to the clipboard
+put a half scale picture on the clipboard
+clipboard copy at one half
+image to clipboard, shrunk to 50
+half resolution to clipboard
+get a 50% version into the clipboard
+i want to paste my photo into a chat at half its width
+the whole picture, half as big, ready to paste outside
+it is too big to paste, make the clipboard one half the size
+a medium version of the finished image on my clipboard, 50 percent
+i need something lighter for an email body, half will do
+do not save a file, just a half sized picture on the clipboard
+when i paste in my notes it should be only half as large
+a reduced preview of the entire canvas, by half, for pasting elsewhere
+the clipboard should get the picture with both sides halved
+send a smaller stand in of my photo to the clipboard, 50%
+the full one is huge in my slides, give me half
+could you put a 50 percent copy of the image on my clipboard, please
+hi, can you send a half size version to the clipboard for my newsletter
+would you mind clipboarding the photo at half so it loads quickly
+half is plenty, please copy it to the clipboard at 50%
+please place a half scale image on the clipboard for my colleague
+could you get me a pasteable version at half of real, thanks
+clipboard 50
+copy to clipbord haf
+clipboard50percent
+half siz to clipboard pls
+50 % img clipbaord
+please copy to clipboard the image in half size
+i want to clipboard the photo 50 procent
+how copy half to clip board
+put to clipboard one half
+clipboard at 50
+half to clipboard
+50% to clipboard
+clipboard a 3000 px copy of my 6000 px photo, half
+half size of the floor plan to clipboard
+clipboard the banner at one half
+
+# editor.file.copy-to-clipboard-at-75-percent
+copy to clipboard at 75%
+clipboard a three quarter size image
+send a 75 percent version to the clipboard
+put a 0.75 scale picture on the clipboard
+clipboard copy at three fourths
+image to clipboard, shrunk to 75
+three quarter resolution to clipboard
+get a 75% version into the clipboard
+i want to paste my photo into a chat slightly smaller, three quarters
+the whole picture, a bit reduced, 75, ready to paste outside
+it is a little too big to paste, make the clipboard one three quarters
+a fairly large version of the finished image on my clipboard, 75 percent
+i need most of the detail but a lighter paste, 75
+do not save a file, just a somewhat smaller picture on the clipboard at 3/4
+when i paste in my report it should be three fourths as large
+a slightly reduced copy of the entire canvas for pasting elsewhere
+the clipboard should get the picture with a quarter trimmed off its width, scaled
+send a near full size stand in to the clipboard, 75%
+the full one gets refused, three quarters should pass
+could you put a 75 percent copy of the image on my clipboard, please
+hi, can you send a three quarter version to the clipboard for my deck
+would you mind clipboarding the photo at 75 so it stays sharp but lighter
+just a little smaller, please copy it to the clipboard at 75%
+please place a three quarter scale image on the clipboard for my editor
+could you get me a pasteable version at seventy five percent, thanks
+clipboard 75
+copy to clipbord 3 quater
+clipboard75percent
+three quater to clipboard pls
+75 % img clipbaord
+please copy to clipboard the image in 75 size
+i want to clipboard the photo 75 procent
+how copy three quarter to clip board
+put to clipboard three of four
+clipboard at 75
+three quarters to clipboard
+75% to clipboard
+clipboard a 4500 px copy of my 6000 px photo, at 75
+75 percent of the brochure page to clipboard
+clipboard the portrait at three quarters
+
+# editor.file.export-openraster-flattened-ora
+export flattened ora
+save as single layer openraster
+export a flat ora file
+openraster, all merged
+make an ora with one layer
+download flattened openraster
+ora export with layers combined
+flat openraster copy
+i need an ora file that looks exactly like what i see, in one layer
+the other drawing program garbles my effects, give it one baked ora layer
+send an ora where nothing can shift because everything is merged
+keep the exact appearance in the open layered format, squashed to one
+my friend only wants the finished look as an ora, not my layers
+an ora with the masks and styles already burned in
+i dont want them seeing my layers, export openraster as one picture
+the layer effects went missing last time, bake them into the ora
+one solid layer inside an openraster file, please
+for the paint program, a merged version in its ora format
+export ora but flatten first, my own file stays layered
+could you export this as a flattened openraster file, please
+hi, i need an ora with a single layer for my printer's software
+would you mind saving a merged ora so the look is preserved
+i am sending this out, please make the flat version of the ora
+please write an openraster file with everything combined into one layer
+could you give me the one layer ora, thank you
+export flatened ora
+flat ora pls
+flattenedopenraster
+export ora one layr
+open raster merged exprot
+please export the ora with all layer in one
+i want file ora without layers
+how export flat openraster
+save merged as ora file
+flat ora
+merged openraster
+ora single layer
+flatten 8 layers into an ora file
+flat ora of the comic page
+one layer ora at full 6000 px
+
+# editor.file.export-openraster-ora
+export ora
+export openraster
+save as ora
+download an ora file
+export with layers as openraster
+make an openraster file
+ora export keeping layers
+layered ora file
+i want to keep working on this in a free paint program, with its layers
+the open source drawing app needs my layers, give it an ora
+send the artwork out with the layer stack intact in the open format
+my friend paints with free software and wants each layer separate
+a layered file that is not the psd kind, the open one
+so the groups and opacity survive in another paint tool
+i need the .ora version of this with everything still in pieces
+move my layers over to the free editor on my other computer
+export it in the open layered standard
+hand the illustration to a colorist who asked for ora
+keep the layers separate in an openraster download
+could you export this as an openraster file, please
+hi, i need the ora with layers for my drawing software
+would you mind saving a layered ora so i can continue elsewhere
+my club uses free tools, can you give me an ora of this
+please write an openraster file and keep every layer
+could you make the ora version for my collaborator, thank you
+export orra
+openraster pls
+exportopenraster
+save ora with layrs
+open rastor export
+please export the file in ora with the layers
+i want ora format of my work
+how make openraster file
+give the layers as ora
+ora file
+openraster layers
+ora with all 9 layers
+ora of my poster for the free editor
+save the sketch as layered ora
+
+# editor.file.export-photoshop-psd
+export psd
+save as psd
+download a psd file
+export layered psd
+make a psd
+psd with layers
+export for the pro editing program as psd
+give me the psd version
+my designer wants the file with all layers in the industry format
+the print studio asked for a .psd of this
+send it so they can keep editing the layers in their professional software
+i need the layered file that agencies usually ask for, the psd
+keep masks and groups when i hand this to the other editor as psd
+a colleague cannot use my project file, they need psd
+turn my work into a psd without merging the layers
+the client insists on a layered psd delivery
+export it so the big image editor at work can open the layers
+i want to finish the retouch in another program that reads psd
+package the design as psd for the freelancer
+could you export this as a psd, please
+hi, the magazine wants a layered psd by friday
+would you mind saving a psd copy for my design team
+i am handing over the artwork, can you give me a psd with layers
+please make a psd so the text and layers can still be changed
+could you write out the psd version of this cover, thank you
+export pds
+psd fiel pls
+exportpsd
+save ass psd
+make psd wiht layers
+please export the document in psd
+i want the psd of my picture
+how download like psd
+give file psd with all layer
+psd export
+layered psd
+.psd file
+psd of the 12 layer banner
+psd for the printer in berlin
+save the flyer as psd
+
+# editor.file.join-panorama
+make a panorama
+stitch these photos
+join photos into a wide shot
+merge overlapping pictures side by side
+build a panoramic image
+sew the shots together
+combine into a panorama
+stitch a landscape
+i took several pictures turning around, make them one long view
+the mountain did not fit in one shot so i took three, join them up
+i want a really wide picture from my overlapping photos
+put the left, middle and right of the view together seamlessly
+my camera could only catch half the building, connect the other half
+these pieces of the skyline belong in one strip
+glue the sweep of beach shots into one
+i panned across the room, turn that into a single picture
+the group was too long for one frame, i shot it in parts
+make one image out of pictures that share their edges
+a long horizontal view from separate snapshots, please
+could you stitch my holiday photos into a panorama, please
+hi, i have four overlapping shots of the valley, can you join them
+would you mind making a wide picture from these frames
+i stood in one spot and photographed the church square, please combine them
+please take my set of pictures and build the panorama
+could you connect these views into one big scene, thank you
+make panorma
+stich photos
+panaroma join
+joinpanorama pls
+stitchthe pics togther
+please to join the photos in one long
+i want do panoramic of my pictures
+how unite photos of landscape
+put together images wide view
+panorama
+stitch shots
+wide merge
+stitch 6 photos of the lake
+panorama of the 3 mountain shots
+join 2 halves of the bridge view
+
+# editor.file.new
+new canvas
+start a new document
+create a blank image
+new file
+empty page
+make a new picture
+start from scratch
+open a fresh canvas
+i want a white sheet to draw on
+start over with an empty page
+i have no photo, i just want to make something from nothing
+give me a blank square for a post
+i need a clean transparent area to build a logo on
+let me choose the width and height and begin empty
+a fresh surface for a birthday card, nothing on it
+i want to paint and there is nothing to paint on yet
+set up a blank banner for me
+begin another project of my own on an empty background
+something plain to put text on, without a picture underneath
+could you create a new blank canvas for me, please
+hi, i want to design a flyer from zero, can you give me an empty one
+would you mind starting a new document at letter size
+my child wants to doodle, can we have an empty page
+please make me a fresh canvas with a black background
+could you open a blank a4 sheet so i can lay out a notice, thank you
+new canvass
+creat new file
+newdocument
+blnak page pls
+start empy
+please to create a new empty image
+i want white paper new
+how begin from zero picture
+make new clean board
+new document
+blank canvas
+new
+blank canvas 1080 by 1080
+new a4 page
+empty black canvas 1920 wide
+
+# editor.file.open
+open
+open a photo
+open a file
+load a picture
+import an image from my computer
+choose a photo to edit
+open something from disk
+browse for a picture
+i want to work on a picture that is on my computer
+where is my other picture, open it
+let me pick a shot from my folders
+i have a file in downloads that i need to edit
+bring up the dialog where i can find my image
+the photo from my camera card needs to come in here
+i want to look through my files and choose one
+get a different picture on screen in its own tab
+my saved project file is on the desktop, load it
+show me the file chooser
+i have not put any photo in yet, let me get one
+could you open a photo from my computer, please
+hi, i would like to edit a picture of my dog, can i pick the file
+would you mind opening the image i saved yesterday from my disk
+i want to retouch a scan, please let me select it
+please bring in a file from my pictures folder
+could you help me load the document my friend sent, thank you
+opne
+open fiel
+openphoto
+oepn a pic pls
+laod image
+please to open one photo from my computer
+i want open picture of my pc
+how i can put my photo here for edit
+charge the image from folder
+open file
+load photo
+browse files
+open the raw file from my camera
+open a heic from my phone folder
+open 3 jpgs from the desktop
+
+# editor.file.open-folder
+open a folder
+open all photos in a folder
+load a whole directory into tabs
+import every picture from a folder
+open folder in tabs
+bring in a folder of images
+open the entire folder
+load folder
+i want every shot from the trip folder, each in its own tab
+my pictures are all in one directory, get them all open at once
+i dont want to pick files one by one, take the whole folder
+everything inside that folder should appear as tabs
+let me choose a directory and see each image ready to edit
+the scans folder, all of it, side by side along the top
+open the lot, they are kept together on my drive
+pull in yesterday's shoot as a whole
+one go for all the files sitting in that place
+i want to flip through every photo of a folder here
+select a folder rather than a single picture
+could you open a whole folder of photos for me, please
+hi, i have a directory of wedding pictures, can you load them all
+would you mind opening everything in my holiday folder in tabs
+i need to go through a batch by hand, please open the folder
+please let me pick a folder and open each file it holds
+could you bring every image from my project directory on screen, thanks
+opne folder
+open all the foto in folder
+openfolder
+load directroy pls
+opne evrything in folder
+please to open all images of one folder
+i want open my folder complete
+how open many photos of a directory
+charge all pictures from the map of files
+folder in tabs
+open directory
+whole folder
+open the folder with 20 photos
+open the december folder
+open everything from the sd card folder
+
+# editor.file.open-recent
+open recent
+reopen a recent file
+show recently opened photos
+open the last one i worked on
+list my recent documents
+get back to yesterday's picture
+recent files
+reopen my last project
+where is the picture i was editing this morning
+i closed it by accident, bring it back from the list
+i cannot remember where i saved it but i had it open last week
+show me what i worked on lately, newest first
+the photo from the other day, i want to carry on with it
+let me choose from the files i have had open before
+i dont want to hunt through folders, it was one of the latest
+pick up where i left off on an earlier image
+there was a flyer i made recently, find it in the history of files
+i need the one i shut a few minutes ago
+bring up my latest work
+could you show me my recently opened files, please
+hi, i want to continue the card i started on monday
+would you mind reopening the photo i had up before this one
+i lost track of my edit from last night, can i see recent files
+please list the pictures i opened lately so i can choose
+could you take me back to a document from earlier this week, thanks
+open recnet
+reopen lsat file
+openrecent
+recnt files pls
+get back my last pic
+please to open the photo that i open before
+i want the recent documents list
+how find the last work i did
+open again the old file of yesterday
+recent photos
+last file
+reopen previous
+reopen one of the last 5 files
+open the logo i edited on friday
+the recent beach shot again
+
+# editor.file.place-as-layer
+place a photo as a layer
+add another image on top
+insert a picture into this one
+place a file on the canvas
+import as layer
+add a logo file over this photo
+bring a second picture into this document
+place image
+i want to put my signature file on top of this photo
+let me choose a picture from disk and size it over the current one
+i need my stamp graphic sitting in the corner as its own piece
+drop a frame image over this from my files
+two pictures in one, i will position the second by the handles
+add the sticker png i saved onto this shot
+i want the file of my watermark inside this design
+pull in a texture from my folder over the photo
+the new image should not open in a tab, it should join this one
+i want to overlay another photo and scale it to fit
+bring my company emblem file onto the poster
+could you place another photo onto this one, please
+hi, i want to add my logo file in the bottom corner
+would you mind inserting a picture from my computer as a new layer
+i am building a collage by hand, please bring in the next file
+please let me pick an image and put it over this background
+could you add the flower graphic from my downloads on top, thank you
+place as layr
+insrt image on top
+placeaslayer
+ad another foto on it pls
+put fiel on top
+please to insert a picture over this picture
+i want add other image as layer
+how put my logo file in photo
+import one more image inside
+place as layer
+insert picture file
+add image file
+place the signature.png at the bottom right
+add a 2nd photo from disk on top
+put the palm tree file over the sky
+
+# editor.file.replace-contents
+replace contents
+swap the picture in this layer
+change the photo but keep the placement
+replace this layer's image with another file
+swap in a different shot
+put a new photo in this spot
+exchange the layer's picture
+replace the image in the frame
+same layout, different product photo please
+i like how this layer is positioned, just put another picture there
+keep the mask and shadow but show my new shot instead
+the mockup is done, now drop the next design into that same layer
+this photo in the card is outdated, trade it for a newer file
+i want the effects to stay while the image underneath them changes
+use my finished layout again with a different picture in it
+change what is inside this layer without moving anything
+the portrait in this template should be the other person's file
+so i dont have to size and style again, just switch the source
+refresh this layer from a new file on my computer
+could you replace the picture in the selected layer, please
+hi, i have a better version of this photo, can you swap it in
+would you mind changing the image here but keeping my adjustments
+i am doing many mugs with one template, please swap the photo
+please let me choose a new file for this layer
+could you put the updated logo where the old one sits, thank you
+replce contents
+swap teh photo
+replacecontents
+chnage pic in layer pls
+repalce image keep postion
+please to replace the image of this layer
+i want change the photo but same place
+how swap the picture inside
+put other photo instead this one
+swap picture
+replace image
+switch layer file
+replace the 2nd frame's photo
+swap the bottle shot for the new bottle shot
+put the summer photo where the winter one is
+
+# editor.file.quick-export
+quick export
+export again like last time
+repeat the last export
+export with the same settings
+one click export
+export it the usual way
+same export as before, no window
+fast export with my last preset
+send it out exactly how i did it a minute ago
+i changed a typo, give me the file again with identical settings
+skip all the questions and just write the file like before
+i dont want the export window this time, use what i chose earlier
+another copy of the finished file, same size and format as last
+i keep doing this over and over, just spit it out again
+all those sizes i sent before, send them all again
+do the download again without asking me anything
+the updated version should go out under the previous options
+no dialog please, just the file as usual
+rerun my export on this picture
+could you quickly export this the same way as last time, please
+hi, i fixed a detail, can you export again with no window
+would you mind repeating my previous export settings
+i am in a rush, please just export it like before
+please write the file using the preset i used last
+could you push out a fresh copy the usual way, thank you
+quik export
+export agian same
+quickexport
+qick exprot pls
+same export setings again
+please to export fast like the before one
+i want export direct without window
+how repeat export with same option
+export rapid the last way
+fast export
+re-export
+export again
+export again at the same 2048 px settings
+quick export the 3rd version
+same jpg export as this morning
+
+# editor.file.save-project
+save
+save it
+save my work
+save this
+save changes
+keep my edits
+save the project
+store what i did
+i dont want to lose this
+keep it so i can carry on tomorrow
+make sure my layers are still there when i come back
+i have to leave now, hold on to everything
+the little mark on the tab says unsaved, fix that
+preserve my progress before the computer dies
+write my changes down where they belong
+i am happy with it so far, keep it like this
+dont let a crash eat my afternoon of work
+record the current state of my picture for later
+i want this kept with everything still editable
+could you save this for me, please
+hi, i need to shut the laptop, can you save my work first
+would you mind saving what i have done before i continue
+i worked hard on this one, please make sure it is kept
+please save the changes to this file
+could you store my project as it is now, thank you
+sav
+save teh work
+saveit
+svae pls
+dont loose my edits save
+please to save my work
+i want save this photo project
+how keep the changes i make
+conserve my work
+save project
+save now
+keep changes
+save all 14 layers of work
+save the wedding edit
+ctrl s
+
+# editor.file.save-project-as
+save as
+save under a new name
+save a copy as a file
+save project as
+save with a different name
+make a separate project file
+save a second version as a file
+store it as a new file
+i want to keep the old file untouched and write this under another name
+let me choose what it is called and where it goes
+i need a variant saved beside the original, not over it
+give this one its own name before i experiment further
+send me the editable file so i can put it on a stick
+i want to pick the folder for the project file
+a duplicate on disk called something else, with all layers
+so i have a version two, keep version one as it was
+i want a named file of this to email with layers intact
+dont overwrite, ask me for a name first
+branch off this design into another file
+could you save this as a new file with another name, please
+hi, i would like a copy of the project under the client's name
+would you mind letting me choose the name and location when saving
+i am trying a new color scheme, please save it separately
+please write a copy of this work to a file i can name
+could you save the project somewhere else on my drive, thank you
+save ass
+saveas new name
+save copy as fiel
+svae as differnt name pls
+save wiht other name
+please to save like a new file
+i want save with another title
+how save in other place with name
+keep second copy of project with new name
+new file name
+rename and save
+save a copy
+save as poster-v2
+save it as final 3 in my documents
+save a copy called summer menu
+
+# editor.file.try-sample
+try a sample
+open the sample photo
+load the demo picture
+show me an example image
+use a practice photo
+open sample
+give me a test picture
+start with the example
+i have no photo of my own yet, i just want to play
+let me try the tools on something that is already there
+is there a picture i can practise on
+i am new here and want to poke around before using my own shots
+put something on screen so i can see how this works
+i dont want to risk my family photos while learning
+show what the editor can do with a ready made photo
+i need any picture at all to test a filter
+load the one that comes with the app
+a dummy image to experiment with, please
+just let me look around with a demonstration shot
+could you open the sample photo for me, please
+hi, i am only curious, can i try it on an example picture
+would you mind loading a demo image so i can learn
+i am showing a friend the app, please open the sample
+please give me the practice picture to start with
+could you put up an example photo for testing, thank you
+try sampel
+open exmaple
+trysample
+demo pic pls
+sampel photo
+please to open a picture of example
+i want test with a photo of the app
+how try without my photo
+give image for practice
+sample photo
+demo image
+practice picture
+load the 1 basic sample
+show the example photo in the editor
+try it on your demo landscape picture
+
+# editor.file.try-sample-editable-type
+open the editable text sample
+try the type sample
+load the demo with editable words
+sample: editable type
+show me the lettering example
+open the text practice document
+try the typography demo
+load the sample with text layers
+i want to practise changing words on an example design
+show me how text stays changeable, using a ready made file
+is there a demo where i can retype the headline
+i want to learn the text tool on something with words already in it
+give me an example with fonts i can play with
+let me see a sample where the lettering is not baked in
+a practice piece for editing titles and captions
+i have nothing with writing on it, load an example that has some
+open the example that teaches working with type
+i need a demo poster where i can change what it says
+something prepared for testing fonts and sizes of words
+could you open the editable type sample, please
+hi, i want to try the text features, is there an example for that
+would you mind loading the demo with words i can edit
+i teach a class on lettering, please open the type sample
+please show me the example document that has live text
+could you load the practice file about text, thank you
+editble type sample
+text demo pls
+trysampleeditabletype
+exmaple with txt
+tpye sample open
+please to open the example with letters that can change
+i want sample for practice text
+how try editing words demo
+open example of writing editable
+type sample
+text demo
+lettering example
+open the sample with 2 editable headlines
+demo where i can rewrite the sale sign
+practice file for changing fonts
+
+# editor.file.try-sample-handoff
+open the handoff sample
+try the handover demo
+load sample handoff
+show me the handoff example
+open the example for passing work on
+try the handoff practice file
+load the team handover sample
+demo of handing off a job
+i want to see how a finished job is passed to someone else, with an example
+is there a practice document that shows the handover features
+show me what a colleague would receive, using a demo
+i am learning how to give work to another editor, load the example
+a ready made project to test the handoff tools on
+let me explore notes and delivery for a teammate on a sample
+i want the demo about preparing work for the next person
+open the example that walks through a handover
+before doing it for real, let me rehearse passing a file along
+something prepared that shows the review and pass on side
+a practice case for sending an edit to a client team
+could you open the handoff sample, please
+hi, i want to understand handovers, is there an example i can try
+would you mind loading the demo file about passing work on
+i am training a new colleague, please open the handoff example
+please show me the sample made for trying the handoff
+could you load the practice handover project, thank you
+handof sample
+try hand off demo
+trysamplehandoff
+handover exmaple pls
+opne handoff sampel
+please to open the example of give the work
+i want demo for deliver work to other
+how see example of handoff
+charge sample of passing job
+handoff sample
+handover demo
+handoff example
+open the 3rd sample, the handoff one
+demo of passing a poster to a colleague
+practice handover for a team of 2
+
+# editor.file.try-sample-live-stack
+open the live stack sample
+try the layered demo
+load the sample with live layers
+sample: live stack
+show me an example with adjustment layers
+open the layer practice document
+try the non destructive demo
+load an example with many layers
+i want to see how layers stacked on each other work, with a demo
+is there a ready file where effects can still be switched off and changed
+let me play with hiding and reordering things on a sample
+show me a picture built up from pieces that stay editable
+i am learning about layers, give me one to take apart
+a demo where i can tweak adjustments without ruining anything
+open the example that has a whole pile of live layers
+i want to practise with masks and adjustments already set up
+something prepared so i can study how an edit is layered
+load the sample where changes stay reversible layer by layer
+give me the stacked example to explore
+could you open the live stack sample, please
+hi, i want to understand adjustment layers, is there a demo for that
+would you mind loading the example with several layers
+i am showing how layering works, please open the stack sample
+please bring up the practice file with live adjustments
+could you load the layered example for me, thank you
+live stak sample
+layer demo pls
+trysamplelivestack
+exmaple with layres
+opne stack sampel
+please to open the example with many layers
+i want sample for practice the layers
+how try demo of adjustment layer
+charge example of stacked layers
+live stack
+layers demo
+stack sample
+open the sample with 5 layers
+demo stack with curves to tweak
+layered practice file for the class at 10

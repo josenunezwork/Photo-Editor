@@ -78,3 +78,13 @@ export function parseVectorCode(value: unknown): VectorCodeSpec | null {
 export function cloneVectorCode(code: VectorCodeSpec): VectorCodeSpec {
   return { ...code, fields: { ...code.fields }, ...(code.logo ? { logo: { ...code.logo } } : {}) };
 }
+
+/** What a code that a program added is called: it says what the code holds, so that a person sees where it leads. */
+export function codeLayerName({ fields }: VectorCodeSpec): string {
+  return `QR Code: ${(Object.values(fields)[0] ?? '').trim()}`;
+}
+
+/** A layer still named by what its code held follows it; any other name stays. */
+export function codeLayerNameAfterEdit(name: string, before: VectorCodeSpec | undefined, after: VectorCodeSpec | undefined): string {
+  return before && after?.kind === 'qr' && name === codeLayerName(before) ? codeLayerName(after) : name;
+}

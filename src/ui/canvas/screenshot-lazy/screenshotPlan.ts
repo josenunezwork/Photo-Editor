@@ -4,6 +4,7 @@ import { mappedLayer, mapPoint, type LayerSetMap } from '@/lib/layer/layerSetTra
 import { coveringPlacement } from '@/lib/layer/photoFrame';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
 import { shiftGuidesForCanvas } from '@/lib/shell/guides';
+import { SCREENSHOT_FRAMES, SCREENSHOT_SHADOWS, SCREENSHOT_SIZES, SCREENSHOT_SOFTENED_COUNT } from '@/lib/shell/screenshotChoices';
 import { planNewPointTextLayerV1 } from '@/lib/text/pointTextSourcePlan';
 import { planNewShapeLayer, strokeGrown, vectorPathMapped } from '@/lib/vector/shapeSourcePlan';
 import type { Document } from '@/model/Document';
@@ -14,9 +15,9 @@ import { shapePathFromRect, validateVectorContent, type VectorShape } from '@/mo
 import type { PixelBuf, Rect, ScreenshotAnalysis } from './screenshotDetect';
 
 export type BackgroundMode = 'softened' | 'plain' | 'photo';
-export type ShadowMode = 'none' | 'soft' | 'deep';
-export type FrameKind = 'none' | 'browser' | 'window' | 'phone' | 'laptop';
-export type SizePreset = 'auto' | 'post' | 'slide' | 'page';
+export type ShadowMode = (typeof SCREENSHOT_SHADOWS)[number];
+export type FrameKind = (typeof SCREENSHOT_FRAMES)[number];
+export type SizePreset = (typeof SCREENSHOT_SIZES)[number];
 
 export interface ScreenshotLook {
   readonly trimEmptyRim: boolean; readonly backgroundMode: BackgroundMode; readonly softenedIndex: number;
@@ -58,15 +59,15 @@ export function normalizeLook(raw: unknown): ScreenshotLook {
   return {
     trimEmptyRim: typeof r.trimEmptyRim === 'boolean' ? r.trimEmptyRim : DEFAULT_LOOK.trimEmptyRim,
     backgroundMode: oneOf(r.backgroundMode, ['softened', 'plain', 'photo'] as const, DEFAULT_LOOK.backgroundMode),
-    softenedIndex: clampInt(r.softenedIndex, 0, 2, DEFAULT_LOOK.softenedIndex),
+    softenedIndex: clampInt(r.softenedIndex, 0, SCREENSHOT_SOFTENED_COUNT - 1, DEFAULT_LOOK.softenedIndex),
     plainColor: typeof r.plainColor === 'string' && /^#[0-9a-f]{6}$/i.test(r.plainColor) ? r.plainColor.toLowerCase() : DEFAULT_LOOK.plainColor,
     photoBlur: clampInt(r.photoBlur, 0, 120, DEFAULT_LOOK.photoBlur),
     padding: clampInt(r.padding, 0, 180, DEFAULT_LOOK.padding),
     cornerRadius: clampInt(r.cornerRadius, 0, 44, DEFAULT_LOOK.cornerRadius),
-    shadow: oneOf(r.shadow, ['none', 'soft', 'deep'] as const, DEFAULT_LOOK.shadow),
-    frame: oneOf(r.frame, ['none', 'browser', 'window', 'phone', 'laptop'] as const, DEFAULT_LOOK.frame),
+    shadow: oneOf(r.shadow, SCREENSHOT_SHADOWS, DEFAULT_LOOK.shadow),
+    frame: oneOf(r.frame, SCREENSHOT_FRAMES, DEFAULT_LOOK.frame),
     browserAddress: typeof r.browserAddress === 'string' ? r.browserAddress.slice(0, 140) : DEFAULT_LOOK.browserAddress,
-    sizePreset: oneOf(r.sizePreset, ['auto', 'post', 'slide', 'page'] as const, DEFAULT_LOOK.sizePreset),
+    sizePreset: oneOf(r.sizePreset, SCREENSHOT_SIZES, DEFAULT_LOOK.sizePreset),
   };
 }
 export function loadLastLook(): ScreenshotLook {

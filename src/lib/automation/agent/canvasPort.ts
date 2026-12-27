@@ -222,6 +222,8 @@ export interface CanvasMutationOptions {
   readonly assertActive?: () => void;
   readonly mutationAuthority?: AutomationDocumentMutationAuthority;
   readonly signal?: AbortSignal;
+  /** Nobody is there to answer: no question may come up, and nothing may be downloaded. */
+  readonly unattended?: boolean;
   readonly onCheckedDocumentSuccessor?: (successor: Document) => void;
 }
 

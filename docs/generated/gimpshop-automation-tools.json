@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T00:07:00.898Z",
+  "generatedAt": "2026-12-27T03:48:52.212Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -12120,6 +12120,1203 @@
             "max": 80,
             "min": 5,
             "name": "iterations"
+          }
+        ],
+        "editor.select.replace-background": [
+          {
+            "kind": "enum",
+            "name": "background",
+            "options": [
+              "color",
+              "transparent"
+            ]
+          },
+          {
+            "kind": "color",
+            "name": "color"
+          }
+        ],
+        "editor.edit.change-words-in-photo": [
+          {
+            "kind": "text",
+            "maxLength": 120,
+            "minLength": 1,
+            "multiline": false,
+            "name": "words"
+          },
+          {
+            "kind": "number",
+            "integer": false,
+            "max": 1,
+            "min": 0,
+            "name": "left"
+          },
+          {
+            "kind": "number",
+            "integer": false,
+            "max": 1,
+            "min": 0,
+            "name": "top"
+          },
+          {
+            "kind": "number",
+            "integer": false,
+            "max": 1,
+            "min": 0,
+            "name": "right"
+          },
+          {
+            "kind": "number",
+            "integer": false,
+            "max": 1,
+            "min": 0,
+            "name": "bottom"
+          }
+        ],
+        "editor.filter.background-blur": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 1,
+            "name": "blur"
+          },
+          {
+            "kind": "enum",
+            "name": "ground",
+            "options": [
+              "found",
+              "none",
+              "height"
+            ]
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 0,
+            "name": "groundHeight"
+          }
+        ],
+        "editor.image.sky": [
+          {
+            "kind": "enum",
+            "name": "mood",
+            "options": [
+              "clear",
+              "soft",
+              "golden",
+              "evening",
+              "dramatic"
+            ]
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 0,
+            "name": "strength"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 0,
+            "name": "landLight"
+          }
+        ],
+        "editor.image.add-light": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 3,
+            "min": 1,
+            "name": "light"
+          },
+          {
+            "kind": "number",
+            "integer": false,
+            "min": 0.01,
+            "max": 0.99,
+            "name": "x"
+          },
+          {
+            "kind": "number",
+            "integer": false,
+            "min": 0.01,
+            "max": 0.99,
+            "name": "y"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 0,
+            "name": "strength"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 10,
+            "name": "size"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": -100,
+            "name": "warmth"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 0,
+            "name": "softness"
+          }
+        ],
+        "editor.image.match-color-to-reference": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1000,
+            "min": 1,
+            "name": "reference"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 1,
+            "name": "strength"
+          }
+        ],
+        "editor.image.quiet-a-thing": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 1,
+            "name": "quiet"
+          }
+        ],
+        "editor.image.screenshot": [
+          {
+            "kind": "enum",
+            "name": "size",
+            "options": [
+              "auto",
+              "post",
+              "slide",
+              "page"
+            ]
+          },
+          {
+            "kind": "enum",
+            "name": "background",
+            "options": [
+              "softened",
+              "plain"
+            ]
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 3,
+            "min": 1,
+            "name": "softened"
+          },
+          {
+            "kind": "color",
+            "name": "color"
+          },
+          {
+            "kind": "enum",
+            "name": "frame",
+            "options": [
+              "none",
+              "browser",
+              "window",
+              "phone",
+              "laptop"
+            ]
+          },
+          {
+            "kind": "boolean",
+            "name": "trimEmptyRim"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 160,
+            "min": 0,
+            "name": "space"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 40,
+            "min": 0,
+            "name": "corners"
+          },
+          {
+            "kind": "enum",
+            "name": "shadow",
+            "options": [
+              "none",
+              "soft",
+              "deep"
+            ]
+          }
+        ],
+        "editor.layer.turn-into-shapes": [
+          {
+            "kind": "enum",
+            "name": "kind",
+            "options": [
+              "logo",
+              "line-art",
+              "print"
+            ]
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 24,
+            "min": 1,
+            "name": "colors"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 0,
+            "name": "detail"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100,
+            "min": 0,
+            "name": "smoothness"
+          },
+          {
+            "kind": "boolean",
+            "name": "leaveBackgroundOut"
+          }
+        ],
+        "editor.layer.choose-layer": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 1,
+            "name": "number"
+          }
+        ],
+        "editor.layer.choose-layers": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 1,
+            "name": "from"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 1,
+            "name": "to"
+          }
+        ],
+        "editor.layer.new-layer": [
+          {
+            "kind": "text",
+            "maxLength": 120,
+            "minLength": 1,
+            "multiline": false,
+            "name": "name"
+          },
+          {
+            "kind": "enum",
+            "name": "fill",
+            "options": [
+              "transparent",
+              "white",
+              "foreground",
+              "background"
+            ]
+          }
+        ],
+        "editor.layer.new-group": [
+          {
+            "kind": "text",
+            "maxLength": 120,
+            "minLength": 1,
+            "multiline": false,
+            "name": "name"
+          }
+        ],
+        "editor.layer.rename-layer": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 0,
+            "name": "layer"
+          },
+          {
+            "kind": "text",
+            "maxLength": 120,
+            "minLength": 1,
+            "multiline": false,
+            "name": "name"
+          }
+        ],
+        "editor.layer.ungroup-layer": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 0,
+            "name": "layer"
+          }
+        ],
+        "editor.layer.set-adjustment-strength": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 1000,
+            "min": 1,
+            "name": "number"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100,
+            "min": 0,
+            "name": "percent"
+          }
+        ],
+        "editor.layer.remove-adjustment": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 1000,
+            "min": 1,
+            "name": "number"
+          }
+        ],
+        "editor.layer.change-text": [
+          {
+            "kind": "text",
+            "maxLength": 1024,
+            "minLength": 1,
+            "multiline": true,
+            "name": "text"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 2000,
+            "min": 6,
+            "name": "size",
+            "optional": true
+          },
+          {
+            "kind": "color",
+            "name": "color",
+            "optional": true
+          },
+          {
+            "kind": "enum",
+            "name": "alignment",
+            "options": [
+              "left",
+              "center",
+              "right",
+              "justify"
+            ],
+            "optional": true
+          }
+        ],
+        "editor.layer.add-text-layer": [
+          {
+            "kind": "text",
+            "maxLength": 1024,
+            "minLength": 1,
+            "multiline": true,
+            "name": "words"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 2000,
+            "min": 6,
+            "name": "size"
+          },
+          {
+            "kind": "color",
+            "name": "color"
+          },
+          {
+            "kind": "enum",
+            "name": "align",
+            "options": [
+              "left",
+              "center",
+              "right",
+              "justify"
+            ]
+          },
+          {
+            "kind": "enum",
+            "name": "place",
+            "options": [
+              "top-left",
+              "top",
+              "top-right",
+              "left",
+              "center",
+              "right",
+              "bottom-left",
+              "bottom",
+              "bottom-right"
+            ]
+          },
+          {
+            "kind": "enum",
+            "name": "font",
+            "options": [
+              "Sans (Inter)",
+              "Serif",
+              "Mono",
+              "Display",
+              "Condensed",
+              "Handwriting"
+            ]
+          }
+        ],
+        "editor.layer.words-on-photo": [
+          {
+            "kind": "text",
+            "maxLength": 120,
+            "minLength": 0,
+            "multiline": false,
+            "name": "title"
+          },
+          {
+            "kind": "text",
+            "maxLength": 160,
+            "minLength": 0,
+            "multiline": false,
+            "name": "second"
+          },
+          {
+            "kind": "text",
+            "maxLength": 80,
+            "minLength": 0,
+            "multiline": false,
+            "name": "small"
+          },
+          {
+            "kind": "enum",
+            "name": "arrangement",
+            "options": [
+              "cover",
+              "headline",
+              "story",
+              "film",
+              "quote",
+              "poster",
+              "shop",
+              "caption"
+            ]
+          },
+          {
+            "kind": "enum",
+            "name": "weight",
+            "options": [
+              "light",
+              "strong"
+            ]
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 180,
+            "min": 50,
+            "name": "size"
+          },
+          {
+            "kind": "enum",
+            "name": "color",
+            "options": [
+              "auto",
+              "white",
+              "black"
+            ]
+          },
+          {
+            "kind": "enum",
+            "name": "standsOn",
+            "options": [
+              "dark",
+              "light"
+            ]
+          }
+        ],
+        "editor.layer.add-badge": [
+          {
+            "kind": "text",
+            "maxLength": 40,
+            "minLength": 1,
+            "multiline": false,
+            "name": "words"
+          },
+          {
+            "kind": "enum",
+            "name": "design",
+            "options": [
+              "circle",
+              "burst",
+              "seal",
+              "ring",
+              "pill",
+              "price-tag",
+              "block",
+              "pill-line",
+              "ribbon",
+              "strip",
+              "flag",
+              "price-tag-line"
+            ]
+          },
+          {
+            "kind": "enum",
+            "name": "colors",
+            "options": [
+              "photo",
+              "current"
+            ]
+          }
+        ],
+        "editor.layer.add-qr-code": [
+          {
+            "kind": "enum",
+            "name": "holds",
+            "options": [
+              "url",
+              "text",
+              "email",
+              "phone"
+            ]
+          },
+          {
+            "kind": "text",
+            "maxLength": 300,
+            "minLength": 1,
+            "multiline": false,
+            "name": "content"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 48,
+            "name": "width"
+          },
+          {
+            "kind": "color",
+            "name": "foreground"
+          },
+          {
+            "kind": "color",
+            "name": "background"
+          }
+        ],
+        "editor.layer.set-opacity": [
+          {
+            "integer": false,
+            "kind": "number",
+            "max": 100,
+            "min": 0,
+            "name": "percent"
+          }
+        ],
+        "editor.layer.set-blend-mode": [
+          {
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "normal",
+              "dissolve",
+              "color-erase",
+              "erase",
+              "merge",
+              "split",
+              "anti-erase",
+              "multiply",
+              "color-burn",
+              "linear-burn",
+              "darken",
+              "luma-darken",
+              "screen",
+              "color-dodge",
+              "addition",
+              "lighten",
+              "luma-lighten",
+              "overlay",
+              "soft-light",
+              "hard-light",
+              "vivid-light",
+              "linear-light",
+              "pin-light",
+              "hard-mix",
+              "difference",
+              "exclusion",
+              "subtract",
+              "grain-extract",
+              "grain-merge",
+              "divide",
+              "hue",
+              "saturation",
+              "color",
+              "luminosity",
+              "luminance",
+              "lch-hue",
+              "lch-chroma",
+              "lch-color",
+              "lch-lightness",
+              "pass-through",
+              "legacy-normal",
+              "legacy-dissolve",
+              "legacy-multiply",
+              "legacy-screen",
+              "legacy-overlay",
+              "legacy-darken",
+              "legacy-lighten",
+              "legacy-color-dodge",
+              "legacy-color-burn",
+              "legacy-hard-light",
+              "legacy-soft-light",
+              "legacy-difference",
+              "legacy-hue",
+              "legacy-saturation",
+              "legacy-color",
+              "legacy-luminosity",
+              "legacy-addition",
+              "legacy-subtract",
+              "legacy-grain-extract",
+              "legacy-grain-merge",
+              "legacy-divide"
+            ]
+          }
+        ],
+        "editor.layer.place-layer": [
+          {
+            "integer": false,
+            "kind": "number",
+            "max": 1000000,
+            "min": -1000000,
+            "name": "x"
+          },
+          {
+            "integer": false,
+            "kind": "number",
+            "max": 1000000,
+            "min": -1000000,
+            "name": "y"
+          },
+          {
+            "integer": false,
+            "kind": "number",
+            "max": 100000,
+            "min": 0,
+            "name": "width"
+          }
+        ],
+        "editor.layer.turn-layer": [
+          {
+            "integer": false,
+            "kind": "number",
+            "max": 180,
+            "min": -180,
+            "name": "degrees"
+          }
+        ],
+        "editor.select.feather": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1024,
+            "min": 1,
+            "name": "radius"
+          }
+        ],
+        "editor.select.grow": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1024,
+            "min": 1,
+            "name": "radius"
+          }
+        ],
+        "editor.select.shrink": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1024,
+            "min": 1,
+            "name": "radius"
+          }
+        ],
+        "editor.select.smooth": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1024,
+            "min": 1,
+            "name": "radius"
+          }
+        ],
+        "editor.select.border": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1024,
+            "min": 1,
+            "name": "radius"
+          }
+        ],
+        "editor.select.refine-edge": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1024,
+            "min": 1,
+            "name": "radius"
+          }
+        ],
+        "editor.select.save-selection": [
+          {
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "replace",
+              "add",
+              "subtract",
+              "intersect"
+            ]
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 8,
+            "min": 1,
+            "name": "slot"
+          }
+        ],
+        "editor.select.load-selection": [
+          {
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "replace",
+              "add",
+              "subtract",
+              "intersect"
+            ]
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 8,
+            "min": 1,
+            "name": "slot"
+          }
+        ],
+        "editor.layer.mask-refine-selection": [
+          {
+            "kind": "enum",
+            "name": "adjustment",
+            "options": [
+              "feather",
+              "grow",
+              "shrink",
+              "border",
+              "smooth",
+              "edge"
+            ]
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1024,
+            "min": 1,
+            "name": "radius"
+          }
+        ],
+        "editor.image.image-size": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 16384,
+            "min": 1,
+            "name": "width"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 16384,
+            "min": 1,
+            "name": "height"
+          },
+          {
+            "kind": "boolean",
+            "name": "keepShape"
+          },
+          {
+            "kind": "enum",
+            "name": "pixels",
+            "options": [
+              "smooth",
+              "hard",
+              "detail"
+            ]
+          }
+        ],
+        "editor.image.canvas-size": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 16384,
+            "min": 1,
+            "name": "width"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 16384,
+            "min": 1,
+            "name": "height"
+          },
+          {
+            "kind": "enum",
+            "name": "anchor",
+            "options": [
+              "top-left",
+              "top",
+              "top-right",
+              "left",
+              "center",
+              "right",
+              "bottom-left",
+              "bottom",
+              "bottom-right"
+            ]
+          },
+          {
+            "kind": "enum",
+            "name": "fill",
+            "options": [
+              "transparent",
+              "color"
+            ]
+          },
+          {
+            "kind": "color",
+            "name": "color"
+          }
+        ],
+        "editor.image.content-aware-scale": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 16384,
+            "min": 1,
+            "name": "width"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 16384,
+            "min": 1,
+            "name": "height"
+          }
+        ],
+        "editor.image.trim": [
+          {
+            "kind": "enum",
+            "name": "basis",
+            "options": [
+              "automatic",
+              "transparent",
+              "top-left",
+              "bottom-right"
+            ]
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100,
+            "min": 0,
+            "name": "tolerance"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 16384,
+            "min": 0,
+            "name": "margin"
+          },
+          {
+            "kind": "boolean",
+            "name": "top"
+          },
+          {
+            "kind": "boolean",
+            "name": "right"
+          },
+          {
+            "kind": "boolean",
+            "name": "bottom"
+          },
+          {
+            "kind": "boolean",
+            "name": "left"
+          }
+        ],
+        "editor.view.new-guide": [
+          {
+            "kind": "enum",
+            "name": "direction",
+            "options": [
+              "vertical",
+              "horizontal"
+            ]
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 16384,
+            "min": 0,
+            "name": "position"
+          }
+        ],
+        "editor.edit.fill": [
+          {
+            "kind": "enum",
+            "name": "with",
+            "options": [
+              "content-aware",
+              "foreground",
+              "background",
+              "black",
+              "white",
+              "gray",
+              "color"
+            ]
+          },
+          {
+            "kind": "color",
+            "name": "color"
+          },
+          {
+            "kind": "enum",
+            "name": "blend",
+            "options": [
+              "normal",
+              "multiply",
+              "screen"
+            ]
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100,
+            "min": 1,
+            "name": "opacity"
+          },
+          {
+            "kind": "boolean",
+            "name": "preserveTransparency"
+          },
+          {
+            "kind": "boolean",
+            "name": "onNewLayer"
+          }
+        ],
+        "editor.layer.duplicate-layer-with-options": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 0,
+            "name": "layer"
+          }
+        ],
+        "editor.layer.line-up-photos": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 8,
+            "min": 0,
+            "name": "still"
+          },
+          {
+            "kind": "boolean",
+            "name": "cropToShared"
+          },
+          {
+            "kind": "boolean",
+            "name": "matchColor"
+          }
+        ],
+        "editor.edit.find-specks": [
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "amount"
+          }
+        ],
+        "editor.edit.hide-private-details": [
+          {
+            "kind": "enum",
+            "name": "style",
+            "options": [
+              "blocks",
+              "blur",
+              "solid"
+            ]
+          },
+          {
+            "kind": "boolean",
+            "name": "faces"
+          },
+          {
+            "kind": "boolean",
+            "name": "plates"
+          },
+          {
+            "kind": "boolean",
+            "name": "writing"
+          },
+          {
+            "kind": "boolean",
+            "name": "unsure"
+          }
+        ],
+        "editor.filter.find-cables-and-wires": [
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "amount"
+          }
+        ],
+        "editor.filter.touch-up-portrait": [
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "spots"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "shine"
+          }
+        ],
+        "editor.image.clean-up-page": [
+          {
+            "kind": "enum",
+            "name": "look",
+            "options": [
+              "color",
+              "gray",
+              "bw",
+              "photo"
+            ]
+          },
+          {
+            "kind": "boolean",
+            "name": "findCorners"
+          }
+        ],
+        "editor.image.restore-old-photo": [
+          {
+            "kind": "boolean",
+            "name": "angle"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "dust"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "lines"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "stains"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "contrast"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "faded"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "yellowing"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "soft"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "toning"
+          },
+          {
+            "kind": "boolean",
+            "name": "unsure"
           }
         ],
         "editor.layer.mask-feather": [

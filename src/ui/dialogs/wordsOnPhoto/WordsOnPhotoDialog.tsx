@@ -3,7 +3,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, ty
 import { Contrast, Type } from 'lucide-react';
 
 import { colorName } from '@/lib/shell/colorName';
-import { WORDS_ARRANGEMENTS, type WordsArrangement, type WordsPart, type WordsWeight } from '@/lib/text/wordsOnPhoto/arrangements';
+import { LONGEST_WORDS, WORDS_ARRANGEMENTS, WORDS_SIZE, type WordsArrangement, type WordsPart, type WordsWeight } from '@/lib/text/wordsOnPhoto/arrangements';
 import { makeWordsOnPhotoGroup } from '@/lib/text/wordsOnPhoto/makeWordsOnPhotoGroup';
 import { findWordsPlace, reanchorPlace, setWords, type WordsOnPhoto, type WordsPlace } from '@/lib/text/wordsOnPhoto/setWords';
 import { findTypefaces } from '@/lib/text/wordsOnPhoto/typefaces';
@@ -44,8 +44,6 @@ const COPY = {
 };
 /** Shown until something is typed. */
 const SAMPLE_COPY: WordsOnPhoto['copy'] = { title: 'Your title', second: 'A second line', small: 'Small line' };
-/** More than this no arrangement can hold. */
-const LONGEST: Readonly<Record<WordsPart, number>> = { title: 120, second: 160, small: 80 };
 
 interface Draft {
   readonly copy: WordsOnPhoto['copy'];
@@ -173,7 +171,7 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
   };
   const isAsArranged = Object.entries(AS_ARRANGED).every(([name, value]) => draft[name as keyof typeof AS_ARRANGED] === value);
   const field = (part: WordsPart) => ({
-    label: COPY.fields[part], maxLength: LONGEST[part], value: draft.copy[part],
+    label: COPY.fields[part], maxLength: LONGEST_WORDS[part], value: draft.copy[part],
     onChange: (event: { readonly currentTarget: { readonly value: string } }) => change({ copy: { ...draft.copy, [part]: event.currentTarget.value } }),
   });
 
@@ -247,7 +245,7 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
           <div className="flex flex-col gap-2">
             <Row label={COPY.size}>
               <div className="min-w-0 flex-1">
-                <Slider defaultValue={100} label={COPY.size} max={180} min={50} onChange={(next) => change({ size: Math.round(next) })} step={5} value={size} valueText={`${size.toString()}%`} />
+                <Slider defaultValue={100} label={COPY.size} max={WORDS_SIZE.max} min={WORDS_SIZE.min} onChange={(next) => change({ size: Math.round(next) })} step={5} value={size} valueText={`${size.toString()}%`} />
               </div>
               <span aria-hidden="true" className="numeric w-10 text-right text-[12px] text-primary">{size}%</span>
             </Row>

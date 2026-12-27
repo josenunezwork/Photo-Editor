@@ -3,7 +3,8 @@ import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from '
 import type { Document } from '@/model/Document';
 import type { Selection, SelectionBounds } from '@/model/Selection';
 import type { Compositor } from '@/engine/Compositor';
-import { REFINEMENT_START_RADII } from '@/lib/selection/refinementStartRadii';
+import { askedValuesFor, clearAskedValues } from '@/lib/command/askedValues';
+import { REFINEMENT_RADIUS, REFINEMENT_START_RADII } from '@/lib/selection/refinementStartRadii';
 import type { HairStroke } from '@/lib/selection/hairBand';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -262,16 +263,38 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     };
   }, [settle]);
 
-  const open = useCallback((kind: RefinementKind) => {
+  const refineEdge = useCallback(async (source: Selection, radius: number, seed: Uint8Array, signal: AbortSignal, hard?: Uint8Array) => {
+    const document = useEditorStore.getState().document;
+    if (signal.aborted || !document || document.selection !== source || !compositor?.current) return null;
+    // A soft seed supplies an unknown band; four grid cells per radius avoid a stair-stepped matte.
+    // `hard` (the selection itself) is kept wherever the photo is flat; see SubjectCutoutGpuGrid.
+    const spacing = Math.max(2, radius / 4);
+    const grid = {
+      width: Math.max(1, Math.ceil(source.width / spacing)),
+      height: Math.max(1, Math.ceil(source.height / spacing)),
+      ...(hard ? { hardCoverage: hard } : {}),
+    };
+    return compositor.current.refineSubjectCutoutGpu(document, seed, grid, signal);
+  }, [compositor]);
+  const run = useCallback(async (kind: RefinementKind, radius: number) => {
+    const before = useEditorStore.getState().document;
+    const { runSelectionRefinement } = await import('@/ui/canvas/selection-refinement-lazy/runSelectionRefinement');
+    return runSelectionRefinement({ kind, radius, before, isFree: () => eligible(useEditorStore.getState()), refineEdge });
+  }, [refineEdge]);
+
+  const open = useCallback((kind: RefinementKind, radius?: number) => {
     if (!mountedRef.current) return;
+    if (radius !== undefined) return run(kind, radius);
     const canvas = globalThis.document.getElementById('canvas-workspace');
     if (!canvas || !visible(canvas, true)) return;
     const previous = visitRef.current;
     if (previous) { previous.departed = true; previous.stopOpening(); previous.stop(); previous.stopContext(); }
     const state = useEditorStore.getState(), claim = committedPresentation(canvas) ? capture(state) : null;
     const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]') ?? globalThis.document.activeElement;
+    const asked = state.document ? askedValuesFor('selection', state.document.id) : null;
+    if (asked) clearAskedValues();
     const visit: Visit = {
-      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { ...REFINEMENT_START_RADII, ...appliedRadii }, preview: null, previewBusy: true, applied: false, mode: 'overlay',
+      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { ...REFINEMENT_START_RADII, ...appliedRadii, ...(asked?.kind === kind ? { [kind]: asked.radius } : {}) }, preview: null, previewBusy: true, applied: false, mode: 'overlay',
         ...facts(state), ready: !!claim, message: claim ? null : COPY.refused },
       claim, originTabId: useDocumentTabsStore.getState().activeTabId, originEpoch: state.documentReplacementEpoch,
       canvas: new WeakRef(canvas), opener: trigger instanceof HTMLElement && trigger !== globalThis.document.body
@@ -318,7 +341,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     };
     watch(visit);
     publish(visit, visit.view);
-  }, [close, publish, watch]);
+  }, [close, publish, run, watch]);
   const focus = useCallback((token: object, node: HTMLElement | null) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || !node) return;
@@ -336,7 +359,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     // A new adjustment starts clean: the last result's line leaves, so the same words are news again when it repeats.
     publish(visit, { ...visit.view, kind, decision: {}, preview: null, previewBusy: true, applied: false,
       message: visit.view.ready ? null : visit.view.message, ...(radius === undefined ? {} : {
-      radii: { ...visit.view.radii, [kind]: Math.min(1024, Math.max(0, Math.round(Number.isFinite(radius) ? radius : 0))) },
+      radii: { ...visit.view.radii, [kind]: Math.min(REFINEMENT_RADIUS.max, Math.max(REFINEMENT_RADIUS.min, Math.round(Number.isFinite(radius) ? radius : 0))) },
     }) });
   }, [publish]);
   const setArea = useCallback((token: object, area: SelectionBounds | null) => {
@@ -461,19 +484,6 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const visit = visitRef.current;
     if (visit?.view.token === token) publish(visit, { ...visit.view, mode });
   }, [publish]);
-  const refineEdge = useCallback(async (source: Selection, radius: number, seed: Uint8Array, signal: AbortSignal, hard?: Uint8Array) => {
-    const document = useEditorStore.getState().document;
-    if (signal.aborted || !document || document.selection !== source || !compositor?.current) return null;
-    // A soft seed supplies an unknown band; four grid cells per radius avoid a stair-stepped matte.
-    // `hard` (the selection itself) is kept wherever the photo is flat; see SubjectCutoutGpuGrid.
-    const spacing = Math.max(2, radius / 4);
-    const grid = {
-      width: Math.max(1, Math.ceil(source.width / spacing)),
-      height: Math.max(1, Math.ceil(source.height / spacing)),
-      ...(hard ? { hardCoverage: hard } : {}),
-    };
-    return compositor.current.refineSubjectCutoutGpu(document, seed, grid, signal);
-  }, [compositor]);
   const applyCompact = useCallback(async (token: object, decision: object) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready || !visit.view.source) return;

@@ -92,7 +92,8 @@ version under **Import Recipe** and press **Validate and Save**. It is checked f
 `loop` is one of `social-variants`, `product-cleanup`, `thumbnail-cover`, `watermark-branding`, `proofing-handoff`. A
 word in double braces is filled in when the recipe runs. Unknown fields are refused. To check a file without the app,
 run `npm run automation:validate -- --recipe my-recipe.json`. For scripts and AI agents, the same steps are available as
-commands and tools: see [Automation for scripts and agents](../AUTOMATION.md).
+commands and tools: see [Automation for scripts and agents](../AUTOMATION.md). Programs can also change the strength of
+an existing adjustment, remove one, or update an existing text layer in one undoable step.
 
 ## Use a saved project look from the command line
 
