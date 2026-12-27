@@ -20,7 +20,7 @@ const holds = ({ rect, data }: HandCover, p: HandPoint): boolean => {
  */
 export async function findHandThings(plan: HandPlan, photo: Document, renderer: Pick<Compositor, 'captureCompositeSampleAsync'>, signal: AbortSignal): Promise<readonly (HandThing | null)[]> {
   // By the name that Ask's Point gives it, the photo is read by the finder once for both.
-  const { width, height } = photo, sampleKey = `${photo.id}:${photo.revision}:${ASK_OBJECT_SELECTOR_EDGE}`, here = await promptSegmentationClient().isCached(), readAt = (edge: number) => renderer.captureCompositeSampleAsync(photo, edge, signal);
+  const { width, height } = photo, sampleKey = `${photo.id}:${photo.revision}:${ASK_OBJECT_SELECTOR_EDGE}`, here = await promptSegmentationClient().isCached(), readAt = (edge: number) => renderer.captureCompositeSampleAsync(photo, edge, signal, undefined, true);
   /** What lies under each touch, all of it or only the part right there; null when one of them finds nothing. */
   const find = async (points: readonly HandPoint[], mode: 'click' | 'part'): Promise<HandCover[] | null> => {
     const covers: HandCover[] = [];

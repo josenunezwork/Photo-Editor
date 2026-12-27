@@ -135,31 +135,58 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   const places = [...(ownHere ? deepestIn(ownHere, w, h) : []), ...ASKED_AT.map(([across, down]) => ({ x: (left + tight.width * across - wide.left) * w / wide.width, y: (top + tight.height * down - wide.top) * h / wide.height }))].filter(place => seen[Math.floor(place.y) * w + Math.floor(place.x)]);
   const all: Part = { left: 0, top: 0, width: w, height: h }, name = `ring-${(rings += 1).toString()}`;
   const photoHere = { name, width: w, height: h, readAt: (edge: number) => Promise.resolve(readPart({ rgba: look.data, width: w }, all, edge)) };
-  let outline: ObjectOutline | null = null, asked = places[0], most = LEAST * tight.width * tight.height / (wide.width * wide.height);
+  const least = LEAST * tight.width * tight.height / (wide.width * wide.height), parts: { readonly outline: ObjectOutline; readonly place: { readonly x: number; readonly y: number }; readonly area: number }[] = [];
+  /** How far an answer reaches across the ring, how much of the look it takes, and how much of it lies in the ring. */
+  const measure = ({ alpha, height: rows, width: columns }: ObjectOutline) => {
+    let area = 0, inside = 0, l = columns, r = -1, t = rows, b = -1;
+    alpha.forEach((v, i) => {
+      if (!v) return;
+      const u = i % columns, d = Math.floor(i / columns);
+      area += 1; inside += seen[Math.floor((d + 0.5) * h / rows) * w + Math.floor((u + 0.5) * w / columns)]!;
+      l = Math.min(l, u); r = Math.max(r, u); t = Math.min(t, d); b = d;
+    });
+    return { area, inside, fills: (r - l) * wide.width >= tight.width * FILLS * columns && (b - t) * wide.height >= tight.height * FILLS * rows };
+  };
+  const together = (all: readonly ObjectOutline[]): ObjectOutline => ({ ...all[0]!, alpha: all[0]!.alpha.map((v, i) => all.reduce((most, { alpha }) => Math.max(most, alpha[i]!), v)) });
+  let outline: ObjectOutline | null = null;
   for (const place of places) {
+    // A place in a part that is known already would only bring the same answer.
+    if (parts.some(({ outline: { alpha, height: rows, width: columns } }) => alpha[Math.floor(place.y * rows / h) * columns + Math.floor(place.x * columns / w)])) continue;
     const told = await outlineByFinder(photoHere, place, signal).catch(() => null);
     signal.throwIfAborted();
     if (!told) continue;
-    let area = 0, inside = 0, l = told.width, r = -1, t = told.height, b = -1;
-    told.alpha.forEach((v, i) => {
-      if (!v) return;
-      const u = i % told.width, d = Math.floor(i / told.width);
-      area += 1; inside += seen[Math.floor((d + 0.5) * h / told.height) * w + Math.floor((u + 0.5) * w / told.width)]!;
-      l = Math.min(l, u); r = Math.max(r, u); t = Math.min(t, d); b = d;
-    });
-    const share = area / told.alpha.length;
-    if (share <= most || inside < area * INSIDE) continue;
-    most = share; outline = told; asked = place;
-    if ((r - l) * wide.width >= tight.width * FILLS * told.width && (b - t) * wide.height >= tight.height * FILLS * told.height) break;
+    const { area, fills: reaches, inside } = measure(told);
+    if (area <= least * told.alpha.length || inside < area * INSIDE) continue;
+    if (reaches) { parts.length = 0; parts.push({ outline: told, place, area }); break; }
+    parts.push({ outline: told, place, area });
   }
+  parts.sort((a, b) => b.area - a.area);
+  // The shade of a lamp and its foot, each a thing by itself to the finder: all of what lies in the ring, where only that reaches across it.
+  if (parts.length > 1) { outline = together(parts.map(part => part.outline)); if (!measure(outline).fills) parts.length = 1; }
+  if (parts.length === 1) outline = parts[0]!.outline;
   if (!outline) return own;
-  const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline, draft: true }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
+  const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
   signal.throwIfAborted();
-  if (!drawn || !marked || (own && fills(own) && !fills(marked))) return own;
-  const close = asked && await closerByFinder(photoHere, outline, asked, signal).catch(() => null);
+  if (!drawn?.drawn || !marked || (own && fills(own) && !fills(marked))) return own;
+  // What color and edge tell from where the finder knows the thing may fit it far better than what they told from the ring: the loop at a shoe's heel, open.
+  const { x: u, y: v } = parts[0]!.place, there = await runThingUnderClickWorker(u / w, v / h, false, w, h, ports, signal).catch(() => null);
   signal.throwIfAborted();
-  if (!ownHere && !close) return marked;
-  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.thing, own: ownHere, ...(close ? { close } : {}) }).catch(() => null);
+  /** How much of the thing a look has, and how much beside it: the shadow it throws. */
+  const held = (alpha: Uint8Array | null | undefined): readonly [number, number] => {
+    let both = 0, beside = 0;
+    if (alpha?.length === w * h) drawn.drawn!.alpha.forEach((on, i) => { if (alpha[i]! >= 128) { if (on >= 128) both += 1; else beside += 1; } });
+    return [both, beside];
+  };
+  const [now, besideNow] = held(ownHere), [then, besideThen] = held(there?.thing), byColor = then - besideThen > now - besideNow && besideThen * 2 < besideNow ? there!.thing : ownHere;
+  const nearer: ObjectOutline[] = [];
+  for (const { outline: part, place } of parts) {
+    const near = await closerByFinder(photoHere, part, place, signal).catch(() => null);
+    signal.throwIfAborted();
+    if (near) nearer.push(near);
+  }
+  const close = nearer.length === parts.length ? together(nearer) : null;
+  if (!byColor && !close) return marked;
+  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.drawn, own: byColor && { alpha: byColor, width: w, height: h }, close: close || drawn.drawn }).catch(() => null);
   signal.throwIfAborted();
   return inTheRing(joined?.thing, w, h, wide) ?? marked;
 }

@@ -1,25 +1,33 @@
 /**
  * How well the app picks out what a person means. A photo is opened in the running app, the thing is pointed at the way a
- * person would, and the selection is held against an outline fitted to the photo's edges and checked by eye.
+ * person would, and the selection is held against its line in `pickLines.json`, drawn by eye on the enlarged photo.
  *   npx vite-node scripts/score/pick.ts -- --url http://127.0.0.1:5173/     every case, first the table, last one line of JSON
- *   … --half work | count | 'work 2' | 'count 2', --only <pattern>, --out <folder>, --pages 3        as in `level.ts`
+ *   … --half work | count | 'work 2' | 'count 2' | 'count 3', --only <pattern>, --out <folder>, --pages 3        as in `level.ts`
+ *   … --times 3        every case so often, one after the other; right is then only what is right every time
+ * The photos of `count 3` lie in no shared folder; GIMPSHOP_FILM_PHOTOS=<folder> names theirs. A case without its photo is left out.
  * The models a person has to download are not there, as on the first day; with --finder <folder>, Ask's object finder is.
  *
  * Right, written down before the first run, on the photo at 2000 pixels: nothing missing or added that is larger than a
  * fingertip (450 square pixels further than 2 pixels from the true edge), at least 90 % of the edge within 2 pixels, and
  * every hole open. Where the outline is marked unsure (hair, a shadow in the same tone) 10 pixels round it are not counted.
+ *
+ * The lines themselves: every thing that is clicked or ringed in `count`, and all of `work 2`, `count 2` and `count 3`, was
+ * drawn without having seen any selection of the app; the others are older. Twelve things drawn twice lie 0.7 pixels apart on average (the worst one 1.4) and share 99 % of
+ * their area, but 8 % of the edge lies further than 2 pixels apart (the worst one 24 %). So a case with only its edge off, by
+ * less than a quarter of it, may be the line's fault; a part missing or too much is not.
  */
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { pickCases, type Case } from './pickCases';
-import { closePhoto, idle, openPhoto, option, readPhoto, reportMarks, runInApp, sayToAsk, type Mark } from './runInApp';
+import { closePhoto, hasPhoto, idle, openPhoto, option, readPhoto, reportMarks, runInApp, sayToAsk, type Mark } from './runInApp';
 
-const only = option('--only'), half = option('--half'), out = option('--out');
+const only = option('--only'), half = option('--half'), out = option('--out'), times = Number(option('--times') ?? 1);
 interface Outline { readonly photo: string; readonly size: readonly [number, number]; readonly loops: readonly (readonly (readonly [number, number, boolean])[])[] }
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 /** Each corner as its step from the one before, two letters a number; `~` marks an unsure one. */
-const outlines = Object.fromEntries(Object.entries(JSON.parse(readFileSync(new URL('./pickOutlines.json', import.meta.url), 'utf8')) as Record<string, { photo: string; size: [number, number]; loops: string[] }>)
+const outlines = Object.fromEntries(Object.entries(JSON.parse(readFileSync(new URL('./pickLines.json', import.meta.url), 'utf8')) as Record<string, { photo: string; size: [number, number]; loops: string[] }>)
   .map(([name, { photo, size, loops }]): [string, Outline] => [name, { photo, size, loops: loops.map(text => {
     let x = 0, y = 0;
     const step = (letters: string) => LETTERS.indexOf(letters[0]!) * 64 + LETTERS.indexOf(letters[1]!) - 2048;
@@ -146,7 +154,8 @@ async function point(page: Page, one: Case, outline: Outline): Promise<{ readonl
   await takeTool(page, one.kind === 'click' ? 'quickSelect' : 'wand');
   const [x, y] = await placeOf(page, ...one.at);
   await page.mouse.move(x - 3, y); await page.mouse.click(x, y);
-  if (!await waitForSelection(page, 12_000)) return { said: await shown(page) || 'nothing selected', asked: false };
+  // A window that has just opened, on a busy machine, still starts its workers.
+  if (!await waitForSelection(page, 40_000)) return { said: await shown(page) || 'nothing selected', asked: false };
   if (one.kind === 'click') {
     // The patch stands there at once; the whole thing takes its place when it is found, and the canvas carries this mark until then.
     const idOf = () => page.evaluate(`import('/src/state/editorStore.ts').then(({ useEditorStore }) => useEditorStore.getState().document.selection?.id)`), patch = await idOf(), begun = Date.now();
@@ -158,14 +167,14 @@ async function point(page: Page, one: Case, outline: Outline): Promise<{ readonl
   return { said: null, asked: false };
 }
 
-interface Result { readonly index: number; readonly case: Case; readonly said: string | null; readonly asked: boolean; readonly hold: Hold | null; readonly seconds: number }
+interface Result { readonly index: number; readonly case: Case; readonly said: string | null; readonly asked: boolean; readonly hold: Hold | null; readonly seconds: number; /** Tells one mask from another. */ readonly mask: string }
 async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   const outline = outlines[one.thing]!, [width, height] = outline.size, photo = await readPhoto(page, outline.photo, one.large), begun = Date.now();
   await openPhoto(page, outline.photo, photo);
   const { said, asked } = await point(page, one, outline);
   await idle(page);
   const seconds = (Date.now() - begun) / 1000;
-  let hold: Hold | null = null;
+  let hold: Hold | null = null, mask = '';
   if (said === null) {
     const bits = await page.evaluate(`import('/src/state/editorStore.ts').then(({ useEditorStore }) => {
       const { selection } = useEditorStore.getState().document, w = ${width.toString()}, h = ${height.toString()};
@@ -175,11 +184,12 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
     })`) as string;
     const taken = Uint8Array.from(bits, bit => (bit === '1' ? 1 : 0));
     hold = holdAgainst(outline, taken, one.but === true);
+    mask = createHash('sha256').update(bits).digest('hex').slice(0, 6);
     if (out) await writePicture(page, index, outline, bits);
   }
   await closePhoto(page);
   console.error(`${index.toString()} ${one.kind} ${one.thing}: ${hold ? complaint(hold) ?? 'right' : 'stopped'}`);
-  return { index, case: one, said, asked, hold, seconds };
+  return { index, case: one, said, asked, hold, seconds, mask };
 }
 /** The photo with what was not taken in red and the true outline in white. */
 async function writePicture(page: Page, index: number, outline: Outline, bits: string): Promise<void> {
@@ -197,16 +207,21 @@ async function writePicture(page: Page, index: number, outline: Outline, bits: s
 }
 
 async function main(): Promise<void> {
-  const cases = pickCases().map((one, index) => ({ one, index })).filter(({ one }) => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(`${one.kind} ${one.thing}`)));
+  const wanted = pickCases().map((one, index) => ({ one, index })).filter(({ one }) => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(`${one.kind} ${one.thing}`)));
+  const there = wanted.filter(({ one }) => hasPhoto(outlines[one.thing]!.photo)), cases = there.flatMap(one => Array.from({ length: times }, () => one));
+  if (there.length < wanted.length) console.error(`${(wanted.length - there.length).toString()} cases left out: their photos are not in the folder.`);
   if (out) mkdirSync(out, { recursive: true });
   const results = (await runInApp(cases, ({ one, index }) => `${index.toString()} ${one.kind} ${one.thing}`, (page, { one, index }) => runCase(page, one, index))).sort((a, b) => a.index - b.index);
   if (out) writeFileSync(join(out, 'cases.json'), JSON.stringify(results, null, 1));
   const marked = results.map(r => { const why = r.hold && complaint(r.hold); return { ...r, why, mark: (!r.hold || (why && r.asked) ? 'stopped' : why ? 'wrong' : 'right') as Mark }; });
   for (const r of marked) {
     console.log(`${String(r.index).padStart(3)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(8)} ${r.case.thing.padEnd(17)}${r.case.large ? '24 MP ' : '      '}${r.hold
-      ? `missing${String(r.hold.missing).padStart(7)} added${String(r.hold.added).padStart(7)} edge off${(r.hold.offEdge * 100).toFixed(0).padStart(4)}% closed ${r.hold.closed.toString()} overlap ${r.hold.overlap.toFixed(3)} | ${r.why ?? ''}${r.asked ? ' (asked)' : ''}` : `| ${(r.said ?? '').slice(0, 130)}`} (${r.seconds.toFixed(1)} s)`);
+      ? `missing${String(r.hold.missing).padStart(7)} added${String(r.hold.added).padStart(7)} edge off${(r.hold.offEdge * 100).toFixed(0).padStart(4)}% closed ${r.hold.closed.toString()} overlap ${r.hold.overlap.toFixed(3)} | ${r.why ?? ''}${r.asked ? ' (asked)' : ''}` : `| ${(r.said ?? '').slice(0, 130)}`} (${r.seconds.toFixed(1)} s)${times > 1 ? ` mask ${r.mask}` : ''}`);
   }
-  reportMarks('picked', marked.map(r => ({ mark: r.mark, kind: r.case.kind, half: r.case.half })), cases.length);
+  // Of a case that ran more than once, the worst counts.
+  const worst = [...new Map(['right', 'stopped', 'wrong'].flatMap(mark => marked.filter(r => r.mark === mark)).map(r => [r.index, r])).values()];
+  if (times > 1) console.log(`The same mask every time: ${worst.filter(({ index }) => new Set(marked.filter(r => r.index === index).map(r => r.mask)).size === 1).length.toString()} of ${worst.length.toString()}.`);
+  reportMarks('picked', worst.map(r => ({ mark: r.mark, kind: r.case.kind, half: r.case.half })), cases.length / times);
 }
 await main();
 process.exit(0);
