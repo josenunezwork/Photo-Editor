@@ -72,6 +72,7 @@ import { canvasDraftPresent, publishCanvasDraftPresence } from '@/lib/shell/canv
 import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld, whenCanvasPresentationFree } from '@/lib/shell/canvasPresentationHold';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { isEditorExecutionGateOwnedSynchronously } from '@/lib/automation/recipe/executionGate';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
@@ -6002,6 +6003,8 @@ export function CanvasView() {
         setCancellableBusyWork({ cancel: () => cancelContentAwareScale(controller), label: progressLabel, owner: controller });
       };
       let noOpReason: string | null = null;
+      // Read before the first wait: a program that runs the menu's own command is not asked about a download either.
+      const nobodyAnswers = Boolean(options?.mutationAuthority || options?.unattended) || isEditorExecutionGateOwnedSynchronously();
 
       await deferHeavyWork(label, async () => {
         showProgress(label);
@@ -6049,7 +6052,7 @@ export function CanvasView() {
         let shown = 0;
         const filled = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, prepared, {
           signal,
-          idea: 'ask',
+          idea: nobodyAnswers ? 'if-here' : 'ask',
           // Quarters only: each change is also read out by a screen reader.
           onProgress: (fraction) => {
             const quarter = Math.min(3, Math.floor(fraction * 4));
@@ -6611,12 +6614,12 @@ export function CanvasView() {
 
   const resizeCanvasWithFill = useCallback(({ color, ...request }: CanvasFillRequest) => {
     const { width, height, anchor } = request, companion = canvasFillCompanion(color), { document: before } = useEditorStore.getState();
-    void executeManualDocumentGeometry({ kind: 'resize-canvas', width, height, anchor }, companion.attach, false, undefined, companion)
+    return executeManualDocumentGeometry({ kind: 'resize-canvas', width, height, anchor }, companion.attach, false, undefined, companion)
       .then(witness => { if (witness) noteCanvasSizeAsked(witness, request, before); else companion.discard(); });
   }, [executeManualDocumentGeometry]);
 
   const trimCanvas = useCallback((rect: TrimRect) => {
-    void executeManualDocumentGeometry({ kind: 'crop', ...rect }, undefined, false, TRIM_COPY.title)
+    return executeManualDocumentGeometry({ kind: 'crop', ...rect }, undefined, false, TRIM_COPY.title)
       .then(witness => { if (witness) showDocumentEditSuccess(showToast, TRIM_COPY.applied, witness); });
   }, [executeManualDocumentGeometry, showToast]);
 
@@ -6649,7 +6652,7 @@ export function CanvasView() {
         showDocumentEditSuccess(showToast, `Resolution set to ${numberText(dpi)} ppi.`, witness);
         return;
       }
-      executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) },
+      return executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) },
         dpi === undefined ? undefined : (after) => ({ ...after, dpi }), false, undefined, undefined, detail);
     },
     [executeManualDocumentGeometry, showToast],
@@ -7690,6 +7693,7 @@ export function CanvasView() {
       },
       matchColorToBelow,
       openMatchColorReference,
+      matchColorTo: { sample: sampleMatchColor, keep: keepMatchColor },
       extractImagePalette,
       captureImagePalette,
       previewLayerBlendMode,

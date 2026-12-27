@@ -1,0 +1,17 @@
+# ADR 2136 — Ask reads commands with learned weights, on the device
+
+Date: 2026-12-26. Decided by the lane `cmdlearn`, on the owner's order that a person gets by saying it whatever the app can do by a command.
+
+## Context
+Ask found a command by the words in its tables. On 300 sentences nobody had tuned for, 112 led to the right button, and most of the others used no word of any table. Tables written by hand never end.
+
+## Decision
+- A small reader with learned weights stands beside the tables. It turns the typed words into one of a closed list: the commands of the catalog, or a kind of "no command" (a question, small talk, a new picture, light and color, a follow-up, something the app cannot do).
+- It sees the typed words and nothing else: no photo, no layer names, no history. It keeps nothing beyond the open window and sends nothing.
+- It runs nothing. Its answer is a button in Ask, as before; the person presses it. A command that cannot run now is shown with its reason, as before.
+- When it is unsure it offers two or three buttons or stays quiet. A wish for a new picture keeps its Send card, unless the words clearly mean a job the app does here for free. The paid card can therefore open less often, never more often.
+- The weights are one file of this app (`src/lib/command/learned/commandReader.bin`), fetched when Ask opens and never at start-up, and stored for offline use with the rest of Ask. Without the file Ask works as it did.
+- The sentences it learned from are in `scripts/command-reader/sentences`, written for this purpose. No person's words are collected. `npx vite-node scripts/command-reader/train.ts` makes the same file from the same sentences.
+
+## Consequences
+A new command needs sentences; `commandSentences.test.ts` names the ones without. After sentences change, the file has to be trained again. The thresholds are set on sentences held back from training, and `scripts/ask-exam` is the proof.

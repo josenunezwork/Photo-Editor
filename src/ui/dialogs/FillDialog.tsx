@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, PaintBucket } from 'lucide-react';
 
+import { FILL_BLENDS, FILL_OPACITY, FILL_WITH, type FillBlend, type FillWith } from '@/lib/document/fillAndTrimChoices';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -12,7 +13,8 @@ import { choiceCardLabel } from '@/ui/primitives/choiceCard';
 import { FoldMotion } from '@/ui/primitives/layoutMotion';
 
 import {
-  commitFill, fillTarget, openFillLayerPreview, openFillPreview, previewContentAware, readFillAlpha, type FillBlend, type FillPaint, type FillPreview, type FillWith,
+  commitFill, contentAwareRefusal, FILL_COPY, FILL_STEPS, FIXED_FILLS, fillTarget, openFillLayerPreview, openFillPreview, previewContentAware, readFillAlpha,
+  type FillPaint, type FillPreview,
 } from './fillPaint';
 import { FrameDialogFooter } from './FrameDialogFooter';
 import { FRAME_SHEET_WIDTH_CLASS } from './SizeMiniature';
@@ -36,34 +38,17 @@ let lastUsed: FillSettings | null = null;
 
 const COPY = {
   failed: 'Could not show this here. Fill still works.',
-  mask: 'A mask holds no picture to fill from',
-  misses: 'The selection does not overlap this layer.',
   newLayer: 'On a new layer',
-  newLayerKeeps: 'A new layer has no transparency to keep',
   newLayerTitle: 'New layer · the whole photo',
-  noSelection: 'Make a selection first',
-  noSurround: 'Everything is selected: nothing is left to fill from',
   overAll: 'Nothing is selected, so the color covers the whole photo. To take something away with Content-Aware, select it first.',
   overLayer: 'Nothing is selected, so the color replaces everything on this layer.',
   reading: 'Reading the layer…',
-  unreadable: 'Could not read this layer’s transparency.',
   working: 'Filling from around the selection…',
 } as const;
 
-const LABELS: Record<FillWith, { card: string; step: string }> = {
-  'content-aware': { card: 'Content-Aware', step: '' },
-  background: { card: 'Background', step: 'Fill with background color' },
-  black: { card: 'Black', step: 'Fill with black' },
-  color: { card: 'Color', step: 'Fill with a color' },
-  foreground: { card: 'Foreground', step: 'Fill with foreground color' },
-  gray: { card: '50% gray', step: 'Fill with 50% gray' },
-  white: { card: 'White', step: 'Fill with white' },
+const CARDS: Record<FillWith, string> = {
+  'content-aware': 'Content-Aware', background: 'Background', black: 'Black', color: 'Color', foreground: 'Foreground', gray: '50% gray', white: 'White',
 };
-const FIXED = { black: '#000000', gray: '#808080', white: '#ffffff' } as const;
-const CARDS: readonly FillWith[] = ['content-aware', 'foreground', 'background', 'black', 'white', 'gray', 'color'];
-const BLENDS: ReadonlyArray<{ label: string; value: FillBlend }> = [
-  { label: 'Normal', value: 'normal' }, { label: 'Multiply', value: 'multiply' }, { label: 'Screen', value: 'screen' },
-];
 const TILE = 'relative block h-9 w-full overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--control-edge)]';
 
 export function FillDialog({ onOpenChange, open }: { onOpenChange: (open: boolean) => void; open: boolean }) {
@@ -95,15 +80,10 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
     const { document } = useEditorStore.getState();
     const bounds = document?.selection?.bounds;
     const name = activeLayerOf(document)?.name.trim() || 'Layer';
-    return { selected: Boolean(bounds), title: `${own?.target.kind === 'mask' ? `${name} mask` : name} · ${bounds ? `selection ${dimensionText(bounds.w, bounds.h)}` : 'all of it'}` };
+    return `${own?.target.kind === 'mask' ? `${name} mask` : name} · ${bounds ? `selection ${dimensionText(bounds.w, bounds.h)}` : 'all of it'}`;
   });
   const isMask = own?.target.kind === 'mask';
-  const [coversAll] = useState(() => {
-    if (!own?.coverage) return false;
-    const { bytes, rect } = own.coverage;
-    return rect.w >= own.target.width && rect.h >= own.target.height && (!bytes || bytes.every((strength) => strength > 0));
-  });
-  const noContentAware = isMask ? COPY.mask : !place.selected ? COPY.noSelection : coversAll ? COPY.noSurround : null;
+  const [noContentAware] = useState(() => contentAwareRefusal(own));
   const start = noContentAware ? START : START_SELECTED;
   // Over a picture the color goes on a layer of its own, unless the person wants it on the picture itself.
   const [coversPicture] = useState(fillCoversPicture);
@@ -122,11 +102,11 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
 
   const smart = draft.with === 'content-aware';
   const keeps = draft.preserveTransparency && !isMask && !smart && !onNewLayer;
-  const colors: Record<Exclude<FillWith, 'content-aware'>, string> = { ...FIXED, background, color: draft.color, foreground };
+  const colors: Record<Exclude<FillWith, 'content-aware'>, string> = { ...FIXED_FILLS, background, color: draft.color, foreground };
   const color = smart ? null : colors[draft.with];
   const { blend, opacity } = draft;
   const waiting = keeps && typeof alpha !== 'object' ? alpha : keeps && !alpha ? COPY.reading : null;
-  const refusal = !own?.coverage ? COPY.misses : smart ? refused : waiting;
+  const refusal = !own?.coverage ? FILL_COPY.misses : smart ? refused : waiting;
 
   useEffect(() => {
     if (!open || !keeps || alpha) return;
@@ -134,7 +114,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
     if (!layer) return;
     const controller = new AbortController();
     void readFillAlpha(layer, controller.signal).catch(() => null)
-      .then((read) => { if (!controller.signal.aborted) setAlpha(read ?? COPY.unreadable); });
+      .then((read) => { if (!controller.signal.aborted) setAlpha(read ?? FILL_COPY.unreadable); });
     return () => controller.abort();
   }, [alpha, keeps, open]);
 
@@ -188,7 +168,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
       const done = () => preview?.dispose();
       void actions?.contentAwareFill().then(done, done);
     } else {
-      const preview = shown.current, { step } = LABELS[draft.with];
+      const preview = shown.current, step = FILL_STEPS[draft.with as Exclude<FillWith, 'content-aware'>];
       const done = () => preview?.dispose();
       try {
         if (onNewLayer) {
@@ -197,7 +177,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
         } else commitFill({ blend, color, opacity, preserveTransparency: keeps }, typeof alpha === 'string' ? null : alpha, step, done);
       } catch {
         done();
-        actions?.showToast('Could not fill. Nothing was changed.', 'error');
+        actions?.showToast(FILL_COPY.failed, 'error');
       }
     }
     onOpenChange(false);
@@ -209,7 +189,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
     const swatch = choice === 'content-aware' ? null : colors[choice];
     const radio = (
       <input
-        aria-label={LABELS[choice].card}
+        aria-label={CARDS[choice]}
         checked={chosen}
         className="sr-only"
         disabled={off !== null}
@@ -220,7 +200,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
         value={choice}
       />
     );
-    const caption = <span className="block truncate pt-1 text-center text-[11px] leading-4 text-primary">{LABELS[choice].card}</span>;
+    const caption = <span className="block truncate pt-1 text-center text-[11px] leading-4 text-primary">{CARDS[choice]}</span>;
     const look = `block min-w-0 rounded-floating p-1.5 ${choice === 'content-aware' ? 'col-span-2 ' : ''}${choiceCardLabel(chosen)}`;
     if (choice === 'color') {
       // The tile is the app's own color picker; the rest of the card is the choice.
@@ -267,14 +247,14 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
       onOpenChange={onOpenChange}
       open={open}
       overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
-      subtitle={onNewLayer ? COPY.newLayerTitle : place.title}
+      subtitle={onNewLayer ? COPY.newLayerTitle : place}
       surfaceStyle={sheetStyle}
       surfaceWidthClass={FRAME_SHEET_WIDTH_CLASS}
       title="Fill"
       tone="tool"
     >
       <form className="space-y-3" id={formId} onSubmit={(event) => { event.preventDefault(); submit(); }}>
-        <div aria-label="Fill with" className="grid grid-cols-4 gap-1.5" role="radiogroup">{CARDS.map(card)}</div>
+        <div aria-label="Fill with" className="grid grid-cols-4 gap-1.5" role="radiogroup">{FILL_WITH.map(card)}</div>
         <div aria-live="polite" className={`text-[12px] leading-4 text-secondary empty:hidden ${coversPicture ? 'min-h-8' : ''}`}>
           {refusal ?? note ?? (coversPicture ? (onNewLayer ? COPY.overAll : COPY.overLayer) : null)}
         </div>
@@ -285,7 +265,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
                 {coversPicture ? (
                   <Checkbox checked={onNewLayer} label={COPY.newLayer} onChange={(event) => setOnNewLayer(event.currentTarget.checked)} />
                 ) : null}
-                <Checkbox checked={draft.preserveTransparency && !onNewLayer} disabled={onNewLayer} disabledReason={COPY.newLayerKeeps} label="Preserve transparency"
+                <Checkbox checked={draft.preserveTransparency && !onNewLayer} disabled={onNewLayer} disabledReason={FILL_COPY.newLayerKeeps} label="Preserve transparency"
                   onChange={(event) => change({ preserveTransparency: event.currentTarget.checked })} />
               </div>
             )}
@@ -299,11 +279,11 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
               </button>
               <div className={more ? 'grid grid-cols-[56px_minmax(0,1fr)] items-center gap-x-2 gap-y-3 px-1 pb-1 pt-2' : 'hidden'} id={moreId}>
                 <span className="text-[12px] text-secondary">Mode</span>
-                <div className="grid"><ToggleGroup items={[...BLENDS]} label="Blend mode" onValueChange={(value) => change({ blend: value as FillBlend })} value={blend} /></div>
+                <div className="grid"><ToggleGroup items={[...FILL_BLENDS]} label="Blend mode" onValueChange={(value) => change({ blend: value as FillBlend })} value={blend} /></div>
                 <span className="text-[12px] text-secondary">Opacity</span>
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="min-w-0 flex-1">
-                    <Slider defaultValue={START.opacity} kind="opacity" label="Opacity" max={100} min={1} onChange={(value) => change({ opacity: value })} value={opacity} valueText={`${String(opacity)}%`} />
+                    <Slider defaultValue={START.opacity} kind="opacity" label="Opacity" {...FILL_OPACITY} onChange={(value) => change({ opacity: value })} value={opacity} valueText={`${String(opacity)}%`} />
                   </div>
                   <span aria-hidden="true" className="numeric w-9 text-right text-[12px] text-primary">{opacity}%</span>
                 </div>

@@ -1,4 +1,4 @@
-import type { TracePreset } from '@/lib/vector/traceTypes';
+import type { TracePreset } from '@/lib/vector/traceChoices';
 
 export const TURN_INTO_SHAPES_COPY = {
   title: 'Turn into Shapes',

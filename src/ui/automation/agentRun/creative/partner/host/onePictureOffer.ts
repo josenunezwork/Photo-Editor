@@ -1,5 +1,5 @@
 import { directPictureHoldMicros, isDirectPictureService } from '@/lib/automation/generalImage/directPicture';
-import { asksForNewPicture, continuesRequest } from '@/lib/automation/generalImage/newPictureRequest';
+import { asksForNewPicture, continuesRequest, onePictureAnswers } from '@/lib/automation/generalImage/newPictureRequest';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
@@ -36,13 +36,17 @@ export function noteOnePictureKept(documentId: string, asked: Readonly<{ words: 
 
 const sentence = (words: string) => `${words.slice(0, 1).toUpperCase()}${words.slice(1)}${/[.!?]$/u.test(words) ? '' : '.'}`;
 
-/** What is sent for these words: the words themselves, or with the sentence before them when they lean on it. Null: they do not ask for a new picture. */
-export function onePictureWords(goal: string, document: Pick<Document, 'id' | 'layers'> | null): string | null {
+/**
+ * What is sent for these words: the words themselves, or with the sentence before them when they lean on it. Null: they do
+ * not ask for a new picture. `engineChosen`: the engine's own card asks, so a command that does the same no longer counts;
+ * without the one picture the card would fall to the longer and dearer planned way.
+ */
+export function onePictureWords(goal: string, document: Pick<Document, 'id' | 'layers'> | null, engineChosen = false): string | null {
   const words = goal.trim();
   const before = document === null ? undefined : lastKept.get(document.id);
   // After its Undo that picture is not on the photo, so nothing is done yet.
   const stands = before !== undefined && findLayerById(document?.layers, before.layerId) !== undefined;
-  const sent = asksForNewPicture(words) ? words
+  const sent = (engineChosen ? onePictureAnswers(words) : asksForNewPicture(words)) ? words
     : stands && continuesRequest(words) ? `${sentence(before.words)} That is done. ${sentence(words)}` : null;
   return sent !== null && sent.length <= GENERAL_IMAGE_LIMITS.maxGoalCharacters ? sent : null;
 }

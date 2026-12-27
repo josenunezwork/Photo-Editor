@@ -52,16 +52,22 @@ function editorCommandSideEffectRequiresConfirmation(sideEffect: EditorCommandSi
 /**
  * The closed scalar vocabulary a command may accept through automation.
  *
- * Deliberately narrow: bounded numbers, closed enums, booleans, and canonical
- * `#rrggbb`. No arrays, no free text, no seeds, no paths, and no identifiers —
- * a parameter answers *what*, never *may I*, and never *where*.
+ * Deliberately narrow: bounded numbers, closed enums, booleans, canonical
+ * `#rrggbb`, and words that are shown as words. No arrays, no seeds, no paths,
+ * and no identifiers — a parameter answers *what*, never *may I*, and never *where*.
  */
-export type EditorCommandParamSpec =
+export type EditorCommandParamSpec = (
   | { readonly kind: 'boolean'; readonly name: string }
   /** Canonical lowercase `#rrggbb`. Shorthand and uppercase are refused, not repaired. */
   | { readonly kind: 'color'; readonly name: string }
   | { readonly kind: 'enum'; readonly name: string; readonly options: readonly string[] }
-  | { readonly kind: 'number'; readonly integer: boolean; readonly max: number; readonly min: number; readonly name: string };
+  | { readonly kind: 'number'; readonly integer: boolean; readonly max: number; readonly min: number; readonly name: string }
+  /**
+   * What a layer says, is called, or holds as a code (docs/adr/2140-draft-adr-a-program-may-give-words-to-the-layer-menu.md). It is never read as a path, a command
+   * or an address to open. `minLength` counts without the blanks around it.
+   */
+  | { readonly kind: 'text'; readonly maxLength: number; readonly minLength: number; readonly multiline: boolean; readonly name: string }
+) & { readonly optional?: true };
 
 export type EditorCommandParamValue = boolean | number | string;
 export type EditorCommandParameters = Readonly<Record<string, EditorCommandParamValue>>;
@@ -152,107 +158,6 @@ export interface PreparedEditorCommandExecution {
 export interface ExecutedEditorCommand {
   awaited: boolean;
   result: unknown;
-}
-
-/** Own enumerable data properties only — never a getter, never inherited input. */
-function ownDataRecord(source: unknown): Record<string, unknown> | null {
-  if (source === null || typeof source !== 'object' || Array.isArray(source)) {
-    return null;
-  }
-
-  const prototype = Object.getPrototypeOf(source);
-
-  if (prototype !== Object.prototype && prototype !== null) {
-    return null;
-  }
-  if (Object.getOwnPropertySymbols(source).length !== 0) {
-    return null;
-  }
-
-  for (const key of Object.keys(source)) {
-    const descriptor = Object.getOwnPropertyDescriptor(source, key);
-
-    if (!descriptor || !descriptor.enumerable || !OWN_PROPERTY.call(descriptor, 'value')) {
-      return null;
-    }
-  }
-
-  return source as Record<string, unknown>;
-}
-
-/**
- * Validate a caller-supplied record against a command's declared specs.
- *
- * Every declared parameter is required and every value is checked exactly:
- * an out-of-range number is `params-out-of-bounds`, never a clamp. Clamping is
- * the dialog's job — at an automation boundary it is a silent lie about what
- * ran.
- */
-export function parseEditorCommandParameters(
-  specs: readonly EditorCommandParamSpec[],
-  source: unknown,
-): EditorCommandParameterParseResult {
-  const candidate = ownDataRecord(source);
-
-  if (!candidate) {
-    return { code: 'params-not-an-object', ok: false };
-  }
-
-  const declared = new Set(specs.map((spec) => spec.name));
-
-  for (const key of Object.keys(candidate)) {
-    if (!declared.has(key)) {
-      return { code: 'params-unknown-key', ok: false };
-    }
-  }
-
-  const parsed: Record<string, EditorCommandParamValue> = Object.create(null) as Record<string, EditorCommandParamValue>;
-
-  for (const spec of specs) {
-    if (!OWN_PROPERTY.call(candidate, spec.name)) {
-      return { code: 'params-missing', ok: false };
-    }
-
-    const raw = ownDataValue(candidate, spec.name);
-
-    if (spec.kind === 'boolean') {
-      if (typeof raw !== 'boolean') {
-        return { code: 'params-invalid', ok: false };
-      }
-
-      parsed[spec.name] = raw;
-      continue;
-    }
-
-    if (spec.kind === 'color') {
-      if (typeof raw !== 'string' || !CANONICAL_HEX_COLOR.test(raw)) {
-        return { code: 'params-invalid', ok: false };
-      }
-
-      parsed[spec.name] = raw;
-      continue;
-    }
-
-    if (spec.kind === 'enum') {
-      if (typeof raw !== 'string' || !spec.options.includes(raw)) {
-        return { code: 'params-invalid', ok: false };
-      }
-
-      parsed[spec.name] = raw;
-      continue;
-    }
-
-    if (typeof raw !== 'number' || !Number.isFinite(raw) || (spec.integer && !Number.isSafeInteger(raw))) {
-      return { code: 'params-invalid', ok: false };
-    }
-    if (raw < spec.min || raw > spec.max) {
-      return { code: 'params-out-of-bounds', ok: false };
-    }
-
-    parsed[spec.name] = raw;
-  }
-
-  return { ok: true, value: Object.freeze(parsed) };
 }
 
 /**
@@ -403,10 +308,3 @@ export const EDITOR_COMMAND_REFUSAL_CODES_V1 = [
 ] as const;
 /** Invocation alone proves no result; only witnessed work receives a success outcome. */
 export const EDITOR_COMMAND_OUTCOMES_V1 = ['completed', 'invoked', 'opened-ui', 'unverified'] as const;
-export const OWN_PROPERTY = Object.prototype.hasOwnProperty;
-export const CANONICAL_HEX_COLOR = /^#[0-9a-f]{6}$/;
-export function ownDataValue(source: Record<string, unknown>, key: string): unknown {
-  const descriptor = Object.getOwnPropertyDescriptor(source, key);
-  return descriptor && OWN_PROPERTY.call(descriptor, 'value') ? descriptor.value : undefined;
-}
-

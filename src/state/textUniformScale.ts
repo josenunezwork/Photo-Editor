@@ -17,6 +17,22 @@ export interface UniformTextScalePlan {
   readonly effects: Layer['effects'];
 }
 
+/** True when a planned text rescale would keep the exact same font size, box size, and offset as `layer`. */
+export function isSameUniformTextPlan(layer: Layer, plan: UniformTextScalePlan): boolean {
+  const source = layerSourceSize(layer);
+  return layer.quad === undefined
+    && layer.text !== undefined
+    && plan.text.fontSize === layer.text.fontSize
+    && plan.text.x === layer.text.x
+    && plan.text.y === layer.text.y
+    && plan.size.w === layer.size.w
+    && plan.size.h === layer.size.h
+    && plan.sourceSize.w === source.w
+    && plan.sourceSize.h === source.h
+    && Math.abs(plan.offset.x - layer.offset.x) < 1e-6
+    && Math.abs(plan.offset.y - layer.offset.y) < 1e-6;
+}
+
 /**
  * The text set again at the scaled type size, so enlarged words stay sharp instead of stretching the pixels they were
  * drawn at. `nextOffset` is where the layer's own top-left corner lands. Null when this text can only be stretched.

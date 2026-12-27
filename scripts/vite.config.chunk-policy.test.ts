@@ -2470,6 +2470,7 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/recipe/toolCalls.ts',
   'src/lib/automation/recipe/toolCatalog.ts',
   'src/lib/automation/provider/responsesProtocol.ts',
+  'src/lib/automation/provider/localOnlyStatus.ts',
   'src/lib/automation/provider/openaiSmoke.ts',
   'src/lib/automation/provider/openaiBrowser.ts',
   'src/lib/automation/provider/openaiBrowserApiResult.ts',

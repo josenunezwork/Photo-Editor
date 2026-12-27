@@ -1,5 +1,6 @@
-/** Scroll only the owning dock viewport, keeping its sticky panel header clear of the content. */
-export function revealProPanelDockTarget(viewport: HTMLElement, target: HTMLElement, headerHeight = 36): void {
+const activeReveals = new WeakMap<HTMLElement, () => void>();
+
+function revealOnce(viewport: HTMLElement, target: HTMLElement, headerHeight: number): void {
   const bounds = viewport.getBoundingClientRect();
   if (bounds.height <= headerHeight) return;
   const content = target.getBoundingClientRect();
@@ -9,6 +10,52 @@ export function revealProPanelDockTarget(viewport: HTMLElement, target: HTMLElem
   } else if (content.bottom > bounds.bottom) {
     viewport.scrollTop += content.bottom - bounds.bottom;
   }
+}
+
+function runningFoldAnimations(viewport: HTMLElement, target: HTMLElement): Animation[] {
+  const stopAt = viewport.closest('#editor-panel-dock') ?? viewport;
+  const animations: Animation[] = [];
+  for (let el: HTMLElement | null = target; el; el = el.parentElement) {
+    if (typeof el.getAnimations === 'function') {
+      for (const animation of el.getAnimations()) {
+        if (animation.playState === 'running') animations.push(animation);
+      }
+    }
+    if (el === stopAt) break;
+  }
+  return animations;
+}
+
+/** Scroll only the owning dock viewport, keeping its sticky panel header clear of the content, and follow opening folds until they settle. */
+export function revealProPanelDockTarget(viewport: HTMLElement, target: HTMLElement, headerHeight = 36): void {
+  activeReveals.get(viewport)?.();
+  activeReveals.delete(viewport);
+  revealOnce(viewport, target, headerHeight);
+  const animations = runningFoldAnimations(viewport, target);
+  if (animations.length === 0 || typeof requestAnimationFrame !== 'function') return;
+  let frame = 0;
+  let lastScroll = viewport.scrollTop;
+  const stop = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    if (activeReveals.get(viewport) === stop) activeReveals.delete(viewport);
+  };
+  activeReveals.set(viewport, stop);
+  const follow = () => {
+    frame = 0;
+    if (!viewport.isConnected || !target.isConnected || Math.abs(viewport.scrollTop - lastScroll) > 1) {
+      stop();
+      return;
+    }
+    revealOnce(viewport, target, headerHeight);
+    lastScroll = viewport.scrollTop;
+    if (animations.some((animation) => animation.playState === 'running')) {
+      frame = requestAnimationFrame(follow);
+    } else {
+      stop();
+    }
+  };
+  frame = requestAnimationFrame(follow);
 }
 
 /** Shows the open adjustment's controls whole, with its name and Back above them wherever both fit. */

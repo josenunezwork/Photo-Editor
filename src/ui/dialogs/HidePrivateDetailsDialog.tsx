@@ -22,7 +22,6 @@ import type {
   HidePrivateStyle,
 } from '@/lib/pixelOps/hidePrivate/hidePrivateTypes';
 import {
-  extractMaskContours,
   freshRedactionSeed,
   type RgbaImageBuffer,
 } from '@/lib/pixelOps/hidePrivate/redactPixels';
@@ -42,12 +41,11 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
-import { commitHiddenDetailsToDocument, findFacesOnDevice, pickThingAtClick } from './hidePrivateDetailsCommit';
+import { findPrivateRegions, PREVIEW_MAX_EDGE } from './findPrivateRegions';
+import { commitHiddenDetailsToDocument, pickThingAtClick } from './hidePrivateDetailsCommit';
 import { HIDE_PRIVATE_COPY as COPY } from './hidePrivateDetailsCopy';
 import { useDialogVisit } from './useDialogVisit';
 
-/** Large enough to look for small print, and to see it, in a photo of 24 megapixels. */
-const PREVIEW_MAX_EDGE = 3200;
 const PROGRESS_DELAY_MS = 1000;
 const DRAG_THRESHOLD_PX = 6;
 const ZOOM_MIN_PREVIEW_W = 580;
@@ -347,54 +345,17 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
     stopLooking();
     const controller = startBusy('find');
     try {
-      const faceResult = await findFacesOnDevice(preview, docW, docH, controller.signal, (f) => {
-        setBusy((cur) => (cur ? { ...cur, fraction: Math.max(0.05, f * 0.65) } : cur));
+      const { finds, faceUnavailable } = await findPrivateRegions(preview, docW, docH, getWorker(), controller.signal, (fraction) => {
+        setBusy((cur) => (cur ? { ...cur, fraction } : cur));
       });
       if (controller.signal.aborted) return;
-
-      setBusy((cur) => (cur ? { ...cur, fraction: 0.72 } : cur));
-      const faceRects = faceResult.faces.map((item) => item.rect);
-      const writingAndPlates = await getWorker().findTextAndPlates(
-        preview.data,
-        preview.width,
-        preview.height,
-        docW,
-        docH,
-        faceRects,
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-
-      const foundFaces: HidePrivateRegion[] = faceResult.faces.map((face) => ({
-        id: createId('hide-face'),
-        kind: 'face',
-        status: 'suggested',
-        rect: face.rect,
-        mask: face.mask,
-        contours: extractMaskContours(face.mask.alpha, face.mask.width, face.mask.height, face.rect),
-        seed: freshRedactionSeed(),
-      }));
-      const foundOthers: HidePrivateRegion[] = writingAndPlates.map((item) => ({
-        id: createId(item.kind === 'plate' ? 'hide-plate' : 'hide-text'),
-        kind: item.kind,
-        status: 'suggested',
-        rect: item.rect,
-        seed: freshRedactionSeed(),
-      }));
-
-      const plates = foundOthers.filter((item) => item.kind === 'plate').length;
-      const lines = foundOthers.filter((item) => item.kind === 'text').length;
-      setFindSummary({
-        faces: foundFaces.length,
-        plates,
-        lines,
-        ...(faceResult.unavailable ? { faceUnavailable: true } : {}),
-      });
+      const found = finds.map(({ region }) => region), count = (kind: HidePrivateRegion['kind']) => found.filter((item) => item.kind === kind).length;
+      setFindSummary({ faces: count('face'), plates: count('plate'), lines: count('text'), ...(faceUnavailable ? { faceUnavailable } : {}) });
 
       // Replace prior unaccepted suggestions while preserving everything the person already hid.
       setRegions((prev) => {
         const keptHidden = prev.filter((item) => item.status === 'hidden');
-        const nextSuggested = [...foundFaces, ...foundOthers].filter((cand) => {
+        const nextSuggested = found.filter((cand) => {
           const cx = cand.rect.x + cand.rect.w * 0.5;
           const cy = cand.rect.y + cand.rect.h * 0.5;
           return !keptHidden.some((existing) => pointHitsRegion(existing, cx, cy));

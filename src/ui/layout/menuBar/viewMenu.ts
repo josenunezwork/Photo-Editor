@@ -8,6 +8,7 @@ import { stepViewportZoomAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
 import { toggleTwoUp } from '@/state/twoUpStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { canvasCommandWithValues } from '@/ui/layout/menuBar/canvasCommandWithValues';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
@@ -101,7 +102,7 @@ export function viewMenu(context: ViewMenuContext): WorkspaceMenu {
         children: [
           { commandId: 'editor.view.toggle-guides', label: 'Guides', checked: showGuides, standaloneToggle: true, shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
           { commandId: 'editor.view.toggle-snap-to-guides', label: 'Snap to Guides', checked: snapToGuides, standaloneToggle: true, disabled: !hasDocument, onSelect: toggleGuideSnapping },
-          { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGuideDialog },
+          { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: canvasCommandWithValues('new-guide', actions, openNewGuideDialog) },
           {
             label: 'Clear Guides',
             disabled: !hasDocument || !hasGuides,

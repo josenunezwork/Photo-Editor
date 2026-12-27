@@ -19,16 +19,7 @@ import { createSavedSelection } from '@/model/SavedSelection';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 
 import { nearHorizon, type SkyMaskResult } from './skyMask';
-
-export type SkyMoodId = 'clear' | 'soft' | 'golden' | 'evening' | 'dramatic';
-
-export const SKY_MOOD_OPTIONS: ReadonlyArray<{ readonly id: SkyMoodId; readonly label: string }> = [
-  { id: 'clear', label: 'Clear' },
-  { id: 'soft', label: 'Soft' },
-  { id: 'golden', label: 'Golden' },
-  { id: 'evening', label: 'Evening' },
-  { id: 'dramatic', label: 'Dramatic' },
-];
+import { SKY_MOOD_OPTIONS, type SkyMoodId } from './skyMoods';
 
 /** What the group and the step in History are called. */
 const moodName = (mood: SkyMoodId) => `${SKY_MOOD_OPTIONS.find((item) => item.id === mood)!.label} Sky`;

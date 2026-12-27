@@ -4,17 +4,14 @@ import type { Compositor } from '@/engine/Compositor';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { SpeckFind } from '@/lib/specks/findSpecks';
 import { leastSpeckScore, USUAL_SPECK_AMOUNT } from '@/lib/specks/speckAmount';
-import { planSpeckPatches } from '@/lib/specks/speckPatches';
-import { layerSourceSize, type Layer } from '@/model/Layer';
+import { layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { closeFindSpecks } from '@/ui/canvas/findSpecksState';
 import { hidePointerReadout, placeBesidePointer } from '@/ui/canvas/hooks/pointerReadout';
 import {
   commitFindOverlayPatches,
   FindOverlayBar,
-  layerPixelsAreEmpty,
   panOverlayPointIntoView,
-  readLayerPixelsSrgb,
   shouldPassFindOverlayKey,
   useFindOverlayEscape,
   useFindOverlayFocus,
@@ -24,10 +21,9 @@ import {
 import { healReadableLayer } from '@/ui/canvas/pixelOps/healTurnedLayer';
 import type { WholeLayerPixelOpRun } from '@/ui/canvas/pixelOps/wholeLayerPixelOpRun';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import type { CleanedPatch } from './commitCleanedSpecks';
 import { FIND_SPECKS_COPY as COPY } from './findSpecksCopy';
-import { areaIsInReach, speckAt, speckIsInReach, speckRingPath } from './speckRings';
-import { fillSpecks, searchForSpecks } from './speckWorkerHost';
+import { speckAt, speckRingPath } from './speckRings';
+import { fillFoundSpecks, lookForSpecks } from './speckWork';
 
 const LOUPE_PX = 132;
 
@@ -48,20 +44,6 @@ type Phase =
   | { readonly kind: 'found' }
   | { readonly kind: 'cleaning'; readonly fraction: number }
   | { readonly kind: 'stopped'; readonly reason: string };
-
-/** Lets the page paint and take input between two pieces of work. */
-const breathe = () => new Promise<void>((next) => { window.setTimeout(next, 0); });
-
-/** Specks a layer mask hides are nobody's concern. */
-function hideMasked(finds: readonly SpeckFind[], compositor: Compositor, layer: Layer): readonly SpeckFind[] {
-  const sample = layer.hasMask && layer.maskEnabled ? compositor.captureEffectiveMaskSample(layer, 1024) : null;
-  if (!sample) return finds;
-  const { w, h } = layerSourceSize(layer);
-  return finds.filter(({ x, y }) => {
-    const u = Math.min(sample.width - 1, Math.floor((x / w) * sample.width)), v = Math.min(sample.height - 1, Math.floor((y / h) * sample.height));
-    return sample.data[(v * sample.width + u) * 4]! >= 128;
-  });
-}
 
 /** Healing ▸ Find Specks: rings every speck of dust on the photo and cleans them in one step. */
 export function FindSpecks(props: FindSpecksProps) {
@@ -90,26 +72,14 @@ function FindSpecksOverlay({
 
   useEffect(() => {
     if (typeof target === 'string') return undefined;
-    const { layer } = target;
     const controller = new AbortController();
     work.current = controller;
     const look = async () => {
-      const compositor = compositorRef.current;
-      const pixels = compositor && await readLayerPixelsSrgb(compositor, layer, controller.signal);
-      if (controller.signal.aborted) return;
-      if (!compositor || !pixels) { setPhase({ kind: 'stopped', reason: COPY.unreadable }); return; }
-      // "No specks found" on an empty work layer would pass for an answer about the photo under it.
-      if (layerPixelsAreEmpty(pixels)) { setPhase({ kind: 'stopped', reason: COPY.empty }); return; }
-      const { w: width, h: height } = layerSourceSize(layer);
-      const search = await searchForSpecks(width, height, pixels.buffer, controller.signal);
-      if (!search) return;
-      const inReach = search.finds.filter((find) => speckIsInReach(find, layer, target.document, target.document.selection ?? null));
-      // Reading order, so the arrow keys go across the photo and not from the plainest to the faintest.
-      const rowHeight = Math.max(1, height / 12);
-      const inOrder = [...hideMasked(inReach, compositor, layer)]
-        .sort((a, b) => Math.floor(a.y / rowHeight) - Math.floor(b.y / rowHeight) || a.x - b.x);
-      setFinds(inOrder);
-      setBusyAreas(search.busyAreas.filter((area) => areaIsInReach(area, layer, target.document.selection ?? null)).length);
+      const answer = await lookForSpecks(compositorRef.current, target, controller.signal);
+      if (answer === null || controller.signal.aborted) return;
+      if (typeof answer === 'string') { setPhase({ kind: 'stopped', reason: answer }); return; }
+      setFinds(answer.finds);
+      setBusyAreas(answer.busyAreas.length);
       setPhase({ kind: 'found' });
     };
     look().catch(() => { if (!controller.signal.aborted) setPhase({ kind: 'stopped', reason: COPY.failed }); });
@@ -161,37 +131,15 @@ function FindSpecksOverlay({
     work.current = controller;
     setPhase({ kind: 'cleaning', fraction: 0 });
     const giveUp = (reason: string) => { showToast(reason, 'error'); setPhase({ kind: 'found' }); };
-    const size = layerSourceSize(target.layer), readable = healReadableLayer(target.layer);
     try {
-      const jobs = [];
-      for (const plan of planSpeckPatches(kept, size.w, size.h)) {
-        const pixels = compositor.readLayerRegionPixelsSrgb(readable, plan.surround);
-        if (!pixels) { giveUp(COPY.unreadable); return; }
-        jobs.push({ plan, surround: pixels.data });
-        if (jobs.length % 16 === 0) await breathe();
-        if (controller.signal.aborted) return;
-      }
-      const filled = await fillSpecks(jobs, finds, controller.signal, (fraction) => setPhase({ kind: 'cleaning', fraction }));
-      if (!filled) return;
-      const patches = jobs.flatMap(({ plan, surround }, index): CleanedPatch[] => {
-        const after = filled[index];
-        if (!after) return [];
-        const { rect, surround: from } = plan;
-        const before = new Uint8Array(rect.w * rect.h * 4);
-        for (let y = 0; y < rect.h; y += 1) {
-          const start = ((rect.y - from.y + y) * from.w + rect.x - from.x) * 4;
-          before.set(surround.subarray(start, start + rect.w * 4), y * rect.w * 4);
-        }
-        return [{ plan, before, after }];
-      });
-      if (patches.length === 0) { giveUp(COPY.notCleaned); return; }
-      // A mark with nothing opaque round it had to stay; the notice counts only what went.
-      const cleaned = kept.filter(({ x, y }) => patches.some(({ plan: { rect } }) => x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h));
+      const filled = await fillFoundSpecks(compositor, target.layer, kept, finds, controller.signal, (fraction) => setPhase({ kind: 'cleaning', fraction }));
+      if (filled === null) return;
+      if (typeof filled === 'string') { giveUp(filled); return; }
       commitFindOverlayPatches(
-        patches.map(({ plan, before, after }) => ({ rect: plan.rect, mask: plan.mask, before, after })),
+        filled.patches.map(({ plan, before, after }) => ({ rect: plan.rect, mask: plan.mask, before, after })),
         {
           target, compositor, compositorRef, dirtyRef, editIsActive, commitLayerTileCommand, showToast,
-          tileSize: 64, historyLabel: COPY.history, changedCopy: COPY.changed, doneCopy: COPY.done(cleaned.length),
+          tileSize: 64, historyLabel: COPY.history, changedCopy: COPY.changed, doneCopy: COPY.done(filled.cleaned.length),
           onDone: closeFindSpecks, onAbortClose: closeFindSpecks,
         },
       );

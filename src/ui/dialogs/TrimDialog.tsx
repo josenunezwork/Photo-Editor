@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Scissors } from 'lucide-react';
 
 import type { FrameSide } from '@/lib/document/canvasFrame';
-import { scanForTrim, startingTrimBasis, trimResult, type TrimBasis, type TrimScan, type TrimSettings } from '@/lib/document/trimScan';
+import { TRIM_TOLERANCE, type TrimBasis } from '@/lib/document/fillAndTrimChoices';
+import { scanForTrim, startingTrimBasis, trimResult, type TrimScan, type TrimSettings } from '@/lib/document/trimScan';
 import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -165,7 +166,7 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
           <span className="text-[12px] text-secondary">Tolerance</span>
           <div className="flex min-w-0 items-center gap-3">
             <div className="min-w-0 flex-1">
-              <Slider defaultValue={START.tolerance} label="Tolerance" max={100} min={0} onChange={(tolerance) => change({ tolerance })} value={draft.tolerance} valueText={`${String(draft.tolerance)} of 255`} />
+              <Slider defaultValue={START.tolerance} label="Tolerance" {...TRIM_TOLERANCE} onChange={(tolerance) => change({ tolerance })} value={draft.tolerance} valueText={`${String(draft.tolerance)} of 255`} />
             </div>
             <span aria-hidden="true" className="numeric w-7 text-right text-[12px] text-primary">{draft.tolerance}</span>
           </div>

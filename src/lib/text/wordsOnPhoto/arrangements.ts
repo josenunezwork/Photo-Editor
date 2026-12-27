@@ -48,6 +48,11 @@ const LEFT: readonly PhotoStrip[] = [[0, 0.62], [0, 0.48], [0, 0.38], [0, 0.3]];
 const RIGHT: readonly PhotoStrip[] = [[0.38, 1], [0.52, 1], [0.62, 1], [0.7, 1]];
 const MIDDLE: readonly PhotoStrip[] = [[0, 1], [0.3, 0.7], [0, 0.56], [0.44, 1], [0, 0.46], [0.54, 1], [0, 0.38], [0.62, 1]];
 
+/** More than this no arrangement can hold. */
+export const LONGEST_WORDS: Readonly<Record<WordsPart, number>> = { title: 120, second: 160, small: 80 };
+/** In percent of the arrangement's own size. */
+export const WORDS_SIZE = { max: 180, min: 50 };
+
 export const WORDS_ARRANGEMENTS: readonly WordsArrangement[] = [
   {
     id: 'cover', name: 'Cover', shape: 'cover', align: 'left',

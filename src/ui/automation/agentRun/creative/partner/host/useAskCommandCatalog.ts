@@ -1,5 +1,6 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { loadCommandReader } from '@/lib/command/learned/loadCommandReader';
 import { samePaletteCommandData } from '@/lib/command/paletteCommandData';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 
@@ -25,6 +26,14 @@ export function useAskCommandCatalog() {
     kept.current = { source, commands: source };
     return source;
   }, [registry]);
-  const commands = useSyncExternalStore(registry.subscribe, read, read);
+  const registered = useSyncExternalStore(registry.subscribe, read, read);
+  const [learned, setLearned] = useState(false);
+  useEffect(() => {
+    let open = true;
+    void loadCommandReader().then(ready => { if (open && ready) setLearned(true); });
+    return () => { open = false; };
+  }, []);
+  // A new list, so that words sent before the learned reader was there are read once more.
+  const commands = useMemo(() => (learned ? [...registered] : registered), [learned, registered]);
   return { commands, getCommands: registry.getCommands };
 }
