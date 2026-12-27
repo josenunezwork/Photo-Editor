@@ -1511,7 +1511,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     } catch { if (mounted.current && stopCount.current === stopsBefore) setFailure(COPY.admitFailed); return false; }
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   };
-  useAskTakesUpPhoto({ session, changed: view?.sourceStatus === 'changed', document: currentDocumentRevision, engineKept: engineKeepAdmitted, checking: () => checkingRef.current, admit: () => { void admitSource(); } });
+  useAskTakesUpPhoto({ session, changed: view?.sourceStatus === 'changed', document: currentDocumentRevision, engineKept: engineKeepAdmitted, drafted: Boolean(view?.currentDraft), checking: () => checkingRef.current, admit: () => { void admitSource(); } });
   /**
    * Undo of a Keep, from its button or from words ("undo that"): expected-command Undo of that History command,
    * then — only after replay settles and returns a verified preimage — the restored photo is admitted afresh and

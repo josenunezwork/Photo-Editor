@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { UserRound } from 'lucide-react';
 
+import { TOUCH_UPS } from '@/lib/repairChoices';
 import { closeTouchUpPortrait, useTouchUpPortraitDialog } from '@/lib/shell/touchUpPortraitState';
 import type { Point } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
@@ -17,7 +18,7 @@ import { PortraitCanvasOverlay } from './PortraitCanvasOverlay';
 import { spotAt, type Spot } from './portraitSpots';
 import { LINE_REACH } from './portraitTones';
 import { readPortrait, type Portrait } from './readPortrait';
-import { createTouchUpLayers, healSpots, pictureOfTones, TOUCH_UPS, type Amounts, type TouchUpId, type TouchUpLayers, type TouchUpPicture } from './touchUpLayers';
+import { createTouchUpLayers, healSpots, pictureOfTones, type Amounts, type TouchUpId, type TouchUpLayers, type TouchUpPicture } from './touchUpLayers';
 import { TOUCH_UP_PORTRAIT_COPY as COPY } from './touchUpPortraitCopy';
 
 /** A spot is gone, shine and shade only half: without any a face looks flat. */

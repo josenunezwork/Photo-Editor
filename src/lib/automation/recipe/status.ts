@@ -1,6 +1,9 @@
+import { splitOpVersionedParams } from '@/engine/ops/registry';
 import { documentSaveStatusText, documentStructureStatusText, estimateDocumentMemoryBytes, formatBytes } from '@/lib/document/documentStats';
-import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { effectName } from '@/lib/effect/effectName';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { flattenAllLayersTopDown, type Document } from '@/model/Document';
+import { isSmartObjectLayer, type Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
@@ -16,7 +19,28 @@ export interface AutomationStatusViewport {
   zoom: number;
 }
 
+export interface AutomationStatusAdjustment {
+  name: string;
+  number: number;
+  on: boolean;
+  strength: number;
+  values: Record<string, boolean | number | number[] | string>;
+}
+
+export interface AutomationStatusLayerSummary {
+  blendMode: string;
+  chosen: boolean;
+  name: string;
+  number: number;
+  opacity: number;
+  type: string;
+  visible: boolean;
+  words?: string;
+}
+
 export interface AutomationStatusLayer {
+  /** Local-only list of adjustments newest-first; stripped before status leaves the device. */
+  adjustments?: AutomationStatusAdjustment[];
   blendMode: string;
   effectCount: number;
   hasMask: boolean;
@@ -62,6 +86,7 @@ export interface AutomationEditorStatusInput {
   foregroundColor: string;
   history: HistoryState;
   savedProjectName: string | null;
+  selectedLayerIds?: readonly string[];
   showGuides?: boolean;
   snapToGuides?: boolean;
   viewport: AutomationStatusViewport;
@@ -101,6 +126,8 @@ export interface AutomationEditorStatus {
     snapping: boolean;
     visible: boolean;
   };
+  /** Local-only top-down list of up to 100 layers; stripped before status leaves the device. */
+  layers?: AutomationStatusLayerSummary[];
   memory: {
     bytes: number;
     label: string;
@@ -126,12 +153,69 @@ export interface AutomationEditorStatus {
   viewport: AutomationStatusViewport;
 }
 
+const MAX_STATUS_LAYERS = 100;
+const INTERNAL_LUT_PARAM_KEYS = new Set(['assetId', 'digest']);
+
+function isFiniteNumberArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.length > 0 && value.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
+}
+
+function adjustmentScalarValues(node: AdjustmentNode): Record<string, boolean | number | number[] | string> {
+  const { settings } = splitOpVersionedParams(node.type, node.params);
+  const values: Record<string, boolean | number | number[] | string> = {};
+  for (const [key, value] of Object.entries(settings)) {
+    if (node.type === '3d-lut' && INTERNAL_LUT_PARAM_KEYS.has(key)) continue;
+    if (typeof value === 'boolean' || typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) {
+      values[key] = value;
+    } else if (isFiniteNumberArray(value)) {
+      values[key] = value.slice();
+    }
+  }
+  return values;
+}
+
+function layerAdjustments(layer: Layer): AutomationStatusAdjustment[] {
+  const adjustments: AutomationStatusAdjustment[] = [];
+  for (let index = layer.effects.length - 1; index >= 0; index -= 1) {
+    const node = layer.effects[index]!;
+    adjustments.push({
+      name: effectName(node),
+      number: layer.effects.length - index,
+      on: node.enabled,
+      strength: typeof node.opacity === 'number' && Number.isFinite(node.opacity) ? node.opacity : 1,
+      values: adjustmentScalarValues(node),
+    });
+  }
+  return adjustments;
+}
+
+function statusLayers(document: Document | null, selectedLayerIds?: readonly string[]): AutomationStatusLayerSummary[] {
+  if (!document) return [];
+  const chosenIds = new Set(
+    selectedLayerIds && selectedLayerIds.length > 0
+      ? selectedLayerIds
+      : document.activeLayerId ? [document.activeLayerId] : [],
+  );
+  const ordered = flattenAllLayersTopDown(document);
+  return ordered.slice(0, MAX_STATUS_LAYERS).map((layer, index) => ({
+    blendMode: layer.blendMode,
+    chosen: chosenIds.has(layer.id),
+    name: layer.name,
+    number: index + 1,
+    opacity: layer.opacity,
+    type: layer.text ? 'text' : layer.vector ? 'vector' : isSmartObjectLayer(layer) ? 'smart-object' : layer.type,
+    visible: layer.visible,
+    ...(layer.text ? { words: layer.text.content } : {}),
+  }));
+}
+
 function layerStatus(layer: Layer | null, document: Document | null, history: HistoryState): AutomationStatusLayer | null {
   if (!layer || !document) {
     return null;
   }
 
   return {
+    adjustments: layerAdjustments(layer),
     blendMode: layer.blendMode,
     effectCount: layer.effects.length,
     hasMask: layer.hasMask,
@@ -206,6 +290,7 @@ export function automationEditorStatus(input: AutomationEditorStatusInput): Auto
       snapping: input.snapToGuides ?? true,
       visible: input.showGuides ?? true,
     },
+    layers: statusLayers(document, input.selectedLayerIds),
     memory: {
       bytes: memoryBytes,
       label: formatBytes(memoryBytes),

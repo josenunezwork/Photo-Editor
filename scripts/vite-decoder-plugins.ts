@@ -57,6 +57,8 @@ export function libheifPageChunkFileName(): string {
 /** `libheif.wasm`, `icc_transform.wasm` and the sample photos (not Start's two small tiles) sit in on-demand roots, never install-precached; every other page asset keeps Vite's default. */
 export function pageAssetFileName(asset: { readonly names: readonly string[] }): string {
   if (asset.names.some(name => /^sample-(?!tile-)/.test(name))) return 'menu-rare-lazy/[name]-[hash][extname]';
+  // Ask's learned words load when Ask opens and are stored with it, not with the install.
+  if (asset.names.includes('commandReader.bin')) return 'agent-lazy/[name]-[hash][extname]';
   const heicLazy = asset.names.includes('libheif.wasm') || asset.names.includes('icc_transform.wasm') || asset.names.includes('mozjpeg_enc.wasm');
   return `${heicLazy ? HEIC_DECODER_ROOT : 'assets'}/[name]-[hash][extname]`;
 }

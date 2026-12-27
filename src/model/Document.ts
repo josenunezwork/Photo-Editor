@@ -319,6 +319,11 @@ export function flattenLayerTreeTopDown(document: Document, openIds?: ReadonlySe
   return result;
 }
 
+/** Every layer in the order the Layers panel shows with every group open, top to bottom. */
+export function flattenAllLayersTopDown(document: Document): Layer[] {
+  return flattenLayerTreeTopDown(document, new Set(document.layers.map(({ id }) => id)));
+}
+
 export interface LayerSearchResult {
   layers: Layer[];
   matchingLayerIds: Set<string>;

@@ -455,3 +455,8 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2133 | [Draft ADR: one sentence in Ask is one picture by Google, made from the whole photo at the press of Send](2133-draft-adr-one-sentence-in-ask-is-one-picture-by-google-made.md) |
 | 2134 | [Draft ADR: a stroke may use one of the app's exact tools](2134-draft-adr-a-stroke-may-use-one-of-the-app-s-exact-tools.md) |
 | 2135 | [Draft ADR (`neon48`): Natural colorization in Ask's hand (`tint` with `natural`)](2135-draft-adr-neon48-natural-colorization-in-ask-s-hand-tint.md) |
+| 2136 | [Ask reads commands with learned weights, on the device](2136-ask-reads-commands-with-learned-weights-on-the-device.md) |
+| 2137 | [Draft ADR: a local program may inspect layers and adjustments and choose layers](2137-draft-adr-a-local-program-may-inspect-layers-and-adjustments.md) |
+| 2138 | [Draft ADR: layer opacity, blend mode, placement and rotation commands](2138-draft-adr-layer-opacity-blend-mode-placement-and-rotation.md) |
+| 2139 | [Draft ADR: a program may change an adjustment or text layer that is already there](2139-draft-adr-a-program-may-change-an-adjustment-or-text-layer.md) |
+| 2140 | [Draft ADR: a program may give words to the Layer menu](2140-draft-adr-a-program-may-give-words-to-the-layer-menu.md) |

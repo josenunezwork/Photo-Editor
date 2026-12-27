@@ -13,6 +13,10 @@
  * key comes from a part module under `./parts/` (see `parts/README.md`).
  */
 
+import type { Guide } from '@/model/Guide';
+import type { Layer } from '@/model/Layer';
+import type { SelectionBounds } from '@/model/Selection';
+
 /** The `window` property the driver is installed on. A property name, so no minifier renames it. */
 export const DRIVER_GLOBAL = '__gimpshopDriver';
 
@@ -104,6 +108,31 @@ export interface DriverSeed {
   openImage(f: DriverFile, o?: { as?: 'document' | 'layer' }): Promise<{ documentId: string }>;
 }
 
+/** The open document as plain data. Layers stand bottom to top, as in the document. */
+export interface DriverDocument {
+  readonly id: string;
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  readonly revision: number;
+  readonly activeTool: string;
+  readonly activeLayerId: string | null;
+  readonly guides: readonly Guide[];
+  readonly layers: readonly Layer[];
+  /** `fields`: how much is selected in each of 16 by 16 fields, row by row from the top left. */
+  readonly selection: { readonly bounds: SelectionBounds | null; readonly feather: number; readonly fields: readonly number[] } | null;
+  /** The labels in History, oldest first. */
+  readonly undo: readonly string[];
+  readonly redo: readonly string[];
+}
+
+/** 8-bit sRGB with alpha, as base64. */
+export interface DriverPhotoPixels {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: string;
+}
+
 export interface GimpshopDriver {
   readonly version: typeof DRIVER_VERSION;
   readonly build: DriverBuild;
@@ -124,6 +153,10 @@ export interface GimpshopDriver {
   photoRect(): DOMRect | null;
   /** Client point for a fraction of the photo. */
   photoPoint(fx: number, fy: number): { x: number; y: number } | null;
+  /** The open document, or null. Read-only. */
+  openDocument(): DriverDocument | null;
+  /** The photo as it looks now, at most `maxEdge` pixels long, or null when it cannot be read. */
+  photoPixels(maxEdge: number): DriverPhotoPixels | null;
   /** CSS-only freeze of transitions, animations and the caret for stills; returns the undo. */
   still(o?: { caret?: boolean; scrollbars?: boolean }): () => void;
   /** Dismiss transient toasts through their own dismiss path. */

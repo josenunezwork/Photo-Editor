@@ -83,7 +83,7 @@ export function useOnePicture({ goal, document, area, shown, worker, imageServic
   const [openOver, setOpenOver] = useState<string | null>(null);
   // Once the next picture is on its way the card has done its work, also when none comes and the same picture waits again.
   if (openOver !== null && openOver !== waiting) setOpenOver(null);
-  const words = useMemo(() => onePictureWords(goal, document), [goal, document]);
+  const words = useMemo(() => onePictureWords(goal, document, true), [goal, document]);
   const offered = !planned && !otherWork && words !== null && (worker === null || imageServicesOn && engineMakesOnePicture(worker, words));
   const onlyWay = readSceneStagingRequest(goal), meant = markMeaning(words ?? goal);
   const misfit = document === null ? null : wholePhotoMisfit(document.width, document.height);

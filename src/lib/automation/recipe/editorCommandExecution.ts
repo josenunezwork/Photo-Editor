@@ -1,3 +1,5 @@
+import { LOOK_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/look';
+import { SELECTION_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/sel';
 import {
   type AutomationEditorCommand,
   type AutomationEditorCommandCatalog,
@@ -10,11 +12,14 @@ import {
   type EditorCommandRefusalCodeV1,
   type EditorCommandSource,
   type ExecutedEditorCommand,
-  OWN_PROPERTY,
-  parseEditorCommandParameters,
   type PreparedEditorCommandExecution,
   slug,
 } from '@/lib/automation/recipe/editorCommands';
+import { OWN_PROPERTY, parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
+import { LAYER_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/layer';
+import { CANVAS_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/canvas';
+import { isViewParameterReceipt, keywordPhraseBonus, withChooseLayerHint } from '@/lib/automation/recipe/chooseLayerHint';
+import { REPAIR_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/repair';
 import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/color/colorRange';
 import { isRecord } from '@/lib/guards';
 import { photoActionCommandParameters } from '@/lib/wholeLayerFilterParams';
@@ -22,6 +27,9 @@ import { photoActionCommandParameters } from '@/lib/wholeLayerFilterParams';
 function isSatisfied(source: EditorCommandSource): boolean {
   return !source.enabled && source.alreadySatisfied === true;
 }
+
+/** A command with values looked, and there was nothing to do: no failure, and nothing changed. Its `reason` says why. */
+export const isNothingDone = (result: unknown): boolean => isRecord(result) && result.status === 'nothing-done';
 
 export async function executePreparedEditorCommand(prepared: PreparedEditorCommandExecution): Promise<ExecutedEditorCommand> {
   if (!prepared.command || !prepared.descriptor) {
@@ -46,6 +54,8 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
   const awaited = isRecord(pending) && typeof pending.then === 'function';
   const result = await pending;
 
+  if (isNothingDone(result)) return { awaited, result };
+
   const explicitNoOp = isRecord(result) && result.status === 'no-op';
   const unchangedDocument = isRecord(result)
     && result.sideEffect === 'document'
@@ -56,13 +66,15 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
   if (explicitNoOp || unchangedDocument) {
     throw new EditorCommandRefusalError(
       explicitNoOp ? runRefusalCode(result) : 'run-empty-result',
-      isRecord(result) && typeof result.reason === 'string' && result.reason.trim().length > 0
-        ? result.reason
-        : prepared.descriptor.title + ' did not change the editor.'
+      withChooseLayerHint(
+        isRecord(result) && typeof result.reason === 'string' && result.reason.trim().length > 0
+          ? result.reason
+          : prepared.descriptor.title + ' did not change the editor.'
+      )
     );
   }
 
-  if (prepared.parameters !== null && (!isRecord(result)
+  if (prepared.parameters !== null && !isViewParameterReceipt(prepared.descriptor.sideEffect, result) && (!isRecord(result)
     || result.sideEffect !== 'document'
     || typeof result.documentRevisionBefore !== 'number'
     || typeof result.documentRevisionAfter !== 'number'
@@ -98,15 +110,35 @@ export function editorCommandDescriptor(source: EditorCommandSource): Automation
   };
 }
 
-function matchesQuery(command: AutomationEditorCommand, query: string): boolean {
-  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-
-  if (tokens.length === 0) {
-    return true;
+/** How well a command answers the words: its name before its menu and its keywords. 0 when it has none of them. */
+function queryFit(command: AutomationEditorCommand, tokens: readonly string[]): { readonly found: number; readonly fit: number } {
+  const title = command.title.toLowerCase(), names = title.split(/[^a-z0-9]+/);
+  const rest = [command.id, command.group, command.keywords ?? ''].join(' ').toLowerCase();
+  let found = 0, fit = keywordPhraseBonus(command, tokens);
+  for (const token of tokens) {
+    const worth = names.includes(token) ? 3 : title.includes(token) ? 2 : rest.includes(token) ? 1 : 0;
+    found += worth > 0 ? 1 : 0;
+    fit += worth;
   }
+  return { found, fit };
+}
 
-  const haystack = [command.id, command.title, command.group, command.keywords ?? ''].join(' ').toLowerCase();
-  return tokens.every((token) => haystack.includes(token));
+/** The commands that have every word, best named first; when none has, those that have most of them. */
+function answerQuery(commands: readonly AutomationEditorCommand[], query: string): readonly AutomationEditorCommand[] {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return commands;
+  const rated = commands.map((command) => ({ command, ...queryFit(command, tokens) }));
+  const most = rated.reduce((best, { found }) => Math.max(best, found), 0);
+  return most === 0 ? [] : rated.filter(({ found }) => found === most).sort((a, b) => b.fit - a.fit).map(({ command }) => command);
+}
+
+/** The values a command takes, as a program must give them. */
+function describeParameters(specs: readonly EditorCommandParamSpec[]): string {
+  return specs.map((spec) => spec.name + ' (' + (
+    spec.kind === 'number' ? (spec.integer ? 'whole number ' : 'number ') + spec.min + ' to ' + spec.max
+      : spec.kind === 'enum' ? 'one of ' + spec.options.join(', ')
+        : spec.kind === 'color' ? 'color such as #1f3a5f, in small letters' : 'true or false'
+  ) + ')').join(', ');
 }
 
 export function listAutomationEditorCommands(
@@ -118,11 +150,10 @@ export function listAutomationEditorCommands(
   const query = request.query ?? '';
   const includeDisabled = request.includeDisabled ?? true;
   const limit = Math.max(1, Math.min(500, Math.round(request.limit ?? 60)));
-  const filtered = descriptors.filter((command) => (
+  const filtered = answerQuery(descriptors.filter((command) => (
     (includeDisabled || command.enabled)
     && (group.length === 0 || command.group.toLowerCase() === group)
-    && matchesQuery(command, query)
-  ));
+  )), query);
 
   return {
     commands: filtered.slice(0, limit),
@@ -149,6 +180,17 @@ export function findAutomationEditorCommand(
   return null;
 }
 
+/** The ids of the commands a reason names by their menu ("for example with Select ▸ Subject"): a program has no menu to open. */
+function idsOfNamedCommands(reason: string, sources: readonly EditorCommandSource[]): string {
+  const ids = [...reason.matchAll(/(\p{L}+) ▸ (?:[^▸.,;]+ ▸ )*([^▸.,;]+)/gu)].flatMap(([path, group, rest]) => {
+    const said = rest!.toLowerCase();
+    const named = sources.filter((source) => source.group === group && (said + ' ').startsWith(source.title.toLowerCase().replace(/…$/, '') + ' '))
+      .sort((a, b) => b.title.length - a.title.length)[0];
+    return named ? [' ' + path.slice(0, path.length - rest!.length) + named.title + ' is ' + editorCommandDescriptor(named).id + '.'] : [];
+  });
+  return [...new Set(ids)].join('');
+}
+
 export function prepareEditorCommandExecution(
   sources: readonly EditorCommandSource[],
   request: AutomationEditorCommandRunRequest
@@ -170,7 +212,9 @@ export function prepareEditorCommandExecution(
 
   // A command that takes input cannot be satisfied before that input is known.
   if (!found.descriptor.enabled && (!isSatisfied(found.source) || found.descriptor.requiresInput)) {
-    errors.push(found.descriptor.disabledReason ?? (found.descriptor.title + ' is unavailable in the current editor state.'));
+    const reason = found.descriptor.disabledReason;
+    const ids = reason ? idsOfNamedCommands(reason, sources) : '';
+    errors.push(withChooseLayerHint(reason ? (ids && !reason.endsWith('.') ? reason + '.' : reason) + ids : found.descriptor.title + ' is unavailable in the current editor state.'));
     refusals.push('command-disabled');
   }
 
@@ -182,7 +226,8 @@ export function prepareEditorCommandExecution(
     const specs = found.descriptor.parameters;
 
     if (!specs) {
-      errors.push(found.descriptor.title + ' does not accept parameters. Run it with allowUi so a human can complete it.');
+      // A command with a window says so below, whether or not values came with it.
+      if (!found.descriptor.requiresInput) errors.push(found.descriptor.title + ' takes no values, and nothing was changed. Without parameters it runs with its starting settings; some adjustments start at 0 and change nothing until a person moves a slider, so look at the photo afterwards.');
       refusals.push('params-not-declared');
     } else {
       const parsed = parseEditorCommandParameters(specs, request.parameters);
@@ -190,20 +235,24 @@ export function prepareEditorCommandExecution(
       if (parsed.ok) {
         parameters = parsed.value;
       } else {
-        errors.push(found.descriptor.title + ' refused the supplied parameters (' + parsed.code + '). Preview the command to read its parameters schema; values are never clamped.');
+        errors.push('Nothing was changed: a value is missing, unknown or outside its limits; none is corrected.'
+          // A command with a window lists its values in the sentence below.
+          + (found.descriptor.requiresInput ? '' : ' ' + found.descriptor.title + ' needs all of these values: ' + describeParameters(specs) + '.'));
         refusals.push(parsed.code);
       }
     }
   }
 
   if (found.descriptor.requiresInput && parameters === null && request.allowUi !== true) {
-    errors.push(found.descriptor.title + ' opens a visible dialog. Set allowUi to true only when a human can complete it.');
+    errors.push(found.descriptor.parameters
+      ? found.descriptor.title + ' runs without a window when you give all of these values: ' + describeParameters(found.descriptor.parameters) + '.'
+      : found.descriptor.title + ' takes no values: it opens a window that only a person can fill in. Nothing was changed. Look for another command that does the same, or leave this step to the person (allowUi: true only when one sits there).');
     refusals.push('input-required');
   }
   // Deliberately independent of `parameters`: knowing *what* to run has never
   // been permission to run it.
   if (found.descriptor.requiresConfirmation && request.confirmed !== true) {
-    errors.push(found.descriptor.title + ' has a ' + found.descriptor.sideEffect + ' side effect. Preview it, then set confirmed to true.');
+    errors.push(found.descriptor.title + (found.descriptor.sideEffect === 'destructive' ? ' deletes, cuts or flattens something' : ' reaches outside the editor') + ', so the person must say yes first. Nothing was changed. Ask them, then run it with confirmed: true.');
     refusals.push('confirmation-required');
   }
 
@@ -279,6 +328,11 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   // needs `allowUi` and a human; with them, the Color Range contract applies unchanged — supply
   // every declared parameter, and an out-of-range value is refused rather than clamped.
   ...photoActionCommandParameters(),
+  ...LOOK_COMMAND_VALUES,
+  ...LAYER_COMMAND_VALUES,
+  ...SELECTION_COMMAND_VALUES,
+  ...CANVAS_COMMAND_VALUES,
+  ...REPAIR_COMMAND_VALUES,
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
   // `src/lib/color/colorRange.ts`; here they refuse instead of clamping.

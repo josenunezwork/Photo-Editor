@@ -1,0 +1,668 @@
+# editor.image.quiet-a-thing
+that orange bin behind them grabs all the attention, calm it down
+make the bright sign less noticeable
+the fire extinguisher is too loud in this picture
+tone down the yellow jacket in the back
+let the plastic chair blend in with the rest
+quiet the red bucket
+mute that one object
+the exit sign pulls my eye away from the couple
+i dont want to remove the trash can, just make it stand out less
+camouflage the hose in the grass
+make the parked van fade into its surroundings
+one thing in the background is too colorful, soften only that
+the blue tarp screams at me, calm it
+give the cooler box the colors around it
+the neon vest behind her is distracting, can it be less obvious
+please make the traffic cone less eye catching, it has to stay in
+hello, could you tone down the bright umbrella in the background a little
+i would like the pink balloon to draw less attention, thank you
+could you make the loud poster on the wall quieter so people look at my cake
+would you mind blending that white bucket into the garden
+the photo is good but the green bottle jumps out, please make it calmer
+quite a thing
+tonedown the bin
+les noticable sign
+blend teh hose in
+mak the red box less loud
+the thing red is too strong, make it more calm
+please to make this object not so visible
+i want that the bag not take the eye
+how to do less attention for one object
+quiet thing
+less noticeable
+blend it in
+take the attention off the lamp in the corner
+hide it in plain sight, the cable drum should look like part of the wall
+that shiny thing on the left steals the show, quiet it
+keep the bin but let nobody see it at first glance
+make the turquoise cushion match the mood of the sofa around it
+the lifebuoy is so orange that nobody sees the child, mute it
+a distracting color back there, bring only that thing in line
+# editor.tool-options.crop.straighten
+turn it 4 degrees
+rotate 2 degrees right
+rotate 7 degrees counterclockwise
+tilt the photo by 1.5 degrees
+rotate it 6° to the left
+turn the picture 5 degrees clockwise
+0.5 degrees to the left please
+lean it 3 degrees the other way
+the horizon hangs, turn it a few degrees
+rotate just a tiny bit
+one degree clockwise
+rotate by 8 degrees
+a slight turn to the right, about 2 degrees
+the shelf slopes to the left, make it level
+# editor.image.image-size
+make it 1600 wide
+2400 pixels wide
+900 px high
+resize to 1500 by 1000
+resize the photo to 640 pixels
+i need it 30 cm wide at 300 dpi
+half the size please
+make the picture 50 percent smaller
+1920 by 1080 pixels
+scale the image to 25 percent
+set the width to 720
+longest side 2000
+double the pixels
+change the height to 1100 pixels
+# editor.image.canvas-size
+add 100 pixels all around
+150 px more room at the top
+make the canvas 2500 by 2500
+i need extra empty space on the left, 300 pixels
+put a white border of 40 px around it
+more room on every side
+# editor.image.brightness-contrast
+brightness 20
+contrast 35
+contrast plus 10
+brightness minus 12
+set the contrast to 40
+raise the brightness by 8 percent
+open brightness and contrast
+# editor.image.hue-saturation
+saturation 15
+saturation minus 20
+hue 30
+turn the hue by 90 degrees
+set the saturation to 60 percent
+# editor.image.shadows-highlights
+shadows 40
+highlights minus 25
+shadows plus 15
+recover the highlights by 30 percent
+get the detail back in the dark parts
+# editor.image.exposure
+exposure plus half a stop
+exposure 0.7
+one stop brighter
+# editor.image.clarity
+clarity 30
+# editor.image.vibrance
+vibrance 25
+vibrance plus 10
+# editor.image.color-temperature
+temperature 20
+color temperature minus 15
+# editor.filter.vignette
+vignette 45
+vignette at 20 percent
+make the edges of the photo fall off into the dark
+# editor.filter.gaussian-blur
+blur 12
+blur radius 8
+blur it by 6 pixels
+# editor.filter.sharpen
+sharpen 50
+sharpen it by 30 percent
+# editor.filter.film-grain
+grain 15
+film grain 25 percent
+# editor.view.zoom-in
+zoom to 200 percent
+zoom 150
+show it at twice the size
+# editor.view.zoom-out
+zoom 25 percent
+zoom to 40 percent
+show it at half the size on screen
+# editor.edit.fill
+fill this layer with black
+fill the layer with yellow
+paint the whole layer in one color
+fill it with #336699
+fill it with red
+# editor.tool.brush
+brush size 25
+a soft brush 60 pixels wide
+i feel like painting
+paint on it with a green brush
+let me paint
+# editor.tool.pencil
+a thin hard line by hand
+draw with a hard edge, 1 pixel
+# editor.tool.shape
+draw a square
+draw a yellow circle
+insert a rectangle
+an ellipse please
+draw a red box around the price
+a triangle in the corner
+# editor.tool.marquee
+drag a box to select
+rectangular selection
+select a square area
+select the top half
+select the right part of the photo
+a selection 500 by 500 pixels
+# editor.tool.lasso
+let me draw around the vase by hand and select it
+select freehand
+# editor.tool.crop
+cut away the left side
+cut the bottom off
+trim 200 pixels from the right
+crop 5 percent off the bottom
+crop to 1200 by 800 pixels
+cut the top part away
+take the sides off the photo
+# editor.tool-options.crop.9-16
+crop for a phone wallpaper
+crop it tall for a story
+upright crop for the phone
+# editor.tool-options.crop.16-9
+crop it for a video thumbnail
+widescreen crop
+crop it for a tv screen
+# editor.tool-options.crop.original
+crop, but the proportions stay
+keep the shape of the photo while cropping
+# editor.layer.rename-layer
+call this layer clouds
+rename it to Background copy
+name the layer Shadow 2
+# editor.layer.toggle-layer
+hide the title
+hide the logo for now
+make the text layer invisible
+switch this layer off
+show the logo again
+# editor.layer.move-layer-to-bottom
+send the title behind everything
+put the photo layer at the very back
+# editor.layer.move-layer-to-top
+the logo should lie over everything
+put the title in front of all the others
+# editor.layer.move-layer-up
+move the title above the photo layer
+# editor.layer.snap-layer-to-canvas-bottom-right
+the logo belongs in the lower right corner
+logo bottom right
+move the logo to the bottom right
+# editor.layer.snap-layer-to-canvas-top-left
+the logo belongs in the upper left corner
+logo top left
+move the logo up into the left corner
+# editor.layer.snap-layer-to-canvas-top-right
+logo top right
+the logo goes in the right corner at the top
+# editor.layer.snap-layer-to-canvas-bottom-left
+logo bottom left
+place the logo down in the left corner
+# editor.layer.snap-layer-to-canvas-center-left
+logo on the left at half height
+# editor.layer.snap-layer-to-canvas-center-right
+logo on the right at half height
+# editor.layer.center-layer-in-canvas
+center the logo
+the logo should be right in the middle
+put this layer in the center
+# editor.layer.center-text-in-canvas
+center the title
+the text should sit in the middle
+# editor.layer.delete-layer
+delete the title layer
+throw the logo layer away
+# editor.file.export-as
+save it as a jpg
+download it as a png
+save as avif
+export a webp at 80 percent quality
+i need a jpg under 300 kb
+save it as jpeg, quality 90
+export it 1500 pixels wide
+i want to save the picture on my computer
+# editor.file.convert-photos
+all my photos as jpg
+convert the whole folder to webp
+# editor.edit.free-transform
+turn the title by 20 degrees
+make the logo bigger
+make the title smaller
+scale the logo to 60 percent
+# editor.image.dehaze
+the hills are lost in haze, clear it up
+take the fog off the valley
+# editor.view.toggle-theme
+use the dark look for the app
+switch the app to light
+the screen is too bright at night, dark theme please
+# editor.window.toggle-history-panel
+list the steps i did
+what did i do to this photo so far, show the list
+# editor.window.go-to-layers-panel
+i cant find my layers
+# editor.window.toggle-layers-panel
+show the list of layers
+# editor.window.toggle-channels-panel
+let me see red, green and blue one by one
+# none.follow-up
+the other way
+the other way round
+the other direction please
+again
+once more
+one more time
+do that again
+same again
+the same on the right
+the same for the sky
+same for the other side
+now the same on the bottom
+do the same with the wall
+more
+a bit more
+a little more
+much more
+even more
+more of that
+less
+a bit less
+a little less of it
+not so much
+not that strong
+too much
+too strong
+too weak
+stronger
+weaker
+half of that
+half as much
+twice as much
+twice as strong
+10 more
+5 less
+20 instead
+make it 30 instead
+rather 15
+to 25 percent
+only 10 percent
+make that 40
+bigger
+smaller
+a bit bigger
+a bit smaller
+wider
+narrower
+higher
+lower
+further to the left
+a bit to the right
+a little higher
+now on the other side
+and now the top
+also on the left
+only a hint
+just a touch
+only a trace of it
+as jpg instead
+rather square
+rather as png
+no, the first one
+the second one
+the one before
+the last one was better
+not this one, the other
+take that off again
+take it off again
+now without it
+like before
+back to how it was a minute ago
+keep that but softer
+the same but smaller
+same thing, lighter
+and red
+in blue
+in white instead
+make it green instead
+no, blue
+do it on the other one too
+on all of them
+for the others as well
+this one too
+now this
+now that one
+and this one
+go on
+next one
+now delete it
+now remove it
+continue
+only the crop
+undo only the last bit of that
+that, but on the whole photo
+everywhere
+only here
+only on the left
+not there, here
+up a bit
+down a bit
+left a bit
+a notch more
+one more
+two more
+do it twice
+reverse it
+the opposite
+opposite direction
+# none.talk
+i like it
+i do not like it
+i don't like this one
+i hate this
+that looks great
+that looks awful
+looks good to me
+thanks, looks great now
+thank you, that is nice
+that went quickly
+that was quick
+oh nice, thanks
+no
+no thanks
+nope
+stop
+stop it
+wait
+leave it
+never mind
+forget it
+yes
+yes please
+ok do it
+sounds good
+can you hear me
+are you there
+do you see me
+i hate this menu
+i hate masks
+this is so hard
+i give up
+you are funny
+i am tired
+well, that did not work
+that is not what i meant
+you misunderstood me
+wrong one
+hmm not sure
+let me think
+maybe later
+that's enough
+the cropping turned out well
+nice blur
+the colors came out lovely
+the new background is ugly
+i love the sepia one
+the layers are confusing
+the history is too long for me
+all these panels annoy me
+the export took ages
+the selection is all wrong
+your cutout is bad
+the text looks silly
+that filter was a mistake
+the border is too thick for my taste
+good crop
+the sky is perfect like that
+that brush is terrible
+the mask did not work
+the straightening was perfect
+the size is fine
+the undo worked
+saving was quick this time
+i already saved it
+i cropped it myself
+i have never used a mask
+i am called Peter
+my cat is called Shadow
+my last name is Brush
+i work in a print shop
+i bought a new camera yesterday
+the menu is hard to read
+your buttons are too small
+i was just playing around
+this was only a test
+i do not understand masks
+i do not understand what a layer is for
+the other version was sharper
+it got darker for no reason
+you cut off her hand
+you made it too blue
+the arrow points the wrong way
+the shadow looks fake
+the letters are crooked now
+# none.question
+where do my pictures go
+where do you keep my photos
+in which folder is it saved
+is there a limit to the size
+can i print from here
+can a gif have layers
+do you support raw
+what happens to my selection when i close it
+will the text stay editable
+how many layers can i have
+what is the best size for a poster
+what does the blur do
+which filter did you use
+when was it saved
+can a jpg be transparent
+does a webp keep its quality
+is a png bigger than a jpg
+what does this text say
+read this sign to me
+what is written on the shirt
+how old is this photo
+who is in the picture
+where was this taken
+what does feather mean
+what is a layer mask
+is this sharp enough to print
+which one is better
+what would you do with this photo
+what size is this picture
+how big is this file
+do i need an account
+does it work without internet
+what is the difference between fill and flow
+why is this greyed out
+why can't i click that
+# none.cannot
+turn my photo into a 3d model
+build a 3d object from the chair
+make a 3d print file
+read the label out loud
+translate the sign
+tell me what the text says
+write a story about this photo
+make a song for the video
+find out who took this
+leave the sky as it is
+keep the background like this
+do not touch the faces
+dont crop it
+don't change the colors
+no filter please
+no sepia please
+not black and white
+without a border
+without any blur
+do not flip it
+never sharpen the skin
+keep the original colors
+leave the text alone
+please don't remove anything
+the opposite of what i said
+# editor.image.rotate-90-cw
+rotate the photo 90 degrees clockwise
+turn the picture 90 degrees to the right
+90 to the right
+turn it a quarter clockwise
+# editor.image.rotate-90-ccw
+rotate the photo 90 degrees counterclockwise
+turn the picture 90 degrees to the left
+90 to the left
+turn it a quarter anticlockwise
+# editor.image.rotate-180
+turn the picture 180 degrees
+the photo stands on its head
+# editor.image.black-white
+gray scale
+greyscale
+grey scale it
+black n white
+only gray tones please
+# editor.tool-options.crop.16-9
+crop to sixteen by nine
+16 by 9 please
+# editor.tool-options.crop.9-16
+crop to nine by sixteen
+9 by 16 please
+# editor.tool-options.crop.4-5
+crop to four by five
+4 by 5 please
+# editor.tool-options.crop.4-3
+crop to four by three
+4 by 3 please
+# editor.tool-options.crop.square
+crop square
+one by one
+# editor.image.threshold
+nothing but black and white, no grays at all
+either black or white, nothing between
+# editor.edit.set-readable-foreground
+choose a letter color that can be read on this background
+# editor.edit.hide-private-details
+blur the faces of the strangers
+make the faces in the crowd impossible to recognize
+blur out the faces of the people behind us
+nobody should recognize the kids in the background, blur their faces
+the faces and the number plate must be unreadable
+# editor.tool.heal
+remove the speck in the top right
+take the stain on the left away
+a crumb in the lower corner, make it go away
+# editor.view.zoom-in
+zoom in more
+zooom in
+closer
+# editor.layer.flip-layer-horizontal
+mirror just the logo
+only the logo should face the other way
+# editor.tool-options.picker.sample-5x5
+use a 5 by 5 average for the color picker
+# editor.tool-options.crop.18-13
+crop to a 13 by 18 print
+i want to print it 13 x 18, cut it to that
+# editor.window.toggle-scopes-panel
+where is the histogram, show it
+i want to see the histogram while i work
+# none.cannot
+keep everything the way it is
+leave it like that
+keep it exactly as it is now
+it can stay like this
+do nothing
+leave everything
+# editor.layer.put-on-surface
+put it on a surface
+put this on the wall
+lay the logo on the table top
+make my text follow the side of the van
+stick this picture onto the billboard
+the sign should have my picture on it, in the right perspective
+fit this layer onto the screen of the laptop
+place the poster flat on the brick wall
+put my logo on the box
+wrap the label onto the front of the package
+i want the words to look painted on the road
+the logo looks pasted on, it should lie on the floor
+lay my design over the t-shirt so it looks printed
+put the lettering on the shop window
+my picture belongs in that empty frame on the wall
+can you make the text lie on the ground
+could you put this layer on the side of the truck, please
+hi, i would like my logo on the mug as if it was printed
+would you mind fitting this picture to the tv screen
+tilt the added picture so it matches the wall
+make the sticker sit on the lid
+make the added picture look like it hangs on that wall
+the text should lean back with the road
+map this onto the building
+glue the image to the book cover
+place on surface
+put on a surface
+on the wall
+onto the table
+put on surfase
+lay logo on teh wall
+stick it on the box pls
+i want put my picture on the wall of house
+how do i put my logo on a sign
+fit the artwork to the canvas on the easel
+print my name on the side of the boat
+let me click the corners of the sign and put my picture there
+the menu i added should lie on the counter
+project the logo onto the garage door
+set the number on the door like it was always there
+# none.picture
+remove the stairs
+take the scaffolding away
+take away the fence behind the house
+hide the antenna
+hide the satellite dish on the roof
+erase the tourists on the square
+get rid of the parked cars
+move the cup behind the vase
+move the chair over here
+shift the bench to the other side of the tree
+bring back the missing arm of the statue
+fix the broken window
+repair the torn sleeve
+put another one beside it
+add one more of those on the left
+add a layer of frost
+add a blanket of fog over the valley
+cover the ground with leaves
+paint the fence green
+make the door red
+make this one yellow
+make it look like evening
+take the lid off the pot
+remove the cord of the lamp
+clean up the messy desk
+# none.picture
+remove the steps in front of the house
+take the front steps out
+i don't want those steps by the door
+hide the solar panel on the roof
+make the car blue
+make the shirt blue
+make this thing red
+make her dress green
+turn the lamp off
+turn off the screen in the shop

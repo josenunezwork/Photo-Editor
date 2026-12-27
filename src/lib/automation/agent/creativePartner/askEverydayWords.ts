@@ -8,7 +8,8 @@
 // reader repairs its words, so an "and" added here would stay inside one clause.
 // Every rewrite must leave its own output unchanged: readers repair words the splitter has already rewritten.
 
-import { normalizeMindGerundV1 } from '@/lib/command/requestNormalizer';
+import { normalizeMindGerundV1, stripPoliteOpening } from '@/lib/command/requestNormalizer';
+import { joinSpokenStops, readSpokenAmounts } from '@/lib/command/spokenNumbers';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 
 const ADJECTIVES = 'dark|bright|light|warm|cold|cool|yellow|blue|orange|green|pink|red|saturated|harsh|flat|noisy|grainy|blurry|soft|dull';
@@ -21,6 +22,10 @@ const lookOf = (words: string) => new RegExp(`^(?:(?:can|could|would) you )?(?:(
 type Rewrite = readonly [RegExp, string | ((match: string, ...groups: string[]) => string)];
 
 const EVERYDAY: readonly Rewrite[] = [
+  // An opinion about a fault is the complaint itself: "I think the photo is too yellow".
+  [/^i (?:think|feel) (?:that )?(?=(?:the|this|that|my|it|it's)\b.*\btoo\b)/iu, ''],
+  // "It would be lovely if the corners were a bit darker" is a wish for just that.
+  [/^it would be (?:so |really |very )?(?:lovely|great|nice|good|perfect|wonderful) if ((?:the|this|that|my) [a-z]+(?: [a-z]+)?|it) (?:was|were|could be|would be|looked) /iu, 'make $1 '],
   // "to dark" is "too dark": reading it as "darker" did the opposite of what was asked.
   [new RegExp(`(^|\\b(?:it'?s|it is|is|looks?|way|a bit|a little|far|much|kinda|bit)\\s+)to\\s+(${ADJECTIVES})\\b`, 'giu'), '$1too $2'],
   // A bare "a bit blurry" is a complaint about the photo, never a wish to blur it. Not "soft": "soft, please"
@@ -100,7 +105,7 @@ const EVERYDAY: readonly Rewrite[] = [
 /** People's wording rewritten into the words the readers know; unchanged when negated or no rewrite applies. */
 export function readEverydayAskWordsV1(text: string): string {
   if (NEGATED_OPENING.test(text)) return text;
-  let words = normalizeMindGerundV1(text);
+  let words = readSpokenAmounts(normalizeMindGerundV1(stripPoliteOpening(text)));
   for (const [pattern, replacement] of EVERYDAY) {
     words = typeof replacement === 'string' ? words.replace(pattern, replacement) : words.replace(pattern, replacement);
   }
@@ -136,7 +141,9 @@ export function readEverydayWishesV1(text: string): string {
     const lead = /^(?:make it|make)\s+/iu.exec(wish)?.[0] ?? '';
     words = same && !gentle ? `${lead}a bit ${wish.slice(lead.length)}` : wish;
   }
-  return words
+  return joinSpokenStops(words)
+    // "It's too yellow, could you fix that" is one wish: the question only points back at the fault.
+    .replace(/(\btoo [a-z]+),? (?:and )?(?:can|could|would|will) you (?:please )?(?:fix|correct|change|help with) (?:it|that|this)(?: please)?\s*[.!?]*$/iu, '$1')
     // Join misspelled monochrome pairs before clause splitting so "blak and wite" is not split on "and".
     .replace(/\b(?:blak|black)\s+(?:and|&|n)\s+(?:wite|whit)\b|\bblak\s+(?:and|&|n)\s+white\b/giu, 'black and white')
     .replace(/\b(more|less) ((?!(?:or|and|than|but|then|of)\b)[a-z]+) (more|less) ([a-z]+)\b/giu, '$1 $2 and $3 $4');

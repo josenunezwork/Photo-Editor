@@ -2,19 +2,18 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import type { Compositor } from '@/engine/Compositor';
 import { leastCableScore, USUAL_CABLE_CERTAINTY } from '@/lib/cables/cableCertainty';
 import type { CableFind, CablePoint } from '@/lib/cables/findCables';
-import type { CableHealPatch } from '@/lib/cables/removeCables';
 import { tryDocumentToSourcePoint } from '@/lib/layer/layerTransform';
 import type { ShowNotification } from '@/lib/platform/notifications';
-import { layerSourceSize, type Layer } from '@/model/Layer';
+import { layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { closeFindCables, takeInitialCableSearch } from '@/ui/canvas/findSpecksState';
 import { hidePointerReadout, placeBesidePointer } from '@/ui/canvas/hooks/pointerReadout';
-import { eraseCoverageForTarget } from '@/ui/canvas/pixelOps/coverage';
-import { commitFindOverlayPatches, FindOverlayBar, layerPixelsAreEmpty, panOverlayPointIntoView, readLayerPixelsSrgb, shouldPassFindOverlayKey, useFindOverlayEscape, useFindOverlayFocus, useFindOverlayTarget, type FindOverlayTarget } from '@/ui/canvas/pixelOps/findOverlayLayer';
+import { commitFindOverlayPatches, FindOverlayBar, panOverlayPointIntoView, shouldPassFindOverlayKey, useFindOverlayEscape, useFindOverlayFocus, useFindOverlayTarget, type FindOverlayTarget } from '@/ui/canvas/pixelOps/findOverlayLayer';
 import { healReadableLayer } from '@/ui/canvas/pixelOps/healTurnedLayer';
 import type { WholeLayerPixelOpRun } from '@/ui/canvas/pixelOps/wholeLayerPixelOpRun';
+import { healFoundCables, lookForCables } from './cableWork';
 import { cableAt, cableMidpoint, cableSvgPath, filterVisibleCables, FIND_CABLES_COPY as COPY, strokeTouchesSelection } from './cablePaths';
-import { removeFoundCables, searchForCables, snapManualCableInWorker, type CableSelectionMaskTransfer, type ManualSnapChunkTransfer } from './cableWorkerHost';
+import { snapManualCableInWorker, type ManualSnapChunkTransfer } from './cableWorkerHost';
 
 const DRAG_THRESHOLD_PX = 6, UNDO_TILE = 128, SNAP_CHUNK_LEN = 600;
 
@@ -30,22 +29,6 @@ export interface FindCablesProps {
 
 type Phase = { readonly kind: 'looking' } | { readonly kind: 'found' } | { readonly kind: 'removing'; readonly fraction: number } | { readonly kind: 'stopped'; readonly reason: string };
 interface DragState { readonly pointerId: number; readonly startLocal: { readonly x: number; readonly y: number }; readonly dragging: boolean; readonly points: CablePoint[] }
-
-function buildSelectionMask(layer: Layer, selection: FindOverlayTarget['document']['selection']): CableSelectionMaskTransfer | null {
-  if (!selection?.bounds) return null;
-  const { w, h } = layerSourceSize(layer), cov = eraseCoverageForTarget({ layer, kind: 'layer', width: w, height: h, offset: { x: 0, y: 0 } }, selection);
-  if (!cov) return { rect: { x: 0, y: 0, w: 1, h: 1 }, alpha: new Uint8Array(1).buffer };
-  return { rect: cov.rect, alpha: (cov.bytes ? new Uint8Array(cov.bytes) : new Uint8Array(cov.rect.w * cov.rect.h).fill(255)).buffer };
-}
-
-const countModifiedCables = (cables: readonly CableFind[], patches: readonly CableHealPatch[]) =>
-  cables.filter((c) => c.points.some((pt) => patches.some(({ rect, mask }) => {
-    const lx = Math.round(pt.x) - rect.x, ly = Math.round(pt.y) - rect.y;
-    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
-      if (lx + dx >= 0 && ly + dy >= 0 && lx + dx < rect.w && ly + dy < rect.h && mask[(ly + dy) * rect.w + lx + dx]) return true;
-    }
-    return false;
-  }))).length;
 
 function splitStroke(points: readonly CablePoint[]): readonly (readonly CablePoint[])[] {
   const out: CablePoint[][] = [];
@@ -82,13 +65,10 @@ function FindCablesOverlay({ barClassName, commitLayerTileCommand, compositorRef
     }
     const controller = new AbortController(); work.current = controller;
     (async () => {
-      const c = compositorRef.current, pixels = c && await readLayerPixelsSrgb(c, layer, controller.signal);
-      if (controller.signal.aborted) return;
-      if (!c || !pixels) { setPhase({ kind: 'stopped', reason: COPY.unreadable }); return; }
-      if (layerPixelsAreEmpty(pixels)) { setPhase({ kind: 'stopped', reason: COPY.empty }); return; }
-      const { w, h } = layerSourceSize(layer), search = await searchForCables(w, h, pixels.buffer, controller.signal);
-      if (!search || controller.signal.aborted) return;
-      setFinds(filterVisibleCables(search.finds, c, layer, target.document)); setPhase({ kind: 'found' });
+      const answer = await lookForCables(compositorRef.current, target, controller.signal);
+      if (answer === null || controller.signal.aborted) return;
+      if (typeof answer === 'string') { setPhase({ kind: 'stopped', reason: answer }); return; }
+      setFinds(answer); setPhase({ kind: 'found' });
     })().catch(() => { if (!controller.signal.aborted) setPhase({ kind: 'stopped', reason: COPY.failed }); });
     return () => controller.abort();
   }, [compositorRef, target]);
@@ -139,16 +119,13 @@ function FindCablesOverlay({ barClassName, commitLayerTileCommand, compositorRef
     if (typeof target === 'string' || !ready || kept.length === 0 || !compositor) return;
     point(null); snapWork.current?.abort(); setDrawingPoints(null); overlayRef.current?.focus({ preventScroll: true });
     const controller = new AbortController(); work.current = controller; setPhase({ kind: 'removing', fraction: 0 });
-    const giveUp = (reason: string) => { showToast(reason, 'error'); setPhase({ kind: 'found' }); }, size = layerSourceSize(target.layer);
+    const giveUp = (reason: string) => { showToast(reason, 'error'); setPhase({ kind: 'found' }); };
     try {
-      const pixels = await readLayerPixelsSrgb(compositor, target.layer, controller.signal);
-      if (controller.signal.aborted) return;
-      if (!pixels) { giveUp(COPY.unreadable); return; }
-      const patches = await removeFoundCables(size.w, size.h, pixels.buffer, kept, buildSelectionMask(target.layer, target.document.selection), controller.signal, (fraction) => setPhase({ kind: 'removing', fraction }));
-      if (!patches || controller.signal.aborted) return;
-      if (patches.length === 0) { giveUp(COPY.notRemoved); return; }
-      const removedCount = Math.max(1, countModifiedCables(kept, patches));
-      commitFindOverlayPatches(patches, {
+      const healed = await healFoundCables(compositor, target, kept, controller.signal, (fraction) => setPhase({ kind: 'removing', fraction }));
+      if (healed === null) return;
+      if (typeof healed === 'string') { giveUp(healed); return; }
+      const removedCount = Math.max(1, healed.removed.length);
+      commitFindOverlayPatches(healed.patches, {
         target, compositor, compositorRef, dirtyRef, editIsActive, commitLayerTileCommand, showToast,
         tileSize: UNDO_TILE, historyLabel: COPY.history, changedCopy: COPY.changed, doneCopy: COPY.done(removedCount),
         onDone: () => closeFindCables(removedCount), onAbortClose: () => closeFindCables(),

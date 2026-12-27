@@ -2,6 +2,7 @@ import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_COMMAND_EVENT, AUTOMATION_RESULT_EVENT } from '@/lib/automation/recipe/bridge';
 import { automationCanonicalToolName } from '@/lib/automation/recipe/llmToolManifest';
+import { stripLocalOnlyStatusForProvider } from '@/lib/automation/provider/localOnlyStatus';
 import { automationRecipeStepLabel } from '@/lib/automation/recipe/recipeStats';
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import {
@@ -677,7 +678,7 @@ export function openAiAutomationToolDefinitions(): OpenAiAutomationFunctionTool[
 export function openAiAutomationInstructions(status?: unknown): string {
   const statusLine = status === undefined
     ? ''
-    : '\nCurrent editor status JSON:\n' + JSON.stringify(status, null, 2);
+    : '\nCurrent editor status JSON:\n' + JSON.stringify(stripLocalOnlyStatusForProvider(status), null, 2);
 
   return [
     'You are the AI Edit harness inside GIMPshop Web.',
@@ -953,7 +954,7 @@ export function parseOpenAiAutomationResponse(response: unknown): OpenAiAutomati
 function functionOutputItem(call: OpenAiAutomationFunctionCall, result: unknown): OpenAiFunctionCallOutputItem {
   return {
     call_id: call.callId,
-    output: stableJson(result),
+    output: stableJson(stripLocalOnlyStatusForProvider(result)),
     type: 'function_call_output',
   };
 }
