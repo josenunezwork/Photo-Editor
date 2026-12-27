@@ -1451,7 +1451,7 @@ export function ToolOptionsBar() {
           ) : activeTool === 'shape' && options.shapeKind === 'line' && (
             <LineHeadsSegment onChange={(shapeLineHeads) => updateToolOptions({ shapeLineHeads })} value={options.shapeLineHeads} />
           )}
-          {activeTool === 'pen' ? textOnPathButton : null}
+          {activeTool === 'pen' || framedShape ? textOnPathButton : null}
           {/* Each paint is one thing: its switch, then its color. A line is always a stroke, so it has no switches. */}
           {drawsLine ? null : (
             <div className="flex items-center gap-2">

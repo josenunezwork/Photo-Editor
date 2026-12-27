@@ -71,6 +71,8 @@ const MAX_LINE_GLYPHS = 120;
 const AROUND_CLICK = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
 /** What a line of about six letters near the click is worth. */
 const CLEARLY_WORDS = 2;
+/** Below this it is chance: measured on photos, words are worth 0.5 and more, most wet streets, leaves and cloth less. */
+const PERHAPS_WORDS = 0.45;
 const OF_FIVE = [0.2, 0.2, 0.2];
 /** L* counts from here on down to no light at all: L* + 16, a* and b* all grow with the cube root of the light. */
 const BLACK = 16;
@@ -501,7 +503,7 @@ export function findTextLineAtPoint(rgba: Uint8Array | Uint8ClampedArray, cropRe
     most = found.worth;
     if (most >= CLEARLY_WORDS) break;
   }
-  return best;
+  return most >= PERHAPS_WORDS ? best : NONE;
 }
 
 /** Finds the words in a box drawn by hand. */

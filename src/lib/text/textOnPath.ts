@@ -1,4 +1,5 @@
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { textLayerNameFromContent } from '@/lib/text/textLayerName';
 import { vectorPathMapped } from '@/lib/vector/shapeSourcePlan';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { DEFAULT_TEXT_CONTENT, type Layer, type TextPathBend } from '@/model/Layer';
@@ -54,14 +55,20 @@ export function buildTextPathBend(
   let start = 0.5;
   if (line.closed) {
     const way = flip ? [...points].reverse() : points;
-    let walked = 0, highest = Infinity, from = 0;
+    let along = 0, lowest = 0, walked = 0, highest = Infinity, from = 0;
     way.forEach(({ x, y }, i) => {
-      const before = way[i - 1];
+      if (i) along += Math.hypot(x - way[i - 1]!.x, y - way[i - 1]!.y);
+      if (y > way[lowest]!.y) { lowest = i; walked = along; }
+    });
+    // Round once from the lowest point: a line that begins at its own top would meet that top twice, at both ends.
+    [...way.slice(lowest), ...way.slice(1, lowest + 1)].forEach(({ x, y }, i, round) => {
+      const before = round[i - 1];
       if (before) walked += Math.hypot(x - before.x, y - before.y);
       if (y < highest - 0.5) { highest = y; from = walked; start = walked / length; }
       // A flat top, as a rectangle has: its middle.
       else if (y <= highest + 0.5 && before && before.y <= highest + 0.5) start = (from + walked) / 2 / length;
     });
+    start %= 1;
   }
   const local = vectorPathMapped({ subpaths: [line] }, ({ x, y }) => ({ x: x - position.x, y: y - position.y }));
   return { position, fontSize, bend: { style: 'path', path: local, start, ...(flip ? { flip } : {}) } };
@@ -79,6 +86,8 @@ export function putTextOnPath(path: VectorPath, color: string): { readonly docum
   addTextLayer({
     align: 'center', bend: placed.bend, bold: toolOptions.textBold, color, content, fontFamily: toolOptions.textFontFamily,
     fontSize: placed.fontSize, italic: toolOptions.textItalic, letterSpacing: toolOptions.textLetterSpacing, lineHeight: toolOptions.textLineHeight,
+    // Named by its words, it takes the name of those typed next.
+    name: textLayerNameFromContent(content),
     position: placed.position,
   });
   const { activeLayerId } = useEditorStore.getState();
