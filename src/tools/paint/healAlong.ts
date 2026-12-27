@@ -4,7 +4,7 @@ import type { ScratchCover } from './healScratch';
 import { rectOnImage, type HealRect } from './healRect';
 import { findFold } from './healShade';
 import { findStain } from './healStain';
-import { pastEnd, piecesAlong, sharesOf, type AlongLine } from './healPieces';
+import { piecesAlong, sharesOf, type PiecesAlong } from './healPieces';
 
 /**
  * A stroke along a scratch, healed once more when the pointer comes up. Dab by dab, each patch under the ring comes
@@ -68,16 +68,12 @@ export const cut = (data: Uint8Array, from: HealRect, part: HealRect): Uint8Arra
   return out;
 };
 
-/** Every other piece is filled first, and goes on past its ends. */
-const reaches = (along: AlongLine, i: number, piece: number): boolean => piece % 2 === 0 && pastEnd(along, i, piece) < along.reach[along.pieces[i]!]!;
-
 /** The rectangle around each piece and what it reaches past its ends, in the pixels `line` is placed in. */
-function boundsOf(along: AlongLine, line: HealRect): Map<number, HealRect> {
+function boundsOf({ pieces, reached }: PiecesAlong, line: HealRect): Map<number, HealRect> {
   const bounds = new Map<number, { x: number; y: number; w: number; h: number }>();
-  for (let i = 0; i < along.pieces.length; i += 1) if (along.pieces[i]! >= 0) {
-    const [x, y, own] = [line.x + i % line.w, line.y + Math.floor(i / line.w), along.pieces[i]!];
-    for (const piece of [own, own - 1, own + 1]) {
-      if (piece !== own && !reaches(along, i, piece)) continue;
+  for (let i = 0; i < pieces.length; i += 1) if (pieces[i]! >= 0) {
+    const [x, y, by] = [line.x + i % line.w, line.y + Math.floor(i / line.w), reached.get(i)?.by];
+    for (const piece of by === undefined ? [pieces[i]!] : [pieces[i]!, by]) {
       const box = bounds.get(piece);
       if (!box) { bounds.set(piece, { x, y, w: 1, h: 1 }); continue; }
       if (x < box.x) { box.w += box.x - x; box.x = x; } else if (x >= box.x + box.w) box.w = x - box.x + 1;
@@ -229,7 +225,7 @@ function ringCover({ rect: { w, h }, now, before, way }: Under, radius: number):
 /** What is to be filled: the pieces of `cover`, from `ground`, the photo without the shade beside a scratch. */
 interface ToFill {
   readonly cover: ScratchCover;
-  readonly along: AlongLine;
+  readonly along: PiecesAlong;
   readonly ground: Uint8Array;
   /** The photo as it is to be beside what is filled. */
   readonly evened: Uint8Array;
@@ -241,7 +237,7 @@ async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cov
   const filled = ground.slice();
   const bounds = boundsOf(along, line), pieces = [...bounds.keys()].sort((a, b) => a - b);
   /** What the pieces made of the pixels past their ends, by the pixels of `line`. */
-  const past = new Uint8Array(bounds.size > 1 ? cover.length * 3 : 0);
+  const past = new Map<number, readonly [number, number, number]>();
   /** The photo with `filled` where the scratch was. */
   const blended = (): Uint8Array => blend(evened.slice(), filled, line, cover);
   /** One piece with its surroundings; the pieces `left` out are neither filled nor copied from. */
@@ -253,14 +249,14 @@ async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cov
       const px = own.x + i % own.w - line.x;
       const py = own.y + Math.floor(i / own.w) - line.y;
       const at = px < 0 || py < 0 || px >= line.w || py >= line.h ? -1 : py * line.w + px, other = at < 0 ? -1 : along.pieces[at]!;
-      if (other === piece || (further && other >= 0 && reaches(along, at, piece))) state[i] = FILL_HOLE;
+      if (other === piece || (further && other >= 0 && along.reached.get(at)?.by === piece)) state[i] = FILL_HOLE;
       else if (pixels[i * 4 + 3] !== 255 || (other >= 0 && left(other))) state[i] = FILL_IGNORED;
     }
     const put = (from: Uint8ClampedArray) => {
       for (let i = 0; i < state.length; i += 1) if (state[i] === FILL_HOLE) {
         const [x, y] = [own.x + i % own.w, own.y + Math.floor(i / own.w)], at = (y - line.y) * line.w + x - line.x;
-        const [to, start] = along.pieces[at] === piece ? [filled, (y * rect.w + x) * 4] : [past, at * 3];
-        for (let c = 0; c < 3; c += 1) to[start + c] = from[i * 4 + c]!;
+        if (along.pieces[at] !== piece) { past.set(at, [from[i * 4]!, from[i * 4 + 1]!, from[i * 4 + 2]!]); continue; }
+        for (let c = 0; c < 3; c += 1) filled[(y * rect.w + x) * 4 + c] = from[i * 4 + c]!;
       }
     };
     return { own, state, pixels, put };
@@ -277,15 +273,6 @@ async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cov
     filled.set(ground);
   }
   if (signal.aborted) return null;
-  /** Where a piece and the one beside it both have an answer, the change between them is put where it shows least. */
-  const join = (piece: number, other: number): void => {
-    const placeOf = (i: number) => ((line.y + Math.floor(i / line.w)) * rect.w + line.x + i % line.w) * 4;
-    const shares = sharesOf(along, piece, other, (i) => {
-      const at = placeOf(i);
-      return (filled[at]! - past[i * 3]!) ** 2 + (filled[at + 1]! - past[i * 3 + 1]!) ** 2 + (filled[at + 2]! - past[i * 3 + 2]!) ** 2;
-    });
-    for (const [i, share] of shares) for (let c = 0, at = placeOf(i); c < 3; c += 1) filled[at + c] = Math.round(filled[at + c]! + (past[i * 3 + c]! - filled[at + c]!) * share);
-  };
   /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
   const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<boolean> => {
     const { own, state, pixels, put } = pieceAt(piece, surround, true, (other) => !done(other));
@@ -306,7 +293,9 @@ async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cov
     };
     if ((await Promise.all(Array.from({ length: Math.min(AT_ONCE, waiting.length) }, work))).includes(false)) return null;
   }
-  for (const piece of pieces) if (piece % 2 === 1) for (const other of [piece - 1, piece + 1]) if (bounds.has(other)) join(piece, other);
+  const placeOf = (i: number) => ((line.y + Math.floor(i / line.w)) * rect.w + line.x + i % line.w) * 4;
+  const shares = sharesOf(along, (i) => past.get(i)!.reduce((sum, value, c) => sum + (filled[placeOf(i) + c]! - value) ** 2, 0));
+  for (const [i, share] of shares) past.get(i)!.forEach((value, c) => { const at = placeOf(i) + c; filled[at] = Math.round(filled[at]! + (value - filled[at]!) * share); });
   return { rect, now: shownNow, healed: blended() };
 }
 

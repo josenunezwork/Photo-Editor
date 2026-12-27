@@ -16,15 +16,14 @@ import type { ScratchCover } from './healScratch';
 interface Point { readonly x: number; readonly y: number }
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array }
 
-/** The covered pixels of a line: the piece each belongs to (-1: not covered) and its place along and across the way. */
-export interface AlongLine {
+/** A pixel that the piece `by` reaches past its end: how far past it, and how far beside the way. */
+interface Reached { readonly by: number; readonly past: number; readonly across: number }
+
+export interface PiecesAlong {
+  /** Which piece of the way each covered pixel belongs to, -1 where nothing is covered. */
   readonly pieces: Int16Array;
-  readonly along: Float32Array;
-  readonly across: Float32Array;
-  /** Where each piece begins, and where the last one ends. */
-  readonly ends: readonly number[];
-  /** How far the pieces beside each piece reach into it. */
-  readonly reach: readonly number[];
+  /** The pixels that one of the pieces filled first (every other one) reaches in the piece beside it. */
+  readonly reached: ReadonlyMap<number, Reached>;
 }
 
 /**
@@ -97,9 +96,9 @@ function cutWhereGroundChanges(ground: Float64Array, length: number, long: numbe
 }
 
 /** Where the covered pixels lie along the way, and which piece of it, about `long` each, they belong to. */
-export function piecesAlong(cover: ScratchCover, way: readonly Point[], long: number, photo: Photo): AlongLine {
+export function piecesAlong(cover: ScratchCover, way: readonly Point[], long: number, photo: Photo): PiecesAlong {
   const { rect } = cover, size = cover.cover.length;
-  const pieces = new Int16Array(size).fill(-1), along = new Float32Array(size), across = new Float32Array(size);
+  const pieces = new Int16Array(size).fill(-1), between: { readonly i: number; readonly along: number; readonly across: number }[] = [], reached = new Map<number, Reached>();
   let length = 0;
   const ofPoint = way.map((point, index) => {
     const before = way[index - 1];
@@ -123,50 +122,52 @@ export function piecesAlong(cover: ScratchCover, way: readonly Point[], long: nu
     }
     const from = way[Math.max(0, at - every)]!, to = way[Math.min(way.length - 1, at + every)]!, far = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     const [tx, ty, dx, dy] = [(to.x - from.x) / far, (to.y - from.y) / far, x - way[at]!.x, y - way[at]!.y];
-    along[i] = ofPoint[at]! + dx * tx + dy * ty;
-    across[i] = dy * tx - dx * ty;
+    const along = ofPoint[at]! + dx * tx + dy * ty;
     let piece = 0;
-    while (piece < ends.length - 2 && along[i]! >= ends[piece + 1]!) piece += 1;
+    while (piece < ends.length - 2 && along >= ends[piece + 1]!) piece += 1;
     pieces[i] = piece;
+    if (piece % 2 === 1) between.push({ i, along, across: dy * tx - dx * ty });
   }
   const wide = Math.max(LEAST_REACH, covered / Math.max(1, length));
-  return { pieces, along, across, ends, reach: ends.slice(1).map((end, k) => Math.ceil(Math.min(wide, MOST_REACH * (end - ends[k]!)))) };
+  for (const { i, along, across } of between) {
+    const piece = pieces[i]!, [start, end] = [ends[piece]!, ends[piece + 1]!], reach = Math.ceil(Math.min(wide, MOST_REACH * (end - start)));
+    if (along - start < reach) reached.set(i, { by: piece - 1, past: along - start, across });
+    else if (end - along < reach && piece + 2 < ends.length) reached.set(i, { by: piece + 1, past: end - along, across });
+  }
+  return { pieces, reached };
 }
 
-/** How far a pixel lies past the end of a piece beside its own; Infinity for the pixels of all other pieces. */
-export function pastEnd({ pieces, along, ends }: AlongLine, i: number, piece: number): number {
-  const own = pieces[i]!;
-  return own < 0 ? Infinity : own === piece + 1 ? along[i]! - ends[own]! : own === piece - 1 ? ends[piece]! - along[i]! : Infinity;
-}
-
-/** For the pixels of `piece` that its neighbor `other` reached too: how much of what the neighbor made of them is to stay. */
-export function sharesOf(line: AlongLine, piece: number, other: number, apart: (i: number) => number): Map<number, number> {
-  const zone: number[] = [], shares = new Map<number, number>(), reach = line.reach[piece]!;
-  let least = Infinity, most = -Infinity;
-  for (let i = 0; i < line.pieces.length; i += 1) if (line.pieces[i] === piece && pastEnd(line, i, other) < reach) {
-    zone.push(i);
-    least = Math.min(least, Math.round(line.across[i]!));
-    most = Math.max(most, Math.round(line.across[i]!));
-  }
-  if (zone.length === 0) return shares;
-  const rows = most - least + 1, cost = new Float64Array(rows * reach), count = new Uint16Array(rows * reach);
-  const rowOf = (i: number) => Math.round(line.across[i]!) - least, placeOf = (i: number) => Math.max(0, Math.min(reach - 1, Math.floor(pastEnd(line, i, other))));
-  for (const i of zone) { const at = rowOf(i) * reach + placeOf(i); cost[at]! += apart(i); count[at]! += 1; }
-  for (let at = 0; at < cost.length; at += 1) if (count[at]! > 1) cost[at]! /= count[at]!;
-  // From side to side of the line, one place on or back at each step.
-  const from = new Int32Array(rows * reach);
-  for (let row = 1; row < rows; row += 1) for (let u = 0; u < reach; u += 1) {
-    let best = u;
-    for (const near of [u - 1, u + 1]) if (near >= 0 && near < reach && cost[(row - 1) * reach + near]! < cost[(row - 1) * reach + best]!) best = near;
-    from[row * reach + u] = best;
-    cost[row * reach + u]! += cost[(row - 1) * reach + best]!;
-  }
-  const cut = new Int32Array(rows);
-  for (let u = 1; u < reach; u += 1) if (cost[(rows - 1) * reach + u]! < cost[(rows - 1) * reach + cut[rows - 1]!]!) cut[rows - 1] = u;
-  for (let row = rows - 1; row > 0; row -= 1) cut[row - 1] = from[row * reach + cut[row]!]!;
-  for (const i of zone) {
-    const share = Math.min(1, (cut[rowOf(i)]! + 0.5 - pastEnd(line, i, other)) / FADE + 0.5);
-    if (share > 0) shares.set(i, share);
+/** How much of what the pieces filled first made of the pixels they reached is to stay. `apart` is how far that is from what is there now. */
+export function sharesOf({ pieces, reached }: PiecesAlong, apart: (i: number) => number): Map<number, number> {
+  const zones = new Map<string, number[]>(), shares = new Map<number, number>();
+  for (const [i, { by }] of reached) { const key = `${pieces[i]!} ${by}`, zone = zones.get(key); if (zone) zone.push(i); else zones.set(key, [i]); }
+  for (const zone of zones.values()) {
+    let least = Infinity, most = -Infinity, reach = 1;
+    for (const i of zone) {
+      const { across, past } = reached.get(i)!;
+      least = Math.min(least, Math.round(across));
+      most = Math.max(most, Math.round(across));
+      reach = Math.max(reach, Math.floor(past) + 1);
+    }
+    const rows = most - least + 1, cost = new Float64Array(rows * reach), count = new Uint16Array(rows * reach);
+    const rowOf = (i: number) => Math.round(reached.get(i)!.across) - least;
+    for (const i of zone) { const at = rowOf(i) * reach + Math.max(0, Math.floor(reached.get(i)!.past)); cost[at]! += apart(i); count[at]! += 1; }
+    for (let at = 0; at < cost.length; at += 1) if (count[at]! > 1) cost[at]! /= count[at]!;
+    // From side to side of the line, one place on or back at each step.
+    const from = new Int32Array(rows * reach);
+    for (let row = 1; row < rows; row += 1) for (let u = 0; u < reach; u += 1) {
+      let best = u;
+      for (const near of [u - 1, u + 1]) if (near >= 0 && near < reach && cost[(row - 1) * reach + near]! < cost[(row - 1) * reach + best]!) best = near;
+      from[row * reach + u] = best;
+      cost[row * reach + u]! += cost[(row - 1) * reach + best]!;
+    }
+    const cut = new Int32Array(rows);
+    for (let u = 1; u < reach; u += 1) if (cost[(rows - 1) * reach + u]! < cost[(rows - 1) * reach + cut[rows - 1]!]!) cut[rows - 1] = u;
+    for (let row = rows - 1; row > 0; row -= 1) cut[row - 1] = from[row * reach + cut[row]!]!;
+    for (const i of zone) {
+      const share = Math.min(1, (cut[rowOf(i)]! + 0.5 - reached.get(i)!.past) / FADE + 0.5);
+      if (share > 0) shares.set(i, share);
+    }
   }
   return shares;
 }
