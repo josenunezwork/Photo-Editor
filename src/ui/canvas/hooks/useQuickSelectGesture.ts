@@ -56,12 +56,12 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
       search?.abort();
       return search !== null;
     };
-    /** The patch is selected at once; the thing takes its place in the same History step, unless anything has changed by then. */
+    /** The patch is selected at once; the thing takes its place in the same History step, unless anything has changed by then. With no patch, the step comes with the thing. */
     const commit = (selection: Selection | null, gesture: QuickSelectGesture) => {
       const { document: before, setSelectionDirect } = useEditorStore.getState();
-      if (!gesture.click || !before || !selection) { setSelectionDirect(selection, HISTORY_LABEL); return; }
+      if (!gesture.click || !before) { setSelectionDirect(selection, HISTORY_LABEL); return; }
       const step = { coalesceKey: `quick-select-click:${(clicks += 1).toString()}`, undoDocument: before };
-      setSelectionDirect(selection, HISTORY_LABEL, step);
+      if (selection) setSelectionDirect(selection, HISTORY_LABEL, step);
       let shown = useEditorStore.getState().document;
       // A press made while the patch was still settling, or another tool, has ended this search before it began.
       if (!shown || !controllerRef.current || [...gesturesRef.current].some((other) => other !== gesture)) return;
