@@ -111,16 +111,48 @@ function oneProductOf(photos: readonly ConsistencyPhoto[], byPaper: (photo: Cons
   return { fits, tones, wanted, unsure, turn: pattern === null ? middle([...fits.values()].map(fit => !turnShown(fit) ? 0 : fit.mirrored ? -fit.turn : fit.turn)) : 0 };
 }
 
+/**
+ * Size and place of a product as its other photos give them: laid on each other, their outlines say how large each shows it.
+ * Where the box round one photo's product says otherwise, a scrap of shadow was taken along.
+ */
+function steadied(photos: readonly ConsistencyPhoto[], { fits }: OneProduct): readonly ConsistencyPhoto[] {
+  const shape = ({ width, height }: ConsistencyMeasurement) => width / height, usual = middle(photos.map(photo => shape(photo.measurement)));
+  const boxes = new Map(photos.flatMap(({ refId, measurement }) => {
+    const { framing: own, product, cropped } = measurement, fit = fits.get(refId);
+    if (!own || !product || !fit || cropped || Math.abs(Math.log(shape(measurement) / usual)) > 0.01) return [];
+    const way = fit.mirrored ? -1 : 1;
+    return [[refId, { fill: own.fill / fit.scale, x: (own.x - product.x) / fit.scale * way, y: (own.y - product.y) / fit.scale }] as const];
+  }));
+  if (boxes.size < 3) return photos;
+  const [fill, x, y] = (['fill', 'x', 'y'] as const).map(key => middle([...boxes.values()].map(box => box[key]))) as [number, number, number];
+  return photos.map(photo => {
+    const box = boxes.get(photo.refId), fit = fits.get(photo.refId), { product } = photo.measurement;
+    if (!box || !fit || !product || Math.abs(Math.log(box.fill / fill)) < SEEN_FILL / 2 && Math.max(Math.abs(box.x - x), Math.abs(box.y - y)) < SEEN_PLACE / 2) return photo;
+    return { ...photo, measurement: { ...photo.measurement, framing: { fill: fill * fit.scale, x: product.x + x * fit.scale * (fit.mirrored ? -1 : 1), y: product.y + y * fit.scale } } };
+  });
+}
+
 interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: ConsistencyKind | null }
 
 /** `folder`: a folder at the command line, to be brought to one light. There a backdrop far from the others is that photo's light, and no draft limits how many change. */
-export function matchSet(photos: readonly ConsistencyPhoto[], target: ConsistencySettings['target'], wants: ReadonlySet<SetMatchTrait>, words: string, summaryLabel: string, folder = false): SetMatchAnswer {
-  const { normals: shared, bands } = consistencyNormals(photos, target);
-  if (photos.length < (target.kind === 'photo' ? 2 : MIN_SET_PHOTOS)) return { none: 'few', leftOut: [] };
-  const backdrop = target.kind === 'set' ? agreedBackdrop(photos) : shared.backdrop;
-  if (shared.backdropKind !== 'plain' || !backdrop) return { none: 'mixed', leftOut: [] };
+export function matchSet(measured: readonly ConsistencyPhoto[], target: ConsistencySettings['target'], wants: ReadonlySet<SetMatchTrait>, words: string, summaryLabel: string, folder = false): SetMatchAnswer {
+  const { normals: first, bands } = consistencyNormals(measured, target);
+  if (measured.length < (target.kind === 'photo' ? 2 : MIN_SET_PHOTOS)) return { none: 'few', leftOut: [] };
+  const backdrop = target.kind === 'set' ? agreedBackdrop(measured) : first.backdrop;
+  if (first.backdropKind !== 'plain' || !backdrop) return { none: 'mixed', leftOut: [] };
+  const light: ConsistencyNormals = { ...first, backdrop, tint: tintOf(backdrop) };
+  /** The light and color change that brings a photo's paper to the set's, where it is the same paper in another light. */
+  const byPaper = (photo: ConsistencyMeasurement) => {
+    const own = photo.backdrop!, apart = tintDistance(tintOf(own), tintOf(backdrop));
+    if (apart <= SEEN_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= SEEN_LIGHT) return [];
+    // A tint past the reach of a correction would only be made brighter or darker by one of light alone.
+    const cast = castFor(photo, light), only = cast.length || apart > NEAR_TINT ? null : exposureFor(photo, light);
+    return only ? [only] : cast;
+  };
+  const one = oneProductOf(measured.filter(photo => photo.measurement.kind === 'plain'), byPaper, target.kind === 'photo' ? target.refId : null);
+  const photos = one ? steadied(measured, one) : measured, { normals: shared } = consistencyNormals(photos, target);
   const fill = target.kind === 'set' && shared.fill !== null ? agreedFill(photos, shared.fill) : shared.fill;
-  const normals: ConsistencyNormals = { ...shared, backdrop, tint: tintOf(backdrop), fill }, others = photos.filter(photo => target.kind !== 'photo' || photo.refId !== target.refId);
+  const normals: ConsistencyNormals = { ...shared, backdrop, tint: light.tint, fill }, others = photos.filter(photo => target.kind !== 'photo' || photo.refId !== target.refId);
   const plain = others.filter(photo => photo.measurement.kind === 'plain');
   const slope = Math.max(SEEN_SLOPE, middle(plain.map(photo => photo.measurement.uneven ?? 0)) + 0.05);
   const newBackdrop: AskSetBackgroundFillIntent = {
@@ -132,16 +164,6 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
   const misplaced = ({ framing: own }: ConsistencyMeasurement) => own !== null && normals.fill !== null
     && (Math.abs(Math.log(own.fill / normals.fill)) > SEEN_FILL || Math.max(Math.abs(own.x - placeFor(own.x).x), Math.abs(own.y - placeFor(own.x).y)) > SEEN_PLACE);
   const reshaped = (photo: ConsistencyMeasurement) => normals.aspect !== null && Math.abs(Math.log(photo.width / photo.height / normals.aspect)) > 0.01;
-
-  /** The light and color change that brings a photo's paper to the set's, where it is the same paper in another light. */
-  const byPaper = (photo: ConsistencyMeasurement) => {
-    const own = photo.backdrop!, apart = tintDistance(tintOf(own), tintOf(backdrop));
-    if (apart <= SEEN_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= SEEN_LIGHT) return [];
-    // A tint past the reach of a correction would only be made brighter or darker by one of light alone.
-    const cast = castFor(photo, normals), only = cast.length || apart > NEAR_TINT ? null : exposureFor(photo, normals);
-    return only ? [only] : cast;
-  };
-  const one = oneProductOf(photos.filter(photo => photo.measurement.kind === 'plain'), byPaper, target.kind === 'photo' ? target.refId : null);
 
   const changeFor = (refId: string, photo: ConsistencyMeasurement): Change => {
     const own = photo.backdrop, moves = wants.has('size') && !photo.cropped && (misplaced(photo) || reshaped(photo));

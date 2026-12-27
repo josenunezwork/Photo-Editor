@@ -287,9 +287,9 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
       for (const apart of regions(i => own.has(i) && !thick[i], list, width, product.length)) if (apart.length > list.length * 0.2 && isBarePaper(apart, level, tint)) for (const at of regrown(apart, GAP, edges, width)) product[at] = 0;
     }
   }
-  // The product as the paper's color tells it apart, with the pale edges that hang on it.
+  // The product as the paper's color tells it apart, with the pale edges that hang on it; a faint one past the band is its shadow's.
   const apart = product.map((on, i) => on && (tint[i]! > otherTint || level[i]! < OTHER_DARKER || level[i]! > 1.1 || level[i]! > PALE && !sharp[i]) ? 1 : 0);
-  return { width, height, surface, product, silhouette, band, outline: joined(apart, i => edges[i] === 1 && level[i]! > PALE, width, height) };
+  return { width, height, surface, product, silhouette, band, outline: joined(apart, i => edges[i] === 1 && level[i]! > PALE && (strong || band[i] === 1), width, height) };
 }
 
 /** `product` widened (+) or narrowed (-) by whole pixels, as shares of 0 to 1 that run over one pixel. */
