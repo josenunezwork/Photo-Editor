@@ -18,6 +18,8 @@ export interface LineEvidence { readonly strength: Float32Array; readonly turn: 
 export const TURNS = 8;
 /** How much a restless side takes away from a difference. */
 const RESTLESS = 1.5;
+/** From this far apart on, the mean colors of two fields say that they are two things. */
+const OTHER_STUFF = 0.12;
 
 /** How surely a line runs through each pixel, about 0 to 0.6, and its direction (0 to 7, in eighths of a half turn). */
 export function lineEvidence(lab: LabPlanes, w: number, h: number, reach: number): LineEvidence {
@@ -90,9 +92,9 @@ export interface MeltOptions {
 }
 
 /** The photo as closed fields, numbered from 0. */
-export function closedFields({ strength: evidence, turn }: LineEvidence, w: number, h: number, { keep, calmArea, calmWidth }: MeltOptions): Int32Array<ArrayBuffer> {
+export function closedFields({ strength: evidence, turn }: LineEvidence, lab: LabPlanes, w: number, h: number, { keep, calmArea, calmWidth }: MeltOptions): Int32Array<ArrayBuffer> {
   const { fields, count } = floodFields(evidence, w, h);
-  const area = new Float64Array(count); const edge = new Float64Array(count); const borders = Array.from({ length: count }, () => new Map<number, Shared>());
+  const area = new Float64Array(count); const edge = new Float64Array(count); const color = lab.map(() => new Float64Array(count)); const borders = Array.from({ length: count }, () => new Map<number, Shared>());
   const touch = (p: number, q: number) => {
     const a = fields[p]!; const b = fields[q]!; if (a === b) return;
     let border = borders[a]!.get(b); if (!border) { border = { sum: 0, length: 0 }; borders[a]!.set(b, border); borders[b]!.set(a, border); }
@@ -109,9 +111,11 @@ export function closedFields({ strength: evidence, turn }: LineEvidence, w: numb
     const angle = (turn[p]! * Math.PI) / TURNS; const facing = Math.abs(-Math.sin(angle) * nx + Math.cos(angle) * ny) / size;
     return facing * facing;
   };
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const p = y * w + x; area[fields[p]!]! += 1; if (x < w - 1) touch(p, p + 1); if (y < h - 1) touch(p, p + w); }
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const p = y * w + x; const f = fields[p]!; area[f]! += 1; lab.forEach((plane, c) => { color[c]![f]! += plane[p]!; }); if (x < w - 1) touch(p, p + 1); if (y < h - 1) touch(p, p + w); }
   const home = Int32Array.from({ length: count }, (_, i) => i);
-  const weight = (a: number, b: number, border: Shared) => (border.sum / border.length) * Math.min(1, (Math.min(area[a]!, area[b]!) / calmArea) ** 0.6)
+  // Two rows of a weave are the same stuff, however dark the gap between them.
+  const alike = (a: number, b: number) => 0.45 + 0.55 * Math.min(1, Math.hypot(...color.map((sum) => sum[a]! / area[a]! - sum[b]! / area[b]!)) / OTHER_STUFF);
+  const weight = (a: number, b: number, border: Shared) => (border.sum / border.length) * alike(a, b) * Math.min(1, (Math.min(area[a]!, area[b]!) / calmArea) ** 0.6)
     * Math.min(1, (2 * Math.min(area[a]! / edge[a]!, area[b]! / edge[b]!)) / calmWidth) ** 1.5;
   // A heap of [weight, a, b]; an entry whose border has changed since is met again with its new weight.
   const heap: (readonly [number, number, number])[] = [];
@@ -124,7 +128,7 @@ export function closedFields({ strength: evidence, turn }: LineEvidence, w: numb
     const border = borders[a]!.get(b); if (!border) continue;
     if (Math.abs(weight(a, b, border) - was) > 1e-9) continue;
     const [into, gone] = area[a]! >= area[b]! ? [a, b] : [b, a];
-    home[gone] = into; area[into]! += area[gone]!; edge[into]! += edge[gone]! - 2 * border.length; borders[into]!.delete(gone);
+    home[gone] = into; area[into]! += area[gone]!; for (const sum of color) sum[into]! += sum[gone]!; edge[into]! += edge[gone]! - 2 * border.length; borders[into]!.delete(gone);
     borders[gone]!.forEach((other, c) => {
       if (c === into) return;
       borders[c]!.delete(gone);

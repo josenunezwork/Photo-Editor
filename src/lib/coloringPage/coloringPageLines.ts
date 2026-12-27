@@ -4,7 +4,7 @@ import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { boxBlurSeparable } from '@/lib/pixelOps/scalarFieldFilter';
 import type { VectorContent, VectorSubpath } from '@/model/VectorContent';
 
-import { fitCalmCurve, polylineLength, type CurvePt } from './coloringPageCurves';
+import { fitCalmCurve, polylineLength, resamplePolyline, type CurvePt } from './coloringPageCurves';
 import { TURNS, closedFields, lineEvidence, traceBorders, type Border, type LabPlanes, type LineEvidence } from './coloringPageFields';
 import { ColoringPageCancelledError, type ColoringPageOptions, type ColoringPageResult, type ColoringPageSubjectGuide } from './coloringPageTypes';
 
@@ -19,12 +19,19 @@ interface Hooks { readonly signal?: AbortSignal; readonly onProgress?: (p: numbe
 /** What a photo holds, whatever the slider says: kept by the worker, so that only the first drawing takes its time. */
 export interface PhotoLines {
   readonly w: number; readonly h: number;
+  readonly lab: LabPlanes;
   /** Sides that differ, from three distances. */
   readonly evidence: LineEvidence;
+  /** How dense lines stand around each pixel. */
+  readonly crowd: Float32Array;
+  /** 1 for a photo of clear edges, less for white on white: what counts as a line there is fainter. */
+  readonly contrast: number;
   /** Dark strokes: a lash, the gap between two lips, a fold. */
   readonly strokes: LineEvidence;
   /** The found subject where its outline holds up, 0 or 1. */
   readonly subject: Uint8Array | null;
+  /** Whether that outline is fine enough to be drawn: a person's, or one that somebody picked. */
+  readonly exact: boolean;
   readonly face: Uint8Array | null;
   readonly light: number; readonly spread: number;
 }
@@ -70,7 +77,7 @@ function trustedSubject(guide: ColoringPageSubjectGuide | null, evidence: Float3
   if (area < 0.01 * w * h || area > 0.92 * w * h) return null;
   if (guide.userPicked) return mask;
   let rim = 0; let held = 0;
-  for (let i = 0; i < w * h; i += 1) if (isRim(mask, w, h, i, 1)) { rim += 1; if (evidence[i]! > 0.05) held += 1; }
+  for (let i = 0; i < w * h; i += 1) if (isRim(mask, w, h, i, 1)) { rim += 1; if (evidence[i]! > 0.025) held += 1; }
   return held >= (guide.faceBoxes?.length ? 0.4 : 0.75) * rim ? mask : null;
 }
 
@@ -86,11 +93,16 @@ export function readPhotoLines(rgba: Uint8Array | Uint8ClampedArray, srcW: numbe
     const [l, a, b] = oklabOf(c(0), c(1), c(2)); lab[0][i] = l; lab[1][i] = a * TINT; lab[2][i] = b * TINT; sum += l; squares += l * l;
   }
   const near = lineEvidence(lab, w, h, Math.max(2, 5 * scale)); step(0.4);
+  // Where lines stand dense, in wicker or grass, each of them says little.
+  const crowd = boxBlurSeparable(near.strength, w, h, Math.round(20 * scale));
   const mid = evidenceAtHalf(lab, w, h, Math.max(4, 12 * scale)); step(0.55);
   const far = evidenceAtHalf(lab, w, h, Math.max(6, 24 * scale)); step(0.7);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const i = y * w + x; near.strength[i] = near.strength[i]! * 0.42 + mid(x, y) * 0.38 + far(x, y) * 0.2; }
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const i = y * w + x; near.strength[i] = Math.max(near.strength[i]! * 0.42 + mid(x, y) * 0.38 + far(x, y) * 0.2, near.strength[i]! * 0.75); }
+  const ranked = near.strength.filter((_, i) => i % 23 === 0).sort(); const contrast = Math.max(0.45, Math.min(1, ranked[Math.floor(ranked.length * 0.97)]! / 0.13));
   const subject = trustedSubject(guide, near.strength, w, h);
-  if (subject) for (let i = 0; i < n; i += 1) if (isRim(subject, w, h, i, 2)) near.strength[i] = near.strength[i]! * 1.5 + 0.03;
+  // The subject's outline is one line: what runs close beside it, a welt or a rim of light, steps back.
+  const exact = subject !== null && Boolean(guide?.userPicked || guide?.faceBoxes?.length);
+  if (subject && exact) for (let i = 0; i < n; i += 1) near.strength[i] = isRim(subject, w, h, i, 2) ? near.strength[i]! * 1.5 + 0.03 : isRim(subject, w, h, i, Math.round(13 * scale)) ? near.strength[i]! * 0.35 : near.strength[i]!;
   let face: Uint8Array | null = null;
   for (const box of guide?.faceBoxes ?? []) {
     face ??= new Uint8Array(n);
@@ -99,7 +111,7 @@ export function readPhotoLines(rgba: Uint8Array | Uint8ClampedArray, srcW: numbe
     for (let y = Math.max(0, Math.floor(cy - ry)); y < Math.min(h, cy + ry); y += 1) for (let x = Math.max(0, Math.floor(cx - rx)); x < Math.min(w, cx + rx); x += 1) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1) face[y * w + x] = 1;
   }
   const strokes = darkStrokes(lab[0], w, h, Math.max(2, 3.2 * scale)); step(0.8);
-  return { w, h, evidence: near, strokes, subject, face, light: sum / n, spread: Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2)) };
+  return { w, h, lab, evidence: near, crowd, contrast, strokes, subject, exact, face, light: sum / n, spread: Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2)) };
 }
 
 interface Line { points: CurvePt[]; closed: boolean; strong: boolean }
@@ -132,16 +144,48 @@ export function joinThrough<T extends Line>(lines: readonly T[]): T[] {
   return done;
 }
 
+/**
+ * Where a border crosses ground without any edge it wanders. A short stretch becomes a straight bridge, so that the
+ * crayon stays in; a long one goes: nobody draws a line where there is none.
+ */
+function withoutGuesses({ points, closed, strong }: Line, evidence: Float32Array, w: number, h: number, floor: number): Line[] {
+  const n = points.length; const long = Math.max(w, h); const weak = points.map(({ x, y }) => {
+    let best = 0; for (let dy = -2; dy <= 1; dy += 1) for (let dx = -2; dx <= 1; dx += 1) best = Math.max(best, evidence[Math.max(0, Math.min(h - 1, y + dy)) * w + Math.max(0, Math.min(w - 1, x + dx))]!);
+    return best < floor;
+  });
+  const first = closed ? weak.indexOf(false) : 0; if (first < 0) return [];
+  const at = (i: number) => (i + first) % n; const end = closed ? n + 1 : n; const parts: CurvePt[][] = [[]]; let whole = true;
+  for (let i = 0; i < end; i += 1) {
+    if (!weak[at(i)]) { parts.at(-1)!.push(points[at(i)]!); continue; }
+    let to = i; while (to < end && weak[at(to)]) to += 1;
+    if (to - i > long * 0.05) { whole = false; parts.push([]); }
+    i = to - 1;
+  }
+  if (whole) { const only = parts[0]!; if (closed) only.pop(); return [{ points: only, closed, strong }]; }
+  return parts.filter((part) => polylineLength(part, false) > long * 0.025).map((part) => ({ points: part, closed: false, strong }));
+}
+
+/** A pixel border steps like a stair; this is the line somebody would draw along it. Ends stay where they are. */
+function calmed(points: readonly CurvePt[], closed: boolean, reach: number): CurvePt[] {
+  let line = resamplePolyline(points, closed, 2); const m = line.length; const r = Math.max(1, Math.round(reach / 2));
+  for (let pass = 0; pass < 3; pass += 1) line = line.map((p, i) => {
+    const k = closed ? r : Math.min(r, i, m - 1 - i); let x = 0; let y = 0;
+    for (let d = -k; d <= k; d += 1) { const q = line[(i + d + m) % m]!; x += q.x; y += q.y; }
+    return k ? { x: x / (2 * k + 1), y: y / (2 * k + 1) } : p;
+  });
+  return line;
+}
+
 /** Follows the dark strokes from the strongest on; none runs beside a line already drawn. */
-function followStrokes({ strokes: { strength, turn }, w, h, face, evidence }: PhotoLines, borders: readonly Border[], inside: (i: number) => boolean, width: number, detail: number): Line[] {
+function followStrokes({ strokes: { strength, turn }, w, h, face }: PhotoLines, borders: readonly Border[], inside: (i: number) => boolean, width: number, detail: number, contrast: number): Line[] {
   const n = w * h; const long = Math.max(w, h); const taken = new Uint8Array(n); const crowd = boxBlurSeparable(strength, w, h, Math.round(long * 0.014));
   const mark = (p: CurvePt, reach: number) => { for (let y = Math.max(0, Math.round(p.y - reach)); y <= Math.min(h - 1, p.y + reach); y += 1) for (let x = Math.max(0, Math.round(p.x - reach)); x <= Math.min(w - 1, p.x + reach); x += 1) if ((x - p.x) ** 2 + (y - p.y) ** 2 <= reach * reach) taken[y * w + x] = 1; };
   for (const { points } of borders) points.forEach((p, i) => { if (i % 3 === 0) mark(p, width * 2); });
   const value = (i: number) => (face?.[i] ? strength[i]! * 1.6 : strength[i]! - crowd[i]! * 1.6);
-  const start = 0.075 - detail * 0.045; const seeds: number[] = [];
+  const start = (0.066 - detail * 0.04) * contrast; const seeds: number[] = [];
   for (let i = 0; i < n; i += 1) if (inside(i) && value(i) > start) seeds.push(i);
-  seeds.sort((a, b) => value(b) - value(a)); void evidence;
-  const out: Line[] = [];
+  seeds.sort((a, b) => value(b) - value(a));
+  const faces: Line[] = []; const rest: { line: Line; worth: number }[] = [];
   for (const seed of seeds) if (!taken[seed]) {
     const sides = [1, -1].map((sign) => {
       const points: CurvePt[] = []; let x = seed % w; let y = (seed - (seed % w)) / w; let angle = (turn[seed]! * Math.PI) / TURNS + (sign < 0 ? Math.PI : 0);
@@ -159,30 +203,36 @@ function followStrokes({ strokes: { strength, turn }, w, h, face, evidence }: Ph
     const length = polylineLength(points, false); const inFace = face?.[seed] === 1;
     if (length < long * (inFace ? 0.011 : 0.045 - detail * 0.02)) { mark({ x: seed % w, y: (seed - (seed % w)) / w }, 2); continue; }
     points.forEach((p) => mark(p, inFace ? width * 1.7 : width * (6 - detail * 2.5)));
-    out.push({ points, closed: false, strong: false });
+    const line: Line = { points, closed: false, strong: false };
+    if (inFace) faces.push(line); else rest.push({ line, worth: Math.sqrt(length) * points.reduce((sum, p) => sum + value(Math.round(p.y) * w + Math.round(p.x)), 0) / points.length });
   }
-  return out;
+  return [...faces, ...rest.sort((a, b) => b.worth - a.worth).slice(0, 10 + Math.round(90 * detail ** 1.6)).map(({ line }) => line)];
 }
 
 /** Clean lines on white: closed fields first, then the few strokes that say what a thing is. */
 export function drawPhotoLines(photo: PhotoLines, options: ColoringPageOptions, { signal, onProgress }: Hooks = {}): ColoringPageResult {
-  const { w, h, evidence, subject, face } = photo; const long = Math.max(w, h);
+  const { w, h, evidence, crowd, contrast, subject, exact, face } = photo; const long = Math.max(w, h);
   const detail = Math.max(0, Math.min(100, Number.isFinite(options.detail) ? options.detail : 50)) / 100;
   const subjectOnly = options.scope === 'subject' && subject !== null; const size = (long / LONG_EDGE) ** 2;
   const outerW = r2(long * (0.0046 - detail * 0.0022)); const innerW = r2(outerW * 0.55);
-  const strength = Float32Array.from(evidence.strength, (v, i) => (face?.[i] ? v * 0.25 : v));
-  const fields = closedFields({ strength, turn: evidence.turn }, w, h, { keep: 0.085 - detail * 0.05, calmArea: size * 9000 * (1 - detail) ** 1.5 + size * 700, calmWidth: outerW * 3.2 });
+  const strength = Float32Array.from(evidence.strength, (v, i) => (face?.[i] ? v * 0.25 : Math.max(0, v - crowd[i]! * (0.85 - detail * 0.35)) / contrast));
+  const fields = closedFields({ strength, turn: evidence.turn }, photo.lab, w, h, { keep: 0.062 - detail * 0.036, calmArea: size * 9000 * (1 - detail) ** 1.5 + size * 700, calmWidth: outerW * 3.4 });
   if (signal?.aborted) throw new ColoringPageCancelledError();
   onProgress?.(0.9);
-  if (subjectOnly) for (let i = 0; i < fields.length; i += 1) if (!subject[i]) fields[i] = -1;
+  if (subjectOnly) {
+    // Whole fields: the photo's own edges draw the outline better than the finder's.
+    const seen = new Map<number, [number, number]>();
+    fields.forEach((f, i) => { const share = seen.get(f) ?? [0, 0]; share[subject[i]!]! += 1; seen.set(f, share); });
+    for (let i = 0; i < fields.length; i += 1) { const [out, within] = seen.get(fields[i]!)!; if (exact ? !subject[i] : within < out) fields[i] = -1; }
+  }
   const borders = traceBorders(fields, strength, w, h).filter((border) => !border.isFrame);
-  const hugs = ({ points }: Border) => subject !== null && points.filter((p) => isRim(subject, w, h, Math.min(h - 1, p.y) * w + Math.min(w - 1, p.x), 3)).length > points.length * 0.6;
-  const lines: Line[] = joinThrough(borders.map((border) => ({ points: border.points, closed: border.closed, strong: subjectOnly && (border.left < 0 || border.right < 0) || hugs(border) || border.strength > (subject ? 0.2 : 0.14) })));
-  const strokes = followStrokes(photo, borders, (i) => !subjectOnly || subject[i] === 1, innerW, detail);
+  const hugs = ({ points }: Border) => exact && subject !== null && points.filter((p) => isRim(subject, w, h, Math.min(h - 1, p.y) * w + Math.min(w - 1, p.x), 3)).length > points.length * 0.6;
+  const lines: Line[] = joinThrough(borders.map((border) => ({ points: border.points, closed: border.closed, strong: subjectOnly && (border.left < 0 || border.right < 0) || hugs(border) || border.strength > (exact ? 0.2 : 0.14) })));
+  const strokes = followStrokes(photo, borders, (i) => fields[i]! >= 0, innerW, detail, contrast);
   const outer: VectorSubpath[] = []; const inner: VectorSubpath[] = []; const bounds = { width: w, height: h };
-  for (const { points, closed, strong } of [...lines, ...strokes]) {
+  for (const { points, closed, strong } of [...lines.flatMap((line) => withoutGuesses(line, strength, w, h, 0.016 - detail * 0.006)), ...strokes]) {
     const width = strong ? outerW : innerW;
-    const curve = fitCalmCurve(points, closed, { minBendPx: Math.max(width, outerW * 0.7) * 3, fitTolPx: Math.max(0.9, outerW * 0.3), cornerAngleRad: (62 * Math.PI) / 180, bounds });
+    const curve = fitCalmCurve(calmed(points, closed, outerW * 1.1), closed, { minBendPx: Math.max(width, outerW * 0.7) * 3, fitTolPx: Math.max(0.9, outerW * 0.3), cornerAngleRad: (62 * Math.PI) / 180, bounds });
     if (curve) (strong ? outer : inner).push(curve);
   }
   if (!subjectOnly) { const p = r2(outerW / 2); outer.push({ closed: true, anchors: [{ x: p, y: p }, { x: r2(w - p), y: p }, { x: r2(w - p), y: r2(h - p) }, { x: p, y: r2(h - p) }] }); }
