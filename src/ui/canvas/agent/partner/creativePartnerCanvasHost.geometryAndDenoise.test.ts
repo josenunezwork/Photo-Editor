@@ -245,6 +245,12 @@ function createRealSessionHarness(options: {
       keepReads();
       return { width: entry.width, height: entry.height, data: new Uint8Array(entry.data) };
     },
+    readLayerPixelsSrgbAsync: async (layer: Layer) => renderer.readLayerPixelsSrgb(layer),
+    uploadAndVerifyPixelsToLayerChecked: (id: string, w: number, h: number, data: Uint8Array) => { renderer.uploadPixelsToLayer(id, w, h, data); return true; },
+    verifyLayerMatchesBackupBitExact: (id: string, backupId: string) => {
+      const [now, backup] = [layerStore.get(id), layerStore.get(backupId)];
+      return !!now && !!backup && now.data.every((value, i) => value === backup.data[i]);
+    },
     uploadPixelsToLayer: vi.fn(uploadPixels),
     installLayerPixelsChecked: vi.fn((layer: { id: string }, w: number, h: number, data: Uint8Array) => {
       if (data.length !== w * h * 4) return false;

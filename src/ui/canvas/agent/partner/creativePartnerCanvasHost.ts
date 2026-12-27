@@ -50,9 +50,9 @@ import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creative
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { createAskStarterAudition } from './askStarterAudition';
 import { draftMixRefusalCause } from './draftMixRefusalCause';
-import { askPhotoSharpness } from './photoSharpnessParts';
-import { withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { selectionCoverageV1, type SelectionCoverageV1 } from './creativePartnerSelectionCoverage';
+import { askPhotoSoftness } from './photoSharpnessParts';
+import { blurToUndo, withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { withDraftExposure, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import { autoCorrectionKind, readVagueMessageV1, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
@@ -309,8 +309,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   // ("only the background", "the whole photo instead", "including the background") has replaced it.
   let lightBackgroundRegion: CreativeAssignmentRegionV1 | null = null;
   /** A look that answers one kept over the whole photo, so it covers the whole photo as well. */
-  const answersWholePhotoLook = (operation: CreativeAssignmentOperationV1) => operation.scope.kind === 'whole-photo'
-    && native?.readKeptLooks?.().some(look => !look.area && look.operation.kind === operation.kind) === true;
+  const answersWholePhotoLook = (operation: CreativeAssignmentOperationV1) => operation.scope.kind === 'whole-photo' && (blurToUndo(operation) !== null
+    || native?.readKeptLooks?.().some(look => !look.area && look.operation.kind === operation.kind) === true);
   let lightBackgroundMask: Readonly<{ working: LightBackgroundMask; selection: Parameters<typeof expandLightBackgroundMask>[3] }> | null = null;
   let automaticProtectionOff = false;
   /** Area regions whose cached mask was intersected with the protection; reused only while that still holds. */
@@ -1696,7 +1696,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, interpretGraph)) interpreted = withoutUnheldLook(interpreted, request.graph, false);
         if (interpreted.code === 'interpreted') {
           const live = bound ?? read();
-          if (request.attempt.origin === 'local' && live) interpreted = withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => askPhotoSharpness(creativePartnerDocumentWithoutSelectionV1(live.document), live.renderer));
+          if (request.attempt.origin === 'local' && live) interpreted = withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => askPhotoSoftness(creativePartnerDocumentWithoutSelectionV1(live.document), live.renderer));
           // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
           const sorted = interpreted;
           const followed = request.attempt.origin === 'local' ? creativeAssignmentFrameFollowUpV1(interpreted.graph, interpretGraph) : interpreted.graph;
@@ -2892,7 +2892,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           provider.recordCommitted(outcome.anchor.currentSource);
           // A Keep that replaced the photo's pixels or frame ends the product mask measured on the old ones.
           if (view.currentDraft?.graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise'
-            || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow')) { lightBackgroundRegion = null; lightBackgroundMask = null; }
+            || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow' || blurToUndo(operation) !== null)) { lightBackgroundRegion = null; lightBackgroundMask = null; }
           const live = read();
           if (live && live.document.id === outcome.anchor.currentSource.documentId && live.document.revision === outcome.anchor.currentSource.revision) {
             bound = live; boundModel = creativePartnerDocumentModelV1(live.document);
