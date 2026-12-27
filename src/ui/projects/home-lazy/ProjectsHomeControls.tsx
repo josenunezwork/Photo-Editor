@@ -3,6 +3,7 @@ import { LayoutGrid, List, ListChecks, Search } from 'lucide-react';
 import type { ProjectsView } from '@/lib/library/projectsHomePrefs';
 import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
 import { useLibraryStore } from '@/state/libraryStore';
+import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
@@ -70,7 +71,9 @@ export function ProjectSelectBar({ selected, shownIds, isBusy, actions, onSelect
     if (running.current || chosen.length === 0) return;
     running.current = true;
     const library = useLibraryStore.getState();
-    const ready = chosen.filter(id => !isBusy(id));
+    const shopReady = chosen.filter(id => isProjectShopReadyRunning(id));
+    const busyIds = chosen.filter(id => !isProjectShopReadyRunning(id) && isBusy(id));
+    const ready = chosen.filter(id => !isProjectShopReadyRunning(id) && !isBusy(id));
     const archived: string[] = [];
     let failed = 0;
     for (const [index, id] of ready.entries()) {
@@ -81,12 +84,17 @@ export function ProjectSelectBar({ selected, shownIds, isBusy, actions, onSelect
     }
     running.current = false;
     setProgress(null);
-    const busy = chosen.length - ready.length;
-    const text = [failed > 0 ? COPY.archivedSome(archived.length, failed) : archived.length > 0 ? COPY.archived(archived.length) : null, busy > 0 ? COPY.busyLeft(busy) : null].filter(Boolean).join(' ');
+    const busy = busyIds.length;
+    const text = [
+      failed > 0 ? COPY.archivedSome(archived.length, failed) : archived.length > 0 ? COPY.archived(archived.length) : null,
+      busy > 0 ? COPY.busyLeft(busy) : null,
+      shopReady.length > 0 ? SHOP_READY_RUNNING_REFUSAL : null,
+    ].filter(Boolean).join(' ');
     const key = 'projects-archived';
-    if (text) actions?.showToast(text, failed > 0 ? 'error' : 'success', archived.length === 0 ? undefined : { label: COPY.undo, run: () => void putBack(archived, actions) }, undefined,
+    const tone = failed > 0 ? 'error' : archived.length > 0 ? 'success' : 'info';
+    if (text) actions?.showToast(text, tone, archived.length === 0 ? undefined : { label: COPY.undo, run: () => void putBack(archived, actions) }, undefined,
       { subject: { kind: 'application', key }, replaceKey: key, ending: { kind: 'timed', delayMs: UNDOABLE_NOTIFICATION_DELAY_MS } });
-    if (failed > 0 || busy > 0) onSelected(new Set(chosen.filter(id => !archived.includes(id)))); else onDone();
+    if (failed > 0 || busy > 0 || shopReady.length > 0) onSelected(new Set(chosen.filter(id => !archived.includes(id)))); else onDone();
   };
 
   return <header className="flex min-h-11 shrink-0 items-center gap-2 px-4 py-2" data-project-select-bar="true">

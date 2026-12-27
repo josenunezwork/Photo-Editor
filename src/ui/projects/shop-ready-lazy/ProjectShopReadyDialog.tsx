@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { inProjectTurn, projectChangeUndone } from '@/state/projectUndoStack';
@@ -15,7 +15,16 @@ import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { clearProjectGoThrough } from '@/ui/projects/projectGoThrough';
 
 import { PROJECT_SHOP_READY_COPY as COPY } from './projectShopReadyCopy';
-import { runProjectShopReady, type ProjectShopReadyOutcome, type ProjectShopReadyProgress } from './projectShopReadyRun';
+import type { ProjectShopReadyOutcome, ProjectShopReadyProgress } from './projectShopReadyRun';
+import {
+  beginProjectShopReady,
+  dismissProjectShopReady,
+  markProjectShopReadyDialogOpen,
+  readProjectShopReady,
+  SHOP_READY_RUNNING_REFUSAL,
+  stopProjectShopReady,
+  subscribeProjectShopReady,
+} from './shopReadyRunState';
 
 /** Focus goes to the dialog's primary action when the run ends; a function made anew at each render would pull it back every time. */
 const focusOnce = (button: HTMLButtonElement | null) => button?.focus({ preventScroll: true });
@@ -30,6 +39,7 @@ function columnsFor(photos: number): string {
   return COLUMNS[([6, 5, 4] as const).reduce((best, columns) => (gap(columns) < gap(best) ? columns : best))];
 }
 const NOTHING_YET: ProjectShopReadyProgress = { finished: 0, made: [], held: [] };
+const EMPTY_OUTCOME: ProjectShopReadyOutcome = { change: null, stopped: null };
 
 /** A snapshot with more than one layer was already edited; Make Shop-Ready leaves it alone. */
 export function isAlreadyEditedForShopReady(ref: LibraryDocumentRef): boolean {
@@ -53,55 +63,97 @@ export interface ProjectShopReadyDialogProps {
   readonly project: LibraryProject;
   /** The photos to make; none means the whole project. */
   readonly refIds: readonly string[];
+  /** Starts a new run when none is running; false opens the window onto an existing run. */
+  readonly startNew?: boolean;
   readonly onClose: () => void;
   readonly onGoThrough?: (ref: LibraryDocumentRef, all: readonly LibraryDocumentRef[]) => void | Promise<boolean>;
-  readonly notify?: (message: string, tone: 'error' | 'success') => void;
+  readonly notify?: (message: string, tone: 'error' | 'success' | 'info') => void;
 }
 
-export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, refIds }: ProjectShopReadyDialogProps) {
-  // The run belongs to the photos as they were when it was asked for; the project changes with every photo it saves.
+export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, refIds, startNew = true }: ProjectShopReadyDialogProps) {
+  const liveRun = useSyncExternalStore(
+    subscribeProjectShopReady,
+    useCallback(() => readProjectShopReady(project.id), [project.id]),
+  );
+  // Snapshot what the dialog would start if asked; an already-running pass is shown as-is and never replaced.
   const [start] = useState<{ readonly project: LibraryProject; readonly refs: readonly LibraryDocumentRef[]; readonly skipped: number }>(() => {
     const { todo, alreadyEdited } = splitShopReadyPhotos(project.documents, refIds);
     return { project, refs: todo, skipped: alreadyEdited.length };
   });
-  const [progress, setProgress] = useState(NOTHING_YET);
-  const [outcome, setOutcome] = useState<ProjectShopReadyOutcome | null>(() => (start.refs.length ? null : { change: null, stopped: null }));
-  const [cancelling, setCancelling] = useState(false);
+  // A prior finished run still waiting on the page must not flash for a frame before the effect replaces it.
+  const [staleRun] = useState(() => (startNew && liveRun?.outcome !== null ? liveRun : null));
+  const currentRun = liveRun && liveRun !== staleRun ? liveRun : null;
   const [openingTarget, setOpeningTarget] = useState<'all' | string | null>(null);
   const [before, setBefore] = useState(false);
   const opening = openingTarget !== null;
   const openingRef = useRef(false);
-  const run = useRef<AbortController | null>(null);
+  const beganRef = useRef(false);
+  const hadLiveRunRef = useRef(currentRun !== null);
   const closing = useRef({ notify, onClose });
   useEffect(() => { closing.current = { notify, onClose }; });
 
   useEffect(() => {
-    clearProjectGoThrough();
-    if (!start.refs.length) return;
-    const stop = new AbortController();
-    run.current = stop;
-    // A mount that is taken away at once never starts.
-    const timer = window.setTimeout(() => {
-      runProjectShopReady(start.project, start.refs, stop.signal, setProgress).then((ended) => {
-        if (!stop.signal.aborted) { setOutcome(ended); return; }
-        if (ended.stopped) closing.current.notify?.(ended.stopped, 'error');
-        closing.current.onClose();
-      }, () => {
-        if (stop.signal.aborted) { closing.current.notify?.(COPY.undoFailed, 'error'); closing.current.onClose(); }
-        else setOutcome({ change: null, stopped: COPY.reasons.failed });
-      });
-    });
-    return () => { window.clearTimeout(timer); stop.abort(); };
-  }, [start]);
+    markProjectShopReadyDialogOpen(project.id, true);
+    return () => { markProjectShopReadyDialogOpen(project.id, false); };
+  }, [project.id]);
 
-  const total = start.refs.length;
+  useEffect(() => {
+    if (beganRef.current) return;
+    beganRef.current = true;
+    const existing = readProjectShopReady(project.id);
+    if (!startNew) {
+      if (!existing) closing.current.onClose();
+      return;
+    }
+    if (existing && existing.outcome === null) return;
+    if (!start.refs.length) {
+      clearProjectGoThrough();
+      dismissProjectShopReady(project.id);
+      return;
+    }
+    const started = beginProjectShopReady(start.project, start.refs, {
+      skipped: start.skipped,
+      notify: closing.current.notify,
+    });
+    if (!started) {
+      closing.current.notify?.(SHOP_READY_RUNNING_REFUSAL, 'info');
+      closing.current.onClose();
+    }
+  }, [project.id, start, startNew]);
+
+  // If a running pass is stopped and undone while this window is open, close once the photos are put back.
+  useEffect(() => {
+    if (currentRun !== null) {
+      hadLiveRunRef.current = true;
+      return;
+    }
+    if (hadLiveRunRef.current && (startNew ? start.refs.length > 0 : true)) {
+      closing.current.onClose();
+    }
+  }, [currentRun, start.refs.length, startNew]);
+
+  if (!startNew && !currentRun) return null;
+
+  const activeRun = currentRun && (currentRun.outcome === null || !startNew || start.refs.length > 0) ? currentRun : null;
+  const runRefs = activeRun?.refs ?? start.refs;
+  const skipped = activeRun?.skipped ?? start.skipped;
+  const progress = activeRun?.progress ?? NOTHING_YET;
+  const outcome = activeRun ? activeRun.outcome : (start.refs.length ? null : EMPTY_OUTCOME);
+  const stopping = activeRun?.stopping ?? false;
+
+  const total = runRefs.length;
   const { finished, held, made } = progress;
-  const change = outcome?.change;
+  const change = outcome?.change ?? null;
+  const canUndo = Boolean(change) && !projectChangeUndone(change!);
   const canGoThrough = outcome !== null && held.length > 0 && Boolean(onGoThrough);
+  const closeDialog = () => {
+    if (outcome !== null) dismissProjectShopReady(project.id);
+    onClose();
+  };
   const goThrough = (refId: string, source: 'all' | string) => {
     if (!outcome || !onGoThrough || openingRef.current) return;
     const byId = new Map(project.documents.map((item) => [item.id, item]));
-    const startById = new Map(start.refs.map((item) => [item.id, item]));
+    const startById = new Map(runRefs.map((item) => [item.id, item]));
     const all = held.flatMap(({ id }) => {
       const item = byId.get(id) ?? startById.get(id);
       return item ? [item] : [];
@@ -122,38 +174,42 @@ export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, 
     if (!change) return;
     try {
       if (!projectChangeUndone(change)) notify?.(await inProjectTurn(project.id, () => undoProjectGridChange(change)), 'success');
+      dismissProjectShopReady(project.id);
       onClose();
     } catch { notify?.(COPY.undoFailed, 'error'); }
   };
   const cancel = () => {
-    if (cancelling) return;
-    setCancelling(true); run.current?.abort();
+    if (stopping) return;
+    stopProjectShopReady(project.id);
   };
 
-  return <Dialog open icon={ShopReady} title={COPY.title} subtitle={COPY.subtitle(start.project.name.trim(), total)} dismissable={outcome !== null && !opening} escapeDismissable showCloseButton={outcome !== null && !opening}
-    onOpenChange={(open) => { if (!open) { if (opening) return; if (outcome) onClose(); else cancel(); } }} surfaceWidthClass={total === 0 ? 'w-[min(440px,calc(100vw-2rem))]' : 'w-[min(920px,calc(100vw-2rem))]'}
+  return <Dialog open icon={ShopReady} title={COPY.title} subtitle={COPY.subtitle(project.name.trim(), total)} dismissable={!opening} escapeDismissable showCloseButton={!opening}
+    onOpenChange={(open) => { if (!open) { if (opening) return; closeDialog(); } }} surfaceWidthClass={total === 0 ? 'w-[min(440px,calc(100vw-2rem))]' : 'w-[min(920px,calc(100vw-2rem))]'}
     footer={<div className="flex w-full items-center justify-between gap-4">
       {made.length ? <button type="button" className={GHOST_TOGGLE} aria-pressed={before} data-project-shop-ready-before="true"
         onClick={() => setBefore(!before)}>{COPY.before}</button> : <span />}
       {outcome ? <div className="flex gap-2">
-        {change ? <button type="button" className={TINTED} disabled={opening} data-project-shop-ready-undo="true" onClick={() => { void undo(); }}>{COPY.undo}</button> : null}
-        <button type="button" className={`${canGoThrough ? TINTED : PRIMARY} ${QUIET}`} disabled={opening} ref={canGoThrough ? undefined : focusOnce} onClick={onClose}>{COPY.done}</button>
-      </div> : <button type="button" className={`${GHOST} ${QUIET}`} aria-disabled={cancelling} data-project-shop-ready-cancel="true" onClick={cancel}>{COPY.cancel}</button>}
+        {canUndo ? <button type="button" className={TINTED} disabled={opening} data-project-shop-ready-undo="true" onClick={() => { void undo(); }}>{COPY.undo}</button> : null}
+        <button type="button" className={`${canGoThrough ? TINTED : PRIMARY} ${QUIET}`} disabled={opening} ref={canGoThrough ? undefined : focusOnce} onClick={closeDialog}>{COPY.done}</button>
+      </div> : <div className="flex gap-2">
+        <button type="button" className={`${GHOST} ${QUIET}`} aria-disabled={stopping} data-project-shop-ready-cancel="true" onClick={cancel}>{COPY.cancel}</button>
+        <button type="button" className={`${PRIMARY} ${QUIET}`} ref={focusOnce} data-project-shop-ready-keep-working="true" onClick={closeDialog}>{COPY.keepWorking}</button>
+      </div>}
     </div>}>
     <div className="grid gap-5" data-project-shop-ready={outcome ? 'done' : 'running'}>
       {outcome ? <div className="grid gap-1">
         <p className="text-[15px] font-semibold text-primary" role="status">
-          {total === 0 && start.skipped > 0 ? COPY.allAlreadyEdited : before && made.length ? COPY.showingBefore(made.length) : COPY.made(made.length)}
+          {total === 0 && skipped > 0 ? COPY.allAlreadyEdited : before && made.length ? COPY.showingBefore(made.length) : COPY.made(made.length)}
         </p>
-        {total > 0 && start.skipped > 0 ? <p className="text-[12px] text-secondary" data-project-shop-ready-skipped={start.skipped}>{COPY.alreadyEdited(start.skipped)}</p> : null}
+        {total > 0 && skipped > 0 ? <p className="text-[12px] text-secondary" data-project-shop-ready-skipped={skipped}>{COPY.alreadyEdited(skipped)}</p> : null}
         {outcome.stopped ? <p className="text-[12px] text-secondary" role="alert">{outcome.stopped}</p> : null}
         {photosByReason(made.flatMap(({ notes, title }) => notes.map((reason) => ({ title, reason })))).map((line) => <p key={line} className="text-[12px] text-secondary">{line}</p>)}
       </div> : <div className="grid gap-2">
-        <ProgressStatus className="text-[13px] tabular-nums text-primary" phase={cancelling ? null : 'making'} done={finished} total={total}
-          text={cancelling ? COPY.cancelling : COPY.progress(finished, total)} />
+        <ProgressStatus className="text-[13px] tabular-nums text-primary" phase={stopping ? null : 'making'} done={finished} total={total}
+          text={stopping ? COPY.cancelling : COPY.progress(finished, total)} />
         <PhotoArches done={finished} failed={held.length} total={total} />
         <p className="text-[12px] text-secondary">{COPY.about}</p>
-        {start.skipped > 0 ? <p className="text-[12px] text-secondary" data-project-shop-ready-skipped={start.skipped}>{COPY.alreadyEdited(start.skipped)}</p> : null}
+        {skipped > 0 ? <p className="text-[12px] text-secondary" data-project-shop-ready-skipped={skipped}>{COPY.alreadyEdited(skipped)}</p> : null}
       </div>}
       {made.length ? <ul className={`grid grid-cols-3 gap-3 ${columnsFor(outcome ? made.length : total)}`} data-project-shop-ready-made={made.length}>
         {made.map((photo) => <li key={photo.id} className="min-w-0">
