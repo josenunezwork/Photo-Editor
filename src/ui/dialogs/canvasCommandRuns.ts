@@ -67,7 +67,7 @@ const imageSize: Work = (values, document, actions) => {
   });
 };
 
-const canvasSize: Work = (values, document, actions) => {
+const canvasSize: Work = async (values, document, actions) => {
   const size = newSize(values, document), anchor = values.anchor as CanvasAnchor, color = values.color as string;
   const fills = (values.fill as typeof CANVAS_COMMAND_FILLS[number]) === 'color';
   const changes = frameSideChanges(document, size, anchor);
@@ -75,9 +75,12 @@ const canvasSize: Work = (values, document, actions) => {
     throw new Refusal('A smaller canvas has no new space to color. Set fill to transparent.');
   }
   const asked = { height: { px: size.height }, width: { px: size.width } };
-  if (!fills) return actions.resizeCanvas({ ...size, anchor, asked });
-  const { b, g, r } = hexToRgba(color), rgb = [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)] as const;
-  return actions.resizeCanvasWithFill?.({ ...size, anchor, asked: { ...asked, fill: rgb }, color: rgb });
+  if (fills) {
+    const { b, g, r } = hexToRgba(color), rgb = [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)] as const;
+    await actions.resizeCanvasWithFill?.({ ...size, anchor, asked: { ...asked, fill: rgb }, color: rgb });
+  } else await actions.resizeCanvas({ ...size, anchor, asked });
+  // The window leaves the whole new canvas in view too.
+  if (useEditorStore.getState().document !== document) actions.fitToWindow();
 };
 
 const contentAwareScale: Work = (values, document, actions) => actions.contentAwareScale(newSize(values, document));

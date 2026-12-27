@@ -17,6 +17,7 @@ const resize = vi.fn(async ({ height, width }: { height: number; width: number }
   state().commitDocumentChange('Image size', before, { ...before, height, revision: before.revision + 1, width });
 });
 const actions = {
+  fitToWindow: () => undefined,
   readExportPreviewPixels: async ({ rect }: { rect: { h: number; w: number } }) => ({ data: new Uint8Array(rect.w * rect.h * 4).fill(255) }),
   resizeCanvas: resize, scaleImage: resize,
 } as unknown as CanvasActions;
