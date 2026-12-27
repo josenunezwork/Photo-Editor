@@ -241,6 +241,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/paintByNumbers/paintByNumbersLines.ts',
     'src/lib/paintByNumbers/paintByNumbersPdf.ts',
     'src/lib/paintByNumbers/paintByNumbersRegions.ts',
+    'src/lib/paintByNumbers/paintByNumbersStraight.ts',
     'src/lib/paintByNumbers/paintByNumbersTypes.ts',
     'src/lib/paintByNumbers/paintByNumbersVector.ts',
     'src/lib/paintByNumbers/paintByNumbersWorkerClient.ts',
