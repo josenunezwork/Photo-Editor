@@ -1440,7 +1440,7 @@ export function AskExperience(props: AskExperienceProps) {
     : nextWordsRow;
   // The discarded turn keeps a quiet Bring Back until the next request, a photo change or End Ask (the host holds the
   // draft in memory and releases it then); it restores the same draft, unkept, and writes nothing to History.
-  const bringBack = discardedTurn && props.discardedDraft ? <div className="flex shrink-0 px-1" data-ask-bring-back-row="true">
+  const bringBack = (discardedTurn || offTopic && !setReviewOpen && !taskWorkspaceActive && view.currentDraft === null && viewSettled) && props.discardedDraft ? <div className="flex shrink-0 px-1" data-ask-bring-back-row="true">
     <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
       // The button leaves with the discarded turn; focus goes on to the box, never to the page.
       const owned = document.activeElement === event.currentTarget;
@@ -1465,7 +1465,7 @@ export function AskExperience(props: AskExperienceProps) {
   // reopened on an old Keep shows no pill; it leaves on its own clock and is not shown again for the same turn.
   const pillSeat = !setReviewOpen && !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current';
   const settledKind = !pillSeat || draftOnPhoto || !latestMessage ? null
-    : (kept && keptUndo?.available || undone) && keptUndo ? 'kept' as const : discardedTurn && props.discardedDraft ? 'discarded' as const : null;
+    : (kept && keptUndo?.available || undone) && keptUndo ? 'kept' as const : bringBack ? 'discarded' as const : null;
   const settledCandidate = settledKind && latestMessage ? `${latestMessage.id}:${settledKind}` : null;
   if (draftOnPhoto) settleArm.current = { bar: true, key: null };
   else if (settleArm.current.bar && settledCandidate) settleArm.current = { bar: false, key: settledCandidate };

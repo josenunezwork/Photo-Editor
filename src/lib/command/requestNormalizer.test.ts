@@ -25,6 +25,8 @@ function interpretRequest(text: string) {
 describe('stripConversationalEdgesV1', () => {
   it.each([
     ['Make it warmer. Thank you so much!', 'make it warmer'],
+    ['Make it warmer.Thanks!', 'make it warmer'],
+    ['Make it warmer. Thank you for your help!', 'make it warmer'],
     ['Good morning! Please make it warmer', 'make it warmer'],
     ['Hi there, make it a bit brighter, thanks a lot', 'make it a bit brighter'],
     ['make it brighter and have a nice day', 'make it brighter'],
@@ -142,11 +144,16 @@ describe('stripConversationalEdgesV1', () => {
     ];
     for (const wish of everydayWishes) {
       const bare = interpretRequest(wish);
-      for (const wrapped of [`${wish}. Thank you so much!`, `${wish} thanks a lot`, `Good morning! ${wish}. Thank you so much!`]) {
+      for (const wrapped of [`${wish}. Thank you so much!`, `${wish} thanks a lot`, `Good morning! ${wish}. Thank you so much!`, `Good morning! Please ${wish}. Thank you so much!`]) {
         const polite = interpretRequest(wrapped);
         expect(creativeAssignmentGraphsLookAlikeV1(bare.graph, polite.graph), wrapped).toBe(true);
         expect(polite.brief.clauses.map(clause => clause.support), wrapped).toEqual(bare.brief.clauses.map(clause => clause.support));
       }
+    }
+    for (const wish of ['make it brighter but not too bright', "it's too yellow, could you fix that"]) {
+      const bare = interpretRequest(wish);
+      const polite = interpretRequest(`Good morning! ${wish}. Thank you so much!`);
+      expect(creativeAssignmentGraphsLookAlikeV1(bare.graph, polite.graph), wish).toBe(true);
     }
   });
 });
@@ -160,6 +167,8 @@ describe('polite-only non-photo handling', () => {
     ['Good evening', 'Hello. Describe a change, or click the photo.'],
     ['Excuse me', 'Hello. Describe a change, or click the photo.'],
     ['Thank you so much!', 'You’re welcome. What would you like to change next?'],
+    ['Thank you for your help!', 'You’re welcome. What would you like to change next?'],
+    ['Thanks for everything!', 'You’re welcome. What would you like to change next?'],
     ['Thanks a lot', 'You’re welcome. What would you like to change next?'],
     ['Many thanks in advance', 'You’re welcome. What would you like to change next?'],
     ['Much appreciated', 'You’re welcome. What would you like to change next?'],

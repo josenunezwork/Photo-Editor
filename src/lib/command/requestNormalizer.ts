@@ -23,7 +23,7 @@ export const CONVERSATIONAL_EDGE_FILLER_V1 = Object.freeze({
     ..."please|pls|plz|actually|maybe|can you|could you|would you|will you|can we|could we|can i|could i|would you mind|do you mind|is it possible to|i want to|i want|i need to|i need|i really need|i would like to|i would like|i'd like to|i'd like|i would love to|i would love|i'd love to|i'd love|let us|let's|lets|just|with|try making it|try making|try to|try".split('|'),
   ]),
   trailing: Object.freeze(
-    "please|pls|plz|thanks|thank you|thank you very much|thank you so much|thanks a lot|thanks so much|thanks a million|thanks again|thank you again|thanks in advance|thank you in advance|many thanks in advance|many thanks|much appreciated|have a nice day|have a good day|have a great day|good job|great job|well done|you are great|you're great|bye|goodbye|if possible|if you can|when you have time|thx|cheers|for me".split('|'),
+    "please|pls|plz|thanks|thank you|thank you very much|thank you so much|thanks a lot|thanks so much|thanks a million|thanks again|thank you again|thanks in advance|thank you in advance|many thanks in advance|many thanks|thank you for your help|thanks for your help|thank you for helping|thanks for helping|thank you for everything|thanks for everything|much appreciated|have a nice day|have a good day|have a great day|good job|great job|well done|you are great|you're great|bye|goodbye|if possible|if you can|when you have time|thx|cheers|for me".split('|'),
   ),
 });
 
@@ -119,6 +119,23 @@ export function stripPoliteLead(text: string, dropWhole = false): string {
   return rest === text.trimStart() ? text : rest;
 }
 
+const TRAILING_SEP = /[\s,.!?]$/u;
+const stripOneTrailing = (rest: string, lower: string, allowWhole: boolean): string | null => {
+  for (const word of TRAILING_SORTED) {
+    if (lower === word) return allowWhole ? '' : null;
+    if (lower.length > word.length && lower.endsWith(word) && TRAILING_SEP.test(lower.charAt(lower.length - word.length - 1))) {
+      const tailStart = rest.length - word.length;
+      if (protectsTrailingLiteral(lower, tailStart)) return null;
+      const next = rest.slice(0, tailStart)
+        .replace(EDGE_PUNCTUATION_TRAILING, '')
+        .replace(/(?:[\s,]+and)+$/iu, '')
+        .replace(EDGE_PUNCTUATION_TRAILING, '');
+      return next.length > 0 || allowWhole ? next : null;
+    }
+  }
+  return null;
+};
+
 /** Strips trailing conversational filler ("Thank you so much!", "thanks a lot") while keeping case and literal writing cues intact. */
 export function stripPoliteClosing(text: string): string {
   let rest = text.trimEnd();
@@ -127,20 +144,10 @@ export function stripPoliteClosing(text: string): string {
     const withoutPunct = rest.replace(EDGE_PUNCTUATION_TRAILING, '');
     const lower = withoutPunct.toLowerCase().replace(/[’‘]/gu, "'");
     if (lower.length === 0) break;
-    for (const word of TRAILING_SORTED) {
-      if (lower === word) break;
-      if (lower.endsWith(` ${word}`) || lower.endsWith(`,${word}`) || lower.endsWith(`.${word}`) || lower.endsWith(`!${word}`) || lower.endsWith(`?${word}`)) {
-        const tailStart = withoutPunct.length - word.length;
-        if (protectsTrailingLiteral(lower, tailStart)) break;
-        const next = withoutPunct.slice(0, tailStart)
-          .replace(EDGE_PUNCTUATION_TRAILING, '')
-          .replace(/(?:[\s,]+and)+$/iu, '')
-          .replace(EDGE_PUNCTUATION_TRAILING, '');
-        if (next.length === 0) break;
-        rest = next;
-        changed = true;
-        break;
-      }
+    const next = stripOneTrailing(withoutPunct, lower, false);
+    if (next !== null) {
+      rest = next;
+      changed = true;
     }
   }
   return rest === text.trimEnd() ? text : rest;
@@ -211,22 +218,10 @@ export function stripConversationalEdgesV1(raw: string, options?: Conversational
       }
     }
     if (rest.length > 0) {
-      for (const word of TRAILING_SORTED) {
-        if (rest === word) {
-          rest = '';
-          changed = true;
-          break;
-        }
-        if (rest.endsWith(` ${word}`) || rest.endsWith(`,${word}`)) {
-          const tailStart = rest.length - word.length;
-          if (protectsTrailingLiteral(rest, tailStart)) break;
-          rest = rest.slice(0, tailStart)
-            .replace(EDGE_PUNCTUATION_TRAILING, '')
-            .replace(/(?:[\s,]+and)+$/u, '')
-            .replace(EDGE_PUNCTUATION_TRAILING, '');
-          changed = true;
-          break;
-        }
+      const next = stripOneTrailing(rest, rest, true);
+      if (next !== null) {
+        rest = next;
+        changed = true;
       }
       if (!options?.keepAdditiveTail) {
         const additiveMatch = /(?:[\s,]+(?:too|as well))+$/u.exec(rest);
