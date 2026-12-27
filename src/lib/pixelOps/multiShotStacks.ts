@@ -1,13 +1,17 @@
 /**
  * Multi-shot crowd removal (Take People Away, 3–8 shots) and linear-light burst denoising
- * (Less Noise, 4–8 shots) on aligned photo stacks.
+ * (Less Noise, 4–12 shots) on aligned photo stacks.
  */
 
+import { alignForPhotographicMerge, frameSharpnessScore } from '@/lib/align/photoAlign';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { LESS_NOISE_MAX_INPUTS, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { labelComponents } from './connectedComponents';
-import { assertMergeInputs, MergeInputError } from './imagePyramid';
+import { fuseExposures } from './exposureFusion';
+import { focusStack } from './focusStack';
+import { assertMergeInputs, maxFilter3x3, MergeInputError } from './imagePyramid';
 import type { RgbaImage } from './rgbaImage';
 
 export const TAKE_PEOPLE_AWAY_MIN_INPUTS = 3;
@@ -21,54 +25,95 @@ const LIN_SIZE = 4096;
 const LIN_TO_SRGB = Uint8Array.from({ length: LIN_SIZE + 1 }, (_, i) => Math.round(linearToSrgbChannel(i / LIN_SIZE) * 255));
 const clampByte = (v: number) => (v <= 0 ? 0 : v >= 255 ? 255 : (v + 0.5) | 0);
 
-export function buildExposureEqualizationLuts(images: readonly RgbaImage[]) {
-  const count = images.length, ref = images[0]!, nPix = ref.width * ref.height, st = Math.max(1, Math.floor(nPix / 6000));
+export function buildExposureEqualizationLuts(
+  images: readonly RgbaImage[],
+  referenceIndex = 0,
+  activeMask?: Uint8Array,
+) {
+  const count = images.length, ref = images[referenceIndex]!, { width, height } = ref, nPix = width * height;
+  const st = Math.max(1, Math.floor(nPix / 6000));
   const id = Uint8Array.from({ length: 256 }, (_, v) => v);
-  const luts: [Uint8Array, Uint8Array, Uint8Array][] = [[id, id, id]];
-  for (let k = 1; k < count; k += 1) {
+  const luts: [Uint8Array, Uint8Array, Uint8Array][] = new Array(count);
+  luts[referenceIndex] = [id, id, id];
+
+  // Sample 5x5 local averages (when image >= 32 px) so high-ISO noise asymmetry between the
+  // unwarped reference and bicubic-warped frames never biases dark-shadow gain/offset into a color cast.
+  const rad = Math.min(width, height) >= 32 ? 2 : 0;
+  const gridStep = Math.max(1, Math.floor(Math.sqrt(nPix / 1800)));
+  for (let k = 0; k < count; k += 1) {
+    if (k === referenceIndex) continue;
     const src = images[k]!, ch: [Uint8Array, Uint8Array, Uint8Array] = [new Uint8Array(256), new Uint8Array(256), new Uint8Array(256)];
+    const refMeans: [number[], number[], number[]] = [[], [], []];
+    const srcMeans: [number[], number[], number[]] = [[], [], []];
+    for (let y = rad; y < height - rad; y += gridStep) {
+      for (let x = rad; x < width - rad; x += gridStep) {
+        let rr = 0, rg = 0, rb = 0, sr = 0, sg = 0, sb = 0, n = 0;
+        let ok = true;
+        for (let dy = -rad; dy <= rad && ok; dy += 1) {
+          const row = (y + dy) * width;
+          for (let dx = -rad; dx <= rad; dx += 1) {
+            const p = (row + x + dx) * 4;
+            if (ref.data[p + 3]! < 200 || src.data[p + 3]! < 200) { ok = false; break; }
+            rr += ref.data[p]!; rg += ref.data[p + 1]!; rb += ref.data[p + 2]!;
+            sr += src.data[p]!; sg += src.data[p + 1]!; sb += src.data[p + 2]!;
+            n += 1;
+          }
+        }
+        if (!ok || n === 0) continue;
+        const invN = 1 / n;
+        refMeans[0].push(rr * invN); refMeans[1].push(rg * invN); refMeans[2].push(rb * invN);
+        srcMeans[0].push(sr * invN); srcMeans[1].push(sg * invN); srcMeans[2].push(sb * invN);
+      }
+    }
     for (let c = 0; c < 3; c += 1) {
+      const rm = refMeans[c]!, sm = srcMeans[c]!;
       const ratios: number[] = [], offsets: number[] = [];
-      for (let i = 0; i < nPix; i += st) {
-        const p = i * 4;
-        if (ref.data[p + 3]! < 200 || src.data[p + 3]! < 200) continue;
-        const vr = ref.data[p + c]!, vs = src.data[p + c]!;
+      for (let i = 0; i < rm.length; i += 1) {
+        const vr = rm[i]!, vs = sm[i]!;
         if (vr >= 16 && vr <= 239 && vs >= 16 && vs <= 239) { ratios.push(vr / vs); offsets.push(vr - vs); }
       }
       if (ratios.length < 32) { ch[c]!.set(id); continue; }
       ratios.sort((a, b) => a - b); offsets.sort((a, b) => a - b);
       const gain = Math.max(0.75, Math.min(1.35, ratios[ratios.length >> 1]!)), off = Math.max(-36, Math.min(36, offsets[offsets.length >> 1]!));
+      if (Math.abs(off) < 1.5 && Math.abs(gain - 1) < 0.015) { ch[c]!.set(id); continue; }
       let eG = 0, eO = 0;
       for (let i = ratios.length >> 2; i < (ratios.length * 3) >> 2; i += 1) { eG += Math.abs(ratios[i]! - gain) * 128; eO += Math.abs(offsets[i]! - off); }
       if (eG <= eO) {
         const bs: number[] = [];
-        for (let i = 0; i < nPix; i += st) {
-          const p = i * 4, vr = ref.data[p + c]!, vs = src.data[p + c]!;
-          if (ref.data[p + 3]! >= 200 && src.data[p + 3]! >= 200 && vr >= 16 && vr <= 239 && vs >= 16 && vs <= 239) bs.push(vr - vs * gain);
+        for (let i = 0; i < rm.length; i += 1) {
+          const vr = rm[i]!, vs = sm[i]!;
+          if (vr >= 16 && vr <= 239 && vs >= 16 && vs <= 239) bs.push(vr - vs * gain);
         }
         bs.sort((a, b) => a - b);
         const bias = bs.length > 0 ? Math.max(-24, Math.min(24, bs[bs.length >> 1]!)) : 0;
         for (let v = 0; v < 256; v += 1) ch[c]![v] = clampByte(v * gain + bias);
       } else for (let v = 0; v < 256; v += 1) ch[c]![v] = clampByte(v + off);
     }
-    luts.push(ch);
+    luts[k] = ch;
+  }
+  // Estimate per-channel noise sigma from median pairwise differences across consecutive active
+  // sharp frames so rejected shaken shots cannot inflate noiseSigma or loosen outlier cuts.
+  const activeFrames: number[] = [];
+  for (let k = 0; k < count; k += 1) {
+    if (!activeMask || activeMask[k]) activeFrames.push(k);
   }
   const diffs: number[] = [];
-  for (let i = 0; i < nPix; i += st) {
-    const p = i * 4;
-    let best = 255;
-    for (let a = 0; a < count; a += 1) if (images[a]!.data[p + 3]! >= 200) {
-      const la = luts[a]!, ra = la[0][images[a]!.data[p]!]!, ga = la[1][images[a]!.data[p + 1]!]!, ba = la[2][images[a]!.data[p + 2]!]!;
-      for (let b = a + 1; b < count; b += 1) if (images[b]!.data[p + 3]! >= 200) {
-        const lb = luts[b]!;
-        const d = Math.max(Math.abs(ra - lb[0][images[b]!.data[p]!]!), Math.abs(ga - lb[1][images[b]!.data[p + 1]!]!), Math.abs(ba - lb[2][images[b]!.data[p + 2]!]!));
-        if (d < best) best = d;
+  const pairCount = Math.min(Math.max(0, activeFrames.length - 1), 6);
+  for (let pIdx = 0; pIdx < pairCount; pIdx += 1) {
+    const a = activeFrames[pIdx]!, b = activeFrames[pIdx + 1]!;
+    const da = images[a]!.data, db = images[b]!.data, la = luts[a]!, lb = luts[b]!;
+    for (let i = 0; i < nPix; i += st) {
+      const p = i * 4;
+      if (da[p + 3]! < 200 || db[p + 3]! < 200) continue;
+      for (let c = 0; c < 3; c += 1) {
+        const va = la[c]![da[p + c]!]!, vb = lb[c]![db[p + c]!]!;
+        if ((va <= 1 && vb <= 1) || (va >= 254 && vb >= 254)) continue;
+        diffs.push(Math.abs(va - vb));
       }
     }
-    if (best < 255) diffs.push(best);
   }
   diffs.sort((a, b) => a - b);
-  const noiseSigma = diffs.length >= 16 ? Math.max(2, Math.min(40, diffs[diffs.length >> 1]! / (0.6745 * Math.SQRT2))) : 6;
+  const noiseSigma = diffs.length >= 24 ? Math.max(2, Math.min(45, diffs[diffs.length >> 1]! / (0.6745 * Math.SQRT2))) : 6;
   return { luts, noiseSigma };
 }
 
@@ -89,18 +134,6 @@ function buildCoarseBoxes(images: readonly RgbaImage[], luts: readonly (readonly
     rgbs.push(rgb); valids.push(val);
   }
   return { cw, ch, scale, rgbs, valids };
-}
-
-function maxFilter3x3(src: Uint8Array, cw: number, ch: number): Uint8Array {
-  const dst = new Uint8Array(cw * ch);
-  for (let y = 0; y < ch; y += 1) for (let x = 0; x < cw; x += 1) {
-    let mx = 0;
-    for (let yy = Math.max(0, y - 1); yy <= Math.min(ch - 1, y + 1); yy += 1) for (let xx = Math.max(0, x - 1); xx <= Math.min(cw - 1, x + 1); xx += 1) {
-      const v = src[yy * cw + xx]!; if (v > mx) mx = v;
-    }
-    dst[y * cw + x] = mx;
-  }
-  return dst;
 }
 
 export function removeMovingObjects(images: readonly RgbaImage[]): RemoveMovingResult {
@@ -223,51 +256,166 @@ export function removeMovingObjects(images: readonly RgbaImage[]): RemoveMovingR
   return { image: { width, height, data: out }, contestedFraction: totalContested / Math.max(1, nPix), contestedRegions: regions, notice: places.length > 0 ? `All shots differed ${where}; chose the most likely look there.` : null };
 }
 
-export function stackDenoise(images: readonly RgbaImage[]): RgbaImage {
-  assertMergeInputs(images);
+export function stackDenoise(
+  images: readonly RgbaImage[],
+  opts: { readonly referenceIndex?: number; readonly sharpnessScores?: readonly number[] } = {},
+): RgbaImage {
+  assertMergeInputs(images, LESS_NOISE_MAX_INPUTS);
   if (images.length < LESS_NOISE_MIN_INPUTS) throw new MergeInputError(`Less Noise needs at least ${countNoun(LESS_NOISE_MIN_INPUTS, 'photo')}.`);
   const count = images.length, { width, height } = images[0]!, out = new Uint8ClampedArray(width * height * 4);
-  const { luts, noiseSigma } = buildExposureEqualizationLuts(images);
+
+  // Reuse alignment's sharpness scores when supplied so 24 MP bursts are never scanned twice.
+  const sharp = opts.sharpnessScores && opts.sharpnessScores.length === count
+    ? opts.sharpnessScores
+    : images.map((im) => frameSharpnessScore(im));
+  let refIdx = opts.referenceIndex !== undefined && opts.referenceIndex >= 0 && opts.referenceIndex < count
+    ? opts.referenceIndex
+    : 0;
+  if (opts.referenceIndex === undefined) {
+    for (let k = 1; k < count; k += 1) if (sharp[k]! > sharp[refIdx]! + 1e-6) refIdx = k;
+  }
+  const sortedSharp = [...sharp].sort((a, b) => a - b);
+  const medSharp = sortedSharp[count >> 1]!;
+  const devs = sharp.map((s) => Math.abs(s - medSharp)).sort((a, b) => a - b);
+  const madSharp = devs[count >> 1]!;
+  const activeMask = new Uint8Array(count).fill(1);
+  if (medSharp > 0.002) {
+    // Allow normal subpixel-warp softening (~3-6%) while dropping genuine camera shake (~12-30% drop).
+    const dropThreshold = Math.min(medSharp * 0.90, medSharp - madSharp * 5);
+    let activeCount = count;
+    for (let k = 0; k < count; k += 1) {
+      if (k !== refIdx && sharp[k]! < dropThreshold && activeCount > 2) {
+        activeMask[k] = 0;
+        activeCount -= 1;
+      }
+    }
+  }
+
+  const { luts, noiseSigma } = buildExposureEqualizationLuts(images, refIdx, activeMask);
   let coarse: { cw: number; ch: number; scale: number; diffs: Uint8Array[] } | null = null;
   if (Math.min(width, height) >= 32) {
-    const { cw, ch, scale, rgbs, valids } = buildCoarseBoxes(images, luts, 4, 1);
-    const diffs: Uint8Array[] = [new Uint8Array(cw * ch)];
-    for (let k = 1; k < count; k += 1) {
-      const diff = new Uint8Array(cw * ch);
-      for (let i = 0; i < cw * ch; i += 1) diff[i] = !valids[0]![i] || !valids[k]![i] ? 255 : Math.max(Math.abs(rgbs[0]![i * 3]! - rgbs[k]![i * 3]!), Math.abs(rgbs[0]![i * 3 + 1]! - rgbs[k]![i * 3 + 1]!), Math.abs(rgbs[0]![i * 3 + 2]! - rgbs[k]![i * 3 + 2]!));
+    // 8x8 blocks suppress sensor noise 8x while sharply isolating moving objects and unaligned shots.
+    const boxScale = Math.min(width, height) >= 96 ? 8 : 4;
+    const { cw, ch, scale, rgbs, valids } = buildCoarseBoxes(images, luts, boxScale, Math.max(1, boxScale >> 2));
+    const cells = cw * ch;
+    const medRgb = new Uint8Array(cells * 3);
+    const medValid = new Uint8Array(cells);
+    const colR: number[] = [], colG: number[] = [], colB: number[] = [];
+    for (let ci = 0; ci < cells; ci += 1) {
+      colR.length = 0; colG.length = 0; colB.length = 0;
+      for (let k = 0; k < count; k += 1) {
+        if (!activeMask[k] || !valids[k]![ci]) continue;
+        colR.push(rgbs[k]![ci * 3]!); colG.push(rgbs[k]![ci * 3 + 1]!); colB.push(rgbs[k]![ci * 3 + 2]!);
+      }
+      if (colR.length === 0) continue;
+      colR.sort((a, b) => a - b); colG.sort((a, b) => a - b); colB.sort((a, b) => a - b);
+      const mid = colR.length >> 1;
+      medRgb[ci * 3] = colR[mid]!; medRgb[ci * 3 + 1] = colG[mid]!; medRgb[ci * 3 + 2] = colB[mid]!;
+      medValid[ci] = 1;
+    }
+    const diffs: Uint8Array[] = [];
+    const globalCut = Math.max(16, noiseSigma * 1.1 + 10);
+    for (let k = 0; k < count; k += 1) {
+      const diff = new Uint8Array(cells);
+      let badCells = 0, validCells = 0;
+      for (let ci = 0; ci < cells; ci += 1) {
+        if (!medValid[ci] || !valids[k]![ci]) { diff[ci] = 255; continue; }
+        const d = Math.max(
+          Math.abs(medRgb[ci * 3]! - rgbs[k]![ci * 3]!),
+          Math.abs(medRgb[ci * 3 + 1]! - rgbs[k]![ci * 3 + 1]!),
+          Math.abs(medRgb[ci * 3 + 2]! - rgbs[k]![ci * 3 + 2]!),
+        );
+        diff[ci] = d;
+        validCells += 1;
+        if (d > globalCut) badCells += 1;
+      }
+      // Drop globally unaligned frames (which would otherwise smear or double edges).
+      if (k !== refIdx && activeMask[k] && validCells > 32 && badCells / validCells > 0.42) {
+        let remain = 0;
+        for (let j = 0; j < count; j += 1) if (activeMask[j]) remain += 1;
+        if (remain > 2) activeMask[k] = 0;
+      }
       diffs.push(maxFilter3x3(diff, cw, ch));
     }
     coarse = { cw, ch, scale, diffs };
   }
-  const cCut = Math.max(12, noiseSigma * 1.15 + 7), pCut = Math.max(24, noiseSigma * 4.2 + 12);
+
+  const activeIndices: number[] = [];
+  for (let k = 0; k < count; k += 1) if (activeMask[k]) activeIndices.push(k);
+  const nAct = activeIndices.length;
+
+  const cCut = Math.max(14, noiseSigma * 0.9 + 10);
+  const pCut = Math.max(28, noiseSigma * 3.8 + 12);
   const cWLut = Float32Array.from({ length: 256 }, (_, d) => 1 / (1 + (d / cCut) ** 4));
   const pWLut = Float32Array.from({ length: 256 }, (_, d) => 1 / (1 + (d / pCut) ** 4));
-  const linLuts = luts.map(([lr, lg, lb]) => [Float32Array.from({ length: 256 }, (_, v) => SRGB_TO_LIN[lr[v]!]!), Float32Array.from({ length: 256 }, (_, v) => SRGB_TO_LIN[lg[v]!]!), Float32Array.from({ length: 256 }, (_, v) => SRGB_TO_LIN[lb[v]!]!)] as const);
-  const refD = images[0]!.data, datas = images.map((im) => im.data);
+  const linLuts = luts.map(([lr, lg, lb]) => [
+    Float32Array.from({ length: 256 }, (_, v) => SRGB_TO_LIN[lr[v]!]!),
+    Float32Array.from({ length: 256 }, (_, v) => SRGB_TO_LIN[lg[v]!]!),
+    Float32Array.from({ length: 256 }, (_, v) => SRGB_TO_LIN[lb[v]!]!),
+  ] as const);
+  const datas = images.map((im) => im.data);
+
+  // Per-pixel scratch buffers reused across all pixels.
+  const pixR = new Uint8Array(nAct), pixG = new Uint8Array(nAct), pixB = new Uint8Array(nAct), pixA = new Uint8Array(nAct);
+  const pixWc = new Float32Array(nAct);
 
   for (let y = 0; y < height; y += 1) {
     const cRow = coarse ? Math.min(coarse.ch - 1, (y / coarse.scale) | 0) * coarse.cw : 0;
     for (let x = 0; x < width; x += 1) {
-      const p = (y * width + x) * 4, ci = coarse ? cRow + Math.min(coarse.cw - 1, (x / coarse.scale) | 0) : 0;
-      const refA = refD[p + 3]!;
-      let sR = 0, sG = 0, sB = 0, sA = 0, sW = 0;
-      if (refA > 0) {
-        const r0 = refD[p]!, g0 = refD[p + 1]!, b0 = refD[p + 2]!;
-        sR = SRGB_TO_LIN[r0]!; sG = SRGB_TO_LIN[g0]!; sB = SRGB_TO_LIN[b0]!; sA = refA; sW = 1;
-        for (let k = 1; k < count; k += 1) {
-          const d = datas[k]!, ak = d[p + 3]!;
-          if (ak === 0) continue;
-          const wc = coarse ? cWLut[coarse.diffs[k]![ci]!]! : 1;
-          if (wc < 0.01) continue;
-          const l = luts[k]!, dp = Math.max(Math.abs(l[0][d[p]!]! - r0), Math.abs(l[1][d[p + 1]!]! - g0), Math.abs(l[2][d[p + 2]!]! - b0));
-          const w = wc * pWLut[dp]! * (ak / 255);
-          if (w < 0.005) continue;
-          const ll = linLuts[k]!; sR += ll[0][d[p]!]! * w; sG += ll[1][d[p + 1]!]! * w; sB += ll[2][d[p + 2]!]! * w; sA += ak * w; sW += w;
+      const p = (y * width + x) * 4;
+      const ci = coarse ? cRow + Math.min(coarse.cw - 1, (x / coarse.scale) | 0) : 0;
+
+      // Pass 1: coarse-weighted consensus estimate (far quieter than any single noisy reference pixel).
+      let estR = 0, estG = 0, estB = 0, estW = 0;
+      let anyOpaque = false;
+      for (let ai = 0; ai < nAct; ai += 1) {
+        const k = activeIndices[ai]!;
+        const d = datas[k]!, ak = d[p + 3]!;
+        pixA[ai] = ak;
+        if (ak === 0) { pixWc[ai] = 0; continue; }
+        anyOpaque = true;
+        const l = luts[k]!;
+        const r = l[0][d[p]!]!, g = l[1][d[p + 1]!]!, b = l[2][d[p + 2]!]!;
+        pixR[ai] = r; pixG[ai] = g; pixB[ai] = b;
+        const wc = coarse ? cWLut[coarse.diffs[k]![ci]!]! : 1;
+        pixWc[ai] = wc;
+        if (wc >= 0.08) {
+          const w = wc * (ak / 255);
+          estR += r * w; estG += g * w; estB += b * w; estW += w;
         }
-      } else {
-        for (let k = 1; k < count; k += 1) {
-          const d = datas[k]!, ak = d[p + 3]!; if (ak === 0) continue;
-          const w = ak / 255, ll = linLuts[k]!; sR += ll[0][d[p]!]! * w; sG += ll[1][d[p + 1]!]! * w; sB += ll[2][d[p + 2]!]! * w; sA += ak * w; sW += w;
+      }
+      if (!anyOpaque) continue;
+
+      let sR = 0, sG = 0, sB = 0, sA = 0, sW = 0;
+      if (estW > 0) {
+        const invEst = 1 / estW;
+        const mR = estR * invEst, mG = estG * invEst, mB = estB * invEst;
+        for (let ai = 0; ai < nAct; ai += 1) {
+          const ak = pixA[ai]!;
+          if (ak === 0) continue;
+          const wc = pixWc[ai]!;
+          if (wc < 0.02) continue;
+          const dr = Math.abs(pixR[ai]! - mR), dg = Math.abs(pixG[ai]! - mG), db = Math.abs(pixB[ai]! - mB);
+          const dp = (dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db)) | 0;
+          const w = wc * pWLut[dp > 255 ? 255 : dp]! * (ak / 255);
+          if (w < 0.005) continue;
+          const k = activeIndices[ai]!, d = datas[k]!, ll = linLuts[k]!;
+          sR += ll[0][d[p]!]! * w; sG += ll[1][d[p + 1]!]! * w; sB += ll[2][d[p + 2]!]! * w; sA += ak * w; sW += w;
+        }
+      }
+      if (sW <= 0) {
+        // Fallback if all active frames disagreed locally: take reference (if opaque) or first opaque active frame.
+        let pick = -1;
+        if (datas[refIdx]![p + 3]! > 0) {
+          pick = refIdx;
+        } else {
+          for (let ai = 0; ai < nAct; ai += 1) {
+            if (pixA[ai]! > 0) { pick = activeIndices[ai]!; break; }
+          }
+        }
+        if (pick >= 0) {
+          const d = datas[pick]!, ll = linLuts[pick]!, ak = d[p + 3]!;
+          sR = ll[0][d[p]!]!; sG = ll[1][d[p + 1]!]!; sB = ll[2][d[p + 2]!]!; sA = ak; sW = 1;
         }
       }
       if (sW <= 0) continue;
@@ -279,4 +427,59 @@ export function stackDenoise(images: readonly RgbaImage[]): RgbaImage {
     }
   }
   return { width, height, data: out };
+}
+
+export interface PhotographicMergeRunResult {
+  readonly image: RgbaImage;
+  readonly notice?: string;
+}
+
+/**
+ * Single shared aligned Photographic Merge pipeline invoked by `multiLayerMerge.worker.ts`,
+ * the main-thread fallback in `layerMergeRun.ts`, and `scripts/score/stacks.ts`.
+ */
+export function runPhotographicMerge(
+  kind: MultiLayerMergeKind,
+  images: readonly RgbaImage[],
+  opts: {
+    readonly align?: boolean;
+    readonly onProgress?: (fraction: number, step: string) => void;
+    readonly releaseInput?: (index: number) => void;
+  } = {},
+): PhotographicMergeRunResult {
+  let frames = images;
+  const notices: string[] = [];
+  let denoiseRefIdx: number | undefined;
+  let denoiseSharpness: readonly number[] | undefined;
+
+  if (opts.align !== false) {
+    const aligned = alignForPhotographicMerge(kind, images, {
+      onProgress: opts.onProgress ? (f, step) => opts.onProgress!(f * 0.72, step) : undefined,
+      releaseInput: opts.releaseInput,
+    });
+    frames = aligned.images;
+    if (aligned.notice) notices.push(aligned.notice);
+    if (kind === 'less-noise') {
+      denoiseRefIdx = aligned.referenceIndex;
+      denoiseSharpness = aligned.sharpnessScores;
+    }
+    opts.onProgress?.(0.75, 'Combining photos…');
+  }
+
+  let image: RgbaImage;
+  if (kind === 'exposure-fusion') {
+    image = fuseExposures(frames);
+  } else if (kind === 'focus-stack') {
+    image = focusStack(frames);
+  } else if (kind === 'take-people-away') {
+    const rm = removeMovingObjects(frames);
+    image = rm.image;
+    if (rm.notice) notices.push(rm.notice);
+  } else {
+    image = stackDenoise(frames, {
+      referenceIndex: denoiseRefIdx,
+      sharpnessScores: denoiseSharpness,
+    });
+  }
+  return notices.length > 0 ? { image, notice: notices.join(' ') } : { image };
 }

@@ -18,9 +18,10 @@ export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
     'exposure-fusion': '2–8 exposures. Keeps shadow and highlight detail.',
     'focus-stack': '2–8 focus distances. Keeps the sharpest parts.',
     'take-people-away': '3–8 shots. Removes people and moving objects.',
-    'less-noise': '4–8 shots. Averages grain into one clean photo.',
+    'less-noise': '4–12 shots. Averages grain into one clean photo.',
   },
   needsMoreLayers: (min: number, have: number) => 'Needs ' + countNoun(min, 'photo layer') + ' (' + have.toString() + ' selected).',
+  tooManyLayers: (max: number, have: number) => 'Takes up to ' + countNoun(max, 'photo layer') + ' (' + have.toString() + ' selected).',
   members: (count: number) => 'Selected — ' + countNoun(count, 'layer'),
   order: (index: number) => 'Layer ' + index.toString() + ' (bottom to top)',
   identity: (id: string) => 'Layer ID: ' + id,
@@ -29,7 +30,7 @@ export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
   unsupported: 'Groups and adjustment layers can’t be merged; deselect it.',
   invalid: 'The selected layers could not be read. Check Layers, then open this again.',
   blocked: 'Some selected layers can’t be merged. Show hidden layers and deselect groups or adjustment layers.',
-  count: 'Select 2 to ' + countNoun(8, 'visible photo layer') + ', then open this again.',
+  count: 'Select 2 to ' + countNoun(12, 'visible photo layer') + ', then open this again.',
   filtered: 'Not shown by the Layers filter, but still selected',
   collapsed: 'Inside a closed group',
   ancestorHidden: 'Its group is hidden; this layer is still used',
@@ -46,8 +47,9 @@ export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
   parent: (path: string) => 'Placed in: ' + path,
   root: 'Top level',
   sources: 'Source layers stay where they are. The new layer is selected. You can undo it.',
-  memory: (input: number, working: number, inputLimit: number, workingLimit: number) =>
-    'Image memory: ' + formatBytes(input) + ' (limit ' + formatBytes(inputLimit) + '). Estimated working set: '
+  memory: (frameBytes: number, totalInputBytes: number, working: number, frameLimit: number, workingLimit: number) =>
+    'Per-photo image memory: ' + formatBytes(frameBytes) + ' (limit ' + formatBytes(frameLimit)
+    + '); ' + formatBytes(totalInputBytes) + ' across selected photos. Estimated working set: '
     + formatBytes(working) + ' (limit ' + formatBytes(workingLimit) + ').',
   memoryLimit: 'These layers need more memory than a merge can use. Select fewer layers or scale the image down.',
   memoryCaveat: 'This is an estimate. The browser, the photo display, and Undo history also use memory.',

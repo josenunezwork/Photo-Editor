@@ -1,5 +1,5 @@
 import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
-import { estimateMultiLayerMergeBytes, multiLayerMergeSummary, MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { estimateMultiLayerMergeBytes, multiLayerMergeMemoryBlocked, multiLayerMergeSummary, MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { Document } from '@/model/Document';
 import { layerMoveDestinationPath } from '@/ui/panels/layerMoveCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as COPY } from './layerPhotographicMergeReviewCopy';
@@ -29,6 +29,7 @@ export interface LayerPhotographicMergeReview {
   readonly proposals: Readonly<Record<MultiLayerMergeKind, PhotographicMergeProposal | null>>;
   readonly width: number;
   readonly height: number;
+  readonly frameBytes: number;
   readonly inputBytes: number;
   readonly workingBytes: number;
   readonly workingBytesByKind: Readonly<Record<MultiLayerMergeKind, number>>;
@@ -68,7 +69,8 @@ export function buildLayerPhotographicMergeReview(document: Document, ids: reado
   const stack = multiLayerMergeSummary(document, ids, 'focus-stack');
   const people = multiLayerMergeSummary(document, ids, 'take-people-away');
   const noise = multiLayerMergeSummary(document, ids, 'less-noise');
-  const inputBytes = ids.length * document.width * document.height * 4;
+  const frameBytes = document.width * document.height * 4;
+  const inputBytes = ids.length * frameBytes;
   const workingBytesByKind: Readonly<Record<MultiLayerMergeKind, number>> = {
     'exposure-fusion': estimateMultiLayerMergeBytes(ids.length, document.width, document.height, 'exposure-fusion'),
     'focus-stack': estimateMultiLayerMergeBytes(ids.length, document.width, document.height, 'focus-stack'),
@@ -77,10 +79,10 @@ export function buildLayerPhotographicMergeReview(document: Document, ids: reado
   };
   const workingBytes = workingBytesByKind['exposure-fusion'];
   const memoryBlockedByKind: Readonly<Record<MultiLayerMergeKind, boolean>> = {
-    'exposure-fusion': inputBytes > MAX_RGBA8_BUFFER_BYTES || workingBytesByKind['exposure-fusion'] > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES,
-    'focus-stack': inputBytes > MAX_RGBA8_BUFFER_BYTES || workingBytesByKind['focus-stack'] > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES,
-    'take-people-away': inputBytes > MAX_RGBA8_BUFFER_BYTES || workingBytesByKind['take-people-away'] > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES,
-    'less-noise': inputBytes > MAX_RGBA8_BUFFER_BYTES || workingBytesByKind['less-noise'] > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES,
+    'exposure-fusion': multiLayerMergeMemoryBlocked('exposure-fusion', ids.length, document.width, document.height),
+    'focus-stack': multiLayerMergeMemoryBlocked('focus-stack', ids.length, document.width, document.height),
+    'take-people-away': multiLayerMergeMemoryBlocked('take-people-away', ids.length, document.width, document.height),
+    'less-noise': multiLayerMergeMemoryBlocked('less-noise', ids.length, document.width, document.height),
   };
   const proposal = (summary: typeof fusion): PhotographicMergeProposal | null => {
     if (!summary) return null;
@@ -101,14 +103,14 @@ export function buildLayerPhotographicMergeReview(document: Document, ids: reado
     'less-noise': proposal(noise),
   };
   const eligibleKinds = (Object.keys(proposals) as MultiLayerMergeKind[]).filter((k) => proposals[k] !== null);
-  const allEligibleMemoryBlocked = inputBytes > MAX_RGBA8_BUFFER_BYTES
-    || (eligibleKinds.length > 0 && eligibleKinds.every((k) => memoryBlockedByKind[k]));
+  const activeSummary = fusion ?? stack ?? people ?? noise;
+  const allEligibleMemoryBlocked = eligibleKinds.length > 0 && eligibleKinds.every((k) => memoryBlockedByKind[k]);
   const reason = invalid ? COPY.invalid : members.some((member) => member.block) ? COPY.blocked
-    : !fusion || !stack || fusion.layerIds.length !== ids.length ? COPY.count
+    : !activeSummary || activeSummary.layerIds.length !== ids.length ? COPY.count
     : allEligibleMemoryBlocked ? COPY.memoryLimit : null;
   return { members: members.map((member) => ({ ...member, inputIndex: member.block ? null :
-    fusion?.layerIds.includes(member.id) ? fusion.layerIds.indexOf(member.id) + 1 : null })),
-    proposals, width: document.width, height: document.height, inputBytes, workingBytes,
+    activeSummary?.layerIds.includes(member.id) ? activeSummary.layerIds.indexOf(member.id) + 1 : null })),
+    proposals, width: document.width, height: document.height, frameBytes, inputBytes, workingBytes,
     workingBytesByKind, memoryBlockedByKind,
     inputLimit: MAX_RGBA8_BUFFER_BYTES, workingLimit: MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, reason };
 }

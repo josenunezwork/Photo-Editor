@@ -3,7 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Grip, Layers, SunMedium, Users, X } from 'lucide-react';
 import { Aperture } from '@/ui/icons/moreIcons';
 
-import { multiLayerMergeMinInputs, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { multiLayerMergeMaxInputs, multiLayerMergeMinInputs, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
@@ -74,22 +74,28 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const close = () => { if (!composingRef.current) onClose(); };
   const choices: DialogChoice<MultiLayerMergeKind>[] = ALL_KINDS.map((value) => {
     const min = multiLayerMergeMinInputs(value);
+    const max = multiLayerMergeMaxInputs(value);
     const shortOfCount = !review.reason && !review.proposals[value] && review.members.length < min;
-    const memoryBlocked = !review.reason && !shortOfCount && review.memoryBlockedByKind[value];
+    const overCount = !review.reason && !review.proposals[value] && review.members.length > max;
+    const memoryBlocked = !review.reason && !shortOfCount && !overCount && review.memoryBlockedByKind[value];
     return {
       value,
       label: COPY.kinds[value],
       hint: shortOfCount
         ? COPY.needsMoreLayers(min, review.members.length)
-        : memoryBlocked
-          ? COPY.memoryLimit
-          : COPY.purposes[value],
+        : overCount
+          ? COPY.tooManyLayers(max, review.members.length)
+          : memoryBlocked
+            ? COPY.memoryLimit
+            : COPY.purposes[value],
       icon: KIND_ICON[value],
-      disabled: !enabled || shortOfCount || memoryBlocked,
+      disabled: !enabled || shortOfCount || overCount || memoryBlocked,
     };
   });
   const kindNotice = !review.reason && !proposal
-    ? COPY.needsMoreLayers(multiLayerMergeMinInputs(kind), review.members.length)
+    ? review.members.length > multiLayerMergeMaxInputs(kind)
+      ? COPY.tooManyLayers(multiLayerMergeMaxInputs(kind), review.members.length)
+      : COPY.needsMoreLayers(multiLayerMergeMinInputs(kind), review.members.length)
     : !review.reason && kindMemoryBlocked
       ? COPY.memoryLimit
       : '';
@@ -176,7 +182,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
               <p>{COPY.complete}</p>
               <p>{COPY.behavior}</p>
               <p>{COPY.fidelity}</p>
-              <p className="tabular-nums">{COPY.memory(review.inputBytes, review.workingBytesByKind[kind], review.inputLimit, review.workingLimit)}</p>
+              <p className="tabular-nums">{COPY.memory(review.frameBytes, review.inputBytes, review.workingBytesByKind[kind], review.inputLimit, review.workingLimit)}</p>
               <p>{COPY.memoryCaveat}</p>
             </div>
           </DialogDetails>

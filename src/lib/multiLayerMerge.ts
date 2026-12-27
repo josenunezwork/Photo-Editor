@@ -8,6 +8,7 @@
  * This module is small enough to sit on the eager path with the menu that consumes it.
  */
 
+import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
@@ -15,11 +16,12 @@ export type MultiLayerMergeKind = 'exposure-fusion' | 'focus-stack' | 'take-peop
 
 /**
  * Input bounds. The lower bound is what makes the operation a *merge*; the upper bound is a
- * memory fence — every input is one document-sized RGBA readback plus float pyramids, and
- * there is no mid-flight cancel to escape a merge that was started too large.
+ * memory fence — every input is one document-sized RGBA readback plus float pyramids (or
+ * streaming RGBA8 buffers for Less Noise, which admits up to 12 shots).
  */
 export const MULTI_LAYER_MERGE_MIN_INPUTS = 2;
 export const MULTI_LAYER_MERGE_MAX_INPUTS = 8;
+export const LESS_NOISE_MAX_INPUTS = 12;
 
 /**
  * Ceiling on the merge's estimated peak working set.
@@ -39,7 +41,9 @@ export const MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES = 1536 * 1024 * 1024;
 /**
  * Estimated peak bytes for a merge, per pixel of the document:
  *
- * - For Take People Away / Less Noise: `4N` RGBA8 inputs + `8` (output + small coarse workmaps).
+ * - For Take People Away / Less Noise: `4N` RGBA8 inputs (unaligned frames are released one by one
+ *   as alignment warps each shot, keeping at most `N + 1` frames resident) + `12` (one active warp
+ *   or output RGBA8 frame plus coarse workmaps and alignment headroom).
  * - For Exposure Fusion / Focus Stack (streaming weight provider):
  *   - `4N` — one RGBA8 readback per input, all resident at once
  *   - `8`  — `weightTotal` + active frame's normalized float32 weight map (streamed 1 at a time)
@@ -53,8 +57,9 @@ export function estimateMultiLayerMergeBytes(
   kind?: MultiLayerMergeKind,
 ): number {
   if (kind === 'take-people-away' || kind === 'less-noise') {
-    // Consensus and temporal denoise stream over RGBA8 inputs without building float pyramids.
-    return width * height * (4 * inputCount + 8);
+    // Consensus and temporal denoise stream over RGBA8 inputs without building float pyramids,
+    // releasing each unaligned frame immediately after warping (+12 B/px covers one warp/output frame + scratch).
+    return width * height * (4 * inputCount + 12);
   }
   return width * height * (4 * inputCount + 39);
 }
@@ -100,6 +105,26 @@ const MERGE_KINDS: Record<MultiLayerMergeKind, MergeKindDefinition> = {
 
 export function multiLayerMergeMinInputs(kind: MultiLayerMergeKind): number {
   return MERGE_KINDS[kind].minInputs;
+}
+
+export function multiLayerMergeMaxInputs(kind: MultiLayerMergeKind): number {
+  return kind === 'less-noise' ? LESS_NOISE_MAX_INPUTS : MULTI_LAYER_MERGE_MAX_INPUTS;
+}
+
+/**
+ * Whether a merge exceeds either the per-frame RGBA8 ceiling or the estimated working-set ceiling.
+ * Checking per-frame size rather than summed input bytes lets streaming 6–12 shot night stacks at
+ * 24 MP run within the 1.5 GB working-set budget while still fencing float-pyramid merges.
+ */
+export function multiLayerMergeMemoryBlocked(
+  kind: MultiLayerMergeKind,
+  inputCount: number,
+  width: number,
+  height: number,
+): boolean {
+  const frameBytes = width * height * 4;
+  return frameBytes > MAX_RGBA8_BUFFER_BYTES
+    || estimateMultiLayerMergeBytes(inputCount, width, height, kind) > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES;
 }
 
 export function multiLayerMergeLabel(kind: MultiLayerMergeKind): string {
@@ -168,7 +193,8 @@ export function multiLayerMergeActionMeta(
 
   const inputs = multiLayerMergeInputs(document, layerIds);
   const minInputs = MERGE_KINDS[kind].minInputs;
-  const bounds = minInputs.toString() + ' to ' + MULTI_LAYER_MERGE_MAX_INPUTS.toString();
+  const maxInputs = multiLayerMergeMaxInputs(kind);
+  const bounds = minInputs.toString() + ' to ' + maxInputs.toString();
 
   if (inputs.length < minInputs) {
     return {
@@ -179,7 +205,7 @@ export function multiLayerMergeActionMeta(
     };
   }
 
-  if (inputs.length > MULTI_LAYER_MERGE_MAX_INPUTS) {
+  if (inputs.length > maxInputs) {
     return {
       disabled: true,
       disabledReason: 'Select ' + bounds + ' visible raster layers to merge ('

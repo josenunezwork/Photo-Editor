@@ -639,7 +639,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.layer.flip-layer-horizontal': { tier: 'agent-run', rationale: 'transform_raster_layer flip-horizontal; the same compositor primitive as the menu command.' },
   'editor.layer.flip-layer-vertical': { tier: 'agent-run', rationale: 'transform_raster_layer flip-vertical; the same compositor primitive as the menu command.' },
   'editor.layer.focus-stack': { tier: 'manual-only', rationale: 'Merges a selected stack into new pixels; masks-and-merge is manual-only because it discards editability.' },
-  'editor.layer.less-noise': { tier: 'manual-only', rationale: 'Aligns and merges 4–8 selected shots into one denoised layer; multi-layer photographic merge is manual-only.' },
+  'editor.layer.less-noise': { tier: 'manual-only', rationale: 'Aligns and merges 4–12 selected shots into one denoised layer; multi-layer photographic merge is manual-only.' },
   'editor.layer.line-up-photos': { tier: 'reviewed-local', rationale: 'Aligns selected photo layers with a live sliding compare line, optional crop, color match, and manual points before Keep.' },
   'editor.layer.take-people-away': { tier: 'manual-only', rationale: 'Aligns and merges 3–8 selected shots to remove moving objects into a new layer; multi-layer photographic merge is manual-only.' },
   'editor.layer.group-layer': { tier: 'agent-run', rationale: 'manage_layer_stack group on one observed layer.' },

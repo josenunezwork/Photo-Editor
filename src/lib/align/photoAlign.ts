@@ -5,10 +5,12 @@
 
 import { applyHomography, invertHomography, quadSignedArea, type Homography, type QuadCorners } from '@/lib/homography';
 import { solveLinearSystem } from '@/lib/linearSystem';
+import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 import {
-  extractAlignFeatures, fitHomographyDlt, gradientMagData, isSaneHomography, matchFeaturePair,
+  blur5, extractAlignFeatures, fitHomographyDlt, gradientMagData, isSaneHomography, matchFeaturePair,
   multiplyHomography, refineHomographyLm, rescaleHomography, rgbaToWorkingGray, sampleGrayBilinear,
   type FeatureSet, type GrayFloatImage,
 } from './featureMatch';
@@ -46,12 +48,14 @@ function extractPatch(img: RgbaImage, x0: number, y0: number, w: number, h: numb
     const p = ((y0 + y) * width + x0 + x) * 4;
     out[y * w + x] = (0.299 * data[p]! + 0.587 * data[p + 1]! + 0.114 * data[p + 2]!) * inv;
   }
-  return outline ? gradientMagData({ data: out, width: w, height: h }) : out;
+  // Symmetric 5-tap smoothing preserves exact subpixel edge centers while suppressing high-ISO noise
+  // so dark-burst intensity patches correlate cleanly and converge in Gauss-Newton refinement.
+  return outline ? gradientMagData({ data: out, width: w, height: h }) : blur5({ data: out, width: w, height: h }).data;
 }
 
 export function refineHomographySubpixel(
   refImg: RgbaImage, srcImg: RgbaImage, initBackH: Homography,
-  inliersRef: readonly { readonly x: number; readonly y: number }[], outline = false,
+  inliersRef: readonly { readonly x: number; readonly y: number }[], outline = false, similarityOnly = false,
 ): Homography {
   const { width: rW, height: rH } = refImg, { width: sW, height: sH } = srcImg;
   const side = Math.max(24, Math.min(64, Math.floor(Math.min(rW, rH) / 6))), half = side >> 1;
@@ -79,13 +83,13 @@ export function refineHomographySubpixel(
       const sx1 = Math.ceil(Math.max(...cs.map((c) => c!.x))) + margin, sy1 = Math.ceil(Math.max(...cs.map((c) => c!.y))) + margin;
       const sw = sx1 - sx0, sh = sy1 - sy0;
       if (sx0 < 0 || sy0 < 0 || sx1 > sW || sy1 > sH || sw < 12 || sh < 12 || sw > 240 || sh > 240) continue;
-      const refRaw = extractPatch(refImg, rx0, ry0, side, side, false);
+      const refSmooth = extractPatch(refImg, rx0, ry0, side, side, false);
       let m = 0, v = 0;
-      for (let i = 0; i < refRaw.length; i += 1) m += refRaw[i]!;
-      m /= refRaw.length;
-      for (let i = 0; i < refRaw.length; i += 1) v += (refRaw[i]! - m) ** 2;
-      if (v / refRaw.length < 2.5e-4) continue;
-      const refD = outline ? gradientMagData({ data: refRaw, width: side, height: side }) : refRaw;
+      for (let i = 0; i < refSmooth.length; i += 1) m += refSmooth[i]!;
+      m /= refSmooth.length;
+      for (let i = 0; i < refSmooth.length; i += 1) v += (refSmooth[i]! - m) ** 2;
+      if (v / refSmooth.length < 1.5e-4) continue;
+      const refD = outline ? extractPatch(refImg, rx0, ry0, side, side, true) : refSmooth;
       const srcD = extractPatch(srcImg, sx0, sy0, sw, sh, outline);
       let sR = 0, sS = 0, sRR = 0, sSS = 0, sRS = 0, n = 0;
       for (let py = 2; py < side - 2; py += 2) for (let px = 2; px < side - 2; px += 2) {
@@ -103,7 +107,7 @@ export function refineHomographySubpixel(
       patches.push({ refD, rw: side, rh: side, rx0, ry0, srcD, sw, sh, sx0, sy0, gain: 1, bias: 0 });
     }
   }
-  if (patches.length < 4) return initBackH;
+  if (patches.length < (similarityOnly ? 2 : 4)) return initBackH;
 
   const rcx = rW * 0.5, rcy = rH * 0.5, scx = sW * 0.5, scy = sH * 0.5, invR = 1 / Math.max(1, Math.hypot(rcx, rcy));
   const centered = multiplyHomography([1, 0, -scx, 0, 1, -scy, 0, 0, 1], multiplyHomography(initBackH, [1 / invR, 0, rcx, 0, 1 / invR, rcy, 0, 0, 1]));
@@ -148,7 +152,8 @@ export function refineHomographySubpixel(
   };
 
   fitPhotometry(h);
-  const Hm = new Float64Array(64), gr = new Float64Array(8), J = new Float64Array(8);
+  const dof = similarityOnly ? 4 : 8;
+  const Hm = new Float64Array(dof * dof), gr = new Float64Array(dof), J = new Float64Array(dof);
   let sigma = outline ? 0.025 : 0.05, lambda = 1e-3;
   for (let it = 0; it < 12; it += 1) {
     if (it === 3 || it === 7) fitPhotometry(h);
@@ -167,18 +172,29 @@ export function refineHomographySubpixel(
       const gy = p.gain * (sampleGrayBilinear(p.srcD, p.sw, p.sh, lu, lv + 0.5) - sampleGrayBilinear(p.srcD, p.sw, p.sh, lu, lv - 0.5)) * iw;
       const r = p.gain * sv + p.bias - rv, wt = 1 / (1 + (r * r) / s2);
       absSum += Math.abs(r); cnt += 1;
-      J[0] = gx * nx; J[1] = gx * ny; J[2] = gx; J[3] = gy * nx; J[4] = gy * ny; J[5] = gy; J[6] = -(gx * uc + gy * vc) * nx; J[7] = -(gx * uc + gy * vc) * ny;
-      for (let i = 0; i < 8; i += 1) {
+      if (similarityOnly) {
+        J[0] = gx * nx + gy * ny; J[1] = -gx * ny + gy * nx; J[2] = gx; J[3] = gy;
+      } else {
+        J[0] = gx * nx; J[1] = gx * ny; J[2] = gx; J[3] = gy * nx; J[4] = gy * ny; J[5] = gy; J[6] = -(gx * uc + gy * vc) * nx; J[7] = -(gx * uc + gy * vc) * ny;
+      }
+      for (let i = 0; i < dof; i += 1) {
         const wJi = wt * J[i]!;
         gr[i] = gr[i]! - wJi * r;
-        for (let j = i; j < 8; j += 1) Hm[i * 8 + j] = Hm[i * 8 + j]! + wJi * J[j]!;
+        for (let j = i; j < dof; j += 1) Hm[i * dof + j] = Hm[i * dof + j]! + wJi * J[j]!;
       }
     }
     if (cnt < 256) break;
-    for (let i = 0; i < 8; i += 1) { for (let j = 0; j < i; j += 1) Hm[i * 8 + j] = Hm[j * 8 + i]!; Hm[i * 8 + i] = Hm[i * 8 + i]! * (1 + lambda) + 1e-7; }
-    const d = solveLinearSystem(Hm, gr, 8);
+    for (let i = 0; i < dof; i += 1) { for (let j = 0; j < i; j += 1) Hm[i * dof + j] = Hm[j * dof + i]!; Hm[i * dof + i] = Hm[i * dof + i]! * (1 + lambda) + 1e-7; }
+    const d = solveLinearSystem(Hm, gr, dof);
     if (!d) break;
-    const cand = Float64Array.from(h, (v, k) => (k < 8 ? v + d[k]! : v));
+    const cand = h.slice();
+    if (similarityOnly) {
+      cand[0] = h[0]! + d[0]!; cand[1] = h[1]! - d[1]!; cand[2] = h[2]! + d[2]!;
+      cand[3] = h[3]! + d[1]!; cand[4] = h[4]! + d[0]!; cand[5] = h[5]! + d[3]!;
+      cand[6] = 0; cand[7] = 0;
+    } else {
+      for (let k = 0; k < 8; k += 1) cand[k] = h[k]! + d[k]!;
+    }
     const cPx = toPx(cand), pPx = toPx(h);
     let maxDrift = 0, maxStep = 0, ok = true;
     for (const c of [{ x: 0, y: 0 }, { x: rW, y: 0 }, { x: rW, y: rH }, { x: 0, y: rH }]) {
@@ -216,7 +232,7 @@ export function alignPreparedPair(ref: PreparedAlignPhoto, moving: PreparedAlign
   if (!back) return fail('not-same-place');
   if (opts.refineSubpixel !== false) {
     const sx = ref.full.width / ref.workGray.width, sy = ref.full.height / ref.workGray.height;
-    const rb = refineHomographySubpixel(ref.full, moving.full, back, m.inliers.map((p) => ({ x: p.x2 * sx, y: p.y2 * sy })), m.usedOutlineFallback || m.overlapZncc < 0.35);
+    const rb = refineHomographySubpixel(ref.full, moving.full, back, m.inliers.map((p) => ({ x: p.x2 * sx, y: p.y2 * sy })), m.usedOutlineFallback || m.overlapZncc < 0.35, m.isSimilarity === true);
     const rf = invertHomography(rb);
     if (rf && isSaneHomography(rf, moving.full.width, moving.full.height, ref.full.width, ref.full.height)) { back = rb; fwd = rf; }
   }
@@ -291,36 +307,150 @@ export function warpRgbaHomography(src: RgbaImage, outW: number, outH: number, b
   return { width: outW, height: outH, data: out };
 }
 
+/**
+ * Picks the lower-middle exposure by Rec. 709 luma (skipping transparent pixels) so odd brackets
+ * pick the center frame and even brackets (e.g. 2-shot `-1 / +1 EV`) anchor on the darker
+ * highlight-safe frame. Matches `selectMiddleExposureIndex` in `exposureFusion.ts`.
+ */
 export function pickMiddleExposureIndex(images: readonly RgbaImage[]): number {
-  if (images.length <= 2) return 0;
+  if (images.length <= 1) return 0;
+  const nPix = images[0]!.width * images[0]!.height;
+  const st = Math.max(1, Math.floor(nPix / 5000));
   const scores = images.map((img, index) => {
-    const n = img.width * img.height, st = Math.max(1, Math.floor(n / 4096));
+    const n = img.width * img.height;
+    const d = img.data;
     let sum = 0, c = 0;
-    for (let i = 0; i < n; i += st) { const p = i * 4; sum += 0.299 * img.data[p]! + 0.587 * img.data[p + 1]! + 0.114 * img.data[p + 2]!; c += 1; }
-    return { index, mean: c > 0 ? sum / (c * 255) : 0.5 };
+    for (let i = 0; i < n; i += st) {
+      const p = i * 4;
+      if (d[p + 3]! < 200) continue;
+      sum += 0.2126 * d[p]! + 0.7152 * d[p + 1]! + 0.0722 * d[p + 2]!;
+      c += 1;
+    }
+    return { index, mean: c > 0 ? sum / c : 128 };
   }).sort((a, b) => a.mean - b.mean);
-  return scores[scores.length >> 1]!.index;
+  return scores[(scores.length - 1) >> 1]!.index;
+}
+
+/** Noise-subtracted edge sharpness (top-0.5% minus 80th-percentile smoothed interior gradient) so shaken shots score well below sharp ones even under high-ISO noise and small subjects. */
+export function frameSharpnessScore(img: RgbaImage, maxLongEdge = 900): number {
+  const work = blur5(blur5(rgbaToWorkingGray(img.data, img.width, img.height, maxLongEdge)));
+  const { data, width: w, height: h } = work;
+  if (w < 6 || h < 6) return 0;
+  const insetX = Math.max(2, Math.floor(w * 0.04));
+  const insetY = Math.max(2, Math.floor(h * 0.04));
+  const xStart = insetX < w - 3 ? insetX : 2;
+  const yStart = insetY < h - 3 ? insetY : 2;
+  const xEnd = w - xStart;
+  const yEnd = h - yStart;
+  const mags: number[] = [];
+  const step = Math.max(1, Math.floor(Math.max(w, h) / 280));
+  for (let y = yStart; y < yEnd; y += step) {
+    const row = y * w;
+    for (let x = xStart; x < xEnd; x += step) {
+      const gx = (data[row + x + 1]! - data[row + x - 1]!) * 0.5;
+      const gy = (data[row + x + w]! - data[row + x - w]!) * 0.5;
+      mags.push(Math.hypot(gx, gy));
+    }
+  }
+  if (mags.length === 0) return 0;
+  mags.sort((a, b) => a - b);
+  const floor = mags[mags.length >> 1]!;
+  const start = Math.min(mags.length - 1, Math.floor(mags.length * 0.985));
+  let sum = 0;
+  for (let i = start; i < mags.length; i += 1) sum += mags[i]!;
+  return Math.max(0, sum / Math.max(1, mags.length - start) - floor);
+}
+
+/** Picks the sharpest frame in a burst so camera-shake shots never become the alignment or denoise anchor. */
+export function pickSharpestFrameIndex(images: readonly RgbaImage[]): number {
+  if (images.length <= 1) return 0;
+  let bestIdx = 0;
+  let bestScore = -1;
+  for (let i = 0; i < images.length; i += 1) {
+    const s = frameSharpnessScore(images[i]!);
+    if (s > bestScore + 1e-6) {
+      bestScore = s;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
 }
 
 export function alignPhotoStack(
   images: readonly RgbaImage[],
-  opts: { readonly referenceIndex?: number; readonly onProgress?: (fraction: number, step: string) => void } = {},
+  opts: {
+    readonly referenceIndex?: number;
+    readonly onProgress?: (fraction: number, step: string) => void;
+    readonly releaseInput?: (index: number) => void;
+  } = {},
 ) {
   const refIdx = opts.referenceIndex ?? 0, ref = images[refIdx]!;
   if (Math.min(ref.width, ref.height) < 64) {
     return { referenceIndex: refIdx, images, alignedCount: Math.max(0, images.length - 1), unalignedIndices: [] as number[] };
   }
-  const prep = images.map((img, i) => { opts.onProgress?.(0.05 + (0.25 * i) / images.length, 'Finding shared points…'); return prepareAlignPhoto(img, 900, 760); });
+  opts.onProgress?.(0.05, 'Finding shared points…');
+  const prepRef = prepareAlignPhoto(ref, 900, 760);
   const alignedImages: RgbaImage[] = new Array(images.length), unalignedIndices: number[] = [];
   let alignedCount = 0;
   for (let i = 0; i < images.length; i += 1) {
     if (i === refIdx) { alignedImages[i] = ref; continue; }
-    opts.onProgress?.(0.30 + (0.45 * i) / images.length, `Lining up shot ${i + 1} of ${images.length}…`);
-    const res = alignPreparedPair(prep[refIdx]!, prep[i]!);
-    if (res.aligned) { alignedCount += 1; alignedImages[i] = res.isIdentity ? images[i]! : warpRgbaHomography(images[i]!, ref.width, ref.height, res.backwardH); }
-    else { unalignedIndices.push(i); alignedImages[i] = images[i]!; }
+    const src = images[i]!;
+    opts.onProgress?.(0.10 + (0.65 * i) / images.length, `Lining up shot ${i + 1} of ${images.length}…`);
+    const prepCur = prepareAlignPhoto(src, 900, 760);
+    const res = alignPreparedPair(prepRef, prepCur);
+    if (res.aligned) { alignedCount += 1; alignedImages[i] = res.isIdentity ? src : warpRgbaHomography(src, ref.width, ref.height, res.backwardH); }
+    else { unalignedIndices.push(i); alignedImages[i] = src; }
+    opts.releaseInput?.(i);
   }
   return { referenceIndex: refIdx, images: alignedImages, alignedCount, unalignedIndices };
+}
+
+export interface PhotographicMergeAlignment {
+  readonly referenceIndex: number;
+  readonly images: readonly RgbaImage[];
+  readonly alignedCount: number;
+  readonly unalignedIndices: readonly number[];
+  readonly sharpnessScores?: readonly number[];
+  readonly notice?: string;
+}
+
+/**
+ * Shared photographic-merge alignment entry point used by both `multiLayerMerge.worker.ts` and the
+ * fallback runner in `layerMergeRun.ts`: picks the reference frame, computes sharpness once for
+ * Less Noise, aligns while releasing consumed buffers, and formats any unaligned notice.
+ */
+export function alignForPhotographicMerge(
+  kind: MultiLayerMergeKind,
+  images: readonly RgbaImage[],
+  opts: {
+    readonly onProgress?: (fraction: number, step: string) => void;
+    readonly releaseInput?: (index: number) => void;
+  } = {},
+): PhotographicMergeAlignment {
+  let referenceIndex = 0;
+  let sharpnessScores: number[] | undefined;
+  if (kind === 'exposure-fusion') {
+    referenceIndex = pickMiddleExposureIndex(images);
+  } else if (kind === 'less-noise') {
+    sharpnessScores = images.map((img) => frameSharpnessScore(img));
+    for (let i = 1; i < sharpnessScores.length; i += 1) {
+      if (sharpnessScores[i]! > sharpnessScores[referenceIndex]! + 1e-6) referenceIndex = i;
+    }
+  }
+  const aligned = alignPhotoStack(images, {
+    referenceIndex,
+    onProgress: opts.onProgress,
+    releaseInput: opts.releaseInput,
+  });
+  const n = aligned.unalignedIndices.length;
+  const notice = n > 0
+    ? `${n === 1 ? 'One photo' : countNoun(n, 'photo')} had too little in common to line up and ${n === 1 ? 'was' : 'were'} kept as placed.`
+    : undefined;
+  return {
+    ...aligned,
+    ...(sharpnessScores ? { sharpnessScores } : {}),
+    ...(notice ? { notice } : {}),
+  };
 }
 
 export function computeSharedCropRect(canvasW: number, canvasH: number, quads: readonly QuadCorners[]): CropRect | null {
