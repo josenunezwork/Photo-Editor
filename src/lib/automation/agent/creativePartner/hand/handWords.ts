@@ -1,5 +1,5 @@
 import { stripConversationalEdgesV1 as strip } from '@/lib/command/requestNormalizer';
-import { isSpotHealRequest as isSpot } from '@/lib/command/spotHealRequest';
+import { isRetouchRemoveRequest as isRetouch, isSpotHealRequest as isSpot } from '@/lib/command/spotHealRequest';
 
 /** Said at the start or the end of a wish: any wish then goes to the hand. "Made by hand" is something else. */
 const BY_HAND = /^by hand\b|(?<!\b(?:made|crafted|painted|drawn|written|printed|carved|sewn|stitched|knitted|woven|built) )\bby hand$/u;
@@ -103,3 +103,71 @@ export const asksBesidesHand = (words: string): boolean => {
 /** "Again", said about strokes that are on the photo: the same wish, placed anew. */
 export const asksHandAgain = (words: string): boolean =>
   /^(?:(?:(?:do|try|make) (?:it|that|this) )?(?:again|once more|one more time)|try again|another (?:try|go|one)|redo (?:it|that|this))$/u.test(strip(words, { keepLeadingTry: true }));
+
+const REPAIR_DET = '(?:the|his|her|its|my|our|their|your|this|that|these|those)';
+const REPAIR_LOC = '(?:in|on|across|over|under|beside|behind|next to|around|along|off|from|at|near|by|of)';
+const REPAIR_WORD = "[\\p{L}'-]+";
+const REPAIR_PLACE = `${REPAIR_LOC} (?:(?:him|her|it|them|me|us)|${REPAIR_DET} ${REPAIR_WORD}(?: ${REPAIR_WORD}){0,3})`;
+const REPAIR_ADJ = '(?:(?:small|tiny|big|large|dark|light|bright|hard|harsh|heavy|deep|faint|slight|visible|noticeable|ugly|stray|loose|bad|old|white|black|red|brown|yellow|gr[ae]y|crooked|scratched|stained|wrinkled|creased|dirty|dusty) )*';
+const REPAIR_FAULT = `(?:shadow|shadows(?= ${REPAIR_LOC} (?:him|her|it|them|me|us|${REPAIR_DET}\\b))|shine|glare|reflections?|redness|creases?|wrinkles?|folds?|scratch(?:es)?|stains?|scuffs?|chip|chipped (?:corner|edge|rim|lip|side|paint|spot|part)|dents?|cables?|wires?|cords?|dust(?: (?:spots?|specks?))?|fingerprints?|smudges?|smears?|crumbs?|dirt|mud|lint|specks?|(?:stray|loose) hairs?|flyaways?|(?<=\\ba )hair\\b|(?<!\\b(?:his|her|my|our|their|your) )hairs?(?= ${REPAIR_LOC} ))`;
+const REPAIR_STATE = '(?:wrinkled|creased|blotchy|patchy|uneven|dirty|dusty|scratched|stained|scuffed|smudged|chipped|dented|crooked|(?:too|very|really|overly) shiny)';
+const REPAIR_BROKEN_ADJ = '(?:chipped|crooked|scratched|stained|scuffed|smudged|wrinkled|creased|dented|dirty|dusty)';
+const REPAIR_SURFACE = '(?:walls?|floor|table(?:cloth| cloth)?|cloth|backdrop|shirt|dress|skin(?: tone)?)';
+const REPAIR_IRON_THING = '(?:shirt|dress|tablecloth|table cloth|cloth|backdrop|blouse|jacket|coat|skirt|pants|trousers|suit|collar|sleeve|curtain|linen|sheet|fabric|clothes|tee|t-shirt|top)';
+const REPAIR_CLEAN_MOD = '(?:(?:left|right|front|back|leather|suede|canvas|ceramic|wooden|metal|plastic|glass|running|tennis) )?';
+const REPAIR_CLEAN_THING = '(?:shoes?|sneakers?|trainers?|boots?|heels?|sandals?|loafers?|soles?|midsoles?|laces?|glass(?:es)?|lens(?:es)?|screen|mirror|mug|cup|plate|bowl|dish|vase|bottle|jar|pot|pan|lid|leather|suede|fabric|cloth|tablecloth|table cloth|carpet|rug|mat|shirt|dress|jacket|coat|pants|trousers|jeans|bag|purse|belt|collar|sleeve|cuff)';
+const REPAIR_TILTABLE = '(?:(?:picture |photo )?frame|lid|cap|tie|collar|bottle|jar|label|sign|painting|poster|clock|mirror|box|card|tag|vase|mug|cup|lamp(?:shade)?|shade|hat|glasses|pendant|strap|belt|seam|hem|curtain|tablecloth|table cloth|cloth)';
+const REPAIR_EXTRA_WHOLE = /\b(?:scene|room|horizon)\b/u;
+const REPAIR_BODY_SHAPE = /\b(?:face|forehead|nose|jaw(?:line)?|chin|eyes?|eyebrows?|lips?|mouth|ears?|teeth|smile|head|neck|shoulders?|back|waist|hips?|stomach|belly|chest|arms?|hands?|fingers?|legs?|thighs?|feet|body|figure|posture|person|people|m[ae]n|wom[ae]n|bangs|curls|hairstyle|hairline|(?:his|her|my|our|their|your|the) hair|younger|older|thinner|slimmer|skinnier|fatter)\b/u;
+const REPAIR_ARCHITECTURAL = /\b(?:walls?|towers?|pillars?|columns?|doorways?|doors?|windows?|buildings?|houses?|shelves?|shelf|lines?|edges?|verticals?|horizontals?|perspective|camera|shot|view|angle|tilt)\b/u;
+const REPAIR_TONAL_THING = /\b(?:perspective|buildings?|camera|shot|view|light(?:ing)?|exposure|colou?rs?|(?<!\bskin )tones?)\b/u;
+const REPAIR_CLAUSE_BREAK = /[.!?;]|\b(?:and|then|also|but|while)\b/u;
+
+const REPAIR_ORDER_FAULT = new RegExp(`^(?:remove|get rid of|fix|repair|mend|clean(?: up)?|iron(?: out)?|smooth(?: out)?|even out|reduce|tone down|soften|erase|take (?:out|off|away)|wipe (?:off|away|out)) (?:(?:${REPAIR_DET}|an?|some) )?${REPAIR_ADJ}${REPAIR_FAULT}(?: ${REPAIR_PLACE})?$`, 'u');
+const REPAIR_ORDER_OFF_FAULT = new RegExp(`^(?:clean|wipe|take|get|rub|brush) (?:(?:${REPAIR_DET}|an?|some) )?${REPAIR_ADJ}${REPAIR_FAULT} (?:off|out of|from) ${REPAIR_DET} ${REPAIR_WORD}(?: ${REPAIR_WORD}){0,2}$`, 'u');
+const REPAIR_ORDER_SURFACE = new RegExp(`^(?:even out|smooth(?: out)?) ${REPAIR_DET} (?:${REPAIR_WORD} )?${REPAIR_SURFACE}(?: ${REPAIR_PLACE})?$`, 'u');
+const REPAIR_ORDER_IRON = new RegExp(`^iron(?: out)? ${REPAIR_DET} (?:${REPAIR_WORD} )?${REPAIR_IRON_THING}(?: ${REPAIR_PLACE})?$`, 'u');
+const REPAIR_ORDER_CLEAN = new RegExp(`^clean(?: up)? ${REPAIR_DET} ${REPAIR_ADJ}${REPAIR_CLEAN_MOD}${REPAIR_CLEAN_THING}(?: ${REPAIR_PLACE})?$`, 'u');
+const REPAIR_ORDER_STRAIGHTEN = new RegExp(`^straighten(?: out)? ${REPAIR_DET} (?:(?:crooked|tilted|leaning|slanted|skewed|lopsided|uneven) )?${REPAIR_TILTABLE}(?: ${REPAIR_PLACE})?$`, 'u');
+const REPAIR_ORDER_STATE_THING = new RegExp(`^(?:fix|repair|mend) ${REPAIR_DET} (${REPAIR_BROKEN_ADJ}) ((?:${REPAIR_WORD} ){0,2}${REPAIR_WORD})(?: ${REPAIR_PLACE})?$`, 'u');
+const REPAIR_ORDER_RESTORE = new RegExp(`^make ${REPAIR_DET} ((?:${REPAIR_WORD} ){0,3}${REPAIR_WORD}) (white|clean|flat|smooth|even|straight) again$`, 'u');
+const REPAIR_PORTRAIT_SKIN_STATE = new RegExp(`^${REPAIR_DET} (?:forehead|nose|chin|cheek|cheeks|face|skin(?: tone)?) (?:is|are|looks?|seems?) (?:(?:a (?:bit|little)|slightly|really|very|quite|pretty|so|way|still|too|overly) )?(?:shiny|blotchy|patchy|uneven)$`, 'u');
+const REPAIR_THERE_IS = new RegExp(`^there(?:'s| is| are) (?:(?:an?|some|a (?:lot|bit) of|too much|a little) )?${REPAIR_ADJ}${REPAIR_FAULT} ${REPAIR_PLACE}$`, 'u');
+const REPAIR_HAS_FAULT = new RegExp(`^${REPAIR_DET} ((?:${REPAIR_WORD} ){0,3}${REPAIR_WORD}) (?:has|have) (?:(?:an?|some|a (?:lot|bit) of|too much|a little) )?${REPAIR_ADJ}${REPAIR_FAULT}(?: ${REPAIR_PLACE})?$`, 'u');
+const REPAIR_THING_STATE = new RegExp(`^${REPAIR_DET} ((?:${REPAIR_WORD} ){0,3}${REPAIR_WORD}) (?:is(?: on)?|are(?: on)?|looks?|seems?|sits?|hangs?) (?:(?:a (?:bit|little)|slightly|really|very|quite|pretty|so|way|still) )?(${REPAIR_STATE})(?: ${REPAIR_PLACE})?$`, 'u');
+const REPAIR_FAULT_TOO = new RegExp(`^${REPAIR_DET} ${REPAIR_ADJ}${REPAIR_FAULT}(?: ${REPAIR_PLACE})? (?:is|are|looks?) (?:(?:way |much |a (?:bit|little) )?too (?:hard|harsh|dark|strong|bright|visible|noticeable|sharp|heavy|distracting|bad|deep|prominent)|(?:too )?(?:harsh|distracting|noticeable))$`, 'u');
+
+const hasRepairWhole = (text: string): boolean => {
+  const checked = text.replace(/\b(?:picture|photo) frames?\b/gu, 'frame').replace(/\bbackdrops?\b/gu, 'cloth');
+  return WHOLE.test(checked) || REPAIR_EXTRA_WHOLE.test(checked);
+};
+
+/**
+ * Whole-sentence local repair orders and complaints for one fault or surface. Called only when a wish would otherwise
+ * open the paid picture, so on-device edits and non-edit replies stay untouched.
+ */
+export function readHandRepair(words: string): boolean {
+  const trimmed = words.trim();
+  if (!trimmed) return false;
+  const said = strip(words).replace(/^(iron|smooth|soften|mend)ing\b/u, '$1').replace(/^evening out\b/u, 'even out');
+  if (!said || said.length > 500 || REPAIR_CLAUSE_BREAK.test(said)
+    || WHOLE_GRADE.test(said.replace(/^straighten(?: out)?\b/u, ''))
+    || hasRepairWhole(said) || isRetouch(said)) return false;
+  const question = trimmed.endsWith('?');
+  if (question && trimmed.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').replace(/[?!.,;\s]+$/u, '') === said) return false;
+  if (!question && REPAIR_PORTRAIT_SKIN_STATE.test(said)) return true;
+  if (REPAIR_BODY_SHAPE.test(said)) return false;
+  if (REPAIR_ORDER_FAULT.test(said) || REPAIR_ORDER_OFF_FAULT.test(said) || REPAIR_ORDER_SURFACE.test(said)
+    || REPAIR_ORDER_IRON.test(said) || REPAIR_ORDER_CLEAN.test(said) || REPAIR_ORDER_STRAIGHTEN.test(said)) return true;
+  const stateOrder = REPAIR_ORDER_STATE_THING.exec(said);
+  if (stateOrder) return !(stateOrder[1] === 'crooked' && REPAIR_ARCHITECTURAL.test(stateOrder[2]!)) && !REPAIR_TONAL_THING.test(stateOrder[2]!);
+  const restore = REPAIR_ORDER_RESTORE.exec(said);
+  if (restore) return !(restore[2] === 'straight' && REPAIR_ARCHITECTURAL.test(restore[1]!)) && !REPAIR_TONAL_THING.test(restore[1]!);
+  if (question) return false;
+  if (REPAIR_THERE_IS.test(said) || REPAIR_FAULT_TOO.test(said)) return true;
+  const hasFault = REPAIR_HAS_FAULT.exec(said);
+  if (hasFault) return !REPAIR_TONAL_THING.test(hasFault[1]!);
+  const stateMatch = REPAIR_THING_STATE.exec(said);
+  if (stateMatch) return !(stateMatch[2] === 'crooked' && REPAIR_ARCHITECTURAL.test(stateMatch[1]!)) && !REPAIR_TONAL_THING.test(stateMatch[1]!);
+  return false;
+}

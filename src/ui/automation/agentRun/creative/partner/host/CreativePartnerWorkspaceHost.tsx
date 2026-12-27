@@ -2320,7 +2320,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // What strokes do better than any other edit here: Ask works by hand (`draft-hand-ask`).
   const hand = useAskHand({ session, photo: conversation, messages, setMessages, onePhoto: currentDocumentId !== null && !projectScopeId && !generalImageOpen, writing: draft.text.trim() !== '',
     record: (words, id) => { retireInitialRequest(); setInstantUnserved(null); recordMessage(words, id); }, changed: view?.sourceStatus === 'changed', takeUpPhoto: () => { void admitSource(); },
-    host: { say: setFailure, clearBox: () => changeDraft({ text: '', context: null }), deviceServes: onDeviceServes, placeMarked: () => resolveActiveAskArea(useEditorStore.getState().document).hasArea,
+    host: { say: setFailure, clearBox: () => changeDraft({ text: '', context: null }), deviceServes: onDeviceServes, wouldPay: words => usualRequestGoesToEngine(words, false, false, true), placeMarked: () => resolveActiveAskArea(useEditorStore.getState().document).hasArea,
       draftOpen: () => view !== null && view.currentDraft !== null && view.publication !== 'committed',
       openEngine: words => { void generalImageConnection.discover(); handOffToEngine(reviewedHandOff(engineHandOffFor(words)), 'person', 'recorded'); } } });
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
@@ -2850,9 +2850,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * pairing, never the loopback status check: gating the label on that check left it saying Show Me until the check
    * returned, while a press already went to the engine.
    */
-  const usualRequestGoesToEngine = (text: string, engineTurnCloses = false, draftKept = false): boolean => generalImageTasksAvailable
+  const usualRequestGoesToEngine = (text: string, engineTurnCloses = false, draftKept = false, ignoreBrief = false): boolean => generalImageTasksAvailable
     // Words that need a new picture get one whatever was asked for on this photo before.
-    && (view?.brief === null || (liveEngineKeep || onePicture.makes(text)) && (draftKept || !draftWaits)) && (engineTurnCloses || !generalImageOpen)
+    && (ignoreBrief || view?.brief === null || (liveEngineKeep || onePicture.makes(text)) && (draftKept || !draftWaits)) && (engineTurnCloses || !generalImageOpen)
     && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
     // No engine opens for a question, a report or an order to the app. Only a planned result takes a report: "you missed a spot".
     && (!asksForNoChange(text) || liveEngineKeep && engineKeepState.planned && reportsWhatWasDone(text))
@@ -2985,7 +2985,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const engineSendPending = useMemo(
     () => draft.text.trim().length > 0 && engineSendFor(draft.text) !== null,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `engineSendFor` reads current store/session refs for `draft.text`.
-    [connection.worker, paidImageChoice, draftWaits, actions?.generalImage, askSet.view.open, availableSet.availableCount, currentDocumentId, currentDocumentRevision, draft.text, draftSteers, engineOffer, engineSetup, generalImageOpen, hasAskArea, hasMarkedAskArea, hasProjectThread, hasProjectWorkspace, holdWhyLinked, keptUndo.available, liveEngineKeep, measuredStatistics, view?.brief, view?.currentDraft, view?.source],
+    [connection.worker, paidImageChoice, draftWaits, hand.ready, actions?.generalImage, askSet.view.open, availableSet.availableCount, currentDocumentId, currentDocumentRevision, draft.text, draftSteers, engineOffer, engineSetup, generalImageOpen, hasAskArea, hasMarkedAskArea, hasProjectThread, hasProjectWorkspace, holdWhyLinked, keptUndo.available, liveEngineKeep, measuredStatistics, view?.brief, view?.currentDraft, view?.source],
   );
   // The set's drafts, a draft to keep and a kept change each bring the view's one filled button with them.
   const replyHasPrimary = askSet.sample !== null || askSet.view.open || Boolean(view?.currentDraft) && view?.publication !== 'committed' || keptUndo.available && !undone;
