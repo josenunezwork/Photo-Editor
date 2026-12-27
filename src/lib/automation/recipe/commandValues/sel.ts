@@ -23,8 +23,6 @@ export const SELECTION_COMMAND_VALUES: Readonly<Record<string, readonly EditorCo
     whole('height', 1, MAX_PROJECT_DIMENSION),
     modeOption,
   ]),
-  // Finds the sky and selects it; nothing is changed when the photo has none.
-  'editor.select.sky': Object.freeze([Object.freeze({ ...modeOption, default: 'replace' })]),
   'editor.select.feather': radiusOnly,
   'editor.select.grow': radiusOnly,
   'editor.select.shrink': radiusOnly,

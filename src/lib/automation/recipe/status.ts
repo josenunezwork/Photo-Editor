@@ -30,6 +30,8 @@ export interface AutomationStatusAdjustment {
 }
 
 export interface AutomationStatusLayerSummary {
+  /** The names of its adjustments, newest first. Choose the layer to read their values. */
+  adjustments?: string[];
   blendMode: string;
   chosen: boolean;
   name: string;
@@ -130,6 +132,8 @@ export interface AutomationEditorStatus {
   } | null;
   hasDocument: boolean;
   history: {
+    /** Local-only: the names of the latest steps, newest first; stripped before status leaves the device. */
+    latestSteps?: string[];
     redoCount: number;
     undoCount: number;
   };
@@ -168,6 +172,7 @@ export interface AutomationEditorStatus {
 }
 
 const MAX_STATUS_LAYERS = 100;
+const MAX_STATUS_STEPS = 20;
 const INTERNAL_LUT_PARAM_KEYS = new Set(['assetId', 'digest']);
 
 function isFiniteNumberArray(value: unknown): value is number[] {
@@ -213,6 +218,7 @@ function statusLayers(document: Document | null, selectedLayerIds?: readonly str
   );
   const ordered = flattenAllLayersTopDown(document);
   return ordered.slice(0, MAX_STATUS_LAYERS).map((layer, index) => ({
+    ...(layer.effects.length > 0 ? { adjustments: layer.effects.map(effectName).reverse() } : {}),
     blendMode: layer.blendMode,
     chosen: chosenIds.has(layer.id),
     name: layer.name,
@@ -297,6 +303,7 @@ export function automationEditorStatus(input: AutomationEditorStatusInput): Auto
       : null,
     hasDocument: document !== null,
     history: {
+      ...(input.history.undoStack.length > 0 ? { latestSteps: input.history.undoStack.slice(-MAX_STATUS_STEPS).reverse().map(({ label }) => label) } : {}),
       redoCount: input.history.redoStack.length,
       undoCount: input.history.undoStack.length,
     },

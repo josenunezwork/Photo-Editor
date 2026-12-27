@@ -20,6 +20,9 @@ the open photos by number and name.
 window, where a person can mend the outline first, stays as it is. A selection changes no pixel and is one step of Undo. The
 Sky command already used the same finder without a person.
 
+**Status names more.** `history.latestSteps` holds the names of the last 20 steps, and every layer in `layers` the names of its
+adjustments. Both stay on this computer: they are taken out, like the list of layers, before a status goes to an online provider.
+
 **Unchanged.** Export still needs `confirmed: true`, which only a person's yes allows, and the file goes where every export goes.
 Nothing is overwritten, opened, closed or sent. A photo is brought to the front as by a click on its tab; it is no step in History.
 

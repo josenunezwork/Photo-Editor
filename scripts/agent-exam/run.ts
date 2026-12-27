@@ -5,6 +5,7 @@
  *   npx vite-node scripts/agent-exam/run.ts --photos <folder> --out <folder> [--model haiku] [--only id,id] [--at-once 3]
  *   … --hard        the forty hard jobs of hardTasks.ts instead of the sixty
  *   … --prove       with --hard: runs the right and the wrong solution of hardSolutions.ts and says what each check answers
+ *   … --replay    with --out: does again, without a program, what the first record of each task did, and checks and pictures it
  *   … --rehearse    no program: opens every task, and says which checks are already true before anything was done
  * The records in --out hold every call and answer, but no picture. `--photos` needs the files named in tasks.ts.
  */
@@ -129,6 +130,18 @@ async function prove(task: Task): Promise<void> {
   console.log(`${task.id}\n  ${answers.join('\n  ')}`);
 }
 
+/** Does again what a program did, so that a check can be mended, or a picture looked at, without another run. */
+async function replay(task: Task): Promise<void> {
+  const file = join(out, `${task.id}.${model}.1.json`);
+  if (!existsSync(file)) { console.log(`${task.id}: no record`); return; }
+  const record = JSON.parse(readFileSync(file, 'utf8')) as Result, desk = await open(bench, task), before = await desk.see();
+  for (const step of record.steps) if (!step.refused && ['run_command', 'undo', 'open_file', 'open_project_photo'].includes(step.tool)) await desk.use({ tool: step.tool, input: step.input });
+  const after = await desk.see(), pictures = option('--pictures', '');
+  console.log(`${task.id}: was ${record.mark}, now ${task.check(before, after, await rest(desk, task, record.said)) ?? 'TAKEN'}`);
+  if (pictures) { mkdirSync(pictures, { recursive: true }); writeFileSync(join(pictures, `${task.id}.${model}.jpg`), Buffer.from(await desk.jpeg(700), 'base64')); }
+  await desk.close();
+}
+
 function table(results: readonly Result[]): string {
   const marks: readonly Mark[] = ['right', 'wrong', 'gave up', 'needs a person'];
   const row = (name: string, of: readonly Result[]) => `| ${name} | ${of.length} | ${marks.map((mark) => of.filter((one) => one.mark === mark).length).join(' | ')} | ${(of.reduce((sum, one) => sum + one.turns, 0) / of.length).toFixed(1)} | ${(of.reduce((sum, one) => sum + one.seconds, 0) / of.length).toFixed(0)} |`;
@@ -146,13 +159,14 @@ const work = async () => {
         const desk = await open(bench, task), seen = await desk.see();
         console.log(`${task.id}: ${task.check(seen, seen, { said: '', files: [], photos: new Map() }) ?? 'TRUE BEFORE ANYTHING WAS DONE'}`); await desk.close(); continue;
       }
+      if (process.argv.includes('--replay')) { await replay(task); continue; }
       if (process.argv.includes('--prove')) { await prove(task); continue; }
       const result = await sit(bench, task);
       results.push(result); mkdirSync(out, { recursive: true });
       const number = readdirSync(out).filter((name) => name.startsWith(`${task.id}.${model}.`)).length + 1;
       writeFileSync(join(out, `${task.id}.${model}.${number}.json`), JSON.stringify(result, null, 1));
       console.log(`${task.id}: ${result.mark}${result.wrong ? ` (${result.wrong})` : ''}`);
-    } catch (error) { console.log(`${task.id}: NOT RUN ${String(error).slice(0, 300)}`); }
+    } catch (error) { console.log(`${task.id}: NOT RUN ${String((error as Error).stack ?? error).slice(0, 1500)}`); }
   }
 };
 await Promise.all(Array.from({ length: Math.min(process.argv.includes('--prove') ? 8 : 3, Number(option('--at-once', '3'))) }, work));

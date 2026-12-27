@@ -74,11 +74,11 @@ export const LAYER_COMMAND_VALUES: Readonly<Record<string, readonly EditorComman
   ],
   'editor.layer.set-opacity': [decimal('percent', 0, 100)],
   'editor.layer.set-blend-mode': [oneOf('mode', BLEND_MODE_IDS)],
-  // `width: 0` keeps the current size; positive widths keep proportions.
+  // Without a width, or with 0, the layer keeps its size; a width keeps the proportions.
   'editor.layer.place-layer': [
     decimal('x', -AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_OFFSET),
     decimal('y', -AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_OFFSET),
-    decimal('width', 0, AGENT_DOCUMENT_GRAPH_MAX_EDGE),
+    { about: '0 keeps the size', default: 0, integer: false, kind: 'number', max: AGENT_DOCUMENT_GRAPH_MAX_EDGE, min: 0, name: 'width' },
   ],
   // Clockwise from upright, around the layer's middle.
   'editor.layer.turn-layer': [decimal('degrees', -180, 180)],

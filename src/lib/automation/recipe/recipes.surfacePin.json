@@ -15625,6 +15625,8 @@
             "name": "y"
           },
           {
+            "about": "0 keeps the size",
+            "default": 0,
             "integer": false,
             "kind": "number",
             "max": 100000,
@@ -15679,6 +15681,19 @@
               "subtract",
               "intersect"
             ]
+          }
+        ],
+        "editor.select.sky": [
+          {
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "replace",
+              "add",
+              "subtract",
+              "intersect"
+            ],
+            "default": "replace"
           }
         ],
         "editor.select.feather": [

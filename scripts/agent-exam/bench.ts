@@ -82,8 +82,8 @@ export class Desk {
   private tabs() { return this.page.locator('[data-document-tab-strip] [role="tab"]'); }
   /** Brings an open photo to the front; the one before it is put away first, which takes a while with large photos. */
   async show(tab: number): Promise<void> {
-    await this.tabs().nth(tab).click({ timeout: 120_000 });
-    await this.page.locator('[data-document-tab-strip] [role="tab"][aria-selected="true"]:enabled').waitFor({ timeout: 120_000 });
+    const answer = await this.page.evaluate((photo) => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.window.open-documents', parameters: { photo } }), tab + 1);
+    if (answer.outcome !== 'completed') throw new Error(`Photo ${tab + 1} did not come to the front: ${JSON.stringify(answer).slice(0, 300)}`);
     await this.settle();
   }
   /** Every open photo by its name, each as often as it is open. */
@@ -118,7 +118,13 @@ export class Desk {
 
   async see(): Promise<Seen> {
     await this.settle();
-    const { doc, px } = await this.page.evaluate((edge) => ({ doc: window.__gimpshopDriver!.openDocument!(), px: window.__gimpshopDriver!.photoPixels!(edge) }), PHOTO_EDGE);
+    // A photo that was put away for another comes back piece by piece; reading it before that throws.
+    const { doc, px } = await this.page.evaluate(async (edge) => {
+      for (let tries = 0; ; tries += 1) {
+        try { return { doc: window.__gimpshopDriver!.openDocument!(), px: window.__gimpshopDriver!.photoPixels!(edge) }; }
+        catch (error) { if (tries >= 60) throw error; await new Promise((go) => { setTimeout(go, 1000); }); }
+      }
+    }, PHOTO_EDGE);
     if (!doc || !px) throw new Error('The open photo could not be read.');
     return { doc, px: { width: px.width, height: px.height, data: new Uint8Array(Buffer.from(px.rgba, 'base64')) } };
   }
