@@ -21,6 +21,8 @@ export interface PhotoDeblurOptions {
 const BLACK = 0.004;
 /** Rounding to whole bytes alone, in steps of 255: less noise than this is not believed. */
 const LEAST_NOISE = 0.6;
+/** A difference counts in full only from this many times the noise on. At once the noise, flat walls behind a portrait gather grain. */
+const SURE = 2;
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
 const ENCODED_STEPS = 16384;
@@ -123,7 +125,7 @@ export function photoDeblur(image: RgbaImage, { blur, amount, noise }: PhotoDebl
   for (let i = 0; i < light.length; i += 1) {
     const r = data[i * 4]!, g = data[i * 4 + 1]!, b = data[i * 4 + 2]!;
     light[i] = 0.2126 * LINEAR[r]! + 0.7152 * LINEAR[g]! + 0.0722 * LINEAR[b]! + BLACK;
-    certain[i] = 1 / quiet[Math.round((r + 2 * g + b) / 4)]!;
+    certain[i] = 1 / SURE / quiet[Math.round((r + 2 * g + b) / 4)]!;
   }
   const last = light.slice();
   for (let y = 0; y < height; y += 1) guess.set(light.subarray(y * width, (y + 1) * width), (y + pad) * stride + pad);

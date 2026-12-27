@@ -1,5 +1,6 @@
 import type { SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { isExactDataRecord } from '@/lib/automation/guards';
+import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { useEditorStore } from '@/state/editorStore';
 import type { Selection } from '@/model/Selection';
@@ -1961,7 +1962,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const markRemovalKept = keptNow.operations.some(op => op.kind === 'mark-removal');
           const destructiveKept = markRemovalKept || keptNow.operations.some(op =>
             op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'denoise'
-            || op.kind === 'frame-subject' || op.kind === 'floor-shadow' || op.kind === 'layer-from-area');
+            || op.kind === 'frame-subject' || op.kind === 'floor-shadow' || op.kind === 'layer-from-area' || blurToUndo(op) !== null);
           const rebasedGraph = destructiveKept ? parseCreativeAssignmentGraphV1({
             version: 'creative-assignment-graph-v1', sourceDigest: anchor.sourceDigest, operations: [], regions: [], protection: null,
           }) : null;
