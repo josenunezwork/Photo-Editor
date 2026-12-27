@@ -1,9 +1,11 @@
 {
   "lane": "showproduct3",
   "files": [
+    "src/lib/automation/generalImage/methodLocalCatalog.ts",
     "src/lib/automation/generalImage/methodLocalRunner.ts",
     "src/lib/automation/generalImage/methodLocalSam.ts",
     "src/lib/automation/generalImage/methodLocalSubject.ts",
+    "src/lib/marketplace/wordsAndPictures.ts",
     "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
   ],
   "kind": "identity-change",

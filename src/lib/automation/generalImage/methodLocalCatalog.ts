@@ -210,6 +210,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/toneMatch.ts',
   'src/lib/marketplace/toneSampling.ts',
   'src/lib/marketplace/types.ts',
+  'src/lib/marketplace/wordsAndPictures.ts',
   'src/lib/color/color.ts',
   'src/lib/color/toneCurveEnds.ts',
   'src/lib/mathUtils.ts',
