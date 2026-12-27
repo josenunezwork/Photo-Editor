@@ -10,13 +10,13 @@ export function createGeneralImageRepairInputClient(request: (path: string, body
   async function activate<Request extends GeneralImageRepairActivationRequest | GeneralImageLocalRepairActivationRequest, Result extends Request>(input: Request, signal: AbortSignal, path: string, parseRequest: (value: unknown) => Request | null, parseResult: (value: unknown) => Result | null): Promise<Result> {
     const sent = parseRequest(input);
     if (!sent) throw new Error('Invalid reviewed repair activation.');
-    if (signal.aborted) throw new DOMException('Repair activation cancelled.', 'AbortError');
+    if (signal.aborted) throw new DOMException('Repair activation canceled.', 'AbortError');
     const result = parseResult(await request(path, sent, signal));
     if (!result) throw new Error('The image worker returned an invalid repair activation.');
     for (const key of Object.keys(sent) as (keyof Request)[]) {
       if (canonicalStableJson(sent[key], budget) !== canonicalStableJson(result[key], budget)) throw new Error('The image worker returned a substituted repair activation.');
     }
-    if (signal.aborted) throw new DOMException('Repair activation cancelled.', 'AbortError');
+    if (signal.aborted) throw new DOMException('Repair activation canceled.', 'AbortError');
     return result;
   }
   return {

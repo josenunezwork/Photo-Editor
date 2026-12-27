@@ -3,7 +3,7 @@ import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { documentSelectionToSource, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
-import { pictureSeenAt } from '@/lib/selection/photoLayers';
+import { isPicture, seenLayers } from '@/lib/selection/photoLayers';
 import { asLoadFailure, needsConnection } from '@/lib/segmentation/modelStart';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { isPhotoLayer, type SmoothSkinSettings } from '@/lib/shell/smoothSkinRequest';
@@ -60,6 +60,15 @@ function areaRecord(photo: SkinPhoto, skin: FoundSkin | null, document: Document
 
 /** The skin on the finished picture is asked about at this many points, to tell which layer shows it. */
 const SKIN_POINTS = 64;
+
+/** From this share of the points on, the chosen layer is the one a person means there. */
+const CHOSEN = 0.25;
+
+/** The picture layer whose own pixels are seen at the points: the chosen one where it is among them, else the one seen at most of them. What only tints or lies clear over the photo is none. */
+function pictureSeenAt(document: Document, points: readonly Point[]): Layer | null {
+  const seen = seenLayers(document, points, 0.5).filter(({ layer, share }) => share > 0 && isPicture(layer) && layer.blendMode === 'normal');
+  return (seen.find(({ layer, share }) => layer.id === document.activeLayerId && share >= CHOSEN) ?? seen.sort((a, b) => b.share - a.share)[0])?.layer ?? null;
+}
 
 /** The layer a person sees the skin on, when several could hold it: a blurred background or a touch-up over the photo is clear or a mere tint there. */
 async function layerWithSkin(document: Document, renderer: Compositor | null, signal: AbortSignal): Promise<Layer | null> {

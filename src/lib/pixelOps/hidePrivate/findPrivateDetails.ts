@@ -576,8 +576,8 @@ function groupGlyphsIntoLines(
       }
 
       const extendedGlyphs = [...attached].sort((a, b) => a.cx - b.cx);
-      const padX = Math.max(3, Math.round(meanH * 0.28));
-      const padY = Math.max(2, Math.round(meanH * 0.22));
+      const padX = Math.max(4, Math.round(meanH * 0.34));
+      const padY = Math.max(3, Math.round(meanH * 0.32));
       const rx = Math.max(0, extMinX - padX);
       const ry = Math.max(0, extMinY - padY);
       const rw = Math.min(width - rx, (extMaxX - extMinX) + padX * 2);
@@ -635,6 +635,24 @@ function groupGlyphsIntoLines(
   return merged;
 }
 
+/** The bright field with the blue country band left of it, and a margin: a plate at a slight tilt looks out of its box. */
+function wholePlate(plate: HidePrivateRect, rgba: Uint8Array, width: number, height: number): HidePrivateRect {
+  const top = Math.max(0, Math.floor(plate.y + plate.h * 0.15)), bottom = Math.min(height - 1, Math.ceil(plate.y + plate.h * 0.85));
+  const furthest = Math.max(0, plate.x - Math.max(4, Math.round(plate.w * 0.18)));
+  let left = plate.x;
+  for (; left > furthest; left -= 1) {
+    let blue = 0, seen = 0;
+    for (let y = top; y <= bottom; y += 2, seen += 1) {
+      const at = (y * width + left - 1) * 4, r = rgba[at]!, g = rgba[at + 1]!, b = rgba[at + 2]!;
+      if (b >= 90 && b - r >= 24 && b - g >= 10) blue += 1;
+    }
+    if (blue < seen * 0.45) break;
+  }
+  const margin = Math.max(2, Math.round(plate.h * 0.1));
+  const x = Math.max(0, left - margin), y = Math.max(0, plate.y - margin);
+  return { x, y, w: Math.min(width, plate.x + plate.w + margin) - x, h: Math.min(height, plate.y + plate.h + margin) - y };
+}
+
 /**
  * Checks whether a dark-on-light text line sits inside a bright rectangular vehicle number plate bounded by a
  * darker car bumper/frame. If so, expands the rect to cover the plate cleanly.
@@ -677,7 +695,7 @@ function checkPlateAroundLine(
     0.65,
     isPlateBg,
   );
-  return plaque && plaque.w >= 28 ? plaque : null;
+  return plaque && plaque.w >= 28 ? wholePlate(plaque, rgba, width, height) : null;
 }
 
 /**
@@ -778,7 +796,7 @@ function detectDirectNumberPlates(
 
     plates.push({
       kind: 'plate',
-      rect: { x: minX, y: minY, w: pw, h: ph },
+      rect: wholePlate({ x: minX, y: minY, w: pw, h: ph }, rgba, width, height),
       score: 1.2 + Math.min(0.6, crossings / 20),
     });
   }

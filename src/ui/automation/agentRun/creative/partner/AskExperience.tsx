@@ -9,7 +9,6 @@ import { askNamesUnreadObjectV1, askNeedsObjectClickV1 } from './askOnDevice';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/photoTriageRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
-import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { AskBrandLogoHint, asksToAddLogo } from './AskBrandLogoHint';
 import { AskEditorTools, cableRequestKeyFor } from './AskEditorTools';
@@ -94,7 +93,7 @@ import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
-import { answerWithoutAnEdit, askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
+import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { creativeAssignmentDraftCropFrameV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
@@ -574,7 +573,7 @@ export function AskExperience(props: AskExperienceProps) {
   const keepFirst = subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideDraft || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideNoise || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideProduct;
   const selectionTools = subjectBackgroundFailure && !keepFirst ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
-  const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
+  const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askToolsFor(props.editorCommands ?? [], words, latestWords)).map(command => [command.id, command])).values()].slice(0, 3);
   const hasTools = !engineRouted && !offTopic && !setReviewOpen && !props.projectReplyOverride && !needsLightingPoint && !taskWorkspaceActive && !markRemovalWorking
     && !(markRemovalRequest && markRemovalDraft && view.reply?.kind === 'draft') && toolCommands.length > 0;
   const hasRetouchTools = hasTools && toolCommands.some(command => command.id === 'tool:heal' || command.id === 'tool.heal')
@@ -1108,6 +1107,8 @@ export function AskExperience(props: AskExperienceProps) {
   // The one thing that does the job, said by name, beats a general “can’t” beside its button.
   const nearestReply = !engineRouted && currentFailure === ASK_REFUSAL_COPY.unsupported && view.reply?.kind === 'hint' && isNearestToolReplyV1(view.reply.text) ? view.reply.text : null;
   const toolOnlyReply = !nearestReply && !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
+  // "I can't do this" over the button that does it would contradict itself.
+  const toolAnswers = toolOnlyReply && causeLine === null && currentFailure === ASK_REFUSAL_COPY.unsupported;
   // A standalone refusal can answer the request before Ask admits its source to the renderer.
   const unboundRefusal = view.source === null && view.brief?.clauses.length === 1 && view.refusal ? sayFailure(currentFailure) : null;
   const setReplyLine = !setReviewOpen ? null
@@ -1135,7 +1136,7 @@ export function AskExperience(props: AskExperienceProps) {
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest || nativeCableRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null && subjectBackgroundFailure === null ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
-    ?? (currentFailure && hasTools && !noStraightenLineHint ? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure : null)
+    ?? (currentFailure && hasTools && !noStraightenLineHint && !toolAnswers ? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
@@ -1595,7 +1596,7 @@ export function AskExperience(props: AskExperienceProps) {
   const statusMessage: { text: string; key?: string | undefined } | null = nativeSpotRequest || nativeCableRequest ? null : setReviewOpen ? status(requestReply)
     : question && !explicitQuestion ? status(question, questionKey) : needsAnswer ? null : offTopic ? status(ASK_COPY.photoEditsOnly, replyRequestKey)
     : retouchReply ? status(retouchReply, `retouch-${replyRequestKey}`) : subjectBackgroundFailure && !unservedReply ? status(subjectBackgroundFailure)
-    : keptActionFailure ? status(keptActionFailure.message) : unservedReply || currentFailure && hasTools ? status(unservedReply ?? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure, `unserved-${replyRequestKey}`)
+    : keptActionFailure ? status(keptActionFailure.message) : unservedReply || currentFailure && hasTools ? status(unservedReply ?? causeLine ?? (toolAnswers ? ASK_COPY.editorTools : null) ?? engineFallbackReply ?? nearestReply ?? currentFailure, `unserved-${replyRequestKey}`)
     : kept ? status(ASK_ANNOUNCEMENT_COPY.committed, `kept-${replyRequestKey}`) : enginePrompt.kind === 'full' ? status(enginePrompt.message, `engine-disconnected-${replyRequestKey}`)
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? status(enginePrompt.linkLabel, `engine-disconnected-link-${replyRequestKey}`)
     : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? status(ASK_COPY.enginePromptForRequest(engineWords), `engine-setup-${replyRequestKey}`)

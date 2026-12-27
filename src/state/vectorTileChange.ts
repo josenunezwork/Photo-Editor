@@ -176,7 +176,7 @@ function learnColours(bridge: TileBridge, layer: Layer, stageId: string, colours
     known ??= { tile: { role, storage }, step, words: new Map() };
     part.forEach((colour, at) => known!.words.set(colour, words.slice(at * step, (at + 1) * step)));
   }
-  if (!known) throw new Error('No colour was asked for.');
+  if (!known) throw new Error('No color was asked for.');
   storedColours.set(bridge, known);
   return known;
 }

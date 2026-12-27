@@ -106,7 +106,7 @@ export const TASTE_ATTRIBUTE_IDS_V1: readonly TasteAttributeIdV1[] = Object.free
  */
 export const TASTE_ATTRIBUTE_LABELS_V1: Readonly<Record<TasteAttributeIdV1, string>> = Object.freeze({
   'brand-palette-only': 'palettes drawn only from the brand kit',
-  'centred-headline': 'centred headlines',
+  'centred-headline': 'centered headlines',
   'dark-ground': 'dark backgrounds',
   'dense-composition': 'dense compositions',
   'full-bleed-image': 'full-bleed imagery',
@@ -120,7 +120,7 @@ export const TASTE_ATTRIBUTE_LABELS_V1: Readonly<Record<TasteAttributeIdV1, stri
   'low-type-size-contrast': 'flat type scales',
   'no-ground': 'compositions with no background fill',
   'no-image': 'type-only compositions',
-  'reference-derived-colour': 'colours taken from a reference image',
+  'reference-derived-colour': 'colors taken from a reference image',
   'serif-display': 'serif display type',
   'sans-display': 'sans display type',
   'sparse-composition': 'sparse compositions',

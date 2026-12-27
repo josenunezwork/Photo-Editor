@@ -415,7 +415,7 @@ export function detectCatalogueOutliers(input: {
         box: null,
         from: 'measured',
         gating: true,
-        note: 'Subject matte confidence is below the catalogue admission floor.',
+        note: 'Subject matte confidence is below the catalog admission floor.',
       });
     }
 
@@ -496,7 +496,7 @@ export function detectCatalogueOutliers(input: {
           box: null,
           from: 'measured',
           gating: deviation > 0.12,
-          note: `Subject fill ${(m.fill * 100).toFixed(1)}% deviates from catalogue framing target.`,
+          note: `Subject fill ${(m.fill * 100).toFixed(1)}% deviates from catalog framing target.`,
         });
       }
     }
@@ -518,7 +518,7 @@ export function detectCatalogueOutliers(input: {
           box: null,
           from: 'measured',
           gating: deviation > 0.09,
-          note: `Subject centre (${m.center[0].toFixed(3)}, ${m.center[1].toFixed(3)}) sits off-centre.`,
+          note: `Subject center (${m.center[0].toFixed(3)}, ${m.center[1].toFixed(3)}) sits off-center.`,
         });
       }
     }

@@ -246,7 +246,7 @@ function mintedStepFailureReason(code: string, label: string): string {
     case 'target-incompatible':
       return label + ' was refused: the target layer is locked, missing, or incompatible.';
     case 'cancelled':
-      return label + ' was cancelled before it committed.';
+      return label + ' was canceled before it committed.';
     case 'document-missing':
     case 'document-changed':
       return label + ' was refused: the document changed before the reviewed values could replay.';

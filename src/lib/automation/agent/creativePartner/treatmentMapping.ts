@@ -1,6 +1,7 @@
 import { COLOR_RANGES } from './colorTreatments';
 import { defaultCurveMap, getOpDefinition, isCurveMap } from '@/engine/ops/registry';
 import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
+import { FORMER_LOOKS } from '@/lib/effect/formerLooks';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
@@ -236,11 +237,12 @@ function projectLook(preset: OpPreset): readonly CreativeAssignmentOperationValu
 
 const lookKey = (value: string): string => value.toLowerCase().replace(/&/gu, ' and ').replace(/[-_]+/gu, ' ').replace(/\s+look$/u, '').replace(/\s+/gu, ' ').trim();
 let lookIndex: ReadonlyMap<string, CreativeAssignmentLookV1> | null = null;
-/** The shipped look a name means — by its id or its label — or null. Read-only over the registry. */
+/** The shipped look a name means — by its id or its label — or null. Read-only over the registry.
+ *  Ask has no curves, so it drafts Vivid, Bleach Bypass and Clarity Pop with the sliders they had before. */
 export function creativeAssignmentLookV1(name: string): CreativeAssignmentLookV1 | null {
   if (typeof name !== 'string' || name.length === 0 || name.length > 64) return null;
   lookIndex ??= new Map(OP_PRESETS.flatMap(preset => {
-    const entry: CreativeAssignmentLookV1 = Object.freeze({ id: preset.id, label: preset.label, operations: projectLook(preset) });
+    const entry: CreativeAssignmentLookV1 = Object.freeze({ id: preset.id, label: preset.label, operations: projectLook(preset) ?? projectLook(FORMER_LOOKS.find(({ id }) => id === preset.id) ?? preset) });
     return [[lookKey(preset.id), entry], [lookKey(preset.label), entry]] as const;
   }));
   return lookIndex.get(lookKey(name)) ?? null;

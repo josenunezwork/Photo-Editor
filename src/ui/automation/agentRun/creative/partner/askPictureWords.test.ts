@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { asksForNewPicture, asksForNewSurroundings, markMeaning, movesAThing } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange } from '@/lib/automation/generalImage/noChangeRequest';
 import { ASK_COPY } from './askCopy';
-import { isNonPhotoRequest } from './askEnginePrompt';
+import { askToolsFor, isNonPhotoRequest } from './askEnginePrompt';
 import { askOnDeviceHasOwnWayV1, askOnDeviceServesV1 } from './askOnDevice';
 import { readAskPictureWords } from './askPictureWords';
 import { useAskEngineTurnBox } from './useAskEngineTurnBox';
@@ -82,6 +82,25 @@ it.each([
   ['a thing goes nowhere', false, ['I want it in a square', 'I want it in a different color', 'make it at a higher quality', 'I need it in a minute', "I'd like it at a lower price"]],
 ] as const)('offers a paid picture where %s: %s', (_what, opens, sentences) => {
   expect(sentences.filter(words => opensTheCard(words) !== opens)).toEqual([]);
+});
+
+it.each(['open the door', 'a new sofa', 'add a layer of snow', 'put it in space', 'now the sofa too'])('offers no tool for the picture wish “%s”: a tool would keep the Send card from opening', words => {
+  const commands = [['File', 'Open'], ['File', 'New'], ['Layer', 'New Layer'], ['Layer', 'Duplicate Layer'], ['Image', 'Canvas Size'], ['Image', 'Add Light']]
+    .map(([group, title]) => ({ id: title!, group: group!, title: title!, enabled: true, run: vi.fn() }));
+  expect(askToolsFor(commands, 'now duplicate this layer so I can try something', '').map(command => command.title)).toEqual(['Duplicate Layer']);
+  expect(askToolsFor(commands, words, words)).toEqual([]);
+  expect(askToolsFor(commands, 'new layer', words).map(command => command.title)).toEqual(['New Layer']);
+});
+
+// The verb is the one of an edit in both; what it acts on is not. The first kind offered to send the photo to Google.
+it('offers no picture for words about the app, the account or what is kept of the person', () => {
+  const service = ['Is it possible to remove my photo from your servers?', 'please remove my data from google', 'can you remove my card from the billing page', 'can you add more languages', 'could you add a dark mode setting', 'make the app faster',
+    'delete all the photos i uploaded to you', 'whats the difference between remove and heal',
+    'can i add my own brushes', 'could you add a spanish version', 'is it possible to add a second monitor'];
+  const edits = ['is it possible to get rid of the cable', 'would it be possible to change the floor to wood', 'is it possible to add a boat on the lake', 'can we lose the power lines', 'change the language on the sign to French',
+    'remove the ad on the bus stop', 'remove the data cable', 'add my name on the birthday cake', 'could you remove the app icons on the phone screen',
+    'add a second monitor to the desk', 'remove the second monitor', 'add brushes to the jar', 'add a spanish flag'];
+  expect([...service, ...edits].filter(opensTheCard)).toEqual(edits);
 });
 
 it('treats polite wishes, story-then-wish and photo nouns as wishes, and plain statements or app orders as no change', () => {

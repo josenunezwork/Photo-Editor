@@ -15,7 +15,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   stepRequest: 'Your Request',
   stepShare: 'Sharing',
   /** The one sentence before Start; every fact in it is stated in full under **What leaves this device**. */
-  sharingSummary: (recipient: string | null) => `Start sends your request, the photo’s name and size, and the names, places and colours of things in it to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. The photo and previews of it stay on this computer unless you turn on a choice below.`,
+  sharingSummary: (recipient: string | null) => `Start sends your request, the photo’s name and size, and the names, places and colors of things in it to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. The photo and previews of it stay on this computer unless you turn on a choice below.`,
   whatIsShared: 'What leaves this device',
   engineNotRunning: 'The engine is not running.',
   engineNotRunningDesktop: 'The image engine isn’t running.',
@@ -66,7 +66,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   remove: 'Remove',
   sharing: 'Sharing and Allowance',
   noSharing: 'No image bytes leave this device before Start.',
-  modelSharing: 'Start sends your prompt, image names/dimensions and the names, places and colours of things in the photo to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
+  modelSharing: 'Start sends your prompt, image names/dimensions and the names, places and colors of things in the photo to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
   previews: 'Share previews of your photo with the model provider',
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after Start. Shared maps can increase model usage within your spending limit.',
   imageServices: 'Allow optional image services',

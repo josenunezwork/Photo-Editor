@@ -290,11 +290,11 @@ describe('the planner sentences say what the request carries', () => {
     for (const text of [sentence, share ? ASK_SET_REVIEW_COPY.enginePreviewSharing : ASK_SET_REVIEW_COPY.engineNoPreviewSharing]) {
       expect(text).toMatch(/your words/iu);
       expect(text).toMatch(/size/u);
-      expect(text).toMatch(/names, places and colours of things in/u);
+      expect(text).toMatch(/names, places and colors of things in/u);
       if (share) expect(text).toMatch(/previews(?:,| and) close-ups/u);
       else expect(text).toMatch(/does not see the photo|will not be sent/u);
     }
-    for (const detail of [GENERAL_IMAGE_SEND_CARD_COPY.modelSharing, GENERAL_IMAGE_SETUP_COPY.modelSharing, GENERAL_IMAGE_SETUP_COPY.sharingSummary(null)]) expect(detail).toMatch(/names, places and colours of things in/u);
+    for (const detail of [GENERAL_IMAGE_SEND_CARD_COPY.modelSharing, GENERAL_IMAGE_SETUP_COPY.modelSharing, GENERAL_IMAGE_SETUP_COPY.sharingSummary(null)]) expect(detail).toMatch(/names, places and colors of things in/u);
   });
 });
 
@@ -338,7 +338,7 @@ function plannerBody(request: GeneralImageModelRequest, compact = false) {
 const PLANNER_SENTENCE_NAMES: Readonly<Record<TurnBriefSubject, RegExp | null>> = {
   'your-words': /your words/iu,
   'photo-size': /photo size/u,
-  'photo-contents': /names, places and colours of things in/u,
+  'photo-contents': /names, places and colors of things in/u,
   photo: /previews, close-ups/u,
   draft: /previews, close-ups/u,
   reference: /plus 1 reference photo/u,

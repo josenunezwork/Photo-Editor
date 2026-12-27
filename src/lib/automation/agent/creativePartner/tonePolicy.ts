@@ -99,7 +99,7 @@ const median = (values: readonly number[]): number => { const s = [...values].so
 /** Shared targets are descriptive medians; outliers are flagged and receive no forced correction. */
 export function proposeCatalogueTone(statistics: readonly PhotoStatistics[], policy: TonePolicy, backdropStatistics?: readonly (PhotoStatistics | null)[]): { policy: TonePolicy; images: readonly (ToneReport & { outlier: boolean })[]; mixedLighting: boolean } {
   if (!parseTonePolicy(policy)) throw new Error('Invalid tone policy');
-  if (!statistics.length || statistics.some(s => !validStats(s))) throw new Error('Catalogue statistics must be nonempty and valid');
+  if (!statistics.length || statistics.some(s => !validStats(s))) throw new Error('Catalog statistics must be nonempty and valid');
   const exposure = median(statistics.map(s => s.medianLuminance));
   const eligible = statistics.filter(s => s.neutralCount >= Math.max(8, s.sampleCount * 0.15) && ! (s.colourfulFraction >= 0.25 || s.medianSaturation >= 0.45) && triple(s.neutralMean));
   const points = eligible.map(s => normalized(s.neutralMean));

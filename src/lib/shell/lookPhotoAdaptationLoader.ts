@@ -1,4 +1,4 @@
-import type { LookPhotoAdaptation } from '@/engine/ops/presets';
+import type { LookPhotoAdaptation, OpPreset } from '@/engine/ops/presets';
 
 type AdaptationModule = typeof import('./lookPhotoAdaptation');
 type Sample = Parameters<AdaptationModule['lookPhotoAdaptation']>[0];
@@ -19,6 +19,12 @@ export function loadLookPhotoAdaptation(): Promise<AdaptationModule> {
     (module) => { loaded = module; return module; },
     (error: unknown) => { pending = null; throw error; },
   );
+}
+
+/** The app's Looks as they were set before; none until the analysis has loaded, which starts when a photo opens. */
+export function loadedFormerLooks(): readonly OpPreset[] {
+  if (!loaded) void loadLookPhotoAdaptation().catch(() => undefined);
+  return loaded?.FORMER_LOOKS ?? [];
 }
 
 /**

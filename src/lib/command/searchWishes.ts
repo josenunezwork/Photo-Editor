@@ -23,6 +23,16 @@ const SEARCH_PHRASE_KEYS: ReadonlyMap<string, readonly string[]> = new Map(Objec
   [targets].flat().map(searchPhraseKeyOf),
 ]));
 
+const PHRASES_OF_KEY = new Map<string, { phrase: string; place: number }[]>();
+for (const [phrase, keys] of SEARCH_PHRASE_KEYS) {
+  // What the app has no command for leads Search to the nearest one; it is not a name of it.
+  if (NO_COMMAND_FOR.some(({ words }) => words.includes(phrase))) continue;
+  keys.forEach((key, place) => PHRASES_OF_KEY.set(key, [...(PHRASES_OF_KEY.get(key) ?? []), { phrase, place }]));
+}
+
+/** The phrases written under one command (`searchPhraseKey`), each with that command's place in the phrase's list. */
+export const searchPhraseTargets = (key: string): readonly Readonly<{ phrase: string; place: number }>[] => PHRASES_OF_KEY.get(key) ?? [];
+
 /**
  * The commands a whole search names: as typed first, then without the words that only say it is about this photo, unless
  * the shared table already answers the whole phrase ("make it square" is a crop).

@@ -115,7 +115,7 @@ export function isAgentCompanionFailureError(value: unknown): value is AgentComp
 function agentCompanionFailureMessage(code: AgentCompanionFailureCode): string {
   switch (code) {
     case 'busy': return 'The local Agent Run companion is busy.';
-    case 'cancelled': return 'The Agent Run request was cancelled.';
+    case 'cancelled': return 'The Agent Run request was canceled.';
     case 'invalid-request': return 'The Agent Run request is invalid.';
     case 'invalid-response': return 'The local Agent Run companion returned an invalid response.';
     case 'invalid-plan': return 'The local Agent Run companion could not validate its proposal.';

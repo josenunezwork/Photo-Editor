@@ -251,16 +251,38 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/export/passportRules.ts',
     'src/lib/export/printLayout.ts',
   ],
-  // File ▸ Export Moving Picture…: its window, what draws the frames, and the host of its worker, which writes the file.
+  // File ▸ Export Moving Picture… and File ▸ Export Before and After…: their windows, frame renderers, and shared worker host.
   'menu-rare-moving-picture': [
+    'src/lib/movingPicture/beforeAfterPlan.ts',
+    'src/lib/movingPicture/beforeAfterRenderer.ts',
     'src/lib/movingPicture/frameRenderer.ts',
     'src/lib/movingPicture/mainSubjectFocus.ts',
     'src/lib/movingPicture/movingPictureEncode.ts',
     'src/lib/movingPicture/movingPicturePlan.ts',
     'src/lib/movingPicture/mp4Support.ts',
+    'src/ui/dialogs/BeforeAfterDialog.tsx',
+    'src/ui/dialogs/MotionExportDialogFrame.tsx',
+    'src/ui/dialogs/MotionPlaybackBar.tsx',
+    'src/ui/dialogs/MotionShapeAndFormat.tsx',
     'src/ui/dialogs/MovingPictureDialog.tsx',
+    'src/ui/dialogs/beforeAfterCopy.ts',
+    'src/ui/dialogs/beforeAfterSources.ts',
+    'src/ui/dialogs/historyStates.ts',
     'src/ui/dialogs/movingPictureCopy.ts',
     'src/ui/dialogs/movingPictureSources.ts',
+    'src/ui/dialogs/useMotionExportJob.ts',
+  ],
+  // File ▸ Make a Film…: its window, timeline, project persistence, and streaming film encoder host.
+  'menu-rare-photo-film': [
+    'src/lib/library/projectFilmStore.ts',
+    'src/lib/movingPicture/mp4AudioSupport.ts',
+    'src/lib/movingPicture/photoFilmEncode.ts',
+    'src/lib/movingPicture/photoFilmPlan.ts',
+    'src/lib/movingPicture/photoFilmRenderer.ts',
+    'src/ui/dialogs/photoFilm/PhotoFilmDialog.tsx',
+    'src/ui/dialogs/photoFilm/PhotoFilmTimeline.tsx',
+    'src/ui/dialogs/photoFilm/photoFilmCopy.ts',
+    'src/ui/dialogs/photoFilm/photoFilmSources.ts',
   ],
   // Image ▸ Repair & Detail ▸ Clean Up a Page: its window, and the host of its worker.
   'menu-rare-clean-page': [

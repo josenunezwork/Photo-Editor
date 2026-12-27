@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent, type RefObject } from 'react';
+import { useCallback, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent, type MutableRefObject, type RefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
 import { emptyPhotoFrames, photoFrameAt, photoFrameHolding, photoInFrame } from '@/lib/layer/photoFrame';
@@ -21,6 +21,7 @@ interface PhotoFramePorts extends Pick<DocumentIOActions, 'handleCanvasDrop' | '
   readonly compositorRef: RefObject<Compositor | null>;
   readonly containerRef: RefObject<HTMLElement | null>;
   readonly createNewDocument: (request: { width: number; height: number; dpi: number; fill: 'transparent' }) => Promise<void>;
+  readonly dirtyRef?: MutableRefObject<boolean>;
   readonly otherPhotoPorts: OtherPhotoPorts;
   readonly placeFilePicker: () => void;
 }
@@ -81,14 +82,17 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
   }, [documentPoint]);
 
   const photoLayouts = useMemo<PhotoLayoutActions>(() => ({
-    create: async ({ focus, height, layout, photos, signal, width }: NewPhotoLayoutRequest) => {
+    create: async ({ focus, height, layout, photos, signal, slots, width }: NewPhotoLayoutRequest) => {
       if (signal?.aborted) return null;
       const before = useEditorStore.getState().document?.id;
       const beforeTabId = useDocumentTabsStore.getState().activeTabId;
+      const loadModule = slots && (slots.length > 0 || photos.missed.length > 0) ? import('@/ui/canvas/collageLoad') : null;
       await portsRef.current.createNewDocument({ width, height, dpi: 72, fill: 'transparent' });
       const createdTabId = useDocumentTabsStore.getState().activeTabId;
       // Starting from the Hub populates its empty placeholder tab rather than adding one, so `!before` still owns it.
       const created = createdTabId && (createdTabId !== beforeTabId || !before) ? { tabId: createdTabId } : null;
+      // Yield one macrotask after tab creation so mounting the editor workspace and creating frames never stack into one stall.
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
       const { document, applyPhotoLayout, setActiveTool } = useEditorStore.getState();
       // A canvas that could not be made has said why.
       if (!document || document.id === before || document.layers.length !== 1) return created;
@@ -96,6 +100,21 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
       const coalesceKey = createId('collage');
       if (!applyPhotoLayout(layout, document.layers[0]!.id, coalesceKey)) return created;
       setActiveTool('move');
+      if (loadModule && slots) {
+        const { startCollagePopulation } = await loadModule;
+        // Returns immediately so the collage opens right away while small pictures and sharp worker decodes arrive.
+        void startCollagePopulation({
+          documentId: document.id,
+          startDocument: document,
+          coalesceKey,
+          slots,
+          missed: photos.missed,
+          compositorRef: portsRef.current.compositorRef,
+          dirtyRef: portsRef.current.dirtyRef,
+          signal,
+        });
+        return created;
+      }
       if (photos.files.length + photos.missed.length === 0) return created;
       // A photo left out moves the rest a frame along, so the places chosen hold only when every photo came.
       const release = holdCollagePhotoFocus(photos.missed.length > 0 ? [] : layout.cells.flatMap((cell, index) => (focus?.[index] ? [[cell, focus[index]] as const] : [])));

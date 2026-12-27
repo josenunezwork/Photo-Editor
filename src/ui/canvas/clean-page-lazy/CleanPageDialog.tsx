@@ -30,6 +30,7 @@ const PROGRESS_DELAY_MS = 1000;
 
 /** The paper most printers hold where this browser's language is spoken. */
 const usualSheet = (): PdfSheet => /-(US|CA|MX|PH|CL|CO)$/i.test(navigator.language) ? 'letter' : 'a4';
+let chosenPdfPaper: PdfSheet | null = null;
 
 interface PageSessionEntry {
   readonly id: string;
@@ -96,13 +97,16 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   const activePageIdRef = useRef<string>('');
   activePageIdRef.current = activePageId;
 
-  const [paper, setPaper] = useState<PdfSheet>(usualSheet);
+  const [paper, setPaper] = useState<PdfSheet>(() => chosenPdfPaper ?? usualSheet());
+  const handlePaperChange = useCallback((next: PdfSheet) => {
+    chosenPdfPaper = next;
+    setPaper(next);
+  }, []);
   const [renderingPreview, setRenderingPreview] = useState(false);
   const [isDraggingCorner, setIsDraggingCorner] = useState(false);
   const [actualViewport, setActualViewport] = useState<ActualCropViewport | null>(null);
   const [actualCrop, setActualCrop] = useState<RenderedCleanCrop | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [infoText, setInfoText] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyState>({
     kind: 'load',
     showProgress: false,
@@ -201,8 +205,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         };
         setPages([entry]);
         setActivePageId(entry.id);
-        if (loaded.shape.matched === 'letter' || loaded.shape.matched === 'a4') setPaper(loaded.shape.matched);
-        if (!loaded.found) setInfoText(COPY.noCornersFound);
+        if (!chosenPdfPaper && (loaded.shape.matched === 'letter' || loaded.shape.matched === 'a4')) setPaper(loaded.shape.matched);
         stopBusy();
       } catch (error) {
         if (controller.signal.aborted || !mountedRef.current) return;
@@ -322,7 +325,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   const updateActivePage = useCallback((change: Partial<Pick<PageSessionEntry, 'corners' | 'mode'>>) => {
     if (!activePage || busy.kind !== null) return;
     setErrorText(null);
-    if (change.corners) setInfoText(null);
     setActualCrop(null);
     setPages((prev) => prev.map((entry) => (entry.id === activePage.id ? { ...entry, ...change } : entry)));
     schedulePreview({ pageId: activePage.id, corners: activePage.corners, mode: activePage.mode, ...change });
@@ -331,7 +333,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   const handleAddFiles = useCallback(async (files: readonly File[]) => {
     if (files.length === 0 || busy.kind !== null) return;
     setErrorText(null);
-    setInfoText(null);
     const controller = new AbortController();
     activeAbortRef.current = controller;
     startBusy('add', COPY.addingPages(1, files.length));
@@ -523,12 +524,12 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
       isDragging: isDraggingCorner,
       keepLabel,
       paper,
-      onPaperChange: setPaper,
+      onPaperChange: handlePaperChange,
       onAddPage: handleTriggerAddPage,
       onSavePdf: () => { void handleSavePdf(); },
       onCancel: handleCancel,
     });
-  }, [busy, handleCancel, handleSavePdf, handleTriggerAddPage, isDraggingCorner, keepLabel, onStateChange, pages.length, paper, subtitle]);
+  }, [busy, handleCancel, handlePaperChange, handleSavePdf, handleTriggerAddPage, isDraggingCorner, keepLabel, onStateChange, pages.length, paper, subtitle]);
 
   const stripItems: readonly CleanPageStripItem[] = useMemo(() => pages.map((p) => ({
     id: p.id,
@@ -588,8 +589,8 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         />
       </div>
 
-      {infoText ? (
-        <p className="text-[12px] leading-4 text-secondary" role="status">{infoText}</p>
+      {activePage && !activePage.found && activePage.corners === activePage.detectedCorners ? (
+        <p className="text-[12px] leading-4 text-secondary" role="status">{COPY.noCornersFound}</p>
       ) : null}
       {errorText ? (
         <p className="text-[12px] leading-4 text-danger" role="alert">{errorText}</p>
@@ -613,7 +614,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           onRemove={handleRemove}
           onReorder={handleReorder}
           onSelect={(id) => {
-            setInfoText(null);
             setErrorText(null);
             setActivePageId(id);
             setActualCrop(null);
@@ -637,7 +637,7 @@ export function CleanPageDialog() {
     subtitle: '',
     isDragging: false,
     keepLabel: COPY.keep,
-    paper: usualSheet(),
+    paper: chosenPdfPaper ?? usualSheet(),
     onPaperChange: () => undefined,
     onAddPage: () => undefined,
     onSavePdf: () => undefined,

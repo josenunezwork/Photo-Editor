@@ -133,6 +133,8 @@ export interface NewPhotoLayoutRequest {
   readonly height: number;
   readonly layout: PhotoLayoutRequest;
   readonly photos: PhotosForLayout;
+  /** Disk files and open-tab snapshots with any already-probed size and small preview, for progressive worker loading. */
+  readonly slots?: readonly import('@/ui/canvas/collageLoad').CollageSlotInput[];
   /** Where each photo sits in its frame, 0 to 1 across and down, in the order of `layout.cells`; missing is the middle. */
   readonly focus?: readonly (Point | null)[];
   readonly signal?: AbortSignal;

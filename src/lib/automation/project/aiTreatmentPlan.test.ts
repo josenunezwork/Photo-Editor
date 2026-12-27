@@ -422,7 +422,7 @@ describe('AI treatment plan artifact', () => {
     const variants = [
       { ...snapshot, label: 'Changed' },
       { ...snapshot, label: 'sentinel \u202e label' },
-      { ...snapshot, nodes: [{ ...snapshot.nodes[0]!, params: { ...snapshot.nodes[0]!.params, vibrance: 0.3 } }, ...snapshot.nodes.slice(1)] },
+      { ...snapshot, nodes: [{ ...snapshot.nodes[0]!, params: { ...snapshot.nodes[0]!.params, overlap: 0.4 } }, ...snapshot.nodes.slice(1)] },
     ];
     variants.forEach((lookPresetSnapshot) => expect(() => createAiTreatmentPlanArtifact({ ...artifact(), recipeSnapshot: lookRecipe, lookPresetSnapshots: [lookPresetSnapshot], toolCallSummaries: [{ command: 'run-recipe-json', stepCount: 2, tool: 'gimpshop.apply_recipe' }] })).toThrow(/audited policy|safe text/i));
   });

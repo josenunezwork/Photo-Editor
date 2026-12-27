@@ -32,6 +32,7 @@ export interface ShotDisplay {
 /** Right-side inspector for Edit ▸ Combine Group Photos… (Base photo, active spot size/choices, Taken parts). */
 export function CombineGroupInspector({
   activePickId,
+  activePickNumber,
   activeShotIndex,
   activeSpotInBase,
   baseIndex,
@@ -42,6 +43,7 @@ export function CombineGroupInspector({
   minDim,
   minRadius,
   onChooseSpotShot,
+  onCloseSpot,
   onRemovePick,
   onResizeSpotInRef,
   onSelectPick,
@@ -50,9 +52,9 @@ export function CombineGroupInspector({
   pickThumbs,
   shots,
   spotThumbs,
-  zoomMode,
 }: {
   readonly activePickId: string | null;
+  readonly activePickNumber: number | null;
   readonly activeShotIndex: number;
   readonly activeSpotInBase: { readonly radius: number; readonly scale: number } | null;
   readonly baseIndex: number;
@@ -63,6 +65,7 @@ export function CombineGroupInspector({
   readonly minDim: number;
   readonly minRadius: number;
   readonly onChooseSpotShot: (shotIndex: number, thumbUrl: string) => void;
+  readonly onCloseSpot: () => void;
   readonly onRemovePick: (pickId: string) => void;
   readonly onResizeSpotInRef: (nextRadiusInRef: number) => void;
   readonly onSelectPick: (pick: GroupPhotoPick) => void;
@@ -71,18 +74,17 @@ export function CombineGroupInspector({
   readonly pickThumbs: Readonly<Record<string, string>>;
   readonly shots: readonly ShotDisplay[];
   readonly spotThumbs: readonly SpotThumbItem[];
-  readonly zoomMode: 'fit' | 'actual';
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex max-h-[clamp(370px,calc(100vh-210px),552px)] min-w-0 flex-col gap-4 overflow-y-auto pr-0.5">
       {leftOutNames.length > 0 ? (
-        <div className="rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-4 text-secondary">
+        <div className="shrink-0 rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-4 text-secondary">
           {COPY.leftOut(leftOutNames)}
         </div>
       ) : null}
 
       {/* Base photo selector */}
-      <div className="space-y-2">
+      <div className="shrink-0 space-y-2">
         <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.basePhoto}</div>
         <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={COPY.basePhoto}>
           {matchedShots.map((shot) => {
@@ -113,41 +115,36 @@ export function CombineGroupInspector({
         </div>
       </div>
 
-      {/* Active spot controls */}
+      {/* Active spot controls: shot choices and area size stay in one place across Fit and 100%. */}
       {activeSpotInBase ? (
-        <div className="space-y-3 rounded-floating bg-control-fill p-3">
+        <div className="shrink-0 space-y-3 rounded-floating bg-control-fill p-3" data-combine-spot-panel="">
           <div className="flex items-center justify-between gap-2">
-            <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.areaSize}</span>
-            {activePickId ? (
+            <span className={DIALOG_SECTION_LABEL_CLASS}>
+              {activePickNumber !== null ? COPY.partNumber(activePickNumber) : COPY.thisSpot}
+            </span>
+            <div className="flex items-center gap-2">
+              {activePickId ? (
+                <button
+                  className="focus-ring text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline"
+                  onClick={() => onRemovePick(activePickId)}
+                  type="button"
+                >
+                  {COPY.removePart}
+                </button>
+              ) : null}
               <button
-                className="focus-ring text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline"
-                onClick={() => onRemovePick(activePickId)}
+                aria-label={COPY.closeSpot}
+                className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:bg-elevated hover:text-primary"
+                onClick={onCloseSpot}
                 type="button"
               >
-                {COPY.takeBack}
+                <X aria-hidden size={12} />
               </button>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-2.5">
-            <div className="min-w-0 flex-1">
-              <Slider
-                defaultValue={Math.round(minDim * 0.1)}
-                label={COPY.areaSize}
-                max={maxRadius}
-                min={minRadius}
-                onChange={(val) => onResizeSpotInRef(Math.round(val / (activeSpotInBase.scale || 1)))}
-                step={Math.max(1, Math.round(minDim * 0.01))}
-                value={Math.max(minRadius, Math.min(maxRadius, Math.round(activeSpotInBase.radius)))}
-                valueText={`${Math.round((activeSpotInBase.radius / minDim) * 100).toString()}%`}
-              />
             </div>
-            <span className="numeric w-9 text-right text-[11px] text-secondary">
-              {Math.round((activeSpotInBase.radius / minDim) * 100)}%
-            </span>
           </div>
 
-          {zoomMode === 'actual' && spotThumbs.length > 0 ? (
-            <div className="grid grid-cols-3 gap-1.5 pt-1">
+          {spotThumbs.length > 0 ? (
+            <div className="grid grid-cols-3 gap-1.5" aria-label={COPY.spotTitle} role="group">
               {spotThumbs.map((thumb) => {
                 const chosen = thumb.shotIndex === activeShotIndex;
                 return (
@@ -155,8 +152,8 @@ export function CombineGroupInspector({
                     aria-label={shortName(thumb.name)}
                     aria-pressed={chosen}
                     className={
-                      'focus-ring flex flex-col items-center gap-1 rounded p-1 '
-                      + (chosen ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--ask)]' : 'bg-control-fill hover:bg-control-fill-hover')
+                      'focus-ring flex flex-col items-center gap-1 rounded p-1 transition-colors duration-[var(--mo-hover)] ease-pro '
+                      + (chosen ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--ask)]' : 'bg-elevated hover:bg-control-fill-hover')
                       + (!thumb.covered ? ' opacity-45' : '')
                     }
                     data-spot-shot={thumb.shotIndex}
@@ -172,16 +169,35 @@ export function CombineGroupInspector({
               })}
             </div>
           ) : null}
+
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between gap-2 text-[11px]">
+              <span className="text-secondary">{COPY.areaSize}</span>
+              <span className="numeric text-primary">
+                {Math.round((activeSpotInBase.radius / minDim) * 100)}%
+              </span>
+            </div>
+            <Slider
+              defaultValue={Math.round(minDim * 0.1)}
+              label={COPY.areaSize}
+              max={maxRadius}
+              min={minRadius}
+              onChange={(val) => onResizeSpotInRef(Math.round(val / (activeSpotInBase.scale || 1)))}
+              step={Math.max(1, Math.round(minDim * 0.01))}
+              value={Math.max(minRadius, Math.min(maxRadius, Math.round(activeSpotInBase.radius)))}
+              valueText={`${Math.round((activeSpotInBase.radius / minDim) * 100).toString()}%`}
+            />
+          </div>
         </div>
       ) : null}
 
       {/* Taken parts list */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-col gap-2">
         <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.changesHeading}</div>
         {picks.length === 0 ? (
           <p className="text-[12px] leading-4 text-muted">{COPY.noPartsYet}</p>
         ) : (
-          <div className="flex flex-col gap-1.5 overflow-y-auto pr-0.5">
+          <div className="flex flex-col gap-1.5">
             {picks.map((pick, idx) => {
               const shot = shots[pick.shotIndex];
               const selected = activePickId === pick.id;
@@ -212,10 +228,10 @@ export function CombineGroupInspector({
                     </div>
                   </button>
                   <button
-                    aria-label={`${COPY.takeBack} ${COPY.partNumber(idx + 1)}`}
+                    aria-label={`${COPY.removePart} ${COPY.partNumber(idx + 1)}`}
                     className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-secondary hover:bg-elevated hover:text-primary"
                     onClick={() => onRemovePick(pick.id)}
-                    title={COPY.takeBack}
+                    title={COPY.removePart}
                     type="button"
                   >
                     <X aria-hidden size={13} />
