@@ -118,6 +118,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { ObjectModelRunLine } from '@/ui/projects/away/ObjectModelRunLine';
 import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
+import { useShowProduct } from './useShowProduct';
 import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -2112,7 +2113,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
     : remaining.filter(row => !projectMethodReviewItemUnfinished(row.state));
   const deliveryTerminal = job ? answerRunEnded(job) : false;
   const partition = splitNeedCheckDecisions(allChecks, decisions, { project, scope, terminal: deliveryTerminal && terminal });
-  const checks = partition.unresolved;
+  const checks = partition.unresolved, showProduct = useShowProduct(jobId, project, checks, () => void refresh(true));
   // Free… shows wherever the screen says prepared results filled the room: a storage-full group or a run paused for it.
   const storageHeld = job?.methodHold?.kind === 'storage-full' && (paused || resumeStopped);
   const storageRelease = useProjectMethodStorageRelease(automationJobsDatabase, project.id,
@@ -2164,7 +2165,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
   const leaveReady = ({ state, ordinal }: ProjectMethodResultRow) => { if (state === 'changed' && !held.has(ordinal)) toggleHold(ordinal); };
   const fixMenu = (row: ProjectMethodResultRow, tabIndex?: number) => <ProjectMethodRowFixMenu connected={connected} disabled={busy} fixes={fixes}
     onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} photo={refs.get(row.documentRefId)} row={row} tabIndex={tabIndex}
-    onSetAside={leaveReady} />;
+    onSetAside={leaveReady} onShowProduct={terminal && !staleLook ? showProduct.open : undefined} />;
 
   const awaitingBulkCapacity = changed.some(ordinal => !held.has(ordinal) && awaitingCapacity(ordinal));
   const keepAllReady = (owner: HTMLButtonElement) => {
@@ -3052,7 +3053,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
         source={{ kind: 'job', jobId }}
       />
     ) : null}
-    {largerOriginalsFiles ? (
+    {showProduct.dialog}{largerOriginalsFiles ? (
       <FindLargerOriginalsDialog
         files={largerOriginalsFiles}
         onClose={() => setLargerOriginalsFiles(null)}

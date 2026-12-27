@@ -1,0 +1,14 @@
+{
+  "lane": "showproduct",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalSubject.ts",
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/automation/project/jobs/projectMethodCandidate.ts",
+    "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+    "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
+    "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
+    "scripts/catalogue/localMethod.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "An outline a person showed in Review (route person-outline) is read from the project and used before any route that looks for one; every other route, and the outline handed in on the command line, gives the same bytes as before."
+}

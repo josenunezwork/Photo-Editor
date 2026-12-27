@@ -1,0 +1,28 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
+export const SHOW_PRODUCT_COPY = {
+  title: 'Show the Product',
+  subtitle: (title: string, at: number, of: number) => of > 1 ? `${title} · ${at} of ${of}` : title,
+  picture: (title: string) => `The product in ${title}`,
+  help: 'Drag a box around the product. Click a part that is missing to add it, or a part that doesn’t belong to take it away.',
+  keys: 'With the keyboard: move with the arrow keys and press Return to add or take away a part. Hold Shift with the arrow keys to draw a box, then press Return.',
+  opening: 'Opening the photo…',
+  looking: 'Finding the outline…',
+  nothingYet: 'No outline yet. Drag a box around the product.',
+  nothingInBox: 'No product stands out in that box. Draw it a little larger, or click the product’s parts.',
+  nothingHere: 'No part stands out there. Try another place on it.',
+  unavailable: 'This photo can’t be shown now. It may have changed since the look was applied.',
+  allOfIt: 'This Is All of It',
+  use: 'Use This Outline',
+  undo: 'Undo',
+  skip: 'Skip This Photo',
+  cancel: 'Cancel',
+  close: 'Close',
+  ask: (megabytes: number) => `To find products by itself, this window needs a one-time ${megabytes} MB download. It runs on this device. A box works without it, less exactly.`,
+  running: (count: number) => `Applying the look to ${countNoun(count, 'photo')}…`,
+  done: (count: number) => `${countNoun(count, 'photo')} ready to look at in Review.`,
+  still: (title: string, why: string) => `${title} still needs a check. ${why}`,
+  photoChanged: 'The photo changed since the look was applied.',
+  notSaved: 'The result could not be saved on this device.',
+  failed: 'The look could not be applied. Try again.',
+} as const;

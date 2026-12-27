@@ -106,6 +106,32 @@ export function methodProductPointDigest(receipt: string | undefined): string | 
   } catch { return null; }
 }
 
+/** Holds about where the product ends, beyond those a click may answer; a person who draws the outline answers them. */
+const SHOWN_OUTLINE_FAILURES = new Set([PERSON_FLAG, 'local-object-model-unavailable', 'no-subject', 'empty-subject', 'detached-ink-islands',
+  'incomplete-pair', 'cropped-at-source-frame', 'background-residual', 'mask-sanity-failed']);
+
+/** Whether every reason of a hold is about the outline. Marks, print, size and color are other questions. */
+export function isMethodOutlineFailure(failures: readonly string[]): boolean {
+  return failures.length > 0 && failures.every(failure => failure.split('; ').every(token => {
+    const reason = token.replace(/^supplied-matte: /, '').split(':')[0]!;
+    return POINT_CUTOUT_FAILURES.has(reason) || SHOWN_OUTLINE_FAILURES.has(reason) || reason.startsWith('mask covers');
+  }));
+}
+
+/** The pixels a hold was about, when a person's own outline may answer it. */
+export function methodShownOutlineDigest(receipt: string | undefined): string | null {
+  if (!receipt) return null;
+  try {
+    const { failures, pixelDigest, failedCapability, capabilityVerdicts } = JSON.parse(receipt) as {
+      failures: unknown; pixelDigest: unknown; failedCapability?: LocalMethodFailedCapability;
+      capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
+    };
+    return !failedCapability && !capabilityVerdicts?.some(verdict => !verdict.pass)
+      && Array.isArray(failures) && failures.every(failure => typeof failure === 'string') && isMethodOutlineFailure(failures)
+      && typeof pixelDigest === 'string' && /^[0-9a-f]{64}$/.test(pixelDigest) ? pixelDigest : null;
+  } catch { return null; }
+}
+
 /** Bounded scoped review-resolution modes allowed when promoting a held Need a check row into Ready to keep. */
 export type ProjectMethodReviewOverride =
   | 'keep-size'
