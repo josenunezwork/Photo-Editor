@@ -56,7 +56,7 @@ function editorCommandSideEffectRequiresConfirmation(sideEffect: EditorCommandSi
  * `#rrggbb`, and words that are shown as words. No arrays, no seeds, no paths,
  * and no identifiers — a parameter answers *what*, never *may I*, and never *where*.
  */
-export type EditorCommandParamSpec =
+export type EditorCommandParamSpec = (
   | { readonly kind: 'boolean'; readonly name: string }
   /** Canonical lowercase `#rrggbb`. Shorthand and uppercase are refused, not repaired. */
   | { readonly kind: 'color'; readonly name: string }
@@ -66,7 +66,8 @@ export type EditorCommandParamSpec =
    * What a layer says, is called, or holds as a code (docs/adr/draft-vallayer.md). It is never read as a path, a command
    * or an address to open. `minLength` counts without the blanks around it.
    */
-  | { readonly kind: 'text'; readonly maxLength: number; readonly minLength: number; readonly multiline: boolean; readonly name: string };
+  | { readonly kind: 'text'; readonly maxLength: number; readonly minLength: number; readonly multiline: boolean; readonly name: string }
+) & { readonly optional?: true };
 
 export type EditorCommandParamValue = boolean | number | string;
 export type EditorCommandParameters = Readonly<Record<string, EditorCommandParamValue>>;

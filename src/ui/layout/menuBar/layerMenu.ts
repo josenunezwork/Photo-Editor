@@ -20,7 +20,7 @@ import type { TextLayerClipboardFormat } from '@/lib/text/textCss';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { Layer, LayerColorLabel } from '@/model/Layer';
-import type { EditorState, LayerAlignKind, LayerAlignTarget, LayerAnchor } from '@/state/editorStore';
+import { useEditorStore, type EditorState, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor } from '@/state/editorStore';
 import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
@@ -41,6 +41,7 @@ import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { LAYER_TRANSFORM_COPY } from '@/ui/layout/menuBarCopy';
 import type { usePanelNavigation } from '@/ui/layout/usePanelNavigation';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
+import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 
 const layerCanvasAlignItems: Array<{ kind: LayerAlignKind; label: string }> = [
   { kind: 'left', label: 'Align Layer Left' },
@@ -777,11 +778,83 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     },
   ] : [];
 
+  const adjustmentEditDisabled = !activeLayer || activeLayer.effects.length === 0 || activeLayer.locked || heldByGroup;
+  const adjustmentEditDisabledReason = !hasDocument
+    ? noDocumentReason
+    : !activeLayer
+      ? 'Select a layer first'
+      : activeLayer.locked
+        ? 'Unlock the active layer first'
+        : heldByGroup
+          ? LAYER_TRANSFORM_COPY.unlockGroup
+          : activeLayer.effects.length === 0
+            ? 'This layer has no adjustments'
+            : undefined;
+  const changeTextDisabled = !activeLayer || !isTextLayer || activeLayer.locked || heldByGroup;
+  const changeTextDisabledReason = !hasDocument
+    ? noDocumentReason
+    : !activeLayer || !isTextLayer
+      ? 'Select a text layer first'
+      : activeLayer.locked
+        ? 'Unlock the text layer first'
+        : heldByGroup
+          ? LAYER_TRANSFORM_COPY.unlockGroup
+          : undefined;
+  const openAdjustForStep = () => {
+    rememberDialogOpener(null);
+    const store = useEditorStore.getState();
+    const chosen = activeLayer?.effects.find((effect) => effect.id === store.selectedEffectId) ?? activeLayer?.effects.at(-1);
+    if (document && activeLayer && chosen) {
+      store.selectEffect(chosen.id);
+      goToPanel('properties', { documentId: document.id, layerId: activeLayer.id, kind: 'effect', nodeId: chosen.id });
+      return;
+    }
+    goToPanel('properties');
+  };
+  const editActiveTextInUi = () => {
+    rememberDialogOpener(null);
+    if (!document || !activeLayer || !actions?.editActiveTextOnCanvas?.(document.id, activeLayer.id)) {
+      goToPanel('properties');
+    }
+  };
+  const stepEditRows: DropdownItem[] = [
+    {
+      commandId: 'editor.layer.set-adjustment-strength',
+      disabled: adjustmentEditDisabled,
+      disabledReason: adjustmentEditDisabledReason,
+      label: 'Set Adjustment Strength',
+      managesFocusOnClose: true,
+      opensDialog: true,
+      sideEffect: 'reversible-edit',
+      onSelect: layerValueCommand('setAdjustmentStrength', openAdjustForStep, actions),
+    },
+    {
+      commandId: 'editor.layer.remove-adjustment',
+      disabled: adjustmentEditDisabled,
+      disabledReason: adjustmentEditDisabledReason,
+      label: 'Remove Adjustment',
+      managesFocusOnClose: true,
+      opensDialog: true,
+      sideEffect: 'reversible-edit',
+      onSelect: layerValueCommand('removeAdjustment', openAdjustForStep, actions),
+    },
+    {
+      commandId: 'editor.layer.change-text',
+      disabled: changeTextDisabled,
+      disabledReason: changeTextDisabledReason,
+      label: 'Change Text',
+      managesFocusOnClose: true,
+      opensDialog: true,
+      sideEffect: 'reversible-edit',
+      onSelect: layerValueCommand('changeText', editActiveTextInUi, actions),
+    },
+  ];
+
   return {
     label: 'Layer',
     items: [
-      { label: 'New Layer…', opensDialog: true, shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: layerValueCommand('addLayer', openNewLayerDialog) },
-      { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addText', openTextLayerDialog) },
+      { label: 'New Layer…', opensDialog: true, shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: layerValueCommand('addLayer', openNewLayerDialog, actions) },
+      { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addText', openTextLayerDialog, actions) },
       {
         label: 'Add to Photo',
         children: [
@@ -792,9 +865,9 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
           addAdjustmentLayerItem('New White Balance Adjustment Layer', 'color-temperature'),
           { label: '-' },
           { label: 'Add from Another Photo…', commandId: 'editor.layer.add-from-another-photo', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: openAddFromAnotherPhoto },
-          { label: 'Words on Photo…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addWords', () => useWordsOnPhotoStore.getState().setOpen(true)) },
-          { label: 'Add Badge…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addBadge', () => useBadgePanelStore.getState().setOpen(true)) },
-          { label: 'Add QR Code…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addCode', () => useCodeDialogStore.getState().openNew()) },
+          { label: 'Words on Photo…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addWords', () => useWordsOnPhotoStore.getState().setOpen(true), actions) },
+          { label: 'Add Badge…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addBadge', () => useBadgePanelStore.getState().setOpen(true), actions) },
+          { label: 'Add QR Code…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addCode', () => useCodeDialogStore.getState().openNew(), actions) },
           { label: CONTACT_SHADOW_COPY.menu, commandId: 'editor.layer.add-contact-shadow', sideEffect: 'reversible-edit',
             disabled: !canCutPixels || activeLayer?.clipToBelow || !activeLayer?.visible,
             disabledReason: !hasDocument ? noDocumentReason : !canCutPixels || activeLayer?.clipToBelow ? CONTACT_SHADOW_COPY.needsLayer : !activeLayer?.visible ? CONTACT_SHADOW_COPY.hiddenLayer : undefined,
@@ -816,7 +889,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       // Cmd/Ctrl+J: the selected pixels on a new layer, or the whole layer when nothing is selected.
       { label: 'Layer via Copy', commandId: 'editor.layer.layer-via-copy', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openLayerViaCopy },
       { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
-      { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: layerValueCommand('renameLayer', openRenameLayerDialog) },
+      { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: layerValueCommand('renameLayer', openRenameLayerDialog, actions) },
       { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: deleteLayer },
       { label: '-' },
       putOnSurfaceItem,
@@ -906,10 +979,10 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
         children: [
           ...(multiSelected ? selectedLayersRows : oneLayerRows),
           { label: '-' },
-          { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addGroup', openNewGroupDialog) },
+          { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addGroup', openNewGroupDialog, actions) },
           multiSelected ? groupSelectedItem : groupSingleItem,
           { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: !isGroupLayer || ungroupLockedReason !== undefined,
-            ...(isGroupLayer && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: layerValueCommand('ungroupLayer', () => { if (activeLayer) ungroupOrAsk(activeLayer.id); }) },
+            ...(isGroupLayer && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: layerValueCommand('ungroupLayer', () => { if (activeLayer) ungroupOrAsk(activeLayer.id); }, actions) },
           ...(hasAnyGroup ? groupCollapseRows : []),
           ...shownGroupBlendRows,
           ...(showConvertToSmartObjectInGroups ? [convertToSmartObjectItem] : []),
@@ -936,6 +1009,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     // Contextual rows that sit out of the menu while another layer kind or selection state is active stay registered
     // here so Search Commands, saved recipes and the command catalog pin keep every command id available.
     paletteOnly: [
+      ...stepEditRows,
       ...hiddenMaskRows,
       ...hiddenSelectionRows,
       ...hiddenSmartObjectRows,

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { editorCommandAutomationMeta, type EditorCommandSource } from './editorCommands';
+import { parseEditorCommandParameters } from './editorCommandParameters';
+import { editorCommandAutomationMeta, type EditorCommandParamSpec, type EditorCommandSource } from './editorCommands';
 import {
   editorCommandDescriptor,
   executePreparedEditorCommand,
@@ -232,5 +233,17 @@ describe('editor automation commands', () => {
       awaited: false,
       result: { status: 'applied' },
     });
+  });
+
+  it('allows omitting optional parameters while still validating them strictly when supplied', () => {
+    const specs: readonly EditorCommandParamSpec[] = [
+      { kind: 'text', maxLength: 100, minLength: 1, multiline: false, name: 'text' },
+      { integer: true, kind: 'number', max: 200, min: 6, name: 'size', optional: true },
+    ];
+    expect(parseEditorCommandParameters(specs, { text: 'Sale' })).toEqual({ ok: true, value: { text: 'Sale' } });
+    expect(parseEditorCommandParameters(specs, { size: 48, text: 'Sale' })).toEqual({ ok: true, value: { size: 48, text: 'Sale' } });
+    expect(parseEditorCommandParameters(specs, { size: 2, text: 'Sale' })).toEqual({ ok: false, code: 'params-out-of-bounds' });
+    expect(parseEditorCommandParameters(specs, { size: undefined, text: 'Sale' })).toEqual({ ok: false, code: 'params-invalid' });
+    expect(parseEditorCommandParameters(specs, { size: 48 })).toEqual({ ok: false, code: 'params-missing' });
   });
 });
