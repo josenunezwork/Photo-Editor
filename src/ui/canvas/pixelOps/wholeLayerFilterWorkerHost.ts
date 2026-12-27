@@ -218,7 +218,8 @@ export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> =
     halo: matchWindowHalo,
   },
   [PHOTO_NOISE_METHOD]: {
-    halo: matchWindowHalo,
+    // Color is cleaned in two passes (photoDenoise.ts), the second from the first one's rows.
+    halo: (params) => 2 * matchWindowHalo(params),
   },
   inkSketch: {
     halo: (params) => {

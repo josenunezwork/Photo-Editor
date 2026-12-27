@@ -75,6 +75,12 @@ Photos that are doubtful are never kept by themselves. They stand under **Needs 
 them be, fix them, or use the original. The first time, the page may ask to download the part that finds products (176
 MB, once). It works on this device, and no photo is sent.
 
+When a photo is held because the product was not found, open **Review Results** and choose **Show the Product…** in its
+**Fix This Photo…** menu. Press **This Is All of It**, drag a box around the product, or click a part to add it or take it
+away. The look runs again with your outline, the next held photo opens, and the result says **Outline shown by you**.
+Where the photo does not show the edge clearly, that stretch of the outline is coral: press **N** to see each such place up
+close, at most three. If the look would still hold the photo, the window says why before you go on.
+
 **Looks…** is the same with more choice: pick your own samples, try the look on them, save it under a name, and use it
 again in this or another project. A look can also be saved to a file and
 [run on a folder from the command line](saved-look-cli.md).
@@ -91,7 +97,9 @@ listed photo to open it ready to mend and step through the rest with **Save & Ne
 ### Find the photos that do not match
 
 **Check Consistency** measures background, light, size, position and shape, and names the photos that differ from the rest
-of the set. For each you can say **Fine, Leave It** or **Draft the Fix**.
+of the set. For each you can say **Fine, Leave It** or **Draft the Fix**. **Match All** drafts light, tint, background and size
+for the whole set at once, and leaves the products' own colors alone. In Ask, "make them all look the same" does it too, and
+"match them to the first photo" follows one photo.
 
 ## Pick the best photos
 

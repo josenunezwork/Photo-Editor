@@ -1,7 +1,8 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { OpenAiAutomationFunctionTool } from '@/lib/automation/provider/responsesProtocol';
-import { HAND_LIMITS, HAND_NATURALS, HAND_PENS, readHandPlan, type HandField, type HandPlan, type HandTool } from '@/lib/hand/contract';
+import { HAND_LIGHTS, HAND_LIMITS, HAND_NATURALS, HAND_PENS, readHandPlan, type HandField, type HandPlan, type HandTool } from '@/lib/hand/contract';
 import { EXACT_NAMES, EXACT_USES } from '@/lib/hand/exactUses';
+import { strokeLike } from '@/lib/hand/likePlace';
 import type { HandLook } from '@/lib/hand/look';
 import type { HandRect } from '@/lib/hand/shape';
 import { HAND_SIGNS } from '@/lib/hand/signs';
@@ -36,7 +37,7 @@ export interface HandPlanInput { readonly strokes: readonly Readonly<Record<stri
 export interface HandAnswerLine { readonly say: string | null; readonly strokes: readonly number[] }
 
 export type HandAnswer =
-  | { readonly action: 'strokes'; readonly input: HandPlanInput; readonly plan: HandPlan; readonly lines: readonly HandAnswerLine[] }
+  | { readonly action: 'strokes'; readonly input: HandPlanInput; readonly plan: HandPlan; readonly lines: readonly HandAnswerLine[]; readonly said?: readonly unknown[] }
   | { readonly action: 'places'; readonly places: readonly HandRect[] }
   | { readonly action: 'unfit' | 'good' | 'first' | 'second' };
 
@@ -53,7 +54,7 @@ const FIELDS: Readonly<Record<HandField, object | null>> = {
   // No longest length here nor for the strokes or the words to write: Google refuses a form that counts far, and `readHandAnswer` counts anyway.
   path: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
   seen: SEEN, thing: { type: 'array', items: numbers(2) }, not: { type: 'array', items: numbers(2) }, hair: { type: 'number' }, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
-  amount: { type: 'number' }, color: { type: 'string' }, natural: { type: 'string', enum: HAND_NATURALS }, even: { type: 'boolean' }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
+  amount: { type: 'number' }, color: { type: 'string' }, natural: { type: 'string', enum: HAND_NATURALS }, even: { type: 'boolean' }, keep: { type: 'string', enum: ['white'] }, lightFrom: { type: 'string', enum: HAND_LIGHTS }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
   to: { type: 'array', items: numbers(2) }, grow: numbers(2),
   pen: { type: 'string', enum: HAND_PENS }, write: { type: 'string' }, hand: { type: 'string', enum: HANDWRITINGS }, sign: { type: 'string', enum: HAND_SIGNS },
   use: { type: 'string', enum: EXACT_NAMES }, box: numbers(4),
@@ -62,7 +63,7 @@ const given = <T>(list: Readonly<Record<string, T | null>>) => Object.entries(li
 const GIVEN_TOOLS: readonly unknown[] = given(TOOLS).map(([tool]) => tool);
 const STROKE = {
   type: 'object', additionalProperties: false, required: ['tool'],
-  properties: { tool: { type: 'string', enum: GIVEN_TOOLS }, ...Object.fromEntries(given(FIELDS)) },
+  properties: { tool: { type: 'string', enum: GIVEN_TOOLS }, ...Object.fromEntries(given(FIELDS)), like: numbers(2) },
 };
 
 /** The same in words: a model hears it before it answers, and again when an answer goes beyond it. */
@@ -70,8 +71,8 @@ export const HAND_GIVEN = `"tool" is one of ${GIVEN_TOOLS.join(', ')}. A stroke 
 
 export const HAND_ANSWER_TOOL = 'answer_by_hand';
 
-/** The one tool a model answers with, holding only what the step allows. */
-export function handAnswerTool(step: HandStep): OpenAiAutomationFunctionTool {
+/** The one tool a model answers with, holding only what the step allows. With `more` fields a stroke may be told by them alone, without a tool. */
+export function handAnswerTool(step: HandStep, more: Readonly<Record<string, object>> | null = null): OpenAiAutomationFunctionTool {
   const actions: readonly string[] = HAND_ACTIONS[step], strokes = actions.includes('strokes'), places = actions.includes('places');
   return {
     type: 'function', name: HAND_ANSWER_TOOL, strict: false,
@@ -82,7 +83,7 @@ export function handAnswerTool(step: HandStep): OpenAiAutomationFunctionTool {
         action: { type: 'string', enum: [...actions] },
         ...(strokes ? {
           seen: SEEN,
-          strokes: { type: 'array', minItems: 1, items: STROKE },
+          strokes: { type: 'array', minItems: 1, items: more ? { ...STROKE, required: [], properties: { ...more, ...STROKE.properties } } : STROKE },
           lines: {
             type: 'array',
             items: { type: 'object', additionalProperties: false, required: ['say', 'strokes'], properties: { say: { type: 'string', maxLength: MOST_WORDS }, strokes: { type: 'array', items: { type: 'integer' } } } },
@@ -151,9 +152,12 @@ function readPlace(raw: unknown, { box, size }: HandSeen, photo: Size): HandRect
   return placeWithin({ x: box[0] + x! * kx, y: box[1] + y! * ky, w: w! * kx, h: h! * ky }, photo);
 }
 
-/** Reads an answer. `shown` are the pictures of this question. */
-export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, wish }: {
-  readonly photo: Size; readonly shown: readonly HandSeen[]; readonly wish: string;
+/**
+ * Reads an answer. `shown` are the pictures of this question, `looks` the same with their pixels: "like" is measured in the
+ * picture that its points were read from, here on the device, and the plan that is kept holds the plain numbers.
+ */
+export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, looks = [], wish }: {
+  readonly photo: Size; readonly shown: readonly HandSeen[]; readonly looks?: readonly Pick<HandLook, 'seen' | 'pixels'>[]; readonly wish: string;
 }): { readonly answer: HandAnswer } | { readonly wrong: string } {
   const actions: readonly string[] = HAND_ACTIONS[step];
   const allowed = [
@@ -182,7 +186,12 @@ export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, wis
     const path = own.path === undefined ? [] : readDenseDataArray(own.path, MOST_POINTS);
     if (!path || (!path.length && own.tool !== 'exact' && !readDenseDataArray(own.thing, MOST_POINTS)?.length)) return { wrong: `Stroke ${index + 1}: "path" is a list of 1 to ${MOST_POINTS} points [x, y]. Only with "thing" it may be left out.` };
     if (!seen) return { wrong: `Stroke ${index + 1}: "seen" does not fit the photo. Copy it from the picture that you read its points from.` };
-    strokes.push({ ...own, seen });
+    if (own.like === undefined) { strokes.push({ ...own, seen }); continue; }
+    const look = looks.find((one) => same(one.seen, seen)), [width, height] = seen.size, { seen: _, ...rest } = own;
+    if (!look) return { wrong: `Stroke ${index + 1}: "like" is a point in one of the pictures you were shown, with the "seen" of that picture.` };
+    const measured = strokeLike({ width, height, data: look.pixels }, rest, undefined);
+    if ('wrong' in measured) return { wrong: `Stroke ${index + 1}: ${measured.wrong}` };
+    strokes.push({ ...measured.stroke, seen });
   }
   const input: HandPlanInput = { strokes }, read = readHandPlan(input, photo);
   return 'wrong' in read ? read : { answer: { action: 'strokes', input, plan: read.plan, lines: readLines(outer.lines, read.plan, wish) } };

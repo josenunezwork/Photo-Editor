@@ -19,6 +19,7 @@ import {
   deliveredTileTone,
 } from './askSetTilePure';
 import type { Document } from '@/model/Document';
+import { intentForPhoto } from '@/lib/automation/agent/creativePartner/setPhotoIntent';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
@@ -57,7 +58,7 @@ interface AskSetInspectionNeeds {
 }
 
 export function useAskSetInspection(needs: AskSetInspectionNeeds) {
-  const { transientLeaseDepthRef, tilesRef, setInspection, internalMapRef, followUpStateRef, actionsRef, resolveLiveTileSource, makePngUrl, intent, reviewRevisionRef, referenceProfileRef, preparingRef, prepContextRef, newSetPendingRef, keepAbortRef, inspectionTileRef, inspectionRef, frozenToneSamplesRef, followUpLogRef, fixAbortRef, syncTileWords, settleRetryJudgement, refuseWhileBusy, markDraftNotUpdated, isTileFrozen, isCurrentPrep, commitTiles } = needs;
+  const { transientLeaseDepthRef, tilesRef, setInspection, internalMapRef, followUpStateRef, actionsRef, resolveLiveTileSource, makePngUrl, intent: setIntent, reviewRevisionRef, referenceProfileRef, preparingRef, prepContextRef, newSetPendingRef, keepAbortRef, inspectionTileRef, inspectionRef, frozenToneSamplesRef, followUpLogRef, fixAbortRef, syncTileWords, settleRetryJudgement, refuseWhileBusy, markDraftNotUpdated, isTileFrozen, isCurrentPrep, commitTiles } = needs;
   const inspectionRequestIdRef = useRef(0);
   const closeInspection = useCallback(() => {
     inspectionRequestIdRef.current += 1;
@@ -68,6 +69,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
       const actions = actionsRef.current;
       const internal = internalMapRef.current.get(tileId);
       const tile = tilesRef.current.find(t => t.id === tileId);
+      const intent = setIntent && intentForPhoto(setIntent, internal?.projectRefId);
       if (!actions?.inspectAskSetFullSize || !internal || !tile || !intent) return;
       const requestId = ++inspectionRequestIdRef.current;
       const isCurrentInspection = () =>
@@ -227,7 +229,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
         transientLeaseDepthRef.current = Math.max(0, transientLeaseDepthRef.current - 1);
       }
     },
-    [intent, makePngUrl, resolveLiveTileSource, actionsRef, followUpStateRef, internalMapRef, setInspection, tilesRef, transientLeaseDepthRef],
+    [setIntent, makePngUrl, resolveLiveTileSource, actionsRef, followUpStateRef, internalMapRef, setInspection, tilesRef, transientLeaseDepthRef],
   );
 
   /**
@@ -240,6 +242,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
       const internal = internalMapRef.current.get(tileId);
       const tile = tilesRef.current.find(item => item.id === tileId);
       const rgba = internal?.workingRgba;
+      const intent = setIntent && intentForPhoto(setIntent, internal?.projectRefId);
       if (refuseWhileBusy()) return;
       if (
         !intent?.backgroundFill || !internal || !rgba || !tile
@@ -419,7 +422,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
       }
       if (fixed && inspectionTileRef.current === tileId) void inspectTile100(tileId);
     },
-    [commitTiles, inspectTile100, intent, isCurrentPrep, isTileFrozen, makePngUrl, markDraftNotUpdated, refuseWhileBusy, resolveLiveTileSource,
+    [commitTiles, inspectTile100, setIntent, isCurrentPrep, isTileFrozen, makePngUrl, markDraftNotUpdated, refuseWhileBusy, resolveLiveTileSource,
       settleRetryJudgement, syncTileWords, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, inspectionRef, inspectionTileRef, internalMapRef, keepAbortRef, newSetPendingRef, prepContextRef, preparingRef, referenceProfileRef, reviewRevisionRef, tilesRef],
   );
   return { inspectTile100, closeInspection, fixTileAtPoint };

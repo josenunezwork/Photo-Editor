@@ -30,6 +30,12 @@ pixels wide they place points 1 to 4 pixels off, which is near, but not on the e
 - **It works beside the page.** Strokes and close-ups are made in a worker, and the photo is read without waiting for the
   graphics card, so that a 24-megapixel photo does not stop the app while the hand works. The app builds that worker as
   one file; it is loaded with the first close-up or stroke, and its size limit covers all the tools of the hand.
+- **Light that washed a window out can be taken back** (`keep: "white"` with `darken`): white stays white, and what lies
+  under the pale light gets darker. Darkening alone made such a window a gray slab. Ask may say it too: it is `darken`
+  that takes away less, and reaches nothing new.
+- **A thing gets the shadow it lacks** (`lightFrom` with `darken`): the path is the line on which the thing rests. The app
+  finds the thing's edge and the ground beside it, and darkens only the ground. Models drew a pale oval beside the foot
+  instead. Ask may say it too: it adds to the same draft, and one Undo takes it back.
 - **Every stroke answers.** The report says what happened, where the stroke really ran, and what is left. A close-up of
   any place can be asked for; it carries the numbers that belong to the next points.
 - **Strokes stay inside the active selection**, as the brushes do. One that lies wholly outside it changes nothing and says
@@ -45,6 +51,10 @@ Ask's own list (`handAnswer.ts`) gives a model every tool so far: heal, light, c
 softening, touching a thing (`thing`, `not`, `hair`), and `push` with `to` and `grow`. Each of them only adds to the draft
 that the person sees. `select` is held back, and so is whatever hides, erases, changes a layer that exists or reads a file,
 until it has a decision of its own.
+
+Ask's model may also point at a place that already looks right (`like`) instead of guessing a number. The app measures
+there, in the picture that the model was shown, and keeps only plain numbers in the plan. Nothing more is sent for it, and
+nothing is asked more often.
 
 ## What this does not allow
 

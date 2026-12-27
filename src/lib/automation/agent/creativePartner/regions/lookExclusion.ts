@@ -3,11 +3,11 @@ import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spel
 import { SUBJECT_NOUN_RE } from './subjectNouns';
 
 /** Where a look goes when the words leave one part of the photo out of it, or name the one part it is for. */
-export type LookExclusionTargetV1 = 'subject' | 'background' | 'non-sky' | 'left' | 'right' | 'top' | 'bottom';
+export type LookExclusionTargetV1 = 'subject' | 'background' | 'non-sky' | 'non-face' | 'left' | 'right' | 'top' | 'bottom';
 
 /** The follow-up wording that builds each target's mask. */
 export const LOOK_EXCLUSION_SCOPE_WORDS: Readonly<Record<LookExclusionTargetV1, string>> = Object.freeze({
-  subject: 'only the subject', background: 'only the background', 'non-sky': 'not the sky',
+  subject: 'only the subject', background: 'only the background', 'non-sky': 'not the sky', 'non-face': 'not the face',
   left: 'only the left side', right: 'only the right side', top: 'only the top', bottom: 'only the bottom',
 });
 
@@ -34,6 +34,7 @@ function partTarget(thing: string): LookExclusionTargetV1 | null {
   const name = thing.replace(new RegExp(`^${ARTICLE} `, 'u'), '').replace(/ (?:behind|around) (?:it|this|that|them)$/u, '');
   if (/^(?:original |whole |entire )?(?:background|backdrop)$/u.test(name)) return 'subject';
   if (name === 'sky') return 'non-sky';
+  if (/^faces?$/u.test(name)) return 'non-face';
   return name === 'foreground' || name === 'main subject' || SUBJECT_NOUN_RE.test(name) ? 'background' : null;
 }
 
@@ -57,7 +58,7 @@ export function readLookExclusionBesideLookV1(clause: string): LookExclusionV1 |
   const bare = BARE_FORM.exec(stripConversationalEdgesV1(clause))?.groups;
   const target = bare ? partTarget(bare.thing!) : null;
   // “Keep the lockers” and “without the product” can ask for something else; “keep the sky” only leaves the sky alone.
-  return target && (target === 'subject' || target === 'non-sky' || /ing$/u.test(bare!.verb!) || bare!.verb === 'preserve') ? { wording: clause.trim(), target } : null;
+  return target && (target === 'subject' || target === 'non-sky' || target === 'non-face' || /ing$/u.test(bare!.verb!) || bare!.verb === 'preserve') ? { wording: clause.trim(), target } : null;
 }
 
 /** Splits an exclusion said inside one clause: “darken it except the background”. */

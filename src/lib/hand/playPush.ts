@@ -1,11 +1,10 @@
 import type { HandStroke } from './contract';
 import { feelFor, LEAST_SURE } from './feel';
-import { LINEAR, toByteFast, type HandPatch } from './patch';
-import { rounded, type HandAnswer, type HandTask } from './play';
+import { LINEAR, OUTSIDE, rounded, toByteFast, type HandPatch } from './patch';
+import type { HandAnswer, HandTask } from './play';
 import { grown, nearestOn, rectAround, type HandRect } from './shape';
 import { evenPoints, type HandPhoto, type HandPoint } from './snapPath';
 import { straightLines, type StraightLine } from './straightLines';
-import { OUTSIDE } from './strokeCover';
 
 /**
  * Moves an edge to where it belongs, and the photo around it along: fully at the edge, less and less away from it,
@@ -213,7 +212,7 @@ function warped({ width, height, data: pixels }: HandPhoto, { rect, w, h, data }
   return { rect, data: out };
 }
 
-export function playPush({ photo, stroke, scale }: HandTask): HandAnswer {
+export function playPush({ photo, stroke, scale }: Pick<HandTask, 'photo' | 'stroke' | 'scale'>): HandAnswer {
   const { path, area, size, amount, hold } = stroke;
   if (!rectAround(path, 2, photo)) return { say: OUTSIDE, patch: null, path };
   const felt = feelFor(photo, stroke, scale), goal = stepsOf(felt.line, stroke, amount, scale), most = Math.max(...goal.map((s) => Math.hypot(s.dx, s.dy)));

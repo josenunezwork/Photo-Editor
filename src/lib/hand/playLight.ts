@@ -1,5 +1,6 @@
+import { applyLight } from './applyLight';
+import { castShadow } from './castShadow';
 import { feelFor, LEAST_SURE } from './feel';
-import { applyLight, matchLight } from './matchLight';
 import { changedPatch, cutOut, LINEAR, toByte, toByteFast, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { healBurnt } from './playHeal';
@@ -50,6 +51,8 @@ const BURNT = 250;
 /** Where so much of a place is burnt out, darkening it leaves a flat patch; less than that is only said, down to the second share. */
 const LOST = 0.25, WORTH_SAYING = 0.02;
 
+/** From this share of pure white on, a darkened place looks like gray paint. */
+const MUCH_GRAY = 0.1;
 /** Up to here lightened values rise as asked; above it they lean towards white and never reach it. */
 const KNEE = 0.75;
 /** `v` (linear) lightened `k` times, its brightest parts rolled off: wool, wax and skin in the light keep their threads and pores. */
@@ -61,6 +64,7 @@ function lifted(v: number, k: number): number {
 
 export async function playLight(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke, scale } = task, { tool, area, soft, amount } = stroke, up = tool === 'lighten';
+  if (stroke.lightFrom) return castShadow(task);
   if (stroke.even) {
     let line: readonly (HandPoint & { readonly press: number })[], small: HandCover | null, step = 1, note: string, numbers: Record<string, number>;
     if (task.thing) {
@@ -85,7 +89,7 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
       const patch = await healBurnt(task, line);
       if (patch && patch !== 'too-large') return { say: 'The light has burnt out there and leaves nothing to darken, so the place was filled from its surroundings.', patch, path: line, numbers };
     }
-    const found = matchLight(photo, [{ points: line, width: area ? Math.max(8, soft) : stroke.size, area }], { bright: !up });
+    const found = await task.ports.match(photo, [{ points: line, width: area ? Math.max(8, soft) : stroke.size, area }], { bright: !up }, task.signal);
     if (!found) return { say: `Nothing ${up ? 'darker' : 'lighter'} than its surroundings was found under the stroke. Give "amount" instead of "even". For blotches without one clear shadow use "level".`, patch: null, path: line, numbers };
     const copy = { width: found.rect.w, height: found.rect.h, data: cutOut(photo, found.rect) };
     applyLight(copy, { ...found, rect: { x: 0, y: 0, w: found.rect.w, h: found.rect.h }, from: { x: found.from.x - found.rect.x, y: found.from.y - found.rect.y } }, amount);
@@ -95,35 +99,37 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
     return { say: `Evened out the light.${lost > WORTH_SAYING ? ' Part of it has burnt out and stays flat: heal that part.' : ''}${note}`, patch, path: line, numbers };
   }
 
-  const { line, cover, mix, hasRim, note, numbers } = await strokeCover(task);
+  const { line, cover, mix, hasRim, note, numbers } = await strokeCover(task), white = stroke.keep !== null;
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   const { rect } = cover, rw = rect.w, rh = rect.h, rx = rect.x, ry = rect.y, cov = cover.data, src = photo.data, pw = photo.width;
   numbers.lighterBefore = rounded(lighterThanAround(photo, cover));
   const data = new Uint8ClampedArray(rw * rh * 4), most = up ? amount : -amount, all = 2 ** most;
   const fullLut = Uint8Array.from({ length: 256 }, (_, b) => toByte(LINEAR[b]! * all));
   const expLut = Float32Array.from({ length: 1025 }, (_, i) => 2 ** (most * (i / 1024)));
-  // One factor for all three colors, from the brightest of them, so that no color shifts.
-  const factor = (peak: number, k: number) => (up && peak > 0 ? lifted(peak, k) / peak : k);
+  // One factor for all three colors, from the brightest of them, so that no color shifts. What keeps white is weighed color by color: washing out took the color, too.
+  const factor = (peak: number, k: number) => (up && peak > 0 ? lifted(peak, k) / peak : white ? k / (1 - peak * (1 - k)) : k);
   const fullBy = Float32Array.from(LINEAR, (v) => factor(v, all));
-  const rimChange = hasRim ? (own: readonly [number, number, number]) => { const by = factor(Math.max(own[0], own[1], own[2]), all); return [own[0] * by, own[1] * by, own[2] * by] as const; } : null;
-  let any = false;
+  const rimChange = hasRim ? (own: readonly [number, number, number]) => { const by = factor(Math.max(own[0], own[1], own[2]), all); return (white ? own.map((v) => v * factor(v, all)) : [own[0] * by, own[1] * by, own[2] * by]) as unknown as typeof own; } : null;
+  let any = false, inside = 0, grayed = 0;
   for (let y = 0; y < rh; y += 1) {
     let i = y * rw, o = i * 4, p = ((y + ry) * pw + rx) * 4;
     for (let x = 0; x < rw; x += 1, i += 1, o += 4, p += 4) {
       const v = cov[i]!, srcA = src[p + 3]!;
       if (!(v > 0.002) || srcA === 0) continue;
+      if (v > 0.5) { inside += 1; if (Math.min(src[p]!, src[p + 1]!, src[p + 2]!) >= 250) grayed += 1; }
       const shared = srcA === 255 && hasRim?.(i) ? mix(i, rimChange!, 1) : null;
       if (shared) { data[o] = shared[0]; data[o + 1] = shared[1]; data[o + 2] = shared[2]; data[o + 3] = 255; any = true; continue; }
       const alpha = srcA === 255 ? 255 : (v * srcA + 0.5) | 0;
       if (alpha === 0) continue;
       const peak = Math.max(src[p]!, src[p + 1]!, src[p + 2]!);
-      if ((srcA < 255 || v >= 0.999) && (!up || LINEAR[peak]! * all <= KNEE)) { data[o] = fullLut[src[p]!]!; data[o + 1] = fullLut[src[p + 1]!]!; data[o + 2] = fullLut[src[p + 2]!]!; }
+      if (white) { const k = srcA < 255 ? all : expLut[(v * 1024 + 0.5) | 0]!; for (let c = 0; c < 3; c += 1) { const l = LINEAR[src[p + c]!]!; data[o + c] = toByteFast(l * factor(l, k)); } }
+      else if ((srcA < 255 || v >= 0.999) && (!up || LINEAR[peak]! * all <= KNEE)) { data[o] = fullLut[src[p]!]!; data[o + 1] = fullLut[src[p + 1]!]!; data[o + 2] = fullLut[src[p + 2]!]!; }
       else { const k = srcA < 255 || v >= 0.999 ? fullBy[peak]! : factor(LINEAR[peak]!, expLut[(v * 1024 + 0.5) | 0]!); data[o] = toByteFast(LINEAR[src[p]!]! * k); data[o + 1] = toByteFast(LINEAR[src[p + 1]!]! * k); data[o + 2] = toByteFast(LINEAR[src[p + 2]!]! * k); }
       data[o + 3] = alpha; any = true;
     }
   }
   if (!any) return { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
   const patch = { rect, data };
-  numbers.lighterAfter = rounded(up ? lighterThanAround(photo, cover, patch) : numbers.lighterBefore + most);
-  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${note}`, patch, path: line, numbers };
+  numbers.lighterAfter = rounded(up || white ? lighterThanAround(photo, cover, patch) : numbers.lighterBefore + most);
+  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${white ? ' What was pure white stays white, as it should: do not darken it again.' : !up && grayed > inside * MUCH_GRAY ? ' Much pure white turned gray. If light had washed the place out, do it again with "keep": "white" and "amount": 1.8.' : ''}${note}`, patch, path: line, numbers };
 }

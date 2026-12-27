@@ -1,12 +1,26 @@
-import { useEditorStore } from '@/state/editorStore';
-import type { Layer } from '@/model/Layer';
+import { registerPendingRasterCommit, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { createId, type Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { transparentPixelsRefusal } from '@/ui/canvas/lockRefusal';
 
 import SelectionFillWorker from './selectionFill.worker?worker';
-import { masksHideAll } from './masksHideAll';
-import { readSeenUpTo } from './seenPixels';
-import { outsideActiveLayer, prepareSelectionFill as prepare, type PrepareSelectionFillOptions, type SelectionFillSource } from './selectionFill';
+import { masksHideAll, masksHideAllAsync } from './masksHideAll';
+import { readSeenUpTo, readSeenUpToAsync } from './seenPixels';
+import {
+  applySelectionFill,
+  enlargedFillCoverage,
+  outsideActiveLayer,
+  prepareSelectionFill as prepare,
+  prepareSelectionFillAsync as prepareAsync,
+  runInteractiveSelectionFill,
+  settleSelectionFillHistory as settleHistory,
+  type PreparedSelectionFill,
+  type PrepareSelectionFillOptions,
+  type SelectionFillAsyncSource,
+  type SelectionFillHistorySettlement,
+  type SelectionFillSkip,
+  type SelectionFillSource,
+} from './selectionFill';
 import type { SelectionFillKind } from './selectionFillWorkerProtocol';
 
 /** Apart from the host so unit tests can run the host without a browser `Worker`. */
@@ -25,5 +39,47 @@ export const prepareSelectionFill = (
   return 'skip' in prepared || prepared.seen || !document || !bounds || !masksHideAll(document, layer.id, bounds, (x, y) => data[y * width + x]!)
     ? prepared : outsideActiveLayer(layer.name);
 };
-export { applySelectionFill, enlargedFillCoverage } from './selectionFill';
+
+/** Async sister of {@link prepareSelectionFill} for interactive canvas fills. */
+export const prepareSelectionFillAsync = async (
+  layer: Layer, source: SelectionFillAsyncSource, selection: Selection, kind: SelectionFillKind, signal?: AbortSignal, isLive?: () => boolean,
+): Promise<PreparedSelectionFill | SelectionFillSkip> => {
+  const document = useEditorStore.getState().document;
+  const liveDoc = () => useEditorStore.getState().document === document && isLive?.() !== false;
+  const prepared = await prepareAsync(
+    layer, source, selection, kind,
+    document ? (rect) => (liveDoc() ? readSeenUpToAsync(document, layer.id, rect, signal) : Promise.resolve(null)) : undefined,
+    document && layer.transparencyLocked ? { skip: { ...transparentPixelsRefusal(document, layer), tone: 'refused' } } : undefined,
+    signal, liveDoc,
+  );
+  const { bounds, data, width } = selection;
+  if ('skip' in prepared || prepared.seen || !document || !bounds || signal?.aborted || !liveDoc()) return prepared;
+  const hidden = await masksHideAllAsync(document, layer.id, bounds, (x, y) => data[y * width + x]!, signal);
+  return !signal?.aborted && liveDoc() && hidden ? outsideActiveLayer(layer.name) : prepared;
+};
+
+export const settleSelectionFillHistory = (
+  opts: Omit<SelectionFillHistorySettlement, 'isCurrent' | 'registerPendingCommit'> & { readonly documentId: string },
+): Promise<void> => settleHistory({
+  ...opts,
+  isCurrent: () => {
+    const state = useEditorStore.getState();
+    return state.document?.id === opts.documentId && state.resourceBridge === opts.bridge;
+  },
+  registerPendingCommit: registerPendingRasterCommit,
+});
+
+/** Stages a pre-fill layer backup without synchronous GPU readback when lazy/staged backups are available. */
+export const stageSelectionFillBackup = (
+  bridge: Pick<LayerResourceBridge, 'beginLazyLayerBackup' | 'stageLayerBackup' | 'copyLayer'>,
+  layerId: string,
+): string => {
+  const id = createId('fill-backup');
+  if (bridge.beginLazyLayerBackup?.(layerId, id)) return id;
+  if (bridge.stageLayerBackup?.(layerId, id)) return id;
+  bridge.copyLayer(layerId, id);
+  return id;
+};
+
+export { applySelectionFill, enlargedFillCoverage, runInteractiveSelectionFill };
 export { runSelectionFillWorker } from './selectionFillWorkerHost';

@@ -1,4 +1,7 @@
-import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
+import { readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
+import { autoCorrectionKind, namedCorrectionKind, readVagueMessageV1, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import { vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -51,7 +54,7 @@ function interpretOnDevice(text: string, photo: AskOnDevicePhotoV1, photoStatist
 export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): CreativeAssignmentGraphV1 | null {
   // A look that leaves a part out needs that part's mask, so no whole-photo graph stands for it.
   if (readCreativeAssignmentCompoundStepsV1(text, sourceOf(photo)).exclusion) return null;
-  const result = interpretOnDevice(text, photo, photoStatistics);
+  const result = interpretOnDevice(text, photo, statisticsForAskV1(text, photoStatistics));
   if (!result || result.code !== 'interpreted' || result.graph.operations.length === 0) return null;
   return result.brief.clauses.every(clause => clause.support === 'executable' || clause.support === 'already-satisfied')
     ? result.graph : null;
@@ -89,11 +92,14 @@ export function createAskOnDeviceGraphCacheV1() {
  */
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null, questionServes = true): boolean {
   if (readNamedObjectRequestV1(text) !== null) return true;
+  // A message that is vague as a whole is answered from the measured photo. A vague part of a longer one never is: the
+  // rest may be the engine's ("the background is messy, replace it with marble"), so that is read part by part below.
+  if (photoStatistics?.exposureEvidence && readVagueMessageV1(text) || vagueBackdropWordsV1(text, photoStatistics) !== null) return true;
   const asksBack = questionServes || tunesColorOrLight(text);
   const source = sourceOf(photo);
   const compound = readCreativeAssignmentCompoundStepsV1(text, source);
   // The part left out is a question for Ask, never a reason to send the photo: only the edits are read here.
-  const result = interpretOnDevice(compound.exclusion || compound.unboundProtection ? compound.steps.join(', ') : text, photo, photoStatistics, earlierKeep);
+  const result = interpretOnDevice(compound.exclusion || compound.unboundProtection ? compound.steps.join(', ') : text, photo, statisticsForAskV1(text, photoStatistics), earlierKeep);
   const clauses = result?.code === 'interpreted' ? result.brief.clauses : [];
   const canDraft = (clause: (typeof clauses)[number]) =>
     clause.support === 'executable'
@@ -105,12 +111,13 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
   }
   return clauses.some(clause => isAskEditStep(clause.wording) && canDraft(clause)) || compound.steps.some(step =>
     isAskEditStep(step) && (readSubjectBackgroundRequest(step, 'local', source) !== null
-    || generalImageUpscaleRequestForSource(step, source) !== null || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
+    || generalImageUpscaleRequestForSource(step, source) !== null || namedCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
 }
 
-/** Words this device has a way of its own for, whatever the photo shows: "white background", "straighten it", "auto". */
+/** Words this device has a way of its own for, whatever the photo shows: "white background", "straighten it", "auto", "why is it so gray?", "it is faded". */
 export const askOnDeviceHasOwnWayV1 = (text: string): boolean => autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null
-  || readSubjectBackgroundRequest(text, 'local') !== null || readSubjectCorrectionV1(text) !== null;
+  || readSubjectBackgroundRequest(text, 'local') !== null || readSubjectCorrectionV1(text) !== null
+  || readWhyQuestionV1(text) !== null || isOldPhotoRequest(stripConversationalEdgesV1(text));
 
 /** Words about the subject or its background: when they need an area, one click on the object gives it. */
 export const askNeedsObjectClickV1 = (words: string): boolean => readSubjectCorrectionV1(words) !== null || readNamedObjectRequestV1(words) !== null

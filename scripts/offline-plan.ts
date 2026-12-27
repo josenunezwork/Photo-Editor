@@ -175,6 +175,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/projectMethodSampleSubject.worker.js': background('checking Method samples'),
   'worker-lazy/projectMethodBrandMarks.worker.js': background('Method brand marks'),
   'worker-lazy/projectMethodResultMeasure.worker.js': background('measuring Method results'),
+  'worker-lazy/showProduct.worker.js': background('showing the product of a held photo'),
   // Without it a run in a hidden window renews its lease on the page's slowed timer, as it did before this worker.
   'worker-lazy/steadyTimer.worker.js': background('keeping a project run on time while its window is hidden'),
   'worker-lazy/similarShots.worker.js': background('grouping similar shots'),
@@ -206,7 +207,10 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'segmentation-lazy/local-upscale.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
   'worker-lazy/subjectCutout.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'worker-lazy/hand.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
+  'worker-lazy/handFind.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
+  'worker-lazy/handLight.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
   'worker-lazy/handLook.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
+  'worker-lazy/handPush.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
   'worker-lazy/upscale.worker.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
   // Not in the background with the rest of its root: 275 kB that only people who shoot RAW ever need.
   'heic-lazy/raw_decoder.wasm': onlineOnce('opening camera RAW photos'),

@@ -1,5 +1,6 @@
+import { applyLight } from './applyLight';
 import { feelFor, LEAST_SURE } from './feel';
-import { applyLight, fillPolygonGrid, gridDepth, sampleGrid, spreadKnown } from './matchLight';
+import { fillPolygonGrid, gridDepth, sampleGrid, spreadKnown } from './matchLight';
 import { changedPatch, cutOut, LINEAR } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { solved } from './shadowRim';

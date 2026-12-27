@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { passSwapHold } from '@/test/passSwapHold';
+import { Profiler } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -380,6 +381,17 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(within(bar()!).queryByTitle('Back to what you kept')).toBeNull();
     expect(within(bar()!).queryByTitle('Back to your photo')).toBeNull();
     expect(within(bar()!).getByTitle('Brighter · Warmer +18% · Cooler −12%')).not.toBeNull();
+  });
+
+  it('does not say that there is nothing to undo above a button that undoes, also when the host answered at once', () => {
+    const undoCommand = { id: 'editor.edit.undo', title: 'Undo Add Gaussian Blur', group: 'Edit', enabled: true, run: vi.fn() };
+    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), {
+      messages: [{ id: 'u1', role: 'user', text: 'undo', requestOrdinal: 1, reply: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo, replyDrafted: false }],
+      editorCommands: [undoCommand],
+      getEditorCommands: () => [undoCommand],
+    })} />);
+    expect(screen.getByRole('button', { name: 'Undo Add Gaussian Blur' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo);
   });
 
   it('answers a bare "undo" with Ask’s own hint even when Undo is in the command catalog and an engine is available', () => {
@@ -804,5 +816,21 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     fireEvent.click(within(discardedPill).getByRole('button', { name: 'Bring Back' }));
     expect(onBringBack).toHaveBeenCalledTimes(1);
     expect(workspace.querySelector('[data-ask-draft-bar-ghost]')).toBeNull();
+  });
+
+  it('does not loop layout updates when a multi-part draft bar re-renders with fresh parts arrays', () => {
+    const bright = { kind: 'exposure' as const, instanceId: 'op-ev', scope: whole, exposureMilliEv: 350 };
+    const light = { kind: 'shadows-highlights' as const, instanceId: 'op-sh', scope: whole, shadowsPermille: 200, highlightsPermille: 0 };
+    const nested: string[] = [];
+    const onRender = (_id: string, phase: 'mount' | 'update' | 'nested-update') => {
+      if (phase === 'nested-update') nested.push(phase);
+    };
+    const rendered = render(<Profiler id="bar" onRender={onRender}><AskDraftBar {...base({ graph: makeGraph([bright, light]) })} /></Profiler>);
+    nested.length = 0;
+    for (let i = 0; i < 60; i++) {
+      rendered.rerender(<Profiler id="bar" onRender={onRender}><AskDraftBar {...base({ graph: makeGraph([bright, light]) })} /></Profiler>);
+    }
+    expect(nested).toEqual([]);
+    expect(bar()!.querySelector('[data-ask-result-parts="2"]')).not.toBeNull();
   });
 });

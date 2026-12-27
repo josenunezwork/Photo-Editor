@@ -25,7 +25,7 @@ vi.mock('@/ui/canvas/hand/handCanvasPorts', () => ({ handCanvasPorts: {
   find: () => Promise.resolve([]),
   play: async (photo, plan, _things, _signal, _onStroke, onModelMissing) => {
     if (mockModelMissing) onModelMissing?.();
-    return (await playHand(photo, plan, { fill: (pixels) => Promise.resolve(pixels), natural: () => Promise.resolve(null) })).works;
+    return (await playHand(photo, plan, { fill: (pixels) => Promise.resolve(pixels), natural: () => Promise.resolve(null), match: () => Promise.resolve(null) })).works;
   },
 } satisfies HandCanvasPorts }));
 
@@ -53,7 +53,7 @@ let holdDisplay: (() => void) | null = null, displayGate: Promise<boolean> | nul
 let installed: { layer: Layer; w: number; h: number; rgba: Uint8Array }[] = [];
 const host: AskHandHost = {
   record: () => `turn-${++turns}`, settle: () => undefined, clearBox: () => undefined, say: () => undefined,
-  deviceServes: () => false, placeMarked: () => false, draftOpen: () => false, openEngine: () => undefined, onKept: kept,
+  deviceServes: () => false, wouldPay: () => false, placeMarked: () => false, draftOpen: () => false, openEngine: () => undefined, onKept: kept,
 };
 
 beforeEach(() => {
@@ -412,5 +412,18 @@ describe('Ask works by hand', () => {
     await hand.downloadFillModel();
     expect(hand.getView().fillModel).toEqual({ stage: 'offline' });
     expect(fillModelYes.allowed()).toBe(false);
+  });
+
+  it('routes paid local-repair wishes to the brush only when a provider is set and the engine would otherwise pay', () => {
+    let wouldPay = false;
+    const hand = createAskHand(() => ({ ...host, wouldPay: () => wouldPay }));
+    expect(hand.takes('iron the shirt', null)).toBe(false);
+    expect(hand.takes('iron the shirt', 'openai')).toBe(false);
+    wouldPay = true;
+    expect(hand.takes('iron the shirt', null)).toBe(false);
+    expect(hand.takes('iron the shirt', 'openai')).toBe(true);
+    expect(hand.takes('the wall is blotchy', 'openai')).toBe(true);
+    expect(hand.takes('add a dog', 'openai')).toBe(false);
+    expect(hand.takes('her skin looks great', 'openai')).toBe(false);
   });
 });

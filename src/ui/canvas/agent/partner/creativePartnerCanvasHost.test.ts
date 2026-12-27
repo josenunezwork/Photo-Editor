@@ -2246,6 +2246,14 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(f.adapter.keep).not.toHaveBeenCalled();
   });
 
+  it.each(['whiten it', 'tidy the background', 'the background is messy'])('takes "%s" to the backdrop, with no click and the product left as it is', async words => {
+    subjectCutout.compute.mockResolvedValue({ alpha: Uint8Array.from({ length: 60 * 40 }, (_, i) => i % 60 >= 20 && i % 60 < 40 && i >= 600 && i < 1800 ? 255 : 0), method: 'portrait' });
+    const { adopted, original } = await protectedDraft(words);
+    expect(inRegion(original, 'area-0')).toBe(true);
+    expect(adopted.map(item => item.target)).toEqual(['background']);
+    expect([adopted[0]!.alpha8[0], adopted[0]!.alpha8[20 * 60 + 30]]).toEqual([255, 0]);
+  });
+
   it('steers the protected draft by strength and leaves the background protected', async () => {
     const { f, adopted, original, follow } = await protectedDraft();
     const less = await follow('a bit less');
@@ -2881,7 +2889,7 @@ describe('Ask looks that leave a part of the photo out', () => {
     expect(reaches(0)).toEqual([]);
   });
 
-  it.each(['darken it, but not the product', 'make it warmer, but keep the subject as it is'])('keeps the product as it was for “%s”', async text => {
+  it.each(['darken it, but not the product', 'make it warmer, but keep the subject as it is', 'whiten it, but not the product'])('keeps the product as it was for “%s”', async text => {
     for (const backdrop of ['busy', 'white'] as const) {
       const { say, reaches } = await open(backdrop);
       await say(text);

@@ -1,14 +1,61 @@
 {
-  "base": "9181593b5d2edf68d0e533a95d368e261a29ce5c01562ca511e3c6c7decc7c28",
-  "result": "5f4ef77b0c160a17bfa7223bdfcfa21228f87461ad8886fc596d9f1aeb5b7bc7",
+  "base": "5f4ef77b0c160a17bfa7223bdfcfa21228f87461ad8886fc596d9f1aeb5b7bc7",
+  "result": "4c01cf5f6c2ec61f9d4c222aa78e9bdd512c1701db7d322484f74290cae37be8",
   "declarations": [
     {
-      "lane": "mb-u5-scorelight",
+      "lane": "mb-u5-colorfix",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+        "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
+        "src/lib/automation/generalImage/methodLocalOperations.ts",
+        "src/lib/color/toneCurveEnds.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "The ends of Ask's tone curve gained the direction they lacked: black below 0 and white above 0 were clamped to no change and now stretch the photo to a true black and a true white in linear light. A saved Look whose curve holds such an end (only a fold of several steps into one curve wrote them) draws with more contrast than before. Every curve with black at 0 or above and white at 0 or below keeps the same five points."
+    },
+    {
+      "lane": "newshops",
+      "files": [
+        "src/lib/automation/generalImage/methodLocalSam.ts",
+        "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
+        "src/lib/segmentation/localObjectSubject.ts",
+        "src/lib/selection/subjectBackgroundFill.ts",
+        "src/lib/selection/keptShadowTears.ts",
+        "src/lib/marketplace/outlineFromPhoto.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "A kept shadow now goes on to the product where the photo is too dark or too tinted there to read as shade; a model's outline that is half clear on the product itself is made solid; the smooth-backdrop outline is held when the object model's own outline differs from it by a solid patch; an animal that is wholly a toy or a sculpture is a product, not a live animal."
+    },
+    {
+      "lane": "shopmend",
+      "files": [
+        "src/lib/selection/keptShadowTears.ts",
+        "src/lib/selection/subjectBackgroundFill.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "The faint end of a kept shadow is evened out, so that the squares a photo was saved in do not show; a grainy photo keeps its shadow as it is."
+    },
+    {
+      "lane": "showproduct",
+      "files": [
+        "src/lib/automation/generalImage/methodLocalSubject.ts",
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/lib/automation/project/jobs/projectMethodCandidate.ts",
+        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
+        "scripts/catalogue/localMethod.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the admitted range of one field grew: tint on the device from -250..250 to -1000..1000 permille. Every Look saved before holds a tint inside the old range, parses to the same value and maps to the same effect; no default, field order or canonical rank changed. The range a model may propose is untouched."
+      "reason": "An outline a person showed in Review (route person-outline) is read from the project and used before any route that looks for one; every other route, and the outline handed in on the command line, gives the same bytes as before."
+    },
+    {
+      "lane": "showproduct2",
+      "files": [
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/lib/marketplace/outlineFromPhoto.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only an outline a person showed in Review (route person-outline) carries the places they were asked to look at; without them the last edge check reads, mends and holds exactly as before."
     }
   ]
 }

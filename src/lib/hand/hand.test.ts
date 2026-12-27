@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { coverOfCable } from './cableCover';
+import { coverOfCable, coversOfCable } from './cableCover';
 import { readHandPlan } from './contract';
 import { feelFor } from './feel';
 import { lookAt } from './look';
-import { applyLight, matchLight } from './matchLight';
+import { applyLight } from './applyLight';
+import { matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
+import { playPush } from './playPush';
 import { planPlaces, strokeReadRect } from './readPlaces';
 import { shadowRim } from './shadowRim';
 import { coverAlong, coverInside, rectAround, steadied, thinEnds } from './shape';
@@ -27,7 +29,7 @@ function picture(paint: (x: number, y: number, under: number) => readonly number
 }
 const wave = (x: number): number => 100 + 22 * Math.sin(x / 38);
 /** Copies the nearest untouched pixel of the row: enough to see where the hand works. */
-const ports: HandPorts = { natural: async () => null, fill: async (pixels, state, width) => {
+const ports: HandPorts = { natural: async () => null, push: async (photo, stroke, scale) => playPush({ photo, stroke, scale }), match: async (...asked) => matchLight(asked[0], asked[1], asked[2]), fill: async (pixels, state, width) => {
   const out = pixels.slice();
   for (let i = 0; i < state.length; i++) if (state[i] === 1) {
     let d = 1; const row = Math.floor(i / width);
@@ -54,6 +56,36 @@ describe('the hand feels for the exact place', () => {
     const off = points.filter((p) => Math.abs(p.x - 160) < 80).map((p) => Math.min(Math.abs(p.y - 40), Math.abs(p.y - 160))).sort((a, b) => a - b);
     expect(off[Math.floor(off.length * 0.9)]).toBeLessThan(1.5);
     expect(sure).toBeGreaterThan(0.35);
+  });
+  it('skips a faint ridge inside a smooth thing for its real outer border (including at photo borders and vivid hues), while leaving open lines alone', () => {
+    const photo = picture((x, y) => {
+      if (x > 40 && x < 280 && y > 60 && y < 150) return y > 68 && y < 71 ? [102, 138, 174] : [120, 156, 192];
+      return (Math.floor(x) + (Math.floor(y / 4) % 2) * 3) % 6 < 3 ? [115, 112, 108] : [245, 244, 240];
+    });
+    const top = Array.from({ length: 13 }, (_, i) => ({ x: 50 + i * 18, y: 69 }));
+    const rough = [...top, { x: 280, y: 105 }, { x: 276, y: 150 }, { x: 160, y: 150 }, { x: 44, y: 150 }, { x: 40, y: 105 }];
+    const closed = snapToEdge(photo, rough, { closed: true, reach: 16 });
+    const topSnapped = closed.points.filter((p) => p.x > 80 && p.x < 240 && p.y < 100);
+    expect(topSnapped.reduce((s, p) => s + Math.abs(p.y - 60), 0) / topSnapped.length).toBeLessThan(1.5);
+    expect(closed.sure).toBeGreaterThan(0.35);
+    const open = snapToEdge(photo, top, { closed: false, reach: 16 });
+    const openMid = open.points.filter((p) => p.x > 80 && p.x < 240);
+    expect(openMid.reduce((s, p) => s + Math.abs(p.y - 60), 0) / openMid.length).toBeGreaterThan(7);
+    // Cropped at the bottom photo border: clamped border pixels must not pollute the outside histogram.
+    const cropped = picture((x, y) => {
+      if (x > 40 && x < 280 && y > 110) return x > 48 && x < 51 ? [102, 138, 174] : [120, 156, 192];
+      return (Math.floor(x) + (Math.floor(y / 4) % 2) * 3) % 6 < 3 ? [115, 112, 108] : [245, 244, 240];
+    });
+    const croppedRough = [{ x: 49, y: 110 }, { x: 160, y: 110 }, { x: 280, y: 110 }, { x: 280, y: H - 1 }, { x: 160, y: H - 1 }, { x: 49, y: H - 1 }, ...Array.from({ length: 10 }, (_, i) => ({ x: 49, y: 199 - i * 9 }))];
+    const leftEdge = snapToEdge(cropped, croppedRough, { closed: true, reach: 16 }).points.filter((p) => p.x < 100 && p.y > 125 && p.y < 190);
+    expect(leftEdge.reduce((s, p) => s + Math.abs(p.x - 40), 0) / leftEdge.length).toBeLessThan(1.5);
+    // Vivid green against vivid lime: chroma compression keeps saturated hues past ±0.3 distinct.
+    const vivid = picture((x, y) => {
+      if (x > 40 && x < 280 && y > 60 && y < 150) return y > 68 && y < 71 ? [0, 212, 15] : [0, 238, 15];
+      return (Math.floor(x) + (Math.floor(y / 4) % 2) * 3) % 6 < 3 ? [165, 255, 0] : [40, 145, 0];
+    });
+    const vividTop = snapToEdge(vivid, rough, { closed: true, reach: 16 }).points.filter((p) => p.x > 80 && p.x < 240 && p.y < 100);
+    expect(vividTop.reduce((s, p) => s + Math.abs(p.y - 60), 0) / vividTop.length).toBeLessThan(1.5);
   });
   it('follows a thin line and says how wide it is', () => {
     const photo = picture((x, y) => (Math.abs(y - wave(x)) < 2.5 ? [240, 240, 238] : null));
@@ -106,6 +138,49 @@ describe('the hand plays strokes', () => {
     const photo = picture((x, y, under) => (Math.abs(y - 100) < 3 ? [240, 240, 238] : y > 100 && y < 107 ? [under * 0.8, under * 0.8, under * 0.75] : x > 110 && x < 230 && y > 84 && y < 97 ? [20, 20, 22] : null));
     const { rect, data } = coverOfCable(photo, Array.from({ length: 151 }, (_, i) => ({ x: 10 + i * 2, y: 100 })), 6, 1)!, share = (x: number, y: number) => data[(y - rect.y) * rect.w + x - rect.x] ?? 0;
     for (const x of [60, 170, 280]) { expect(share(x, 100)).toBe(1); expect(share(x, 105)).toBeGreaterThan(0.9); expect(share(x, 112)).toBe(0); expect(share(x, 93)).toBe(0); }
+  });
+  it('covers a gray cable on tan ground of the same lightness beside its darker shadow, widens its thin lifted shadow, and skips colored objects and 24 MP clipping', async () => {
+    const photo = picture((x, y) => {
+      if (x > 110 && x < 210 && y >= 78 && y <= 88) return [20, 20, 22];
+      if (y >= 96 && y <= 104) return [156, 156, 156];
+      if (x >= 115 && x <= 205 && y > 104 && y <= 111) return [105, 88, 70];
+      if (x >= 210 && y >= 115 && y <= 119) return [149, 128, 102];
+      return [178, 152, 122];
+    });
+    const line = Array.from({ length: 151 }, (_, i) => { const x = 10 + i * 2; return { x, y: x >= 115 && x <= 205 ? 106 : 100 }; });
+    const mk = coversOfCable(photo, line, 8, 1)!, base = mk(0)!, wideCov = mk(5)!;
+    const share = (c: typeof base, x: number, y: number) => (x >= c.rect.x && y >= c.rect.y && x < c.rect.x + c.rect.w && y < c.rect.y + c.rect.h ? c.data[(y - c.rect.y) * c.rect.w + x - c.rect.x]! : 0);
+    expect(share(base, 160, 98)).toBeGreaterThan(0.9);
+    expect(share(base, 260, 117)).toBeGreaterThan(0.8);
+    expect(share(base, 160, 83)).toBe(0);
+    expect(share(base, 260, 132)).toBe(0);
+    expect(share(wideCov, 260, 123)).toBeGreaterThan(share(base, 260, 123) + 0.5);
+    // A matching-lightness saturated red object directly touching the shadow must not be painted over by shadow padding.
+    const nearRed = picture((x, y) => (y >= 96 && y <= 104 ? [156, 156, 156] : x >= 120 && y >= 115 && y <= 120 ? [148, 126, 100] : x >= 120 && y >= 121 && y <= 128 ? [245, 95, 95] : [178, 152, 122]));
+    const redCov = coverOfCable(nearRed, Array.from({ length: 151 }, (_, i) => ({ x: 10 + i * 2, y: 100 })), 8, 1)!;
+    expect(share(redCov, 200, 122)).toBe(0);
+    // End-to-end playHand at 24 MP scale (scale = 4, wide ~ 36) heals a detached shadow 2.6 widths away without crop clipping.
+    const bw = 760, bh = 460, bdata = new Uint8ClampedArray(bw * bh * 4);
+    for (let y = 0; y < bh; y += 1) for (let x = 0; x < bw; x += 1) {
+      const c = y >= 152 && y <= 186 ? [65, 65, 68] : y >= 256 && y <= 274 ? [148, 126, 100] : [178, 152, 122];
+      bdata.set([c[0]!, c[1]!, c[2]!, 255], (y * bw + x) * 4);
+    }
+    const fill2D: HandPorts = { ...ports, fill: async (pixels, state, w, h) => {
+      const out = pixels.slice();
+      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (state[y * w + x] === 1) {
+        for (let d = 1; d < h; d += 1) {
+          const hit = (y - d >= 0 && state[(y - d) * w + x] === 0) ? (y - d) * w + x : (y + d < h && state[(y + d) * w + x] === 0) ? (y + d) * w + x : -1;
+          if (hit >= 0) { out.set(pixels.subarray(hit * 4, hit * 4 + 4), (y * w + x) * 4); break; }
+        }
+      }
+      return out;
+    } };
+    const bigPhoto: HandPhoto = { width: bw, height: bh, data: bdata };
+    const read = readHandPlan({ seen: { box: [0, 0, bw, bh], size: [bw / 4, bh / 4] }, strokes: [{ tool: 'heal', path: [[8, 42.25], [95, 42.25], [182, 42.25]] }] }, bigPhoto);
+    if ('wrong' in read) throw new Error(read.wrong);
+    const { photo: healed24, works } = await playHand(bigPhoto, read.plan, fill2D);
+    expect(works[0]!.report.done).toBe(true);
+    expect(healed24.data[(265 * bw + 380) * 4]!).toBeGreaterThan(170);
   });
   it('heals a soft spot with its whole rim, also where the photo is four times the close-up', async () => {
     const photo = picture((x, y, under) => { const v = under - 70 * Math.exp(-((x - 160) ** 2 + (y - 100) ** 2) / 128); return [v, v, v * 0.94]; });
@@ -161,6 +236,14 @@ describe('the hand plays strokes', () => {
     const mean = (d: ArrayLike<number>, x0: number) => { let s = 0; for (let y = 90; y < 110; y++) for (let x = x0; x < x0 + 20; x++) s += d[(y * W + x) * 4]!; return s / 400; };
     expect(mean(photo.data, 150)).toBeLessThan(100);
     expect(Math.abs(mean(after.data, 150) - 139)).toBeLessThan(7);
+  });
+  it('takes out a coffee stain that dried darker along its rim, bay and all, though the outline cuts across the bay', async () => {
+    const inside = (x: number, y: number) => Math.min(62 - Math.hypot(x - 160, y - 100), Math.hypot(x - 226, y - 100) - 26);
+    const photo = picture((x, y, under) => { const deep = inside(x, y), share = Math.min(1, Math.max(0, deep / 2 + 0.5)) * (deep < 7 ? 1 : 0.78); return share > 0 ? [0.42, 0.56, 0.68].map((dark, c) => (under * (c === 2 ? 0.94 : 1)) * (1 - share * dark) ** (1 / 2.2)) : null; });
+    const { photo: after } = await playHand(photo, plan([{ tool: 'lighten', even: true, area: true, soft: 4, path: Array.from({ length: 16 }, (_, i) => [160 + 60 * Math.cos(i / 8 * Math.PI), 100 + 60 * Math.sin(i / 8 * Math.PI)]) }]), ports);
+    let off = 0, count = 0;
+    for (let y = 30; y < 170; y += 1) for (let x = 90; x < 230; x += 1) if (Math.abs(inside(x, y)) > 2) { off += Math.abs(after.data[(y * W + x) * 4 + 2]! - (120 + x * 0.12) * 0.94); count += 1; }
+    expect(off / count).toBeLessThan(4);
   });
   it('takes a very soft shadow away without a line where its measuring ends', async () => {
     const share = (x: number, y: number) => 1 / (1 + Math.exp((Math.hypot(x - 160, y - 100) - 46) / 9));
@@ -391,6 +474,8 @@ describe('the hand moves an edge', () => {
     const { photo: after } = await playHand(photo, plan([{ tool: 'push', area: true, corners: true, path: [[122, 58], [198, 61], [201, 148], [118, 151]], grow: [1.25, 1] }]), ports);
     const across = Array.from({ length: W }, (_, x) => x).filter((x) => at(after, x, 100) < 90), down = Array.from({ length: H }, (_, y) => y).filter((y) => at(after, 160, y) < 90);
     for (const [is, should] of [[across[0]!, 110], [across.at(-1)! + 1, 210], [down[0]!, 60], [down.at(-1)! + 1, 150]] as const) expect(Math.abs(is - should)).toBeLessThanOrEqual(1.5);
+    const outsidePush = await playHand(photo, plan([{ tool: 'push', path: [[400, 50], [440, 50]], to: [[400, 60], [440, 60]] }]), ports);
+    expect(outsidePush.works[0]!.report).toMatchObject({ done: false, say: 'Stroke 1 lies outside the photo.' });
   });
 });
 
@@ -445,6 +530,34 @@ describe('what a program may ask', () => {
     const { works, photo: after } = await playHand(photo, plan([{ tool: 'darken', even: true, area: true, soft: 10, path: Array.from({ length: 12 }, (_, i) => [160 + 29 * Math.cos(i / 6 * Math.PI), 100 + 29 * Math.sin(i / 6 * Math.PI)]) }]), ports);
     expect(works[0]!.report.say).toMatch(/burnt out/);
     for (const x of [130, 140, 160, 180, 190]) expect(Math.abs(after.data[(100 * W + x) * 4]! - (120 + x * 0.12))).toBeLessThan(10);
+  });
+  it('darkens a washed-out place without turning its white gray, and darkens as before where nobody asked for that', async () => {
+    const photo = picture((x) => (x < 160 ? [255, 255, 255] : [230, 230, 230])), dark = { tool: 'darken', area: true, corners: true, amount: 1, soft: 1, path: [[-9, -9], [330, -9], [330, 210], [-9, 210]] };
+    const red = async (stroke: object) => { const { data } = (await playHand(photo, plan([stroke]), ports)).photo; return [80, 240].map((x) => data[(100 * W + x) * 4]!); };
+    const [white, under] = await red({ ...dark, keep: 'white' }), plain = await red(dark), said = (await playHand(photo, plan([dark]), ports)).works[0]!.report.say;
+    expect(said).toContain('turned gray');
+    expect(plain).toEqual([188, 169]);
+    expect(white).toBe(255);
+    expect(under).toBeLessThan(215);
+    expect('wrong' in readHandPlan({ strokes: [{ ...dark, tool: 'lighten', keep: 'white' }] }, photo)).toBe(true);
+  });
+  it('gives a thing the shadow it lacks: darkest at its foot, away from the light, and no pixel of the thing itself', async () => {
+    const thing = (x: number, y: number) => x > 110 && x < 190 && y < 120 && y > 40, photo = picture((x, y, under) => (thing(x, y) ? [150, 60, 40] : [under + 70, under + 66, under + 60]));
+    const { photo: after, works } = await playHand(photo, plan([{ tool: 'darken', lightFrom: 'left', path: [[112, 122], [150, 117], [188, 122]] }]), ports), change = (x: number, y: number) => photo.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4]!;
+    expect(works[0]!.report.done).toBe(true);
+    let hurt = 0, lighter = 0;
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { if (thing(x + 0.5, y + 0.5) && change(x, y)) hurt += 1; if (change(x, y) < 0) lighter += 1; }
+    expect([hurt, lighter]).toEqual([0, 0]);
+    expect(change(150, 121)).toBeGreaterThan(3 * Math.max(2, change(150, 133)));
+    expect(change(206, 114)).toBeGreaterThan(change(94, 114) + 10);
+    expect('wrong' in readHandPlan({ strokes: [{ tool: 'darken', lightFrom: 'left', area: true, path: [[1, 1], [9, 1], [9, 9]] }] }, photo)).toBe(true);
+  });
+  it('follows the foot to its round corners when the line stops short of them, and climbs no side', async () => {
+    const bottom = (x: number) => 120 - (Math.abs(x - 150) > 24 ? (Math.abs(x - 150) - 24) * 0.7 : 0), thing = (x: number, y: number) => x > 118 && x < 182 && y > 40 && y < bottom(x);
+    const photo = picture((x, y, under) => (thing(x, y) ? [150, 60, 40] : [under + 70, under + 66, under + 60]));
+    const { photo: after } = await playHand(photo, plan([{ tool: 'darken', lightFrom: 'left', path: [[128, 121], [150, 121], [172, 121]] }]), ports), change = (x: number, y: number) => photo.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4]!;
+    expect(change(178, 118)).toBeGreaterThan(50);
+    expect(change(188, 60)).toBeLessThan(3);
   });
   it('takes strokes from different close-ups in one plan', () => {
     const read = readHandPlan({ strokes: [{ tool: 'heal', path: [[10, 10]] }, { tool: 'heal', path: [[10, 10]], seen: { box: [200, 100, 50, 50], size: [500, 500] } }] }, { width: W, height: H });
@@ -571,11 +684,18 @@ describe('what a program may ask', () => {
     expect(rim.shape[(30 + rim.room.top) * (gw + rim.room.left + rim.room.right) + rim.room.left]).toBeGreaterThan(0.99);
   });
 
+  it('feels as far around a point given in the pixels of a huge photo as around one read from a small picture of it', () => {
+    const huge = { width: 6144, height: 4096 }, [own] = plan([{ tool: 'heal', path: [[600, 600]] }], huge).strokes, small = readHandPlan({ seen: { box: [0, 0, 6144, 4096], size: [1024, 683] }, strokes: [{ tool: 'heal', path: [[100, 100]] }] }, huge);
+    expect(own).toMatchObject({ unit: 1, scale: 6 });
+    expect('plan' in small && small.plan.strokes[0]).toMatchObject({ unit: 6, scale: 6 });
+  });
+
   it('splits far-apart strokes into separate read regions and caps oversized area heals', async () => {
     const big = { width: 6000, height: 4000 };
     const groups = planPlaces(plan([{ tool: 'heal', path: [[50, 50]] }, { tool: 'heal', path: [[5950, 3950]] }], big), big);
     expect(groups).toHaveLength(2);
-    expect(groups.reduce((sum, g) => sum + g.rect.w * g.rect.h, 0)).toBeLessThan(500_000);
+    // A fortieth of the photo: points in its own pixels are read from a picture four or five times smaller, so a little more around them is read.
+    expect(groups.reduce((sum, g) => sum + g.rect.w * g.rect.h, 0)).toBeLessThan(600_000);
     const large: HandPhoto = { width: 3000, height: 3000, data: new Uint8ClampedArray(3000 * 3000 * 4).fill(255) };
     const { works } = await playHand(large, plan([{ tool: 'heal', area: true, corners: true, path: [[0, 0], [3000, 0], [3000, 3000], [0, 3000]] }], large), ports);
     expect(works[0]!.report.done).toBe(false);

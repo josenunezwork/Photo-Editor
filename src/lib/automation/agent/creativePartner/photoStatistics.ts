@@ -1,3 +1,5 @@
+import { lightWitnesses } from '@/lib/color/lightWitnesses';
+import { standsOnWhite } from '@/lib/color/whiteGround';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 /** Local composite estimates, never provider input or preservation evidence (ADR 0103). */
@@ -19,9 +21,17 @@ export interface PhotoStatistics {
   readonly hasCleanNeutralReference?: boolean;
   /** Red and blue of the light itself against green, 1 is neutral. Only for whole photos: see `lightColorOf`. */
   readonly lightColor?: readonly [number, number];
+  /** The same from the brightest things alone. In a faded print each dye has lost its own share of contrast, and edges mislead. */
+  readonly brightColor?: readonly [number, number];
   readonly conflictingWhiteBalance?: boolean;
   /** Light the open draft already adds: the other numbers are of the photo under it. */
   readonly draftExposureMilliEv?: number;
+  /** The open draft already takes haze or too much light away with a curve: the same words then ask for one step more, not all of it again. */
+  readonly draftBendsTones?: boolean;
+  /** The open draft already lights the side that lay in shade. */
+  readonly draftLightsSide?: boolean;
+  /** A large white ground runs out of the frame, and no drawing is left in it: it is meant to be white. Only for whole photos. */
+  readonly standsOnWhite?: boolean;
   readonly nearWhiteNeutralFraction?: number;
   readonly borderNeutralFraction?: number;
   readonly borderLightNeutralFraction?: number;
@@ -36,7 +46,17 @@ export interface PhotoStatistics {
   readonly safeVibrancePermille?: number;
   readonly safeVibranceFloorPermille?: number;
   readonly gamutEdgeShadowFraction?: number;
+  /** Only the photo open in Ask carries this (`withExposureEvidence`); a batch's numbers never do. */
+  readonly exposureEvidence?: ExposureEvidence;
 }
+export type ExposureEvidence = Readonly<{
+  /** The backdrop may be white paper photographed dark. A lit grey wall measures the same, so nothing here says which it is. */
+  maybeWhitePaper: boolean;
+  /** White or maybe-white paper with real darks or a vivid colour on it, so no haze: a contrast stretch would only darken those. */
+  clear: boolean;
+  /** The outermost edge of the photo is light: a light backdrop, not a white product that fills the frame. */
+  lightEdge: boolean;
+}>;
 export type AutoCorrectionKind = 'all' | 'light' | 'colour';
 export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
 
@@ -90,29 +110,12 @@ export function safeTemperaturePermille(stats: PhotoStatistics, wantedTemperatur
   return Math.trunc(t * 1000) || 0;
 }
 
-/**
- * The color of the light that fell on the photo, whatever the things in it are painted. Two witnesses, equally heard: the
- * strongest edges (a colored wall is one flat color, but glints, shadows and outlines carry the light's; the fifth power leaves
- * grain unheard), and the brightest things that are not clipped. A mean of near-gray pixels misses a strong cast: nothing is near gray in it.
- */
-function lightColorOf(rgba: Uint8Array | Uint8ClampedArray, { width, height }: PhotoSampleDimensions): readonly [number, number] | undefined {
-  const steps = [0, 0, 0], byLight: number[] = [], light = new Uint32Array(256);
-  for (let y = 1; y < height; y++) for (let x = 1; x < width; x++) {
-    const at = (y * width + x) * 4, r = rgba[at]!, g = rgba[at + 1]!, b = rgba[at + 2]!;
-    if (rgba[at + 3] === 0 || Math.max(r, g, b) > 252) continue;
-    for (let c = 0; c < 3; c++) {
-      const v = rgba[at + c]!;
-      steps[c]! += (Math.hypot(v - rgba[at + c - 4]!, v - rgba[at + c - width * 4]!) / 255) ** 5;
-    }
-    byLight.push(at); light[Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)]!++;
-  }
-  let floor = 255;
-  for (let count = light[255]!; floor > 0 && count < byLight.length * 0.02; count += light[floor]!) floor--;
-  const bright = [0, 0, 0];
-  for (const at of byLight) if (Math.round(0.2126 * rgba[at]! + 0.7152 * rgba[at + 1]! + 0.0722 * rgba[at + 2]!) >= floor) for (let c = 0; c < 3; c++) bright[c]! += rgba[at + c]!;
-  if (byLight.length < 256 || Math.min(...steps, ...bright) <= 0) return undefined;
-  const against = (c: number) => Math.sqrt((steps[c]! / steps[1]!) ** (1 / 5) * bright[c]! / bright[1]!);
-  return Object.freeze([against(0), against(2)] as const);
+/** Both witnesses of the light's color, equally heard, and the brightest things alone. */
+function lightColorOf(rgba: Uint8Array | Uint8ClampedArray, { width }: PhotoSampleDimensions): Pick<PhotoStatistics, 'lightColor' | 'brightColor'> {
+  const seen = lightWitnesses(rgba, width);
+  if (!seen) return {};
+  const both = (c: 0 | 1) => Math.sqrt(seen.edges[c] * seen.brightest[c]);
+  return { lightColor: Object.freeze([both(0), both(1)] as const), brightColor: seen.brightest };
 }
 
 export interface SafeContrastBounds {
@@ -255,7 +258,6 @@ export function analysePhotoStatistics(
   })) ?? [];
   const conflictingWhiteBalance = tileCasts.some((a, i) => tileCasts.slice(i + 1).some(b =>
     Math.abs(a.temperature - b.temperature) >= 0.045 || Math.abs(a.tint - b.tint) >= 0.035));
-  const lightColor = hasBorder ? lightColorOf(rgba, dimensions) : undefined;
   return Object.freeze({
     sampleCount,
     ...(subjectMedianLuminance !== undefined ? { subjectMedianLuminance } : {}),
@@ -269,7 +271,8 @@ export function analysePhotoStatistics(
     neutralCount,
     neutralMean: Object.freeze(neutralMean),
     hasCleanNeutralReference,
-    ...(lightColor ? { lightColor } : {}),
+    ...(hasBorder ? lightColorOf(rgba, dimensions) : {}),
+    ...(hasBorder && standsOnWhite(rgba, dimensions.width, dimensions.height) ? { standsOnWhite: true } : {}),
     ...(conflictingWhiteBalance ? { conflictingWhiteBalance } : {}),
     nearWhiteNeutralFraction: nearWhiteNeutral / sampleCount,
     borderNeutralFraction: borderTotal > 0 ? borderStrictNeutral / borderTotal : 0,

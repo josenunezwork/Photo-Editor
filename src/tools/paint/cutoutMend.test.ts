@@ -68,6 +68,23 @@ describe('a click on a thing that was found well', () => {
     expect([at(mend, 40, 30), at(mend, 21), at(mend, 75), mend.nextClick]).toEqual([1, 1, 0, 'drop']);
   });
 
+  it('opens a filled handle without re-filling it on the next click, and drops an already-open object with a 1-px hole edge mismatch', () => {
+    const hole = area(32, 48, 34, 52), seen = jar.map((value, i) => (hole[i] ? 0 : value)), mend = mendJar();
+    const holes = { width: SIDE, height: SIDE, data: hole.map((v) => Number(v > 0)) };
+    mend.clickThing(25, 60, { thing: seen, larger: null, holes });
+    expect([at(mend, 40, 42), at(mend, 25, 60), at(mend, 75), mend.nextClick]).toEqual([0, 1, 0, 'drop']);
+    expect(mend.clickAgain(25, 60)).toBe(true);
+    expect([at(mend, 40, 42), at(mend, 25, 60), mend.nextClick]).toEqual([0, 0, null]);
+
+    // Coarse 48x48 hole grid on a 96x96 mask where the already-open mask overlaps 1 px into the hole rim.
+    const coarse = new Uint8Array(48 * 48);
+    for (let y = 17; y < 26; y += 1) for (let x = 16; x < 24; x += 1) coarse[y * 48 + x] = 1;
+    const openFound = Float32Array.from(seen, (v, i) => Number(v > 0 || (i % SIDE === 32 && Math.floor(i / SIDE) >= 34 && Math.floor(i / SIDE) < 52)));
+    const mendOpen = new CutoutMend(SIDE, SIDE, createSelectionFromNormalizedMask(SIDE, SIDE, openFound));
+    mendOpen.clickThing(25, 60, { thing: seen, larger: null, holes: { width: 48, height: 48, data: coarse } });
+    expect([at(mendOpen, 25, 60), at(mendOpen, 40, 42), mendOpen.nextClick]).toEqual([0, 0, null]);
+  });
+
   it('adds nothing of a neighbor to it before the next click', () => {
     const bits = area(60, 70, 40, 80), mend = mendJar();
     mend.clickThing(40, 60, { thing: jar.map((value, i) => Math.max(value, bits[i]!)), larger: null });
@@ -97,5 +114,17 @@ describe('clicks on a thing found together with what it stands on', () => {
     mend.undo();
     mend.clickThing(65, 40, { thing: spoon, larger: null });
     expect(kept()).toEqual([1, 1, 0]);
+
+    // When the clicked thing also opens a hole inside a larger found area, click 3 still drops everything cleanly.
+    const hole = area(25, 35, 30, 50), mugOpen = mug.map((v, i) => (hole[i] ? 0 : v));
+    const coarseHole = new Uint8Array(48 * 48);
+    for (let y = 15; y < 25; y += 1) for (let x = 12; x < 18; x += 1) coarseHole[y * 48 + x] = 1;
+    const mendHole = new CutoutMend(SIDE, SIDE, createSelectionFromNormalizedMask(SIDE, SIDE, found));
+    mendHole.clickThing(22, 40, { thing: mugOpen, larger: null, holes: { width: 48, height: 48, data: coarseHole } });
+    expect([at(mendHole, 22, 40), at(mendHole, 30, 40), at(mendHole, 50, 70), mendHole.nextClick]).toEqual([1, 0, 0, 'more']);
+    expect(mendHole.clickAgain(22, 40)).toBe(true);
+    expect([at(mendHole, 22, 40), at(mendHole, 50, 70), mendHole.nextClick]).toEqual([1, 1, 'drop']);
+    expect(mendHole.clickAgain(22, 40)).toBe(true);
+    expect([mendHole.keepsSomething, mendHole.nextClick]).toEqual([false, null]);
   });
 });

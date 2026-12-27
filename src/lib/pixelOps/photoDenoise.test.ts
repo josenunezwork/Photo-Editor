@@ -72,6 +72,20 @@ describe('photoDenoise', () => {
     expect(printContrast(enlarged) / printContrast(clean)).toBeLessThan(0.8);
   }, 30_000);
 
+  it('leaves no color dots where a camera spread its color noise over neighboring pixels', () => {
+    const wall: RgbaImage = { width: 240, height: 180, data: new Uint8ClampedArray(240 * 180 * 4).fill(150) };
+    for (let i = 3; i < wall.data.length; i += 4) wall.data[i] = 255;
+    const noisy = withNoise(wall, 24, 3), { data } = noisy;
+    // Each two by two pixels share one color, as in a JPEG with half-size color.
+    for (let y = 0; y < 180; y += 2) for (let x = 0; x < 240; x += 2) {
+      const at = [0, 1, 240, 241].map(step => (y * 240 + x + step) * 4), gray = at.map(i => (data[i]! + data[i + 1]! + data[i + 2]!) / 3);
+      const color = [0, 1, 2].map(c => at.reduce((sum, i, k) => sum + data[i + c]! - gray[k]!, 0) / 4);
+      at.forEach((i, k) => { for (let c = 0; c < 3; c += 1) data[i + c] = gray[k]! + color[c]!; });
+    }
+    const colorLeft = (image: RgbaImage) => { let sum = 0; for (let i = 0; i < image.data.length; i += 4) sum += (image.data[i]! - image.data[i + 2]!) ** 2; return Math.sqrt(sum / (240 * 180)); };
+    expect(colorLeft(photoDenoise(noisy, DEFAULTS)) / colorLeft(noisy)).toBeLessThan(0.17);
+  });
+
   it('leaves a photo without noise as it is', () => {
     const clean = scene(400, 300);
     expect(error(photoDenoise(clean, DEFAULTS), clean)).toBeLessThan(0.3);
@@ -90,7 +104,7 @@ describe('photoDenoise', () => {
     for (const strength of [0.3, 1, 2]) {
       resetFilters2WasmForTests(null);
       const wasm = photoDenoise(image, { patchRadius, searchRadius, strength });
-      expect(filters2WasmCallCount()).toBe(1);
+      expect(filters2WasmCallCount()).toBe(2);
       setFilters2WasmEnabled(false);
       const script = photoDenoise(image, { patchRadius, searchRadius, strength }).data;
       const steps = wasm.data.map((value, i) => Math.abs(value - script[i]!));
@@ -105,7 +119,7 @@ describe('photoDenoise', () => {
     const noise = encodeNoiseProfile(measurePhotoNoise(image));
     const whole = photoDenoise(image, { ...DEFAULTS, noise }).data;
     const strip = photoDenoise({ width: 180, height: 64, data: image.data.slice(40 * 720, 104 * 720) }, { ...DEFAULTS, noise }).data;
-    expect(strip.slice(7 * 720, 57 * 720)).toEqual(whole.slice(47 * 720, 97 * 720));
+    expect(strip.slice(14 * 720, 50 * 720)).toEqual(whole.slice(54 * 720, 90 * 720));
   });
 
   it('keeps every alpha, and the bytes of fully transparent pixels, whose colour never reaches a visible one', () => {
@@ -151,7 +165,7 @@ describe('photoDenoise', () => {
 
     resetFilters2WasmForTests(null);
     const wasm = photoDenoise(img, { ...DEFAULTS, noise });
-    expect(filters2WasmCallCount()).toBe(1);
+    expect(filters2WasmCallCount()).toBe(2);
     setFilters2WasmEnabled(false);
     const js = photoDenoise(img, { ...DEFAULTS, noise });
     expect([...wasm.data.slice(c, c + 4)]).toEqual([255, 255, 255, 255]);

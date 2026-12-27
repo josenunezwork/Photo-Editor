@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T06:05:50.425Z",
+  "generatedAt": "2026-12-27T09:11:35.540Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -12124,7 +12124,7 @@
         ],
         "editor.image.brightness-contrast": [
           {
-            "about": "0.25 is 25 percent",
+            "about": "0.1 goes 5 percent of the way to white, -0.1 to black; pale areas get lighter only with larger values",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -12366,7 +12366,7 @@
             ]
           },
           {
-            "about": "0.25 is 25 percent",
+            "about": "positive adds red, negative cyan",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -12375,7 +12375,7 @@
             "name": "cyanRed"
           },
           {
-            "about": "0.25 is 25 percent",
+            "about": "positive adds green, negative magenta",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -12384,7 +12384,7 @@
             "name": "magentaGreen"
           },
           {
-            "about": "0.25 is 25 percent",
+            "about": "positive adds blue, negative yellow",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -14545,6 +14545,68 @@
             "name": "landLight"
           }
         ],
+        "editor.select.sky": [
+          {
+            "default": "replace",
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "replace",
+              "add",
+              "subtract",
+              "intersect"
+            ]
+          }
+        ],
+        "editor.select.subject": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 0,
+            "name": "x",
+            "about": "left edge of a box around the one thing you want, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 0,
+            "name": "y",
+            "about": "upper edge of a box around the one thing you want, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 8,
+            "name": "width",
+            "about": "of that box, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 8,
+            "name": "height",
+            "about": "of that box, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "default": "replace",
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "replace",
+              "add",
+              "subtract",
+              "intersect"
+            ]
+          }
+        ],
         "editor.image.add-light": [
           {
             "kind": "number",
@@ -14920,6 +14982,15 @@
               "Handwriting"
             ],
             "optional": true
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 0,
+            "name": "edge",
+            "about": "pixels between the words and the edge of the photo; 5 percent of its shorter side when left out",
+            "optional": true
           }
         ],
         "editor.layer.words-on-photo": [
@@ -15154,6 +15225,8 @@
             "name": "y"
           },
           {
+            "about": "0 keeps the size",
+            "default": 0,
             "integer": false,
             "kind": "number",
             "max": 100000,
@@ -15766,6 +15839,94 @@
           {
             "kind": "boolean",
             "name": "unsure"
+          }
+        ],
+        "editor.file.export-as": [
+          {
+            "kind": "enum",
+            "name": "format",
+            "options": [
+              "jpeg",
+              "png",
+              "webp",
+              "avif",
+              "tiff"
+            ]
+          },
+          {
+            "about": "the name of the file, without a folder; left out, it is the photo's name",
+            "kind": "text",
+            "maxLength": 120,
+            "minLength": 1,
+            "multiline": false,
+            "name": "name",
+            "optional": true
+          },
+          {
+            "about": "pixels of the saved file; the height follows and the open photo keeps its size; left out, full size; for another shape crop first",
+            "integer": true,
+            "kind": "number",
+            "max": 16384,
+            "min": 1,
+            "name": "width",
+            "optional": true
+          },
+          {
+            "about": "for jpeg, webp and avif; left out, 92",
+            "integer": true,
+            "kind": "number",
+            "max": 100,
+            "min": 1,
+            "name": "quality",
+            "optional": true
+          },
+          {
+            "about": "the file gets the best quality that stays under this many times 1000 bytes",
+            "integer": true,
+            "kind": "number",
+            "max": 1000000,
+            "min": 1,
+            "name": "maxKilobytes",
+            "optional": true
+          },
+          {
+            "about": "what the file says about the photo; without-place leaves out where it was taken",
+            "default": "without-place",
+            "kind": "enum",
+            "name": "photoData",
+            "options": [
+              "all",
+              "without-place",
+              "none"
+            ]
+          }
+        ],
+        "editor.edit.paste-adjustments-to-other-photos": [
+          {
+            "about": "the number of the open photo whose adjustments the others get, from the status",
+            "integer": true,
+            "kind": "number",
+            "max": 1000,
+            "min": 1,
+            "name": "from"
+          },
+          {
+            "about": "the numbers of the open photos that get them, with commas, or all",
+            "kind": "text",
+            "maxLength": 400,
+            "minLength": 1,
+            "multiline": false,
+            "name": "to"
+          }
+        ],
+        "editor.window.open-documents": [
+          {
+            "about": "the number of the open photo to bring to the front, from the status",
+            "integer": true,
+            "kind": "number",
+            "max": 1000,
+            "min": 1,
+            "name": "photo"
           }
         ],
         "editor.layer.mask-feather": [

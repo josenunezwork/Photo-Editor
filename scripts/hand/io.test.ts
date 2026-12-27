@@ -205,4 +205,29 @@ describe('hand CLI image I/O', () => {
       .rejects.toThrow(`${existingSheet} is already there and was not made by this command: choose another name.`);
     expect(readFileSync(existingSheet)).toEqual(sentinel);
   });
+
+  it('measures the light at "like", keeps it as a plain number, and takes a sheet named with a space', async () => {
+    const dir = tempDir(), at = (name: string) => join(dir, name), silent = { log: () => undefined }, data = new Uint8ClampedArray(320 * 240 * 4);
+    // Gray 188 is half of the light of white, 137 a quarter: one stop apart.
+    for (let i = 0; i < data.length; i += 4) data.set([...new Array<number>(3).fill(i / 4 % 320 < 160 ? 137 : 188), 255], i);
+    await saveHandImage(at('photo.png'), 320, 240, data);
+    const stroke = { tool: 'lighten', area: true, corners: true, like: [250, 120], path: [[20, 40], [120, 40], [120, 200], [20, 200]] };
+    writeFileSync(at('plan.json'), JSON.stringify({ strokes: [stroke] }));
+    await runHandCli(['play', at('photo.png'), at('plan.json'), '--out', at('out.png'), '--sheet', at('close.jpg')], silent);
+    const [entry] = (JSON.parse(readFileSync(at('out.png.hand.json'), 'utf8')) as { entries: { stroke: Record<string, unknown> }[] }).entries;
+    expect(entry!.stroke.amount).toBeCloseTo(1, 1);
+    expect(entry!.stroke).not.toHaveProperty('like');
+    expect(loadHandImage(at('out.png')).photo.data[(120 * 320 + 70) * 4]).toBeGreaterThan(184);
+    expect(readFileSync(at('close.jpg')).length).toBeGreaterThan(0);
+    // A number given beside it counts for nothing, and a wall without a line is not taken for one.
+    writeFileSync(at('both.json'), JSON.stringify({ strokes: [{ ...stroke, amount: 0.2 }] }));
+    await runHandCli(['play', at('photo.png'), at('both.json'), '--out', at('two.png')], silent);
+    expect(readFileSync(at('two.png'))).toEqual(readFileSync(at('out.png')));
+    // A color the person named does count: a mug "about #544e34" does not turn gray for the gray wall beside it.
+    writeFileSync(at('tint.json'), JSON.stringify({ strokes: [{ ...stroke, tool: 'tint', color: '#544e34' }] }));
+    await runHandCli(['play', at('photo.png'), at('tint.json'), '--out', at('tint.png')], silent);
+    expect((JSON.parse(readFileSync(at('tint.png.hand.json'), 'utf8')) as { entries: { stroke: Record<string, unknown> }[] }).entries[0]!.stroke.color).toBe('#544e34');
+    writeFileSync(at('line.json'), JSON.stringify({ strokes: [{ tool: 'paint', like: [250, 120], path: [[260, 120], [300, 120]] }] }));
+    await expect(runHandCli(['play', at('photo.png'), at('line.json'), '--out', at('three.png')], silent)).rejects.toThrow('No line was found');
+  });
 });

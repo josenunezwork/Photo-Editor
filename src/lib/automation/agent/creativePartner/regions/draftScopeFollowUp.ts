@@ -20,7 +20,7 @@ import { SUBJECT_PRODUCT_NOUN_SOURCE, SUBJECT_SCENE_NOUN_SOURCE } from './subjec
 import type { SubjectBackgroundCapabilityV1 } from './subjectBackgroundCapability';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 
-export type DraftScopeRegionTargetV1 = 'subject' | 'background' | 'face' | 'hair' | 'sky' | 'non-sky' | 'left' | 'right' | 'top' | 'bottom';
+export type DraftScopeRegionTargetV1 = 'subject' | 'background' | 'face' | 'hair' | 'sky' | 'non-sky' | 'non-face' | 'left' | 'right' | 'top' | 'bottom';
 export type DraftScopeTargetV1 = DraftScopeRegionTargetV1 | 'whole-photo';
 
 type OperationKind = CreativeAssignmentOperationValueV1['kind'];

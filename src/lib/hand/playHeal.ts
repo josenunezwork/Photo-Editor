@@ -115,15 +115,17 @@ function paddedCover({ rect, data }: HandCover, pad: number, photo: HandPhoto): 
 async function healLine(task: HandTask, way: readonly HandPoint[], radius: number, wide: number, view?: FeltLine['view']): Promise<HandPatch | null> {
   const { photo, scale, ports, signal } = task, seen: { covers?: ReturnType<typeof coversOfCable>; fold?: FoundFold | null } = {};
   const solid = wide > 0 && (hidesGround(photo, way, wide) || (scale > 1.6 && !isStain(photo, way, radius, scale, view)));
-  const heal = async (wider?: HandCover): Promise<HandPatch | null> => {
+  const pre = solid ? coversOfCable(photo, way, wide, scale) : null;
+  const heal = async (wider?: HandCover, more = 0): Promise<HandPatch | null> => {
+    let ox = 0, oy = 0;
+    const preCover = pre ? (wider ?? pre()) : null;
     const result = await healLineAlong({ radius, kept: [], start: null }, way, {
       // A leash taken for a stain only loses its color and stays as a pale band.
-      size: photo, strengthAt: () => 1, signal, solid,
+      size: photo, strengthAt: () => 1, signal, solid, reach: preCover && pre?.reach ? Math.max(0, Math.ceil(pre.reach + more) - radius) : 0,
       fold: ports.fold ? async (p, w, r) => (seen.fold = seen.fold === undefined ? await ports.fold!(p, w, r, signal) : seen.fold) : undefined,
-      read: (rect) => ({ width: rect.w, height: rect.h, data: new Uint8Array(cutOut(photo, rect).buffer) }),
+      read: (rect) => { ox = rect.x; oy = rect.y; return { width: rect.w, height: rect.h, data: new Uint8Array(cutOut(photo, rect).buffer) }; },
       cover: ({ width, height, data }, line) => {
-        if (wide > 0) seen.covers ??= coversOfCable({ width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }, line, wide, scale);
-        const found = wider ?? seen.covers?.();
+        const found = preCover ? { rect: { ...preCover.rect, x: preCover.rect.x - ox, y: preCover.rect.y - oy }, data: preCover.data } : (wider ?? (wide > 0 ? (seen.covers ??= coversOfCable({ width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }, line, wide, scale))?.() : null));
         return found ? { rect: found.rect, cover: found.data } : null;
       },
       fill: (rect, pixels, state) => ports.fill(pixels, state, rect.w, rect.h, signal),
@@ -141,9 +143,9 @@ async function healLine(task: HandTask, way: readonly HandPoint[], radius: numbe
     }
     return any ? { rect, data } : null;
   };
-  const patch = await heal(), { covers } = seen;
+  const patch = await heal(), covers = pre ?? seen.covers;
   // A stain gets its colors back: only what was filled can be filled wider.
-  return patch && covers ? cleanest(task, patch, async () => { const wider = covers(WIDER * Math.max(1, scale)); return wider ? heal(wider) : null; }) : patch;
+  return patch && covers ? cleanest(task, patch, async () => { const more = WIDER * Math.max(1, scale), wider = covers(more); return wider ? heal(wider, more) : null; }) : patch;
 }
 
 type Color = readonly [number, number, number];
@@ -240,7 +242,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   const felt = feelFor(photo, { hold: 'line', area: false, path, corners: stroke.corners }, scale), found = felt.sure >= LEAST_SURE;
   const way = found ? felt.line : stroke.corners ? path : curveThrough(path, false, 4);
   const patch = await healLine(task, way, found ? felt.wide / 2 + 4 * fine : Math.max(4, size > 0 ? size / 2 : RING * scale), found ? felt.wide : 0, felt.view);
-  if (patch) return { say: 'Healed the line under the path and left what lies beside it.', patch, path: way, lineFound: found, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
+  if (patch) return { say: found ? 'Healed the line under the path and left what lies beside it.' : 'No clear line lies there, so only the path as given was healed: look whether it is gone.', patch, path: way, lineFound: found, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
   if (!(size > 0)) return { say: 'No thin line lies along that path. Move the points onto it, or give "size" to heal the whole strip.', patch: null, path: way };
   const cover = coverAlong(way, size, 3, photo), strip = cover ? await fillUnder(task, cover) : null;
   if (strip === 'too-large') return { say: TOO_LARGE, patch: null, path: way };

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { wordsFor } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
+import { intentForPhoto } from '@/lib/automation/agent/creativePartner/setPhotoIntent';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import { canKeepSetTile, needsSetProductChoice } from './askSetProgress';
@@ -63,7 +64,7 @@ export function useAskSetDraftTiles(needs: AskSetDraftTilesNeeds) {
       if (!nextDraft) return 'stale';
       const baseTileRevision = internal.revision;
       const candidate: AskSetReplanTileData = { ...internal, operations: nextDraft.operations };
-      const hasChanges = nextDraft.operations.length > 0 || Boolean(activeIntent.backgroundFill && internal.cutout)
+      const hasChanges = nextDraft.operations.length > 0 || Boolean(intentForPhoto(activeIntent, internal.projectRefId).backgroundFill && internal.cutout)
         || Boolean(internal.toneAdjustment?.regional && hasRegionalTone(internal.toneAdjustment));
       let rendered: Awaited<ReturnType<typeof askPreparationWorkerClient.renderSetTilePreview>> = null;
       let renderFailed = false;

@@ -1,4 +1,4 @@
-import { LINEAR, toByteFast, type HandPatch } from './patch';
+import { LINEAR, type HandPatch } from './patch';
 import { missing, shadowRim, type Room } from './shadowRim';
 import { boxBlurPlane, type HandRect } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
@@ -78,6 +78,59 @@ export function spreadKnown(values: readonly Float32Array[], known: Float32Array
     coarse = next; cw = level.w; ch = level.h;
   }
   return coarse!;
+}
+
+/** How many cells each cell lies from the nearest one that is not marked, up to `most`. */
+function depthIn(mask: ArrayLike<number>, w: number, h: number, most: number): Uint8Array {
+  const d = Uint8Array.from({ length: w * h }, (_, i) => (mask[i] ? most : 0));
+  for (const dir of [-1, 1]) for (let y = dir < 0 ? 0 : h - 1; y >= 0 && y < h; y -= dir) for (let x = dir < 0 ? 0 : w - 1; x >= 0 && x < w; x -= dir) {
+    const i = y * w + x;
+    if (!d[i]) continue;
+    if (x + dir >= 0 && x + dir < w) d[i] = Math.min(d[i]!, d[i + dir]! + 1);
+    if (y + dir >= 0 && y + dir < h) d[i] = Math.min(d[i]!, d[i + dir * w]! + 1);
+  }
+  return d;
+}
+
+/**
+ * A stain has a color, and folds have none: the cells whose color is turned the stain's way are the stain, bays and all,
+ * however roughly it was drawn around. Null for a shadow without a color of its own.
+ */
+function stainUnder(logs: readonly Float32Array[], shape: Float32Array, step: readonly [number, number, number], w: number, h: number): Uint8Array | null {
+  const mean = (step[0] + step[1] + step[2]) / 3, tint = step.map((s) => s - mean), strong = tint.reduce((sum, t) => sum + t * t, 0);
+  if (strong < 0.06) return null;
+  const hue = Float32Array.from(shape, (_, i) => -(logs[0]![i]! * tint[0]! + logs[1]![i]! * tint[1]! + logs[2]![i]! * tint[2]!) / strong);
+  const far = depthIn(shape.map((v) => (v < 0.5 ? 1 : 0)), w, h, 200), wide = Math.round(Math.max(w, h) * 0.05), known = Float32Array.from(far, (d) => (d > wide ? 1 : 0));
+  if (!known.some((v) => v)) return null;
+  const [clean] = spreadKnown([hue], known, w, h), share = boxBlurPlane(hue.map((v, i) => v - clean![i]!), w, h, 2, 2, true);
+  // Only what hangs together with the middle of the place, and without holes.
+  const out = new Uint8Array(w * h), flood = (from: number[], goes: (i: number) => boolean, mark: number) => { for (let i = from.pop(); i !== undefined; i = from.pop()) { if (out[i] || !goes(i)) continue; out[i] = mark; const x = i % w; if (x) from.push(i - 1); if (x < w - 1) from.push(i + 1); if (i >= w) from.push(i - w); if (i < w * (h - 1)) from.push(i + w); } };
+  const inside = depthIn(shape.map((v) => (v >= 0.5 ? 1 : 0)), w, h, 200), deepest = inside.reduce((a, b) => Math.max(a, b), 0);
+  flood([...inside.keys()].filter((i) => inside[i]! > deepest / 2), (i) => share[i]! > 0.5 && far[i]! < wide, 1);
+  const kept = out.slice(); out.fill(0);
+  flood([...out.keys()].filter((i) => i < w || i >= w * (h - 1) || i % w === 0 || i % w === w - 1), (i) => !kept[i], 1);
+  // Hair or a shirt of the stain's own color beside it: then the drawn outline says more.
+  let both = 0, either = 0;
+  for (let i = 0; i < out.length; i += 1) { const a = out[i] === 0, b = shape[i]! >= 0.5; if (a && b) both += 1; if (a || b) either += 1; }
+  return both > 0.75 * either ? out.map((v) => 1 - v) : null;
+}
+
+/** Cells under the rim in which a stain may be darker than in its middle, and cells beside it that are measured too. */
+const RING = 30, RIM = 6;
+
+/** Stains dry darker along their rim, and no single step says that: what is still left at each depth, all around, is given back too. */
+function evenByDepth(logs: readonly Float32Array[], gain: readonly Float32Array[], shape: Float32Array, room: Room, w: number, h: number): void {
+  const across = w + room.left + room.right, at = Uint32Array.from({ length: w * h }, (_, i) => ((i / w | 0) + room.top) * across + i % w + room.left), most = RING + 3;
+  const inner = depthIn(Float32Array.from(at, (i) => (shape[i]! >= 0.5 ? 1 : 0)), w, h, most), outer = depthIn(Float32Array.from(at, (i) => (shape[i]! < 0.5 ? 1 : 0)), w, h, 60);
+  const clean = spreadKnown(logs, Float32Array.from(outer, (d) => (d > RIM && d < 60 ? 1 : 0)), w, h), depth = Int16Array.from(inner, (d, i) => (d ? d + RIM : RIM + 1 - outer[i]!));
+  logs.forEach((plane, c) => {
+    const left: number[][] = Array.from({ length: RIM + most }, () => []);
+    depth.forEach((d, i) => { if (d >= 0) left[d]?.push(clean[c]![i]! - plane[i]! - gain[c]![at[i]!]!); });
+    const rings = left.filter((list) => list.length > 30).map((list) => list.sort((p, q) => p - q)[list.length >> 1]!);
+    if (rings.length <= RIM + 2) return;
+    const calm = rings, last = Math.min(calm.length - 1, RIM + RING), core = calm[last]!;
+    depth.forEach((d, i) => { if (d >= 0) gain[c]![at[i]!]! += calm[Math.min(d, last)]! - (d > RIM ? core : 0); });
+  });
 }
 
 /** Downsamples opaque pixels of `rect` onto a `w × h` grid through `lut`, optionally overlaying `patch` pixels. */
@@ -213,40 +266,13 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
     return (g[y0 * wideW + x0]! * (1 - tx) + g[y0 * wideW + x1]! * tx) * (1 - ty) + (g[y1 * wideW + x0]! * (1 - tx) + g[y1 * wideW + x1]! * tx) * ty;
   };
   const drawn = (around: Room) => { const across = w + around.left + around.right; return Float32Array.from({ length: across * (h + around.top + around.bottom) }, (_, i) => between(i % across - around.left, (i / across | 0) - around.top)); };
-  const close = wide.soft > 5 ? null : shadowRim({ w, h, planes: logs }, Uint8Array.from(drawn({ left: 0, top: 0, right: 0, bottom: 0 }), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(6, Math.round(deep * 0.35))), twice, wide.told);
+  const flat = drawn({ left: 0, top: 0, right: 0, bottom: 0 }), close = wide.soft > 5 ? null : shadowRim({ w, h, planes: logs }, stainUnder(logs, flat, wide.step, w, h) ?? Uint8Array.from(flat, v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(6, Math.round(deep * 0.35))), twice, wide.told);
   const around = close?.room ?? twice, shape = close?.shape ?? drawn(twice), from = { x: rect.x - around.left * kx, y: rect.y - around.top * ky }, gridWidth = w + around.left + around.right, gridHeight = h + around.top + around.bottom;
+  const gain = wide.step.map(s => shape.map(v => (v < 0.003 ? 0 : missing(v, s))));
+  if (close && close.soft <= 5) evenByDepth(logs, gain, shape, around, w, h);
   const left = Math.max(0, Math.floor(from.x)), top = Math.max(0, Math.floor(from.y));
   return {
     rect: { x: left, y: top, w: Math.min(photo.width, Math.ceil(from.x + gridWidth * kx)) - left, h: Math.min(photo.height, Math.ceil(from.y + gridHeight * ky)) - top }, from, cell: { x: kx, y: ky }, gridWidth, gridHeight, sign,
-    gain: wide.step.map(s => shape.map(v => (v < 0.003 ? 0 : missing(v, s)))) as unknown as [Float32Array, Float32Array, Float32Array], step: [wide.step[0] * sign, wide.step[1] * sign, wide.step[2] * sign],
+    gain: gain as unknown as [Float32Array, Float32Array, Float32Array], step: [wide.step[0] * sign, wide.step[1] * sign, wide.step[2] * sign],
   };
-}
-
-/** Gives the light back, in place, on straight-alpha sRGB bytes. `amount` 1 is all of it. */
-export function applyLight(photo: { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }, light: MatchedLight, amount = 1): void {
-  const { rect, from, cell, gridWidth: w, gridHeight: h, gain, sign } = light, times = Float32Array.from({ length: 4097 }, (_, v) => 2 ** ((v - 2048) / 512));
-  const data = photo.data, pw = photo.width, rx = rect.x, ry = rect.y, rw = rect.w, rh = rect.h;
-  const g0 = gain[0], g1 = gain[1], g2 = gain[2], kSign = sign * amount * 512;
-  const invCx = 1 / cell.x, invCy = 1 / cell.y;
-  const fx0 = new Int32Array(rw), fx1 = new Int32Array(rw), ftx = new Float32Array(rw);
-  for (let x = 0; x < rw; x += 1) {
-    const fx = Math.min(w - 1, Math.max(0, (x + rx + 0.5 - from.x) * invCx - 0.5)), x0 = fx | 0;
-    fx0[x] = x0; fx1[x] = Math.min(w - 1, x0 + 1); ftx[x] = fx - x0;
-  }
-  for (let y = 0; y < rh; y += 1) {
-    const fy = Math.min(h - 1, Math.max(0, (y + ry + 0.5 - from.y) * invCy - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0, ity = 1 - ty;
-    const r0 = y0 * w, r1 = y1 * w;
-    let p = ((y + ry) * pw + rx) * 4;
-    for (let x = 0; x < rw; x += 1, p += 4) {
-      if (data[p + 3] === 0) continue;
-      const x0 = fx0[x]!, x1 = fx1[x]!, tx = ftx[x]!, itx = 1 - tx;
-      const i00 = r0 + x0, i01 = r0 + x1, i10 = r1 + x0, i11 = r1 + x1;
-      const a0 = (g0[i00]! * itx + g0[i01]! * tx) * ity + (g0[i10]! * itx + g0[i11]! * tx) * ty;
-      const a1 = (g1[i00]! * itx + g1[i01]! * tx) * ity + (g1[i10]! * itx + g1[i11]! * tx) * ty;
-      const a2 = (g2[i00]! * itx + g2[i01]! * tx) * ity + (g2[i10]! * itx + g2[i11]! * tx) * ty;
-      if (Math.abs(a0) >= 0.004) { const idx = Math.min(4096, Math.max(0, Math.round(a0 * kSign + 2048))); data[p] = toByteFast(LINEAR[data[p]!]! * times[idx]!); }
-      if (Math.abs(a1) >= 0.004) { const idx = Math.min(4096, Math.max(0, Math.round(a1 * kSign + 2048))); data[p + 1] = toByteFast(LINEAR[data[p + 1]!]! * times[idx]!); }
-      if (Math.abs(a2) >= 0.004) { const idx = Math.min(4096, Math.max(0, Math.round(a2 * kSign + 2048))); data[p + 2] = toByteFast(LINEAR[data[p + 2]!]! * times[idx]!); }
-    }
-  }
 }

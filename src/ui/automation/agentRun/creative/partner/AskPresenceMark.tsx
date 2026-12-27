@@ -69,13 +69,19 @@ export function AskPresenceMark() {
 
   useEffect(() => { reducedNow.current = reduced; }, [reduced]);
 
+  const factsRef = useRef(facts);
+  factsRef.current = facts;
+
   // `working` and `draft` are dependencies on purpose: Send and Keep empty the box without an `input` event, so
   // the panel is read again whenever either changes and a stale "has words" cannot outlive the request.
   useEffect(() => {
     const panel = svg.current?.closest(PANEL);
     if (!panel) return undefined;
     const sync = (next: PanelFacts) => {
-      setFacts(current => (current.listening === next.listening && current.held === next.held && current.needs === next.needs && current.refused === next.refused ? current : next));
+      const current = factsRef.current;
+      if (current.listening === next.listening && current.held === next.held && current.needs === next.needs && current.refused === next.refused) return;
+      factsRef.current = next;
+      setFacts(next);
     };
     const read = () => { sync(readPanel(panel)); };
     const onFocus = (event: Event) => { if (isComposer(event.target)) read(); };

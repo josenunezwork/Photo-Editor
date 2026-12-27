@@ -13,7 +13,8 @@ page. If you do not want it with every photo, turn off **Show Ask when a photo o
 1. **Say it.** Type "make it warmer and add a little grain" and press Enter. Shift+Enter starts a new line.
 2. **Look at it.** The draft is on the photo. Drag the line across the photo, or press **Before**, to compare.
 3. **Change it.** Move the slider, or go on talking: "more", "a bit less", "twice as much", "a little cooler". A change
-   you do not want goes away with the **×** beside its name.
+   you do not want goes away with the **×** beside its name. This also works after a button Ask has shown you: "no, to
+   the right", "half of that", "back to how it was".
 4. **Keep it or drop it.** **Keep**, or Enter in the empty box, makes it part of the photo. **Discard** drops it, and
    **Bring Back** fetches it once more.
 
@@ -42,7 +43,11 @@ moods.
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
 
-Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker". You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
+Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
+
+Say what to leave out and Ask keeps to it: "more contrast, not in the face". If it cannot find that part, it says so and
+changes nothing. You can also ask why: "why is it so gray?" gets a short answer from the photo itself, with a button for the
+change.
 
 On busy backgrounds, Ask may offer a one-time 176 MB download, so that background removal cuts cleanly on your computer
 without sending your photo.
@@ -93,6 +98,8 @@ Ask tells you when it cannot do something, and does not do something else instea
 
 - **A tool**, such as Straighten, Healing Brush or Place as Layer: you do this step by hand. Sizes, angles
   and file types you said are filled in already: "1200 wide" opens Image Size with 1200 in it.
+  Amounts and places work the same way: "blur the top third by 40 px" offers **Select the top third** and
+  **Gaussian Blur 40 px**. What the tool cannot take is said above its button.
 - **Part of it.** If only some of your wishes work, **Keep Supported Changes** keeps those, and the rest stays listed
   until you remove it.
 - **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, what is behind something large that
@@ -130,9 +137,12 @@ with a key of your own, and only after you have read a card with exactly what is
 it. What comes back is a draft like any other, and only **Keep** changes the photo.
 
 With your key there, Ask also works by hand. Say "take the cable away", "lighten the shadow under the chair" or "write
-mine next to it". It can also even out blotches on a wall, creases in cloth, or uneven skin while keeping pores and weave
-intact. A card asks before your photo and close-ups of it go out. Then strokes appear on the photo as a draft,
-and each has a switch and a slider. Add "by hand" to any wish to have it done this way. For dust, an old print's scratches
+mine next to it". Plain repairs such as "iron the shirt", "the wall is blotchy" or "clean the shoe" also go this way
+instead of asking for a new picture. A card asks before your photo and close-ups of it go out. Then strokes appear on the photo as a draft,
+and each has a switch and a slider. It can also even out blotches, creases or uneven skin while pores and weave stay, give a
+thing the shadow it lacks, take out a stain, or bring back a window that light has washed out. For a stain, a dark face or a
+missing shadow the app first looks for the place itself and draws
+thin numbered lines into the picture that goes out, never into your photo. Add "by hand" to any wish to have it done this way. For dust, an old print's scratches
 and red spots on skin Ask may use the app's own tool, and that line then bears the tool's name. Larger removals can fill
 cleaner with a one-time 16 MB on-device download when you agree.
 

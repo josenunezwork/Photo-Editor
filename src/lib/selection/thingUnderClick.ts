@@ -1,6 +1,6 @@
 // The one thing under a click, without the board or the table it stands on. Nothing is known of it but where it was
 // clicked: every place goes to the click or to the rim of the photo, whichever is reached over the smaller step, and
-// then the colours of both sides and the photo's edges settle what lies in between.
+// then the colors of both sides and the photo's edges settle what lies in between.
 
 import { squareMost } from './subjectAcrossSurfaces';
 
@@ -14,28 +14,37 @@ const DARK = 10, HUE = 3;
 const PATCH = 2;
 /** A place belongs to one side when the way there is this share of the way to the other. */
 const PLAIN = 0.75;
-/** Bins of the colour tables: brightness, and either lean of the hue; the range of a lean; what an unseen colour counts. */
+/** Bins of the color tables: brightness, and either lean of the hue; the range of a lean; what an unseen color counts. */
 const TONES = 14, LEANS = 28, LEAN_RANGE = 0.7, UNSEEN = 2e-4;
-/** The ground's own shade, as shares of its brightness: such colours are ground as well. */
+/** The ground's own shade, as shares of its brightness: such colors are ground as well. */
 const SHADES = [0.75, 0.55, 0.4, 0.28, 0.18];
-/** The thing's side in stronger or weaker light, and how much such a colour counts beside one that was seen on it. */
+/** The thing's side in stronger or weaker light, and how much such a color counts beside one that was seen on it. */
 const LIGHTS = [1.3, 1.7], LIT = 0.3;
-/** How strongly a place's own colour counts beside its neighbours, and at most; how strongly the click and the rim do; looks taken, and rounds of each. */
+/** How strongly a place's own color counts beside its neighbours, and at most; how strongly the click and the rim do; looks taken, and rounds of each. */
 const OWN_WORD = 0.06, MOST_TOLD = 4, FIRM = 5, LOOKS = 2, ROUNDS = 110;
-/** Half the widest line that parts two pieces of one thing, in cells. */
-const JOIN = 3;
+/** Half the widest line that parts two pieces of one thing, in cells, and a wider reach kept only where the thing holds the gap on most sides. */
+const JOIN = 3, WIDE_JOIN = 8, JOIN_HELD = 1.8;
 /** The next larger thing is this much larger, and is parted from the ground by a step this many times that of a quiet place. */
 const LARGER = 1.2, PARTED = 1.5;
 /** Smallest and largest share of the photo a thing fills, and most of the photo's rim it touches. */
 const LEAST_AREA = 0.0008, MOST_AREA = 0.6, MOST_ON_RIM = 0.3;
 /** The step across four cells that is an edge, and the least share of a thing's outline on one. */
 const EDGE = 0.2, LEAST_ON_EDGE = 0.85;
-/** A piece taken for its colour goes where its line to the ground is at most this share of its line to the thing; one taken for the edges comes along where it is this many times that line. */
+/** A piece taken for its color goes where its line to the ground is at most this share of its line to the thing; one taken for the edges comes along where it is this many times that line. */
 const SHADE_LINE = 0.6, INSIDE_LINE = 1.1;
 /** Most of the thing that a piece may be which neither look took, the least step from it to the ground, and the most it may be darker: sand seen between a dog's legs is more or has no edge to the sand beside it, and the shade under a thing has less than half the ground's light. */
 const SMALL_PIECE = 0.03, SMALL_STEP = 0.4, DEEP_SHADE = 0.7;
 /** Most of the thing that may be ground which ran on into it. */
 const MOST_DRAINED = 0.3;
+/** Smallest enclosed hole opened again (in cells and as a share of the thing), least share of its cells on the ground's side, least share of its rim on a plain edge, and most brighter than the ground beside the thing (a white label or glint is brighter than the ground). */
+const LEAST_HOLE = 40, LEAST_HOLE_SHARE = 0.01, HOLE_GROUND = 0.85, HOLE_EDGE = 0.9, HOLE_BRIGHT = 1.15;
+/** Handle-rim geometry for reopened holes: thickest handle wall (as a share of the photo and of the thing), least rim share crossing to outside, and four-sided / upright panel limits that keep bottle labels filled. */
+const HOLE_HANDLE = 0.08, HOLE_THING_REACH = 0.22, HOLE_THIN = 0.4, HOLE_THIN_FREE = 0.55, HOLE_SIDE_THIN = 0.5, HOLE_SIDE_BLOCKED = 0.2;
+const HOLE_FOUR = 0.86, HOLE_FOUR_MAX = 1.15, HOLE_BOX = 0.88;
+/** Foot-shade bounds: where the lower part starts, how much of the thing a cast shadow may take, brightness/hue/grain closeness to nearby ground, and soft-edge reach. */
+const FOOT_FROM = 0.55, SHADE_SEED_DARK = 0.12, SHADE_SEED_HUE = 0.35, MOST_SHADE = 0.55, SHADE_HELD = 0.95;
+const SHADE_LUM = 0.78, SHADE_HUE = 0.22, SHADE_SOFT = 0.12, SHADE_GRAIN_LOW = 0.4, SHADE_GRAIN_HIGH = 3, GRAIN_FLOOR = 0.004;
+const SHADE_TAIL_LUM = 0.42, SHADE_TAIL_HUE_MARGIN = 0.65;
 
 interface ThingUnderClick {
   readonly width: number;
@@ -46,6 +55,8 @@ interface ThingUnderClick {
   readonly seed: Uint8Array;
   /** The same for what the thing stands on or lies in, where that is a thing as well. */
   readonly larger: Uint8Array | null;
+  /** Enclosed background openings cleared from `seed` (1 inside an opening, 0 elsewhere), or null when none were opened. */
+  readonly holes: Uint8Array | null;
 }
 
 /** Brightness and hue of every cell, evened out over its neighbours; a step between two cells is a distance here. */
@@ -69,15 +80,40 @@ function readGrid({ data, height, width }: Photo, w: number, h: number): Float32
   return out;
 }
 
-/** The largest single step on the easiest way from `starts` to every cell. */
-function wayFrom(starts: readonly number[], look: Float32Array, w: number, h: number): Float32Array {
+/** High-pass relative luminance grain per cell read from the photo at its working size inside `[x0..x1, y0..y1]`. */
+function readGrain({ data, height, width }: Photo, w: number, h: number, x0: number, y0: number, x1: number, y1: number): Float32Array {
+  const grain = new Float32Array(w * h), cnt = new Uint32Array(w * h);
+  const px0 = Math.max(1, Math.floor(x0 * width / w)), px1 = Math.min(width - 2, Math.ceil((x1 + 1) * width / w));
+  const py0 = Math.max(1, Math.floor(y0 * height / h)), py1 = Math.min(height - 2, Math.ceil((y1 + 1) * height / h));
+  const stride = width * 4;
+  for (let y = py0; y <= py1; y += 1) {
+    const row = Math.min(h - 1, Math.floor((y + 0.5) * h / height)) * w;
+    for (let x = px0; x <= px1; x += 1) {
+      const p = (y * width + x) * 4, lum = (data[p]! + data[p + 1]! + data[p + 2]!) / 3;
+      const avg = (
+        data[p - 4]! + data[p - 3]! + data[p - 2]!
+        + data[p + 4]! + data[p + 5]! + data[p + 6]!
+        + data[p - stride]! + data[p - stride + 1]! + data[p - stride + 2]!
+        + data[p + stride]! + data[p + stride + 1]! + data[p + stride + 2]!
+      ) / 12;
+      const g = row + Math.min(w - 1, Math.floor((x + 0.5) * w / width));
+      grain[g]! += Math.abs(lum - avg) / (lum + DARK);
+      cnt[g]! += 1;
+    }
+  }
+  for (let i = 0; i < w * h; i += 1) if (cnt[i]) grain[i]! /= cnt[i]!;
+  return grain;
+}
+
+/** The largest single step on the easiest way from `starts` to every cell, optionally restricted to `allow`. */
+function wayFrom(starts: readonly number[], look: Float32Array, w: number, h: number, allow?: Uint8Array): Float32Array {
   const way = new Float32Array(w * h).fill(Infinity), buckets: number[][] = Array.from({ length: 512 }, () => []), slot = (d: number) => Math.min(511, Math.floor(d * 256));
   for (const i of starts) { way[i] = 0; buckets[0]!.push(i); }
   for (const bucket of buckets) for (let k = 0; k < bucket.length; k += 1) {
     const i = bucket[k]!, x = i % w, own = way[i]!;
     if (buckets[slot(own)] !== bucket) continue;
     for (const [j, inside] of [[i - 1, x > 0], [i + 1, x < w - 1], [i - w, i >= w], [i + w, i < w * (h - 1)]] as const) {
-      if (!inside) continue;
+      if (!inside || (allow && !allow[j])) continue;
       const d = Math.max(own, Math.hypot(look[i * 3]! - look[j * 3]!, look[i * 3 + 1]! - look[j * 3 + 1]!, look[i * 3 + 2]! - look[j * 3 + 2]!));
       if (d < way[j]!) { way[j] = d; buckets[slot(d)]!.push(j); }
     }
@@ -85,7 +121,29 @@ function wayFrom(starts: readonly number[], look: Float32Array, w: number, h: nu
   return way;
 }
 
-/** How much more often each cell's colour stands on side 1 than on side 0 of `side` (-1 counts for neither), as a logarithm. */
+/** Separable `[0.25, 0.5, 0.25]` smoothing along each axis of the 3D color table; equivalent to a 27-point scatter per cell. */
+function smoothTable(raw: Float32Array): Float32Array {
+  const size = TONES * LEANS * LEANS, plane = LEANS * LEANS, a = new Float32Array(size), b = new Float32Array(size);
+  for (let i = 1; i < size - 1; i += 1) a[i] = raw[i - 1]! * 0.25 + raw[i]! * 0.5 + raw[i + 1]! * 0.25;
+  for (let t = 0; t < TONES; t += 1) {
+    const base = t * plane;
+    for (let r = 1; r < LEANS - 1; r += 1) for (let k = 0; k < LEANS; k += 1) {
+      const i = base + r * LEANS + k;
+      b[i] = a[i - LEANS]! * 0.25 + a[i]! * 0.5 + a[i + LEANS]! * 0.25;
+    }
+  }
+  a.fill(0);
+  for (let t = 1; t < TONES - 1; t += 1) {
+    const base = t * plane;
+    for (let k = 0; k < plane; k += 1) {
+      const i = base + k;
+      a[i] = b[i - plane]! * 0.25 + b[i]! * 0.5 + b[i + plane]! * 0.25;
+    }
+  }
+  return a;
+}
+
+/** How much more often each cell's color stands on side 1 than on side 0 of `side` (-1 counts for neither), as a logarithm. */
 function tellByColour(look: Float32Array, side: Int8Array): Float32Array {
   const bin = (i: number, shade = 1): number => {
     const own = Math.exp(look[i * 3]!), mean = Math.max(1, own - DARK), dark = mean * shade + DARK;
@@ -93,16 +151,16 @@ function tellByColour(look: Float32Array, side: Int8Array): Float32Array {
     const lean = (v: number): number => Math.max(1, Math.min(LEANS - 2, Math.floor((v * shade * own / dark / HUE / LEAN_RANGE + 0.5) * LEANS)));
     return (Math.max(1, Math.min(TONES - 2, Math.floor((Math.log(dark) - 2.3) / 3.3 * TONES))) * LEANS + lean(look[i * 3 + 1]!)) * LEANS + lean(look[i * 3 + 2]!);
   };
-  const tables = [new Float32Array(TONES * LEANS * LEANS), new Float32Array(TONES * LEANS * LEANS)], counts = [0, 0];
-  const add = (table: Float32Array, at: number, much = 1): void => {
-    for (const t of [-1, 0, 1]) for (const r of [-1, 0, 1]) for (const b of [-1, 0, 1]) table[at + (t * LEANS + r) * LEANS + b]! += (t ? 0.25 : 0.5) * (r ? 0.25 : 0.5) * (b ? 0.25 : 0.5) * much;
-  };
+  const raw = [new Float32Array(TONES * LEANS * LEANS), new Float32Array(TONES * LEANS * LEANS)], counts = [0, 0];
   for (let i = 0; i < side.length; i += 1) if (side[i]! >= 0) {
-    counts[side[i]!]! += 1;
-    add(tables[side[i]!]!, bin(i));
-    for (const shade of side[i] ? LIGHTS : SHADES) add(tables[side[i]!]!, bin(i, shade), side[i] ? LIT : 1);
+    const s = side[i]!, table = raw[s]!;
+    counts[s]! += 1;
+    table[bin(i)]! += 1;
+    for (const shade of s ? LIGHTS : SHADES) table[bin(i, shade)]! += s ? LIT : 1;
   }
-  return Float32Array.from(side, (_, i) => { const at = bin(i); return Math.log((tables[1]![at]! / Math.max(1, counts[1]!) + UNSEEN) / (tables[0]![at]! / Math.max(1, counts[0]!) + UNSEEN)); });
+  const tables = [smoothTable(raw[0]!), smoothTable(raw[1]!)];
+  const inv0 = 1 / Math.max(1, counts[0]!), inv1 = 1 / Math.max(1, counts[1]!);
+  return Float32Array.from(side, (_, i) => { const at = bin(i); return Math.log((tables[1]![at]! * inv1 + UNSEEN) / (tables[0]![at]! * inv0 + UNSEEN)); });
 }
 
 /** The cells joined to `start` where `on` is set. */
@@ -150,41 +208,10 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
   };
   /** Brings `share` (0 ground, 1 thing) to where every place agrees with its neighbours, the less the stronger the edge between them, and with its own word in `told`. */
   const relax = (told: Float32Array, share: Float32Array): void => {
-    for (let pass = 0; pass < ROUNDS; pass += 1) for (let half = 0; half < 2; half += 1) for (let gy = 1; gy < h - 1; gy += 1) for (let gx = 1 + ((gy + half) & 1); gx < w - 1; gx += 2) {
-      const i = gy * w + gx, l = across[i - 1]!, r = across[i]!, u = down[i - w]!, d = down[i]!, word = Math.abs(told[i]!);
-      share[i] = share[i]! + 1.8 * ((l * share[i - 1]! + r * share[i + 1]! + u * share[i - w]! + d * share[i + w]! + (told[i]! > 0 ? word : 0)) / (l + r + u + d + word) - share[i]!);
-    }
+    const weigh = told.map((word, i) => 1.8 / ((across[i - 1] ?? 0) + across[i]! + (down[i - w] ?? 0) + down[i]! + Math.abs(word))), own = told.map(word => Math.max(0, word));
+    for (let pass = 0; pass < ROUNDS; pass += 1) for (let half = 0; half < 2; half += 1) for (let gy = 1; gy < h - 1; gy += 1) for (let i = gy * w + 1 + ((gy + half) & 1), end = gy * w + w - 1; i < end; i += 2)
+      share[i] = share[i]! * -0.8 + weigh[i]! * (across[i - 1]! * share[i - 1]! + across[i]! * share[i + 1]! + down[i - w]! * share[i - w]! + down[i]! * share[i + w]! + own[i]!);
   };
-  /** The cells of the thing once neighbours, edges and colours agree, from a first look by colour or by the plain places alone. */
-  const settle = (byColour: boolean): Uint8Array => {
-    const sides = side.slice(), share = Float32Array.from(side, v => v < 0 ? 0.5 : v);
-    let on: Uint8Array = new Uint8Array(n);
-    for (let round = 0; round < LOOKS; round += 1) {
-      const told = round || byColour ? tellByColour(look, sides) : Float32Array.from(side, v => v < 0 ? 0 : v ? MOST_TOLD : -MOST_TOLD);
-      for (let i = 0; i < n; i += 1) told[i] = Math.max(-MOST_TOLD, Math.min(MOST_TOLD, told[i]!)) * OWN_WORD;
-      for (const i of patch) told[i] = FIRM;
-      for (const i of rim) told[i] = -FIRM;
-      relax(told, share);
-      // Parts of one thing that a thin light or dark line parts, a mug and its inside, are one.
-      on = joinedTo(click, squareMost(squareMost(Uint8Array.from(share, v => Number(v >= 0.5)), w, h, JOIN, 1), w, h, JOIN, 0), w, h);
-      sides.set(on);
-    }
-    return whole(on);
-  };
-  const size = (cells: Uint8Array): number => cells.reduce((sum, v) => sum + Number(v > 0), 0);
-  /** The share of an outline that lies on an edge of the photo; half of a lampshade ends where the light does, not at one. */
-  const onEdge = (cells: Uint8Array): number => {
-    let outline = 0, held = 0;
-    for (let i = 0; i < n; i += 1) {
-      const gx = i % w, gy = (i - gx) / w;
-      if (!cells[i] || gx <= RIM || gy <= RIM || gx >= w - 1 - RIM || gy >= h - 1 - RIM || (cells[i - 1] && cells[i + 1] && cells[i - w] && cells[i + w])) continue;
-      outline += 1;
-      held += Number(Math.max(step(i - 2, i + 2), step(i - w * 2, i + w * 2)) >= EDGE);
-    }
-    return held / Math.max(1, outline);
-  };
-  /** A wall has edges all round as well, but ends at the photo's rim. */
-  const sound = (cells: Uint8Array): boolean => onEdge(cells) >= LEAST_ON_EDGE && rim.reduce((sum, i) => sum + Number(cells[i]! > 0), 0) <= rim.length * MOST_ON_RIM;
   /**
    * The piece joined to `start` that `within` takes, the mean step along its lines to the ground and to the thing, how much
    * darker than the ground it is there, and how many times as long as its line to the ground that to the thing is. `beyond`
@@ -205,8 +232,59 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
     const ground = Math.max(1, length[0]!);
     return { piece, ground: sum[0]! / ground, thing: sum[1]! / Math.max(1, length[1]!), darker: darker / ground, held: length[1]! / ground };
   };
+  /** Bridges wider gaps (bright mug rims, sunlit shoe heels) only where the thing holds the gap on most sides and it is not ground sitting in a concave bay. */
+  const joinClose = (raw: Uint8Array): Uint8Array => {
+    const tight = squareMost(squareMost(raw, w, h, JOIN, 1), w, h, JOIN, 0);
+    const wide = squareMost(squareMost(raw, w, h, WIDE_JOIN, 1), w, h, WIDE_JOIN, 0);
+    const out = tight.slice(), seen = new Uint8Array(n);
+    for (let start = 0; start < n; start += 1) {
+      if (seen[start] || !wide[start] || tight[start]) continue;
+      const { piece, ground, thing, held } = pieceAt(start, seen, j => wide[j]! > 0 && !tight[j], j => Number(tight[j]! > 0));
+      if (held >= JOIN_HELD && (ground === 0 || ground >= EDGE || thing < EDGE * 2)) for (const i of piece) out[i] = 1;
+    }
+    return out;
+  };
+  /** Enclosed openings in the unclosed final color look (smoothed only by radius 1 so narrow handles <= 6 cells wide stay visible). */
+  let closedHoles: Uint8Array = new Uint8Array(n);
+  /** The cells of the thing once neighbours, edges and colors agree, from a first look by color or by the plain places alone. */
+  const settle = (byColour: boolean): Uint8Array => {
+    const sides = side.slice(), share = Float32Array.from(side, v => v < 0 ? 0.5 : v);
+    let on: Uint8Array = new Uint8Array(n), lastRaw: Uint8Array = new Uint8Array(n);
+    for (let round = 0; round < LOOKS; round += 1) {
+      const told = round || byColour ? tellByColour(look, sides) : Float32Array.from(side, v => v < 0 ? 0 : v ? MOST_TOLD : -MOST_TOLD);
+      for (let i = 0; i < n; i += 1) told[i] = Math.max(-MOST_TOLD, Math.min(MOST_TOLD, told[i]!)) * OWN_WORD;
+      for (const i of patch) told[i] = FIRM;
+      for (const i of rim) told[i] = -FIRM;
+      relax(told, share);
+      // Parts of one thing that a thin light or dark line parts, a mug and its inside, are one.
+      const raw = Uint8Array.from(share, v => Number(v >= 0.5));
+      on = joinedTo(click, joinClose(raw), w, h);
+      lastRaw = raw;
+      sides.set(on);
+    }
+    if (byColour) {
+      const rawSmooth = squareMost(squareMost(lastRaw, w, h, 1, 1), w, h, 1, 0);
+      const fullRaw = filled(rawSmooth, w, h);
+      closedHoles = fullRaw.map((v, i) => Number(v > 0 && !lastRaw[i]));
+    }
+    return whole(on);
+  };
+  const size = (cells: Uint8Array): number => cells.reduce((sum, v) => sum + Number(v > 0), 0);
+  /** The share of an outline that lies on an edge of the photo; half of a lampshade ends where the light does, not at one. */
+  const onEdge = (cells: Uint8Array): number => {
+    let outline = 0, held = 0;
+    for (let i = 0; i < n; i += 1) {
+      const gx = i % w, gy = (i - gx) / w;
+      if (!cells[i] || gx <= RIM || gy <= RIM || gx >= w - 1 - RIM || gy >= h - 1 - RIM || (cells[i - 1] && cells[i + 1] && cells[i - w] && cells[i + w])) continue;
+      outline += 1;
+      held += Number(Math.max(step(i - 2, i + 2), step(i - w * 2, i + w * 2)) >= EDGE);
+    }
+    return held / Math.max(1, outline);
+  };
+  /** A wall has edges all round as well, but ends at the photo's rim. */
+  const sound = (cells: Uint8Array): boolean => onEdge(cells) >= LEAST_ON_EDGE && rim.reduce((sum, i) => sum + Number(cells[i]! > 0), 0) <= rim.length * MOST_ON_RIM;
   /**
-   * What the look by colour gives, but for the pieces on which the look by edges differs: such a piece is of the side from
+   * What the look by color gives, but for the pieces on which the look by edges differs: such a piece is of the side from
    * which the weaker edge parts it, and of the ground where no edge parts it from that. So the shade of a mug goes, and its
    * inside comes along.
    */
@@ -222,7 +300,7 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
   /**
    * The thing with the small pieces that neither look took, though they are no plain ground: thing and ground held fast, what
    * lies between is settled once more, and what the thing holds on most sides joins where a plain edge parts it from the
-   * ground, unless it is the thing's own deep shade. The forehead of a dog has the colour of the sand, and hangs on the rest
+   * ground, unless it is the thing's own deep shade. The forehead of a dog has the color of the sand, and hangs on the rest
    * by the narrow bridge between its eyes.
    */
   const completed = (cells: Uint8Array): Uint8Array => {
@@ -253,22 +331,267 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
     for (const start of run) {
       if (seen[start]) continue;
       const { piece, ground, thing } = pieceAt(start, seen, j => quietly[j]! > 0, j => Number(cells[j]! > 0));
-      if (piece.length <= most && ground < Math.min(EDGE, thing) * SHADE_LINE && !piece.includes(click)) for (const i of piece) out[i] = 0;
+      if (piece.length <= most && ground < Math.min(EDGE, thing) * SHADE_LINE && !piece.includes(click)) {
+        for (const i of piece) out[i] = 0;
+        // Do not let draining a small bridge snap off a larger connected part of the thing (e.g. a sofa arm over a throw).
+        const kept = joinedTo(click, squareMost(squareMost(out, w, h, 1, 0), w, h, 1, 1).map((v, i) => v & out[i]!), w, h);
+        if (size(out) - size(kept) > piece.length) for (const i of piece) out[i] = 1;
+      }
     }
     return whole(out);
   };
+  /** Share of `cells` filled by a four-sided polygon through their outermost points; 0 when a side is missing. */
+  const fourSided = (cells: readonly number[]): number => {
+    const far = (score: (gx: number, gy: number) => number): readonly [number, number, number] => {
+      let best = -Infinity, bx = 0, by = 0;
+      for (const i of cells) { const gx = i % w, gy = (i - gx) / w, val = score(gx, gy); if (val > best) { best = val; bx = gx; by = gy; } }
+      return [bx, by, best];
+    };
+    const s0 = cells[0]!, sx = s0 % w, sy = (s0 - sx) / w;
+    const [px, py] = far((gx, gy) => Math.hypot(gx - sx, gy - sy));
+    const [qx, qy, len] = far((gx, gy) => Math.hypot(gx - px, gy - py));
+    const sideOf = (gx: number, gy: number): number => ((qx - px) * (gy - py) - (qy - py) * (gx - px)) / Math.max(1, len);
+    const up = far(sideOf)[2] + 0.5, down = far((gx, gy) => -sideOf(gx, gy))[2] + 0.5;
+    return Math.min(up, down) < Math.max(up, down) * 0.35 ? 0 : (len + 1) * (up + down) / 2 / cells.length;
+  };
+  /** Re-opens holes that `filled()` closed when they sit behind a thin handle rim, stand on the ground's side, and have a plain edge all round. */
+  const withOpenHoles = (cells: Uint8Array): { readonly seed: Uint8Array; readonly holes: Uint8Array | null } => {
+    const holeMask = new Uint8Array(n);
+    let any = false, cMinX = w, cMaxX = 0, cMinY = h, cMaxY = 0;
+    for (let i = 0; i < n; i += 1) {
+      if (!cells[i]) continue;
+      const gx = i % w, gy = (i - gx) / w;
+      if (gx < cMinX) cMinX = gx; if (gx > cMaxX) cMaxX = gx;
+      if (gy < cMinY) cMinY = gy; if (gy > cMaxY) cMaxY = gy;
+      if (closedHoles[i]) { holeMask[i] = 1; any = true; }
+    }
+    if (!any) return { seed: cells, holes: null };
+    // Only still-enclosed interior holes count; pieces touching the rim or the outside of `cells` belong to the outer outline.
+    const touchesOut = new Uint8Array(n), q: number[] = [];
+    for (let gy = 0; gy < h; gy += 1) for (let gx = 0; gx < w; gx += 1) {
+      const i = gy * w + gx;
+      if (!holeMask[i]) continue;
+      if (gx < RIM || gy < RIM || gx >= w - RIM || gy >= h - RIM || !cells[i - 1] || !cells[i + 1] || !cells[i - w] || !cells[i + w]) {
+        touchesOut[i] = 1; q.push(i);
+      }
+    }
+    for (let k = 0; k < q.length; k += 1) {
+      const i = q[k]!, gx = i % w, gy = (i - gx) / w;
+      for (const [j, ok] of [[i - 1, gx > 0], [i + 1, gx < w - 1], [i - w, gy > 0], [i + w, gy < h - 1]] as const) {
+        if (ok && holeMask[j] && !touchesOut[j]) { touchesOut[j] = 1; q.push(j); }
+      }
+    }
+    any = false;
+    for (let i = 0; i < n; i += 1) { if (touchesOut[i]) holeMask[i] = 0; if (holeMask[i]) any = true; }
+    if (!any) return { seed: cells, holes: null };
+    const tell = tellByColour(look, Int8Array.from(cells, (v, i) => v ? (holeMask[i] ? -1 : 1) : 0));
+    const leastHole = Math.max(LEAST_HOLE, size(cells) * LEAST_HOLE_SHARE);
+    const reach = Math.min(Math.round(Math.max(w, h) * HOLE_HANDLE), Math.max(4, Math.round(Math.min(cMaxX - cMinX + 1, cMaxY - cMinY + 1) * HOLE_THING_REACH)));
+    const out = cells.slice(), seen = new Uint8Array(n);
+    let opened: Uint8Array | null = null;
+    for (let sy = RIM; sy < h - RIM; sy += 1) for (let sx = RIM; sx < w - RIM; sx += 1) {
+      const start = sy * w + sx;
+      if (seen[start] || !holeMask[start]) continue;
+      const { piece } = pieceAt(start, seen, j => holeMask[j]! > 0, j => Number(cells[j]! > 0));
+      if (piece.length < leastHole || piece.includes(click)) continue;
+      const inPiece = new Uint8Array(n);
+      let hMinX = w, hMaxX = 0, hMinY = h, hMaxY = 0, holeLum = 0;
+      for (const p of piece) {
+        inPiece[p] = 1;
+        const px = p % w, py = (p - px) / w;
+        if (px < hMinX) hMinX = px; if (px > hMaxX) hMaxX = px;
+        if (py < hMinY) hMinY = py; if (py > hMaxY) hMaxY = py;
+        holeLum += Math.exp(look[p * 3]!) - DARK;
+      }
+      let neg = 0, edged = 0, perim = 0, thin = 0;
+      const dirTot = [0, 0, 0, 0], dirThin = [0, 0, 0, 0];
+      for (const p of piece) {
+        if (tell[p]! < 0) neg += 1;
+        const px = p % w, py = (p - px) / w;
+        for (const [by, most, dIdx] of [[-1, px, 0], [1, w - 1 - px, 1], [-w, py, 2], [w, h - 1 - py, 3]] as const) {
+          const nb = p + by;
+          if (inPiece[nb]) continue;
+          perim += 1; dirTot[dIdx]! += 1;
+          if (step(p - by, nb + by) >= EDGE) edged += 1;
+          let k = 1;
+          while (k <= Math.min(reach, most) && cells[p + by * k]) k += 1;
+          if (k <= reach && k <= most && !cells[p + by * k]) { thin += 1; dirThin[dIdx]! += 1; }
+        }
+      }
+      if (neg < piece.length * HOLE_GROUND || edged < perim * HOLE_EDGE) continue;
+      // A handle opening sits behind a thin rim without thick body blocking both opposite sides; a label on a bottle or box has thick body above and below (or on all sides) and is rejected even when its color matches the backdrop.
+      const thinShare = thin / Math.max(1, perim);
+      const dirRatios = dirTot.map((tot, idx) => dirThin[idx]! / Math.max(1, tot));
+      const thinSides = dirRatios.filter(r => r >= HOLE_SIDE_THIN).length;
+      const oppositeBlocked = (dirRatios[0]! < HOLE_SIDE_BLOCKED && dirRatios[1]! < HOLE_SIDE_BLOCKED) || (dirRatios[2]! < HOLE_SIDE_BLOCKED && dirRatios[3]! < HOLE_SIDE_BLOCKED);
+      const four = fourSided(piece), boxFill = piece.length / ((hMaxX - hMinX + 1) * (hMaxY - hMinY + 1));
+      const isPanel = (four >= HOLE_FOUR && four < HOLE_FOUR_MAX) || boxFill >= HOLE_BOX;
+      if (thinShare < HOLE_THIN || oppositeBlocked) continue;
+      if (thinSides < 3 && (isPanel || thinShare < HOLE_THIN_FREE)) continue;
+      // Ground seen through a handle is never far brighter than the lit ground nearby; a white label or bright spot is.
+      const gLums: number[] = [];
+      const pad = Math.max(24, Math.max(hMaxX - hMinX, hMaxY - hMinY) * 2);
+      for (let gy = Math.max(RIM, hMinY - pad); gy <= Math.min(h - 1 - RIM, hMaxY + pad); gy += 1) {
+        for (let gx = Math.max(RIM, hMinX - pad); gx <= Math.min(w - 1 - RIM, hMaxX + pad); gx += 1) {
+          const gi = gy * w + gx;
+          if (!cells[gi]) gLums.push(Math.exp(look[gi * 3]!) - DARK);
+        }
+      }
+      if (gLums.length) {
+        gLums.sort((a, b) => a - b);
+        if (holeLum / piece.length > gLums[Math.floor(gLums.length * 0.9)]! * HOLE_BRIGHT) continue;
+      }
+      opened ??= new Uint8Array(n);
+      for (const p of piece) { out[p] = 0; opened[p] = 1; }
+    }
+    return { seed: out, holes: opened };
+  };
+  /** Drops cast shade hanging on the thing's foot: darker than the nearby ground, matching its hue and working-size grain, with a soft reach to it. */
+  const unshaded = (cells: Uint8Array): Uint8Array => {
+    const on = cells.map(v => Number(v > 0)), area0 = size(on);
+    if (area0 < 100) return cells;
+    let minX = w, maxX = 0, minY = h, maxY = 0;
+    for (let i = 0; i < n; i += 1) if (on[i]) {
+      const gx = i % w, gy = (i - gx) / w;
+      if (gx < minX) minX = gx; if (gx > maxX) maxX = gx;
+      if (gy < minY) minY = gy; if (gy > maxY) maxY = gy;
+    }
+    const footY = Math.floor(minY + (maxY - minY) * FOOT_FROM), seeds: number[] = [], isSeed = new Uint8Array(n);
+    let softSeeds = 0;
+    for (let gy = Math.max(RIM + 1, footY); gy < h - 1 - RIM; gy += 1) {
+      const row = gy * w;
+      for (let gx = RIM + 1; gx < w - 1 - RIM; gx += 1) {
+        const i = row + gx;
+        if (!on[i]) continue;
+        for (const by of [1, -1, w, -w]) {
+          if (on[i + by]) continue;
+          const outCell = i + by * 2, ogx = outCell % w, ogy = (outCell - ogx) / w;
+          if (ogx < RIM || ogx >= w - RIM || ogy < RIM || ogy >= h - RIM || on[outCell]) continue;
+          const inCell = i - by;
+          const dL = look[outCell * 3]! - look[inCell * 3]!;
+          const dH = Math.hypot(look[outCell * 3 + 1]! - look[inCell * 3 + 1]!, look[outCell * 3 + 2]! - look[inCell * 3 + 2]!);
+          if (dL > SHADE_SEED_DARK && dH < SHADE_SEED_HUE) {
+            // Seed from the outside ground cell so sharp object walls pay their full ground-to-object step instead of 0.
+            const gCell = i + by;
+            if (!isSeed[gCell]) { isSeed[gCell] = 1; seeds.push(gCell); }
+            if (step(inCell, outCell) < EDGE) softSeeds += 1;
+          }
+        }
+      }
+    }
+    if (seeds.length < 12 || softSeeds < 3) return cells;
+    const lowerOn = on.map((v, i) => Number(isSeed[i]! > 0 || (v > 0 && ((i - (i % w)) / w) >= footY)));
+    const fromClick = wayFrom(patch.filter(i => on[i]), look, w, h, on);
+    const fromShade = wayFrom(seeds, look, w, h, lowerOn);
+    // Crumbs or spots enclosed inside the shadow stay in `rawCand` instead of inflating `held` as disconnected thing islands.
+    const core = joinedTo(click, on.map((v, i) => Number(v > 0 && !(fromShade[i]! < fromClick[i]!))), w, h);
+    const rawCand = on.map((v, i) => Number(v > 0 && !core[i]));
+    // Strip 1-2 cell dark rim slivers climbing the side of the thing without detaching the shadow from its outer ground border.
+    const ext = squareMost(squareMost(rawCand.map((v, i) => Number(v > 0 || !on[i])), w, h, 2, 0), w, h, 2, 1);
+    const cand = rawCand.map((v, i) => v & ext[i]!);
+    let grain: Float32Array | null = null, dropped = false;
+    const out = on.slice(), seen = new Uint8Array(n);
+    for (let sy = RIM; sy < h - RIM; sy += 1) for (let sx = RIM; sx < w - RIM; sx += 1) {
+      const start = sy * w + sx;
+      if (seen[start] || !cand[start]) continue;
+      const { piece, thing, held } = pieceAt(start, seen, j => cand[j]! > 0, j => Number(on[j]! > 0));
+      if (piece.length < 30 || piece.length > area0 * MOST_SHADE || piece.includes(click)) continue;
+      grain ??= readGrain(photo, w, h, Math.max(0, minX - 12), Math.max(0, minY - 12), Math.min(w - 1, maxX + 12), Math.min(h - 1, maxY + 12));
+      const inPiece = new Uint8Array(n), ringSeen = new Uint8Array(n), pGr: number[] = [], gGr: number[] = [];
+      let pySum = 0, pL = 0, pH1 = 0, pH2 = 0, softG = 0, totG = 0, gL = 0, gH1 = 0, gH2 = 0, gCnt = 0;
+      for (const p of piece) {
+        inPiece[p] = 1; pySum += (p - (p % w)) / w;
+        pL += Math.exp(look[p * 3]!) - DARK; pH1 += look[p * 3 + 1]! / HUE; pH2 += look[p * 3 + 2]! / HUE; pGr.push(grain[p]!);
+      }
+      for (const p of piece) {
+        const px = p % w, py = (p - px) / w;
+        for (const by of [1, -1, w, -w]) {
+          const nb = p + by;
+          if (inPiece[nb] || on[nb]) continue;
+          totG += 1;
+          if (step(p - by, nb + by) < EDGE) softG += 1;
+          for (let k = 3; k <= 10; k += 1) {
+            const gx = px + (by === 1 ? k : by === -1 ? -k : 0), gy = py + (by === w ? k : by === -w ? -k : 0);
+            if (gx < RIM || gx >= w - RIM || gy < RIM || gy >= h - RIM) break;
+            const gi = gy * w + gx;
+            if (on[gi]) break;
+            if (!ringSeen[gi]) {
+              ringSeen[gi] = 1;
+              gL += Math.exp(look[gi * 3]!) - DARK; gH1 += look[gi * 3 + 1]! / HUE; gH2 += look[gi * 3 + 2]! / HUE;
+              gGr.push(grain[gi]!); gCnt += 1;
+            }
+          }
+        }
+      }
+      if (!totG || gCnt < 20) continue;
+      pGr.sort((a, b) => a - b); gGr.sort((a, b) => a - b);
+      const pMedG = pGr[pGr.length >> 1]!, gMedG = gGr[gGr.length >> 1]!;
+      pL /= piece.length; pH1 /= piece.length; pH2 /= piece.length;
+      gL /= gCnt; gH1 /= gCnt; gH2 /= gCnt;
+      const hueDiff = Math.hypot(pH1 - gH1, pH2 - gH2), lumRatio = pL / Math.max(1, gL);
+      const yRel = (pySum / piece.length - minY) / Math.max(1, maxY - minY), softShare = softG / totG;
+      const grainRatio = (pMedG + GRAIN_FLOOR) / (gMedG + GRAIN_FLOOR);
+      if (yRel >= FOOT_FROM && held <= SHADE_HELD && thing >= EDGE && lumRatio <= SHADE_LUM && hueDiff <= SHADE_HUE && softShare >= SHADE_SOFT && grainRatio >= SHADE_GRAIN_LOW && grainRatio <= SHADE_GRAIN_HIGH) {
+        for (const p of piece) out[p] = 0;
+        // Reclaim narrow contact-shadow tails directly under the foot (clipped by the radius-2 opening or tied in minimax distance)
+        // when they stay dark and keep the ground/shadow hue rather than the clicked object's hue.
+        const clickH1 = look[click * 3 + 1]! / HUE, clickH2 = look[click * 3 + 2]! / HUE;
+        const tailQ = [...piece], tailSeen = new Uint8Array(n);
+        for (const p of piece) tailSeen[p] = 1;
+        for (let k = 0; k < tailQ.length; k += 1) {
+          const i = tailQ[k]!, ix = i % w, iy = (i - ix) / w;
+          for (const [j, ok] of [[i - 1, ix > RIM], [i + 1, ix < w - 1 - RIM], [i - w, iy > RIM], [i + w, iy < h - 1 - RIM]] as const) {
+            if (!ok || tailSeen[j] || !out[j] || fromClick[j]! === 0) continue;
+            if ((j - (j % w)) / w < footY) continue;
+            if (!rawCand[j] && !(fromShade[j]! <= fromClick[j]! && fromShade[j]! < Infinity)) continue;
+            const jL = Math.exp(look[j * 3]!) - DARK, jH1 = look[j * 3 + 1]! / HUE, jH2 = look[j * 3 + 2]! / HUE;
+            const dShade = Math.min(Math.hypot(jH1 - gH1, jH2 - gH2), Math.hypot(jH1 - pH1, jH2 - pH2));
+            const dThing = Math.hypot(jH1 - clickH1, jH2 - clickH2);
+            if (jL <= gL * SHADE_TAIL_LUM && dShade <= SHADE_HUE && dShade < dThing * SHADE_TAIL_HUE_MARGIN) {
+              tailSeen[j] = 1; out[j] = 0; tailQ.push(j);
+            }
+          }
+        }
+        dropped = true;
+      }
+    }
+    return dropped ? joinedTo(click, out, w, h).map(v => v * 255) : cells;
+  };
   const things: Uint8Array[] = [];
-  let next = drained(completed(agreed(settle(true), settle(false)))), area = size(next);
-  if (area >= n * LEAST_AREA && area <= n * MOST_AREA && sound(next)) things.push(next);
+  const first = drained(completed(agreed(settle(true), settle(false))));
+  const searchLarger = (start: Uint8Array, startArea: number): void => {
+    let next = start, area = startArea;
+    for (let least = far[click]!; least > quiet * PARTED && things.length < 2; least *= 0.93) {
+      const last = next;
+      next = whole(joinedTo(click, Uint8Array.from(far, (v, i) => Number(v >= least || last[i]! > 0)), w, h));
+      const much = size(next);
+      if (much > n * MOST_AREA) break;
+      if (much < area * LARGER) { next = last; continue; }
+      area = much;
+      if (sound(next)) things.push(next);
+    }
+  };
+  const firstArea = size(first);
+  if (firstArea >= n * LEAST_AREA && firstArea <= n * MOST_AREA && sound(first)) things.push(first);
   // What it stands on or lies in: all that is joined to it and parted from the ground, by ever smaller steps.
-  for (let least = far[click]!; least > quiet * PARTED && things.length < 2; least *= 0.93) {
-    const last = next;
-    next = whole(joinedTo(click, Uint8Array.from(far, (v, i) => Number(v >= least || last[i]! > 0)), w, h));
-    const much = size(next);
-    if (much > n * MOST_AREA) break;
-    if (much < area * LARGER) { next = last; continue; }
-    area = much;
-    if (sound(next)) things.push(next);
+  searchLarger(first, firstArea);
+  let chosen = things[0] ?? null, alreadyUnshaded = false;
+  // A cast shadow's soft edge can drag a sound thing just below LEAST_ON_EDGE; try removing it only when the loop found
+  // nothing (unshading a partial `first` before the loop traps fragments like a specular bottle before the loop completes them).
+  if (!chosen && firstArea >= n * LEAST_AREA && firstArea <= n * MOST_AREA) {
+    const retry = unshaded(first), retryArea = retry !== first ? size(retry) : 0;
+    if (retryArea >= n * LEAST_AREA && sound(retry)) {
+      chosen = retry;
+      alreadyUnshaded = true;
+      things.push(retry);
+      searchLarger(retry, retryArea);
+    }
   }
-  return things[0] ? { width: w, height: h, seed: things[0], onEdge: onEdge(things[0]), larger: things[1] ?? null } : null;
+  if (!chosen) return null;
+  const unsh = alreadyUnshaded ? chosen : unshaded(chosen);
+  const base = unsh !== chosen && size(unsh) >= n * LEAST_AREA && sound(unsh) ? unsh : chosen;
+  const { seed: cleaned, holes } = withOpenHoles(base);
+  const keptHoles = holes !== null && size(cleaned) >= n * LEAST_AREA && sound(cleaned);
+  const finalSeed = keptHoles ? cleaned : base;
+  return { width: w, height: h, seed: finalSeed, onEdge: onEdge(finalSeed), larger: things[1] ?? null, holes: keptHoles ? holes : null };
 }
