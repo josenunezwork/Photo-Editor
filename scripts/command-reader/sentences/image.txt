@@ -1,0 +1,2798 @@
+# editor.image.adaptive-equalize-clahe
+boost local contrast in tiles
+run clahe on this
+equalize each area separately
+apply adaptive equalization
+bring up detail region by region
+local histogram equalizing please
+even out contrast patch by patch
+do the tile based equalize
+the shady corner and the bright window both need their own contrast
+my x ray scan looks flat, pull out the faint structures area by area
+i want the texture in the dark cave wall and in the daylight outside at once
+parts of the fog picture are dull, lift the contrast only where each part needs it
+the engraving on the stone is barely readable in some spots and fine in others
+everything in the microscope picture is grey mush, make small features stand out everywhere
+one side of the carpet shows its weave and the other side hides it
+contrast for the whole picture does nothing for the dim half, treat neighbourhoods on their own
+the bones are hard to see next to the soft tissue on this film
+make hidden detail pop locally without blowing out the lamp
+the underwater shot is murky in patches, each patch wants its own stretch
+Hi, the contrast varies a lot across my aerial picture, could you equalize it in small tiles?
+Could you please bring out detail locally? The normal contrast slider clips my highlights.
+Good morning, I need adaptive histogram equalization with a clip limit for this medical scan.
+Would you mind boosting contrast region by region so the archive page becomes legible in every corner?
+I am preparing a figure for class, please apply limited adaptive equalization to it.
+If possible, enhance each little area by itself, since the lighting changes all over the frame.
+clahe pls
+adaptve equalise the pic
+localcontrast by tiles
+equlize small areas not whole thing
+apply clahee to scan
+please make contrast better in every small part of picture
+i want do equalization adaptive on my photo
+dark zone and light zone, improve each one separate please
+can you make the details appear in all places of the image, piece for piece
+clahe filter
+adaptive equalize
+tiled equalization
+run clahe with a clip limit of 2
+equalize it in an 8 by 8 grid of tiles
+lift local detail on the x ray but cap how hard it pushes
+
+# editor.image.add-light
+add a light
+put a lamp on her face
+shine some light here
+i want to place a light source
+brighten one spot with a movable light
+add lighting to the scene
+drop a soft light on the vase
+relight this corner
+his face is in the shade, i want a glow of light on just that side
+it looks like nobody switched on a lamp over the dining table
+i want it to seem as if sunlight falls across the bench from the left
+the bookshelf corner is gloomy, shine something on it that i can drag around
+make it look as though a candle lights the dog from below
+the subject blends into the dark, i want a pool of light around her
+i wish there had been a second flash on the right
+give the statue some light from the side so it has shape
+the back of the room is dim while the front is fine, put a light back there
+Hello, my grandmother's face is shadowed by her hat, could you shine a little light on it?
+Could you please add a light I can move about, so the product stands out from the backdrop?
+The portrait was taken against the window, so would you light the front of the person a bit?
+I'd love a warm light near the fireplace to make the evening feel cosier, thank you.
+Please place a gentle spotlight on the singer, the rest of the stage can stay dark.
+Sorry to bother, but can you relight the sculpture from above for my portfolio?
+addlight on face
+pls put a lite on him
+ad a lamp light top left
+relite the foto
+lihgt on the cake
+please put light in the dark part where is my son
+i need one more lamp on picture, from right side
+can you make shine on face of the woman
+make illumination on the object, it is too much shadow there
+add light
+movable spotlight
+fill light here
+put an orange light on the left side of the guitar
+add a light in the top right corner
+light up the tent from inside
+
+# editor.image.auto-color
+auto color
+fix the colors automatically
+correct the color cast for me
+one click color fix
+auto correct colors
+sort out the colors yourself
+remove the tint automatically
+automatic color correction please
+everything has a greenish tinge and the blacks are not black, fix it in one go
+the colors look off and i dont want to fiddle with sliders
+this old scan has gone reddish, let the computer neutralize it and set its darks and lights
+whatever is wrong with the colours, just make them right
+skin looks sickly and the shadows are bluish, one press to clean that up
+the whole thing has a purple veil over it, take it off without me choosing anything
+colors feel muddy and tinted, i trust you to balance them
+my aquarium picture came out all cyan, correct it by itself
+i want natural looking colors and i have no idea which slider does that
+the faded print leans magenta, set it straight automatically
+the grass, the shirt and the wall all look slightly wrong in color, repair that
+Hi there, could you automatically correct the colours? I am not good at editing.
+Please fix the color cast and the black and white points together, I have many of these to do.
+Would you be so kind as to run the automatic colour correction on my holiday picture?
+Good evening, the hall had strange mixed bulbs, can you auto-correct the resulting colors?
+I'm in a hurry, so please just press whatever fixes colour on its own.
+Could you let the app decide how the colors should be? Mine look dirty and tinted.
+autocolor
+auto colr pls
+fixcolors automaticaly
+atuo color this
+colour auto fix thx
+please do the colors correct by automatic
+colors are bad, you can repair alone?
+i want automatic correction of colour of photo
+make color normal with one button please
+auto colour
+color autofix
+automatic color
+remove the yellow green cast on the wall automatically
+auto fix the colors of this 1970s slide
+one click fix for the reddish desert shot
+
+# editor.image.auto-contrast
+auto contrast
+fix the contrast for me
+automatic contrast please
+one click contrast
+boost contrast automatically
+let the app set the contrast
+auto adjust contrast only
+contrast, you choose the amount
+it looks washed out, give it punch without changing the colors
+everything is a flat grey, make darks and lights differ on their own
+the picture has no snap and i dont want to guess a number
+hazy looking and lifeless, but keep the warm tint as it is
+my sketch scan is pale, deepen it automatically while leaving the hue alone
+whites arent white and blacks arent black, though the colors are just how i like them
+the mountain photo is mushy, give it some bite in one press
+i cant tell the cat from the sofa, separate the tones automatically
+dull like a cloudy window, sharpen up the difference between light and dark by itself
+make it less faded but do not touch the sunset colours
+the tones are squeezed into the middle, spread them without any color correction
+Hello, could you improve the contrast automatically? The colors are fine already.
+Please run auto contrast, I would rather not move any sliders myself.
+Would you mind giving this flat scan a bit more contrast in one go? Thank you.
+I printed this and it came out weak, can you strengthen the contrast on its own?
+Could you just let the program handle contrast, I have twenty more to sort today.
+Good afternoon, please apply the automatic contrast and leave the white balance be.
+autocontrast
+auto contrst plz
+atuo contarst
+contrast auto do it
+autocontrats on the pic
+please make automatic the contrast
+contrast is weak, do it alone please
+i need more contrast by one button
+can you regulate contrast automatically of this image
+auto punch
+contrast autofix
+automatic contrast
+auto contrast on the grey elephant picture
+give the foggy harbor automatic contrast
+one press contrast for my pencil drawing
+
+# editor.image.auto-levels
+auto levels
+set levels automatically
+fix black and white points for me
+one click levels
+auto stretch the tones
+run automatic levels
+let it pick the darkest and lightest point
+auto adjust the levels
+the histogram is bunched in the middle, stretch it to both ends by itself
+nothing in this is truly black or truly white, set those ends automatically
+my scan of the letter is greyish all over, snap the darkest ink to black and the paper to white in one press
+the range of tones is narrow, open it up without me dragging handles
+it looks like a veil of grey, pull the endpoints in for me
+the night market shot never reaches full brightness, fix the range automatically
+tones are compressed, use the full scale from black to white on its own
+i want the ends of the tonal range found for me
+the old negative scan uses only half the range, remap it automatically
+make the deepest shadow black and the brightest spot white without any fuss
+both ends of the graph are empty, fill them automatically
+Hi, could you set the levels automatically? I never know where to put the handles.
+Please do an automatic levels correction before I send this to print.
+Would you kindly find the black point and white point of this scan for me?
+I'm new at this, can you press the auto levels thing and add it as an adjustment?
+Could you stretch the tonal range automatically, as the picture uses very little of it?
+Good day, please apply auto levels so the darks and lights reach their limits.
+autolevels
+auto levles
+atuo levels pls
+levelsauto
+set levls automaticly
+please put the levels in automatic
+do auto the black point and white point
+i want levels correction by itself
+levels of tones, make them automatic please
+auto levels please
+automatic levels
+auto black point
+run auto levels on the snow scene
+auto levels for the scanned map
+set black and white points of the foggy forest automatically
+
+# editor.image.auto-white-balance
+auto white balance
+fix the whites automatically
+auto wb
+make the whites neutral
+correct the light color automatically
+automatic white balance please
+neutralize the lighting tint
+find the grey and balance to it
+the kitchen bulbs turned everything orange, make the white plates white again
+taken in the shade and now it is all bluish, correct the color of the light for me
+the paper in the picture should be white but looks yellow
+office tubes gave it a green light, neutralize that without changing contrast
+my white shirt looks cream because of the lamp
+snow came out blue, make it look white
+the grey wall is not grey, sort out the light automatically
+everything is bathed in warm indoor light and i want it neutral
+the wedding dress has a colored cast from the hall lamps, only fix the light
+Hello, the restaurant lighting was very amber, could you balance the whites automatically?
+Please correct the white balance on its own, the contrast is already how I want it.
+Would you mind making the white tiles look truly white? The camera guessed the light wrong.
+I photographed this under a tent and it looks off, can you auto balance the light?
+Could you automatically remove the warmth that the streetlamp added to the whites?
+Good morning, kindly set the white balance for me since I can't judge it on this screen.
+auto whitebalance
+autowb pls
+whit balance auto
+auot white balence
+whites look yelow fix
+please balance the white automatic
+the white is not white, correct it alone
+color of light is wrong, make neutral by auto
+do the balance of whites for me please
+auto neutral whites
+neutral whites
+auto wb now
+auto white balance the candlelit dinner
+make the white fridge look white not orange
+auto balance the blue cast from the overcast sky
+
+# editor.image.black-white
+black and white
+make it monochrome with channel control
+convert to b&w
+turn the photo black and white
+add a black & white adjustment
+i want a proper black and white
+go monochrome
+b&w conversion please
+i want it to look like a classic film noir still with a dark sky
+no colors, but the red roses should come out light grey
+turn it grey and let me decide how bright the blues become
+make this portrait timeless with no color, where i can tune how light the skin is
+like the pictures in old newspapers but rich and deep
+drop the color and give me sliders for how each hue turns to grey
+i want the green leaves pale and the sky nearly black in a colorless version
+an artistic monochrome where i can mix the tones per color
+make the street scene look like gallery monochrome
+Hi, could you turn my parents' picture into a nice black and white?
+Please convert this to monochrome, and I'd like to control how bright each color ends up.
+Would you make it black and white for the memorial booklet? Thank you so much.
+I think the colors distract from her expression, can you go black and white?
+Could you give me a fine art black and white version with adjustable color weights?
+Good evening, a monochrome rendering of this architecture picture would be lovely.
+blak and white
+b and w plz
+makeit blackandwhite
+black n wite foto
+monocrome this
+please make photo in black and white
+i want this picture without colour, black white style
+can you do the image to white and black
+convert in monochrome please, very elegant
+b&w
+monochrome please
+noir conversion
+black and white with darker reds
+monochrome where the yellow taxi turns bright
+b&w with a nearly black sky over the white church
+
+# editor.image.brightness-contrast
+brightness and contrast
+make it brighter
+darken the picture a bit
+add more contrast myself
+adjust brightness
+i need brightness sliders
+tone down the contrast
+lighten it up a little
+it is too dim to see on my phone, simply make everything lighter
+the whole thing is glaring, pull it down evenly
+i want more punch and i want to set how much myself
+too harsh between light and dark, soften that
+my drawing photographed gloomy, raise the light a touch
+a simple slider to make it lighter or darker would do
+it looks heavy and dark for a flyer, make it airier
+the difference between shadows and lights is too strong, ease it off by hand
+i just want two sliders, one for how light and one for how strong
+Hi, could you make this a little brighter and give it slightly more contrast?
+Please let me adjust the brightness by hand, the automatic result was not to my taste.
+Would you mind darkening the image a bit? It looks too bright when printed.
+My aunt can't see it well, could you brighten the whole picture for her?
+Could you add a brightness-contrast adjustment that I can fine tune later?
+Good afternoon, I'd like to lower the contrast somewhat for a softer mood.
+briter pls
+brightnes up
+more contrats
+mkae it darker
+brighness contrast
+please make more bright the photo
+it is very dark, i want more light in all
+can you put down the contrast a little bit
+i like to change the brightness of image
+brighter please
+less contrast
+brightness slider
+raise brightness by 20
+contrast plus 15 on the red car shot
+dim the white studio picture slightly
+
+# editor.image.canny-edges
+canny edges
+detect the edges with canny
+run canny edge detection
+thin edge lines only
+extract clean outlines on black
+canny filter please
+find the contours as one pixel lines
+make a canny edge map
+i want only thin white lines on black where shapes begin and end
+reduce the building to a wiry white outline on a black background
+show me just the boundaries of the objects, hairline thin
+i need a clean edge mask of the leaf with low and high thresholds
+strip everything away but the precise borders between things
+turn the gears into a tracing of their edges for my computer vision class
+like a black sheet with the silhouettes scratched in fine white lines
+keep the strong edges and the weak ones joined to them, throw out the rest
+a technical edge picture of the circuit board, nothing filled in
+Hello, could you run the Canny edge detector on this for my assignment?
+Please produce an edge map with hysteresis thresholds, I want to compare it with my own code.
+Would you kindly reduce this photo to its thin outlines? I will use them as a stencil guide.
+I'm studying shapes, can you show only the detected edges in white on black?
+Could you apply Canny with a little pre-blur so the noise does not become lines?
+Good day, I require single pixel contours of the machine parts, thank you.
+cany edges
+canny edge detecton
+edgemap canny
+just teh outlines white on blak
+cannyy pls
+please find the borders of objects with canny
+make only the lines of the edges on black
+i want the canny method on my image
+detect contour thin of all things
+canny
+thin edge map
+canny outlines
+canny with low threshold 50 and high 150
+get the white hairline edges of the bicycle
+edge detection of the cathedral as thin white lines
+
+# editor.image.canvas-size
+canvas size
+make the canvas bigger
+add white space around it
+enlarge the canvas
+add a margin
+make it square without cropping
+extend the sheet at the bottom
+change the canvas dimensions
+i need empty room above the picture for a headline
+the subject touches the edge, give it breathing space without scaling anything
+i want a wide blank strip on the right for my text
+put a border of extra area all around, keeping the photo the same size
+make the page taller and keep the picture sitting at the top
+it has to be square for the post but i dont want anything cut off
+more paper around the drawing please
+grow the working area so i can put a second picture beside this one
+Hi, could you add some space on the left side so my caption fits next to the dog?
+Please increase the canvas and fill the new area with a color taken from the edge.
+Would you make the frame area 4:5 by adding room rather than cutting?
+I need bleed for printing, could you add a bit of extra area on every side?
+Could you enlarge the sheet and leave the new part transparent, thank you?
+Good morning, I want the picture anchored in the middle of a larger canvas.
+canvas sise
+biger canvas pls
+addspace on top
+canvs size
+make canvass wider
+please make the canvas more big
+i want more area around photo, not stretch
+can you add empty space in down part
+increase size of the background sheet only
+extra margin
+resize canvas
+set the canvas to 3000 by 3000 pixels
+add 2 cm of white all around
+extend the canvas downward with black
+
+# editor.image.channel-mixer
+channel mixer
+mix the color channels
+swap red and blue channels
+adjust channel mixing
+open the channel mixer
+blend rgb channels by percentage
+change how much green feeds into red
+remix the channels
+i want the red output built partly from the green and blue
+give me that false color look where the channels trade places
+let me set percentages of red, green and blue for each output
+the blue channel is noisy, rebuild it mostly from the green one
+i want the foliage to turn pink by rerouting the channels
+fine control over what each primary is made of, please
+recreate that teal and orange feel by crossing the channels into each other
+one channel clipped in the concert lights, borrow from the other two
+make an infrared style fake by exchanging color channels
+Hello, could you let me mix the channels by hand? I know what percentages I want.
+Please add a channel mixer adjustment so I can feed some red into the blue output.
+Would you mind swapping the green and blue channels to see how it looks?
+I'm experimenting for an album cover, can you give me the channel mixing sliders?
+Could you help me repair a weak red channel by mixing in the others?
+Good evening, I need per channel coefficients to correct this scientific image.
+chanel mixer
+channel mixr pls
+swapred andblue
+mix chanels
+rgb chanel mix
+please i want to mix the channels of color
+change red channel with the blue one
+can you make mixer of rgb for my photo
+put more of green inside the red channel
+rgb mixer
+swap channels
+mix channels
+set red output to 120 percent red and minus 20 green
+send 30 percent of blue into the green channel
+turn the purple flowers orange by swapping channels
+
+# editor.image.choose-by-eye
+choose by eye
+show me versions to pick from
+let me compare variations and click one
+give me options to choose between
+show lighter darker warmer cooler previews
+i want to pick the best looking one
+visual picker for adjustments
+offer me some variations
+i dont understand sliders, show me little pictures and i point at the one i like
+i cant say what is wrong, put versions side by side and i will decide
+let me keep clicking whichever looks nicer until it is right
+show my photo a bit warmer and a bit cooler next to each other so i can select
+like the eye doctor asking which is better, one or two, but for my picture
+i want to see it several ways before committing to any change
+surround it with tweaked copies and i choose
+no numbers please, just let my eyes judge the alternatives
+show what more and less light would look like and let me tap one
+Hi, I never know which setting is right, could you show me a few versions to choose from?
+Please offer previews in different brightness and warmth so I can simply click.
+Would you let me improve it step by step by picking the one that looks best?
+My father wants to decide himself, can you lay out variants of the photo for him?
+Could you show alternatives rather than sliders? I find that much easier.
+Good day, I would like to choose the look by comparing small previews.
+chose by eye
+show verisons
+pick by eye pls
+letme pick the best one
+varaitions of my photo
+please show many options and i select
+i want see different forms and choose which i like
+can you give samples of light and color to select
+show me which looks better, i will click
+by eye
+show variations
+pick a version
+show me warmer and cooler copies of the sunset to pick
+let me choose between lighter and darker versions of the bride
+a grid of color variants of the fruit bowl to click on
+
+# editor.image.clarity
+add clarity
+more clarity
+increase midtone contrast
+boost texture and definition
+open the clarity slider
+give it some clarity
+soften by lowering clarity
+adjust clarity
+i want the wrinkles of the old fisherman to stand out more
+the rocks look mushy, bring out their grain without making it brighter
+make the clouds feel three dimensional and crunchy
+more bite in the middle tones, no halos please
+the wood texture should feel like you could touch it
+it needs that gritty defined look on the brick wall
+do the opposite of crisp, a dreamy softness in the midtones
+the fur blends into one blob, give it structure
+details in the fabric are weak though the focus is fine
+Hello, could you add a little clarity so the bark of the tree has more definition?
+Please raise the clarity a bit, the landscape feels flat in its textures.
+Would you mind reducing clarity slightly? The face looks too harsh.
+I'd like the stonework to look richer, can you increase the local definition with a slider?
+Could you put a clarity adjustment on it that I can tone down later?
+Good morning, a touch more texture in the midtones would be wonderful.
+clarty up
+more clarit pls
+clearity slider
+addclarity
+incraese clarity
+please give more clarity to the photo
+i want more definition on the textures
+make the midle tones with more contrast please
+can you up the clarity of image
+clarity
+crisper textures
+midtone punch
+clarity plus 30 on the mountain ridge
+lower clarity to minus 20 for the portrait
+bring out the rust on the old blue truck
+
+# editor.image.clean-up-page
+clean up a page
+clean this document photo
+flatten my scanned page
+fix the photographed receipt
+make the letter readable
+straighten and whiten the page
+tidy up the whiteboard picture
+turn this into a clean scan
+i took a picture of a form on my desk, make it look like it came out of a scanner
+the paper is grey with shadows and i want black writing on white
+my notes were shot at an angle, pull the corners so the sheet is rectangular
+the whiteboard has glare and looks dingy, i need the markers to read clearly
+this crumpled invoice photo should become something i can send as a pdf
+remove my phone shadow from the homework sheet and square it up
+the recipe card sits crooked on the table, cut it out flat and clean
+make the pencil drawing on paper stand out from the yellowish page
+i only want the contract itself, not the table around it, nice and white
+Hello, could you clean up this photo of a letter so I can file it?
+Please turn my picture of the meeting whiteboard into something legible for colleagues.
+Would you mind making this receipt look like a proper scan? I need it for expenses.
+I photographed my certificate, can you fix its corners and save it neatly as a pdf?
+Could you brighten the paper and darken the text on this page I snapped?
+Good day, I have a snapshot of a handwritten page which I would like made crisp.
+clean the pgae
+scan this documnet
+recipt cleanup pls
+fix pape photo
+whiteborad clean
+please make my document photo like scanner
+i took photo of paper, make it flat and white
+can you clean the sheet with the writing
+correct the page that is in perspective
+clean page
+scan cleanup
+document fix
+clean up the photo of my tax form on the brown table
+make the blue ink on this lecture note page clear
+turn the menu card snapshot into a flat white scan
+
+# editor.image.cmyk-halftone
+cmyk halftone
+four color halftone
+print dot effect with cyan magenta yellow black
+make cmyk dots
+apply a color halftone like printing
+separate into cmyk screen dots
+process color dot pattern
+cmyk dot screen please
+make it look like a cheap comic printed with four inks in little dots
+i want to see cyan, magenta, yellow and black dots overlapping like under a magnifier
+like a page from an old color magazine seen very close
+give the poster that offset press rosette pattern
+the colors should be built from tiny angled dot grids, one per ink
+pop art style with colored printing dots, not just grey ones
+as if it was printed in process colors on rough paper
+i want the print shop look where each ink has its own dot angle
+turn the flower into overlapping colored dots as newspapers did in their sunday supplement
+Hello, could you apply a four ink halftone for a retro print feel?
+Please simulate CMYK printing dots on this portrait, fairly large ones.
+Would you mind giving my gig poster that colored dot screen look?
+I'm making vintage packaging art, can you break the picture into process color dots?
+Could you add the color halftone where one can see the separate ink screens?
+Good afternoon, I would like a CMYK halftone with a coarse cell size.
+cmyk halfton
+cymk dots pls
+colr halftone print
+4color dots
+halftoen cmyk
+please do halftone of four colors
+i want points of printing in color on image
+can you make effect of magazine print with cyan and magenta dots
+make the picture with dots of inks like press
+cmyk dots
+process halftone
+four ink dots
+halftone with 12 pixel cmyk cells
+cyan magenta yellow dots on the lemon still life
+color print screen effect for the parrot
+
+# editor.image.color-balance
+color balance
+adjust color balance
+tint the shadows and highlights with sliders
+shift cyan to red
+open color balance
+tweak midtone colors
+balance colors by tonal range
+add color balance adjustment
+i want a little more magenta in just the midtones
+push the dark areas toward blue and leave the bright ones alone
+there is too much green in the middle tones, slide it toward magenta
+let me move between yellow and blue separately for shadows and lights
+give the highlights a touch of red using the three opposite color sliders
+the skin in the midtones leans cyan, nudge it toward red
+i want to decide the color of the dark, middle and light parts on their own sliders
+a cooler tone in the shadows only, with a yellow to blue slider
+correct the print lab way, cyan against red, green against magenta
+Hello, could you add a color balance adjustment so I can fine tune the midtones?
+Please shift the shadows slightly toward cyan while keeping the luminosity.
+Would you mind letting me balance red against cyan in the highlights?
+The proof came back a little yellow in the lights, can you counter that with color balance?
+Could you give me the sliders for cyan, magenta and yellow per tonal range?
+Good evening, I wish to warm only the middle tones using color balance.
+colorbalance
+color balanse pls
+colour balence
+midtons more red
+shdows more blue slider
+please i need balance of color
+put the shadows more to the blue color
+i want change the colors in middle tones
+can you adjust red green blue balance of dark parts
+colour balance
+midtone tint sliders
+balance the colors
+move the shadow slider 20 toward blue
+add plus 15 magenta to the midtones of the beach
+less yellow in the highlights of the cream wall
+
+# editor.image.color-fill
+color fill
+fill with one color
+add a solid color adjustment
+put a plain color over everything
+add a color fill layer
+cover it in a single color
+solid color overlay please
+lay a flat color on top
+i want the whole picture washed in pink that i can turn down later
+put a sheet of navy over everything so i can fade it behind text
+give me one flat color as an adjustment, i will lower its strength myself
+the whole frame should be plain white at half strength
+i need a uniform dark veil over the photo for a title slide
+an even layer of mustard across all of it, to blend afterwards
+just paint the entire thing one color without erasing the picture underneath
+a solid wash of teal that i can switch off whenever i want
+something like colored paper laid over the image
+Hi, could you add a solid black overlay that I can reduce so my white text reads well?
+Please put a single color across the picture as an adjustment in our brand green.
+Would you mind adding a flat cream layer on top? I will experiment with blending.
+I'm building a banner, can you cover the photo with one plain color for now?
+Could you add a color fill so the image underneath can be tinted evenly?
+Good morning, a uniform red fill over the whole canvas would be fine, thank you.
+colorfill
+colr fill layer
+solid colro on top
+fil whole pic with blue
+add plane color
+please put one color on all the image
+i want to cover photo with only one colour
+can you make layer all red
+fill the picture with a single tone please
+solid fill
+flat color
+color overlay
+fill color #222222 over the photo
+a solid orange overlay at 30 percent
+cover the sunset with plain purple to blend
+
+# editor.image.color-temperature
+make it warmer
+cooler color temperature
+adjust the temperature slider
+change the white balance by hand
+add a white balance adjustment
+shift the temperature
+set the warmth
+it feels icy, i want cosy golden light
+too orange and toasty, chill it toward blue by hand
+i want to drag something between cool and warm myself
+the morning scene should feel crisp and wintry
+give the dinner table a sunny afternoon feeling
+let me set warmth and the magenta green tint manually
+the beach needs that late summer heat
+pick the grey card with the dropper and set the light from it
+a slider from cold to warm, i will judge by eye
+Hello, could you warm the picture a little so it feels more inviting?
+Please let me adjust the temperature myself, the automatic balance left it too cold.
+Would you mind cooling it down slightly? The wedding photos look a bit amber for my taste.
+I want the cabin interior to glow, can you raise the color temperature?
+Could you add a warmth slider so I can match my other shots by hand?
+Good day, I'd like to click a neutral wall with the picker and correct the temperature.
+warmr pls
+colr temperature
+temprature cooler
+mkae it warm
+whitebalance slider
+please make the photo more warm
+i want colder colors on all picture
+can you change temperature of color
+put a little more hot tone
+temperature slider
+set temperature to plus 25
+cool the orange kitchen by hand
+warm up the grey winter street
+
+# editor.image.content-aware-scale
+content aware scale
+make it wider without stretching people
+seam carve this
+resize but protect the subjects
+squeeze the empty parts
+smart rescale
+narrow it without distorting anything important
+liquid rescale please
+i need a panorama shape but the two hikers must keep their proportions
+there is too much empty sky between the towers, squash the gap without squashing them
+make the photo narrower by removing dull background space, not by cutting the ends
+stretch the sea sideways while the boat stays the same shape
+pull the friends closer together by shrinking the blank wall between them
+it must fit a wide banner and the dog should not get fat
+change the aspect but let only boring areas give way
+i want less meadow between the horse and the tree, keep both whole
+make the desert broader without smearing the camel
+Hello, could you widen this for a header while keeping the faces undistorted?
+Please reduce the width intelligently, I don't want to crop anyone out.
+Would you mind rescaling it so the unimportant areas absorb the change?
+The layout needs a taller picture, can you grow it without elongating the lighthouse?
+Could you use seam carving to make the group photo fit a square?
+Good afternoon, I need the image thinner yet the car should keep its shape.
+contentaware scale
+content awre scaling
+seam craving
+smartresize pls
+wider no strech peple
+please scale but not deform the person
+i want make photo more wide and the man stay normal
+can you reduce width protecting the important things
+resize intelligent of the image
+smart scale
+seam carving
+aware resize
+content aware scale to 80 percent width
+widen the 3000 pixel shot to 4000 without stretching the cow
+tighten the space between the two red chairs without deforming them
+
+# editor.image.crop-to-selection
+crop to selection
+crop to what i selected
+cut the image down to the selected area
+trim to the marquee
+keep only the selection and resize the canvas
+crop around my selection
+crop the picture to the marching ants
+use the selection as the crop
+i drew a box around the bird, throw away everything outside it
+the dotted outline marks what i want as the whole picture
+make the document just as big as the part i have highlighted
+i lassoed my sister, shrink the frame to fit around her
+everything beyond the area i marked should be gone from the canvas
+now that the face is selected, make that the entire photo
+cut away all that lies outside my rectangle
+the ellipse i made shows the region to keep, reduce to its bounds
+i selected the label on the jar, i want a picture of only that area
+Hello, I've selected the part I like, could you crop down to it?
+Please shrink the canvas to the bounds of my current selection.
+Would you mind cutting the photo to the box around what I marked? Thanks.
+I spent a while on this selection, can you now crop the document to it?
+Could you remove everything outside the selected region and fit the image to it?
+Good evening, kindly crop to the selection so I can export just that piece.
+crop to selecton
+croptoselection
+cut to selcted part
+crop2 selection pls
+keep slected only and crop
+please cut the photo where i did the selection
+i want only the selected zone as new size
+can you crop by the area marked
+make crop with my selection
+crop selection
+crop to marquee
+crop to the selected 500 px square
+crop down to the selected window on the house
+use my selection around the butterfly as the new frame
+
+# editor.image.crosshatch-sketch
+crosshatch sketch
+crosshatch this
+draw it with crossed lines
+hatched pen drawing effect
+turn into a crosshatching
+apply crosshatch shading
+sketch with crisscross strokes
+engraving style hatch lines
+make the shadows out of layers of diagonal pen strokes crossing each other
+like a banknote portrait shaded entirely with little crossed lines
+i want it to look hand shaded, more lines where it is darker
+an illustration where tone comes from grids of fine strokes
+as if drawn with a ballpoint going one way then the other
+render the barn in scratchy criss cross shading on white
+darker spots get denser hatching, light spots stay paper
+give it the feel of an old etched book illustration with hatching
+the portrait should be built of woven pen marks
+Hello, could you turn this into a crosshatched drawing for my zine?
+Please shade the picture using crossing strokes, not solid tones.
+Would you mind giving the house a hatched ink look as a gift for my neighbours?
+I love old engravings, can you redraw this with crosshatching?
+Could you apply the crosshatch effect with fairly wide line spacing?
+Good day, I would like the image rendered as intersecting pen lines.
+crosshach
+cross hatch sketh
+hatchng effect pls
+croshatch drawing
+criscross lines sketch
+please make drawing with lines crossed
+i want effect of pencil strokes in cross
+can you shadow the photo with hatching
+transform in sketch of crossed strokes
+crosshatch
+hatched drawing
+cross hatching
+crosshatch with 6 pixel spacing
+hatch the old oak tree in pen strokes
+crisscross shading on the violin picture
+
+# editor.image.curves
+curves
+open curves
+add a curves adjustment
+edit the tone curve
+i want the curve editor
+adjust with a curve
+make an s curve
+bend the tone line
+let me lift only the lower middle tones by dragging points on a line
+i want full control over how each brightness maps to a new one
+give me the graph where i click points and pull them up or down
+faded matte blacks by raising the left end of the line
+press on the cheek in the photo and drag to bend just that tone
+a gentle s shape for richer contrast that i shape myself
+i need to darken the upper mids without clipping the whites, point by point
+shape the red channel line separately to kill the tint
+the sliders are too blunt, i want to draw the response
+Hello, could you add a curves adjustment? I like to set the points myself.
+Please open the tone curve so I can brighten the shadows precisely.
+Would you mind giving me the curve with per channel dots?
+I'm matching a printed proof, can you let me place several points on the curve?
+Could you put a curve on this so I can fine tune highlights and darks?
+Good morning, I would like to work with the tonal curve.
+curvs
+open curvse
+tone cuve pls
+curves adjustmnt
+s curve plz
+please open the curve of tones
+i want modify with the curve line
+can you put curves on my image
+adjust light by drawing curve
+tone curve
+curves tool
+s curve
+add a point at 64 and lift it on the curve
+curve adjustment for the blue channel
+shape the curve for the dim cellar picture
+
+# editor.image.dehaze
+dehaze
+remove the haze
+cut through the fog
+clear up the hazy distance
+get rid of the mist
+apply dehaze
+add soft haze
+clear the smog
+the mountains far away are milky, i want to see them
+it looks like i shot through a dirty window of white air
+the city skyline is swallowed by smog
+that pale veil over the valley should lift
+distant islands are washed out and bluish grey from the humid air
+make the air look clean like after rain
+i actually want it mistier and dreamier in the back
+smoke from the fire made everything milky, clear it
+the far hills fade into nothing, bring them back
+Hello, could you remove the haze from my view over the lake?
+Please clear the atmosphere in this photo, the summer air made it very pale.
+Would you mind reducing the fog so the bridge is visible again?
+I took this from a plane window and it's all misty, can you dehaze it?
+Could you add a little soft haze to the forest for a calmer mood?
+Good afternoon, I'd like the murk in the distance taken away.
+dehazee
+remove hze pls
+de fog this
+deahze the pic
+too mistey clear it
+please take out the fog of the photo
+i want the air more clean, is very cloudy far
+can you remove the smoke effect from landscape
+make disappear the haze
+haze off please
+less fog
+clear haze
+dehaze the harbor at 40 percent
+cut the smog over the downtown towers
+clear the white mist off the green hills
+
+# editor.image.denoise-non-local-means
+denoise
+reduce the noise
+remove the grain
+clean up noisy photo
+denoise with non local means
+noise reduction please
+get rid of the speckled grain
+apply nlm denoising
+my night shot is full of colored dots and crawling grain
+high iso ruined it, smooth out the sandy texture while keeping detail
+the dark sky looks like static on an old television
+there is a gritty mess in the shadows of the concert picture
+the indoor photo is grainy and i want it clean but not plastic
+all those random specks across the flat wall from low light should go
+it looks like someone sprinkled salt and sand over my baby picture
+make the dim church interior less noisy, keep the carvings sharp
+phone zoom made it speckly all over, calm it down
+Hello, could you reduce the noise in this evening photo? Light strength to start.
+Please clean the grain from my astronomy picture without losing the faint stars.
+Would you mind removing the sensor noise? I want to print it large.
+The museum didn't allow flash, so can you denoise what I got?
+Could you run non-local means on this, it usually preserves texture well.
+Good evening, the image is rather grainy and I would like it cleaner.
+denoize
+remov noise pls
+too grany
+noise redcution
+denoise teh foto
+please quit the noise of the image
+photo have many grain, make clean
+can you reduce the granulation
+i want delete the noise from night photo
+less noise
+denoise photo
+nlm filter
+denoise at strong for the iso 6400 shot
+clean the grain from the dark blue sky
+remove noise from the candlelight picture
+
+# editor.image.desaturate
+desaturate
+remove all color
+drain the colors
+strip the color out
+quick grayscale
+set saturation to nothing
+zero the saturation
+take the color away in one click
+i just want plain greys, no settings and no window
+all the hues gone instantly, nothing fancy
+flatten every color to its grey value right away
+i dont care how the grays are mixed, just no color
+kill the colors so i can check the values of my painting
+make the reference picture colorless for a tonal study
+the fastest way to see this without any hue
+the screenshot of the chart should print in simple grey
+remove the chroma entirely, no sliders
+Hello, could you simply desaturate this? No need for anything artistic.
+Please take all the colour out in one step, it's for a photocopied handout.
+Would you mind removing the saturation completely? Thank you.
+I want to check the composition, can you turn off all color quickly?
+Could you make it grayscale straight away without opening any panel?
+Good day, a plain desaturation is all I need.
+desatrate
+desaturat pls
+remvoe color
+grayscal
+greyscale qick
+please desaturate the image
+take out all colours of photo, simple
+can you put in grey tones directly
+i want the picture with zero saturation
+plain desaturate, instantly
+drain all hues
+drop saturation completely
+desaturate the yellow flower shot
+greyscale my watercolor scan to check values
+remove the color from the rainbow umbrella
+
+# editor.image.dither-floyd-steinberg
+floyd steinberg dither
+dither with error diffusion
+apply floyd-steinberg
+error diffusion dithering
+bake a floyd steinberg pattern
+diffuse the quantization error
+floyd dither please
+dither using floyd and steinberg
+i want that early computer screen look with scattered dots from error diffusion
+turn it into one bit style speckles that spread the error to neighbours
+like a picture on an ancient monochrome desktop, grainy organic dots not a grid
+reduce to few levels but fake the tones with diffused pixels
+the thermal printer look where dots are scattered irregularly by spreading error
+give me stippled pixel noise from the classic steinberg algorithm
+few shades, smooth gradients faked with diffusion, no checker pattern
+as images looked in old handheld electronics, using error spreading
+i want worm like dot textures from diffusion dithering
+Hello, could you apply Floyd-Steinberg dithering to the pixels themselves?
+Please dither this with error diffusion, I need it for an e-ink display.
+Would you mind running the Floyd-Steinberg method with just two levels?
+I'm recreating retro software art, can you use error diffusion on this?
+Could you bake in a diffusion dither rather than an ordered pattern?
+Good morning, I need the Floyd-Steinberg algorithm applied for a lecture demo.
+floyd stienberg
+floid steinberg pls
+eror diffusion
+ditherfloyd
+floyd-stienberg dithr
+please dither with method of floyd
+i want the diffusion of error on image
+can you apply steinberg algorithm
+make dithering floyd to my picture
+floyd steinberg
+diffusion dither
+steinberg dithering
+floyd steinberg with 2 levels
+error diffuse the marble bust to black and white dots
+1 bit diffusion dither of the sailing ship
+
+# editor.image.edge-preserving-smooth-anisotropic
+anisotropic smoothing
+edge preserving smooth
+smooth but keep edges with anisotropic diffusion
+anisotropic diffusion filter
+smooth along edges not across
+apply edge preserving smoothing
+perona style diffusion smooth
+run the anisotropic smooth
+let the flat parts melt smooth while the borders stay put, by gradual diffusion
+i want iterations of smoothing that stop at strong lines
+soften the plaster texture but do not bleed over the window frames
+the noise should flow away inside each shape and never cross its outline
+like heat spreading through each region but blocked by the edges
+calm the mottled patches in the petals and keep the veins and rims
+gradually even out the surfaces, more passes for a creamier result
+keep contours intact while everything between them gets diffused
+tidy the scan of the painting so brush boundaries survive and speckle fades
+Hello, could you apply anisotropic smoothing before I trace the outlines?
+Please smooth this by diffusion with a moderate number of iterations.
+Would you mind running the edge preserving anisotropic filter on the face of the cliff?
+I read that diffusion keeps borders better, can you try it on my picture?
+Could you smooth the regions while respecting the edges, using the anisotropic one?
+Good day, I need anisotropic diffusion for preprocessing this scan.
+anisotropc smooth
+aniostropic pls
+edge preservng smooth
+anisotrpic diffusion
+smoth keep edges anisotropic
+please apply smooth anisotropic
+i want soft the photo with diffusion that respect borders
+can you do the anisotropy filter
+smooth preserving the contours by iterations
+anisotropic smooth
+diffusion smoothing
+edge aware diffusion
+anisotropic smooth with 20 iterations
+diffuse the grain on the granite statue but keep its outline
+edge preserving smooth for the pale orchid
+
+# editor.image.equalize
+equalize
+equalize the histogram
+apply histogram equalization
+global equalize
+spread tones evenly
+one click equalize
+flatten the histogram
+equalise the whole image
+redistribute the brightness so every level gets used about equally, all at once
+the whole picture is crammed into dark values, force them apart evenly
+i want the textbook histogram flattening over the entire frame
+make the tonal graph as level as it can be in one step, no tiles
+the faint moon map is all one grey, spread the values across the board
+a drastic evening out of tones for the whole image, no dialog
+the satellite picture uses a tiny range, equalize it globally
+reassign the greys by how often they occur
+just run the plain equalization and i will see what appears
+Hello, could you equalize the histogram of the whole picture?
+Please run a simple global histogram equalization, no settings needed.
+Would you mind equalizing this so the hidden shades show up at once?
+For my statistics lesson I need the histogram flattened, can you do it?
+Could you just press equalize on this dim specimen photo?
+Good afternoon, a standard equalization over the entire image please.
+equlize
+equalise pls
+histogrm equalization
+equalze now
+histoqualize
+please equalize the histogram of photo
+i want the tones distributed equal
+can you make equalization of all image
+balance the histogram in one time
+equalize histogram
+global equalization
+plain equalize
+equalize all 256 levels
+equalize the murky pond shot globally
+flatten the histogram of the grey fingerprint scan
+
+# editor.image.exposure
+exposure
+adjust exposure
+increase exposure
+lower the exposure
+add an exposure adjustment
+change it by stops
+expose it brighter
+fix the underexposure
+it looks like the shutter was too fast, give it more light as a camera would
+overexposed a bit, i want to pull it back like shooting a stop darker
+brighten it the photographic way, measured in stops
+my camera metered for the snow and everything came out dim
+the flash fired too strong, take down how much light was recorded
+i wish i had left the shutter open longer
+half a stop darker would save the clouds
+correct the amount of light as if i changed the aperture
+the film was pushed too little, give it more exposure
+Hello, could you raise the exposure about one stop?
+Please add an exposure slider so I can recover this dim interior.
+Would you mind reducing the exposure? The sand is nearly white.
+I shot in manual and got it wrong, can you correct the exposure?
+Could you let me set exposure with an offset for the blacks?
+Good morning, the frame is underexposed and I would like that corrected.
+exposre up
+expsoure down
+more expossure
+underexpsed fix
+exposue slider
+please increase the exposition of photo
+is overexposed, make less
+can you correct exposure of the camera
+i want more stops of light
+exposure in stops
+plus one stop
+exposure slider
+exposure minus 0.7
+raise exposure 1.5 stops on the night garden
+pull back exposure on the white sailboat
+
+# editor.image.flatten-image
+flatten image
+flatten all layers
+merge everything into one layer
+collapse the whole document
+squash all layers together
+flatten it
+combine all into a single background
+bake the whole stack
+i am done editing, make it one solid picture with nothing left to move
+there are thirty layers and i want just one, including whats hidden gone
+press the text, stickers and photos into a single sheet
+no more separate pieces, turn the composition into one image
+i want the layers panel to show only one thing
+lock in the final look by fusing the entire pile
+the file is heavy with all these layers, collapse them completely
+glue every element down permanently into the picture
+make the collage a single flat photo
+Hello, I've finished my design, could you flatten the whole image?
+Please merge every layer into one before I hand the file over.
+Would you mind flattening it? My printer asked for a single layer.
+I don't need to edit separately any more, can you collapse everything?
+Could you flatten the document, I understand hidden layers will be lost?
+Good evening, kindly combine the entire layer stack into one.
+flaten image
+flatten all layrs
+mergeall
+flattn pls
+squash al layers
+please join all the layers in one
+i want one layer only at final
+can you make flat the image
+unite every layer of the document
+flatten
+single layer
+collapse layers
+flatten the 12 layer poster
+flatten the whole postcard design with its captions
+merge the birthday collage down into one picture
+
+# editor.image.flip-horizontal
+flip horizontally
+mirror the image
+flip left to right
+mirror the whole photo
+reverse it sideways
+horizontal flip
+make a mirror image
+swap left and right
+she is looking off to the left, i want the entire picture facing right
+the text in my selfie reads backwards, mirror everything to fix it
+reflect the scene as if seen in a mirror on the wall
+i want the car driving the other way across the frame
+put the tree that is on the right side over on the left by mirroring all
+my scanned slide went in the wrong way round, sides are reversed
+turn the whole composition around so the light comes from the other side
+the front camera mirrored me, undo that look on the picture
+make the runner head toward the text on the left by reversing the photo
+Hello, could you mirror the whole picture so the dog faces the other direction?
+Please flip the entire canvas left to right for my layout.
+Would you mind reversing it horizontally? The logo on the shirt is backwards.
+For the facing page I need the mirrored version, can you flip it?
+Could you flip the full image sideways, every layer together?
+Good day, kindly produce a horizontal mirror of the photograph.
+flip horizontl
+mirorr it
+flipleftright
+horzontal flip pls
+miror image plz
+please turn the photo like a mirror
+i want the left side go to the right
+can you invert horizontally the image
+make reflection sideways of all
+mirror photo
+flip sideways
+h flip
+flip the 2 cyclists to ride left
+mirror the whole lighthouse picture
+flip everything so the blue door is on the right
+
+# editor.image.flip-vertical
+flip vertically
+flip upside down like a mirror
+mirror top to bottom
+vertical flip
+reflect it downward
+swap top and bottom
+flip the whole image vertically
+mirror it vertically
+i want it mirrored like a reflection in a lake, sky at the bottom
+the top should become the bottom without swapping left and right
+turn the mountains into their own water reflection
+my negative was scanned bottom up with the sides already correct
+make the chandelier stand up from the floor by reflecting the picture
+invert the orientation top for bottom, keeping words on the same side
+i need the upside down mirrored copy for a reflection effect
+put the ceiling where the floor is by mirroring
+the whole frame reflected across a level line through the middle
+Hello, could you flip the picture vertically for a water reflection design?
+Please mirror the entire canvas from top to bottom.
+Would you mind flipping it over vertically? The scan came out that way.
+I'm making a symmetrical artwork, can you give me the vertically flipped one?
+Could you reflect the whole photo so the sky is underneath?
+Good afternoon, a vertical flip of all layers would be appreciated.
+flip verticl
+vertcal flip pls
+flip updwon mirror
+fliptoptobottom
+vertical miror
+please reflect the image from up to down
+i want the top part go down like mirror
+can you invert vertically the photo
+make mirror in vertical direction
+v flip
+top to bottom
+flip vertical
+vertically flip the 2 tall palm trees
+mirror the red roof skyline downward
+reflect the whole swan photo top to bottom
+
+# editor.image.gradient-map
+gradient map
+map tones to a gradient
+apply a gradient map
+recolor by brightness with a gradient
+add gradient map adjustment
+remap luminance to colors
+color it through a gradient
+use a gradient on the tones
+i want the darkest parts purple, sliding through pink to pale yellow in the lights
+replace brightness with a ramp of colors of my choosing
+make it like a heat camera, colors depending on how light each spot is
+give the portrait that trendy colorful wash where shadows and lights come from one color ramp
+dark navy blacks blending smoothly into peach whites along a multi stop ramp
+each shade of grey should pick its color from a strip i design
+i want a sunset palette laid over the tones from dark to bright
+several colors assigned from shadow to highlight in one smooth run
+turn the values into a rainbow scale
+Hello, could you apply a gradient map with warm lights and cool shadows?
+Please map the tonal values onto a gradient so I can pick the colors.
+Would you mind trying a gradient map for my album artwork?
+I want a unified look across the image, can you recolor it by luminance with a ramp?
+Could you add a gradient map that I can lower in strength afterwards?
+Good morning, I'd like the tones translated into a color gradient.
+gradientmap
+gradiant map pls
+gradient mpa
+maptones to grdient
+colr ramp on shadows to lights
+please put a map of gradient on colors
+i want the light and dark change to gradient colors
+can you color the photo according the brightness with gradient
+apply degrade map of colors
+gradient recolor
+tone ramp
+gradient mapping
+gradient map from black through red to gold
+map the statue from teal shadows to cream lights
+thermal color ramp over the sleeping cat
+
+# editor.image.hue-saturation
+hue and saturation
+change the hue
+boost saturation
+tone down the colors
+adjust hue
+saturate one color only
+make the colors more intense
+shift all the colors around
+i want the green car to become blue
+the reds are screaming, calm only the reds
+make everything more colorful, strong colors and all
+the yellow leaves should look orange
+i want to rotate every color round the wheel for something weird
+colors are a bit much, ease them down but keep some
+make the blue of the sky deeper without touching the grass
+a slider to change which color the dress is
+mute the whole palette slightly for a calm look
+Hello, could you make the colors a little stronger?
+Please change the hue of the purple flowers to a warmer pink.
+Would you mind reducing the saturation of the oranges? The skin looks tanned.
+I want the lake to look turquoise, can you shift that particular color?
+Could you add a hue and saturation adjustment with lightness control?
+Good day, I would like to tune the intensity of individual colors.
+hue saturaton
+more staurated
+satruation down
+huesat pls
+chnage hue of red
+please increase the saturation of colors
+i want other tone of color for the shirt
+can you make less strong the green
+modify the hue from the image
+hue shift
+more saturation
+saturation slider
+rotate the hue by 90 degrees
+saturation minus 30 on the neon signs
+turn the red umbrella green
+
+# editor.image.image-size
+image size
+resize the image
+change the pixel dimensions
+make the file smaller in pixels
+scale the whole picture
+set the dpi
+upscale it
+change the resolution
+it is far too many pixels to email, shrink the whole thing
+i need it twice as large with edges kept clean
+the website wants it narrower, scale everything down in proportion
+set it to print at a certain size in inches without adding pixels
+my little avatar must become bigger overall
+reduce the width and let the height follow
+the print shop wants three hundred pixels per inch
+scale this pixel drawing up with hard edges so it stays blocky
+make the entire photograph physically smaller, nothing cut away
+Hello, could you resize this to be suitable for a web page?
+Please reduce the pixel count, the upload form rejects large pictures.
+Would you mind enlarging the whole image with as much detail as possible?
+I'm printing it on a card, can you set the size in centimetres?
+Could you downscale everything so the longest side is shorter?
+Good afternoon, I need the resolution changed for publication.
+resize pic
+imgae size
+make smaler pixels
+upscle 2x
+chnage dpi
+please change the size of the photo
+i want the image more small for send
+can you modify dimensions in pixels
+make bigger the whole picture by numbers
+resize photo
+set resolution
+resize to 1920 pixels wide
+make it 10 by 15 cm at 300 dpi
+scale the 6000 wide shot down to half
+
+# editor.image.ink-sketch-xdog
+ink sketch
+make an ink drawing
+xdog sketch
+turn it into black ink line art
+ink style rendering
+apply the xdog filter
+pen and ink illustration
+brush ink outlines effect
+i want it to look drawn with a black brush pen, bold lines and solid dark patches
+like a graphic novel panel inked by hand in pure black on white
+make the portrait look like a woodcut style ink drawing with clean strong strokes
+keep only expressive dark lines and filled shadows, as an illustrator would ink it
+turn the street into manga like inked artwork
+it should seem sketched in india ink, not pencil and not hatched
+a high contrast drawing with flowing outlines of the dancer
+as if someone inked over the photo and threw the photo away
+make a stamp ready black drawing of my cat with thick lines
+Hello, could you turn this into an ink sketch for a birthday card?
+Please render the building as a clean black ink illustration.
+Would you mind giving my self portrait an inked drawing look?
+I'm making a colouring style print, can you apply the XDoG ink effect?
+Could you transform the landscape into pen and ink art?
+Good evening, I would love an ink rendering with adjustable line strength.
+ink skecth
+inksketch pls
+xdogg
+pen ink drawign
+mkae ink art
+please transform in drawing of ink
+i want effect of black pen lines
+can you do chinese ink style sketch
+draw my photo with tint
+ink drawing
+xdog
+inked look
+ink sketch with thicker 3 pixel lines
+ink drawing of the old bicycle
+black ink version of the rooster
+
+# editor.image.invert
+invert
+invert the colors
+make a negative
+flip the colors to their opposites
+negative effect
+invert the image colors
+show it as a negative
+reverse the tones
+i want white to be black and black to be white
+make it look like a film negative
+the chalkboard should turn into a whiteboard with dark writing
+swap every color for its opposite
+my scanned negative needs to become a positive
+dark mode my diagram, black background instead of white
+give it that eerie x ray feel with reversed light and dark
+turn the blue into orange and the lights into darks, all of it
+the white lines on black should print as black lines on white
+Hello, could you invert the colors of this blueprint?
+Please make a negative of the picture for an art project.
+Would you mind reversing the tones? The logo needs to be light on dark.
+I have a photographed negative, can you turn it positive?
+Could you add an invert adjustment that I can switch off later?
+Good morning, the ordinary color inversion please.
+invrt
+invert colros
+negativ effect
+inver t pls
+make negtive
+please invert the colours of photo
+i want the opposite colors
+can you put the image in negative
+change black to white and white to black
+negative
+invert colors
+color negative
+invert the black signature to white
+negative of the sunflower
+turn the white sketch paper black by inverting
+
+# editor.image.levels
+levels
+open levels
+add a levels adjustment
+adjust the black point by hand
+set the midtone gamma
+drag the histogram handles
+manual levels please
+change the output levels
+i want three handles under the histogram to set darks, middle and lights myself
+pull the white handle in to where the hills of the graph begin
+lift the output black so the darkest is only a soft grey
+move the middle slider to open the midtones while the ends stay
+clip the faint grey of the paper scan by hand with the white point
+i need to type exact numbers for black, gamma and white
+a faded vintage floor by raising the lower output bar
+set where pure black starts on the graph
+tune the endpoints channel by channel with handles
+Hello, could you give me the levels sliders so I can set the white point?
+Please add a levels adjustment, I prefer setting the values myself.
+Would you mind opening levels so I can correct this scan's gamma?
+The automatic result clipped too much, can you let me set levels manually?
+Could you limit the output range for printing with a levels adjustment?
+Good day, I wish to adjust input and output levels.
+levls
+open levles
+level slider pls
+gama midtones
+blackpoint manualy
+please open the levels of the image
+i want move the handles of histogram
+can you adjust white point by myself
+change levels manual of photo
+levels adjustment
+black gamma white
+histogram handles
+set input black to 12 and white to 240
+gamma 1.2 in levels for the cave picture
+raise the output black to 25 for the matte wedding shot
+
+# editor.image.linear-invert
+linear invert
+invert in linear light
+linear negative
+apply linear inversion
+invert the linear values
+do the linear light invert
+linear space invert please
+use the linear version of invert
+i want the negative computed on actual light intensity, not on the display values
+reverse the colors in linear color space so it looks brighter than a normal negative
+flip intensities physically, the way a renderer would
+invert before the gamma curve is applied, not after
+a negative where midtones land higher because the math is in light energy
+for my compositing test i need one minus the light value
+the other invert, the one that works on linearized pixels
+the ordinary negative is too dark in the middle, use the linear one
+reverse the radiance values of this render
+Hello, could you invert it in linear light rather than the perceptual way?
+Please apply a linear invert, I'm checking a mask from a 3D render.
+Would you mind using the linear inversion so I can compare the two?
+I need physically based negation, can you do the linear one?
+Could you add the linear invert adjustment to this layer?
+Good afternoon, I require the inversion performed in linear space.
+linar invert
+linear invrt
+liner inversion pls
+invert lineer light
+linearinvert
+please invert in the linear space
+i want negative but with linear calculation
+can you do the invert linear not normal
+reverse colors in light linear mode
+linear inversion
+linear-light negative
+invert linearly
+linear invert for the white render pass
+one minus linear rgb on the glass bottle
+linear negative of the 3d torus
+
+# editor.image.low-poly
+low poly
+make it low poly
+triangulate the image
+polygon art effect
+turn into triangles
+faceted geometric look
+apply low poly filter
+crystal polygon style
+i want the fox made of flat colored triangles
+like a paper craft model with sharp facets
+break the mountain into big angular shards each with one color
+the look of early video game geometry, all planes and corners
+turn the portrait into a mesh of flat triangular pieces
+as if cut from folded colored cardboard in triangles
+a modern wallpaper style where the landscape is all facets
+fewer, larger triangles so it gets abstract
+i want it to look like a gemstone surface
+Hello, could you turn this into low polygon art for my desktop background?
+Please triangulate the photo with a moderate number of points.
+Would you mind making a geometric triangle version of my parrot?
+I'm designing a cover, can you facet the image into polygons?
+Could you give the face that angular low poly style?
+Good evening, I'd like the scene rebuilt from flat triangles.
+lowpoly
+low ploy pls
+trianguls effect
+polygan art
+loww poly
+please make the image with triangles
+i want style of polygons low
+can you do geometric triangles on photo
+convert my picture in low polygons
+polygon art
+triangle mosaic
+faceted look
+low poly with 2000 points
+triangle version of the red rose
+facet the sea cliff into big polygons
+
+# editor.image.match-color-to-layer-below
+match color to layer below
+match the colors to the background layer
+blend this cutout into what is under it
+copy the tones of the layer beneath
+harmonize with the lower layer
+match lighting to the layer underneath
+make top layer match bottom colors
+color match downward
+the person i pasted in looks like a sticker, give them the light of the scene behind
+my cutout is too warm compared with the backdrop under it
+the pasted boat doesnt belong, borrow the color cast of the picture it sits on
+i want the upper object to take on the mood of the photo underneath
+the new sofa should look like it was shot in the same room as the layer under it
+make the composite believable by tinting the top piece like its base
+the added bird is brighter and bluer than the landscape below
+the inserted face has a different tone from the body layer beneath
+let the foreground adopt the palette of whats directly under it
+Hello, could you make my pasted subject match the colors of the layer below?
+Please harmonize the top cutout with the background so nobody notices the montage.
+Would you mind matching this layer's colour to the one beneath it?
+I combined two photos, can you make the upper one agree with the lower one?
+Could you adapt the sticker like cutout to the light of the picture under it?
+Good day, kindly transfer the colors from the underlying layer onto this one.
+match colr below
+matchcolor to layer under
+blend cutout colors pls
+mach bottom layer
+color as layer benath
+please equal the color with the layer of down
+i want the above image have same tone as under
+can you adjust colors like the layer behind
+make same light of cutout and background
+match layer below
+harmonize cutout
+match beneath
+match the pasted dog to the snowy layer below
+give the added red chair the tones of the room layer under it
+match layer 2 colors to the sunset beneath
+
+# editor.image.match-color-to-reference
+match color to reference
+copy colors from another photo
+match this to my other open picture
+use a reference image for the colors
+transfer the palette from a reference
+make it look like the other photo's grading
+borrow the mood of another image
+color match with a second photo
+i love the tones of the other shot i have open, give this one the same
+both pictures are from one day but look different, make this follow the good one
+i want my beach to have the colors of that autumn photo in the other tab
+pick an open image as the model and grade this one after it
+the series should look consistent with the first frame i opened
+steal the color feeling from a painting i loaded and put it on my snapshot
+make the second camera's picture agree with the first camera's one
+let another open file decide how warm and contrasty this should be
+apply the look of my favourite picture, the one in the next tab
+Hello, could you match the colors of this photo to the other one I opened?
+Please use my reference picture to grade this so the album looks coherent.
+Would you mind giving this image the palette of the sample I loaded?
+I have an inspiration photo open, can you make mine follow its colors?
+Could you choose the other document as reference and transfer its tones?
+Good morning, kindly align the colouring with my master shot.
+match to refrence
+colr from other photo
+matchreference pls
+same colors as otherpic
+copy grading of referance
+please take the colors of the other image
+i want this same as the second photo in color
+can you imitate the tone of reference picture
+match the color like my example photo
+match reference
+reference grade
+copy that palette
+match the portrait to the golden reference shot
+use the green forest photo as color reference
+make photo 3 match the colors of photo 1
+
+# editor.image.median-filter
+median filter
+apply median
+remove salt and pepper noise
+median blur
+run a median filter
+take out single bad pixels
+median smoothing please
+despeckle with median
+there are tiny isolated black and white pixels sprinkled around, erase them
+my old fax like scan has single dots all over
+each stray pixel should take the middle value of its neighbours
+hot pixels from the long exposure look like little stars that should not be there
+remove specks of one or two pixels without smearing the edges much
+the transmission left random dots on the picture
+replace every pixel with the median of a small window
+the thin scratches of single pixels and pinpoints need to vanish
+a simple rank filter to kill impulse noise
+Hello, could you apply a median filter with a small radius?
+Please remove the isolated dots from this scanned drawing.
+Would you mind cleaning the stray pixels with a median?
+My sensor has a few stuck points, can you filter them out?
+Could you use the median method, my teacher asked for it specifically.
+Good afternoon, I'd like impulse noise removed from the image.
+medain filter
+median fliter pls
+saltpepper remove
+medien blur
+remov single pixls
+please apply filter of median
+i want delete the small points isolated
+can you take out pixel wrong alone
+use mediana on the photo
+median
+median despeckle
+despeckle pixels
+median radius 3
+kill the white hot pixels in the star photo
+median filter on the dotted black and white scan
+
+# editor.image.normal-map
+normal map
+make a normal map
+generate normals from this texture
+create a bump normal map
+convert height to normals
+normal map for 3d
+build the normal texture
+derive surface normals
+i need the purple blue lighting map that game engines use, from this brick photo
+my stone texture should react to light in my 3d scene, make the direction map
+turn the grayscale height picture into surface direction colors
+for the model i want fake depth, create the bluish relief data
+make the fabric swatch into a map that tells the renderer where bumps face
+i want the lilac looking image that encodes slopes
+produce the bump information for this wood grain as rgb directions
+the coin texture needs its tangent space map
+compute which way every pixel of the leather faces
+Hello, could you generate a normal map from my tile texture?
+Please create normals with moderate strength for use in my game.
+Would you mind turning this height map into a normal map?
+I'm texturing a wall in my 3D program, can you prepare the normal channel?
+Could you make the tangent space normals from the bark photo?
+Good evening, I require a normal map for a rendering assignment.
+normalmap
+nromal map pls
+normal mpa 3d
+genrate normals
+bumpmap normal
+please do the map of normals
+i want texture normal for my 3d object
+can you convert the image in normal map
+create normals of the surface
+normals
+3d normal map
+generate normals
+normal map with strength 2 from the cobblestones
+normals for the rusty metal plate
+normal map of the knitted wool texture
+
+# editor.image.painterly-anisotropic-kuwahara
+painterly effect
+make it look painted
+kuwahara filter
+brush stroke painting look
+turn into a painting that follows the shapes
+apply painterly
+anisotropic kuwahara
+photo to painted artwork
+i want thick strokes that curve along the hair and the hills
+as if an artist brushed it, strokes flowing with every contour
+smooth the photo into dabs of paint while edges stay crisp
+like gouache where the brush follows the form of the petals
+my landscape should hang on the wall as if it were canvas art
+an oil like finish that bends with the lines in the picture
+dissolve the fine texture into directional paint strokes
+the finer painted look, not the simple blobby one, baked into the pixels
+make the old man look like a hand painted portrait
+Hello, could you turn our family cabin into a painting?
+Please give this a painterly finish with medium sized strokes.
+Would you mind making my garden photo look brushed by hand?
+I want to print a gift that looks painted, can you apply the Kuwahara style?
+Could you stylize it so the strokes follow the shapes of the waves?
+Good day, I would like a painted rendering of the still life.
+painterley
+kuwahra pls
+paint efect on pic
+mak it look paintd
+anisotrpic kuwahara
+please convert the photo in painting
+i want effect like artist paint it
+can you make brush strokes follow the forms
+transform image to art of painting with kuwahara
+painterly
+painted look
+kuwahara
+painterly with a radius of 8
+paint the sailboat scene in flowing strokes
+kuwahara painting of the tulip field
+
+# editor.image.photo-filter
+photo filter
+add a warming lens filter
+put a colored filter over the lens
+apply a cooling filter
+add photo filter adjustment
+tint like colored glass
+lens filter effect
+use an amber filter
+i want it to look shot through a piece of orange glass
+like screwing a colored filter onto the camera, adjustable density
+give it the feel of an eighty series blue filter from film days
+a light sepia toned glass in front of everything while keeping brightness
+tint the whole scene green the way a gel over the lens would
+a rose colored glasses effect with preserved luminosity
+i want the old photographer's warming filter at low density
+a deep underwater style glass to counter the red
+colored cellophane over the lens feel, in magenta
+Hello, could you add a warming photo filter at gentle density?
+Please put a cooling lens filter on the desert picture.
+Would you mind simulating a violet filter in front of the camera?
+I miss my old filter kit, can you give this an amber glass look?
+Could you add a photo filter with a custom color and let me set the density?
+Good morning, a soft warming filter would suit this portrait.
+photo filtr
+warmingfilter pls
+lens fliter
+colrd glass efect
+coolng filter
+please put a filter of lens with color
+i want like a glass orange before the camera
+can you add photographic filter warm
+apply filter of color like in camera
+lens filter
+warming filter
+gel effect
+photo filter in deep blue at 40 density
+amber lens filter on the canyon
+pink glass filter over the cherry blossoms
+
+# editor.image.pixel-art
+pixel art
+make it pixel art
+turn into a retro game sprite
+8 bit style
+pixel art conversion
+spritify this
+blocky game graphics look
+apply pixel art filter
+i want my dog as a tiny character from an old console game
+chunky square blocks with a limited palette, like a classic sprite
+redraw the house as if it were from a sixteen bit adventure
+a small grid of crisp squares and only a handful of colors, game style
+make my avatar look hand pixelled
+like the graphics on the first home consoles
+turn the city into a retro game background
+big pixels plus few colors, the whole nostalgic thing
+i want to stitch this later so make it a chart of colored squares in pixel style
+Hello, could you turn my photo into pixel art for a profile picture?
+Please convert the landscape to a retro game look with larger blocks.
+Would you mind making our car into an 8-bit sprite?
+My son loves old games, can you make his picture look like one?
+Could you apply the pixel art effect with a small color palette?
+Good afternoon, I'd like a pixelated artwork version for a print.
+pixelart
+pixle art pls
+8bit look
+pixel atr
+retrogame sprit
+please make the photo like videogame old
+i want pixel drawing of my face
+can you transform in art of pixels
+make the image of 8 bits style
+8 bit
+game sprite
+pixel artwork
+pixel art with 16 colors and 8 px blocks
+make the knight statue a 16 bit sprite
+turn the yellow duck into pixel art
+
+# editor.image.pixel-sort
+pixel sort
+sort the pixels
+pixel sorting effect
+glitch art by sorting pixels
+apply pixel sort
+streak it with sorted pixels
+sort by brightness in rows
+pixel sorter please
+i want bright areas to drip into long orderly streaks
+that glitchy waterfall look where rows rearrange from dark to light
+make the lights of the city smear into sorted lines
+parts of the picture should melt into combed stripes of graded color
+reorder the pixels along each column within a threshold
+the datamosh poster style with flowing sorted bands
+let her hair dissolve into ordered horizontal streaks
+rearrange values so they form smooth glitch gradients in places
+it should look like a broken scanner stretched the highlights in order
+Hello, could you apply a pixel sorting effect for my album art?
+Please sort the pixels vertically above a certain brightness.
+Would you mind glitching the sky by sorting it into streaks?
+I saw this trend with rows of rearranged pixels, can you do that?
+Could you run pixel sort with a low threshold on the neon picture?
+Good evening, I would like sorted pixel streaks across the image.
+pixelsort
+pixel srot pls
+sort pixles
+glicth sorting
+pixl sorter
+please order the pixels for glitch effect
+i want the lines of pixels sorted by light
+can you make the sorting of pixels
+do effect pixel organize in stripes
+sorted streaks
+pixel sorting
+sort glitch
+pixel sort with threshold 0.4
+vertical sorted streaks on the waterfall
+sort the pixels of the red sunset sideways
+
+# editor.image.posterize
+posterize
+reduce tonal levels
+add a posterize adjustment
+make it posterized
+limit each channel to a few steps
+banded poster tones
+posterise it
+step the tones
+i want hard jumps between shades instead of smooth gradients
+flat bands of color like a screen printed gig poster, set by number of levels
+only four steps of brightness per channel as an adjustment i can change
+make the sky break into visible stripes of shade
+simplify the shading into solid flat areas by cutting levels
+that sixties silkscreen feel with abrupt tone changes
+i want a single slider for how many shades remain per channel
+crush the smooth skin tones into a few flat patches
+a graphic look with stair stepped values
+Hello, could you posterize this with about five levels?
+Please add a posterize adjustment so I can turn it off later.
+Would you mind flattening the shades into bands for a bold flyer?
+I'm preparing a stencil, can you reduce it to a few distinct tones per channel?
+Could you give it that posterized effect, not too strong?
+Good day, I'd like the tonal steps reduced to create a poster feel.
+posterze
+posterise pls
+postarize
+poster efect levels
+psoterize
+please reduce the levels of tone for poster style
+i want the colors in steps not smooth
+can you posterizate the photo
+make the image with few levels per channel
+poster effect
+posterise
+tone banding
+posterize to 4 levels
+posterize the guitarist into 6 steps
+posterize the orange sky into flat bands
+
+# editor.image.quantize-colors
+quantize colors
+reduce the number of colors
+limit to a small palette
+cut it down to few colors
+color quantization
+reduce colors
+make an indexed style palette
+apply color quantize
+the whole picture should use only eight distinct colors picked from itself
+i need a limited palette for embroidery, merge the similar shades together
+find the dominant colors and paint everything with just those
+my gif is too big, bring it down to a handful of colors total
+like an old computer that could show only sixteen colors at once
+screen printing allows five inks, rebuild the art with five
+collapse thousands of hues into a short palette without pixel blocks
+cluster the colors so the logo scan has only its true few
+a paint by numbers feel with a fixed count of colors
+Hello, could you reduce this illustration to twelve colors?
+Please quantize the image, the vinyl cutter can only handle a few.
+Would you mind limiting the palette to the most important colors?
+I want a flat retro palette, can you cut the color count down?
+Could you apply color quantization with dithering kept low?
+Good morning, the number of colours must be reduced for my pattern.
+quantise colors
+quantze pls
+reduse colors
+fewer colrs
+color quantiztion
+please make less quantity of colors
+i want only some colours in all the image
+can you quantize the palette
+decrease number of color of picture
+reduce palette
+quantize
+fewer colors
+quantize to 16 colors
+just 6 colors for the parrot artwork
+cut the floral pattern down to 10 colors
+
+# editor.image.restore-old-photo
+restore old photo
+repair this old picture
+fix the damaged photograph
+restore my vintage print
+bring an old photo back to life
+remove age damage
+revive the faded family picture
+old photo repair
+grandma's wedding picture has scratches, stains and a crease across it
+the print from the shoebox is faded, spotty and torn looking
+make this photo from the nineteen fifties look as it did when new
+there are fold lines, dust and washed out colors all over this scan
+water marks and yellowing ruined my parents picture
+age has eaten the contrast and left cracks on the surface
+i scanned a relative's portrait and want the years of wear undone
+the album photo has mould spots and dim colours, heal it all
+make the ancient snapshot of the farm look cared for again
+Hello, could you restore this photo of my great grandfather? It means a lot to us.
+Please repair the scratches and fading on the old school class picture.
+Would you mind restoring this print before the family reunion?
+I found a damaged baby photo of my mother, can you fix it up gently?
+Could you find the dust and creases on this vintage scan and mend them?
+Good afternoon, I would like an old damaged photograph restored.
+restor old foto
+old pic fix pls
+repiar old photo
+restoreoldphoto
+vintge photo restauration
+please repair the old photography
+this photo is very old and broken, fix please
+can you do restoration of antique image
+i want recover my old picture
+restore photo
+photo restoration
+heal old print
+restore the 1940s soldier portrait
+fix the torn corner and stains on the sepia wedding print
+restore the faded red dress picture from 1975
+
+# editor.image.retinex-msrcr
+retinex
+apply retinex
+run msrcr
+multi scale retinex
+retinex enhancement please
+use retinex color restoration
+retinex filter
+do the msrcr thing
+separate the lighting from the scene so shadowed detail and true color both show
+the photo is half in deep shadow, compensate the illumination the way the eye would
+i want color constancy, as if uneven light never mattered
+recover what the eye saw in the archway, dark inside and bright outside, with color restoration
+multi scale illumination removal on this dim scene
+make it perceive like human vision under bad lighting
+the foggy night surveillance style frame needs the retinex treatment
+estimate the light and divide it out across several scales
+dull, shadow drenched and color starved, try the retinex approach
+Hello, could you apply multi-scale retinex with color restoration?
+Please run Retinex on this underground shot to reveal the murals.
+Would you mind trying MSRCR? I'm comparing enhancement methods for a paper.
+The lighting was terrible in the barn, can you use retinex to even out how we see it?
+Could you enhance it with retinex at a moderate strength?
+Good evening, I need the MSRCR algorithm applied to this image.
+retinx
+retinex pls
+mscrr filter
+retnex msrcr
+aply retinex
+please use the retinex method
+i want the enhancement retinex on photo
+can you do msrcr to dark image
+improve with algorithm retinex
+retinex msrcr
+msrcr
+retinex boost
+retinex with 3 scales
+msrcr on the shaded temple doorway
+retinex the murky underwater wreck shot
+
+# editor.image.rotate-180
+rotate 180
+turn it upside down
+rotate half a turn
+spin the image 180 degrees
+turn it all the way around to the other end
+180 rotation
+rotate by a half circle
+rotate upside down
+the picture is standing on its head, set it right
+i held the phone the wrong way up and everything is inverted in position, turn it round
+the scan went in head first, both top and sides are reversed by turning
+the writing is upside down but not mirrored, fix the orientation
+the ground is at the top and the sky at the bottom because the camera was flipped over
+give it two quarter turns at once
+spin the whole page so the bottom edge becomes the top without mirroring
+the people are hanging from the ceiling in my photo
+rotate so the lower right corner ends up upper left
+Hello, could you turn this scanned letter the right way up? It is fully upside down.
+Please rotate the entire image by a half turn.
+Would you mind spinning it 180? The overhead camera was mounted backwards.
+My scanner produced it upside down, can you rotate it halfway?
+Could you turn the whole canvas around by 180 degrees?
+Good day, kindly invert the orientation by rotating half a revolution.
+rotat 180
+180 turn pls
+upsidedwn
+turn upsidedown
+roate180
+please turn the photo 180 grades
+the image is head down, rotate
+can you give half turn to the picture
+i want rotate completely to opposite
+half turn
+spin upside down
+rotate 180 degrees all layers
+turn the upside down map around
+give the inverted giraffe photo a 180
+
+# editor.image.rotate-90-ccw
+rotate 90 counterclockwise
+rotate left
+turn it a quarter to the left
+rotate anticlockwise
+spin 90 degrees ccw
+quarter turn left
+turn the image left once
+rotate counter clockwise
+the photo lies on its side, the top is pointing to the right, stand it up
+my head is toward the right edge, it needs a quarter turn leftward
+turn it against the direction of the clock by one notch
+the right side of the picture should become the top
+tip the whole thing so the left edge ends at the bottom
+the portrait came in landscape with the sky on the right, correct that
+give it a single turn like unscrewing a jar lid
+i want the top edge to move over to the left side
+roll the canvas a quarter way the opposite way to a clock
+Hello, could you rotate the picture ninety degrees to the left?
+Please turn the whole image anticlockwise by a quarter.
+Would you mind rotating it counterclockwise? My scan is sideways with the header on the right.
+The sensor read it sideways, can you give it one left turn?
+Could you spin every layer 90 degrees against the clock?
+Good morning, kindly rotate the photograph leftwards by a right angle.
+rotate lefft
+rotat ccw pls
+anticlokwise 90
+turnleft
+counterclock wise
+please turn the photo to left side
+i want rotate 90 contrary of clock
+can you give quarter turn to the left
+roll image in left direction
+rotate ccw
+turn left
+90 anticlockwise
+rotate -90 degrees
+quarter turn left on the sideways lighthouse
+turn the 4000 wide scan counterclockwise to portrait
+
+# editor.image.rotate-90-cw
+rotate 90 clockwise
+rotate right
+turn it a quarter to the right
+spin 90 degrees cw
+quarter turn right
+turn the image right once
+rotate with the clock
+clockwise turn please
+the photo lies on its side, the top is pointing to the left, stand it up
+my feet are toward the right edge and my head toward the left, fix with one turn
+move the top edge over to the right side
+the left side of the picture should become the top
+like tightening a screw, one quarter
+the page scanned sideways with its title running up the left margin
+tip it so the right edge goes to the bottom
+i want landscape turned to portrait by going the way clock hands go
+swing the whole canvas a quarter in the usual clock direction
+Hello, could you rotate the picture ninety degrees to the right?
+Please turn the whole image clockwise by a quarter.
+Would you mind giving it a right turn? The camera was held sideways.
+My document came through the feeder sideways, can you turn it clockwise?
+Could you spin every layer 90 degrees in the clock direction?
+Good afternoon, kindly rotate the photograph rightwards by a right angle.
+rotate rigth
+rotat cw pls
+clokwise 90
+turnright
+clock wise rotaion
+please turn the photo to right side
+i want rotate 90 like the clock
+can you give quarter turn to the right
+roll image in right direction
+rotate cw
+turn right
+90 clockwise
+rotate +90 degrees
+quarter turn right on the sideways windmill
+turn the 6000 wide shot clockwise to portrait
+
+# editor.image.screenshot
+screenshot
+make this screenshot presentable
+beautify my screenshot
+frame the screen capture
+style this screen grab
+open the screenshot window
+dress up the screenshot
+add a backdrop to my screen capture
+my grab of the app window looks bare, give it rounded corners and a soft shadow
+i want the captured window floating on a calm background for a blog
+trim the empty margins off the screen grab and put it in a neat frame
+make the picture of my settings page look nice enough for a presentation
+the bug report image needs padding, a background and a tidy border
+i pasted a capture of my chat, make it look polished to share
+put a window frame and drop shadow around the capture of the dashboard
+get my screen grab ready to paste into the release notes, good looking
+the raw capture of the spreadsheet is ugly at the edges, present it properly
+Hello, could you make this screen capture look professional for our documentation?
+Please style my screenshot with a background and shadow so I can copy it.
+Would you mind tidying this screen grab? It goes into tomorrow's slides.
+I write tutorials, can you give the capture a clean presentable look?
+Could you open the screenshot studio so I can pick a frame and backdrop?
+Good evening, I want to present this screen capture elegantly.
+screenshot pretty
+screnshot fix pls
+beutify screen grab
+screeshot background
+make scren capture nice
+please make beautiful my screenshot
+i want add shadow and round corner to the capture of screen
+can you decorate the print screen
+prepare my screen picture for show
+screenshot studio
+frame capture
+polish screenshot
+screenshot with a gray backdrop and rounded corners
+present the 1440 wide window capture with a shadow
+make the terminal screen grab look neat on black
+
+# editor.image.selective-color
+selective color
+adjust one color with cmyk sliders
+fine tune the reds by ink amounts
+add selective color adjustment
+edit a single color family
+selective colour please
+tweak the neutrals by cmyk
+change the yellows with ink sliders
+i want less cyan only inside the reds, like a print technician would
+add some black to just the blues to make them richer
+the whites have a yellow tinge, take yellow ink out of the whites only
+pick the greens and mix how much magenta they contain
+work on the neutral greys separately without moving any other color
+press style correction, per color with cyan magenta yellow and black
+the skin sits in the reds and yellows, adjust their ink mix
+deepen the blacks by changing only what counts as black
+let me choose a color range and push its process components
+Hello, could you add selective color so I can clean up the reds for print?
+Please reduce magenta in the greens only, leaving everything else as it is.
+Would you mind giving me the per color ink sliders?
+The printer says our blues go purple, can you adjust the magenta within blue?
+Could you apply a selective color adjustment to the neutrals?
+Good day, I need fine control over individual color families for offset printing.
+selectve color
+slective colour pls
+selectivecolor
+cmyk per colr
+redsonly cyan less
+please adjust only one color with the inks
+i want change the yellow parts of color mix
+can you put selective correction of color
+modify the magenta inside red color
+selective colour
+per color inks
+tune whites only
+minus 10 cyan in the reds
+add 15 black to the blues of the denim
+pull yellow out of the white porcelain
+
+# editor.image.sepia
+sepia
+sepia tone
+make it sepia
+brown vintage tint
+add a sepia adjustment
+antique brown look
+give it a sepia wash
+old brown photo effect
+i want it to look like a picture from my great grandparents time, all warm browns
+monochrome but in coffee colors rather than grey
+that wild west wanted poster tone
+like a yellowed album print from a century ago, brown and cream
+tint the whole thing in chestnut shades, no other colors
+make our costume party photo feel like eighteen ninety
+a nostalgic brown finish for the wedding invitation
+replace all color with shades of toasted brown
+the look of an old daguerreotype style keepsake in brownish tones
+Hello, could you give this portrait a gentle sepia tone?
+Please make it brown and vintage for our town history display.
+Would you mind adding sepia? My mother adores that old fashioned feel.
+I'm framing it beside antique prints, can you tone it brown?
+Could you add a sepia adjustment and keep it subtle?
+Good morning, a classic sepia finish would be perfect.
+sepai
+sepia tne pls
+makeit sepia
+brwon vintage
+seppia
+please put color sepia to photo
+i want effect brown like old times
+can you make the picture in tone of antique brown
+change image for vintage coffee color
+brown tone
+sepia effect
+sepia at half strength
+sepia for the steam locomotive
+brown antique tint on the horse carriage
+
+# editor.image.shadows-highlights
+shadows and highlights
+lift the shadows
+recover the highlights
+open up the dark areas
+tame the bright parts
+add shadows highlights adjustment
+brighten shadows only
+pull down highlights
+the faces are lost in darkness while the rest is fine
+the sky is blown bright, calm it without dimming the ground
+i want to see inside the black doorway without washing out the walls
+backlit subject, make the dark silhouette visible again
+the white blouse has lost its folds in the glare
+separate sliders for the darkest regions and the lightest regions
+the harsh noon sun made deep pits of shade, soften them
+keep the middle as it is, raise what is dim and lower what is glaring
+the window is a white blob and the room a cave
+Hello, could you lift the shadows a little so we can see the children?
+Please recover some detail in the bright clouds.
+Would you mind balancing the dark foreground against the bright sunset?
+I shot against the sun, can you rescue the shaded side?
+Could you add shadows and highlights sliders for this high contrast scene?
+Good afternoon, I'd like the deep shade opened and the glare reduced.
+shadws up
+highligts down pls
+lift shadow
+shadow higlight
+recovr highlights
+please clarify the shadows of photo
+the dark parts i want more light, the clear parts less
+can you reduce the strong lights only
+rise the shadows of the image
+lift shadows
+recover highlights
+shadows highlights
+shadows plus 40 highlights minus 30
+open the dark underside of the bridge
+tone down the glaring white snow patches only
+
+# editor.image.sky
+change the sky
+replace the sky
+new sky with clouds
+swap in a sunset sky
+sky replacement
+give it a different sky
+open the sky tool
+put a dramatic sky
+the sky is a blank white sheet, put some clouds up there
+i wish it had been golden hour above the rooftops
+make the heavens stormy and moody behind the castle
+it was a dull overcast day, i want bright fair weather overhead
+a soft pink evening above the sea instead of that grey
+put stars and night mood where the daytime sky is
+the empty blue above is boring, add fluffy cumulus
+change only what is above the horizon to a fiery dusk
+i want the weather in the picture to look friendlier overhead
+Hello, could you give our house photo a nicer sky for the listing?
+Please replace the pale sky with something warmer and light the scene to match.
+Would you mind trying a different sky mood on my mountain view?
+It rained the whole trip, can you put clear skies over the monument?
+Could you choose an evening sky with its own clouds for this?
+Good evening, I would love a more dramatic sky above the wheat field.
+chnage sky
+replce sky pls
+new skye
+skyreplacment
+beter clouds
+please change the sky of the photo
+i want other sky more beautiful
+can you put clouds in the sky that is white
+make sunset in the up part of landscape
+new sky
+sky mood
+sunset sky
+stormy sky over the lighthouse
+orange dusk sky behind the windmill
+blue sky with white clouds above the stadium
+
+# editor.image.solarize
+solarize
+solarise it
+add a solarize adjustment
+solarization effect
+apply sabattier look
+partially invert above a threshold
+solarize the image
+darkroom solarization
+i want only the brighter tones to flip into negative
+that weird darkroom accident where the print got light halfway through developing
+half normal half negative depending on how bright each spot is
+psychedelic reversed highlights like an experimental sixties print
+tones above a certain point should fold back down dark
+make the metal look strange and silvery with inverted lights
+a surreal look where the sun turns black but the shadows stay
+invert just the light end of the range
+the man ray kind of glowing outline tone reversal, without naming anyone
+Hello, could you solarize this for an experimental art piece?
+Please invert only the tones above the midpoint.
+Would you mind adding that darkroom solarisation effect?
+I'm studying old printing tricks, can you reproduce the Sabattier effect?
+Could you give the flowers a solarized finish and let me move the threshold?
+Good day, a solarization adjustment would be most welcome.
+solrize
+solarise pls
+solarizaton
+soalrize
+sabatier efect
+please do solarization to photo
+i want the effect where light parts become negative
+can you solarizate the image
+invert only the bright zones of picture
+solarise
+tone reversal effect
+partial negative
+solarize at threshold 128
+solarize the chrome motorcycle
+half negative highlights on the glass vase
+
+# editor.image.split-toning
+split toning
+split tone it
+tint shadows one color and highlights another
+add split toning
+two tint grade
+color the lights and darks differently
+split tone adjustment
+duo tint with balance
+i want cool blue shadows with warm golden highlights while keeping the photo's own colors
+the cinema look with teal in the dark parts and orange in the bright
+add a hint of violet to the shade and cream to the light
+pick a hue and strength for each end and a balance between them
+my black and white needs warmth in lights and coolness in darks
+two gentle washes, one for shadows, one for highlights, nothing in between picked
+a film style grade tinting the two ends separately
+shift where the shadow tint gives way to the highlight tint
+moody green lows and pink highs for the fashion shot
+Hello, could you apply split toning with warm highlights?
+Please tone the shadows blue and the highlights amber.
+Would you mind adding a subtle two color grade to my street photo?
+I like how old lithographs look, can you tint darks and lights separately?
+Could you set up split toning so I can choose both hues?
+Good morning, I'd like different tints in the bright and dim areas.
+split tonig
+splittone pls
+spilt toning
+two tint shadow highligh
+split ton
+please color different the shadows and the lights
+i want blue on dark and orange on clear parts
+can you make the toning divided
+put one tone in shadow other in light
+split tone
+dual tint
+shadow highlight tints
+teal shadows and orange highlights split
+split tone the grey bridge with sepia lows and blue highs
+purple shadows yellow highlights on the dancer
+
+# editor.image.stipple-weighted-voronoi
+stipple
+stippling effect
+dot drawing
+make it out of ink dots
+weighted voronoi stippling
+apply stipple
+pointillist black dots on white
+stipple portrait
+draw the whole thing with thousands of tiny black dots, denser where dark
+like a scientific illustration shaded only by dotting a pen
+i want no lines at all, just evenly spaced specks that build the shape
+a dotwork tattoo flash look for the owl
+where it is dim the dots crowd together, where light they thin out
+as if someone tapped a fineliner for hours to make this picture
+the face should emerge from a cloud of round points
+natural looking dot spacing, not a printing grid
+turn the skull into careful dot shading
+Hello, could you turn my photo into a stipple drawing?
+Please render the beetle with dots as in an old natural history book.
+Would you mind making a dot art version of our dog for the wall?
+I plot drawings with a pen machine, can you stipple this with a fixed number of points?
+Could you apply Voronoi stippling with small dots?
+Good afternoon, I'd like the image built from well spaced ink dots.
+stiple
+stippel pls
+dotdrawing
+stipling efect
+voronoi stple
+please make the picture with little points black
+i want drawing of dots like hand
+can you do puntillism in black and white dots
+convert photo to stippled
+stippling
+dot art
+ink dots
+stipple with 8000 dots
+dotwork version of the lion
+stipple the seashell on white
+
+# editor.image.superpixel-mosaic
+superpixel mosaic
+superpixels effect
+mosaic of irregular patches
+apply superpixel mosaic
+group pixels into cells that follow edges
+make a segment mosaic
+superpixel it
+organic patch mosaic
+i want small irregular tiles that hug the outlines, each one flat color
+like stained patches shaped by the content rather than a square grid
+break the picture into blobby regions that respect where objects end
+a tiled look where the pieces bend around the face
+cluster neighbouring similar pixels and fill each cluster evenly
+like a mosaic floor whose stones were cut to fit the shapes
+not squares and not triangles, curvy uneven segments of color
+simplify into hundreds of little regions following the petals
+show the image as the segments a vision algorithm would see
+Hello, could you make a superpixel mosaic of my garden?
+Please divide the photo into edge aware patches with average colors.
+Would you mind trying the superpixel style on the parrot?
+For a lecture on segmentation, can you show this as superpixels?
+Could you create an irregular mosaic with fairly large pieces?
+Good evening, I would like content-shaped tiles across the image.
+superpixl
+super pixel mosiac
+superpixle pls
+irregualr mosaic
+segmnt mosaic
+please make mosaic of superpixels
+i want little pieces irregular of color following forms
+can you do segmentation in patches
+image in mosaic that respect the borders
+superpixels
+patch mosaic
+edge hugging tiles
+superpixel mosaic with 500 segments
+irregular color cells on the tiger face
+superpixel tiles for the blue kingfisher
+
+# editor.image.surface-blur
+surface blur
+blur surfaces but keep edges
+apply surface blur
+smooth flat areas with a threshold
+smart surface smoothing with radius and threshold
+run surface blur
+soften surfaces only
+surface smoothing blur
+blur the blotches inside areas while anything with a strong edge stays sharp, using radius and threshold
+the painted wall is mottled, melt it but keep the door frame crisp
+i want a quick blur that ignores pixels very different from their neighbours
+make the plastic toy look smooth without fuzzy outlines
+even out the grainy sky but leave the roofline razor clean
+a blur that knows where to stop, set by how different tones are
+banding and blotches in the backdrop paper should smooth away
+polish the car paint reflections but keep its panel lines
+the illustration scan has paper mottle inside the flat color fills
+Hello, could you apply surface blur with a modest radius?
+Please smooth the large flat areas without softening the edges of the letters.
+Would you mind surface blurring the backdrop? I want the outlines untouched.
+I usually use radius and threshold for this, can you open surface blur?
+Could you take the mottling out of the tabletop while keeping its rim sharp?
+Good day, a gentle surface blur is what this picture needs.
+surfce blur
+surfaceblur pls
+surfae blurr
+blur surfces only
+surf blur
+please blur the surface but not borders
+i want soft the plain zones and keep lines
+can you do blur of surface on image
+smooth flat parts with blur filter
+blur, keep edges
+flat area blur
+threshold blur
+surface blur radius 10 threshold 15
+surface blur on the yellow wall
+smooth the cardboard texture with surface blur
+
+# editor.image.threshold
+threshold
+apply a threshold
+add threshold adjustment
+pure black or white only
+binarize it
+set the cutoff level
+make it one bit at a threshold
+two tone black white cut
+no greys at all, every spot either solid black or solid white by a cutoff
+turn my signature scan into stark black on clean white
+i want a silhouette style with a slider deciding what goes dark
+make a stencil, anything lighter than a point is white
+the drawing should be hard black lines with no soft shades
+like a rubber stamp impression, completely binary
+separate ink from paper with one brightness boundary
+a xerox look with harsh black and white and nothing between
+show which parts are brighter than a value by painting them white
+Hello, could you apply a threshold so my sketch becomes pure black and white?
+Please binarize this page, and let me choose the cutoff.
+Would you mind turning the logo into solid black and solid white only?
+I'm cutting vinyl, can you threshold the artwork for me?
+Could you add a threshold adjustment I can tune afterwards?
+Good morning, I would like a hard two level result.
+treshold
+threshhold pls
+threshld
+binarise
+onlyblack andwhite no gray
+please do the umbral of black and white
+i want only two colors black white by limit
+can you make threshold in the image
+separate dark and light completely
+hard black white
+binary image
+cutoff level
+threshold at 140
+threshold the fingerprint card
+stencil cut of the guitarist at level 100
+
+# editor.image.total-variation-denoise
+total variation denoise
+tv denoise
+total variation smoothing
+apply tv noise removal
+denoise with total variation
+tv regularization denoising
+run the total variation filter
+tvd please
+i want noise gone leaving flat clean patches and sharp steps, the variational way
+minimise the jitter between neighbours while keeping hard edges
+denoise it so it becomes piecewise smooth, a bit like a cartoon in the flats
+the method that penalises total gradient, on my noisy scan
+grainy cartoon frame needs flat regions again with crisp borders, by total variation
+use the rudin style variational cleanup on this noisy measurement
+remove fine oscillations but never blur the jumps, using an optimisation approach
+posterish clean surfaces from noisy ones via total variation weight
+the lab image needs variational denoising with adjustable lambda
+Hello, could you run total variation denoising on this micrograph?
+Please clean the noise using the TV method with a moderate weight.
+Would you mind trying total variation instead of the other denoisers?
+For my thesis comparison, can you apply TV regularisation?
+Could you denoise it variationally, I like the crisp flat look it gives.
+Good afternoon, I need the total-variation filter on the noisy frame.
+total variaton
+tv denose pls
+totalvariation
+tv denoize
+variatonal denoise
+please remove noise with total variation
+i want the tv method for the grain
+can you do denoise of variation total
+clean image using variation minimisation
+tv filter
+variation denoise
+tvd filter
+total variation with weight 0.2
+tv denoise the noisy barcode picture
+variational cleanup on the grainy telescope frame
+
+# editor.image.trim
+trim
+trim the edges
+cut off the empty border
+auto trim transparent pixels
+remove the blank margins
+trim away the white frame
+crop off the plain border automatically
+trim excess space
+theres a white frame around my scan, take it away
+lots of see through area surrounds the sticker, shrink to the artwork
+the logo floats in a sea of blank, tighten the file to it
+black bars at top and bottom of the screen capture should go
+cut every side back to where the content begins
+the drawing has wide uniform paper around it that i dont need
+get rid of the solid color rim without me drawing a box
+the canvas is much larger than the thing on it, snug it up
+chop the same colored padding but leave a small margin
+Hello, could you trim the empty space around my product cutout?
+Please remove the uniform border, raising the tolerance if the white is uneven.
+Would you mind trimming the transparent area so the file is tight?
+The export has ugly blank margins, can you cut them off for me?
+Could you shave the plain edges and keep ten pixels of breathing room?
+Good evening, kindly trim the one-colored surround.
+trimm
+trim bordr pls
+cutwhite edges
+trm empty space
+remove blnk margin
+please cut the white part around
+i want delete the empty borders of image
+can you trim what is transparent
+quit the margins that have nothing
+trim borders
+trim margins
+autotrim
+trim leaving a 20 px margin
+trim the black letterbox bars
+trim the white around the blue mug cutout
+
+# editor.image.tritone
+tritone
+tritone effect
+three color toning
+add a tritone adjustment
+map shadows mids highlights to three inks
+make it a tritone
+print it in three tones
+three ink monochrome
+i want exactly three colors: one for darks, one for middles, one for lights
+like a fine art print made with black plus two extra inks
+a poster feel where the whole picture blends between three chosen shades
+dark brown, rust in the middle and ivory on top
+richer than sepia, with my own color in each of the three ranges
+replace the photo's colors with a trio running from dim to bright
+navy shadows, coral middle, white lights, nothing else
+the three ink book plate look for my architecture picture
+give me three color pickers and tone the image with them
+Hello, could you make a tritone with a warm middle color?
+Please tone this picture using three colours of my choice.
+Would you mind trying a tritone for the exhibition catalogue?
+I want a designed look for the band photo, can you do three tone coloring?
+Could you add a tritone adjustment that I can tweak later?
+Good day, I would like separate colors for shadows, midtones and highlights in one tritone.
+tritone pls
+tri tone
+tritnoe
+3tone color
+treetone
+please make tritone in my photo
+i want three colors for the whole picture
+can you put the image in three tones of ink
+tone with three colour the dark medium light
+three tone
+tri-tone
+triple toning
+tritone in black red and cream
+3 color tone for the jazz trumpeter
+green grey and white tritone of the pine forest
+
+# editor.image.vibrance
+vibrance
+add vibrance
+increase vibrance
+boost muted colors
+more vibrance please
+add a vibrance adjustment
+lower the vibrance
+lift only weak colors
+make the dull colors livelier but leave the already bright ones alone
+i want richer colour without turning faces orange
+the washed out greens need life, the red jacket is strong enough
+a gentle color boost that protects skin
+punch up the faint hues while nothing clips into neon
+the pale pastel parts should get some energy, not the saturated ones
+smart saturation that goes easy on what is already vivid
+liven the autumn scene without the sky going radioactive
+soft colors could use a nudge, carefully
+Hello, could you increase the vibrance a little for this family picture?
+Please boost the quieter colours while keeping the skin tones natural.
+Would you mind adding vibrance? Saturation made everyone look sunburnt.
+I'd like the market photo to feel fresh without garish reds, can you help?
+Could you add a vibrance slider I can dial back?
+Good morning, a subtle vibrance lift would be lovely.
+vibrence
+vibrance up pls
+more vibrnce
+addvibrance
+vibarnce
+please put more vibrance to the colors
+i want the weak colours more alive not the strong
+can you increase vibrancy of picture
+raise the colour soft without burn the skin
+vibrancy
+boost vibrance
+muted color lift
+vibrance plus 35
+vibrance on the faded blue boats
+pep up the pale garden but spare the model's skin

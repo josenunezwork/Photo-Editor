@@ -3,6 +3,7 @@ import type { PaletteCommand } from './commandPaletteCore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 import { PHOTO_REGIONS } from './searchWords';
 import { searchPhraseKey, searchPhraseTargets } from './searchWishes';
+import { offerWithLearned } from './learned/learnedCommands';
 
 /**
  * Which commands a sentence names. The words belong to the commands: titles, menu keywords, `commandAliases` and
@@ -153,8 +154,13 @@ const NEARLY_AS_GOOD = 0.94;
 /** A word no command knows cannot tell two commands apart; it only says that something is asked besides. */
 const UNHEARD = 2.5;
 
-/** The commands these words name, likeliest first, at most three; none when they only sound alike. */
+/** The commands a sentence means, likeliest first, at most three; none when they only sound alike. */
 export function readCommandSentence(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
+  return offerWithLearned(commands, sentence, readNamedCommands(commands, sentence));
+}
+
+/** The commands these words name in the tables. */
+function readNamedCommands(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
   let plain = stripConversationalEdgesV1(sentence);
   for (let before = ''; before !== plain;) { before = plain; plain = stripConversationalEdgesV1(plain.replace(ASKING, '')); }
   plain = plain.replace(REASON, '');

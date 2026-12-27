@@ -1,0 +1,800 @@
+# editor.view.zoom-in
+make it bigger on screen
+zoom in a bit
+get me closer
+magnify the view
+bring the picture nearer
+closer look please
+blow up the view one step
+step the zoom up
+i cant see the tiny details from here
+the eyes are too small on my screen to judge
+I want to inspect the stitching on that bag
+everything looks so far away, bring it closer
+the lettering on the sign is too little to read right now
+my eyesight is bad, I need to see it larger while I work
+let me peer at the edges around her hair
+the freckles are hard to make out at this distance
+feels like looking from across the room
+I want to get my nose right up to the dog's face
+could you show the middle a little larger, please, without changing the file
+hello, would you mind bringing the view a bit closer so I can check the focus
+I'm trying to retouch a small scratch and need to see it bigger
+when you have a second, could the screen show it a notch larger
+please enlarge only what I'm looking at, the photo itself should stay the same size
+hi there, I'd love a closer view before I carry on with this
+zom in
+zoomin pls
+closr
+make veiw bigger
+zoon in a litle
+please make more near the picture
+I want see bigger on screen
+can you do the view more large
+closer the photo for my eyes
+zoom closer
+enlarge view
+magnify please
+zoom in one more step, please
+go one notch closer than where I am now
+I'm at 50 percent, go up to the next zoom level
+
+# editor.view.zoom-out
+make it smaller on screen
+zoom out a bit
+back away a little
+step the zoom down
+shrink the view one notch
+pull the view further off
+less magnification
+show it from further away
+I'm way too close and only see pixels, back off a little
+I've lost track of where I am, show a bit more around this
+her face fills the whole screen, give me some distance
+everything is huge right now, calm it down a notch
+I want to see it like from across the room, one step at a time
+the screen only shows one button of the coat, widen what I see a little
+I need to see more of the sky above what is showing
+it feels like my nose is against the glass
+the view is so tight that the edges of the roof are off screen, ease back
+could you step back one level, please, I'd like a little more context
+hello, would you mind showing the picture a bit smaller while I compare areas
+I've been retouching up close and would like to back off slightly
+please reduce only the view, not the actual size of my photo
+when you can, pull the camera of the screen back a touch
+thanks for the help so far, now just a little further away please
+zom out
+zoomout
+zoo mout plz
+veiw smaller
+zoom ot a litle
+please make more far the picture
+I want see smaller on screen
+do the view less big
+go more distance from the photo
+zoom back
+reduce magnification
+smaller view
+zoom out one more step, please
+go one notch further away than where I am now
+I'm at 400 percent, drop to the next level down
+
+# editor.view.fit-on-screen
+show me the whole picture
+fit it to the window
+see everything at once
+show all of the photo
+fit the photo in view
+whole image please
+size the view to my screen
+bring back the full view
+I'm lost somewhere in a corner, show me the entire thing again
+half of the photo is off the edge of the screen
+I want the complete family portrait visible with nothing cut off on my monitor
+there are scroll bars everywhere, I just want it all visible
+it's zoomed in so far that I see only grass
+the picture is tiny in the middle of a huge grey area, make it use the space
+my whole panorama doesn't show, only the left part
+I can't see the top of the mountain or the bottom of the lake at once
+make the view so both ends of the bridge are on screen
+could you please show the entire photo as large as it fits, I want to judge the composition
+hello, after all that close work I'd like to step back and see the lot
+would you mind fitting the picture to the space I have, I just resized my window
+please let me see all four corners so I can check the framing
+when you're ready, show the full photograph so my friend can look at it
+I'd like the view to take in everything, but no bigger than my screen
+fit scren
+fitto window
+show hole picture
+see al of it
+ful view pls
+please show all photo on the screen
+I want see complete picture
+make the image inside window fully
+show entire of the foto
+fit view
+whole photo
+show everything
+fit all 4 corners on my screen
+I've zoomed to 800 percent, jump back to the whole picture
+show me the entire beach from end to end
+
+# editor.view.actual-size
+show it at 100 percent
+real pixels please
+one to one view
+true size on screen
+view at full resolution
+see every pixel as it is
+jump to 100%
+no scaling in the view
+I want to judge the sharpness honestly, one photo pixel for one screen pixel
+I need to check the grain exactly as it is, not squeezed or stretched
+it looks soft when shrunk, show me what's really there without any enlargement
+before I print, let me see the noise at its natural scale
+the fitted view hides the blur, show the real detail
+jaggies might just be the screen scaling, display it unscaled
+I want to see how crisp the eyelashes truly are
+show it as big as its own pixels say, even if it spills off the screen
+is the focus really on the flower? show me without any resizing of the view
+could you please display the picture at its native scale so I can check the sharpening
+hello, would you mind switching the view to one hundred percent for a proper inspection
+I'm about to send this off and want to look at it pixel for pixel first
+please show the true pixels, not the shrunken preview, without changing the photo
+when you have a moment, set the zoom so nothing is being interpolated on screen
+I'd be grateful to see the real resolution before I decide on the noise cleanup
+100 precent
+actual sise
+1to1 pls
+realsize veiw
+ful pixles
+please show in the real size the pixels
+I want see at hundred percent
+one pixel of photo equal one pixel of screen
+make view original scale
+actual pixels
+100% view
+true scale
+set the zoom to exactly 100
+go from 33 percent straight to 100
+show the license plate area at 1:1
+
+# editor.view.fit-selection
+zoom to my selection
+zoom to what's selected
+fill the screen with the selected bit
+frame the selection in the view
+go close on the marked area
+fit view to selection
+enlarge the view around the selected part
+show the selected region big
+I drew a box around the ring, now make that fill my screen
+bring the part inside the marching ants up close
+I've outlined her face, let me see just that large
+the dotted outline is tiny, make the view jump to it
+I marked the blemish, take me right to it at a good size
+I want to work on only the circled window, so blow up the view on it
+the area with the moving dashed line should be what I'm looking at
+I lassoed the bird and now it's a speck, show it large
+centre my screen on what I've roped off and magnify it
+could you please bring the view onto the region I selected so I can refine its edge
+hello, I've chosen the label on the jar, would you show it filling the window
+I'd like to check my selection closely, please zoom so it just fits
+when you can, move and scale the view to the selected patch without cropping anything
+please don't cut the photo, just make my selection fill what I see
+thanks, I've made a selection around the car, now get the view in tight on it
+zoom too selection
+zooom my selecton
+fit selction
+show slected big
+go to teh selection clsoer
+please zoom to the part I choose with selection
+make bigger in screen the selected zone
+I want see near only what is selected
+view must fit at the area of selection
+zoom selection
+frame selected area
+view the marquee
+zoom to the rectangle I just selected
+fill my 27 inch screen with the selected area
+zoom to the selected sailboat
+
+# editor.view.fit-active-layer
+zoom to this layer
+fit view to the current layer
+show the active layer large
+frame the chosen layer
+go close on the selected layer
+fill the screen with this layer
+center the view on my layer
+enlarge view to the layer I'm on
+the sticker I'm working on is tiny, make the screen zoom to that layer
+I picked the logo in the layer list, now take me to it
+my text layer is somewhere off screen, bring it into view and fill with it
+I clicked a layer on the right, show just where its contents are, big
+the pasted cat is a little thing in one corner, get the view onto its layer
+make my screen hug whatever is on the layer highlighted in the list
+I want to see the current layer's contents as large as possible without resizing the layer
+where is the thing on this layer? jump there and magnify
+the watermark layer is so small I can't see it, zoom to that layer
+could you please fit the window around the active layer so I can clean its edges
+hello, I've added a badge on its own layer, would you bring the view to it
+I'd like to inspect the layer I have selected, please scale the view so it just fits
+when you have a second, move the view to the layer I'm editing
+please leave the layer as it is and only zoom so it fills the screen
+thanks for waiting, now show me the current layer up close
+zoom to layr
+fit activ layer
+zoomthislayer
+show curent layer big
+veiw to my layer pls
+please zoom to the layer which is active
+I want see near the layer I choose
+make the screen fit with this layer
+go in the view to selected layer
+zoom current layer
+frame this layer
+view active layer
+zoom the view to layer 3, the one I have active
+fill my screen with the title layer I'm on
+jump the view to the balloon layer that is active
+
+# editor.view.clear-guides
+delete all the guides
+remove every guide line
+get rid of the guides for good
+wipe the guides
+clear my guide lines
+erase all guides
+take out every guide
+start over with no guides
+those thin lines I dragged from the ruler, throw them all away
+I don't need any of my alignment lines anymore, remove them
+there are lines all over my canvas that I placed to line things up, delete the lot
+my grid of margin lines is in the way for good, scrap it
+I made a mess of helper lines, give me a clean slate without them
+the lines I pulled out of the rulers should be gone permanently, not just hidden
+all those straight helper lines across the face, remove them completely
+I'm done lining up the text, those lines can be deleted
+I want the column lines I set up to stop existing
+could you please remove all the guides, I want to lay them out again from scratch
+hello, would you mind deleting every guide line in this document
+the layout is finished, so please clear away all of the guides I added
+when you have a moment, erase the guides rather than just hiding them
+please take every ruler line off this file, the photo itself stays as is
+thanks for your help, now remove all my guides in one go
+delet guides
+clear giudes
+remvoe all guide lines
+guidesgone delete
+wipe al the guids
+please delete all the lines of guide
+I want remove every guides from picture
+make disappear forever the helping lines
+erase the guide what I put before
+remove guides
+clear guides
+delete guidelines
+delete all 12 guides I added
+clear the guides from the four margins
+remove every vertical and horizontal guide on this poster
+
+# editor.view.new-guide
+add a guide line
+put in a new guide
+make margin guides
+set up a column grid of guides
+place a guide at an exact spot
+create a guide
+add rows and columns of guides
+new guide please
+I need a thin helper line exactly halfway across to center the title
+draw me a non-printing line down the middle so I can line things up
+I want equal borders marked all around so my text keeps away from the edge
+split the page into thirds with helper lines I can snap to
+I'd like a level reference line at 300 pixels from the top
+give me lines that show where three columns of a flyer would go
+mark a safe area inside the edges with lines that won't show in the export
+I want a ruler line I can type the position of
+help me lay out a grid to place these four product photos evenly
+could you please add an alignment line, I want both captions to start at the same height
+hello, would you mind setting up margins as guide lines for my invitation
+I'm arranging a menu card and would love a helper line I can put exactly where I want
+please open the box where I can choose where a new guide goes
+when you have a moment, add a vertical line to align the logos against
+thanks, next I need guide lines for a two by three layout
+new giude
+ad guide line
+newguide 50%
+put a gide in midle
+margine guides pls
+please make one line of guide for align
+I want add the helping line on picture
+create for me guides of columns
+how put new guide here make it
+add guide
+margin guides
+guide grid
+add a vertical guide at 640 pixels
+put a horizontal guide at 25 percent
+set guides 40 pixels in from every side
+
+# editor.view.toggle-guides
+hide the guides
+show the guides again
+toggle guide lines
+guides off for a moment
+turn guides on
+make my guides visible
+stop showing the guides
+switch guide lines on or off
+those helper lines are distracting, take them out of sight but keep them
+I want to see the photo without the lines across it, but not lose where I put them
+where did my alignment lines go? they're still saved, just not showing
+the lines I placed cross right over her face, tuck them away for now
+bring back the thin lines I set up earlier, I had them hidden
+let me preview the poster clean, then I'll want the lines back
+my margin lines are invisible at the moment, show them
+I don't want to delete the helper lines, only not look at them
+peek at the design without the layout lines
+could you please hide the guides while I show this to my client
+hello, would you mind making the guides visible so I can finish aligning
+I'd like a clean view for a second, please hide the guide lines without removing them
+when you're ready, show my guides once more
+please switch off the display of guides, I'll turn it on later
+thanks, now that I'm aligning again, put the guides back on screen
+hide guids
+show giudes
+guidesoff
+tunr guides on
+dont show gides pls
+please make invisible the guides
+I want see again the guide lines
+close the view of helping lines
+make appear the guides
+hide guidelines
+show guides
+guides visibility
+hide the 8 guides but don't delete them
+show the guides over the portrait again
+temporarily hide the margin guides on my flyer
+
+# editor.view.toggle-snap-to-guides
+turn off snapping to guides
+turn snapping back on
+toggle snap to guides
+stop snapping to the guide lines
+let things stick to guides
+disable guide snapping
+enable snap to guides
+no more magnet on the guides
+my sticker keeps jumping onto the helper line when I drag it near
+I want to place this a hair away from the guide but it keeps getting pulled onto it
+make objects click into place when they come close to my guide lines
+the logo won't stay where I drop it, it gets yanked to the line
+I'd like layers to stick to the lines again, they just float past now
+stop the pull those lines have on whatever I move
+moving text near a guide feels jerky, let it glide freely
+I want my photos to line themselves up against the guides as I drag
+the lines act like magnets and I don't want that
+could you please stop layers from grabbing onto guides, I need pixel-level freedom
+hello, would you mind switching the sticking-to-guides back on so my layout stays tidy
+I'm nudging tiny pieces and the guides keep catching them, please turn that off
+please make dragged items line up with the guides automatically again
+when you have a moment, toggle whether things snap onto my guides
+thanks, I'm done with fine placement, let the guides attract things again
+snaping off
+snap to giudes on
+dont snp to guides
+turnoff snap guide
+guides magnet of pls
+please not stick the objects to guide lines
+I want the layer attach to the guides
+make the snapping of guides stop
+activate that things go to the line
+guide snapping
+snap off
+magnetic guides
+stop snapping within a few pixels of the guides
+let the title snap to the center guide
+stop my cup cutout from jumping to the guide
+
+# editor.view.toggle-before-after-compare
+show before and after
+compare with the original
+split the view old and new
+before/after please
+compare my edits
+turn on the comparison line
+show how it was next to how it is
+toggle the compare view
+I want to see what I've changed with a divider I can drag
+did I overdo it? put the untouched version beside my result on the same picture
+half the screen as it came in, half as it is now
+I can't remember what the sky looked like when I opened it, let me compare
+show a line down the middle with the old colors on one side
+is my retouched skin better than the starting one? show both together
+let me slide across the photo to reveal the unedited version
+close that split with the old version on the left, I'm done comparing
+I want to check the difference my adjustments made
+could you please show the original alongside the edited picture so I can judge
+hello, would you mind turning on the before and after divider for this portrait
+my client asked what I changed, please show old versus new on one image
+when you have a second, let me compare this with how the photo started
+please switch the comparison off, I'd like to see only the current result
+I'd love to see whether my color work actually improved it
+befor after
+beforeandafter
+compair with orignal
+show old vs new pls
+spilt view on
+please show the photo before the changes and after
+I want compare how was and how is
+make the comparation of my editions
+see the first version together with now
+before after
+compare view
+split comparison
+put a compare slider in the middle of the photo
+show the yellowed scan against my restored version
+compare the two sides of the wedding photo, edited and unedited
+
+# editor.view.toggle-rulers
+hide the rulers
+show the rulers
+toggle rulers
+rulers on
+turn the rulers off
+show measuring bars on the edges
+get rid of the ruler strips
+switch rulers on or off
+I want those strips with numbers along the top and left side
+the numbered bars around my canvas take up room, put them away
+I'd like to drag guide lines out but there's nothing on the edges to drag from
+where's the scale with pixel numbers along the sides? bring it up
+the tick marks at the top of the window bother me
+give me the measuring edges so I can see how wide things are by eye
+remove the number strips framing my work area
+I want the margin scales visible while I lay this out
+there are little numbers running down the left side, hide that bar
+could you please show the rulers, I need to judge spacing for a print layout
+hello, would you mind hiding the rulers so I have a little more room
+I'm not measuring anything just now, please tuck the ruler bars away
+please bring the rulers back on screen, I turned them off by accident
+when you have a moment, toggle the measurement strips beside the photo
+thanks, now I'd like the numbered edges displayed again
+show rulrs
+hide ruller
+rulersoff
+turn on the rullers pls
+rulr bar gone
+please put the rule on the sides
+I want see the rulers for measure
+make hide the bars with numbers
+activate the ruler of the screen
+show rulers
+rulers off
+edge rulers
+show the pixel numbers from 0 along the top edge
+put rulers on the top and left
+hide the rulers around my poster design
+
+# editor.view.toggle-pixel-grid
+show the pixel grid
+hide the pixel grid
+toggle pixel lines
+grid between pixels on
+turn off the tiny squares grid
+outline each pixel
+pixel borders please
+switch the pixel grid
+when I'm zoomed way in I want a thin line around every single dot
+I'm drawing pixel art and need to see where each square ends
+those faint lines crisscrossing the picture at high zoom are annoying, remove them
+I can't tell one dot from the next up close, draw the boundaries
+at maximum zoom there's a mesh over everything, take it off
+let me count individual pixels with lines separating them
+the checker of fine lines when magnified, I want it visible
+I'm cleaning up an icon dot by dot and want each cell framed
+close up it looks like graph paper, please stop that
+could you please show lines between the pixels, I'm editing a tiny sprite
+hello, would you mind hiding the fine grid that appears when I zoom in far
+I need precision for this mask edge, please display the per-pixel grid
+please turn the pixel mesh off so I can judge the colors smoothly
+when you have a moment, toggle those little borders around pixels
+thanks, I'd like the pixel outlines back now for detail work
+pixle grid
+pixelgrid off
+show pix grid pls
+hide the pxel lines
+gird on pixels
+please draw the grid of each pixel
+I want see the squares between pixels
+make disappear the lines over pixels
+put net on the pixels when near
+pixel grid
+pixel outlines
+dot grid
+show a grid around each pixel at 1600 percent
+show pixel cells on my 32 by 32 icon
+remove the pixel lines from the zoomed eye
+
+# editor.view.toggle-selection-edges
+hide the marching ants
+show the selection outline
+toggle selection edges
+hide the selection border but keep it selected
+ants off
+make the selection lines visible again
+stop showing the dashed outline
+show marching ants
+that moving dotted line is distracting, hide it without deselecting
+I want to judge the color change without the flickering dashes around it
+the crawling border covers the edge I'm trying to look at
+keep my selection, I just don't want to see its outline
+something's selected but I can't see where, bring the dashed line back
+the shimmering outline around her hair bothers me while I adjust
+let the dotted loop disappear from view while the area stays picked
+I hid that animated border earlier and want it back
+the blinking dashes make my eyes tired, turn their display off
+could you please hide the selection outline while I tune the brightness inside it
+hello, would you mind showing the edges of my selection again
+I'd like to see the effect cleanly, please conceal the ants but don't drop the selection
+please switch the selection edge display, I'll keep working on the same area
+when you have a moment, make the dashed boundary invisible
+thanks, now put the moving outline back on screen
+hide ants
+marchingants off
+hide slection line
+dont show teh dotted border
+selecton edges on
+please hide the line of selection not remove it
+I want not see the moving points
+make visible the border of what I select
+close the view of the dashes line
+selection edges
+selection outline
+ant trail
+hide the ants around the selected red car
+show the dashed line around the sky selection again
+turn off the outline on my circle selection, keep it active
+
+# editor.view.toggle-panels
+hide all panels
+show the panels again
+toggle the side panels
+panels off
+bring back the panels
+get the panels out of the way
+show all panels
+switch the whole panel column on or off
+the boxes on the right side eat up my space, make them vanish
+everything with layers and sliders on the side is gone, bring it all back
+I want a wider working area without the column at the right
+my layers, colors and history column disappeared entirely, where is it
+put away the whole right hand sidebar for now
+give the picture the room that the side column is taking
+the right side of the window is empty, restore the dock
+I only want the toolbar and the photo, drop the side boxes but keep the menus
+remove the right column completely, not just folded up
+could you please hide every panel, my laptop screen is very small
+hello, would you mind bringing the side panels back, I seem to have closed them all
+I'd like more space to look at this, please tuck away the entire panel dock
+please toggle the visibility of all the panels
+when you have a moment, clear the sidebar from view so the photo gets the space
+thanks, now restore the whole column of panels
+hide panles
+panelsoff
+show al panels
+hid the side bar pls
+bring bak panels
+please close all the windows of the right side
+I want see again all panels
+make disappear the column of tools panels
+open the whole zone of panels on the side
+hide panels
+all panels
+side column
+hide all 4 tabs at the right together
+remove the right hand panels so the panorama gets more width
+show the panel column on the right again
+
+# editor.view.toggle-zen-mode
+just the photo, nothing else
+zen mode
+distraction free view
+hide all the menus and tools
+photo only view
+clear the whole screen except the picture
+turn on focus on the photo mode
+leave zen mode
+I want to see my shot with no buttons, bars or panels at all
+everything around the image disappeared, bring the interface back
+make the app get completely out of the way
+I'd like a calm view where only my picture is left
+strip away the top menu, the toolbar and the side column together
+it's too busy around the photo, I want silence on screen
+my toolbar and menu bar are all gone, how do I get them back
+I want to show this to grandma without all the controls around it
+give me an immersive look at the landscape
+could you please hide the entire interface so I can admire the photo
+hello, would you mind switching to the clean view, I find all the icons distracting
+I'm presenting my portfolio, please leave only the image on screen
+please toggle the mode where menus and tools all go away
+when you have a moment, bring me out of the bare view into the normal editor
+thanks, I'd like to sit with this picture without any clutter
+zenmode
+zen mod pls
+distarction free
+only foto
+hide evrything but picture
+please show only the image without menus
+I want the screen clean just my photograph
+make the mode without nothing around
+quit the mode of only photo
+zen view
+photo only
+no interface
+do what the F key does, only my photo
+show the sunset with zero buttons around it
+black out every control and leave the portrait
+
+# editor.view.toggle-performance-hud
+show the performance readout
+toggle performance hud
+turn on the fps counter
+show speed stats
+hide the performance overlay
+display rendering timings
+performance meter on
+switch off the hud
+how many frames per second is this editor drawing right now
+there's a little box of technical numbers over my canvas, take it away
+the app feels laggy, I want to watch live timing figures
+I'd like to see how long each redraw takes
+show me the developer numbers about how fast the screen updates
+some milliseconds readout is floating on top of the picture, hide it
+I want a live gauge of how smoothly the editor is running
+put up the diagnostics overlay with the speed figures
+can I see whether the graphics are struggling while I paint
+could you please display the performance panel overlay, I'm reporting a slowdown
+hello, would you mind hiding the stats box, I turned it on by mistake
+support asked me for the frame timings, please bring up that readout
+please toggle the little speed monitor on the canvas
+when you have a moment, show how quickly it renders as I drag sliders
+thanks, I'm done measuring, remove the numbers overlay
+show fps
+perfomance hud
+perfhud off
+speed statz pls
+frme rate box
+please show the counter of performance
+I want see how fast works the program
+make visible the numbers of speed
+close the box of timings over photo
+fps counter
+performance hud
+render stats
+show a live fps number in the corner
+is it hitting 60 frames per second, put the meter up
+measure lag on this 24 megapixel photo with the on-screen stats
+
+# editor.view.toggle-theme
+switch to light theme
+use dark mode
+flip the colors of the app
+toggle light and dark
+change the theme
+make the interface dark
+make the interface light
+swap the app theme
+the black around everything is hard to read in the sunny room, brighten the editor
+this white screen is blinding me at night, not the photo, the app
+I want the menus and panels on a pale background instead
+turn the whole editor charcoal, leave my picture alone
+the buttons and bars are too bright for my evening session
+everything in the window is dim, give me the pale look
+flip the app to the other appearance
+I'd prefer black panels around my photos
+switch the editor from day look to night look
+could you please change to the dark appearance, it's late and my eyes hurt
+hello, would you mind switching to the light look, I'm working outdoors
+I find this color scheme tiring, please flip between light and dark
+please toggle the appearance of the interface without touching my image
+when you have a moment, swap dark for light or the other way round
+thanks, I'd like the opposite theme from what I have now
+darkmode
+ligth theme
+swich theem
+nite mode pls
+chnage to lihgt
+please put the program in black color
+I want the background of app white
+make the application more dark
+change the style clear to obscure
+dark theme
+light mode
+toggle theme
+go from black menus to white menus
+make the toolbar and panels dark gray instead of white
+I'm in bed, put the editor in night colors
+
+# editor.view.use-essentials-workspace
+use the essentials workspace
+switch to the simple layout
+essentials mode please
+fewer tools please
+go back to the basic workspace
+simple version of the editor
+leave pro mode
+change to essentials
+there are way too many panels and buttons, give me the beginner setup
+I only need the everyday tools, hide the advanced stuff
+this looks like a cockpit, make the editor simpler
+I want the four tabs on the right again instead of everything stacked
+my mom will use this, set it up so it isn't overwhelming
+the expert layout confuses me, take me to the easy one
+I'd like the strip of next steps and a short toolbar back
+tone down the interface to just what most people use
+put the screen back to the tidy starter arrangement with tabs
+could you please switch me to Essentials, I'm only cropping and brightening
+hello, would you mind changing to the simpler workspace, I'm new to this
+I clicked Pro by accident, please bring back the uncluttered setup
+please use the basic set of panels and tools from now on
+when you have a moment, move me off the advanced workspace
+thanks, I'd feel more at home with the plain layout
+essentals
+essential mode pls
+simpel layout
+basicworkspace
+go esentials
+please put the easy workspace
+I want use the simple way of screen
+change to the mode for beginners
+make the editor with less tools
+essentials workspace
+simple mode
+basic layout
+switch from Pro to Essentials
+give me the 4 tab layout
+use the simple workspace for quick shop photo fixes
+
+# editor.view.use-pro-workspace
+use the pro workspace
+switch to pro mode
+advanced layout please
+show me all the tools
+give me the expert setup
+change to pro
+full workspace
+professional mode
+I feel limited, I want every tool laid out on the left
+I'd like the panels stacked one under another instead of in tabs
+I'm experienced, stop hiding the advanced stuff from me
+some tools my tutorial shows are tucked away, put the whole set on screen
+I want the row of little panel icons at the foot of the right column
+set the editor up for serious retouching with everything visible
+move me out of the beginner arrangement
+I want scopes, channels and navigator available as part of the layout
+unlock the full-blown interface
+could you please switch me to the Pro workspace, I do this for a living
+hello, would you mind changing to the advanced layout, the basic one is too sparse
+I've learned the basics now and would like the complete editor
+please use the workspace with all tools from now on
+when you have a moment, turn on the expert arrangement
+thanks, I'm ready for the bigger setup
+pro mod
+proworkspace pls
+advnced mode
+swich to pro
+all toosl view
+please put the professional workspace
+I want use the complete way of screen
+change to the mode for experts
+make the editor with more tools
+pro workspace
+expert mode
+advanced workspace
+switch from Essentials to Pro
+show all the tools, not just the main dozen
+set up the pro layout for editing 200 wedding shots

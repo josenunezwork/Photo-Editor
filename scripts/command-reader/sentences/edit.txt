@@ -1,0 +1,2392 @@
+# editor.edit.change-words-in-photo
+change the sign text
+edit the words in my picture
+replace the writing on the photo
+fix the typo on the poster
+retype the label in this shot
+swap the words on the board
+correct the spelling in the picture
+rewrite what the banner says
+the sign says open monday but it should say open tuesday
+there is a spelling mistake on the cake in my photo
+I want the mug in the picture to say something else
+the price on the chalkboard is out of date
+my name is written wrong on the certificate I photographed
+the shirt in this photo should have a different slogan
+the date printed on the flyer in my snapshot is wrong
+I wish the street sign read something funny instead
+the menu in the picture still shows last years prices
+the lettering on the door needs to say something new
+the number on the jersey should be a different one
+hello, could you help me alter the text on the shop window in my photo?
+we moved, so please change the address that appears on the sign in the picture
+I'd like to update the opening hours shown in this photograph, if possible
+the banner behind us says the wrong year, can I type the correct one over it
+good morning, I need the words on this photographed invitation changed
+could you please reword the notice on the wall in this image for me
+chnage the words on the sign
+edti text in pictuer
+fix speling on the postr
+changewords in photo
+replce writing on lable
+I want to change what is written in the photo
+please make the sign in picture say other words
+how I can correct the letters on the board in image
+the text inside my photo is wrong, I need other text
+change photo words
+edit sign text
+retype label
+make the blue sign by the road say Welcome
+change 12 to 15 on the price tag in the picture
+the white van in my photo needs different writing on its side
+
+# editor.edit.combine-group-photos
+merge my group shots
+combine the family photos into one
+mix several takes of the same group
+swap faces between my group pictures
+make one good picture from these shots
+join the best faces together
+blend the burst so everyone looks good
+put everyones best shot in one photo
+someone blinked in every picture but never all at the same time
+I took five shots of the team and want one where everybody is smiling
+grandma has her eyes closed here but open in the next one
+in one photo dad looks great and in the other the kids do
+I want the face from the second picture on the person in the first group shot
+nobody is all looking at the camera in a single frame
+the baby is only smiling in one of my family pictures
+half the class is looking away in each shot
+I need a version of our reunion picture where no one is mid sentence
+my friend turned their head, another take has them facing forward
+we have three tries of the wedding party, make one perfect one out of them
+hi, I have a few photos of our club and would love to merge the best of each
+could you help me build one group portrait from several attempts, please?
+since nobody stood still, I'd like to pick each person from whichever shot is best
+good evening, can the two pictures of my family be made into one where all eyes are open
+for the yearbook I need to take the best face of every person across these takes
+we only get one print, so please let me choose who comes from which shot
+combin group phtos
+merge groupshots
+everyone eyes open from diffrent pics
+combne the familly pictures
+mix 2 grup photo
+I want to put together the group pictures for one good
+please join photos of same people so all are smiling
+how to take the face from other photo of group
+I have many pictures of team, make one best
+merge group shots
+best faces together
+fix blinking group
+combine 4 pictures of us on the beach into the best one
+take the man in the red hat from the other group shot
+use the 3 photos from the birthday table to get everyone smiling
+
+# editor.edit.command-palette
+open the command search
+search all the commands
+show the command list
+let me type a command
+find a tool by name
+bring up the action finder
+open the quick command box
+look up a menu item
+I don't know which menu it is in, I just want to type its name
+show me a box where I can search everything the editor can do
+there are too many menus and I can't find what I need
+I'd rather use the keyboard than dig through all those menus
+where is the little search bar that lists every action
+give me one list of all the things I can click
+I know what the feature is called but not where it lives
+let me jump to any action by typing a few letters
+I want to browse every command in one place
+can I get the launcher that pops up in the middle
+I keep hunting through submenus, there must be a faster way to find things
+hello, could you open the search for commands so I can find a feature myself?
+I'm new here, please show me the searchable list of everything available
+could you bring up the palette where commands can be typed, thank you
+I would like to look for a function by its name, if there is such a place
+since I forget where things are, please open the command finder
+good day, may I see the box for searching all menu actions
+comand palette
+opne command serch
+serach the menus
+commandlist pls
+find comand by nmae
+where I can write the name of function
+please open search of all commands
+I want to find button by typing
+show me all orders of the program in a list
+command search
+find menu item
+action finder
+open the search box with the list of 500 commands
+pop up the command finder in the middle of the screen
+I want to type crop into a box and see the matching commands
+
+# editor.edit.content-aware-fill
+remove what I selected and fill the gap
+erase the selected object cleanly
+fill the selection from its surroundings
+take out the circled thing
+make the marked person disappear
+patch over the selected area naturally
+get rid of what is inside the outline
+delete the selection and rebuild the background
+I drew around the trash can and want it gone as if it was never there
+the stranger I lassoed should vanish and the beach should carry on behind
+there is a power line I selected, make the sky look whole without it
+the sign inside my selection ruins the view, take it away
+I want the grass to cover the spot where the selected bottle is
+make it look like the dog I outlined was never in the shot
+the car in the marked area needs to go and the road should continue
+after deleting it I don't want a hole, I want matching texture
+the selected fence post should melt into the bushes around it
+I circled a cable on the floor, fill in the wood planks there
+I want nothing but wall where the selected socket is now
+hi, I've outlined a tourist in my picture, could you remove them and fill the space?
+please take away the selected lamp post and continue the scenery behind it
+could you make the thing I marked disappear, matching the pattern around it
+I spent ages selecting this bin, now I'd love it gone without a trace
+hello, the selected object spoils our holiday picture, please erase and fill it
+would you mind replacing the lassoed clutter with whatever surrounds it
+contant aware fill
+remvoe selcted thing
+erase slection and fill bakground
+make selcted person dissapear
+fil the gap from arround
+I want delete the marked object and the place stay natural
+please remove what I choose and complete the background
+how to disappear the selected man from picture
+take out this selected thing, put same as around
+content aware fill
+erase selected object
+vanish the selection
+remove the selected red cone from the sidewalk
+I selected 2 birds in the sky, take them out and fill the blue
+get the marked coffee cup off the table and keep the wood grain
+
+# editor.edit.fill
+fill the selection with color
+paint the whole area one color
+open the fill options
+fill it with black
+pour white into the selection
+cover the selected part in gray
+flood the area with a solid color
+fill this layer with my color
+I want the marked box to be one flat color
+the selected shape should be solid black instead of showing the photo
+turn the outlined rectangle completely white
+I need a plain colored block where I selected
+make the circle I drew a solid shade
+I want to choose between front color, back color or gray for this area
+the empty layer should be one even tone all over
+color in the inside of my selection
+I need an opaque patch of my chosen color over that part
+let the selected strip be a flat mid gray
+I want a plain color wash on a new layer above the picture
+hello, could you fill the area I selected with a single color for me?
+please open the dialog where I can pick what to fill the selection with
+I need a solid backdrop for a caption, so fill this box with a color
+could you paint the selected region black so I can hide that corner
+hi there, I would like the whole selection to take my foreground color
+for the design I need the outlined area filled evenly, thank you
+fil with color
+fill slection white
+fil the box blak
+fillarea with colour
+opne fill dialg
+I want to put one color inside the selection
+please fill the space with the colour
+how I paint all selected part in same time
+make this zone full of black color
+fill with color
+fill dialog
+fill the selected banner area with red
+fill the oval around the edge with 50 percent gray
+make the strip at the bottom solid white
+
+# editor.edit.find-specks
+find the dust spots
+remove dust from my scan
+clean up the little specks
+detect dirt on the picture
+get rid of sensor spots
+find all the tiny blemishes on the print
+dust removal please
+locate the small dots
+my scanned slide is covered in tiny white dots
+there are little dark circles in the sky from a dirty camera
+this old print has dust all over it
+I see lots of small flecks and don't want to fix them one by one
+the negative scan looks like it was sprinkled with crumbs
+tiny hairs and grit show up across the whole picture
+there are freckle like marks on the blue sky that shouldn't be there
+I want the editor to ring every bit of dirt so I can check them
+the scan of my parents wedding is peppered with spots
+small pale dots keep showing on the dark parts of the scan
+my lens had dirt and now every shot has the same dots
+hello, could you search this scanned photo for dust and clean it up?
+I'm restoring an old album, please help me find all the little specks
+could you point out the dirt spots so I can decide which to remove
+the scanner glass was filthy, I'd be grateful if the dust could be found for me
+good morning, please check the whole image for tiny marks and fix them
+before printing I want every speck of dust found, thank you
+find spcks
+remve dust sptos
+clean dirt on scna
+dustspots in skyy
+find tiny dtos
+there is many small points of dust, please clean
+I want search the dirty dots in my old photo
+how to take away all little spots automatically
+picture have much dust, find it
+find dust
+speck removal
+dusty scan
+remove the white specks from my 1970 slide
+find the 3 or 4 sensor spots in the upper sky
+clean the dust off the black background of the scan
+
+# editor.edit.free-transform
+resize this layer by dragging
+show the transform handles
+stretch and rotate the layer
+scale the pasted picture freely
+skew this layer
+distort the layer with handles
+warp its size and angle by hand
+let me drag the corners to resize it
+the sticker I added is too big and I want to pull a corner to shrink it
+I want to tilt and enlarge the logo layer in one go
+the pasted photo needs to be smaller and slightly turned
+give me a box with little squares around the layer so I can reshape it
+I want to lean the text layer over to one side
+the overlay should be wider and a bit rotated to fit the frame
+make the added picture bigger by grabbing its edge
+I need to spin and stretch the cut out until it sits right
+the flower I placed is squashed, let me pull it taller
+the inserted screenshot doesn't line up with the laptop screen, I want to drag its corners
+only this layer should change size, not the whole image
+hello, could you give me handles to resize and turn the layer I just added?
+I'd like to adjust the size and angle of this element by hand, please
+the pasted cat is huge, so could I drag it down to a sensible size
+please let me reshape the layer freely until it matches the wall behind
+hi, I want to move the corners of my picture layer around to fit the billboard
+would you turn on the transform box for the selected layer, thank you
+free trasnform
+resise the layer
+rotat and scal it
+freetransform pls
+strech the pic i added
+I want to make bigger or smaller the layer with mouse
+please let me turn and change size of the picture on top
+how to pull the corners of the image layer
+I need handles for deform the object
+free transform
+drag to resize
+transform handles
+make the hat layer 30 percent smaller and tilt it by hand
+pull the corners of the poster layer to fit the window frame
+rotate and enlarge the moon I pasted in the top corner
+
+# editor.edit.hide-private-details
+blur faces and number plates for privacy
+cover up personal information
+hide peoples identities
+censor the sensitive bits
+black out private details
+anonymise this picture
+redact the writing before sharing
+mask license plates permanently
+I want to post this but the neighbours car plate is readable
+the kids at the park shouldn't be recognisable
+my home address is visible on the parcel in the shot
+strangers faces need to be unrecognisable before I upload it
+the card on the desk shows numbers nobody should see
+I don't want anyone to read the name on the badge
+there is a screen in the background with private messages on it
+make sure no one can tell who these people are
+my passport is in the corner and its details must not show
+the plates on all the parked cars should be covered for good
+people in the crowd never agreed to be in my photo, make them anonymous
+hello, I'm sharing this online, could you help me cover faces and plates?
+for privacy reasons please obscure the personal details so they can't be recovered
+could you hide the address and phone number that appear in my picture
+I'm a teacher and need the childrens faces covered before this goes out
+good afternoon, please find anything identifying in this image and conceal it
+before sending this to the insurer I want other peoples plates hidden, thanks
+hide privat details
+blurr the faces
+cover numberplate
+censr personal info
+anonimize peopel
+I want to hide the face of persons for privacy
+please cover the private things in photo
+how can I make unreadable the plate of car
+nobody must see my informations in this picture
+hide private info
+redact details
+anonymise faces
+hide the plate on the red car
+cover the 4 faces in the background
+black out the address on the envelope on the table
+
+# editor.edit.preferences
+open the settings
+change my app settings
+show preferences
+open the options window
+configure the editor
+adjust how the app behaves
+go to settings
+where are the program options
+I want to switch the whole editor between light and dark
+I'd like to change how this program works for me
+the app keeps showing a panel on every photo and I want to stop that
+where do I turn off paid images
+I want to see how much storage the editor is using
+there should be a place with all the on and off switches for the app
+I need to stop the ask box from appearing when a picture opens
+the look of the interface isn't to my liking, where do I change it
+I want to set things up once so they stay that way
+take me to the page where I control the editor itself
+my choices for the whole app, not for this photo, where are they
+hello, could you open the settings so I can make a few changes to the app?
+I would like to adjust my preferences, please show me where
+could you take me to the options, I want to set up the editor properly
+good evening, I need the settings screen to check what is switched on
+since the screen is too bright at night, I'd like to open the app settings
+please bring up the configuration page for this program, thank you
+prefrences
+opne settigns
+setings pls
+app optoins
+preferencs window
+I want to configure the program
+please where is the settings of application
+how to change the options of editor
+I need the menu of adjustments of the app itself
+app settings
+open options
+my preferences
+open the settings window with the command and comma
+where is the storage limit of 10 GB shown in settings
+switch the editor to dark in the settings
+
+# editor.edit.redo
+redo that
+bring back what I undid
+do it again after undo
+reapply the last change
+redo my last edit
+restore the undone action
+put the change back
+undo the undo
+oops I undid too much, I want it back
+the effect disappeared when I pressed undo, make it return
+I went back one time more than I meant to
+I preferred it the way it was before I hit undo
+the brush stroke I just took back should reappear
+that reversal was a mistake, give me my edit again
+my crop vanished after undoing, I want it returned
+I undid it to compare and now I want the new version back
+the text I removed with undo should come back again
+changed my mind, the filter was better on than off after that undo
+I accidentally pressed undo and lost my last step
+hello, could you redo the change I just undid, please?
+I'm sorry, I reversed one thing too many, can it be reapplied
+please restore the action that undo took away from me
+after comparing, I decided to keep the edit, so please redo it
+could you bring my last undone step back, thank you
+hi, the undo went too far, would you redo it for me
+rdeo
+redo taht
+brin back the undone thing
+redolast change
+i undid by mistkae
+I want to return the thing I cancelled with undo
+please make again what was undone
+how to get back after I press undo
+return the action I reversed, please
+redo it
+redo last
+reapply change
+redo the shadow I just undid
+I pressed undo 1 time too many, redo it
+bring back the red circle that undo removed
+
+# editor.edit.send-last-pick-to-opposite-swatch
+send my picked color to the other swatch
+put the sampled color in the other square
+move the eyedropper color across
+also use that pick as the other color
+copy last pick to the opposite color
+push the picked shade to the other slot
+give the other swatch my last pick
+throw the sampled color over to the other well
+I picked a color into the front square but I wanted it in the back one
+the eyedropper filled the wrong one of my two colors, put it in the other too
+the shade I just sampled should also be in the second color box
+I took a color from the sky and need it as the other swatch
+I want what I just picked to sit in the opposite color square
+my last sample landed in the background, I need it in the foreground as well
+my last sample went to the foreground, give it to the background as well
+the color the dropper grabbed belongs in the other chip
+don't make me pick it again, just place it in the other color
+the two color squares, the one I didn't pick into should get that shade
+take the latest picked color and set it on the other side
+hello, could you move the color I last picked into the opposite swatch?
+I sampled a lovely green and would like it in the other color square too
+please take my most recent eyedropper pick and apply it to the other swatch
+since it went into the wrong slot, could you send the pick to the other one
+hi, I want the sampled tone on the opposite color chip, thank you
+could you hand the last picked shade over to the second swatch for me
+send pick to oppsite swatch
+put pickd color in other squre
+last color to othr swatch
+eyedroper color otherside
+sendlastpick across
+I want the color I took to go to the other color box
+please put my picked colour also in second square
+how to move the sampled color to the opposite place
+the last color of pipette, send it to other one
+pick to opposite
+other swatch too
+move sampled color
+send the picked blue to the other swatch
+put the skin tone I just sampled into the second color box
+the orange from the dropper should go to the opposite square
+
+# editor.edit.set-readable-background
+pick a back color that contrasts with the front
+make the background swatch readable
+choose a legible background color
+fix the back color for contrast
+set a readable background color
+suggest a backing color for my text color
+contrast the second swatch against the first
+give me a background color that reads well
+I want to keep my front color and get a back color it stands out against
+my lettering color is fine, I need a color behind it that makes it readable
+the two swatches are too similar, change only the back one
+my pale front color needs a darker partner in the other square
+keep the foreground as it is and fix what goes behind it
+the background square should be something my chosen ink shows up on
+I can't read this shade on that one, change the background swatch
+find me a color to put under my yellow text color
+the rear color chip needs more difference from the front chip
+I like the main color, just adjust the other one so words are clear
+choose black or white for the back so my color is easy to see
+hello, could you set a background color that keeps my foreground legible?
+I've chosen my text color, please pick a suitable background swatch for it
+could you adjust only the back color so there is enough contrast
+for accessibility I need the second color to be readable behind the first
+hi, would you choose a background shade that doesn't swallow my main color
+please give my front color a backdrop color people can read it on
+readable bakground
+set redable back color
+contrst background swatch
+readablebg color
+pick legibel backround colour
+I want the color of behind to be good for read the front
+please make second color with contrast, keep first
+which background color I can use so my color is visible, set it
+change back swatch for can read better
+readable background color
+fix back swatch
+legible backdrop color
+my front color is red, set a readable background swatch
+choose a back color that works behind dark navy
+I picked light gray in front, set the back square to contrast it
+
+# editor.edit.set-readable-foreground
+pick a front color that contrasts with the back
+make the foreground swatch readable
+choose a legible text color
+fix the front color for contrast
+set a readable foreground color
+suggest an ink color for my background color
+contrast the first swatch against the second
+give me a front color that stands out
+I want to keep my back color and get a front color that shows on it
+the backing color stays, I need lettering color people can read on it
+the two swatches look almost the same, change only the front one
+my dark back color needs a light partner in the front square
+leave the background swatch alone and fix the one on top
+the main color square should be something that shows on my chosen backdrop
+I can't see my brush color against the back color, change the brush color
+find me a color for writing on my navy back color
+the front color chip needs more difference from the rear chip
+I like the second color, just adjust the first so words are clear
+choose black or white for the front so it reads on my color
+hello, could you set a foreground color that is legible on my background?
+I've chosen the backdrop shade, please pick a suitable text color for it
+could you adjust only the front color so there is enough contrast
+for accessibility I need the first color to be readable on the second
+hi, would you choose a top color that doesn't get lost on the back color
+please give my background color an ink color people can read
+readable forground
+set redable front color
+contrst foreground swatch
+readablefg colour
+pick legibel text colr
+I want the color of front to be good for read on the back
+please make first color with contrast, keep second
+which text color I can use on my background, set it
+change front swatch for can see better
+readable foreground color
+fix front swatch
+legible ink color
+my back color is black, set a readable front swatch
+choose a front color that works on bright yellow
+I picked dark green behind, set the front square to contrast it
+
+# editor.edit.smooth-fill-poisson
+smooth fill the selection
+blend the selected spot evenly
+fill it with a soft gradient from the edges
+use the smooth fill
+patch the selection seamlessly without texture
+even out the marked patch
+melt the selection into the plain wall
+fill from the edges softly
+I selected a stain on a plain wall and want it blended away without any pattern
+the marked spot in the clear sky should become a soft even tone
+my selection is on a studio backdrop, fill it so the shading flows across
+the patched area should be perfectly smooth, no copied bits
+there is a blotch on the seamless paper that I outlined, make it even
+I don't want repeated texture in the filled hole, just a gentle blend
+the selected shadow mark on the white sheet should fade into its surroundings
+blend the colors from around the selection straight across it
+the clone like patches look busy, I want a calm fill on this plain area
+the circled smudge on the gray card should disappear into a soft gradient
+for this flat surface fill the selection with nothing but the surrounding tones
+hello, could you gently blend away the selected mark on my plain background?
+please use the smooth kind of fill, the area is just clear sky
+could you even out the outlined patch so no texture is invented there
+I have selected a scuff on a painted wall, a soft seamless fill would be lovely
+hi, the textured fill looked messy, could I have the smooth one for this selection
+would you mind filling the selected spot with a seamless gradient, thank you
+smoth fill
+smooth fil selecton
+blend the spot smothly
+smoothfill the sky patch
+fill soft no textur
+I want fill the selected zone very smooth
+please complete the hole with soft colors from around
+how to fill plain background without pattern
+make the selected part uniform like around it
+smooth fill
+seamless soft fill
+blend the selection
+smooth fill the mark on the blue sky
+softly fill the 2 dents selected on the white backdrop
+blend away the selected spot on the beige wall
+
+# editor.edit.step-backward
+step backward
+go back one step
+one step back in history
+move back through my edits
+walk back a step
+step back once
+go to the previous history state
+back up one stage
+I want to walk back through my changes one at a time
+show me how the picture was one step earlier in the history
+let me retrace my edits step by step, going back
+I'd like to move to the state just before this one
+take the history one notch towards the start
+I'm reviewing my work and want to step back to the earlier stage
+go one entry up in the list of things I've done
+rewind the edit history by a single step
+I want to travel back one stage at a time until it looks right
+move me one position earlier in my editing timeline
+I need the previous stage of this picture, one step only
+hello, could you take me one step backward in the history, please?
+I'd like to go through the earlier stages, so please step back once
+could you move the history back by one state for me
+please step backwards so I can see how it looked a moment earlier
+hi, I want to retrace my path, one step back to begin with
+would you kindly go back a single history step
+step bakward
+go bak one step
+stepback
+one setp back in histroy
+stp backwards
+I want go to the step before
+please return one stage in the history
+how to move one step behind in my changes
+go backward in the steps of editing
+step back
+previous history step
+back one stage
+step backward 1 time in the history list
+go one step back before the vignette in history
+step back once so the sky stage shows
+
+# editor.edit.step-forward
+step forward
+go forward one step
+one step ahead in history
+move forward through my edits
+walk forward a step
+step on once
+go to the next history state
+advance one stage
+I want to walk forward through my changes one at a time
+show me the picture one step later in the history
+let me retrace my edits step by step, going forwards
+I'd like to move to the state just after this one
+take the history one notch towards the newest
+I'm reviewing my work and want to step ahead to the later stage
+go one entry down in the list of things I've done
+fast forward the edit history by a single step
+I want to travel forward one stage at a time until I reach the end
+move me one position later in my editing timeline
+I need the following stage of this picture, one step only
+hello, could you take me one step forward in the history, please?
+I've gone far back, so please step forward once through the stages
+could you move the history ahead by one state for me
+please step forwards so I can see how it looked a moment later
+hi, I want to retrace my path, one step forward now
+would you kindly advance a single history step
+step forwrad
+go forwad one step
+stepforward
+one setp ahead in histroy
+stp forwards
+I want go to the step after
+please advance one stage in the history
+how to move one step in front in my changes
+go onward in the steps of editing
+one stage onward
+next history step
+forward one stage
+step forward 1 time in the history list
+go one step ahead to the vignette stage in history
+step forward so the sky stage shows again
+
+# editor.edit.undo
+undo
+undo that
+take back the last change
+reverse my last edit
+cancel what I just did
+revert that action
+undo the last thing
+remove my latest change
+oh no, that was not what I wanted
+I messed it up just now, put it how it was
+that brush stroke went where it shouldn't, get rid of it
+the filter I just applied looks awful, take it off again
+I accidentally moved something, please reverse that
+oops, I didn't mean to do that
+I just deleted a thing by mistake
+whatever I did a second ago, make it not happen
+the last crop cut off too much, undo it
+that slider change was wrong, take it back
+I clicked the wrong button and the picture changed
+hello, could you undo what I just did, please?
+sorry, I made a mistake, can you reverse the last action for me
+please cancel my most recent edit, it did not turn out well
+I'd rather not keep that last change, could you revert it
+oh dear, that wasn't right, would you undo it, thank you
+hi, I slipped with the mouse, please take the last thing back
+udno
+undo taht
+undoo
+undothe last one
+oops undp
+I want to cancel the last thing I made
+please go back, I did a wrong
+how to reverse what I did just now
+I am mistaken, return like before the last action
+undo it
+undo last
+revert change
+undo the blue paint I just added
+undo the text I put at the top
+take back that last erase on the face
+
+# editor.edit.clear-history
+wipe the undo list
+erase my editing history
+delete all the history steps
+empty the history panel
+throw away the undo record
+purge past edit steps
+forget everything i did before
+remove the list of changes
+i never want to go back, drop the old steps
+that long column of past actions, get rid of it
+the app is getting sluggish from all my undo steps, free that memory
+i dont need to be able to undo any more
+keep the picture as it is now but forget how i got here
+nobody should be able to step back through what i changed
+the step list is huge and messy, make it blank
+free up the memory the old versions are using
+i am happy with this, no more going backwards needed
+let the history start fresh from this point
+so many states stacked in the side panel, empty them out
+hi, could you please clear the undo history, my laptop is struggling
+before i carry on, would you delete the record of earlier steps for me
+please discard the history, i will not want to revert any of it
+my machine is running out of room, can you throw out the undo steps
+hello, i would like the past actions forgotten but the photo left alone
+could you wipe the history so the old attempts are gone for good
+clera history
+delet the undo steps
+clearhistroy plz
+empy history list
+wipe histry now
+please to delete all history of the editing
+i want remove the steps of before, keep photo
+how erase the list undo
+make history empty, i not need go back
+clear history
+purge undo steps
+forget old steps
+drop all 50 history steps
+delete the 200 undo states
+free memory used by history
+
+# editor.edit.clear-recent-colors
+empty the recent colors
+wipe the recent swatches
+delete my color history
+reset the recently used colors
+remove the last used colors
+forget which colors i picked
+purge recent color chips
+blank out the recent row
+that little row of colors i used before, i want it empty
+too many old shades showing under recently used, get rid of them
+the color panel still shows the reds from last week, throw them away
+i want the list of just-used colors to start over
+all those leftover swatches from my last job are distracting
+dont show the colors i was trying out earlier
+the recents strip is cluttered with near identical grays, empty it
+remove the trail of colors i clicked, not my palette
+nothing should be listed under recent in the color box
+i want a clean slate for the colors i have just been using
+old picks keep hanging around in the color area, clear them off
+could you please empty the list of recent colors before my next project
+hi, would you mind wiping the colors i used lately, the row is confusing me
+please delete the recently used swatches but leave my saved palette alone
+i am starting a new design, can you forget the colors from the previous one
+when you get a moment, clear out the recent color chips for me
+for tidiness, i would like the used-color history removed
+clera recent colors
+delet recent colrs
+emptyrecentcolors
+wipe recnet swatches
+remve used colors list
+please make empty the colors that i use before
+i want delete last colors list
+how to clean recent colour
+remove history of the colors, palette stay
+clear recent colors
+wipe color history
+reset recents strip
+remove the 12 recent swatches
+forget that pink and teal i just used
+drop the blue shades from recents
+
+# editor.edit.copy-active-layer-status
+copy this layer's status
+copy the current layer info
+grab a text summary of the selected layer
+put the layer details on the clipboard
+copy active layer report
+get this layer's settings as text
+copy the facts about this layer
+copy layer status line
+i want to paste the name, opacity and blend of this layer into a message
+give me the details of the layer i am on so i can send them as text
+i need a written note of how this one layer is set up, ready to paste
+what this layer is set to, can i have it as words to paste
+the info about my highlighted layer needs to go into a ticket
+describe the current layer in text and keep it for pasting
+my teammate asks if this layer is locked or hidden, let me paste them that
+i want this layer's opacity and mode written down for me to paste
+take down the state of just the one selected layer
+i would like to quote the current layer's properties in an email
+not the picture, just the information about this layer as text
+hello, could you copy the status of the active layer so i can report a problem
+please put a description of my current layer on the clipboard for my notes
+would you mind copying this layer's details, a colleague wants to check them
+i am writing instructions, can i have the selected layer's status to paste
+could you grab the information for the layer i have highlighted, thank you
+for the handover, please copy how the current layer is configured
+copy layr status
+copyactivelayerinfo
+cpy this layer detials
+get layer stauts text
+copy curent layer info pls
+please copy informations of this layer
+i want copy the text about selected layer
+how i take status from this layer to paste
+copy me the layer data, only this one
+copy layer status
+active layer info
+layer details text
+copy status of layer 3
+paste into chat: opacity of this layer
+copy the text layer's status report
+
+# editor.edit.copy-automation-recipe-pack
+copy the recipe pack
+copy all automation recipes
+put my recipes on the clipboard
+grab the automation pack as text
+copy the recipe bundle
+get the recipes so i can paste them
+copy automations as a pack
+clipboard the whole recipe set
+i want to paste my saved step lists into another computer
+i need the text of all the automation recipes to send to a friend
+give me the recipe file contents without downloading anything
+let me paste the set of recipes into a document
+my colleague wants the same automations, i will paste them over
+i want the recipes as text ready to drop into chat
+those scripted step collections, copy them for me
+take the whole batch of automation recipes and hold it for pasting
+i would like to keep a pasted backup of my recipes in my notes
+not one recipe, the whole pack, ready for ctrl v
+all the automation instructions as copyable text please
+hi, could you copy the automation recipe pack so i can share it with my team
+please put the full set of recipes on my clipboard, i will paste them later
+would you copy the recipe bundle for me, i prefer not to save a file
+i am moving to a new machine, can you copy all my recipes as text
+when convenient, copy the pack of automations so i can email it in the body
+could you give me the recipes on the clipboard to review them elsewhere
+copy recipie pack
+cpy automaton recipes
+copyrecipepack
+copy recepe bundle pls
+copy the automtion pack
+please copy all recipes for i can paste
+i want the pack of automation in clipboard
+how copy my recipes like text
+copy recipes, no download
+copy recipe pack
+clipboard my recipes
+recipes to paste
+copy all 5 recipes at once
+paste the recipes into my wiki
+copy the recipe pack for the second laptop
+
+# editor.edit.copy-background-css-token
+copy the background color as css
+grab the background css variable
+copy the back swatch as a css token
+get css for the background color
+put the background color token on the clipboard
+copy bg color css
+copy the second swatch as a stylesheet variable
+background color to css line
+i want to paste the back color into my stylesheet as a variable
+the color in the rear square, i need it written for my website code
+give me the line of css for whatever the background swatch is now
+my developer wants the background shade as a token, let me paste it
+the lower color box, turn it into code i can paste
+i need the behind color in the form a web page understands
+write out the background chip as a custom property and keep it
+not the front color, the other one, as css
+i want the eraser's paper color as a web variable
+hand me the background hue in style sheet form
+the color underneath the foreground square, copy it for code
+hello, could you copy the background color as a css token for my site
+please put the css variable for the background swatch on my clipboard
+would you mind copying the back color in css form, i am building a page
+i am matching a web layout, can i have the background color as a token
+could you grab the rear color as a stylesheet variable, many thanks
+for the style guide, please copy the current background color token
+copy backgroud css
+cpy bg css tokn
+copybackgroundtoken
+copy backround color csss
+bg colr as css pls
+please copy color of background in css
+i want the css of the back color
+how copy background colour for web code
+give me token css of background
+background css token
+copy bg variable
+css for background
+copy the white background as a css token
+paste --background variable into styles.css
+copy the dark gray back color as css
+
+# editor.edit.copy-color-css-tokens
+copy both colors as css
+copy the color css variables
+grab front and back colors as tokens
+put my two colors on the clipboard as css
+copy swatch pair as css
+get css tokens for the current colors
+copy foreground and background css
+current colors into stylesheet form
+i want both squares from the color box written as web variables
+my page needs the text color and the fill color i have set, as code
+give me the two active swatches in one css block
+the pair of colors by the tools, i want to paste them into my styles
+write my current front and back shades as custom properties
+i need the developer to get both of these colors in css
+the two chips that are selected now, turn them into code
+let me paste the current color duo into a style sheet
+i want css for the colors, both of them at once
+not the whole palette, only the two colors in use, as css
+the front one and the rear one, ready for my website
+hi, could you copy the current color pair as css tokens for me
+please put css variables for both swatches on the clipboard, i am coding a banner
+would you mind copying my foreground and background colors as css
+i am setting up a theme, can i have the two colors as tokens
+could you grab both current colors in css form so i can share them
+for the handoff, please copy the css tokens of the colors i am using
+copy color css tokns
+cpy both colrs css
+copycsscolors
+copy colour variabls
+get the 2 colors as csss
+please copy two colors in css code
+i want token of both color
+how i copy my colors to css file
+copy the colors for web, the two
+copy color tokens
+both colors css
+css color pair
+copy the 2 current colors as css
+paste coral and black as css variables
+copy the color pair into theme.css
+
+# editor.edit.copy-composite
+copy
+copy it
+copy the picture
+copy what i see
+copy the selected area
+copy this image
+copy that bit
+take a copy of this
+i want to paste this into another program
+grab what is inside the marching ants so i can paste it
+i need this picture in my email, hold it for pasting
+i want the same thing again in a different photo, pick it up first
+put this where ctrl v will find it
+the part i circled, i want it somewhere else too without removing it
+remember these pixels so i can stick them elsewhere
+i want to duplicate the selection into another document by pasting
+take this but leave the original where it is
+i marked the face of the clock, now keep it for pasting
+so i can drop it into my slides
+could you copy this for me so i can paste it into my report
+hi, please copy the selection, i want to use it in another tab
+would you mind copying the photo as it looks, i will paste it in a chat
+i am putting together a flyer, can you copy this area for me
+please copy it, i will paste it in a moment
+could you take a copy of what is selected, thanks so much
+copt this
+cpoy the image
+copyit
+copy slection pls
+coyp picture
+please do copy of this photo part
+i want copy this one
+how to copy the choosed area
+copy it for i can paste other place
+just copy
+copy selection
+ctrl c this
+copy the 300 pixel square i selected
+copy the red door so i can paste it
+copy this to tab 2
+
+# editor.edit.copy-composite-at-25-percent
+copy merged at 25%
+copy a flattened quarter size version
+copy all layers as one at a quarter
+merged copy, 25 percent
+copy the visible stack at one fourth size
+quarter scale merged copy
+copy everything combined, shrunk to 25
+flat copy at a quarter of the size
+i want to paste a tiny quarter version of all layers together
+the whole layered picture, merged and much smaller, a quarter, for pasting
+my layers combined into one thumbnail at 25 percent please on the clipboard
+a merged copy where each side is only a fourth as long
+i need a very small one-piece copy of the design, quarter size
+squash the layers into one and copy it at 25 percent
+the full composite is far too big to paste, give me a quarter of it merged
+combine what shows and copy it small, one quarter
+i want a preview-sized merged copy, 25 percent of real
+copy the flattened look reduced to a quarter without touching my file
+everything visible as a single mini picture, a fourth of the size
+could you copy a merged version at 25 percent, i only need a small preview
+hi, please copy all the layers as one image at a quarter size for my notes
+would you mind making a flattened copy at one quarter so it pastes quickly
+i am sending a rough idea, can you copy the merged picture at 25%
+please grab a quarter size merged copy, the full one is too heavy
+could you copy the combined layers, shrunk to a fourth, thank you
+copy merged 25
+cpy merged quarter siz
+copymerged25percent
+mergd copy 25% pls
+quater size merged copy
+please copy all layer together in 25 percent
+i want merged copy but small like quarter
+how copy flat picture 25 procent
+copy join layers one fourth
+merged at 25
+quarter merged copy
+25% flat copy
+merged copy of a 6000 wide photo at 25%
+copy layers as one, 1500 px instead of 6000
+copy the merged poster at quarter scale
+
+# editor.edit.copy-composite-at-50-percent
+copy merged at 50%
+copy a flattened half size version
+copy all layers as one at half
+merged copy, 50 percent
+copy the visible stack at half scale
+half size merged copy
+copy everything combined, shrunk to 50
+flat copy at half the size
+i want to paste all my layers as one picture, half as big
+the layered design, merged and reduced by half, for pasting
+my layers combined at 50 percent on the clipboard
+a merged copy where each side is half as long
+i need a one-piece copy of the artwork at half dimensions
+join what shows into one and copy it at 50 percent
+the full composite is too large to paste, halve it and merge it
+combine the layers and copy them at half, leave my file alone
+i want a medium sized merged copy, half of real
+copy the flattened look scaled down to one half
+everything visible as a single picture, only half the size
+could you copy a merged version at 50 percent, that is plenty for a chat
+hi, please copy all layers as one image at half size for my document
+would you mind making a flattened copy at half scale so it is lighter
+i am sharing a draft, can you copy the merged picture at 50%
+please grab a half size merged copy, the original is huge
+could you copy the combined layers, cut down to half, thank you
+copy merged 50
+cpy merged half siz
+copymerged50percent
+mergd copy 50% pls
+haf size merged copy
+please copy all layer together in 50 percent
+i want merged copy but half big
+how copy flat picture 50 procent
+copy join layers one half
+merged at 50
+half merged copy
+50% flat copy
+merged copy of a 4000 tall photo at 50%
+copy layers as one, 3000 px instead of 6000
+copy the merged menu card at half scale
+
+# editor.edit.copy-composite-at-75-percent
+copy merged at 75%
+copy a flattened three quarter size version
+copy all layers as one at three quarters
+merged copy, 75 percent
+copy the visible stack at 0.75 scale
+three quarter size merged copy
+copy everything combined, shrunk to 75
+flat copy at seventy five percent
+i want to paste all my layers as one, just a bit smaller, 75 percent
+the layered picture, merged and trimmed down by a quarter in size, for pasting
+my layers combined at seventy five percent on the clipboard
+a merged copy where each side is three fourths as long
+i need a one-piece copy that is slightly reduced, three quarters
+join what shows into one and copy it at 75 percent
+the full composite is a little too big, take a quarter off and merge it
+combine the layers and copy them at three quarters, file stays as is
+i want a fairly large merged copy, but not full, 75
+copy the flattened look scaled to three fourths
+everything visible as one picture, somewhat smaller than real, 3/4
+could you copy a merged version at 75 percent, i want to keep most detail
+hi, please copy all layers as one image at three quarter size
+would you mind making a flattened copy at 75 percent for my presentation
+i am sending a near final draft, can you copy the merged picture at 75%
+please grab a merged copy at three quarters, the full one is rejected as too big
+could you copy the combined layers, reduced to seventy five percent, thanks
+copy merged 75
+cpy merged 3 quarter siz
+copymerged75percent
+mergd copy 75% pls
+three quater merged copy
+please copy all layer together in 75 percent
+i want merged copy but little smaller, 75
+how copy flat picture 75 procent
+copy join layers three of four
+merged at 75
+three quarter merge
+75% flat copy
+merged copy of an 8000 wide scan at 75%
+copy layers as one, 4500 px instead of 6000
+copy the merged banner at 75 percent
+
+# editor.edit.copy-merged
+copy merged
+copy all layers as one
+copy everything visible flattened
+merged copy
+copy the whole stack together
+copy the composite of all layers
+copy layers combined at full size
+grab all layers in one picture
+only one layer comes across when i paste, i need everything that shows
+i want the text and the photo together in a single pasted image
+put the finished look on the clipboard as one flat picture, layers untouched
+i picked some layers but i want to paste them baked together, not separately
+copy what all the layers add up to
+paste must give me one image, not a pile of layers
+i want to copy the result, adjustments and all, without flattening my file
+take the combined appearance of every visible layer for pasting
+my sticker and background should travel as one when i copy
+one single flat copy of the design at its real size
+so that pasting brings the whole collage and not just the top piece
+could you copy all the visible layers as one image for me
+hi, please make a merged copy, i want to keep my layers editable here
+would you mind copying the flattened view so i can paste it elsewhere
+i am sending the finished card, can you copy every layer together
+please copy the combined picture, my layers keep pasting separately
+could you take a flat copy of the whole thing, thank you kindly
+copy mergd
+cpy all layers togther
+copymerged
+coppy merged layers
+copy evrything flatened
+please copy all the layers like one picture
+i want copy with all layer joined
+how to copy full result not single layer
+copy the together version of layers
+copy visible layers
+flat copy all
+merged clipboard copy
+copy all 7 layers as one picture
+copy the photo plus the title as one
+copy merged at full 100 percent
+
+# editor.edit.copy-contrast-summary
+copy the contrast result
+copy contrast summary
+put the contrast ratio on the clipboard
+grab the readability score as text
+copy the contrast grade
+copy the color contrast report
+get the contrast check as text
+copy the AA rating
+i want to paste how readable my two colors are into an email
+the number that says if the text is easy to read, i need it as words to paste
+let me send my client the contrast figures for these colors
+i need proof for the accessibility review, the ratio as pasteable text
+write down how well the front color stands out on the back one, for pasting
+the pass or fail for these colors, hold it for my notes
+give me the readability verdict in text so i can quote it
+my boss asks if the gray on white is legible, i want to paste the figures
+the score for this color pairing needs to go in my document
+i would like the measured difference between the two colors as text
+whatever the contrast checker says, copy it
+hi, could you copy the contrast summary so i can add it to the report
+please put the contrast ratio and grade on my clipboard
+would you mind copying the readability result for these two colors
+i am preparing an audit, can i have the contrast details to paste
+could you grab the contrast check for me, a colleague needs the numbers
+for the design notes, please copy how these colors measure up
+copy contrst summary
+cpy contrast ratio pls
+copycontrastresult
+copy contarst score
+get contrst grade text
+please copy the number of contrast
+i want copy result of color contrast
+how copy the readable score
+copy text about contrast of two colors
+copy contrast ratio
+contrast report text
+paste contrast score
+copy the 4.5 to 1 result
+copy the AAA grade line for white on black
+send the coral on white ratio to clipboard
+
+# editor.edit.copy-document-status
+copy the document status
+copy info about this file
+grab the image details as text
+put the document summary on the clipboard
+copy canvas size and layer count
+copy this file's facts
+get a text report of the document
+copy the file status line
+i want to paste the dimensions and state of this picture into a message
+tell someone how big this file is and how many layers, by pasting it
+i need the technical details of the open photo as words
+write up the current state of my document so i can send it
+support asked what my file looks like on paper, let me paste that
+the name, size and saved state of this one, as text please
+i want a short written description of the whole document for my notes
+not the image itself, the information about it, ready to paste
+the facts shown about this canvas need to go into a spreadsheet
+give me pasteable details for the file i have open
+note down what this project currently consists of, on the clipboard
+hello, could you copy the document status so i can attach it to a bug report
+please put the details of this image file on my clipboard as text
+would you mind copying a summary of the open document for my colleague
+i am logging my work, can you copy the current file information
+could you grab the status of this document, i will paste it in the ticket
+for the print shop, please copy the description of this file
+copy docment status
+cpy doc info text
+copydocumentstatus
+copy documnet details pls
+get file stauts copy
+please copy informations of the document
+i want copy text of image size and layers
+how i take the file datas to paste
+copy the state of my document as words
+copy document info
+file status text
+document summary clipboard
+copy the status of this 6000x4000 file
+paste the pixel size of the document into chat
+copy info that it has 12 layers
+
+# editor.edit.copy-editor-handoff-pack
+copy the handoff pack
+copy the editor handoff
+put the handover notes on the clipboard
+grab everything the next editor needs as text
+copy a handoff bundle
+get the handoff report
+copy the work handover package
+clipboard the handoff
+someone else is taking over this image, give me something to paste to them
+i want one block of text that tells a coworker where this edit stands
+write up this file for the person who continues it, ready to send
+i am going on leave, i need the state of this work as a pasteable note
+collect the details about the document for whoever picks it up next
+the whole briefing on this edit, so i can drop it in an email
+give the next designer a rundown they can read, copy it
+i need the pass it on package for this picture
+all the context about my editing, bundled as text for a teammate
+let me paste a full briefing to the assistant who finishes this job
+the takeover notes for this photo, hold them for pasting
+hi, could you copy the editor handoff pack, my colleague starts tomorrow
+please put a handover summary of this session on my clipboard
+would you mind copying the handoff bundle so i can brief the other editor
+i am passing this job on, can you copy what they need to know
+could you prepare the handoff text for pasting into our team channel
+before i finish for today, please copy the handover pack
+copy handof pack
+cpy editor handoff
+copyhandoffpack
+copy hand off bundel pls
+handover pak copy
+please copy the pack for give work to other person
+i want copy handoff informations
+how copy notes for next editor
+copy all for my colleague continue
+copy handoff pack
+handover notes clipboard
+brief next editor
+copy the handoff for shift 2
+paste the handoff into the team doc
+copy handover text for the 3 pm change
+
+# editor.edit.copy-foreground-css-token
+copy the foreground color as css
+grab the front color css variable
+copy the top swatch as a css token
+get css for the foreground color
+put the front color token on the clipboard
+copy fg color css
+copy the brush color as a stylesheet variable
+front color to css line
+i want to paste the color i am painting with into my stylesheet
+the color in the front square, i need it written for my website code
+give me the line of css for whatever the foreground swatch is now
+my developer wants the text shade as a token, the one in front
+the upper color box, turn it into code i can paste
+i need my brush color in the form a web page understands
+write out the front chip as a custom property and keep it
+not the background one, only the front color, as css
+the ink color i have active, as a web variable
+hand me the foreground hue in style sheet form
+the color lying on top of the other square, copy it for code
+hello, could you copy the foreground color as a css token for my site
+please put the css variable for the front swatch on my clipboard
+would you mind copying the front color in css form, i am styling a button
+i am matching a headline, can i have the foreground color as a token
+could you grab the front color as a stylesheet variable, many thanks
+for the style guide, please copy the current foreground color token
+copy forground css
+cpy fg css tokn
+copyforegroundtoken
+copy foregroud color csss
+front colr as css pls
+please copy color of front in css
+i want the css of the front color
+how copy foreground colour for web code
+give me token css of first color
+foreground css token
+copy fg variable
+css for front
+copy the coral front color as a css token
+paste --foreground variable into styles.css
+copy the black brush color as css
+
+# editor.edit.copy-history-summary
+copy the history summary
+copy the list of edits as text
+put my editing steps on the clipboard
+grab a written log of changes
+copy what i did as text
+get the history report
+copy the step list
+clipboard the edit log
+i want to paste an account of everything i changed into an email
+the client asks what was done to their photo, give me text to send
+i need the sequence of my edits written out for pasting
+let me quote the steps from the history panel in my notes
+write down the adjustments i made, in order, ready to paste
+so i can repeat this later, copy the record of my actions as words
+my teacher wants to see which tools i used, i will paste the list
+the trail of changes on this image, as copyable text
+not undo anything, just give me the names of the steps to paste
+document my retouching process so i can share it
+a text recap of this editing session for my logbook
+hi, could you copy a summary of the history so i can explain my changes
+please put the list of editing steps on my clipboard for the invoice
+would you mind copying what i have done so far, as text
+i am writing a tutorial, can you copy the steps from the history
+could you grab the edit record for me, the customer wants to see it
+for transparency, please copy the summary of all modifications
+copy histroy summary
+cpy edit steps list
+copyhistorysummary
+copy histry text pls
+get log of chnages
+please copy the resume of my modifications
+i want copy all steps i did, like text
+how i export words of history to clipboard
+copy the what was changed list
+copy history summary
+edit log text
+paste my steps
+copy the names of all 23 steps
+copy the change log for photo 4
+paste what i did to the shoe picture
+
+# editor.edit.copy-last-picked-color
+copy the picked color
+copy the last eyedropper color
+put the sampled color on the clipboard
+grab the hex of what i just picked
+copy the color i sampled
+get the picked color code
+copy last pick value
+clipboard the dropper result
+i clicked a spot with the eyedropper, now i want its code to paste
+that shade i just lifted off the photo, give me its number
+i need the value of the pixel color i last tapped, for my document
+let me paste the color i took from the sky into another app
+the dropper read a nice green, i want that code to send
+what i sampled a second ago, keep it for pasting
+i want the hex number from my last color grab
+the most recent color i picked up from the image, as text
+so i can type it elsewhere, copy the code of the sampled spot
+the colour under my last eyedropper click, on the clipboard
+not the swatches, the one i last sampled
+could you copy the last picked color so i can send it to the printer
+hi, please put the eyedropper color code on my clipboard
+would you mind copying the shade i just sampled from the dress
+i am matching paint, can i have the last picked color as text
+could you grab the hex of my latest pick, thank you
+please copy the sampled value, i want to paste it into my site builder
+copy pickd color
+cpy last eyedroper color
+copylastpickedcolor
+copy sampled colr hex pls
+get the pik color code
+please copy color that i took with dropper
+i want copy code of last color picked
+how copy hex from eyedrop
+copy colour what i clicked last
+copy picked color
+last sample hex
+dropper code copy
+copy the #e06a55 i just sampled
+copy the brick red i picked
+copy the color from my 5x5 sample
+
+# editor.edit.copy-llm-automation-prompt
+copy the ai automation prompt
+copy the llm prompt
+put the recipe writing prompt on the clipboard
+grab the prompt for a chatbot
+copy instructions for an ai to write recipes
+get the automation prompt text
+copy the assistant prompt for automations
+clipboard the llm instructions
+i want to ask my own chatbot to make a recipe, give me the text to paste
+i need something to paste into an ai model so it can automate my edits
+the explanation a language model needs about your commands, copy it
+let me brief an outside assistant on how to write automations for this app
+i will paste this into my ai chat and let it plan the steps
+give me the ready made question for a language model
+so the robot in my other window knows the recipe format
+the wording that teaches an ai to build a recipe, on my clipboard
+i want another ai to script my batch, copy what it has to read
+the machine instructions for generating automation json
+prompt text for my model to produce a recipe, please
+hi, could you copy the llm automation prompt so i can try it with my assistant
+please put the prompt for writing recipes on my clipboard
+would you mind copying the ai instructions, i am not good at writing them
+i am experimenting with agents, can i have the automation prompt
+could you grab the prompt that explains automations to a language model
+when you can, please copy the text i should give my chatbot
+copy llm promt
+cpy ai automaton prompt
+copyllmprompt
+copy the ai prmpt pls
+get lmm automation text
+please copy prompt for give to artificial intelligence
+i want copy the instruction for robot make recipe
+how copy text for ask ai to automate
+copy ai text of automations
+copy llm prompt
+ai recipe prompt
+prompt for chatbot
+copy the prompt for automating 200 photos
+paste the recipe prompt into my local model
+copy the ai brief for a crop and watermark recipe
+
+# editor.edit.copy-recent-colors
+copy the recent colors
+copy recently used color codes
+put the recent swatches on the clipboard
+grab the list of last used colors
+copy my recent hex values
+get the recent colors as text
+copy the color history codes
+clipboard the recent row
+i want to paste all the colors i used lately into a message
+the little row of just used shades, give me their numbers
+i need the codes of the last few colors for my notes
+send a friend the colors i have been working with today
+all the swatches under recently used, as plain text
+let me write down what colors i tried, by pasting them
+i want hex values for the trail of colors, not as css
+the shades i have been switching between, copy their codes
+so i can reuse them elsewhere, copy the colors from the recents
+pasteable list of my latest color choices
+not my saved palette, the ones i used recently
+could you copy the recent color codes so i can share them with the team
+hi, please put my recently used colors on the clipboard
+would you mind copying the list of shades i used for this poster
+i am noting my choices, can i have the recent colors as text
+could you grab the codes from the recent swatches, many thanks
+please copy the latest colors, my colleague wants to match them
+copy recent colrs
+cpy last used colors
+copyrecentcolors
+copy recnet hex pls
+get the used colour list
+please copy the colors that i used recent
+i want copy codes of last colors
+how copy history colors like text
+copy all colour i use before
+copy recent colors
+recent hex list
+copy used swatches
+copy the last 8 colors
+paste recent codes into my notebook
+copy the greens and browns i just used
+
+# editor.edit.copy-recent-colors-css-tokens
+copy recent colors as css
+copy recent color variables
+turn the recent swatches into css tokens
+grab css for recently used colors
+copy the color history as css
+get css variables of recent colors
+copy recents as stylesheet tokens
+recent row into css
+i want the colors i used lately written as web variables
+my website should get every shade from the recently used row, in code
+give me one css block of the last colors i worked with
+the just used swatches need to go into my style sheet
+write my latest color choices as custom properties
+the developer asks for the colors i experimented with, in css
+paste ready style code for the trail of recent shades
+not the palette and not only two colors, all the recent ones as css
+let me drop my recent hues into a theme file
+the list of colors from today, in the form web pages read
+i need recent colors as variables i can paste into code
+hi, could you copy the recent colors as css tokens for my web project
+please put stylesheet variables of my recently used colors on the clipboard
+would you mind copying the recent swatches in css form for our developer
+i am building a theme from what i just used, can i have it as css
+could you grab css tokens for the latest colors, thank you
+for the front end team, please copy my recent colors as variables
+copy recent css tokns
+cpy recent colors csss
+copyrecentcsstokens
+copy recnet color variabls
+recent colrs to css pls
+please copy last colors in css code
+i want recent colour as token web
+how i copy used colors for stylesheet
+copy history of color in css format
+recent css tokens
+recents as css
+css from recents
+copy the 6 recent colors as css
+paste recent shades into tokens.css
+copy those blues i used as css variables
+
+# editor.edit.copy-saved-palette
+copy my saved palette
+copy the palette colors
+put the palette on the clipboard
+grab the saved swatches as hex
+copy palette codes
+get my kept colors as text
+copy the whole palette list
+clipboard the palette
+i want to send someone the colors i collected, as plain text
+the set of swatches i saved, give me their numbers to paste
+i need the codes of my own color collection in an email
+let me back up my palette by pasting it into a note
+all the colors i chose to keep, listed for pasting
+share my brand shades with a friend as hex values
+the swatches i added on purpose, not the recent ones, as text
+so another tool can use my color set, copy it
+paste ready list of the colors in my palette
+i want my collection of up to two dozen colors written out
+hex for everything in the palette box
+could you copy the saved palette so i can send it to the printer
+hi, please put all my palette colors on the clipboard
+would you mind copying my color set, i want to keep it in a document
+i am sharing our look, can i have the palette codes as text
+could you grab the swatches i saved, a partner needs them
+please copy the palette for me so i can paste it on another computer
+copy saved palete
+cpy my pallette
+copysavedpalette
+copy palett hex pls
+get palet colors text
+please copy my colors that i saved
+i want copy all the palette codes
+how copy the colour set
+copy the pallet as text
+copy saved palette
+palette hex list
+share my swatches
+copy all 24 palette colors
+paste my palette into the brief
+copy the autumn palette codes
+
+# editor.edit.copy-saved-palette-css-tokens
+copy the palette as css
+copy palette css variables
+turn my saved swatches into css tokens
+grab css for the saved palette
+copy the palette as stylesheet tokens
+get css variables of my palette
+export palette code to clipboard as css
+saved colors into css
+i want my collected colors written as web variables
+my website needs the whole swatch set in code, paste ready
+give me one css block of the palette i saved
+the colors i kept should go into my style sheet
+write my palette out as custom properties
+the developer needs our saved shades in css
+paste ready style code for my color collection
+not the recent ones, the kept palette, as css
+let me drop the palette into a theme file
+all my saved hues in the form web pages read
+i need the swatch box as variables for the front end
+hi, could you copy the saved palette as css tokens for my site
+please put stylesheet variables of my palette on the clipboard
+would you mind copying the swatches in css form for our developer
+i am building a theme from my palette, can i have it as css
+could you grab css tokens for the colors i saved, thank you
+for the design system, please copy the palette variables
+copy palete css
+cpy palette csss tokns
+copypalettecss
+copy pallette variabls
+saved colrs to css pls
+please copy my palette in css code
+i want palette as token web
+how i copy saved colors for stylesheet
+copy colour set in css format
+palette css tokens
+swatches as css
+css from palette
+copy all 16 palette colors as css
+paste palette variables into globals.css
+copy the earth tone palette as css
+
+# editor.edit.copy-selection-status
+copy the selection info
+copy selection size as text
+put the selection details on the clipboard
+grab the numbers of the selected area
+copy selection status
+get the selection measurements
+copy the marquee dimensions
+clipboard the selection report
+i want to paste how big my selected box is into a message
+the width, height and position of what i circled, as words
+i need the figures of the marching ants area, not the pixels
+let me tell someone where exactly my selection sits
+write down the size of the highlighted region for pasting
+the coordinates of the box i dragged, i want them in my notes
+not the picture inside, only the facts about the selection
+my developer asks for the measurements of this region, let me paste them
+text that describes what is currently selected
+the dimensions shown for my selection need to go into a spreadsheet
+i want a pasteable record of the area i marked
+hi, could you copy the status of my selection so i can report the size
+please put the selection measurements on my clipboard
+would you mind copying the details of the selected region for my notes
+i am documenting a layout, can i have the selection figures as text
+could you grab the information about what i selected, thank you
+for the specification, please copy the selection's size and position
+copy selecton status
+cpy selection siz text
+copyselectioninfo
+copy slection numbers pls
+get selektion details
+please copy informations of the selected area
+i want copy size of my selection in text
+how copy where is the selection
+copy the measure of marked zone
+copy selection info
+marquee size text
+selected area figures
+copy the 800 by 600 selection figures
+paste the selection's x and y into chat
+copy the size of the box around the window
+
+# editor.edit.cut-pixels
+cut
+cut it out
+cut the selection
+cut this area
+cut the selected pixels
+cut that bit to the clipboard
+remove and copy this
+cut this part out of the picture
+i want to take this piece away and paste it somewhere else
+lift what is inside the marching ants off the layer and keep it for pasting
+it should vanish from here and be ready to paste
+move this chunk to another photo, take it from this one
+i selected the lamp, pull it off so i can put it in the other tab
+leave a hole here and put those pixels on the clipboard
+take the region out but dont lose it
+i want to relocate this to a different document by pasting
+snip the marked shape out of this layer and hold on to it
+carry this section over to my other design, not leaving it behind
+erase it from here while keeping a copy to paste
+could you cut the selected area for me, i will paste it into another file
+hi, please cut this part out, it belongs in my other picture
+would you mind cutting the selection so i can move it
+i am rearranging things, can you cut these pixels for pasting
+please snip this and keep it on the clipboard, thank you
+could you take the marked area out and hold it for me
+cutt this
+cut slection pls
+cutit
+ctu the pixels
+cut teh area
+please cut this zone of the photo
+i want cut and after paste other place
+how to cut the choosed part
+cut it for i move it
+cut pixels
+cut selection
+ctrl x this
+cut the 200 pixel square i marked
+cut out the moon to paste elsewhere
+cut the blue sticker off this layer
+
+# editor.edit.cut-pixels-at-25-percent
+cut at 25%
+cut the selection at quarter size
+cut and shrink the clipboard copy to a quarter
+cut pixels, paste size 25 percent
+quarter size cut
+cut this to the clipboard at one fourth
+cut selection scaled to 25
+cut a quarter scale version
+i want it gone from here and pasted back much smaller, a quarter
+take this piece out, the copy on the clipboard should be a fourth as wide
+remove the marked part and hold a tiny 25 percent version of it
+cut it so that when i paste, it comes in at a quarter of the size
+lift these pixels off and keep them shrunk down to one quarter
+i need a little thumbnail of this area on the clipboard and the original removed
+snip it out and reduce the snipped bit to 25 percent
+cut this huge chunk but give me just a quarter sized one to paste
+move it elsewhere as a mini version, a fourth of now
+leave a hole here, clipboard gets the piece at quarter dimensions
+a cut where the pasted result is four times smaller along each side
+could you cut the selection at 25 percent, i only need it small
+hi, please cut this area and keep a quarter size version for pasting
+would you mind cutting it out at one fourth scale for my thumbnail sheet
+i am making icons, can you cut these pixels at 25%
+please snip this out, clipboard at a quarter size, thank you
+could you take the marked part away and hand me a 25 percent copy
+cut 25
+cut at quater size
+cutpixels25
+cut selecton 25% pls
+cut smal quarter
+please cut this in 25 percent size
+i want cut but the paste be quarter
+how cut with 25 procent
+cut one fourth big
+cut at quarter
+25% cut
+quarter size snip
+cut the 1200 px logo area at 25%
+cut the face out at a quarter for a sticker
+cut at 25 so it pastes 500 wide from 2000
+
+# editor.edit.cut-pixels-at-50-percent
+cut at 50%
+cut the selection at half size
+cut and halve the clipboard copy
+cut pixels, paste size 50 percent
+half size cut
+cut this to the clipboard at one half
+cut selection scaled to 50
+cut a half scale version
+i want it gone from here and pasted back half as big
+take this piece out, the clipboard copy should be half as wide
+remove the marked part and hold a 50 percent version of it
+cut it so that when i paste, it comes in at half size
+lift these pixels off and keep them shrunk by half
+i need the original removed and a half sized one ready to paste
+snip it out and reduce the snipped bit to 50 percent
+cut this large chunk but give me a half sized one to paste
+move it elsewhere at half of what it is now
+leave a hole here, clipboard gets the piece at half dimensions
+a cut where the pasted result is twice as small along each side
+could you cut the selection at 50 percent, that will fit my page
+hi, please cut this area and keep a half size version for pasting
+would you mind cutting it out at half scale for my collage
+i am laying out a sheet, can you cut these pixels at 50%
+please snip this out, clipboard at half size, thank you
+could you take the marked part away and hand me a 50 percent copy
+cut 50
+cut at haf size
+cutpixels50
+cut selecton 50% pls
+cut half smal
+please cut this in 50 percent size
+i want cut but the paste be half
+how cut with 50 procent
+cut one half big
+cut at half
+50% cut
+half size snip
+cut the 900 px badge area at 50%
+cut the cup out at half size
+cut at 50 so it pastes 1000 wide from 2000
+
+# editor.edit.cut-pixels-at-75-percent
+cut at 75%
+cut the selection at three quarter size
+cut and reduce the clipboard copy to 75
+cut pixels, paste size 75 percent
+three quarter size cut
+cut this to the clipboard at 0.75
+cut selection scaled to 75
+cut a three fourths version
+i want it gone from here and pasted back slightly smaller, 75 percent
+take this piece out, the clipboard copy should be three fourths as wide
+remove the marked part and hold a 75 percent version of it
+cut it so that when i paste, it comes in at three quarters
+lift these pixels off and keep them shrunk a little, by a quarter
+i need the original removed and a somewhat smaller one ready to paste
+snip it out and reduce the snipped bit to seventy five percent
+cut this chunk, it only needs to be a touch smaller when pasted, 3/4
+move it elsewhere at seventy five percent of its size
+leave a hole here, clipboard gets the piece at three quarter dimensions
+a cut where the pasted result is a quarter shorter on each side
+could you cut the selection at 75 percent, a bit smaller suits me
+hi, please cut this area and keep a three quarter version for pasting
+would you mind cutting it out at 75 percent for my layout
+i am fitting it into a frame, can you cut these pixels at 75%
+please snip this out, clipboard at three quarters, thank you
+could you take the marked part away and hand me a 75 percent copy
+cut 75
+cut at 3 quater size
+cutpixels75
+cut selecton 75% pls
+cut litle smaller 75
+please cut this in 75 percent size
+i want cut but the paste be three quarter
+how cut with 75 procent
+cut three of four big
+cut at three-quarters
+75% cut
+three quarter snip
+cut the 1600 px window area at 75%
+cut the dog out at 75 for the card
+cut at 75 so it pastes 1500 wide from 2000
+
+# editor.edit.download-automation-recipe-pack
+download the recipe pack
+save my recipes as a file
+download all automations
+export the recipe bundle to disk
+get the recipes file
+download the automation pack
+save the recipe set to my computer
+put my recipes in downloads
+i want a file with all my step lists to keep
+i need the automation recipes on a memory stick
+give me something i can attach that holds every recipe
+back up my recipes outside the browser
+my recipes should be a real file in my downloads folder
+i dont want them on the clipboard, i want them saved as a file
+those scripted step collections, i want to have them on my drive
+a file of the whole pack so my colleague can import it
+store every automation where i can find it in a folder
+take the recipes out of the app as a download
+keep a copy of my automations before i clear the browser
+hi, could you download the automation recipe pack for my backups
+please save the full set of recipes as a file on my computer
+would you mind downloading the recipe bundle so i can send it as an attachment
+i am changing laptops, can you get me the recipes as a file
+when convenient, download the pack of automations, thank you
+could you save my recipes to disk, i worry about losing them
+downlod recipie pack
+download automaton recipes
+downloadrecipepack
+save recepe bundle file pls
+dowload the automtion pack
+please download all recipes in one file
+i want save the pack of automation in computer
+how download my recipes like file
+get file of the recipes
+download recipe pack
+recipes file backup
+save automations file
+download all 5 recipes as one file
+save the recipes into the downloads folder
+download the recipe pack for the studio pc
+
+# editor.edit.move-a-thing
+move that object
+move something in the photo
+drag a thing somewhere else
+shift one item in the picture
+pick up an object and move it
+move the thing i click
+reposition something in the shot
+move an item over
+the chair is in the wrong spot, i want it further left
+i want to nudge the bird higher up in the sky
+put the vase nearer the middle of the table
+that ball should be over by the feet, not where it is
+i wish the boat sat closer to the horizon line
+let me grab the person's bag and set it down elsewhere
+the tree is crowding the house, slide it away
+it was a good shot but the cup is too near the edge
+i want to press on the object and carry it, shadow and all
+the lamp needs to stand on the other side of the sofa
+rearrange what is in the scene, one object at a time
+could you help me move the bicycle a bit to the right, please
+hi, the flower pot is badly placed, can i shift it somewhere nicer
+would you mind letting me relocate that sign within the same photo
+i am tidying the composition, can you move the dog closer to the child
+please let me press the object and drag it to a better spot
+could you move the duck so it is not hidden in the corner, thanks
+move teh chair
+mvoe that object
+movesomething
+shift the thign over pls
+mov the cup to left
+please move this object to other place
+i want change the position of the table inside photo
+how i can move one thing in the picture
+put the shoe in different location
+move object
+relocate item
+shift that thing
+move the car 2 meters to the left
+move the red apple to the top corner
+move the clock above the door
+
+# editor.edit.paste-into
+paste into the selection
+paste inside the selected area
+put the copied picture in this shape
+paste it within the marching ants
+fill the selection with what i copied
+paste into here
+paste clipped to my selection
+drop the clipboard inside this outline
+i selected the window, now show the copied view inside it
+the sunset i copied should appear only through the doorway i marked
+put that picture in the empty screen i outlined, nothing spilling out
+i want the pasted image to stay inside the frame i drew
+make my copied pattern show only in the selected shirt
+place the other photo into the billboard area i highlighted
+it should fill just the circle i made, not cover the whole image
+what i copied has to sit behind the edges of this selection
+put a new view in this window opening
+the clipboard picture goes in the marked hole and nowhere else
+i want the face i copied to show only inside the oval
+could you paste my copied photo into the area i have selected
+hi, i marked the laptop screen, please paste the screenshot inside it
+would you mind pasting so it stays within the selection
+i am doing a mockup, can you put the copied art into this selected panel
+please paste it inside the lasso shape, thank you
+could you make the clipboard image appear only in the marked region
+paste intto selection
+psate inside the area
+pasteinto
+past in my slection pls
+paste in the shpe
+please paste the copy inside of selected zone
+i want put image copied only into the marked part
+how paste inside selection
+paste to the interior of my choose
+paste into selection
+paste inside shape
+clip paste here
+paste the clouds into the 3 window panes i selected
+paste the map inside the circle
+paste the poster into the frame on the wall
+
+# editor.edit.transform-again
+repeat the last transform
+do that transform again
+transform again
+apply the same resize and turn once more
+redo my last free transform on this
+same scaling again
+repeat that move and rotate
+once more, the same transformation
+turn it by the same amount as before, one more time
+it needs to shrink again exactly like it just did
+shift this the same distance i shifted it a moment ago
+i want another step of the same tilt
+do to this what i just did with the handles
+keep rotating it in equal steps, next one please
+the change of size i made, apply it to this layer too
+a bit more, exactly the same bit as last time
+push it along by the same jump again
+i stretched one layer, now stretch this one identically
+i dont want to drag the handles a second time, just repeat it
+could you apply the last transformation again for me please
+hi, i would like the same rotation repeated on this same layer
+would you mind doing the previous resize once more, without a copy
+i am lining things up, can you repeat my last transform
+please do the same move again, it was just right
+could you run the last free transform one more time, thanks
+transfrom again
+repet last transform
+transformagain
+do the rezise again pls
+same rotaion again
+please repeat the transformation i did
+i want same change of size one more time
+how repeat last turn of layer
+make again the transform like before
+repeat transform
+same transform again
+again, same rotate
+rotate another 15 degrees like before
+scale by the same 90 percent again
+move it 40 px again like last time
+
+# editor.edit.transform-again-on-copy
+repeat the transform on a copy
+duplicate and transform again
+make a copy with the same transform
+transform again on a new copy
+same move but on a duplicate
+step and repeat this
+clone it and repeat the rotation
+another copy, shifted the same way
+i want a row of these, each one the same distance from the last
+make a ring of petals by copying and turning the same angle again
+leave this one where it is and put a further turned twin next to it
+each new one should be a little smaller than the one before, like i did
+keep building the staircase, another step that is a duplicate
+i moved a copy once, now give me the next one in the series
+repeat my change but dont touch the original, do it to a clone
+fan them out evenly, one more duplicate
+i want echoes of this shape trailing off at equal spacing
+another stamp of it along the same path, as its own layer
+build the pattern by duplicating with the last transformation
+could you copy this and apply the last transform to the copy, please
+hi, i am making a sunburst, can you add the next rotated duplicate
+would you mind repeating the move on a copy so the first one stays
+i am spacing fence posts, can you add one more the same way
+please duplicate it with the same resize as before
+could you give me another one further along, keeping this one, thanks
+transfrom again on copy
+repet transform copy
+transformagaincopy
+dupe and rotate agin pls
+same move on a cpoy
+please repeat the transformation in a copy
+i want copy it and do same turn again
+how make another one with same distance
+again the change but with duplicate
+transform again copy
+repeat on duplicate
+step and copy
+add 6 copies, one press at a time, 60 degrees apart
+next copy 100 px to the right
+another star rotated 30 degrees as a copy
+
+# editor.edit.paste-place-image
+paste
+paste it
+paste the picture
+paste the photo here
+paste from the clipboard
+paste as a new layer
+put the copied image in
+drop in what i copied
+i copied a picture from a website, now i want it in here
+the screenshot i just took needs to land on this photo
+bring in whatever is on my clipboard
+i pressed copy elsewhere, now put it on my canvas
+stick the thing i copied on top of this
+add the image i am holding in the clipboard as its own layer
+i want the copied logo to appear so i can place it
+it is copied already, make it show up
+get my other app's copied graphic into this document
+let the clipboard picture arrive so i can size it
+the piece i cut a moment ago, bring it back in
+could you paste the image i copied, please
+hi, i have a picture on my clipboard, can you put it into this photo
+would you mind pasting it for me as a new layer
+i am combining two things, please paste the one i copied
+please paste my screenshot so i can arrange it
+could you insert what i copied, thank you
+psate
+paste teh image
+pastephoto
+past it pls
+paste the pic i copyed
+please paste the image that i have copied
+i want put here the copied photo
+how paste picture from clipboard
+paste on my work
+paste photo
+ctrl v
+paste image here
+paste the 2 copied pictures' top one in
+paste the copied signature at the bottom
+paste the cat i copied onto the sofa
+
+# editor.edit.paste-saved-palette
+paste a palette
+paste hex colors into my palette
+import colors from the clipboard
+add the copied color codes as swatches
+paste color list
+load a palette from text
+paste hex values as a palette
+put clipboard colors in the palette
+i copied a list of color codes and want them as swatches
+my designer sent me hex numbers, add them to my color collection
+these codes on my clipboard should become clickable chips
+i have the brand colors as text, get them into the palette box
+turn the copied values into saved colors
+fill my palette from the list i just copied
+i dont want to type each code, take them all from the clipboard
+the css colors i copied from a file should join my palette
+bring a color scheme in by pasting its codes
+my swatch list from another computer, paste it back
+make swatches out of the text i copied
+could you paste these hex codes into my saved palette, please
+hi, i copied a color scheme, can you add it to the palette
+would you mind importing the colors from my clipboard
+i am setting up our shades, please paste the list into the palette
+please take the codes i copied and keep them as swatches
+could you load my copied colors so i can click them, thanks
+paste palete
+psate hex colors
+pasteswatches
+paste colr codes pls
+add copyed hex to pallette
+please paste my list of colors to palette
+i want insert color codes from copy
+how paste many hex in the swatches
+paste text colours to palette
+paste saved palette
+paste hex list
+clipboard to swatches
+paste these 5 hex codes as swatches
+add #111111 and #ffffff from my clipboard to the palette
+paste the coral and gray codes into the palette
+
+# editor.edit.remove-red-eye
+remove red eye
+fix red eyes
+get rid of the red in the pupils
+correct the flash eyes
+take out red eye
+repair red pupils
+kill the red eye effect
+de-red the eyes
+the eyes are glowing red from the flash
+my baby looks like a little demon in this shot, fix the eyes
+the pupils came out bright red, they should be dark
+there are two red dots where the eyes should be
+grandma's eyes shine red because of the camera flash
+make the eyes look normal again, not scarlet
+the middle of the eye is lit up red in the party photo
+i selected the eye, now take the redness out of the pupil
+flash reflection turned everyone's eyes crimson
+eyes look spooky and red, make them natural
+that red shine in the eyeballs has to go
+could you please remove the red eye from this family picture
+hi, the flash ruined the eyes, can you make the pupils dark again
+would you mind correcting the red pupils, it is for a frame
+i love this photo except for the red eyes, please fix them
+please help with the glowing eyes in my birthday snap
+could you sort out the red in the eye i marked, thank you
+remove red eey
+fix redeye
+redeyefix
+get rid of red eys pls
+eyes r red from flsh
+please delete the red color inside the eyes
+i have photo with eyes red, repair
+how take off red eye
+make eye not red anymore
+red eye fix
+red pupils
+flash eyes repair
+fix red eye on the 2 kids
+remove the red from the left eye
+fix red eyes in my wedding photo
+
+# editor.edit.save-contrast-pair
+save this contrast pair
+save both colors as a pair
+keep this color combination
+add the two colors to my palette
+remember this text and background combo
+store the contrast pair
+save front and back colors together
+keep this readable pairing
+this text color on this background passes, i want to keep both
+both of these work well together, put them in my palette
+i finally found a legible combination, dont let me lose it
+the two colors in the contrast check should be saved for later
+hold on to the dark on light choice i just tested
+i want this duo in my swatches so i can use it again
+file away the current foreground and background as a set
+after checking readability, keep the pair
+so next time i can pick the same two, store them
+add both sides of the comparison to my saved colors
+that grey and white combo is a keeper
+could you save this contrast pair to my palette, please
+hi, these two read nicely, can you keep them for me
+would you mind storing both colors, i will need them for headings
+i am choosing accessible colors, please save this pairing
+please keep the checked pair of colors in my collection
+could you remember these two shades together, thank you
+save contrst pair
+sav both colors
+savecontrastpair
+keep this colr combo pls
+save the pare of colors
+please save the two colors of contrast
+i want keep this combination of color
+how save text color and back color
+store this 2 colour
+save contrast pair
+keep color duo
+store this pairing
+save black on white as a pair
+keep the 7 to 1 pair
+save coral text on black combo
+
+# editor.edit.save-last-picked-color
+save the picked color
+keep the eyedropper color
+add the sampled color to my palette
+store the color i just picked
+save last pick as a swatch
+keep that sample
+add the dropper color to swatches
+remember the picked shade
+i lifted a color from the photo and want it in my palette
+that lovely sky blue i just sampled, keep it for later
+the last thing my eyedropper grabbed should become a swatch
+i dont want to lose the shade i clicked on a moment ago
+put the color from my latest click into the saved ones
+hold on to the skin tone i sampled
+one more chip in my palette, the one just taken from the picture
+i need that exact sampled color again tomorrow
+file the dropper's result with my other colors
+keep just the newest sample, not all the recent ones
+the color under my last click deserves a spot in the collection
+could you save the color i just sampled, please
+hi, can you add my last eyedropper pick to the palette
+would you mind keeping the shade i took from the flower
+i am building a scheme from this photo, please save the latest pick
+please store the sampled color so i can reuse it
+could you remember the last color i picked up, thanks
+save pickd color
+sav eyedroper colour
+savelastpick
+keep sampled colr pls
+ad the pik to palette
+please save color that i took from image
+i want keep the last color of dropper
+how save this picked to palette
+store colour i clicked
+save picked color
+keep last sample
+dropper to palette
+save the olive green i just picked
+add the #a0522d sample to my palette
+keep the wall color i sampled at 3x3
+
+# editor.edit.save-recent-colors-to-palette
+save recent colors to the palette
+keep all the recent colors
+add recents to my swatches
+store the recently used colors
+move the recent row into my palette
+save every recent swatch
+turn recent colors into a palette
+keep my color history as swatches
+the shades i have been using today should be kept permanently
+i want the whole row of just used colors in my palette
+dont let the recent ones disappear, save them all
+all those colors i tried out, add them to my collection
+make my recent picks part of the saved set
+i worked out a nice scheme while painting, keep all of it
+copy the recents strip into the palette box
+so they survive past this job, store the latest colors
+not one color, everything listed as recent, into swatches
+my trail of colors is good, make it a palette
+gather up what i used lately and keep it
+could you save all the recent colors into my palette, please
+hi, can you keep the colors i have been working with as swatches
+would you mind adding the whole recent list to my saved colors
+i am done with this poster, please store its colors in the palette
+please move my recently used shades somewhere permanent
+could you hold on to all of today's colors, thank you
+save recent colrs to palete
+ad recents to swatches
+saverecentcolors
+keep all used colors pls
+store recnet ones in pallette
+please save all the last colors in the palette
+i want keep every color that i used
+how add recent row to saved colors
+put history colour into palette
+save recent colors
+keep all recents
+recents into palette
+save the last 10 colors to my palette
+add the recent greens and browns to swatches
+keep the 6 recent shades for the menu design
+
+# editor.edit.sort-saved-palette-by-hue
+sort the palette by hue
+order my swatches by color
+arrange the palette like a rainbow
+tidy up the palette colors
+sort saved colors
+reorder swatches by hue
+group similar palette colors together
+organize the palette by shade family
+my swatches are all jumbled, put reds with reds
+i want the colors in the palette to run from red through to violet
+the collection is in random order, line it up by color
+it is hard to find the green i want, order them properly
+put the saved chips in a spectrum sequence
+make similar tones sit next to each other in my palette
+the order in the swatch box is chaos, fix that
+arrange what i saved around the color wheel
+i want a smooth progression across my saved colors
+shuffle the palette into a logical color order
+blues should not be scattered all over my swatches
+could you please sort my saved palette by hue
+hi, my colors are a mess, can you put them in rainbow order
+would you mind arranging the swatches so related ones are together
+i am presenting the scheme, please order the palette by color
+please reorganise my saved shades from warm reds onwards
+could you neaten the order of the palette, thank you
+sort palete
+oder the swatches by hue
+sortpalette
+arange colors rainbow pls
+sort pallette by colr
+please put in order the colors of palette
+i want organize my colors by tone
+how sort saved colour
+make palette colors in sequence
+sort by hue
+rainbow order swatches
+order my palette
+sort all 24 swatches by hue
+put the 3 oranges next to each other in the palette
+sort my pastel palette by color
+
+# editor.edit.undo-saved-palette-change
+undo the palette change
+revert my palette
+restore the previous swatches
+bring back the old palette
+take back the last palette edit
+undo swatch change
+put the palette back how it was
+reverse the last change to saved colors
+i deleted a swatch by mistake, get it back
+sorting messed up my color order, return to before
+the color i removed from the palette should reappear
+i pasted a list into my swatches and regret it
+a new color pushed an old one out, i want the old one again
+my saved colors changed and i liked them the way they were
+step back one in the palette only, leave the photo alone
+whatever just happened to my swatch box, reverse it
+oops, the collection of colors is different now, restore it
+i want the earlier version of my saved shades
+the last thing i did to the palette was wrong
+could you undo my latest palette change, please
+hi, i removed a color i needed, can you bring it back to the swatches
+would you mind restoring the palette to how it was a moment ago
+i made an error arranging the colors, please undo that
+please revert the saved palette, not the picture
+could you take back the swatch edit for me, thanks
+undo palete change
+revrt my swatches
+undopalette
+get back old colrs in pallette pls
+undo teh swatch delete
+please return the palette like before
+i want cancel last change of my colors list
+how recover deleted swatch
+back the palette one step
+undo palette change
+restore swatches
+revert palette
+bring back the 3 swatches i just lost
+undo the sorting of my 24 colors
+get the teal chip back in my palette

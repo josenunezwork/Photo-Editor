@@ -1,0 +1,79 @@
+# editor.help.about-gimpshop-web
+about this app
+what version is this
+show the about box
+app information
+who makes this editor
+see version details
+open about
+info about the program
+which release am I running, the number of the build
+I want to know what this software actually is
+where does it say who is behind this editor
+I need the version to put in my bug report
+is there a page that tells what this tool is called and how new it is
+what am I using here, exactly
+show the little window with the name and version
+where can I read the credits of the program
+could you please show me which version of the editor I have
+hello, would you mind opening the information window about this app
+my colleague asks what we're using, can you bring up its details
+please display the about dialog, I'm curious who built this
+when you have a moment, I'd like to check the build before I report a problem
+thanks, now where can I find the information on this application itself
+abuot
+verson number
+whats this ap
+app infos pls
+abot the program
+please tell me the version of this program
+I want know who made this application
+where is information of the software
+show the data about this editor
+about app
+version info
+program details
+is this version 1 or 2 of the app
+open the About window from the Help menu
+show the name, version and license of this editor
+what does the About page say about this editor
+
+# editor.help.keyboard-shortcuts
+show the keyboard shortcuts
+list of hotkeys
+what are the key combos
+shortcut cheat sheet
+show me all the keys
+open shortcuts help
+which keys do what
+key bindings list
+I keep reaching for the mouse, is there a list of quicker ways by keyboard
+what do I press to get the brush without clicking
+I forgot the combination for undo and the rest, show them all
+I'd like a chart of which letter picks which tool
+can I see everything I can do by typing keys
+there must be a faster way than menus, what are the button presses
+show the table with command names and their keys
+I pressed a letter and something changed, what are all the letters for
+I want to learn to work without a mouse, show me the combos
+could you please show the list of keyboard shortcuts so I can print it for my desk
+hello, would you mind telling me which keys control this editor
+I'm used to another program, so I'd like to see how your hotkeys are laid out
+please open the shortcut reference, my wrist hurts from clicking
+when you have a moment, bring up the sheet of keys
+thanks for the help, where can I look up all the quick keys
+shortcutts
+keybord shortcuts
+hotkys list
+short cuts pls
+keys helpp
+please show the shorcuts of the keyboard
+I want see which buttons of keyboard do things
+where is list of the fast keys
+tell me the combinations for to work quick
+hotkey list
+key shortcuts
+keyboard help
+what does the ? key list
+show the Cmd and Ctrl combinations
+list the keys for all 20 tools

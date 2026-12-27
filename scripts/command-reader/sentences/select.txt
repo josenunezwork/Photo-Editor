@@ -1,0 +1,839 @@
+# editor.select.all
+select all
+select the whole picture
+select everything
+mark the entire image
+highlight the full canvas
+choose all of it
+selct the complete photo
+grab the whole thing as a selection
+I want the dashed line around the entire picture
+everything from corner to corner should be selected
+I need the moving outline to cover the whole frame
+mark every pixel so my change applies everywhere
+I don't want just a part, I want the lot selected
+draw the selection right around the outer edges of the photo
+I'd like to copy the entire image, so first select it all
+make the selected area as big as the canvas
+all of the picture, edge to edge, should be chosen
+I want nothing left outside the selection
+put the marching dots along the four sides
+hello, could you select the whole image for me, please?
+I need to work on the complete picture, so please select everything
+could you mark the entire canvas so I can copy it afterwards
+please highlight all of the photo, not only a portion
+hi, would you select it from one corner to the opposite one
+for my next step I need everything selected, thank you
+selct all
+slect everything
+selectall
+sellect whole pic
+chose entire imge
+I want to choose all the picture
+please mark the total image
+how to select the photo complete
+take all the area in selection
+all of it
+whole image selection
+mark entire canvas
+select the whole 6000 by 4000 frame
+select everything including the sky and the ground
+put a selection around the entire scan
+
+# editor.select.alpha-to-selection
+select the layer contents
+alpha to selection
+select what this layer covers
+make a selection from transparency
+outline the visible pixels of the layer
+load the layer shape as a selection
+select the non transparent parts
+turn layer alpha into a selection
+my logo sits on a clear layer and I want just its shape selected
+I want the dashed line to hug whatever is painted on this layer
+select only the dots and strokes on the empty layer, not the clear parts
+the cut out on its own layer should be outlined exactly
+I need a selection matching everything that isn't see through
+trace the drawing on this transparent layer as a selection
+I want to select the sticker by its own shape
+grab the outline of the object that floats on the checkerboard
+the see through areas should stay out, the solid areas selected
+make the marching line follow the edges of this layer's content
+my painted signature layer, I want its exact pixels chosen
+hello, could you select everything that is actually drawn on this layer?
+I'd like a selection in the shape of my cut out layer, please
+could you turn the transparency of the current layer into a selection
+please select the opaque parts of this layer so I can recolor them
+hi, the layer has a flower on clear space, would you select exactly the flower shape
+for a shadow effect I need the layer's own silhouette selected, thank you
+alpah to selection
+selct layer pixels
+select from transparancy
+alphatoselection
+slect non transparnt part
+I want to select only what exists in this layer
+please make selection with the form of the layer
+how to choose the not transparent area of layer
+take the shape of layer as selection
+layer pixels only
+layer shape selection
+select opaque pixels
+select the star shape on the empty layer
+turn the white lettering layer into a selection
+select just the painted red marks on this layer
+
+# editor.select.background
+select the background
+select everything behind the subject
+mark the backdrop
+choose what is behind the person
+pick out the surroundings of the main thing
+highlight the scene around the model
+background selection please
+auto select the area behind
+I want to darken everything except the person, so select the rest
+the dashed line should go around the wall behind the dog, not the dog
+select all the stuff behind my friend
+I need only the setting chosen, leave the bride out
+the clutter behind the vase should be selected so I can soften it
+grab everything that isn't the car
+find the main object and select what's around it
+I want to change the colors behind the child without touching the child
+mark the room behind the chair but not the chair
+everything but the flower should be inside the selection
+detect the subject and then choose all the other pixels
+hello, could you select the background so I can blur it, please?
+I'd like to edit only what is behind the people, would you select that
+could you mark the whole backdrop automatically and leave the shoe alone
+please select the area surrounding the main subject for me
+hi, I need the scenery chosen but not my family standing in front
+so the portrait stays untouched, please select just what is behind it
+selct backround
+slect the bakcground
+selectbackground pls
+mark behnd the person
+choose backgroud
+I want to select the back part of photo, not the person
+please mark what is behind the object
+how to choose only the fond of the picture
+select all around of the main subject
+select background
+backdrop only
+everything behind subject
+select the wall behind the woman in the green coat
+select the messy kitchen behind the cake
+mark the sea and sand behind the boy as selected
+
+# editor.select.border
+make a border selection
+select just a band along the edge
+turn the selection into a ring
+select only the rim
+keep a thin frame of the selection
+border the current selection
+change selection to its outline strip
+select a strip around the edge
+I have the object selected but want only a narrow band where its edge is
+the selection should become hollow, keeping just the margin
+I need to paint only along the outline of what I selected
+leave the middle out and keep the edge zone of my selection
+make a selected ribbon that follows the current outline
+I want to fix the halo, so select only the pixels around the boundary
+my selected circle should turn into a selected ring
+only the fringe of the selection should stay active
+convert the filled selection into a frame a few pixels wide
+I want the dashed line doubled, with just the space between selected
+so I can draw a stroke, keep only the perimeter of the selected shape
+hello, could you turn my selection into a narrow band around its edge?
+I'd like to color just the outline, please keep only the border of the selection
+could you select a rim of a few pixels along the edge of what I have
+please hollow out the selection so only the edge area remains
+hi, would you make a frame shaped selection from the current one
+for a glow around the figure I need only the edge strip selected, thank you
+bordr selection
+selcet only the edge band
+borderselect
+make selction a ring
+keep rim of slection
+I want only the edge of the selection stay selected
+please do selection of the contour with some width
+how to select just the line around of the selected object
+make the selection like a frame
+border selection
+edge band only
+ring from selection
+make a 10 pixel border from the selection
+keep a 4 px ring around the selected coin
+select only a band along the edge of the roof outline
+
+# editor.select.color-range
+select by color
+select all the same color
+pick every area of one shade
+open color range
+choose similar colors everywhere
+grab all the green pixels
+select a color across the photo
+mark every bit of that tone
+all the red things in the picture should be selected at once
+I want to click the blue and have every blue patch outlined
+the yellow flowers are scattered everywhere and I want them all chosen
+select every leaf sized patch of that green, wherever it is
+I want to change one color, so first mark all places that have it
+the orange in the sunset and in the reflections should both be selected
+everywhere this shade of pink appears, put the dashed line around it
+let me sample a color in the photo and select all matching pixels
+I need the sky blue gaps between the branches selected too
+two shades of brown, I want both of them selected across the image
+with a threshold slider, choose how close to the color it should be
+hello, could you select all parts of the picture that share one color?
+I'd like to pick a shade with the dropper and select it throughout, please
+could you help me mark every white area in this photo at once
+please open the tool that selects by a sampled color across the whole image
+hi, the purple petals are all over, would you select them together
+to recolor the dresses I need everything of that teal selected, thank you
+color rnage
+selct by colour
+slect all teh blue
+colorrange select
+chose same color everywere
+I want to select all places with the same colour
+please mark the pixels of one color in all the photo
+how to choose every yellow of picture
+select by the tone I click, everywhere
+color range
+select by colour
+same shade everywhere
+select all the red in the picture
+grab every patch of green in the garden
+mark the white of all 12 balloons by their color
+
+# editor.select.feather
+feather the selection
+soften the selection edge
+make the selection fade out
+blur the edge of the selection
+add feathering
+give the selection a soft border transition
+set the feather amount
+smooth transition at the selection boundary
+my selected area ends in a hard line and I want it to fade gently
+edits inside the selection show a sharp seam, make the edge gradual
+I want the effect to blend into the rest with no visible cut line
+the cut out looks pasted on because the selection edge is too crisp
+let the selection taper off over several pixels
+I want a dreamy soft falloff around my selected oval
+make the outline partial near the boundary so it melts in
+the brightened patch has an obvious edge, soften the selection first
+I'd like the selected circle to have a hazy rim for a vignette like blend
+the transition between selected and not selected should be gradual
+when I fill this it should fade at the sides, not stop dead
+hello, could you soften the edges of my selection so the change blends in?
+please feather the current selection by a few pixels, thank you
+could you make the boundary of the selected area gentle instead of sharp
+I'd like a soft edged selection for this portrait, would you feather it
+hi, the edit looks stuck on, can the selection fade into its surroundings
+so the retouch is not noticeable, please soften where the selection ends
+fether selection
+feathr the edge
+soften slection egde
+featherit
+make selction soft
+I want the border of selection to be soft
+please do the edge of selected zone smooth fading
+how to make blurry the limit of selection
+selection edge must disappear softly
+feather edge
+soft selection edge
+feather selection
+feather the selection by 5 pixels
+soften the selected area around the face by 20 px
+give the oval around the lamp a 50 pixel fade
+
+# editor.select.grow
+grow the selection
+expand the selected area
+make the selection bigger
+enlarge the selection by some pixels
+push the selection edge outward
+widen my selection
+add a margin to the selection
+extend the outline a bit
+the selection stops just short of the object, move it out a little
+a thin sliver around the thing was left unselected
+the dashed line cuts into the shape, I want it further out all round
+I need the selected area to take in a few more pixels on every side
+the outline is too tight around the hat
+there is a gap between my selection and the real edge, close it outward
+before removing it I want a bit of extra room in the selection
+the marked zone should swell evenly
+I want the selection fatter without redrawing it
+it missed the very rim of the petals, reach further
+make the marching line sit a little outside the object
+hello, could you expand my selection by a few pixels, please?
+the edge was cut too close, would you push the selection outward
+could you make the selected region slightly larger all the way around
+please grow the current selection so nothing of the object is left out
+hi, I'd like a little breathing room added around what is selected
+for the fill to work well, please enlarge the selection a touch, thank you
+grwo selection
+expnd selction
+make slection biger
+growselection
+enlrage selected area
+I want the selection more big
+please increase the area selected some pixels
+how to make wider the selection around object
+selection is small, do it larger
+grow selection
+expand outline
+bigger selection
+grow the selection by 3 pixels
+expand the area around the bird by 10 px
+widen the selection around the red ball
+
+# editor.select.invert
+invert the selection
+select the opposite
+flip what is selected
+swap inside and outside
+reverse the selection
+select everything else instead
+turn the selection around
+inverse my selection
+I selected the person but actually want everything that isn't selected
+what is inside the outline should be outside and the other way round
+I marked the wrong side, I need the rest
+it is easier to select the sky and then switch to the ground
+I want my change to hit all parts except the one I circled
+make the unselected area the selected one
+the box I drew should be protected and everything around it selected
+now that the cup is selected, give me all but the cup
+I picked the white backdrop with the wand, now I want the product instead
+the selection is backwards from what I need
+switch which part is chosen and which is left alone
+hello, could you invert the selection so I work on the other part?
+I've selected what I want to keep, please select the rest now
+could you swap the selected and unselected areas for me
+please reverse my selection, I need the complement of it
+hi, would you flip the selection to cover everything outside the shape
+since selecting the dog was easy, please turn it into everything but the dog
+invrt selection
+inver selecton
+revers the slection
+invertit selection
+swap insde outside
+I want select the contrary of this
+please change the selected for the not selected
+how to choose all except what I selected
+make opposite the selection
+invert selection
+select the inverse
+everything else instead
+invert so all but the 2 windows are selected
+I have the moon selected, invert to get the sky around it
+flip the selection from the frame to the picture inside
+
+# editor.select.load-selection
+load a saved selection
+bring back my stored selection
+open a selection I saved
+restore the named selection
+load selection
+get my saved outline back
+use the selection I kept earlier
+recall a stored mask outline
+yesterday I saved the outline of the roof under a name and need it again
+I want the hair selection I stored in this project back on the photo
+pick from the list of selections I kept before
+I don't want to redraw the car, I saved it earlier
+add the stored outline to what I have selected now
+where is that selection I put away for later
+bring the named shape back as marching dots
+I saved the sky selection, apply it again
+subtract one of my kept selections from the current one
+the work I saved on that tricky edge, give it to me again
+I'd like to choose which of my remembered outlines to use
+hello, could you load the selection I saved last time, please?
+I stored an outline of the dress before, would you bring it back
+could you open my saved selections so I can put one on the picture
+please restore the selection named product edge
+hi, I kept a careful selection of the face, I'd like to use it again
+so I don't have to trace it twice, please load the one I saved
+lod selection
+load saved slection
+opne my stored selecton
+loadselection
+get bak saved outline
+I want to recover the selection that I save before
+please charge the stored selection
+how to use again the selection I keep
+bring my saved choice of area
+load saved selection
+recall stored outline
+restore named selection
+load the selection called sky
+bring back the saved outline of the 2 chairs
+load my stored window shape
+
+# editor.select.luminosity
+select by brightness
+select the light parts
+make a luminosity selection
+select according to how bright it is
+pick the highlights by their lightness
+selection from brightness values
+mark the bright areas
+luminance selection
+I want the lighter a spot is, the more strongly it gets selected
+the glowing parts of the picture should be chosen, the dark ones hardly at all
+I need a selection that follows the lights and shades of the photo
+select the bright clouds and only faintly the mid tones
+make a selection out of the image's own brightness
+white areas fully selected, black areas not, grays partly
+I want to tone only the lit parts, so select by light
+the shiny bits should be picked up in a soft graded way
+base the selection on tone, not on color
+I want the sunlit side of things selected proportionally
+let the brightest pixels count the most in my selection
+hello, could you make a selection based on the brightness of the layer?
+I'd like to work on the light tones only, please select them by luminance
+could you select the photo according to its light and dark values
+please create a luminosity selection so I can warm up the highlights
+hi, would you choose the bright portions, fading out into the shadows
+for a soft glow I need the lights selected by how bright they are, thank you
+luminosty selection
+selct by brigthness
+slect light areas
+luminanceselect
+pick bright prats
+I want to select by the light of the image
+please mark the clear zones by brilliance
+how to choose the most luminous pixels
+selection from the clarity of picture
+luminosity selection
+brightness based selection
+bright tone selection
+select the brightness of the candles and lamps
+make a luminosity selection of the snow
+pick out the light in the window by brightness
+
+# editor.select.none
+deselect
+clear the selection
+select nothing
+remove the dashed line
+drop the selection
+unselect everything
+get rid of the selection
+turn off the selection
+the moving dotted line is still there and I want it gone
+I'm done with the marked area, let it go
+nothing should be selected any more
+I can't paint outside that outline, remove the selection
+the marching dots are in my way
+I want to work on the whole picture again without any outline
+cancel the box I marked, but keep the picture as it is
+those flickering lines around the object, make them vanish
+stop limiting my edits to that one spot
+I selected something by accident and want to clear it
+release the selected region
+hello, could you remove the current selection, please?
+I have finished editing that part, would you deselect it for me
+could you clear whatever is selected so I can start fresh
+please take away the selection outline, I no longer need it
+hi, my brush only works in one place, can you drop the selection
+thank you, now please unselect everything
+deslect
+unslect all
+clear slection
+selectnone
+remove dashd lines
+I want to quit the selection
+please nothing selected now
+how to take off the selection
+cancel the marked zone without delete
+deselect all
+no selection
+clear outline
+deselect the box around the tree
+remove the marching ants from the sky
+drop the selection on the top left corner
+
+# editor.select.refine-edge
+refine the selection edge
+improve the hair selection
+open refine edge
+clean up the cutout outline carefully
+fix the edge around the fur
+perfect the selection boundary
+detect fine strands at the edge
+refine my mask edge selection
+the curly hair is chopped off in my selection
+single strands are missing around the head
+the cat's whiskers and fluff didn't get selected properly
+I want to brush along the frizzy edge so it catches the fine detail
+the selection looks like a helmet instead of soft hair
+bits of old background show between the strands
+let me preview the edge on black and white while I tidy it
+the outline around the fuzzy sweater is too crude
+tree twigs against the sky need a more careful edge
+I want a panel to tune the selection boundary and see it under red
+the feathers at the tip of the wing got cut away
+hello, could you help me refine the edge around the hair, please?
+my selection is nearly right, I'd like to polish the difficult edges
+could you open the edge refinement so the fine fur is included
+please let me work over the boundary with a hair brush to catch strands
+hi, the portrait cutout looks rough around the head, can we improve it
+before I replace anything, I want the wispy edges selected properly, thank you
+refne edge
+refine egde hair
+refineedge
+improv hair selecton
+fix fuzy edges
+I want to make better the border in the hairs
+please adjust the fine edge of selection
+how to select correct the hair thin
+the contour with fur need more precision
+refine edge
+hair edge fix
+polish selection edge
+refine the edge around the dog's tail
+catch the blond strands against the dark door
+view the selection edge on black and refine it
+
+# editor.select.replace-background
+replace the background
+change the backdrop
+put a new background behind me
+swap the background for another photo
+give it a white background
+use a different scene behind the person
+set a solid color backdrop
+switch out what is behind the subject
+I want my dog to look like it is on a beach photo I have, behind it
+the messy room behind me should be a plain color
+I'd like the portrait to stand against gray instead of that wall
+put one of my other pictures behind the flowers
+the product needs a clean white backdrop for the listing
+get my cluttered garage out and something calm in behind the bike
+I want a different setting behind the couple
+the sky and street behind me should become a single soft color
+keep the person, change everything behind them for a picture of mountains
+my headshot wall is ugly, give me a neat colored one
+I want to pick a new thing to stand behind the chosen object
+hello, could you swap the background of my picture for a plain color?
+I need this for a profile, please put a tidy backdrop behind me
+could you place my own landscape shot behind the person in this one
+please change what's behind the chair to pure white, thank you
+hi, the holiday photo has an ugly fence behind us, can we put something else there
+for our catalogue I want the item on a new background, would you help
+replace backround
+chnage the bakground
+replacebackground
+new backgrond behind me
+put whte behind object
+I want change the fond of my photo
+please put other image in the back of the person
+how to put a color behind me
+change the landscape behind for other
+replace background
+new backdrop
+swap the scenery
+make the background behind the shoe light gray
+put the Paris photo of mine behind me
+change the brown wall behind the baby to white
+
+# editor.select.reselect
+reselect
+bring back the last selection
+select it again
+restore my previous selection
+get the deselected outline back
+redo the selection I just dropped
+return the selection I cleared
+recover the last marked area
+I deselected by accident and want the outline back
+the dashed line I just removed should reappear
+I clicked outside and lost my carefully drawn area
+I need the same area selected as a moment ago
+my selection went away, can it come back without redrawing
+I cleared it too soon, I still needed that outline
+put the marching dots back where they just were
+the circle I had marked before deselecting, mark it again
+I don't want to lose the other edits, only get the selection back
+the earlier outline, the one I didn't save, please show it again
+choose once more what was chosen before I let go
+hello, could you bring back the selection I just cleared, please?
+I deselected too early, would you restore that area for me
+could you reinstate my most recent selection so I can continue
+please select the same region again that I had a minute ago
+hi, my outline vanished when I clicked, can I have it again
+sorry, I still need the last selection, could you return it
+reslect
+reselct
+bring bak selection
+select agin the last one
+lost my selecton
+I want the selection that I had before again
+please return the last marked zone
+how to recover selection after deselect
+make come back the dashed line
+reselect last
+restore previous selection
+selection back again
+reselect the area around the clock I just dropped
+get back the outline of the 3 bottles I cleared
+bring the sky selection back after I deselected it
+
+# editor.select.save-selection
+save the selection
+store this outline
+keep this selection for later
+name and save my selection
+remember the marked area
+save what I selected
+put this selection aside
+add the outline to my saved selections
+I spent ages on this outline and don't want to lose it
+I'll need this exact area again after lunch
+let me give the current selection a name
+so I can come back to this shape tomorrow, keep it in the project
+store the hair outline before I deselect
+I want this marked region on the list of kept ones
+hold on to the selection while I work on something else
+make a record of the area around the car that I traced
+this careful trace should go into the project file
+I need to bookmark the selected shape
+keep a copy of the outline, not the picture
+hello, could you save my selection so I can use it again, please?
+I'd like to store this area under a name for later work
+could you keep this outline in the project before I move on
+please remember the current selection, it took me a long time to draw
+hi, would you save the selected part as window glass
+in case I need it once more, please file this selection away, thank you
+save selecton
+sav the slection
+saveselection
+keep this outlne
+store selcted area
+I want to conserve this selection for after
+please guard the marked zone with a name
+how to memorise the selection
+keep my choose area in the project
+save selection
+store outline
+remember this area
+save the selection as roof
+keep the outline of the 2 people for later
+save the marked sky under the name clouds
+
+# editor.select.shrink
+shrink the selection
+contract the selected area
+make the selection smaller
+pull the selection edge inward
+tighten my selection
+reduce the selection by some pixels
+cut the margin off the selection
+draw the outline in a bit
+a thin rim of the old background is inside my selection, pull it in
+the dashed line runs outside the object, I want it closer in
+there is a light fringe because the selection is a touch too wide
+I need the selected area to give up a few pixels on every side
+the outline is too loose around the bottle
+the selection spills over onto the wall, tuck it in evenly
+before cutting out I want to trim the edge zone off the selection
+the marked zone should get slimmer all round
+I want the selection tighter without redrawing it
+it caught a halo of sky around the trees, move inward
+make the marching line sit just inside the object
+hello, could you contract my selection by a few pixels, please?
+the selection is slightly too generous, would you pull it inward
+could you make the selected region a little smaller all the way around
+please shrink the current selection so no background gets included
+hi, I'd like the outline brought in a touch from where it is now
+to avoid the white edge, please tighten the selection, thank you
+shrnk selection
+contrct selction
+make slection smaler
+shrinkselection
+reduse selected area
+I want the selection more small
+please decrease the area selected some pixels
+how to make narrow the selection around object
+selection is too big, do it inside
+shrink selection
+contract outline
+tighter selection
+shrink the selection by 2 pixels
+contract the area around the mug by 6 px
+pull in the selection around the white car
+
+# editor.select.smooth
+smooth the selection
+even out the jagged outline
+clean up the rough selection
+round off the selection corners
+remove little specks from the selection
+make the outline less bumpy
+straighten out the ragged selection edge
+tidy the wobbly outline
+the dashed line zigzags all over, make it flow
+the edges of my selection look jagged
+the wand left tiny unselected holes and stray dots
+my hand drawn outline is shaky and I want it calmer
+there are pixel stair steps along the selected border
+lots of little islands got selected around the main area
+the corners of the selected shape are too pointy and ragged
+the outline looks chewed, I want clean curves
+get rid of the crumbs in my selection without softening it
+the marching line is full of tiny notches
+I want a neater, rounder boundary on what is selected
+hello, could you smooth the jagged edge of my selection, please?
+my lasso work is a bit wobbly, would you even it out for me
+could you clean the tiny gaps and spikes out of the selected area
+please make the selection outline nice and even, it looks very rough
+hi, the magic wand gave a speckled selection, can it be tidied
+so the cutout doesn't look sawn, please smooth the outline, thank you
+smoth selection
+smooth slection edge
+smoothselection
+fix jaggy outlne
+make selction less ruff
+I want the line of selection without teeth
+please make regular the border of selected zone
+how to take off the irregular points of selection
+selection is not smooth, correct it
+smooth selection
+unjag the outline
+rounder selection edge
+smooth the selection by 4 pixels
+tidy the jagged outline around the roof
+remove the stray selected dots in the blue sky
+
+# editor.select.subject
+select the subject
+select the main object
+pick out the person
+auto select the thing in front
+grab the foreground object
+outline the dog for me
+detect and select the main item
+select the model
+I want the dashed line around the person without tracing it myself
+the shoe should be selected, nothing around it
+find the most important thing in the photo and mark it
+I need the flower chosen so I can brighten only that
+put the outline around my cat automatically
+just the car, not the street, should be selected
+I don't want to draw around the statue by hand
+the child in the middle needs to be selected on their own
+one click to mark what the picture is of
+choose the product and leave the table out
+I want to lift the bird off the scene, so select it first
+hello, could you select the main subject of this photo for me, please?
+I'd like only the person marked so I can adjust their brightness
+could you find the object in front and put a selection around it
+please select the teapot automatically, I can't trace it neatly
+hi, would you pick out my horse from the field
+so I can make a cut out later, please select the thing in the foreground
+selct subject
+slect the persn
+selectsubject
+auto selct main thing
+mark teh dog
+I want to select the principal object
+please choose only the person of the photo
+how to select the figure in front automatic
+mark for me the main thing
+select subject
+select the person
+auto subject selection
+select the red bicycle in front
+pick out the 2 children as the subject
+select the lighthouse standing on the rocks
+
+# editor.select.toggle-quick-mask
+toggle quick mask
+turn on quick mask
+paint a selection with the brush
+show the selection as a red overlay
+switch quick mask off
+enter mask painting mode for selecting
+leave quick mask mode
+quick mask on
+I want to brush over the area I want to select and see it tinted
+the photo has turned red and I want it back to normal dashed lines
+let me paint the selection by hand with soft parts
+I'd like to see unselected places covered in see through red
+I want to add to the selection by painting white and remove with black
+switch to the mode where the eraser and brush edit the selection
+my brush should draw the selection, not paint the photo
+why is everything red, switch that painting mode off
+I need partly selected areas by painting with low opacity
+go into the red film view so I can touch up what is selected
+flip between painting the selection and seeing the marching line
+hello, could you switch on quick mask so I can paint my selection?
+I find outlines hard, please let me paint the area with a brush instead
+could you turn off the red selection painting mode for me
+please go to quick mask so I can fix the selected area by hand
+hi, would you toggle the mask mode, I want to brush in the selection
+to select those soft edges myself, I'd like the paintable red overlay, thank you
+quik mask
+toggel quick mask
+quickmask
+trun off red overlay mode
+paint selction mode
+I want to paint the zone that I will select
+please activate the fast mask
+how to quit the red color mode of selection
+select by painting with brush mode
+quick mask
+paint selection mode
+red overlay toggle
+press shift q for quick mask
+turn the red mask view on to paint around the tree
+switch off quick mask now the face is painted
+
+# editor.select.transform-selection
+transform the selection outline
+resize just the selection
+rotate the selection shape
+move and scale the marching line only
+stretch the selection outline
+adjust the selection shape with handles
+skew the selected outline, not the picture
+scale my marquee without moving pixels
+my oval selection is slightly off angle and I want to turn it, leaving the photo alone
+I want handles on the dashed line to make it wider
+the box I selected should be tilted to match the window, without changing the image
+let me drag the corners of the selection, not of the layer
+the outline is the right shape but needs to be bigger on one side only
+I need to squash the selected circle into an ellipse, pixels stay put
+reposition and turn the outline until it sits over the plate
+the picture must not move, only the selection frame should be reshaped
+I want to stretch my selection sideways to fit the doorway
+lean the rectangular outline to follow the slope of the roof
+give the selection its own resize box
+hello, could you let me resize and rotate only the selection, please?
+I drew the outline a bit crooked, I'd like to turn it without touching the photo
+could you put drag handles around the selection so I can reshape it
+please let me scale the marked outline while the image stays as it is
+hi, I want to adjust the shape of my selection by dragging its sides
+so it lines up with the screen, would you transform just the selection, thank you
+transfrom selection
+resize selecton only
+rotat the slection outline
+transformselection
+strech marching ants
+I want to change size of selection but not the photo
+please turn the form of the selection only
+how to deform the selected line without move image
+modify with handles the selection shape
+transform selection
+resize the outline
+rotate selection only
+rotate the selection 15 degrees to match the frame
+widen only the rectangle selection around the door
+tilt the selection outline over the laptop screen

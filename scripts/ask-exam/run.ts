@@ -2,12 +2,15 @@
  * The exam of Ask's on-device reading: every sentence against what a careful person would expect.
  *   npx vite-node scripts/ask-exam/run.ts                 the table, by kind and by menu, and every sentence that failed
  *   … --file <path> --numbers-only                        another list in the same form; prints counts and nothing of its text
+ *   … --tables-only                                       without the learned reader, as before its file is there
  *   … --json <path>                                       also writes every result, to compare two runs
  * Development only: nothing in the app imports this folder. No browser, no network, no photo.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { agentCommandParityDecisionV1 } from '@/lib/automation/agent/agentCommandParityDecisions';
+import { openCommandReader } from '@/lib/command/learned/commandReader';
+import { useCommandReader } from '@/lib/command/learned/learnedCommands';
 import { askOutcome, type Outcome, type Step, type Values } from './ask.testkit';
 import { readExamCommands } from './catalog.testkit';
 
@@ -68,6 +71,10 @@ const quiet = console.error;
 console.error = () => undefined;
 const commands = await readExamCommands();
 console.error = quiet;
+if (!process.argv.includes('--tables-only')) {
+  const weights = readFileSync(option('--reader') ?? new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url));
+  useCommandReader(openCommandReader(new Uint8Array(weights).buffer));
+}
 const descriptors = commands.map(editorCommandDescriptor);
 const byId = new Map(descriptors.map(entry => [entry.id, entry]));
 const titled = groupBy(descriptors, entry => entry.title.toLowerCase());
