@@ -10,6 +10,7 @@ const REMARK = /^(?:oh |hm+ |sorry |well )*(?:it|that|this|is|i|they|thank|thank
 const AGAIN = /^(?:(?:do|run|apply|use|try) )?(?:(?:it|that|this|the same|the same thing) )?(?:again|agian|agin|once more|one more time|another time|a second time)$|^(?:the )?same again$|^again the same$|^(?:do )?(?:another|one more)(?: one)?$|^(?:the )?same(?: thing)?$|^repeat(?: (?:it|that|this))?$/u;
 const IT = '(?:it|that|this|them|those|everything)';
 const TAKE_BACK = new RegExp(`^(?:(?:flip|turn|put|change|set|bring|move|rotate|switch|get) ${IT} back(?: again)?|(?:(?:put|get|bring|change|set|turn) (?:${IT} )?|go )?back to (?:how|what|the way) ${IT} (?:was|were|looked)(?: before)?|(?:take|get) ${IT} (?:away|off|out|back)(?: again)?|(?:nvm|nevermind|never mind)[\\s,]*(?:undo(?: ${IT})?)?|undo(?: ${IT})? again|remove ${IT} again|(?:the |my )?\\p{L}+ back(?: again)?|(?:it (?:was|looked) )?better before|(?:like|as) (?:it was )?before)$`, 'u');
+const LEAVE_IT = /^(?:(?:no|oh|ok|okay|well|then)[\s,]+)*(?:nvm|nevermind|never mind)(?:[\s,]+(?:it|that|this|then|thanks|thank you))*$/u;
 const SWITCHED = /^(hide|show|lock|unlock|turn on|turn off) ((?:the|my|this|all) .+)$/u;
 const SWITCH_BACK: Readonly<Record<string, string>> = { hide: 'show', show: 'hide', lock: 'unlock', unlock: 'lock', 'turn on': 'turn off', 'turn off': 'turn on' };
 const SWITCH_IT = new RegExp(`^(hide|show|lock|unlock) ${IT}(?: again)?$|^(turn) ${IT} (on|off)(?: again)?$`, 'u');
@@ -146,6 +147,9 @@ export function sayFollowUpInFull(sentence: string, wish: string): string | null
   }
   return null;
 }
+
+/** "Never mind" and no word of undoing: after a button nobody pressed there is nothing to take back but the button. */
+export const leavesItBe = (sentence: string): boolean => LEAVE_IT.test(stripConversationalEdgesV1(sentence).replace(/[.!]+$/u, ''));
 
 /** Points at something said before and nothing else, so without it there is nothing to do. */
 export function onlyGoesOn(sentence: string): boolean {

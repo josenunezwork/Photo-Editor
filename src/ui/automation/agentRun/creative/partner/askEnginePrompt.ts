@@ -14,8 +14,9 @@ import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalIma
 import { askEditorCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
 import { commandForFigures } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
+import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
-import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
+import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
@@ -109,7 +110,8 @@ export function answerWithoutAnEdit(words: string, hint: string | null, commands
  * tool it names outright: any tool offered here keeps the image engine's Send card from opening. `job`: the words that
  * belong to one job, when the message names several.
  */
-export function askToolsFor(commands: readonly PaletteCommand[], part: string, message: string, job = message): PaletteCommand[] {
+export function askToolsFor(commands: readonly PaletteCommand[], ...said: readonly [part: string, message: string, job?: string]): PaletteCommand[] {
+  const [part, message, job = message] = said.map(words => words === undefined ? undefined : withPartsInFigures(words)) as [string, string, string?];
   const byFigures = commandForFigures(commands, part);
   if (byFigures) return [byFigures];
   const picture = [part, message].some(said => asksForNewPicture(said) || continuesRequest(said));
@@ -160,6 +162,8 @@ export interface AskToolOffer {
   readonly complete: boolean;
   /** It goes on from the last command, so what Ask says of its own drafts ("nothing to repeat") does not apply. */
   readonly followsUp?: true;
+  /** "Never mind" after this button, which nobody pressed: it goes away, and there is nothing to undo. */
+  readonly takesAway?: PressedCommand;
 }
 
 /**
@@ -177,6 +181,7 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
     commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed, answersMessage: drafted || ofMessage });
   if (full && last && full === stripConversationalEdgesV1(last.words)) return { ...offer(commands.filter(({ id }) => id === last.id).map(command => [command, full]), true), followsUp: true };
+  if (full === 'undo that' && last?.offeredUnder && leavesItBe(message)) return { ...offer([], true), takesAway: last };
   // The menu names Undo after the step it takes back ("Undo Crop"), so it is found by its id.
   if (full === 'undo that') return { ...offer(commands.filter(({ id }) => id === 'editor.edit.undo').map(command => [command, full]), true), followsUp: true };
   const byName = (words: string) => askEditorCommandsByName(commands, words, true);

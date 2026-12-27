@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { readLayerCommandId } from '@/lib/command/layerNames';
-import { rememberOfferedCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
+import { forgetOfferedCommand, rememberOfferedCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
 import { askToolsFor, readAskToolOffer, type AskToolOffer } from './askEnginePrompt';
@@ -31,6 +31,7 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
  */
 export function useAskToolOffer(read: AskToolOffer | null, messageId: string | undefined, takenUp: boolean, commands: readonly PaletteCommand[]): Readonly<{ offer: AskToolOffer | null; held: boolean }> {
   useEffect(() => {
+    if (read?.takesAway) forgetOfferedCommand(read.takesAway);
     // While Ask still reads a message, the buttons of an earlier one stand under it.
     const [first] = read?.answersMessage ? read.commands : [], command = first && commands.find(({ id }) => id === readLayerCommandId(first.id).commandId);
     if (messageId !== undefined && command) rememberOfferedCommand(`${useEditorStore.getState().document?.id ?? ''}:${messageId}`, command, read?.words.get(first!.id) ?? command.title);

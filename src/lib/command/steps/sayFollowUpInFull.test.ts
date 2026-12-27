@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { sayFollowUpInFull } from './sayFollowUpInFull';
+import { leavesItBe, sayFollowUpInFull } from './sayFollowUpInFull';
 import { sayEachWishInFull, splitWishes } from './splitWishes';
 import { inWorkingOrder } from './wishOrder';
 
@@ -28,6 +28,8 @@ describe('a follow-up, said in full', () => {
     ['gaussian blur 40 px', '1200 wide'], ['gaussian blur 40 px', 'make it half the size'],
   ])('%s / %s stays as it was typed', (wish, said) => expect(sayFollowUpInFull(said, wish)).toBeNull());
 });
+
+it.each([['never mind', true], ['Oh, nevermind.', true], ['nvm, thanks', true], ['never mind, undo it', false], ['undo that', false], ['never mind the sky', false]])('%s leaves it be: %s', (said, leaves) => expect(leavesItBe(said)).toBe(leaves));
 
 describe('several wishes', () => {
   it.each([
