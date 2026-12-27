@@ -1,0 +1,9 @@
+{
+  "lane": "shopmend",
+  "files": [
+    "src/lib/selection/keptShadowTears.ts",
+    "src/lib/selection/subjectBackgroundFill.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "The faint end of a kept shadow is evened out, so that the squares a photo was saved in do not show; a grainy photo keeps its shadow as it is."
+}
