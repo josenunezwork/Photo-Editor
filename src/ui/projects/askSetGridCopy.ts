@@ -73,8 +73,12 @@ export const ASK_SET_GRID_COPY = {
   /** Nothing ticked: Keep All means all of them. */
   keepEveryMeaning: (count: number) => count > 0 ? `Keeps all ${countNoun(count, 'draft')}, with one Undo each.` : 'No draft can be kept yet.',
   keeping: (done: number, total: number) => `Keeping ${done} of ${total}…`,
+  undoAll: 'Undo All',
+  undoing: (done: number, total: number) => `Undoing ${done} of ${total}…`,
   /** Ask's answer to an undo that names no photo; the page says it too when Cmd+Z follows a Keep. */
-  undoByNumber: (total: number) => `Name which photo number to undo (#1–#${total}), for example “undo #3”.`,
+  undoByNumber: (total: number, undoAllCount = 0) => undoAllCount > 0
+    ? `Use Undo All on the bar, or name which photo number to undo (#1–#${total}), for example “undo #3”.`
+    : `Name which photo number to undo (#1–#${total}), for example “undo #3”.`,
   discard: 'Discard',
   discardMeaning: 'Drops the drafts. No photo changes.',
   done: 'Done',

@@ -660,16 +660,17 @@ function AskSetGridBar({ set, results, shownIds, before, notice = null, noticeKe
   noticeKey?: number;
   onNoticeDone?: () => void;
 }) {
-  const keeping = set.keepingAll;
+  const keeping = set.keepingAll, undoing = Boolean(set.undoingAll), busy = keeping || undoing;
   const hiddenDrafts = useMemo(() => askSetHiddenDrafts(results, shownIds), [results, shownIds]);
   const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
+    : undoing && set.undoProgress ? ASK_SET_GRID_COPY.undoing(set.undoProgress.done, set.undoProgress.total)
     : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label, hiddenDrafts);
   // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
   const keep = askSetGridKeep(results);
-  const keepRefused = keeping || set.preparing || keep.count === 0;
+  const keepRefused = busy || set.preparing || keep.count === 0;
   const drafting = results.drafts > 0 || set.preparing;
   // Keep and Done share a seat: a late press on Done must not keep drafts that have just arrived. Done only closes.
-  const seatHeld = useHeldAfterSwap(drafting ? 'keep' : 'done');
+  const seatHeld = useHeldAfterSwap(drafting ? 'keep' : 'done'), undoHeld = useHeldAfterSwap(set.preparing || busy ? 'stop' : (set.undoAllCount ?? 0) > 0 ? 'undo' : null);
   const keepHeld = keepRefused || seatHeld !== false;
   const bar = useRef<HTMLElement | null>(null);
   // Drafts can arrive while the page is scrolled, which would leave their bar, with Keep and Discard, under the pinned
@@ -678,28 +679,29 @@ function AskSetGridBar({ set, results, shownIds, before, notice = null, noticeKe
   // Kept: the pressed button is gone, so the bar, which now says what was kept, takes its focus. The bar itself comes
   // and goes once per photo, so it waits until it has stayed.
   useEffect(() => {
-    if (keeping) return undefined;
+    if (busy) return undefined;
     const settle = window.setInterval(() => { if (payAskSetKeepFocus(set.projectId, bar.current)) window.clearInterval(settle); }, ASK_SET_KEEP_SETTLE_MS);
     return () => { window.clearInterval(settle); };
-  }, [keeping, set.projectId]);
+  }, [busy, set.projectId]);
   return <section ref={bar} aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
     className="focus-ring mt-2 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
     data-ask-set-grid-bar="true">
-    <AskMark size={14} live={{ working: set.preparing || keeping }} />
+    <AskMark size={14} live={{ working: set.preparing || busy }} />
     <ProgressStatus className="min-w-0 flex-1 truncate" title={line} text={line}
-      phase={set.preparing ? 'preparing' : keeping ? 'keeping' : null}
-      done={set.preparing ? set.preparedCount : set.keepProgress?.done} total={set.preparing ? set.tiles.length : set.keepProgress?.total} />
+      phase={set.preparing ? 'preparing' : undoing ? 'undoing' : keeping ? 'keeping' : null}
+      done={set.preparing ? set.preparedCount : undoing ? set.undoProgress?.done : set.keepProgress?.done} total={set.preparing ? set.tiles.length : undoing ? set.undoProgress?.total : set.keepProgress?.total} />
     <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} wide />
     <span className="flex shrink-0 items-center gap-1">
       {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
-      {set.preparing || keeping ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
+      {set.preparing || busy ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
+      {!busy && (set.undoAllCount ?? 0) > 0 && set.onUndoAll ? <button type="button" className={ASK_GRID_GHOST} aria-disabled={undoHeld ? 'true' : undefined} data-swap-held={undoHeld ? 'true' : undefined} data-ask-set-grid-undo-all={set.undoAllCount} onClick={event => { if (undoHeld) { event.preventDefault(); return; } set.onUndoAll?.(); }}>{ASK_SET_GRID_COPY.undoAll}</button> : null}
       {drafting ? <>
-        <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
-          data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
+        <button type="button" className={ASK_GRID_GHOST} aria-disabled={busy || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
+          data-ask-set-grid-discard="true" onClick={() => { if (!busy) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
         <button type="button" className={ASK_GRID_PRIMARY} aria-disabled={keepHeld || undefined} data-swap-held={seatHeld && !keepRefused ? 'true' : undefined}
           title={keep.meaning} data-ask-set-grid-keep-all={keep.count}
           onClick={() => { if (keepHeld) return; for (const id of keep.tickFirst) set.onToggle(id, true); oweAskSetKeepFocus(set.projectId); set.onKeepAll(); }}>{keep.label}</button>
-      </> : keeping ? null : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
+      </> : busy ? null : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
     </span>
   </section>;
 }
@@ -1236,7 +1238,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const askResults = triageResult ? null : askSetGridResultsFor(project.id, askGridBridge);
   // Kept photos go after the drafts. During a Keep All they stay where they are, so no tile moves once per photo.
   const askOrderResults = useRef(askResults);
-  if (!askSet?.keepingAll || !askResults) askOrderResults.current = askResults;
+  if (!(askSet?.keepingAll || askSet?.undoingAll) || !askResults) askOrderResults.current = askResults;
   const askOrderFrom = askOrderResults.current;
   // The project whose look proposal is folded: Ask drafts on the grid fold it, until Show or until the drafts are
   // gone (kept or discarded), when it opens again by itself. It used to stay folded for good after a Discard.
@@ -1323,7 +1325,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     busy: () => documentWorkRef.current,
     families: familyUndoPort,
     // A Keep has its own Undo, never the page's: with nothing else to take back, say where it is.
-    undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length) : null,
+    undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length, askSet.undoAllCount) : null,
     noticeCard: () => noStatusRow.current ? actions?.showToast ?? null : null,
   });
   const archive = useProjectArchiveWorkflow(project.id, project.createdAt, {

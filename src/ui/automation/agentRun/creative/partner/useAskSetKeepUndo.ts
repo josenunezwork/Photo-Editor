@@ -39,12 +39,27 @@ import type { Command } from '@/state/history';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
-import { projectEditorSession } from '@/ui/projects/projectEditorSession';
+import { projectEditorSession, projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
 import { isUnreadableProjectRefusal, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
-import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
+import { refreshProjectPhotoCache, saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { askSetStorageFit } from './askSetStorage';
 import { undoAskSetHeldFix, readAskSetHeldRun, recordAskSetHeldFix } from './askSetHeldFix';
+import {
+  ASK_SET_UNDO_ALL_COPY as UNDO_ALL_COPY,
+  askSetKeepAllSnapshot,
+  isPermanentUndoRefusal,
+  readAskSetKeepBatch,
+  recordAskSetKeepBatch,
+  removeAskSetKeepBatch,
+  removeAskSetKeepBatchEntry,
+  setStoredUndoAllProgress,
+  type StoredAskSetKeepBatch,
+  type StoredAskSetKeepEntry,
+  type UndoAllLeftAlone,
+  type UndoAllRefusalReason,
+} from './askSetKeepAllBatch';
+import { askProjectConversationKey, readAskProjectConversation, writeAskProjectConversation } from './host/askProjectConversations';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
 import { ASK_SET_COPY } from './askSetCopy';
@@ -90,15 +105,328 @@ interface AskSetKeepUndoNeeds {
   readonly setStorageNotice: Dispatch<SetStateAction<string | null>>;
   readonly setKeepingAll: Dispatch<SetStateAction<boolean>>;
   readonly setKeepProgress: Dispatch<SetStateAction<{ readonly done: number; readonly total: number; } | null>>;
+  readonly setUndoingAll: Dispatch<SetStateAction<boolean>>;
+  readonly setUndoingActionId: Dispatch<SetStateAction<string | null>>;
+  readonly setUndoProgress: Dispatch<SetStateAction<{ readonly done: number; readonly total: number; } | null>>;
+  readonly setKeepAllActionId: Dispatch<SetStateAction<string | null>>;
   readonly scopeRef: MutableRefObject<AskActiveScope>;
   readonly newSetPendingRef: MutableRefObject<object | null>;
   readonly keepAbortRef: MutableRefObject<AbortController | null>;
+  readonly undoAbortRef: MutableRefObject<AbortController | null>;
   readonly keepingAll: boolean;
+  readonly undoingAll: boolean;
   readonly pendingTileOpsRef: MutableRefObject<number>;
 }
 
+function storedKeepEntryOf(
+  receipt: NonNullable<AskSetUndoReceipt['projectRestore']>,
+  title: string,
+): StoredAskSetKeepEntry {
+  if (receipt.kind === 'version') {
+    return {
+      refId: receipt.refId,
+      title,
+      keptTileDocumentId: receipt.keptTileDocumentId,
+      kind: 'version',
+      archivedVersionId: receipt.archivedVersionId,
+      ...(receipt.beforeImportedSnapshot ? { beforeImportedSnapshot: receipt.beforeImportedSnapshot } : {}),
+    };
+  }
+  return {
+    refId: receipt.refId,
+    title,
+    keptTileDocumentId: receipt.keptTileDocumentId,
+    kind: receipt.kind,
+    ...(receipt.kind === 'folder' ? { folder: receipt.folder } : {}),
+    ...(receipt.keptFidelity ? { keptFidelity: receipt.keptFidelity } : {}),
+    ...(receipt.keptStorageBytes !== undefined ? { keptStorageBytes: receipt.keptStorageBytes } : {}),
+    keptRevision: receipt.keptRevision,
+    beforeWidth: receipt.beforeWidth,
+    beforeHeight: receipt.beforeHeight,
+    beforeLayerCount: receipt.beforeLayerCount,
+    ...(receipt.beforeRevisionAtAdd !== undefined ? { beforeRevisionAtAdd: receipt.beforeRevisionAtAdd } : {}),
+    ...(receipt.beforeStorageBytes !== undefined ? { beforeStorageBytes: receipt.beforeStorageBytes } : {}),
+    ...(receipt.beforeSourceByteHash !== undefined ? { beforeSourceByteHash: receipt.beforeSourceByteHash } : {}),
+    ...(receipt.beforeFileSize !== undefined ? { beforeFileSize: receipt.beforeFileSize } : {}),
+    ...(receipt.keepReadFailed ? { keepReadFailed: true as const } : {}),
+  };
+}
+
+export type UndoSingleTileResult =
+  | { readonly undone: true }
+  | { readonly undone: false; readonly reason: UndoAllRefusalReason; readonly note?: string };
+
+async function linkedFileToLibraryThumbnail(file: File): Promise<string | null> {
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(file, { colorSpaceConversion: 'default', imageOrientation: 'from-image', premultiplyAlpha: 'none' });
+    const maxEdge = Math.max(bitmap.width, bitmap.height);
+    if (maxEdge <= 0) return null;
+    const scale = Math.min(1, 256 / maxEdge);
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap, 0, 0, width, height);
+    const imageData = context.getImageData(0, 0, width, height);
+    const { pixelsToLibraryThumbnail } = await import('@/lib/library/thumbnailSizing');
+    return pixelsToLibraryThumbnail({
+      width,
+      height,
+      data: new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength),
+    });
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close?.();
+  }
+}
+
+let activeStoredUndoAbort: AbortController | null = null;
+
+/**
+ * Undoes a persisted Keep All batch after the live set (or project) was closed and reopened.
+ * Uses the exact same project revert path (`planAskSetProjectRevert`) as live Undo; any photo edited since
+ * is left untouched and named in the conversation reply.
+ */
+export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): Promise<void> {
+  if (activeStoredUndoAbort) return;
+  const live = askSetKeepAllSnapshot().live;
+  if (live) {
+    if (live.batches.some(item => item.actionId === batch.actionId) || live.undoingActionId === batch.actionId) {
+      if (!live.busy) live.undoAll(batch.actionId);
+      return;
+    }
+    if (live.projectId === batch.projectId) {
+      if (live.busy) return;
+      live.retire();
+    }
+  }
+  const project = useLibraryStore.getState().projects.find(
+    item => item.id === batch.projectId && item.createdAt === batch.projectCreatedAt && item.deletedAt === undefined,
+  );
+  if (!project) {
+    removeAskSetKeepBatch(batch.actionId);
+    return;
+  }
+  // Partition up front so progress matches the button's count and edited-since photos never decode archived thumbnails.
+  const matchingEntries: StoredAskSetKeepEntry[] = [];
+  const alreadyChanged: { readonly entry: StoredAskSetKeepEntry; readonly name: string }[] = [];
+  for (const entry of batch.entries) {
+    const ref = project.documents.find(item => item.id === entry.refId);
+    const name = ref?.title ?? entry.title;
+    if (ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === entry.keptTileDocumentId) {
+      matchingEntries.push(entry);
+    } else {
+      alreadyChanged.push({ entry, name });
+    }
+  }
+  const convKey = askProjectConversationKey(batch.projectId, batch.projectCreatedAt);
+  if (matchingEntries.length === 0) {
+    removeAskSetKeepBatch(batch.actionId);
+    if (alreadyChanged.length > 0) {
+      const replyText = UNDO_ALL_COPY.replyUndoneSome(0, alreadyChanged.map(item => ({ name: item.name, reason: 'changed' as const })));
+      const currentMessages = readAskProjectConversation(convKey);
+      writeAskProjectConversation(convKey, [...currentMessages, { id: createId('ask-set'), role: 'assistant', text: replyText }]);
+    }
+    return;
+  }
+  const controller = new AbortController();
+  activeStoredUndoAbort = controller;
+  const stop = () => controller.abort();
+  const total = matchingEntries.length;
+  setStoredUndoAllProgress({ actionId: batch.actionId, done: 0, total, stop });
+  const endHubKeep = useEditorStore.getState().hubOpen ? beginHubKeep() : null;
+  let undoneCount = 0;
+  let stoppedByStorage = false;
+  const leftAlone: UndoAllLeftAlone[] = [];
+
+  try {
+    const [revert, projectDocs, thumbSizing] = await Promise.all([
+      import('./askSetProjectRevert'),
+      loadProjectDocuments(),
+      import('@/lib/library/thumbnailSizing'),
+    ]);
+    for (let i = 0; i < matchingEntries.length; i += 1) {
+      if (controller.signal.aborted) break;
+      const entry = matchingEntries[i]!;
+      const freshProject = useLibraryStore.getState().projects.find(
+        item => item.id === batch.projectId && item.createdAt === batch.projectCreatedAt && item.deletedAt === undefined,
+      );
+      if (!freshProject) break;
+      const freshRef = freshProject.documents.find(item => item.id === entry.refId);
+      const name = freshRef?.title ?? entry.title;
+      const tabsState = useDocumentTabsStore.getState();
+      const editorState = useEditorStore.getState();
+      const unsaved = projectUnsavedPhotoIds(freshProject, tabsState.tabs, tabsState.activeTabId, editorState.document, editorState.dirty);
+
+      if (!freshRef || freshRef.source.kind !== 'snapshot' || freshRef.source.tileDocumentId !== entry.keptTileDocumentId) {
+        leftAlone.push({ name, reason: 'changed' });
+        removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+      } else if (unsaved.has(entry.refId)) {
+        leftAlone.push({ name, reason: 'unsaved-open' });
+      } else {
+        let receipt: NonNullable<AskSetUndoReceipt['projectRestore']> | null = null;
+        if (entry.kind === 'version' && entry.archivedVersionId) {
+          const archived = freshRef.versions?.find(version => version.id === entry.archivedVersionId);
+          const beforeThumbnail = archived
+            ? thumbSizing.pixelsToLibraryThumbnail(
+                (await projectDocs.loadProjectDocumentFittedComposite(archived.tileDocumentId, 192).catch(() => null))?.pixels ?? null,
+              )
+            : null;
+          if (controller.signal.aborted) break;
+          receipt = {
+            kind: 'version',
+            projectId: batch.projectId,
+            refId: entry.refId,
+            keptTileDocumentId: entry.keptTileDocumentId,
+            archivedVersionId: entry.archivedVersionId,
+            beforeThumbnail: beforeThumbnail ?? undefined,
+            beforeImportedSnapshot: entry.beforeImportedSnapshot,
+          };
+        } else if (entry.kind === 'handle' && freshRef.originalHandle) {
+          receipt = {
+            kind: 'handle',
+            projectId: batch.projectId,
+            refId: entry.refId,
+            handle: freshRef.originalHandle,
+            keptTileDocumentId: entry.keptTileDocumentId,
+            keptFidelity: entry.keptFidelity,
+            keptStorageBytes: entry.keptStorageBytes,
+            keptRevision: entry.keptRevision ?? 1,
+            beforeThumbnail: undefined,
+            beforeWidth: entry.beforeWidth ?? freshRef.width,
+            beforeHeight: entry.beforeHeight ?? freshRef.height,
+            beforeLayerCount: entry.beforeLayerCount ?? freshRef.layerCount,
+            beforeRevisionAtAdd: entry.beforeRevisionAtAdd,
+            beforeStorageBytes: entry.beforeStorageBytes,
+            beforeSourceByteHash: entry.beforeSourceByteHash,
+            beforeFileSize: entry.beforeFileSize,
+            ...(entry.keepReadFailed ? { keepReadFailed: true as const } : {}),
+          };
+        } else if (entry.kind === 'folder' && (entry.folder ?? freshRef.originalFolder)) {
+          receipt = {
+            kind: 'folder',
+            projectId: batch.projectId,
+            refId: entry.refId,
+            folder: (entry.folder ?? freshRef.originalFolder)!,
+            keptTileDocumentId: entry.keptTileDocumentId,
+            keptFidelity: entry.keptFidelity,
+            keptStorageBytes: entry.keptStorageBytes,
+            keptRevision: entry.keptRevision ?? 1,
+            beforeThumbnail: undefined,
+            beforeWidth: entry.beforeWidth ?? freshRef.width,
+            beforeHeight: entry.beforeHeight ?? freshRef.height,
+            beforeLayerCount: entry.beforeLayerCount ?? freshRef.layerCount,
+            beforeRevisionAtAdd: entry.beforeRevisionAtAdd,
+            beforeStorageBytes: entry.beforeStorageBytes,
+            beforeSourceByteHash: entry.beforeSourceByteHash,
+            beforeFileSize: entry.beforeFileSize,
+            ...(entry.keepReadFailed ? { keepReadFailed: true as const } : {}),
+          };
+        }
+
+        if (!receipt) {
+          leftAlone.push({ name, reason: 'changed' });
+          removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+        } else {
+          const verified = await revert.askSetRevertLinkVerifiedFile(receipt);
+          if (controller.signal.aborted) break;
+          if (!verified.ok) {
+            leftAlone.push({ name, reason: 'changed' });
+            removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+          } else {
+            let finalReceipt = receipt;
+            if (verified.file && receipt.kind !== 'version') {
+              const linkedThumb = await linkedFileToLibraryThumbnail(verified.file);
+              if (controller.signal.aborted) break;
+              if (linkedThumb) finalReceipt = { ...receipt, beforeThumbnail: linkedThumb };
+            }
+            if (controller.signal.aborted) break;
+            const now = Date.now();
+            const archivedHeadId = createId('library-doc-version');
+            let refusal: string | null = null;
+            try {
+              const locked = await withProjectPhotoWrite(batch.projectId, entry.refId, () =>
+                mutateProjectTileReferences(batch.projectId, fresh => {
+                  if (controller.signal.aborted) {
+                    refusal = 'aborted';
+                    return null;
+                  }
+                  if (fresh.createdAt !== batch.projectCreatedAt || fresh.deletedAt !== undefined) {
+                    refusal = 'project-moved';
+                    return null;
+                  }
+                  const plan = revert.planAskSetProjectRevert(fresh, finalReceipt, archivedHeadId, now, MAX_DOCUMENT_VERSIONS);
+                  refusal = plan.refusal;
+                  return plan.project;
+                }, 'version-eviction', now),
+              );
+              if (refusal === 'aborted') break;
+              if (typeof locked === 'string') {
+                leftAlone.push({ name, reason: 'busy' });
+              } else if (refusal === null && locked.status === 'changed') {
+                refreshProjectPhotoCache(locked.project);
+                removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+                undoneCount += 1;
+              } else if (refusal === 'version-slots-full') {
+                leftAlone.push({ name, reason: 'slots-full' });
+              } else if (refusal === 'head-moved' || refusal === 'ref-missing' || refusal === 'version-missing' || refusal === 'project-moved') {
+                leftAlone.push({ name, reason: 'changed' });
+                removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+              } else {
+                leftAlone.push({ name, reason: 'failed' });
+              }
+            } catch (error) {
+              if (error instanceof StorageFullError || storageFullErrorFor(error, STORAGE_FULL_OPERATION.undo)) {
+                stoppedByStorage = true;
+                break;
+              }
+              leftAlone.push({ name, reason: 'failed' });
+            }
+          }
+        }
+      }
+
+      if (controller.signal.aborted) break;
+      setStoredUndoAllProgress({ actionId: batch.actionId, done: i + 1, total, stop });
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    }
+
+    if (!controller.signal.aborted && !stoppedByStorage) {
+      for (const item of alreadyChanged) {
+        leftAlone.push({ name: item.name, reason: 'changed' });
+        removeAskSetKeepBatchEntry(batch.projectId, item.entry.refId, item.entry.keptTileDocumentId);
+      }
+    }
+    let replyText: string;
+    if (controller.signal.aborted) {
+      replyText = UNDO_ALL_COPY.replyUndoAllStopped(undoneCount, total, leftAlone);
+    } else if (stoppedByStorage) {
+      const latest = readAskSetKeepBatch(batch.actionId);
+      const remaining = latest ? latest.entries.filter(item => !alreadyChanged.some(changed => changed.entry.refId === item.refId)).length : Math.max(0, total - undoneCount);
+      replyText = UNDO_ALL_COPY.replyUndoAllStorageFull(undoneCount, remaining, leftAlone);
+    } else {
+      replyText = leftAlone.length > 0
+        ? UNDO_ALL_COPY.replyUndoneSome(undoneCount, leftAlone)
+        : UNDO_ALL_COPY.replyUndoneAll(undoneCount);
+    }
+    const currentMessages = readAskProjectConversation(convKey);
+    writeAskProjectConversation(convKey, [...currentMessages, { id: createId('ask-set'), role: 'assistant', text: replyText }]);
+  } finally {
+    endHubKeep?.();
+    if (activeStoredUndoAbort === controller) activeStoredUndoAbort = null;
+    setStoredUndoAllProgress(null);
+  }
+}
+
 export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
-  const { transientLeaseDepthRef, tilesRef, reviewRevisionRef, preparingRef, keptRecordsRef, internalMapRef, actionsRef, retire, resolveLiveTileSource, oldSetWritable, commitTiles, boundSetStays, boundProjectId, engineControllersRef, withEngineSourceGate, followUpStateRef, followUpLogRef, refuseWhileBusy, intent, fidelity, clearPendingEngineReply, captureReply, setStorageNotice, setKeepingAll, setKeepProgress, scopeRef, newSetPendingRef, keepAbortRef, keepingAll, pendingTileOpsRef } = needs;
+  const { transientLeaseDepthRef, tilesRef, reviewRevisionRef, preparingRef, keptRecordsRef, internalMapRef, actionsRef, retire, resolveLiveTileSource, oldSetWritable, commitTiles, boundSetStays, boundProjectId, engineControllersRef, withEngineSourceGate, followUpStateRef, followUpLogRef, refuseWhileBusy, intent, fidelity, clearPendingEngineReply, captureReply, setStorageNotice, setKeepingAll, setKeepProgress, setUndoingAll, setUndoingActionId, setUndoProgress, setKeepAllActionId, scopeRef, newSetPendingRef, keepAbortRef, undoAbortRef, keepingAll, undoingAll, pendingTileOpsRef } = needs;
   const keepSingleTileInternal = useCallback(
     async (
       tileId: string,
@@ -591,18 +919,19 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     [boundProjectId, boundSetStays, commitTiles, oldSetWritable, resolveLiveTileSource, retire, actionsRef, internalMapRef, keptRecordsRef, preparingRef, reviewRevisionRef, tilesRef, transientLeaseDepthRef],
   );
 
-  const undoSingleTileInternal = useCallback(async (tileId: string, reviewRevision = reviewRevisionRef.current): Promise<boolean> => withEngineSourceGate(async () => {
-    if (!oldSetWritable(reviewRevision)) return false;
+  const undoSingleTileInternal = useCallback(async (tileId: string, reviewRevision = reviewRevisionRef.current): Promise<UndoSingleTileResult> => withEngineSourceGate(async (): Promise<UndoSingleTileResult> => {
+    if (!oldSetWritable(reviewRevision)) return { undone: false, reason: 'busy' };
     const actions = actionsRef.current;
     const internal = internalMapRef.current.get(tileId);
     const receipt = internal?.undoReceipt;
-    if (!internal || !receipt) return false;
-    if (receipt.tabUndo && openTextEditRefusesUndo()) return false;
+    if (!internal || !receipt) return { undone: false, reason: 'changed' };
+    if (receipt.tabUndo && openTextEditRefusesUndo()) return { undone: false, reason: 'text-edit' };
     if (!receipt.tabUndo && !receipt.projectRestore) {
       // Nothing recorded to revert: saying "undone" would turn the kept photo back into a draft that a
       // second Keep would apply on top of the first.
+      internal.keepAllActionId = undefined;
       commitTiles(current => current.map(item => (item.id === tileId ? { ...item, note: COPY.noteUndoUnavailable } : item)));
-      return false;
+      return { undone: false, reason: 'changed', note: COPY.noteUndoUnavailable };
     }
 
     commitTiles(current =>
@@ -611,6 +940,11 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
 
     const originTabId = useDocumentTabsStore.getState().activeTabId;
     let linkChangedNote = null as string | null;
+    let failureReason: UndoAllRefusalReason | null = null;
+    const fail: (reason: UndoAllRefusalReason, message: string) => never = (reason, message) => {
+      failureReason = reason;
+      throw new Error(message);
+    };
     try {
       let restoredDocument: ReturnType<typeof useEditorStore.getState>['document'] = null;
       let liveUndo: Readonly<{ apply: () => void; release: (commit: boolean) => void }> | undefined;
@@ -618,33 +952,33 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       if (receipt.tabUndo) {
         // Undo only the Keep's own command; a later edit on that photo makes this Undo refuse.
         const tabUndo = receipt.tabUndo;
-        if (!actions || !useDocumentTabsStore.getState().tabs.some(t => t.id === tabUndo.tabId)) throw new Error(COPY.noteUndoRefused);
+        if (!actions || !useDocumentTabsStore.getState().tabs.some(t => t.id === tabUndo.tabId)) fail('changed', COPY.noteUndoRefused);
         // As with Keep: a stroke in progress finishes before the tab leaves it and before the Undo below.
         await liveRasterGestureSettled();
         await actions.switchDocumentTab(tabUndo.tabId);
         await liveRasterGestureSettled();
-        if (!oldSetWritable(reviewRevision)) throw new Error(COPY.noteUndoRefused);
+        if (!oldSetWritable(reviewRevision)) fail('busy', COPY.noteUndoRefused);
         const command = tabUndo.command;
         const state = useEditorStore.getState();
+        if (hasPendingRasterCommit() || state.opacityDraft || state.effectDraft) fail('busy', COPY.noteUndoRefused);
         if (!command || !state.document || state.history.undoStack.at(-1) !== command
-          || newestCommandForDocument(state.document) !== command || hasPendingRasterCommit()
-          || state.opacityDraft || state.effectDraft) throw new Error(COPY.noteUndoRefused);
+          || newestCommandForDocument(state.document) !== command) fail('changed', COPY.noteUndoRefused);
         if (receipt.projectRestore) {
           // Load the exact replay before the project transaction, whose callback must run synchronously.
-          if (command.spill?.needsHydration() && !await command.spill.hydrate()) throw new Error(COPY.noteUndoFailed);
+          if (command.spill?.needsHydration() && !await command.spill.hydrate()) fail('failed', COPY.noteUndoFailed);
           const current = useEditorStore.getState();
+          if (hasPendingRasterCommit() || current.opacityDraft || current.effectDraft) fail('busy', COPY.noteUndoRefused);
           if (current.document !== state.document || current.history !== state.history
-            || current.documentReplacementEpoch !== state.documentReplacementEpoch || hasPendingRasterCommit()
-            || current.opacityDraft || current.effectDraft) throw new Error(COPY.noteUndoRefused);
+            || current.documentReplacementEpoch !== state.documentReplacementEpoch) fail('changed', COPY.noteUndoRefused);
           const token = state.acquireDocumentIsolation(state.document.id);
           const transaction = deferProjectPhotoKeepHistory(token);
           liveUndo = {
             apply() {
               const cached = useEditorStore.getState();
-              if (cached.document !== state.document || cached.history !== state.history) throw new Error(COPY.noteUndoRefused);
+              if (cached.document !== state.document || cached.history !== state.history) fail('changed', COPY.noteUndoRefused);
               cached.undo({ token, command });
               const undone = useEditorStore.getState();
-              if (!undone.document || undone.history.redoStack.at(-1) !== command || !documentCommandHasUndoPreimage(command, undone.document)) throw new Error(COPY.noteUndoRefused);
+              if (!undone.document || undone.history.redoStack.at(-1) !== command || !documentCommandHasUndoPreimage(command, undone.document)) fail('changed', COPY.noteUndoRefused);
               restoredDocument = undone.document;
             },
             release(commit) {
@@ -660,7 +994,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         } else {
           const replay = state.undoExpectedCommand(command, { refusePendingEdits: true });
           const settled = replay.code === 'hydrating' ? await replay.settled : replay;
-          if (settled.code !== 'undone') throw new Error(COPY.noteUndoRefused);
+          if (settled.code !== 'undone') fail('changed', COPY.noteUndoRefused);
         }
       }
 
@@ -674,7 +1008,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         let result: Awaited<ReturnType<typeof mutateProjectTileReferences>>;
         try {
           // A linked photo goes back to its file only while that file still holds the bytes it was kept from.
-          if (!await revert.askSetRevertLinkHoldsOriginal(pr)) throw new Error(linkChangedNote = revert.ASK_SET_REVERT_LINK_CHANGED_NOTE);
+          if (!await revert.askSetRevertLinkHoldsOriginal(pr)) fail('changed', linkChangedNote = revert.ASK_SET_REVERT_LINK_CHANGED_NOTE);
           // Undo moves the head too, so it is refused under an editor open in another tab like Keep.
           const locked = await withProjectPhotoWrite(pr.projectId, pr.refId, () => mutateProjectTileReferences(pr.projectId, fresh => {
             // The write point: a new set pending or committed since the Undo began refuses it, the stored photo untouched.
@@ -690,13 +1024,14 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
             }
             return plan.project;
           }, 'version-eviction', now, undefined, undefined, saved => { committed = saved; }));
-          if (typeof locked === 'string') throw new Error(photoWriteRefusalNote(locked, COPY.noteUndoRefused));
+          if (typeof locked === 'string') fail('busy', photoWriteRefusalNote(locked, COPY.noteUndoRefused));
           result = locked;
         } catch (error) {
           throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.undo, bytes) ?? error;
         } finally { liveUndo?.release(committed); }
-        if (refusal === 'version-slots-full') throw new Error(COPY.noteUndoNoSlot);
-        if (refusal !== null || result.status !== 'changed') throw new Error(COPY.noteUndoRefused);
+        if (refusal === 'version-slots-full') fail('slots-full', COPY.noteUndoNoSlot);
+        if (refusal === 'superseded') fail('busy', COPY.noteUndoRefused);
+        if (refusal !== null || result.status !== 'changed') fail('changed', COPY.noteUndoRefused);
         const ref = result.project.documents.find(item => item.id === pr.refId);
         if (restoredDocument && ref) recordProjectDocumentCommit(restoredDocument, result.project, ref, 'restore');
         useLibraryStore.setState(state => ({
@@ -706,12 +1041,17 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         }));
       }
 
+      const priorProjectRestore = receipt.projectRestore;
       internal.undoReceipt = null;
       if (internal.heldFix) undoAskSetHeldFix(internal.heldFix);
       internal.heldFix = undefined;
       internal.keptSeq = undefined;
+      internal.keepAllActionId = undefined;
       internal.originalProjectPhoto = undefined;
       internal.keptProjectLook = undefined;
+      if (priorProjectRestore) {
+        removeAskSetKeepBatchEntry(priorProjectRestore.projectId, priorProjectRestore.refId, priorProjectRestore.keptTileDocumentId);
+      }
       if (internal.engineController) {
         const task = internal.engineController.getSnapshot();
         const keptCandidate = task.candidates.find(candidate => candidate.id === task.selectedCandidateId);
@@ -757,13 +1097,22 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           ),
         );
       }
-      return true;
+      return { undone: true };
     } catch (error) {
+      const reason: UndoAllRefusalReason = error instanceof StorageFullError
+        ? 'storage-full'
+        : failureReason ?? 'failed';
       const note = error instanceof StorageFullError ? error.message
         : error instanceof Error && (error.message === COPY.noteUndoRefused || error.message === COPY.noteUndoNoSlot
           || error.message === linkChangedNote || isPhotoWriteRefusalNote(error.message))
           ? error.message : COPY.noteUndoFailed;
       if (internalMapRef.current.get(tileId) === internal) {
+        if (isPermanentUndoRefusal(reason)) {
+          internal.keepAllActionId = undefined;
+          if (receipt.projectRestore) {
+            removeAskSetKeepBatchEntry(receipt.projectRestore.projectId, receipt.projectRestore.refId, receipt.projectRestore.keptTileDocumentId);
+          }
+        }
         if (error instanceof StorageFullError) actions?.showToast?.(note, 'error', {
           label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
         });
@@ -771,7 +1120,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           current.map(item => (item.id === tileId ? { ...item, busyAction: null, note } : item)),
         );
       }
-      return false;
+      return { undone: false, reason, note };
     } finally {
       if (
         originTabId
@@ -878,6 +1227,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       }
       setStorageNotice(null);
       const keptOrdinals: number[] = [];
+      const keptEntries: StoredAskSetKeepEntry[] = [];
+      let keptProjectId: string | null = null;
       reply(COPY.keepingAll(0, batchSnapshots.length), false);
       for (let i = 0; i < batchSnapshots.length; i += 1) {
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
@@ -889,6 +1240,11 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         }));
         if (kept) {
           keptOrdinals.push(snap.tile.ordinal);
+          const keptInternal = internalMapRef.current.get(snap.tile.id);
+          if (keptInternal?.undoReceipt?.projectRestore) {
+            keptProjectId = keptInternal.undoReceipt.projectRestore.projectId;
+            keptEntries.push(storedKeepEntryOf(keptInternal.undoReceipt.projectRestore, snap.tile.name));
+          }
           if (snap.tile.engineDraft && reviewRevisionRef.current === batchReviewRevision) clearPendingEngineReply();
         }
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
@@ -901,7 +1257,17 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         const keptSeq = reserveSetFollowUpSeq(followUpLogRef.current);
         for (const { tile } of batchSnapshots) {
           const kept = keptOrdinals.includes(tile.ordinal) ? internalMapRef.current.get(tile.id) : undefined;
-          if (kept) kept.keptSeq = keptSeq;
+          if (kept) {
+            kept.keptSeq = keptSeq;
+            kept.keepAllActionId = actionId;
+          }
+        }
+        setKeepAllActionId(actionId);
+        if (keptEntries.length > 0 && keptProjectId) {
+          const project = useLibraryStore.getState().projects.find(item => item.id === keptProjectId && item.deletedAt === undefined);
+          if (project) {
+            recordAskSetKeepBatch({ actionId, projectId: project.id, projectCreatedAt: project.createdAt, entries: keptEntries });
+          }
         }
       }
       if (!controller.signal.aborted && reviewRevisionRef.current === batchReviewRevision) {
@@ -924,11 +1290,102 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       }
     }
   }, [boundProjectId, boundSetStays, captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles,
-    withEngineSourceGate, followUpLogRef, followUpStateRef, internalMapRef, keepAbortRef, newSetPendingRef, preparingRef, reviewRevisionRef, scopeRef, setKeepProgress, setKeepingAll, setStorageNotice, tilesRef]);
+    withEngineSourceGate, followUpLogRef, followUpStateRef, internalMapRef, keepAbortRef, newSetPendingRef, preparingRef, reviewRevisionRef, scopeRef, setKeepAllActionId, setKeepProgress, setKeepingAll, setStorageNotice, tilesRef]);
   const keepAll = useCallback(async () => {
     if (!intent || refuseWhileBusy()) return;
     await keepAllNow();
   }, [intent, keepAllNow, refuseWhileBusy]);
+
+  const undoAll = useCallback(async (targetActionId?: string) => {
+    if (undoingAll || undoAbortRef.current || refuseWhileBusy()) return;
+    const batchReviewRevision = reviewRevisionRef.current;
+    let batchActionId = targetActionId ?? null;
+    if (!batchActionId) {
+      let newestSeq = -1;
+      for (const tile of tilesRef.current) {
+        if (tile.status !== 'kept' || !tile.canUndo) continue;
+        const internal = internalMapRef.current.get(tile.id);
+        if (internal?.keepAllActionId && (internal.keptSeq ?? -1) > newestSeq) {
+          newestSeq = internal.keptSeq ?? -1;
+          batchActionId = internal.keepAllActionId;
+        }
+      }
+    }
+    if (!batchActionId) return;
+    const batchTiles = tilesRef.current.filter(
+      tile => tile.status === 'kept' && tile.canUndo && internalMapRef.current.get(tile.id)?.keepAllActionId === batchActionId,
+    );
+    if (batchTiles.length === 0) return;
+
+    const replyId = createId('ask-set');
+    const actionReply = captureReply();
+    const reply = (text: string) => actionReply?.(text, false, replyId);
+    const controller = new AbortController();
+    undoAbortRef.current = controller;
+    setUndoingAll(true);
+    setUndoingActionId(batchActionId);
+    setUndoProgress({ done: 0, total: batchTiles.length });
+    const endHubKeep = useEditorStore.getState().hubOpen ? beginHubKeep() : null;
+    let undoneCount = 0;
+    let stoppedByStorage = false;
+    const leftAlone: UndoAllLeftAlone[] = [];
+
+    try {
+      reply(UNDO_ALL_COPY.undoingAll(0, batchTiles.length));
+      for (let i = 0; i < batchTiles.length; i += 1) {
+        if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
+        const tile = batchTiles[i]!;
+        const outcome = await undoSingleTileInternal(tile.id, batchReviewRevision);
+        if (outcome.undone) {
+          undoneCount += 1;
+        } else if (outcome.reason === 'storage-full') {
+          stoppedByStorage = true;
+          break;
+        } else {
+          leftAlone.push({ name: tile.name, reason: outcome.reason });
+        }
+        if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
+        setUndoProgress({ done: i + 1, total: batchTiles.length });
+        reply(UNDO_ALL_COPY.undoingAll(i + 1, batchTiles.length));
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+      }
+      if (reviewRevisionRef.current === batchReviewRevision) {
+        const remainingInBatch = tilesRef.current.filter(
+          tile => tile.status === 'kept' && tile.canUndo && internalMapRef.current.get(tile.id)?.keepAllActionId === batchActionId,
+        );
+        if (controller.signal.aborted) {
+          reply(UNDO_ALL_COPY.replyUndoAllStopped(undoneCount, batchTiles.length, leftAlone));
+        } else if (stoppedByStorage) {
+          reply(UNDO_ALL_COPY.replyUndoAllStorageFull(undoneCount, remainingInBatch.length, leftAlone));
+        } else {
+          if (remainingInBatch.length === 0) removeAskSetKeepBatch(batchActionId);
+          reply(leftAlone.length > 0
+            ? UNDO_ALL_COPY.replyUndoneSome(undoneCount, leftAlone)
+            : UNDO_ALL_COPY.replyUndoneAll(undoneCount));
+        }
+        // Refresh the active keepAllActionId to the newest remaining batch (or null) so the button never sticks.
+        let nextActionId: string | null = null;
+        let newestSeq = -1;
+        for (const tile of tilesRef.current) {
+          if (tile.status !== 'kept' || !tile.canUndo) continue;
+          const internal = internalMapRef.current.get(tile.id);
+          if (internal?.keepAllActionId && (internal.keptSeq ?? -1) > newestSeq) {
+            newestSeq = internal.keptSeq ?? -1;
+            nextActionId = internal.keepAllActionId;
+          }
+        }
+        setKeepAllActionId(nextActionId);
+      }
+    } finally {
+      endHubKeep?.();
+      if (undoAbortRef.current === controller) {
+        undoAbortRef.current = null;
+        setUndoingAll(false);
+        setUndoingActionId(null);
+        setUndoProgress(null);
+      }
+    }
+  }, [captureReply, internalMapRef, refuseWhileBusy, reviewRevisionRef, setKeepAllActionId, setUndoProgress, setUndoingActionId, setUndoingAll, tilesRef, undoAbortRef, undoSingleTileInternal, undoingAll]);
 
   const undoTile = useCallback(
     async (tileId: string) => {
@@ -943,7 +1400,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       const actionReply = captureReply();
       pendingTileOpsRef.current += 1;
       try {
-        if (await undoSingleTileInternal(tileId)) {
+        if ((await undoSingleTileInternal(tileId)).undone) {
           if (tile) actionReply?.(COPY.replyUndoneTiles([tile.ordinal]), false, createId('ask-set'));
         }
       } finally {
@@ -952,5 +1409,5 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     },
     [captureReply, pendingTileOpsRef, refuseWhileBusy, undoSingleTileInternal, followUpStateRef, tilesRef],
   );
-  return { undoSingleTileInternal, keepTile, keepAllNow, keepAll, undoTile };
+  return { undoSingleTileInternal, keepTile, keepAllNow, keepAll, undoAll, undoTile };
 }
