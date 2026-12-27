@@ -1,6 +1,7 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { OpenAiAutomationFunctionTool } from '@/lib/automation/provider/responsesProtocol';
 import { HAND_LIMITS, HAND_PENS, readHandPlan, type HandField, type HandPlan, type HandTool } from '@/lib/hand/contract';
+import { EXACT_NAMES, EXACT_USES } from '@/lib/hand/exactUses';
 import type { HandLook } from '@/lib/hand/look';
 import type { HandRect } from '@/lib/hand/shape';
 import { HAND_SIGNS } from '@/lib/hand/signs';
@@ -47,7 +48,7 @@ const SEEN = { type: 'object', additionalProperties: false, required: ['box', 's
  * What a model may use of the hand: each tool, and what a stroke may say, with its form. The hand can learn more than
  * that. A new tool or field of its is a new power for a model, so it is decided here: given, or `null` (`draft-hand-ask`).
  */
-const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, push: true, blur: true, sharpen: true, smudge: true, select: null };
+const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, push: true, blur: true, sharpen: true, smudge: true, select: null, exact: true };
 const FIELDS: Readonly<Record<HandField, object | null>> = {
   // No longest length here nor for the strokes or the words to write: Google refuses a form that counts far, and `readHandAnswer` counts anyway.
   path: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
@@ -55,6 +56,7 @@ const FIELDS: Readonly<Record<HandField, object | null>> = {
   amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
   to: { type: 'array', items: numbers(2) }, grow: numbers(2),
   pen: { type: 'string', enum: HAND_PENS }, write: { type: 'string' }, hand: { type: 'string', enum: HANDWRITINGS }, sign: { type: 'string', enum: HAND_SIGNS },
+  use: { type: 'string', enum: EXACT_NAMES }, box: numbers(4),
 };
 const given = <T>(list: Readonly<Record<string, T | null>>) => Object.entries(list).filter((one): one is [string, T] => one[1] !== null);
 const GIVEN_TOOLS: readonly unknown[] = given(TOOLS).map(([tool]) => tool);
@@ -123,8 +125,10 @@ function seenOf(raw: unknown, shown: readonly HandSeen[], photo: Size): HandSeen
   return Math.abs(Math.log((across / w) / (down / h))) < 0.03 ? { box: [x, y, w, h], size: [across, down] } : null;
 }
 
-function readLines(raw: unknown, count: number, wish: string): readonly HandAnswerLine[] {
-  const taken = new Set<number>(), lines: HandAnswerLine[] = [];
+function readLines(raw: unknown, plan: HandPlan, wish: string): readonly HandAnswerLine[] {
+  const taken = new Set<number>(), lines: HandAnswerLine[] = [], count = plan.strokes.length;
+  // One of the app's own tools stands on the card under its own name, whatever the model calls it.
+  plan.strokes.forEach(({ exact }, n) => { if (exact) { taken.add(n); lines.push({ say: EXACT_USES[exact.use].name, strokes: [n] }); } });
   for (const one of readDenseDataArray(raw, HAND_LIMITS.strokes) ?? []) {
     const line = readExactDataRecord(one, { required: ['say', 'strokes'] }), say = line && handWords(line.say, wish);
     const strokes = (line && readDenseDataArray(line.strokes, HAND_LIMITS.strokes) || [])
@@ -174,12 +178,12 @@ export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, wis
   for (const [index, one] of list.entries()) {
     const own = one !== null && typeof one === 'object' ? one as Record<string, unknown> : {}, seen = seenOf(own.seen ?? outer.seen, shown, photo);
     if (!GIVEN_TOOLS.includes(own.tool) || !Object.keys(own).every((name) => Object.hasOwn(STROKE.properties, name))) return { wrong: `Stroke ${index + 1} goes beyond what you may use. ${HAND_GIVEN}` };
-    // All of a thing is worked on without a path, as the guide says; `readHandPlan` looks at the touches.
+    // All of a thing is worked on without a path, as the guide says, and an exact tool finds its own place; `readHandPlan` looks at both.
     const path = own.path === undefined ? [] : readDenseDataArray(own.path, MOST_POINTS);
-    if (!path || (!path.length && !readDenseDataArray(own.thing, MOST_POINTS)?.length)) return { wrong: `Stroke ${index + 1}: "path" is a list of 1 to ${MOST_POINTS} points [x, y]. Only with "thing" it may be left out.` };
+    if (!path || (!path.length && own.tool !== 'exact' && !readDenseDataArray(own.thing, MOST_POINTS)?.length)) return { wrong: `Stroke ${index + 1}: "path" is a list of 1 to ${MOST_POINTS} points [x, y]. Only with "thing" it may be left out.` };
     if (!seen) return { wrong: `Stroke ${index + 1}: "seen" does not fit the photo. Copy it from the picture that you read its points from.` };
     strokes.push({ ...own, seen });
   }
   const input: HandPlanInput = { strokes }, read = readHandPlan(input, photo);
-  return 'wrong' in read ? read : { answer: { action: 'strokes', input, plan: read.plan, lines: readLines(outer.lines, strokes.length, wish) } };
+  return 'wrong' in read ? read : { answer: { action: 'strokes', input, plan: read.plan, lines: readLines(outer.lines, read.plan, wish) } };
 }

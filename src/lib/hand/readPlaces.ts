@@ -34,6 +34,8 @@ function strokeReach(stroke: HandStroke): number {
 
 /** The part of the photo one stroke needs to read, or null when the stroke lies wholly outside the photo. */
 export function strokeReadRect(stroke: HandStroke, photo: { readonly width: number; readonly height: number }, thing: HandThing | null = null): HandRect | null {
+  // The app's own tools judge a mark by the whole photo: dust on a print is dust because the print is full of it.
+  if (stroke.exact) return rectAround(stroke.path, 0, photo) && { x: 0, y: 0, w: photo.width, h: photo.height };
   const reach = strokeReach(stroke), path = stroke.path.length ? stroke.path : thing?.on.flatMap(({ rect }) => cornersOf(rect)) ?? stroke.thing;
   if (!rectAround(path, reach, photo)) return null;
   const points: HandPoint[] = [...path, ...stroke.to];

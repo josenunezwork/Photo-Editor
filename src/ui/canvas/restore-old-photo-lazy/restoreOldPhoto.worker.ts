@@ -1,4 +1,5 @@
 import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
+import { mendNamedFolds } from '@/lib/restoreOldPhoto/mendNamedFolds';
 import { readOldPhoto } from '@/lib/restoreOldPhoto/readOldPhoto';
 import type { OldPhoto } from '@/lib/restoreOldPhoto/restoreTypes';
 import { findFold } from '@/tools/paint/healShade';
@@ -25,9 +26,13 @@ scope.onmessage = async ({ data }) => {
       scope.postMessage({ kind: 'folded', fold }, transfer);
       return;
     }
-    const { width, height, pixels, mayStraighten } = data;
-    const native = await loadTextureFillWasm();
-    const old = readOldPhoto({ width, height, data: new Uint8Array(pixels) }, { native, mayStraighten, onProgress: (share) => scope.postMessage({ kind: 'progress', share }) });
+    const native = await loadTextureFillWasm(), { width, height, pixels } = data;
+    if (data.kind === 'named-folds') {
+      const mended = mendNamedFolds({ width, height, data: new Uint8Array(pixels) }, data.box, native);
+      scope.postMessage({ kind: 'mended', mended }, mended.patches.map((patch) => patch.data.buffer as ArrayBuffer));
+      return;
+    }
+    const old = readOldPhoto({ width, height, data: new Uint8Array(pixels) }, { native, mayStraighten: data.mayStraighten, onProgress: (share) => scope.postMessage({ kind: 'progress', share }) });
     scope.postMessage({ kind: 'read', old }, buffersOf(old));
   } catch {
     scope.postMessage({ kind: 'failed' });

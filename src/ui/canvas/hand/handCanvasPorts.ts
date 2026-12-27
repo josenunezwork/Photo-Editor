@@ -203,6 +203,7 @@ function ensureHandWorker(): Worker | null {
       if (data.kind === 'fill' && handWorker) handWorker.postMessage({ kind: 'filled', id: data.id, pixels: null } satisfies HandWorkerAsk);
       if (data.kind === 'hair' && handWorker) handWorker.postMessage({ kind: 'haired', id: data.id, mask: null } satisfies HandWorkerAsk);
       if (data.kind === 'fold' && handWorker) handWorker.postMessage({ kind: 'folded', id: data.id, fold: null } satisfies HandWorkerAsk);
+      if (data.kind === 'exact' && handWorker) handWorker.postMessage({ kind: 'exacted', id: data.id, done: null } satisfies HandWorkerAsk);
       return;
     }
     if (data.kind === 'fill') {
@@ -235,6 +236,13 @@ function ensureHandWorker(): Worker | null {
           if (lBuf && lBuf !== eBuf) transfer.push(lBuf);
           handWorker.postMessage({ kind: 'folded', id: data.id, fold } satisfies HandWorkerAsk, transfer);
         });
+      return;
+    }
+    if (data.kind === 'exact') {
+      void import('./handExact').then(({ runExactHere }) => runExactHere(data.ask, job.over.signal)).catch(() => null).then((done) => {
+        const buf = done && done !== 'missing' && done.patch ? ownBuffer(done.patch.data) : null;
+        handWorker?.postMessage({ kind: 'exacted', id: data.id, done } satisfies HandWorkerAsk, buf ? [buf] : []);
+      });
       return;
     }
     job.onMessage(data);

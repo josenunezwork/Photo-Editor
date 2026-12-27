@@ -2,6 +2,8 @@ import type { HairStroke } from '@/lib/selection/hairBand';
 import type { FoundFold } from '@/tools/paint/healAlong';
 import type { HandPlan, HandStroke, HandTool } from './contract';
 import { formatIgnoredFieldsNote, ignoredStrokeFields } from './ignoredFields';
+import type { ExactAsk, ExactDone } from './exactRun';
+import { playExact } from './playExact';
 import { playFocus } from './playFocus';
 import { playHeal } from './playHeal';
 import { playLight } from './playLight';
@@ -42,6 +44,8 @@ export interface HandPorts {
   readonly hair?: (mask: Float32Array, width: number, height: number, photo: HandPhoto, strokes: readonly HairStroke[], signal: AbortSignal) => Promise<Float32Array | null>;
   /** Detects a paper fold or scratch along `way`; optional so `hand.worker` delegates to `restoreOldPhoto.worker`. */
   readonly fold?: (photo: { readonly width: number; readonly height: number; readonly data: Uint8Array }, way: readonly HandPoint[], radius: number, signal: AbortSignal) => Promise<FoundFold | null>;
+  /** Runs one of the app's own tools where it lives, in a worker of its own. Null when it did not finish. */
+  readonly exact?: (ask: ExactAsk, signal: AbortSignal) => Promise<ExactDone | null>;
 }
 
 /** `thing`: what a stroke without a path works on. */
@@ -52,7 +56,7 @@ export interface HandAnswer { readonly say: string; readonly patch: HandPatch | 
 export const rounded = (value: number, digits = 2): number => Number(value.toFixed(digits));
 
 const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promise<HandAnswer>>> = {
-  heal: playHeal, lighten: playLight, darken: playLight, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush, select: playSelect,
+  heal: playHeal, lighten: playLight, darken: playLight, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush, select: playSelect, exact: playExact,
 };
 
 const NO_THING = 'The app could not find what "thing" or "not" touches. Leave them out and draw the outline of the place instead: "path" around it with "area": true and "hold": "edge".';
