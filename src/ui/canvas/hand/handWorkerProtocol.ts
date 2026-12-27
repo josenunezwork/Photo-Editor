@@ -18,7 +18,7 @@ export type HandWorkerAnswer =
   | { readonly kind: 'looked'; readonly req: number; readonly look: HandLook }
   | { readonly kind: 'stroke'; readonly req: number; readonly index: number }
   | { readonly kind: 'played'; readonly req: number; readonly works: readonly HandWork[] }
-  | { readonly kind: 'fill'; readonly id: number; readonly req: number; readonly pixels: Uint8ClampedArray; readonly state: Uint8Array; readonly width: number; readonly height: number; readonly thing?: number }
+  | { readonly kind: 'fill'; readonly id: number; readonly req: number; readonly pixels: Uint8ClampedArray; readonly state: Uint8Array; readonly width: number; readonly height: number; readonly isThing?: boolean }
   | { readonly kind: 'hair'; readonly id: number; readonly req: number; readonly mask: Float32Array; readonly width: number; readonly height: number; readonly photo: HandPhoto; readonly strokes: readonly HairStroke[] }
   | { readonly kind: 'fold'; readonly id: number; readonly req: number; readonly pixels: Uint8Array; readonly width: number; readonly height: number; readonly way: readonly HandPoint[]; readonly radius: number }
   | { readonly kind: 'failed'; readonly req: number };

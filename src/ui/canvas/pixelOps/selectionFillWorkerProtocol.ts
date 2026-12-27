@@ -1,4 +1,4 @@
-/** `healing` is `texture` for all that a healing ring went over: a cable that crosses it with nothing on it has to go, too. `thing` takes the shadow it threw and its rim along, and fades out around them. */
+/** `healing` is `texture` for all that a healing ring went over: a cable that crosses it with nothing on it has to go, too. `thing` is `texture` where a whole thing stood: a model's picture of the place that looks burnt is not used. */
 export type SelectionFillKind = 'texture' | 'smooth' | 'strokes' | 'healing' | 'thing';
 
 export interface SelectionFillWorkerRequest {
@@ -9,8 +9,6 @@ export interface SelectionFillWorkerRequest {
   readonly state: ArrayBuffer;
   /** The page answers a `view` (fillIdea.ts). */
   readonly takesIdea: boolean;
-  /** For a `thing`: pixels here to one that a program saw. */
-  readonly fine?: number;
 }
 
 /** The answer to a `view`: a small model's picture of the same place with the hole filled, or null to go on without one. */

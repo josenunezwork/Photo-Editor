@@ -5,6 +5,8 @@ import type { HandPhoto, HandPoint } from './snapPath';
 
 type Planes = readonly [Float32Array, Float32Array, Float32Array];
 const CELLS = 280, MOST_PLACES = 10;
+/** The ground is no longer one: its light varies by more than `UNEVEN`, and more than `MOSTLY` of it lies further than `UNLIKE` from the middle of it (steps of light, log2). */
+const UNEVEN = 0.15, UNLIKE = 0.38, MOSTLY = 0.6;
 const DIRS: readonly [number, number][] = [[1, 0], [0.707, 0.707], [0, 1], [-0.707, 0.707], [-1, 0], [-0.707, -0.707], [0, -1], [0.707, -0.707]];
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const quantile = (v: readonly number[], q: number): number => (v.length ? Float64Array.from(v).sort()[Math.min(v.length - 1, Math.floor(v.length * q))]! : 0);
@@ -191,6 +193,9 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
       }
     }
   }
+
+  // Where most of what lies around is not one even ground, as between a basket and a floor, nothing tells what is shadow: then only the place itself is healed.
+  if (!split && kind !== 'spot' && ground.noiseL > UNEVEN && ring.filter((i) => diff3(raw, ground.gRef, i) > UNLIKE).length > MOSTLY * ring.length) return [cover];
 
   // Phase 1: absorb bounded clipped rims touching `core`; if bright grain leaks, retry with pure chromatic contrast.
   const coreAway = split ? distanceFrom(core, w, h) : initAway, coreWithRem = core.slice(), remSeen = new Uint8Array(n);

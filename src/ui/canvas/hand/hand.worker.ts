@@ -23,7 +23,7 @@ const askHost = <T>(msg: (id: number) => HandWorkerAnswer, views: ArrayBufferVie
 });
 
 const portsFor = (req: number): HandPorts => ({
-  fill: (pixels, state, width, height, _signal, thing) => askHost((id) => ({ kind: 'fill', id, req, pixels, state, width, height, thing }), [pixels, state]),
+  fill: (pixels, state, width, height, _signal, isThing) => askHost((id) => ({ kind: 'fill', id, req, pixels, state, width, height, isThing }), [pixels, state]),
   hair: (mask, width, height, photo, strokes) => askHost((id) => ({ kind: 'hair', id, req, mask, width, height, photo, strokes }), [mask, photo.data]),
   fold: (photo, way, radius) => { const pixels = photo.data.slice(); return askHost((id) => ({ kind: 'fold', id, req, pixels, width: photo.width, height: photo.height, way, radius }), [pixels]); },
 });

@@ -83,8 +83,8 @@ function releaseAllWorkers(): void {
   while (idleFillWorkers.length) idleFillWorkers.pop()!.terminate();
 }
 
-/** Runs one fill in a pooled `selectionFill.worker`, transferring `pixels` and `state` without copying. Where a whole `thing` stood, the model for that helps if it is on this device. */
-function runPooledFill({ pixels, state, width, height, thing }: Extract<HandWorkerAnswer, { kind: 'fill' }>, signal: AbortSignal, onModelMissing?: () => void): Promise<Uint8ClampedArray | null> {
+/** Runs one fill in a pooled `selectionFill.worker`, transferring `pixels` and `state` without copying. Where a whole thing stood, the model for that helps if it is on this device. */
+function runPooledFill({ pixels, state, width, height, isThing = false }: Extract<HandWorkerAnswer, { kind: 'fill' }>, signal: AbortSignal, onModelMissing?: () => void): Promise<Uint8ClampedArray | null> {
   if (signal.aborted) return Promise.resolve(null);
   if (fillIdle !== null) { clearTimeout(fillIdle); fillIdle = null; }
   let worker = idleFillWorkers.pop();
@@ -128,7 +128,7 @@ function runPooledFill({ pixels, state, width, height, thing }: Extract<HandWork
     };
     const pBuf = ownBuffer(pixels) ?? pixels.slice().buffer;
     const sBuf = ownBuffer(state) ?? state.slice().buffer;
-    const req: SelectionFillWorkerRequest = { kind: thing ? 'thing' : 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: thing !== undefined, fine: thing };
+    const req: SelectionFillWorkerRequest = { kind: isThing ? 'thing' : 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: isThing };
     try { activeWorker.postMessage(req, [pBuf, sBuf]); } catch { finish(null, false); }
   });
 }
