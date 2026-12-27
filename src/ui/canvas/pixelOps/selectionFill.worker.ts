@@ -2,7 +2,7 @@ import { setBarsAside } from '@/lib/fill/bareBars';
 import { carryLight } from '@/lib/fill/carriedLight';
 import { fillContentAware, viewForIdea } from '@/lib/fill/contentAwareFill';
 import { pictureOf } from '@/lib/fill/holeView';
-import { isDarkIdea, takeLeftovers } from '@/lib/fill/leftovers';
+import { fadeOut, isDarkIdea, takeLeftovers } from '@/lib/fill/leftovers';
 import { fillSmooth } from '@/lib/fill/smoothFill';
 import { startFromIdea } from '@/lib/fill/startFromIdea';
 import { fillTexture, type TextureFillIdea, type TextureFillImage } from '@/lib/fill/textureFill';
@@ -52,7 +52,7 @@ scope.onmessage = async (event) => {
     // A surround too thin to hold one clean patch still has colours to carry across.
     filled ??= fillSmooth(image, roles, options);
     if (!filled) { scope.postMessage({ kind: 'no-surround' }); return; }
-    if (shown) for (let p = 0; p < shown.length; p += 1) if (shown[p]! < 1) for (let i = p * 4; i < p * 4 + 3; i += 1) filled[i] = image.data[i]! + (filled[i]! - image.data[i]!) * shown[p]!;
+    if (shown) fadeOut(image, filled, shown);
     const buffer = filled.buffer as ArrayBuffer;
     scope.postMessage({ kind: 'done', pixels: buffer }, [buffer]);
   } catch {

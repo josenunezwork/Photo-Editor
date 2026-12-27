@@ -199,6 +199,11 @@ export function takeLeftovers({ width, height, data }: TextureFillImage, roles: 
   return shown;
 }
 
+/** Lets the photo through again where the fill fades out: `shown` is what `takeLeftovers` gave. */
+export function fadeOut({ data }: TextureFillImage, filled: Uint8ClampedArray, shown: Float32Array): void {
+  for (let p = 0; p < shown.length; p += 1) if (shown[p]! < 1) for (let i = p * 4; i < p * 4 + 3; i += 1) filled[i] = data[i]! + (filled[i]! - data[i]!) * shown[p]!;
+}
+
 /** So much of a model's picture may be darker than nearly all that lies around the hole. */
 const DARK_IDEA = 0.08;
 const NEARLY_ALL = 0.05;
