@@ -8,7 +8,7 @@ import { creativeAssignmentLookV1 } from './treatmentMapping';
  * `CREATIVE_ASSIGNMENT_VOCABULARY_V1` and `OP_PRESETS`.
  */
 const KNOWN_MAKE_IT_LOOKS: ReadonlySet<string> = new Set([
-  'black and white', 'monochrome', 'grayscale', 'greyscale', 'desaturated',
+  'black and white', 'black and white film', 'monochrome', 'grayscale', 'greyscale', 'desaturated',
   'high contrast black and white', 'black and white high contrast',
   'high contrast monochrome', 'monochrome high contrast',
   'sepia', 'noir', 'vintage', 'retro', 'faded vintage', 'faded retro', 'washed out vintage',
@@ -18,7 +18,7 @@ const KNOWN_MAKE_IT_LOOKS: ReadonlySet<string> = new Set([
   'high key', 'highkey', 'airy', 'airy and bright', 'bright and airy', 'light and airy',
   'low key', 'lowkey',
   'film', 'analog', 'analogue', '35mm', 'analog film', 'analogue film', '35mm film', 'film look',
-  'faded', 'fade', 'matte', 'matte fade', 'washed out', 'washed-out',
+  'faded', 'fade', 'matte', 'matte fade', 'washed out',
   'vivid', 'vibrant', 'colorful', 'colourful', 'muted', 'natural',
 ]);
 
@@ -26,7 +26,6 @@ const PHOTO_REF = '(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|p
 const WISH_AS = `(?:i (?:want|need|would like|would love)|i['’]d (?:like|love)) (${PHOTO_REF}) as`;
 const TRAILING_PHOTO_NOUN = / (?:picture|photo|image|pic|shot|one)$/u;
 const TRAILING_LOOK_NOUN = / (?:look|style)$/u;
-const TRAILING_FILM_NOUN = / film$/u;
 const POLITE_TAIL = /((?:,?\s*(?:for me|please|pls|thanks|thank you))+)$/iu;
 const NEGATED_PREFIX = /(?:^|[\s,])(?:don['’]?t|do not|never|not)\s+$/iu;
 
@@ -41,14 +40,13 @@ const LOOK_SENTENCE_RE = new RegExp(
 );
 
 function normalizeLookCandidate(raw: string): string {
-  const collapsed = raw
+  return raw
     .trim()
     .toLowerCase()
+    .replace(/-/gu, ' ')
     .replace(/\s+/gu, ' ')
     .replace(TRAILING_PHOTO_NOUN, '')
-    .trim();
-  return collapsed
-    .replace(/\bblack\s*-\s*and\s*-\s*white\b/gu, 'black and white')
+    .trim()
     .replace(/\bb\s*(?:&|\/)\s*w\b/gu, 'black and white')
     .replace(/\bbw\b/gu, 'black and white')
     .replace(/\s*&\s*/gu, ' and ');
@@ -56,10 +54,6 @@ function normalizeLookCandidate(raw: string): string {
 
 function isDraftableLook(candidate: string): boolean {
   if (KNOWN_MAKE_IT_LOOKS.has(candidate)) return true;
-  if (TRAILING_FILM_NOUN.test(candidate)) {
-    const base = candidate.replace(TRAILING_FILM_NOUN, '').trim();
-    if (base.length > 0 && isDraftableLook(base)) return true;
-  }
   const shipped = creativeAssignmentLookV1(candidate);
   return Boolean(shipped?.operations);
 }
