@@ -1,6 +1,7 @@
 import { linearLuma709, linearToSrgb } from '@/lib/color/color';
 import { solveLinearSystem } from '@/lib/linearSystem';
 import { dilate, erode } from '@/lib/marketplace/morphology';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { LINEAR } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 import type { CutThing, PhotoPixels, PixelBox } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
@@ -34,8 +35,12 @@ const OTHER = 0.3, THEIR_FOOT = 4, THEIR_STEP = 0.01;
 const TINT = 0.75, TINT_FREE = 0.06;
 /** More shade than so many times the thing is no shade of it. */
 const MOST_SHADE = 1.7;
-/** Brighter than the ground by so much, or by so many times its unrest, and no further off than this share of the thing's longer side, is a rim that its mark left out; no more of it than this share of the thing. */
-const BRIGHT = 0.05, BRIGHT_TIMES = 5, RIM_NEAR = 0.04, MOST_RIM = 0.25;
+/** Brighter than the ground by so much, or by so many times its unrest, or darker than any shade, is no ground. */
+const BRIGHT = 0.05, BRIGHT_TIMES = 5, NO_SHADE = 1.3;
+/** Such a rim that the mark left out lies no further off than this share of the thing's longer side; a whole piece that a guessed mark left out, than that one; no more of it than this share of the thing. */
+const RIM_NEAR = 0.04, PIECE_NEAR = 0.5, MOST_RIM = 1;
+/** Ground that the mark holds changes no more than this over four pixels of the small copy; least of it, as a share of the thing. */
+const HELD_STEP = 0.09, LEAST_HELD = 0.002;
 /** Over what share of its own reach a shade fades that the photo's edge cuts off. */
 const BEYOND = 0.5;
 /** The ground in that strip is colored for certain where it is twice so much off the surface, and not at all where it is less. */
@@ -206,7 +211,7 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
       }
       return from;
     };
-    if (!follow(queue).length) {
+    if (follow(queue).length < covered.reduce((sum, on) => sum + on, 0) * APART_LEAST) {
       const column = new Uint8Array(w);
       for (let i = 0; i < n; i += 1) if (covered[i]) column[i % w] = 1;
       const thingCells = covered.reduce((sum, on) => sum + on, 0);
@@ -241,7 +246,7 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
     if (!free[i]) { thingCells += 1; continue; }
     if (shade[i]) {
       const x = i % w, y = (i - x) / w;
-      wide += 1; isCut ||= dark[i]! < -CORE && ((open.l && x === 0) || (open.r && x === w - 1) || (open.t && y === 0) || (open.f && y === h - 1));
+      wide += 1; isCut ||= dark[i]! < -DARK && ((open.l && x === 0) || (open.r && x === w - 1) || (open.t && y === 0) || (open.f && y === h - 1));
       continue;
     }
     if (Math.abs(dark[i]!) > EVEN_MOST * EVEN_WIDE) continue;
@@ -264,7 +269,7 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
 }
 
 /** Takes the thing off a photo with even ground, with all of its shade. Null when the ground is not even. */
-export function splitPhoto(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, reading: SplitReading = { half: 0, most: 0, free: 0, shade: 0, rough: 0, rougher: 0 }): SplitPhoto | null {
+export function splitPhoto(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, guessed = false, reading: SplitReading = { half: 0, most: 0, free: 0, shade: 0, rough: 0, rougher: 0 }): SplitPhoto | null {
   const zoom = photo.width / look.width, { height, width } = look;
   const at = (v: number, most: number) => Math.max(0, Math.min(most, Math.round(v / zoom)));
   const box = { x: at(cut.at.x, width - 1), y: at(cut.at.y, height - 1), r: at(cut.at.x + cut.width, width), f: at(cut.at.y + cut.height, height) };
@@ -277,8 +282,51 @@ export function splitPhoto(photo: PhotoPixels, look: PhotoPixels, cut: CutThing,
     if (best && best.miss <= CLEAN) break;
   }
   if (!best) return null;
-  const { part, surface } = best, lacks = rimLeftOut(look, part, best.thing, surface, best.miss, Math.max(box.r - box.x, box.f - box.y)), thing = lacks ? best.thing.map((on, i) => on || lacks[i]!) : best.thing;
-  return shareOut(photo, cut, zoom, part, { ...surface, shade: shadeIn(look, part, thing, surface) }, lacks);
+  const { miss, part, thing: marked } = best, side = Math.max(box.r - box.x, box.f - box.y);
+  // Now that the ground is known it tells better than the colors did what is thing: the mark may hold ground in shade, and lack a rim.
+  const first = against(look, part, best.surface, miss), held = groundHeld(first, marked, part), lacks = pieceLeftOut(first, marked, part, side * (guessed ? PIECE_NEAR : RIM_NEAR), side);
+  const thing = held || lacks ? marked.map((on, i) => ((on && !held?.[i]) || lacks?.[i] ? 1 : 0)) : marked;
+  const surface = (thing === marked ? null : readGround(look, part, thing, reading)) ?? best.surface, now = against(look, part, surface, miss), readS = sampler(surface.shade, surface.w, surface.h, part.w, part.h);
+  // What is darker than the ground and yet no shade that reaches the thing from outside stays a part of it.
+  const taken = held?.map((on, i) => Number(on && (now.dark[i]! > -DARK || readS(0, i % part.w, Math.floor(i / part.w)) > 0.5))) ?? null;
+  if (taken) for (let i = 0; i < thing.length; i += 1) if (held![i] && !taken[i]) thing[i] = 1;
+  const own = taken ? without(cut, dilate(taken, part.w, part.h, 2).map((on, i) => Number(on && !(held![i] && !taken[i]))), part, zoom) : cut;
+  return shareOut(photo, own, zoom, part, { ...surface, shade: shadeIn(look, part, thing, surface, now.other) }, lacks);
+}
+
+/** What the small copy shows, held against the ground: how much darker each pixel is, as a logarithm, and whether that may be shade or must be some thing. */
+interface Against { readonly dark: Float32Array; readonly other: Uint8Array }
+
+function against(look: PhotoPixels, part: PixelBox, { ground, h, w }: Surface, miss: number): Against {
+  const n = part.w * part.h, readG = sampler(ground, w, h, part.w, part.h), all = new Float32Array(n).fill(1), dark = new Float32Array(n), other = new Uint8Array(n), most = Math.log(1 + Math.max(BRIGHT, BRIGHT_TIMES * miss));
+  const off = [0, 1, 2].map((c) => evened(new Float32Array(n).map((_, i) => { const x = i % part.w, y = (i - x) / part.w; return Math.log(Math.max(0.0008, LINEAR[look.data[((y + part.y) * look.width + x + part.x) * 4 + c]!]!) / readG(c, x, y)); }), all, part.w, part.h, 1));
+  for (let i = 0; i < n; i += 1) {
+    const r = off[0]![i]!, g = off[1]![i]!, b = off[2]![i]!;
+    dark[i] = linearLuma709(r, g, b);
+    other[i] = Number(Math.max(r, g, b) > most || dark[i]! < -NO_SHADE || Math.max(r, g, b) - Math.min(r, g, b) > TINT_FREE - TINT * Math.min(0, dark[i]!));
+  }
+  return { dark, other };
+}
+
+/** The ground that the mark took for the thing: its shade, or what is seen through a handle. 1 there; null when there is none. Taken out by mistake, a piece of the thing still goes along, as it is unlike the ground. */
+function groundHeld({ dark, other }: Against, marked: Uint8Array, { h, w }: PixelBox): Uint8Array | null {
+  const soft = marked.map((on, i) => {
+    const x = i % w, y = (i - x) / w;
+    return Number(on && !other[i] && Math.abs(dark[y * w + Math.min(w - 1, x + 2)]! - dark[y * w + Math.max(0, x - 2)]!) <= HELD_STEP && Math.abs(dark[Math.min(h - 1, y + 2) * w + x]! - dark[Math.max(0, y - 2) * w + x]!) <= HELD_STEP);
+  }), whole = dilate(erode(soft, w, h, 2), w, h, 2).map((on, i) => Number(on && soft[i])), { components, labels } = labelComponents(whole, w, h), size = marked.reduce((sum, on) => sum + on, 0);
+  const isGround = components.map(({ pixels }) => pixels >= Math.max(24, size * LEAST_HELD));
+  const held = Uint8Array.from(labels, (label) => Number(label > 0 && isGround[label - 1]!));
+  return held.some(Boolean) ? held : null;
+}
+
+/** `cut` without what `gone` names, over `part` of the small copy. */
+function without(cut: CutThing, gone: Uint8Array, part: PixelBox, zoom: number): CutThing {
+  const mask = cut.mask.slice();
+  for (let y = 0, i = 0; y < cut.height; y += 1) for (let x = 0; x < cut.width; x += 1, i += 1) {
+    const sx = Math.floor((x + cut.at.x) / zoom) - part.x, sy = Math.floor((y + cut.at.y) / zoom) - part.y;
+    if (sx >= 0 && sy >= 0 && sx < part.w && sy < part.h && gone[sy * part.w + sx]) mask[i] = 0;
+  }
+  return { ...cut, mask };
 }
 
 /** The thing in the small copy, 1 on all that has any of it and on two pixels round that. */
@@ -291,23 +339,20 @@ function thingIn(part: PixelBox, cut: CutThing, zoom: number): Uint8Array {
   return dilate(covered, part.w, part.h, 2);
 }
 
-/** What is brighter than the ground and hangs on the thing, 1 there, round it and between the two. Null when there is nothing, or so much that it must be something else. */
-function rimLeftOut(look: PhotoPixels, part: PixelBox, thing: Uint8Array, { ground, h, w }: Surface, miss: number, side: number): Uint8Array | null {
-  const readG = sampler(ground, w, h, part.w, part.h), near = Math.max(1, Math.round(side * RIM_NEAR)), close = dilate(thing, part.w, part.h, near), found = new Uint8Array(thing.length), least = 1 + Math.max(BRIGHT, BRIGHT_TIMES * miss);
-  let own = 0, more = 0;
-  for (let i = 0; i < thing.length; i += 1) {
-    own += thing[i]!;
-    if (thing[i] || !close[i]) continue;
-    const u = i % part.w, v = (i - u) / part.w;
-    if (LINEAR[look.data[((v + part.y) * look.width + u + part.x) * 4 + 1]!]! > readG(1, u, v) * least) { found[i] = 1; more += 1; }
-  }
+/** What is neither ground nor shade and hangs on the thing, 1 there, round it and between the two. Null when there is nothing, or so much that it must be something else. */
+function pieceLeftOut({ other }: Against, marked: Uint8Array, { h, w }: PixelBox, reaches: number, side: number): Uint8Array | null {
+  const near = Math.max(1, Math.round(side * RIM_NEAR)), far = Math.min(250, Math.max(near + 1, Math.round(reaches))), close = dilate(marked, w, h, near), reach = dilate(marked, w, h, far), rim = dilate(marked, w, h, far - 1), touch = dilate(marked, w, h, 2);
+  const { components, labels } = labelComponents(other.map((on, i) => Number(on && reach[i] && !marked[i])), w, h), seen = components.map(() => ({ touches: false, goesOn: false }));
+  for (let i = 0; i < labels.length; i += 1) if (labels[i]) { const piece = seen[labels[i]! - 1]!; piece.touches ||= touch[i] === 1; piece.goesOn ||= !rim[i]; }
+  // What goes on beyond is another thing that stands there: only its rim may be this one's.
+  const found = Uint8Array.from(labels, (label, i) => Number(label > 0 && seen[label - 1]!.touches && (!seen[label - 1]!.goesOn || close[i]))), own = marked.reduce((sum, on) => sum + on, 0), more = found.reduce((sum, on) => sum + on, 0);
   if (!more || more > own * MOST_RIM) return null;
-  const round = dilate(found, part.w, part.h, 2), between = dilate(found, part.w, part.h, near);
+  const round = dilate(found, w, h, 2), between = dilate(found, w, h, near);
   return round.map((on, i) => (on || (between[i] && close[i]) ? 1 : 0));
 }
 
 /** The shade at the size of the small copy: what the photo lacks to its ground, as logarithms, carried on under the thing. */
-function shadeIn(look: PhotoPixels, part: PixelBox, thing: Uint8Array, { ground, h, shade, w }: Surface): Planes {
+function shadeIn(look: PhotoPixels, part: PixelBox, thing: Uint8Array, { ground, h, shade, w }: Surface, other: Uint8Array): Planes {
   const n = part.w * part.h;
   const readG = sampler(ground, w, h, part.w, part.h), readS = sampler(shade, w, h, part.w, part.h), left = planes(n), known = Float32Array.from(thing, (on) => 1 - on);
   for (let c = 0; c < 3; c += 1) {
@@ -316,7 +361,7 @@ function shadeIn(look: PhotoPixels, part: PixelBox, thing: Uint8Array, { ground,
     const even = evened(raw, known, part.w, part.h, 1);
     for (let y = 0, i = 0; y < part.h; y += 1) for (let x = 0; x < part.w; x += 1, i += 1) {
       const share = readS(0, x, y);
-      left[c]![i] = thing[i] || share <= 0 ? 0 : Math.min(0, Math.log(Math.max(0.02, even[i]! / readG(c, x, y)))) * share;
+      left[c]![i] = thing[i] || other[i] || share <= 0 ? 0 : Math.min(0, Math.log(Math.max(0.02, even[i]! / readG(c, x, y)))) * share;
     }
     left[c]!.set(carriedOn(left[c]!, known, part.w, part.h));
   }

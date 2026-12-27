@@ -146,11 +146,11 @@ function thingWithShadow({ h, w, x: left, y: top }: PixelBox, whole: PhotoPixels
 
 /**
  * Takes `cut` off `photo`: the thing with its shadow, and the place it leaves. The fill has a worker of its own, so each
- * step hands out a place to fill and goes on with the answer. `look` is a small copy of the photo. Null when it cannot be done.
+ * step hands out a place to fill and goes on with the answer. `look` is a small copy of the photo, and `guessed` a mark made without the object finder. Null when it cannot be done.
  */
-export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing): Generator<PlaceToFill, LiftedThing | null, Uint8ClampedArray | null> {
+export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, guessed = false): Generator<PlaceToFill, LiftedThing | null, Uint8ClampedArray | null> {
   // On even ground nothing has to be drawn: the photo is taken apart.
-  const split = splitPhoto(photo, look, cut);
+  const split = splitPhoto(photo, look, cut, guessed);
   if (split) return { ground: closelyCut(split.ground.data, split.ground.box, SEEN_APART), thing: closelyCut(split.thing.data, split.thing.box, SEEN_APART), hardPlace: false };
   const { height, width } = photo, beside = darkBeside(look, cut, width), rim = Math.max(2, Math.round(Math.max(width, height) * RIM));
   const zoom = beside?.zoom ?? 1, found = beside && boxOf(beside.width, beside.height, (i) => beside.mask[i]! > 0);

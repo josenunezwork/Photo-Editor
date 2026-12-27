@@ -210,7 +210,7 @@ export async function handleOtherPhotoRequest(
     if (!thing) return null;
     // The shadow is looked for in the same small copy as the thing itself.
     const smaller = Math.min(1, SHADOW_EDGE / Math.max(width, height));
-    state.lift = liftFrom(photo, draw(look, { x: 0, y: 0, w: width, h: height }, Math.max(1, Math.round(width * smaller)), Math.max(1, Math.round(height * smaller))), thing);
+    state.lift = liftFrom(photo, draw(look, { x: 0, y: 0, w: width, h: height }, Math.max(1, Math.round(width * smaller)), Math.max(1, Math.round(height * smaller))), thing, request.guessed);
     return state.lift.next(null).value;
   }
   return request.kind === 'settle' ? settle(state.photo, mark, request.first, width, height) : cut(state.photo, mark, width, height);
