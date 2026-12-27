@@ -45,10 +45,12 @@ function runProgram(ask: string, folder: string, log: string): Promise<{ turns: 
     const child = spawn(join(homedir(), '.local/bin/claude'), ['-p', ask, '--model', model, '--system-prompt', systemFor(folder), '--strict-mcp-config', '--mcp-config', servers,
       '--tools', '', '--allowedTools', 'mcp__desk', '--max-turns', '70', '--permission-mode', 'default', '--setting-sources', 'project,local', '--no-session-persistence', '--output-format', 'json'], { cwd: folder, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let said = '', problem = '';
+    const stop = () => { child.kill(); };
+    process.once('exit', stop);
     child.stdout.on('data', (part: Buffer) => { said += part.toString(); }); child.stderr.on('data', (part: Buffer) => { problem += part.toString(); });
     const clock = setTimeout(() => child.kill(), 1_500_000);
     child.on('close', () => {
-      clearTimeout(clock); rmSync(servers, { force: true });
+      clearTimeout(clock); process.off('exit', stop); rmSync(servers, { force: true });
       try {
         const last = [JSON.parse(said) as { num_turns?: number; result?: string; is_error?: boolean; subtype?: string }].flat().at(-1)!;
         settle({ turns: last.num_turns ?? 0, text: last.result ?? '', problem: last.is_error ? `${last.subtype ?? ''} ${last.result ?? ''}` : '' });
@@ -57,6 +59,8 @@ function runProgram(ask: string, folder: string, log: string): Promise<{ turns: 
   });
 }
 
+// Stopped by hand, it takes its programs along.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit(1));
 const studio = await Studio.open(products);
 async function sit(job: FolderJob): Promise<string> {
   mkdirSync(join(out, model), { recursive: true });
