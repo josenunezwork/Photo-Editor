@@ -181,32 +181,30 @@ const ramp = (value: number, from: number, to: number) => { const t = Math.max(0
 export function relightPaper(rgba: Uint8Array, { width, height }: { readonly width: number; readonly height: number }, small: PhotoPaper, to: Rgb, whole: boolean): Uint8Array {
   const out = new Uint8Array(rgba.length), target = to.map(channel => LINEAR[Math.round(channel)]!) as [number, number, number], { surface } = small;
   const outer = whole ? null : grown(small, 2), inner = whole ? null : grown(small, -1), kx = small.width / width, ky = small.height / height;
-  const paper = new Float64Array(small.width * 3), across = new Float64Array(width * 3), edges = new Float32Array(width * 2);
+  // Where each column reads the small picture, and between which two of its pixels.
+  const at = new Int32Array(width), next = new Int32Array(width), between = new Float32Array(width);
+  for (let x = 0; x < width; x += 1) { const u = Math.max(0, Math.min(small.width - 1, (x + 0.5) * kx - 0.5)); at[x] = Math.floor(u); next[x] = Math.min(small.width - 1, at[x]! + 1); between[x] = u - at[x]!; }
+  // How much more light each spot of a row of paper needs, and the product's share there: wider by a little, and narrower.
+  const gain = new Float32Array(small.width * 3), paper = new Float32Array(small.width * 3), wide = new Float32Array(small.width), tight = new Float32Array(small.width);
   for (let y = 0, p = 0; y < height; y += 1) {
-    const v = Math.max(0, Math.min(small.height - 1, (y + 0.5) * ky - 0.5)), y0 = Math.floor(v), y1 = Math.min(small.height - 1, y0 + 1), fy = v - y0;
-    for (let x = 0; x < small.width; x += 1) for (let c = 0; c < 3; c += 1) paper[x * 3 + c] = surface.at(x, v, c);
-    for (let x = 0; x < width; x += 1) {
-      const u = Math.max(0, Math.min(small.width - 1, (x + 0.5) * kx - 0.5)), x0 = Math.floor(u), x1 = Math.min(small.width - 1, x0 + 1), fx = u - x0;
-      for (let c = 0; c < 3; c += 1) across[x * 3 + c] = paper[x0 * 3 + c]! * (1 - fx) + paper[x1 * 3 + c]! * fx;
-      if (outer && inner) for (const [n, grid] of [outer, inner].entries()) {
-        edges[x * 2 + n] = (grid[y0 * small.width + x0]! * (1 - fx) + grid[y0 * small.width + x1]! * fx) * (1 - fy) + (grid[y1 * small.width + x0]! * (1 - fx) + grid[y1 * small.width + x1]! * fx) * fy;
-      }
+    const v = Math.max(0, Math.min(small.height - 1, (y + 0.5) * ky - 0.5)), y0 = Math.floor(v) * small.width, y1 = Math.min(small.height - 1, Math.floor(v) + 1) * small.width, fy = v - Math.floor(v);
+    for (let x = 0; x < small.width; x += 1) {
+      for (let c = 0; c < 3; c += 1) { paper[x * 3 + c] = surface.at(x, v, c); gain[x * 3 + c] = target[c]! / paper[x * 3 + c]!; }
+      if (outer && inner) { wide[x] = outer[y0 + x]! * (1 - fy) + outer[y1 + x]! * fy; tight[x] = inner[y0 + x]! * (1 - fy) + inner[y1 + x]! * fy; }
     }
     for (let x = 0; x < width; x += 1, p += 4) {
-      const r = across[x * 3]!, g = across[x * 3 + 1]!, b = across[x * 3 + 2]!;
+      const i = at[x]!, j = next[x]!, f = between[x]!, near = wide[i]! * (1 - f) + wide[j]! * f, within = tight[i]! * (1 - f) + tight[j]! * f;
+      out[p + 3] = rgba[p + 3]!;
+      if (within >= 1) { out[p] = rgba[p]!; out[p + 1] = rgba[p + 1]!; out[p + 2] = rgba[p + 2]!; continue; }
       let share = 1;
-      if (outer && edges[x * 2]! > 0) {
-        const { level, tint } = against(rgba, p, r, g, b);
+      if (near > 0) {
+        const { level, tint } = against(rgba, p, paper[i * 3]! * (1 - f) + paper[j * 3]! * f, paper[i * 3 + 1]! * (1 - f) + paper[j * 3 + 1]! * f, paper[i * 3 + 2]! * (1 - f) + paper[j * 3 + 2]! * f);
         const asPaper = (1 - ramp(tint, 0.035, 0.2)) * ramp(level, 0.2, 0.5) * (1 - ramp(level, 1.08, 1.3));
-        const rim = Math.min(1, edges[x * 2]!) * (1 - edges[x * 2 + 1]!);
-        share = edges[x * 2 + 1]! >= 1 ? 0 : (1 - edges[x * 2]!) + rim * asPaper;
+        share = 1 - near + near * (1 - within) * asPaper;
       }
       // Half a step of scatter: a smooth change of light over an even paper would show as bands.
-      const scatter = (((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) % 256 / 256 - 0.5) / 4096;
-      out[p] = BYTE[Math.max(0, Math.min(4096, Math.round((LINEAR[rgba[p]!]! * (1 + share * (target[0] / r - 1)) + scatter) * 4096)))]!;
-      out[p + 1] = BYTE[Math.max(0, Math.min(4096, Math.round((LINEAR[rgba[p + 1]!]! * (1 + share * (target[1] / g - 1)) + scatter) * 4096)))]!;
-      out[p + 2] = BYTE[Math.max(0, Math.min(4096, Math.round((LINEAR[rgba[p + 2]!]! * (1 + share * (target[2] / b - 1)) + scatter) * 4096)))]!;
-      out[p + 3] = rgba[p + 3]!;
+      const scatter = ((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) % 256 / 256;
+      for (let c = 0; c < 3; c += 1) out[p + c] = BYTE[Math.max(0, Math.min(4096, LINEAR[rgba[p + c]!]! * (1 + share * (gain[i * 3 + c]! * (1 - f) + gain[j * 3 + c]! * f - 1)) * 4096 + scatter | 0))]!;
     }
   }
   return out;
