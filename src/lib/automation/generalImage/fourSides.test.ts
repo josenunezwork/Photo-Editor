@@ -20,6 +20,14 @@ it('gives a flat thing the pale side that was missed, and a round thing no corne
   expect(withFourSides(photoOf((x, y) => (disc(x, y) ? [60, 40, 90] : [226, 226, 230])), region, maskOf(disc))).toBeNull();
 });
 
+it('finds a card laid askew on carpet, and keeps none of the carpet that fills the box', () => {
+  const askew = (x: number, y: number) => { const u = (x - 160) * 0.94 + (y - 120) * 0.34, v = (y - 120) * 0.94 - (x - 160) * 0.34; return Math.abs(u) < 70 && Math.abs(v) < 50; };
+  const grain = (x: number, y: number) => 90 + 32 * (Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1);
+  const region = { x0: 60, y0: 35, x1: 260, y1: 205 }, within = (x: number, y: number) => x >= region.x0 && x < region.x1 && y >= region.y0 && y < region.y1;
+  const whole = withFourSides(photoOf((x, y) => (askew(x, y) ? [244, 241, 235] : [grain(x, y), grain(x, y) - 10, grain(x, y) - 20])), region, maskOf(within))!;
+  expect(amiss(whole, askew)).toBeLessThan(140 * 100 * 0.02);
+});
+
 it('shuts a hole in the colors of the product and leaves one that shows the ground', () => {
   const at = (x: number, y: number) => Math.hypot(x - 120, y - 120) < 12, handle = (x: number, y: number) => Math.hypot(x - 200, y - 120) < 12;
   const block = (x: number, y: number) => x >= 80 && x < 240 && y >= 60 && y < 180;
