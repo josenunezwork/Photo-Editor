@@ -1,5 +1,5 @@
 import type { FrameSize, FrameSide } from './canvasFrame';
-import type { TrimBasis } from './canvasWindowChoices';
+import type { TrimBasis } from './fillAndTrimChoices';
 
 /** The pure half of Trim: how far each row and column is from the border, and the frame a tolerance leaves. */
 

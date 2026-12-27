@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, PaintBucket } from 'lucide-react';
 
-import { FILL_BLENDS, FILL_OPACITY, FILL_WITH, type FillBlend, type FillWith } from '@/lib/document/canvasWindowChoices';
+import { FILL_BLENDS, FILL_OPACITY, FILL_WITH, type FillBlend, type FillWith } from '@/lib/document/fillAndTrimChoices';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';

@@ -3,7 +3,8 @@ import type { EditorCommandParameters, EditorCommandRefusalCodeV1 } from '@/lib/
 import { hexToRgba } from '@/lib/color/color';
 import { MAX_PROJECT_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import { FRAME_SIDES, frameSideChanges } from '@/lib/document/canvasFrame';
-import { DEFAULT_DETAIL_CRISPNESS, type FillBlend, type FillWith } from '@/lib/document/canvasWindowChoices';
+import { DEFAULT_DETAIL_CRISPNESS } from '@/lib/document/canvasWindowChoices';
+import { type FillBlend, type FillWith } from '@/lib/document/fillAndTrimChoices';
 import { scanForTrim, startingTrimBasis, trimResult } from '@/lib/document/trimScan';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';

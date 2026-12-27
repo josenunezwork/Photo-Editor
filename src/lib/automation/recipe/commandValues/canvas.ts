@@ -1,8 +1,7 @@
 import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorCommands';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
-import {
-  CANVAS_ANCHORS, FILL_BLENDS, FILL_OPACITY, FILL_WITH, RESAMPLE_ITEMS, TRIM_BASES, TRIM_TOLERANCE,
-} from '@/lib/document/canvasWindowChoices';
+import { CANVAS_ANCHORS, RESAMPLE_ITEMS } from '@/lib/document/canvasWindowChoices';
+import { FILL_BLENDS, FILL_OPACITY, FILL_WITH, TRIM_BASES, TRIM_TOLERANCE } from '@/lib/document/fillAndTrimChoices';
 import { MULTI_LAYER_MERGE_MAX_INPUTS } from '@/lib/multiLayerMerge';
 
 const yesOrNo = (name: string): EditorCommandParamSpec => Object.freeze({ kind: 'boolean', name });

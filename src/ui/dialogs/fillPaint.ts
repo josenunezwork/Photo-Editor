@@ -1,6 +1,6 @@
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
-import type { FillBlend, FillWith } from '@/lib/document/canvasWindowChoices';
+import type { FillBlend, FillWith } from '@/lib/document/fillAndTrimChoices';
 import { maskGeometry } from '@/lib/layer/maskProperties';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';

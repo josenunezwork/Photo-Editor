@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Scissors } from 'lucide-react';
 
 import type { FrameSide } from '@/lib/document/canvasFrame';
-import { TRIM_TOLERANCE, type TrimBasis } from '@/lib/document/canvasWindowChoices';
+import { TRIM_TOLERANCE, type TrimBasis } from '@/lib/document/fillAndTrimChoices';
 import { scanForTrim, startingTrimBasis, trimResult, type TrimScan, type TrimSettings } from '@/lib/document/trimScan';
 import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
