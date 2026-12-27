@@ -3,7 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startModuleBrowser } from '@/test/moduleBrowser';
 
 let host: Awaited<ReturnType<typeof startModuleBrowser>>;
-beforeAll(async () => { host = await startModuleBrowser(); }, 60_000);
+beforeAll(async () => {
+  host = await startModuleBrowser();
+  await inPage('return 0;'); // Loads the engine, which takes a busy computer longer than any test here.
+}, 180_000);
 afterAll(() => host?.close(), 60_000);
 
 /** A real renderer holding a photo `p`, a second copy `was` of its bits, and a `result` that is another picture. */
@@ -40,7 +43,7 @@ describe('A whole-layer edit by exchange', () => {
       await settled();
       const later = [holds('before', 'was'), r.restoreLayerForUndo('after', 'p'), shows(result), holds('before', 'was')];
       return { before, kept, undone, later };`)).toEqual({ before: [true, true], kept: [true, true, true, true], undone: [true, true, true, true, true, true], later: [true, true, true, true] });
-  }, 60_000); // The first one also loads the engine.
+  });
 
   it('refuses a photo edited meanwhile, a copy that is not the same to the bit, and a stopped or lost edit, and leaves nothing behind', async () => {
     expect(await inPage(`
