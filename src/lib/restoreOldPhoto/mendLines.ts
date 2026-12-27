@@ -19,8 +19,8 @@ const RIM = 1.5;
 /** The same for a line that looks thin: on pale ground the rim is all there is to see of a deep scratch. */
 const PLAIN_RIM = 8;
 const NEARLY_ALL = 0.6;
-/** The rim of a thin scratch is thin as well. One that is this many times as wide as the scratch belongs to a thing in the photo. */
-const MOST_RIM = 3.5;
+/** The rim of a scratch ends well inside the ring. One that reaches farther than this share of it belongs to a thing in the photo. */
+const MOST_RIM = 0.75;
 /** A rim is a shade of its ground. What is darker than this share of it is a thing with a shine on it: the arm of a lamp. */
 const DARKEST = 0.55;
 /** From this share of the ring up a scratch is so wide that it has pushed up a rim. A hair-thin one has none, and what lies beside it belongs to the photo. */
@@ -50,7 +50,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     // The brush takes in what lies beside the line as well: right for the dark rim of a scratch, wrong for a thing in the photo.
     const fold = found && (found.evened ?? hasRim(before, points, own, areaOf(found.line) / lengthOf(points) / 2)) ? found : null;
     const ground = fold?.evened ? { ...before, data: flatAtEnds(before, fold.evened.data, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) } : before;
-    const beside = fold?.evened ? own : reachBeside(before, points, own, radius), reach = line.halfWidth >= radius * WIDE || (beside <= own * MOST_RIM && hasRim(before, points, own, beside, PLAIN_RIM, NEARLY_ALL)) ? beside : own, along = coverAlong(points, reach, rect.width, rect.height);
+    const beside = fold?.evened ? own : reachBeside(before, points, own, radius), reach = line.halfWidth >= radius * WIDE || (beside <= radius * MOST_RIM && hasRim(before, points, own, beside, PLAIN_RIM, NEARLY_ALL)) ? beside : own, along = coverAlong(points, reach, rect.width, rect.height);
     const wide = fold?.evened ? coverAcross(ground, points, own, radius * CHIP) : reach > own ? along : null;
     const mended = fillAlong(ground, fold ? withLine(withEdge(fold.line, Math.max(1, Math.round(radius / LEAST_RING / 2)), rect), wide) : wide ?? along, points, native);
     const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)

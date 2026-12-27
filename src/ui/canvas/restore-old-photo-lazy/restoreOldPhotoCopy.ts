@@ -22,6 +22,7 @@ export const RESTORE_OLD_PHOTO_COPY = {
     angle: () => 'Laid straight, cropped to the print',
     dust: counted('speck', 'specks'),
     lines: counted('line', 'lines'),
+    faintLines: counted('line', 'lines'),
     stains: counted('stain', 'stains'),
   } as Readonly<Partial<Record<string, (count: number) => string>>>,
 } as const;
