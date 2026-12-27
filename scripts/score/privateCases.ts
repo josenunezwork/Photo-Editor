@@ -16,7 +16,7 @@ export type PrivateKind =
   | 'faces'
   | 'nothing private';
 
-export type PrivateHalf = 'work' | 'count';
+export type PrivateHalf = 'work' | 'count' | 'new';
 export type PrivateSurface = 'paper' | 'glass' | 'shade' | 'paper-shade' | 'glass-shade';
 
 export interface PlacedFaceSpec {
@@ -29,6 +29,8 @@ export interface PlacedFaceSpec {
   readonly heightShare: number;
   readonly angleDeg: number;
   readonly surface: PrivateSurface;
+  /** Draws realistic dark sunglasses across the portrait's eyes. */
+  readonly sunglasses?: boolean;
 }
 
 export interface PrivateCase {
@@ -58,6 +60,7 @@ export interface PrivateCase {
 /** Ground-truth face ellipses `[cx, cy, rx, ry]` inside each source portrait photo (normalized 0..1). */
 export const PORTRAIT_FACE_ELLIPSE: Readonly<Record<string, readonly [number, number, number, number]>> = {
   'portrait-curls': [0.595, 0.415, 0.068, 0.155],
+  'portrait-day': [0.600, 0.390, 0.082, 0.165],
   'skin/man-dark-skin': [0.500, 0.430, 0.220, 0.240],
   'skin/woman-dark-skin': [0.470, 0.430, 0.205, 0.215],
   'skin/freckles-fair-skin': [0.490, 0.425, 0.235, 0.240],
@@ -317,8 +320,152 @@ const COUNT_INPUTS: readonly CaseInput[] = [
   { half: 'count', kind: 'nothing private', photo: 'navy-backpack', large: false, surface: 'shade', angleDeg: 0, fontPx: 0, at: [0.5, 0.5] },
 ];
 
+const NEW_INPUTS: readonly CaseInput[] = [
+  // 1. Faces (6 new scenes: 10% shaded room, dark-skin angled, small & medium sunglasses, fair shaded room, photo edge, group of nine)
+  {
+    half: 'new', kind: 'faces', photo: 'bath-bottle', large: true, surface: 'shade', angleDeg: 17, fontPx: 0,
+    at: [0.5, 0.5],
+    faces: [
+      { portrait: 'portrait-day', crop: [0.36, 0.08, 0.88, 0.92], at: [0.34, 0.34], heightShare: 0.10, angleDeg: 17, surface: 'shade' },
+      { portrait: 'skin/freckles-fair-skin', crop: [0.05, 0.02, 0.95, 0.96], at: [0.68, 0.38], heightShare: 0.18, angleDeg: -19, surface: 'glass-shade' },
+    ],
+  },
+  {
+    half: 'new', kind: 'faces', photo: 'coral-shoe', large: true, surface: 'glass-shade', angleDeg: 22, fontPx: 0,
+    at: [0.5, 0.5],
+    faces: [
+      { portrait: 'skin/man-dark-skin', crop: [0.05, 0.02, 0.95, 0.96], at: [0.52, 0.38], heightShare: 0.16, angleDeg: 22, surface: 'glass-shade' },
+    ],
+  },
+  {
+    half: 'new', kind: 'faces', photo: 'ribbed-vase', large: false, surface: 'paper', angleDeg: -14, fontPx: 0,
+    at: [0.5, 0.5],
+    faces: [
+      { portrait: 'portrait-curls', crop: [0.36, 0.06, 0.88, 0.94], at: [0.34, 0.38], heightShare: 0.24, angleDeg: -14, surface: 'paper', sunglasses: true },
+      { portrait: 'skin/man-dark-skin', crop: [0.05, 0.02, 0.95, 0.96], at: [0.70, 0.40], heightShare: 0.115, angleDeg: 11, surface: 'shade', sunglasses: true },
+    ],
+  },
+  {
+    half: 'new', kind: 'faces', photo: 'linen-lamp', large: true, surface: 'paper-shade', angleDeg: 16, fontPx: 0,
+    at: [0.5, 0.5],
+    faces: [
+      { portrait: 'portrait-day', crop: [0.36, 0.08, 0.88, 0.92], at: [0.38, 0.36], heightShare: 0.24, angleDeg: 16, surface: 'paper' },
+      { portrait: 'skin/freckles-fair-skin', crop: [0.05, 0.02, 0.95, 0.96], at: [0.68, 0.44], heightShare: 0.105, angleDeg: -9, surface: 'paper-shade' },
+    ],
+  },
+  {
+    half: 'new', kind: 'faces', photo: 'steel-bottle', large: false, surface: 'glass', angleDeg: 8, fontPx: 0,
+    at: [0.5, 0.5],
+    faces: [
+      { portrait: 'skin/woman-dark-skin', crop: [0.05, 0.02, 0.95, 0.96], at: [0.07, 0.44], heightShare: 0.24, angleDeg: 8, surface: 'glass' },
+      { portrait: 'portrait-day', crop: [0.36, 0.08, 0.88, 0.92], at: [0.91, 0.48], heightShare: 0.22, angleDeg: -12, surface: 'paper' },
+    ],
+  },
+  {
+    half: 'new', kind: 'faces', photo: 'floor-backpack', large: true, surface: 'paper', angleDeg: 0, fontPx: 0,
+    at: [0.5, 0.5],
+    faces: [
+      { portrait: 'portrait-day', crop: [0.36, 0.08, 0.88, 0.92], at: [0.22, 0.22], heightShare: 0.16, angleDeg: -8, surface: 'paper' },
+      { portrait: 'skin/man-dark-skin', crop: [0.05, 0.02, 0.95, 0.96], at: [0.50, 0.22], heightShare: 0.16, angleDeg: 5, surface: 'paper' },
+      { portrait: 'portrait-curls', crop: [0.36, 0.06, 0.88, 0.94], at: [0.78, 0.22], heightShare: 0.16, angleDeg: 11, surface: 'glass' },
+      { portrait: 'skin/woman-dark-skin', crop: [0.05, 0.02, 0.95, 0.96], at: [0.22, 0.50], heightShare: 0.16, angleDeg: 9, surface: 'shade' },
+      { portrait: 'skin/freckles-fair-skin', crop: [0.05, 0.02, 0.95, 0.96], at: [0.50, 0.50], heightShare: 0.16, angleDeg: -6, surface: 'paper' },
+      { portrait: 'portrait-day', crop: [0.36, 0.08, 0.88, 0.92], at: [0.78, 0.50], heightShare: 0.16, angleDeg: -13, surface: 'paper-shade' },
+      { portrait: 'portrait-curls', crop: [0.36, 0.06, 0.88, 0.94], at: [0.22, 0.78], heightShare: 0.16, angleDeg: 7, surface: 'paper' },
+      { portrait: 'skin/man-dark-skin', crop: [0.05, 0.02, 0.95, 0.96], at: [0.50, 0.78], heightShare: 0.16, angleDeg: -10, surface: 'glass-shade' },
+      { portrait: 'skin/woman-dark-skin', crop: [0.05, 0.02, 0.95, 0.96], at: [0.78, 0.78], heightShare: 0.16, angleDeg: 14, surface: 'paper' },
+    ],
+  },
+
+  // 2. Letters / small print (4 new scenes, 2 at 24 MP)
+  {
+    half: 'new', kind: 'letter', photo: 'cat-mug', large: true, surface: 'paper-shade', angleDeg: -23, fontPx: 13,
+    at: [0.44, 0.50],
+    lines: ['Clara Lindqvist', '509 Alder Street Apt 2C', 'Brookfield 73104'],
+  },
+  {
+    half: 'new', kind: 'letter', photo: 'ribbed-vase', large: true, surface: 'paper', angleDeg: 19, fontPx: 16,
+    at: [0.52, 0.46],
+    lines: ['Mateo Delgado', '1420 Willow Creek Rd', 'Fairhaven 30428'],
+  },
+  {
+    half: 'new', kind: 'letter', photo: 'coral-shoe', large: false, surface: 'paper-shade', angleDeg: -18, fontPx: 22,
+    at: [0.46, 0.52],
+    lines: ['Elinor Novak', '87 Juniper Court', 'Cedarville 55109'],
+  },
+  {
+    half: 'new', kind: 'letter', photo: 'bath-bottle', large: false, surface: 'glass-shade', angleDeg: 25, fontPx: 30,
+    at: [0.50, 0.48],
+    lines: ['Devon Park', '612 Sycamore Ave', 'Lakeview 80214'],
+  },
+
+  // 3. Bank cards & Identity cards (4 new scenes, 1 at 24 MP)
+  {
+    half: 'new', kind: 'bank card', photo: 'alpine-lake', large: false, surface: 'glass-shade', angleDeg: 21, fontPx: 28,
+    at: [0.50, 0.52], darkCard: true, secondaryFontPx: 17,
+    lines: ['4712 6639 0184 5520', '06/31', 'JONAS BERGMAN'],
+  },
+  {
+    half: 'new', kind: 'bank card', photo: 'candle-fur', large: false, surface: 'shade', angleDeg: -19, fontPx: 26,
+    at: [0.52, 0.48], darkCard: false, secondaryFontPx: 16,
+    lines: ['5309 4481 7260 1193', '12/29', 'PRIYA NAIR'],
+  },
+  {
+    half: 'new', kind: 'identity card', photo: 'sneaker', large: true, surface: 'glass-shade', angleDeg: -22, fontPx: 30,
+    at: [0.50, 0.46], secondaryFontPx: 24,
+    lines: ['YUKI TANAKA', 'ID 5482-9017', 'DOB 09 04 1988'],
+    idFace: { portrait: 'portrait-day', crop: [0.36, 0.08, 0.88, 0.92], at: [0.5, 0.5], heightShare: 0.15, angleDeg: -22, surface: 'glass-shade' },
+  },
+  {
+    half: 'new', kind: 'identity card', photo: 'beach-dog', large: false, surface: 'glass', angleDeg: 17, fontPx: 18,
+    at: [0.50, 0.50], secondaryFontPx: 15,
+    lines: ['OMAR HADDAD', 'ID 3190-6452', 'DOB 27 10 1992'],
+    idFace: { portrait: 'skin/man-dark-skin', crop: [0.06, 0.03, 0.94, 0.95], at: [0.5, 0.5], heightShare: 0.16, angleDeg: 17, surface: 'glass', sunglasses: true },
+  },
+
+  // 4. Screens (2 new scenes, 1 at 24 MP)
+  {
+    half: 'new', kind: 'screen', photo: 'cat-basket', large: false, surface: 'glass-shade', angleDeg: 20, fontPx: 15,
+    at: [0.48, 0.44], darkCard: true,
+    lines: ['a.bergman@cedarmail.example', '+1 (555) 017-6304'],
+  },
+  {
+    half: 'new', kind: 'screen', photo: 'floor-backpack', large: true, surface: 'glass', angleDeg: -24, fontPx: 18,
+    at: [0.54, 0.48], darkCard: false,
+    lines: ['p.nair@rivermail.example', '+44 20 7946 0395'],
+  },
+
+  // 5. Number plates & House numbers (4 new scenes, 1 at 24 MP)
+  {
+    half: 'new', kind: 'number plate', photo: 'steel-bottle', large: false, surface: 'shade', angleDeg: -25, fontPx: 38,
+    at: [0.50, 0.46], plateStyle: 'eu-yellow',
+    lines: ['PN 482 KT'],
+  },
+  {
+    half: 'new', kind: 'number plate', photo: 'candle-amber', large: true, surface: 'glass-shade', angleDeg: 21, fontPx: 88,
+    at: [0.50, 0.44], plateStyle: 'us-white',
+    lines: ['6VKM 913'],
+  },
+  {
+    half: 'new', kind: 'house number', photo: 'linen-lamp', large: false, surface: 'glass', angleDeg: 23, fontPx: 68,
+    at: [0.52, 0.36], darkCard: false,
+    lines: ['85C'],
+  },
+  {
+    half: 'new', kind: 'house number', photo: 'blue-candle', large: false, surface: 'shade', angleDeg: -16, fontPx: 145,
+    at: [0.50, 0.42], darkCard: true,
+    lines: ['63'],
+  },
+
+  // 6. Clean photos — nothing private (4 new scenes, 1 at 24 MP)
+  { half: 'new', kind: 'nothing private', photo: 'desk-lamp', large: false, surface: 'paper', angleDeg: 0, fontPx: 0, at: [0.5, 0.5] },
+  { half: 'new', kind: 'nothing private', photo: 'watch-desk', large: true, surface: 'paper', angleDeg: 0, fontPx: 0, at: [0.5, 0.5] },
+  { half: 'new', kind: 'nothing private', photo: 'green-sofa', large: false, surface: 'paper', angleDeg: 0, fontPx: 0, at: [0.5, 0.5] },
+  { half: 'new', kind: 'nothing private', photo: 'cat-bowl', large: false, surface: 'glass', angleDeg: 0, fontPx: 0, at: [0.5, 0.5] },
+];
+
 export function privateCases(): readonly PrivateCase[] {
-  const all = [...WORK_INPUTS, ...COUNT_INPUTS];
+  const all = [...WORK_INPUTS, ...COUNT_INPUTS, ...NEW_INPUTS];
   return all.map((input, index): PrivateCase => ({
     ...input,
     index,

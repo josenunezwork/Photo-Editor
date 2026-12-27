@@ -41,7 +41,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
-import { findPrivateRegions, PREVIEW_MAX_EDGE } from './findPrivateRegions';
+import { createReadNativeRect, findPrivateRegions, isSurelyPrivate, PREVIEW_MAX_EDGE } from './findPrivateRegions';
 import { commitHiddenDetailsToDocument, pickThingAtClick } from './hidePrivateDetailsCommit';
 import { HIDE_PRIVATE_COPY as COPY } from './hidePrivateDetailsCopy';
 import { useDialogVisit } from './useDialogVisit';
@@ -93,12 +93,20 @@ const ringPath = (x: number, y: number, r: number): string => (
 );
 const regionPath = ({ contours, rect }: HidePrivateRegion): string => (contours && contours.length > 0 ? contoursToPathD(contours) : boxPath(rect));
 
-/** White on a fine dark line, so it shows on any photo. Dashed: only suggested. */
-function PhotoLine({ d, dashed = false }: { readonly d: string; readonly dashed?: boolean }) {
+/** White on a fine dark line, so it shows on any photo. Dashed: suggested. Coral dashed: unsure place to check. */
+function PhotoLine({ d, dashed = false, unsure = false }: { readonly d: string; readonly dashed?: boolean; readonly unsure?: boolean }) {
   return (
     <>
-      <path d={d} fill="none" stroke="rgba(14, 14, 16, 0.72)" strokeLinejoin="round" strokeWidth={3} vectorEffect="non-scaling-stroke" />
-      <path d={d} fill="none" stroke="#ffffff" strokeDasharray={dashed ? '5 4' : undefined} strokeLinejoin="round" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      <path d={d} fill="none" stroke="rgba(14, 14, 16, 0.78)" strokeLinejoin="round" strokeWidth={unsure ? 3.5 : 3} vectorEffect="non-scaling-stroke" />
+      <path
+        d={d}
+        fill="none"
+        stroke={unsure ? 'var(--door)' : 'var(--canvas-ink)'}
+        strokeDasharray={unsure ? '6 4' : dashed ? '5 4' : undefined}
+        strokeLinejoin="round"
+        strokeWidth={unsure ? 1.75 : 1.5}
+        vectorEffect="non-scaling-stroke"
+      />
     </>
   );
 }
@@ -264,6 +272,9 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
   const suggestedRegions = useMemo(() => regions.filter((r) => r.status === 'suggested'), [regions]);
   const hiddenCount = hiddenRegions.length;
   const suggestedCount = suggestedRegions.length;
+  const unsureSuggestedCount = useMemo(() => suggestedRegions.filter((r) => r.unsure).length, [suggestedRegions]);
+  const sureSuggestedCount = suggestedCount - unsureSuggestedCount;
+  const checkedHiddenCount = useMemo(() => hiddenRegions.filter((r) => r.unsure).length, [hiddenRegions]);
   const inFlight = busy !== null || dragRect !== null || pickingPoint !== null || asking;
 
   const canZoom = Boolean(preview && (preview.width > ZOOM_MIN_PREVIEW_W || preview.height > ZOOM_MIN_PREVIEW_H));
@@ -345,11 +356,14 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
     stopLooking();
     const controller = startBusy('find');
     try {
+      const readNativeRect = createReadNativeRect(actions, doc, controller.signal);
       const { finds, faceUnavailable } = await findPrivateRegions(preview, docW, docH, getWorker(), controller.signal, (fraction) => {
         setBusy((cur) => (cur ? { ...cur, fraction } : cur));
-      });
+      }, readNativeRect);
       if (controller.signal.aborted) return;
-      const found = finds.map(({ region }) => region), count = (kind: HidePrivateRegion['kind']) => found.filter((item) => item.kind === kind).length;
+      const found = finds.map(({ region }) => region);
+      const sure = finds.filter(isSurelyPrivate);
+      const count = (kind: HidePrivateRegion['kind']) => sure.filter(({ region }) => region.kind === kind).length;
       setFindSummary({ faces: count('face'), plates: count('plate'), lines: count('text'), ...(faceUnavailable ? { faceUnavailable } : {}) });
 
       // Replace prior unaccepted suggestions while preserving everything the person already hid.
@@ -367,12 +381,12 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
     } finally {
       if (!controller.signal.aborted) stopBusy();
     }
-  }, [busy, doc, docH, docW, getWorker, preview, startBusy, stopBusy, stopLooking]);
+  }, [actions, busy, doc, docH, docW, getWorker, preview, startBusy, stopBusy, stopLooking]);
 
   const handleHideAll = useCallback(() => {
     setErrorText(null);
     setRegions((prev) => prev.map((item) => (
-      item.status === 'suggested'
+      item.status === 'suggested' && !item.unsure
         ? { ...item, status: 'hidden', seed: freshRedactionSeed() }
         : item
     )));
@@ -586,9 +600,11 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
               ? COPY.nothingThere
               : hiddenCount > 0
                 ? COPY.stageHintHidden
-                : suggestedCount > 0
+                : sureSuggestedCount > 0
                   ? COPY.stageHintSuggested
-                  : COPY.stageHintIdle}
+                  : unsureSuggestedCount > 0
+                    ? COPY.stageHintUnsure
+                    : COPY.stageHintIdle}
           </span>
           {canZoom ? (
             <ToggleGroup
@@ -633,8 +649,8 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
                 viewBox={`0 0 ${docW.toString()} ${docH.toString()}`}
               >
                 {regions.map((region) => (
-                  <g data-hide-private-region={region.id} data-region-kind={region.kind} data-region-status={region.status} key={region.id}>
-                    <PhotoLine d={regionPath(region)} dashed={region.status === 'suggested'} />
+                  <g data-hide-private-region={region.id} data-region-kind={region.kind} data-region-status={region.status} data-region-unsure={region.unsure ? '' : undefined} key={region.id}>
+                    <PhotoLine d={regionPath(region)} dashed={region.status === 'suggested'} unsure={region.status === 'suggested' && Boolean(region.unsure)} />
                   </g>
                 ))}
                 {dragRect ? <PhotoLine d={boxPath(dragRect)} /> : null}
@@ -689,7 +705,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
               <Search className="h-3.5 w-3.5" />
               {COPY.findButton}
             </button>
-            {suggestedCount > 0 ? (
+            {sureSuggestedCount > 0 ? (
               <button
                 className={BUTTON_SECONDARY}
                 data-hide-private-hide-all=""
@@ -703,7 +719,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
           </div>
           {findSummary ? (
             <p className="text-[12px] leading-4 text-secondary" data-hide-private-find-summary="">
-              {COPY.found(findSummary.faces, findSummary.plates, findSummary.lines)}
+              {COPY.found(findSummary.faces, findSummary.plates, findSummary.lines, unsureSuggestedCount, checkedHiddenCount)}
               {findSummary.faceUnavailable ? ` ${COPY.noFaceFinder}` : ''}
               <span className="block text-primary">{COPY.checkYourself}</span>
             </p>
@@ -783,10 +799,10 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
           onClick={needsSelection
             ? (event) => {
                 event.preventDefault();
-                setErrorText(suggestedCount > 0 ? COPY.keepSuggestedReason : COPY.keepDisabledReason);
+                setErrorText(sureSuggestedCount > 0 ? COPY.keepSuggestedReason : unsureSuggestedCount > 0 ? COPY.keepUnsureReason : COPY.keepDisabledReason);
               }
             : () => void handleKeep()}
-          title={needsSelection ? (suggestedCount > 0 ? COPY.keepSuggestedReason : COPY.keepDisabledReason) : undefined}
+          title={needsSelection ? (sureSuggestedCount > 0 ? COPY.keepSuggestedReason : unsureSuggestedCount > 0 ? COPY.keepUnsureReason : COPY.keepDisabledReason) : undefined}
           type="button"
         >
           {COPY.keep}

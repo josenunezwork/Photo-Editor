@@ -12,8 +12,22 @@
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
+import {
+  attackCoveredTextAndPlates,
+  buildOrientedCover,
+  pointInStrip,
+  scaleStrip,
+  unionStrips,
+  type AttackStrip,
+} from './attackPrivateDetails';
 import type { HidePrivateContours, HidePrivateMask, HidePrivateRect } from './hidePrivateTypes';
-import { extractMaskContours } from './redactPixels';
+
+export interface DetectTextOptions {
+  readonly skipAttack?: boolean;
+  readonly maxAttackPasses?: number;
+  readonly wantSmallPrintSeeds?: boolean;
+  readonly onProgress?: (fraction: number) => void;
+}
 
 export interface DetectedTextOrPlate {
   readonly kind: 'plate' | 'text';
@@ -98,6 +112,7 @@ function extractGlyphsForScale(
   radius: number,
   minH: number,
   maxH: number,
+  smallPrintSeeds?: HidePrivateRect[],
 ): { readonly darkOnLight: ScaleGlyphSet; readonly lightOnDark: ScaleGlyphSet } {
   const n = width * height;
   const stride = width + 1;
@@ -133,20 +148,32 @@ function extractGlyphsForScale(
     const { components, labels } = labelComponents(mask, width, height, 8);
     const primary: GlyphCC[] = [];
     const auxiliary: GlyphCC[] = [];
-    const minAuxH = Math.max(5, Math.floor(minH * 0.72));
+    const tinySpecks: { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly bg: number }[] = [];
+    const minAuxH = Math.max(4, Math.floor(minH * 0.65));
     const maxArea = Math.min(8192, Math.round(maxH * maxH * 6));
 
     for (const comp of components) {
       if (comp.touchesFrame) continue;
       const area = comp.pixels;
       const { x: minX, y: minY, width: w, height: h } = comp.box;
+      if (smallPrintSeeds && area >= 2 && area <= 64 && h >= 2 && h <= 7 && w >= 1 && w <= 14) {
+        const cx = minX + (w >> 1);
+        const cy = minY + (h >> 1);
+        const y0 = Math.max(0, cy - 6);
+        const y1 = Math.min(height, cy + 7);
+        const x0 = Math.max(0, cx - 6);
+        const x1 = Math.min(width, cx + 7);
+        const meanBg = (sum[y1 * stride + x1]! - sum[y0 * stride + x1]! - sum[y1 * stride + x0]! + sum[y0 * stride + x0]!) / Math.max(1, (x1 - x0) * (y1 - y0));
+        tinySpecks.push({ x: minX, y: minY, w, h, bg: meanBg });
+      }
       if (area < 4 || area > maxArea || h < minAuxH || h > maxH || w > h * 5.6) continue;
 
       const fill = area / Math.max(1, w * h);
       const isThinVertical = w >= 1 && w <= Math.max(4, Math.round(h * 0.38)) && h / Math.max(1, w) >= 2.0 && fill >= 0.42;
       const isPrimaryCandidate = h >= minH && w >= 2 && w <= h * 2.6 && area >= 7 && fill >= 0.12 && (fill <= 0.94 || isThinVertical);
+      const isSmallAux = h >= minAuxH && h < minH && w >= 1 && w <= h * 2.2 && area >= 4 && fill >= 0.18 && fill <= 0.94;
       const isMergedCluster = h >= minH && w > h * 2.6 && w <= h * 5.6 && area >= 14 && fill >= 0.14 && fill <= 0.86;
-      if (!isPrimaryCandidate && !isThinVertical && !isMergedCluster) continue;
+      if (!isPrimaryCandidate && !isThinVertical && !isSmallAux && !isMergedCluster) continue;
 
       let fgSum = 0;
       let bgSum = 0;
@@ -200,8 +227,74 @@ function extractGlyphsForScale(
         }
       } else if (isThinVertical && strokeWidth >= 0.55 && strokeWidth <= Math.max(2.5, h * 0.42)) {
         auxiliary.push({ ...glyph, auxiliary: true });
+      } else if (isSmallAux && strokeWidth >= 0.55 && strokeWidth <= Math.max(2.5, h * 0.55)) {
+        auxiliary.push({ ...glyph, auxiliary: true });
       } else if (isMergedCluster && strokeWidth >= 0.65 && strokeWidth <= h * 0.48 && Math.abs(fgMean - bgMean) >= 28) {
         auxiliary.push({ ...glyph, auxiliary: true });
+      }
+    }
+    if (smallPrintSeeds && tinySpecks.length >= 10) {
+      // Coarse 32×32 density grid finds compact uniform-ground clusters of 2–7 px sub-threshold specks (e.g. 12–15 px
+      // letters/labels shrunk below `minH = 6` at 3200 px on 24 MP photos) so only those tiny ROIs read native pixels.
+      const cell = 32;
+      const cols = Math.ceil(width / cell);
+      const rows = Math.ceil(height / cell);
+      const buckets = new Map<number, typeof tinySpecks>();
+      for (const sp of tinySpecks) {
+        const key = Math.floor(sp.y / cell) * cols + Math.floor(sp.x / cell);
+        let arr = buckets.get(key);
+        if (!arr) { arr = []; buckets.set(key, arr); }
+        arr.push(sp);
+      }
+      const scored: { readonly rect: HidePrivateRect; readonly score: number }[] = [];
+      for (const [key, list] of buckets) {
+        if (list.length < 4) continue;
+        const cr = Math.floor(key / cols);
+        const cc = key % cols;
+        const near: typeof tinySpecks = [];
+        for (let dr = -1; dr <= 1; dr += 1) {
+          const nr = cr + dr;
+          if (nr < 0 || nr >= rows) continue;
+          for (let dc = -1; dc <= 1; dc += 1) {
+            const nc = cc + dc;
+            if (nc < 0 || nc >= cols) continue;
+            const b = buckets.get(nr * cols + nc);
+            if (b) near.push(...b);
+          }
+        }
+        if (near.length < 10 || near.length > 260) continue;
+        let bgSum = 0;
+        for (const s of near) bgSum += s.bg;
+        const bgMean = bgSum / near.length;
+        let bgVar = 0;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        let inliers = 0;
+        for (const s of near) {
+          if (Math.abs(s.bg - bgMean) <= 24) {
+            inliers += 1;
+            bgVar += (s.bg - bgMean) * (s.bg - bgMean);
+            if (s.x < x0) x0 = s.x;
+            if (s.y < y0) y0 = s.y;
+            if (s.x + s.w > x1) x1 = s.x + s.w;
+            if (s.y + s.h > y1) y1 = s.y + s.h;
+          }
+        }
+        if (inliers < 10) continue;
+        const bgStd = Math.sqrt(bgVar / inliers);
+        const bw = x1 - x0;
+        const bh = y1 - y0;
+        if (bgStd > 18 || bw < 16 || bh < 6 || bw > 140 || bh > 120) continue;
+        // Favor dense uniform paper/card/screen patches over scattered speckles.
+        const density = inliers / Math.max(400, bw * bh);
+        if (density < 0.0022) continue;
+        scored.push({ rect: { x: x0, y: y0, w: bw, h: bh }, score: inliers * (22 - bgStd) });
+      }
+      scored.sort((a, b) => b.score - a.score);
+      for (const s of scored) {
+        const dup = smallPrintSeeds.some((e) => Math.abs((e.x + e.w * 0.5) - (s.rect.x + s.rect.w * 0.5)) < 80
+          && Math.abs((e.y + e.h * 0.5) - (s.rect.y + s.rect.h * 0.5)) < 80);
+        if (!dup) smallPrintSeeds.push(s.rect);
+        if (smallPrintSeeds.length >= 3) break;
       }
     }
     return { primary, auxiliary };
@@ -213,15 +306,7 @@ function extractGlyphsForScale(
   };
 }
 
-interface OrientedStrip {
-  readonly cx: number;
-  readonly cy: number;
-  readonly slope: number;
-  readonly u0: number;
-  readonly u1: number;
-  readonly v0: number;
-  readonly v1: number;
-}
+type OrientedStrip = AttackStrip;
 
 interface CandidateLine {
   readonly rect: HidePrivateRect;
@@ -272,6 +357,7 @@ function findContrastingPlaqueOriented(
   maxExpandXRatio = 0.65,
   maxExpandYRatio = 0.85,
   isBgOverride?: (x: number, y: number) => boolean,
+  allowBorderSide = false,
 ): OrientedPlaque | null {
   const cosT = 1 / Math.hypot(1, slope);
   const sinT = slope * cosT;
@@ -350,9 +436,40 @@ function findContrastingPlaqueOriented(
     if (inBounds(rx, ry)) rVals.push(luma[ry * width + rx]!);
   }
   const diff = (edgeVal: number) => (polarity === 0 ? bgMean - edgeVal : edgeVal - bgMean);
-  if (diff(sampleEdge(tVals)) < minDrop || diff(sampleEdge(bVals)) < minDrop
-    || diff(sampleEdge(lVals)) < minDrop - 4 || diff(sampleEdge(rVals)) < minDrop - 4) {
-    return null;
+  const sideDrops = [
+    diff(sampleEdge(tVals)) >= minDrop,
+    diff(sampleEdge(bVals)) >= minDrop,
+    diff(sampleEdge(lVals)) >= minDrop - 4,
+    diff(sampleEdge(rVals)) >= minDrop - 4,
+  ];
+  const passedSides = sideDrops.filter(Boolean).length;
+  if (passedSides < 4) {
+    if (!allowBorderSide || polarity !== 0 || passedSides < 2) return null;
+    // Allow 1-2 sides abutting a bright wall/lamp when a crisp dark plaque border runs along every un-dropped edge.
+    const hasDarkStroke = (alongMin: number, alongMax: number, fixed: number, horiz: boolean, dir: number): boolean => {
+      let dark = 0;
+      let total = 0;
+      for (let a = alongMin; a <= alongMax; a += 2) {
+        let hit = false;
+        for (let d = 0; d <= 6; d += 1) {
+          const [ix, iy] = horiz ? toImg(a, fixed + dir * d) : toImg(fixed + dir * d, a);
+          if (inBounds(ix, iy) && luma[iy * width + ix]! <= bgMean - 26) { hit = true; break; }
+        }
+        total += 1;
+        if (hit) dark += 1;
+      }
+      return total > 0 && dark / total >= 0.48;
+    };
+    const strokeChecks = [
+      () => hasDarkStroke(uMin, uMax, vMin, true, -1),
+      () => hasDarkStroke(uMin, uMax, vMax, true, 1),
+      () => hasDarkStroke(vMin, vMax, uMin, false, -1),
+      () => hasDarkStroke(vMin, vMax, uMax, false, 1),
+    ];
+    for (let s = 0; s < 4; s += 1) {
+      if (!sideDrops[s] && !strokeChecks[s]!()) return null;
+    }
+    if (passedSides === 2 && !strokeChecks.every((fn) => fn())) return null;
   }
 
   const corners = [
@@ -711,13 +828,17 @@ function groupGlyphsIntoLines(
           const cand = attachPoolSorted[idx]!;
           if (cand.cx > endX) break;
           if (attached.has(cand)) continue;
-          if (cand.h < baseH * 0.52 || cand.h > baseH * 1.65) continue;
-          if (Math.abs(cand.fgMean - baseFg) > 58 || Math.abs(cand.bgMean - baseBg) > 54) continue;
+          const minAttachH = baseH <= 11 ? Math.max(4, baseH * 0.45) : baseH * 0.52;
+          // On a tilted baseline, a touching 2-3 letter cluster rises by `w * |sinT|` in axis-aligned height `cand.h`.
+          const candEffH = cand.w > baseH * 1.4 && Math.abs(curSin) > 0.12
+            ? Math.max(minAttachH, cand.h - cand.w * Math.abs(curSin) * 0.72)
+            : cand.h;
+          if (cand.h < minAttachH || candEffH > baseH * 1.65) continue;
           const dx = cand.cx - curXMean;
           const dy = cand.cy - curYMean;
           const along = dx * curCos + dy * curSin;
           const perp = -dx * curSin + dy * curCos;
-          if (Math.abs(perp) > baseH * 0.44) continue;
+          if (Math.abs(perp) > baseH * (baseH <= 11 ? 0.56 : 0.44)) continue;
           const halfAlong = (cand.w * curCos + cand.h * Math.abs(curSin)) * 0.5;
           const leftGap = extMinAlong - (along + halfAlong);
           const rightGap = (along - halfAlong) - extMaxAlong;
@@ -725,6 +846,12 @@ function groupGlyphsIntoLines(
           const touchesLeft = leftGap >= -baseH * 0.35 && leftGap <= maxAlongGap;
           const touchesRight = rightGap >= -baseH * 0.35 && rightGap <= maxAlongGap;
           if (!touchesLeft && !touchesRight && !insideAlong) continue;
+          // Allow slight glare gradients along the end of a screen/card line when directly adjacent and same height.
+          const tightAdjacent = (leftGap >= -baseH * 0.35 && leftGap <= baseH * 1.15)
+            || (rightGap >= -baseH * 0.35 && rightGap <= baseH * 1.15);
+          const toneLimitFg = tightAdjacent && cand.h >= baseH * 0.65 && cand.h <= baseH * 1.45 ? 74 : 58;
+          const toneLimitBg = tightAdjacent && cand.h >= baseH * 0.65 && cand.h <= baseH * 1.45 ? 74 : 54;
+          if (Math.abs(cand.fgMean - baseFg) > toneLimitFg || Math.abs(cand.bgMean - baseBg) > toneLimitBg) continue;
           attached.add(cand);
           if (along - halfAlong < extMinAlong) extMinAlong = along - halfAlong;
           if (along + halfAlong > extMaxAlong) extMaxAlong = along + halfAlong;
@@ -806,7 +933,7 @@ function groupGlyphsIntoLines(
         if (st.k > 4 || contrast < 56 || st.meanH < 10 || st.hCv > 0.32 || st.perpRms > st.meanH * 0.22) return null;
         return findContrastingPlaqueOriented(
           st.xMean, st.yMean, st.slope, st.minAlong, st.maxAlong, -st.above, st.below,
-          seedLine[0]!.polarity, st.meanBg, luma, width, height, 0.90, 4.5, 24,
+          seedLine[0]!.polarity, st.meanBg, luma, width, height, 0.90, 4.5, 24, 0.65, 0.85, undefined, true,
         );
       };
 
@@ -845,7 +972,10 @@ function groupGlyphsIntoLines(
       const score = confirmedPlaque
         ? Math.max((contrast / 100) + 0.72, (contrast / 100) + Math.min(1.5, Math.log2(Math.max(2, st.k)) * 0.36) - (bStd / 60))
         : (contrast / 100) + Math.min(1.5, Math.log2(Math.max(2, st.k)) * 0.36) - (bStd / 60) - (st.perpRms / Math.max(1, st.meanH)) + (meanSat < 45 ? 0.15 : 0) + cleanSnrBonus;
-      if (score < 0.72 || (!confirmedPlaque && score < 1.25 && (st.k <= 5 || bStd > 20))) continue;
+      if (score < 1.12 || (!confirmedPlaque && score < 1.25 && (st.k <= 5 || bStd > 20))) continue;
+      // Reject low-contrast dense tiny tick rows along dark woven seams/zippers while keeping real paper/screen text.
+      if (!confirmedPlaque && st.k >= 8 && st.meanH <= 12 && st.meanW <= 6.5 && contrast < 70
+        && (seedLine[0]!.polarity === 0 ? st.meanBg < 105 : st.meanFg < 145)) continue;
       // Reject cluttered mountain-peak / skyline / shoreline silhouettes where bright sky sits above and dark rock/water sits below.
       if (!confirmedPlaque && (score < 1.55 || st.k <= 5) && topS.noise + botS.noise > 18 && Math.abs(topFarMean - botFarMean) > 58) continue;
 
@@ -1205,63 +1335,58 @@ interface DetectedInternal extends DetectedTextOrPlate {
   readonly strip: OrientedStrip;
 }
 
-function stripCorners(s: OrientedStrip): readonly { readonly x: number; readonly y: number }[] {
-  const cosT = 1 / Math.hypot(1, s.slope), sinT = s.slope * cosT;
-  return [
-    { x: s.cx + s.u0 * cosT - s.v0 * sinT, y: s.cy + s.u0 * sinT + s.v0 * cosT },
-    { x: s.cx + s.u1 * cosT - s.v0 * sinT, y: s.cy + s.u1 * sinT + s.v0 * cosT },
-    { x: s.cx + s.u1 * cosT - s.v1 * sinT, y: s.cy + s.u1 * sinT + s.v1 * cosT },
-    { x: s.cx + s.u0 * cosT - s.v1 * sinT, y: s.cy + s.u0 * sinT + s.v1 * cosT },
-  ];
-}
-
-function projectPointsToStrip(pts: readonly { readonly x: number; readonly y: number }[], cx: number, cy: number, slope: number): OrientedStrip {
-  const cosT = 1 / Math.hypot(1, slope), sinT = slope * cosT;
-  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-  for (const p of pts) {
-    const dx = p.x - cx, dy = p.y - cy;
-    const u = dx * cosT + dy * sinT, v = -dx * sinT + dy * cosT;
-    if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
-  }
-  return { cx, cy, slope, u0, u1, v0, v1 };
-}
-
-const scaleStrip = (s: OrientedStrip, sx: number, sy: number): OrientedStrip => projectPointsToStrip(
-  stripCorners(s).map((p) => ({ x: p.x * sx, y: p.y * sy })), s.cx * sx, s.cy * sy, s.slope * (sy / Math.max(1e-6, sx)),
-);
-
-const unionStrips = (a: OrientedStrip, b: OrientedStrip): OrientedStrip => projectPointsToStrip(
-  [...stripCorners(a), ...stripCorners(b)], (a.cx + b.cx) * 0.5, (a.cy + b.cy) * 0.5, (a.slope + b.slope) * 0.5,
-);
-
-/** Rasterizes a compact rotated-strip mask + exact 4-corner SVG polygon when tilted > ~6 deg. */
-function buildOrientedCover(strip: OrientedStrip, docWidth: number, docHeight: number): { readonly rect: HidePrivateRect; readonly mask: HidePrivateMask; readonly contours: HidePrivateContours } {
-  const corners = stripCorners(strip).map((p) => ({ x: Math.max(0, Math.min(docWidth, p.x)), y: Math.max(0, Math.min(docHeight, p.y)) }));
-  const x0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.x)))), y0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.y))));
-  const x1 = Math.min(docWidth, Math.ceil(Math.max(...corners.map((p) => p.x)))), y1 = Math.min(docHeight, Math.ceil(Math.max(...corners.map((p) => p.y))));
-  const rect: HidePrivateRect = { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
-  const scale = Math.min(1, 128 / Math.max(rect.w, rect.h));
-  const mw = Math.max(4, Math.round(rect.w * scale)), mh = Math.max(4, Math.round(rect.h * scale));
-  const alpha = new Uint8Array(mw * mh);
-  const cosT = 1 / Math.hypot(1, strip.slope), sinT = strip.slope * cosT;
-  const padU = Math.max(0.5, (rect.w / mw) * 0.5), padV = Math.max(0.5, (rect.h / mh) * 0.5);
-  const uMin = strip.u0 - padU, uMax = strip.u1 + padU, vMin = strip.v0 - padV, vMax = strip.v1 + padV;
-  for (let my = 0; my < mh; my += 1) {
-    const dy = rect.y + ((my + 0.5) / mh) * rect.h - strip.cy, row = my * mw;
-    for (let mx = 0; mx < mw; mx += 1) {
-      const dx = rect.x + ((mx + 0.5) / mw) * rect.w - strip.cx;
-      const u = dx * cosT + dy * sinT, v = -dx * sinT + dy * cosT;
-      if (u >= uMin && u <= uMax && v >= vMin && v <= vMax) alpha[row + mx] = 255;
+/** Compact clusters of 3-4 high-contrast same-height glyphs on uniform ground (e.g. tilted house plaques `74B`, `19A`). */
+function collectPlaqueSuspects(primary: readonly GlyphCC[]): HidePrivateRect[] {
+  const hi = primary.filter((g) => g.h >= 16 && g.h <= 80 && Math.abs(g.fgMean - g.bgMean) >= 90 && g.w <= g.h * 1.7);
+  if (hi.length < 3) return [];
+  const used = new Uint8Array(hi.length);
+  const out: HidePrivateRect[] = [];
+  for (let i = 0; i < hi.length; i += 1) {
+    if (used[i]) continue;
+    const cluster = [hi[i]!];
+    used[i] = 1;
+    let head = 0;
+    while (head < cluster.length && cluster.length <= 5) {
+      const a = cluster[head++]!;
+      for (let j = 0; j < hi.length; j += 1) {
+        if (used[j]) continue;
+        const b = hi[j]!;
+        const mh = Math.max(a.h, b.h);
+        if (mh / Math.max(1, Math.min(a.h, b.h)) > 1.42) continue;
+        if (Math.abs(a.bgMean - b.bgMean) > 26 || Math.abs(a.fgMean - b.fgMean) > 42) continue;
+        if (Math.hypot(a.cx - b.cx, a.cy - b.cy) <= mh * 2.1) {
+          used[j] = 1;
+          cluster.push(b);
+        }
+      }
+    }
+    if (cluster.length >= 3 && cluster.length <= 5) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const g of cluster) {
+        if (g.x < x0) x0 = g.x;
+        if (g.y < y0) y0 = g.y;
+        if (g.x + g.w > x1) x1 = g.x + g.w;
+        if (g.y + g.h > y1) y1 = g.y + g.h;
+      }
+      out.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
     }
   }
-  return { rect, mask: { width: mw, height: mh, alpha }, contours: [corners] };
+  out.sort((a, b) => b.w * b.h - a.w * a.h);
+  return out.slice(0, 3);
 }
 
 /** A photo longer than this is read twice: at half its size (both scales), and at full size (fine scale for small print). */
 const ONE_LOOK_EDGE = 1660;
 
 /** Plates and lines of writing in a photo made `ww × wh`, in pixels of that size. */
-function detectAtSize(workRgba: Uint8Array, ww: number, wh: number, fineOnly: boolean): DetectedInternal[] {
+function detectAtSize(
+  workRgba: Uint8Array,
+  ww: number,
+  wh: number,
+  fineOnly: boolean,
+  plaqueSuspects?: HidePrivateRect[],
+  smallPrintSeeds?: HidePrivateRect[],
+): DetectedInternal[] {
   const luma = new Uint8Array(ww * wh);
   for (let i = 0; i < ww * wh; i += 1) {
     const off = i * 4;
@@ -1278,9 +1403,15 @@ function detectAtSize(workRgba: Uint8Array, ww: number, wh: number, fineOnly: bo
 
   const allLines: CandidateLine[] = [];
   for (const [radius, minH, maxH] of scales) {
-    const { darkOnLight, lightOnDark } = extractGlyphsForScale(luma, sum, sumSq, ww, wh, radius, minH, maxH);
+    const { darkOnLight, lightOnDark } = extractGlyphsForScale(
+      luma, sum, sumSq, ww, wh, radius, minH, maxH,
+      fineOnly && radius === 7 ? smallPrintSeeds : undefined,
+    );
     allLines.push(...groupGlyphsIntoLines(darkOnLight, luma, workRgba, ww, wh));
     allLines.push(...groupGlyphsIntoLines(lightOnDark, luma, workRgba, ww, wh));
+    if (plaqueSuspects && !fineOnly && radius === 15) {
+      plaqueSuspects.push(...collectPlaqueSuspects(darkOnLight.primary), ...collectPlaqueSuspects(lightOnDark.primary));
+    }
   }
 
   const rawDetections: DetectedInternal[] = [];
@@ -1304,6 +1435,193 @@ function detectAtSize(workRgba: Uint8Array, ww: number, wh: number, fineOnly: bo
 
 /**
  * Detects number plates and lines of small writing on an RGBA working image, mapping bounding boxes back to
+ * `(docWidth, docHeight)`, and optionally returning coarse small-print suspect seeds for 24 MP native-res ROI checks.
+ */
+export function detectTextAndPlatesWithSeeds(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  docWidth = width,
+  docHeight = height,
+  faceRects: readonly HidePrivateRect[] = [],
+  options: DetectTextOptions = {},
+): { readonly items: readonly DetectedTextOrPlate[]; readonly smallPrintSeeds: readonly HidePrivateRect[] } {
+  if (width < 24 || height < 24 || rgba.length < width * height * 4) return { items: [], smallPrintSeeds: [] };
+
+  const longest = Math.max(width, height);
+  const looks: readonly { readonly edge: number; readonly fineOnly: boolean }[] = longest > ONE_LOOK_EDGE
+    ? [{ edge: longest / 2, fineOnly: false }, { edge: longest, fineOnly: true }]
+    : [{ edge: longest, fineOnly: false }];
+
+  const plaqueSeedsPrev: HidePrivateRect[] = [];
+  const smallPrintSeedsDoc: HidePrivateRect[] = [];
+  const found: DetectedInternal[] = [];
+  for (let li = 0; li < looks.length; li += 1) {
+    const { edge, fineOnly } = looks[li]!;
+    const { width: ww, height: wh, data } = downsamplePixelBuffer({ width, height, data: rgba }, edge);
+    const toDocX = docWidth / ww;
+    const toDocY = docHeight / wh;
+    const localSuspects: HidePrivateRect[] = [];
+    const localSmallSeeds: HidePrivateRect[] | undefined = options.wantSmallPrintSeeds && fineOnly ? [] : undefined;
+    const items = detectAtSize(data, ww, wh, fineOnly, localSuspects, localSmallSeeds);
+    const toPrevSX = width / ww;
+    const toPrevSY = height / wh;
+    for (const s of localSuspects) {
+      plaqueSeedsPrev.push({ x: s.x * toPrevSX, y: s.y * toPrevSY, w: s.w * toPrevSX, h: s.h * toPrevSY });
+    }
+    if (localSmallSeeds) {
+      for (const s of localSmallSeeds) {
+        smallPrintSeedsDoc.push({ x: s.x * toDocX, y: s.y * toDocY, w: s.w * toDocX, h: s.h * toDocY });
+      }
+    }
+    for (const item of items) {
+      found.push({
+        ...item,
+        rect: { x: item.rect.x * toDocX, y: item.rect.y * toDocY, w: item.rect.w * toDocX, h: item.rect.h * toDocY },
+        xMean: item.xMean * toDocX,
+        yMean: item.yMean * toDocY,
+        meanH: item.meanH * toDocY,
+        slope: item.slope * (toDocY / Math.max(1e-6, toDocX)),
+        strip: scaleStrip(item.strip, toDocX, toDocY),
+      });
+    }
+    options.onProgress?.(((li + 1) / looks.length) * (options.skipAttack ? 0.95 : 0.6));
+  }
+  found.sort((a, b) => Number(b.kind === 'plate') - Number(a.kind === 'plate') || b.score - a.score);
+
+  const mergeInto = (items: readonly DetectedInternal[], target: DetectedInternal[]): void => {
+    for (const det of items) {
+      const docRect: HidePrivateRect = det.rect;
+      const cx = docRect.x + docRect.w * 0.5;
+      const cy = docRect.y + docRect.h * 0.5;
+      const insideFace = faceRects.some((face) => (
+        cx >= face.x && cx <= face.x + face.w && cy >= face.y && cy <= face.y + face.h
+      ));
+      if (insideFace) continue;
+
+      const detArea = docRect.w * docRect.h;
+      let mergedOrDup = false;
+      for (let idx = 0; idx < target.length; idx += 1) {
+        const existing = target[idx]!;
+        const inter = rectIntersectionArea(docRect, existing.rect);
+        if (inter <= 0) continue;
+        const minArea = Math.min(detArea, existing.rect.w * existing.rect.h);
+        const iou = rectIou(docRect, existing.rect);
+        const centerInsideStrip = pointInStrip(det.xMean, det.yMean, existing.strip);
+        const containedInExisting = centerInsideStrip && inter / Math.max(1, detArea) >= 0.85;
+
+        if (existing.kind === 'plate' && centerInsideStrip && (iou >= 0.30 || inter / Math.max(1, minArea) >= 0.55)) {
+          mergedOrDup = true;
+          break;
+        }
+
+        if (det.kind === 'text' && existing.kind === 'text') {
+          const avgSlope = (det.slope + existing.slope) * 0.5;
+          const cosT = 1 / Math.hypot(1, avgSlope);
+          const sinT = avgSlope * cosT;
+          const dx = det.xMean - existing.xMean;
+          const dy = det.yMean - existing.yMean;
+          const perpDist = Math.abs(-dx * sinT + dy * cosT);
+          const maxH = Math.max(det.meanH, existing.meanH);
+          const hRatio = maxH / Math.max(1, Math.min(det.meanH, existing.meanH));
+          const sameBaseline = Math.abs(det.slope - existing.slope) <= 0.18
+            && perpDist <= maxH * 0.68
+            && hRatio <= 1.55;
+
+          if (sameBaseline && (iou >= 0.22 || inter / Math.max(1, minArea) >= 0.45)) {
+            const nx0 = Math.min(existing.rect.x, docRect.x);
+            const ny0 = Math.min(existing.rect.y, docRect.y);
+            const nx1 = Math.max(existing.rect.x + existing.rect.w, docRect.x + docRect.w);
+            const ny1 = Math.max(existing.rect.y + existing.rect.h, docRect.y + docRect.h);
+            target[idx] = {
+              ...existing,
+              rect: { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 },
+              score: Math.max(existing.score, det.score),
+              strip: unionStrips(existing.strip, det.strip),
+            };
+            mergedOrDup = true;
+            break;
+          }
+          if (containedInExisting && perpDist <= maxH * 0.95) {
+            mergedOrDup = true;
+            break;
+          }
+          continue;
+        }
+
+        if (centerInsideStrip && (iou >= 0.30 || containedInExisting)) {
+          mergedOrDup = true;
+          break;
+        }
+      }
+      if (!mergedOrDup) target.push(det);
+    }
+  };
+
+  const kept: DetectedInternal[] = [];
+  mergeInto(found, kept);
+
+  // Attack the own covered result (2x zoom, +-15 deg, raised contrast, up to 4 passes) around found writing/plates.
+  if (!options.skipAttack) {
+    const toPrevX = width / Math.max(1, docWidth);
+    const toPrevY = height / Math.max(1, docHeight);
+    const scaleDet = (d: DetectedInternal, sx: number, sy: number): DetectedInternal => ({
+      ...d,
+      rect: { x: d.rect.x * sx, y: d.rect.y * sy, w: d.rect.w * sx, h: d.rect.h * sy },
+      xMean: d.xMean * sx,
+      yMean: d.yMean * sy,
+      meanH: d.meanH * sy,
+      slope: d.slope * (sy / Math.max(1e-6, sx)),
+      strip: scaleStrip(d.strip, sx, sy),
+    });
+    const detectCropMultiScale = (cRgba: Uint8Array, cw: number, ch: number, zoomed: boolean): DetectedInternal[] => {
+      const out = detectAtSize(cRgba, cw, ch, false);
+      if (!zoomed && Math.max(cw, ch) >= 340) {
+        const half = downsamplePixelBuffer({ width: cw, height: ch, data: cRgba }, Math.max(cw, ch) / 2);
+        const sx = cw / half.width;
+        const sy = ch / half.height;
+        for (const item of detectAtSize(half.data, half.width, half.height, false)) {
+          out.push(scaleDet(item, sx, sy));
+        }
+      }
+      return out;
+    };
+    const faceRectsPrev = faceRects.map((f) => ({ x: f.x * toPrevX, y: f.y * toPrevY, w: f.w * toPrevX, h: f.h * toPrevY }));
+    plaqueSeedsPrev.sort((a, b) => b.w * b.h - a.w * a.h);
+    const attackedPrev = attackCoveredTextAndPlates({
+      rgba,
+      width,
+      height,
+      initial: kept.map((d) => scaleDet(d, toPrevX, toPrevY)),
+      extraRoiSeeds: options.maxAttackPasses !== undefined && kept.length === 0 ? [] : plaqueSeedsPrev,
+      faceRectsPrev,
+      ...(options.maxAttackPasses !== undefined ? { maxPasses: options.maxAttackPasses } : {}),
+      detectCrop: detectCropMultiScale,
+    });
+    if (attackedPrev.length > 0) {
+      const toDocX = docWidth / Math.max(1, width);
+      const toDocY = docHeight / Math.max(1, height);
+      const attackedDoc = attackedPrev.map((d) => scaleDet(d, toDocX, toDocY));
+      attackedDoc.sort((a, b) => Number(b.kind === 'plate') - Number(a.kind === 'plate') || b.score - a.score);
+      mergeInto(attackedDoc, kept);
+    }
+  }
+  options.onProgress?.(1);
+
+  return {
+    items: kept.map(({ kind, rect, score, strip }): DetectedTextOrPlate => {
+      if (Math.abs(strip.slope) > 0.10) {
+        const oriented = buildOrientedCover(strip, docWidth, docHeight);
+        return { kind, rect: oriented.rect, score, mask: oriented.mask, contours: oriented.contours };
+      }
+      return { kind, rect, score };
+    }),
+    smallPrintSeeds: smallPrintSeedsDoc,
+  };
+}
+
+/**
+ * Detects number plates and lines of small writing on an RGBA working image, mapping bounding boxes back to
  * `(docWidth, docHeight)`. Excludes false lines that fall inside already-detected faces.
  */
 export function detectTextAndPlates(
@@ -1313,181 +1631,7 @@ export function detectTextAndPlates(
   docWidth = width,
   docHeight = height,
   faceRects: readonly HidePrivateRect[] = [],
+  options?: DetectTextOptions,
 ): readonly DetectedTextOrPlate[] {
-  if (width < 24 || height < 24 || rgba.length < width * height * 4) return [];
-
-  const longest = Math.max(width, height);
-  const looks: readonly { readonly edge: number; readonly fineOnly: boolean }[] = longest > ONE_LOOK_EDGE
-    ? [{ edge: longest / 2, fineOnly: false }, { edge: longest, fineOnly: true }]
-    : [{ edge: longest, fineOnly: false }];
-
-  const found: DetectedInternal[] = looks.flatMap(({ edge, fineOnly }) => {
-    const { width: ww, height: wh, data } = downsamplePixelBuffer({ width, height, data: rgba }, edge);
-    const toDocX = docWidth / ww;
-    const toDocY = docHeight / wh;
-    return detectAtSize(data, ww, wh, fineOnly).map((item) => ({
-      ...item,
-      rect: { x: item.rect.x * toDocX, y: item.rect.y * toDocY, w: item.rect.w * toDocX, h: item.rect.h * toDocY },
-      xMean: item.xMean * toDocX,
-      yMean: item.yMean * toDocY,
-      meanH: item.meanH * toDocY,
-      slope: item.slope * (toDocY / Math.max(1e-6, toDocX)),
-      strip: scaleStrip(item.strip, toDocX, toDocY),
-    }));
-  });
-  found.sort((a, b) => Number(b.kind === 'plate') - Number(a.kind === 'plate') || b.score - a.score);
-
-  const kept: DetectedInternal[] = [];
-  for (const det of found) {
-    const docRect: HidePrivateRect = det.rect;
-    const cx = docRect.x + docRect.w * 0.5;
-    const cy = docRect.y + docRect.h * 0.5;
-    const insideFace = faceRects.some((face) => (
-      cx >= face.x && cx <= face.x + face.w && cy >= face.y && cy <= face.y + face.h
-    ));
-    if (insideFace) continue;
-
-    const detArea = docRect.w * docRect.h;
-    let mergedOrDup = false;
-    for (let idx = 0; idx < kept.length; idx += 1) {
-      const existing = kept[idx]!;
-      const inter = rectIntersectionArea(docRect, existing.rect);
-      if (inter <= 0) continue;
-      const minArea = Math.min(detArea, existing.rect.w * existing.rect.h);
-      const iou = rectIou(docRect, existing.rect);
-      const containedInExisting = inter / Math.max(1, detArea) >= 0.85;
-
-      // Plate subsumes overlapping text inside it.
-      if (existing.kind === 'plate' && (iou >= 0.30 || inter / Math.max(1, minArea) >= 0.55)) {
-        mergedOrDup = true;
-        break;
-      }
-
-      if (det.kind === 'text' && existing.kind === 'text') {
-        // Distinguish same-line multi-scale duplicates from separate stacked parallel tilted lines!
-        // Axis-aligned bounding boxes of two tilted adjacent lines can overlap >55% even when their
-        // oriented baselines are clearly separate; never drop an uncovered sibling line.
-        const avgSlope = (det.slope + existing.slope) * 0.5;
-        const cosT = 1 / Math.hypot(1, avgSlope);
-        const sinT = avgSlope * cosT;
-        const dx = det.xMean - existing.xMean;
-        const dy = det.yMean - existing.yMean;
-        const perpDist = Math.abs(-dx * sinT + dy * cosT);
-        const maxH = Math.max(det.meanH, existing.meanH);
-        const hRatio = maxH / Math.max(1, Math.min(det.meanH, existing.meanH));
-        const sameBaseline = Math.abs(det.slope - existing.slope) <= 0.18
-          && perpDist <= maxH * 0.68
-          && hRatio <= 1.55;
-
-        if (sameBaseline && (iou >= 0.22 || inter / Math.max(1, minArea) >= 0.45)) {
-          const nx0 = Math.min(existing.rect.x, docRect.x);
-          const ny0 = Math.min(existing.rect.y, docRect.y);
-          const nx1 = Math.max(existing.rect.x + existing.rect.w, docRect.x + docRect.w);
-          const ny1 = Math.max(existing.rect.y + existing.rect.h, docRect.y + docRect.h);
-          kept[idx] = {
-            ...existing,
-            rect: { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 },
-            score: Math.max(existing.score, det.score),
-            strip: unionStrips(existing.strip, det.strip),
-          };
-          mergedOrDup = true;
-          break;
-        }
-        if (containedInExisting && perpDist <= maxH * 0.95) {
-          mergedOrDup = true;
-          break;
-        }
-        continue;
-      }
-
-      if (iou >= 0.30 || containedInExisting) {
-        mergedOrDup = true;
-        break;
-      }
-    }
-    if (!mergedOrDup) kept.push(det);
-  }
-
-  return kept.map(({ kind, rect, score, strip }): DetectedTextOrPlate => {
-    if (Math.abs(strip.slope) > 0.10) {
-      const oriented = buildOrientedCover(strip, docWidth, docHeight);
-      return { kind, rect: oriented.rect, score, mask: oriented.mask, contours: oriented.contours };
-    }
-    return { kind, rect, score };
-  });
-}
-
-/**
- * Compacts a document-sized `askObjectSelector` mask (`Float32Array`, up to 96 MB on 24 MP) into a small local mask
- * and SVG boundary contours inside the worker so the main UI thread never scans millions of floats.
- */
-export function compactPromptMask(
-  fullMask: Float32Array,
-  docWidth: number,
-  docHeight: number,
-  docX: number,
-  docY: number,
-): { readonly rect: HidePrivateRect; readonly mask: HidePrivateMask; readonly contours: HidePrivateContours } | null {
-  if (fullMask.length !== docWidth * docHeight || docWidth < 1 || docHeight < 1) return null;
-  let top = false;
-  let bottom = false;
-  let left = false;
-  let right = false;
-  for (let x = 0; x < docWidth; x += 1) {
-    top ||= fullMask[x]! >= 0.5;
-    bottom ||= fullMask[(docHeight - 1) * docWidth + x]! >= 0.5;
-  }
-  for (let y = 0; y < docHeight; y += 1) {
-    left ||= fullMask[y * docWidth]! >= 0.5;
-    right ||= fullMask[y * docWidth + docWidth - 1]! >= 0.5;
-  }
-  if (Number(top) + Number(bottom) + Number(left) + Number(right) >= 3) return null;
-  const scale = Math.min(1, 512 / Math.max(docWidth, docHeight));
-  const sw = Math.max(2, Math.round(docWidth * scale));
-  const sh = Math.max(2, Math.round(docHeight * scale));
-  const solid = new Uint8Array(sw * sh);
-  for (let y = 0; y < sh; y += 1) {
-    const sy = Math.min(docHeight - 1, Math.floor(((y + 0.5) * docHeight) / sh));
-    const sRow = sy * docWidth;
-    const dRow = y * sw;
-    for (let x = 0; x < sw; x += 1) {
-      const sx = Math.min(docWidth - 1, Math.floor(((x + 0.5) * docWidth) / sw));
-      if (fullMask[sRow + sx]! >= 0.45) solid[dRow + x] = 1;
-    }
-  }
-  const cx = Math.max(0, Math.min(sw - 1, Math.floor((docX / Math.max(1, docWidth)) * sw)));
-  const cy = Math.max(0, Math.min(sh - 1, Math.floor((docY / Math.max(1, docHeight)) * sh)));
-  const { components, labels } = labelComponents(solid, sw, sh);
-  let targetId = labels[cy * sw + cx]!;
-  if (!targetId) {
-    outer: for (let dy = -3; dy <= 3; dy += 1) {
-      for (let dx = -3; dx <= 3; dx += 1) {
-        const nx = cx + dx;
-        const ny = cy + dy;
-        if (nx >= 0 && nx < sw && ny >= 0 && ny < sh && labels[ny * sw + nx]!) {
-          targetId = labels[ny * sw + nx]!;
-          break outer;
-        }
-      }
-    }
-  }
-  if (!targetId) return null;
-  const comp = components.find((item) => item.id === targetId);
-  if (!comp || comp.pixels < 4 || comp.pixels > sw * sh * 0.65) return null;
-
-  const { x: bx, y: by, width: bw, height: bh } = comp.box;
-  const alpha = new Uint8Array(bw * bh);
-  for (let y = 0; y < bh; y += 1) {
-    for (let x = 0; x < bw; x += 1) {
-      if (labels[(by + y) * sw + (bx + x)] === targetId) alpha[y * bw + x] = 255;
-    }
-  }
-  const rect: HidePrivateRect = {
-    x: (bx / sw) * docWidth,
-    y: (by / sh) * docHeight,
-    w: Math.max(4, (bw / sw) * docWidth),
-    h: Math.max(4, (bh / sh) * docHeight),
-  };
-  const contours = extractMaskContours(alpha, bw, bh, rect);
-  return { rect, mask: { width: bw, height: bh, alpha }, contours };
+  return detectTextAndPlatesWithSeeds(rgba, width, height, docWidth, docHeight, faceRects, options).items;
 }

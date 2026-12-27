@@ -568,4 +568,159 @@ describe('hidePrivate/redactPixels', () => {
     const text = new TextDecoder('latin1').decode(tagged);
     expect(text).not.toContain('Exif\0\0');
   });
+
+  it('detects tilted 3-char plaques touching a bright wall, attaches 4px lowercase tails, and rejects dark-fabric zipper ticks', () => {
+    // 1. 18-degree tilted white plaque "74B" with thin dark inner border touching a bright wall on top and right.
+    const W = 380;
+    const H = 260;
+    const plaque = makeSolidBuffer(W, H, 64, 62, 60);
+    // Bright pale wall on top-right half (luma ~215 -> outer drop < 24 on top & right sides).
+    fillRectRgba(plaque, 120, 0, W - 120, 140, 218, 216, 214);
+    const cx = 190;
+    const cy = 128;
+    const angle = (18 * Math.PI) / 180;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1) {
+        const u = (x - cx) * cosA + (y - cy) * sinA;
+        const v = -(x - cx) * sinA + (y - cy) * cosA;
+        if (Math.abs(u) <= 64 && Math.abs(v) <= 30) {
+          const onBorder = Math.abs(u) >= 59 || Math.abs(v) >= 26;
+          const vCol = onBorder ? 44 : 244;
+          const off = (y * W + x) * 4;
+          plaque.data[off] = vCol;
+          plaque.data[off + 1] = vCol;
+          plaque.data[off + 2] = vCol;
+        }
+      }
+    }
+    const paintGlyph = (u0: number, v0: number, uw: number, vh: number) => {
+      for (let y = 0; y < H; y += 1) {
+        for (let x = 0; x < W; x += 1) {
+          const u = (x - cx) * cosA + (y - cy) * sinA;
+          const v = -(x - cx) * sinA + (y - cy) * cosA;
+          if (u >= u0 && u <= u0 + uw && v >= v0 && v <= v0 + vh) {
+            const off = (y * W + x) * 4;
+            plaque.data[off] = 20;
+            plaque.data[off + 1] = 20;
+            plaque.data[off + 2] = 20;
+          }
+        }
+      }
+    };
+    for (let i = 0; i < 3; i += 1) {
+      const u0 = -44 + i * 32;
+      paintGlyph(u0, -14, 22, 4);
+      paintGlyph(u0 + 18, -14, 4, 28);
+      if (i > 0) paintGlyph(u0, -2, 22, 4);
+      if (i === 2) {
+        paintGlyph(u0, -14, 4, 28);
+        paintGlyph(u0, 10, 22, 4);
+      }
+    }
+    const plaqueFound = detectTextAndPlates(plaque.data, W, H, W, H, []);
+    expect(plaqueFound.some((d) => d.rect.x <= cx - 28 && d.rect.x + d.rect.w >= cx + 28 && d.score >= 1.5)).toBe(true);
+
+    // 2. 4px trailing lowercase letters attach along a confirmed small-print line (Order 01).
+    const small = makeSolidBuffer(260, 100, 240, 238, 234);
+    for (let i = 0; i < 6; i += 1) {
+      const gx = 32 + i * 12;
+      fillRectRgba(small, gx, 44, 2, 8, 24, 24, 24);
+      fillRectRgba(small, gx + 5, 44, 2, 8, 24, 24, 24);
+      fillRectRgba(small, gx, 44, 7, 2, 24, 24, 24);
+    }
+    // Trailing 4px-tall lowercase "al" at x=104..116
+    fillRectRgba(small, 104, 48, 5, 4, 24, 24, 24);
+    fillRectRgba(small, 112, 48, 2, 4, 24, 24, 24);
+    const smallFound = detectTextAndPlates(small.data, small.width, small.height, small.width, small.height, []);
+    expect(smallFound.some((d) => d.rect.x <= 34 && d.rect.x + d.rect.w >= 114)).toBe(true);
+
+    // 3. Low-contrast tiny zipper ticks on dark navy fabric (bg < 105) must not produce a false detection (Order 05).
+    const zipper = makeSolidBuffer(320, 120, 56, 60, 74);
+    for (let i = 0; i < 16; i += 1) {
+      const gx = 30 + i * 9;
+      fillRectRgba(zipper, gx, 54, 4, 7, 108, 112, 122);
+    }
+    expect(detectTextAndPlates(zipper.data, zipper.width, zipper.height, zipper.width, zipper.height, [])).toHaveLength(0);
+  });
+
+  it('bridges forehead skin across thick dark sunglasses and requires strong person context on fineness=4 zoom tiles', () => {
+    const makeBg = () => {
+      const l = new Float32Array(256 * 256 * 6);
+      for (let i = 0; i < 256 * 256; i += 1) l[i * 6] = 4.0;
+      return l;
+    };
+
+    // 1. Face split into forehead (y=76..86) and lower face (y=102..132) by thick black sunglasses (y=87..101).
+    const shades = makeBg();
+    for (let y = 56; y < 76; y += 1) {
+      for (let x = 96; x <= 144; x += 1) {
+        const off = (y * 256 + x) * 6;
+        shades[off] = 0;
+        shades[off + 1] = 4.5; // hair
+      }
+    }
+    for (let y = 134; y <= 178; y += 1) {
+      for (let x = 84; x <= 156; x += 1) {
+        const off = (y * 256 + x) * 6;
+        shades[off] = 0;
+        shades[off + 4] = 4.5; // clothes
+      }
+    }
+    for (let y = 76; y <= 86; y += 1) {
+      for (let x = 104; x <= 136; x += 1) {
+        const off = (y * 256 + x) * 6;
+        shades[off] = 0;
+        shades[off + 3] = 3.2; // forehead skin above sunglasses
+      }
+    }
+    for (let y = 87; y <= 101; y += 1) {
+      for (let x = 100; x <= 140; x += 1) {
+        const off = (y * 256 + x) * 6;
+        shades[off] = 0;
+        shades[off + 5] = 4.0; // dark sunglasses accessory (part of subject, faceProb ~0)
+      }
+    }
+    for (let y = 102; y <= 132; y += 1) {
+      for (let x = 102; x <= 138; x += 1) {
+        const off = (y * 256 + x) * 6;
+        shades[off] = 0;
+        shades[off + 3] = 4.5; // cheeks/nose/chin below sunglasses
+      }
+    }
+    const foundShades = extractFacesFromTileLogits(
+      shades,
+      { padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 },
+      { x: 0, y: 0, w: 256, h: 256, fineness: 4 },
+      256, 256, 256, 256,
+    );
+    expect(foundShades).toHaveLength(1);
+    // Forehead + sunglasses + lower face must all be covered (rect top <= 78, bottom >= 130).
+    expect(foundShades[0]!.rect.y).toBeLessThanOrEqual(78);
+    expect(foundShades[0]!.rect.y + foundShades[0]!.rect.h).toBeGreaterThanOrEqual(130);
+
+    // 2. Zoomed fineness=4 warm blob with only fur/hair above and zero clothes/body below (beach-dog class) is rejected.
+    const dogZoom = makeBg();
+    for (let y = 70; y < 90; y += 1) {
+      for (let x = 100; x <= 140; x += 1) {
+        const off = (y * 256 + x) * 6;
+        dogZoom[off] = 0;
+        dogZoom[off + 1] = 4.2; // fur only
+      }
+    }
+    for (let y = 90; y <= 124; y += 1) {
+      for (let x = 106; x <= 134; x += 1) {
+        const off = (y * 256 + x) * 6;
+        dogZoom[off] = 0;
+        dogZoom[off + 3] = 4.2;
+      }
+    }
+    expect(extractFacesFromTileLogits(
+      dogZoom,
+      { padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 },
+      { x: 200, y: 200, w: 400, h: 400, fineness: 4 },
+      1600, 1600, 1600, 1600,
+    )).toHaveLength(0);
+  });
 });
