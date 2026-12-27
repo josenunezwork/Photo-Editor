@@ -122,3 +122,33 @@ export function parseEditorCommandParameters(
 
   return { ok: true, value: Object.freeze(parsed) };
 }
+
+/** One value a command takes, as a program must give it. */
+function describeParameter(spec: EditorCommandParamSpec): string {
+  switch (spec.kind) {
+    case 'number': return (spec.integer ? 'whole number ' : 'number ') + spec.min + ' to ' + spec.max;
+    case 'enum': return 'one of ' + spec.options.join(', ');
+    case 'color': return 'color such as #1f3a5f, in small letters';
+    case 'text': return 'text of ' + spec.minLength + ' to ' + spec.maxLength + ' characters' + (spec.multiline ? '' : ', on one line');
+    case 'boolean': return 'true or false';
+  }
+}
+
+export function describeParameters(specs: readonly EditorCommandParamSpec[]): string {
+  return specs.map((spec) => spec.name + ' (' + describeParameter(spec) + (spec.optional ? '; may be left out' : '') + ')').join(', ');
+}
+
+/** Which values the parser refused, all of them at once, so that a program mends its call in one go. */
+export function describeRefusedParameters(specs: readonly EditorCommandParamSpec[], source: unknown): string {
+  const candidate = ownDataRecord(source);
+  if (!candidate) return 'The parameters must be one object with a field for each value.';
+  const said = (value: unknown): string => { const text = String(JSON.stringify(value)); return text.length > 40 ? text.slice(0, 40) + '…' : text; };
+  const unknown = Object.keys(candidate).filter((key) => !specs.some(({ name }) => name === key));
+  const missing = specs.filter(({ name, optional }) => !optional && !OWN_PROPERTY.call(candidate, name));
+  const wrong = specs.filter((spec) => OWN_PROPERTY.call(candidate, spec.name) && !parseEditorCommandParameters([spec], { [spec.name]: candidate[spec.name] }).ok);
+  return [
+    ...(unknown.length > 0 ? ['There is no value called ' + unknown.map(said).join(', ') + '.'] : []),
+    ...(missing.length > 0 ? ['Missing: ' + missing.map(({ name }) => name).join(', ') + '.'] : []),
+    ...wrong.map((spec) => said(candidate[spec.name]) + ' does not fit ' + spec.name + '.'),
+  ].join(' ');
+}

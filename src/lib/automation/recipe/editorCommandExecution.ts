@@ -15,7 +15,7 @@ import {
   type PreparedEditorCommandExecution,
   slug,
 } from '@/lib/automation/recipe/editorCommands';
-import { OWN_PROPERTY, parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
+import { describeParameters, describeRefusedParameters, OWN_PROPERTY, parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
 import { LAYER_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/layer';
 import { CANVAS_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/canvas';
 import { isViewParameterReceipt, keywordPhraseBonus, withChooseLayerHint } from '@/lib/automation/recipe/chooseLayerHint';
@@ -132,15 +132,6 @@ function answerQuery(commands: readonly AutomationEditorCommand[], query: string
   return most === 0 ? [] : rated.filter(({ found }) => found === most).sort((a, b) => b.fit - a.fit).map(({ command }) => command);
 }
 
-/** The values a command takes, as a program must give them. */
-function describeParameters(specs: readonly EditorCommandParamSpec[]): string {
-  return specs.map((spec) => spec.name + ' (' + (
-    spec.kind === 'number' ? (spec.integer ? 'whole number ' : 'number ') + spec.min + ' to ' + spec.max
-      : spec.kind === 'enum' ? 'one of ' + spec.options.join(', ')
-        : spec.kind === 'color' ? 'color such as #1f3a5f, in small letters' : 'true or false'
-  ) + ')').join(', ');
-}
-
 export function listAutomationEditorCommands(
   sources: readonly EditorCommandSource[],
   request: AutomationEditorCommandListRequest = {}
@@ -235,9 +226,9 @@ export function prepareEditorCommandExecution(
       if (parsed.ok) {
         parameters = parsed.value;
       } else {
-        errors.push('Nothing was changed: a value is missing, unknown or outside its limits; none is corrected.'
+        errors.push('Nothing was changed. ' + describeRefusedParameters(specs, request.parameters)
           // A command with a window lists its values in the sentence below.
-          + (found.descriptor.requiresInput ? '' : ' ' + found.descriptor.title + ' needs all of these values: ' + describeParameters(specs) + '.'));
+          + (found.descriptor.requiresInput ? '' : ' ' + found.descriptor.title + ' takes these values: ' + describeParameters(specs) + '.'));
         refusals.push(parsed.code);
       }
     }
@@ -245,7 +236,7 @@ export function prepareEditorCommandExecution(
 
   if (found.descriptor.requiresInput && parameters === null && request.allowUi !== true) {
     errors.push(found.descriptor.parameters
-      ? found.descriptor.title + ' runs without a window when you give all of these values: ' + describeParameters(found.descriptor.parameters) + '.'
+      ? found.descriptor.title + ' runs without a window when you give these values: ' + describeParameters(found.descriptor.parameters) + '.'
       : found.descriptor.title + ' takes no values: it opens a window that only a person can fill in. Nothing was changed. Look for another command that does the same, or leave this step to the person (allowUi: true only when one sits there).');
     refusals.push('input-required');
   }
