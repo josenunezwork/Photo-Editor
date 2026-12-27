@@ -1,5 +1,5 @@
 import { assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
-import { labelComponents } from '@/lib/marketplace/morphology';
+import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
 import { upsampleAlpha8Bilinear } from './subjectMattePreparation';
 import { thingUnderClick } from './thingUnderClick';
 
@@ -22,6 +22,8 @@ const HAND = 0.01, LOOSE = 0.05;
 /** An outline that fills the box this well needs no second try. */
 const FILLS = 0.93;
 const SETTLE_SIDE = 420, BINS = 16, ROUNDS = 5, PASSES = 40;
+/** Half the width of a strand, in places of that small copy. */
+const STRAND = 4;
 /** Halves of the square round a touch, as shares of the photo's longer side. */
 const TOUCH_REACH = [0.12, 0.25] as const;
 /** Most of the photo that one touched part takes. */
@@ -116,6 +118,12 @@ function settledByColor(photo: ShownPhoto, frame: Frame, hint: Uint8Array): Uint
     }
   }
   const settled = Uint8Array.from(share, v => Math.max(0, Math.min(255, Math.round((v - 0.25) * 510))));
+  // A long thin strand that the finder does not know is a gap or a shadow line of the ground, not the product.
+  const solid = settled.map(v => Number(v >= 128)), broad = dilate(erode(solid, w, h, STRAND), w, h, STRAND);
+  const { labels, components } = labelComponents(solid.map((v, i) => Number(v && !broad[i])), w, h, 8), known = new Float64Array(components.length + 1);
+  for (let i = 0; i < n; i += 1) if (labels[i]) known[labels[i]!]! += prior[i]!;
+  const strands = new Set(components.filter(c => c.pixels > 4 * (2 * STRAND + 1) && known[c.id]! < 128 * c.pixels).map(c => c.id));
+  for (let i = 0; i < n; i += 1) if (strands.has(labels[i]!)) settled[i] = 0;
   return upsampleAlpha8Bilinear(settled, w, h, photo.width, photo.height);
 }
 
