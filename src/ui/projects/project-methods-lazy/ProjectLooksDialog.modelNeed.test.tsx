@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -42,7 +43,7 @@ vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomat
 const ids = ['a', 'b', 'c', 'd'];
 const project = { id: 'catalogue', documents: ids.map(id => ({ id, title: `Photo ${id}`, width: 2, height: 2,
   source: { kind: 'snapshot', tileDocumentId: id } })) } as LibraryProject;
-const SENTENCE = 'To find the product in each photo, this look needs a one-time 176 MB download. It runs on this device.';
+const SENTENCE = OBJECT_MODEL_ASK_COPY.ask(176);
 
 beforeEach(async () => {
   ports.held = false;
