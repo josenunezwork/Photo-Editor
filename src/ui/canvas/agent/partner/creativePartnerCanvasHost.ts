@@ -292,6 +292,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let subjectBackgroundLoading: Promise<SubjectBackgroundHost> | null = null;
   let pendingSubjectCorrection: { readonly text: string; readonly previousMark: Float32Array | null } | null = null;
   const subjectBackgroundRegions = new Map<DraftScopeRegionTargetV1, CreativeAssignmentRegionV1>();
+  /** Where the light goes that a side in shade gets: that side's area follows the shade's own edge. */
+  const shadeMasks = new WeakMap<object, (width: number, height: number) => Uint8Array>();
   /** Every area measured as the whole background of this photo, including ones a later outline replaced: an earlier draft can be shown again. */
   const backgroundRegionIds = new Set<string>();
   const paleBackgroundRegionIds = new Set<string>();
@@ -1225,12 +1227,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               if (admitted.code !== 'accepted') return admitted;
               region = admitted.region; subjectBackgroundRegions.set(draftScope, region);
             } else {
-              const alpha8 = withinProtection(buildHalfPlaneMaskAlpha8V1(draftScope, request.attempt.source.width, request.attempt.source.height), request.attempt.source.width, request.attempt.source.height);
+              const place = shadeMasks.get(request.attempt) ?? ((width: number, height: number) => buildHalfPlaneMaskAlpha8V1(draftScope, width, height));
+              const alpha8 = withinProtection(place(request.attempt.source.width, request.attempt.source.height), request.attempt.source.width, request.attempt.source.height);
               if (!alpha8) return refused('unsupported');
               if (native !== adapter || !environmentCurrent()) return refused('stale-source');
               const admitted = await adapter.adoptLocalSubjectBackground({
                 attempt: request.attempt, target: draftScope, alpha8,
-                forKeep: async () => bound ? withinProtection(buildHalfPlaneMaskAlpha8V1(draftScope, bound.document.width, bound.document.height), bound.document.width, bound.document.height) : null,
+                forKeep: async () => bound ? withinProtection(place(bound.document.width, bound.document.height), bound.document.width, bound.document.height) : null,
                 ...(within ? { within } : {}),
               }, signal);
               if (admitted.code !== 'accepted') return admitted;
@@ -1827,7 +1830,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const shade = request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && saysOneSideIsDark(request.text) && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea
           ? sideShadeStep(request.text, (await photoStatistics.get(signal))?.sample, request.graph, placeOfRegion) : null;
         if (signal.aborted) return refused('cancelled');
-        interpreted = shade ? await interpretPlacedSteps(request, signal, briefWhite, [shade])
+        if (shade?.mask) { subjectBackgroundRegions.delete(shade.side); shadeMasks.set(request.attempt, shade.mask); }
+        interpreted = shade ? await interpretPlacedSteps(request, signal, briefWhite, [shade.step])
           : await stages.interpretPhotoStep(request, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(request));
       }
       interpreted = productOnAskedWhiteV1(productSteps.leaveOutBlockedProductEdits(request, interpreted), whiteAskedLastV1(interpreted));

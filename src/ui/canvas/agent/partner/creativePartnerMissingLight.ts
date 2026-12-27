@@ -9,14 +9,23 @@ import { withDraftExposure } from './creativePartnerPhotoStatistics';
 /** "One side is too dark": the words alone, about the whole photo. */
 export const saysOneSideIsDark = (text: string): boolean => readMeasuredWish(text) === 'even';
 
-/** The photo says which side lies in shade, and how much light it lacks. Said again, that side gets one step more. Null when no side does. */
+/** A side in shade: the step that lights it, and where that light goes. Without `mask` the side has its light already and gets one step more. */
+export interface SideShadeStep {
+  readonly step: CreativeAssignmentPlacedStepV1;
+  readonly side: 'left' | 'right';
+  readonly mask: ((width: number, height: number) => Uint8Array) | null;
+}
+
+/** The photo says which side lies in shade, how much light it lacks and how the shade runs out. Null when no side does. */
 export function sideShadeStep(text: string, sample: Parameters<typeof sideInShade>[0] | null | undefined, graph: CreativeAssignmentGraphV1,
-  placeOf: (regionId: string) => string | null): CreativeAssignmentPlacedStepV1 | null {
+  placeOf: (regionId: string) => string | null): SideShadeStep | null {
   const shade = sample ? sideInShade(sample) : null;
   if (!shade) return null;
   const given = graph.operations.some(operation => operation.kind === 'exposure' && operation.scope.kind === 'region' && placeOf(operation.scope.regionId) === shade.side);
-  // Quarter stops: Ask refuses an amount that is no whole number of thousandths.
-  return { text, placed: { look: given ? 'a bit brighter' : `brighter by ${Math.round(shade.stops * 4) / 4} stops`, wording: text, target: shade.side } };
+  // Quarter stops: Ask refuses an amount that is no whole number of thousandths. The mask takes off what is too much.
+  const stops = Math.ceil(shade.stops * 4) / 4;
+  return { side: shade.side, mask: given ? null : (width, height) => shade.mask(width, height, stops),
+    step: { text, placed: { look: given ? 'a bit brighter' : `brighter by ${stops} stops`, wording: text, target: shade.side } } };
 }
 
 /** "It's too dark" about a photo that is bright all over. */
