@@ -2,7 +2,7 @@ import type { OpPresetNode } from '@/engine/ops/presets';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 
-import { createFitter, CURVE_PLACES, drawSteps, nodeOf, replaceAt, STEP, type FittedStep, type Fitter, type PairPlaces, type StepKind } from './fitSteps';
+import { createFitter, CURVE_PLACES, drawSteps, hueSixth, nodeOf, replaceAt, STEP, type Fit, type FittedStep, type Fitter, type PairPlaces, type StepKind } from './fitSteps';
 import { layPairOver, type PairLaidOver } from './layPairOver';
 import { readUnexplained, type UnexplainedPlace } from './unexplainedPlaces';
 
@@ -22,13 +22,15 @@ export type LearnedFromPair =
   | { readonly ok: false; readonly reason: 'not-the-same-photo' };
 
 /** Pixels of the small picture a place is chosen from, along each side. */
-const PLACE_SIDE = 4;
+const PLACE_SIDE = 5;
+
+interface ChosenPlaces extends PairPlaces { /** The places whose drawing says that they show the same thing. */ readonly sure: Uint8Array }
 
 /** From every small square the pixel whose surroundings are calmest: there a slip by a pixel or a JPEG's blocks change nothing. */
-function choosePlaces({ width, height, before, after, sameDrawing }: PairLaidOver): PairPlaces {
+function choosePlaces({ width, height, before, after, sameDrawing }: PairLaidOver): ChosenPlaces {
   const across = Math.floor(width / PLACE_SIDE), down = Math.floor(height / PLACE_SIDE);
   const raster = (): Raster => ({ width: across, height: down, data: new Uint8Array(across * down * 4) });
-  const from = raster(), to = raster(), trust = new Float32Array(across * down);
+  const from = raster(), to = raster(), trust = new Float32Array(across * down), sure = new Uint8Array(across * down);
   const unrest = ({ data }: RgbaImage, i: number): number => {
     let sum = 0;
     for (const next of [i - 4, i + 4, i - width * 4, i + width * 4]) for (let c = 0; c < 3; c += 1) sum += Math.abs((data[next + c] ?? data[i + c]!) - data[i + c]!);
@@ -39,16 +41,17 @@ function choosePlaces({ width, height, before, after, sameDrawing }: PairLaidOve
     for (let v = 0; v < PLACE_SIDE; v += 1) for (let u = 0; u < PLACE_SIDE; u += 1) {
       const pixel = (y * PLACE_SIDE + v) * width + x * PLACE_SIDE + u;
       if (!after.data[pixel * 4 + 3] || !before.data[pixel * 4 + 3]) continue;
-      const noise = unrest(before, pixel * 4) + unrest(after, pixel * 4) + (Math.abs(u - 1.5) + Math.abs(v - 1.5)) * 4;
+      const noise = unrest(before, pixel * 4) + unrest(after, pixel * 4) + (Math.abs(u - 2) + Math.abs(v - 2)) * 4;
       if (noise < calmest) { calmest = noise; best = pixel; }
     }
     const place = y * across + x;
     from.data[place * 4 + 3] = 255; to.data[place * 4 + 3] = 255;
     if (best < 0) continue;
     for (let c = 0; c < 3; c += 1) { from.data[place * 4 + c] = before.data[best * 4 + c]!; to.data[place * 4 + c] = after.data[best * 4 + c]!; }
-    trust[place] = Math.max(0.02, sameDrawing[best]!) * (1 / (1 + calmest / 60));
+    trust[place] = sameDrawing[best]! / (1 + calmest / 120);
+    sure[place] = sameDrawing[best]! > 0.75 ? 1 : 0;
   }
-  return { before: from, after: to, trust };
+  return { before: from, after: to, trust, sure };
 }
 
 function middle(values: readonly (readonly [number, number])[], share = 0.5): number {
@@ -61,11 +64,11 @@ function middle(values: readonly (readonly [number, number])[], share = 0.5): nu
 const resting = (kind: StepKind): FittedStep => ({ kind, values: kind.values.map(({ rest }) => rest) });
 
 /** Where the search begins: the middle change of color, and of light at every place of the curve, over what is surely the same. */
-function firstGuess({ before, after, trust }: PairPlaces): FittedStep[] {
-  const sure = trust.some(share => share > 0.6) ? 0.55 : 0.2, tilt: [number, number][][] = [[], []], tones: [number, number, number][] = [];
+function firstGuess({ before, after, trust, sure }: ChosenPlaces, onlySure: boolean): FittedStep[] {
+  const tilt: [number, number][][] = [[], []], tones: [number, number, number][] = [];
   for (let i = 0; i < trust.length; i += 1) {
     const weight = trust[i]!;
-    if (weight < sure) continue;
+    if (weight < 0.05 || (onlySure && !sure[i])) continue;
     const a = before.data.subarray(i * 4, i * 4 + 3), b = after.data.subarray(i * 4, i * 4 + 3);
     tones.push([0.2126 * a[0]! + 0.7152 * a[1]! + 0.0722 * a[2]!, 0.2126 * b[0]! + 0.7152 * b[1]! + 0.0722 * b[2]!, weight]);
     if (Math.min(...a, ...b) < 25 || Math.max(...a, ...b) > 235) continue;
@@ -92,9 +95,7 @@ interface Left { readonly usual: number; readonly worst: number; readonly famili
 function createLeftReader({ before, after }: PairPlaces, weights: Float32Array): (left: Float32Array) => Left {
   const family = Int8Array.from(weights, (_, i) => {
     const pick = [before, after].map(({ data }) => [data[i * 4]!, data[i * 4 + 1]!, data[i * 4 + 2]!] as const).sort((a, b) => Math.max(...b) - Math.min(...b) - Math.max(...a) + Math.min(...a))[0]!;
-    const [r, g, b] = pick, max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
-    if (chroma < 40) return -1;
-    return Math.round(((max === r ? (g - b) / chroma + 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4) % 6)) % 6;
+    return Math.max(...pick) - Math.min(...pick) < 40 ? -1 : Math.round(hueSixth(...pick)) % 6;
   });
   return (left) => {
     const mean = (of: (i: number) => boolean, atLeast: number): number => {
@@ -110,37 +111,61 @@ function createLeftReader({ before, after }: PairPlaces, weights: Float32Array):
 }
 
 /** Whether a person would see that `poorer` is further from the after than `richer`. */
-const looksWorse = (poorer: Left, richer: Left): boolean => poorer.usual > richer.usual + 0.45 || poorer.worst > richer.worst + 1.4
-  || poorer.families.some((left, family) => left > richer.families[family]! + 1.3);
+const looksWorse = (poorer: Left, richer: Left, share = 1): boolean => poorer.usual > richer.usual + 0.45 * share || poorer.worst > richer.worst + 1.4 * share
+  || poorer.families.some((left, family) => left > richer.families[family]! + 1.3 * share);
+
+/** How much there is to a step for a person who reads it: of two that do the same, the plainer one stays. */
+const bulk = ({ kind }: FittedStep): number => (kind === STEP.hues ? 1.5 : kind === STEP.colorCurve || kind === STEP.curve ? 0.5 : 0);
+
+/**
+ * Where parts of the photo are another picture, a calm ground may be another one too, and no drawing tells. So the places
+ * that surely show the same thing are fitted alone, and a calm one joins only once the steps found so far already explain it.
+ */
+function withoutReplaced(places: ChosenPlaces): { readonly places: PairPlaces; readonly start: readonly FittedStep[] } {
+  const { trust, sure } = places;
+  if (sure.reduce((sum, one) => sum + one, 0) < 40) return { places, start: firstGuess(places, false) };
+  let now = createFitter({ ...places, trust: trust.map((share, i) => share * sure[i]!) }), fit = now.fit(firstGuess(places, true), 4, 12);
+  for (let round = 0; round < 3; round += 1) {
+    const { left } = fit;
+    now = createFitter({ ...places, trust: trust.map((share, i) => (sure[i] ? share : share / (1 + (left[i]! / 3) ** 6))) });
+    fit = now.fit(fit.steps, 2, 6);
+  }
+  return { places: now.places, start: fit.steps };
+}
 
 /** The fewest steps that do what all of them do. */
 function chooseSteps(fitter: Fitter, start: readonly FittedStep[]): { steps: readonly FittedStep[]; weights: Float32Array } {
-  const wide = fitter.fit(start, 5, 14), full = fitter.fit(wide.steps, 6, 6);
+  const wide = fitter.fit(start, 4, 14), full = fitter.fit(wide.steps, 5, 6);
   // From here on a place that fits nothing is another picture, and no longer asked.
   const weights = Float32Array.from(fitter.places.trust, (share, i) => share / (1 + (full.left[i]! / 6) ** 4));
   const read = createLeftReader(fitter.places, weights);
   let richest = full, best = read(full.left);
-  const curveAt = full.steps.findIndex(({ kind }) => kind === STEP.curve);
-  if (best.usual > 1 || best.worst > 3) {
-    const { values } = full.steps[curveAt]!;
-    const colored = fitter.fit(replaceAt(full.steps, curveAt, { kind: STEP.colorCurve, values: [...values, ...resting(STEP.colorCurve).values.slice(values.length)] }), 5, 6);
-    const got = read(colored.left);
-    if (looksWorse(best, got)) { richest = colored; best = got; }
-  }
+  const tryRicher = (steps: readonly FittedStep[]) => {
+    if (best.usual < 1 && best.worst < 3) return;
+    const richer = fitter.fit(steps, 5, 6), left = read(richer.left);
+    if (looksWorse(best, left)) { richest = richer; best = left; }
+  };
+  const curveAt = full.steps.findIndex(({ kind }) => kind === STEP.curve), { values } = full.steps[curveAt]!;
+  tryRicher(replaceAt(full.steps, curveAt, { kind: STEP.colorCurve, values: [...values, ...resting(STEP.colorCurve).values.slice(values.length)] }));
+  tryRicher([resting(STEP.shadows), ...richest.steps]);
+  // What the others cannot make up for now, they cannot with fewer of them: so every step is tried once, the least needed first.
   let chosen = richest;
-  for (;;) {
-    const tries = chosen.steps.map((_, index) => fitter.fit(chosen.steps.filter((_step, at) => at !== index), 4, 6)).map(fit => ({ fit, left: read(fit.left) }))
-      .filter(({ left }) => !looksWorse(left, best)).sort((a, b) => a.left.usual + a.left.worst / 4 - b.left.usual - b.left.worst / 4);
-    if (!tries[0]) break;
-    chosen = tries[0].fit;
+  const needed = (step: FittedStep): number => read(fitter.judge(richest.steps.filter(one => one !== step)).left).usual - bulk(step);
+  const order = richest.steps.map(step => ({ kind: step.kind, needed: needed(step) })).sort((one, other) => one.needed - other.needed);
+  for (const { kind } of order) {
+    let fit = fitter.fit(chosen.steps.filter(step => step.kind !== kind), 2, 6), left = read(fit.left);
+    // Far off after two rounds stays far off.
+    if (left.usual > best.usual + 2) continue;
+    if (looksWorse(left, best)) { fit = fitter.fit(fit.steps, 4, 6); left = read(fit.left); }
+    if (!looksWorse(left, best)) chosen = fit;
   }
-  // One slider says it more plainly than a curve.
+  // One slider says it more plainly than a curve, where hardly anything is lost.
   const at = chosen.steps.findIndex(({ kind }) => kind.type === 'curves');
   if (at >= 0) for (const plain of [STEP.exposure, STEP.contrast]) {
     const fit = fitter.fit(replaceAt(chosen.steps, at, resting(plain)), 8, 6);
-    if (!looksWorse(read(fit.left), best)) { chosen = fit; break; }
+    if (!looksWorse(read(fit.left), read(chosen.left), 0.5)) { chosen = fit; break; }
   }
-  return { steps: chosen.steps, weights };
+  return { steps: fitter.fit(chosen.steps, 4, 6).steps, weights };
 }
 
 const round = (value: number): number => Math.round(value * 100) / 100;
@@ -149,8 +174,8 @@ const round = (value: number): number => Math.round(value * 100) / 100;
 export function learnStepsFromPair(beforePhoto: RgbaImage, afterPhoto: RgbaImage): LearnedFromPair {
   const laid = layPairOver(beforePhoto, afterPhoto);
   if (!laid) return { ok: false, reason: 'not-the-same-photo' };
-  const fitter = createFitter(choosePlaces(laid));
-  const { steps, weights } = chooseSteps(fitter, firstGuess(fitter.places));
+  const all = choosePlaces(laid), { places, start } = laid.partsReplaced ? withoutReplaced(all) : { places: all, start: firstGuess(all, false) };
+  const fitter = createFitter(places), { steps, weights } = chooseSteps(fitter, start);
   const nodes = steps.map((step) => nodeOf({ ...step, values: step.values.map(round) }));
   const drawn = drawSteps({ ...laid.before, data: new Uint8Array(laid.before.data) }, nodes);
   const left = createLeftReader(fitter.places, weights)(fitter.judge(steps).left);

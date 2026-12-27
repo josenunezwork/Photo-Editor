@@ -1,12 +1,14 @@
 import { multiplyHomography } from '@/lib/align/featureMatch';
-import { alignPhotoPair, IDENTITY_HOMOGRAPHY, maxCornerDisplacement, warpRgbaHomography } from '@/lib/align/photoAlign';
+import { alignPreparedPair, IDENTITY_HOMOGRAPHY, maxCornerDisplacement, prepareAlignPhoto, warpRgbaHomography } from '@/lib/align/photoAlign';
 import type { Homography } from '@/lib/homography';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 
 /** The longer side of the pictures the steps are read from. */
-export const PAIR_READ_EDGE = 256;
-/** Side of the squares in which the drawing of both pictures is compared, in pixels of the small picture. */
-const SQUARE = 9;
+export const PAIR_READ_EDGE = 240;
+/** How far the squares reach in which the drawing of both pictures is compared, and the wide ones for calm grounds, in pixels of the small picture. */
+const REACH = 4, WIDE = 16;
+/** Below this share of like drawing, parts of the photo are another picture. */
+const PARTS_REPLACED = 0.96;
 
 export interface PairLaidOver {
   readonly width: number;
@@ -16,6 +18,8 @@ export interface PairLaidOver {
   readonly after: RgbaImage;
   /** 0..1 a pixel: how far the same things are drawn in both. 0.5 where neither shows any drawing. */
   readonly sameDrawing: Float32Array;
+  /** Some of what is drawn is another thing, so a calm ground may be another one too. */
+  readonly partsReplaced: boolean;
   /** The after shows less than the whole photo, or shows it turned. */
   readonly cropped: boolean;
   readonly turnedDegrees: number;
@@ -47,8 +51,8 @@ const lumaOf = ({ data }: RgbaImage): Float32Array => Float32Array.from({ length
   0.299 * data[i * 4]! + 0.587 * data[i * 4 + 1]! + 0.114 * data[i * 4 + 2]!);
 
 /** Sums over every square round a pixel, by running totals. */
-function squareSums(values: Float32Array, width: number, height: number): Float32Array {
-  const totals = new Float64Array((width + 1) * (height + 1)), out = new Float32Array(values.length), reach = SQUARE >> 1;
+function squareSums(values: Float32Array, width: number, height: number, reach: number): Float32Array {
+  const totals = new Float64Array((width + 1) * (height + 1)), out = new Float32Array(values.length);
   for (let y = 0; y < height; y += 1) {
     let row = 0;
     for (let x = 0; x < width; x += 1) {
@@ -68,32 +72,41 @@ const smooth = (from: number, to: number, value: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-/** An edit of light and color keeps the drawing in every small square; a thing taken away or put there does not. */
-function readSameDrawing(before: RgbaImage, after: RgbaImage): Float32Array {
+/** An edit of light and color keeps the drawing in every small square; a thing taken away or put there does not. `agrees`: the share of what is drawn that is drawn the same. */
+function readSameDrawing(before: RgbaImage, after: RgbaImage): { readonly same: Float32Array; readonly agrees: number } {
   const { width, height } = before, a = lumaOf(before), b = lumaOf(after), size = a.length;
   const seen = Float32Array.from({ length: size }, (_, i) => (after.data[i * 4 + 3] ? 1 : 0));
-  const sums = (value: (i: number) => number) => squareSums(Float32Array.from({ length: size }, (_, i) => (seen[i] ? value(i) : 0)), width, height);
-  const n = squareSums(seen, width, height), sa = sums(i => a[i]!), sb = sums(i => b[i]!);
-  const saa = sums(i => a[i]! ** 2), sbb = sums(i => b[i]! ** 2), sab = sums(i => a[i]! * b[i]!);
-  return Float32Array.from({ length: size }, (_, i) => {
-    const count = n[i]!;
-    if (!seen[i] || count < 20) return 0;
-    const va = Math.max(0, saa[i]! / count - (sa[i]! / count) ** 2), vb = Math.max(0, sbb[i]! / count - (sb[i]! / count) ** 2);
-    const drawn = smooth(1.5, 5, Math.sqrt(Math.max(va, vb)));
-    const like = (sab[i]! / count - sa[i]! * sb[i]! / count ** 2) / Math.sqrt(Math.max(va, 0.5) * Math.max(vb, 0.5));
-    return 0.5 + drawn * (smooth(0.35, 0.8, like) - 0.5);
-  });
-}
-
-/** Share of what is drawn at all that is drawn the same in both. */
-function agreement(same: Float32Array): number {
+  const spreads = (reach: number) => {
+    const sums = (value: (i: number) => number) => squareSums(Float32Array.from({ length: size }, (_, i) => (seen[i] ? value(i) : 0)), width, height, reach);
+    const n = sums(() => 1), sa = sums(i => a[i]!), sb = sums(i => b[i]!), saa = sums(i => a[i]! ** 2), sbb = sums(i => b[i]! ** 2);
+    const spread = (squares: Float32Array, plain: Float32Array, i: number) => Math.max(0, squares[i]! / n[i]! - (plain[i]! / n[i]!) ** 2);
+    return { sums, n, sa, sb, was: (i: number) => spread(saa, sa, i), is: (i: number) => spread(sbb, sb, i) };
+  };
+  const near = spreads(REACH), wide = spreads(WIDE), sab = near.sums(i => a[i]! * b[i]!);
   let good = 0, all = 0;
-  for (const value of same) {
-    const said = Math.abs(value - 0.5) * 2;
-    all += said;
-    if (value > 0.5) good += said;
+  const paint: number[] = [];
+  const same = Float32Array.from({ length: size }, (_, i) => {
+    const count = near.n[i]!;
+    if (!seen[i] || count < 20) return 0;
+    const was = near.was(i), is = near.is(i), drawn = smooth(1.5, 5, Math.sqrt(Math.max(was, is)));
+    const like = (sab[i]! / count - near.sa[i]! * near.sb[i]! / count ** 2) / Math.sqrt(Math.max(was, 0.5) * Math.max(is, 0.5));
+    // No light on a real ground is as even as paint: where the before has some shade and the after none, it was painted over.
+    if (drawn < 0.3 && b[i]! < 250 && b[i]! > 5 && wide.is(i) < 0.3 && wide.was(i) > 0.8) { paint.push(i); return 0; }
+    const alike = smooth(0.35, 0.8, like);
+    good += drawn * alike; all += drawn;
+    return 0.5 + drawn * (alike - 0.5);
+  });
+  // The paint reaches up to the thing, where the wide square sees the thing too.
+  for (let from = paint.pop(); from !== undefined; from = paint.pop()) for (const next of [from - 1, from + 1, from - width, from + width]) {
+    if (!(same[next]! > 0) || Math.sqrt(near.is(next)) > 1.5) continue;
+    const apart = Math.max(...[0, 1, 2].map(c => Math.abs(after.data[next * 4 + c]! - after.data[from! * 4 + c]!)));
+    if (apart <= 1) { same[next] = 0; paint.push(next); }
   }
-  return all > 0 ? good / all : 0;
+  const agrees = all > 0 ? good / all : 0;
+  if (agrees > PARTS_REPLACED) return { same, agrees };
+  // Along the rim of a thing a square still sees the thing, though its middle lies on another ground.
+  const other = squareSums(same.map((share, i) => (seen[i] && share < 0.15 ? 1 : 0)), width, height, REACH + 1);
+  return { same: same.map((share, i) => (other[i]! > 0 ? 0 : share)), agrees };
 }
 
 /**
@@ -106,23 +119,24 @@ export function layPairOver(before: RgbaImage, after: RgbaImage): PairLaidOver |
   const small = shrinkTo(before, width, height);
   const lay = (way: Homography | null) => {
     const laid = way ? shrinkTo(warpRgbaHomography(after, before.width, before.height, way), width, height) : shrinkTo(after, width, height);
-    const sameDrawing = readSameDrawing(small, laid);
-    return { laid, sameDrawing, agrees: agreement(sameDrawing) };
+    const { same: sameDrawing, agrees } = readSameDrawing(small, laid);
+    return { laid, sameDrawing, agrees };
   };
   const shapes = (after.width / after.height) / (before.width / before.height);
   const plain = Math.abs(shapes - 1) < 0.02 ? lay(null) : null;
   const whole = { width, height, before: small, cropped: false, turnedDegrees: 0 };
-  if (plain && plain.agrees > 0.93) return { ...whole, after: plain.laid, sameDrawing: plain.sameDrawing };
-  const found = alignPhotoPair(before, after, { maxLongEdge: 700, minOverlap: 0.3 });
+  const partsReplaced = (agrees: number) => agrees <= PARTS_REPLACED;
+  if (plain && plain.agrees > 0.93) return { ...whole, after: plain.laid, sameDrawing: plain.sameDrawing, partsReplaced: partsReplaced(plain.agrees) };
+  const found = alignPreparedPair(prepareAlignPhoto(before, 500, 500), prepareAlignPhoto(after, 500, 500), { minOverlap: 0.3 });
   const turned = found.aligned ? lay(found.backwardH) : null;
   if (turned && turned.agrees > 0.3 && turned.agrees > (plain?.agrees ?? 0) + 0.02) {
     const [a, , , c] = found.backwardH;
     const stretched: Homography = [before.width / after.width, 0, 0, 0, before.height / after.height, 0, 0, 0, 1];
     const moved = maxCornerDisplacement(found.isIdentity ? IDENTITY_HOMOGRAPHY : multiplyHomography(stretched, found.backwardH), before.width, before.height);
     return {
-      ...whole, after: turned.laid, sameDrawing: turned.sameDrawing,
+      ...whole, after: turned.laid, sameDrawing: turned.sameDrawing, partsReplaced: partsReplaced(turned.agrees),
       cropped: moved > Math.max(before.width, before.height) * 0.01, turnedDegrees: Math.round(Math.atan2(c, a) * 180 / Math.PI * 10) / 10,
     };
   }
-  return plain && plain.agrees > 0.3 ? { ...whole, after: plain.laid, sameDrawing: plain.sameDrawing } : null;
+  return plain && plain.agrees > 0.3 ? { ...whole, after: plain.laid, sameDrawing: plain.sameDrawing, partsReplaced: partsReplaced(plain.agrees) } : null;
 }

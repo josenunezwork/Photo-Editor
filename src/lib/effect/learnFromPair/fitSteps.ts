@@ -15,6 +15,8 @@ export interface StepKind {
   readonly params: (values: readonly number[]) => Record<string, AdjustmentParamValue>;
   /** Brings values back that no tool can hold, such as a curve that falls. */
   readonly tidy?: (values: number[]) => void;
+  /** Values no place feels two of: they are turned at once, and each place says by its own color which of them it felt. */
+  readonly together?: { readonly groups: readonly (readonly number[])[]; readonly feels: (group: readonly number[], r: number, g: number, b: number) => number };
   /** Rows of a soft wish on the values, such as a curve without bumps: each is the values' factors, whose sum should be 0. */
   readonly wishes?: readonly { readonly factors: readonly number[]; readonly target: number }[];
 }
@@ -45,6 +47,13 @@ const bends = (places: readonly number[], from: number, all: number, weight: num
 const lightCurve = CURVE_PLACES.map(x => value(0, 1, 0.025, 0.02, x));
 const colorCurve = [...lightCurve, ...[0, 1, 2].flatMap(() => CHANNEL_PLACES.map(x => value(0, 1, 0.025, 0.12, x)))];
 const straight = () => [{ x: 0, y: 0 }, { x: 1, y: 1 }];
+
+/** The hue of a color in sixths of the wheel, red at 0. */
+export function hueSixth(r: number, g: number, b: number): number {
+  const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
+  if (!chroma) return 0;
+  return (max === r ? (g - b) / chroma + 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4) % 6;
+}
 
 export const STEP = {
   exposure: {
@@ -83,12 +92,21 @@ export const STEP = {
   },
   hues: {
     type: 'hue-saturation', values: [
-      ...Array.from({ length: 6 }, () => value(-1, 1, 0.03, 0.15)), ...Array.from({ length: 6 }, () => value(-1, 1, 0.08, 0.06)),
-      ...Array.from({ length: 6 }, () => value(-1, 1, 0.05, 0.12)),
+      // Further than a neighboring color nobody turns one, and such a value would spoil the next photo.
+      ...Array.from({ length: 6 }, () => value(-0.35, 0.35, 0.03, 0.3)), ...Array.from({ length: 6 }, () => value(-1, 1, 0.08, 0.08)),
+      ...Array.from({ length: 6 }, () => value(-0.6, 0.6, 0.05, 0.16)),
     ],
     params: values => withNewOpVersionedParams<AdjustmentParamValue>('hue-saturation', {
       hue: [0, ...values.slice(0, 6)], saturation: [0, ...values.slice(6, 12)], lightness: [0, ...values.slice(12, 18)], overlap: 0,
     }),
+    together: {
+      groups: [0, 6, 12].flatMap(from => [[from, from + 2, from + 4], [from + 1, from + 3, from + 5]]),
+      // A color lies between two neighboring ranges, so of every second one it feels the nearest.
+      feels: (group, r, g, b) => {
+        const hue = hueSixth(r, g, b), apart = (range: number) => { const d = Math.abs(hue - range % 6); return Math.min(d, 6 - d); };
+        return group.reduce((best, range) => (apart(range) < apart(best) ? range : best));
+      },
+    },
   },
   vignette: {
     type: 'vignette', values: [value(-1, 1, 0.08, 0.01), value(0.05, 0.95, 0.06, 0.02, 0.5), value(0.1, 1, 0.08, 0.02, 0.5)],
@@ -203,12 +221,19 @@ export function createFitter(places: PairPlaces): Fitter {
     const slopes = Array.from({ length: size }, () => new Float32Array(count * 3)), nudged = new Float64Array(count * 3);
     for (let round = 0; round < rounds; round += 1) {
       let at = 0;
-      for (const [index, { kind, values }] of steps.entries()) for (const [v, { nudge, max }] of kind.values.entries()) {
-        const way = values[v]! + nudge > max ? -nudge : nudge, moved = replaceAt(values, v, values[v]! + way), base = index ? drawn[index - 1]! : before;
-        eye.read(lastOf(drawFrom(replaceAt(steps, index, { kind, values: moved }), index, base), base), nudged);
-        const slope = slopes[at]!;
-        for (let q = 0; q < slope.length; q += 1) slope[q] = (nudged[q]! - rows[q]!) / way;
-        at += 1;
+      for (const [index, { kind, values }] of steps.entries()) {
+        const base = index ? drawn[index - 1]! : before, own = at;
+        for (const group of kind.together?.groups ?? kind.values.map((_, v) => [v])) {
+          const ways = kind.values.map(({ nudge, max }, v) => (values[v]! + nudge > max ? -nudge : nudge));
+          const moved = values.map((old, v) => (group.includes(v) ? old + ways[v]! : old));
+          eye.read(lastOf(drawFrom(replaceAt(steps, index, { kind, values: moved }), index, base), base), nudged);
+          for (const v of group) slopes[own + v]!.fill(0);
+          for (let i = 0, q = 0; i < count; i += 1) {
+            const v = group.length > 1 ? kind.together!.feels(group, base.data[i * 4]!, base.data[i * 4 + 1]!, base.data[i * 4 + 2]!) : group[0]!, slope = slopes[own + v]!;
+            for (let c = 0; c < 3; c += 1, q += 1) slope[q] = (nudged[q]! - rows[q]!) / ways[v]!;
+          }
+        }
+        at += kind.values.length;
       }
       const square = new Float64Array(size * size), pull = new Float64Array(size), room = reach * reach;
       const counts = new Float64Array(count * 3);

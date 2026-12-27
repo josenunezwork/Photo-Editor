@@ -13,7 +13,7 @@
  * steps, Delta E 2000, of the true ones outside the replaced places, with no more than one step too many.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page } from '@playwright/test';
 import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
@@ -21,16 +21,16 @@ import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { learnStepsFromPair, type LearnedFromPair } from '@/lib/effect/learnFromPair/learnStepsFromPair';
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/marketplace/color';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
-import { photoFolder } from '../readme-film/photos';
 import { pairCases, type Case } from './pairsCases';
 import type { MadePair, Picture } from './pairsPage';
 import { outlineOf } from './pickOutline';
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const url = option('--url') ?? 'http://127.0.0.1:5173/', half = option('--half'), only = option('--only'), out = option('--out') ?? join(tmpdir(), 'learn-from-pair');
+const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 const MEAN = 2, WORST = 6;
 
-const fileText = (name: string) => readFileSync(join(photoFolder(), `${name}.jpg`)).toString('base64');
+const fileText = (name: string) => readFileSync(join(photos, `${name}.jpg`)).toString('base64');
 const rasterOf = ({ width, height, rgba }: Picture): Raster => ({ width, height, data: new Uint8Array(Buffer.from(rgba, 'base64')) });
 
 async function makeAll(cases: readonly Case[]): Promise<void> {

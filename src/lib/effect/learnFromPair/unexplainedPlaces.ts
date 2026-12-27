@@ -13,9 +13,11 @@ export interface UnexplainedPlace {
   readonly share: number;
 }
 
-/** From here a difference stands out by itself, in color steps. */
+/** From here a difference stands out by itself, in color steps; where another thing is drawn, half of it does. */
 const STANDS_OUT = 9;
 const SMALLEST = 0.004;
+/** Places nearer than this share of the photo are one for a person. */
+const NEAR = 0.06;
 
 /** How much is drawn round each pixel. */
 const drawing = (data: Uint8Array | Uint8ClampedArray, pixel: number, width: number): number =>
@@ -24,10 +26,14 @@ const drawing = (data: Uint8Array | Uint8ClampedArray, pixel: number, width: num
 /** Finds what is left of the difference between the steps on the before and the after, as places a person can look at. */
 export function readUnexplained({ width, height, before, after, sameDrawing }: PairLaidOver, drawn: Raster): UnexplainedPlace[] {
   const size = width * height, off = new Uint8Array(size);
+  /** What the after shows of the photo: a crop has its own edges. */
+  const seen = { left: width, right: 0, top: height, bottom: 0 };
   for (let i = 0; i < size; i += 1) {
     if (!after.data[i * 4 + 3]) continue;
+    const x = i % width, y = (i - x) / width;
+    seen.left = Math.min(seen.left, x); seen.right = Math.max(seen.right, x); seen.top = Math.min(seen.top, y); seen.bottom = Math.max(seen.bottom, y);
     const apart = deltaE2000Lab(srgb8ToLab(drawn.data[i * 4]!, drawn.data[i * 4 + 1]!, drawn.data[i * 4 + 2]!), srgb8ToLab(after.data[i * 4]!, after.data[i * 4 + 1]!, after.data[i * 4 + 2]!));
-    off[i] = apart > (sameDrawing[i]! > 0.8 ? STANDS_OUT * 1.6 : STANDS_OUT) ? 1 : 0;
+    off[i] = apart > STANDS_OUT * (sameDrawing[i]! > 0.8 ? 1.6 : sameDrawing[i]! < 0.15 ? 0.5 : 1) ? 1 : 0;
   }
   // Thin lines along edges come from a slip by a pixel: a place is where most of a small square is off.
   const solid = new Uint8Array(size);
@@ -40,12 +46,10 @@ export function readUnexplained({ width, height, before, after, sameDrawing }: P
   for (let from = 0; from < size; from += 1) {
     if (solid[from] !== 1) continue;
     let head = 0, tail = 0, left = width, right = 0, top = height, bottom = 0, was = 0, is = 0;
-    const sides = new Set<string>();
     queue[tail++] = from; solid[from] = 2;
     while (head < tail) {
       const pixel = queue[head++]!, x = pixel % width, y = (pixel - x) / width;
       left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
-      if (x < 4) sides.add('left'); if (x > width - 5) sides.add('right'); if (y < 4) sides.add('top'); if (y > height - 5) sides.add('bottom');
       was += drawing(before.data, pixel, width); is += drawing(after.data, pixel, width);
       // A gap of a pixel or two does not make two places.
       for (let v = -2; v <= 2; v += 1) for (let u = -2; u <= 2; u += 1) {
@@ -55,11 +59,26 @@ export function readUnexplained({ width, height, before, after, sameDrawing }: P
     }
     const share = tail / size;
     if (share < SMALLEST) continue;
-    const ground = share > 0.12 && sides.size >= 3;
+    const rim = width * 0.05, sides = [left - seen.left, seen.right - right, top - seen.top, seen.bottom - bottom].filter(gap => gap < rim).length;
+    const ground = share > 0.12 && sides >= 3;
     places.push({
       kind: ground ? 'ground' : was > is * 1.5 ? 'gone' : is > was * 1.5 ? 'new' : 'other',
       left: left / width, top: top / height, right: (right + 1) / width, bottom: (bottom + 1) / height, share,
     });
   }
-  return places.sort((a, b) => b.share - a.share).slice(0, 4);
+  places.sort((a, b) => b.share - a.share);
+  // Another ground says it all: what stands or lies on it came with it.
+  const ground = places.find(({ kind }) => kind === 'ground');
+  if (ground) return [ground];
+  const joined: UnexplainedPlace[] = [];
+  for (const place of places) {
+    const at = joined.findIndex(one => one.kind === place.kind && one.left < place.right + NEAR && place.left < one.right + NEAR && one.top < place.bottom + NEAR && place.top < one.bottom + NEAR);
+    const one = joined[at];
+    if (!one) { joined.push(place); continue; }
+    joined[at] = {
+      kind: one.kind, left: Math.min(one.left, place.left), top: Math.min(one.top, place.top), right: Math.max(one.right, place.right), bottom: Math.max(one.bottom, place.bottom),
+      share: one.share + place.share,
+    };
+  }
+  return joined.slice(0, 3);
 }
