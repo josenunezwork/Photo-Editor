@@ -111,7 +111,7 @@ function prepare(part: Part, index: number): Ready {
 }
 
 /** The steps Ask would take, in the order in which the app works them out (`parseClause` and its caller in `intentCompiler.ts`). */
-export function stepsFor(stats: PhotoStatistics, words: string): readonly Operation[] {
+function stepsFor(stats: PhotoStatistics, words: string): readonly Operation[] {
   if (words === 'fix this photo') { const steps = enhancePhoto(stats, 'all'); return steps[0]?.kind === 'temperature' ? steps : inOrder(steps); }
   const clauses = words.split(' and '), all: Operation[] = [];
   for (const own of inMendingOrder(clauses)) {
@@ -137,7 +137,7 @@ const clamp = (v: number) => Math.max(0, Math.min(1, v));
  * `src/engine/shaders/ops`: exposure in linear light, everything else on encoded values. All but Vibrance, which comes last,
  * look at one channel of one pixel, so each channel's 256 bytes go through the steps once instead of every pixel.
  */
-export function withSteps({ width, height, data }: Picture, steps: readonly Operation[]): Picture {
+function withSteps({ width, height, data }: Picture, steps: readonly Operation[]): Picture {
   const lines = [0, 1, 2].map(() => Float64Array.from({ length: 256 }, (_, i) => i / 255));
   const change = (own: (v: number, c: number) => number) => { lines.forEach((line, c) => { line.forEach((v, i) => { line[i] = clamp(own(v, c)); }); }); };
   let vibrance = 0, saturation = 0;
@@ -167,13 +167,6 @@ export function withSteps({ width, height, data }: Picture, steps: readonly Oper
     out[at] = Math.round(r * 255); out[at + 1] = Math.round(g * 255); out[at + 2] = Math.round(b * 255);
   }
   return { width, height, data: out };
-}
-
-/** A case of `light.ts` worked out here, to see that both agree. */
-export function photoCase(one: Case, words: string) {
-  const whole = photo(one.photo), seen = smaller(whole, 0, 0, whole.width, whole.height, EDGE), was = pictureOf(seen, {}), damaged = pictureOf(seen, one.damage), size = { width: was.width, height: was.height };
-  const stats = withExposureEvidence(analysePhotoStatistics(damaged.data, undefined, size), damaged.data, undefined, size)!, steps = stepsFor(stats, words === 'enhance' ? 'fix this photo' : words);
-  return { stats, steps, after: distance(one, was, withSteps(damaged, steps)) };
 }
 
 const HERE = 'src/lib/automation/agent/creativePartner/';
