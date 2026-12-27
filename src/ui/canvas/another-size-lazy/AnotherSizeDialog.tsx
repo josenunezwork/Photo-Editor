@@ -21,7 +21,7 @@ import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { fileInSize, lookAtPicture, pictureInSize, readPreviewPixels, readSourcePixelCache, type PictureInHand } from './anotherSize';
+import { fileInSize, lookAtPicture, pictureInSize, placementShare, readPreviewPixels, readSourcePixelCache, type PictureInHand } from './anotherSize';
 import { ANOTHER_SIZE_COPY as COPY } from './copy';
 import { printsOf, readPrints } from './pixelPrints';
 
@@ -39,8 +39,15 @@ const PREVIEW_SHARP = 2;
 const close = (): void => { useAnotherSizeDialog.setState({ open: false }); };
 /** Ten seconds in all. */
 const LOOK_TRIES = 40, LOOK_AGAIN_MS = 250;
+const FACE_WAIT_MS = 1500;
 
-interface Preview { readonly url: string; readonly fill: Rgb | null }
+interface Preview { readonly url: string; readonly fill: Rgb | null; readonly place: string }
+
+function previewPlace(picture: PictureInHand, size: FrameSize, fit: GroundFit): string {
+  if (fit !== 'cover') return '0.5000';
+  const share = placementShare(picture, size, fit).toFixed(4);
+  return picture.look && picture.keep ? `${share}|k` : share;
+}
 
 /** The picture as it will be, drawn small. The layout is all proportions, so a small canvas shows the large one. */
 async function previewIn(compositor: Compositor, picture: PictureInHand, size: FrameSize, fit: GroundFit, signal: AbortSignal): Promise<Preview | null> {
@@ -52,7 +59,7 @@ async function previewIn(compositor: Compositor, picture: PictureInHand, size: F
   const canvas = globalThis.document.createElement('canvas');
   canvas.width = pixels.width; canvas.height = pixels.height;
   canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
-  return { url: canvas.toDataURL(), fill };
+  return { url: canvas.toDataURL(), fill, place: previewPlace(picture, size, fit) };
 }
 
 function SizeCard({ chosen, disabled, onPick, pickRef, preview, size }: {
@@ -116,15 +123,21 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
       // A tab that has just come to the front is still loading its layers, and cannot be read until it has.
       for (let tries = 0; tries < LOOK_TRIES && !stop.signal.aborted; tries += 1) {
         const compositor = shopReadyPort()?.renderer();
-        const seen = compositor && await lookAtPicture(compositor, source, stop.signal).catch(() => null);
+        const seen = compositor && await lookAtPicture(compositor, source, stop.signal, {
+          waitFacesMs: fitInto ? 0 : FACE_WAIT_MS,
+        }).catch(() => null);
         if (stop.signal.aborted) return;
-        if (seen) { setPicture(seen); return; }
+        if (seen) {
+          setPicture(seen);
+          void seen.settle?.then((updated) => { if (!stop.signal.aborted) setPicture(updated); });
+          return;
+        }
         await new Promise((resolve) => { setTimeout(resolve, LOOK_AGAIN_MS); });
       }
       if (!stop.signal.aborted) setUnseen(true);
     })();
     return () => stop.abort();
-  }, [source]);
+  }, [fitInto, source]);
 
   useEffect(() => {
     const compositor = shopReadyPort()?.renderer();
@@ -133,9 +146,11 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
     void (async () => {
       for (const size of sizes) {
         if (stop.signal.aborted) return;
-        if (previews.has(keyOf(size))) continue;
+        const key = keyOf(size);
+        const existing = previews.get(key);
+        if (existing === null || (existing && existing.place === previewPlace(picture, size, ground))) continue;
         const preview = await previewIn(compositor, picture, size, ground, stop.signal).catch(() => null);
-        if (!stop.signal.aborted) setPreviews((now) => new Map([...now, [keyOf(size), preview]]));
+        if (!stop.signal.aborted) setPreviews((now) => new Map([...now, [key, preview]]));
       }
     })();
     return () => stop.abort();
@@ -161,7 +176,8 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
       await awaitPendingFullResolutionUpgrade(source.id);
       if (left.current || stop.signal.aborted) return;
       const live = useEditorStore.getState().document!;
-      const seen = picture?.document === live ? picture : await lookAtPicture(compositor, live, stop.signal);
+      const needsPlacement = (picture?.photoGround ?? false) && (fit ?? picture?.startFit ?? 'cover') === 'cover';
+      const seen = picture?.document === live ? (needsPlacement && picture.settle ? await picture.settle : picture) : await lookAtPicture(compositor, live, stop.signal);
       if (left.current || stop.signal.aborted) return;
       if (!seen) throw new Error('The picture could not be read.');
       const cache = await readSourcePixelCache(compositor, live, activeTabId, stop.signal);

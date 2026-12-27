@@ -35,6 +35,7 @@ import {
   cutAreaMaskOnFrameV1,
   framedLayersWithLookV1,
   installOrderedFrameEffectsV1,
+  type DeblurRequestV1,
   type DenoiseKernelRunnerV1,
   type FloorShadowOperationValueV1,
   type FrameSubjectOperationValueV1,
@@ -84,14 +85,15 @@ export function createCreativePartnerKeepGuardV1(input: Readonly<{
 
 type DestructiveKeepRefusalV1 = Extract<Awaited<ReturnType<CreativePartnerCandidateAdapterV1['keep']>>, { code: 'refused' }>['reason'];
 
-/** Noise reduction for Keep: the menu's filter on every pixel of the photo, so kept edges are as sharp as they were. */
+/** Noise reduction, and the undoing of a blur, for Keep: on every pixel of the photo, so kept edges are as sharp as they were. */
 export async function computeFullSizeDenoiseV1(
   source: ReadbackPixels,
   denoisePermille: number,
   signal: AbortSignal,
   runDenoise: DenoiseKernelRunnerV1,
+  deblur?: DeblurRequestV1,
 ): Promise<Uint8Array | null> {
-  return runDenoise(source.data, source.width, source.height, denoiseFilterStrengthHV1(denoisePermille), signal);
+  return runDenoise(source.data, source.width, source.height, denoiseFilterStrengthHV1(denoisePermille), signal, deblur);
 }
 
 function maskCoverage(alpha8: Uint8Array): 'none' | 'some' | 'all' {
@@ -139,8 +141,9 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
   renderer: Compositor;
   bridge: LayerResourceBridge;
   denoisePermille: number;
+  deblur?: DeblurRequestV1;
   hasModelAdjustments: boolean;
-  /** What History calls a Keep that carries a look as well; noise reduction alone keeps the filter's own name. */
+  /** What History calls a Keep that does more; noise reduction alone keeps the filter's own name. */
   label: string;
   /** Installs, and for Undo and Redo removes and returns, the masks of the look kept with it. */
   lookMasks: CreativePartnerResourceOwnerV1 | null;
@@ -153,7 +156,7 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
 > {
   const {
     beforeDocument, afterModelDocument, guard, renderer, bridge,
-    denoisePermille, hasModelAdjustments, lookMasks, signal, runDenoise,
+    denoisePermille, deblur, hasModelAdjustments, lookMasks, signal, runDenoise,
   } = input;
   if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
   const baseLayer = beforeDocument.layers[0];
@@ -169,10 +172,12 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
     return { code: 'refused', reason: 'stale-source' };
   }
 
-  const sourcePixels = renderer.readLayerPixelsSrgb(baseLayer);
+  // Read and checked without holding the window still: a large photo takes the graphics card half a second each time.
+  const sourcePixels = await renderer.readLayerPixelsSrgbAsync(baseLayer, signal);
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
   if (!sourcePixels) return { code: 'refused', reason: 'publication-refused' };
 
-  const output = await computeFullSizeDenoiseV1(sourcePixels, denoisePermille, signal, runDenoise);
+  const output = await computeFullSizeDenoiseV1(sourcePixels, denoisePermille, signal, runDenoise, deblur);
   if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
   if (!output || output.byteLength !== sourcePixels.data.byteLength) {
     return { code: 'refused', reason: 'publication-refused' };
@@ -188,7 +193,7 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
     return refuse('stale-source');
   }
 
-  const label = hasModelAdjustments ? input.label : WHOLE_LAYER_FILTER_CATALOG.denoiseImage.label;
+  const label = hasModelAdjustments || deblur ? input.label : WHOLE_LAYER_FILTER_CATALOG.denoiseImage.label;
   const backupId = createId('op-backup');
   const finalId = createId('op-final');
   const copies = keepCopiesV1(finalId, copyLayerChecked);
@@ -202,11 +207,13 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
       layerId: baseLayer.id,
       expectedDocumentId: beforeDocument.id,
       expectedRevision: beforeDocument.revision + 1,
-      original: sourcePixels,
+      original: null,
       expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
       copyLayer: copies.copyLayer,
       upload: () => renderer.uploadPixelsToLayer(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
       readback: () => renderer.readLayerPixelsSrgb(baseLayer),
+      uploadAndVerify: () => renderer.uploadAndVerifyPixelsToLayerChecked(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
+      verifyRollback: () => renderer.verifyLayerMatchesBackupBitExact(baseLayer.id, backupId),
       restoreLayer: restoreLayerChecked,
       disposeBackup: bridge.disposeBackup,
       commit: () => guard.publish(state => (
@@ -650,6 +657,7 @@ export async function commitDestructiveKeepV1(input: Readonly<{
       renderer,
       bridge: input.bridge,
       denoisePermille: split.denoise.denoisePermille,
+      deblur: split.denoise.deblur,
       hasModelAdjustments,
       label: creativeAssignmentHistoryLabelV1(input.graph),
       lookMasks,

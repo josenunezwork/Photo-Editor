@@ -31,6 +31,7 @@ import { useAskSetSession } from './useAskSetSession';
 import { useAskSetFollowUps } from './useAskSetFollowUps';
 import { useAskSetInspection } from './useAskSetInspection';
 import { useAskSetKeepUndo } from './useAskSetKeepUndo';
+import { registerLiveAskSetKeepAll } from './askSetKeepAllBatch';
 import { useAskSetSourceReads, useAskSetPreparation } from './useAskSetPreparation';
 import { useAskSetEngineRuns, useAskSetEngine, useAskSetEngineReplies } from './useAskSetEngine';
 import { useAskSetDraftTiles, useAskSetTiles } from './useAskSetTiles';
@@ -84,6 +85,14 @@ export function useAskSetController(options: {
     setKeepingAll,
     keepProgress,
     setKeepProgress,
+    undoingAll,
+    setUndoingAll,
+    undoingActionId,
+    setUndoingActionId,
+    undoProgress,
+    setUndoProgress,
+    keepAllActionId,
+    setKeepAllActionId,
     firstPreviewMs,
     setFirstPreviewMs,
     allPreviewsMs,
@@ -117,6 +126,7 @@ export function useAskSetController(options: {
     abortPrepRetries,
     markDraftNotUpdated,
     keepAbortRef,
+    undoAbortRef,
     fixAbortRef,
     engineAbortsRef,
     engineRunActiveRef,
@@ -220,10 +230,14 @@ export function useAskSetController(options: {
     prepAbortRef.current?.abort();
     abortPrepRetries();
     keepAbortRef.current?.abort();
+    undoAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     markPreparing(false);
     setKeepingAll(false);
     setKeepProgress(null);
+    setUndoingAll(false);
+    setUndoingActionId(null);
+    setUndoProgress(null);
     const activeIntent = intentRef.current;
     for (const tile of tilesRef.current) {
       const internal = internalMapRef.current.get(tile.id);
@@ -249,7 +263,7 @@ export function useAskSetController(options: {
       }
       markDraftNotUpdated(tile.id, COPY.noteStoppedDraft);
     }
-  }, [abortPrepRetries, isTileFrozen, judgementOf, markDraftNotUpdated, markPreparing, fixAbortRef, followUpLogRef, internalMapRef, keepAbortRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, setKeepProgress, setKeepingAll, tilesRef]);
+  }, [abortPrepRetries, isTileFrozen, judgementOf, markDraftNotUpdated, markPreparing, fixAbortRef, followUpLogRef, internalMapRef, keepAbortRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, setKeepProgress, setKeepingAll, setUndoProgress, setUndoingActionId, setUndoingAll, tilesRef, undoAbortRef]);
 
   const {
     endEngineTasks,
@@ -294,6 +308,11 @@ export function useAskSetController(options: {
     setEngineSpendUnavailable(false);
     clearPendingEngineReply();
     abortPrepRetries();
+    undoAbortRef.current?.abort();
+    setUndoingAll(false);
+    setUndoingActionId(null);
+    setUndoProgress(null);
+    setKeepAllActionId(null);
     prepContextRef.current = null;
     setJudgementRef.current = null;
     pendingReferenceRef.current = null;
@@ -308,7 +327,7 @@ export function useAskSetController(options: {
     frozenToneSamplesRef.current = new Map();
     setInspection(null);
     setStorageNotice(null);
-  }, [abortPrepRetries, clearPendingEngineReply, revokeAllUrls, engineAbortsRef, engineControllersRef, enginePollFenceRef, engineValidityEpochRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keptRecordsRef, pendingReferenceRef, prepContextRef, referenceProfileRef, reviewRevisionRef, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setInspection, setJudgementRef, setStorageNotice]);
+  }, [abortPrepRetries, clearPendingEngineReply, revokeAllUrls, engineAbortsRef, engineControllersRef, enginePollFenceRef, engineValidityEpochRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keptRecordsRef, pendingReferenceRef, prepContextRef, referenceProfileRef, reviewRevisionRef, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setInspection, setJudgementRef, setKeepAllActionId, setStorageNotice, setUndoProgress, setUndoingActionId, setUndoingAll, undoAbortRef]);
 
   /** Synchronous count of single-tile keep/undo calls between entry and release, closing the microtask gap before withEngineSourceGate runs. */
   const pendingTileOpsRef = useRef(0);
@@ -323,12 +342,12 @@ export function useAskSetController(options: {
    */
   const setBusy = useCallback((engineKeep = false): 'new-set' | 'change' | null => {
     if (newSetPendingRef.current) return 'new-set';
-    return preparingRef.current || followUpTurnRef.current !== null || keepAbortRef.current !== null
+    return preparingRef.current || followUpTurnRef.current !== null || keepAbortRef.current !== null || undoAbortRef.current !== null
       || (engineRunActiveRef.current && !engineKeep)
       || prepRetryAbortsRef.current.size > 0 || engineRepliesRunningRef.current > 0
       || pendingTileOpsRef.current > 0
       || tilesRef.current.some(tile => tile.busyAction !== null) ? 'change' : null;
-  }, [engineRepliesRunningRef, engineRunActiveRef, followUpTurnRef, keepAbortRef, newSetPendingRef, prepRetryAbortsRef, preparingRef, tilesRef]);
+  }, [engineRepliesRunningRef, engineRunActiveRef, followUpTurnRef, keepAbortRef, newSetPendingRef, prepRetryAbortsRef, preparingRef, tilesRef, undoAbortRef]);
   const refuseWhileBusy = useCallback((engineKeep = false): boolean => {
     const busy = setBusy(engineKeep);
     if (!busy) return false;
@@ -339,6 +358,7 @@ export function useAskSetController(options: {
   const retire = useCallback((reason?: AskSetCloseReason) => {
     const hadActiveWork = preparingRef.current
       || keepAbortRef.current !== null
+      || undoAbortRef.current !== null
       || engineRunActiveRef.current
       || engineRepliesRunningRef.current > 0
       || followUpTurnRef.current !== null
@@ -364,6 +384,7 @@ export function useAskSetController(options: {
     prepAbortRef.current?.abort();
     abortPrepRetries();
     keepAbortRef.current?.abort();
+    undoAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     keptRecordsRef.current.clear();
     reviewRevisionRef.current += 1;
@@ -390,6 +411,10 @@ export function useAskSetController(options: {
     setPreparedCount(0);
     setKeepingAll(false);
     setKeepProgress(null);
+    setUndoingAll(false);
+    setUndoingActionId(null);
+    setUndoProgress(null);
+    setKeepAllActionId(null);
     setStorageNotice(null);
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
@@ -397,7 +422,7 @@ export function useAskSetController(options: {
     if (reason && (hadActiveWork || hadUnkeptEngineResults)) {
       actionsRef.current?.showToast?.(COPY.retiredByMove(reason, keptCount, hadActiveWork), 'info');
     }
-  }, [abortPrepRetries, actionsRef, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, chosenScopeRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineRepliesRunningRef, engineRunActiveRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepRetryAbortsRef, preparingRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setSample, setScope, setStorageNotice, tilesRef]);
+  }, [abortPrepRetries, actionsRef, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, chosenScopeRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineRepliesRunningRef, engineRunActiveRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepRetryAbortsRef, preparingRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepAllActionId, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setSample, setScope, setStorageNotice, setUndoProgress, setUndoingActionId, setUndoingAll, tilesRef, undoAbortRef]);
 
   useEffect(() => () => {
     engineValidityEpochRef.current += 1;
@@ -407,10 +432,11 @@ export function useAskSetController(options: {
     engineControllersRef.current.clear();
     abortPrepRetries();
     keepAbortRef.current?.abort();
+    undoAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     keptRecordsRef.current.clear();
     revokeAllUrls();
-  }, [abortPrepRetries, revokeAllUrls, engineAbortsRef, engineControllersRef, enginePollFenceRef, engineValidityEpochRef, fixAbortRef, keepAbortRef, keptRecordsRef]);
+  }, [abortPrepRetries, revokeAllUrls, engineAbortsRef, engineControllersRef, enginePollFenceRef, engineValidityEpochRef, fixAbortRef, keepAbortRef, keptRecordsRef, undoAbortRef]);
   // The running preparation is aborted only on a real unmount (useRealUnmount). Aborting it on StrictMode's effect
   // rehearsal or a hot reload killed the set the runtime had just started (each request starts once) without ending
   // its new-set window: nothing showed, and every later press heard "The new set is being prepared".
@@ -542,6 +568,7 @@ export function useAskSetController(options: {
     keepTile,
     keepAllNow,
     keepAll,
+    undoAll,
     undoTile,
   } = useAskSetKeepUndo({
     transientLeaseDepthRef,
@@ -569,10 +596,16 @@ export function useAskSetController(options: {
     setStorageNotice,
     setKeepingAll,
     setKeepProgress,
+    setUndoingAll,
+    setUndoingActionId,
+    setUndoProgress,
+    setKeepAllActionId,
     scopeRef,
     newSetPendingRef,
     keepAbortRef,
+    undoAbortRef,
     keepingAll,
+    undoingAll,
     pendingTileOpsRef,
   });
 
@@ -868,6 +901,7 @@ export function useAskSetController(options: {
     prepAbortRef.current?.abort();
     abortPrepRetries();
     keepAbortRef.current?.abort();
+    undoAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     keptRecordsRef.current.clear();
     reviewRevisionRef.current += 1;
@@ -890,6 +924,10 @@ export function useAskSetController(options: {
     setPreparedCount(0);
     setKeepingAll(false);
     setKeepProgress(null);
+    setUndoingAll(false);
+    setUndoingActionId(null);
+    setUndoProgress(null);
+    setKeepAllActionId(null);
     setStorageNotice(null);
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
@@ -899,12 +937,12 @@ export function useAskSetController(options: {
     setSample(null);
     setInspection(null);
     if (discarded) answerRequest?.(COPY.replyDiscardedSet(kept, unconfirmed, engineUsed), kept > 0, undefined, undefined, true);
-  }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, tilesRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setSample, setScope, setStorageNotice]);
+  }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, tilesRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepAllActionId, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setSample, setScope, setStorageNotice, setUndoProgress, setUndoingActionId, setUndoingAll, undoAbortRef]);
 
   // The one scope watcher (useAskSetScope): retires a set that no longer belongs where the person is.
   const { outOfScope } = useAskSetScopeWatcher(askSetScope, {
     open, intent, retire, scopeRef, setScope,
-    viewWork: keepingAll || Boolean(inspection?.loading) || tiles.some(tile => tile.busyAction !== null),
+    viewWork: keepingAll || undoingAll || Boolean(inspection?.loading) || tiles.some(tile => tile.busyAction !== null),
   });
 
   const projectObj = useLibraryStore(state =>
@@ -917,7 +955,7 @@ export function useAskSetController(options: {
   const hasSelection = Boolean(projectObj && projectPhotoSelection(projectObj.id).length > 0);
 
   let projectLook: AskSetProjectLookOffer | undefined;
-  if (open && projectObj && scope !== 'tabs' && !preparing && !keepingAll && !tiles.some(tile => tile.busyAction !== null)) {
+  if (open && projectObj && scope !== 'tabs' && !preparing && !keepingAll && !undoingAll && !tiles.some(tile => tile.busyAction !== null)) {
     const kept = tiles.filter(tile => tile.status === 'kept');
     const records = kept.map(tile => internalMapRef.current.get(tile.id));
     const settings = records[0]?.keptProjectLook;
@@ -956,10 +994,48 @@ export function useAskSetController(options: {
     && !askSetNeedsPanel({ tiles, inspection, engineRunning: engineRunning || engineRepliesRunning > 0, engineStarted });
   useLayoutEffect(() => { if (gridHold && open) setGridHold(false); }, [gridHold, open]);
   const gridLabel = intent?.summaryLabel ?? '';
+  const { liveBatches, undoAllCount } = useMemo(() => {
+    const byId = new Map<string, { count: number; seq: number }>();
+    for (const tile of tiles) {
+      if (tile.status !== 'kept' || !tile.canUndo) continue;
+      const internal = internalMapRef.current.get(tile.id);
+      const id = internal?.keepAllActionId;
+      if (!id) continue;
+      const seq = internal.keptSeq ?? -1;
+      const prev = byId.get(id);
+      byId.set(id, { count: (prev?.count ?? 0) + 1, seq: Math.max(prev?.seq ?? -1, seq) });
+    }
+    const batches = [...byId.entries()]
+      .sort((left, right) => right[1].seq - left[1].seq)
+      .map(([actionId, info]) => ({ actionId, count: info.count }));
+    const primary = (keepAllActionId ? batches.find(item => item.actionId === keepAllActionId) : undefined) ?? batches[0] ?? null;
+    return { liveBatches: batches, undoAllCount: primary?.count ?? 0 };
+  }, [tiles, keepAllActionId, internalMapRef]);
+  const liveBusy = preparing || keepingAll || undoingAll || engineRunning || engineRepliesRunning > 0
+    || tiles.some(tile => tile.busyAction !== null);
+  useEffect(() => {
+    if (!open) {
+      registerLiveAskSetKeepAll(null);
+      return undefined;
+    }
+    registerLiveAskSetKeepAll({
+      projectId,
+      busy: liveBusy,
+      batches: liveBatches,
+      undoingActionId: undoingAll ? undoingActionId : null,
+      progress: undoProgress,
+      undoAll: actionId => { void undoAll(actionId); },
+      stop,
+      retire: () => retire(),
+    });
+    return () => registerLiveAskSetKeepAll(null);
+  }, [open, projectId, liveBusy, liveBatches, undoingAll, undoingActionId, undoProgress, undoAll, stop, retire]);
+
   const publication = useMemo<AskSetGridPublication | null>(() => onGrid && projectId ? {
     projectId, label: gridLabel, tiles, preparing, preparedCount: askSetPreparedCount(tiles), keepingAll, keepProgress,
-    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onDiscard: close, onStop: stop, onRetry: retryTile,
-  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, toggleChecked, keepAll, close, stop, retryTile]);
+    undoingAll, undoProgress, undoAllCount,
+    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onUndoAll: () => { void undoAll(); }, onDiscard: close, onStop: stop, onRetry: retryTile,
+  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, undoingAll, undoProgress, undoAllCount, toggleChecked, keepAll, undoAll, close, stop, retryTile]);
   const publishedRef = useRef<AskSetGridPublication | null>(null);
   useLayoutEffect(() => {
     if (publication) publishAskSetGrid(publication);
@@ -995,6 +1071,9 @@ export function useAskSetController(options: {
     storageNotice,
     keepingAll,
     keepProgress,
+    undoingAll,
+    undoProgress,
+    undoAllCount,
     firstPreviewMs,
     allPreviewsMs,
     toneReviewLine: askSetToneSummary(tiles),
@@ -1037,6 +1116,7 @@ export function useAskSetController(options: {
     draftCounts: () => { const { drafts, kept } = countAskSetOutcomes(tilesRef.current); return { drafts, kept }; },
     keepTile,
     keepAll,
+    undoAll,
     undoTile,
     toggleChecked,
     toggleSkipTile,

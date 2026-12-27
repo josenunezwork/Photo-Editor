@@ -6,11 +6,25 @@
  * at clause boundaries only, never inside a phrase or across partial words.
  */
 
+const GREETING_LEADING = Object.freeze(
+  'hi|hey|hello|hi there|hello there|hey there|hi again|good morning|good afternoon|good evening|good day|dear all|excuse me'.split('|'),
+);
+const THANKS_LEADING_LIST = Object.freeze(
+  'thank you so much|thank you very much|thank you again|thank you in advance|thank you|thanks so much|thanks a lot|thanks a million|thanks again|thanks in advance|thanks|many thanks in advance|many thanks'.split('|'),
+);
+const GREETING_OR_THANKS_SORTED = Object.freeze([...GREETING_LEADING, ...THANKS_LEADING_LIST].sort((a, b) => b.length - a.length));
+const GREETING_OR_THANKS_SET = new Set<string>(GREETING_OR_THANKS_SORTED);
+
 export const CONVERSATIONAL_EDGE_FILLER_V1 = Object.freeze({
-  leading: Object.freeze(
-    "and|also|then|but|so|now|ok|okay|hi|hey|hello|hi there|please|pls|plz|actually|maybe|can you|could you|would you|will you|can we|could we|can i|could i|would you mind|do you mind|is it possible to|i want to|i want|i need to|i need|i really need|i would like to|i would like|i'd like to|i'd like|i would love to|i would love|i'd love to|i'd love|let us|let's|lets|just|with|try making it|try making|try to|try".split('|'),
+  leading: Object.freeze([
+    ...'and|also|then|but|so|now|ok|okay'.split('|'),
+    ...GREETING_LEADING,
+    ...THANKS_LEADING_LIST,
+    ..."please|pls|plz|actually|maybe|can you|could you|would you|will you|can we|could we|can i|could i|would you mind|do you mind|is it possible to|i want to|i want|i need to|i need|i really need|i would like to|i would like|i'd like to|i'd like|i would love to|i would love|i'd love to|i'd love|let us|let's|lets|just|with|try making it|try making|try to|try".split('|'),
+  ]),
+  trailing: Object.freeze(
+    "please|pls|plz|thanks|thank you|thank you very much|thank you so much|thanks a lot|thanks so much|thanks a million|thanks again|thank you again|thanks in advance|thank you in advance|many thanks in advance|many thanks|thank you for your help|thanks for your help|thank you for helping|thanks for helping|thank you for everything|thanks for everything|much appreciated|have a nice day|have a good day|have a great day|good job|great job|well done|you are great|you're great|bye|goodbye|if possible|if you can|when you have time|thx|cheers|for me".split('|'),
   ),
-  trailing: Object.freeze('please|pls|plz|thanks|thank you|thank you very much|thank you so much|thanks a lot|thanks so much|many thanks|thanks in advance|if possible|if you can|thx|cheers|for me'.split('|')),
 });
 
 const isTryLeading = (word: string): boolean => word === 'try' || word.startsWith('try ');
@@ -19,13 +33,32 @@ const LEADING_KEEP_JUST = Object.freeze(LEADING_SORTED.filter(word => word !== '
 const LEADING_KEEP_TRY = Object.freeze(LEADING_SORTED.filter(word => !isTryLeading(word)));
 const LEADING_KEEP_JUST_AND_TRY = Object.freeze(LEADING_SORTED.filter(word => word !== 'just' && !isTryLeading(word)));
 const TRAILING_SORTED = Object.freeze([...CONVERSATIONAL_EDGE_FILLER_V1.trailing].sort((a, b) => b.length - a.length));
+const TRAILING_SET = new Set<string>(TRAILING_SORTED);
 
 /** Edge punctuation, re-stripped after every filler word so "Make it brighter. Thanks!" ends clean. */
 const EDGE_PUNCTUATION_LEADING = /^[\s,.!?;:]+/u;
 const EDGE_PUNCTUATION_TRAILING = /[\s,.!?;:]+$/u;
+/** A noun right after a greeting or thanks ("thank you card", "good morning sign") means the phrase names that object, not filler. */
+const LITERAL_ARTIFACT_NEXT = /^\s+(?:card|note|letter|text|sign|message)s?\b/u;
+/** Leading thanks stays attached to an approval ("thanks, that looks great") so a waiting paid picture is not auto-kept. */
+const THANKS_LEADING = /^(?:many )?thanks?(?: you)?\b/u;
+const APPROVAL_TAIL = /^(?:(?:(?:it|that|this) )?(?:looks? )?(?:perfect|great|good|nice|lovely|beautiful|wonderful|awesome)|(?:i )?(?:love|like) (?:it|this|that))$/u;
+/** Text-writing cues keep unquoted ending words whole so "write thank you" or "make it say thank you" keeps "thank you". */
+const WRITES_LITERAL_WORDS = /(?:^(?:caption|title)\b|\b(?:write|saying|says?|(?:add|put)(?: a| the)? (?:text(?! layer\b)|words|caption|title|label))\b|(?<!\b(?:the|this|that|a|an|my|its|different|same|what|which) )\btype\b(?! of\b))/iu;
+const ENDS_WITH_CLOSING_QUOTE = /["”']$/u;
+const protectsTrailingLiteral = (rest: string, tailStart: number): boolean => {
+  const before = rest.slice(0, tailStart).replace(EDGE_PUNCTUATION_TRAILING, '');
+  return before.length > 0 && !ENDS_WITH_CLOSING_QUOTE.test(before) && WRITES_LITERAL_WORDS.test(before);
+};
+
 /** Ends a leading filler word: "ok brighten", "ok, brighten", or sentence punctuation then a space ("ok. brighten"). */
 const endsLeadingFiller = (rest: string, word: string): boolean => {
   const next = rest.charAt(word.length);
+  if (next === ' ' && GREETING_OR_THANKS_SET.has(word)) {
+    const tail = rest.slice(word.length);
+    if (LITERAL_ARTIFACT_NEXT.test(tail)) return false;
+    if (THANKS_LEADING.test(word) && /^\s+for\b/u.test(tail)) return false;
+  }
   return next === ' ' || next === ',' || ('.!;'.includes(next) && next !== '' && rest.charAt(word.length + 1) === ' ');
 };
 
@@ -53,6 +86,71 @@ export function stripPoliteOpening(text: string): string {
   let rest = text.trimStart();
   for (let before = ''; before !== rest;) { before = rest; rest = rest.replace(POLITE_OPENING, ''); }
   return rest === text.trimStart() ? text : rest;
+}
+
+/**
+ * Strips leading greetings and thanks ("Good morning, ", "Hi there, ", "Thanks! ") while keeping literal objects
+ * ("thank you card") and approvals ("thanks a lot, that looks great") intact. With `dropWhole`, a clause that is
+ * nothing but polite filler becomes "".
+ */
+export function stripPoliteLead(text: string, dropWhole = false): string {
+  let rest = text.trimStart();
+  for (let changed = true; changed && rest.length > 0;) {
+    changed = false;
+    const lower = rest.toLowerCase().replace(/[’‘]/gu, "'");
+    const bare = lower.replace(EDGE_PUNCTUATION_TRAILING, '');
+    if (dropWhole && (bare === '' || GREETING_OR_THANKS_SET.has(bare) || TRAILING_SET.has(bare) || OPENING_ALONE.test(bare))) {
+      return '';
+    }
+    for (const word of GREETING_OR_THANKS_SORTED) {
+      if (lower.startsWith(word) && endsLeadingFiller(lower, word)) {
+        const afterLower = lower.slice(word.length).replace(EDGE_PUNCTUATION_LEADING, '');
+        if (THANKS_LEADING.test(word) && APPROVAL_TAIL.test(afterLower.replace(EDGE_PUNCTUATION_TRAILING, ''))) {
+          return rest === text.trimStart() ? text : rest;
+        }
+        const after = rest.slice(word.length).replace(EDGE_PUNCTUATION_LEADING, '');
+        if (!dropWhole && after.length === 0) return rest === text.trimStart() ? text : rest;
+        rest = after;
+        changed = true;
+        break;
+      }
+    }
+  }
+  return rest === text.trimStart() ? text : rest;
+}
+
+const TRAILING_SEP = /[\s,.!?]$/u;
+const stripOneTrailing = (rest: string, lower: string, allowWhole: boolean): string | null => {
+  for (const word of TRAILING_SORTED) {
+    if (lower === word) return allowWhole ? '' : null;
+    if (lower.length > word.length && lower.endsWith(word) && TRAILING_SEP.test(lower.charAt(lower.length - word.length - 1))) {
+      const tailStart = rest.length - word.length;
+      if (protectsTrailingLiteral(lower, tailStart)) return null;
+      const next = rest.slice(0, tailStart)
+        .replace(EDGE_PUNCTUATION_TRAILING, '')
+        .replace(/(?:[\s,]+and)+$/iu, '')
+        .replace(EDGE_PUNCTUATION_TRAILING, '');
+      return next.length > 0 || allowWhole ? next : null;
+    }
+  }
+  return null;
+};
+
+/** Strips trailing conversational filler ("Thank you so much!", "thanks a lot") while keeping case and literal writing cues intact. */
+export function stripPoliteClosing(text: string): string {
+  let rest = text.trimEnd();
+  for (let changed = true; changed && rest.length > 0;) {
+    changed = false;
+    const withoutPunct = rest.replace(EDGE_PUNCTUATION_TRAILING, '');
+    const lower = withoutPunct.toLowerCase().replace(/[’‘]/gu, "'");
+    if (lower.length === 0) break;
+    const next = stripOneTrailing(withoutPunct, lower, false);
+    if (next !== null) {
+      rest = next;
+      changed = true;
+    }
+  }
+  return rest === text.trimEnd() ? text : rest;
 }
 
 /** Why a person wants it. Only the command reader drops it: "for my shop" is what the shop recipes listen for. */
@@ -104,36 +202,33 @@ export function stripConversationalEdgesV1(raw: string, options?: Conversational
   let strippedMind = false;
   for (let changed = true; changed && rest.length > 0;) {
     changed = false;
+    // Match whole-string filler first so a shorter leading prefix never half-eats a longer trailing phrase.
+    if (leading.includes(rest) || TRAILING_SORTED.includes(rest)) {
+      rest = '';
+      break;
+    }
     for (const word of leading) {
-      if (rest === word) {
-        rest = '';
-        changed = true;
-        break;
-      }
       if (rest.startsWith(word) && endsLeadingFiller(rest, word)) {
+        const after = rest.slice(word.length).replace(EDGE_PUNCTUATION_LEADING, '');
+        if (THANKS_LEADING.test(word) && APPROVAL_TAIL.test(after)) break;
         if (word === 'would you mind' || word === 'do you mind') strippedMind = true;
-        rest = rest.slice(word.length).replace(EDGE_PUNCTUATION_LEADING, '');
+        rest = after;
         changed = true;
         break;
       }
     }
-    for (const word of TRAILING_SORTED) {
-      if (rest === word) {
-        rest = '';
+    if (rest.length > 0) {
+      const next = stripOneTrailing(rest, rest, true);
+      if (next !== null) {
+        rest = next;
         changed = true;
-        break;
       }
-      if (rest.endsWith(` ${word}`) || rest.endsWith(`,${word}`)) {
-        rest = rest.slice(0, -word.length).replace(EDGE_PUNCTUATION_TRAILING, '');
-        changed = true;
-        break;
-      }
-    }
-    if (!options?.keepAdditiveTail) {
-      const withoutAdditiveTail = rest.replace(/(?:[\s,]+(?:too|as well))+$/u, '').replace(EDGE_PUNCTUATION_TRAILING, '');
-      if (withoutAdditiveTail !== rest && withoutAdditiveTail.length > 0) {
-        rest = withoutAdditiveTail;
-        changed = true;
+      if (!options?.keepAdditiveTail) {
+        const additiveMatch = /(?:[\s,]+(?:too|as well))+$/u.exec(rest);
+        if (additiveMatch && additiveMatch.index > 0 && !protectsTrailingLiteral(rest, additiveMatch.index)) {
+          rest = rest.slice(0, additiveMatch.index).replace(EDGE_PUNCTUATION_TRAILING, '');
+          changed = true;
+        }
       }
     }
   }

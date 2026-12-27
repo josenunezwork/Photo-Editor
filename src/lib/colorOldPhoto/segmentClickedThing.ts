@@ -109,6 +109,29 @@ function upsampleGridToCover(src: Float32Array, sw: number, sh: number, width: n
   return { rect: { x: rx, y: ry, w: rw, h: rh }, data };
 }
 
+/** Bounded 4-connected BFS around `(cx, cy)` inside `allowed` when flat-tone distance ties would flood past `maxCount`. */
+function localBoundedCover(allowed: Uint8Array, gw: number, gh: number, cx: number, cy: number, maxCells: number, width: number, height: number): HandCover | null {
+  const n = gw * gh, visited = new Uint8Array(n), queue = new Int32Array(n);
+  const seed = cy * gw + cx;
+  if (!allowed[seed]) return null;
+  let head = 0, tail = 0;
+  visited[seed] = 1;
+  queue[tail++] = seed;
+  while (head < tail && tail < maxCells) {
+    const i = queue[head++]!, x = i % gw, y = (i - x) / gw;
+    for (const [j, ok] of [[i - 1, x > 0], [i + 1, x < gw - 1], [i - gw, y > 0], [i + gw, y < gh - 1]] as const) {
+      if (ok && allowed[j] && !visited[j]) {
+        visited[j] = 1;
+        queue[tail++] = j;
+        if (tail >= maxCells) break;
+      }
+    }
+  }
+  const soft = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) if (visited[i]) soft[i] = 1;
+  return upsampleGridToCover(soft, gw, gh, width, height);
+}
+
 /**
  * Edge-aware monochrome click segmenter: finds the natural object or region under `(point.x, point.y)` even when it
  * touches the photo's borders (grass, wood table, brick wall, coat, sky, sofa) and without needing SAM downloaded.
@@ -118,6 +141,7 @@ export function segmentMonochromeRegion(
   photo: HandPhoto,
   point: HandPoint,
   allow?: ((nx: number, ny: number) => boolean) | null,
+  maxShareOverride?: number,
 ): HandCover | null {
   const { width, height, data } = photo;
   const maxGrid = 224, scale = Math.min(1, maxGrid / Math.max(width, height));
@@ -206,7 +230,8 @@ export function segmentMonochromeRegion(
   // If the whole allowed region has low barrier (e.g., a uniform backdrop wall around a person), take all of it cleanly.
   const p92 = finite[Math.floor(finite.length * 0.92)]!;
   let bestTau = finite[Math.floor(finite.length * 0.16)]!, bestScore = -Infinity;
-  const maxShare = allow ? 0.96 : 0.72;
+  const maxShare = maxShareOverride ?? (allow ? 0.96 : 0.72);
+  const maxCount = Math.floor(finite.length * maxShare);
   for (const share of [0.006, 0.015, 0.03, 0.06, 0.11, 0.18, 0.27, 0.38, 0.50, 0.64, 0.78, 0.90, 0.96]) {
     if (share > maxShare) break;
     const tau = finite[Math.min(finite.length - 1, Math.floor(finite.length * share))]!;
@@ -220,14 +245,28 @@ export function segmentMonochromeRegion(
         bCount += 1;
       }
     }
-    if (bCount < 6 || inN < 12) continue;
+    if (bCount < 6 || inN < 12 || (maxShareOverride !== undefined && inN > maxCount)) continue;
     const meanEdge = bGrad / bCount, stdIn = Math.sqrt(Math.max(0, inL2 / inN - (inL / inN) ** 2));
     // Reward crisp edges and coherent interiors; without a backdrop constraint avoid leaking past a crisp object into >45% of the photo.
     const spillPenalty = allow ? 1 : 1 - Math.max(0, share - 0.42) * 1.1;
     const score = (meanEdge / (stdIn + 0.048)) * spillPenalty;
     if (score > bestScore) { bestScore = score; bestTau = tau; }
   }
-  if (p92 < 0.16 && allow) bestTau = p92 * 1.05;
+  let tieCutCeiling: number | null = null;
+  if (maxShareOverride !== undefined && bestScore === -Infinity) {
+    // Barrier distances tied across more than `maxShare` of the region (e.g. flat-gray limb against matching dress):
+    // take the largest distinct distance still within `maxCount`, or fall back to a compact local BFS around the click.
+    const capVal = finite[Math.min(finite.length - 1, maxCount)]!;
+    let cut = Math.min(finite.length - 1, maxCount) - 1;
+    while (cut >= 0 && finite[cut]! === capVal) cut -= 1;
+    if (cut >= 12) {
+      bestTau = finite[cut]!;
+      tieCutCeiling = capVal;
+    } else {
+      return localBoundedCover(allowed, gw, gh, cx, cy, Math.max(12, Math.floor(finite.length * Math.min(maxShare * 0.4, 0.12))), width, height);
+    }
+  }
+  if (p92 < 0.16 && allow && maxShare >= 0.5) bestTau = p92 * 1.05;
 
   // 4. Edge-aware Gauss-Seidel relaxation (random-walker style) between high-confidence inside & outside seeds.
   const across = new Float32Array(n), down = new Float32Array(n);
@@ -241,10 +280,11 @@ export function segmentMonochromeRegion(
     if (y < gh - 1) down[i] = bond(i, i + gw);
   }
   const share = new Float32Array(n), fixed = new Int8Array(n); // 1 = inside seed, -1 = outside seed, 0 = free
+  const outsideTau = tieCutCeiling !== null ? Math.min(bestTau * 1.45, tieCutCeiling) : bestTau * 1.45;
   for (let i = 0; i < n; i += 1) {
     if (!allowed[i]) { fixed[i] = -1; share[i] = 0; continue; }
     if (dist[i]! <= bestTau * 0.45) { fixed[i] = 1; share[i] = 1; }
-    else if (dist[i]! >= bestTau * 1.45) { fixed[i] = -1; share[i] = 0; }
+    else if (dist[i]! >= outsideTau) { fixed[i] = -1; share[i] = 0; }
     else share[i] = dist[i]! <= bestTau ? 0.7 : 0.3;
   }
   for (let pass = 0; pass < 45; pass += 1) {
@@ -259,6 +299,13 @@ export function segmentMonochromeRegion(
 
   const bin = Uint8Array.from(share, (v) => (v >= 0.5 ? 1 : 0));
   const comp = connectedAt(bin, gw, gh, cx, cy);
+  if (maxShareOverride !== undefined) {
+    let solid = 0;
+    for (let i = 0; i < n; i += 1) if (comp[i]) solid += 1;
+    if (solid > maxCount) {
+      return localBoundedCover(allowed, gw, gh, cx, cy, Math.max(12, Math.floor(finite.length * Math.min(maxShare * 0.4, 0.12))), width, height);
+    }
+  }
   const soft = Float32Array.from(comp, (v, i) => (v ? Math.max(0.55, share[i]!) : Math.min(0.45, share[i]!) * 0.4));
   return upsampleGridToCover(soft, gw, gh, width, height);
 }
@@ -470,17 +517,21 @@ export function segmentClickedThing(photo: HandPhoto, point: HandPoint, hints: C
   const refine = (raw: HandCover | null, isSure: boolean, forced?: HandNatural) => done(raw && adaptCoverSoftness(photo, raw, scale), isSure, forced);
 
   const outlined = hints.wantsMore ? found?.whole ?? found?.part : found?.part ?? found?.whole;
+  const body = person && (hints.isAdded || (here && here.any >= 0.4)) ? found?.whole ?? found?.part ?? null : null;
+  const isPerson = Boolean(person && body && shareOf(body, photo, (u, v) => (personPartsAt(person, u, v).any >= 0.4 ? 1 : 0)) >= 0.5);
+  if (person && hints.isAdded && isPerson && body) {
+    // A bare limb or outstretched hand on the body's rim: only the local part (< 35% of body), never a garment/body spill.
+    const part = here && here.any >= 0.4 ? PERSON_PARTS.reduce((a, b) => (here[b] > here[a] ? b : a)) : 'skin';
+    const picked = found?.part && coverArea(found.part) < 0.35 * coverArea(body)
+      ? withoutBreaks(found.part, photo)
+      : segmentMonochromeRegion(photo, point, (u, v) => coverAt(body, u * width, v * height) >= 0.5, 0.35);
+    const piece = picked && overlapOf(picked, body);
+    if (piece) return done(piece, true, part === 'skin' || part === 'hair' ? part : 'wool');
+  }
   if (person && here && here.any >= 0.4) {
     const part = PERSON_PARTS.reduce((a, b) => (here[b] > here[a] ? b : a));
-    const body = found?.whole ?? found?.part, isPerson = body && shareOf(body, photo, (u, v) => (personPartsAt(person, u, v).any >= 0.4 ? 1 : 0)) >= 0.5;
-    if (hints.isAdded && isPerson) {
-      // A bare knee that went to the dress: only the place itself, never the whole dress it was taken for.
-      const here = found?.part && coverArea(found.part) < 0.35 * coverArea(body) ? withoutBreaks(found.part, photo) : segmentMonochromeRegion(photo, point, (u, v) => coverAt(body, u * width, v * height) >= 0.5);
-      const piece = here && overlapOf(here, body);
-      if (piece) return done(piece, true, part === 'skin' || part === 'hair' ? part : 'wool');
-    }
     // A dog reads as hair and a cushion as cloth: a person shows some skin.
-    if (part !== 'worn' && isPerson && shareOf(body, photo, (u, v) => personPartsAt(person, u, v).skin) >= 0.03) {
+    if (part !== 'worn' && isPerson && body && shareOf(body, photo, (u, v) => personPartsAt(person, u, v).skin) >= 0.03) {
       // Where the finder tells one garment from the rest of the person it is right: the maps take a sleeve in the shade for skin.
       const alone = part === 'clothes' && !hints.wantsMore && found?.part && coverArea(found.part) < 0.75 * coverArea(body) ? found.part : null;
       if (alone && shareOf(alone, photo, (u, v) => { const p = personPartsAt(person, u, v); return p.clothes > Math.max(p.skin, p.hair) ? 1 : 0; }) >= 0.7) return done(withoutBreaks(alone, photo), true, 'wool');
@@ -532,6 +583,29 @@ export function combineCovers(base: HandCover, other: HandCover, mode: 'add' | '
     if (v > 0.05) any = true;
   }
   return any ? { rect: { x: x0, y: y0, w, h }, data: out } : null;
+}
+
+/** Connected component of `cover` containing `point`, so clicks inside a Shift-built composite check overlap against that piece. */
+export function connectedCoverAt(cover: HandCover, point: HandPoint): HandCover | null {
+  const { rect, data } = cover, { w, h } = rect;
+  const sx = Math.floor(point.x) - rect.x, sy = Math.floor(point.y) - rect.y;
+  if (sx < -4 || sy < -4 || sx >= w + 4 || sy >= h + 4) return null;
+  const on = Uint8Array.from(data, (v) => (v >= 0.5 ? 1 : 0));
+  const comp = connectedAt(on, w, h, Math.max(0, Math.min(w - 1, sx)), Math.max(0, Math.min(h - 1, sy)));
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (comp[y * w + x]) {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  if (x1 < x0) return null;
+  const rw = x1 - x0 + 1, rh = y1 - y0 + 1, out = new Float32Array(rw * rh);
+  for (let y = 0; y < rh; y += 1) for (let x = 0; x < rw; x += 1) {
+    const src = (y0 + y) * w + x0 + x;
+    if (comp[src]) out[y * rw + x] = data[src]!;
+  }
+  return { rect: { x: rect.x + x0, y: rect.y + y0, w: rw, h: rh }, data: out };
 }
 
 /** Intersection over Union of two covers (0..1), to recognize clicking the same already-colored thing. */

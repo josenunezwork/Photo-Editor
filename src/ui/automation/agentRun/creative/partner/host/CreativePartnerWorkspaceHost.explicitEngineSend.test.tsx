@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
@@ -15,9 +16,11 @@ import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/a
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { renderStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
-import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import { EditorCommandRegistryProvider, useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { ASK_NUMBERS_COPY } from '@/ui/automation/agentRun/creative/partner/askNumbersCopy';
+import { registerCableProbe } from '@/ui/canvas/findSpecksState';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 import '@/test/askLateModules';
@@ -135,12 +138,25 @@ const setup = (paid: boolean) => ({
   pace: 'until-accepted', allowImageServices: paid, maxImageCostMicros: paid ? 250_000 : 0, imageServiceName: paid ? 'gemini / image-model' : null,
 } as const);
 
-async function renderAskHost(custom?: ReturnType<typeof sessionFor>) {
+/** The menus' free repairs, as the open editor registers them. */
+function Repairs() {
+  const { registerCommands } = useEditorCommandRegistry();
+  useEffect(() => {
+    const tool = (id: 'heal' | 'clone', title: string) => ({ id: `tool:${id}`, title, group: 'Tools', enabled: true, run: () => { useEditorStore.getState().setActiveTool(id); } });
+    return registerCommands([tool('heal', 'Healing Brush'), tool('clone', 'Clone Stamp'),
+      { id: 'editor.image.restore-old-photo', title: 'Restore Old Photo…', group: 'Image', enabled: true, run: () => undefined }]).release;
+  }, [registerCommands]);
+  return null;
+}
+
+async function renderAskHost(custom?: ReturnType<typeof sessionFor>, beside: ReactNode = null) {
   const { session, dispatch, keep } = custom ?? idleSession();
   effects.createSession.mockResolvedValue(session);
-  useEditorStore.setState({ document: createBlankDocument(100, 100, 'Product') });
+  const document = createBlankDocument(100, 100, 'Product'), layerId = document.layers[0]!.id;
+  useEditorStore.setState({ document, activeLayerId: layerId, activeEditTarget: { kind: 'layer', layerId } });
   renderStrict(
     <EditorCommandRegistryProvider>
+      {beside}
       <TooltipProvider>
         <CreativePartnerWorkspaceHost active presentation="column" />
       </TooltipProvider>
@@ -292,4 +308,39 @@ describe('Ask explicit image-engine send', () => {
     await waitFor(() => expect(document.querySelector('[data-ask-hand-card="true"]')).not.toBeNull(), { timeout: 10_000 });
     expect(dispatch).not.toHaveBeenCalled();
   });
+
+  it('offers the free repair on this device first, with a key and a paid engine as without them', async () => {
+    const probed = vi.fn(async () => ({ count: 2 })), unregister = registerCableProbe(probed);
+    const numbersSaid = new RegExp(`${ASK_NUMBERS_COPY.unread}|${ASK_NUMBERS_COPY.fault.stain.none}`, 'u');
+    const wishes: Readonly<Record<string, string>> = {
+      'get rid of the cable': 'cables', 'remove the power lines': 'cables', 'take the wires out': 'cables',
+      'remove the scratches': 'Restore Old Photo', 'fix the dents': 'healing brush', 'clean the dust off the table': 'healing brush', 'remove the logo': 'Clone Stamp',
+      'take out the stain': 'numbers', 'clean the stain off the shirt': 'numbers', 'remove the spot on the wall': 'numbers',
+    };
+    /** The first offer: a card that would send something, or one of the free ways on this device. */
+    const firstOffer = async (words: string, keyed: boolean): Promise<string> => {
+      cleanup();
+      probed.mockClear();
+      useEditorStore.getState().setActiveTool('move');
+      effects.connection = { phase: keyed ? 'connected' : 'absent', worker: keyed ? status : null, needsReconnect: false };
+      effects.handProviders = keyed ? Promise.resolve(['openai']) : null;
+      if (keyed) generalImageSessionSetup.set(setup(true)); else generalImageSessionSetup.clear();
+      const { composer } = await renderAskHost(undefined, <Repairs />);
+      fireEvent.change(composer, { target: { value: words } });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+      fireEvent.keyDown(composer, { key: 'Enter' });
+      await act(async () => { await vi.dynamicImportSettled(); await new Promise(resolve => setTimeout(resolve, 250)); });
+      // The numbers' own part loads with the first wish that needs it.
+      if (wishes[words] === 'numbers') await waitFor(() => expect(document.body.textContent).toMatch(numbersSaid), { timeout: 5_000 });
+      if (document.querySelector('[data-ask-hand-card="true"], [data-general-image-send-card="true"]')) return 'sends';
+      const said = document.body.textContent, engine = document.querySelector('[data-ask-help="engine"]'), tools = screen.queryAllByRole('button', { name: /Restore Old Photo|Clone Stamp/u })[0];
+      if (engine && tools && engine.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING) return 'engine first';
+      return probed.mock.calls.length > 0 ? 'cables' : numbersSaid.test(said) ? 'numbers'
+        : useEditorStore.getState().activeTool === 'heal' ? 'healing brush' : ['Restore Old Photo', 'Clone Stamp'].find(name => screen.queryAllByRole('button', { name: new RegExp(name, 'u') }).length > 0) ?? said;
+    };
+    const seen: Record<string, readonly string[]> = {};
+    for (const words of Object.keys(wishes)) seen[words] = [await firstOffer(words, false), await firstOffer(words, true)];
+    unregister();
+    expect(seen).toEqual(Object.fromEntries(Object.entries(wishes).map(([words, way]) => [words, [way, way]])));
+  }, 60_000);
 });

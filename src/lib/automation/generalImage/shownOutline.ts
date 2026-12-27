@@ -1,4 +1,4 @@
-import { assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, resampleAlphaArea } from './methodLocalSubject';
+import { assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, consolidateCapabilitySubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, resampleAlphaArea } from './methodLocalSubject';
 import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { hangingPieces, withoutScraps } from './shownOutlineTidy';
@@ -38,7 +38,7 @@ interface Frame { readonly x0: number; readonly y0: number; readonly x1: number;
 
 const clamp = (value: number, most: number): number => Math.max(0, Math.min(most, Math.round(value)));
 
-function frameOf({ width, height }: ShownPhoto, box: ShownBox, air: number): Frame {
+export function frameOf({ width, height }: ShownPhoto, box: ShownBox, air: number): Frame {
   const by = air * Math.max((box.right - box.left) * width, (box.bottom - box.top) * height);
   return { x0: clamp(box.left * width - by, width), y0: clamp(box.top * height - by, height), x1: clamp(box.right * width + by, width), y1: clamp(box.bottom * height + by, height) };
 }
@@ -50,7 +50,7 @@ function cropped(photo: ShownPhoto, { x0, y0, x1, y1 }: Frame): ShownPhoto {
 }
 
 /** The finder's answer for a piece of the photo, laid on the whole photo. */
-async function foundIn(photo: ShownPhoto, frame: Frame, find: FindObject): Promise<Uint8Array> {
+export async function foundIn(photo: ShownPhoto, frame: Frame, find: FindObject): Promise<Uint8Array> {
   const piece = cropped(photo, frame), out = new Uint8Array(photo.width * photo.height);
   if (piece.width < 8 || piece.height < 8) return out;
   const { width, height, alpha } = await find(piece), w = Math.min(width, piece.width), h = Math.min(height, piece.height);
@@ -130,12 +130,26 @@ function settledByColor(photo: ShownPhoto, frame: Frame, hint: Uint8Array): Uint
   return upsampleAlpha8Bilinear(settled, w, h, photo.width, photo.height);
 }
 
-/** At most two pieces, their pinholes closed; the box may hold a box and its bottle. */
-const wholePieces = (mask: Uint8Array, { width, height }: ShownPhoto): Uint8Array => consolidateSubjectMatte(mask, width, height, true).mask;
+/** Of three or more pieces, those at least this share of the largest are a set even where nobody pointed at it. */
+const OF_A_SET = 0.25;
+/** The main thing of a photo nobody pointed at, in one or two pieces, or a set of things about as large; pinholes closed. */
+function wholePieces(mask: Uint8Array, { width, height }: ShownPhoto): Uint8Array {
+  const { labels, components } = labelComponents(mask.map(v => Number(v >= 128)), width, height, 8), most = Math.max(0, ...components.map(c => c.pixels));
+  const set = new Set(components.filter(c => c.pixels >= most * OF_A_SET).map(c => c.id));
+  return set.size > 2 && set.size <= CAPABILITY_MAX_PRODUCT_SET_PIECES ? consolidateCapabilitySubjectMatte(mask.map((v, i) => set.has(labels[i]!) ? v : 0), width, height).mask : consolidateSubjectMatte(mask, width, height, true).mask;
+}
+/** Every thing in a box a person drew: three bowls are three pieces. */
+const everyPiece = (mask: Uint8Array, photo: ShownPhoto): Uint8Array => {
+  const { mask: all, pieces } = consolidateCapabilitySubjectMatte(mask, photo.width, photo.height);
+  return pieces > 0 && all.some(v => v > 0) ? all : wholePieces(mask, photo);
+};
 
-function clippedTo(mask: Uint8Array, { width }: ShownPhoto, { x0, y0, x1, y1 }: Frame): Uint8Array {
+export function clippedTo(mask: Uint8Array, { width }: ShownPhoto, { x0, y0, x1, y1 }: Frame): Uint8Array {
   return mask.map((v, i) => { const x = i % width, y = (i - x) / width; return x >= x0 && x < x1 && y >= y0 && y < y1 ? v : 0; });
 }
+
+/** The box with the little that a hand draws it too tight. */
+export const handFrame = (photo: ShownPhoto, box: ShownBox): Frame => frameOf(photo, { left: box.left - HAND, top: box.top - HAND, right: box.right + HAND, bottom: box.bottom + HAND }, 0);
 
 /** The share of an outline that lies on edges of the photo. */
 function onEdges(photo: ShownPhoto, mask: Uint8Array): number {
@@ -145,10 +159,11 @@ function onEdges(photo: ShownPhoto, mask: Uint8Array): number {
 
 /** The product in the box, 0 or 255 at the photo's size; null where nothing stands out in it. */
 export async function outlineInBox(photo: ShownPhoto, box: ShownBox, find: Finder, signal?: AbortSignal): Promise<Uint8Array | null> {
-  const hand = frameOf(photo, { left: box.left - HAND, top: box.top - HAND, right: box.right + HAND, bottom: box.bottom + HAND }, 0);
+  const hand = handFrame(photo, box);
   const tries: { mask: Uint8Array; fit: number; good: number }[] = [];
-  const add = (found: Uint8Array): boolean => {
-    const mask = withoutScraps(photo, wholePieces(clippedTo(found, photo, hand), photo)), fit = Math.min(boxFit(found, photo, hand), boxFit(mask, photo, hand)), edges = onEdges(photo, mask);
+  // A small thing that stands apart counts where the finder saw it; by its colors alone it may be a stain of the ground.
+  const add = (found: Uint8Array, seen: boolean): boolean => {
+    const mask = withoutScraps(photo, everyPiece(clippedTo(found, photo, hand), photo), seen), fit = Math.min(boxFit(found, photo, hand), boxFit(mask, photo, hand)), edges = onEdges(photo, mask);
     tries.push({ mask, fit, good: fit + EDGES_COUNT * edges });
     return fit >= FILLS && edges >= ON_EDGES;
   };
@@ -157,13 +172,19 @@ export async function outlineInBox(photo: ShownPhoto, box: ShownBox, find: Finde
     const found = await foundIn(photo, frameOf(photo, box, air), find!);
     signal?.throwIfAborted();
     answers.push(found);
-    if (add(found)) break;
+    if (add(found, true)) break;
   }
   // Where the answers differ, what most of them hold is one more.
-  if (answers.length === AIR.length) add(answers[0]!.map((_, i) => answers.reduce((sum, one) => sum + one[i]!, 0) / answers.length));
-  if (tries.every(one => one.fit < FILLS)) add(settledByColor(photo, hand, answers[0] ?? new Uint8Array(photo.width * photo.height)));
+  if (answers.length === AIR.length) add(answers[0]!.map((_, i) => answers.reduce((sum, one) => sum + one[i]!, 0) / answers.length), true);
+  if (tries.every(one => one.fit < FILLS)) add(settledByColor(photo, hand, answers[0] ?? new Uint8Array(photo.width * photo.height)), false);
   const best = tries.reduce((a, b) => b.good > a.good + 0.02 ? b : a);
   return best.mask.some(v => v > 0) ? best.mask : null;
+}
+
+/** `mask` with the left-out thing under a click, or null where the click is beside them all. */
+export function withThingAt(photo: ShownPhoto, mask: Uint8Array, leftOut: Uint8Array, x: number, y: number): Uint8Array | null {
+  const { width, height } = photo, thing = pieceAt(leftOut, photo, Math.min(width - 1, Math.floor(x * width)), Math.min(height - 1, Math.floor(y * height)));
+  return thing && mask.map((v, i) => thing[i] ? 255 : v);
 }
 
 /** What is joined to a place in `mask`, or null where the place lies beside it. */

@@ -17,6 +17,9 @@ export const APPROVED_REMOTE_MODEL_ARTIFACTS: Readonly<Record<string, string>> =
   // The model that fills are started from (behindHole.ts).
   'https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT/resolve/75d4375ae01baaf0451bd97a9034bd0c2ba1e6de/migan_fp16.tflite':
     'ef53f8dca69e5ce29629441128322c4d9a0a527b2a043703e0ab497f2463c25f',
+  // The larger model that fills by itself (largeFill.worker.ts).
+  'https://huggingface.co/michaelgold/big-lama/resolve/98ab7cface89a594b381f32fc7a9f2cae3f91ccc/big-lama.safetensors':
+    '326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec',
 });
 export const REMOTE_MODEL_ROOT = 'segmentation-lazy/';
 const REMOTE_MODEL_URL = /https?:\/\/[^\s"'`<>]+?\.(?:tflite|onnx|task|safetensors|bin)(?:[/?#][^\s"'`<>]*)?(?=$|[\s"'`<>])/gu;

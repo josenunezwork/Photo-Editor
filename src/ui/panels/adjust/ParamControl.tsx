@@ -40,6 +40,7 @@ import { WaveScope } from './custom/WaveScope';
 import { WhiteBalancePad, type WhiteBalanceValue } from './custom/WhiteBalancePad';
 import { itemSpecs, planCustomControls, type CustomControlItem } from './custom/customControlRegistry';
 import { useCurveInput } from './useCurveInput';
+import { LensCorrectionAutoRow } from './LensCorrectionAutoRow';
 import { WhiteBalancePhotoPicker } from './WhiteBalancePhotoPicker';
 
 const BALANCE_TRACKS: Readonly<Record<string, string>> = {
@@ -278,7 +279,7 @@ const PAIR_CONTROLS = new Set<CustomControlItem['control']>(['point', 'sizePair'
 export function ParamControlList({ createGesture, createGroupGesture, histogram, isComposing, node, openColorReview, setParam, skip, specs }: ParamControlListProps) {
   const plan = useMemo(() => planCustomControls(node.type, specs.filter(spec => spec.name !== skip)
     .map(spec => effectParamDisplaySpec(node.type, spec))), [node.type, skip, specs]);
-  return <>{plan.filter(item => itemSpecs(item).every(spec => effectParamApplies(node, spec.name))).flatMap((item): CustomControlItem[] => PAIR_CONTROLS.has(item.control) && !createGroupGesture
+  return <>{node.type === 'lens-correction' && createGroupGesture ? <LensCorrectionAutoRow createGroupGesture={createGroupGesture} node={node} /> : null}{plan.filter(item => itemSpecs(item).every(spec => effectParamApplies(node, spec.name))).flatMap((item): CustomControlItem[] => PAIR_CONTROLS.has(item.control) && !createGroupGesture
     ? itemSpecs(item).map(spec => ({ id: spec.name, control: 'plain' as const, spec }))
     : [item]).map(item => item.control === 'plain'
     ? <ParamControl createGesture={createGesture} histogram={histogram} isComposing={isComposing} key={item.id} node={node}

@@ -84,13 +84,22 @@ which.
 
 - "make them all a little warmer" makes a draft of each photo, right in the grid, with a number.
 - "make #2 cooler" and "skip #3" change single ones.
-- Untick what you do not want, then **Keep 3 Selected**. **Before** shows the photos without the drafts.
+- Untick what you do not want, then **Keep 3 Selected**. **Before** shows the photos without the drafts. If a photo cannot be kept, Ask names it and says why, and its tile shows the reason.
+- After a Keep All, **Undo All** takes the whole set back in one press (even after closing and opening the project); any photo edited since stays as it is and is named.
 
 For something slower, such as a new background, Ask first tries it on three photos and goes on when you say so. One
 request can cover up to 300 photos. Write what should always hold for a project, such as "keep the colors true", under
 **Instructions for Ask** on its page.
 
 To carry over a change you just kept to other photos, use **Apply to Other Photos…**.
+
+## A stain, a dark face or a missing shadow
+
+Without a model and without sending anything, say "take out the stain", "her face is too dark" or "the shoe has no shadow". Ask
+draws a thin line around each place it could be and gives it a number. Click the right one, or press its number: each click is
+one step in History, and **Smaller**, **Larger** and **Undo** stand beside it. A shadow falls
+away from the bright side of the thing; if that is wrong, choose where the light comes from. Esc takes the numbers away. If a
+stain has no number, click the stain itself. For anything else, choose the brush that Ask offers under your words.
 
 ## When Ask cannot do it
 

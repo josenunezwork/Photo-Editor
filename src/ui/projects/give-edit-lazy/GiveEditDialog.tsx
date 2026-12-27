@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { clsx } from 'clsx';
 
 import { fittedLeftOutText } from '@/lib/effect/fittedSteps';
@@ -14,6 +14,7 @@ import { Adjustment } from '@/ui/icons/glyphs/correct';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
+import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL, subscribeProjectShopReady } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
 import { giveEditToPhotos, photoRefusal } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 import { forgetGivenEdit, rememberGivenEdit } from './givenEdits';
@@ -46,15 +47,19 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     return labels.length > 0 ? [{ labels: [...new Set(labels)].join(', '), part }] : [];
   });
   const items = copied.items.filter((item) => (item.bound === null ? !left.has(adjustmentPartOf(item.node.type)) : added.has(item)));
+  const shopReadyRunning = useSyncExternalStore(
+    subscribeProjectShopReady,
+    useCallback(() => isProjectShopReadyRunning(project.id), [project.id]),
+  );
   const isAllTicked = willing.length > 0 && willing.every((id) => ticked.has(id));
-  const refusal = !actions ? COPY.unavailable : items.length === 0 ? COPY.nothingChosen : ticked.size === 0 ? COPY.noPhotos : null;
+  const refusal = shopReadyRunning ? SHOP_READY_RUNNING_REFUSAL : !actions ? COPY.unavailable : items.length === 0 ? COPY.nothingChosen : ticked.size === 0 ? COPY.noPhotos : null;
 
   const stop = () => {
     run?.abort.abort();
     setRun((current) => current && { ...current, isStopping: true });
   };
   const give = async () => {
-    if (refusal || !actions || run) return;
+    if (refusal || !actions || run || isProjectShopReadyRunning(project.id)) return;
     const abort = new AbortController();
     const at = Date.now();
     const chosen = rows.filter(({ photo }) => ticked.has(photo.id)).map(({ photo }) => photo.id);

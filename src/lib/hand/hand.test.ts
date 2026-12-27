@@ -12,7 +12,7 @@ import { shadowRim } from './shadowRim';
 import { coverAlong, coverInside, rectAround, steadied, thinEnds } from './shape';
 import { snapToLine } from './snapLine';
 import { bandOf, snapToEdge, type HandPhoto } from './snapPath';
-import { spotNear } from './leftBeside';
+import { spotNear, withWhatIsLeft } from './leftBeside';
 import { piecesOf } from './strokePieces';
 
 const W = 320, H = 200;
@@ -391,6 +391,67 @@ describe('the hand plays strokes', () => {
     let left = 0;
     for (let y = 98; y < 118; y += 1) for (let x = 168; x < 184; x += 1) left = Math.max(left, clean.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4]!);
     expect(left).toBeLessThan(20);
+  });
+
+  it('keeps the cover at least 0.9 all along the seam where a thing meets its cast shadow', () => {
+    const photo = picture((x, y, under) => {
+      const dark = 1 - 0.45 * Math.exp(-((x - 166) ** 2 + (y - 100) ** 2) / 260);
+      return Math.hypot(x - 146, y - 100) < 18 ? [180, 50, 60] : [under * dark, under * dark, under * 0.94 * dark];
+    });
+    const circle = Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * Math.PI * 2; return { x: 146 + Math.cos(a) * 18, y: 100 + Math.sin(a) * 18 }; });
+    const orig = coverInside(circle, 0, photo)!, [grown] = withWhatIsLeft(photo, orig, 1, 'thing');
+    const at = (x: number, y: number) => grown!.data[(y - grown!.rect.y) * grown!.rect.w + x - grown!.rect.x] ?? 0;
+    let lowest = 1;
+    for (let y = 96; y <= 104; y += 1) {
+      const edgeX = Math.round(146 + Math.sqrt(18 * 18 - (y - 100) ** 2));
+      for (let x = edgeX - 2; x <= edgeX + 2; x += 1) lowest = Math.min(lowest, at(x, y));
+    }
+    expect(lowest).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it('heals a large snapped outline with a deep running-on shadow while protecting a nearby object and preserving hair masks', async () => {
+    const bw = 360, bh = 380, data = new Uint8ClampedArray(bw * bh * 4);
+    for (let y = 0; y < bh; y += 1) for (let x = 0; x < bw; x += 1) {
+      const dx = x + 0.5 - 180, dy = y + 0.5 - 120, inObj = Math.hypot(dx, dy) < 60;
+      const inNeighbor = Math.hypot(x + 0.5 - 92, y + 0.5 - 120) < 20;
+      // Deep (> 3 stops) shadow running downward past shFar, tapering softly away from the thing.
+      const runSh = !inObj && y > 120 && Math.abs(dx) < 46 ? Math.exp(-((dx / 28) ** 2)) * Math.exp(-Math.max(0, y - 180) / 140) : 0;
+      const k = 1 - 0.88 * runSh, bg = 180;
+      const c = inObj ? [120, 48, 28] : inNeighbor ? [35, 95, 225] : [bg * k, bg * k, bg * 0.96 * k];
+      data.set([Math.round(c[0]!), Math.round(c[1]!), Math.round(c[2]!), 255], (y * bw + x) * 4);
+    }
+    const largePhoto: HandPhoto = { width: bw, height: bh, data }, before = data.slice();
+    const rough = Array.from({ length: 20 }, (_, i) => { const a = (i / 20) * Math.PI * 2, r = 60 + (i % 2 ? 4 : -3); return [180 + Math.cos(a) * r, 120 + Math.sin(a) * r]; });
+    const { photo: after } = await playHand(largePhoto, plan([{ tool: 'heal', area: true, hold: 'edge', soft: 4, path: rough }], largePhoto), ports);
+    let shadowGap = 0, shadowN = 0, neighborTouched = 0;
+    for (let y = 190; y <= 220; y += 1) for (let x = 168; x <= 192; x += 1) { shadowGap += 180 - after.data[(y * bw + x) * 4]!; shadowN += 1; }
+    for (let y = 100; y <= 140; y += 1) for (let x = 72; x <= 112; x += 1) {
+      const p = (y * bw + x) * 4;
+      if (Math.hypot(x + 0.5 - 92, y + 0.5 - 120) < 18 && after.data[p] !== before[p]) neighborTouched += 1;
+    }
+    expect(shadowGap / shadowN).toBeLessThan(20);
+    expect(neighborTouched).toBe(0);
+    // Hair refinement on a soft snapped outline must survive into the final healed patch.
+    const hairyData = data.slice();
+    for (let y = 50; y <= 75; y += 1) for (let x = 150; x <= 210; x += 1) {
+      const r = Math.hypot(x + 0.5 - 180, y + 0.5 - 120);
+      if (r >= 54 && r <= 68) hairyData.set((x + y) % 2 === 0 ? [120, 48, 28, 255] : [180, 180, 173, 255], (y * bw + x) * 4);
+    }
+    let tuftX = 0;
+    const { works } = await playHand({ width: bw, height: bh, data: hairyData }, plan([{ tool: 'heal', area: true, hold: 'edge', soft: 6, hair: 12, path: rough }], largePhoto), {
+      ...ports,
+      hair: async (mask, w, h) => {
+        const out = mask.slice();
+        tuftX = w >> 1;
+        for (let y = 2; y < 12; y += 1) for (let x = tuftX - 5; x <= tuftX + 5; x += 1) if (y < h && x >= 0 && x < w) out[y * w + x] = 1;
+        return out;
+      },
+    });
+    expect(tuftX).toBeGreaterThan(0);
+    const hp = works[0]!.patch!;
+    // The hair tuft lies well above the snapped circle (y ≈ 16 in photo coords), proving `found` from `withHair` was kept.
+    expect(hp.rect.y).toBeLessThan(32);
+    expect(hp.data[((hp.rect.y + 8 - hp.rect.y) * hp.rect.w + 180 - hp.rect.x) * 4 + 3]).toBeGreaterThan(200);
   });
 
   it('finds a small spot up to twenty pixels away while refusing a repeating pattern and a hollow letter', async () => {

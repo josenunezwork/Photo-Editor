@@ -12,9 +12,12 @@ import { RECENT_TOOL_SEARCH_WORDS } from './recentToolWords';
  */
 const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: readonly string[]]> = [
   ...RECENT_TOOL_SEARCH_WORDS,
+  [['Image > Make It Brighter', 'Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
+    'brighten', 'lighten', 'brighter', 'lighter', 'too dark', 'brighten up', 'underexposed', 'dark photo', 'dark picture']],
+  [['Image > Make It Darker', 'Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
+    'darken', 'darker', 'too bright', 'too light', 'overexposed']],
   [['Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
-    'brighten', 'lighten', 'darken', 'brighter', 'lighter', 'darker', 'too dark', 'too bright', 'too light', 'more light', 'less light',
-    'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed', 'dark photo', 'dark picture']],
+    'more light', 'less light', 'less bright', 'less dark', 'more brightness', 'increase brightness']],
   [['Image > Darken the Top', 'Image > Darken the Bottom', 'Tool Options > Darken by Painting'], [
     'darker top', 'dark top', 'top darker', 'darken sky', 'darker sky', 'dark sky', 'sky darker', 'darken edge', 'darken one side', 'darken side', 'dark gradient', 'gradient overlay', 'dark overlay',
     'darken behind text', 'darken behind words', 'dark behind text', 'dark behind words', 'text hard to read', 'words hard to read', 'hard to read', 'readable text', 'text readable']],
@@ -22,28 +25,39 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tool Options > Darken by Painting', 'Image > Darken the Top', 'Image > Exposure'], ['darken part', 'darken area', 'darken spot', 'darken corner', 'darken here', 'darken only part', 'paint darker', 'paint dark']],
   [['Tool Options > Lighten by Painting', 'Image > Shadows-Highlights'], ['lighten part', 'brighten part', 'lighten area', 'brighten area', 'lighten spot', 'brighten spot', 'paint lighter', 'paint light']],
   [['Image > Curves', 'Image > Shadows-Highlights', 'Image > Levels'], ['dark room', 'room too dark', 'bright window', 'window too bright']],
+  [['Image > More Contrast', 'Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
+    'more contrast', 'increase contrast', 'add contrast', 'flat', 'looks flat', 'washed out']],
   [['Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
-    'more contrast', 'less contrast', 'increase contrast', 'add contrast', 'reduce contrast', 'washed out', 'looks flat']],
+    'less contrast', 'reduce contrast']],
   [['Image > Shadows-Highlights', 'Tools > Dodge / Burn'], [
     'remove glare', 'less glare',
     'bring out shadows', 'brighten shadows', 'lighten shadows', 'lift shadows', 'dark shadows', 'recover highlights', 'darken highlights', 'blown out', 'backlit', 'recover sky', 'less shine', 'less shiny', 'too shiny', 'too much shine']],
   [['Image > Hue-Saturation', 'Image > Selective Color', 'Image > Channel Mixer'], ['color mixer', 'hsl mixer']],
-  [['Image > Hue-Saturation', 'Image > Vibrance'], [
-    'saturate', 'more color', 'more colorful', 'more saturated', 'more saturation', 'less color', 'less colorful', 'less saturated', 'less saturation', 'too colorful', 'duller']],
+  [['Image > More Color', 'Image > Hue-Saturation', 'Image > Vibrance'], [
+    'saturate', 'more color', 'more colorful', 'more saturated', 'more saturation']],
+  [['Image > Less Color', 'Image > Hue-Saturation', 'Image > Vibrance'], [
+    'less color', 'less colorful', 'less saturated', 'less saturation', 'too colorful', 'duller']],
   [['Image > Vibrance', 'Image > Hue-Saturation', 'Image > Clarity'], ['pop', 'colors pop', 'more vivid', 'more vibrant', 'brighter colors']],
   [['Image > Black & White', 'Image > Desaturate'], ['black and white', 'into black and white', 'to black and white', 'remove color', 'no color', 'without color', 'colorless']],
+  [['Image > Make It Warmer', 'Image > Color Temperature', 'Image > Color Balance', 'Image > Auto White Balance'], [
+    'warmer', 'too cold', 'too cool']],
+  [['Image > Make It Cooler', 'Image > Color Temperature', 'Image > Color Balance', 'Image > Auto White Balance'], [
+    'cooler', 'colder', 'too warm']],
   [['Image > Color Temperature', 'Image > Color Balance', 'Image > Auto White Balance'], [
-    'less yellow', 'too yellow', 'more yellow', 'less orange', 'too orange', 'less blue', 'too blue', 'more blue', 'warmer', 'cooler', 'colder', 'too warm', 'too cold', 'too cool',
+    'less yellow', 'too yellow', 'more yellow', 'less orange', 'too orange', 'less blue', 'too blue', 'more blue',
     'yellow light', 'yellow lamp', 'lamp light', 'yellow cast', 'orange light', 'blue light', 'color cast', 'same light']],
   [['Image > Color Balance', 'Image > Selective Color', 'Image > Auto White Balance'], [
     'less green', 'too green', 'more green', 'less red', 'too red', 'more red', 'less pink', 'too pink', 'less purple', 'less magenta']],
   [['Image > Auto Color', 'Image > Auto White Balance'], ['fix color', 'fix colors', 'wrong colors', 'colors look wrong']],
   [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color', 'Image > Choose by Eye'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
   [['Image > Choose by Eye'], ['variations', 'compare versions', 'which looks better', 'lighter or darker', 'warmer or cooler']],
+  [['Image > Make It Sharper', 'Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
+    'sharper', 'crisper', 'more sharp']],
   [['Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
-    'sharp', 'sharper', 'crisper', 'clearer', 'more sharp', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus', 'focus']],
+    'sharp', 'clearer', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus', 'focus']],
   // "Blurry" alone complains; "make it blurry" asks.
-  [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'softer', 'too sharp']],
+  [['Image > Make It Softer', 'Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['softer']],
+  [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'too sharp']],
   [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur part']],
   [['Image > Dehaze'], ['remove haze', 'remove fog', 'less hazy', 'less foggy', 'hazy', 'foggy', 'too hazy']],
   [['Image > Add Light'], ['add light', 'lamp', 'relight', 'fill light', 'brighten corner', 'dark corner', 'face in shade', 'backlit', 'against the window', 'studio light']],
@@ -76,7 +90,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Measure'], ['measure', 'measuring tool', 'ruler', 'ruler tool', 'dimensions', 'add dimensions', 'size line', 'add size', 'how long', 'how wide', 'straighten by line', 'inches', 'centimeters', 'cm', 'mm']],
   [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
   [['File > Place as Layer'], [
-    'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
+    'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
   [['Edit > Move a Thing'], [
     'move object', 'move something', 'move person', 'move part of photo', 'put it elsewhere', 'content aware move', 'content-aware move', 'rearrange', 'pick up object']],
   [['Edit > Combine Group Photos'], [
@@ -162,9 +176,10 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'torn', 'tear', 'rip', 'ripped', 'fold', 'folded', 'crease', 'creased', 'crack', 'cracked', 'damage', 'damaged',
     'remove tear', 'remove fold', 'remove crease', 'remove crack', 'fix tear', 'fix fold', 'fix crease',
     'stains', 'remove stains', 'coffee', 'coffee ring', 'coffee stain', 'remove coffee stain', 'wine stain', 'ink stain']],
-  [['Edit > Content-Aware Fill', 'Tools > Clone', 'Tools > Crop'], ['torn corner', 'torn edge', 'missing corner', 'missing piece', 'missing part']],
+  [['Image > Restore Old Photo', 'Edit > Content-Aware Fill', 'Tools > Clone', 'Tools > Crop'], ['torn corner', 'torn edge', 'missing corner', 'missing piece', 'missing part']],
   [['Image > Restore Old Photo', 'Tools > Healing Brush', 'Image > Auto Color', 'Looks > Browse Looks'], [
-    'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
+    'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'torn photo', 'torn print', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
+  [['Image > Restore Old Photo', 'Tools > Healing Brush'], ['water stain', 'water stains', 'water damage', 'old stain', 'old stains', 'remove water stain']],
   [['Image > Color an Old Photo', 'Image > Restore Old Photo'], [
     'color old photo', 'color an old photo', 'colour old photo', 'colorize', 'colourise', 'colorize photo', 'colorize old photo', 'colorize black and white',
     'black and white to color', 'add color to old photo', 'grandparents photo', 'hand color', 'hand tint']],
@@ -175,7 +190,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tool Options > Straighten', 'Tools > Crop'], ['scan', 'scanned', 'scanner']],
   [['Image > Clean Up a Page'], [
     'clean up page', 'clean up a page', 'clean page', 'clean document', 'photographed page', 'document', 'document scan',
-    'scan document', 'scan page', 'scan receipt', 'receipt', 'letter', 'notes', 'handwriting', 'page', 'pdf',
+    'scan document', 'scan page', 'scan receipt', 'scan letter', 'receipt', 'letter', 'notes', 'handwriting', 'page', 'pdf',
     'whiteboard', 'flatten page', 'straighten page', 'whiten paper', 'white paper', 'paper shadow', 'desk shadow',
     'remove shadow from paper', 'save as pdf', 'multi page pdf']],
   [['File > Export Image', 'Tool Options > Crop: 13 × 18 cm (18:13)'], ['13×18', '18×13', '13×18 cm']],
@@ -204,7 +219,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Screenshot'], [
     'screenshot', 'make it presentable', 'presentable', 'mockup', 'browser frame', 'window frame', 'phone frame', 'laptop frame',
     'screenshot frame', 'frame screenshot', 'clean screenshot']],
-  [['Edit > Free Transform'], ['tilted building', 'fix tilted building', 'leaning building', 'keystone', 'walls lean', 'leaning walls', 'lean', 'leaning', 'upright', 'walls upright', 'straight walls', 'straighten walls', 'converging lines','scale', 'scale layer', 'resize layer', 'resize object', 'resize logo', 'stretch', 'warp', 'distort', 'make object smaller', 'transform layer', 'rotate layer', 'resize text']],
+  [['Tool Options > Straighten', 'Edit > Free Transform'], ['tilted building', 'fix tilted building', 'leaning building', 'keystone', 'walls lean', 'leaning walls', 'lean', 'leaning', 'upright', 'walls upright', 'straight walls', 'straighten walls', 'converging lines', 'fix perspective', 'vertical perspective']],
+  [['Edit > Free Transform'], ['scale', 'scale layer', 'resize layer', 'resize object', 'resize logo', 'stretch', 'warp', 'distort', 'make object smaller', 'transform layer', 'rotate layer', 'resize text']],
   [['Image > Rotate Image by Angle', 'Tool Options > Straighten'], ['rotate little', 'rotate bit', 'rotate slightly', 'rotate by angle', 'rotate degrees', 'turn by angle', 'turn degrees']],
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],
   [['Layer > Add Contact Shadow', 'Layer Effects Presets > Apply Soft Shadow FX'], ['shadow under product', 'shadow under', 'add shadow', 'shadow', 'product shadow', 'soft shadow', 'floor shadow']],
@@ -282,6 +298,27 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Put on a Surface', 'File > Place as Layer', 'Edit > Free Transform'], ['mockup', 'mock up', 'logo on mug', 'design on mug', 'design on bag', 'logo on bag', 'logo on shirt', 'design on shirt', 'put design on bag', 'put on surface', 'wrap around']],
   [['Tools > Gradient', 'Image > Gradient Map'], ['rainbow']],
   [['File > Document Info'], ['metadata', 'exif', 'color profile']],
+  [['File > New Collage from Photos', 'File > Place as Layer'], ['put two photos together']],
+];
+
+/**
+ * Everyday Search Commands wishes that Ask must not read as command names (Ask answers them itself or via the engine).
+ */
+export const SEARCH_ONLY_WISHES: ReadonlyArray<readonly [targets: readonly string[], phrases: readonly string[]]> = [
+  [['File > Passport or ID Photo', 'Filter > Touch Up Portrait'], ['job application', 'photo for job application', 'application photo', 'cv photo', 'resume photo', 'photo for resume']],
+  [['Image > Same in Another Size', 'Filter > Touch Up Portrait'], ['linkedin']],
+  [['Image > Same in Another Size', 'Tool Options > Crop: 9:16'], ['wallpaper for phone', 'lock screen']],
+  [['Tools > Healing Brush', 'Edit > Content-Aware Fill'], ['take someone out', 'take person out', 'remove someone', 'glare on glasses']],
+  [['Filter > Smooth Skin', 'Tools > Healing Brush'], ['younger']],
+  [['Image > Shadows-Highlights', 'Image > Exposure'], ['sun behind', 'sun behind us', 'against light', 'fix flash', 'flash too bright']],
+  [['File > Open Recent', 'Window > Project Hub'], ['find photo', 'where is photo', 'get photo back', 'lost photo', 'deleted photo', 'get deleted photo back']],
+  [['File > Export Image'], ['save to desktop', 'save on desktop']],
+  [['File > Export Image', 'File > Convert Photos'], ['megabytes', 'too many megabytes', 'too big to send']],
+  [['File > Convert Photos'], ['one pdf', 'combine into one pdf', 'pictures to pdf']],
+  [['File > Duplicate Document'], ['make copy', 'copy of photo', 'work on copy']],
+  [['File > New from a Design'], ['certificate', 'christmas letter', 'newsletter']],
+  [['Edit > Combine Group Photos'], ['smile', 'smiling']],
+  [['Image > Rotate 90° CW', 'Image > Rotate 90° CCW'], ['turn photo round', 'turn photo around', 'turn picture round', 'turn picture around']],
 ];
 
 const absent = (what: string, words: string, ...nearest: string[]) => ({ says: `There is no ${what} here. Closest:`, nearest, words: words.split('|'), anywhere: true as const });
@@ -303,6 +340,10 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
   absent('Pantone library', 'pantone', 'Window > Go to Color Panel', 'File > Brand Kits'),
   absent('3D', '3d|3d text', 'Filter > Emboss', 'Layer Effects Presets > Apply Embossed FX'),
   absent('sparkle effect', 'sparkle', 'Filter > Glow', 'Filter > Lens Flare'),
+  { says: 'Photos are sorted, compared and cleared of doubles in their project:', nearest: ['Window > Project Hub'],
+    words: ['find duplicates', 'duplicate photos', 'sort out bad photos', 'bad photos', 'sort photos', 'pick best photos', 'choose best photos', 'delete blurry photos', 'delete bad photos'] },
+  { says: 'There are no photo books here. Closest:', nearest: ['File > New Collage from Photos', 'File > New Calendar', 'File > Print'],
+    words: ['photo book', 'photo album', 'album'] },
 ];
 
 /** The parts of a photo one command selects: a change asked of one of them is that command first, then the change. */
@@ -318,6 +359,7 @@ export const PHOTO_REGIONS: ReadonlyArray<{ readonly select: string; readonly na
  */
 export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly string[]>> = {
   ...Object.fromEntries(PLAIN_WORDS.flatMap(([targets, phrases]) => phrases.map((phrase) => [phrase, targets]))),
+  ...Object.fromEntries(SEARCH_ONLY_WISHES.flatMap(([targets, phrases]) => phrases.map((phrase) => [phrase, targets]))),
   ...Object.fromEntries(NO_COMMAND_FOR.flatMap(({ nearest, words }) => words.map((phrase) => [phrase, nearest]))),
   download: 'File > Export for Web',
   'zoom to fit': 'View > Fit on Screen',

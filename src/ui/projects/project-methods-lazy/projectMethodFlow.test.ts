@@ -28,7 +28,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixture';
 import { acceptProjectSample, deriveProjectMethodRowFreshness, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRowsFromItems, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts,
-  tryProjectMethodOnSamples } from './projectMethodFlow';
+  suggestProjectSamples, tryProjectMethodOnSamples } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import { savedLookDeleted } from './projectMethodSavedLooks';
@@ -500,14 +500,28 @@ describe('project method runs', () => {
 
   it('yields through a message channel while reading each source', async () => {
     const s = await methodJobTestSetup();
-    const postMessage = vi.spyOn(MessagePort.prototype, 'postMessage');
+    const RealMessageChannel = globalThis.MessageChannel;
+    const postMessage = vi.fn();
+    // Count only MessageChannel posts created by the submission; in Vitest threads pool, worker parentPort is also a MessagePort.
+    vi.stubGlobal('MessageChannel', class extends RealMessageChannel {
+      constructor() {
+        super();
+        for (const port of [this.port1, this.port2]) {
+          const real = port.postMessage.bind(port);
+          port.postMessage = ((...args: Parameters<MessagePort['postMessage']>) => {
+            postMessage(...args);
+            return real(...args);
+          }) as MessagePort['postMessage'];
+        }
+      }
+    });
     try {
       const ids = s.project.documents.map(photo => photo.id);
       const progress = vi.fn();
       await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, progress);
       expect(progress.mock.calls).toEqual(ids.map((_, index) => [index + 1]));
       expect(postMessage).toHaveBeenCalledTimes(ids.length);
-    } finally { postMessage.mockRestore(); }
+    } finally { vi.unstubAllGlobals(); }
   });
 });
 
@@ -628,7 +642,7 @@ describe('hand-built methods and copy', () => {
   });
 });
 
-it('uses originals to clear thumbnail misses and preserves studio refusals', async () => {
+it.each(['light', 'dark', 'coloured', 'glass', 'two'] as const)('uses originals to clear thumbnail misses and preserves studio refusals (%s)', async kind => {
   const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Studio', request: COPY.requestDefault });
   if (version.definition.schema !== 'general-image-method-v6') throw new Error('Expected a local recipe');
   const modelSize = SALIENT_OBJECT_MODEL.size;
@@ -637,56 +651,54 @@ it('uses originals to clear thumbnail misses and preserves studio refusals', asy
     segmentPeople: async () => null,
   });
   try {
-    for (const kind of ['light', 'dark', 'coloured', 'glass', 'two'] as const) {
-      const width = 480, height = 768, rgba = new Uint8Array(width * height * 4);
-      for (let y = 0; y < height; y++) {
-        const level = Math.round(246 - 29 * y / height);
-        for (let x = 0; x < width; x++) {
-          const u = x / width, v = y / height;
-          const dark = kind === 'dark' || kind === 'two';
-          const bg = dark ? [level - 197, level - 197, level - 192]
-            : kind === 'coloured' ? [level - 15, level - 65, level - 50] : [level, level, level];
-          let colour = bg;
-          if (kind === 'glass') {
-            const delta = Math.abs(u - 0.5);
-            const half = Math.min(0.22, 0.09 + Math.max(0, v - 0.28) * 2.2);
-            if (v >= 0.1 && v < 0.86 && delta < half) {
-              const rim = delta > half - 0.015 || v < 0.115 || v > 0.84;
-              colour = v > 0.6 && v < 0.73 && delta < 0.15 ? [193, 132, 104]
-                : bg.map(channel => channel - (rim ? 15 : 4));
-            }
-          } else if (v >= 0.24 && v < 0.77 && (kind === 'two' ? (u > 0.13 && u < 0.37) || (u > 0.62 && u < 0.86)
-            : u > 0.28 && u < 0.72)) {
-            colour = kind === 'two' && u > 0.5 ? [153, 179, 232] : dark ? [226, 213, 196] : [70, 38, 27];
+    const width = 480, height = 768, rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      const level = Math.round(246 - 29 * y / height);
+      for (let x = 0; x < width; x++) {
+        const u = x / width, v = y / height;
+        const dark = kind === 'dark' || kind === 'two';
+        const bg = dark ? [level - 197, level - 197, level - 192]
+          : kind === 'coloured' ? [level - 15, level - 65, level - 50] : [level, level, level];
+        let colour = bg;
+        if (kind === 'glass') {
+          const delta = Math.abs(u - 0.5);
+          const half = Math.min(0.22, 0.09 + Math.max(0, v - 0.28) * 2.2);
+          if (v >= 0.1 && v < 0.86 && delta < half) {
+            const rim = delta > half - 0.015 || v < 0.115 || v > 0.84;
+            colour = v > 0.6 && v < 0.73 && delta < 0.15 ? [193, 132, 104]
+              : bg.map(channel => channel - (rim ? 15 : 4));
           }
-          rgba.set([...colour, 255], 4 * (y * width + x));
+        } else if (v >= 0.24 && v < 0.77 && (kind === 'two' ? (u > 0.13 && u < 0.37) || (u > 0.62 && u < 0.86)
+          : u > 0.28 && u < 0.72)) {
+          colour = kind === 'two' && u > 0.5 ? [153, 179, 232] : dark ? [226, 213, 196] : [70, 38, 27];
         }
-      }
-      const source = { width, height, rgba, identity: kind, revision: '1', decoder: 'test', orientation: 1, profile: 'srgb' as const };
-      const ref = { id: kind, title: kind, width, height, layerCount: 1, thumbnail: null, addedAt: 1,
-        source: { kind: 'snapshot' as const, tileDocumentId: kind } };
-      const thumb = localMethodWorkingSource(source, 240);
-      const full = await projectMethodSubjectEvidence(version.definition, source);
-      const quick = await projectSampleOption(ref, null, thumb);
-      expect(quick, kind).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
-      const confirmed = assessProjectSampleSubject(source, true);
-      if (kind === 'light' || kind === 'glass') {
-        expect(confirmed, kind).toMatchObject({ subjectConfidence: full?.confidence, subjectRefusal: null,
-          framing: { sourceSize: { width: source.width, height: source.height } } });
-        expect(confirmed.subjectConfidence, kind).toBeGreaterThan(0);
-      } else if (kind === 'two') {
-        expect(confirmed.subjectRefusal?.reason).toBe('more-than-one-product');
-        expect(confirmed.subjectRefusal?.reason).toBe(full?.refusalReason);
-      } else {
-        // The picker's quick read still cannot outline a product on a dark or coloured sweep, but the method's last
-        // on-device route (smooth backdrop) now can, so the full run admits what the picker leaves unassessed.
-        expect(confirmed, kind).toEqual(UNASSESSED_PROJECT_SAMPLE);
-        expect(full?.refusalReason, kind).toBeUndefined();
-        expect(full?.confidence, kind).toBeGreaterThan(0);
+        rgba.set([...colour, 255], 4 * (y * width + x));
       }
     }
+    const source = { width, height, rgba, identity: kind, revision: '1', decoder: 'test', orientation: 1, profile: 'srgb' as const };
+    const ref = { id: kind, title: kind, width, height, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: kind } };
+    const thumb = localMethodWorkingSource(source, 240);
+    const full = await projectMethodSubjectEvidence(version.definition, source);
+    const quick = await projectSampleOption(ref, null, thumb);
+    expect(quick, kind).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
+    const confirmed = assessProjectSampleSubject(source, true);
+    if (kind === 'light' || kind === 'glass') {
+      expect(confirmed, kind).toMatchObject({ subjectConfidence: full?.confidence, subjectRefusal: null,
+        framing: { sourceSize: { width: source.width, height: source.height } } });
+      expect(confirmed.subjectConfidence, kind).toBeGreaterThan(0);
+    } else if (kind === 'two') {
+      expect(confirmed.subjectRefusal?.reason).toBe('more-than-one-product');
+      expect(confirmed.subjectRefusal?.reason).toBe(full?.refusalReason);
+    } else {
+      // The picker's quick read still cannot outline a product on a dark or coloured sweep, but the method's last
+      // on-device route (smooth backdrop) now can, so the full run admits what the picker leaves unassessed.
+      expect(confirmed, kind).toEqual(UNASSESSED_PROJECT_SAMPLE);
+      expect(full?.refusalReason, kind).toBeUndefined();
+      expect(full?.confidence, kind).toBeGreaterThan(0);
+    }
   } finally { model.mockRestore(); }
-}, 15_000);
+});
 
 it('caps linked-original picker reads using the current file header before decoding', async () => {
   const header = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0x23, 0x28, 0, 0, 0x23, 0x28]);
@@ -1086,5 +1098,71 @@ describe('deriveProjectMethodRowFreshness at review scale', () => {
     expect(derived.some(row => row.documentRefId === 'photo-7' && row.state === 'stale')).toBe(true);
     expect(derived.filter(row => rows[row.ordinal]!.state === 'changed' && row.state === 'changed').length).toBeGreaterThan(50);
     expect(deriveProjectMethodRowFreshness(rows, { createdAt: 8, documents }, scope)).toEqual(referenceFreshness(rows, { createdAt: 8, documents }, scope));
+  });
+});
+
+describe('suggestProjectSamples prefers untouched photos', () => {
+  const makeOption = (index: number, flags: { edited?: true; rejected?: true } = {}) => {
+    const digest = index.toString(16).padStart(64, '0');
+    return {
+      sample: {
+        id: `p${index}`, sourceIdentity: `p${index}`, revision: 'thumbnail',
+        originalByteDigest: digest, pixelDigest: digest,
+        width: 1200, height: 800, decoder: 'thumbnail', orientation: 1, profile: 'srgb' as const, originalProfile: null,
+      },
+      group: index % 2 === 0 ? 'Plain background' : 'Busy background',
+      alpha: 0, plainBackground: index % 2 === 0 ? 0.9 : 0.2, tone: (index + 1) / 13, materialRisk: null, subjectConfidence: null,
+      ...flags,
+    };
+  };
+
+  it('leaves out edited photos while at least 3 untouched remain, falls back to non-rejected at 10 of 12, and still works when all 12 are edited', async () => {
+    const baseline = suggestProjectSamples(Array.from({ length: 12 }, (_, i) => makeOption(i)), 12);
+    expect(baseline).toHaveLength(3);
+
+    // 5 of 12 edited: none of the 5 edited photos are suggested.
+    const editedFive = new Set([1, 4, 5, 6, 11]);
+    const fiveOpts = Array.from({ length: 12 }, (_, i) => makeOption(i, editedFive.has(i) ? { edited: true } : {}));
+    const fiveSuggested = suggestProjectSamples(fiveOpts, 12);
+    expect(fiveSuggested).toHaveLength(3);
+    expect(fiveSuggested.every(id => !editedFive.has(Number(id.slice(1))))).toBe(true);
+
+    // 10 of 12 edited (only 2 untouched remain, below 3): keeps both untouched photos and fills the 3rd slot from edited non-rejected.
+    const tenOpts = Array.from({ length: 12 }, (_, i) =>
+      makeOption(i, i === 0 ? { rejected: true } : i < 10 ? { edited: true } : {}));
+    const tenSuggested = suggestProjectSamples(tenOpts, 12);
+    expect(tenSuggested).toHaveLength(3);
+    expect(tenSuggested).toContain('p10');
+    expect(tenSuggested).toContain('p11');
+    expect(tenSuggested).not.toContain('p0');
+
+    // Even in a 4-photo seed [u1, u2, e1, e2], both untouched photos are kept when picking 3.
+    const fourSeed = [
+      makeOption(10),
+      makeOption(11),
+      makeOption(1, { edited: true }),
+      makeOption(2, { edited: true }),
+    ];
+    const fourSuggested = suggestProjectSamples(fourSeed, 12);
+    expect(fourSuggested).toHaveLength(3);
+    expect(fourSuggested).toContain('p10');
+    expect(fourSuggested).toContain('p11');
+
+    // All 12 edited (e.g. when Looks… is opened from the header): still suggests 3 photos.
+    const allEdited = suggestProjectSamples(Array.from({ length: 12 }, (_, i) => makeOption(i, { edited: true })), 12);
+    expect(allEdited).toHaveLength(3);
+
+    // projectSampleOption sets edited: true on a saved edit (matching Overview's Edited count) and omits it on an untouched photo.
+    const untouched = await projectSampleOption({
+      id: 'u', title: 'Untouched', width: 100, height: 100, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: 't-u' },
+    }, null, null);
+    const edited = await projectSampleOption({
+      id: 'e', title: 'Edited', width: 100, height: 100, layerCount: 3, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: 't-e2' },
+      versions: [{ id: 'v1', tileDocumentId: 't-e1', savedAt: 2, estimatedBytes: 1, revisionAtSave: 1, title: 'Edited', width: 100, height: 100, layerCount: 1 }],
+    }, null, null);
+    expect(untouched.edited).toBeUndefined();
+    expect(edited.edited).toBe(true);
   });
 });

@@ -4,7 +4,9 @@ export const SHOW_PRODUCT_COPY = {
   title: 'Show the Product',
   subtitle: (title: string, at: number, of: number) => of > 1 ? `${title} · ${at} of ${of}` : title,
   picture: (title: string) => `The product in ${title}`,
-  help: 'Drag a box around the product. Click a part that is missing to add it, or a part that doesn’t belong to take it away.',
+  help: 'Drag a box around the product, or around all the things of a set. Click what is missing to add it, or what doesn’t belong to take it away.',
+  leftOut: (count: number) => count === 1 ? 'One thing in the box was left out, drawn in coral. Click it to add it, or go on without it.'
+    : `${count} things in the box were left out, drawn in coral. Click each one to add it, or go on without them.`,
   keys: 'N shows the next place to look at up close. With the keyboard: move with the arrow keys and press Return to add or take away a part. Hold Shift with the arrow keys to draw a box, then press Return.',
   opening: 'Opening the photo…',
   looking: 'Finding the outline…',

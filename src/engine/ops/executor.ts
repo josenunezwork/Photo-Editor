@@ -38,14 +38,14 @@ import { exactGaussianDirectFits, gaussianPyramidPlan } from './gaussianPyramid'
 import { isNeutralShadowsHighlights, shadowsHighlightsGrid, shadowsHighlightsRadius } from './shadowsHighlights';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
 import { edgeSafeDetailFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
-import { clarityGuideSigma } from './edgeSafeDetail';
+import { clarityGuideSigma, sharpenCalmFloor } from './edgeSafeDetail';
 import { CLARITY_GUIDE, guidedCoefficients, type PassArea, type PassTools, smoothSkinCoefficients, smoothSkinPass } from './guidedPasses';
 import { smoothSkinAmount, smoothSkinSpotSigma, usesBloodIndex } from './smoothSkin';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { areaLuminancePasses, areaWindow } from './areaLightnessPasses';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { comicSpacing } from './opSpatialClass';
-import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, OIL_PAINT_MAX_RADIUS, stableParamHash, usesBrightnessSteps, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesMirroredFrame, usesSmoothBlurTaps, usesSmoothHueRanges, usesSmoothRgbShift } from './registry';
+import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, OIL_PAINT_MAX_RADIUS, stableParamHash, usesBrightnessSteps, usesCalmFlats, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesMirroredFrame, usesSmoothBlurTaps, usesSmoothHueRanges, usesSmoothRgbShift } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -1097,7 +1097,7 @@ export class OpExecutor {
         return this.applyUnsharp(source, width, height, numberParam(node, 'stdDev', 3), numberParam(node, 'scale', 0.5), numberParam(node, 'threshold', 0));
       case 'sharpen':
         if (usesEdgeSafeDetail(node.type, node.params)) {
-          return this.applyEdgeSafeDetail(source, width, height, numberParam(node, 'stdDev', 0.75), numberParam(node, 'scale', 0.6), numberParam(node, 'threshold', 0), false);
+          return this.applyEdgeSafeDetail(source, width, height, numberParam(node, 'stdDev', 0.75), numberParam(node, 'scale', 0.6), numberParam(node, 'threshold', 0), false, usesCalmFlats(node.params));
         }
         return this.applyUnsharp(source, width, height, numberParam(node, 'stdDev', 0.75), numberParam(node, 'scale', 0.6), numberParam(node, 'threshold', 0));
       case 'pixelize':
@@ -1679,27 +1679,26 @@ export class OpExecutor {
    * Sharpen and Clarity nodes with `edgeSafe: 1`. Sharpen reads the same Gaussian blur (and blur cache key) as the
    * per-channel shader; Clarity reads the blurred coefficients of a guided filter of lightness at `sigma`.
    */
-  private applyEdgeSafeDetail(source: Texture, width: number, height: number, sigma: number, amount: number, threshold: number, clarity: boolean): Framebuffer {
+  private applyEdgeSafeDetail(source: Texture, width: number, height: number, sigma: number, amount: number, threshold: number, clarity: boolean, calmFlats = false): Framebuffer {
     return this.withIntermediateBlur(
       `${clarity ? 'guided' : 'gauss'}:${String(sigma)}`,
       width,
       height,
       () => clarity ? guidedCoefficients(this.passTools(width, height), source, sigma, CLARITY_GUIDE) : this.applyGaussianBlur(source, width, height, sigma, sigma),
-      (blurredTexture) => {
-        return leasePass(this.pool, width, height, (target) => {
-          const program = this.program('edge-safe-detail', edgeSafeDetailFragmentShader);
-          target.bind();
-          program.use();
-          source.bind(0);
-          blurredTexture.bind(1);
-          program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-          program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
-          program.setUniform('uAmount', amount);
-          program.setUniform('uThreshold', threshold);
-          program.setUniform('uClarity', clarity ? 1 : 0);
-          this.quad.drawFullscreen(program);
-        });
-      },
+      (blurredTexture) => leasePass(this.pool, width, height, (target) => {
+        const program = this.program('edge-safe-detail', edgeSafeDetailFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        blurredTexture.bind(1);
+        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+        program.setUniform('uAmount', amount);
+        program.setUniform('uThreshold', threshold);
+        program.setUniform('uClarity', clarity ? 1 : 0);
+        program.setUniform('uCalm', !clarity && calmFlats ? sharpenCalmFloor(sigma) : 0);
+        this.quad.drawFullscreen(program);
+      }),
     );
   }
 

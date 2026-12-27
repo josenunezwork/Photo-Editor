@@ -20,6 +20,7 @@ import { createHistoryState } from '@/state/history';
 import { useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
 import { useNoticesOnScreen } from '@/test/noticesOnScreen';
 
+import { OPEN_BATCH_NOTICE_POLICY } from './openImportCopy';
 import { openOversizedCopy, type OversizedOpenPorts } from './oversizedOpen';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 
@@ -158,7 +159,7 @@ describe('opening a project file over the size limit', () => {
     const damaged = new NodeFile([zipSync({ 'other.txt': new Uint8Array(500) }, { level: 0 })], 'poster.gimpshop') as unknown as File;
     await expect(result.current.openProjectInDocumentTab(damaged)).resolves.toBe(false);
     expect(review()).toBeUndefined();
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('may be empty or damaged'), 'error');
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('may be empty or damaged'), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
   });
 
   it('asks nothing during a batch open or an automated one', async () => {

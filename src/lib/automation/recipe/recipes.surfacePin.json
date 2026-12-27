@@ -16270,6 +16270,14 @@
             "integer": true,
             "min": 0,
             "max": 100,
+            "name": "torn",
+            "default": 0
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
             "name": "stains"
           },
           {

@@ -4,7 +4,7 @@ import { enforceLockedTransparency } from './lockedTransparency';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
-import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
+import { NOISE_GUIDED_METHODS } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterJobIdentity,
@@ -404,7 +404,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
     const original = request.coverage || request.preserveAlpha ? inputData.slice() : null;
     let result;
     try {
-      const params = request.method === PHOTO_NOISE_METHOD
+      const params = NOISE_GUIDED_METHODS.has(request.method)
         && typeof request.params.noise !== 'string'
         && config.measureNoise
         ? {

@@ -15,7 +15,8 @@ out again, see [Save and export](saving-and-export.md).
 Your original file is never changed. You work on a copy in the app until you save or export.
 
 **While a photo is open,** a picture you drop or paste becomes a new layer in it. Hold ⌥ while you drop it, and it opens in
-a tab of its own. Project files and several pictures at once always open as tabs.
+a tab of its own. Project files and several pictures at once always open as tabs. You can open or drop another photo while
+one is still loading; each one opens in order.
 
 ## Which files open
 
@@ -66,6 +67,8 @@ color. Each photo stays its own layer in its own frame, so you can replace or mo
 **File ▸ Make from Photos ▸ New Calendar…** turns 12 or 13 photos into a wall calendar, desk tent or single-page year poster for any year and starting month, kept as one live-layer project whose design can be changed across all pages and exported as pictures or a print-shop PDF with bleed and crop marks.
 
 **File ▸ Make from Photos ▸ Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture. In a project, choose the photos first and find it under **More**.
+
+Once you have added photos or dates in any of these windows, pressing Escape or clicking outside asks before closing so work is not lost; **Cancel** still closes at once.
 
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 
