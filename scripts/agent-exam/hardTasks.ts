@@ -35,10 +35,6 @@ const below = (a: Seen, upper: string, lower: string) => {
   const [top, under] = [textOf(a, upper), textOf(a, lower)];
   return !top || !under ? 'a line is missing' : unless(under.offset.y >= top.offset.y + top.size.h * 0.6, `"${lower}" is not below "${upper}"`);
 };
-const keepsOut = (a: Seen, text: string, box: Box) => {
-  const layer = textOf(a, text), { width, height } = a.doc;
-  return layer && unless(layer.offset.x >= box[2] * width || layer.offset.x + layer.size.w <= box[0] * width || layer.offset.y >= box[3] * height || layer.offset.y + layer.size.h <= box[1] * height, `"${text}" stands on it`);
-};
 const inside = (a: Seen, text: string) => {
   const layer = textOf(a, text);
   // The box of a text layer is a little larger than its letters.
@@ -75,7 +71,14 @@ const SKY: Box = [0.02, 0.02, 0.4, 0.2], WATER: Box = [0.4, 0.62, 0.9, 0.7], PEA
 const SHOE: Box = [0.42, 0.42, 0.56, 0.56];
 const BAG: Box = [0.42, 0.55, 0.56, 0.8];
 const MUG: Box = [0.44, 0.52, 0.55, 0.68], TABLE: Box = [0.02, 0.65, 0.25, 0.95];
-const PLATE: Box = [0.44, 0.24, 0.85, 0.78];
+/** The plate of the brunch photo is round: its middle and radius in shares of the photo's width and height. */
+const offThePlate = (seen: Seen, words_: string): string | null => {
+  const layer = textOf(seen, words_), { width, height } = seen.doc;
+  if (!layer) return null;
+  const { offset, size: box_ } = layer, x = width * 0.63, y = height * 0.527;
+  // The box has an empty rim above and below the letters, so its nearest corner may touch the plate's edge.
+  return unless(Math.hypot(Math.max(offset.x - x, 0, x - offset.x - box_.w), Math.max(offset.y - y, 0, y - offset.y - box_.h)) > width * 0.186, `"${words_}" stands on it`);
+};
 
 const PART: readonly Hard[] = [
   { id: 'sky-only', photo: 'alpine-lake.jpg', ask: 'The sky is too bright for me. Darken only the sky, clearly, and make it a little bluer. The mountain, the trees and the water have to stay as they are. After that make the whole picture a bit crisper, and in the end nothing should be marked any more.',
@@ -139,7 +142,7 @@ const LAYERS: readonly Hard[] = [
 const WORDS: readonly Hard[] = [
   { id: 'brunch-title', photo: 'brunch.jpg', ask: 'I need a headline on this photo: "Sunday brunch", big, at least a tenth of the photo\'s height, in dark brown (#3b2314), on the empty table and not on the plate. Under it, half as big, "Every week from 10". Both lines centered on each other.',
     steps: (_b, a) => [['headline', words(a, 'Sunday brunch')], ['second line', words(a, 'Every week from 10')], ['size', unless(letters(a, 'Sunday brunch') >= 166, `the letters are ${letters(a, 'Sunday brunch')} high`)], ['half as big', unless(near(letters(a, 'Every week from 10') / letters(a, 'Sunday brunch'), 0.5, 0.06), `the sizes are ${letters(a, 'Sunday brunch')} and ${letters(a, 'Every week from 10')}`)],
-      ['color', inColor(a, 'Sunday brunch', '#3b2314', 6)], ['off the plate', all(keepsOut(a, 'Sunday brunch', PLATE), keepsOut(a, 'Every week from 10', PLATE), inside(a, 'Sunday brunch'), inside(a, 'Every week from 10'))], ['below', below(a, 'Sunday brunch', 'Every week from 10')], ['centered', centered(a, 'Sunday brunch', 'Every week from 10')]] },
+      ['color', inColor(a, 'Sunday brunch', '#3b2314', 6)], ['off the plate', all(offThePlate(a, 'Sunday brunch'), offThePlate(a, 'Every week from 10'), inside(a, 'Sunday brunch'), inside(a, 'Every week from 10'))], ['below', below(a, 'Sunday brunch', 'Every week from 10')], ['centered', centered(a, 'Sunday brunch', 'Every week from 10')]] },
   { id: 'rain-poster', photo: 'city-rain.jpg', ask: 'Make a poster out of it: cut it to an upright 2 by 3 with the person under the umbrella in it, darken it a little, and write "Rain" very large in white at the top, with "A walk through the night" smaller below. Both in the middle of the width, both with a soft shadow.',
     steps: (b, a) => [['shape', unless(near(a.doc.width / a.doc.height, 2 / 3, 0.006), `it is ${a.doc.width} by ${a.doc.height}`)], ['tall enough', unless(a.doc.height > b.doc.height * 0.85, 'too much was cut away')], ['darker', ratio('the light', light(a.px, [0, 0.55, 1, 1]) / light(b.px, [0.42, 0.55, 0.87, 1]), 0.4, 0.97)],
       ['the person', unless(Array.from({ length: 19 }, (_, step) => 0.36 + step * 0.01).map((left) => apart(a.px, b.px, cropFrom([left, 0, left + a.doc.width / b.doc.width, 1]))).some((value) => value < 45), 'the person was cut away')],
