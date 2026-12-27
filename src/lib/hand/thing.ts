@@ -14,7 +14,7 @@ const LEAST_OUTLINE = 40;
 const BEYOND = 40;
 
 /** The closed outlines of a shape, around it and around its holes, the shape always on the same side of the way. */
-function outlinesOf({ rect: { x: left, y: top, w, h }, data }: HandCover, photo: HandPhoto): HandPoint[][] {
+export function outlinesOf({ rect: { x: left, y: top, w, h }, data }: HandCover, photo: HandPhoto): HandPoint[][] {
   const x0 = left > 0 ? 0 : -BEYOND, y0 = top > 0 ? 0 : -BEYOND, x1 = left + w < photo.width ? w : w + BEYOND, y1 = top + h < photo.height ? h : h + BEYOND, wide = x1 - x0 + 1, next = new Int32Array(2 * wide * (y1 - y0 + 1)).fill(-1);
   const at = (x: number, y: number) => (x < x0 || y < y0 || x >= x1 || y >= y1 ? 0 : data[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))]!);
   // Between four neighboring pixels the outline crosses from one side to another. Sides are numbered: above a pixel's middle 2i, left of it 2i + 1.
