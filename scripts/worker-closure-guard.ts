@@ -137,6 +137,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/codec-worker-recovery': 55 * KB,
   // 2026-12-26: dedicated worker for Clean Up a Page (~15.11 kB esbuild gzip-9 with multigrid lighting, 100% crops and JPEG PDF encoding).
   'worker-lazy/cleanPage.worker': 19 * KB,
+  'worker-lazy/paintByNumbers.worker': 22 * KB,
   'worker-lazy/combineGroupPhotos.worker': 19 * KB,
   'worker-lazy/convertPhotos.worker': 62 * KB,
   'worker-lazy/photoMosaic.worker': 18 * KB,
@@ -146,12 +147,14 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/findCables.worker': 45 * KB,
   // 2026-12-26: raised from 38 kB; Ask's strokes also write, draw signs, move an edge and follow a thing's outline and hair (51.4 kB measured).
   // 2026-12-26: raised from 52 kB; the same strokes also run on a photo file from the command line, with its own size and camera data (52.5 kB measured).
-  'worker-lazy/hand.worker': 54 * KB,
+  // 2026-12-26: raised from 54 kB; the pieces of a healed line are cut where the ground changes and meet without a tick here too (55.31 kB measured).
+  'worker-lazy/hand.worker': 57 * KB,
+  // 2026-12-26: dedicated worker for close-ups and for how much a healed line still shows; taken out of hand.worker.
+  'worker-lazy/handLook.worker': 7 * KB,
   'worker-lazy/hidePrivateDetails.worker': 15 * KB,
   'worker-lazy/changeWords.worker': 18 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
   'worker-lazy/skyMask.worker': 25 * KB,
-  'worker-lazy/inFrontEdge.worker': 5 * KB,
   'worker-lazy/quietThingMask.worker': 5 * KB,
   'worker-lazy/livewire.worker': 6 * KB,
   'worker-lazy/lookFromPhotos.worker': 7 * KB,
@@ -159,7 +162,9 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/movingPictureEncode.worker': 20 * KB,
   // 2026-12-26: raised from 9 kB; it lines the shots up before it merges them (21.55 kB measured). It loads only when someone merges or lines up shots.
   'worker-lazy/multiLayerMerge.worker': 22 * KB,
-  'worker-lazy/otherPhoto.worker': 12 * KB,
+  // 2026-12-26: raised from 12 kB; Move a Thing takes the thing off its photo here instead of on the page (20.69 kB esbuild gzip-9).
+  // 2026-12-26: raised from 22 kB; the edge of a thing between leaves, curls and fur is worked out here (23.00 kB measured).
+  'worker-lazy/otherPhoto.worker': 24 * KB,
   'worker-lazy/panorama.worker': 30 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast, noise and surface-blur filters (~17.57 kB esbuild gzip-9).
   'worker-lazy/photoLayerFilter.worker': 19 * KB,
@@ -181,6 +186,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/refinement.worker': 13 * KB,
   // 2026-12-26: raised from 47 kB; Restore Old Photo follows a stain's true outline here (52.8 kB esbuild minified gzip-6).
   'worker-lazy/restoreOldPhoto.worker': 54 * KB,
+  'worker-lazy/colorOldPhoto.worker': 38 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   'worker-lazy/selectionFill.worker': 29 * KB,
   // 2026-12-26: dedicated worker for Group similar shots (~9.16 kB esbuild minified pako-gzip-6).

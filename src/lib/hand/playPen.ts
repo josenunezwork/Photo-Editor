@@ -1,20 +1,19 @@
 import { lightOfPlace } from './matchCopy';
-import { LINEAR, toByte, type HandPatch } from './patch';
+import { LINEAR, toByteFast, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import type { HandCover } from './shape';
 import type { HandPhoto } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
 
 type Rgb = readonly [number, number, number];
-const lightOf = (color: Rgb): number => color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
-const linearAt = (data: ArrayLike<number>, p: number): Rgb => [LINEAR[data[p]!]!, LINEAR[data[p + 1]!]!, LINEAR[data[p + 2]!]!];
+const lightOf = (r: number, g: number, b: number): number => r * 0.2126 + g * 0.7152 + b * 0.0722;
 
 /** A color at another light. */
-function tinted(light: number, color: Rgb): Rgb {
-  const own = lightOf(color) || 1e-3, k = light / own, top = Math.max(...color) * k;
+function tinted(light: number, cr: number, cg: number, cb: number, own: number, maxC: number): Rgb {
   // What the color cannot reach at this light goes to white, as paint in the sun does.
+  const k = light / own, top = maxC * k;
   const over = top > 1 ? Math.max(0, 1 - light) / Math.max(1e-6, top - light) : 1;
-  return [light + (color[0] * k - light) * over, light + (color[1] * k - light) * over, light + (color[2] * k - light) * over];
+  return [light + (cr * k - light) * over, light + (cg * k - light) * over, light + (cb * k - light) * over];
 }
 
 const SAY = { clone: 'Copied it there as it is: what lies around the place is something else.', tint: 'Gave it the color and kept its light.', paint: 'Painted it.' };
@@ -22,67 +21,129 @@ const SAY = { clone: 'Copied it there as it is: what lies around the place is so
 /** The middle light of the place under `cover`, 0 to 1. */
 function middleLight(photo: HandPhoto, { rect, data }: HandCover): number {
   const seen: number[] = [], step = Math.max(1, Math.floor(Math.sqrt(rect.w * rect.h / 20_000)));
+  const src = photo.data, pw = photo.width;
   for (let y = 0; y < rect.h; y += step) for (let x = 0; x < rect.w; x += step) {
-    const p = ((y + rect.y) * photo.width + x + rect.x) * 4;
-    if (data[y * rect.w + x]! > 0.6 && photo.data[p + 3]!) seen.push(lightOf(linearAt(photo.data, p)));
+    const p = ((y + rect.y) * pw + x + rect.x) * 4;
+    if (data[y * rect.w + x]! > 0.6 && src[p + 3]!) seen.push(lightOf(LINEAR[src[p]!]!, LINEAR[src[p + 1]!]!, LINEAR[src[p + 2]!]!));
   }
   return Math.max(0.004, seen.sort((a, b) => a - b)[seen.length >> 1] ?? 0.2);
 }
 
-/** Changes the light of something so that its middle becomes that of `color`; light and dark keep their distance from it. */
-function dye(color: Rgb, middle: number): (own: Rgb) => Rgb {
+/** What light becomes on something that is dyed, so that its `middle` becomes that of the color (`asked`); light and dark keep their distance from it. */
+function dyedLight(asked: number, middle: number): (light: number) => number {
+  // Nothing shows on a thing dyed all white: above a light gray, white goes only a part of the way, though never below what the thing has.
+  const ink = asked <= 0.65 || middle >= asked ? asked : Math.max(middle, 0.65 + (asked - 0.65) * 0.35);
   // On something much darker the folds are drawn together, or its grain would shout; on something much lighter a little of the shine stays.
-  const ink = lightOf(color), more = ink / middle, keep = more > 4.5 ? Math.log(4.5) / Math.log(more) : 1, shine = more < 0.2 ? 0.04 : 0;
-  return (own) => { const light = lightOf(own); return tinted(ink * Math.max(keep < 1 ? 0.06 : 0, light / middle) ** keep + shine * light, color); };
-}
-
-/** The ink of a marker is a filter: print under it stays black. On a dark ground it covers a little, or nothing would show. */
-function marked(color: Rgb, middle: number): (own: Rgb) => Rgb {
-  const covers = 0.5 * Math.min(1, Math.max(0, (0.18 - middle) / 0.16));
-  return (own) => color.map((c, i) => c * (own[i]! + (1 - own[i]!) * covers)) as unknown as Rgb;
+  const more = ink / middle, keep = more > 4.5 ? Math.log(4.5) / Math.log(more) : 1, shine = more < 0.2 ? 0.04 : 0;
+  // Folds in the sun would all run into white: from the middle on, light bends so that only what was white becomes white.
+  const rise = keep * more * (1 - middle) / Math.max(1e-4, 1 - ink);
+  return (light) => {
+    const x = (light - middle) / Math.max(1e-4, 1 - middle);
+    return x > 0 && rise > 1 ? ink + (1 - ink) * rise * x / (1 + (rise - 1) * x) : ink * Math.max(keep < 1 ? 0.06 : 0, light / middle) ** keep + shine * light;
+  };
 }
 
 /** How much lighter or darker than the photo under it a drawing is, as a ratio, and whether most of it can be seen. */
 function contrastOf(photo: HandPhoto, { rect, data }: HandPatch): { readonly contrast: number; readonly shows: boolean } {
   const ratios: number[] = [], step = Math.max(1, Math.floor(Math.sqrt(rect.w * rect.h / 20_000)));
+  const src = photo.data, pw = photo.width;
   let most = 0, seen = 0;
-  for (let i = 3; i < data.length; i += 4) most = Math.max(most, data[i]!);
+  for (let i = 3; i < data.length; i += 4) if (data[i]! > most) most = data[i]!;
   for (let y = 0; y < rect.h; y += step) for (let x = 0; x < rect.w; x += step) {
-    const i = (y * rect.w + x) * 4, p = ((y + rect.y) * photo.width + x + rect.x) * 4, a = data[i + 3]!;
+    const i = (y * rect.w + x) * 4, p = ((y + rect.y) * pw + x + rect.x) * 4, a = data[i + 3]!;
     if (a < most * 0.6 || !a) continue;
-    const laid = [0, 1, 2].map((c) => Math.round(photo.data[p + c]! + (data[i + c]! - photo.data[p + c]!) * a / 255)), under = lightOf(linearAt(photo.data, p)) + 0.05, over = lightOf(linearAt(laid, 0)) + 0.05;
-    const ratio = Math.max(under, over) / Math.min(under, over);
+    const f = a / 255;
+    const sr = src[p]!, sg = src[p + 1]!, sb = src[p + 2]!;
+    const lr = Math.round(sr + (data[i]! - sr) * f), lg = Math.round(sg + (data[i + 1]! - sg) * f), lb = Math.round(sb + (data[i + 2]! - sb) * f);
+    const under = lightOf(LINEAR[sr]!, LINEAR[sg]!, LINEAR[sb]!) + 0.05;
+    const over = lightOf(LINEAR[lr]!, LINEAR[lg]!, LINEAR[lb]!) + 0.05;
+    const ratio = under > over ? under / over : over / under;
     ratios.push(ratio);
-    if (ratio >= 2 || laid.some((v, c) => Math.abs(v - photo.data[p + c]!) >= 70)) seen += 1;
+    if (ratio >= 2 || Math.abs(lr - sr) >= 70 || Math.abs(lg - sg) >= 70 || Math.abs(lb - sb) >= 70) seen += 1;
   }
   return { contrast: ratios.sort((a, b) => a - b)[ratios.length >> 1] ?? 1, shows: seen >= ratios.length * 0.6 };
 }
 
 /** Paint, tint and clone: what puts something new on the photo. */
-export function playPen(task: HandTask): HandAnswer {
-  const { photo, stroke } = task, tool = stroke.tool as keyof typeof SAY, { line, cover, mix, note, numbers } = strokeCover(task);
+export async function playPen(task: HandTask): Promise<HandAnswer> {
+  const { photo, stroke } = task, tool = stroke.tool as keyof typeof SAY, { line, cover, mix, hasRim, note, numbers } = await strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
-  const { rect } = cover, data = new Uint8ClampedArray(rect.w * rect.h * 4), color = linearAt(stroke.color, 0), middle = middleLight(photo, cover), marker = tool === 'paint' && stroke.pen === 'marker';
-  const ink = tool === 'tint' ? dye(color, middle) : marker ? marked(color, middle) : () => color, amount = stroke.amount * (marker ? 0.75 : 1);
-  const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;
-  const light = tool === 'clone' ? lightOfPlace(photo, cover, dx, dy, stroke.area ? Math.min(rect.w, rect.h) / 2 : stroke.size) : null;
-  let any = false;
-  for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
-    const i = (y * rect.w + x) * 4, v = cover.data[i / 4]! * amount, px = x + rect.x + dx, py = y + rect.y + dy;
-    if (!(v > 0.002) || px < 0 || py < 0 || px >= photo.width || py >= photo.height) continue;
-    const p = (py * photo.width + px) * 4, opaque = tool === 'paint' ? 1 : photo.data[p + 3]! / 255;
-    if (!opaque) continue;
-    const own = linearAt(photo.data, p), more = light?.(x + rect.x, y + rect.y);
-    const there: Rgb = more ? [own[0] * more[0], own[1] * more[1], own[2] * more[2]] : own, change = tool === 'clone' ? () => there : ink;
-    // A pixel the thing shares with its background changes only by the thing's own part of it.
-    const shared = opaque === 1 && photo.data[((y + rect.y) * photo.width + x + rect.x) * 4 + 3] === 255 ? mix(i / 4, change, amount) : null, alpha = Math.round((shared ? 1 : v * opaque) * 255);
-    if (!alpha) continue;
-    data.set(shared ?? change(there).map(toByte), i);
-    data[i + 3] = alpha; any = true;
+  const cr = LINEAR[stroke.color[0]]!, cg = LINEAR[stroke.color[1]]!, cb = LINEAR[stroke.color[2]]!, color: Rgb = [cr, cg, cb];
+  if (tool === 'tint' && stroke.natural) {
+    const patch = await task.ports.natural(photo, cover, {
+      color, natural: stroke.natural, amount: stroke.amount, scale: stroke.scale,
+      softEdges: stroke.area && stroke.soft <= 3 * Math.max(1, stroke.scale),
+      bounceLight: stroke.area,
+    }, task.signal);
+    return { say: patch ? `Colored it naturally as ${stroke.natural} and kept its light.${note}` : 'Nothing opaque lay under the path.', patch, path: line, numbers };
   }
-  if (!any) return { say: tool === 'clone' ? 'Nothing lay at "from" to copy.' : 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
+  const { rect } = cover, rw = rect.w, rh = rect.h, rx = rect.x, ry = rect.y, cov = cover.data;
+  const src = photo.data, pw = photo.width, ph = photo.height, data = new Uint8ClampedArray(rw * rh * 4);
+  const marker = tool === 'paint' && stroke.pen === 'marker', middle = tool === 'tint' || marker ? middleLight(photo, cover) : 0.2;
+  const amount = stroke.amount * (marker ? 0.75 : 1);
+  const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;
+  const light = tool === 'clone' ? lightOfPlace(photo, cover, dx, dy, stroke.area ? Math.min(rw, rh) / 2 : stroke.size) : null;
+  const ownInk = lightOf(cr, cg, cb) || 1e-3, maxC = Math.max(cr, cg, cb), dyed = dyedLight(ownInk, middle);
+  // Middle gray says "without its color": a bright sky stays bright.
+  const isGrayed = !stroke.drawn && stroke.color.every((v) => v === 128), dye = (l: number): Rgb => (isGrayed ? [l, l, l] : tinted(dyed(l), cr, cg, cb, ownInk, maxC));
+  // The ink of a marker is a filter: print under it stays black. On a dark ground it covers a little, or nothing would show.
+  const covers = marker ? 0.5 * Math.min(1, Math.max(0, (0.18 - middle) / 0.16)) : 0;
+  const rimChange: ((own: Rgb) => Rgb) | null = !hasRim ? null
+    : tool === 'tint' ? (own) => dye(lightOf(own[0], own[1], own[2]))
+    : marker ? (own) => [cr * (own[0] + (1 - own[0]) * covers), cg * (own[1] + (1 - own[1]) * covers), cb * (own[2] + (1 - own[2]) * covers)]
+    : () => color;
+  let tintLut: Uint8Array | null = null;
+  if (tool === 'tint') {
+    tintLut = new Uint8Array(4097 * 3);
+    for (let k = 0; k <= 4096; k += 1) {
+      const t = dye(k / 4096);
+      tintLut[k * 3] = toByteFast(t[0]); tintLut[k * 3 + 1] = toByteFast(t[1]); tintLut[k * 3 + 2] = toByteFast(t[2]);
+    }
+  }
+  const [paintR, paintG, paintB] = stroke.color, isPaint = tool === 'paint', isTint = tool === 'tint', isClone = tool === 'clone';
+  let any = false;
+  for (let y = 0; y < rh; y += 1) {
+    const sy = y + ry + dy, dstY = y + ry;
+    if (sy < 0 || sy >= ph) continue;
+    let idx = y * rw, o = idx * 4;
+    const srcRow = sy * pw, dstRow = dstY * pw;
+    for (let x = 0; x < rw; x += 1, idx += 1, o += 4) {
+      const v = cov[idx]! * amount;
+      if (!(v > 0.002)) continue;
+      const sx = x + rx + dx;
+      if (isClone && (sx < 0 || sx >= pw)) continue;
+      const p = (srcRow + sx) * 4, srcA = isPaint ? 255 : src[p + 3]!;
+      if (srcA === 0) continue;
+      if (hasRim && srcA === 255 && src[(dstRow + x + rx) * 4 + 3] === 255 && hasRim(idx)) {
+        const change = isClone ? (() => {
+          const or = LINEAR[src[p]!]!, og = LINEAR[src[p + 1]!]!, ob = LINEAR[src[p + 2]!]!, m = light?.(x + rx, dstY);
+          return () => (m ? [or * m[0], og * m[1], ob * m[2]] as const : [or, og, ob] as const);
+        })() : rimChange!;
+        // A pixel the thing shares with its background changes only by the thing's own part of it.
+        const shared = mix(idx, change, amount);
+        if (shared) { data[o] = shared[0]; data[o + 1] = shared[1]; data[o + 2] = shared[2]; data[o + 3] = 255; any = true; continue; }
+      }
+      const alpha = (v * srcA + 0.5) | 0;
+      if (alpha === 0) continue;
+      if (isTint) {
+        const li = (((LINEAR[src[p]!]! * 0.2126 + LINEAR[src[p + 1]!]! * 0.7152 + LINEAR[src[p + 2]!]! * 0.0722) * 4096 + 0.5) | 0) * 3;
+        data[o] = tintLut![li]!; data[o + 1] = tintLut![li + 1]!; data[o + 2] = tintLut![li + 2]!;
+      } else if (marker) {
+        const or = LINEAR[src[p]!]!, og = LINEAR[src[p + 1]!]!, ob = LINEAR[src[p + 2]!]!;
+        data[o] = toByteFast(cr * (or + (1 - or) * covers)); data[o + 1] = toByteFast(cg * (og + (1 - og) * covers)); data[o + 2] = toByteFast(cb * (ob + (1 - ob) * covers));
+      } else if (isClone) {
+        const m = light?.(x + rx, dstY);
+        data[o] = m ? toByteFast(LINEAR[src[p]!]! * m[0]) : src[p]!;
+        data[o + 1] = m ? toByteFast(LINEAR[src[p + 1]!]! * m[1]) : src[p + 1]!;
+        data[o + 2] = m ? toByteFast(LINEAR[src[p + 2]!]! * m[2]) : src[p + 2]!;
+      } else { data[o] = paintR; data[o + 1] = paintG; data[o + 2] = paintB; }
+      data[o + 3] = alpha > 255 ? 255 : alpha;
+      any = true;
+    }
+  }
+  if (!any) return { say: isClone ? 'Nothing lay at "from" to copy.' : 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
   const patch = { rect, data };
-  if (tool === 'clone' || stroke.area) return { say: `${light ? 'Copied it there and matched it to the light of the place.' : SAY[tool]}${note}`, patch, path: line, numbers };
+  if (isClone || stroke.area) return { say: `${light ? 'Copied it there and matched it to the light of the place.' : SAY[tool]}${note}`, patch, path: line, numbers };
   const { contrast, shows } = contrastOf(photo, patch), done = stroke.drawn === 'write' ? 'Wrote it.' : stroke.drawn === 'sign' ? 'Drew the sign.' : SAY[tool];
   return { say: `${done}${shows ? '' : ` It hardly shows there: take a much ${middle > 0.2 ? 'darker' : 'lighter'} color${stroke.amount < 0.8 ? ' or a higher "amount"' : ''}.`}${note}`, patch, path: line, numbers: { ...numbers, contrast: rounded(contrast, 1) } };
 }

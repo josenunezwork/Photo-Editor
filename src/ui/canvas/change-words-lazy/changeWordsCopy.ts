@@ -14,6 +14,7 @@ export const CHANGE_WORDS_COPY = {
   keep: 'Keep',
   done: 'Words changed',
   noLetters: 'No letters found there. Drag a box over the words.',
+  noGround: 'These words have nothing behind them to mend. Erase them, then type new ones with Text.',
   noLine: 'No line found there. Drag a box over the words.',
   unreadable: 'The photo could not be read. Try again.',
   fillFailed: 'The old words could not be taken out. Try a smaller box.',

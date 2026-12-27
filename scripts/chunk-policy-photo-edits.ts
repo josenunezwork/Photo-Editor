@@ -16,6 +16,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // no line; a new file that the page reads does.
   'agent-hand': [
     'src/lib/hand/contract.ts',
+    'src/lib/hand/exactUses.ts',
     'src/lib/hand/guide.ts',
     'src/lib/hand/letters.ts',
     'src/lib/hand/look.ts',
@@ -38,6 +39,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // What a stroke of the hand touches, looked for by the object finder. Only a stroke that names a thing loads it.
   'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
+  // The app's own tools as a stroke of the hand uses them. Only such a stroke loads it.
+  'menu-rare-hand-exact': ['src/lib/hand/exactRun.ts', 'src/ui/canvas/hand/handExact.ts'],
   // What a large fill asks the small model on this device, and its question about the download.
   'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
@@ -117,6 +120,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/restore-old-photo-lazy/restorePreview.ts',
     'src/ui/canvas/restore-old-photo-lazy/restoreWorkerHost.ts',
   ],
+  // Filter ▸ Clean Up ▸ Color an Old Photo…: its window, click overlay, layers, color swatches, and worker host.
+  'menu-rare-color-old-photo': [
+    'src/lib/colorOldPhoto/coverUnder.ts',
+    'src/lib/colorOldPhoto/materialSwatches.ts',
+    'src/lib/colorOldPhoto/previewTiles.ts',
+    'src/lib/colorOldPhoto/segmentClickedThing.ts',
+    'src/ui/canvas/color-old-photo-lazy/ColorOldPhotoDialog.tsx',
+    'src/ui/canvas/color-old-photo-lazy/ColorOldPhotoOverlay.tsx',
+    'src/ui/canvas/color-old-photo-lazy/colorOldPhotoCopy.ts',
+    'src/ui/canvas/color-old-photo-lazy/colorOldPhotoHost.ts',
+    'src/ui/canvas/color-old-photo-lazy/colorOldPhotoLayers.ts',
+    'src/ui/canvas/color-old-photo-lazy/colorOldPhotoProtocol.ts',
+  ],
   'menu-rare-replace-contents': [
     'src/ui/canvas/hooks/replaceContentsCutOut.ts',
     'src/ui/canvas/hooks/replaceContentsMemory.ts',
@@ -147,11 +163,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // What stands under a press: Put Behind, Add from Another Photo, Move a Thing and Hide Private Details ask it.
   'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/lookWithFinder.ts', 'src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
-  // Edit ▸ Move a Thing: its press on the photo, and what takes the thing off with its shadow.
+  // Edit ▸ Move a Thing: its press on the photo. The worker takes the thing off with its shadow.
   'menu-rare-move-thing': [
     'src/ui/canvas/move-thing-lazy/MoveThing.tsx',
     'src/ui/canvas/move-thing-lazy/liftThing.ts',
-    'src/ui/canvas/move-thing-lazy/thingShadow.ts',
   ],
   // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
   'menu-rare-add-from-photo': [
@@ -213,6 +228,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // Filter ▸ Paint by Numbers…: its window, vector tracing/PDF code, and worker client.
+  'menu-rare-paint-by-numbers': [
+    'src/lib/paintByNumbers/paintByNumbersCurves.ts',
+    'src/lib/paintByNumbers/paintByNumbersFields.ts',
+    'src/lib/paintByNumbers/paintByNumbersLayerPlan.ts',
+    'src/lib/paintByNumbers/paintByNumbersLines.ts',
+    'src/lib/paintByNumbers/paintByNumbersPdf.ts',
+    'src/lib/paintByNumbers/paintByNumbersRegions.ts',
+    'src/lib/paintByNumbers/paintByNumbersTypes.ts',
+    'src/lib/paintByNumbers/paintByNumbersVector.ts',
+    'src/lib/paintByNumbers/paintByNumbersWorkerClient.ts',
+    'src/ui/canvas/paint-by-numbers-lazy/PaintByNumbersDialog.tsx',
   ],
   // File ▸ New Photo Mosaic: its window, 3×3 matcher, streaming print PNG / A2-A1 PDF writers, and worker client.
   'menu-rare-photo-mosaic': [

@@ -83,32 +83,30 @@ function takenFrom([light, red, blue]: Law, dense: number, crisp: number): [numb
 
 /** A factor for each column that makes them add up to the last one. Lines far off the others do not count; `hold` keeps a factor small. */
 function factorsOf(lines: Float32Array, hold: readonly number[]): number[] {
-  const wide = hold.length + 1;
-  const count = lines.length / wide;
-  const weights = new Float32Array(count).fill(1);
-  const off = new Float32Array(count);
-  const sparse = Math.ceil(count / 4000);
-  let factors = hold.map(() => 0);
+  const m = hold.length, wide = m + 1, count = lines.length / wide, weights = new Float32Array(count).fill(1), off = new Float32Array(count);
+  const sparse = Math.ceil(count / 4000), sample = new Float32Array(Math.ceil(count / sparse)), sums = new Float64Array(m * wide), factors = new Array<number>(m).fill(0);
   for (let round = 0; round < 10; round += 1) {
-    const sums = hold.map(() => new Float64Array(wide));
-    for (let i = 0; i < count; i += 1) if (weights[i]) for (let p = 0; p < hold.length; p += 1) {
+    sums.fill(0);
+    for (let i = 0; i < count; i += 1) if (weights[i]) for (let p = 0; p < m; p += 1) {
       const share = weights[i]! * lines[i * wide + p]!;
-      for (let q = 0; q < wide; q += 1) sums[p]![q] = sums[p]![q]! + share * lines[i * wide + q]!;
+      for (let q = 0; q < wide; q += 1) sums[p * wide + q] = sums[p * wide + q]! + share * lines[i * wide + q]!;
     }
-    const all = sums[0]![0]!;
-    hold.forEach((share, p) => { sums[p]![p] = sums[p]![p]! + all * share + 1e-9; });
-    for (let p = 0; p < hold.length; p += 1) for (let other = 0; other < hold.length; other += 1) if (other !== p) {
-      const share = sums[other]![p]! / sums[p]![p]!;
-      for (let q = p; q < wide; q += 1) sums[other]![q] = sums[other]![q]! - share * sums[p]![q]!;
+    const all = sums[0]!;
+    for (let p = 0; p < m; p += 1) sums[p * wide + p] = sums[p * wide + p]! + all * hold[p]! + 1e-9;
+    for (let p = 0; p < m; p += 1) for (let other = 0; other < m; other += 1) if (other !== p) {
+      const share = sums[other * wide + p]! / sums[p * wide + p]!;
+      for (let q = p; q < wide; q += 1) sums[other * wide + q] = sums[other * wide + q]! - share * sums[p * wide + q]!;
     }
-    factors = sums.map((sum, p) => sum[hold.length]! / sum[p]!);
+    for (let p = 0; p < m; p += 1) factors[p] = sums[p * wide + m]! / sums[p * wide + p]!;
     for (let i = 0; i < count; i += 1) {
-      let rest = lines[i * wide + hold.length]!;
-      for (let p = 0; p < hold.length; p += 1) rest -= factors[p]! * lines[i * wide + p]!;
+      let rest = lines[i * wide + m]!;
+      for (let p = 0; p < m; p += 1) rest -= factors[p]! * lines[i * wide + p]!;
       off[i] = Math.abs(rest);
     }
-    const far = middleOf(off.filter((_, i) => i % sparse === 0)) * 4 + 1e-6;
-    for (let i = 0; i < count; i += 1) weights[i] = Math.max(0, 1 - (off[i]! / far) ** 2) ** 2;
+    let sLen = 0;
+    for (let i = 0; i < count; i += sparse) sample[sLen++] = off[i]!;
+    const far = middleOf(sample, sLen) * 4 + 1e-6;
+    for (let i = 0; i < count; i += 1) { const u = 1 - (off[i]! / far) ** 2; weights[i] = u > 0 ? u * u : 0; }
   }
   return factors;
 }
@@ -120,19 +118,29 @@ function layOut({ width, height, data }: SpotHealImage, points: readonly Point[]
   const rows = Math.floor(way.length / ROWS);
   const reach = half + BESIDE;
   const across = reach * 2 + 1;
-  const tones = [0, 1, 2].map(() => new Float32Array(rows * across));
+  const t0 = new Float32Array(rows * across), t1 = new Float32Array(rows * across), t2 = new Float32Array(rows * across);
+  const tones = [t0, t1, t2];
   const count = new Uint8Array(rows * across);
-  for (let index = 0; index < rows * ROWS; index += 1) for (let t = 0; t < across; t += 1) {
-    const x = Math.floor(way[index]!.x + side[index]!.x * (t - reach));
-    const y = Math.floor(way[index]!.y + side[index]!.y * (t - reach));
-    const offset = (y * width + x) * 4;
-    if (x < 0 || y < 0 || x >= width || y >= height || data[offset + 3] !== 255) continue;
-    const [red, green, blue] = [LOG[data[offset]!]!, LOG[data[offset + 1]!]!, LOG[data[offset + 2]!]!];
-    const at = Math.floor(index / ROWS) * across + t;
-    count[at] = count[at]! + 1;
-    [(red + green + blue) / 3, red - green, blue - green].forEach((value, c) => { tones[c]![at] = tones[c]![at]! + value; });
+  for (let index = 0; index < rows * ROWS; index += 1) {
+    const wx = way[index]!.x, wy = way[index]!.y, sx = side[index]!.x, sy = side[index]!.y, rowBase = Math.floor(index / ROWS) * across;
+    for (let t = 0; t < across; t += 1) {
+      const dt = t - reach, x = Math.floor(wx + sx * dt), y = Math.floor(wy + sy * dt);
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const offset = (y * width + x) * 4;
+      if (data[offset + 3] !== 255) continue;
+      const red = LOG[data[offset]!]!, green = LOG[data[offset + 1]!]!, blue = LOG[data[offset + 2]!]!;
+      const at = rowBase + t;
+      count[at] = count[at]! + 1;
+      t0[at] = t0[at]! + (red + green + blue) / 3;
+      t1[at] = t1[at]! + red - green;
+      t2[at] = t2[at]! + blue - green;
+    }
   }
-  for (const tone of tones) tone.forEach((sum, at) => { tone[at] = count[at] ? sum / count[at]! : NaN; });
+  for (let at = 0; at < count.length; at += 1) {
+    const c = count[at]!;
+    if (c) { const inv = 1 / c; t0[at] = t0[at]! * inv; t1[at] = t1[at]! * inv; t2[at] = t2[at]! * inv; }
+    else { t0[at] = NaN; t1[at] = NaN; t2[at] = NaN; }
+  }
   return { way, side, rows, half, reach, across, tones };
 }
 
@@ -197,59 +205,81 @@ function filmOn({ rows, half, reach, across, tones }: Strip): Film | null {
   for (let row = 0; row < rows; row += 1) for (let t = 0; t < across; t += 1) {
     colored[row * across + t] = offGround(1, row, t, between[t]!) * toRed + offGround(2, row, t, between[t]!) * toBlue;
   }
-  /** Calls `see` with the values that lie in a line with a place, `slope` pixels aside for each row. */
-  const lineThrough = (values: Float32Array, row: number, t: number, slope: number, see: (value: number, row: number) => void): void => {
-    for (let other = Math.max(0, row - ALONG); other <= Math.min(rows - 1, row + ALONG); other += 1) {
-      const place = t + slope * (other - row);
-      const left = Math.floor(place);
-      if (left < 0 || left >= across - 1) continue;
-      const at = other * across + left;
-      const value = values[at]! + (values[at + 1]! - values[at]!) * (place - left);
-      if (!Number.isNaN(value)) see(value, other);
-    }
-  };
   // The rims of a stain wander under the ring. Each place is evened along the line on which the color changes least.
   const changes = SLOPES.map((slope) => {
     const out = new Float32Array(rows * across).fill(1e3);
-    for (let row = 0; row < rows; row += 1) for (let t = first - 2; t <= last + 2; t += 1) {
-      let [n, sum, squares] = [0, 0, 0];
-      lineThrough(colored, row, t, slope, (value) => { n += 1; sum += value; squares += value * value; });
-      if (n > 3) out[row * across + t] = squares / n - (sum / n) ** 2;
+    for (let row = 0; row < rows; row += 1) {
+      const r0 = Math.max(0, row - ALONG), r1 = Math.min(rows - 1, row + ALONG), rOff = row * across;
+      for (let t = first - 2; t <= last + 2; t += 1) {
+        let n = 0, sum = 0, squares = 0;
+        for (let other = r0; other <= r1; other += 1) {
+          const place = t + slope * (other - row), left = Math.floor(place);
+          if (left < 0 || left >= across - 1) continue;
+          const at = other * across + left, value = colored[at]! + (colored[at + 1]! - colored[at]!) * (place - left);
+          if (value === value) { n += 1; sum += value; squares += value * value; }
+        }
+        if (n > 3) out[rOff + t] = squares / n - (sum / n) ** 2;
+      }
     }
     return out;
   });
-  const slopes = new Float32Array(rows * across);
-  for (let row = 0; row < rows; row += 1) for (let t = first; t <= last; t += 1) {
-    let least = Infinity;
-    changes.forEach((change, k) => {
-      let sum = 0;
-      for (let near = -1; near <= 1; near += 1) for (let u = t - 2; u <= t + 2; u += 1) sum += change[Math.max(0, Math.min(rows - 1, row + near)) * across + u]!;
-      if (sum < least) { least = sum; slopes[row * across + t] = SLOPES[k]!; }
-    });
+  const slopes = new Float32Array(rows * across), nSlopes = SLOPES.length;
+  for (let row = 0; row < rows; row += 1) {
+    const rPrev = Math.max(0, row - 1) * across, rCur = row * across, rNext = Math.min(rows - 1, row + 1) * across;
+    for (let t = first; t <= last; t += 1) {
+      let least = Infinity, bestSlope = 0;
+      for (let k = 0; k < nSlopes; k += 1) {
+        const change = changes[k]!;
+        let sum = 0;
+        for (let u = t - 2; u <= t + 2; u += 1) sum += change[rPrev + u]! + change[rCur + u]! + change[rNext + u]!;
+        if (sum < least) { least = sum; bestSlope = SLOPES[k]!; }
+      }
+      slopes[rCur + t] = bestSlope;
+    }
   }
   const levels = tones.map((tone, c) => {
-    const out = new Float32Array(rows * across);
-    const { left } = ground[c]!;
-    for (let row = 0; row < rows; row += 1) for (let t = first; t <= last; t += 1) {
-      let n = 0;
-      lineThrough(tone, row, t, slopes[row * across + t]!, (value, other) => { some[n] = value - left[other]!; n += 1; });
-      if (n < 4) continue;
-      const cut = Math.floor(n * 0.3);
-      out[row * across + t] = some.subarray(0, n).sort().subarray(cut, n - cut).reduce((sum, value) => sum + value, 0) / (n - cut * 2);
+    const out = new Float32Array(rows * across), leftGround = ground[c]!.left;
+    for (let row = 0; row < rows; row += 1) {
+      const r0 = Math.max(0, row - ALONG), r1 = Math.min(rows - 1, row + ALONG), rOff = row * across;
+      for (let t = first; t <= last; t += 1) {
+        const slope = slopes[rOff + t]!;
+        let n = 0;
+        for (let other = r0; other <= r1; other += 1) {
+          const place = t + slope * (other - row), left = Math.floor(place);
+          if (left < 0 || left >= across - 1) continue;
+          const at = other * across + left, value = tone[at]! + (tone[at + 1]! - tone[at]!) * (place - left);
+          if (value === value) some[n++] = value - leftGround[other]!;
+        }
+        if (n < 4) continue;
+        for (let i = 1; i < n; i += 1) {
+          const v = some[i]!; let j = i - 1;
+          while (j >= 0 && some[j]! > v) { some[j + 1] = some[j]!; j -= 1; }
+          some[j + 1] = v;
+        }
+        const cut = Math.floor(n * 0.3);
+        let sum = 0;
+        for (let i = cut; i < n - cut; i += 1) sum += some[i]!;
+        out[rOff + t] = sum / (n - cut * 2);
+      }
     }
     return out;
   });
 
-  const shares = new Float32Array(rows * across).map((_, at) => between[at % across]!);
+  const shares = new Float32Array(rows * across);
+  for (let row = 0; row < rows; row += 1) for (let t = 0; t < across; t += 1) shares[row * across + t] = between[t]!;
   const dense = new Float32Array(rows * across);
   const crisp = new Float32Array(rows * across);
   /** What the light loses where the film gets denser, beside how much denser it gets. */
   const steps = (from: number, to: number): Float32Array => {
-    const lines: number[] = [];
-    for (let row = from; row < to; row += 1) for (let t = first - 3; t <= last + 3; t += 1) {
-      const [a, b] = [row * across + t - LAG, row * across + t + LAG];
-      const loss = tones[0]![a]! - tones[0]![b]!;
-      if (Math.abs(dense[b]! - dense[a]!) >= LEAST_STEP && !Number.isNaN(loss)) lines.push(dense[b]! - dense[a]!, dense[b]! ** 2 - dense[a]! ** 2, crisp[b]! - crisp[a]!, loss);
+    const lines: number[] = [], litTone = tones[0]!;
+    for (let row = from; row < to; row += 1) {
+      const rOff = row * across;
+      for (let t = first - 3; t <= last + 3; t += 1) {
+        const a = rOff + t - LAG, b = rOff + t + LAG, dd = dense[b]! - dense[a]!;
+        if (Math.abs(dd) < LEAST_STEP) continue;
+        const loss = litTone[a]! - litTone[b]!;
+        if (loss === loss) lines.push(dd, dense[b]! * dense[b]! - dense[a]! * dense[a]!, crisp[b]! - crisp[a]!, loss);
+      }
     }
     return Float32Array.from(lines);
   };
@@ -257,13 +287,16 @@ function filmOn({ rows, half, reach, across, tones }: Strip): Film | null {
   const settle = (): Law => {
     dense.fill(0);
     crisp.fill(0);
-    for (let row = 0; row < rows; row += 1) for (const side of [-1, 1]) for (let t = side < 0 ? reach : reach + 1; t >= first && t <= last; t += side) {
-      const at = row * across + t;
-      const [red, blue] = [1, 2].map((c) => levels[c]![at]! - ground[c]!.more[row]! * shares[at]!) as [number, number];
-      const film = red * toRed + blue * toBlue;
-      // Beyond the ring only what hangs together with the film under it.
-      if (Math.abs(t - reach) > half && film < LEAST) break;
-      dense[at] = film * Math.max(0, Math.min(1, film / LEAST - 0.5));
+    const l1 = levels[1]!, l2 = levels[2]!, m1 = ground[1]!.more, m2 = ground[2]!.more;
+    for (let row = 0; row < rows; row += 1) {
+      const rOff = row * across, mr = m1[row]!, mb = m2[row]!;
+      for (const side of [-1, 1]) for (let t = side < 0 ? reach : reach + 1; t >= first && t <= last; t += side) {
+        const at = rOff + t, sh = shares[at]!;
+        const film = (l1[at]! - mr * sh) * toRed + (l2[at]! - mb * sh) * toBlue;
+        // Beyond the ring only what hangs together with the film under it.
+        if (Math.abs(t - reach) > half && film < LEAST) break;
+        dense[at] = film * Math.max(0, Math.min(1, film / LEAST - 0.5));
+      }
     }
     // Photos keep light at twice the size of color, so a thin rim is sharper in the light than its color says.
     for (let at = 3; at < dense.length - 3; at += 1) if (dense[at]) {
@@ -271,10 +304,14 @@ function filmOn({ rows, half, reach, across, tones }: Strip): Film | null {
     }
     const colors = [1, 2].map((c) => {
       const lines: number[] = [];
-      for (let row = 0; row < rows; row += 1) for (let t = first; t <= last; t += 1) {
-        const film = dense[row * across + t]!;
-        const value = offGround(c, row, t, shares[row * across + t]!);
-        if (film > 0 && !Number.isNaN(value)) lines.push(film, film * film, value);
+      for (let row = 0; row < rows; row += 1) {
+        const rOff = row * across;
+        for (let t = first; t <= last; t += 1) {
+          const at = rOff + t, film = dense[at]!;
+          if (!(film > 0)) continue;
+          const value = offGround(c, row, t, shares[at]!);
+          if (value === value) lines.push(film, film * film, value);
+        }
       }
       return factorsOf(Float32Array.from(lines), [0, 0.02]);
     });
@@ -282,29 +319,37 @@ function filmOn({ rows, half, reach, across, tones }: Strip): Film | null {
   };
   const [light, red, blue] = settle() as [readonly number[], readonly number[], readonly number[]];
   // Where the two sides differ, light and color together tell which of them goes on under the film.
-  for (let row = 0; row < rows; row += 1) for (let t = first; t <= last; t += 1) {
-    const at = row * across + t;
-    let least = Infinity;
-    for (let share = 0; share <= 1; share += 0.125) {
-      const lit = levels[0]![at]! - ground[0]!.more[row]! * share;
-      const reds = levels[1]![at]! - ground[1]!.more[row]! * share;
-      const blues = levels[2]![at]! - ground[2]!.more[row]! * share;
-      const film = Math.max(0, reds * toRed + blues * toBlue);
-      const misses = (((reds - takenBy(red, film)) ** 2 + (blues - takenBy(blue, film)) ** 2) / 0.02 ** 2) + ((lit + takenBy(light, film)) / 0.08) ** 2 + ((share - between[t]!) / 0.5) ** 2;
-      if (misses < least) { least = misses; shares[at] = share; }
+  const lv0 = levels[0]!, lv1 = levels[1]!, lv2 = levels[2]!, gm0 = ground[0]!.more, gm1 = ground[1]!.more, gm2 = ground[2]!.more;
+  for (let row = 0; row < rows; row += 1) {
+    const rOff = row * across, m0 = gm0[row]!, m1 = gm1[row]!, m2 = gm2[row]!;
+    for (let t = first; t <= last; t += 1) {
+      const at = rOff + t, a0 = lv0[at]!, a1 = lv1[at]!, a2 = lv2[at]!, bt = between[t]!;
+      let least = Infinity, bestShare = bt;
+      for (let share = 0; share <= 1; share += 0.125) {
+        const lit = a0 - m0 * share, reds = a1 - m1 * share, blues = a2 - m2 * share;
+        const film = Math.max(0, reds * toRed + blues * toBlue);
+        const dr = reds - takenBy(red, film), db = blues - takenBy(blue, film), dl = (lit + takenBy(light, film)) / 0.08, ds = (share - bt) / 0.5;
+        const misses = (dr * dr + db * db) * 2500 + dl * dl + ds * ds;
+        if (misses < least) { least = misses; bestShare = share; }
+      }
+      shares[at] = bestShare;
     }
   }
   const law = settle();
+  const densest = dense.reduce((most, film) => Math.max(most, film), 0);
+  const taken = takenFrom(law, densest, 0);
+  const darker = (taken[0] + taken[1] + taken[2]) / 3;
+  if (!(Math.min(...taken) > LIGHTER && darker < DARKEST && darker < densest * GRAYEST)) return null;
 
   /** How the pieces look once the film is taken off: how rough against beside it, how far off the law, and how strong. */
   const seen = Array.from({ length: pieces }, (_, piece) => {
     const lit = (at: number): number => tones[0]![at]! + takenBy(law[0]!, dense[at]!, crisp[at]);
     const [inside, outside, missed, off]: [number[], number[], number[], number[]] = [[], [], [], []];
     for (let row = startOf(piece); row < startOf(piece + 1); row += 1) {
-      const densest = dense.subarray(row * across, (row + 1) * across).reduce((most, film) => Math.max(most, film), 0);
+      const densestRow = dense.subarray(row * across, (row + 1) * across).reduce((most, film) => Math.max(most, film), 0);
       for (let t = 1; t < across - 1; t += 1) {
         const at = row * across + t;
-        const under = dense[at]! > densest * 0.35;
+        const under = dense[at]! > densestRow * 0.35;
         if (!under && Math.abs(t - reach) <= half + 2) continue;
         const rough = Math.max(Math.abs(lit(at + 1) - lit(at - 1)), row + 1 < rows ? Math.abs(lit(at + across) - lit(at)) || 0 : 0);
         if (Number.isNaN(rough)) continue;
@@ -330,11 +375,7 @@ function filmOn({ rows, half, reach, across, tones }: Strip): Film | null {
     const known = seen.map((piece) => piece[what]).filter((value) => !Number.isNaN(value)).sort((a, b) => a - b);
     return known[Math.min(known.length - 1, Math.floor(known.length * at))] ?? NaN;
   };
-  const densest = dense.reduce((most, film) => Math.max(most, film), 0);
-  const taken = takenFrom(law, densest, 0);
-  const darker = (taken[0] + taken[1] + taken[2]) / 3;
-  const isFilm = Math.min(...taken) > LIGHTER && darker < DARKEST && darker < densest * GRAYEST
-    && usual('rough') > SMOOTHEST && usual('rough') < ROUGHEST && usual('light') < LIGHT_MISSES && usual('color') < COLOR_MISSES
+  const isFilm = usual('rough') > SMOOTHEST && usual('rough') < ROUGHEST && usual('light') < LIGHT_MISSES && usual('color') < COLOR_MISSES
     && usual('strong') > 1 / USUAL && usual('strong') < USUAL && usual('strong', 0.15) > 1 / UNUSUAL && usual('strong', 0.85) < UNUSUAL;
   return isFilm ? { dense, crisp, law } : null;
 }
