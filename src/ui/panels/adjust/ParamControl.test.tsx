@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
 import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
-import { ParamControl } from './ParamControl';
+import { ParamControl, ParamControlList } from './ParamControl';
 import { useEffectDraftGesture } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY } from './adjustmentControlCopy';
 
@@ -440,4 +441,112 @@ it('makes one History step per press on a small count, and none for a press at i
   expect([control.value(), historySize()]).toEqual([8, 2]);
   act(() => { useEditorStore.getState().undo(); });
   expect(control.value()).toBe(7);
+});
+
+describe('Lens Correction Auto', () => {
+  function bentSample(main: number) {
+    const w = 320, h = 220, data = new Uint8Array(w * h * 4);
+    const norm = 4 / (w * w + h * h), k1 = main / 200, cx = w / 2, cy = h / 2, sn = Math.sqrt(norm);
+    for (let py = 0; py < h; py += 1) for (let px = 0; px < w; px += 1) {
+      const dx = px + 0.5 - cx, dy = py + 0.5 - cy; let ux = dx, uy = dy;
+      if (k1) {
+        const rs = Math.hypot(dx, dy) * sn;
+        if (rs > 1e-9) { let rd = rs; for (let i = 0; i < 6; i += 1) rd -= (rd * (1 + k1 * rd * rd) - rs) / (1 + 3 * k1 * rd * rd); ux = dx * rd / rs; uy = dy * rd / rs; }
+      }
+      const x = ux + cx, y = uy + cy;
+      const shade = y < h * 0.16 || y > h * 0.84 ? 40 : x < w * 0.14 || x > w * 0.86 ? 70 : 220;
+      const at = (py * w + px) * 4;
+      data[at] = shade; data[at + 1] = shade; data[at + 2] = shade; data[at + 3] = 255;
+    }
+    return { width: w, height: h, data };
+  }
+
+  function mountLens(
+    bridge: Partial<LayerResourceBridge>,
+    initialParams?: Record<string, number>,
+  ) {
+    const store = useEditorStore.getState();
+    store.newDocument(320, 220, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('lens-correction');
+    const doc = useEditorStore.getState().document!;
+    const layerId = doc.activeLayerId!;
+    const nodeId = doc.layers.find(entry => entry.id === layerId)!.effects[0]!.id;
+    for (const [k, v] of Object.entries(initialParams ?? {})) useEditorStore.getState().setEffectParam(layerId, nodeId, k, v);
+    useEditorStore.getState().clearHistory();
+    useEditorStore.getState().setResourceBridge(bridge as unknown as LayerResourceBridge);
+    function Host({ activeNodeId }: { activeNodeId: string }) {
+      const live = useEditorStore(state => state.document);
+      const node = live!.layers.find(entry => entry.id === layerId)!.effects.find(effect => effect.id === activeNodeId)!;
+      const gestures = useEffectDraftGesture(layerId, activeNodeId);
+      return <ParamControlList createGesture={gestures.parameter} createGroupGesture={gestures.group} histogram={null} node={node}
+        setParam={(name, value) => useEditorStore.getState().setEffectParam(layerId, activeNodeId, name, value)}
+        specs={getOpDefinition('lens-correction').params} />;
+    }
+    const view = render(<TooltipProvider><Host activeNodeId={nodeId} /></TooltipProvider>);
+    const params = (id = nodeId) => useEditorStore.getState().document!.layers.find(entry => entry.id === layerId)!.effects.find(effect => effect.id === id)!.params;
+    return { layerId, nodeId, params, rerenderFor: (id: string) => view.rerender(<TooltipProvider><Host activeNodeId={id} /></TooltipProvider>) };
+  }
+
+  it('sets Curvature in one Undo step when a bend is found and Undo puts it back', async () => {
+    const sample = bentSample(-22);
+    const { params } = mountLens({ captureCurveInput: () => sample });
+    fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
+    await waitFor(() => expect(Number(params().main)).toBeLessThan(-18));
+    expect(params().zoom).toBe(0);
+    expect(historySize()).toBe(1);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(params().main).toBe(0);
+    expect(params().edge).toBe(0);
+  });
+
+  it('sets zoom and resets optical shift on pincushion in one Undo step', async () => {
+    const sample = bentSample(18);
+    const { params } = mountLens({ captureCurveInput: () => sample }, { xShift: 15, yShift: -10 });
+    fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
+    await waitFor(() => expect(Number(params().main)).toBeGreaterThan(14));
+    expect(Number(params().zoom)).toBeGreaterThan(0);
+    expect(params().xShift).toBe(0);
+    expect(params().yShift).toBe(0);
+    expect(historySize()).toBe(1);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(params().main).toBe(0);
+    expect(params().zoom).toBe(0);
+    expect(params().xShift).toBe(15);
+    expect(params().yShift).toBe(-10);
+  });
+
+  it('reports No bend found on a straight photo without adding a History step', async () => {
+    const sample = bentSample(0);
+    const { params } = mountLens({ captureCurveInput: () => sample });
+    fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('No bend found.'));
+    expect(params().main).toBe(0);
+    expect(historySize()).toBe(0);
+  });
+
+  it('aborts an in-flight readback and clears busy when switching nodes', async () => {
+    let seenSignal: AbortSignal | undefined;
+    let resolveRead!: (value: { width: number; height: number; data: Uint8Array } | null) => void;
+    const { layerId, nodeId, params, rerenderFor } = mountLens({
+      captureCurveInputAsync: (_l, _n, signal) => {
+        seenSignal = signal;
+        return new Promise(resolve => { resolveRead = resolve; });
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
+    await waitFor(() => expect(seenSignal).toBeDefined());
+    expect(screen.getByRole('button', { name: 'Auto' }).getAttribute('aria-busy')).toBe('true');
+
+    act(() => { useEditorStore.getState().addEffectToActiveLayer('lens-correction'); });
+    const secondId = useEditorStore.getState().document!.layers.find(entry => entry.id === layerId)!.effects[1]!.id;
+    useEditorStore.getState().clearHistory();
+    rerenderFor(secondId);
+
+    expect(seenSignal!.aborted).toBe(true);
+    expect(screen.getByRole('button', { name: 'Auto' }).getAttribute('aria-busy')).toBeNull();
+    await act(async () => { resolveRead(bentSample(-22)); await Promise.resolve(); });
+    expect(params(nodeId).main).toBe(0);
+    expect(params(secondId).main).toBe(0);
+    expect(historySize()).toBe(0);
+  });
 });
