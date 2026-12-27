@@ -92,8 +92,9 @@ To carry over a change you just kept to other photos, use **Apply to Other Photo
 
 Without a model and without sending anything, say "take out the stain", "her face is too dark" or "the shoe has no shadow". Ask
 draws a thin line around each place it could be and gives it a number. Click the right one, or press its number: each click is
-one step in History, and **Smaller**, **Larger** and **Undo** stand beside it. Esc takes the numbers away. If a stain has
-no number, click the stain itself. For anything else, choose the brush that Ask offers under your words.
+one step in History, and **Smaller**, **Larger** and **Undo** stand beside it. A shadow falls
+away from the bright side of the thing; if that is wrong, choose where the light comes from. Esc takes the numbers away. If a
+stain has no number, click the stain itself. For anything else, choose the brush that Ask offers under your words.
 
 ## When Ask cannot do it
 
