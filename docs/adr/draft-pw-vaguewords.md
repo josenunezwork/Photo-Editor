@@ -31,6 +31,26 @@ sample of at most 256 pixels, on the device, never stored or sent). Catalogue to
 none, so they keep the old rule and the old readings. In a set, an unserved phrase goes to the image engine photo by
 photo, so a new phrase there would also be a new cost.
 
+## Which words lead where
+
+One rule reads each sentence, in this order. All of them read one measurement of the photo open in Ask, and what the open
+draft already does is counted in it, so nothing is lifted, darkened or stretched twice.
+
+| Words | What Ask does | Read by |
+| --- | --- | --- |
+| "Why is it so gray?", "why does she look so dark?" | Changes nothing. Says what the measurement shows, with one button for the change | `whyQuestion.ts` |
+| "It is faded", "it has yellowed", "remove the scratches", "crop it out of the album page" | Offers **Restore Old Photo** | `oldPhotoRequest.ts` |
+| A fault with a name: "too dark", "too bright", "washed out", "foggy", "too yellow", "one side is in shade" | The measured cure of that one fault ([ADR draft u5-colorfix](draft-u5-colorfix.md)) | `namedProblems.ts` |
+| No name for the fault: "fix this", "enhance", "clean it up", "something is off", "make it nicer" | The rule above | `vagueAskReading.ts` |
+| "Whiten it", "tidy the background" | The backdrop, or the question which part | `vagueAskReading.ts` |
+| A look or an effect: "make it faded", "matte look", "soft glow, about 30 percent" | That look. A named amount is the amount set; for a look of several steps it is the share of every step | `spokenAmount.ts` |
+
+- A limit ("not in the face", "leave the sky alone") is kept where Ask can find the part. Where it cannot, it says so in one
+  line and changes nothing; **Change the Whole Photo** is a press of its own.
+- Praise before a complaint ("I like it but it is too warm") is not a request.
+- "It is washed out" stays the measured cure, because haze looks the same. Only a print that is called one is sent to
+  Restore Old Photo by these words.
+
 ## Not covered
 
 - Batches still darken dim photos on white paper. How common those are among real shop photos was not measured; measure
