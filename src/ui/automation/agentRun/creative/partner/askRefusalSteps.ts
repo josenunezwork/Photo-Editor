@@ -32,7 +32,7 @@ export const ASK_REFUSAL_STEPS: Readonly<Record<CreativeAssignmentRefusalV1, Ask
 };
 
 export const ASK_SUBJECT_REFUSAL_STEPS: Readonly<Record<keyof typeof SUBJECT_BACKGROUND_REFUSAL_COPY, AskRefusalStep | null>> = {
-  'no-subject': 'brush', 'too-large': 'brush', layered: 'brush', unsupported: 'brush',
+  'no-subject': 'brush', 'too-large': 'brush', layered: 'brush', 'hard-to-tell': 'brush', unsupported: 'brush',
   // The click is already armed on the photo, with its own button.
   'more-than-one-product': null,
   'faded-product': null, translucent: null, unavailable: 'try-again', 'needs-draft': null, 'stale-source': 'try-again',

@@ -4,6 +4,7 @@ import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalIma
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
+import { askCutoutServedOnDevice, askFrameGoesToCard } from './askCutoutRoute';
 import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useEngineTaskPicture, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
 import { useEngineThreadSeat } from './useEngineThreadSeat';
 import { UNDO_ADMISSION_DELAY_MS, useAskTakesUpPhoto } from './useAskTakesUpPhoto';
@@ -2168,7 +2169,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const activeArea = resolveActiveAskArea(document);
     return document !== null && (generalImageTasksAvailable && (generalImageUpscaleRequestForSource(text, document) !== null
       || askPerspectiveServedOnDevice(text, activeArea.hasArea))
-      || askOnDeviceHasOwnWayV1(text)
+      || askOnDeviceHasOwnWayV1(text) || askCutoutServedOnDevice(text)
       || readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(activeArea) })?.supported === true && !onePicture.takesOutMarked(text)
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
@@ -2487,7 +2488,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const perspective = input.type === 'submit' ? readPerspectiveStraightenRequest(input.text) : null;
     const resize = input.type === 'submit' ? readLocalResizeRequest(input.text) : null;
     const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
-    if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || readLocalFrameRequest(input.text))
+    if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || askFrameGoesToCard(input.text))
       && !resolveActiveAskArea(upscaleSource).hasArea) {
       if (perspective && typeof perspective === 'object') {
         retireInitialRequest();

@@ -7,9 +7,10 @@ import { applyLight, matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
 import { planPlaces } from './readPlaces';
 import { shadowRim } from './shadowRim';
-import { coverAlong, coverInside, rectAround, thinEnds } from './shape';
+import { coverAlong, coverInside, rectAround, steadied, thinEnds } from './shape';
 import { snapToLine } from './snapLine';
-import { bandOf, snapToEdge, snapToSpot, type HandPhoto } from './snapPath';
+import { bandOf, snapToEdge, type HandPhoto } from './snapPath';
+import { spotNear } from './leftBeside';
 import { piecesOf } from './strokePieces';
 
 const W = 320, H = 200;
@@ -71,14 +72,14 @@ describe('the hand feels for the exact place', () => {
     expect(snapToLine(picture(() => null), [10, 110, 210, 310].map((x) => ({ x, y: wave(x) })), { reach: 28 }).sure).toBeLessThan(0.35);
   });
   it('finds the speck beside the point', () => {
-    const found = snapToSpot(picture((x, y) => (Math.hypot(x - 90, y - 70) < 4 ? [60, 55, 50] : null)), { x: 96, y: 65 });
+    const found = spotNear(picture((x, y) => (Math.hypot(x - 90, y - 70) < 4 ? [60, 55, 50] : null)), { x: 96, y: 65 }, 1);
     expect(Math.hypot((found?.x ?? 0) - 90, (found?.y ?? 0) - 70)).toBeLessThan(1.5);
   });
 
   it('finds a faint speck beside a strong edge, and takes the edge alone for none', () => {
     const beside = (speck: number) => picture((x, y, under) => (x > 180 ? [230, 120, 40] : [under - speck * Math.exp(-((x - 162) ** 2 + (y - 100) ** 2) / 18), under, under * 0.94]));
-    expect(snapToSpot(beside(0), { x: 168, y: 100 })).toBeNull();
-    const found = snapToSpot(beside(45), { x: 168, y: 100 })!;
+    expect(spotNear(beside(0), { x: 168, y: 100 }, 1)).toBeNull();
+    const found = spotNear(beside(45), { x: 168, y: 100 }, 1)!;
     expect(Math.hypot(found.x - 162, found.y - 100)).toBeLessThan(2.5);
   });
 });
@@ -108,6 +109,23 @@ describe('the hand plays strokes', () => {
     expect(Math.max(...left)).toBeLessThan(7);
   });
 
+  it('takes a long drop away whole, and leaves the dark thing beside it as it is', async () => {
+    const drop = (x: number, y: number) => Math.hypot((x - 160) / 13, (y - 100) / 8) < 1, thing = (x: number) => x > 186;
+    const photo = picture((x, y) => (drop(x, y) ? [50, 45, 42] : thing(x) ? [40, 40, 60] : null));
+    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', path: [[158, 101]] }]), ports);
+    let left = 0, touched = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (drop(x + 0.5, y + 0.5) && after.data[i]! < 100) left += 1; if (x > 187 && after.data[i] !== photo.data[i]) touched += 1; }
+    expect(left).toBe(0);
+    expect(touched).toBe(0);
+  });
+  it('lightens bright wool without losing its threads in white', async () => {
+    const photo = picture((x) => (x % 8 < 4 ? [242, 240, 234] : [222, 219, 210]));
+    const { photo: after } = await playHand(photo, plan([{ tool: 'lighten', area: true, amount: 0.5, path: [[60, 40], [260, 40], [260, 160], [60, 160]] }]), ports);
+    const at = (x: number) => after.data[(100 * W + x) * 4]!;
+    expect(at(161)).toBeLessThan(255);
+    expect(at(161)).toBeGreaterThan(243);
+    expect(at(161) - at(165)).toBeGreaterThan(3);
+  });
   it('marks no pixel that it would not change: a fill takes every marked one for unknown', () => {
     const { data } = coverInside([{ x: 20, y: 20 }, { x: 150, y: 24 }, { x: 24, y: 150 }], 9, { width: 200, height: 200 })!;
     expect(data.filter((share) => share > 0 && Math.round(share * 2 * 255) === 0)).toHaveLength(0);
@@ -146,6 +164,63 @@ describe('the hand plays strokes', () => {
     expect(Math.min(...rows)).toBeGreaterThan(133);
     expect(Math.max(...rows.slice(1).map((v, i) => Math.abs(v - rows[i]!)))).toBeLessThan(2.4);
   });
+
+  it('grows a rough outline over a clipped rim and cast shadow while leaving a nearby button and a staying shadow alone', async () => {
+    const groundAt = (x: number) => 120 + x * 0.12;
+    const photo = picture((x, y, under) => {
+      if (Math.hypot(x - 196, y - 92) < 10) return [45, 95, 215];
+      if (Math.hypot(x - 122, y - 92) < 13) return [185, 65, 55];
+      const cast = Math.exp(-((x - 138) ** 2 + (y - 98) ** 2) / 140), stay = 1 / (1 + Math.exp((144 - y) / 4));
+      const dark = (1 - 0.45 * cast) * (1 - 0.38 * stay);
+      return [under * dark, under * dark, under * 0.94 * dark];
+    }), before = photo.data.slice();
+    const rough = Array.from({ length: 10 }, (_, i) => { const a = (i / 10) * Math.PI * 2; return [121 + Math.cos(a) * 11, 92 + Math.sin(a) * 11]; });
+    const stayMark = Array.from({ length: 10 }, (_, i) => { const a = (i / 10) * Math.PI * 2; return [60 + Math.cos(a) * 12, 132 + Math.sin(a) * 12]; });
+    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', area: true, path: rough }, { tool: 'heal', area: true, path: stayMark }]), ports);
+    let shadowGap = 0, shadowN = 0, rimRed = 0, buttonDiff = 0, stayDiff = 0;
+    for (let y = 92; y <= 104; y += 1) for (let x = 135; x <= 148; x += 1) { shadowGap += groundAt(x) - after.data[(y * W + x) * 4]!; shadowN += 1; }
+    for (let y = 86; y <= 98; y += 1) for (let x = 109; x <= 112; x += 1) rimRed = Math.max(rimRed, after.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4 + 2]!);
+    for (let y = 82; y <= 102; y += 1) for (let x = 186; x <= 206; x += 1) { const p = (y * W + x) * 4; if (Math.hypot(x - 196, y - 92) < 9 && after.data[p] !== before[p]) buttonDiff += 1; }
+    for (let y = 152; y < H; y += 1) for (let x = 35; x <= 85; x += 1) { const p = (y * W + x) * 4; if (after.data[p] !== before[p]) stayDiff += 1; }
+    expect(shadowGap / shadowN).toBeLessThan(8);
+    expect(rimRed).toBeLessThan(20);
+    expect(buttonDiff).toBe(0);
+    expect(stayDiff).toBe(0);
+  });
+
+  it('takes the soft shadow of a named thing along', async () => {
+    const photo = picture((x, y, under) => { const dark = 1 - 0.4 * Math.exp(-((x - 172) ** 2 + (y - 108) ** 2) / 260); return Math.hypot(x - 150, y - 100) < 16 ? [180, 50, 60] : [under * dark, under * dark, under * 0.94 * dark]; });
+    const clean = picture(() => null), rect = { x: 134, y: 84, w: 33, h: 33 }, on = [{ rect, data: Float32Array.from({ length: 33 * 33 }, (_, i) => (Math.hypot(i % 33 - 16, Math.floor(i / 33) - 16) < 16 ? 1 : 0)) }];
+    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', thing: [[150, 100]] }]), ports, { things: [{ on, off: [] }] });
+    let left = 0;
+    for (let y = 98; y < 118; y += 1) for (let x = 168; x < 184; x += 1) left = Math.max(left, clean.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4]!);
+    expect(left).toBeLessThan(20);
+  });
+
+  it('finds a small spot up to twenty pixels away while refusing a repeating pattern and a hollow letter', async () => {
+    const far = picture((x, y) => (Math.hypot(x - 140, y - 100) < 5 ? [40, 35, 30] : null));
+    const healed = await playHand(far, plan([{ tool: 'heal', path: [[158, 100]] }]), ports);
+    expect(healed.works[0]!.report.done).toBe(true);
+    expect(healed.photo.data[(100 * W + 140) * 4]!).toBeGreaterThan(115);
+    const grid = picture((x, y) => (Math.hypot(((x % 16) + 16) % 16 - 8, ((y % 16) + 16) % 16 - 8) < 3 ? [45, 42, 40] : null));
+    expect((await playHand(grid, plan([{ tool: 'heal', path: [[152, 104]] }]), ports)).works[0]!.report.done).toBe(false);
+    const letter = picture((x, y) => {
+      const inBox = x >= 146 && x <= 174 && y >= 84 && y <= 116, hole = x >= 152 && x <= 168 && y >= 90 && y <= 110;
+      return inBox && !hole ? [30, 30, 32] : null;
+    });
+    expect((await playHand(letter, plan([{ tool: 'heal', path: [[160, 100]] }]), ports)).works[0]!.report.done).toBe(false);
+  });
+
+  it('heals only the scattered crumbs inside a large outline and keeps the clean ground between them', async () => {
+    const crumbs: readonly [number, number][] = [[105, 78], [200, 82], [152, 134]];
+    const photo = picture((x, y) => (crumbs.some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 5) ? [38, 30, 24] : null)), before = photo.data.slice();
+    const box = [[78, 52], [228, 52], [228, 158], [78, 158]];
+    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', area: true, corners: true, path: box }]), ports);
+    for (const [cx, cy] of crumbs) expect(after.data[(cy * W + cx) * 4]!).toBeGreaterThan(110);
+    let midChanged = 0;
+    for (let y = 84; y <= 114; y += 1) for (let x = 132; x <= 172; x += 1) { const p = (y * W + x) * 4; if (after.data[p] !== before[p]) midChanged += 1; }
+    expect(midChanged).toBe(0);
+  });
 });
 
 describe('the hand draws', () => {
@@ -167,6 +242,39 @@ describe('the hand draws', () => {
     const { photo: marked } = await playHand(photo, plan([{ tool: 'paint', pen: 'marker', path: [[90, 100], [160, 100], [240, 100]], size: 30, color: '#ffe14a' }]), ports);
     expect(at(marked, 110, 100)).toBeLessThan(140);
     expect(at(marked, 160, 100)).toBeLessThan(26);
+  });
+  it('closes circles and boxes cleanly, keeps marker diagonals balanced, keeps brush loops intact, separates rn, and closes outline loops', async () => {
+    const circle = plan([{ tool: 'paint', sign: 'circle', color: '#ffffff', size: 6, path: [[60, 30], [240, 170]] }]).strokes[0]!;
+    const cx = 150, cy = 100, sectors = new Set(circle.path.map((p) => Math.floor(((Math.atan2(p.y - cy, p.x - cx) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 6))));
+    expect(sectors.size).toBe(12);
+    const box = plan([{ tool: 'paint', sign: 'box', color: '#ffffff', size: 4, path: [[20, 20], [300, 180]] }]).strokes[0]!;
+    expect(Math.hypot(box.path[0]!.x - box.path.at(-1)!.x, box.path[0]!.y - box.path.at(-1)!.y)).toBeLessThan(8);
+    // Marker cross: rising "/" stroke stays at least 45% as thick as falling "\" stroke.
+    const blank = picture(() => [240, 240, 240]);
+    const { works: crossWorks } = await playHand(blank, plan([{ tool: 'paint', sign: 'cross', pen: 'marker', color: '#202020', size: 14, path: [[100, 40], [220, 160]] }]), ports);
+    const cp = crossWorks[0]!.patch!, inkedAt = (x: number, y: number) => (cp.data[((y - cp.rect.y) * cp.rect.w + x - cp.rect.x) * 4 + 3] ?? 0) > 100;
+    const countDisk = (mx: number, my: number) => { let n = 0; for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) if (inkedAt(mx + dx, my + dy)) n++; return n; };
+    expect(countDisk(190, 70) / Math.max(1, countDisk(130, 70))).toBeGreaterThan(0.45);
+    // Closed brush loop keeps solid ink through its closing quarter instead of fading out.
+    const loopPts = Array.from({ length: 13 }, (_, i) => { const a = i / 12 * Math.PI * 2; return [160 + Math.cos(a) * 60, 100 + Math.sin(a) * 60]; });
+    const { works: loopWorks } = await playHand(blank, plan([{ tool: 'paint', pen: 'brush', color: '#202020', size: 10, path: loopPts }]), ports);
+    const lp = loopWorks[0]!.patch!, alphaAt = (x: number, y: number) => lp.data[((Math.round(y) - lp.rect.y) * lp.rect.w + Math.round(x) - lp.rect.x) * 4 + 3] ?? 0;
+    expect(alphaAt(160 + Math.cos(-Math.PI / 4) * 60, 100 + Math.sin(-Math.PI / 4) * 60)).toBeGreaterThan(200);
+    // "rn" in "morning" lifts the pen between r and n instead of bridging them into an "m".
+    const rn = plan([{ tool: 'paint', write: 'rn', hand: 'friendly', color: '#111111', size: 60, path: [[40, 140], [220, 140]] }]).strokes[0]!;
+    expect(rn.path.filter((p) => p.lifted).length).toBeGreaterThanOrEqual(2);
+    // Non-area closed outline with hold:"edge" closes cleanly with zero seam gap.
+    const disk = picture((x, y) => (Math.hypot(x - 160, y - 100) < 50 ? [50, 90, 160] : null));
+    const ring = Array.from({ length: 13 }, (_, i) => { const a = (i % 12) / 12 * Math.PI * 2, r = 50 + (i % 2 ? 4 : -3); return { x: 160 + Math.cos(a) * r, y: 100 + Math.sin(a) * r, press: 1 }; });
+    const felt = feelFor(disk, { hold: 'edge', area: false, corners: false, path: ring }, 1);
+    expect(Math.hypot(felt.line[0]!.x - felt.line.at(-1)!.x, felt.line[0]!.y - felt.line.at(-1)!.y)).toBeLessThan(0.01);
+  });
+  it('draws an outline calmly where the edge jumps, and keeps it closed', () => {
+    const jumpy = Array.from({ length: 121 }, (_, i) => { const a = (i % 120) / 60 * Math.PI, r = 80 + (i % 20 < 3 ? 8 : 0); return { x: 160 + Math.cos(a) * r, y: 100 + Math.sin(a) * r }; });
+    const calm = steadied(jumpy, 12), off = calm.map((p) => Math.hypot(p.x - 160, p.y - 100)), hop = (r: number[]) => Math.max(...r.slice(1).map((v, i) => Math.abs(v - r[i]!)));
+    expect(hop(off)).toBeLessThan(1.5);
+    expect(Math.min(...off)).toBeGreaterThan(76);
+    expect(Math.hypot(calm[0]!.x - calm.at(-1)!.x, calm[0]!.y - calm.at(-1)!.y)).toBeLessThan(0.01);
   });
 });
 
@@ -373,5 +481,50 @@ describe('what a program may ask', () => {
     expect(cov.data[(42 - cov.rect.y) * cov.rect.w + (25 - cov.rect.x)]).toBeGreaterThan(0.8);
     const { works } = await playHand({ width: S, height: S, data }, plan([{ tool: 'clone', size: 10, from: [-15, -15], path: [[20, 20]] }], { width: S, height: S }), ports);
     expect(works[0]!.patch).toBeNull();
+  });
+
+  it('says of a thing, and of nothing smaller, that a whole thing stood there', async () => {
+    const seen: (boolean | undefined)[] = [], spy: HandPorts = { fill: (pixels, state, width, height, signal, isThing) => { seen.push(isThing); return ports.fill(pixels, state, width, height, signal, isThing); } };
+    const speck = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 5 ? [20, 20, 20] : null)), thing = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 45 ? [190, 40, 40] : null));
+    await playHand(speck, plan([{ tool: 'heal', path: [[160, 100]] }], speck), spy);
+    await playHand(thing, plan([{ tool: 'heal', area: true, corners: true, path: [[110, 50], [210, 50], [210, 150], [110, 150]] }], thing), spy);
+    expect(seen).toEqual([false, true]);
+  });
+
+  it('keeps the folds of a sunlit thing under a light tint, the light of a photo under gray, and dyes an overlap once', async () => {
+    // A sunlit patch whose brightness rises smoothly from midtone (130) to bright highlight (235), beside a saturated strip.
+    const lit = picture((x, y) => (y < 100 ? [130 + (x / W) * 105, 130 + (x / W) * 105, 125 + (x / W) * 105] : [220, 140, 80]));
+    const box = [[20, 10], [300, 10], [300, 90], [20, 90]];
+    const { photo: yellow } = await playHand(lit, plan([{ tool: 'tint', color: '#f2ece1', area: true, corners: true, path: box }]), ports);
+    const luma = (p: HandPhoto, x: number, y: number) => { const i = (y * W + x) * 4; return p.data[i]! * 0.2126 + p.data[i + 1]! * 0.7152 + p.data[i + 2]! * 0.0722; };
+    // Mid-highlight (x=220) and peak highlight (x=290) stay distinct rather than both clipping flat to 255.
+    expect(luma(yellow, 290, 50) - luma(yellow, 220, 50)).toBeGreaterThan(4);
+    expect(luma(yellow, 220, 50)).toBeLessThan(252);
+    // Neutral #808080 removes chroma while keeping the original brightness of both bright and colored pixels.
+    const { photo: bw } = await playHand(lit, plan([{ tool: 'tint', color: '#808080', area: true, corners: true, path: [[20, 10], [300, 10], [300, 190], [20, 190]] }]), ports);
+    const px = (p: HandPhoto, x: number, y: number) => Array.from(p.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 3));
+    expect(Math.max(...px(bw, 160, 150)) - Math.min(...px(bw, 160, 150))).toBeLessThanOrEqual(2);
+    expect(Math.abs(luma(bw, 260, 50) - luma(lit, 260, 50))).toBeLessThan(6);
+    // Two overlapping tint strokes of the same color produce the same pixel as a single stroke where they overlap.
+    const { photo: once } = await playHand(lit, plan([{ tool: 'tint', color: '#1c1c1e', size: 28, path: [[80, 150], [200, 150]] }]), ports);
+    const { photo: twice } = await playHand(lit, plan([
+      { tool: 'tint', color: '#1c1c1e', size: 28, path: [[80, 150], [160, 150]] },
+      { tool: 'tint', color: '#1c1c1e', size: 28, path: [[120, 150], [200, 150]] },
+    ]), ports);
+    expect(Math.abs(luma(twice, 140, 150) - luma(once, 140, 150))).toBeLessThan(3);
+    // Gray words are gray, not the paper without its color.
+    const { works } = await playHand(picture(() => [250, 250, 250]), plan([{ tool: 'tint', color: '#808080', write: 'Mine', size: 40, path: [[60, 100], [240, 100]] }]), ports);
+    expect(Math.min(...works[0]!.patch!.data.filter((_, i, all) => i % 4 === 0 && all[i + 3]! > 200))).toBeLessThan(150);
+  });
+
+  it('leaves an outline that runs beyond the photo where it is, and still finds the edge inside', () => {
+    // Top half (y < 120) is sky, with a faint interior seam at y=16; border polygon extends to y=-10.
+    const photo = picture((_x, y) => (y < 120 ? (y < 16 ? [180, 200, 230] : [165, 190, 225]) : [70, 65, 60]));
+    const rough = [[-10, -10], [W + 10, -10], [W + 10, 114], [-10, 114]].map(([x, y]) => ({ x: x!, y: y! }));
+    const { points, sure } = snapToEdge(photo, rough, { closed: true, reach: 20 });
+    expect(sure).toBeGreaterThan(0.5);
+    const topPts = points.filter((p) => p.x > 20 && p.x < W - 20 && p.y < 40), horizonPts = points.filter((p) => p.x > 20 && p.x < W - 20 && p.y > 80);
+    expect(Math.max(...topPts.map((p) => p.y))).toBeLessThan(0);
+    expect(horizonPts.reduce((s, p) => s + Math.abs(p.y - 120), 0) / horizonPts.length).toBeLessThan(1.5);
   });
 });

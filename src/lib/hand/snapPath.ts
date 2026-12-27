@@ -1,3 +1,5 @@
+import { LINEAR } from './patch';
+
 /**
  * Feels for the exact place of a line that was only drawn roughly, by an AI or by a person: along the edge of a thing,
  * or along a thin line such as a cable. Everything happens inside a narrow band around the rough line, so the result
@@ -22,20 +24,28 @@ export interface SnappedPath {
   readonly sure: number;
 }
 
-const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+const CBRT_N = 4096;
+const CBRT = Float32Array.from({ length: CBRT_N + 2 }, (_, i) => Math.cbrt(Math.min(1, i / CBRT_N)));
+/** Close to black the root is too steep for a table. */
+const cbrtFast = (v: number): number => {
+  if (v < 0.004) return Math.cbrt(v);
+  if (v >= 1) return 1;
+  const f = v * CBRT_N, i = f | 0;
+  return CBRT[i]! + (CBRT[i + 1]! - CBRT[i]!) * (f - i);
+};
 
 /** Cube-root light and two opponent colors, about evenly spaced for the eye. */
 export function eyeColor(photo: HandPhoto, x: number, y: number, out: Float32Array, at: number): void {
   const { width, height, data } = photo;
   const fx = Math.min(width - 1, Math.max(0, x - 0.5)), fy = Math.min(height - 1, Math.max(0, y - 0.5));
-  const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
+  const x0 = fx | 0, y0 = fy | 0, x1 = x0 + 1 < width ? x0 + 1 : x0, y1 = y0 + 1 < height ? y0 + 1 : y0;
   const tx = fx - x0, ty = fy - y0;
   const a = (y0 * width + x0) * 4, b = (y0 * width + x1) * 4, c = (y1 * width + x0) * 4, d = (y1 * width + x1) * 4;
   const wa = (1 - tx) * (1 - ty), wb = tx * (1 - ty), wc = (1 - tx) * ty, wd = tx * ty;
   const r = LINEAR[data[a]!]! * wa + LINEAR[data[b]!]! * wb + LINEAR[data[c]!]! * wc + LINEAR[data[d]!]! * wd;
   const g = LINEAR[data[a + 1]!]! * wa + LINEAR[data[b + 1]!]! * wb + LINEAR[data[c + 1]!]! * wc + LINEAR[data[d + 1]!]! * wd;
   const l = LINEAR[data[a + 2]!]! * wa + LINEAR[data[b + 2]!]! * wb + LINEAR[data[c + 2]!]! * wc + LINEAR[data[d + 2]!]! * wd;
-  const L = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0515 * l), M = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * l), S = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * l);
+  const L = cbrtFast(0.4122 * r + 0.5363 * g + 0.0515 * l), M = cbrtFast(0.2119 * r + 0.6807 * g + 0.1074 * l), S = cbrtFast(0.0883 * r + 0.2817 * g + 0.63 * l);
   out[at] = 0.2105 * L + 0.7936 * M - 0.0041 * S;
   out[at + 1] = 2 * (1.978 * L - 2.4286 * M + 0.4506 * S);
   out[at + 2] = 2 * (0.0259 * L + 0.7828 * M - 0.8087 * S);
@@ -208,10 +218,13 @@ export function snapToEdge(photo: HandPhoto, rough: readonly HandPoint[], option
   const band = bandOf(photo, rough, closed, reach + start), { n, k } = band;
   if (n < 4) return { points: [...rough], moved: 0, sure: 0 };
   const border = borders(band, closed), cost = new Float32Array(n * places);
-  for (let i = 0; i < n; i++) for (let p = 0; p < places; p++) cost[i * places + p] = 1 - border[i * k + start + p]! + AWAY * Math.abs(p - reach);
+  // The photo's border is no edge of a thing: a line drawn along or beyond it stays there, and says nothing about how sure the rest is.
+  const pin = band.stations.map(({ x, y }) => x <= 1.5 || y <= 1.5 || x >= photo.width - 1.5 || y >= photo.height - 1.5);
+  for (let i = 0; i < n; i++) for (let p = 0; p < places; p++) cost[i * places + p] = pin[i] ? (p === reach ? 0 : 1 + Math.abs(p - reach)) : 1 - border[i * k + start + p]! + AWAY * Math.abs(p - reach);
   const way = cheapestWay(cost, n, places, 2, STEP, closed), at = (i: number, p: number) => cost[i * places + Math.min(places - 1, Math.max(0, p))]!;
-  const { points, moved } = placed(band, way.map((p) => p + start), (i, o) => between(at(i, o - start - 1), at(i, o - start), at(i, o - start + 1)));
-  return { points: calmLine(points, closed, 2), moved, sure: way.reduce((sum, p, i) => sum + border[i * k + start + p]!, 0) / n };
+  const { points, moved } = placed(band, way.map((p) => p + start), (i, o) => (pin[i] ? 0 : between(at(i, o - start - 1), at(i, o - start), at(i, o - start + 1))));
+  const inside = pin.reduce((sum, v) => sum + Number(!v), 0);
+  return { points: calmLine(points, closed, 2), moved, sure: inside ? way.reduce((sum, p, i) => sum + (pin[i] ? 0 : border[i * k + start + p]!), 0) / inside : 0 };
 }
 
 /** Takes the one-pixel steps out of a snapped line without rounding its corners by more than about a pixel. */
@@ -222,38 +235,4 @@ function calmLine(points: readonly HandPoint[], closed: boolean, rounds: number)
     return a && b ? { x: (a.x + 2 * p.x + b.x) / 4, y: (a.y + 2 * p.y + b.y) / 4 } : p;
   });
   return line;
-}
-
-/** The one small dark or light spot nearest to a rough point, with its radius; null where there is none. */
-export function snapToSpot(photo: HandPhoto, rough: HandPoint, options: { readonly reach?: number; readonly largest?: number } = {}): (HandPoint & { readonly radius: number }) | null {
-  const reach = Math.round(options.reach ?? 14), largest = options.largest ?? 14, half = Math.ceil(reach + largest * 2.2), side = half * 2 + 1;
-  const plane = new Float32Array(side * side * 3), whole = new Float64Array((side + 1) * (side + 1) * 3);
-  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) eyeColor(photo, rough.x + x - half, rough.y + y - half, plane, (y * side + x) * 3);
-  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) for (let c = 0; c < 3; c++) {
-    whole[((y + 1) * (side + 1) + x + 1) * 3 + c] = plane[(y * side + x) * 3 + c]! + whole[(y * (side + 1) + x + 1) * 3 + c]! + whole[((y + 1) * (side + 1) + x) * 3 + c]! - whole[(y * (side + 1) + x) * 3 + c]!;
-  }
-  /** The middle color of a box, given by the corners. */
-  const mean = (x0: number, y0: number, x1: number, y1: number, c: number) => {
-    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(side, x1); y1 = Math.min(side, y1);
-    return (whole[(y1 * (side + 1) + x1) * 3 + c]! - whole[(y0 * (side + 1) + x1) * 3 + c]! - whole[(y1 * (side + 1) + x0) * 3 + c]! + whole[(y0 * (side + 1) + x0) * 3 + c]!) / Math.max(1, (x1 - x0) * (y1 - y0));
-  };
-  /** How far a color is from every mix of two others: at an edge or on a slope the middle is a mix of its two sides, a spot never is. */
-  const beside = (inner: readonly number[], a: readonly number[], b: readonly number[]) => {
-    let long = 0, along = 0;
-    for (let c = 0; c < 3; c++) { long += (b[c]! - a[c]!) ** 2; along += (inner[c]! - a[c]!) * (b[c]! - a[c]!); }
-    const t = long > 0 ? Math.min(1, Math.max(0, along / long)) : 0;
-    return Math.hypot(...inner.map((value, c) => value - a[c]! - (b[c]! - a[c]!) * t));
-  };
-  let best = 0, found: (HandPoint & { radius: number }) | null = null;
-  for (let r = 1; r <= largest; r = Math.max(r + 1, Math.round(r * 1.35))) for (let y = half - reach; y <= half + reach; y++) for (let x = half - reach; x <= half + reach; x++) {
-    const away = Math.hypot(x - half, y - half);
-    if (away > reach) continue;
-    const near = Math.ceil(r * 1.3), far = Math.ceil(r * 2.1) + 1, wide = Math.max(1, r), core = Math.max(0, Math.round(r * 0.8)), of = (x0: number, y0: number, x1: number, y1: number) => [0, 1, 2].map((c) => mean(x0, y0, x1, y1, c));
-    const inner = of(x - core, y - core, x + core + 1, y + core + 1);
-    const across = beside(inner, of(x - far + 1, y - wide, x - near, y + wide + 1), of(x + near + 1, y - wide, x + far, y + wide + 1));
-    const differs = across && Math.min(across, beside(inner, of(x - wide, y - far + 1, x + wide + 1, y - near), of(x - wide, y + near + 1, x + wide + 1, y + far)));
-    const value = differs * Math.sqrt(r) * (1 - 0.35 * away / reach);
-    if (value > best) { best = value; found = { x: rough.x + x - half, y: rough.y + y - half, radius: r }; }
-  }
-  return best > 0.045 ? found : null;
 }
