@@ -1,4 +1,5 @@
 import { PHOTO_DEBLUR_METHOD, photoDeblurParams } from '@/lib/photoBlurShape';
+import { applyGrainPreservedDelta, NOISY_DEBLUR_AMOUNT_SCALE, noisyDeblurDenoiseParams } from '@/lib/photoBlurSharpness';
 import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
@@ -230,10 +231,10 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
         // The menu's own filter and window. The draft's reduced picture is measured and cleaned the same way, which is
         // the closest a smaller picture comes to the kept one. In strong grain a larger patch still tells weave from
         // noise, and a wider search finds enough of its like.
-        ...(noise ? [{ method: 'denoiseImage', params: { ...(isGrainyPhoto(noise) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 }), h: grainStays ? denoiseFilterStrengthHV1(500) : h } }] : []),
+        ...(noise ? [{ method: 'denoiseImage', params: noisyDeblurDenoiseParams(isGrainyPhoto(noise), grainStays ? denoiseFilterStrengthHV1(500) : h) }] : []),
         // What is left of the grain must not be sharpened with the rest: the photo still counts as noisy as it was.
         ...(deblur ? [{ method: PHOTO_DEBLUR_METHOD, params: noise
-          ? { ...photoDeblurParams(deblur.blur, deblur.amount * 0.8), noise: encodeNoiseProfile(noise) }
+          ? { ...photoDeblurParams(deblur.blur, deblur.amount * NOISY_DEBLUR_AMOUNT_SCALE), noise: encodeNoiseProfile(noise) }
           : photoDeblurParams(deblur.blur, deblur.amount) }] : []),
       ];
       let clean = data;
@@ -243,7 +244,7 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
         if (outcome.kind !== 'ok' || signal.aborted) return null;
         data = outcome.data as typeof data;
       }
-      if (grainStays) for (let i = 0; i < data.length; i += 1) data[i] = pixels[i]! + data[i]! - clean[i]!;
+      if (grainStays) applyGrainPreservedDelta(pixels, clean, data, data);
       const output = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
       if (key !== null) undone = { key, output };
       return output;

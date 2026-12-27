@@ -34,7 +34,7 @@ photo filters always work on the whole layer, and their window says so.
 | You want | Take |
 | --- | --- |
 | Power lines, cables and wires | **Filter ▸ Clean Up ▸ Find Cables and Wires…** — click a line to leave it out, drag along a missed one, then **Remove** |
-| Detail back in a photo that is a little out of focus or shaken | Tell **Ask** "make it sharp"; it reads how the photo is blurred and undoes that |
+| Detail back in a photo that is a little out of focus or shaken | **Filter ▸ Sharp and Soft ▸ Recover Detail…** (or tell **Ask** "make it sharp"); it reads how the photo is blurred and undoes that |
 | Less grain in a dark photo | **Filter ▸ Clean Up ▸ Denoise…**; start with **Light** |
 | Smooth out noise on flat surfaces | **Filter ▸ Clean Up ▸ Smooth Out Noise…** |
 | Skin that looks rested, with its pores | **Filter ▸ Clean Up ▸ Smooth Skin** |
@@ -62,6 +62,7 @@ touch-up is a layer you can fade or delete later.
 
 | You want | Take |
 | --- | --- |
+| An out-of-focus or slightly shaken photo | **Filter ▸ Sharp and Soft ▸ Recover Detail…**: reads the blur and brings back real detail |
 | A photo that is a little soft | **Filter ▸ Sharp and Soft ▸ Unsharp Mask**: a radius of 1 to 2, then raise the amount |
 | One quick sharpening | **Filter ▸ Sharp and Soft ▸ Sharpen** |
 | Only the edges | **Filter ▸ Sharp and Soft ▸ High Pass**, with the layer set to **Overlay** |

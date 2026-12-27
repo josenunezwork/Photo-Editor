@@ -312,12 +312,21 @@ async function turnIntoShapes({ signal, source, values }: Job): Promise<Made> {
   } finally { tracer.close(); }
 }
 
+async function recoverDetail({ actions, signal, values }: Job): Promise<Made> {
+  const { runRecoverDetailCommand } = await import('@/ui/canvas/recover-detail-lazy/recoverDetailRun');
+  const outcome = await runRecoverDetailCommand(values.strength as number, signal, actions.showToast);
+  if (outcome.kind === 'nothing') throw new NothingFound(outcome.reason);
+  if (outcome.kind === 'refused') throw new Refusal(outcome.reason);
+  return { found: 1 };
+}
+
 const RUN = {
   'add-light': addLight,
   'background-blur': blurBackground,
   'change-words': changeWords,
   'match-color': matchColor,
   'quiet-a-thing': quietThing,
+  'recover-detail': recoverDetail,
   'replace-background': replaceBackground,
   screenshot: frameScreenshot,
   'select-sky': selectSky,

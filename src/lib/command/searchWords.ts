@@ -40,7 +40,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Auto Color', 'Image > Auto White Balance'], ['fix color', 'fix colors', 'wrong colors', 'colors look wrong']],
   [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color', 'Image > Choose by Eye'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
   [['Image > Choose by Eye'], ['variations', 'compare versions', 'which looks better', 'lighter or darker', 'warmer or cooler']],
-  [['Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
+  [['Filter > Recover Detail'], [
+    'unblur', 'deblur', 'fix the blur', 'fix blur', 'blurry photo', 'shaky photo', 'out of focus', 'camera shake', 'soft photo', 'recover detail', 'undo blur']],
+  [['Filter > Sharpen', 'Filter > Recover Detail', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
     'sharp', 'sharper', 'crisper', 'clearer', 'more sharp', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus', 'focus']],
   // "Blurry" alone complains; "make it blurry" asks.
   [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'softer', 'too sharp']],
@@ -148,7 +150,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Shadows-Highlights', 'Image > Levels'], ['lighting', 'fix lighting', 'better light', 'too much contrast', 'harsh light', 'whites', 'blacks', 'dynamic range', 'hdr look']],
   [['Image > Curves', 'Image > Levels', 'Image > Shadows-Highlights'], ['tone', 'tone curve', 'midtones']],
   [['Image > Auto Levels', 'Image > Auto Contrast', 'Image > Auto Color'], ['one click fix', 'one click', 'quick fix', 'one tap', 'fix', 'fix everything', 'auto', 'automatic']],
-  [['Filter > Sharpen', 'Filter > Unsharp Mask'], ['unblur', 'deblur', 'remove blur', 'fix blur', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
+  [['Filter > Recover Detail', 'Filter > Sharpen', 'Filter > Unsharp Mask'], [
+    'unblur', 'deblur', 'remove blur', 'fix blur', 'fix the blur', 'blurry photo', 'shaky photo', 'out of focus', 'camera shake', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
   [['Filter > Background Blur', 'Filter > Tilt-Shift', 'Select > Background'], [
     'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'soft background', 'blur behind', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field',
     'shallow depth of field', 'out of focus background', 'bokeh', 'lens blur', 'aperture']],

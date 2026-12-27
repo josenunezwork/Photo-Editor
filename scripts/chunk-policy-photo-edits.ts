@@ -190,6 +190,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // “Make it sharp” in Ask: how the photo is blurred, and a trial of undoing that on a few parts of it.
   'menu-rare-ask-sharpen': ['src/lib/photoBlurReading.ts', 'src/lib/photoBlurSpectrum.ts', 'src/lib/pixelOps/photoBlurTrial.ts'],
+  // Pure sharpness, patch selection, blur rounding, and grain-delta helpers shared by Ask and Recover Detail.
+  'menu-rare-photo-blur-sharpness': ['src/lib/photoBlurSharpness.ts'],
   // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
   'menu-rare-oklab': ['src/lib/color/oklab.ts'],
   // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
@@ -393,6 +395,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/background-blur-lazy/backgroundBlurCopy.ts',
     'src/ui/canvas/background-blur-lazy/blurOnPhoto.ts',
     'src/ui/canvas/background-blur-lazy/whatStaysSharp.ts',
+  ],
+  // Filter ▸ Sharp and Soft ▸ Recover Detail: its window, blur-reading worker host, and apply pipeline.
+  'menu-rare-recover-detail': [
+    'src/ui/canvas/recover-detail-lazy/RecoverDetailDialog.tsx',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailCopy.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailMath.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailRun.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailSession.ts',
   ],
   // Layer ▸ Put on a Surface: its window, the corners on the photo, cylinder math, and the host of its worker.
   'menu-rare-put-on-surface': [

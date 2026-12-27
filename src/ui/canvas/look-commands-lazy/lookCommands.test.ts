@@ -76,6 +76,7 @@ describe('look commands with their values given', () => {
   it.each([
     ['editor.select.replace-background', 'replace-background', { background: 'color', color: '#ffffff' }, 'editor.select.color-range'],
     ['editor.filter.background-blur', 'background-blur', { blur: 50, ground: 'none', groundHeight: 0 }, 'editor.select.color-range'],
+    ['editor.filter.recover-detail', 'recover-detail', { strength: 0 }, 'strength of 0'],
     ['editor.image.quiet-a-thing', 'quiet-a-thing', { quiet: 60 }, 'Nothing is selected'],
     ['editor.image.add-light', 'add-light', light, 'Send light 1'],
     ['editor.image.match-color-to-reference', 'match-color', { reference: 9, strength: 50 }, 'no photo 9'],
