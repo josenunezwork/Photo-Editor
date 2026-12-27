@@ -210,7 +210,9 @@ export function prepareEditorCommandExecution(
       if (parsed.ok) {
         parameters = parsed.value;
       } else {
-        errors.push(found.descriptor.title + ' needs exactly these values: ' + describeParameters(specs) + '. Values outside the limits are refused, not corrected. Nothing was changed.');
+        errors.push('Nothing was changed: a value is missing, unknown or outside its limits; none is corrected.'
+          // A command with a window lists its values in the sentence below.
+          + (found.descriptor.requiresInput ? '' : ' ' + found.descriptor.title + ' needs all of these values: ' + describeParameters(specs) + '.'));
         refusals.push(parsed.code);
       }
     }
