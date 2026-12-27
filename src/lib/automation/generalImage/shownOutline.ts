@@ -1,7 +1,7 @@
-import { assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
+import { assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, resampleAlphaArea } from './methodLocalSubject';
 import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
-import { upsampleAlpha8Bilinear } from './subjectMattePreparation';
-import { thingUnderClick } from './thingUnderClick';
+import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
+import { thingUnderClick } from '@/lib/selection/thingUnderClick';
 
 /**
  * The outline of a product a person shows in a photo: by a box round it, or by a touch on a part. A person's box says two

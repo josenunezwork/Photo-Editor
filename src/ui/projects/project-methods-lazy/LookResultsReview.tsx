@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, CircleMinus } from 'lucide-react';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
@@ -80,7 +80,7 @@ import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, type ProjectMethodFixes } from './ProjectMethodFixMenu';
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
-import { canShowNeedCheckProduct, groupNeedCheckRows, ledgerDeliveryOriginalIds, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { groupNeedCheckRows, ledgerDeliveryOriginalIds, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { ProjectMethodRunningView, runningHoldReasons } from './ProjectMethodRunningView';
 import { RUN_NOW_DONE_SLOTS } from './ProjectMethodRunningNow';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
@@ -118,6 +118,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { ObjectModelRunLine } from '@/ui/projects/away/ObjectModelRunLine';
 import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
+import { useShowProduct } from './useShowProduct';
 import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -132,7 +133,6 @@ import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveG
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Module Constants and Props ────────────────────────────────────────────
-const ShowProductDialog = lazy(() => import('./ShowProductDialog'));
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded bg-panel-raised p-3';
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
 const isPrepared = ({ state }: ProjectMethodResultRow) => state === 'changed' || state === 'kept' || state === 'undone';
@@ -923,7 +923,6 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
   >(null);
   const [operationPins, setOperationPins] = useState<ReadonlySet<number> | null>(null);
   const [proofSheetOpen, setProofSheetOpen] = useState(false);
-  const [showProduct, setShowProduct] = useState<Pick<ComponentPropsWithoutRef<typeof ShowProductDialog>, 'first' | 'photos' | 'project'> | null>(null);
   const [largerOriginalsFiles, setLargerOriginalsFiles] = useState<readonly LargerOriginalFileItem[] | null>(null);
   const [groupResolveNotice, setGroupResolveNotice] = useState<{
     readonly override: ProjectMethodReviewOverride;
@@ -2114,7 +2113,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
     : remaining.filter(row => !projectMethodReviewItemUnfinished(row.state));
   const deliveryTerminal = job ? answerRunEnded(job) : false;
   const partition = splitNeedCheckDecisions(allChecks, decisions, { project, scope, terminal: deliveryTerminal && terminal });
-  const checks = partition.unresolved;
+  const checks = partition.unresolved, showProduct = useShowProduct(jobId, project, checks, () => void refresh(true));
   // Free… shows wherever the screen says prepared results filled the room: a storage-full group or a run paused for it.
   const storageHeld = job?.methodHold?.kind === 'storage-full' && (paused || resumeStopped);
   const storageRelease = useProjectMethodStorageRelease(automationJobsDatabase, project.id,
@@ -2164,13 +2163,9 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
   const keptIds = rows.filter(row => row.state === 'kept' && refs.has(row.documentRefId)).map(row => row.documentRefId);
   // A Ready card the person answered another way leaves Keep All Ready.
   const leaveReady = ({ state, ordinal }: ProjectMethodResultRow) => { if (state === 'changed' && !held.has(ordinal)) toggleHold(ordinal); };
-  // The held photos as the person sees them, so the next one opens in the same order.
-  const showProductOf = ({ ordinal }: ProjectMethodResultRow) => setShowProduct({ first: ordinal, project, photos: checks.filter(canShowNeedCheckProduct)
-    .map(row => ({ ordinal: row.ordinal, documentRefId: row.documentRefId, title: refs.get(row.documentRefId)?.title ?? row.documentRefId })) });
   const fixMenu = (row: ProjectMethodResultRow, tabIndex?: number) => <ProjectMethodRowFixMenu connected={connected} disabled={busy} fixes={fixes}
     onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} photo={refs.get(row.documentRefId)} row={row} tabIndex={tabIndex}
-    onShowProduct={terminal && !staleLook ? showProductOf : undefined}
-    onSetAside={leaveReady} />;
+    onSetAside={leaveReady} onShowProduct={terminal && !staleLook ? showProduct.open : undefined} />;
 
   const awaitingBulkCapacity = changed.some(ordinal => !held.has(ordinal) && awaitingCapacity(ordinal));
   const keepAllReady = (owner: HTMLButtonElement) => {
@@ -3058,11 +3053,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
         source={{ kind: 'job', jobId }}
       />
     ) : null}
-    {showProduct ? <Suspense fallback={null}>
-      <ShowProductDialog {...showProduct} jobId={jobId} onClose={() => setShowProduct(null)}
-        onChanged={() => { void refresh(true); void useAutomationJobsStore.getState().refresh().catch(() => undefined); }} />
-    </Suspense> : null}
-    {largerOriginalsFiles ? (
+    {showProduct.dialog}{largerOriginalsFiles ? (
       <FindLargerOriginalsDialog
         files={largerOriginalsFiles}
         onClose={() => setLargerOriginalsFiles(null)}

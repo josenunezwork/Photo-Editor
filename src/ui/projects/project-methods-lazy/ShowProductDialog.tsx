@@ -3,7 +3,7 @@ import { Undo2 } from 'lucide-react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
-import type { ShownBox, ShownPhoto } from '@/lib/selection/shownOutline';
+import type { ShownBox, ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useObjectModelAsk } from '@/ui/projects/away/objectModelAsk';
@@ -55,11 +55,7 @@ function Outline({ photo, mask }: { readonly photo: ShownPhoto; readonly mask: U
   return <canvas aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" ref={ref} />;
 }
 
-/**
- * Held photos one after the other: a person shows the product, by a box or by clicks on its parts, and the photo goes
- * through the look again while the next one opens. Closing the window leaves the photo in it as it was.
- */
-export function ShowProductDialog({ photos, first, jobId, project, onChanged, onClose }: {
+export interface ShowProductDialogProps {
   /** The held photos as they stood when the window opened. */
   readonly photos: readonly HeldPhotoToShow[];
   readonly first: number;
@@ -68,7 +64,13 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   /** A photo left the held ones. */
   readonly onChanged: () => void;
   readonly onClose: () => void;
-}) {
+}
+
+/**
+ * Held photos one after the other: a person shows the product, by a box or by clicks on its parts, and the photo goes
+ * through the look again while the next one opens. Closing the window leaves the photo in it as it was.
+ */
+export function ShowProductDialog({ photos, first, jobId, project, onChanged, onClose }: ShowProductDialogProps) {
   const [at, setAt] = useState(() => Math.max(0, photos.findIndex(({ ordinal }) => ordinal === first)));
   const [seen, setSeen] = useState(1);
   const [session, setSession] = useState<ShowProductSession | 'opening' | 'unavailable'>('opening');

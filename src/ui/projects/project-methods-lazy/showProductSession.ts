@@ -1,4 +1,4 @@
-import type { FindObject, ShownBox, ShownPhoto } from '@/lib/selection/shownOutline';
+import type { FindObject, ShownBox, ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
 
 type Found = Awaited<ReturnType<FindObject>> | null;
 export type ShowProductTask =

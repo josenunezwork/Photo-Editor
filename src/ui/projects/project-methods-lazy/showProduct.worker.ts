@@ -1,5 +1,5 @@
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
-import { outlineAfterTouch, outlineInBox, outlineOfPhoto, type FindObject, type ShownPhoto } from '@/lib/selection/shownOutline';
+import { outlineAfterTouch, outlineInBox, outlineOfPhoto, type FindObject, type ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
 import type { ShowProductReply, ShowProductTask } from './showProductSession';
 
 /** The longer side of the copy that outlines are drawn on; the look lays them on the photo's own edge at full size. */
