@@ -45,24 +45,30 @@ function selectionRegionInBounds(selection: Selection, region: RectShape): boole
     && region.x + region.w <= selection.width && region.y + region.h <= selection.height;
 }
 
-async function runRowSlicesAsync(
+async function runRowSlicesAsync<T>(
   width: number,
   height: number,
-  runRows: (startRow: number, endRow: number) => void,
+  prepare: () => T,
+  runRows: (prepared: T, startRow: number, endRow: number) => void,
   shouldContinue?: () => boolean,
-): Promise<boolean> {
-  const rowsPerStep = Math.max(1, Math.floor(STRIP_CHECK_PIXELS / Math.max(1, width)));
+): Promise<T | null> {
+  if (width * height > STRIP_CHECK_PIXELS) {
+    await yieldToAskInput(undefined, { preferMessageChannel: true });
+    if (shouldContinue && !shouldContinue()) return null;
+  }
   let sliceStart = performance.now();
+  const prepared = prepare();
+  const rowsPerStep = Math.max(1, Math.floor(STRIP_CHECK_PIXELS / Math.max(1, width)));
   for (let y = 0; y < height; y += rowsPerStep) {
     const endRow = Math.min(height, y + rowsPerStep);
-    runRows(y, endRow);
+    runRows(prepared, y, endRow);
     if (endRow < height && shouldYieldAskSlice(sliceStart)) {
       await yieldToAskInput(undefined, { preferMessageChannel: true });
-      if (shouldContinue && !shouldContinue()) return false;
+      if (shouldContinue && !shouldContinue()) return null;
       sliceStart = performance.now();
     }
   }
-  return true;
+  return prepared;
 }
 
 export function selectedLayerClipboardRegion(layer: Layer, documentSelection: Selection | null): RectShape | null {
@@ -230,20 +236,16 @@ export async function selectedLayerPixelsToClipboardBufferAsync(
   const plan = planSelectedLayerCopy(layer, source, documentSelection, sourceOrigin);
   if (!plan) return null;
   if (plan.direct) return plan.direct;
-  if (plan.region.w * plan.region.h > STRIP_CHECK_PIXELS) {
-    await yieldToAskInput(undefined, { preferMessageChannel: true });
-    if (shouldContinue && !shouldContinue()) return null;
-  }
-  const { data, fast } = allocateSelectedLayerCopy(source, documentSelection, plan);
-  const completed = await runRowSlicesAsync(
+  const copied = await runRowSlicesAsync(
     plan.region.w,
     plan.region.h,
-    (startRow, endRow) => {
+    () => allocateSelectedLayerCopy(source, documentSelection, plan),
+    ({ data, fast }, startRow, endRow) => {
       copySelectedLayerRows(layer, source, documentSelection, sourceOrigin, plan, data, fast, startRow, endRow);
     },
     shouldContinue,
   );
-  return completed ? { width: plan.region.w, height: plan.region.h, data } : null;
+  return copied ? { width: plan.region.w, height: plan.region.h, data: copied.data } : null;
 }
 
 export function withExactExport<T>(compositor: Compositor, fn: () => T): T {
@@ -359,14 +361,15 @@ export function selectedCompositePixels(composite: ReadbackPixels, selection: Se
  * slices so a 48 MP selection copy never stalls the window.
  */
 export async function selectedCompositePixelsAsync(composite: ReadbackPixels, selection: Selection, bounds: RectShape): Promise<ReadbackPixels> {
-  if (bounds.w * bounds.h > STRIP_CHECK_PIXELS) {
-    await yieldToAskInput(undefined, { preferMessageChannel: true });
-  }
-  const { data, fast } = prepareSelectedComposite(composite, selection, bounds);
-  await runRowSlicesAsync(bounds.w, bounds.h, (startRow, endRow) => {
-    copySelectedCompositeRows(composite, selection, bounds, data, fast, startRow, endRow);
-  });
-  return { width: bounds.w, height: bounds.h, data };
+  const copied = (await runRowSlicesAsync(
+    bounds.w,
+    bounds.h,
+    () => prepareSelectedComposite(composite, selection, bounds),
+    ({ data, fast }, startRow, endRow) => {
+      copySelectedCompositeRows(composite, selection, bounds, data, fast, startRow, endRow);
+    },
+  ))!;
+  return { width: bounds.w, height: bounds.h, data: copied.data };
 }
 
 /**

@@ -124,13 +124,7 @@ export async function yieldToAskInput(
         resolve(ok);
       };
       const onAbort = () => finish(false);
-      if (signal) {
-        if (signal.aborted) {
-          finish(false);
-          return;
-        }
-        signal.addEventListener('abort', onAbort, { once: true });
-      }
+      signal?.addEventListener('abort', onAbort, { once: true });
       channel.port1.onmessage = () => finish(!signal?.aborted);
       channel.port2.postMessage(null);
     });
