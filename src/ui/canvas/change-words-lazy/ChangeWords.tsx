@@ -15,7 +15,6 @@ import { CaseUpper } from 'lucide-react';
 import { homographyFromRect, isRenderableQuad } from '@/lib/homography';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import type { ShowNotification } from '@/lib/platform/notifications';
-import { fontOptions } from '@/lib/text/changeWords/fontOptions';
 import {
   planReplacementText,
   previewScaleForPlan,
@@ -23,7 +22,6 @@ import {
   quadMetrics,
   renderReplacementPreviewCanvas,
 } from '@/lib/text/changeWords/layoutText';
-import { cropAround } from '@/lib/text/changeWords/strokeMask';
 import type { FontMatchCandidate, Quad4, WordStyleReading } from '@/lib/text/changeWords/types';
 import { textCssMatrix3d } from '@/lib/text/textGeometry';
 import type { Document } from '@/model/Document';
@@ -36,7 +34,6 @@ import { panWithinReach } from '@/ui/canvas/hooks/canvasNavigation';
 import { PHOTO_BAR_SURFACE_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
 import { handleSize, type HandleState } from '@/ui/canvas/overlay/markPainters';
-import { readSeenDocumentAsync } from '@/ui/canvas/pixelOps/seenPixels';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { choiceCardLabel } from '@/ui/primitives/choiceCard';
@@ -45,14 +42,9 @@ import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 
 import { CHANGE_WORDS_COPY as COPY } from './changeWordsCopy';
-import {
-  analyzeWordsInWorker,
-  fillOldWordStrokes,
-  findTextLineInDocument,
-  rankFontsInWorker,
-  type FilledStrokePatch,
-} from './changeWordsWorkerHost';
+import { findTextLineInDocument, type FilledStrokePatch } from './changeWordsWorkerHost';
 import { commitChangedWords } from './commitChangedWords';
+import { readOldWords } from './readOldWords';
 
 const HANDLE_HIT_PX = 14;
 const CLICK_DRAG_LIMIT_PX = 6;
@@ -452,44 +444,21 @@ function ChangeWordsOverlay({ showToast, sourceDoc }: { readonly showToast: Show
     setFillPatch(null);
     setPhase({ kind: 'analyzing', fraction: 0.08 });
 
-    const cropRect = cropAround(targetQuad, { x: 0, y: 0, w: sourceDoc.width, h: sourceDoc.height });
-    const cropPixels = await readSeenDocumentAsync(sourceDoc, cropRect, controller.signal);
-    if (controller.signal.aborted) return;
-    if (!cropPixels) {
-      setNotice(COPY.unreadable);
+    const read = await readOldWords(sourceDoc, targetQuad, drawnByHand, controller.signal, {
+      onBox: (box) => {
+        setQuad(box);
+        setPhase({ kind: 'analyzing', fraction: 0.25 });
+      },
+      onProgress: (fraction) => setPhase({ kind: 'analyzing', fraction: 0.25 + fraction * 0.75 }),
+    });
+    if (read === null) return;
+    if (typeof read === 'string') {
+      setNotice(read);
       setQuad(null);
       setPhase({ kind: 'pick' });
       return;
     }
-
-    const analysis = await analyzeWordsInWorker(cropPixels.data, cropRect, targetQuad, drawnByHand, controller.signal);
-    if (controller.signal.aborted) return;
-    if (!analysis?.style) {
-      setNotice(COPY.noLetters);
-      setQuad(null);
-      setPhase({ kind: 'pick' });
-      return;
-    }
-
-    setQuad(analysis.style.tightQuad);
-    setPhase({ kind: 'analyzing', fraction: 0.25 });
-
-    const [matches, patch] = await Promise.all([
-      rankFontsInWorker(analysis.style, fontOptions(), controller.signal),
-      fillOldWordStrokes(
-        sourceDoc,
-        analysis.stroke,
-        controller.signal,
-        (fraction) => setPhase({ kind: 'analyzing', fraction: 0.25 + fraction * 0.75 }),
-      ),
-    ]);
-    if (controller.signal.aborted) return;
-    if (!patch || !matches) {
-      setNotice(COPY.fillFailed);
-      setQuad(null);
-      setPhase({ kind: 'pick' });
-      return;
-    }
+    const { matches, patch } = read;
     setStyle(matches.style);
     setQuad(matches.style.tightQuad);
     setColor(matches.style.inkHex);

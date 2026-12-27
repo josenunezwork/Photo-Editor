@@ -15,6 +15,7 @@ import { withSynchronouslyOwnedEditorExecutionGate } from '@/lib/automation/reci
 import {
   EditorCommandRefusalError,
   executePreparedEditorCommand,
+  isNothingDone,
   prepareEditorCommandExecution,
 } from '@/lib/automation/recipe/editorCommandExecution';
 import { type AutomationRunResult, type AutomationRuntime, type AutomationRuntimeSession, type AutomationVariantRunResult, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
@@ -23,6 +24,7 @@ import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidat
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { AutomationToolCallAdapterResult } from '@/lib/automation/recipe/toolCalls';
 import { isRecord } from '@/lib/guards';
+import { useEditorStore } from '@/state/editorStore';
 
 /**
  * The sole editor-mutation entry point for the browser bridge. Public methods
@@ -48,6 +50,8 @@ export interface AutomationMutationExecutorDeps {
 export interface EditorCommandAutomationResult {
   command: AutomationEditorCommand;
   outcome: EditorCommandOutcomeV1;
+  /** Why nothing changed, in the words the person reads on the screen. */
+  reason?: string;
   receipt: unknown;
   status: AutomationEditorStatus;
   statusBefore: AutomationEditorStatus;
@@ -159,13 +163,18 @@ export class AutomationMutationExecutor {
     // may have changed while this command waited in the queue.
     const prepared = prepareEditorCommandExecution(this.deps.getEditorCommands(), request);
     const statusBefore = this.deps.getStatus();
-    const execution = await withSynchronouslyOwnedEditorExecutionGate(() => executePreparedEditorCommand(prepared));
+    let declined: string | undefined;
+    const stopListening = useEditorStore.subscribe(({ documentByteAdmissionWarning: said }, { documentByteAdmissionWarning: before }) => {
+      if (said && said !== before) declined = said.message.trim();
+    });
+    const execution = await withSynchronouslyOwnedEditorExecutionGate(() => executePreparedEditorCommand(prepared)).finally(stopListening);
     if (!prepared.descriptor) throw new Error('Editor command descriptor is unavailable.');
     const status = this.deps.getStatus();
     const documentChanged = status.document?.id !== statusBefore.document?.id
       || status.document?.revision !== statusBefore.document?.revision;
     const receipt = execution.result;
-    if (prepared.parameters !== null && (!documentChanged
+    const nothingDone = isNothingDone(receipt) && !documentChanged;
+    if (prepared.parameters !== null && !nothingDone && (!documentChanged
       || !isRecord(receipt)
       || receipt.documentRevisionBefore !== statusBefore.document?.revision
       || receipt.documentRevisionAfter !== status.document?.revision
@@ -176,10 +185,11 @@ export class AutomationMutationExecutor {
     const changed = JSON.stringify(statusBefore) !== JSON.stringify(status);
     const mutationExpected = prepared.descriptor.sideEffect === 'reversible-edit' || prepared.descriptor.sideEffect === 'destructive';
     const outcome: EditorCommandOutcomeV1 = openedUi ? 'opened-ui'
+      : nothingDone ? 'unverified'
       : prepared.parameters !== null || documentChanged ? 'completed'
         : changed && !mutationExpected ? execution.awaited ? 'completed' : 'invoked'
           : 'unverified';
-    return { command: prepared.descriptor, outcome, receipt: execution.result, status, statusBefore };
+    return { command: prepared.descriptor, outcome, ...(outcome === 'unverified' && declined ? { reason: declined } : {}), receipt: execution.result, status, statusBefore };
   }
 
   async runRecipeInSession(
