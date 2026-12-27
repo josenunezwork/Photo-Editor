@@ -30,6 +30,13 @@ describe('sayPlainly', () => {
   });
 });
 
+describe('what Ask\'s own readers hear', () => {
+  it.each(['darken it but not the background', 'more contrast but keep the background as it is', 'make it warmer, but keep the label readable', 'undo the warmth and make it brighter', 'undo the warmth, now sepia', 'undo darkness, film grain, warmth', 'go back to the first one', 'the bag is the product, put it on white instead', 'brighter on the right and a bit warmer overall'])('leaves "%s" to them', words => {
+    expect(sayPlainly(words)).toBeNull();
+    expect(sayNextPlainly(words, 'make it warmer')).toBeNull();
+  });
+});
+
 describe('sayNextPlainly', () => {
   it('keeps to the side that is wrong now', () => {
     expect(sayNextPlainly('no, now the left side is too dark, make only that one lighter.', 'make the edges look a little worn')).toBe('brighter at: the left side');

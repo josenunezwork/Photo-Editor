@@ -1,5 +1,5 @@
 import { readPlace } from '@/lib/command/values/places';
-import { amountOf, isWrapped, plainWords, readPlainWish, sayJob, sayPlainly } from './plainWish';
+import { amountOf, isForOwnReaders, isWrapped, plainWords, readPlainWish, sayJob, sayPlainly } from './plainWish';
 
 /**
  * What people type when the last thing is not quite right: "that's too much, now her dress looks orange, bring it back a
@@ -56,7 +56,7 @@ function newFigure(text: string, old: string): string | null {
 }
 
 export function sayNextPlainly(message: string, last: string): string | null {
-  if (message.length > 600 || last.length > 600) return null;
+  if (message.length > 600 || last.length > 600 || isForOwnReaders(message)) return null;
   const text = plainWords(message), before = plainWords(last);
   if (!before || !isWrapped(message) && text.split(' ').length < 5 || text.length > 400) return null;
   // "Undo that but keep the crop" keeps one step of several, which Ask reads by its steps.
@@ -130,6 +130,8 @@ export function sayNextPlainly(message: string, last: string): string | null {
   if (/\bhalf (?:the|its) size\b/u.test(before) && (/\b(?:bigger|larger|too small)\b/u.test(text) && !part || /\bhalfway\b/u.test(text))) return 'resize it to 75%';
   if (/\b(?:size|big|small|wide)\b/u.test(before) && !SIZE_BEFORE.test(before) && part) return `resize it to ${part}%`;
   if (/\bbackground\b/u.test(before) && COLOR.test(before)) {
+    // Said in full, it needs nobody to say it again.
+    if (new RegExp(`^(?:make|change|turn) (?:the|my) background (?:to )?${COLOR.source}$`, 'u').test(text)) return null;
     // "There's still gray behind her", "a bit whiter": the same once more.
     if (/\bstill\b.*\b(?:gray|there|dark|showing)\b|\bwhiter\b/u.test(text)) return last;
     const colors = [...text.replace(/\bnot (?:pure )?[a-z]+\b|\b[a-z]+ is \w+|\b(?:looks?|too|so|went|still) (?:\w+ )?[a-z]+/gu, ' ').matchAll(new RegExp(COLOR, 'gu'))].map(([color]) => color);

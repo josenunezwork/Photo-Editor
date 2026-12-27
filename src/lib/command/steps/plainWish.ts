@@ -262,9 +262,22 @@ const TAKES_AWAY = new RegExp(`\\b(?:get rid of|cut|thin|fewer|half as many|less
 /**
  * The wishes of a message, plainly. `goesOn`: something was done just before, so "it" is that and not a thing in the photo.
  */
+/**
+ * "But not the background", "undo the warmth and make it brighter", "go back to the first one", "the bag is the product", "brighter
+ * on the right and warmer overall": what stays as it is, which step goes, what the thing is or where each step belongs is half
+ * of the wish. Ask's own readers hear both; here one half would be lost and the other done to everything.
+ */
+const FOR_OWN_READERS = new RegExp([
+  String.raw`\b(?:but|and|just) (?:not|keep|leave) (?:the|her|his|my|their|your|its) [a-z]`, String.raw`\bexcept\b|\bwithout (?:touching|changing)\b`,
+  String.raw`\bundo (?:the |my )?(?!(?:the|my|it|this|that|these|those|them|last|whole|edits?|changes?|steps?|things?|everything|all|what|whatever|please|now|again|and|or|so|but|because|cause|since|for|i|you|just|only)\b)[a-z]`,
+  String.raw`\bundo (?:it|this|that) and the [a-z]`, String.raw`\bgo back to the (?:first|original|start|beginning)\b`,
+  String.raw`\b(?:is|are) the (?:product|subject)\b`, String.raw`\band [^,.;]*\boverall\b`,
+].join('|'), 'u');
+export const isForOwnReaders = (message: string): boolean => FOR_OWN_READERS.test(plainWords(message));
+
 export function readPlainWish(message: string, goesOn = false): readonly PlainJob[] | null {
   // A color by its code is a color to paint with, not a step of light.
-  if (message.length > 600 || /#[0-9a-f]{3,8}\b/iu.test(message) || /^\s*(?:what(?! if)|how(?! about)|why|which)\b/iu.test(message)) return null;
+  if (message.length > 600 || isForOwnReaders(message) || /#[0-9a-f]{3,8}\b/iu.test(message) || /^\s*(?:what(?! if)|how(?! about)|why|which)\b/iu.test(message)) return null;
   const parts = plainWords(message).split(NEW_THOUGHT).map(part => part?.trim().replace(/^(?:like|maybe|and|or)\s+/u, '')).filter((part): part is string => !!part);
   const found = new RegExp(`\\b${SPECKS}\\b`, 'u').exec(message.toLowerCase())?.[0];
   // "The glare on the road, tone that spot down": the spot is where, and not what goes away.
