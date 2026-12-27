@@ -150,6 +150,8 @@ export interface WholeLayerFilterMeasureNoiseSuccess {
   readonly identity: WholeLayerFilterJobIdentity;
   /** Encoded noise profile returned by `encodeNoiseProfile(measurePhotoNoise(...))`. */
   readonly noise: string;
+  /** Encoded whole-photo JPEG repair plan (`""` when clean) from `encodeJpegRepairPlan(...)`. */
+  readonly jpegRepair?: string;
   /** The same full-layer buffer transferred back to the host without copying. */
   readonly pixels: ArrayBuffer;
 }
@@ -192,8 +194,24 @@ export const NEWER_KERNELS: Readonly<Record<string, string>> = {
   stippleImage: 'stippleDots',
 };
 
-/** Which filter worker script owns a method: `'photo'` for light/noise/surface-blur, `'whole'` for the rest. */
-export type WholeLayerFilterWorkerKind = 'whole' | 'photo';
+/**
+ * Serial support radius (px) of the phase-locked JPEG repair passes (7 px deblock + 7 px dering +
+ * 9 px debleed = 23 px, rounded up to 3 blocks = 24 px) so bands and loupe crops match whole-photo output.
+ */
+export const JPEG_REPAIR_HALO_PX = 24;
+
+/** True when a `jpegRepair` parameter carries a non-empty whole-photo JPEG repair plan. */
+export function isJpegRepairParamActive(value: unknown): boolean {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/** Which filter worker script owns a method: `'noise'` for full-size photo noise/JPEG repair, `'photo'` for light/surface-blur, `'whole'` for the rest. */
+export type WholeLayerFilterWorkerKind = 'whole' | 'photo' | 'noise';
+
+/** Worker method names served by `photoNoiseFilter.worker.ts` (kept in sync with `photoNoiseFilterRegistry.ts`). */
+export const PHOTO_NOISE_FILTER_METHODS: ReadonlySet<string> = new Set([
+  PHOTO_NOISE_METHOD,
+]);
 
 /** Worker method names served by `photoLayerFilter.worker.ts` (kept in sync with `photoLayerFilterRegistry.ts`). */
 export const PHOTO_LAYER_FILTER_METHODS: ReadonlySet<string> = new Set([
@@ -203,10 +221,10 @@ export const PHOTO_LAYER_FILTER_METHODS: ReadonlySet<string> = new Set([
   'retinexImage',
   'surfaceBlur',
   NEWER_KERNELS.dehazeImage!,
-  NEWER_KERNELS.denoiseImage!,
   NEWER_KERNELS.retinexImage!,
 ]);
 
 export function workerKindForFilterMethod(method: string): WholeLayerFilterWorkerKind {
+  if (PHOTO_NOISE_FILTER_METHODS.has(method)) return 'noise';
   return PHOTO_LAYER_FILTER_METHODS.has(method) ? 'photo' : 'whole';
 }

@@ -38,7 +38,7 @@ moods.
 | Color | "warmer", "too yellow", "less saturated", "black and white", "teal and orange" |
 | One color of the photo | "deeper blues", "greener grass", "less red". It changes every blue in the photo, also a blue shirt |
 | A mood | "golden hour", "noir", "cinematic", "vintage", "pastel", "moody", "low key" |
-| Finish | "vignette", "film grain", "glow", "sharper", "reduce the noise" |
+| Finish | "vignette", "film grain", "glow", "sharper", "reduce the noise", "remove the JPEG squares" |
 | Shape | "crop to a square", "crop to 4:5", "rotate it 3 degrees" |
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |

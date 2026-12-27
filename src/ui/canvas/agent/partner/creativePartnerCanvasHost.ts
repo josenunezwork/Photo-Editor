@@ -1939,6 +1939,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     withKeptLooks: (graph, like) => graphBeforeKeptLooksV1(graph, like, native?.readKeptLooks?.() ?? []),
     isMarkedObjectRegion: region => markedObjectRegions.has(region.acceptanceId),
     isSubjectBackgroundFeatureless: () => subjectBackground?.isBackgroundFeatureless() ?? false,
+    isPhotoJpegBlocked: () => native?.hasDetectedJpegGrid?.() ?? null,
     photoNeedsFlattening: graph => productSteps.blockedByLayers || productSteps.photoBlocks(graph, { kind: 'frame-subject', marginPermille: 75, square: 0 }),
     reasonForSkippedClause: wording => productSteps.skippedReasons.get(wording) ?? null,
     // CP02's displayed preview, read only: it mints no frame, review or Keep authority.

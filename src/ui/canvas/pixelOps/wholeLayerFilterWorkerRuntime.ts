@@ -33,6 +33,11 @@ export interface WholeLayerFilterWorkerConfig {
     readonly height: number;
     readonly data: Uint8ClampedArray;
   }) => string;
+  readonly measureJpegRepair?: (image: {
+    readonly width: number;
+    readonly height: number;
+    readonly data: Uint8ClampedArray;
+  }) => string;
 }
 
 interface WholeLayerFilterWorkerScope {
@@ -283,12 +288,15 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
       return;
     }
     let noise: string;
+    let jpegRepair = '';
     try {
-      noise = config.measureNoise({
+      const image = {
         width: request.width,
         height: request.height,
         data: new Uint8ClampedArray(request.pixels),
-      });
+      };
+      noise = config.measureNoise(image);
+      jpegRepair = config.measureJpegRepair ? config.measureJpegRepair(image) : '';
     } catch {
       scope.postMessage({ kind: 'failed', identity: request.identity, reason: 'kernel-threw' }, []);
       return;
@@ -299,6 +307,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
         kind: 'noise-ok',
         identity: request.identity,
         noise,
+        ...(jpegRepair.length > 0 ? { jpegRepair } : {}),
         pixels: request.pixels,
       },
       [request.pixels],
@@ -404,18 +413,19 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
     const original = request.coverage || request.preserveAlpha ? inputData.slice() : null;
     let result;
     try {
-      const params = request.method === PHOTO_NOISE_METHOD
-        && typeof request.params.noise !== 'string'
-        && config.measureNoise
-        ? {
-            ...request.params,
-            noise: config.measureNoise({
-              width: request.width,
-              height: request.height,
-              data: inputData,
-            }),
-          }
-        : request.params;
+      let params = request.params;
+      if (request.method === PHOTO_NOISE_METHOD) {
+        const needsNoise = typeof params.noise !== 'string' && config.measureNoise !== undefined;
+        const needsJpeg = params.jpegRepair === undefined && config.measureJpegRepair !== undefined;
+        if (needsNoise || needsJpeg) {
+          const image = { width: request.width, height: request.height, data: inputData };
+          params = {
+            ...params,
+            ...(needsNoise ? { noise: config.measureNoise!(image) } : {}),
+            ...(needsJpeg ? { jpegRepair: config.measureJpegRepair!(image) } : {}),
+          };
+        }
+      }
       result = applyWholeLayerFilter(
         spec,
         {

@@ -173,8 +173,10 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/otherPhoto.worker': 24 * KB,
   'worker-lazy/openRasterLooksDifferent.worker': 5 * KB,
   'worker-lazy/panorama.worker': 30 * KB,
-  // 2026-12-25: dedicated worker for light-repair, local-contrast, noise and surface-blur filters (~17.57 kB esbuild gzip-9).
+  // 2026-12-25: dedicated worker for light-repair, local-contrast and surface-blur filters (~15.48 kB esbuild gzip-9).
   'worker-lazy/photoLayerFilter.worker': 19 * KB,
+  // 2026-12-27: dedicated worker for full-size photo noise reduction and JPEG square repair (~10.36 kB esbuild gzip-9).
+  'worker-lazy/photoNoiseFilter.worker': 14 * KB,
   // 2026-12-26: print cell resample, mirrored 3 mm bleed, shadow lift and multi-page print PDF assembly (~6.65 kB esbuild gzip-9).
   'worker-lazy/printRender.worker': 10 * KB,
   // 2026-12-25: raised from 390 kB; a product's outline is mended from the photo itself here (390.88 kB measured).

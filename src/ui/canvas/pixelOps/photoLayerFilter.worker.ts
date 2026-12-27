@@ -1,14 +1,12 @@
-import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
 import { loadFiltersWasm } from '@/lib/pixelOps/filtersWasm';
 import { loadFilters2Wasm } from '@/lib/pixelOps/filters2Wasm';
 import { photoWorkerFilterSpec } from './photoLayerFilterRegistry';
-import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import { installWholeLayerFilterWorker } from './wholeLayerFilterWorkerRuntime';
 
 /**
- * Dedicated CPU filter worker for the light-repair, local-contrast, noise-reduction and
- * surface-blur filters (`photoLayerFilterRegistry.ts`). Shares the exact message protocol with
- * `wholeLayerFilter.worker.ts`; the host routes each job by method name.
+ * Dedicated CPU filter worker for the light-repair, local-contrast, legacy recipe denoise and
+ * surface-blur filters (`photoLayerFilterRegistry.ts`). Full-size photo noise reduction and JPEG
+ * repair run in `photoNoiseFilter.worker.ts` under the same message protocol.
  */
 
 const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
@@ -16,7 +14,7 @@ const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const WASM2_PRELOAD_METHODS: ReadonlySet<string> = new Set([
-  'dehazeImage', PHOTO_NOISE_METHOD,
+  'dehazeImage',
 ]);
 
 let filtersLoadSettled = false;
@@ -24,7 +22,6 @@ let filters2LoadSettled = false;
 
 installWholeLayerFilterWorker({
   filterSpec: photoWorkerFilterSpec,
-  measureNoise: (image) => encodeNoiseProfile(measurePhotoNoise(image)),
   preloadMethod: (method) => {
     if (!filtersLoadSettled && WASM_PRELOAD_METHODS.has(method)) {
       return loadFiltersWasm().then(

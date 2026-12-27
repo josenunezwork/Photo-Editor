@@ -34,7 +34,7 @@ photo filters always work on the whole layer, and their window says so.
 | You want | Take |
 | --- | --- |
 | Power lines, cables and wires | **Filter ▸ Clean Up ▸ Find Cables and Wires…** — click a line to leave it out, drag along a missed one, then **Remove** |
-| Less grain in a dark photo | **Filter ▸ Clean Up ▸ Denoise…**; start with **Light** |
+| Less grain or JPEG squares from re-saving a photo | **Filter ▸ Clean Up ▸ Denoise…**; start with **Light** |
 | Smooth out noise on flat surfaces | **Filter ▸ Clean Up ▸ Smooth Out Noise…** |
 | Skin that looks rested, with its pores | **Filter ▸ Clean Up ▸ Smooth Skin** |
 | A portrait without spots, shine and tired eyes | **Filter ▸ Clean Up ▸ Touch Up Portrait…** |
