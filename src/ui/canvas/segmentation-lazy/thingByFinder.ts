@@ -7,6 +7,7 @@ import { touched } from '@/lib/hand/touched';
 import { clickContactSeeds } from '@/lib/segmentation/sam2MaskSelection';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
 import type { ObjectOutline } from '@/lib/selection/objectMark';
+import { between } from '@/lib/selection/betweenCells';
 import type { Document } from '@/model/Document';
 
 import { ASK_OBJECT_SELECTOR_EDGE, askObjectSelectorDeclined, askObjectSelectorWorkSize } from './askObjectSelector';
@@ -116,7 +117,7 @@ export async function closerByFinder(photo: PhotoForFinder, { alpha, height, wid
 const BELONGS = 0.9;
 /** All of a thing that the outline may be only a part of, as Ask's second click asks for it: the sofa of one cushion. `within` is what color and edge tell. Null where the finder sees nothing larger in there. */
 export async function wholeByFinder(photo: PhotoForFinder, { alpha, height, width }: ObjectOutline, within: ObjectOutline, signal: AbortSignal): Promise<ObjectOutline | null> {
-  const [{ wholeThingAsked }, { between }, look] = await Promise.all([import('./wholeThingAsked'), import('@/lib/selection/subjectByHue'), photo.readAt(ASK_OBJECT_SELECTOR_EDGE)]);
+  const [{ wholeThingAsked }, look] = await Promise.all([import('./wholeThingAsked'), photo.readAt(ASK_OBJECT_SELECTOR_EDGE)]);
   if (!look || signal.aborted) return null;
   // What it has on three sides lies in it as well: the throw over an arm, of which it tells only patches.
   const { height: tall, width: wide } = within, held = between(i => within.alpha[i]! >= 128, wide, tall), mask = within.alpha.map((v, i) => Number(v >= 128 || held(i % wide, Math.floor(i / wide))));
