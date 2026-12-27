@@ -256,10 +256,13 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
   for (let i = 0; i < silhouette.length; i += 3) if (!silhouette[i] && level[i]! < 0.88 && level[i]! > 0.45 && tint[i]! < 0.16) clear.push(color(i));
   const [r, g] = clear.length < 40 ? [0, 0] : [0, 1].map(c => middle(clear.map(one => one[c]!))) as [number, number];
   const off = Float32Array.from(level, (_, i) => { if (!silhouette[i]) return 0; const [x, y] = color(i) as [number, number]; return Math.hypot(x - r, y - g, x - r + y - g) * Math.min(1, level[i]! * 3); });
-  const like = (i: number, lightest = SHADOW_LEVEL) => silhouette[i] === 1 && level[i]! < lightest && off[i]! < SHADOW_NEAR;
+  let near = SHADOW_NEAR;
+  const like = (i: number, lightest = SHADOW_LEVEL) => silhouette[i] === 1 && level[i]! < lightest && off[i]! < near;
   const rest: number[] = [];
   for (let i = 0; i < silhouette.length; i += 2) if (silhouette[i] && !like(i) && !sharp[i]) rest.push(off[i]!);
   if (rest.length < 50 || middle(rest) < SHADOW_FAR) return out;
+  // The shaded side of a white vase comes close to a cream paper's shadow: there only what is nearer still is shadow. (`middle` sorted them.)
+  near = Math.min(SHADOW_NEAR, rest[Math.floor(rest.length * 0.15)]! * 0.45);
   // It lies about the foot: the pale side of a candle higher up can have the very color of a faint shadow.
   const low = (Math.floor(silhouette.indexOf(1) / width) + Math.floor(silhouette.lastIndexOf(1) / width)) / 2 * width, every = Array.from({ length: silhouette.length }, (_, i) => i);
   const whole = silhouette.reduce((sum, on) => sum + on, 0);
@@ -282,7 +285,7 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
     for (const list of found) for (const at of list) out[at] = 1;
     // Its steep sides, and the slivers close beside it.
     const close = widened(out, 3, width, height), about = widened(out, 12, width, height);
-    for (let i = 0; i < out.length; i += 1) if ((close[i] || about[i] && sharp[i]) && i > low && silhouette[i] && level[i]! < 1.03 && off[i]! < SHADOW_NEAR * 1.5) out[i] = 1;
+    for (let i = 0; i < out.length; i += 1) if ((close[i] || about[i] && sharp[i]) && i > low && silhouette[i] && level[i]! < 1.03 && off[i]! < near * 1.5) out[i] = 1;
   }
   return out;
 }
@@ -389,6 +392,8 @@ function grown({ product, width, height }: PhotoPaper, by: number): Float32Array
   return out;
 }
 
+/** How far inside an outline, in pixels of the small picture, a rim of bare paper is looked for. */
+const RIM = 3;
 const BYTE = Uint8Array.from({ length: 4097 }, (_, i) => Math.round(linearToSrgbChannel(i / 4096) * 255));
 const ramp = (value: number, from: number, to: number) => { const t = Math.max(0, Math.min(1, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
 
@@ -399,27 +404,30 @@ const ramp = (value: number, from: number, to: number) => { const t = Math.max(0
  */
 export function relightPaper(rgba: Uint8Array, { width, height }: { readonly width: number; readonly height: number }, small: PhotoPaper, to: Rgb, whole: boolean): Uint8Array {
   const out = new Uint8Array(rgba.length), target = to.map(channel => LINEAR[Math.round(channel)]!) as [number, number, number], { surface } = small;
-  const outer = whole ? null : grown(small, 2), inner = whole ? null : grown(small, -1), kx = small.width / width, ky = small.height / height;
+  const outer = whole ? null : grown(small, 2), inner = whole ? null : grown(small, -1), core = whole ? null : grown(small, -RIM), kx = small.width / width, ky = small.height / height;
   // Where each column reads the small picture, and between which two of its pixels.
   const at = new Int32Array(width), next = new Int32Array(width), between = new Float32Array(width);
   for (let x = 0; x < width; x += 1) { const u = Math.max(0, Math.min(small.width - 1, (x + 0.5) * kx - 0.5)); at[x] = Math.floor(u); next[x] = Math.min(small.width - 1, at[x]! + 1); between[x] = u - at[x]!; }
   // How much more light each spot of a row of paper needs, and the product's share there: wider by a little, and narrower.
-  const gain = new Float32Array(small.width * 3), paper = new Float32Array(small.width * 3), wide = new Float32Array(small.width), tight = new Float32Array(small.width);
+  const gain = new Float32Array(small.width * 3), paper = new Float32Array(small.width * 3), wide = new Float32Array(small.width), tight = new Float32Array(small.width), deep = new Float32Array(small.width);
   for (let y = 0, p = 0; y < height; y += 1) {
     const v = Math.max(0, Math.min(small.height - 1, (y + 0.5) * ky - 0.5)), y0 = Math.floor(v) * small.width, y1 = Math.min(small.height - 1, Math.floor(v) + 1) * small.width, fy = v - Math.floor(v);
     for (let x = 0; x < small.width; x += 1) {
       for (let c = 0; c < 3; c += 1) { paper[x * 3 + c] = surface.at(x, v, c); gain[x * 3 + c] = target[c]! / paper[x * 3 + c]!; }
+      if (core) deep[x] = core[y0 + x]! * (1 - fy) + core[y1 + x]! * fy;
       if (outer && inner) { wide[x] = outer[y0 + x]! * (1 - fy) + outer[y1 + x]! * fy; tight[x] = inner[y0 + x]! * (1 - fy) + inner[y1 + x]! * fy; }
     }
     for (let x = 0; x < width; x += 1, p += 4) {
-      const i = at[x]!, j = next[x]!, f = between[x]!, near = wide[i]! * (1 - f) + wide[j]! * f, within = tight[i]! * (1 - f) + tight[j]! * f;
+      const i = at[x]!, j = next[x]!, f = between[x]!, near = wide[i]! * (1 - f) + wide[j]! * f, within = tight[i]! * (1 - f) + tight[j]! * f, middle = deep[i]! * (1 - f) + deep[j]! * f;
       out[p + 3] = rgba[p + 3]!;
-      if (within >= 1) { out[p] = rgba[p]!; out[p + 1] = rgba[p + 1]!; out[p + 2] = rgba[p + 2]!; continue; }
+      if (middle >= 1) { out[p] = rgba[p]!; out[p + 1] = rgba[p + 1]!; out[p + 2] = rgba[p + 2]!; continue; }
       let share = 1;
       if (near > 0) {
         const { level, tint } = against(rgba, p, paper[i * 3]! * (1 - f) + paper[j * 3]! * f, paper[i * 3 + 1]! * (1 - f) + paper[j * 3 + 1]! * f, paper[i * 3 + 2]! * (1 - f) + paper[j * 3 + 2]! * f);
         const asPaper = (1 - ramp(tint, 0.035, 0.2)) * ramp(level, 0.2, 0.5) * (1 - ramp(level, 1.08, 1.3));
-        share = 1 - near + near * (1 - within) * asPaper;
+        // An outline runs a little wide of the product: just inside it, what is bare paper to the eye is lit along.
+        const bare = (1 - ramp(tint, 0.012, 0.03)) * (1 - ramp(Math.abs(level - 1), 0.03, 0.08));
+        share = 1 - near + near * Math.max((1 - within) * asPaper, (1 - middle) * bare);
       }
       // Half a step of scatter: a smooth change of light over an even paper would show as bands.
       const scatter = ((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) % 256 / 256;
