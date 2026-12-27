@@ -153,7 +153,7 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
   // Twice: far and wide on a coarse grid, then close by on the fine one.
   const cw = Math.ceil(w / 2), ch = Math.ceil(h / 2), half = (from: ArrayLike<number>) => { const to = new Float32Array(cw * ch), n = new Float32Array(cw * ch); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y >> 1) * cw + (x >> 1); to[i]! += from[y * w + x]!; n[i]! += 1; } return to.map((v, i) => v / n[i]!); };
   const beyond = (px: number, one: number) => Math.min(FARTHEST_OUT, Math.ceil(px / one / 2)), out = { left: beyond(rect.x, kx), top: beyond(rect.y, ky), right: beyond(photo.width - x1, kx), bottom: beyond(photo.height - y1, ky) };
-  const wide = shadowRim({ w: cw, h: ch, planes: logs.map(half) }, Uint8Array.from(half(mask), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(Math.round(deep * 0.35), FARTHEST)), out, undefined, Boolean(options.bright));
+  const wide = shadowRim({ w: cw, h: ch, planes: logs.map(half) }, Uint8Array.from(half(mask), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(Math.round(deep * 0.35), FARTHEST)), out);
   if (!wide) return null;
   // What the coarse grid said, between its cells; a sharp rim is looked at once more on the fine grid.
   const { room } = wide, wideW = cw + room.left + room.right, wideH = ch + room.top + room.bottom, twice = { left: room.left * 2, top: room.top * 2, right: room.right * 2, bottom: room.bottom * 2 };
@@ -162,7 +162,7 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
     return (g[y0 * wideW + x0]! * (1 - tx) + g[y0 * wideW + x1]! * tx) * (1 - ty) + (g[y1 * wideW + x0]! * (1 - tx) + g[y1 * wideW + x1]! * tx) * ty;
   };
   const drawn = (around: Room) => { const across = w + around.left + around.right; return Float32Array.from({ length: across * (h + around.top + around.bottom) }, (_, i) => between(i % across - around.left, (i / across | 0) - around.top)); };
-  const close = wide.soft > 5 ? null : shadowRim({ w, h, planes: logs }, Uint8Array.from(drawn({ left: 0, top: 0, right: 0, bottom: 0 }), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(6, Math.round(deep * 0.35))), twice, wide.told, Boolean(options.bright));
+  const close = wide.soft > 5 ? null : shadowRim({ w, h, planes: logs }, Uint8Array.from(drawn({ left: 0, top: 0, right: 0, bottom: 0 }), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(6, Math.round(deep * 0.35))), twice, wide.told);
   const around = close?.room ?? twice, shape = close?.shape ?? drawn(twice), from = { x: rect.x - around.left * kx, y: rect.y - around.top * ky }, gridWidth = w + around.left + around.right, gridHeight = h + around.top + around.bottom;
   const left = Math.max(0, Math.floor(from.x)), top = Math.max(0, Math.floor(from.y));
   return {
