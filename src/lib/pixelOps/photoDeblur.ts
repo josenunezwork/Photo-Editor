@@ -35,30 +35,43 @@ const roundsFor = (blur: PhotoBlur): number => Math.round(blur.kind === 'disk' ?
 
 /**
  * A mended pixel may pass every tone within the blur's reach by this share of the step between them, and nears that limit
- * softly. Fine detail needs a little of it; the rims and echo lines of a blur read not quite right would take far more.
+ * softly. Fine detail needs a little of it; the rims of a blur read not quite right would take far more.
  */
 const MOST_PAST = 0.2;
 /** So much is always allowed, about two steps of 255 in the middle tones: where nothing but noise is, there is no edge to spare. */
 const LEAST_ROOM = 0.008;
+/**
+ * Where the photo is calm within two pixels, the blur took nothing, and what the mend draws there is the echo of an edge
+ * farther off. So a pixel may change by this many times what its surroundings vary beyond so many times their noise.
+ */
+const MOST_CHANGE = 3, CALM_NOISE = 6, LEAST_CHANGE = 0.003, CALM_REACH = 2;
 
-/** Holds `mended` to the tones of `light` within the blur's reach, both in linear light. Compared as square roots, which is about how they are seen. */
-function holdRims(mended: Float32Array, light: Float32Array, width: number, height: number, reach: number): void {
+/** Holds `mended` to what `light` can answer for, both in linear light; `certain` is one over twice the noise there. Compared as square roots, which is about how they are seen. */
+function holdRims(mended: Float32Array, light: Float32Array, width: number, height: number, reach: number, certain: Float32Array): void {
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const i = y * width + x, now = mended[i]!;
-    let high = light[i]!, low = high;
-    // Nearly every pixel stays within its own neighbors, or soon meets a tone as far as its own, and needs no wider look.
-    for (let ring = 1; ring <= reach && (now > high || now < low); ring += 1) {
+    const i = y * width + x, was = Math.sqrt(light[i]!);
+    let now = Math.sqrt(mended[i]!);
+    if (Math.abs(now - was) < LEAST_CHANGE / 3) continue;
+    let high = 0, low = Infinity;
+    const first = Math.max(0, x - CALM_REACH), last = Math.min(width - 1, x + CALM_REACH);
+    for (let row = Math.max(0, y - CALM_REACH), end = Math.min(height - 1, y + CALM_REACH); row <= end; row += 1) for (let j = row * width + first, stop = row * width + last; j <= stop; j += 1) {
+      const tone = light[j]!;
+      if (tone > high) high = tone;
+      if (tone < low) low = tone;
+    }
+    const change = MOST_CHANGE * Math.max(0, Math.sqrt(high) - Math.sqrt(low) - CALM_NOISE / (2 * SURE * certain[i]! * was)) + LEAST_CHANGE;
+    now = was + change * Math.tanh((now - was) / change);
+    // Few pixels are still past the tones around them; most of those soon meet one as far as their own.
+    for (let ring = CALM_REACH + 1; ring <= reach && (now * now > high || now * now < low); ring += 1) {
       const top = Math.max(0, y - ring), bottom = Math.min(height - 1, y + ring), left = Math.max(0, x - ring), right = Math.min(width - 1, x + ring);
       for (let row = top; row <= bottom; row += 1) for (let column = left; column <= right; column += row === top || row === bottom || right === left ? 1 : right - left) {
         const tone = light[row * width + column]!;
         if (tone > high) high = tone; else if (tone < low) low = tone;
       }
-      if (ring === 1 && Math.abs(Math.sqrt(now) - Math.sqrt(now > high ? high : low)) < LEAST_ROOM / 2) break;
     }
-    if (now <= high && now >= low) continue;
     const top = Math.sqrt(high), bottom = Math.sqrt(low), room = MOST_PAST * (top - bottom) + LEAST_ROOM;
-    const held = now > high ? top + room * Math.tanh((Math.sqrt(now) - top) / room) : bottom - room * Math.tanh((bottom - Math.sqrt(now)) / room);
-    mended[i] = held * held;
+    if (now > top) now = top + room * Math.tanh((now - top) / room); else if (now < bottom) now = bottom - room * Math.tanh((bottom - now) / room);
+    mended[i] = now * now;
   }
 }
 
@@ -179,7 +192,7 @@ export function photoDeblur(image: RgbaImage, { blur, amount, noise, rims }: Pho
       }
     }
   }
-  if (rims !== 'shown') holdRims(last, light, width, height, photoBlurReach(blur));
+  if (rims !== 'shown') holdRims(last, light, width, height, photoBlurReach(blur), certain);
   const out = new Uint8ClampedArray(data);
   for (let i = 0; i < light.length; i += 1) {
     if (data[i * 4 + 3] === 0) continue;
