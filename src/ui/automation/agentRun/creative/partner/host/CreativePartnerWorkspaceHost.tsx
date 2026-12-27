@@ -2253,8 +2253,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // A set with unkept drafts takes words as changes to them; one that made none, or whose drafts are all kept, takes a new request.
   const setTakesWords = () => askSet.view.open && !askSet.view.settled && (askSet.preparing || askSet.view.onGrid !== true || (askSetGridSnapshot().results?.drafts ?? 0) > 0);
   const setHandlesWords = (text: string) => askSetHandlesWords(askSet, text, singlePhotoInEditor);
-  const projectSetWords = (text: string): AskProjectSetWords | null => projectWorkspace?.thread && currentDocumentId === null && !setTakesWords()
-    ? readAskProjectSetWords(text, messages, Math.max(1, availableSet.availableCount, detectAvailableAskSetContext().availableCount)) : null;
+  const projectSetWords = (text: string): AskProjectSetWords | null => {
+    if (!projectWorkspace?.thread || currentDocumentId !== null) return null;
+    const changesDrafts = setTakesWords(), words = readAskProjectSetWords(text, messages, Math.max(1, availableSet.availableCount, detectAvailableAskSetContext().availableCount));
+    // Matching is measured on the photos, so it is a new set over drafts too; read as a change to them it would be a look copied from one photo.
+    return !changesDrafts || words?.kind === 'match' && !askSet.preparing ? words : null;
+  };
   const startSetRequest = (text: string, intent: AskSetCompiledIntent) => { void askSet.startSetDraft(intent, recordSetSubmission(text, intent.engineStepWords === null)); };
   // Image engine words over unkept drafts wait here for the person's answer; the box keeps the words until then.
   const [replaceGuard, setReplaceGuard] = useState<Readonly<{ text: string; intent: AskSetCompiledIntent; drafts: number; kept: number }> | null>(null);
