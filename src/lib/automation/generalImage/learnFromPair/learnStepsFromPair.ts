@@ -2,7 +2,7 @@ import type { OpPresetNode } from '@/engine/ops/presets';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 
-import { createFitter, CURVE_PLACES, drawSteps, hueSixth, nodeOf, replaceAt, STEP, type Fit, type FittedStep, type Fitter, type PairPlaces, type StepKind } from './fitSteps';
+import { createFitter, CURVE_PLACES, drawSteps, hueSixth, nodeOf, replaceAt, STEP, type FittedStep, type Fitter, type PairPlaces, type StepKind } from './fitSteps';
 import { layPairOver, type PairLaidOver } from './layPairOver';
 import { readUnexplained, type UnexplainedPlace } from './unexplainedPlaces';
 

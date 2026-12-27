@@ -1,6 +1,6 @@
 /** The half of `pairs.ts` that runs in a page of the app: it edits the photo by the known steps, and hands back both small. */
 import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
-import { readPairPicture } from '@/lib/effect/learnFromPair/readPairPicture';
+import { readPairPicture } from '@/lib/automation/generalImage/learnFromPair/readPairPicture';
 import type { Case } from './pairsCases';
 
 export interface Picture { readonly width: number; readonly height: number; readonly rgba: string }
@@ -28,7 +28,8 @@ function small(source: CanvasImageSource, width: number, height: number): Pictur
 /** Lets what surrounds a hole grow into it, small and then large, as a careful retoucher would leave a calm ground. */
 function closeHole(photo: OffscreenCanvas, hole: OffscreenCanvas): void {
   const { width, height } = photo;
-  let { canvas: filled, pen } = sheet(width, height);
+  const { canvas, pen } = sheet(width, height);
+  let filled = canvas;
   pen.drawImage(photo, 0, 0);
   pen.globalCompositeOperation = 'destination-out'; pen.drawImage(hole, 0, 0);
   const result = sheet(width, height);

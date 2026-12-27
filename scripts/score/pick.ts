@@ -9,7 +9,7 @@
  * fingertip (450 square pixels further than 2 pixels from the true edge), at least 90 % of the edge within 2 pixels, and
  * every hole open. Where the outline is marked unsure (hair, a shadow in the same tone) 10 pixels round it are not counted.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { pickCases, type Case } from './pickCases';

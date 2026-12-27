@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { chromium, type Page } from '@playwright/test';
 import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
-import { learnStepsFromPair, type LearnedFromPair } from '@/lib/effect/learnFromPair/learnStepsFromPair';
+import { learnStepsFromPair, type LearnedFromPair } from '@/lib/automation/generalImage/learnFromPair/learnStepsFromPair';
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/marketplace/color';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { pairCases, type Case } from './pairsCases';
