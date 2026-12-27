@@ -30,8 +30,7 @@ import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { ClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 
 import {
-  finishQuietMaskAlpha8,
-  upscaleSeedAlpha8,
+  finishQuietMask,
   type QuietFaceBox,
   type QuietMaskWorkerRequest,
   type QuietMaskWorkerResponse,
@@ -39,12 +38,15 @@ import {
 import {
   admitQuietThingKeep,
   buildQuietThingPlan,
+  clothesAt,
   createQuietLayerId,
   expandColorRimMask,
   faceOverlapShare,
   isPointOnFace,
   maskOverlapShare,
   measureQuietThing,
+  peopleLookAt,
+  type PeopleLook,
   type QuietPhotoSample,
   type QuietThingAnalysis,
   type QuietThingMaskPayload,
@@ -65,7 +67,7 @@ const COPY = {
   keeping: 'Finishing edges…',
   stop: 'Stop',
   nothing: 'Nothing stands out there. Click the middle of it.',
-  faceRefused: 'Faces are never changed. Click something else.',
+  faceRefused: 'Faces and skin are never changed. Click something else.',
   unavailable: 'The photo could not be read. Try again.',
   busy: 'Finish the current edit before opening Quiet a Thing.',
   changed: 'The photo changed. Close and open Quiet a Thing again.',
@@ -83,8 +85,9 @@ interface QuietedThing {
   readonly name: string;
   readonly analysis: QuietThingAnalysis;
   readonly sampleMask: Float32Array;
-  /** Expanded sample-res alpha8 used for instant preview and as the full-res GPU refiner seed on Keep. */
+  /** The outline at sample size, before its edge is settled: the preview and Keep each settle it on their own pixels. */
   readonly seedAlpha8: Uint8Array;
+  readonly previewAlpha8: Uint8Array;
   readonly quietness: number;
 }
 
@@ -147,60 +150,41 @@ function viewportMayCropPreview(docWidth: number, docHeight: number, zoom: numbe
   return docWidth * scale * docHeight * scale > cw * dpr * ch * dpr * 1.5;
 }
 
-function packFaces(faces: readonly DetectedFaceCandidate[]): readonly QuietFaceBox[] {
-  return faces.map((f) => ({
-    x: f.rect.x,
-    y: f.rect.y,
-    w: f.rect.w,
-    h: f.rect.h,
-    maskW: f.mask.width,
-    maskH: f.mask.height,
-    maskAlpha: f.mask.alpha,
+/** The faces in a picture `scaleX`, `scaleY` times the photo's size. */
+function packFaces(faces: readonly DetectedFaceCandidate[], scaleX = 1, scaleY = 1): readonly QuietFaceBox[] {
+  return faces.map(({ mask, rect }) => ({
+    x: rect.x * scaleX, y: rect.y * scaleY, w: rect.w * scaleX, h: rect.h * scaleY, maskW: mask.width, maskH: mask.height, maskAlpha: mask.alpha,
   }));
 }
 
-function runMaskFinishWorker(
-  request: Omit<QuietMaskWorkerRequest, 'id'>,
-  signal: AbortSignal,
-): Promise<Uint8Array> {
-  if (signal.aborted) return Promise.reject(new DOMException('Cancelled', 'AbortError'));
-  if (typeof Worker === 'undefined') {
-    return Promise.resolve(finishQuietMaskAlpha8({ ...request, id: 1 }));
-  }
-  return new Promise<Uint8Array>((resolve, reject) => {
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL('./quietThingMask.worker.ts', import.meta.url), { type: 'module' });
-    } catch {
-      resolve(finishQuietMaskAlpha8({ ...request, id: 1 }));
-      return;
-    }
-    let settled = false;
-    const finish = () => {
-      if (settled) return false;
-      settled = true;
-      signal.removeEventListener('abort', onAbort);
-      worker.terminate();
-      return true;
-    };
-    const onAbort = () => {
-      if (finish()) reject(new DOMException('Cancelled', 'AbortError'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
+const bytesOf = ({ data }: QuietPhotoSample): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+
+function runMaskWorker(request: Omit<QuietMaskWorkerRequest, 'seed'> & { readonly seeds: readonly Uint8Array[] }, signal: AbortSignal): Promise<readonly Uint8Array[]> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const worker = new Worker(new URL('./quietThingMask.worker.ts', import.meta.url), { type: 'module' });
+    const stop = () => { worker.terminate(); reject(new DOMException('Cancelled', 'AbortError')); };
+    signal.addEventListener('abort', stop, { once: true });
+    const done = () => { signal.removeEventListener('abort', stop); worker.terminate(); };
     worker.onmessage = ({ data }: MessageEvent<QuietMaskWorkerResponse>) => {
-      if (!finish()) return;
-      if (data.ok) resolve(data.alpha8);
+      done();
+      if (data.ok) resolve(data.masks);
       else reject(new Error(data.error));
     };
-    worker.onerror = () => {
-      if (finish()) reject(new Error('quiet-mask-worker-failed'));
-    };
-    const transfer: Transferable[] = [];
-    if (request.fullAlpha8 && request.fullAlpha8.byteOffset === 0 && request.fullAlpha8.byteLength === request.fullAlpha8.buffer.byteLength) {
-      transfer.push(request.fullAlpha8.buffer);
-    }
-    worker.postMessage({ ...request, id: 1 }, transfer);
+    worker.onerror = () => { done(); reject(new Error('quiet-mask-worker-failed')); };
+    worker.postMessage(request, request.rgba ? [request.rgba.buffer] : []);
   });
+}
+
+/** What the bundled people model sees in a square of the photo: hair, skin, clothes. */
+async function readPeople(sample: QuietPhotoSample, look: PeopleLook, signal: AbortSignal): Promise<Float32Array> {
+  const [{ LocalSegmentationRuntime }, { photoSquare }] = await Promise.all([
+    import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime'), import('@/ui/canvas/segmentation-lazy/photoPeople'),
+  ]);
+  const people = new LocalSegmentationRuntime();
+  try {
+    return await people.classScores(photoSquare({ width: sample.width, height: sample.height, rgba: bytesOf(sample) }, look.left, look.top, look.side), signal);
+  } finally { people.dispose(); }
 }
 
 function disposeLayers(bridge: LayerResourceBridge, layerIds: readonly string[]): void {
@@ -477,7 +461,9 @@ function QuietThingSheet() {
           height: sample.height,
           read: (longest) => sampleResize(sample, longest),
           readAsync: (longest) => Promise.resolve(sampleResize(sample, longest)),
-          refine: (seed, grid) => Promise.resolve(upscaleSeedAlpha8(seed, grid.width, grid.height, sample.width, sample.height)),
+          refine: (seed, grid) => Promise.resolve(finishQuietMask({
+            width: sample.width, height: sample.height, rgba: null, seed, seedRgba: new Uint8Array(seed.length * 4), seedWidth: grid.width, seedHeight: grid.height, faces: [],
+          })),
         };
         const faceFrame = sampleResize(sample, 440);
         const faces = import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')
@@ -552,7 +538,7 @@ function QuietThingSheet() {
         name: item.name,
         analysis: item.analysis,
         quietness: item.quietness,
-        alpha8: item.seedAlpha8,
+        alpha8: item.previewAlpha8,
       })),
       sample.width,
       sample.height,
@@ -668,12 +654,19 @@ function QuietThingSheet() {
       }
 
       const overlap = faceOverlapShare(thing, sample.width, sample.height, source.width, source.height, faces);
-      if (overlap > 0.08) {
-        const partPick = await thingInPicture(picture, samplePoint, signal, { guess: true, part: true }).catch(() => null);
+      let isSkin = false;
+      let leaveAlone: Uint8Array | null = null;
+      if (overlap > 0.004 && overlap < 0.35) {
+        // The outline holds a person: only what they wear at the click changes, never skin or hair.
+        const look = peopleLookAt(thing, sample.width);
+        const clothes = clothesAt(sample, thing, samplePoint, look, await readPeople(sample, look, signal));
         if (signal.aborted) return;
-        if (partPick?.thing) thing = partPick.thing;
+        if (clothes) {
+          leaveAlone = Uint8Array.from(thing, (v, i) => (v >= 0.05 && clothes[i]! < 0.05 ? 1 : 0));
+          thing = clothes;
+        } else isSkin = true;
       }
-      if (faceOverlapShare(thing, sample.width, sample.height, source.width, source.height, faces) >= 0.35) {
+      if (isSkin || overlap >= 0.35) {
         setFindingPoint(null);
         setNote(COPY.faceRefused);
         return;
@@ -696,6 +689,7 @@ function QuietThingSheet() {
           if (prev.sampleMask[i]! >= 0.5) { excludeMask[i] = 1; priorMask[i] = 1; }
         }
       }
+      if (leaveAlone) for (let i = 0; i < leaveAlone.length; i += 1) if (leaveAlone[i]) { excludeMask[i] = 1; priorMask[i] = 1; }
       if (faces.length > 0) {
         for (let y = 0; y < sample.height; y += 1) {
           const dy = ((y + 0.5) * source.height) / sample.height;
@@ -718,27 +712,11 @@ function QuietThingSheet() {
       }
 
       const rimExpanded = expandColorRimMask(sample, cleanThing, analysis, excludeMask);
-      const rawSeed = Uint8Array.from(rimExpanded, (v, i) => (priorMask[i] ? 0 : Math.round(Math.max(0, Math.min(1, v)) * 255)));
-      // Finish sample preview mask (1 px outward rim + face subtraction) in < 5 ms for instant feedback.
-      const seedAlpha8 = finishQuietMaskAlpha8({
-        id: 0,
-        docWidth: sample.width,
-        docHeight: sample.height,
-        sampleWidth: sample.width,
-        sampleHeight: sample.height,
-        fullAlpha8: rawSeed,
-        seedAlpha8: null,
-        priorSampleMask: priorMask,
-        faces: faces.map((f) => ({
-          x: (f.rect.x * sample.width) / source.width,
-          y: (f.rect.y * sample.height) / source.height,
-          w: (f.rect.w * sample.width) / source.width,
-          h: (f.rect.h * sample.height) / source.height,
-          maskW: f.mask.width,
-          maskH: f.mask.height,
-          maskAlpha: f.mask.alpha,
-        })),
-        expandPx: 1,
+      const seedAlpha8 = Uint8Array.from(rimExpanded, (v, i) => (priorMask[i] ? 0 : Math.round(Math.max(0, Math.min(1, v)) * 255)));
+      const previewAlpha8 = finishQuietMask({
+        width: sample.width, height: sample.height, rgba: bytesOf(sample), seed: seedAlpha8,
+        seedRgba: bytesOf(sample), seedWidth: sample.width, seedHeight: sample.height,
+        faces: packFaces(faces, sample.width / source.width, sample.height / source.height),
       });
 
       const nextId = createId('quiet-item');
@@ -749,6 +727,7 @@ function QuietThingSheet() {
         analysis,
         sampleMask: cleanThing,
         seedAlpha8,
+        previewAlpha8,
         quietness: analysis.defaultQuiet,
       };
       setItems((current) => [...current, nextItem]);
@@ -812,40 +791,16 @@ function QuietThingSheet() {
       const { source, bare, sample } = prepared;
       const faces = await prepared.faces;
       if (abort.signal.aborted) return;
-      const faceBoxes = packFaces(faces);
       const port = shopReadyPort();
-      const renderer = port?.renderer();
-      const expandPx = Math.max(2, Math.min(4, Math.round(Math.max(source.width, source.height) / 1100)));
-
-      const refinedItems: { item: QuietedThing; alpha8: Uint8Array }[] = [];
-      const priorAccum = new Uint8Array(sample.width * sample.height);
-
-      for (const item of activeItems) {
-        if (abort.signal.aborted) return;
-        const gpuAlpha = renderer && typeof renderer.refineSubjectCutoutGpu === 'function'
-          ? await renderer.refineSubjectCutoutGpu(bare, item.seedAlpha8, { width: sample.width, height: sample.height }, abort.signal)
-          : null;
-        port?.markDirty();
-        if (abort.signal.aborted) return;
-
-        const finished = await runMaskFinishWorker({
-          docWidth: source.width,
-          docHeight: source.height,
-          sampleWidth: sample.width,
-          sampleHeight: sample.height,
-          fullAlpha8: gpuAlpha && gpuAlpha.length === source.width * source.height ? gpuAlpha : null,
-          seedAlpha8: gpuAlpha ? null : item.seedAlpha8,
-          priorSampleMask: refinedItems.length > 0 ? priorAccum : null,
-          faces: faceBoxes,
-          expandPx,
-        }, abort.signal);
-        if (abort.signal.aborted) return;
-
-        refinedItems.push({ item, alpha8: finished });
-        for (let i = 0; i < item.sampleMask.length; i += 1) {
-          if (item.sampleMask[i]! >= 0.5) priorAccum[i] = 1;
-        }
-      }
+      const full = await port?.renderer()?.readCompositeRegionPixelsSrgbAsync(bare, { x: 0, y: 0, w: source.width, h: source.height }, abort.signal);
+      port?.markDirty();
+      if (abort.signal.aborted) return;
+      const masks = await runMaskWorker({
+        width: source.width, height: source.height, rgba: full ? bytesOf(full) : null,
+        seeds: activeItems.map((item) => item.seedAlpha8), seedRgba: bytesOf(sample), seedWidth: sample.width, seedHeight: sample.height,
+        faces: packFaces(faces),
+      }, abort.signal);
+      if (abort.signal.aborted) return;
 
       const store = useEditorStore.getState();
       if (store.document !== source) {
@@ -858,12 +813,12 @@ function QuietThingSheet() {
 
       const plan = buildQuietThingPlan(
         source,
-        refinedItems.map(({ item, alpha8 }) => ({
+        activeItems.map((item, i) => ({
           layerId: createQuietLayerId('quiet'),
           name: item.name,
           analysis: item.analysis,
           quietness: item.quietness,
-          alpha8,
+          alpha8: masks[i]!,
         })),
       );
       if (plan.masks.length === 0) return;

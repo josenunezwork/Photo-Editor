@@ -6,7 +6,7 @@ import type { DetectedFaceCandidate } from '@/lib/pixelOps/hidePrivate/findPriva
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 
-import { finishQuietMaskAlpha8 } from './quietThingMask.worker';
+import { finishQuietMask } from './quietThingMask.worker';
 import {
   buildQuietEffects,
   buildQuietThingPlan,
@@ -138,7 +138,7 @@ describe('quietThingMath', () => {
     expect(L).toBeLessThan(0.72);
   });
 
-  it('refuses face clicks, expands outward rim cleanly, and subtracts faces and prior overlaps in the worker', () => {
+  it('finds the true edge by color from a shifted outline, and leaves faces out', () => {
     const faceAlpha = new Uint8Array(10 * 10).fill(255);
     const faces: DetectedFaceCandidate[] = [{
       rect: { x: 40, y: 20, w: 15, h: 15 },
@@ -154,28 +154,20 @@ describe('quietThingMath', () => {
     expect(faceOverlapShare(mask, 60, 60, 60, 60, faces)).toBeGreaterThan(0.9);
     expect(maskOverlapShare(mask, mask)).toBe(1);
 
-    // Worker expands 2px outward from a [10..20) square, while subtracting a face and prior overlap.
-    const full = new Uint8Array(60 * 60);
-    for (let y = 10; y < 20; y += 1) for (let x = 10; x < 20; x += 1) full[y * 60 + x] = 255;
-    for (let y = 20; y < 35; y += 1) for (let x = 40; x < 55; x += 1) full[y * 60 + x] = 255;
-    const prior = new Uint8Array(60 * 60);
-    prior[15 * 60 + 15] = 1;
-
-    const finished = finishQuietMaskAlpha8({
-      id: 1,
-      docWidth: 60,
-      docHeight: 60,
-      sampleWidth: 60,
-      sampleHeight: 60,
-      fullAlpha8: full,
-      seedAlpha8: null,
-      priorSampleMask: prior,
-      faces: [{ x: 40, y: 20, w: 15, h: 15, maskW: 10, maskH: 10, maskAlpha: faceAlpha }],
-      expandPx: 2,
+    // The small outline of a red square is 2 px short on one side and 2 px too wide on the other; one corner is a face.
+    const { photo } = makeRectPhoto(60, 60, [130, 132, 134], { x: 15, y: 15, w: 30, h: 30 }, [215, 28, 30], () => null);
+    const seed = new Uint8Array(60 * 60);
+    for (let y = 15; y < 45; y += 1) for (let x = 17; x < 47; x += 1) seed[y * 60 + x] = 255;
+    const rgba = Uint8Array.from(photo.data);
+    const finished = finishQuietMask({
+      width: 60, height: 60, rgba, seed, seedRgba: rgba, seedWidth: 60, seedHeight: 60,
+      faces: [{ x: 38, y: 38, w: 7, h: 7, maskW: 10, maskH: 10, maskAlpha: faceAlpha }],
     });
-    expect(finished[15 * 60 + 8]).toBeGreaterThan(150); // 2px outward rim covered
-    expect(finished[15 * 60 + 15]).toBe(0); // prior item subtracted
-    expect(finished[25 * 60 + 45]).toBe(0); // face zeroed even after dilation
+    expect(finished[30 * 60 + 15]).toBe(255);
+    expect(finished[30 * 60 + 14]).toBe(0);
+    expect(finished[30 * 60 + 46]).toBe(0);
+    expect(finished[30 * 60 + 30]).toBe(255);
+    expect(finished[41 * 60 + 41]).toBe(0);
   });
 
   it('captures a thin connected red handle outside the initial mask without bleeding into calm background', () => {

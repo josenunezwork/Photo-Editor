@@ -341,10 +341,12 @@ export function expandColorRimMask(
   let maxX = -1;
   let minY = height;
   let maxY = -1;
+  let thingArea = 0;
   for (let y = 0; y < height; y += 1) {
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
       if (mask[row + x]! >= 0.5) {
+        thingArea += 1;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -384,11 +386,15 @@ export function expandColorRimMask(
     [-1, -1], [1, -1], [-1, 1], [1, 1],
   ] as const;
   const maxSteps = reach * 2;
+  let nearEdge: Float32Array | null = null;
+  let grown = 0;
   for (let step = 0; step < maxSteps && frontier.length > 0; step += 1) {
     const isNearEdge = step < 3;
+    if (step === 3) nearEdge = out.slice();
     const minDist = isNearEdge ? minRingDist * 0.65 : minRingDist;
     const minProj = colorGap * (isNearEdge ? 0.14 : 0.22);
-    const maxRatio = isNearEdge ? 1.65 : 1.45;
+    // Away from the edge only the thing's own color counts: a wooden table is nearer to a mustard lamp than to the wall.
+    const maxRatio = isNearEdge ? 1.65 : 0.45;
     const next: number[] = [];
     for (const i of frontier) {
       const x = i % width;
@@ -415,6 +421,9 @@ export function expandColorRimMask(
       }
     }
     frontier = next;
+    if (!isNearEdge) grown += next.length;
+    // A handle or a piping is small beside the thing; more than that is ground of a like color.
+    if (grown > thingArea * 0.3) return nearEdge!;
   }
   return out;
 }
@@ -451,7 +460,8 @@ export function buildQuietEffects(analysis: QuietThingAnalysis, quietnessRaw: nu
   } else {
     desiredL = thingL + (ringL - thingL) * 0.35;
   }
-  const targetL = clamp(thingL + (desiredL - thingL) * q, 0.08, 0.92);
+  // Something dark is seldom loud for being dark: lifted all the way it would shine out instead.
+  const targetL = clamp(thingL + (desiredL - thingL) * q * (desiredL > thingL ? 0.4 : 1), 0.08, 0.92);
 
   const colorGap = Math.hypot(thingA - ra, thingB - rb);
   const chromaExcess = Math.max(0, thingC85 - ringC75);
@@ -539,6 +549,86 @@ export function isPointOnFace(point: Readonly<{ x: number; y: number }>, faces: 
     if ((face.mask.alpha[my * face.mask.width + mx] ?? 0) >= 64) return true;
   }
   return false;
+}
+
+/** The square of the photo the people model looks at, in photo pixels. */
+export interface PeopleLook { readonly left: number; readonly top: number; readonly side: number }
+
+/** The square round a person's outline, a little wider than it. */
+export function peopleLookAt(person: Float32Array, width: number): PeopleLook {
+  let minX = width, maxX = 0, minY = Infinity, maxY = 0;
+  for (let i = 0; i < person.length; i += 1) {
+    if (person[i]! < 0.5) continue;
+    const x = i % width, y = (i - x) / width;
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+  const side = Math.max(maxX - minX, maxY - minY, 1) * 1.15;
+  return { left: (minX + maxX - side) / 2, top: (minY + maxY - side) / 2, side };
+}
+
+const PEOPLE_CLASSES = 6;
+const HAIR = 1, FACE = 3, CLOTHES = 4, WORN = 5;
+
+/**
+ * What a person wears at the click, out of an outline that holds the person; null when the click is on hair or skin.
+ * `scores` are the bundled people model's six scores for each pixel of its small square picture of `look`. The model
+ * says which part is cloth; at the seams, where its large pixels are unsure, the photo's own colors decide.
+ */
+export function clothesAt(
+  photo: QuietPhotoSample,
+  person: Float32Array,
+  point: Readonly<{ x: number; y: number }>,
+  look: PeopleLook,
+  scores: Float32Array,
+): Float32Array | null {
+  const { width, height, data } = photo;
+  const edge = Math.round(Math.sqrt(scores.length / PEOPLE_CLASSES));
+  const shares = new Float32Array(scores.length);
+  for (let at = 0; at < scores.length; at += PEOPLE_CLASSES) {
+    let top = -Infinity, sum = 0;
+    for (let k = 0; k < PEOPLE_CLASSES; k += 1) top = Math.max(top, scores[at + k]!);
+    for (let k = 0; k < PEOPLE_CLASSES; k += 1) sum += Math.exp(scores[at + k]! - top);
+    for (let k = 0; k < PEOPLE_CLASSES; k += 1) shares[at + k] = Math.exp(scores[at + k]! - top) / sum;
+  }
+  // Hair, skin and cloth (with what is carried) at a photo pixel, read between the model's pixels.
+  const partsAt = (i: number): readonly [number, number, number] => {
+    const u = clamp((((i % width) + 0.5 - look.left) * edge) / look.side - 0.5, 0, edge - 1);
+    const v = clamp(((Math.floor(i / width) + 0.5 - look.top) * edge) / look.side - 0.5, 0, edge - 1);
+    const u0 = Math.floor(u), v0 = Math.floor(v), fu = u - u0, fv = v - v0;
+    const read = (k: number) => {
+      const of = (x: number, y: number) => shares[(Math.min(edge - 1, y) * edge + Math.min(edge - 1, x)) * PEOPLE_CLASSES + k]!;
+      return (of(u0, v0) * (1 - fu) + of(u0 + 1, v0) * fu) * (1 - fv) + (of(u0, v0 + 1) * (1 - fu) + of(u0 + 1, v0 + 1) * fu) * fv;
+    };
+    return [read(HAIR), read(FACE - 1) + read(FACE), read(CLOTHES) + read(WORN)];
+  };
+  const at = clamp(Math.floor(point.y), 0, height - 1) * width + clamp(Math.floor(point.x), 0, width - 1);
+  const [hairThere, skinThere, clothThere] = partsAt(at);
+  if (clothThere < Math.max(hairThere, skinThere)) return null;
+
+  const labAt = (i: number) => oklabOf(LINEAR_BYTE[data[i * 4]!]!, LINEAR_BYTE[data[i * 4 + 1]!]!, LINEAR_BYTE[data[i * 4 + 2]!]!);
+  const part = new Uint8Array(person.length); // 1 hair, 2 skin, 3 cloth, 4 not sure
+  const seen: number[][][] = [[[], [], []], [[], [], []], [[], [], []]];
+  for (let i = 0; i < person.length; i += 1) {
+    if (person[i]! < 0.05) continue;
+    const parts = partsAt(i);
+    const sure = parts.findIndex((share) => share > 0.9);
+    part[i] = sure + 1 || 4;
+    if (sure < 0 || i % 3 !== 0) continue;
+    labAt(i).forEach((value, k) => seen[sure]![k]!.push(value));
+  }
+  const middles = seen.map((of) => (of[0]!.length < 12 ? null : of.map((values) => percentile(values.sort((x, y) => x - y), 0.5))));
+  const out = new Float32Array(person.length);
+  for (let i = 0; i < person.length; i += 1) {
+    if (part[i] === 3) out[i] = person[i]!;
+    if (part[i] === 0 || part[i] === 3) continue;
+    const parts = partsAt(i);
+    if (parts[2] < 0.02) continue;
+    const lab = labAt(i);
+    // Light and shade fall on all three alike, so lightness counts for less than color.
+    const fits = middles.map((mid, k) => (mid ? Math.sqrt(parts[k]!) / (0.02 + Math.hypot((lab[0] - mid[0]!) * 0.35, lab[1] - mid[1]!, lab[2] - mid[2]!)) : Math.sqrt(parts[k]!) / 0.1));
+    if (fits[2]! > fits[0]! && fits[2]! > fits[1]!) out[i] = person[i]!;
+  }
+  return out;
 }
 
 /** Share of `mask` (>= 0.5) that overlaps any detected face (0..1). */
