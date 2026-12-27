@@ -208,7 +208,7 @@ export function snapToEdge(photo: HandPhoto, rough: readonly HandPoint[], option
   const band = bandOf(photo, rough, closed, reach + start), { n, k } = band;
   if (n < 4) return { points: [...rough], moved: 0, sure: 0 };
   const border = borders(band, closed), cost = new Float32Array(n * places);
-  // Stations at or beyond the photo's border stay pinned there and do not dilute `sure` for edges inside the photo.
+  // The photo's border is no edge of a thing: a line drawn along or beyond it stays there, and says nothing about how sure the rest is.
   const pin = band.stations.map(({ x, y }) => x <= 1.5 || y <= 1.5 || x >= photo.width - 1.5 || y >= photo.height - 1.5);
   for (let i = 0; i < n; i++) for (let p = 0; p < places; p++) cost[i * places + p] = pin[i] ? (p === reach ? 0 : 1 + Math.abs(p - reach)) : 1 - border[i * k + start + p]! + AWAY * Math.abs(p - reach);
   const way = cheapestWay(cost, n, places, 2, STEP, closed), at = (i: number, p: number) => cost[i * places + Math.min(places - 1, Math.max(0, p))]!;

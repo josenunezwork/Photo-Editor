@@ -30,22 +30,21 @@ function middleLight(photo: HandPhoto, { rect, data }: HandCover): number {
 }
 
 /** Changes the light of something so that its middle becomes that of `color`; light and dark keep their distance from it. */
-function dye(color: Rgb, middle: number, neutralGray: boolean): (own: Rgb) => Rgb {
-  // Neutral middle gray (#808080) removes color while preserving original brightness (black and white / desaturation).
-  if (neutralGray) return (own) => { const light = lightOf(own); return [light, light, light]; };
+function dye(color: Rgb, middle: number): (own: Rgb) => Rgb {
+  // Nothing shows on a thing dyed all white: above a light gray, white goes only a part of the way, though never below what the thing has.
+  const asked = lightOf(color), ink = asked <= 0.65 || middle >= asked ? asked : Math.max(middle, 0.65 + (asked - 0.65) * 0.35);
   // On something much darker the folds are drawn together, or its grain would shout; on something much lighter a little of the shine stays.
-  const rawInk = lightOf(color), ink = rawInk <= 0.65 || middle >= rawInk ? rawInk : Math.max(middle, 0.65 + (rawInk - 0.65) * 0.35);
   const more = ink / middle, keep = more > 4.5 ? Math.log(4.5) / Math.log(more) : 1, shine = more < 0.2 ? 0.04 : 0;
-  // C1 highlight rolloff above `middle` so light or saturated tints never clip sunlit folds or specular shine to flat white.
-  const slope = keep * more * (1 - middle) / Math.max(1e-4, 1 - ink);
+  // Folds in the sun would all run into white: from the middle on, light bends so that only what was white becomes white.
+  const rise = keep * more * (1 - middle) / Math.max(1e-4, 1 - ink);
   return (own) => {
-    const light = lightOf(own);
-    let mapped: number;
-    if (light <= middle || slope <= 1) mapped = ink * Math.max(keep < 1 ? 0.06 : 0, light / middle) ** keep + shine * light;
-    else { const x = Math.min(1, (light - middle) / Math.max(1e-4, 1 - middle)); mapped = ink + (1 - ink) * (slope * x) / (1 + (slope - 1) * x); }
-    return tinted(mapped, color);
+    const light = lightOf(own), x = (light - middle) / Math.max(1e-4, 1 - middle);
+    return tinted(x > 0 && rise > 1 ? ink + (1 - ink) * rise * x / (1 + (rise - 1) * x) : ink * Math.max(keep < 1 ? 0.06 : 0, light / middle) ** keep + shine * light, color);
   };
 }
+
+/** Middle gray says "without its color": a bright sky stays bright. */
+const grayed = (own: Rgb): Rgb => { const light = lightOf(own); return [light, light, light]; };
 
 /** The ink of a marker is a filter: print under it stays black. On a dark ground it covers a little, or nothing would show. */
 function marked(color: Rgb, middle: number): (own: Rgb) => Rgb {
@@ -74,8 +73,7 @@ export function playPen(task: HandTask): HandAnswer {
   const { photo, stroke } = task, tool = stroke.tool as keyof typeof SAY, { line, cover, mix, note, numbers } = strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   const { rect } = cover, data = new Uint8ClampedArray(rect.w * rect.h * 4), color = linearAt(stroke.color, 0), middle = middleLight(photo, cover), marker = tool === 'paint' && stroke.pen === 'marker';
-  const neutralGray = stroke.color[0] === stroke.color[1] && stroke.color[1] === stroke.color[2] && Math.abs(stroke.color[0] - 128) <= 2;
-  const ink = tool === 'tint' ? dye(color, middle, neutralGray) : marker ? marked(color, middle) : () => color, amount = stroke.amount * (marker ? 0.75 : 1);
+  const ink = tool === 'tint' ? (!stroke.drawn && stroke.color.every((v) => v === 128) ? grayed : dye(color, middle)) : marker ? marked(color, middle) : () => color, amount = stroke.amount * (marker ? 0.75 : 1);
   const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;
   const light = tool === 'clone' ? lightOfPlace(photo, cover, dx, dy, stroke.area ? Math.min(rect.w, rect.h) / 2 : stroke.size) : null;
   let any = false;

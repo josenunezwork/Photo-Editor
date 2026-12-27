@@ -10,7 +10,7 @@ describe('what a model may answer while Ask works by hand', () => {
   it('is strokes, placed in the picture they were read from', () => {
     const answer = read({ action: 'strokes', strokes: [{ ...stroke, seen: close }] }, 'place', [whole, close]);
     expect(answer).toMatchObject({ answer: { action: 'strokes', plan: { strokes: [{ tool: 'paint', path: [{ x: 1050, y: 1050 }, { x: 1100, y: 1050 }], size: 4 }] } } });
-    // Whole-thing strokes omit `path` and pass through to readHandPlan; omitting both `path` and `thing` is still refused.
+    // All of a thing needs no path; a stroke with neither is refused.
     const wholeThing = read({ action: 'strokes', strokes: [{ tool: 'tint', color: '#162d66', thing: [[200, 150]], not: [[200, 250]] }] });
     expect(wholeThing).toMatchObject({ answer: { action: 'strokes', plan: { strokes: [{ tool: 'tint', path: [], area: true }] } } });
     expect(read({ action: 'strokes', strokes: [{ tool: 'tint', color: '#162d66' }] })).toHaveProperty('wrong');
