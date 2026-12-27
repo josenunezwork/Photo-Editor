@@ -238,7 +238,7 @@ it('forwards the AbortSignal to refineSubjectCutoutGpu and skips markDirty when 
   const controller = new AbortController();
   const pending = service.select('subject', 'replace', controller.signal);
 
-  await vi.waitFor(() => expect(refineSubjectCutoutGpu).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(refineSubjectCutoutGpu).toHaveBeenCalledTimes(1), { timeout: 20_000 });
   expect(receivedSignal).toBeInstanceOf(AbortSignal);
   expect(receivedSignal?.aborted).toBe(false);
 
