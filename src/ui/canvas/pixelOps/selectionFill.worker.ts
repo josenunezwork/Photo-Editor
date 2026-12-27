@@ -2,6 +2,7 @@ import { setBarsAside } from '@/lib/fill/bareBars';
 import { carryLight } from '@/lib/fill/carriedLight';
 import { fillContentAware, viewForIdea } from '@/lib/fill/contentAwareFill';
 import { pictureOf } from '@/lib/fill/holeView';
+import { fillLarge } from '@/lib/fill/largeFill';
 import { fillSmooth } from '@/lib/fill/smoothFill';
 import { startFromIdea } from '@/lib/fill/startFromIdea';
 import { fillTexture, type TextureFillIdea, type TextureFillImage } from '@/lib/fill/textureFill';
@@ -15,23 +16,23 @@ const scope = self as unknown as {
 };
 
 /** Takes the page's answer to a view. */
-let answered: (picture: SelectionFillIdea['picture']) => void = () => undefined;
+let answered: (answer: SelectionFillIdea) => void = () => undefined;
+const ask = (view: Uint8ClampedArray<ArrayBuffer>, isLarge?: true): Promise<SelectionFillIdea> => new Promise((resolve) => {
+  answered = resolve;
+  scope.postMessage({ kind: 'view', view: new Uint8Array(view.buffer), ...(isLarge ? { isLarge } : {}) }, [view.buffer]);
+});
 
 /** An idea of what stood behind the hole, where the surround alone cannot say and the page has a model to ask. */
-async function ideaFor(image: TextureFillImage, roles: Uint8Array): Promise<TextureFillIdea | null> {
+async function ideaFor(image: TextureFillImage, roles: Uint8Array): Promise<TextureFillIdea | 'large' | null> {
   const view = viewForIdea(image, roles);
   if (!view) return null;
-  const { buffer } = pictureOf(image, roles, view);
-  const picture = await new Promise<SelectionFillIdea['picture']>((resolve) => {
-    answered = resolve;
-    scope.postMessage({ kind: 'view', view: new Uint8Array(buffer) }, [buffer]);
-  });
-  return picture && startFromIdea(view, picture);
+  const { picture, goesLarge } = await ask(pictureOf(image, roles, view));
+  return goesLarge ? 'large' : picture && startFromIdea(view, picture);
 }
 
 scope.onmessage = async (event) => {
-  if (event.data.kind === 'idea') { answered(event.data.picture); return; }
-  const { kind, width, height, pixels, state, takesIdea } = event.data;
+  if (event.data.kind === 'idea') { answered(event.data); return; }
+  const { kind, width, height, pixels, state, takesIdea, isLarge = false } = event.data;
   try {
     const image = { width, height, data: new Uint8ClampedArray(pixels) };
     const roles = kind === 'healing' ? setBarsAside(image, new Uint8Array(state)) : new Uint8Array(state);
@@ -43,8 +44,11 @@ scope.onmessage = async (event) => {
       filled = fillTexture(image, roles, options);
       if (filled) carryLight({ width, height, data: filled }, roles, native);
     } else if (kind === 'texture' || kind === 'healing') {
-      const idea = takesIdea ? await ideaFor(image, roles) : null;
-      if (idea) filled = fillTexture(image, roles, { ...options, idea });
+      const large = () => fillLarge(image, roles, async (view) => (await ask(view, true)).picture, options.onProgress);
+      if (isLarge) filled = await large();
+      const idea = takesIdea && !filled ? await ideaFor(image, roles) : null;
+      if (idea === 'large') filled = await large();
+      else if (idea) filled = fillTexture(image, roles, { ...options, idea });
       filled ??= fillContentAware(image, roles, options);
     }
     // A surround too thin to hold one clean patch still has colours to carry across.

@@ -4,6 +4,7 @@ import { embedJpegExportMetadata, embedJpegPixelDensity } from '@/lib/export/met
 import { createOpenRasterThumbnailPixels } from '@/lib/project/openRaster';
 
 import { detectTextAndPlates } from './findPrivateDetails';
+import { extractFacesFromTileLogits } from './findPrivateFaces';
 import type { HidePrivateRegion } from './hidePrivateTypes';
 import {
   blockSizeForRegion,
@@ -245,6 +246,298 @@ describe('hidePrivate/redactPixels', () => {
     // Bottom line includes the leading solid vertical bar "I" at x=46.
     const lineHit = found.find((d) => d.rect.y >= 110 && d.rect.x <= 46 && d.rect.x + d.rect.w >= 118);
     expect(lineHit).toBeDefined();
+  });
+
+  it('detects 22-degree tilted multi-line writing without the upper line suppressing the lower line', () => {
+    const W = 420;
+    const H = 300;
+    const photo = makeSolidBuffer(W, H, 240, 238, 232);
+    const slope = 0.404; // tan(22 deg)
+    const drawTiltedLine = (baseY: number, count: number, h: number) => {
+      for (let i = 0; i < count; i += 1) {
+        const gx = 72 + i * 24;
+        const gy = Math.round(baseY + (gx - 72) * slope);
+        fillRectRgba(photo, gx, gy, 3, h, 24, 24, 24);
+        fillRectRgba(photo, gx + 11, gy, 3, h, 24, 24, 24);
+        fillRectRgba(photo, gx, gy, 14, 3, 24, 24, 24);
+        if (i % 2 === 1) fillRectRgba(photo, gx, gy + h - 3, 14, 3, 24, 24, 24);
+      }
+    };
+    drawTiltedLine(64, 9, 18);
+    drawTiltedLine(104, 7, 15);
+
+    const found = detectTextAndPlates(photo.data, W, H, W, H, []);
+    // Both stacked 22-degree tilted lines must be covered from first glyph to last glyph.
+    const coversPoint = (x: number, y: number) => found.some(
+      (d) => x >= d.rect.x && x <= d.rect.x + d.rect.w && y >= d.rect.y && y <= d.rect.y + d.rect.h,
+    );
+    expect(coversPoint(74, 72)).toBe(true);
+    expect(coversPoint(272, 152)).toBe(true);
+    expect(coversPoint(74, 110)).toBe(true);
+    expect(coversPoint(224, 170)).toBe(true);
+
+    // Tilted lines must carry an oriented mask + 4-corner contour so off-diagonal corners stay untouched.
+    const upper = found.find((d) => d.mask && d.contours && d.rect.y <= 72);
+    expect(upper).toBeDefined();
+    expect(upper!.contours![0]).toHaveLength(4);
+    const patch = renderHiddenDetailsPatch(photo, [{
+      id: 'tilted-1',
+      kind: upper!.kind,
+      status: 'hidden',
+      rect: upper!.rect,
+      mask: upper!.mask!,
+      seed: 42,
+    }], 'solid', W, H)!;
+    // Top-right corner of the axis-aligned rect is far off-diagonal above the downward-sloping line -> must stay transparent.
+    expect(patch.rgba[(patch.width - 2) * 4 + 3]).toBe(0);
+    // Bottom-left corner is far off-diagonal below the downward-sloping line -> must stay transparent.
+    expect(patch.rgba[((patch.height - 2) * patch.width + 1) * 4 + 3]).toBe(0);
+  });
+
+  it('detects 18-degree tilted 3-character framed house plaques ("74B")', () => {
+    const W = 360;
+    const H = 260;
+    const photo = makeSolidBuffer(W, H, 52, 50, 48);
+    const cx = 180;
+    const cy = 126;
+    const angle = (18 * Math.PI) / 180;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    // Paint tilted white plaque 124x56 centered at (cx, cy)
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1) {
+        const u = (x - cx) * cosA + (y - cy) * sinA;
+        const v = -(x - cx) * sinA + (y - cy) * cosA;
+        if (Math.abs(u) <= 62 && Math.abs(v) <= 28) {
+          const off = (y * W + x) * 4;
+          photo.data[off] = 244;
+          photo.data[off + 1] = 244;
+          photo.data[off + 2] = 242;
+        }
+      }
+    }
+    // Paint 3 dark glyphs tilted along the same 18 deg baseline inside the plaque
+    const paintLocalRect = (u0: number, v0: number, uw: number, vh: number) => {
+      for (let y = 0; y < H; y += 1) {
+        for (let x = 0; x < W; x += 1) {
+          const u = (x - cx) * cosA + (y - cy) * sinA;
+          const v = -(x - cx) * sinA + (y - cy) * cosA;
+          if (u >= u0 && u <= u0 + uw && v >= v0 && v <= v0 + vh) {
+            const off = (y * W + x) * 4;
+            photo.data[off] = 22;
+            photo.data[off + 1] = 22;
+            photo.data[off + 2] = 22;
+          }
+        }
+      }
+    };
+    for (let i = 0; i < 3; i += 1) {
+      const u0 = -44 + i * 32;
+      paintLocalRect(u0, -14, 22, 4);
+      paintLocalRect(u0 + 18, -14, 4, 28);
+      if (i > 0) paintLocalRect(u0, -2, 22, 4);
+      if (i === 2) {
+        paintLocalRect(u0, -14, 4, 28);
+        paintLocalRect(u0, 10, 22, 4);
+      }
+    }
+    const found = detectTextAndPlates(photo.data, W, H, W, H, []);
+    const hit = found.find((d) => d.rect.x <= cx - 30 && d.rect.x + d.rect.w >= cx + 30 && d.rect.y <= cy && d.rect.y + d.rect.h >= cy);
+    expect(hit).toBeDefined();
+    expect(hit!.score).toBeGreaterThanOrEqual(1.5);
+    expect(hit!.mask).toBeDefined();
+  });
+
+  it('keeps high-certainty small oval faces on fine tiles in shade while rejecting context-free low-certainty blobs', () => {
+    const logits = new Float32Array(256 * 256 * 6);
+    for (let i = 0; i < 256 * 256; i += 1) logits[i * 6] = 4.0; // background
+    // High-certainty oval face (22x30, ~500 cells) with minimal hair above on a fineness-3 tile.
+    for (let y = 90; y <= 120; y += 1) {
+      for (let x = 110; x <= 132; x += 1) {
+        const dx = (x - 121) / 11;
+        const dy = (y - 105) / 15;
+        if (dx * dx + dy * dy <= 1) {
+          const off = (y * 256 + x) * 6;
+          logits[off] = 0;
+          logits[off + 3] = 4.0; // face-skin ~0.92 across 6 classes
+        }
+      }
+    }
+    for (let y = 84; y < 90; y += 1) {
+      for (let x = 114; x <= 128; x += 1) {
+        const off = (y * 256 + x) * 6;
+        logits[off] = 0;
+        logits[off + 1] = 2.6; // sparse hair above (~0.73)
+      }
+    }
+    // Separate low-certainty context-free warm blob on the right (must be rejected).
+    for (let y = 140; y <= 162; y += 1) {
+      for (let x = 180; x <= 198; x += 1) {
+        const off = (y * 256 + x) * 6;
+        logits[off] = 0;
+        logits[off + 3] = 2.0; // weak ~0.60, zero hair/body context
+      }
+    }
+    const found = extractFacesFromTileLogits(
+      logits,
+      { padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 },
+      { x: 0, y: 0, w: 800, h: 800, fineness: 3 },
+      2400,
+      2400,
+      2400,
+      2400,
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]!.score).toBeGreaterThanOrEqual(1);
+  });
+
+  it('detects distant blurred plates on >1660px previews, stacked dense-over-wide lines, and wide tracked glyphs', () => {
+    // 1. Distant blurred 48x13 plate on an 1800x120 preview (> ONE_LOOK_EDGE=1660 so half-res shrinks it below 28x10).
+    const wide = makeSolidBuffer(1800, 120, 32, 34, 38);
+    fillRectRgba(wide, 860, 52, 48, 13, 236, 236, 236);
+    for (let k = 0; k < 7; k += 1) {
+      fillRectRgba(wide, 865 + k * 6, 56, 2, 5, 72, 72, 72);
+    }
+    const plates = detectTextAndPlates(wide.data, wide.width, wide.height, 6000, 400, []);
+    const plateHit = plates.find((d) => d.kind === 'plate');
+    expect(plateHit).toBeDefined();
+    expect(plateHit!.score).toBeGreaterThanOrEqual(1);
+
+    // 2. Dense upper line (14px step) above a wider 3-glyph lower line (28px step) must not poison the lower line.
+    const stacked = makeSolidBuffer(320, 200, 242, 240, 236);
+    for (let i = 0; i < 10; i += 1) {
+      const gx = 44 + i * 14;
+      fillRectRgba(stacked, gx, 70, 2, 14, 22, 22, 22);
+      fillRectRgba(stacked, gx + 7, 70, 2, 14, 22, 22, 22);
+      fillRectRgba(stacked, gx, 70, 9, 2, 22, 22, 22);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const gx = 54 + i * 28;
+      fillRectRgba(stacked, gx, 94, 2, 14, 22, 22, 22);
+      fillRectRgba(stacked, gx + 10, 94, 2, 14, 22, 22, 22);
+      fillRectRgba(stacked, gx, 94, 12, 2, 22, 22, 22);
+      fillRectRgba(stacked, gx, 106, 12, 2, 22, 22, 22);
+    }
+    const stackedFound = detectTextAndPlates(stacked.data, stacked.width, stacked.height, stacked.width, stacked.height, []);
+    expect(stackedFound.some((d) => d.rect.y <= 74 && d.rect.y + d.rect.h >= 82)).toBe(true);
+    expect(stackedFound.some((d) => d.rect.y <= 98 && d.rect.y + d.rect.h >= 106 && d.rect.x <= 56 && d.rect.x + d.rect.w >= 120)).toBe(true);
+
+    // 3. Wide tracked-out 6-glyph line (w=20, h=14, gap=13 -> dx=33 > 14*2.15=30.1).
+    const tracked = makeSolidBuffer(360, 120, 242, 240, 236);
+    for (let i = 0; i < 6; i += 1) {
+      const gx = 40 + i * 33;
+      fillRectRgba(tracked, gx, 52, 3, 14, 20, 20, 20);
+      fillRectRgba(tracked, gx + 8, 52, 3, 14, 20, 20, 20);
+      fillRectRgba(tracked, gx + 17, 52, 3, 14, 20, 20, 20);
+      fillRectRgba(tracked, gx, 52, 20, 3, 20, 20, 20);
+      if (i % 2 === 0) fillRectRgba(tracked, gx, 63, 20, 3, 20, 20, 20);
+    }
+    const trackedFound = detectTextAndPlates(tracked.data, tracked.width, tracked.height, tracked.width, tracked.height, []);
+    expect(trackedFound.some((d) => d.rect.x <= 42 && d.rect.x + d.rect.w >= 222)).toBe(true);
+  });
+
+  it('rejects context-free fine-tile ovals and seam-grown fragments, and keeps partial-shadow face masks tight', () => {
+    const makeBg = () => {
+      const l = new Float32Array(256 * 256 * 6);
+      for (let i = 0; i < 256 * 256; i += 1) l[i * 6] = 4.0;
+      return l;
+    };
+
+    // 1. Context-free warm oval on fineness=3 tile with zero hair/body logits must be rejected.
+    const noCtx = makeBg();
+    for (let y = 90; y <= 120; y += 1) {
+      for (let x = 110; x <= 132; x += 1) {
+        const dx = (x - 121) / 11;
+        const dy = (y - 105) / 15;
+        if (dx * dx + dy * dy <= 1) {
+          const off = (y * 256 + x) * 6;
+          noCtx[off] = 0;
+          noCtx[off + 3] = 6.0; // peak/mean > 0.96, zero hair/body
+        }
+      }
+    }
+    expect(extractFacesFromTileLogits(
+      noCtx,
+      { padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 },
+      { x: 400, y: 400, w: 800, h: 800, fineness: 3 },
+      2400, 2400, 2400, 2400,
+    )).toHaveLength(0);
+
+    // 2. Partial-shadow/sunglasses face (40x50, fill ~0.42) must not bloat mask onto collar below chin.
+    const shaded = makeBg();
+    for (let y = 60; y < 80; y += 1) {
+      for (let x = 100; x <= 140; x += 1) {
+        const off = (y * 256 + x) * 6;
+        shaded[off] = 0;
+        shaded[off + 1] = 4.5; // hair above
+      }
+    }
+    for (let y = 132; y <= 175; y += 1) {
+      for (let x = 85; x <= 155; x += 1) {
+        const off = (y * 256 + x) * 6;
+        shaded[off] = 0;
+        shaded[off + 4] = 4.5; // clothes/collar below
+      }
+    }
+    for (let y = 80; y < 130; y += 1) {
+      for (let x = 100; x < 140; x += 1) {
+        const dx = (x - 119.5) / 20;
+        const dy = (y - 104.5) / 25;
+        if (dx * dx + dy * dy > 1) continue;
+        // Sunglasses band (y=94..104) and shadowed lower-right cheek reduce fill to ~0.42.
+        if ((y >= 94 && y <= 104) || (y >= 112 && x >= 118)) continue;
+        const off = (y * 256 + x) * 6;
+        shaded[off] = 0;
+        shaded[off + 3] = 4.5;
+      }
+    }
+    const shadedFound = extractFacesFromTileLogits(
+      shaded,
+      { padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 },
+      { x: 0, y: 0, w: 256, h: 256, fineness: 1 },
+      256, 256, 256, 256,
+    );
+    expect(shadedFound).toHaveLength(1);
+    const mask = shadedFound[0]!.mask;
+    const opaquePx = mask.alpha.reduce((n, v) => n + (v >= 64 ? 1 : 0), 0);
+    // 40x50 ellipse is ~1570 px; tight mask stays well under 2100 px (previously bloated to ~3676 px).
+    expect(opaquePx).toBeLessThan(2100);
+    expect(shadedFound[0]!.rect.y + shadedFound[0]!.rect.h).toBeLessThanOrEqual(140);
+
+    // 3. Seed starting at x=6 whose hysteresis BFS grows into the interior left seam (x=0) must be discarded.
+    const seam = makeBg();
+    for (let y = 70; y < 82; y += 1) {
+      for (let x = 4; x <= 28; x += 1) {
+        const off = (y * 256 + x) * 6;
+        seam[off] = 0;
+        seam[off + 1] = 4.5;
+      }
+    }
+    for (let y = 116; y <= 145; y += 1) {
+      for (let x = 4; x <= 32; x += 1) {
+        const off = (y * 256 + x) * 6;
+        seam[off] = 0;
+        seam[off + 4] = 4.5;
+      }
+    }
+    for (let y = 82; y <= 114; y += 1) {
+      for (let x = 6; x <= 26; x += 1) {
+        const off = (y * 256 + x) * 6;
+        seam[off] = 0;
+        seam[off + 3] = 4.5; // seed >= 0.44 starting at x=6
+      }
+      for (let x = 0; x < 6; x += 1) {
+        const off = (y * 256 + x) * 6;
+        seam[off] = 2.0;
+        seam[off + 3] = 1.4; // soft skin (~0.30) reaching x=0 interior seam
+      }
+    }
+    expect(extractFacesFromTileLogits(
+      seam,
+      { padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 },
+      { x: 400, y: 0, w: 800, h: 800, fineness: 2 },
+      1600, 1600, 1600, 1600,
+    )).toHaveLength(0);
   });
 
   it('keeps hidden pixels redacted inside derived file thumbnails and leaves zero EXIF/JFIF thumbnail in JPEGs', () => {

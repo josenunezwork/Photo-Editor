@@ -6,7 +6,12 @@ import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartne
 import type { SubjectBackgroundCutoutResult } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { CutoutEdgeJob, CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
+import type { ObjectOutline } from '@/lib/selection/objectMark';
 import type { FoundSubject, SubjectFinishPorts, ThingCutOut } from '@/lib/selection/subjectFinish';
+import type {
+  SubjectObjectCutoutResolveInput,
+  SubjectObjectCutoutResolveResult,
+} from '@/ui/canvas/cutout-finder/subjectObjectCutoutChoice';
 import {
   type SubjectCutoutRefusalReason,
   type SubjectCutoutSource,
@@ -14,6 +19,9 @@ import {
 } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
 import type { PointObjectJobInput, PointObjectJobResult, PointObjectSample } from './pointObjectWorkerJob';
 type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
+
+/** What is known of a thing before it is looked for: the `ring` drawn round it, 1 inside at the preview's size; its `outline` by the object finder, to be held against what the click tells, or only drawn for the wait (`draft`); or both looks at it as drawn, `marked` by the finder and `own`, to be made one. `close` is the finder's second look from close by, 0 to 255 on a grid of its own. */
+export type ToldThing = { readonly ring: Uint8Array } | { readonly outline: ObjectOutline; readonly draft?: true; readonly close?: ObjectOutline } | { readonly marked: Uint8Array; readonly own: Uint8Array | null; readonly close?: ObjectOutline };
 
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'warm' }
@@ -25,8 +33,9 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'find-faces'; frame: { width: number; height: number; rgba: Uint8Array }; docWidth: number; docHeight: number }
   | { kind: 'smooth-skin'; photo: { width: number; height: number; data: Uint8Array }; document: { id: string; revision: number }; areaSize?: { width: number; height: number } }
   | { kind: 'finish'; width: number; height: number; preview: PointObjectSample; found: FoundSubject | null }
-  | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean; ring?: Uint8Array }
+  | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean; told?: ToldThing }
   | { kind: 'edge'; job: CutoutEdgeJob }
+  | { kind: 'resolve-object-cutout'; payload: SubjectObjectCutoutResolveInput }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; faceUnchecked?: true; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence; personMatte?: Uint8Array | null }
@@ -40,6 +49,7 @@ export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; kind: 'finish'; found: FoundSubject | null }
   | { ok: true; kind: 'thing'; thing: ThingCutOut | null }
   | { ok: true; kind: 'edge'; tiles: CutoutEdgeTile[] }
+  | { ok: true; kind: 'resolve-object-cutout'; result: SubjectObjectCutoutResolveResult }
   | ({ ok: true; kind: 'finish-ask' } & SubjectFinishAsk)
   | { ok: false; error: string }
 );
@@ -314,6 +324,37 @@ export async function surelyWhole(found: SubjectCutoutResult, { height, width }:
 }
 
 /**
+ * Strips distant finder leftovers, chooses between quick and object-finder masks, and cleans trapped ring backdrops
+ * off the page thread inside the already-warm subject-cutout worker. Falls back in-process when Worker is absent.
+ */
+export async function runResolveObjectCutoutWorker(
+  payload: SubjectObjectCutoutResolveInput,
+  signal: AbortSignal,
+): Promise<SubjectObjectCutoutResolveResult | null> {
+  signal.throwIfAborted();
+  if (typeof Worker !== 'undefined') {
+    const canTransfer = payload.finderAlpha.buffer instanceof ArrayBuffer
+      && payload.finderAlpha.byteOffset === 0
+      && payload.finderAlpha.byteLength === payload.finderAlpha.buffer.byteLength;
+    return post<SubjectObjectCutoutResolveResult>(
+      cutoutLane,
+      (id, wasmUrl) => ({
+        request: { id, wasmUrl, kind: 'resolve-object-cutout', payload },
+        ...(canTransfer ? { transfer: [payload.finderAlpha.buffer] } : {}),
+      }),
+      signal,
+      (data, resolve, reject) => {
+        if (data.ok && 'kind' in data && data.kind === 'resolve-object-cutout') resolve(data.result);
+        else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
+      },
+    );
+  }
+  if (payload.finderAlpha.length === 0) return null;
+  const { resolveSubjectObjectCutout } = await import('@/ui/canvas/cutout-finder/subjectObjectCutoutChoice');
+  return signal.aborted ? null : resolveSubjectObjectCutout(payload);
+}
+
+/**
  * `cutoutEdge` in the worker. The job's pixels go there for good; its selection, which the document holds, is copied.
  * Nothing cancels it: ending the worker for a panel that was closed would cost the model it has loaded.
  */
@@ -328,12 +369,12 @@ export function runCutoutEdgeWorker({ kept, photo, ...rest }: CutoutEdgeJob): Pr
   });
 }
 
-/** The thing under a click at `x`, `y` (0 to 1), and what it stands on (`cutThingUnderClick`), in the worker as well. With a `ring`, 1 inside at the preview's size, the thing it was drawn round instead (`cutThingInRing`). */
-export async function runThingUnderClickWorker(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, signal: AbortSignal, ring?: Uint8Array): Promise<ThingCutOut | null> {
+/** The thing under a click at `x`, `y` (0 to 1), and what it stands on (`cutThingUnderClick`), in the worker as well; with `told`, by what is known of it already (`cutThingInRing`, `draftOutlined`, `joinLooks`). */
+export async function runThingUnderClickWorker(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, signal: AbortSignal, told?: ToldThing): Promise<ThingCutOut | null> {
   const small = await ports.preview();
   if (!small) return null;
   const preview = transferableSample(small);
-  return post<ThingCutOut | null>(pointLane, (id, wasmUrl) => ({ request: { id, wasmUrl, kind: 'thing', width, height, preview, x, y, withLarger, ...(ring ? { ring } : {}) }, transfer: [preview.data.buffer] }), signal, (data, resolve, reject) => {
+  return post<ThingCutOut | null>(pointLane, (id, wasmUrl) => ({ request: { id, wasmUrl, kind: 'thing', width, height, preview, x, y, withLarger, ...(told ? { told } : {}) }, transfer: [preview.data.buffer] }), signal, (data, resolve, reject) => {
     if (data.ok && 'kind' in data && data.kind === 'thing') resolve(data.thing);
     else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
   }, answerFrom(ports));

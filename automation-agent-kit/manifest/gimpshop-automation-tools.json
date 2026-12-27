@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T09:11:35.540Z",
+  "generatedAt": "2026-12-27T18:56:35.073Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -15793,6 +15793,14 @@
             "min": 0,
             "max": 100,
             "name": "lines"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "min": 0,
+            "max": 100,
+            "name": "torn",
+            "default": 0
           },
           {
             "kind": "number",

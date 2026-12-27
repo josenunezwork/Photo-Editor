@@ -17,16 +17,16 @@ import { ASK_RESULT_BAR_GHOST_CLASS } from './AskResultBar';
 
 export interface AskNumbersProps { readonly numbers: AskNumbersControl; readonly view: AskNumbersView }
 
-/** The numbers' part of the thread, under the person's words. */
-export function AskNumbersTurn({ numbers, view }: AskNumbersProps) {
+/** The numbers' part of the thread, under the person's words. `onModel`: a service key is loaded, so its card can be opened as the second way. */
+export function AskNumbersTurn({ numbers, view, onModel }: AskNumbersProps & { readonly onModel?: (() => void) | undefined }) {
   const history = useEditorStore((state) => state.history), { show, what, rows, note, again, busy } = view, fault = COPY.fault[what];
   const act = (label: string, onClick: () => void) => <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={onClick}>{label}</button>;
   const count = rows.filter((row) => isMended(row, history)).length;
   // Undo and Redo go on telling the truth about the photo after the numbers are gone.
   if (show === 'ended' && rows.some((row) => row.command)) return <AskReply line={count ? fault.done(count) : COPY.untouched} />;
-  if (show === 'ended') return note ? <AskReply line={note} action={again ? act(COPY.again, numbers.retry) : null} /> : null;
+  if (show === 'ended') return note ? <AskReply line={note} action={again ? act(COPY.again, numbers.retry) : onModel ? act(COPY.model, onModel) : null} /> : null;
   const line = note ?? (rows.length === 0 ? fault.none : count === 0 ? rows.length === 1 ? fault.one : COPY.which : count === rows.length ? fault.done(count) : `${fault.done(count)} ${COPY.more}`);
-  return <AskReply line={line} action={<div className="-ml-1.5 flex basis-full gap-1">{act(count || busy !== null ? COPY.done : COPY.cancel, () => { document.getElementById('canvas-workspace')?.focus({ preventScroll: true }); numbers.close(); })}{act(fault.byHand, numbers.byHand)}</div>} />;
+  return <AskReply line={line} action={<div className="-ml-1.5 flex basis-full gap-1">{act(count || busy !== null ? COPY.done : COPY.cancel, () => { document.getElementById('canvas-workspace')?.focus({ preventScroll: true }); numbers.close(); })}{act(fault.byHand, numbers.byHand)}{onModel ? act(COPY.model, onModel) : null}</div>} />;
 }
 
 const boxOf = (line: readonly HandPoint[]) => {
@@ -126,12 +126,13 @@ export function AskNumbersOnPhoto({ numbers, view }: AskNumbersProps) {
           </g>;
         })}
       </svg>
-      {waiting.map(({ at: i, where }, k) => <button key={i} type="button" data-ask-number={i + 1} aria-label={COPY.number(COPY.fault[what].name, i + 1, rows.length, where)} aria-busy={busy === i || undefined}
+      {/* A number and the bar keep the plain keys to themselves, so that an arrow key there never moves a layer; Command+Z goes on. */}
+      {waiting.map(({ at: i, where }, k) => <button key={i} type="button" data-ask-number={i + 1} data-automation-workspace-host="true" data-ask-document-shortcuts="true" aria-label={COPY.number(COPY.fault[what].name, i + 1, rows.length, where)} aria-busy={busy === i || undefined}
         className="numeric pointer-events-auto absolute grid h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full border text-[12px] font-semibold leading-none outline-none"
         style={{ left: seats[k]!.x, top: seats[k]!.y, background: 'black', color: 'var(--canvas-ink)', borderColor: near === i || busy === i ? 'var(--door)' : 'var(--canvas-ink)', boxShadow: near === i ? '0 0 0 2px var(--door)' : undefined } as CSSProperties}
         onPointerEnter={() => setNear(i)} onPointerLeave={() => setNear(null)} onFocus={() => { setNear(i); show(i); }} onBlur={() => setNear(null)} onKeyDown={keepsKeys}
         onClick={() => { root.current?.focus({ preventScroll: true }); setNear(null); numbers.press(i); }}>{busy === i ? <BusyMark progress={null} /> : i + 1}</button>)}
-      {bar && rows[at]!.command && (busy !== null || !open[at]) ? <div role="group" aria-label={COPY.bar} data-ask-numbers-bar="true" onKeyDown={keepsKeys}
+      {bar && rows[at]!.command && (busy !== null || !open[at]) ? <div role="group" aria-label={COPY.bar} data-ask-numbers-bar="true" data-automation-workspace-host="true" data-ask-document-shortcuts="true" onKeyDown={keepsKeys}
         className="pointer-events-auto absolute z-[1] flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-floating border border-border floating-material px-1.5 py-1 text-[12px] text-primary shadow-md shadow-black/30"
         style={{ left: bar.x, top: bar.y }}>
         {foot ? <><span className="pl-1.5 text-secondary">{COPY.light}</span><ToggleGroup label={COPY.light} value={rows[at]!.lightFrom} items={COPY.lights} onValueChange={(value) => numbers.lightFrom(value as HandLightFrom)} /></> : null}

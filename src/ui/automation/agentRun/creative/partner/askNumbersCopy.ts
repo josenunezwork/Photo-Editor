@@ -27,6 +27,7 @@ export const ASK_NUMBERS_COPY = Object.freeze({
   cancel: 'Cancel',
   done: 'Done',
   again: 'Try Again',
+  model: 'Use AI Instead',
   bar: 'The place you clicked',
   smaller: 'Smaller',
   larger: 'Larger',

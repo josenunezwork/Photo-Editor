@@ -4,7 +4,7 @@ import { enforceLockedTransparency } from './lockedTransparency';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
-import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
+import { NOISE_GUIDED_METHODS } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterJobIdentity,
@@ -28,6 +28,8 @@ import type {
 export interface WholeLayerFilterWorkerConfig {
   readonly filterSpec: (method: string) => WholeLayerFilterSpec | undefined;
   readonly preloadMethod?: (method: string) => Promise<void> | null;
+  /** Takes a message that is no filter job and answers it itself; false leaves the message to the filters. */
+  readonly answer?: (message: unknown) => boolean;
   readonly measureNoise?: (image: {
     readonly width: number;
     readonly height: number;
@@ -179,6 +181,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
 
   scope.addEventListener('message', (event: MessageEvent) => {
     const raw: unknown = event.data;
+    if (config.answer?.(raw)) return;
     const key = preloadKey(raw);
     const load = key !== null && config.preloadMethod ? config.preloadMethod(key) : null;
     if (pendingTail) {
@@ -404,7 +407,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
     const original = request.coverage || request.preserveAlpha ? inputData.slice() : null;
     let result;
     try {
-      const params = request.method === PHOTO_NOISE_METHOD
+      const params = NOISE_GUIDED_METHODS.has(request.method)
         && typeof request.params.noise !== 'string'
         && config.measureNoise
         ? {

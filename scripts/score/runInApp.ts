@@ -1,5 +1,5 @@
 /** What `level.ts` and `pick.ts` share: the running app in several windows, one photo open in each at a time. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page } from '@playwright/test';
@@ -9,7 +9,9 @@ export const option = (name: string): string | undefined => { const at = process
 /** The same folder as `scripts/readme-film/photos.ts`, which would load half the app for this one line. */
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 export const fileOf = (photo: string): string => {
-  const found = [join(photos, `${photo}.jpg`), join(photos, 'skin', `${photo}.jpg`)].find(existsSync);
+  const clean = photo.replace(/\.jpg$/u, '');
+  if (/(?:holdout|heldout)/iu.test(clean)) throw new Error(`Refused path: ${clean}`);
+  const found = [join(photos, `${clean}.jpg`), join(photos, 'skin', `${clean}.jpg`)].find(existsSync);
   if (!found) throw new Error(`No demo photo ${photo}.`);
   return found;
 };
@@ -68,31 +70,70 @@ export async function sayToAsk(page: Page, words: string, done: () => Promise<bo
   return said || 'no answer';
 }
 
+/** Puts the files of Ask's object finder from a folder on this Mac where the app keeps them, as after a person's yes. The app checks their length and hash itself. */
+async function giveFinder(page: Page, folder: string): Promise<void> {
+  await page.evaluate(() => { document.body.append(Object.assign(document.createElement('input'), { type: 'file', id: 'finder-files', multiple: true })); });
+  await page.locator('#finder-files').setInputFiles(readdirSync(folder).map(name => join(folder, name)));
+  await page.evaluate(`(async () => {
+    const [{ PROMPT_OBJECT_MODEL }, { LOCAL_MODEL_CACHE }, { rememberPromptObjectModelYes }] = await Promise.all([import('/src/lib/segmentation/promptObjectModel.ts'), import('/src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts'), import('/src/lib/segmentation/promptObjectModelChoice.ts')]);
+    const input = document.querySelector('#finder-files'), kept = await caches.open(LOCAL_MODEL_CACHE);
+    for (const { url } of Object.values(PROMPT_OBJECT_MODEL.files)) await kept.put(url, new Response([...input.files].find(({ name }) => url.endsWith(name))));
+    rememberPromptObjectModelYes();
+    input.remove();
+  })()`);
+}
+
+export interface RunInAppOptions<Case, Result> {
+  readonly defaultUrl?: string;
+  readonly isolateContext?: boolean;
+  readonly onResult?: (results: readonly Result[]) => void;
+  readonly onError?: (one: Case, message: string) => Result | undefined;
+}
+
 /** Runs every case in a few windows side by side. Nothing but the app itself can be reached. */
-export async function runInApp<Case, Result>(cases: readonly Case[], nameOf: (one: Case) => string, run: (page: Page, one: Case) => Promise<Result>): Promise<Result[]> {
-  const url = option('--url') ?? 'http://127.0.0.1:5173/', origin = new URL(url).origin, results: Result[] = [], waiting = [...cases];
+export async function runInApp<Case, Result>(
+  cases: readonly Case[],
+  nameOf: (one: Case) => string,
+  run: (page: Page, one: Case) => Promise<Result>,
+  options: RunInAppOptions<Case, Result> = {},
+): Promise<Result[]> {
+  const url = option('--url') ?? options.defaultUrl ?? 'http://127.0.0.1:5173/', origin = new URL(url).origin, results: Result[] = [], waiting = [...cases], finder = option('--finder');
   const browser = await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
-    await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
-    const openPage = async () => {
-      const page = await context.newPage();
+    const sharedContext = options.isolateContext ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
+    if (sharedContext) await sharedContext.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
+    const openSlot = async () => {
+      const ownContext = sharedContext ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
+      if (ownContext) await ownContext.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
+      const page = await (ownContext ?? sharedContext)!.newPage();
       await page.goto(url, { waitUntil: 'commit' });
       await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 300_000 });
       await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
-      return page;
+      if (finder && ownContext) await giveFinder(page, finder);
+      return { page, close: () => (ownContext ? ownContext.close() : page.close()).catch(() => undefined) };
     };
     // The first window fills the cache for the others.
-    const first = await openPage();
+    const first = await openSlot();
+    if (finder && sharedContext) await giveFinder(first.page, finder);
     await Promise.all(Array.from({ length: Math.min(cases.length, Number(option('--pages') ?? 3)) }, async (_, i) => {
-      let page = i ? await openPage() : first;
+      let slot = i ? await openSlot() : first;
       for (let next = waiting.shift(); next; next = waiting.shift()) {
-        try { results.push(await run(page, next)); }
-        catch (error) {
-          console.error(`${nameOf(next)}: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
-          await page.close(); page = await openPage();
+        try {
+          results.push(await run(slot.page, next));
+          options.onResult?.(results);
+        } catch (error) {
+          const message = error instanceof Error ? error.message.split('\n')[0]! : String(error);
+          console.error(`${nameOf(next)}: ${message}`);
+          const fallback = options.onError?.(next, message);
+          if (fallback !== undefined) {
+            results.push(fallback);
+            options.onResult?.(results);
+          }
+          await slot.close();
+          slot = await openSlot();
         }
       }
+      if (options.isolateContext) await slot.close();
     }));
   } finally { await browser.close(); }
   return results;
@@ -109,5 +150,5 @@ export function reportMarks(area: string, marked: readonly Readonly<{ mark: Mark
   }
   if (marked.length < asked) console.log(`${(asked - marked.length).toString()} cases did not run.`);
   const line = (some: typeof marked) => ({ of: some.length, right: count(some, 'right'), wrong: count(some, 'wrong'), stopped: count(some, 'stopped') });
-  console.log(JSON.stringify({ area, ...line(marked), ...Object.fromEntries((['work', 'count'] as const).map(which => [which, line(marked.filter(r => r.half === which))])) }));
+  console.log(JSON.stringify({ area, ...line(marked), ...Object.fromEntries((['work', 'count', 'work 2', 'count 2'] as const).map(which => [which, line(marked.filter(r => r.half === which))])) }));
 }

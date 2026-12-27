@@ -162,6 +162,20 @@ export function softmaxSix(logits: ArrayLike<number>, offset: number): readonly 
   return Object.freeze(values.map((value) => value / total));
 }
 
+/** The person model's own least confidence, and that of hair and skin together: lower, so a doubtful face or hand counts too. */
+const PERSON = 0.55, BODY = 0.3;
+
+/** Hair and bare skin as a share of the person the model found, from its raw answer: about none of a bag taken for clothes. */
+export function bodyShareOf(logits: Float32Array): number {
+  let person = 0, body = 0;
+  for (let offset = 0; offset < logits.length; offset += 6) {
+    const [background, hair, bodySkin, faceSkin] = softmaxSix(logits, offset) as [number, number, number, number];
+    if (1 - background >= PERSON) person += 1;
+    if (hair + bodySkin + faceSkin >= BODY) body += 1;
+  }
+  return body / Math.max(1, person);
+}
+
 const SUBJECT_CLASS_MASK = 0b111110;
 const SKIN_CLASS_MASK = 0b001100;
 const BACKGROUND_CLASS_MASK = 0b000001;

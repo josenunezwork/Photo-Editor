@@ -1,4 +1,4 @@
-# Draft ADR (`neon125`): Brush stroke `"level"` for evening out blotches, creases and uneven skin
+# ADR 2149 — Draft ADR (`neon125`): Brush stroke `"level"` for evening out blotches, creases and uneven skin
 
 - **Status:** Draft (decided by `neon125`, 2026-12-27; adds to ADR 2131)
 - **Context:** Retouching uneven walls, creased cloth or blotchy skin requires leveling slow brightness and color cast variations while leaving fine grain, weave and pores intact. `lighten` and `darken` with `"even": true` look for one discrete shadow or bright patch with a rim; on blotches without one clear shadow they find nothing, and on long soft shadows they take one uniform step and leave patches behind.

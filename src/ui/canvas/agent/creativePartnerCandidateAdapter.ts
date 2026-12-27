@@ -555,14 +555,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     return plan.kind === 'planned' && plan.resourceEntries.every(entry => !entry.source && !entry.mask) ? operation : null;
   }
   /**
-   * A crop or turn whose looks are all kept to areas: Keep cuts their masks with the frame (`materializeForKeep`).
+   * A crop or turn with looks kept to areas: Keep cuts their masks with the frame (`materializeForKeep`). A look over the
+   * whole photo has no mask to cut and looks the same on any frame, so it goes along.
    * A turn comes here only while no layer has a mask yet. This Keep takes a kept look's mask away before it is
    * published, and its proof of a turned photo just under 3 MP reads long enough for the recovery copy to put that
    * mask back, which leaves the Keep unable to roll back. A turn over masked layers keeps through the geometry Keep.
    */
   function localMaskedCrop(split: SplitCreativeAssignmentGraphV1) {
     if (!split.mappedGraph.regions.length
-      || !split.mappedGraph.operations.every(op => op.scope.kind === 'region' && !FRAME_ANCHORED_KINDS.has(op.kind))
+      || split.mappedGraph.operations.some(op => FRAME_ANCHORED_KINDS.has(op.kind))
       || split.straighten && anchor.document.layers.some(layer => layer.hasMask)) return null;
     return frameOverSource(split);
   }
@@ -755,6 +756,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           sourceDocument,
           renderer,
           denoisePermille: c.split.denoise.denoisePermille,
+          deblur: c.split.denoise.deblur,
           signal,
           runDenoise: denoiseRunner.run,
         });

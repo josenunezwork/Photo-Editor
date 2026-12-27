@@ -128,6 +128,7 @@ export interface NewDocumentRequest {
   height: number;
   dpi: number;
   fill: NewDocumentFill;
+  name?: string;
 }
 
 /** File ▸ New Collage from Photos: a new canvas with a frame for each photo, and the photos in them. */

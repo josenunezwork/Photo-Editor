@@ -24,3 +24,15 @@ it('takes both shaded sides of a pale cable whose middle is as light as the wall
   for (let y = 37; y <= 53; y += 1) for (let x = 0; x < width; x += 1) photo.data.fill(Math.round(214 - 34 * (Math.abs(y - 45) / 8) ** 3), (y * width + x) * 4, (y * width + x) * 4 + 3);
   expect(withWholeSides(photo, line(45, 3)).width).toBeGreaterThan(14);
 });
+
+it('re-centers an 18 px glossy dark cable whose line was pulled to its darker rim', () => {
+  const photo = wall();
+  for (let y = 36; y <= 54; y += 1) {
+    const o = (y - 45) / 9;
+    const tone = Math.round(32 * (1 - 0.25 * o * o) + 28 * Math.max(0, 1 - Math.abs(o + 0.4) * 3));
+    for (let x = 0; x < width; x += 1) photo.data.fill(tone, (y * width + x) * 4, (y * width + x) * 4 + 3);
+  }
+  const centered = withWholeSides(photo, line(51.5, 18));
+  expect(Math.abs(middle(centered) - 45)).toBeLessThan(1.2);
+  expect(Math.abs(centered.width - 18)).toBeLessThan(2);
+});

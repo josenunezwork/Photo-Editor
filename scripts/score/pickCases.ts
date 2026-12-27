@@ -1,5 +1,7 @@
 /** The cases of `pick.ts`: what a person points at, and how. The true outlines stand in `pickOutlines.json`. */
-export type Half = 'work' | 'count';
+
+/** `work` and `count` are the first cases; `work 2` and `count 2` were made later, from things nobody had tuned on, for clicks, rings and things with a hole. */
+export type Half = 'work' | 'count' | 'work 2' | 'count 2';
 /** Select > Subject; Select > Sky; one click with Quick Selection; a ring with the Lasso's Circle; one click with the Magic Wand; words to Ask. */
 export type Kind = 'subject' | 'sky' | 'click' | 'ring' | 'color' | 'words';
 export interface Case {
@@ -17,6 +19,8 @@ const AT: Readonly<Record<string, readonly [number, number]>> = {
   'cat-cushion': [0.45, 0.6], 'clay-mug': [0.45, 0.55], 'coral-shoe': [0.48, 0.55], watch: [0.39, 0.56], 'mug (spoon)': [0.5, 0.57], spoon: [0.76, 0.69], 'beach-dog': [0.6, 0.45],
   cable: [0.587, 0.18], 'brunch-cup': [0.87, 0.2], 'green-mug': [0.47, 0.55], 'green-spoon': [0.735, 0.645], 'cat-bowl': [0.5, 0.65], 'cat-mug': [0.45, 0.55], 'steel-bottle': [0.5, 0.6],
   'cat-lamp': [0.5, 0.4], 'cat-candle': [0.5, 0.6],
+  sofa: [0.42, 0.62], 'bath-bottle': [0.39, 0.6], 'fur-jar': [0.3, 0.65], 'dark-headphones': [0.4, 0.66], soap: [0.24, 0.4], 'wall-picture': [0.5, 0.35], 'lamp-mug': [0.82, 0.73], lamp3: [0.44, 0.27], 'new-sneaker': [0.5, 0.65],
+  'cat-lamp (cord)': [0.5, 0.4], 'ribbed-vase': [0.5, 0.55], 'knit-sneaker': [0.5, 0.6], 'linen-lamp': [0.5, 0.35], 'shoe-box': [0.5, 0.7], 'candle-amber': [0.6, 0.6], lamp2: [0.42, 0.28], 'cat-sneaker': [0.5, 0.55],
 };
 type Row = readonly [Kind, string, string?, boolean?];
 const ROWS: Readonly<Record<Half, readonly Row[]>> = {
@@ -34,8 +38,18 @@ const ROWS: Readonly<Record<Half, readonly Row[]>> = {
     ['sky', 'sky seaside'], ['color', 'cat-bowl'], ['color', 'cat-lamp'], ['color', 'cat-candle'],
     ['words', 'brunch-cup', 'select the cup'], ['words', 'cat-sneaker', 'select everything but the shoe', true], ['words', 'sky seaside', 'select the sky'], ['words', 'floor-backpack', 'select the backpack'],
   ],
+  'work 2': [
+    ...['sofa', 'bath-bottle', 'fur-jar', 'dark-headphones', 'soap', 'wall-picture'].map(thing => ['click', thing] as const),
+    ...['sofa-vase', 'lamp3', 'new-sneaker'].map(thing => ['ring', thing] as const),
+    ...['lamp-mug', 'lamp3', 'new-sneaker'].map(thing => ['click', thing] as const),
+  ],
+  'count 2': [
+    ...['ribbed-vase', 'knit-sneaker', 'linen-lamp', 'cat-lamp (cord)', 'shoe-box', 'candle-amber'].map(thing => ['click', thing] as const),
+    ...['candle-dish', 'cat-bowl', 'raspberry'].map(thing => ['ring', thing] as const),
+    ['click', 'lamp2'], ['ring', 'cat-mug'], ['click', 'cat-sneaker'],
+  ],
 };
 
-export const pickCases = (): Case[] => (['work', 'count'] as const).flatMap(half => ROWS[half].map(([kind, thing, say, but], index) => ({
+export const pickCases = (): Case[] => (['work', 'count', 'work 2', 'count 2'] as const).flatMap(half => ROWS[half].map(([kind, thing, say, but], index) => ({
   thing, half, kind, large: index % 3 === 0, at: AT[thing] ?? [0.5, 0.5], ...(say ? { say } : {}), ...(but ? { but } : {}),
 })));

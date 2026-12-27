@@ -1,5 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { cropRectFromOperationV1 } from '@/lib/automation/agent/creativePartner/cropOperationRect';
+import { cropOutputForV1, cropRectFromOperationV1 } from '@/lib/automation/agent/creativePartner/cropOperationRect';
 import { reachesPastPhoto, setGeometryOf } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { CropOperation } from '@/lib/document/documentGeometry';
@@ -33,7 +33,7 @@ export function askSetFrame(target: Size, operations: readonly CreativeAssignmen
   }
   const square = crop?.outputSquarePixels ?? 0;
   if (!angle && !square && out.x === 0 && out.y === 0 && out.w === target.width && out.h === target.height) return null;
-  return { kind: 'crop', x: out.x, y: out.y, width: out.w, height: out.h, ...(angle ? { angle } : {}), ...(square > 0 ? { outputSquarePixels: square } : {}) };
+  return { kind: 'crop', x: out.x, y: out.y, width: out.w, height: out.h, ...(angle ? { angle } : {}), ...cropOutputForV1(out, crop) };
 }
 
 export const framePastPhoto = ({ x, y, width, height }: CropOperation, size: Size): boolean => x < 0 || y < 0 || x + width > size.width || y + height > size.height;

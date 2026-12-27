@@ -1,5 +1,5 @@
 import { commandAliasTitle, commandPhraseTitles } from './commandAliases';
-import { NO_COMMAND_FOR, PHOTO_REGIONS, SEARCH_ONLY_PHRASES, SPANISH_WORDS } from './searchWords';
+import { NO_COMMAND_FOR, PHOTO_REGIONS, SEARCH_ONLY_PHRASES, SEARCH_ONLY_WISHES, SPANISH_WORDS } from './searchWords';
 
 /** "crop image" is Crop: the last word only says what the command works on. */
 export const SUBJECT = / (?:photo|image|picture)s?$/u;
@@ -23,10 +23,12 @@ const SEARCH_PHRASE_KEYS: ReadonlyMap<string, readonly string[]> = new Map(Objec
   [targets].flat().map(searchPhraseKeyOf),
 ]));
 
+export const SEARCH_ONLY_WISH_PHRASES: ReadonlySet<string> = new Set(SEARCH_ONLY_WISHES.flatMap(([, phrases]) => phrases));
+
 const PHRASES_OF_KEY = new Map<string, { phrase: string; place: number }[]>();
 for (const [phrase, keys] of SEARCH_PHRASE_KEYS) {
-  // What the app has no command for leads Search to the nearest one; it is not a name of it.
-  if (NO_COMMAND_FOR.some(({ words }) => words.includes(phrase))) continue;
+  // What the app has no command for, or Search-only wishes, lead Search to a command without teaching Ask.
+  if (NO_COMMAND_FOR.some(({ words }) => words.includes(phrase)) || SEARCH_ONLY_WISH_PHRASES.has(phrase)) continue;
   keys.forEach((key, place) => PHRASES_OF_KEY.set(key, [...(PHRASES_OF_KEY.get(key) ?? []), { phrase, place }]));
 }
 
@@ -50,6 +52,7 @@ const NO_COMMAND_WORDS: ReadonlyMap<string, { readonly says: string; readonly an
 
 /** What the app does comes before what it cannot do: "extract" is on its way to "extract person". */
 const PHRASES_SHORTEST_FIRST = [...SEARCH_PHRASE_KEYS.keys()]
+  .filter((phrase) => !SEARCH_ONLY_WISH_PHRASES.has(phrase) && (NO_COMMAND_WORDS.get(phrase)?.anywhere ?? true))
   .sort((a, b) => Number(NO_COMMAND_WORDS.has(a)) - Number(NO_COMMAND_WORDS.has(b)) || a.length - b.length);
 /** Fewer letters begin too many phrases to guess one. */
 const SHORTEST_BEGUN_PHRASE = 4;
@@ -114,6 +117,8 @@ function asksForAnotherColor(words: readonly string[]): boolean {
 
 function phraseKeys(phrase: string): readonly string[] {
   if (phrase === '' || WHOLE_PHOTO_ONLY.test(phrase)) return [];
+  const missing = NO_COMMAND_WORDS.get(phrase);
+  if (missing && !missing.anywhere) return [];
   const keys = plainWordKeys(phrase);
   return keys.length > 0 ? keys : commandPhraseTitles(phrase).map((title) => ANY_MENU + title);
 }
@@ -229,6 +234,10 @@ export function readWish(phrase: string, labelKey: LabelKey): Wish | null {
   }
 
   if (asksForAnotherColor(words)) return { keys: plainWordKeys('change color of'), note: CLOSEST };
+  if (content.includes('layer') || content.includes('layers')) {
+    const aboutLayer = longestPhrase(content, labelKey, 2);
+    if (aboutLayer.length > 0) return { keys: aboutLayer, note: CLOSEST };
+  }
   const known = longestPhrase(words, labelKey, 2);
   if (known.length > 0) return { keys: known, note: CLOSEST };
   const nearest = longestPhrase(content, labelKey);

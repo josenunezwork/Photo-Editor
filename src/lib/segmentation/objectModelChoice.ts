@@ -70,3 +70,47 @@ export function subscribeObjectModelChoice(listener: () => void): () => void {
     if (listeners.size === 0 && typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
   };
 }
+
+/** The object finder and the large fill are about 200 MB each: a visit that asked for one leaves the other for the next visit. */
+let largeDownloadAskedFor: 'object-finder' | 'large-fill' | null = null;
+export function claimLargeDownloadQuestion(model: 'object-finder' | 'large-fill'): boolean {
+  largeDownloadAskedFor ??= model;
+  return largeDownloadAskedFor === model;
+}
+
+/** Visit-scoped coordination shared by Ask and editor menus so the 176 MB cutout finder asks at most once per visit and never twice at once. */
+let cutoutFinderDeclinedThisVisit = false;
+let cutoutFinderAskedThisVisit = false;
+let activeCutoutFinderPrompt: 'ask' | 'menu' | null = null;
+
+/** Claims the single cutout-finder prompt seat for `'ask'` or `'menu'`. False when declined, already shown, or held by the other surface. */
+export function claimCutoutFinderPrompt(surface: 'ask' | 'menu'): boolean {
+  if (cutoutFinderDeclinedThisVisit) return false;
+  if (activeCutoutFinderPrompt !== null && activeCutoutFinderPrompt !== surface) return false;
+  if (cutoutFinderAskedThisVisit && activeCutoutFinderPrompt !== surface) return false;
+  if (!claimLargeDownloadQuestion('object-finder')) return false;
+  cutoutFinderAskedThisVisit = true;
+  activeCutoutFinderPrompt = surface;
+  return true;
+}
+
+export function isCutoutFinderDeclinedThisVisit(): boolean {
+  return cutoutFinderDeclinedThisVisit;
+}
+
+export function releaseCutoutFinderPrompt(surface: 'ask' | 'menu'): void {
+  if (activeCutoutFinderPrompt === surface) activeCutoutFinderPrompt = null;
+}
+
+export function declineCutoutFinderPromptThisVisit(): void {
+  cutoutFinderDeclinedThisVisit = true;
+  cutoutFinderAskedThisVisit = true;
+  activeCutoutFinderPrompt = null;
+}
+
+export function resetCutoutFinderPromptForTests(): void {
+  largeDownloadAskedFor = null;
+  cutoutFinderDeclinedThisVisit = false;
+  cutoutFinderAskedThisVisit = false;
+  activeCutoutFinderPrompt = null;
+}

@@ -76,10 +76,50 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/** Minor-axis thickness of an oriented strip mask in document pixels (exact `sqrt(12 * lambda_min)` for any rotated rectangle). */
+function effectiveMaskThickness(region: HidePrivateRegion): number | null {
+  const src = region.mask;
+  if (!src || src.width < 2 || src.height < 2) return null;
+  const { width: mw, height: mh, alpha } = src;
+  const sx = region.rect.w / mw;
+  const sy = region.rect.h / mh;
+  let n = 0, sumX = 0, sumY = 0;
+  for (let y = 0; y < mh; y += 1) {
+    const py = (y + 0.5) * sy;
+    const row = y * mw;
+    for (let x = 0; x < mw; x += 1) {
+      if (alpha[row + x]! < 64) continue;
+      sumX += (x + 0.5) * sx;
+      sumY += py;
+      n += 1;
+    }
+  }
+  if (n < 4) return null;
+  const mx = sumX / n;
+  const my = sumY / n;
+  let cxx = 0, cyy = 0, cxy = 0;
+  for (let y = 0; y < mh; y += 1) {
+    const dy = (y + 0.5) * sy - my;
+    const row = y * mw;
+    for (let x = 0; x < mw; x += 1) {
+      if (alpha[row + x]! < 64) continue;
+      const dx = (x + 0.5) * sx - mx;
+      cxx += dx * dx;
+      cyy += dy * dy;
+      cxy += dx * dy;
+    }
+  }
+  cxx /= n;
+  cyy /= n;
+  cxy /= n;
+  const lambdaMin = 0.5 * ((cxx + cyy) - Math.hypot(cxx - cyy, 2 * cxy));
+  return Math.max(4, Math.min(region.rect.h, Math.sqrt(12 * Math.max(1, lambdaMin))));
+}
+
 /**
  * Computes the coarse block size in target pixels so detail cannot be recovered:
  * - Faces: at most 8 blocks wide.
- * - Lines of writing and number plates: at most 2 blocks high.
+ * - Lines of writing and number plates: at most 2 blocks high (and coarser on tiny <= 22 px lines so glyph correlation stays low).
  * - Manual boxes and clicked objects: wide strips (aspect >= 2.2) and compact horizontal boxes over short words or
  *   house numbers (`w >= h && h <= 96`) stay at most 2 blocks high AND at most 8 blocks wide; larger portrait boxes
  *   stay at most 8 blocks wide.
@@ -91,7 +131,7 @@ export function blockSizeForRegion(rect: HidePrivateRect, kind: HidePrivateKind)
     return Math.max(4, Math.ceil(w / 8));
   }
   if (kind === 'text' || kind === 'plate') {
-    return Math.max(4, Math.ceil(h / 2));
+    return Math.max(4, h <= 22 ? Math.ceil(h * 0.72) : Math.ceil(h / 2));
   }
   if (w / h >= 2.2 || (w >= h && h <= 96)) {
     return Math.max(4, Math.ceil(w / 8), Math.ceil(h / 2));
@@ -329,7 +369,12 @@ function renderRegionIntoPatch(
     cols = Math.max(1, Math.ceil(rw / bs));
     rows = Math.max(1, Math.ceil(rh / bs));
   } else {
-    const docBlock = blockSizeForRegion(region.rect, region.kind);
+    const stripH = (region.kind === 'text' || region.kind === 'plate') && region.mask
+      ? effectiveMaskThickness(region)
+      : null;
+    const docBlock = stripH !== null
+      ? Math.max(4, Math.ceil(stripH * 0.68))
+      : blockSizeForRegion(region.rect, region.kind);
     cols = Math.max(1, Math.min(rw, Math.ceil(docW / docBlock)));
     rows = Math.max(1, Math.min(rh, Math.ceil(docH / docBlock)));
   }
@@ -429,7 +474,7 @@ function renderRegionIntoPatch(
         const nx = dir === 0 ? Math.max(0, bx - 1) : dir === 1 ? Math.min(cols - 1, bx + 1) : bx;
         const ny = dir === 2 ? Math.max(0, by - 1) : dir === 3 ? Math.min(rows - 1, by + 1) : by;
         const ni = ny * cols + nx;
-        const mix = rng() * 0.14;
+        const mix = rng() * (rows <= 2 && (region.kind === 'text' || region.kind === 'plate') && docH <= 24 ? 0.28 : 0.14);
         r = r * (1 - mix) + meanR[ni]! * mix;
         g = g * (1 - mix) + meanG[ni]! * mix;
         b = b * (1 - mix) + meanB[ni]! * mix;

@@ -145,6 +145,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/projects/shop-ready-lazy/offscreenShopReady.ts',
     'src/ui/projects/shop-ready-lazy/projectShopReadyCopy.ts',
     'src/ui/projects/shop-ready-lazy/projectShopReadyRun.ts',
+    'src/ui/projects/shop-ready-lazy/startProjectShopReady.ts',
   ],
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
@@ -181,6 +182,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/shell/favoriteCommands.ts',
     'src/ui/layout/CommandPalette.tsx',
     'src/ui/icons/glyphs/commandGlyphs.ts',
+    'src/ui/icons/glyphs/quickEdit.ts',
     'src/ui/layout/commandPaletteAgentOffer.ts',
     'src/ui/layout/commandPaletteGlyph.ts',
     'src/ui/layout/commandPaletteNavigation.ts',
@@ -415,7 +417,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Apart from it: the mark needs the panels, and the brush must not wait for them.
   'menu-rare-history-brush-mark': ['src/ui/panels/HistoryBrushMark.tsx'],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
-  'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
+  'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts', 'src/ui/canvas/segmentation-lazy/wholeThingAsked.ts'],
   // Runs once a healing stroke has ended. Until it is stored a stroke keeps what its dabs made of it.
   'menu-rare-heal-scratch': [
     'src/lib/fill/smoothFill.ts',
@@ -484,6 +486,7 @@ const STRAY_SOURCE_HOMES = [
   ['project-method', 'src/lib/automation/project/jobs/heldOutlineReceipt.ts'],
   ['project-method', 'src/lib/automation/project/jobs/shownOutlineEvidence.ts'],
   ['local-segmentation', 'src/ui/canvas/segmentation-lazy/thingAtClick.ts'],
+  ['local-segmentation', 'src/ui/canvas/segmentation-lazy/thingByFinder.ts'],
   ['local-segmentation', 'src/ui/canvas/segmentation-lazy/thingInRing.ts'],
   ['mask-reuse', 'src/ui/dialogs/useMaskPropertyPreview.ts'],
   ['desktop-host', 'src/ui/layout/systemFileRows.ts'],
@@ -500,7 +503,9 @@ const STRAY_SOURCE_HOMES = [
   // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['menu-rare-photo-measurements', 'src/lib/color/toneCurveEnds.ts'],
+  ['agent-run', 'src/lib/photoBlurReading.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
+  ...(['lib/fill/bigLamaNet', 'lib/fill/bigLamaShaders', 'lib/fill/bigLamaWeights', 'lib/segmentation/largeFillModel', 'ui/canvas/segmentation-lazy/largeFill.worker'] as const).map((name) => ['largeFill.worker', `src/${name}.ts`] as const),
   ...(['lib/segmentation/photoWholes', 'lib/segmentation/fillModel', 'lib/fill/holeView', 'ui/canvas/segmentation-lazy/behindHole'] as const).map((name) => ['promptSegmentation.worker', `src/${name}.ts`] as const),
   // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.
   ['worker-codec-core', 'src/lib/library/deepHalfPixelPack.ts'],
@@ -693,7 +698,7 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-ask-context',
   'agent-ask-replay',
   'agent-ask-export',
-  'agent-ask-surfaces', 'agent-ask-hand', 'agent-hand',
+  'agent-ask-surfaces', 'agent-ask-hand', 'agent-ask-numbers', 'agent-hand',
   'agent-preparation-shared',
   'agent-pixel-math',
   'agent-set-pixels',
@@ -740,6 +745,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts',
   'src/lib/automation/agent/creativePartner/nearestOnDeviceReply.ts',
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
+  'src/lib/automation/agent/creativePartner/localResizeRequest.ts',
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
   'src/lib/automation/agent/creativePartner/providerTypes.ts',
   'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts',
@@ -765,6 +771,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/paletteCommandData.ts',
   'src/lib/command/spotHealRequest.ts',
   'src/lib/command/steps/sayFollowUpInFull.ts',
+  'src/lib/command/steps/takeBackFollowUp.ts',
   'src/lib/command/steps/splitWishes.ts',
   'src/lib/command/steps/thingBefore.ts',
   'src/lib/command/steps/wishOrder.ts',
@@ -775,6 +782,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/values/spokenWords.ts',
   'src/lib/command/values/startValues.ts',
   'src/lib/command/values/tableValues.ts',
+  'src/lib/command/values/textLayerWishes.ts',
   'src/lib/library/projectAskFixNote.ts',
   'src/lib/library/providerKeyMigration.ts',
   'src/lib/referenceImages/encodedImage.ts',
@@ -1017,6 +1025,7 @@ export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'segmentation-worker-math',
   'objectSegmentation.worker',
   'promptSegmentation.worker',
+  'largeFill.worker',
   'litert-runtime',
 ] as const);
 /** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */

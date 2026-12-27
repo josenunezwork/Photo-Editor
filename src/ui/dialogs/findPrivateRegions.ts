@@ -31,8 +31,16 @@ export async function findPrivateRegions(
         score,
         region: { id: createId('hide-face'), kind: 'face', status: 'suggested', rect, mask, contours: extractMaskContours(mask.alpha, mask.width, mask.height, rect), seed: freshRedactionSeed() },
       })),
-      ...others.map(({ kind, rect, score }): PrivateFind => ({
-        score, region: { id: createId(kind === 'plate' ? 'hide-plate' : 'hide-text'), kind, status: 'suggested', rect, seed: freshRedactionSeed() },
+      ...others.map(({ kind, rect, score, mask, contours }): PrivateFind => ({
+        score,
+        region: {
+          id: createId(kind === 'plate' ? 'hide-plate' : 'hide-text'),
+          kind,
+          status: 'suggested',
+          rect,
+          ...(mask ? { mask, contours: contours ?? extractMaskContours(mask.alpha, mask.width, mask.height, rect) } : {}),
+          seed: freshRedactionSeed(),
+        },
       })),
     ],
   };

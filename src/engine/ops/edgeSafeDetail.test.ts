@@ -5,13 +5,15 @@ import { createDocument } from '@/model/Document';
 import { resetEffectParamsValue } from '@/state/effectStateHelpers';
 import { areaLevels, areaLuminanceAt } from './areaLevels';
 import { areaGrid } from './areaLightness';
-import { EDGE_SAFE_MARGIN_CAP, edgeSafeDetailLinear, linearLightness, linearToOklab } from './edgeSafeDetail';
+import { EDGE_SAFE_MARGIN_CAP, edgeSafeDetailLinear, linearLightness, linearToOklab, sharpenCalmFloor } from './edgeSafeDetail';
 import { OP_PRESETS, instantiateOpPresetNodes, isSupportedOpPresetNode } from './presets';
 import { programsForNode } from './programPreparation';
 import {
+  CALM_FLATS_PARAM,
   createAdjustmentNode,
   createNewAdjustmentNode,
   EDGE_SAFE_DETAIL_PARAM,
+  usesCalmFlats,
   usesEdgeSafeDetail,
   getOpDefinition,
   defaultGradientRamp,
@@ -49,29 +51,40 @@ import { OpExecutor } from './executor';
 describe('which Sharpen and Clarity nodes use the edge-safe rule', () => {
   it('nodes a person adds now carry it; Unsharp Mask and every other op do not', () => {
     expect(createNewAdjustmentNode('sharpen').params[EDGE_SAFE_DETAIL_PARAM]).toBe(1);
+    expect(createNewAdjustmentNode('sharpen').params[CALM_FLATS_PARAM]).toBe(1);
     expect(createNewAdjustmentNode('clarity').params[EDGE_SAFE_DETAIL_PARAM]).toBe(1);
+    expect(createNewAdjustmentNode('clarity').params).not.toHaveProperty(CALM_FLATS_PARAM);
     expect(createNewAdjustmentNode('unsharp-mask').params).not.toHaveProperty(EDGE_SAFE_DETAIL_PARAM);
     expect(createNewAdjustmentNode('levels').params).not.toHaveProperty(EDGE_SAFE_DETAIL_PARAM);
   });
 
   it('the rebuild factory used by Looks, recipes, methods and engine programs never adds it', () => {
     expect(createAdjustmentNode('sharpen').params).not.toHaveProperty(EDGE_SAFE_DETAIL_PARAM);
+    expect(createAdjustmentNode('sharpen').params).not.toHaveProperty(CALM_FLATS_PARAM);
     expect(createAdjustmentNode('clarity').params).not.toHaveProperty(EDGE_SAFE_DETAIL_PARAM);
   });
 
   it('built-in Looks instantiate exactly as before: no node gains the parameter', () => {
     const nodes = OP_PRESETS.flatMap(preset => instantiateOpPresetNodes(preset, 'k'));
     expect(nodes.some(node => node.type === 'clarity')).toBe(true);
-    expect(nodes.filter(node => EDGE_SAFE_DETAIL_PARAM in node.params)).toEqual([]);
+    expect(nodes.filter(node => EDGE_SAFE_DETAIL_PARAM in node.params || CALM_FLATS_PARAM in node.params)).toEqual([]);
   });
 
   it('a saved project keeps what each node held: old nodes stay old, new nodes stay new', () => {
     const old = { id: 'a', type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0 }, enabled: true, opacity: 1 };
     const fresh = { id: 'b', type: 'clarity', params: { amount: 0.3, radius: 40, edgeSafe: 1 }, enabled: true, opacity: 1 };
-    const [loadedOld, loadedNew] = parseEffects(JSON.parse(JSON.stringify([old, fresh])));
+    const edgeOnly = { id: 'c', type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0, edgeSafe: 1 }, enabled: true, opacity: 1 };
+    const calm = { id: 'd', type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0, edgeSafe: 1, calmFlats: 1 }, enabled: true, opacity: 1 };
+    const [loadedOld, loadedFresh, loadedEdgeOnly, loadedCalm] = parseEffects(JSON.parse(JSON.stringify([old, fresh, edgeOnly, calm])));
     expect(loadedOld!.params).toEqual(old.params);
     expect(usesEdgeSafeDetail(loadedOld!.type, loadedOld!.params)).toBe(false);
-    expect(usesEdgeSafeDetail(loadedNew!.type, loadedNew!.params)).toBe(true);
+    expect(usesEdgeSafeDetail(loadedFresh!.type, loadedFresh!.params)).toBe(true);
+    expect(usesEdgeSafeDetail(loadedEdgeOnly!.type, loadedEdgeOnly!.params)).toBe(true);
+    expect(usesCalmFlats(loadedEdgeOnly!.params)).toBe(false);
+    expect(usesCalmFlats(loadedCalm!.params)).toBe(true);
+    expect(usesEdgeSafeDetail('sharpen', { calmFlats: 1 })).toBe(true);
+    expect(usesEdgeSafeDetail('clarity', { calmFlats: 1 })).toBe(false);
+    expect(usesCalmFlats({ calmFlats: 2 })).toBe(false);
   });
 
   it('old nodes compile the old shaders; new nodes the edge-safe one', () => {
@@ -127,6 +140,20 @@ describe('edgeSafeDetailLinear', () => {
     const l = linearLightness(0.5, 0.5, 0.5);
     edgeSafeDetailLinear(0.5, 0.5, 0.5, l - 0.002, l - 0.01, l + 0.01, 1, 0, false, out);
     expect(Math.abs(linearLightness(out[0]!, out[1]!, out[2]!) - l)).toBeLessThan(0.0005);
+  });
+
+  it('calmFlats leaves flat spread untouched, keeps strong edges equal to calm=0, and caps with radius', () => {
+    expect(sharpenCalmFloor(0)).toBe(0);
+    expect(sharpenCalmFloor(1)).toBeCloseTo(0.016, 6);
+    expect(sharpenCalmFloor(3)).toBe(0.03);
+    const l = linearLightness(0.4, 0.3, 0.25);
+    const calm = sharpenCalmFloor(1.5);
+    const flat = [0, 0, 0], edge = [0, 0, 0], edgeZero = [0, 0, 0];
+    edgeSafeDetailLinear(0.4, 0.3, 0.25, l - 0.02, l - 0.01, l + 0.01, 1.5, 0, false, flat, calm);
+    expect(flat).toEqual([0.4, 0.3, 0.25]);
+    edgeSafeDetailLinear(0.4, 0.3, 0.25, l - 0.04, l - 0.05, l + 0.05, 1.5, 0, false, edge, calm);
+    edgeSafeDetailLinear(0.4, 0.3, 0.25, l - 0.04, l - 0.05, l + 0.05, 1.5, 0, false, edgeZero);
+    expect(edge).toEqual(edgeZero);
   });
 
   it('Clarity keeps a flat pixel flat even when the base is far away (no glow or dark band beside an edge)', () => {

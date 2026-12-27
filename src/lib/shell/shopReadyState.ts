@@ -29,11 +29,17 @@ export interface ShopReadyMend {
   readonly back: () => void;
 }
 
+/** Who can look anew once the person has downloaded the object finder, and for how long the question for it may stand. Without one nothing is asked. */
+export interface ShopReadyFinderQuestion {
+  readonly lookAgain: () => void;
+  readonly signal: AbortSignal;
+}
+
 /** What the canvas lends the command. */
 export interface ShopReadyPort {
   readonly editIsActive: () => boolean;
   /** Finds the product on this device. Null when that was stopped or could not run, which has then been said. */
-  readonly find: () => Promise<ShopReadyCutout | null>;
+  readonly find: (question?: ShopReadyFinderQuestion) => Promise<ShopReadyCutout | null>;
   readonly markDirty: () => void;
   readonly mend: (request: ShopReadyMend) => Promise<void>;
   readonly notify: ShowNotification;

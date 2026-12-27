@@ -5,6 +5,7 @@
 import { invertHomography } from '@/lib/homography';
 import { unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { mappedLayer, settledMaskLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
+import { horizontalCoverShare } from '@/lib/movingPicture/mainSubjectFocus';
 import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
 import { moveAddedLight } from '@/model/AddedLight';
 import { composeHomography, remapAdjustmentAreas, unitRectMap } from '@/model/AdjustmentArea';
@@ -74,6 +75,46 @@ function groundMap(from: FrameSize, to: FrameSize, fit: GroundFit, at = 0.5): La
   return evenMap(scale, (to.width - from.width * scale) * share, (to.height - from.height * scale) * share);
 }
 
+/**
+ * Where a covering photo sits along its cut side (0 to 1) so `keep` stays inside: 0.5 when it already lies inside,
+ * else the smallest move from 0.5 with 4% air of the target's shorter side where there is room; when `keep` is longer
+ * than the visible strip, centered sideways, and vertically keeps the top intact while only the chin overflows (~15%)
+ * before moving smoothly toward the eyes (~55% down the head) so tight banners frame the face rather than empty headroom.
+ */
+export function shareToKeep(from: FrameSize, to: FrameSize, keep: ContentBox): number {
+  if (!(from.width > 0 && from.height > 0 && to.width > 0 && to.height > 0)) return 0.5;
+  const scale = Math.max(to.width / from.width, to.height / from.height);
+  const vertical = from.height * scale - to.height > from.width * scale - to.width;
+  const span = vertical ? from.height : from.width;
+  const vis = (vertical ? to.height : to.width) / scale;
+  const spare = span - vis;
+  if (spare <= 1e-6 * span) return 0.5;
+
+  const lo = Math.max(0, Math.min(span, vertical ? keep.y : keep.x));
+  const hi = Math.max(lo, Math.min(span, vertical ? bottom(keep) : right(keep)));
+  const midStart = spare / 2, midEnd = midStart + vis;
+  if (lo >= midStart - 1e-6 && hi <= midEnd + 1e-6) return 0.5;
+
+  let start: number;
+  if (hi - lo > vis) {
+    start = vertical ? lo + Math.max(0, 0.55 * (hi - lo - vis / 0.85)) : (lo + hi - vis) / 2;
+  } else {
+    const air = (0.04 * Math.min(to.width, to.height)) / scale;
+    const wanted = lo < midStart ? lo - air : hi + air - vis;
+    start = Math.min(Math.min(spare, lo), Math.max(Math.max(0, hi - vis), wanted));
+  }
+  return Math.min(1, Math.max(0, start / spare));
+}
+
+/** Offsets this close to center keep 0.5 so uneven lighting on centered photos does not pull them off-center. */
+export const SUBJECT_CENTER_DEADBAND = 0.14;
+
+/** Sideways covering share from a horizontal subject position (0 to 1), keeping centered subjects at 0.5; vertical stays centered. */
+export function shareForSubjectX(x: number, from: FrameSize, to: FrameSize): number {
+  if (!Number.isFinite(x) || Math.abs(x - 0.5) <= SUBJECT_CENTER_DEADBAND) return 0.5;
+  return horizontalCoverShare(x, from.width, from.height, to.width, to.height);
+}
+
 /** The layers that move as one: a group, or a layer with everything clipped to it, by the id of the lowest of them. */
 function units(document: Document, boxOf: (layer: Layer) => ContentBox | null) {
   const { layers } = document;
@@ -138,9 +179,12 @@ function together(items: readonly Item[]): Piece[] {
 
 const fromBack = (box: ContentBox, { a, d, e, f }: LayerSetMap): ContentBox => ({ x: (box.x - e) / a, y: (box.y - f) / d, w: box.w / a, h: box.h / d });
 const steps = (count: number) => Array.from({ length: count + 1 }, (_, index) => index / count);
+const holdsBox = (outer: ContentBox, inner: ContentBox) =>
+  inner.x >= outer.x - 1e-3 && inner.y >= outer.y - 1e-3
+  && right(inner) <= right(outer) + 1e-3 && bottom(inner) <= bottom(outer) + 1e-3;
 
 /** The words on a photo where they are large, on ground like the one they stood on, with the thing in the photo still in it. */
-function onPhoto(pieces: readonly Piece[], from: FrameSize, to: FrameSize, seen: ContentBox, room: ContentBox, most: number, fit: GroundFit, ground: GroundRoom, clear: (places: readonly Place[]) => boolean, side: 0 | 1 | null, offMargin: number) {
+function onPhoto(pieces: readonly Piece[], from: FrameSize, to: FrameSize, seen: ContentBox, room: ContentBox, most: number, fit: GroundFit, ground: GroundRoom, clear: (places: readonly Place[]) => boolean, side: 0 | 1 | null, offMargin: number, keep: ContentBox | null) {
   const laid = arrangements(pieces, from, to, room, most, side);
   const words = pieces.filter(hasWords), box = boxOfPieces(pieces);
   if (words.length === pieces.length) {
@@ -154,7 +198,18 @@ function onPhoto(pieces: readonly Piece[], from: FrameSize, to: FrameSize, seen:
   }
   const before = new Map(words.map((piece) => [piece, { hidden: ground.hidden(piece.box), trouble: ground.trouble(piece.box) }]));
   const free = fit === 'cover' && Math.abs(from.width * to.height - from.height * to.width) > 1e-3 * from.width * to.height;
-  const photos = (free ? steps(16) : [0.5]).map((at) => {
+  const allAts = free ? (keep ? [...new Set([...steps(16), shareToKeep(from, to, keep)])] : steps(16)) : [0.5];
+  let keeping = keep && free ? allAts.filter((at) => holdsBox(fromBack(seen, groundMap(from, to, fit, at)), keep)) : [];
+  if (keep && free && keeping.length === 0) {
+    const vertical = from.height * to.width > from.width * to.height;
+    keeping = allAts.filter((at) => {
+      const outer = fromBack(seen, groundMap(from, to, fit, at));
+      return vertical
+        ? keep.y >= outer.y - 1e-3 && bottom(keep) <= bottom(outer) + 1e-3
+        : keep.x >= outer.x - 1e-3 && right(keep) <= right(outer) + 1e-3;
+    });
+  }
+  const photos = (keeping.length > 0 ? keeping : free ? steps(16) : [0.5]).map((at) => {
     const map = groundMap(from, to, fit, at);
     return { map, cost: CUT_OFF * (1 - ground.kept(fromBack(seen, map))) + OFF_CENTER * Math.abs(at - 0.5) };
   });
@@ -178,14 +233,26 @@ function onPhoto(pieces: readonly Piece[], from: FrameSize, to: FrameSize, seen:
 }
 
 /** Layers on the canvas in their new places. `boxOf` is what a person sees of a layer; null for one that shows nothing. `look` is a photo they lie on. */
-export function planAnotherSize(document: Document, target: FrameSize, fit: GroundFit, boxOf: (layer: Layer) => ContentBox | null, look: GroundLook | null = null): AnotherSizePlan {
+export function planAnotherSize(
+  document: Document,
+  target: FrameSize,
+  fit: GroundFit,
+  boxOf: (layer: Layer) => ContentBox | null,
+  look: GroundLook | null = null,
+  keep: ContentBox | null = null,
+  subjectX: number | null = null,
+): AnotherSizePlan {
   const collage = planCollage(document, target);
   if (collage) return collage;
   const all = units(document, boxOf);
   const visible = all.filter(({ box }) => box !== null);
   const above = visible.findIndex(({ box }) => !covers(box!, document));
   const grounds = new Set((above < 0 ? visible : visible.slice(0, above)).map(({ id }) => id));
-  let whole = groundMap(document, target, fit);
+  const share = fit !== 'cover' ? 0.5
+    : keep ? shareToKeep(document, target, keep)
+    : !look && subjectX !== null ? shareForSubjectX(subjectX, document, target)
+    : 0.5;
+  let whole = groundMap(document, target, fit, share);
   const stretched = groundMap(document, target, 'stretch');
   const places = new Map<string, LayerSetMap>();
   const items: Item[] = [], front = new Set(document.layers.filter(isBehindMask).map(({ id }) => id));
@@ -257,7 +324,7 @@ export function planAnotherSize(document: Document, target: FrameSize, fit: Grou
     const said = rest.every(hasWords) ? rest.flatMap(({ items: own }) => own.map(({ box: line }) => line)) : [];
     const beside = bands.flatMap(({ band }) => (band.on.length > 0 ? [unionBox(band.on.map(({ box: own }) => own))!] : []));
     const shared = said.length > 0 && beside.length > 0 ? linedUp([...said, ...beside], document) : null, side = shared ?? linedUp(said, document);
-    const found = ground && rooms.map((room) => onPhoto(rest, document, target, seen, room, most, fit, ground, clear, side, shared === null ? 0 : OFF_MARGIN)).reduce((a, b) => (b && (!a || b.score > a.score) ? b : a));
+    const found = ground && rooms.map((room) => onPhoto(rest, document, target, seen, room, most, fit, ground, clear, side, shared === null ? 0 : OFF_MARGIN, keep)).reduce((a, b) => (b && (!a || b.score > a.score) ? b : a));
     if (found) whole = found.photo;
     const laid = found?.places ?? (() => {
       const ways = rooms.flatMap((room) => arrangements(rest, document, target, room, most, side));

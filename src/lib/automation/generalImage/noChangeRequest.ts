@@ -1,3 +1,4 @@
+import { stripPoliteClosing, stripPoliteLead } from '@/lib/command/requestNormalizer';
 import { actsOnTheService } from './serviceRequest';
 
 /**
@@ -5,19 +6,29 @@ import { actsOnTheService } from './serviceRequest';
  * hold the verb of a wish ("do you delete my photos?", "you removed the wrong lamp", "delete this layer"), and a paid
  * card that opens for it answers something nobody asked.
  */
-const POLITE = /^(?:(?:please|pls|plz|now|then|and|also|ok(?:ay)?|hey|hi|just)\b[\s,]*|(?:(?:can|could|would|will) (?:you|u)|(?:can|could) we)\s+(?:please\s+)?|i(?:'d| would) like (?:you )?to\s+|i want (?:you )?to\s+|let(?:'s| us)\s+|help me\s+)+/u;
-const POLITE_END = /(?:[\s,.!?]|\b(?:please|pls|plz|thanks|thank you)\b)+$/u;
+const POLITE = /^(?:(?:please|pls|plz|now|then|and|also|ok(?:ay)?|just)\b[\s,]*|(?:(?:can|could|would|will) (?:you|u)|(?:can|could) we)\s+(?:please\s+)?|i(?:'d| would) like (?:you )?to\s+|i want (?:you )?to\s+|let(?:'s| us)\s+|help me\s+)+/u;
+const TRAILING_PUNCT = /[\s,.!?]+$/u;
 const lower = (words: string) => words.normalize('NFKC').replace(/[\u2018\u2019]/gu, "'").toLowerCase().replace(/\s+/gu, ' ').trim();
 
 
 const THE = '(?:the|his|her|its|their|my|our|your|this|that|these|those|all|both|every|each)';
 const THE_APP = '(?:google|gemini|ask|the (?:app|ai|engine|image engine|(?:ai |image )model|program)|this (?:app|ai|program|tool))';
 
-const LEAD = /^(?:(?:please|pls|plz|now|then|and|also|so|but|ok(?:ay)?|hey|hi|hello|well|wait|sorry|just)\b[\s,.!]*)+/u;
+const LEAD = /^(?:(?:please|pls|plz|now|then|and|also|so|but|ok(?:ay)?|well|wait|sorry|just)\b[\s,.!]*)+/u;
 /** "Is it possible to remove the lamp?": the verb that follows says whether it is a wish. */
 const ASKS_TO = /^(?:(?:(?:is|would|could) (?:it|this|that) (?:be )?possible|is there (?:a|any) way|are you able|would it work) (?:for (?:you|us) )?to|do you think (?:you|we) (?:can|could)|what if (?:you|we)|why not) /u;
+const stripLead = (clause: string): string => {
+  let rest = clause;
+  for (let before = ''; before !== rest;) {
+    before = rest;
+    rest = stripPoliteLead(rest, true).replace(LEAD, '');
+  }
+  return rest;
+};
 /** The words without what is only polite. "Is it possible to add a boat" is as polite as "could you". */
-export const bareRequest = (words: string) => lower(words).replace(POLITE, '').replace(ASKS_TO, '').replace(POLITE, '').replace(POLITE_END, '');
+export const bareRequest = (words: string) => stripPoliteClosing(
+  stripPoliteLead(stripPoliteLead(lower(words), true).replace(POLITE, '').replace(ASKS_TO, '').replace(POLITE, ''), true),
+).replace(TRAILING_PUNCT, '');
 const SUGGESTS = new RegExp(`^(?:what if (?!my photos?\\b|the app\\b).+ (?:was|were|had|looked)|(?:how|what) about (?:an?|some|no)|(?:can|could) (?!${THE_APP}\\b)${THE} (?!(?:photo|image|picture)s?\\b).+ (?:be|have|look|wear)) `, 'u');
 const QUESTION = new RegExp('^(?:' + [
   "(?:what|who|whose|when|where|why|which|how)(?:'?s|'?re|'d|'ll)?",
@@ -87,7 +98,7 @@ const ORDERS_TO_THE_APP = [
 ];
 const ordersTheApp = (clause: string) => { const order = withoutTheirNames(bareRequest(clause)); return ORDERS_TO_THE_APP.some(pattern => pattern.test(order)) || actsOnTheService(order); };
 
-const clausesOf = (words: string) => lower(words).split(/[,;:.!?—]+(?:\s+|$)|\s+[-–]\s+|\s+(?:and|but|so|then|because)\s+/u).map(clause => clause.replace(LEAD, '')).filter(clause => clause !== '');
+const clausesOf = (words: string) => lower(words).split(/[,;:.!?—]+(?:\s+|$)|\s+[-–]\s+|\s+(?:and|but|so|then|because)\s+/u).map(stripLead).filter(clause => clause !== '');
 /** Verbs that change a photo. After a question only they make a wish: "do you delete my photos? I need them" asks for none. */
 const EDIT = /^(?:add|adjust|airbrush|align|apply|balance|blend|blur|boost|brighten|bring|center|centre|change|clean|clear|clone|close|colou?r(?:i[sz]e)?|comb|convert|cover|crop|cut|darken|declutter|decorate|deepen|delete (?=(?:the|this|that|these|those|his|her) )|denoise|desaturate|dim|draw|dress|dye|enhance|enlarge|erase|expand|extend|fill|fix|flip|fold|get (?=rid\b|.+ (?:off|out|away)\b)|give (?!me\b)|have (?=.+ (?:removed|added|changed)\b)|heal|hide|improve|increase|inpaint|insert|iron|lift|lighten|lower|make|melt|mend|mirror|move|open|outpaint|paint|patch|peel|photoshop|place|polish|pull|push|put|raise|re-?paint|recolou?r|reduce|relocate|remove|repair|replace|reposition|restore|restyle|retouch|rotate|saturate|scrub|set|sharpen|shave|shift|shrink|smooth|soften|straighten|stretch|surround|swap|switch|take|tidy|tie|tilt|tint|tone|transform|trim|turn|unfold|untie|unwrap|warm|wash|whiten|widen|wipe|wrap)\b/u;
 /** After a story ("I took this at night") a wish needs none of them: "I want it sunny", "it should look green". */

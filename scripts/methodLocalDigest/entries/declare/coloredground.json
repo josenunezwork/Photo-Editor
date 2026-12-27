@@ -1,0 +1,18 @@
+{
+  "lane": "coloredground",
+  "files": [
+    "scripts/marketplaceBatch/localObjectModel.ts",
+    "src/lib/automation/generalImage/methodLocalCatalog.ts",
+    "src/lib/automation/generalImage/methodLocalPaperSubject.ts",
+    "src/lib/automation/generalImage/methodLocalSam.ts",
+    "src/lib/automation/spatial/localSegmentation.ts",
+    "src/lib/marketplace/plainPaper.ts",
+    "src/lib/segmentation/localObjectSubject.ts",
+    "src/lib/segmentation/objectSegmentationPort.ts",
+    "src/lib/segmentation/thingOrPerson.ts",
+    "src/lib/selection/photoSteps.ts",
+    "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "On plain colored paper with a new background, the object model's outline is asked first and judged by the paper around it, so a shadow no longer counts as product; what is surely no paper stays solid. The model looks twice there, at the photo and close up: outlines that agree finish photos that were held, and one that differs on a part in the paper's own color is held. On gray paper a clean quick outline stays. A person mask on a thing without hair or skin is set aside. Before a product on colored paper is finished, SAM 3.1 is asked for people and animals, and without it the cut-out is read for hair and skin; an animal is held. The step beside an outline is read in proportion to photos larger than 2000 px. Photos on white never take this way."
+}

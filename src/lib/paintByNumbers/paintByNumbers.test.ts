@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { fitCalmCurve } from '@/lib/paintByNumbers/paintByNumbersCurves';
+import { resolveMaskSaddles } from '@/lib/paintByNumbers/paintByNumbersFaces';
+import { traceBorders } from '@/lib/paintByNumbers/paintByNumbersFields';
+import { paintByNumbersWorkLimit } from '@/lib/paintByNumbers/paintByNumbersRegions';
 import { ptKey, straightenLine, straightenTrackedLines } from '@/lib/paintByNumbers/paintByNumbersStraight';
 import { buildPaintByNumbers } from '@/lib/paintByNumbers/paintByNumbersVector';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import {
   buildPaintByNumbersGroupPlan,
   commitPaintByNumbersGroup,
@@ -502,5 +506,161 @@ describe('Paint by Numbers', () => {
         expect(best).toBeLessThan(1.5);
       }
     }
+  });
+
+  it('prints small dark facial features filled in dark gray with readable unobstructed numbers and carries them into SVG and layers', () => {
+    const w = 240; const h = 300;
+    const rgba = new Uint8Array(w * h * 4);
+    const subjectAlpha = new Uint8Array(w * h);
+    const setPx = (x: number, y: number, r: number, g: number, b: number, sub = false) => {
+      const o = (y * w + x) * 4;
+      rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b; rgba[o + 3] = 255;
+      if (sub) subjectAlpha[y * w + x] = 255;
+    };
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        setPx(x, y, 188, 174, 160, false);
+        // Dark hair frame around head
+        if (Math.hypot((x - 120) / 84, (y - 140) / 110) < 1) setPx(x, y, 42, 34, 30, true);
+        // Face skin with gentle cheek light gradient (< 0.06 L step)
+        if (Math.hypot((x - 120) / 60, (y - 148) / 82) < 1) {
+          const lit = x < 120 ? 220 : 206;
+          setPx(x, y, lit, Math.round(lit * 0.78), Math.round(lit * 0.66), true);
+        }
+        // Two small dark eyes, two nostrils, and a dark mouth line (all smaller than strictRad)
+        if (Math.hypot((x - 94) / 10, (y - 134) / 4.5) < 1) setPx(x, y, 28, 22, 20, true);
+        if (Math.hypot((x - 146) / 10, (y - 134) / 4.5) < 1) setPx(x, y, 28, 22, 20, true);
+        if (Math.hypot((x - 112) / 4, (y - 166) / 3) < 1) setPx(x, y, 36, 26, 22, true);
+        if (Math.hypot((x - 128) / 4, (y - 166) / 3) < 1) setPx(x, y, 36, 26, 22, true);
+        if (Math.abs(y - 188) <= 2.5 && Math.abs(x - 120) <= 18) setPx(x, y, 32, 22, 22, true);
+      }
+    }
+    const faceBoxes = [{ x: 60 / w, y: 66 / h, width: 120 / w, height: 164 / h }];
+    const withFace = buildPaintByNumbers(rgba, w, h, { ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS, detail: 50 }, { subjectAlpha, faceBoxes, width: w, height: h });
+    const filled = withFace.filledLines?.shapes ?? [];
+    expect(filled.length).toBeGreaterThanOrEqual(3);
+    for (const shape of filled) {
+      expect(shape.fill.enabled).toBe(true);
+      expect(shape.stroke.enabled).toBe(false);
+    }
+    // Every placed number stays readable and never lands on top of the eyes or mouth line.
+    const layout = computePaintByNumbersPdfLayout(withFace, 'a4');
+    const scale = layout.artRectPt.width / withFace.width;
+    const outerPt = Math.max(0.95, Math.min(3.4, withFace.outerStrokeWidth * scale));
+    for (const num of withFace.numbers) {
+      expect(computeNumberFontPt(num, scale, outerPt)).toBeGreaterThanOrEqual(5.2);
+      expect(Math.hypot(num.x - 94, num.y - 134)).toBeGreaterThan(6);
+      expect(Math.hypot(num.x - 146, num.y - 134)).toBeGreaterThan(6);
+      expect(Math.abs(num.y - 188) > 4 || Math.abs(num.x - 120) > 18).toBe(true);
+    }
+    const svg = buildPaintByNumbersSvg(withFace, 'a4', null);
+    const fillPos = svg.indexOf('fill="#38383a"');
+    const strokePos = svg.indexOf('stroke-width=');
+    expect(fillPos).toBeGreaterThan(0);
+    expect(fillPos).toBeLessThan(strokePos);
+
+    const baseLayer = createRasterLayer({ name: 'Photo', width: w, height: h });
+    const doc = createDocument({ name: 'portrait', width: w, height: h, layers: [baseLayer] });
+    const plan = buildPaintByNumbersGroupPlan({ document: doc, result: withFace, maxTextureSize: 4096 });
+    const fieldLines = plan!.vectorLayers.find((l) => l.name === 'Field lines')!;
+    const shapes = fieldLines.vector!.shapes;
+    const lastFill = shapes.reduce((acc, s, idx) => (s.fill.enabled ? idx : acc), -1);
+    const firstStroke = shapes.findIndex((s) => !s.fill.enabled);
+    expect(lastFill).toBeGreaterThanOrEqual(0);
+    expect(lastFill).toBeLessThan(firstStroke);
+
+    // Horizontally mirroring the portrait preserves filled-feature count symmetrically.
+    const fRgba = new Uint8Array(rgba.length);
+    const fAlpha = new Uint8Array(subjectAlpha.length);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const s = (y * w + x) * 4; const d = (y * w + (w - 1 - x)) * 4;
+        fRgba[d] = rgba[s]!; fRgba[d + 1] = rgba[s + 1]!; fRgba[d + 2] = rgba[s + 2]!; fRgba[d + 3] = rgba[s + 3]!;
+        fAlpha[y * w + (w - 1 - x)] = subjectAlpha[y * w + x]!;
+      }
+    }
+    const fBoxes = faceBoxes.map((b) => ({ x: 1 - b.x - b.width, y: b.y, width: b.width, height: b.height }));
+    const mirrored = buildPaintByNumbers(fRgba, w, h, { ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS, detail: 50 }, { subjectAlpha: fAlpha, faceBoxes: fBoxes, width: w, height: h });
+    expect(mirrored.filledLines?.shapes.length).toBe(filled.length);
+
+    // At child-level detail (d20), numbers stay child-sized instead of collapsing down to strictRad.
+    const kids = buildPaintByNumbers(rgba, w, h, { ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS, detail: 20 }, { subjectAlpha, faceBoxes, width: w, height: h });
+    const kLayout = computePaintByNumbersPdfLayout(kids, 'a4');
+    const kScale = kLayout.artRectPt.width / kids.width;
+    const kOuterPt = Math.max(0.95, Math.min(3.4, kids.outerStrokeWidth * kScale));
+    for (const num of kids.numbers) expect(computeNumberFontPt(num, kScale, kOuterPt)).toBeGreaterThanOrEqual(8);
+  });
+
+  it('keeps dark-skin mouth lines under side lighting and preserves eyes on small 300 px portraits', () => {
+    // Side-lit dark-skin portrait: bright window side (L~0.55) + shaded side (L~0.28) with a continuous dark mouth crease.
+    const w = 180; const h = 220;
+    const rgba = new Uint8Array(w * h * 4);
+    const subjectAlpha = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      const i = y * w + x; const o = i * 4;
+      const inHead = Math.hypot((x - 90) / 56, (y - 108) / 76) < 1;
+      const inFace = Math.hypot((x - 90) / 46, (y - 112) / 64) < 1;
+      let r = 200; let g = 198; let b = 194;
+      if (inHead) { subjectAlpha[i] = 255; r = 24; g = 22; b = 22; }
+      if (inFace) {
+        const side = x < 90 ? 1.55 : 0.72;
+        r = Math.min(255, Math.round(92 * side)); g = Math.min(255, Math.round(62 * side)); b = Math.min(255, Math.round(48 * side));
+        const eyeL = Math.hypot((x - 70) / 7, (y - 100) / 3.5) < 1;
+        const eyeR = Math.hypot((x - 110) / 7, (y - 100) / 3.5) < 1;
+        const mouth = Math.abs(y - 144) <= 1.5 && Math.abs(x - 90) <= 18;
+        if (eyeL || eyeR || mouth) { r = Math.round(r * 0.35); g = Math.round(g * 0.35); b = Math.round(b * 0.35); }
+      }
+      rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b; rgba[o + 3] = 255;
+    }
+    const faceBoxes = [{ x: 44 / w, y: 48 / h, width: 92 / w, height: 128 / h }];
+    const sideLit = buildPaintByNumbers(rgba, w, h, { ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS, detail: 20 }, { subjectAlpha, faceBoxes, width: w, height: h });
+    const xs = (sideLit.filledLines?.shapes ?? []).flatMap((s) => s.path.subpaths.flatMap((sp) => sp.anchors.filter((a) => a.y > 136 && a.y < 154).map((a) => a.x)));
+    expect(xs.length).toBeGreaterThan(0);
+    // Mouth spans into the brightly lit left side (x < 82), not dropped by a global lightness cutoff.
+    expect(Math.min(...xs)).toBeLessThan(82);
+    expect(Math.max(...xs)).toBeGreaterThan(98);
+  });
+
+  it('resolves cascading 2x2 diagonal saddles to fixpoint so traceBorders emits zero open chains', () => {
+    // 3-step anti-diagonal cascade that survives a fixed 2-pass forward scan.
+    const w = 8; const h = 8;
+    const mask = new Uint8Array(w * h);
+    const pts: readonly [number, number][] = [[4, 1], [3, 2], [2, 3], [1, 4], [5, 2], [4, 3], [3, 4], [2, 5]];
+    for (const [x, y] of pts) mask[y * w + x] = 1;
+    resolveMaskSaddles(mask, w, h);
+    for (let y = 0; y < h - 1; y += 1) {
+      for (let x = 0; x < w - 1; x += 1) {
+        const i = y * w + x;
+        const a = mask[i]!; const b = mask[i + 1]!; const c = mask[i + w]!; const d = mask[i + w + 1]!;
+        expect(Boolean((a && d && !b && !c) || (b && c && !a && !d))).toBe(false);
+      }
+    }
+    const { labels } = labelComponents(mask, w, h, 4);
+    const map = Int32Array.from(labels, (v) => v - 1);
+    const chains = traceBorders(map, new Float32Array(w * h), w, h);
+    expect(chains.length).toBeGreaterThan(0);
+    expect(chains.every((ch) => ch.closed)).toBe(true);
+  });
+
+  it('aborts mid-run when AbortSignal fires during segmentation progress', () => {
+    const { rgba, guide } = makeSyntheticScene(120, 90);
+    const ac = new AbortController();
+    expect(() =>
+      buildPaintByNumbers(rgba, 120, 90, DEFAULT_PAINT_BY_NUMBERS_OPTIONS, guide, {
+        signal: ac.signal,
+        onProgress: (p) => { if (p >= 0.2) ac.abort(); },
+      }),
+    ).toThrow(PaintByNumbersCancelledError);
+  });
+
+  it('works at 1152 px only when a face is under 220 px at 768 and leaves non-face pages free of filled shapes', () => {
+    expect(paintByNumbersWorkLimit(2496, 1664)).toBe(768);
+    expect(paintByNumbersWorkLimit(1752, 2336, [{ x: 0.2, y: 0.15, width: 0.5, height: 0.47 }])).toBe(768);
+    expect(paintByNumbersWorkLimit(2496, 1664, [{ x: 0.5, y: 0.2, width: 0.19, height: 0.37 }])).toBe(1152);
+
+    const { rgba, guide } = makeSyntheticScene(160, 120);
+    const noFace = buildPaintByNumbers(rgba, 160, 120, DEFAULT_PAINT_BY_NUMBERS_OPTIONS, guide);
+    expect(noFace.filledLines?.shapes.length ?? 0).toBe(0);
+    expect(buildPaintByNumbersSvg(noFace, 'a4', null)).not.toContain('fill="#38383a"');
   });
 });
