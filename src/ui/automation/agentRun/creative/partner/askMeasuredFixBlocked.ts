@@ -20,7 +20,8 @@ export function askMeasuredFixBlocked(brief: LibraryProject['brief'], intent: As
   if (rules.protectLabelColours) return ASK_PROJECT_COPY.briefBlocked;
   const white = fill !== null && !fill.transparent && !fill.preserveBackground && fill.rgb.every(channel => channel === 255);
   if (rules.protectWhiteBackground && !(rules.asksForWhiteBackground && white)) return ASK_PROJECT_COPY.whiteBlocked;
-  const touched = intent.photoOperations ? LIGHT_OR_COLOR : fill && !fill.preserveBackground ? BACKGROUND : null;
-  const line = touched && rules.noted.find(entry => HOLDS.test(entry) && touched.test(entry));
+  const replaces = [fill, ...Object.values(intent.photoFills ?? {})].some(one => one && !one.preserveBackground);
+  const touched = [intent.photoOperations && Object.keys(intent.photoOperations).length > 0 ? LIGHT_OR_COLOR : null, replaces ? BACKGROUND : null].filter(one => one !== null);
+  const line = rules.noted.find(entry => HOLDS.test(entry) && touched.some(one => one.test(entry)));
   return line ? ASK_SET_REVIEW_COPY.replyMeasuredInstructed(line) : null;
 }

@@ -94,14 +94,15 @@ function HeldRing({ held, still, pill = false }: { readonly held: AskSendHeld; r
     const drain = shape.animate([{ strokeDashoffset: spent }, { strokeDashoffset: 1 }], { duration: Math.max(1, (1 - spent) * forMs), easing: 'linear', fill: 'forwards' });
     return () => drain.cancel?.();
   }, [sinceMs, forMs, still]);
+  const steady = still || forMs <= 0;
   if (pill) {
-    return <svg data-ask-send-held-ring={still ? 'still' : 'draining'} fill="none" stroke="var(--ask-action)" strokeWidth="1.5" aria-hidden="true" focusable="false"
+    return <svg data-ask-send-held-ring={steady ? 'still' : 'draining'} fill="none" stroke="var(--ask-action)" strokeWidth="1.5" aria-hidden="true" focusable="false"
       className="pointer-events-none absolute -left-px -top-px h-[calc(100%+2px)] w-[calc(100%+2px)] overflow-visible">
       <rect x="0" y="0" width="100%" height="100%" rx="15" strokeOpacity="0.25" />
       <rect ref={ref} x="0" y="0" width="100%" height="100%" rx="15" pathLength={1} strokeDasharray="1" strokeDashoffset="0" strokeLinecap="round" />
     </svg>;
   }
-  return <svg data-ask-send-held-ring={still ? 'still' : 'draining'} viewBox="0 0 30 30" fill="none" stroke="var(--ask-action)" strokeWidth="1.5" aria-hidden="true" focusable="false"
+  return <svg data-ask-send-held-ring={steady ? 'still' : 'draining'} viewBox="0 0 30 30" fill="none" stroke="var(--ask-action)" strokeWidth="1.5" aria-hidden="true" focusable="false"
     className="pointer-events-none absolute -left-px -top-px h-[calc(100%+2px)] w-[calc(100%+2px)]">
     <circle cx="15" cy="15" r="13" strokeOpacity="0.25" />
     <circle ref={ref} cx="15" cy="15" r="13" pathLength={1} strokeDasharray="1" strokeDashoffset="0" strokeLinecap="round" transform="rotate(-90 15 15)" />
@@ -217,11 +218,11 @@ export function AskSendButton({ label, wordsKind = 'show', sendable, composing, 
   const heldFor = held?.forMs ?? 0;
   const [lapsed, setLapsed] = useState<number | null>(null);
   useEffect(() => {
-    if (heldSince === null) return;
+    if (heldSince === null || heldFor <= 0) return;
     const timer = setTimeout(() => setLapsed(heldSince), Math.max(0, heldSince + heldFor - Date.now()));
     return () => clearTimeout(timer);
   }, [heldSince, heldFor]);
-  const holding = !stopping && held !== null && lapsed !== held.sinceMs;
+  const holding = !stopping && held !== null && (heldFor <= 0 || lapsed !== held.sinceMs);
   const heldWords = holding ? (held.forImage ? ASK_SEND_COPY.heldForImage : ASK_SEND_COPY.held) : null;
 
   useEffect(() => () => {

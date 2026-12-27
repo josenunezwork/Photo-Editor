@@ -1,6 +1,7 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import type { PhotoStatistics } from './photoStatistics';
 import { boundedEditDistanceV1, repairAskSpellingV1 } from './spellingRepair';
+import { readVagueAsk } from './vagueAskReading';
 
 export type ColourCast = 'blue' | 'yellow' | 'green' | 'magenta' | 'orange' | 'red' | 'neutral';
 const wordsOf = (text: string) => text.toLowerCase().replace(/[’‘]/gu, "'").trim().replace(/[.!?]+$/u, '')
@@ -141,7 +142,7 @@ export function measuredColourCastCorrection(
 }
 
 export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light' | 'dim' | 'faded' | 'even';
-const FADED_RE = /^(?:(?:bring|get|give me) (?:back )?(?:the |its |my )?(?:original |old |lost )?colou?rs?(?: back)?|restore (?:the |its )?(?:original |old |lost |faded )?colou?rs?|(?:fix|repair) the (?:faded colou?rs?|fading)|(?:the |its )?colou?rs? (?:(?:has|have) faded|(?:is|are|looks?) (?:so |too |all |very )?faded)|(?:it|this|the (?:photo|picture|print)) has faded)$/u;
+const FADED_RE = /^(?:(?:bring|get|give me) (?:back )?(?:the |its |my )?(?:original |old |lost )?colou?rs?(?: back)?|restore (?:the |its )?(?:original |old |lost |faded )?colou?rs?|(?:fix|repair) the (?:faded colou?rs?|fading)|(?:the |its )?colou?rs? (?:(?:has|have) faded|(?:is|are|looks?) (?:so |too |all |very )?faded)|(?:it|this|the (?:photo|picture|print)) has lost (?:its |the |all )?(?:the )?colou?rs?)$/u;
 const HAZE_RE = /^(?:(?:remove|clear|take away|get rid of|reduce) (?:the |this |that )?(?:haze|fog)|dehaze(?: (?:it|this|the photo))?|(?:make it )?less (?:hazy|foggy|washed out))$/u;
 /** Light that is missing on a side of the photo; "her face is too dark" names a thing and still wants its click. */
 const UNEVEN_RE = /^(?:(?:one|the (?:left|right|other)|the (?:left|right)[- ]hand) (?:side|half)(?: (?:of|in) (?:it|the (?:photo|image|picture)))?|half(?: of)? (?:it|the (?:photo|image|picture))|(?:a )?part of (?:it|the (?:photo|image|picture))) (?:is|looks|seems) (?:(?:too|very|so|much too|way too|a bit too|a bit) )?(?:dark|in (?:the )?shade|in (?:the )?shadow)$|^(?:the )?light(?:ing)? is (?:too |very |so )?uneven$|^even out the light(?:ing)?$/u;
@@ -149,13 +150,14 @@ const UNEVEN_RE = /^(?:(?:one|the (?:left|right|other)|the (?:left|right)[- ]han
 const SENTENCE_WORDS = 'side half part left right hand photo image picture dark shade shadow light lighting uneven bring back original color colors restore faded fading'.split(' ');
 const mended = (words: string) => words.replace(/[a-z]{4,}/gu, word => SENTENCE_WORDS.includes(word) ? word
   : SENTENCE_WORDS.find(known => boundedEditDistanceV1(word, known, 1) === 1) ?? word);
-export function readMeasuredWish(text: string): MeasuredWish | null {
+/** `statistics` admits the wishes only a photo open in Ask serves ("make it look expensive"); see `measuredCorrectionKind`. */
+export function readMeasuredWish(text: string, statistics?: PhotoStatistics | null): MeasuredWish | null {
   const said = wordsOf(repairAskSpellingV1(text).text), guess = mended(said);
   const words = UNEVEN_RE.test(guess) || FADED_RE.test(guess) ? guess : said;
   if (UNEVEN_RE.test(words)) return 'even';
   const complaint = readPhotoComplaint(words);
   if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab|hazy|foggy)$/u.test(complaint) || HAZE_RE.test(words)) return 'vitality';
-  if (complaint === 'faded' && !/\bstill\b/u.test(words) || FADED_RE.test(words)) return 'faded';
+  if (FADED_RE.test(words)) return 'faded';
   // "A bit dark" and "still too dark" ask for one more small step, not for the whole way.
   if (complaint && readPhotoStatement(words)!.degree !== 'small' && !/\bstill\b/u.test(words)) {
     if (PHOTO_FAULTS[complaint] === 'too dark') return 'light';
@@ -164,7 +166,7 @@ export function readMeasuredWish(text: string): MeasuredWish | null {
   if (/^(?:make it (?:look )?)?(?:pop|punchy|punchier)$/u.test(words)) return 'pop';
   if (/^make it (?:look )?professional$/u.test(words)) return 'professional';
   if (/^make it (?:look )?nicer$/u.test(words)) return 'nicer';
-  return null;
+  return statistics?.exposureEvidence && readVagueAsk(words) === 'polish' ? 'professional' : null;
 }
 
 /** A small highlight pre-pull makes room for the chosen colour step instead of clipping a channel. */

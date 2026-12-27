@@ -1,0 +1,230 @@
+/**
+ * Builds the photos of one set for `match.ts`, in the page: each product is lifted off its own plain backdrop, laid on the
+ * backdrop the whole set shares, and then harmed by known amounts. The unharmed photo is the answer.
+ */
+export type Rgb = readonly [number, number, number];
+
+/** What is done to one photo. All of it is 0, 1 or absent in a photo that is left as it was. */
+export interface Harm {
+  /** Stops of light. */
+  readonly stops?: number;
+  /** Gains on red, green and blue: the color of the light. */
+  readonly tint?: Rgb;
+  /** Around middle gray, 1 is as it was. */
+  readonly contrast?: number;
+  /** 0 is gray, 1 is as it was. */
+  readonly color?: number;
+  /** The product's size, where it stands (parts of the frame) and its turn in degrees. */
+  readonly size?: number;
+  readonly right?: number;
+  readonly down?: number;
+  readonly turn?: number;
+  /** The backdrop alone: its color, and how much darker it is at one side than at the other. */
+  readonly paper?: Rgb;
+  readonly slope?: number;
+}
+export interface Shot {
+  readonly photo: string;
+  readonly name: string;
+  /** Another color of the same product: its colors turned by so many degrees, or a glaze laid over it. */
+  readonly hue?: number;
+  readonly glaze?: Rgb;
+  readonly mirrored?: boolean;
+  readonly harm: Harm;
+  /** Not of this set at all: the photo as it is, never harmed. */
+  readonly stranger?: boolean;
+}
+export interface Scene { readonly backdrop: Rgb; readonly width: number; readonly height: number; readonly fill: number; readonly shots: readonly Shot[] }
+
+export interface Read { readonly width: number; readonly height: number; readonly rgba: string }
+export interface Built { readonly file: { name: string; type: 'image/jpeg'; bytes: string }; readonly was: Read; readonly harmed: Read; readonly product: string | null }
+
+const linear = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+const encode = (v: number) => 255 * (v <= 0.0031308 ? 12.92 * Math.max(0, v) : 1.055 * Math.min(1, v) ** (1 / 2.4) - 0.055);
+const light = (rgb: Rgb): Rgb => [linear[rgb[0]]!, linear[rgb[1]]!, linear[rgb[2]]!];
+
+function oklab(r: number, g: number, b: number): [number, number, number] {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+function fromOklab(L: number, a: number, b: number): [number, number, number] {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+}
+
+const base64 = (bytes: Uint8Array): string => { let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(text); };
+
+/** A smooth surface (second order) through the backdrop, per channel, fitted to the frame's edge and refined over what lies near it. */
+function backdropField(pixels: Float32Array, width: number, height: number): (x: number, y: number, c: number) => number {
+  const terms = (x: number, y: number) => { const u = x / width * 2 - 1, v = y / height * 2 - 1; return [1, u, v, u * u, u * v, v * v]; };
+  let fits: number[][] = [];
+  const value = (x: number, y: number, c: number) => { const t = terms(x, y), k = fits[c]!; let sum = 0; for (let i = 0; i < 6; i += 1) sum += t[i]! * k[i]!; return Math.max(0.01, sum); };
+  for (let pass = 0; pass < 4; pass += 1) {
+    const normal = Array.from({ length: 3 }, () => Array.from({ length: 6 }, () => new Array<number>(7).fill(0)));
+    for (let y = 0; y < height; y += 6) for (let x = 0; x < width; x += 6) {
+      const p = (y * width + x) * 3;
+      const near = Math.min(x, y, width - 1 - x, height - 1 - y) < Math.min(width, height) * 0.05;
+      if (pass === 0 ? !near : ![0, 1, 2].every(c => Math.abs(pixels[p + c]! / value(x, y, c) - 1) < (pass === 1 ? 0.08 : 0.05))) continue;
+      const t = terms(x, y);
+      for (let c = 0; c < 3; c += 1) for (let i = 0; i < 6; i += 1) { for (let j = 0; j < 6; j += 1) normal[c]![i]![j]! += t[i]! * t[j]!; normal[c]![i]![6]! += t[i]! * pixels[p + c]!; }
+    }
+    fits = normal.map(rows => {
+      for (let i = 0; i < 6; i += 1) {
+        rows[i]![i]! += 1e-6;
+        for (let j = 0; j < 6; j += 1) if (j !== i) { const f = rows[j]![i]! / rows[i]![i]!; for (let k = i; k < 7; k += 1) rows[j]![k]! -= f * rows[i]![k]!; }
+      }
+      return rows.map((row, i) => row[6]! / row[i]!);
+    });
+  }
+  return value;
+}
+
+/** Keeps the largest piece and closes what it encloses. */
+function onePiece(mask: Uint8Array, width: number, height: number): Uint8Array {
+  const label = (wanted: number) => {
+    const ids = new Int32Array(mask.length).fill(-1), sizes: number[] = [], edge: boolean[] = [], stack: number[] = [];
+    for (let start = 0; start < mask.length; start += 1) {
+      if (mask[start] !== wanted || ids[start] !== -1) continue;
+      const id = sizes.length; sizes.push(0); edge.push(false); stack.push(start); ids[start] = id;
+      while (stack.length) {
+        const at = stack.pop()!, x = at % width, y = (at - x) / width; sizes[id]! += 1;
+        if (!x || !y || x === width - 1 || y === height - 1) edge[id] = true;
+        for (const next of [x ? at - 1 : -1, x < width - 1 ? at + 1 : -1, y ? at - width : -1, y < height - 1 ? at + width : -1]) if (next >= 0 && mask[next] === wanted && ids[next] === -1) { ids[next] = id; stack.push(next); }
+      }
+    }
+    return { ids, sizes, edge };
+  };
+  const on = label(1), largest = on.sizes.indexOf(Math.max(...on.sizes));
+  for (let i = 0; i < mask.length; i += 1) mask[i] = on.ids[i] === largest ? 1 : 0;
+  // A mug's handle holds a real opening; pinholes and pale panels are part of the product.
+  const off = label(0);
+  for (let i = 0; i < mask.length; i += 1) { const id = off.ids[i]!; if (id >= 0 && !off.edge[id] && off.sizes[id]! < mask.length * 0.004) mask[i] = 1; }
+  return mask;
+}
+
+/**
+ * Drawn by hand, in hundredths of the photo: where the product may be, so that its colored shadow is not taken for it.
+ * `alone`: the product is as pale as its backdrop, so the outline itself is the edge.
+ */
+const OUTLINES: Readonly<Record<string, { readonly alone?: true; readonly points: readonly number[] }>> = {
+  'cat-mug': { points: [24.5, 33, 28, 31, 40, 30, 50, 29.8, 62, 30.5, 70, 32, 73.5, 35, 74, 38, 80, 38, 86, 42, 91, 48, 91, 53, 86, 59, 78, 65, 73, 69, 71, 73, 67, 77, 58, 79.2, 50, 79.8, 40, 79, 31, 76, 26.5, 72, 25, 60] },
+  'clay-mug': { points: [28.5, 30, 33, 26, 42, 24.5, 52, 24.3, 62, 25.5, 69, 28.5, 71, 31, 71, 35, 77, 34, 83, 36.5, 87.5, 42, 87.5, 48, 84, 56, 77, 62, 70, 66.5, 68.5, 71, 65.5, 75.5, 58, 78.5, 50, 79.5, 41, 78.5, 34, 75.5, 31, 70, 29.5, 55] },
+  'ribbed-vase': { alone: true, points: [38, 21.8, 44, 20.8, 50, 20.6, 57, 20.8, 62, 21.8, 62, 27, 63, 31, 65.5, 36, 66.5, 45, 67, 60, 67, 78, 65, 81.5, 61.5, 84.5, 56, 85.3, 50, 85.7, 43, 85.2, 38, 84, 35, 81.5, 33.2, 78, 33.2, 60, 33.6, 45, 34.8, 37, 37.4, 31, 38.2, 27] },
+  'knit-sneaker': { alone: true, points: [10, 58, 12, 55, 17, 52.5, 25, 50.5, 31, 49, 33, 45, 38, 42, 42, 39, 46, 35, 49, 32.5, 52, 28, 56, 24, 60, 22.5, 61.7, 26, 61.5, 31, 63, 36, 68, 40.5, 73, 41, 77, 38, 78, 33, 80, 30.5, 80.5, 27.5, 83, 26, 86, 27, 86, 32, 85, 36, 86.5, 43, 87.3, 50, 87.5, 57, 88.5, 60, 89.8, 66, 89.5, 71, 87, 74.5, 80, 77.5, 70, 78, 60, 77.5, 50, 77.3, 44, 79, 35, 79.2, 29, 78.7, 20, 75, 14, 70, 11, 66] },
+};
+
+interface Cut { readonly width: number; readonly height: number; readonly pixels: Float32Array; readonly shade: Float32Array; readonly alpha: Float32Array; readonly box: readonly [number, number, number, number] }
+
+/** The product, how much of each pixel it covers, and the shadow it throws (as a share of the backdrop's light). */
+async function pictureAt(src: string): Promise<ImageBitmap> {
+  const image = Object.assign(new Image(), { src });
+  await image.decode();
+  return createImageBitmap(image);
+}
+async function cutOut(folder: string, photo: string): Promise<Cut> {
+  const bitmap = await pictureAt(`${folder}/${photo}.jpg`);
+  const scale = 1400 / Math.max(bitmap.width, bitmap.height), width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale);
+  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
+  context.imageSmoothingQuality = 'high'; context.drawImage(bitmap, 0, 0, width, height); bitmap.close();
+  const data = context.getImageData(0, 0, width, height).data, count = width * height;
+  const pixels = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) for (let c = 0; c < 3; c += 1) pixels[i * 3 + c] = linear[data[i * 4 + c]!]!;
+  const field = backdropField(pixels, width, height);
+  const outline = OUTLINES[photo];
+  let within: Uint8ClampedArray | null = null;
+  if (outline) {
+    const pen = new OffscreenCanvas(width, height).getContext('2d')!;
+    pen.beginPath();
+    for (let i = 0; i < outline.points.length; i += 2) pen.lineTo(outline.points[i]! * width / 100, outline.points[i + 1]! * height / 100);
+    pen.closePath(); pen.fill();
+    within = pen.getImageData(0, 0, width, height).data;
+  }
+  const mask = new Uint8Array(count), shade = new Float32Array(count);
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
+    const back = [field(x, y, 0), field(x, y, 1), field(x, y, 2)] as const, r = pixels[i * 3]!, g = pixels[i * 3 + 1]!, b = pixels[i * 3 + 2]!;
+    const ratio = (r / back[0] + g / back[1] + b / back[2]) / 3; shade[i] = Math.min(1.04, ratio);
+    // A shadow is the backdrop with less light: its color, relative to the backdrop, stays gray.
+    const apart = Math.hypot(r / back[0] / ratio - 1, g / back[1] / ratio - 1, b / back[2] / ratio - 1);
+    mask[i] = (!within || within[i * 4 + 3]! > 127) && (outline?.alone || apart > 0.075 || ratio > 1.09 || ratio < 0.42) ? 1 : 0;
+  }
+  onePiece(mask, width, height);
+  const soften = (from: Float32Array, reach: number) => {
+    const across = new Float32Array(count), down = new Float32Array(count);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { let sum = 0; for (let k = -reach; k <= reach; k += 1) sum += from[y * width + Math.min(width - 1, Math.max(0, x + k))]!; across[y * width + x] = sum / (2 * reach + 1); }
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { let sum = 0; for (let k = -reach; k <= reach; k += 1) sum += across[Math.min(height - 1, Math.max(0, y + k)) * width + x]!; down[y * width + x] = sum / (2 * reach + 1); }
+    return down;
+  };
+  const alpha = soften(Float32Array.from(mask), 1);
+  let x0 = width, y0 = height, x1 = 0, y1 = 0;
+  for (let i = 0; i < count; i += 1) if (mask[i]) { const x = i % width, y = (i - x) / width; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return { width, height, pixels, shade, alpha, box: [x0, y0, x1 + 1, y1 + 1] };
+}
+
+const cuts = new Map<string, Promise<Cut>>();
+const jpeg = async (canvas: OffscreenCanvas, quality: number) => new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality })).arrayBuffer());
+
+function small(canvas: OffscreenCanvas, edge: number): Read {
+  const scale = edge / Math.max(canvas.width, canvas.height), width = Math.round(canvas.width * scale), height = Math.round(canvas.height * scale);
+  const context = new OffscreenCanvas(width, height).getContext('2d')!; context.imageSmoothingQuality = 'high'; context.drawImage(canvas, 0, 0, width, height);
+  return { width, height, rgba: base64(new Uint8Array(context.getImageData(0, 0, width, height).data.buffer)) };
+}
+
+function draw(cut: Cut, scene: Scene, shot: Shot, harm: Harm): { canvas: OffscreenCanvas; product: Uint8Array } {
+  const { width, height } = scene, [x0, y0, x1, y1] = cut.box, count = width * height;
+  const scale = Math.max((x1 - x0) / width, (y1 - y0) / height) / (scene.fill * (harm.size ?? 1));
+  const midX = (x0 + x1) / 2, midY = (y0 + y1) / 2, turn = (harm.turn ?? 0) * Math.PI / 180, cos = Math.cos(turn), sin = Math.sin(turn);
+  const paper = light(scene.backdrop), over = harm.paper ? light(harm.paper) : paper, gain = 2 ** (harm.stops ?? 0), tint = harm.tint ?? [1, 1, 1];
+  const context = new OffscreenCanvas(width, height).getContext('2d')!, image = context.createImageData(width, height), product = new Uint8Array(count);
+  const at = [0, 0, 0];
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
+    const u = (x + 0.5 - width * (0.5 + (harm.right ?? 0))) * scale, v = (y + 0.5 - height * (0.5 + (harm.down ?? 0))) * scale;
+    let sx = (u * cos + v * sin) * (shot.mirrored ? -1 : 1) + midX - 0.5, sy = -u * sin + v * cos + midY - 0.5;
+    const inside = sx >= 0 && sy >= 0 && sx <= cut.width - 1 && sy <= cut.height - 1;
+    sx = Math.min(cut.width - 1.001, Math.max(0, sx)); sy = Math.min(cut.height - 1.001, Math.max(0, sy));
+    const ix = Math.floor(sx), iy = Math.floor(sy), fx = sx - ix, fy = sy - iy, j = iy * cut.width + ix;
+    const four = (read: (k: number) => number) => (read(j) * (1 - fx) + read(j + 1) * fx) * (1 - fy) + (read(j + cut.width) * (1 - fx) + read(j + cut.width + 1) * fx) * fy;
+    const covers = inside ? four(k => cut.alpha[k]!) : 0;
+    // Toward the photo's own edge the shadow runs out, so no edge of it shows on the wider backdrop.
+    const edge = Math.min(1, Math.min(sx, sy, cut.width - 1 - sx, cut.height - 1 - sy) / (cut.width * 0.06));
+    const shade = 1 + (four(k => cut.shade[k]!) - 1) * (inside ? edge : 0);
+    if (covers > 0.02) {
+      const lab = oklab(four(k => cut.pixels[k * 3]!), four(k => cut.pixels[k * 3 + 1]!), four(k => cut.pixels[k * 3 + 2]!));
+      const hue = (shot.hue ?? 0) * Math.PI / 180;
+      const rgb = fromOklab(lab[0], lab[1] * Math.cos(hue) - lab[2] * Math.sin(hue), lab[1] * Math.sin(hue) + lab[2] * Math.cos(hue));
+      for (let c = 0; c < 3; c += 1) at[c] = Math.max(0, rgb[c]!) * (shot.glaze ? linear[shot.glaze[c]!]! : 1);
+    } else { at[0] = at[1] = at[2] = 0; }
+    const slope = 1 - (harm.slope ?? 0) * (x / width * 0.8 + y / height * 0.2);
+    for (let c = 0; c < 3; c += 1) at[c] = (at[c]! * covers + over[c]! * shade * slope * (1 - covers)) * gain * tint[c]!;
+    if (harm.color !== undefined) { const gray = 0.2126 * at[0]! + 0.7152 * at[1]! + 0.0722 * at[2]!; for (let c = 0; c < 3; c += 1) at[c] = Math.max(0, gray + (at[c]! - gray) * harm.color); }
+    if (harm.contrast !== undefined) for (let c = 0; c < 3; c += 1) at[c] = 0.3 * (Math.max(1e-5, at[c]!) / 0.3) ** harm.contrast;
+    for (let c = 0; c < 3; c += 1) image.data[i * 4 + c] = Math.round(encode(at[c]!));
+    image.data[i * 4 + 3] = 255; product[i] = Math.round(covers * 255);
+  }
+  context.putImageData(image, 0, 0);
+  return { canvas: context.canvas, product };
+}
+
+/** Every photo of the set as a file, with how it was before the harm. `folder` is where the page may fetch the good photos. */
+export async function buildSet({ scene, folder, edge }: { scene: Scene; folder: string; edge: number }): Promise<Built[]> {
+  const built: Built[] = [];
+  for (const shot of scene.shots) {
+    if (shot.stranger) {
+      const bitmap = await pictureAt(`${folder}/${shot.photo}.jpg`), canvas = new OffscreenCanvas(scene.width, scene.height), context = canvas.getContext('2d')!;
+      const cover = Math.max(scene.width / bitmap.width, scene.height / bitmap.height);
+      context.drawImage(bitmap, (scene.width - bitmap.width * cover) / 2, (scene.height - bitmap.height * cover) / 2, bitmap.width * cover, bitmap.height * cover); bitmap.close();
+      const was = small(canvas, edge);
+      built.push({ file: { name: `${shot.name}.jpg`, type: 'image/jpeg', bytes: base64(await jpeg(canvas, 0.95)) }, was, harmed: was, product: null });
+      continue;
+    }
+    let cut = cuts.get(shot.photo);
+    if (!cut) { cut = cutOut(folder, shot.photo); cuts.set(shot.photo, cut); }
+    const taken = await cut, good = draw(taken, scene, shot, {}), harmed = draw(taken, scene, shot, shot.harm);
+    const mask = new OffscreenCanvas(scene.width, scene.height), pen = mask.getContext('2d')!, image = pen.createImageData(scene.width, scene.height);
+    for (let i = 0; i < good.product.length; i += 1) { image.data[i * 4] = image.data[i * 4 + 1] = image.data[i * 4 + 2] = good.product[i]!; image.data[i * 4 + 3] = 255; }
+    pen.putImageData(image, 0, 0);
+    built.push({ file: { name: `${shot.name}.jpg`, type: 'image/jpeg', bytes: base64(await jpeg(harmed.canvas, 0.95)) }, was: small(good.canvas, edge), harmed: small(harmed.canvas, edge), product: small(mask, edge).rgba });
+  }
+  return built;
+}

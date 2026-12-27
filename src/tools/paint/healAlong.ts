@@ -156,6 +156,8 @@ interface Asked {
   readonly solid?: boolean;
   /** Optional async fold detector so `healLineAlong` callers can offload `findFold` to a worker that already bundles it. */
   readonly fold?: (photo: HealPixels, way: readonly ScratchPoint[], radius: number) => Promise<FoundFold | null>;
+  /** Extra margin beyond `radius` needed when `cover` looks past the ring, such as for a cable's detached shadow. */
+  readonly reach?: number;
   /** Fills the pixels of `rect` marked as a hole from the others; several run side by side. */
   readonly fill: (rect: HealRect, pixels: Uint8ClampedArray<ArrayBuffer>, state: Uint8Array<ArrayBuffer>, kind: FillKind) => Promise<Uint8ClampedArray | null>;
 }
@@ -389,7 +391,7 @@ function finishLine(under: Under, fold: FoundFold | null, asked: Asked, smoothFi
 
 /** Takes the stain off that a stroke was drawn along, or fills its scratch or fold. Null at once when there is none. */
 export async function healLineAlong(stroke: HealedDabs, way: readonly ScratchPoint[], asked: Asked): Promise<Repair | null> {
-  const { radius } = stroke, under = layerUnder(stroke, way, SURROUND, 0, asked.cover ? Infinity : LARGEST_STROKE, asked);
+  const { radius } = stroke, under = layerUnder(stroke, way, SURROUND + (asked.reach ?? 0), 0, asked.cover ? Infinity : LARGEST_STROKE, asked);
   if (!under) return null;
   const { rect, now, before, blend } = under, photo = { width: rect.w, height: rect.h, data: before };
   const stain = asked.solid ? null : findStain(photo, under.way, radius);

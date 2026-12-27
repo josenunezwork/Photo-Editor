@@ -609,7 +609,7 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   if (invocation.method.artifact.logos?.policy === 'replace') {
     throw new Error('The release Look must use logos: remove (Prepare cannot stamp a replacement logo). To run a replace-logo Look, use `npm run method -- run --method LOOK --in DIR --out DIR`.');
   }
-  if (invocation.method.artifact.logos?.policy !== 'remove') throw new Error('The release Look must use logos: remove.');
+  if (invocation.method.artifact.logos?.policy !== 'remove') throw new Error('The release Look must use logos: remove. Make it again with `npm run method -- create … --remove-logo`; the photos need no logo for that.');
   const target = invocation.method.artifact.targetProfile;
   const frame = invocation.method.artifact.helpers.find(helper => helper.op === 'frame-subject');
   if (!frame || frame.op !== 'frame-subject') throw new Error('The release Look needs frame-subject.');

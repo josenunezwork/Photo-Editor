@@ -1,8 +1,10 @@
 import type { Compositor } from '@/engine/Compositor';
-import type { HandPlan, HandStroke } from '@/lib/hand/contract';
+import type { HandFault, HandPlan, HandStroke } from '@/lib/hand/contract';
 import { isDarkIdea } from '@/lib/fill/darkIdea';
 import { lookAt, type HandLook } from '@/lib/hand/look';
+import type { MatchedLight } from '@/lib/hand/matchLight';
 import type { HandPatch } from '@/lib/hand/patch';
+import type { OfferedPlace } from '@/lib/hand/placesStain';
 import type { HandAnswer, HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import type { HandThing } from '@/lib/hand/thing';
@@ -15,8 +17,10 @@ import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWor
 import type { SelectionFillIdea, SelectionFillWorkerRequest, SelectionFillWorkerResponse } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import type { RefinementWorkerRequest, RefinementWorkerResponse } from '@/ui/canvas/selection-refinement-lazy/refinement.worker';
 import HandWorker from './hand.worker?worker';
+import HandFindWorker from './handFind.worker?worker';
+import HandLightWorker from './handLight.worker?worker';
 import HandLookWorker from './handLook.worker?worker';
-import type { HandLookAnswer, HandLookAsk, HandPushAnswer, HandPushAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
+import type { HandFindAsk, HandLightAsk, HandLookAnswer, HandLookAsk, HandPushAnswer, HandPushAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
 /** What the hand has done beside the page. The pixels of `photo` go along: afterwards it is empty. Null when it stopped or failed. */
 export interface HandCanvasPorts {
@@ -24,6 +28,8 @@ export interface HandCanvasPorts {
   /** What the strokes touch, for those that name a thing (`findHandThings`). */
   readonly find: (plan: HandPlan, photo: Document, renderer: Pick<Compositor, 'captureCompositeSampleAsync'>, signal: AbortSignal) => Promise<readonly (HandThing | null)[]>;
   readonly play: (photo: HandPhoto, plan: HandPlan, things: readonly (HandThing | null)[], signal: AbortSignal, onStroke?: (index: number) => void, onModelMissing?: () => void) => Promise<readonly HandWork[] | null>;
+  /** The numbered places for what a wish names, found in the picture of the whole photo, in pixels of the photo; null when none could be looked for, and the wish goes on without. */
+  readonly offer?: (what: HandFault, whole: HandLook, signal: AbortSignal) => Promise<readonly OfferedPlace[] | null>;
   readonly release?: () => void;
 }
 
@@ -300,6 +306,33 @@ async function runNaturalColor({ photo, cover, options }: Extract<HandWorkerAnsw
   }).finally(() => worker.terminate());
 }
 
+/** The shape of a shadow, a stain or a glare, in a worker of its own. Rejects when it stopped or failed. */
+async function runMatch(ask: HandLightAsk, signal: AbortSignal): Promise<MatchedLight | null> {
+  signal.throwIfAborted();
+  return askOnce<MatchedLight | null>(new HandLightWorker(), ask, [ask.photo.data.buffer as ArrayBuffer], signal);
+}
+
+async function offerHandPlaces(what: HandFault, { seen, pixels }: HandLook, signal: AbortSignal): Promise<readonly OfferedPlace[] | null> {
+  const [width, height] = seen.size, [, , w, h] = seen.box, photo = { width, height, data: pixels };
+  try {
+    const faces = what === 'dark face' ? await (await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')).runFindPrivateFacesWorker({ width, height, rgba: new Uint8Array(pixels) }, width, height, signal) : [];
+    signal.throwIfAborted();
+    const places = await askOnce<readonly OfferedPlace[] | null>(new HandFindWorker(), { photo, what, faces } satisfies HandFindAsk, [], signal);
+    return places && places.map((one) => ({ ...one, soft: one.soft * w / width, outline: one.outline.map((p) => ({ x: p.x * w / width, y: p.y * h / height })) }));
+  } catch { return null; }
+}
+
+/** One question to a worker that then goes. */
+function askOnce<Answer>(worker: Worker, ask: unknown, transfer: Transferable[], signal: AbortSignal): Promise<Answer> {
+  return new Promise<Answer>((resolve, reject) => {
+    const stop = (): void => reject(new Error('The light could not be measured.'));
+    signal.addEventListener('abort', stop, { once: true });
+    worker.onerror = worker.onmessageerror = stop;
+    worker.onmessage = ({ data }: MessageEvent<Answer>) => resolve(data);
+    worker.postMessage(ask, transfer);
+  }).finally(() => worker.terminate());
+}
+
 function ensureHandWorker(): Worker | null {
   if (handIdle !== null) { clearTimeout(handIdle); handIdle = null; }
   if (handWorker) return handWorker;
@@ -324,6 +357,7 @@ function ensureHandWorker(): Worker | null {
       if (data.kind === 'exact') reply({ kind: 'exacted', id: data.id, done: null });
       if (data.kind === 'push') reply({ kind: 'pushed', id: data.id, done: null });
       if (data.kind === 'judge') reply({ kind: 'judged', id: data.id, shows: null });
+      if (data.kind === 'match') reply({ kind: 'matched', id: data.id, light: null });
       return;
     }
     if (data.kind === 'fill') {
@@ -337,6 +371,13 @@ function ensureHandWorker(): Worker | null {
       // A color that could not be worked out ends the whole plan: "nothing lay there" would be untrue.
       void runNaturalColor(data, job.over.signal).catch(() => { job.settle(true); return null; }).then((patch) => {
         reply({ kind: 'colored', id: data.id, patch }, patch ? [patch.data.buffer] : undefined);
+      });
+      return;
+    }
+    if (data.kind === 'match') {
+      // As with a color: "no shadow lies there" would be untrue.
+      void runMatch(data.ask, job.over.signal).catch(() => { job.settle(true); return null; }).then((light) => {
+        reply({ kind: 'matched', id: data.id, light }, light ? light.gain.map((plane) => plane.buffer as ArrayBuffer) : []);
       });
       return;
     }
@@ -441,5 +482,6 @@ export const handCanvasPorts: HandCanvasPorts = {
     if (from.kind === 'stroke') onStroke?.(from.index);
     return from.kind === 'played' ? from.works : undefined;
   }, onModelMissing),
+  offer: offerHandPlaces,
   release: releaseAllWorkers,
 };

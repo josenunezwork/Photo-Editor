@@ -1,4 +1,4 @@
-import { asksBesidesHand, asksHandAgain, readHandWork } from '@/lib/automation/agent/creativePartner/hand/handWords';
+import { asksBesidesHand, asksHandAgain, readHandRepair, readHandWork } from '@/lib/automation/agent/creativePartner/hand/handWords';
 import type { HandStage } from '@/lib/automation/agent/creativePartner/hand/handWish';
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
@@ -63,6 +63,8 @@ export interface AskHandHost {
   readonly say: (line: string | null) => void;
   /** Whether an edit that Ask already has on this device serves the words. */
   readonly deviceServes: (words: string) => boolean;
+  /** Whether these words would open the paid image engine now. */
+  readonly wouldPay: (words: string) => boolean;
   /** The person marked a place, and the device lights or fills a marked place itself. */
   readonly placeMarked: () => boolean;
   /** A draft of Ask's own waits for Keep: nothing is sent before that is decided. */
@@ -287,7 +289,8 @@ export function createAskHand(hostNow: () => AskHandHost) {
     takes(words: string, provider: CreativePartnerProviderV1 | null): boolean {
       if (view.rows) return true;
       const work = provider ? readHandWork(words) : null, host = hostNow();
-      return work !== null && (work.first && !host.placeMarked() || !host.deviceServes(words));
+      return work !== null && (work.first && !host.placeMarked() || !host.deviceServes(words))
+        || provider !== null && readHandRepair(words) && host.wouldPay(words);
     },
     /** Words typed while strokes are on the photo are about them: keep, discard, less, again, or a change. */
     hears(words: string, currentProvider?: CreativePartnerProviderV1 | null): boolean {

@@ -131,6 +131,29 @@ describe('AskComposer input and composition', () => {
     } finally { now.mockRestore(); }
   });
 
+  it('keeps an active reload hold past ASK_HELD_SEND_MS, and drops it if the reload stops unsent or the session switches', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      const input = props({ text: 'More contrast', canSubmit: false, holdSendWhileReloading: 'active' });
+      const mounted = render(<AskComposer {...input} />);
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+      now.mockReturnValue(1000 + ASK_HELD_SEND_MS + 7000);
+      mounted.rerender(<AskComposer {...input} canSubmit holdSendWhileReloading={false} />);
+      expect(input.onSubmit).toHaveBeenCalledTimes(1);
+
+      mounted.rerender(<AskComposer {...input} canSubmit={false} holdSendWhileReloading="active" />);
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+      mounted.rerender(<AskComposer {...input} canSubmit={false} holdSendWhileReloading={false} />);
+      mounted.rerender(<AskComposer {...input} canSubmit holdSendWhileReloading={false} />);
+      expect(input.onSubmit).toHaveBeenCalledTimes(1);
+
+      mounted.rerender(<AskComposer {...input} canSubmit={false} holdSendWhileReloading="active" />);
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+      mounted.rerender(<AskComposer {...input} requestSessionId="session-2" canSubmit holdSendWhileReloading={false} />);
+      expect(input.onSubmit).toHaveBeenCalledTimes(1);
+    } finally { now.mockRestore(); }
+  });
+
   it('recalls only from an empty box; Escape clears words first and leaves the box only once it is empty', () => {
     const bubble = vi.fn();
     const submit = vi.fn();
