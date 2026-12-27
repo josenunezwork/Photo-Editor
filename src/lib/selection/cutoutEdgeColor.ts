@@ -49,6 +49,22 @@ interface CutoutEdgeColors {
   readonly rgb: Float32Array;
 }
 
+/** Adds a color and its distance to the first `count` in `buf`, unless one like it is there; returns how many there are now. */
+function pushUnique(buf: Float32Array, count: number, r: number, g: number, b: number, dist: number, max: number): number {
+  for (let k = 0; k < count; k += 1) {
+    const o = k * 4;
+    const dr = buf[o]! - r, dg = buf[o + 1]! - g, db = buf[o + 2]! - b;
+    if (dr * dr + dg * dg + db * db < 0.0012) {
+      if (dist < buf[o + 3]!) buf[o + 3] = dist;
+      return count;
+    }
+  }
+  if (count >= max) return count;
+  const o = count * 4;
+  buf[o] = r; buf[o + 1] = g; buf[o + 2] = b; buf[o + 3] = dist;
+  return count + 1;
+}
+
 /**
  * Unmixes one soft-alpha edge pixel (`CLEAR < kept < SOLID`) in linear light: the pair of
  * colors, one of the thing and one of the background, that explains it best, looked for in eight directions.
@@ -70,22 +86,6 @@ function unmixSoft(
   const alpha = kept[at]! / 255;
 
   let fgCount = 0, bgCount = 0;
-  const pushUnique = (buf: Float32Array, count: number, r: number, g: number, b: number, dist: number, max: number): number => {
-    for (let k = 0; k < count; k += 1) {
-      const o = k * 4;
-      const dr = buf[o]! - r, dg = buf[o + 1]! - g, db = buf[o + 2]! - b;
-      if (dr * dr + dg * dg + db * db < 0.0012) {
-        if (dist < buf[o + 3]!) buf[o + 3] = dist;
-        return count;
-      }
-    }
-    if (count < max) {
-      const o = count * 4;
-      buf[o] = r; buf[o + 1] = g; buf[o + 2] = b; buf[o + 3] = dist;
-      return count + 1;
-    }
-    return count;
-  };
 
   let fgMeanR = 0, fgMeanG = 0, fgMeanB = 0, fgMeanW = 0;
   let bgMeanR = 0, bgMeanG = 0, bgMeanB = 0, bgMeanW = 0;
@@ -97,14 +97,19 @@ function unmixSoft(
     let solidFg = -1, solidDist = 0;
     for (let s = 0; s < SOFT_STEPS.length && (inside === 0 || outside === 0); s += 1) {
       const step = SOFT_STEPS[s]!;
+      // Colors nearby say more than one far away, which is only looked for where there is none.
+      if (step > 8 && fgCount > 0 && bgCount > 0) break;
       const nx = x + dx * step, ny = y + dy * step;
       if (nx < 0 || ny < 0 || nx >= width || ny >= height) break;
       const next = ny * width + nx;
+      const deep = depth[next]!;
+      // Half-covered pixels tell neither color.
+      if (deep !== 0 && deep !== 255 && (inside === 1 || solidFg >= 0)) continue;
       if (rgba[next * 4 + 3] === 0) continue;
       const dist = step * long;
       const w = 1 / (dist * dist);
       if (inside === 0) {
-        if (depth[next] === 255) {
+        if (deep === 255) {
           const r = LINEAR[rgba[next * 4]!]!, g = LINEAR[rgba[next * 4 + 1]!]!, b = LINEAR[rgba[next * 4 + 2]!]!;
           fgMeanR += r * w; fgMeanG += g * w; fgMeanB += b * w; fgMeanW += w;
           fgCount = pushUnique(fgCands, fgCount, r, g, b, dist, 3);
@@ -113,7 +118,7 @@ function unmixSoft(
           solidFg = next; solidDist = dist;
         }
       }
-      if (outside === 0 && kept[next]! <= CLEAR) {
+      if (outside === 0 && deep === 0) {
         if (shallowBg < 0) {
           shallowBg = next; shallowDist = dist;
         } else {
@@ -241,13 +246,13 @@ function cutoutEdgeColors({ width, height, rgba, kept }: CutoutEdgePhoto): Cutou
   for (let n = 0; n < count; n += 1) {
     const at = rim[n]!;
     if (softOk?.[n]) {
-      if (isOwnRim(slot, share, at, width, depths + 2)) continue;
+      if (isOwnRim(slot, share, depth, depths, at, width)) continue;
       found.push(at);
       colors.push(softRgb![n * 3]!, softRgb![n * 3 + 1]!, softRgb![n * 3 + 2]!);
       continue;
     }
     const mine = share[n]!;
-    if (mine < 0 || mine >= 0.98 || standsAlone(told, at, width) || isOwnRim(slot, share, at, width, depths + 2)) continue;
+    if (mine < 0 || mine >= 0.98 || standsAlone(told, at, width) || isOwnRim(slot, share, depth, depths, at, width)) continue;
     const much = Math.min(1, (depths + 1 - depth[at]!) / (depths - 1));
     found.push(at);
     for (let channel = 0; channel < 3; channel += 1) {
@@ -431,11 +436,12 @@ function standsAlone(told: Int8Array, at: number, width: number): boolean {
 }
 
 /** Whether the inner end of the rim round a pixel still has the outside's color: then the thing is that color itself. */
-function isOwnRim(inner: ReadonlyMap<number, number>, share: Float32Array, at: number, width: number, reach: number): boolean {
+function isOwnRim(inner: ReadonlyMap<number, number>, share: Float32Array, depth: Uint8Array, depths: number, at: number, width: number): boolean {
+  const reach = depths + 2;
   let sum = 0, count = 0;
   // Every other pixel is enough of a line that runs through the whole square.
   for (let dy = -reach; dy <= reach; dy += 2) for (let dx = -reach; dx <= reach; dx += 1) {
-    const n = inner.get(at + dy * width + dx);
+    const beside = at + dy * width + dx, n = depth[beside] === depths ? inner.get(beside) : undefined;
     if (n !== undefined) { sum += share[n]!; count += 1; }
   }
   return count > 0 && sum / count < OWN_RIM;
