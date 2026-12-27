@@ -1387,11 +1387,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const discardedDraft = useAskDiscardedDraft<AskDiscardedDeviceDraft>({ active, requestKey: requestSeq, sourceKey: undoHistory.undoStack.at(-1) ?? null,
     documentKey: currentDocumentId });
   /** `engine`: the host hands this request to the engine's panel itself, so its reply is that line, there from the start. */
-  const recordMessage = (text: string, requestId?: string, engine?: 'engine' | 'device') => {
+  const recordMessage = (text: string, requestId?: string, engine?: 'engine' | 'device', preserveDiscarded = false) => {
     const picked = pickedInput.current && pickedInput.current.text.trim() === text.trim() ? pickedInput.current.meta : null;
     if (picked) pickedInput.current = null;
     setUndone(false);
-    setRequestSeq(seq => seq + 1);
+    if (!preserveDiscarded) setRequestSeq(seq => seq + 1);
     // An offer's follow-up steer rides on the picked turn it belongs to; it adds no row.
     if (picked?.then) return;
     const source = useEditorStore.getState().document;
@@ -1538,10 +1538,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const consumeSubmittedKeepUndoWords = (
     input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>,
     generation: number,
+    preserveDiscarded = false,
   ) => {
     conversation.generation++;
     conversation.strength = null;
-    recordMessage(input.text);
+    recordMessage(input.text, undefined, undefined, preserveDiscarded);
     if (initialRequest.ownsDraftGeneration(generation) && draftRef.current.text === input.text) {
       publishDraft({ text: '', context: null });
       setAskWorkspaceComposerOccupied(false);
@@ -2030,8 +2031,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       { isMounted: () => mounted.current, dropDraft: () => { const dismissingView = live.client.getView(); if (live.client.dispatch({ type: 'dismiss-preview' }).code !== 'accepted') return false; conversation.generation++; finishDismissPreview(dismissingView); return true; },
         startKeepUndo: () => { setEngineKeepState(null); return keptUndo.undoOutcome(); },
         onKeepUndone: (keepCommand, keepDocumentId) => { cancelAskRedoAdmission(redoAdmissionTracker.current, setRedoAdmission, mounted); if (keepCommand && keepDocumentId && useEditorStore.getState().history.redoStack.at(-1) === keepCommand) conversation.redoableKeep = { command: keepCommand, documentId: keepDocumentId }; settledUndoCursor.current = useEditorStore.getState().history; conversation.draftLook = null; conversation.sequence = []; conversation.pending = []; conversation.candidate = []; setUndone(false); },
-        setFailure, recordTurn: () => { const generation = initialRequest.captureDraftGeneration(); retireInitialRequest(); consumeSubmittedKeepUndoWords(input, generation); setFailure(null); },
-        attachReply: (reply, showUndoHistory, changed) => setMessages(current => retainAskReply(current, reply, false, { showUndoHistory, takeBack: changed ? 'changed' : 'no-change' })) },
+        setFailure, recordTurn: preserveDiscarded => { const generation = initialRequest.captureDraftGeneration(); retireInitialRequest(); consumeSubmittedKeepUndoWords(input, generation, preserveDiscarded); setFailure(null); },
+        attachReply: (reply, showUndoHistory, takeBack) => setMessages(current => retainAskReply(current, reply, false, { showUndoHistory, takeBack })) },
     )) return { code: 'accepted' as const };
     // With nothing drafted and no photo prepared, a bare "undo" has nothing of Ask's to step back: answer at once,
     // never by preparing the photo (which could fail and answer about the photo instead).

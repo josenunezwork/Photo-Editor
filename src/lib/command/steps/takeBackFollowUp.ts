@@ -6,22 +6,15 @@ export type TakeBackFollowUp =
       /** A second wish in the same sentence that stays open after taking back ("keep the cake brighter"). */
       keepOpen: string | null;
     }>
-  | Readonly<{
-      kind: 'too-much';
-      /** Optional trailing remark ("she looks like a ghost now"). */
-      reason: string | null;
-    }>;
+  | Readonly<{ kind: 'too-much' }>;
 
 export const ASK_TAKE_BACK_COPY = Object.freeze({
   tookBack: (name: string) => (name ? `Took back ${name}.` : 'Took back the last step.'),
-  tookBackWithOpen: (name: string, open: string) =>
-    `${name ? `Took back ${name}.` : 'Took back the last step.'} Still open: ${open}.`,
+  withOpen: (line: string, open: string | null) => (open ? `${line} Still open: ${open}.` : line),
   droppedDraft: 'Dropped the draft.',
-  droppedDraftWithOpen: (open: string) => `Dropped the draft. Still open: ${open}.`,
   dropDraftFailed: 'Couldn’t drop the draft right now.',
   undoFailed: 'Couldn’t undo that step right now.',
   nothingToTakeBack: 'Nothing to undo yet. Try “warmer” or “brighter”.',
-  nothingToTakeBackWithOpen: (open: string) => `Nothing to undo yet. Still open: ${open}.`,
   loweredStrength: (name: string, percent: number) => `Lowered ${name} to ${percent}%.`,
   nothingToToneDown: 'Nothing to tone down yet.',
   noStrengthToLower: 'The last step has no strength to lower.',
@@ -84,31 +77,24 @@ const PREFER_BEFORE_RE = new RegExp(
 );
 
 const STANDALONE_NO_WAIT_RE = /^(?:no,? wait|wait,? no|nope|nah|never ?mind|nvm)$/u;
-
 const TOO_MUCH_HEAD_RE = /^(?:(?:it's|its|that's|thats|this is|it is|that is) )?(?:(?:a (?:bit|little|touch|tad)|slightly|way|far|much|kind of|kinda|a little bit) )?(?:too much|too strong|too intense|too heavy|overdone|over the top|a (?:bit|little) much|not (?:quite )?(?:so|that|as) (?:much|strong))(?=$|[\s,.;!?—-])/u;
 /** Detects a replacement edit, value, comparative, or look name in a second clause so take-back never swallows it. */
-const EDIT_OR_VALUE_RE = /\d|^(?:make|turn|set|change|crop|rotate|flip|blur|sharpen|brighten|darken|warm|cool|add|remove|delete|erase|save|export|download|select|zoom|resize|put|place|give|keep|leave|try|fix|apply|use|adjust|boost|lift|straighten|enhance|invert|reduce|increase|lower|raise|dial|pull|push|tone|balance|level|tilt|soften|smooth|fade|tint|shift|swap|replace|switch|go|do|show|hide|open|close|copy|paste|fill|paint|draw|clear|flatten|merge|duplicate|center|align|mirror|cut|trim|scale|clean|heal|retouch|saturate|desaturate|let'?s|can you|could you)\b|\b(?:brighter|darker|warmer|cooler|sharper|softer|bluer|greener|redder|more|less|stronger|weaker|lighter|deeper|richer|cleaner|clearer|smaller|bigger|larger|wider|taller|narrower|higher|lower)\b|^(?:sepia|noir|vignette|monochrome|gr[ae]yscale|black and white|bw|square|vintage|matte|cinematic|dramatic|vivid|muted|crisp|grain|glow|clarity|contrast|exposure|shadows|highlights|saturation|vibrance|jpe?g|png|webp)$/u;
+const EDIT_OR_VALUE_RE = /\d|^(?:make|turn|set|change|crop|rotate|flip|blur|sharpen|brighten|darken|warm|cool|add|remove|delete|erase|save|export|download|select|zoom|resize|put|place|give|keep|leave|try|fix|apply|use|adjust|boost|lift|straighten|enhance|invert|reduce|increase|lower|raise|dial|pull|push|tone|balance|level|tilt|soften|smooth|fade|tint|shift|swap|replace|switch|go|do|show|hide|open|close|copy|paste|fill|paint|draw|clear|flatten|merge|duplicate|center|align|mirror|cut|trim|scale|clean|heal|retouch|saturate|desaturate|let'?s|can you|could you|i (?:want|wanted|meant|need))\b|\b(?:brighter|darker|warmer|cooler|sharper|softer|bluer|greener|redder|more|less|stronger|weaker|lighter|deeper|richer|cleaner|clearer|smaller|bigger|larger|wider|taller|narrower|higher|lower)\b|^(?:sepia|noir|vignette|monochrome|gr[ae]yscale|black and white|bw|square|vintage|matte|cinematic|dramatic|vivid|muted|crisp|grain|glow|clarity|contrast|exposure|shadows|highlights|saturation|vibrance|jpe?g|png|webp)$/u;
 const SAME_AS_BEFORE_KEEP_RE = /^(?:keep|leave) (?:it|that|this|the (?:photo|picture|image)) (?:alone|as it was|the way it was|how it was)$/u;
 
 function cleanClause(raw: string): string {
   let text = raw.normalize('NFKC').replace(/[’‘]/gu, "'").trim().toLowerCase().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
-  for (let prev = ''; prev !== text;) {
-    prev = text;
-    text = text.replace(TAIL_POLITE, '').trim();
-  }
+  for (let prev = ''; prev !== text;) { prev = text; text = text.replace(TAIL_POLITE, '').trim(); }
   return text;
 }
 
-function stripLeadIn(text: string): string {
-  return text.replace(LEAD_IN, '').trim();
-}
+const stripLeadIn = (text: string): string => text.replace(LEAD_IN, '').trim();
 
 function isPureTakeBack(clause: string, allowBareLeadIn = true): boolean {
   if (!clause) return false;
   if (allowBareLeadIn && STANDALONE_NO_WAIT_RE.test(clause)) return true;
   const stripped = stripLeadIn(clause);
-  if (!stripped) return false;
-  return DIRECT_UNDO_RE.test(stripped) || MISTAKE_RE.test(stripped) || PREFER_BEFORE_RE.test(stripped);
+  return Boolean(stripped) && (DIRECT_UNDO_RE.test(stripped) || MISTAKE_RE.test(stripped) || PREFER_BEFORE_RE.test(stripped));
 }
 
 /**
@@ -122,18 +108,13 @@ export function readTakeBackFollowUp(sentence: string): TakeBackFollowUp | null 
   const cleaned = cleanClause(raw);
   if (!cleaned) return null;
 
-  // 1. Two wishes: "<take back>, but keep <something>" (e.g. "Undo that, but keep the cake brighter").
-  const keepSplit = /^(.+?)(?:,?\s+but\s+|,\s+(?:except\s+)?|\s+except\s+)((?:keep|leave)\s+\S.+)$/iu.exec(raw.replace(/[.!?]+$/u, '').trim());
-  if (keepSplit) {
-    const first = cleanClause(keepSplit[1]!);
-    const second = keepSplit[2]!.trim();
-    if (!SAME_AS_BEFORE_KEEP_RE.test(cleanClause(second)) && isPureTakeBack(first, false)) {
-      return { kind: 'take-back', keepOpen: second };
-    }
+  const trimmed = raw.replace(/[.!?]+$/u, '').trim();
+  // 1. Two wishes: "<take back>, but keep <something>" or "keep <something>, undo the rest".
+  const keepSplit = /^(.+?)(?:,?\s+but\s+|,\s+(?:except\s+)?|\s+except\s+)((?:keep|leave)\s+\S.+)$/iu.exec(trimmed);
+  if (keepSplit && !SAME_AS_BEFORE_KEEP_RE.test(cleanClause(keepSplit[2]!)) && isPureTakeBack(cleanClause(keepSplit[1]!), false)) {
+    return { kind: 'take-back', keepOpen: keepSplit[2]!.trim() };
   }
-
-  // Reversed two wishes: "keep the cake brighter, undo the rest".
-  const revSplit = /^((?:keep|leave)\s+\S.+?)(?:,?\s+but\s+|,\s+)(undo\s+(?:that|it|this|the rest|everything)|take\s+(?:that|it)\s+back|change\s+(?:it|that)\s+back|go\s+back)$/iu.exec(raw.replace(/[.!?]+$/u, '').trim());
+  const revSplit = /^((?:keep|leave)\s+\S.+?)(?:,?\s+but\s+|,\s+)(undo\s+(?:that|it|this|the rest|everything)|take\s+(?:that|it)\s+back|change\s+(?:it|that)\s+back|go\s+back)$/iu.exec(trimmed);
   if (revSplit && !SAME_AS_BEFORE_KEEP_RE.test(cleanClause(revSplit[1]!))) {
     return { kind: 'take-back', keepOpen: revSplit[1]!.trim() };
   }
@@ -141,34 +122,31 @@ export function readTakeBackFollowUp(sentence: string): TakeBackFollowUp | null 
   // 2. Single-clause or lead-in + take-back/mistake/prefer-before.
   if (isPureTakeBack(cleaned)) return { kind: 'take-back', keepOpen: null };
 
-  // 3. "Too much" (with optional trailing descriptive remark like "too much, she looks like a ghost now").
+  // 3. "Too much" (with optional trailing remark like "too much, she looks like a ghost now").
   // Must not match "too much noise/glare/grain", nor swallow a replacement value/edit ("too much, try 50%").
   const withoutLead = stripLeadIn(cleaned);
   const tooMuch = TOO_MUCH_HEAD_RE.exec(withoutLead);
   if (tooMuch) {
     const restRaw = withoutLead.slice(tooMuch[0].length).trim();
-    if (!restRaw) return { kind: 'too-much', reason: null };
+    if (!restRaw) return { kind: 'too-much' };
     const pause = /^(?:[,.;!?—]+|-+|because\b)\s*(.*)$/u.exec(restRaw);
     if (pause) {
       const tail = cleanClause(pause[1] ?? '');
-      if (!tail) return { kind: 'too-much', reason: null };
+      if (!tail) return { kind: 'too-much' };
       if (isPureTakeBack(tail)) return { kind: 'take-back', keepOpen: null };
-      if (!EDIT_OR_VALUE_RE.test(tail)) return { kind: 'too-much', reason: tail };
+      if (!EDIT_OR_VALUE_RE.test(tail)) return { kind: 'too-much' };
     }
   }
 
-  // 4. Two clauses where one is a clear take-back and the other is a complaint/remark, never a replacement edit.
+  // 4. Two clauses where one is a clear take-back and the other is a remark, never a replacement edit.
   const parts = cleaned.split(/[,.;!?—]+\s+|\s+-\s+/u).map(part => part.trim()).filter(Boolean);
   if (parts.length === 2) {
-    const first = parts[0]!, second = parts[1]!;
-    if (isPureTakeBack(second) && !EDIT_OR_VALUE_RE.test(stripLeadIn(first))) {
-      return { kind: 'take-back', keepOpen: null };
-    }
-    if (isPureTakeBack(first, false) && !EDIT_OR_VALUE_RE.test(stripLeadIn(second))) {
+    const [first, second] = parts as [string, string];
+    if ((isPureTakeBack(second) && !EDIT_OR_VALUE_RE.test(stripLeadIn(first)))
+      || (isPureTakeBack(first, false) && !EDIT_OR_VALUE_RE.test(stripLeadIn(second)))) {
       return { kind: 'take-back', keepOpen: null };
     }
   }
-
   return null;
 }
 
@@ -193,9 +171,9 @@ const ON_DEVICE_STEERING_FOLLOW_UP_RE = new RegExp(
 
 function isValidPlacePhrase(phrase: string): boolean {
   const words = phrase.trim().split(/\s+/u);
-  if (words.length < 2 || words.length > 3) return false;
   const head = words.at(-1)!;
-  return !PLACE_EXCLUDE_NOUN.test(head) && !(words.length === 3 && PLACE_EXCLUDE_NOUN.test(words[1]!) && head === 'part');
+  return words.length >= 2 && words.length <= 3 && !PLACE_EXCLUDE_NOUN.test(head)
+    && !(words.length === 3 && PLACE_EXCLUDE_NOUN.test(words[1]!) && head === 'part');
 }
 
 function extractPlaceChangeTarget(sentence: string): string | null {
@@ -205,26 +183,9 @@ function extractPlaceChangeTarget(sentence: string): string | null {
   if (exclusive && isValidPlacePhrase(exclusive[1]!)) return exclusive[1]!;
   if (PLACE_ADDITIVE_LEAD_RE.test(said) || PLACE_ADDITIVE_TAIL_RE.test(said) || PLACE_SAME_FOR_RE.test(said.replace(PLACE_ADDITIVE_LEAD_RE, ''))) {
     const words = said.replace(PLACE_ADDITIVE_LEAD_RE, '').replace(PLACE_ADDITIVE_TAIL_RE, '').replace(PLACE_SAME_FOR_RE, '').trim();
-    if (/^(?:the|my|our|his|her|their|its) [\p{L}-]+(?: [\p{L}-]+)?$/u.test(words) && isValidPlacePhrase(words)) {
-      return words;
-    }
+    if (/^(?:the|my|our|his|her|their|its) [\p{L}-]+(?: [\p{L}-]+)?$/u.test(words) && isValidPlacePhrase(words)) return words;
   }
   return null;
-}
-
-function applyJobToPlace(wish: string, place: string): string | null {
-  const cleanedWish = stripConversationalEdgesV1(wish);
-  if (!cleanedWish) return null;
-  const existingThing = PLACE_THING_RE.exec(cleanedWish);
-  if (existingThing) {
-    if (existingThing[0] === place || existingThing[0] === cleanedWish) return null;
-    return cleanedWish.replace(PLACE_THING_RE, place);
-  }
-  if (/\b(?:it|them)\b/u.test(cleanedWish)) {
-    return cleanedWish.replace(/\b(?:it|them)\b/u, place);
-  }
-  if (BARE_QUALITY_RE.test(cleanedWish)) return `make ${place} ${cleanedWish}`;
-  return `${cleanedWish} on ${place}`;
 }
 
 /**
@@ -234,8 +195,13 @@ function applyJobToPlace(wish: string, place: string): string | null {
  */
 export function readPlaceChangeFollowUp(sentence: string, wish: string): string | null {
   if (!wish.trim() || extractPlaceChangeTarget(wish) !== null) return null;
-  const target = extractPlaceChangeTarget(sentence);
-  return target ? applyJobToPlace(wish, target) : null;
+  const place = extractPlaceChangeTarget(sentence);
+  const cleanedWish = place ? stripConversationalEdgesV1(wish) : '';
+  if (!place || !cleanedWish) return null;
+  const existing = PLACE_THING_RE.exec(cleanedWish);
+  if (existing) return existing[0] === place || existing[0] === cleanedWish ? null : cleanedWish.replace(PLACE_THING_RE, place);
+  if (/\b(?:it|them)\b/u.test(cleanedWish)) return cleanedWish.replace(/\b(?:it|them)\b/u, place);
+  return BARE_QUALITY_RE.test(cleanedWish) ? `make ${place} ${cleanedWish}` : `${cleanedWish} on ${place}`;
 }
 
 /**
@@ -243,8 +209,7 @@ export function readPlaceChangeFollowUp(sentence: string, wish: string): string 
  * that must never open or prompt the image engine.
  */
 export function isOnDeviceFollowUpSentence(sentence: string): boolean {
-  if (readTakeBackFollowUp(sentence) !== null) return true;
-  if (extractPlaceChangeTarget(sentence) !== null) return true;
+  if (readTakeBackFollowUp(sentence) !== null || extractPlaceChangeTarget(sentence) !== null) return true;
   const cleaned = cleanClause(sentence);
   return Boolean(cleaned) && ON_DEVICE_STEERING_FOLLOW_UP_RE.test(stripLeadIn(cleaned));
 }

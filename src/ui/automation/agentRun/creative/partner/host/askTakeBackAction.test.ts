@@ -76,13 +76,22 @@ describe('askTakeBackAction', () => {
     expect(dropped).toEqual({ kind: 'drop-draft', reply: ASK_TAKE_BACK_COPY.droppedDraft });
     expect(store().history.undoStack).toHaveLength(1);
 
-    // If dismiss-preview is refused, Ask never claims "Dropped the draft."
+    // Dropping a draft preserves Bring Back (`recordTurn(true)`) and reports 'dropped-draft'; refusal reports 'no-change'.
+    const recordTurn = vi.fn();
     const attachReply = vi.fn();
+    expect(tryAskTakeBackTurn(
+      { text: 'I liked it before', hasOpenDraft: true, openDraftPendingSteps: ['make it warmer'], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false },
+      { isMounted: () => true, dropDraft: () => true, startKeepUndo: () => null, onKeepUndone: () => undefined, setFailure: () => undefined, recordTurn, attachReply },
+    )).toBe(true);
+    expect(recordTurn).toHaveBeenCalledWith(true);
+    expect(attachReply).toHaveBeenCalledWith(ASK_TAKE_BACK_COPY.droppedDraft, false, 'dropped-draft');
+
+    attachReply.mockClear();
     expect(tryAskTakeBackTurn(
       { text: 'I liked it before', hasOpenDraft: true, openDraftPendingSteps: ['make it warmer'], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false },
       { isMounted: () => true, dropDraft: () => false, startKeepUndo: () => null, onKeepUndone: () => undefined, setFailure: () => undefined, recordTurn: () => undefined, attachReply },
     )).toBe(true);
-    expect(attachReply).toHaveBeenCalledWith(ASK_TAKE_BACK_COPY.dropDraftFailed, false, false);
+    expect(attachReply).toHaveBeenCalledWith(ASK_TAKE_BACK_COPY.dropDraftFailed, false, 'no-change');
 
     const twoWishDraft = runAskTakeBackAction({
       text: 'Undo that, but keep the cake brighter',
@@ -145,7 +154,7 @@ describe('askTakeBackAction', () => {
       },
     )).toBe(true);
     expect(onKeepUndone).toHaveBeenCalledTimes(1);
-    expect(attachReply).toHaveBeenCalledWith('Took back Black & White.', false, true);
+    expect(attachReply).toHaveBeenCalledWith('Took back Black & White.', false, 'changed');
 
     // A spilled command that refuses hydration must never report "Took back ...".
     store().clearHistory();
@@ -282,6 +291,14 @@ describe('askTakeBackAction', () => {
     expect(changedStep.muted).toBe(false);
     expect(changedStep.meta).toBe('');
     expect(changedStep.primary).toBe('Took back Black & White');
+
+    const droppedStep = askTurnSummary(
+      { id: 'm1b', role: 'user', text: 'I liked it before', reply: ASK_TAKE_BACK_COPY.droppedDraft, replyDrafted: false, takeBack: 'dropped-draft' },
+      emptyKeeps,
+    );
+    expect(droppedStep.tone).toBe('earlier');
+    expect(droppedStep.muted).toBe(false);
+    expect(droppedStep.primary).toBe('Dropped the draft');
 
     const noChangeStep = askTurnSummary(
       { id: 'm2', role: 'user', text: 'change it back', reply: ASK_TAKE_BACK_COPY.nothingToTakeBack, replyDrafted: false, takeBack: 'no-change' },

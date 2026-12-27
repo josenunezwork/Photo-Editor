@@ -52,6 +52,7 @@ describe('a follow-up, said in full', () => {
     ]) expect(readTakeBackFollowUp(compliment)).toBeNull();
     for (const replacement of [
       'no wait, try sepia', 'undo that, fix the exposure', 'no wait, fix the shadows', 'undo that, apply noir', 'too much, try 50%',
+      'undo that, I want sepia', 'no wait, I wanted noir',
     ]) expect(readTakeBackFollowUp(replacement)).toBeNull();
     for (const onDevice of [
       'now the sky too', 'just the legs', 'only a hint of it', 'not so blurry', 'softer', 'take the vignette off again', 'undo only the crop',

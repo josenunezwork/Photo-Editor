@@ -57,7 +57,7 @@ export interface AskMessage {
   /** More than one History step may have been meant when taking back, so Undo History stands beside the reply. */
   readonly showUndoHistory?: boolean;
   /** Set when Ask handled this turn as a take-back or tone-down follow-up, so no stray button stands under it. */
-  readonly takeBack?: 'changed' | 'no-change';
+  readonly takeBack?: 'changed' | 'dropped-draft' | 'no-change';
 }
 
 /**
