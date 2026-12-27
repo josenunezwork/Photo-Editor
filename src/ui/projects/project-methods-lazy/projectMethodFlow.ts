@@ -607,8 +607,8 @@ export interface ProjectMethodResultRow {
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked';
   readonly markNotCheckedReason?: 'too-few-photos';
   readonly appliedCapabilities?: readonly LocalMethodAppliedCapability[];
-  /** A person showed the outline of this result; the app did not find it alone. */
-  readonly outlineShown?: true;
+  /** A person showed the outline of this result, with this many things; the app did not find it alone. */
+  readonly outlineShown?: number;
   readonly resultSize?: Size;
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
@@ -677,7 +677,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     let derivedSummary: LocalMethodDerivedSummary | undefined;
     let appliedCapabilities: readonly LocalMethodAppliedCapability[] | undefined;
     let failure: ProjectMethodFailureSummary | undefined;
-    let outlineShown = false;
+    let outlineShown = 0;
     try {
       const receipt: unknown = item.methodFailureJson ? JSON.parse(item.methodFailureJson) : null;
       const summary = receipt as {
@@ -741,9 +741,9 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
         const parsed = JSON.parse(item.methodResult.executionJson) as {
           derived?: LocalMethodDerivedSummary;
           appliedCapabilities?: unknown;
-          subject?: { readonly route?: unknown };
+          subject?: { readonly route?: unknown; readonly things?: unknown };
         } | null;
-        outlineShown = parsed?.subject?.route === 'person-outline';
+        outlineShown = parsed?.subject?.route !== 'person-outline' ? 0 : typeof parsed.subject.things === 'number' ? parsed.subject.things : 1;
         if (parsed?.derived && typeof parsed.derived === 'object') derivedSummary = parsed.derived;
         const resultApplied = parseAppliedCapabilities(parsed?.appliedCapabilities);
         if (resultApplied) appliedCapabilities = resultApplied;
