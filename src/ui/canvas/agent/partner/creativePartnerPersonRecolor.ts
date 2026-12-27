@@ -3,7 +3,7 @@ import { askPreparationWorkerClient } from './askPreparationWorkerClient';
 
 export type PersonPhoto = Readonly<{ width: number; height: number; data: Uint8Array }>;
 /** `who`: words alone do not say whose clothes, or which; the person has to click. */
-export type PersonScope = Readonly<{ piece: Uint8Array; keepOut: Uint8Array }> | 'who' | null;
+export type PersonScope = Readonly<{ piece: Uint8Array; pieces: readonly Uint8Array[]; keepOut: Uint8Array }> | 'who' | null;
 
 /**
  * What a recolor may touch on a photo with a person: the garments at `points`, the garment or hair the words name, or
@@ -19,7 +19,8 @@ export async function personScope(
   // Hair is named, never clicked: a mark only says whose. Clothes are named only without a mark.
   const named = wish !== null && (wish === 'hair' || !mark);
   const places: readonly (PiecePoint | null)[] = named ? [points[0] ?? middleOf(mark, photo)] : points.length > 0 ? points : [middleOf(mark, photo)];
-  let piece: Uint8Array | null = null, keepOut: Uint8Array | null = null;
+  const pieces: Uint8Array[] = [];
+  let keepOut: Uint8Array | null = null;
   for (const place of places) {
     const view = await look(place);
     if (signal.aborted) return null;
@@ -27,16 +28,17 @@ export async function personScope(
     if (named && !place && view.several) return 'who';
     const cut = await askPreparationWorkerClient.cutPersonPiece(photo, view, named ? wish : 'pointed', signal);
     if (!cut) return null;
-    if (cut.piece && points.length + Number(named) > 0) piece = piece ? strongest(piece, cut.piece) : cut.piece;
+    if (cut.piece && points.length + Number(named) > 0) pieces.push(cut.piece);
     keepOut = keepOut ? strongest(keepOut, cut.keepOut) : cut.keepOut;
   }
   if (!keepOut) return null;
-  if (piece) {
+  if (pieces.length > 0) {
+    const piece = pieces.slice(1).reduce(strongest, pieces[0]!.slice());
     // A shoe the model calls body was clicked: what was clicked is not held back by the look at another piece.
     if (points.length > 1) for (let i = 0; i < piece.length; i++) if (piece[i]! > 127) keepOut[i] = Math.min(keepOut[i]!, 255 - piece[i]!);
-    return { piece, keepOut };
+    return { piece, pieces, keepOut };
   }
-  return mark && !named ? { piece: mark.map((value, i) => Math.min(value, 255 - keepOut[i]!)), keepOut } : 'who';
+  return mark && !named ? { piece: mark.map((value, i) => Math.min(value, 255 - keepOut[i]!)), pieces: [], keepOut } : 'who';
 }
 
 /** Hair wishes other than a color (“darker”): the hair alone, soft at its edges. */

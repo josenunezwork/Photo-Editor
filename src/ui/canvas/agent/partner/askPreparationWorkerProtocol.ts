@@ -9,7 +9,7 @@ import {
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
-import type { SubjectRecolorOperation, SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import type { PersonPaint, SubjectRecolorOperation, SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import type { PeoplePhoto, PersonPieces, PersonView, PersonWish } from '@/lib/automation/agent/creativePartner/regions/personPieces';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
@@ -74,8 +74,7 @@ export interface AskPrepRecolorRequest {
   readonly sample: Readonly<{ width: number; height: number; data: Uint8Array }>;
   readonly subject: Uint8Array;
   readonly marked: boolean;
-  /** A person's skin (and hair, when clothes are painted): never takes the color. */
-  readonly keepOut?: Uint8Array | null;
+  readonly person?: PersonPaint | null;
 }
 
 /** One garment or the hair of the person in `view`, cut out at the photo's size. */
@@ -326,8 +325,8 @@ export async function executeAskPreparationRequest(
   try {
     if (request.kind === 'prepare-recolor') {
       const { prepareSubjectRecolor } = await import('@/lib/automation/agent/creativePartner/regions/subjectRecolor');
-      const { sample, subject, recolor, marked, keepOut } = request;
-      const prepared = prepareSubjectRecolor(recolor, sample, subject, new AbortController().signal, marked, keepOut ?? null);
+      const { sample, subject, recolor, marked, person } = request;
+      const prepared = prepareSubjectRecolor(recolor, sample, subject, new AbortController().signal, marked, person ?? null);
       if (!prepared || !checkAlpha8Support(prepared.alpha8)) {
         return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
       }

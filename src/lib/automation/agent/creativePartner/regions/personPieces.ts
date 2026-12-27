@@ -1,6 +1,6 @@
 import { createAspectFitPreprocess } from '@/lib/automation/spatial/localSegmentation';
 import { srgb8ToLabInto } from '@/lib/marketplace/color';
-import { labelComponents } from '@/lib/marketplace/morphology';
+import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import { refineSubjectCutout } from './subjectCutoutRefinement';
 import type { PersonGarmentRegion } from './personRecolorWords';
 
@@ -27,7 +27,7 @@ const HAIR = 1, BODY = 2, FACE = 3, CLOTHES = 4, WORN = 5;
 /** Longest edge the border is read at; above it a border is as sharp as the photo's own focus. */
 const WORK_EDGE = 1600;
 
-interface Cells { readonly width: number; readonly height: number; readonly share: readonly Float32Array[]; readonly kind: Uint8Array; readonly given?: Uint8Array }
+interface Cells { readonly width: number; readonly height: number; readonly share: readonly Float32Array[]; readonly kind: Uint8Array; readonly given?: Int32Array }
 
 /** The model's scores as shares of 1 per class, without the bars around a photo that is not square. */
 function readCells(crop: PeopleCrop): Cells {
@@ -210,45 +210,48 @@ function giveBackSleeves(cells: Cells, small: Uint8Array): Cells {
   }
   const bare = n > 8 ? skin.map(value => value / n) : null, first = queue.length, missed: number[] = [];
   const off = (i: number, to: ArrayLike<number>, at: number): number => Math.hypot((colors[i * 3]! - to[at]!) * 0.3, colors[i * 3 + 1]! - to[at + 1]!, colors[i * 3 + 2]! - to[at + 2]!);
+  // In a fold a dyed cloth is darker, against the light it is paler, but it stays of the same hue.
+  const isShade = (i: number, of: number): boolean => {
+    const a = colors[i * 3 + 1]!, b = colors[i * 3 + 2]!, u = cloth[of * 3 + 1]!, v = cloth[of * 3 + 2]!, mine = Math.hypot(a, b), its = Math.hypot(u, v);
+    return its > 25 && mine > Math.max(20, its * 0.5) && (a * u + b * v) / (mine * its) > 0.94;
+  };
   const from = Int32Array.from(kind, (_, i) => i);
   for (let head = 0; head < queue.length; head++) {
     const i = queue[head]!, x = i % width, y = Math.floor(i / width);
     // Three cells away still touches: a dark fold lies between a sleeve and its jacket.
     for (let v = Math.max(0, y - 3); v <= Math.min(height - 1, y + 3); v++) for (let u = Math.max(0, x - 3); u <= Math.min(width - 1, x + 3); u++) {
       const j = v * width + u;
-      if (kind[j] !== BODY && kind[j] !== 0 || off(j, cloth, from[i]! * 3) > 11) continue;
+      if (kind[j] !== BODY && kind[j] !== WORN && kind[j] !== 0 || off(j, cloth, from[i]! * 3) > 11 && (kind[j] === BODY || !isShade(j, from[i]!))) continue;
       const dye = Math.hypot(colors[j * 3 + 1]!, colors[j * 3 + 2]!);
-      if (bare && off(j, bare, 0) < 22 || dye < (kind[j] === BODY && !bare ? 45 : 25)) continue;
+      // What the model called an arm must look unlike the face; what it called nothing only more like the cloth.
+      if (bare && off(j, bare, 0) < (kind[j] === BODY ? 22 : Math.min(22, off(j, cloth, from[i]! * 3))) || dye < (kind[j] === BODY && !bare ? 45 : 20)) continue;
       if (kind[j] === 0) missed.push(j);
       kind[j] = CLOTHES; from[j] = from[i]!; queue.push(j);
     }
   }
-  if (missed.length > first * 0.12) for (const j of missed) kind[j] = 0;
+  if (missed.length > first * 0.2) for (const j of missed) kind[j] = 0;
   for (let i = 0; i < kind.length; i++) if (kind[i] === CLOTHES && cells.kind[i] !== CLOTHES) for (let c = 0; c < CLASSES; c++) share[c]![i] = c === CLOTHES ? 1 : 0;
-  return { ...cells, kind, share, given: Uint8Array.from(kind, (value, i) => value !== cells.kind[i] ? 1 : 0) };
+  return { ...cells, kind, share, given: Int32Array.from(from, (cell, i) => cell === i ? -1 : cell) };
 }
 
-/** Shoes have no name in the model, it calls them body: the patch of one color at the click, unless that color is the skin's. */
-function patchAt(colors: Float32Array, cells: Cells, seed: number, reach: number): Uint8Array | null {
-  const { width, height, kind } = cells, piece = new Uint8Array(kind.length), queue = [seed];
-  const from = (i: number, to: ArrayLike<number>, at: number): number => Math.hypot((colors[i * 3]! - to[at]!) * 0.4, colors[i * 3 + 1]! - to[at + 1]!, colors[i * 3 + 2]! - to[at + 2]!);
-  const skin = [0, 0, 0];
-  let n = 0;
-  for (let i = 0; i < kind.length; i++) if (kind[i] === BODY && Math.abs(i % width - seed % width) < reach && i < seed - width * reach * 0.4) { n++; for (let c = 0; c < 3; c++) skin[c]! += colors[i * 3 + c]!; }
-  const bare = n > 6 ? skin.map(value => value / n) : null;
-  if (bare && from(seed, bare, 0) < 8) return null;
-  piece[seed] = 1;
-  for (let head = 0; head < queue.length; head++) {
-    const i = queue[head]!, x = i % width;
-    for (const j of [x ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
-      if (j < 0 || j >= width * height || piece[j] || kind[j] !== BODY && kind[j] !== WORN) continue;
-      if (Math.hypot(j % width - seed % width, Math.floor(j / width) - Math.floor(seed / width)) > reach) continue;
-      const off = from(j, colors, seed * 3);
-      if (off > 13 || bare && from(j, bare, 0) < off) continue;
-      piece[j] = 1; queue.push(j);
+/** Shoes have no name in the model, it calls them body. On someone standing, the lowest cells that do not look like the leg above are worn. */
+function nameShoes(cells: Cells, small: Uint8Array, box: { top: number; bottom: number; left: number; right: number }): void {
+  const { width, height, kind, share } = cells, tall = box.bottom - box.top;
+  if (tall < (box.right - box.left) * 1.6) return;
+  const colors = clothColors(small, new Uint8Array(kind.length).fill(1), width, height, 1), leg = [0, 0, 0];
+  const rows = (from: number, to: number, use: (i: number) => void): void => {
+    for (let y = Math.max(0, Math.floor(box.top + tall * from)); y <= Math.min(height - 1, box.top + tall * to); y++) for (let x = Math.max(0, Math.floor(box.left)); x <= Math.min(width - 1, box.right); x++) {
+      if (kind[y * width + x] === BODY) use(y * width + x);
     }
-  }
-  return queue.length >= 5 ? piece : null;
+  };
+  let n = 0;
+  rows(0.72, 0.88, i => { n++; for (let c = 0; c < 3; c++) leg[c]! += colors[i * 3 + c]!; });
+  if (n < 12) return;
+  rows(0.88, 1, i => {
+    if (Math.hypot((colors[i * 3]! - leg[0]! / n) * 0.3, colors[i * 3 + 1]! - leg[1]! / n, colors[i * 3 + 2]! - leg[2]! / n) < 9) return;
+    kind[i] = WORN;
+    for (let c = 0; c < CLASSES; c++) share[c]![i] = c === WORN ? 1 : 0;
+  });
 }
 
 /** Which cells of the person the wish means, or null when they have no such piece. */
@@ -256,7 +259,7 @@ function choosePiece(photo: PeoplePhoto, view: PersonView, wish: PersonWish, cel
   const { width, height, kind } = cells, { crop, point } = view, { people, labels } = findPeople(crop, cells);
   const person = (point ? people.find(one => holds(one.box, point, crop.width * 0.05)) : undefined) ?? people[0];
   if (!person) return null;
-  const of = (...kinds: number[]): Uint8Array => Uint8Array.from(kind, (value, i) => (labels[i] === person.label || cells.given?.[i] === 1) && kinds.includes(value) ? 1 : 0);
+  const of = (...kinds: number[]): Uint8Array => Uint8Array.from(kind, (value, i) => (labels[i] === person.label || (cells.given?.[i] ?? -1) >= 0) && kinds.includes(value) ? 1 : 0);
   const some = (cellsOf: Uint8Array, least: number): Uint8Array | null => cellsOf.reduce((sum, one) => sum + one, 0) >= least ? cellsOf : null;
   if (wish === 'hair') return some(of(HAIR), 12);
   const clothes = of(CLOTHES), small = resample(photo, crop, width, height);
@@ -268,6 +271,11 @@ function choosePiece(photo: PeoplePhoto, view: PersonView, wish: PersonWish, cel
     const middle = (Math.floor(lowest / width) + Math.floor(highest / width)) / 2;
     return some(worn.map((one, i) => Math.floor(i / width) < middle ? one : 0), 20);
   }
+  /** Cells given back to the clothes go where the cloth beside them goes. */
+  const cut = (seed: number, of: Uint8Array): Uint8Array => {
+    const home = (cells.given?.[seed] ?? -1) >= 0 ? cells.given![seed]! : seed, piece = sameCloth(clothColors(small, of, width, height), of, home, width);
+    return piece === of ? of : piece.map((one, i) => of[i] && (cells.given?.[i] ?? -1) >= 0 ? piece[cells.given![i]!]! : one);
+  };
   if (wish === 'pointed') {
     if (!point) return null;
     const cx = Math.floor((point.x - crop.x) / crop.width * width), cy = Math.floor((point.y - crop.y) / crop.height * height);
@@ -283,11 +291,9 @@ function choosePiece(photo: PeoplePhoto, view: PersonView, wish: PersonWish, cel
       const same = kind[seed]!, group = labelComponents(Uint8Array.from(kind, value => value === same ? 1 : 0), width, height, 8);
       const mine = Uint8Array.from(group.labels, label => label === group.labels[seed] ? 1 : 0);
       // A strap, a bag or an arm across the body parts one garment: all of the person's clothes are asked about its color.
-      return same === WORN ? mine : sameCloth(clothColors(small, clothes[seed] ? clothes : mine, width, height), clothes[seed] ? clothes : mine, seed, width);
+      return same === WORN ? mine : cut(seed, clothes[seed] ? clothes : mine);
     }
-    if (cx < 0 || cy < 0 || cx >= width || cy >= height) return null;
-    const at = cy * width + cx, foot = (point.y - person.box.y) / person.box.height > 0.8 && kind[at] !== FACE && kind[at] !== HAIR;
-    return foot ? patchAt(clothColors(small, new Uint8Array(kind.length).fill(1), width, height), cells, at, Math.max(6, person.box.height / crop.height * height * 0.12)) : null;
+    return null;
   }
   // “Shirt” or “skirt” without a mark: the cloth in the middle of the upper or the lower part.
   const rows = [clothes.indexOf(1), clothes.lastIndexOf(1)].map(i => Math.floor(i / width));
@@ -295,33 +301,93 @@ function choosePiece(photo: PeoplePhoto, view: PersonView, wish: PersonWish, cel
   const line = Math.round(rows[0]! + (rows[1]! - rows[0]!) * (wish === 'upper' ? 0.3 : 0.8));
   const across: number[] = [];
   for (let x = 0; x < width; x++) if (clothes[line * width + x]) across.push(line * width + x);
-  return across.length ? sameCloth(clothColors(small, clothes, width, height), clothes, across[across.length >> 1]!, width) : null;
+  return across.length ? cut(across[across.length >> 1]!, clothes) : null;
+}
+
+/**
+ * Cloth shows between the tips of loose hair, finer than the model's cells. Beside the garment each pixel that is not
+ * skin goes to hair or cloth by its own color, where the two differ plainly nearby.
+ */
+function partHairFromCloth({ width, height, rgba }: { width: number; height: number; rgba: Uint8Array }, cloth: Uint8Array, hair: Uint8Array, skin: Uint8Array, reach: number): void {
+  const lab = new Float64Array(3), near = dilate(Uint8Array.from(cloth, value => value > 200 ? 1 : 0), width, height, reach);
+  const band: number[] = [], sums = [new Float64Array(4), new Float64Array(4)];
+  for (let i = 0; i < near.length; i++) {
+    if (!near[i] || skin[i]! > 24) continue;
+    const side = cloth[i]! > 250 ? 0 : hair[i]! > 250 ? 1 : -1;
+    if (side !== 0 && (hair[i]! > 0 || cloth[i]! > 0)) band.push(i);
+    if (side < 0 || i % 3) continue;
+    srgb8ToLabInto(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!, lab);
+    sums[side]![3]!++; for (let c = 0; c < 3; c++) sums[side]![c]! += lab[c]!;
+  }
+  const [a, b] = sums as [Float64Array, Float64Array];
+  if (a[3]! < 50 || b[3]! < 50) return;
+  let apart = 0;
+  for (let c = 0; c < 3; c++) apart += (a[c]! / a[3]! - b[c]! / b[3]!) ** 2;
+  if (apart < 30 * 30) return;
+  for (const i of band) {
+    srgb8ToLabInto(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!, lab);
+    let along = 0, off = 0;
+    for (let c = 0; c < 3; c++) { const of = a[c]! / a[3]!, from = b[c]! / b[3]!; along += (lab[c]! - from) * (of - from); off += (lab[c]! - of) ** 2; }
+    const share = Math.max(0, Math.min(1, (along / apart - 0.3) / 0.35)) * Math.max(0, Math.min(1, (45 - Math.sqrt(off)) / 15));
+    if (share * 255 > cloth[i]!) { cloth[i] = Math.round(share * 255); hair[i] = Math.min(hair[i]!, 255 - cloth[i]!); }
+  }
+}
+
+/** Small islands left inside a garment join it when they look like it and not like the skin beside it (a gap between buttons does). */
+function closeIslands({ width, height, rgba }: { width: number; height: number; rgba: Uint8Array }, cloth: Uint8Array, others: Uint8Array, most: number): void {
+  const { labels, components } = labelComponents(Uint8Array.from(cloth, value => value < 200 ? 1 : 0), width, height, 4), lab = new Float64Array(3);
+  // The islands by their label, then all cloth, then all skin and hair.
+  const last = components.length, sums = new Float64Array((last + 3) * 4);
+  for (let i = 0; i < labels.length; i++) {
+    const label = labels[i]!, small = label > 0 && components[label - 1]!.pixels <= most && !components[label - 1]!.touchesFrame;
+    const at = small ? label : label === 0 && i % 5 === 0 ? last + 1 : others[i]! > 250 && i % 5 === 0 ? last + 2 : -1;
+    if (at < 0) continue;
+    srgb8ToLabInto(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!, lab);
+    sums[at * 4 + 3]! += 1; for (let c = 0; c < 3; c++) sums[at * 4 + c]! += lab[c]!;
+  }
+  const off = (a: number, b: number): number => Math.hypot(...[0.3, 1, 1].map((weight, c) => weight * (sums[a * 4 + c]! / sums[a * 4 + 3]! - sums[b * 4 + c]! / sums[b * 4 + 3]!)));
+  const joins = components.map((_, index) => sums[(index + 1) * 4 + 3]! > 0 && off(index + 1, last + 1) < 16 && !(off(index + 1, last + 2) < 2 * off(index + 1, last + 1)));
+  for (let i = 0; i < labels.length; i++) if (labels[i] && joins[labels[i]! - 1]) { cloth[i] = 255; others[i] = 0; }
 }
 
 /** Cuts one piece out at the size of the photo, along the photo's own edges. `piece` is null when there is none. */
 export function cutPersonPiece(photo: PeoplePhoto, view: PersonView, wish: PersonWish): PersonPieces {
-  const { crop } = view, seen = readCells(crop);
-  const cells = giveBackSleeves(seen, resample(photo, crop, seen.width, seen.height)), { width: cw, height: ch, share } = cells;
+  const { crop } = view, seen = readCells(crop), small = resample(photo, crop, seen.width, seen.height);
+  for (const { sure, box } of findPeople(crop, seen).people) {
+    const left = (box.x - crop.x) / crop.width * seen.width, top = (box.y - crop.y) / crop.height * seen.height;
+    if (sure) nameShoes(seen, small, { left, top, right: left + box.width / crop.width * seen.width, bottom: top + box.height / crop.height * seen.height });
+  }
+  const cells = giveBackSleeves(seen, small), { width: cw, height: ch, share } = cells;
   const chosen = choosePiece(photo, view, wish, cells);
   const long = Math.max(crop.width, crop.height), scale = Math.max(SIDE * 2, Math.min(WORK_EDGE, long)) / long;
   const width = Math.max(cw, Math.round(crop.width * scale)), height = Math.max(ch, Math.round(crop.height * scale));
   const source = { width, height, rgba: resample(photo, crop, width, height) }, grid = { width: cw, height: ch };
   const byte = (value: number): number => Math.round(255 * Math.max(0, Math.min(1, value)));
+  // The model never says quite nothing or quite all, and beside a hand it is torn: the likelier class takes more of the cell.
+  for (let i = 0; i < cw * ch; i++) {
+    let sum = 0;
+    for (let c = 0; c < CLASSES; c++) sum += share[c]![i] = share[c]![i]! ** 3;
+    for (let c = 0; c < CLASSES; c++) share[c]![i]! /= sum;
+  }
   const refine = (cell: (i: number) => number): Uint8Array => refineSubjectCutout(source, Uint8Array.from({ length: cw * ch }, (_, i) => byte(cell(i))), grid);
   const hairWish = wish === 'hair';
   // Skin is held back a little beyond an even split; hair beside cloth and cloth beside hair by an even one.
   const others = refine(i => hairWish ? share[BODY]![i]! + share[FACE]![i]! + share[CLOTHES]![i]! : share[BODY]![i]! + share[FACE]![i]! + share[HAIR]![i]!);
   let mine: Uint8Array | null = null;
   if (chosen) {
-    const isShoe = !hairWish && !chosen.some((one, i) => one === 1 && (cells.kind[i] === CLOTHES || cells.kind[i] === WORN));
     const touches = (i: number): boolean => {
       const x = i % cw;
       return chosen[i] === 1 || x > 0 && chosen[i - 1] === 1 || x < cw - 1 && chosen[i + 1] === 1 || chosen[i - cw] === 1 || chosen[i + cw] === 1;
     };
-    mine = refine(i => isShoe ? chosen[i]! : chosen[i] ? Math.max(0.5, 1 - share[0]![i]! - (hairWish ? share[BODY]![i]! + share[FACE]![i]! + share[CLOTHES]![i]! : share[BODY]![i]! + share[FACE]![i]! + share[HAIR]![i]!))
+    mine = refine(i => chosen[i] ? Math.max(0.5, 1 - share[0]![i]! - (hairWish ? share[BODY]![i]! + share[FACE]![i]! + share[CLOTHES]![i]! : share[BODY]![i]! + share[FACE]![i]! + share[HAIR]![i]!))
       : touches(i) && cells.kind[i] !== CLOTHES ? share[hairWish ? HAIR : CLOTHES]![i]! : 0);
-    if (isShoe) for (let i = 0; i < others.length; i++) others[i] = Math.min(others[i]!, 255 - mine[i]!);
-    else for (let i = 0; i < others.length; i++) mine[i] = Math.min(mine[i]!, 255 - others[i]!);
+    for (let i = 0; i < others.length; i++) {
+      // Where both claim a pixel the stronger claim takes it: a border shared by halves would leave a rim of the old color.
+      const both = Math.min(255, mine[i]! + others[i]!), held = Math.max(0, Math.min(1, (others[i]! / Math.max(1, mine[i]! + others[i]!) - 0.35) / 0.3));
+      mine[i] = Math.round(both * (1 - held)); others[i] = Math.round(both * held);
+    }
+    if (!hairWish) partHairFromCloth(source, mine, others, refine(i => share[BODY]![i]! + share[FACE]![i]!), Math.ceil(width / cw * 3));
+    if (!hairWish) closeIslands(source, mine, others, (width / cw) ** 2 * 40);
   }
   const full = (work: Uint8Array): Uint8Array => {
     const out = new Uint8Array(photo.width * photo.height);

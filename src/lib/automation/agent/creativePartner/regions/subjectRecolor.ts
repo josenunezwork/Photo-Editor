@@ -706,6 +706,31 @@ function prepareNeutralFinishRecolor(
   } };
 }
 
+/** A person's garments, each clicked on its own (none: the subject is the piece), and the skin and hair that take no paint. */
+export interface PersonPaint { readonly pieces: readonly Uint8Array[]; readonly keepOut: Uint8Array }
+
+/**
+ * Along skin and hair of nearly its hue a cloth's edge reads as theirs and would keep a rim of the old color. The piece
+ * was cut from the person, so all of its own hue in it is cloth; a print of another hue and white dots stay.
+ */
+function fillOwnHue(rgba: FinishSample['data'], piece: Uint8Array, alpha8: Uint8Array): void {
+  let x = 0, y = 0;
+  const each = (use: (i: number, hue: number, chroma: number) => void): void => {
+    for (let i = 0; i < piece.length; i++) {
+      if (!piece[i]) continue;
+      const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!, max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
+      if (chroma > NEUTRAL_CHROMA) use(i, hueOf(r, g, b, max, chroma), chroma);
+    }
+  };
+  each((i, hue, chroma) => { if (alpha8[i]! > 200) { x += Math.cos(hue * Math.PI / 180) * chroma; y += Math.sin(hue * Math.PI / 180) * chroma; } });
+  if (x === 0 && y === 0) return;
+  const own = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  each((i, hue, chroma) => {
+    const near = Math.min(1, Math.max(0, (45 - Math.abs(hueDifference(hue, own))) / 15)) * Math.min(1, (chroma - NEUTRAL_CHROMA) / 12);
+    alpha8[i] = Math.max(alpha8[i]!, Math.round(piece[i]! * near));
+  });
+}
+
 /** Measures the admitted finish and chooses an editable treatment for that finish. */
 export function prepareSubjectRecolor(
   request: SubjectRecolorRequest,
@@ -713,14 +738,23 @@ export function prepareSubjectRecolor(
   subject: Uint8Array,
   signal: AbortSignal,
   marked: boolean,
-  keepOut: Uint8Array | null = null,
+  person: PersonPaint | null = null,
 ): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null {
-  if (keepOut) {
+  if (person) {
     // Clothes and hair of many colors (a flowered dress, streaks) have no one finish to match: all of the piece is painted by its light.
-    const made = prepareSubjectRecolor(request, sample, subject, signal, marked)
-      ?? (request.source || request.preserve || signal.aborted ? null : prepareNeutralFinishRecolor(request, sample, subject, true));
+    const paint = (piece: Uint8Array) => {
+      const made = prepareSubjectRecolor(request, sample, piece, signal, marked)
+        ?? (request.source || request.preserve || signal.aborted ? null : prepareNeutralFinishRecolor(request, sample, piece, true));
+      if (made && !request.source && !request.preserve) fillOwnHue(sample.data, piece, made.alpha8);
+      return made;
+    };
+    // Each garment has a color of its own to find; one look over all of them would paint the largest and leave the others.
+    const [first, ...others] = person.pieces.length > 0 ? person.pieces.flatMap(piece => paint(piece) ?? []) : [paint(subject)];
+    if (!first) return null;
+    for (const other of others) if (other) for (let i = 0; i < first.alpha8.length; i++) first.alpha8[i] = Math.max(first.alpha8[i]!, other.alpha8[i]!);
     // Paint follows a cloth's color a little past the mark. Skin may have that color.
-    return made ? { ...made, alpha8: made.alpha8.map((value, i) => Math.min(value, 255 - keepOut[i]!)) } : null;
+    for (let i = 0; i < first.alpha8.length; i++) first.alpha8[i] = Math.min(first.alpha8[i]!, 255 - person.keepOut[i]!);
+    return first;
   }
   const { width, height, data: rgba } = sample;
   if (subject.length !== width * height || rgba.length !== subject.length * 4

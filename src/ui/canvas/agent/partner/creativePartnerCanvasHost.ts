@@ -1436,7 +1436,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (signal.aborted) return refused('cancelled');
             if (!subject) return unsettled || preparation.subjectNeedsPick() ? needsAreaInterpretation() : refused('unsupported');
             const shows = unsettled ? namedRecolorCheckV1((await readSample())?.sample ?? null, subject, request.attempt.source, target.recolor.destinationRgb) : null;
-            const prepared = await askPreparationWorkerClient.prepareRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null || scope !== null, scope?.keepOut);
+            const prepared = await askPreparationWorkerClient.prepareRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null || scope !== null, scope);
             if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
             if (shows && !shows(prepared)) return needsAreaInterpretation();
             if (!prepared) return refused('unsupported');

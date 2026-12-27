@@ -293,9 +293,9 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
       subject: Uint8Array,
       signal: AbortSignal,
       marked: boolean,
-      keepOut: Uint8Array | null = null,
+      person: AskPrepRecolorRequest['person'] = null,
     ): Promise<AskPrepRecolorResult | null> {
-      const request = (id: number): AskPrepRecolorRequest => ({ id, kind: 'prepare-recolor', recolor, sample, subject, marked, keepOut });
+      const request = (id: number): AskPrepRecolorRequest => ({ id, kind: 'prepare-recolor', recolor, sample, subject, marked, person });
       // The caller owns the readback and matte. Transfer both to avoid full-size copies before inference.
       const transfer: Transferable[] = [];
       for (const bytes of [sample.data, subject]) {

@@ -1,8 +1,10 @@
 import { useEditorStore } from '@/state/editorStore';
 import { noteAskAreaPointPick, askAreaPickPoints } from './askAreaHideCover';
-import { readAskAreaPickPhoto } from './askAreaPhotoRead';
+import { readAskAreaPhoto } from './askAreaPhotoRead';
 import { refineAskMarkedArea, resolveActiveAskArea } from './askAreaState';
 
+/** Large enough that a figure of a twentieth of the photo still shows what it wears. */
+const LOOK_EDGE = 2048;
 /** Marks narrowed to what Recolor takes on a person: the garments clicked. */
 const pieces = new WeakSet<Float32Array>();
 export const isAskAreaPersonPiece = (mask: Float32Array | null): boolean => mask !== null && pieces.has(mask);
@@ -11,7 +13,7 @@ export const isAskAreaPersonPiece = (mask: Float32Array | null): boolean => mask
 export async function askAreaPersonPiece(points: readonly Readonly<{ x: number; y: number }>[], signal: AbortSignal): Promise<Float32Array | null> {
   const doc = useEditorStore.getState().document;
   if (!doc || points.length === 0) return null;
-  const { width, height } = doc, photo = await readAskAreaPickPhoto({ documentId: doc.id, revision: doc.revision }, () => null);
+  const { width, height } = doc, photo = await readAskAreaPhoto({ documentId: doc.id, revision: doc.revision }, LOOK_EDGE, () => null);
   if (!photo || signal.aborted) return null;
   const { personScope } = await import('@/ui/canvas/agent/partner/creativePartnerPersonRecolor');
   const across = photo.width / width, down = photo.height / height;
