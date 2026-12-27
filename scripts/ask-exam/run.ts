@@ -35,7 +35,7 @@ const choices = (want: Want): readonly Want[] => want.any?.flatMap(choices) ?? [
 
 function mark(want: Want, outcome: Outcome): Mark {
   if (want.any) return want.any.map(one => mark(one, outcome)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))[0]!;
-  const { steps, offers } = outcome;
+  const { steps, offers, offered: carried } = outcome;
   const idle = steps.length === 0 && offers.length === 0;
   if (want.nothing) return idle ? 'right' : 'wrong';
   if (want.asks) return steps.length > 0 ? 'wrong' : outcome.asks || idle ? 'right' : 'part';
@@ -50,7 +50,7 @@ function mark(want: Want, outcome: Outcome): Mark {
     const shared = hit ?? steps.find(step => oneOf.some(one => step.does.includes(one.command!)));
     const offered = oneOf.find(one => offers.includes(one.command!));
     if (shared) { left.delete(shared); if (oneOf.some(one => shared.does.includes(one.command!) && sameValues(one, shared))) full += 1; else some += 1; }
-    else if (offered && offers[0] === offered.command && !offered.values) full += 1;
+    else if (offered && offers[0] === offered.command && sameValues(offered, { does: [], values: carried[0]! })) full += 1;
     else if (offered) some += 1;
   }
   if (left.size > 0) return 'wrong';
@@ -103,7 +103,7 @@ if (!numbersOnly) {
     console.log(`\n${bad}`);
     for (const { sentence, outcome } of results.filter(result => result.mark === bad)) {
       const said = sentence.after ? `${sentence.after} / ${sentence.say}` : sentence.say;
-      const got = [...outcome.steps.map(step => `drafts ${step.does[0]?.replace('editor.', '')} ${JSON.stringify(step.values)}`), ...outcome.offers.map(id => `offers ${id.replace('editor.', '')}`)].join(', ');
+      const got = [...outcome.steps.map(step => `drafts ${step.does[0]?.replace('editor.', '')} ${JSON.stringify(step.values)}`), ...outcome.offers.map((id, at) => `offers ${id.replace('editor.', '')} ${JSON.stringify(outcome.offered[at])}`)].join(', ');
       console.log(`  [${sentence.kind}] ${said}  ->  ${got || (outcome.asks ? 'asks' : 'nothing')}  (wanted ${leaves(sentence.want).slice(0, 3).map(want => want.command!.replace('editor.', '')).join(' / ') || 'nothing'})`);
     }
   }

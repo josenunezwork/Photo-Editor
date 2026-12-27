@@ -13,12 +13,15 @@ import { useInspectorEffectUndo } from '@/ui/panels/adjust/useInspectorEffectUnd
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { armAskSpotHeal, type AskSpotDraftStatus } from './askSpotHealHandoff';
+import { runWithValues, toolsWithValues, type AskTool } from './askToolValues';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 
 export interface AskEditorToolsProps {
   readonly commands: readonly PaletteCommand[];
   readonly getCommands: () => readonly PaletteCommand[];
   readonly composerRef: RefObject<HTMLTextAreaElement>;
+  /** The message the commands answer: its figures go on the buttons. */
+  readonly words?: string;
   readonly alternative: boolean;
   readonly introduced?: boolean;
   readonly spotRequestKey?: string;
@@ -29,13 +32,17 @@ export interface AskEditorToolsProps {
 
 /** The human click invokes the same live menu closure as Search Commands. */
 export function AskEditorTools({
-  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete,
+  commands, getCommands, composerRef, words, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete,
 }: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
   const layerId = useEditorStore(state => state.activeLayerId);
   const undo = useInspectorEffectUndo({ active: true, documentId, layerId, rootRef });
   const [applied, setApplied] = useState<string | null>(null);
+  /** What the command did not take, still to be done by hand after it ran. */
+  const [appliedNote, setAppliedNote] = useState<string | null>(null);
+  /** An edit that took its time, so its Undo cannot be watched for at the press. */
+  const [appliedLater, setAppliedLater] = useState<Command | null>(null);
   const [failed, setFailed] = useState(false);
   const [spotDraft, setSpotDraft] = useState<AskSpotDraftStatus | null>(null);
   const [spotReceipt, setSpotReceipt] = useState<{ command: Command; count: number } | null>(null);
@@ -85,17 +92,23 @@ export function AskEditorTools({
     if (removed && topCommand) setCablePhase({ kind: 'removed', count: removed, command: topCommand });
     else if (cablePhase.kind === 'found') setCablePhase({ kind: 'cancelled' });
   }, [cablesOpen, cablePhase]);
-  const run = (id: string) => {
+  const run = ({ command: { id }, values }: AskTool) => {
     const command = getCommands().find(entry => entry.id === id);
     if (!command?.enabled) return;
     setFailed(false);
+    setAppliedLater(null);
+    setAppliedNote(values?.note ?? null);
     persistRecentCommands(recentCommandsWith(loadRecentCommands(), id));
     try {
       let invoked = false;
       const invoke = () => {
         invoked = true;
-        const result = command.run();
-        if (result instanceof Promise) void result.catch(() => setFailed(true));
+        const before = useEditorStore.getState().history.undoStack.at(-1);
+        const result = runWithValues(command, values, useEditorStore.getState().document);
+        if (result instanceof Promise) void result.then(() => {
+          const newest = useEditorStore.getState().history.undoStack.at(-1);
+          if (values?.parameters && newest && newest !== before) { setApplied(command.title); setAppliedLater(newest); }
+        }, () => setFailed(true));
       };
       const changed = undo.observeMutation(invoke, command.title);
       if (!invoked) invoke();
@@ -111,6 +124,8 @@ export function AskEditorTools({
     if ((showCableProbing || cablesOpen || showCableReceipt) && command.id === 'editor.filter.find-cables-and-wires') return false;
     return commands.findIndex(other => other.title.trim().toLowerCase() === command.title.trim().toLowerCase()) === index;
   });
+  const width = useEditorStore(state => state.document?.width), height = useEditorStore(state => state.document?.height), dpi = useEditorStore(state => state.document?.dpi);
+  const { tools, note } = toolsWithValues(uniqueCommands, words ? getCommands() : [], words, width && height && dpi ? { width, height, dpi } : null);
   if (uniqueCommands.length === 0 && !applied && !failed && !spotDraft && !showCableProbing && !showCableOpenNote && !showCableCancelled && !showCableReceipt && !(spotReceipt && newestCommand === spotReceipt.command)) return null;
   return <div ref={rootRef} className="grid min-w-0 gap-2" data-ask-editor-tools="true">
     {showCableProbing ? <p role="status" className="text-[12px] leading-5 text-secondary" data-ask-cables-probing="true">Looking for cables and wires…</p> : null}
@@ -156,12 +171,13 @@ export function AskEditorTools({
       </div>
     </> : uniqueCommands.length > 0 ? <>
       {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p> : null}
+      {note ? <p className="text-[12px] leading-5 text-primary" data-ask-tool-note="true">{note}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
-        {uniqueCommands.map(command => <div key={command.id} className="grid max-w-full gap-1">
+        {tools.map(({ command, values }) => <div key={command.id} className="grid max-w-full gap-1">
           <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
             data-ask-editor-command={command.id} disabled={!command.enabled} title={command.enabled ? undefined : command.disabledReason}
             aria-describedby={!command.enabled && command.disabledReason ? `${command.id}-ask-reason` : undefined}
-            onClick={() => run(command.id)}>{command.title}{command.automation?.requiresInput ? '…' : ''}</button>
+            onClick={() => run({ command, values })}>{command.title}{values?.label ? ` ${values.label}` : ''}{command.automation?.requiresInput && !values?.parameters ? '…' : ''}</button>
           {!command.enabled && command.disabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}
         </div>)}
       </div>
@@ -179,8 +195,13 @@ export function AskEditorTools({
       })}>{ASK_COPY.undoKeep}</button>
     </p> : null}
     {applied ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary" data-ask-tool-receipt="true">
-      {ASK_COPY.editorToolApplied(applied)}
-      {undo.offerLabel !== null ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { if (openTextEditRefusesUndo()) return; undo.undo(); setApplied(null); composerRef.current?.focus({ preventScroll: true }); }}>{ASK_COPY.undoKeep}</button> : null}
+      {ASK_COPY.editorToolApplied(applied)}{appliedNote ? ` ${appliedNote}` : ''}
+      {undo.offerLabel !== null ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { if (openTextEditRefusesUndo()) return; undo.undo(); setApplied(null); composerRef.current?.focus({ preventScroll: true }); }}>{ASK_COPY.undoKeep}</button>
+        : appliedLater && newestCommand === appliedLater ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+          if (openTextEditRefusesUndo()) return;
+          if (useEditorStore.getState().history.undoStack.at(-1) === appliedLater) useEditorStore.getState().undo();
+          setApplied(null); setAppliedLater(null); composerRef.current?.focus({ preventScroll: true });
+        }}>{ASK_COPY.undoKeep}</button> : null}
     </p> : null}
     {failed ? <p role="alert" className="text-[12px] text-primary">{ASK_COPY.failedAction}</p> : null}
   </div>;

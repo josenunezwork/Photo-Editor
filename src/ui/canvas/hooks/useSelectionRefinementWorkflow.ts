@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from '
 import type { Document } from '@/model/Document';
 import type { Selection, SelectionBounds } from '@/model/Selection';
 import type { Compositor } from '@/engine/Compositor';
+import { askedValuesFor, clearAskedValues } from '@/lib/command/askedValues';
 import { REFINEMENT_RADIUS, REFINEMENT_START_RADII } from '@/lib/selection/refinementStartRadii';
 import type { HairStroke } from '@/lib/selection/hairBand';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
@@ -290,8 +291,10 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     if (previous) { previous.departed = true; previous.stopOpening(); previous.stop(); previous.stopContext(); }
     const state = useEditorStore.getState(), claim = committedPresentation(canvas) ? capture(state) : null;
     const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]') ?? globalThis.document.activeElement;
+    const asked = state.document ? askedValuesFor('selection', state.document.id) : null;
+    if (asked) clearAskedValues();
     const visit: Visit = {
-      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { ...REFINEMENT_START_RADII, ...appliedRadii }, preview: null, previewBusy: true, applied: false, mode: 'overlay',
+      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { ...REFINEMENT_START_RADII, ...appliedRadii, ...(asked?.kind === kind ? { [kind]: asked.radius } : {}) }, preview: null, previewBusy: true, applied: false, mode: 'overlay',
         ...facts(state), ready: !!claim, message: claim ? null : COPY.refused },
       claim, originTabId: useDocumentTabsStore.getState().activeTabId, originEpoch: state.documentReplacementEpoch,
       canvas: new WeakRef(canvas), opener: trigger instanceof HTMLElement && trigger !== globalThis.document.body

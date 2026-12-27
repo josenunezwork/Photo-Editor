@@ -1,0 +1,60 @@
+import { editorCommandDescriptor, executePreparedEditorCommand, prepareEditorCommandExecution } from '@/lib/automation/recipe/editorCommandExecution';
+import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { handOverAskedValues } from '@/lib/command/askedValues';
+import { readCommandValues, type AskedExport, type CommandValues, type PhotoSize } from '@/lib/command/commandValues';
+import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { loadLastExportPreset, QUICK_EXPORT_PRESETS, requestExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
+import { WHOLE_LAYER_FILTER_COMMAND_IDS } from '@/lib/wholeLayerFilterParams';
+import type { Document } from '@/model/Document';
+import { useCropSession } from '@/tools/cropSession';
+import { rememberedFilterDialogValues } from '@/ui/dialogs/filterDialogSessionMemory';
+import { filterStartValues, markGrowth } from '@/ui/dialogs/filterPatternSize';
+
+export interface AskTool { readonly command: PaletteCommand; readonly values: CommandValues | null }
+
+/** The commands with the figures of the sentence on them, a crop beside a size that needs one, and the one line about what is left. */
+export function toolsWithValues(commands: readonly PaletteCommand[], all: readonly PaletteCommand[], words: string | undefined, photo: PhotoSize | null): { tools: readonly AskTool[]; note: string | null } {
+  if (!words || !photo) return { tools: commands.map(command => ({ command, values: null })), note: null };
+  const read = commands.map(command => ({ command, values: readCommandValues(command, words, photo, all, editorCommandDescriptor(command).parameters) }));
+  const tools = read.flatMap((tool): AskTool[] => {
+    const beside = tool.values?.beside;
+    return beside && !commands.some(({ id }) => id === beside.id) ? [tool, { command: beside, values: null }] : [tool];
+  });
+  // What one command cannot take, another one beside it may have taken.
+  const took = read.filter(({ values }) => values?.label || values?.beside || values?.cropRatio || values?.said.ratio);
+  const notes = (took.length > 0 ? took : read.slice(0, 1)).flatMap(({ values }) => values?.note ?? []);
+  return { tools, note: [...new Set(notes)].join(' ') || null };
+}
+
+function exportPreset({ format, quality, longEdge, maxBytes }: AskedExport, documentId: string): QuickExportPreset {
+  const chosen = format ?? loadLastExportPreset(documentId)?.format ?? 'jpeg';
+  const base = QUICK_EXPORT_PRESETS.find(preset => preset.id === chosen) ?? QUICK_EXPORT_PRESETS.find(preset => preset.id === 'jpeg')!;
+  return {
+    ...base, id: 'asked', format: chosen, quality: quality ?? base.quality, background: chosen === 'jpeg' || chosen === 'bmp' || chosen === 'pdf' ? 'white' : 'transparent',
+    size: longEdge ? { kind: 'long-edge', pixels: longEdge } : { kind: 'full' }, ...(maxBytes ? { maxBytes } : {}),
+  };
+}
+
+/** What the command's own window would start with, and the said values over it: every parameter has to be there. */
+function wholeParameters(id: string, said: EditorCommandParameters, document: Document): EditorCommandParameters {
+  const method = Object.keys(WHOLE_LAYER_FILTER_COMMAND_IDS).find(name => WHOLE_LAYER_FILTER_COMMAND_IDS[name] === id);
+  if (!method) return said;
+  const growth = markGrowth(document);
+  return { ...(rememberedFilterDialogValues(method, growth) ?? filterStartValues(method, growth)), ...said };
+}
+
+/** Runs a command with the values on its button. A command that opens a window gets them as its start, and the person decides there. */
+export function runWithValues(command: PaletteCommand, values: CommandValues | null, document: Document | null): unknown {
+  if (!values || !document) return command.run();
+  if (values.parameters) {
+    const { id } = editorCommandDescriptor(command);
+    // The press is the person's own yes; the values pass the same check as an assistant's.
+    return executePreparedEditorCommand(prepareEditorCommandExecution([command], { id, confirmed: true, parameters: wholeParameters(id, values.parameters, document) }));
+  }
+  if (values.window) handOverAskedValues(document.id, values.window);
+  if (values.export) requestExportPreset(document.id, exportPreset(values.export, document.id));
+  if (values.cropRatio) useCropSession.setState({ custom: true, flipped: false, width: values.cropRatio[0], height: values.cropRatio[1] });
+  if (values.turn === undefined) return command.run();
+  useCropSession.setState({ turnTo: values.turn * Math.PI / 180 });
+  try { return command.run(); } finally { useCropSession.setState({ turnTo: null }); }
+}
