@@ -5,7 +5,7 @@
 import { fillSmooth } from '@/lib/fill/smoothFill';
 import { FILL_IGNORED, fillTexture } from '@/lib/fill/textureFill';
 import type { TextureFillNative } from '@/lib/fill/textureFillWasm';
-import { coverOfCable } from '@/lib/hand/cableCover';
+import { coversOfCable } from '@/lib/hand/cableCover';
 import { cutOut } from '@/lib/hand/patch';
 import { evenPoints } from '@/lib/hand/snapPath';
 import { healLineAlong } from '@/tools/paint/healAlong';
@@ -106,27 +106,25 @@ export async function removeCables(
     const chunk = chunks[idx]!, wide = chunk.width * 1.18 + 2.5;
     const chunkStrength = (x: number, y: number) => (pastCut(chunk.startCut, x + 0.5, y + 0.5) || pastCut(chunk.endCut, x + 0.5, y + 0.5) ? 0 : strengthAt(x, y));
     let ox = 0, oy = 0;
-    const healed = await healLineAlong({ radius: Math.max(14, Math.min(60, Math.ceil(wide * 1.5 + 10))), kept: [], start: null }, chunk.points, {
-      size: photo, strengthAt: chunkStrength, signal, solid: true,
+    const covers = coversOfCable(photo, chunk.points, wide, coverScale), found = covers?.();
+    const radius = Math.max(14, Math.min(60, Math.ceil(wide * 1.5 + 10)));
+    if (found && (chunk.startCut || chunk.endCut)) {
+      const { rect: cr, data: cd } = found;
+      for (let y = 0; y < cr.h; y += 1) for (let x = 0; x < cr.w; x += 1) {
+        if (pastCut(chunk.startCut, cr.x + x + 0.5, cr.y + y + 0.5) || pastCut(chunk.endCut, cr.x + x + 0.5, cr.y + y + 0.5)) cd[y * cr.w + x] = 0;
+      }
+    }
+    const healed = found ? await healLineAlong({ radius, kept: [], start: null }, chunk.points, {
+      size: photo, strengthAt: chunkStrength, signal, solid: true, reach: covers?.reach ? Math.max(0, Math.ceil(covers.reach) - radius) : 0,
       read: (r) => { ox = r.x; oy = r.y; return { width: r.w, height: r.h, data: new Uint8Array(cutOut(photo, r).buffer) }; },
-      cover: ({ width: rw, height: rh, data }, line) => {
-        const found = coverOfCable({ width: rw, height: rh, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }, line, wide, coverScale);
-        if (!found) return null;
-        if (chunk.startCut || chunk.endCut) {
-          const { rect: cr, data: cd } = found;
-          for (let y = 0; y < cr.h; y += 1) for (let x = 0; x < cr.w; x += 1) {
-            if (pastCut(chunk.startCut, ox + cr.x + x + 0.5, oy + cr.y + y + 0.5) || pastCut(chunk.endCut, ox + cr.x + x + 0.5, oy + cr.y + y + 0.5)) cd[y * cr.w + x] = 0;
-          }
-        }
-        return { rect: found.rect, cover: found.data };
-      },
+      cover: () => ({ rect: { ...found.rect, x: found.rect.x - ox, y: found.rect.y - oy }, cover: found.data }),
       fill: async (r, pixels, state) => {
         if (signal.aborted) return null;
         applyIgnore({ x: ox + r.x, y: oy + r.y, w: r.w, h: r.h }, state);
         const img = { width: r.w, height: r.h, data: pixels };
         return fillTexture(img, state, { seed: 1, native }) ?? fillSmooth(img, state, { seed: 1, native });
       },
-    });
+    }) : null;
     if (signal.aborted) return null;
     if (healed) {
       const { rect, now, healed: after } = healed;

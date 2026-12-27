@@ -1,6 +1,6 @@
 import type { HealPlace } from './leftBeside';
 import type { HandPatch } from './patch';
-import { cornersOf, rectAround, type HandCover, type HandRect } from './shape';
+import { cornersOf, mergeCovers, rectAround, type HandCover, type HandRect } from './shape';
 import { rectsOverlap } from './readPlaces';
 import type { HandPhoto } from './snapPath';
 
@@ -31,14 +31,7 @@ export async function fillCovers(photo: HandPhoto, covers: readonly HealPlace[],
   if (covers.length === 1) return fill(covers[0]!, covers[0]!.aside && [covers[0]!.aside]);
   const box = boxOf(covers, photo);
   if (!box) return null;
-  if (box.w * box.h <= TOGETHER) {
-    const data = new Float32Array(box.w * box.h);
-    for (const { rect, data: own } of covers) for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
-      const to = (y + rect.y - box.y) * box.w + x + rect.x - box.x;
-      data[to] = Math.max(data[to]!, own[y * rect.w + x]!);
-    }
-    return fill({ rect: box, data }, [], Math.max(...covers.map(({ rect }) => marginOf(rect, 0.75, 180))));
-  }
+  if (box.w * box.h <= TOGETHER) return fill(mergeCovers(covers)!, [], Math.max(...covers.map(({ rect }) => marginOf(rect, 0.75, 180))));
   const patches: HandPatch[] = [];
   // The largest first, so that none is left to wait for at the end.
   const waiting = [...covers].sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h);
