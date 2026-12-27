@@ -502,6 +502,9 @@ describe('Undo in the menu and the palette over an unfinished canvas draft', () 
 
       push();
       expect(row().label).toBe('Undo Layer Opacity');
+      // The step's own words never make Undo a command that needs a yes.
+      act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, undoStack: [{ ...edit, label: 'Save selection' }] } })));
+      expect(automationCommand('editor.edit.undo')?.automation).toMatchObject({ requiresConfirmation: false, sideEffect: 'reversible-edit' });
       act(() => { row().onSelect?.(); });
       expect([undo.mock.calls, points.length]).toEqual([[['press']], 2]);
 
