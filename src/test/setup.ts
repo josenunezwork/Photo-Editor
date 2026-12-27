@@ -41,10 +41,12 @@ process.env.GIMPSHOP_PREPARE_CONCURRENCY ??= '1';
 // leg of the flake fix: clicks on still-`disabled` controls are silently
 // swallowed by userEvent at ANY timeout — wait for actionability (see the
 // `clickWhenEnabled` helpers) rather than reaching for a longer deadline.
+// 2026-12-26: 5 s fell short. The first engine call of a set loads its modules
+// and came after 4.7 to 6.0 s on a machine with twice as much work as cores.
 // Node-only test files do not need Testing Library's DOM graph at all.
 if (typeof document !== 'undefined') {
   const { configure } = await import('@testing-library/dom');
-  configure({ asyncUtilTimeout: 5_000 });
+  configure({ asyncUtilTimeout: 12_000 });
 
   /*
    * jsdom ships no ResizeObserver, and Radix constructs one on mount — without a
