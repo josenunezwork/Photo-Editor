@@ -14,6 +14,8 @@ const LEAST = 4;
 const PALE = 205;
 /** How much lighter than its rim the white of a scratch is at least. */
 const CLEAR = 12;
+/** The soft edge of the white that is filled with it, in pixels of the picture. */
+const PAD = 2;
 /** How much wider than on most of its way a line may be at one place. */
 const WIDEST = 1.4;
 /** How far around a place it is looked for whether the line is there, in pixels of such a print, and on what part of that it has to be: a scratch is patchy. */
@@ -81,8 +83,8 @@ export function holeAlong({ width, height, data }: RestoreImage, points: readonl
     const usual = middleOf(own.filter((_, i) => isThere[i])), calm = around(own.map((value, i) => (isThere[i] ? value : usual)), near, middleOf), widest = WIDEST * middleOf(calm, 0.75) + unit;
     return around(calm.map((value) => (isFold ? value : Math.min(value, widest))), near, (some) => Math.max(...some)).map((value) => Math.max(least, value + soft));
   };
-  const outer = rims.map(evened) as [number[], number[]], white = hasRim && !isFold ? whiteOf((i, t) => mean(cuts.white, i, t), way.length, room, Math.round(6 * unit), 2 * near) : null;
-  const pad = (globalThis as any).BP?.PAD ?? 2.5, reach = white ? white.edges.map((edge) => edge.map((value) => value + pad)) as [number[], number[]] : outer;
+  const outer = rims.map(evened) as [number[], number[]], white = hasRim && !isFold ? whiteOf((i, t) => mean(cuts.white, i, t), middle, stray, room, Math.round(6 * unit), 2 * near) : null;
+  const reach = white ? white.edges.map((edge) => edge.map((value) => value + PAD)) as [number[], number[]] : outer;
 
   const holeOf = (reach: readonly [readonly number[], readonly number[]]): Pick<LineHole, 'cover' | 'left' | 'right'> => {
     const cover = new Float32Array(width * height);
@@ -103,8 +105,8 @@ export function holeAlong({ width, height, data }: RestoreImage, points: readonl
  * How far the white of a scratch reaches to each side, to a part of a pixel: to half way between its own light and the darkest of its
  * rim. On ground as light as paper that is all there is to go by. Null where too little of the way shows it, and `seen` tells where both its edges are.
  */
-function whiteOf(at: (i: number, t: number) => number, count: number, room: number, calm: number, near: number): { readonly edges: readonly [number[], number[]]; readonly seen: readonly number[] } | null {
-  const look = (i: number, to: number, far: number): number | null => {
+function whiteOf(at: (i: number, t: number) => number, middle: readonly number[], stray: number, room: number, calm: number, near: number): { readonly edges: readonly [number[], number[]]; readonly seen: readonly number[] } | null {
+  const count = middle.length, look = (i: number, to: number, far: number): number | null => {
     const peak = Math.max(at(i, 0), at(i, to));
     let low = Infinity;
     for (let t = 1; t <= far; t += 1) low = Math.min(low, at(i, to * t));
@@ -117,16 +119,17 @@ function whiteOf(at: (i: number, t: number) => number, count: number, room: numb
   const seenAt = new Float32Array(count).fill(1), sides = [-1, 1].map((to) => {
     const first = Array.from({ length: count }, (_, i) => look(i, to, room)), seen = first.flatMap((value) => value ?? []);
     if (seen.length < count / 3) return null;
-    const far = Math.min(room, Math.ceil(2.2 * middleOf(seen) + 2)), own = first.map((_, i) => look(i, to, far));
+    const far = Math.min(room, Math.ceil(2.2 * middleOf(seen) + 2) + stray), own = first.map((_, i) => look(i, to, far));
     own.forEach((value, i) => { if (value === null) seenAt[i] = 0; });
     // What is not seen here is as wide as at the nearest places that are.
     let before = -1;
-    const whole = own.map((value) => value ?? 0);
+    // Evened as it lies in the photo: the middle it is measured from may step aside.
+    const whole = own.map((value, i) => (value ?? 0) + to * middle[i]!);
     for (let i = 0; i <= count; i += 1) if (i === count || own[i] !== null) {
       for (let k = before + 1; k < i; k += 1) { const from = before < 0 ? whole[i] ?? 0 : whole[before]!, on = i === count ? from : whole[i]!; whole[k] = from + ((on - from) * (k - before)) / (i - before); }
       before = i;
     }
-    return around(around(whole, calm, middleOf), calm >> 1, (some) => some.reduce((sum, value) => sum + value, 0) / some.length);
+    return around(around(whole, calm, middleOf), calm >> 1, (some) => some.reduce((sum, value) => sum + value, 0) / some.length).map((value, i) => Math.max(0, value - to * middle[i]!));
   });
   return sides[0] && sides[1] ? { edges: [sides[0], sides[1]], seen: around([...seenAt], near, (some) => some.reduce((sum, value) => sum + value, 0) / some.length) } : null;
 }

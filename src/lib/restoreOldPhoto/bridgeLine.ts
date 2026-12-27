@@ -17,23 +17,24 @@ export interface LineHole {
 }
 
 /** The directions in which the photo may go on across a line, as steps along it for each step across. */
-const BP = (globalThis as any).BP ??= {}; const V = (k: string, d: number): number => BP[k] ?? d;
 const TURNS = 25;
 const STEEPEST = 1.15;
 const SLOPES = Array.from({ length: TURNS }, (_, k) => Math.tan(((2 * k) / (TURNS - 1) - 1) * STEEPEST));
 /** How far beside the line the photo is compared, and how far along it, in pixels of a print 2500 long. */
-/*DEEP*/const DEEP = 6;
-/*LONG*/const LONG = 3;
+const DEEP = 6;
+const LONG = 5;
 /** What it costs to turn a little, to jump to another direction, and to lean at all, in levels. */
-/*TURNING*/const TURNING = 1.2;
-/*JUMP*/const JUMP = 9;
-/*LEANING*/const LEANING = 1.5;
+const TURNING = 1.2;
+const JUMP = 9;
+const LEANING = 1.5;
 /** A difference beyond this tells no more. */
-/*MOST_UNLIKE*/const MOST_UNLIKE = 45;
+const MOST_UNLIKE = 45;
+/** How soft the choice between directions is, in levels: those that cost little more than the best count too. */
+const SOFT = 14;
 /** How much of the photo along a direction counts beside how alike both sides are. */
-/*ALONG*/const ALONG = 0.7;
+const ALONG = 0.7;
 /** Grain is what differs from its near surroundings, at most by so many levels. */
-/*MOST_GRAIN*/const MOST_GRAIN = 14;
+const MOST_GRAIN = 14;
 
 /**
  * Carries the photo across a line. A line is narrow and has the photo on both its sides, so nothing has to be made up: at every
@@ -42,7 +43,7 @@ const SLOPES = Array.from({ length: TURNS }, (_, k) => Math.tan(((2 * k) / (TURN
  */
 export function bridgeLine(picture: RestoreImage, hole: LineHole, isDamage: (x: number, y: number) => boolean): RestoreImage {
   const { width, height, data } = picture, { way, side, left, right, cover, unit } = hole, count = way.length;
-  const deep = Math.max(4, Math.round(V('DEEP', 6) * unit)), stride = Math.max(1, Math.round(unit)), blur = Math.max(2, Math.round(2 * unit)), widest = Math.ceil(Math.max(...left, ...right)) + 1;
+  const deep = Math.max(4, Math.round(DEEP * unit)), stride = Math.max(1, Math.round(unit)), blur = Math.max(2, Math.round(2 * unit)), widest = Math.ceil(Math.max(...left, ...right)) + 1;
   const out = 2 * widest + deep + blur + 1, across = 2 * out + 1, strip = new Float32Array(count * across * 3), sound = new Uint8Array(count * across);
   for (let i = 0; i < count; i += 1) for (let off = -out; off <= out; off += 1) {
     const x = way[i]!.x + side[i]!.x * off - 0.5, y = way[i]!.y + side[i]!.y * off - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), at = i * across + off + out;
@@ -51,7 +52,7 @@ export function bridgeLine(picture: RestoreImage, hole: LineHole, isDamage: (x: 
     sound[at] = 1;
     for (let c = 0; c < 3; c += 1) strip[at * 3 + c] = (data[from + c]! * (1 - u) + data[from + 4 + c]! * u) * (1 - v) + (data[below + c]! * (1 - u) + data[below + 4 + c]! * u) * v;
   }
-  const weigh = directions({ strip, sound, across, out, count, left, right, deep, stride, long: Math.max(2, Math.round(V('LONG', 3))) });
+  const weigh = directions({ strip, sound, across, out, count, left, right, deep, stride, long: Math.max(2, Math.round(LONG)) });
   const grain = grainOf(strip, sound, count, across, blur);
 
   const placed = nearestOf(hole, widest + 2), result = new Uint8Array(data), light = [0, 0, 0], other = [0, 0, 0];
@@ -100,7 +101,8 @@ export function bridgeLine(picture: RestoreImage, hole: LineHole, isDamage: (x: 
 /** How far beside a line, and along it, its ground is looked at, in pixels of a print 2500 long, and how much it varies where it is calm and where it is lively, in levels. */
 const BESIDE = 8;
 const NEAR = 8;
-/*CALM LIVELY*/
+const CALM = 3;
+const LIVELY = 6;
 
 /**
  * How calm the ground beside each place of a line is, from 0 to 1. On calm ground, as a sky, the photo is best carried across the whole rim, since
@@ -122,7 +124,7 @@ export function calmBeside({ width, height, data }: RestoreImage, { way, side, w
     }
     return Array.from({ length: count }, (_, i) => { const [n, sum, squares] = sums.map((row) => row[Math.min(count, i + near + 1)]! - row[Math.max(0, i - near)]!) as [number, number, number]; return n ? Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2)) : 0; });
   }) as [number[], number[]];
-  const own = way.map((_, i) => Math.max(0, Math.min(1, (V('LIVELY', 6) - Math.max(spread[0][i]!, spread[1][i]!)) / (V('LIVELY', 6) - V('CALM', 3)))));
+  const own = way.map((_, i) => Math.max(0, Math.min(1, (LIVELY - Math.max(spread[0][i]!, spread[1][i]!)) / (LIVELY - CALM))));
   return own.map((_, i) => { const some = own.slice(Math.max(0, i - near), i + near + 1); return some.reduce((sum, value) => sum + value, 0) / some.length; });
 }
 
@@ -131,7 +133,7 @@ interface Strip { readonly strip: Float32Array; readonly sound: Uint8Array; read
 /** For each place of the way what every direction costs, with its neighbors before and after taken into account. */
 function directions({ strip, sound, across, out, count, left, right, deep, stride, long }: Strip): (at: number, off: number, middle: number, weights: Float32Array) => void {
   const rows = Math.ceil(count / stride), cost = new Float32Array(rows * TURNS), steps = Math.max(1, Math.round(deep / stride));
-  const unlike = (a: number, b: number): number => Math.min(V('MOST_UNLIKE', 45), (Math.abs(strip[a * 3]! - strip[b * 3]!) + Math.abs(strip[a * 3 + 1]! - strip[b * 3 + 1]!) + Math.abs(strip[a * 3 + 2]! - strip[b * 3 + 2]!)) / 3);
+  const unlike = (a: number, b: number): number => Math.min(MOST_UNLIKE, (Math.abs(strip[a * 3]! - strip[b * 3]!) + Math.abs(strip[a * 3 + 1]! - strip[b * 3 + 1]!) + Math.abs(strip[a * 3 + 2]! - strip[b * 3 + 2]!)) / 3);
   for (let r = 0; r < rows; r += 1) for (let k = 0; k < TURNS; k += 1) {
     const i = Math.min(count - 1, r * stride), slope = SLOPES[k]!, middle = (right[i]! - left[i]!) / 2;
     let sum = 0, n = 0, run = 0, m = 0;
@@ -147,7 +149,7 @@ function directions({ strip, sound, across, out, count, left, right, deep, strid
         if (hasB) { if (second >= 0) { run += unlike(q, second); m += 1; } else second = q; }
       }
     }
-    cost[r * TURNS + k] = (n ? sum / n : V('MOST_UNLIKE', 45) / 2) + V('ALONG', 0.7) * (m ? run / m : V('MOST_UNLIKE', 45) / 2) + V('LEANING', 1.5) * Math.abs(slope);
+    cost[r * TURNS + k] = (n ? sum / n : MOST_UNLIKE / 2) + ALONG * (m ? run / m : MOST_UNLIKE / 2) + LEANING * Math.abs(slope);
   }
   const all = new Float32Array(cost.length);
   for (const isBack of [false, true]) {
@@ -155,7 +157,7 @@ function directions({ strip, sound, across, out, count, left, right, deep, strid
     for (let s = 0; s < rows; s += 1) {
       const r = isBack ? rows - 1 - s : s, now = new Float32Array(TURNS), least = s ? Math.min(...last) : 0;
       for (let k = 0; k < TURNS; k += 1) {
-        const near = Math.min(last[k]!, (last[k - 1] ?? Infinity) + V('TURNING', 1.2), (last[k + 1] ?? Infinity) + V('TURNING', 1.2), least + V('JUMP', 9));
+        const near = Math.min(last[k]!, (last[k - 1] ?? Infinity) + TURNING, (last[k + 1] ?? Infinity) + TURNING, least + JUMP);
         now[k] = cost[r * TURNS + k]! + (s ? near - least : 0);
         all[r * TURNS + k]! += now[k]!;
       }
@@ -169,7 +171,7 @@ function directions({ strip, sound, across, out, count, left, right, deep, strid
       weights[k] = all[low * TURNS + k]! * (1 - r + low) + all[high * TURNS + k]! * (r - low);
       least = Math.min(least, weights[k]!);
     }
-    for (let k = 0; k < TURNS; k += 1) weights[k] = Math.exp((least - weights[k]!) / V('SOFT', 8));
+    for (let k = 0; k < TURNS; k += 1) weights[k] = Math.exp((least - weights[k]!) / SOFT);
   };
 }
 
@@ -185,7 +187,7 @@ function grainOf(strip: Float32Array, sound: Uint8Array, count: number, across: 
     if (!sound[at]) continue;
     const i0 = Math.max(0, i - blur), i1 = Math.min(count, i + blur + 1), o0 = Math.max(0, o - blur), o1 = Math.min(across, o + blur + 1);
     const over = (c: number): number => sums[(i1 * wide + o1) * 4 + c]! - sums[(i0 * wide + o1) * 4 + c]! - sums[(i1 * wide + o0) * 4 + c]! + sums[(i0 * wide + o0) * 4 + c]!, n = over(3);
-    for (let c = 0; c < 3; c += 1) grain[at * 3 + c] = Math.max(-V('MOST_GRAIN', 14), Math.min(V('MOST_GRAIN', 14), strip[at * 3 + c]! - over(c) / n));
+    for (let c = 0; c < 3; c += 1) grain[at * 3 + c] = Math.max(-MOST_GRAIN, Math.min(MOST_GRAIN, strip[at * 3 + c]! - over(c) / n));
   }
   return grain;
 }

@@ -52,7 +52,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     // The dark rim of a scratch belongs to it, a thing in the photo that lies along it does not.
     const isDeep = !line.isFold && beside > own && (line.halfWidth >= radius * WIDE || (beside <= radius * MOST_RIM && hasRim(before, points, own, beside, PLAIN_RIM, NEARLY_ALL)));
     const isDamage = (u: number, v: number): boolean => waiting[(y + v) * photo.width + x + u]! > index + 1;
-    const whole = isDeep && !((globalThis as any).BP?.NOTIP) ? [...wideEnd(before, points.slice().reverse(), line.halfWidth, radius).reverse(), ...points, ...wideEnd(before, points, line.halfWidth, radius)] : points;
+    const whole = isDeep ? [...wideEnd(before, points.slice().reverse(), line.halfWidth, radius).reverse(), ...points, ...wideEnd(before, points, line.halfWidth, radius)] : points;
     const size = { most: line.isFold ? beside : isDeep ? Math.max(beside, own * SWELLS) : own, hasRim: isDeep || Boolean(line.isFold), isFold: Boolean(line.isFold), least: line.isFold ? own : 0 };
     const hole = holeAlong(ground, whole, line.halfWidth, longEdge, size);
     const mended = line.isFold ? fillPieces(ground, { rect: { x: 0, y: 0, w: rect.width, h: rect.height }, cover: hole.cover }, piecesAlong(hole, points, PIECE), native) : hole.white ? acrossRim(liftRim(ground, hole, isDamage), hole, isDamage) : bridgeLine(ground, hole, isDamage);
