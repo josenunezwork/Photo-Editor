@@ -34,6 +34,11 @@ function placeOf(knob: Knob, value: number): number {
   const [from, to] = spanOf(knob);
   return Math.max(0, Math.min(1, ((knob.tens ? Math.log10(value) : value) - from) / (to - from)));
 }
+/**
+ * What a knob costs that stands far from today's number, for the climb only. With many knobs and few photos the search learns the photos by
+ * heart: without this it won 0.09 on its own cases of light and color, and lost 0.03 on photos it had not seen.
+ */
+const PULL = 0.2;
 const mean = (values: readonly number[]) => values.reduce((a, b) => a + b, 0) / Math.max(1, values.length);
 const range = (count: number) => Array.from({ length: count }, (_, i) => i);
 const wait = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms); });
@@ -132,15 +137,17 @@ async function main(): Promise<void> {
     settings.forEach((item, i) => { seen.push({ item, score: scores[i]! }); });
     generation += 1;
     if (generation % 10 === 0) console.error(`Generation ${String(generation)}: best ${Math.max(...seen.map(({ score }) => score)).toFixed(4)}, this one ${mean(scores).toFixed(4)}`);
-    return scores;
+    return scores.map((score, i) => score - PULL * mean(places[i]!.map((at, k) => (at - home[k]!) ** 2)));
   }, () => left() > minutes * 12_000);
 
-  const ten = [...new Map(seen.sort((a, b) => b.score - a.score).map(one => [one.item.join(' '), one])).values()].slice(0, 10);
+  // Ten that differ: the best of each fifth of the way, and points between today and the very best. The last ten of a climb are one and the same.
+  const top = (some: typeof seen) => some.reduce((a, b) => (b.score > a.score ? b : a)).item, very = top(seen);
+  const ten = [1, 2, 3, 4, 5].map(fifth => top(seen.slice(0, Math.max(1, Math.ceil(seen.length * fifth / 5))))).concat([0.2, 0.35, 0.5, 0.65, 0.8].map(far => settingAt(home.map((at, i) => at + far * (placeOf(knobs[i]!, very[i]!) - at)))));
   const many = area.counts.choose, both = async (settings: readonly Setting[]) => {
     const [a, b] = [await scoresOf('search', all, settings), await scoresOf('choose', many, settings)];
     return a.map((score, i) => (score * all + b[i]! * many) / (all + many));
   };
-  const chosen = ranked([today, ...ten.map(({ item }) => item)], await scoresOf('choose', many, [today, ...ten.map(({ item }) => item)]))[0]!;
+  const chosen = ranked([today, ...ten], await both([today, ...ten]))[0]!;
   // Back to the old number wherever that costs nothing, the least useful first: what is left is what matters.
   let best = chosen.item, bestScore = (await both([best]))[0]!;
   const back = (setting: Setting, i: number) => setting.map((value, j) => (j === i ? today[i]! : value));
@@ -148,7 +155,7 @@ async function main(): Promise<void> {
   for (const { item: i } of ranked(moved, await both(moved.map(at => back(best, at))))) {
     if (left() < 0) break;
     const [score] = await both([back(best, i)]);
-    if (score! >= bestScore - 0.0003) { best = back(best, i); bestScore = score!; }
+    if (score! >= bestScore - 0.0005) { best = back(best, i); bestScore = score!; }
   }
   moved = range(knobs.length).filter(i => best[i] !== today[i]);
   const falls = new Map(moved.map((i, k) => [i, k] as const)), without = await both(moved.map(i => back(best, i)));

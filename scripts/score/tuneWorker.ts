@@ -25,6 +25,7 @@ process.on('message', (message: { code: string } | Order) => {
       return area.score(ready.get(key));
     });
   });
-  process.send!({ id: message.id, outcomes } satisfies Answer);
+  // The tuner may have been stopped meanwhile; then nobody waits for this.
+  if (process.connected) process.send!({ id: message.id, outcomes } satisfies Answer, () => undefined);
 });
 process.on('disconnect', () => process.exit(0));
