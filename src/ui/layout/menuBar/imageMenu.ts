@@ -8,6 +8,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { geometryEditNotReadyMessage, geometryEditRotate180Label } from '@/ui/canvas/geometryEditCopy';
 import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
 import { canvasCommandWithValues } from '@/ui/layout/menuBar/canvasCommandWithValues';
+import { cropGeometryCommand, openCropFrameForPerson } from '@/ui/layout/menuBar/cropGeometryCommand';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
@@ -79,7 +80,7 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
           { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
           { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
           { label: geometryEditRotate180Label, commandId: 'editor.image.rotate-180', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
-          { label: 'Rotate Image by Angle…', commandId: 'editor.image.rotate-by-angle', humanOnly: true, opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setRotateDialogOpen(true) },
+          { label: 'Rotate Image by Angle…', commandId: 'editor.image.rotate-by-angle', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: cropGeometryCommand('rotate-by-angle', () => setRotateDialogOpen(true)) },
         ],
       },
       { label: '-' },
@@ -97,6 +98,10 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
         onSelect: openFilterLight,
       },
     ],
-    paletteOnly: imageLookPaletteOnly,
+    paletteOnly: [
+      ...imageLookPaletteOnly,
+      { label: 'Crop to Shape', commandId: 'editor.image.crop-to-shape', opensDialog: true, managesFocusOnClose: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: menuCommandsCopy.openOrCreateDocument, onSelect: cropGeometryCommand('crop-to-shape', () => openCropFrameForPerson(actions)) },
+      { label: 'Crop to Box', commandId: 'editor.image.crop-to-box', opensDialog: true, managesFocusOnClose: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: menuCommandsCopy.openOrCreateDocument, onSelect: cropGeometryCommand('crop-to-box', () => openCropFrameForPerson(actions)) },
+    ],
   };
 }

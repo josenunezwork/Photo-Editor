@@ -29,6 +29,11 @@ export function selectStraightenTool(start: StartPreview | undefined, opener?: H
   return start('canvas', opener, true, true);
 }
 
+/** Answer to a program that invokes one of the crop preview tool options: the frame only previews until applied. */
+export const CROP_PREVIEW_AUTOMATION_NOTE = 'The frame stands on the photo; nothing is cut yet. To cut at once, use Crop to Shape.';
+/** Answer to a program that invokes Straighten: the frame only previews until applied. */
+export const STRAIGHTEN_PREVIEW_AUTOMATION_NOTE = 'The frame stands on the photo; nothing is cut yet. To turn at once, use Rotate Image by Angle.';
+
 export function cropPresetCommands(
   start: StartPreview | undefined,
   hasDocument = !!useEditorStore.getState().document,
@@ -42,7 +47,7 @@ export function cropPresetCommands(
     managesFocusOnClose: true,
     enabled,
     ...(enabled ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
-    run: () => selectCropPreset(preset.value, start),
+    run: () => (selectCropPreset(preset.value, start) ? CROP_PREVIEW_AUTOMATION_NOTE : false),
   }));
   presets.push({
     id: 'tool-options:crop:straighten',
@@ -52,7 +57,7 @@ export function cropPresetCommands(
     managesFocusOnClose: true,
     enabled,
     ...(enabled ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
-    run: () => selectStraightenTool(start),
+    run: () => (selectStraightenTool(start) ? STRAIGHTEN_PREVIEW_AUTOMATION_NOTE : false),
   });
   return presets;
 }
