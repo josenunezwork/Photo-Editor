@@ -19,6 +19,8 @@ export interface Apart {
   readonly fill: number; readonly x: number; readonly y: number;
   /** How well the edges lie on each other, 1 is all: low means that the product is damaged or was not found. */
   readonly found: number;
+  /** The share of the places close beside the product that turned lighter than the backdrop: shreds a cut leaves. */
+  readonly shreds: number;
 }
 
 const linear = Float64Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
@@ -108,22 +110,34 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
     const p = (y * now.width + x) * 4, before = lab(was.data[i * 4]!, was.data[i * 4 + 1]!, was.data[i * 4 + 2]!), after = lab(now.data[p]!, now.data[p + 1]!, now.data[p + 2]!);
     light.push(after[0] - before[0]); a.push(after[1] - before[1]); b.push(after[2] - before[2]); had.push(before[0]); has.push(after[0]); hadColor.push(Math.hypot(before[1], before[2])); hasColor.push(Math.hypot(after[1], after[2]));
   }
+  const back = backdropOf(now), before = backdropOf(was);
+  let beside = 0, shreds = 0;
+  const near = Math.round(long * 0.05);
+  for (let y = near; y < height - near; y += 2) for (let x = near; x < width - near; x += 2) {
+    const i = y * width + x;
+    if (product[i * 4]! > 20 || ![i - near, i + near, i - near * width, i + near * width].some(j => product[j * 4]! > 127)) continue;
+    const u = Math.round(best.x + (x - midX) * cos - (y - midY) * sin), v = Math.round(best.y + (x - midX) * sin + (y - midY) * cos);
+    if (u < 0 || v < 0 || u >= now.width || v >= now.height) continue;
+    const p = (v * now.width + u) * 4;
+    beside += 1;
+    if (lab(now.data[p]!, now.data[p + 1]!, now.data[p + 2]!)[0] > back.color[0] + 2.5 && lab(was.data[i * 4]!, was.data[i * 4 + 1]!, was.data[i * 4 + 2]!)[0] < before.color[0] + 1) shreds += 1;
+  }
   const mean = (values: readonly number[]) => values.reduce((x, y) => x + y, 0) / Math.max(1, values.length);
-  const back = backdropOf(now), before = backdropOf(was), frame = (one: { width: number; height: number }) => Math.max((x1 - x0) / one.width, (y1 - y0) / one.height);
+  const frame = (one: { width: number; height: number }) => Math.max((x1 - x0) / one.width, (y1 - y0) / one.height);
   return {
     light: middle(light), a: middle(a), b: middle(b), tones: spread(has) / Math.max(1, spread(had)), color: (mean(hasColor) + 4) / (mean(hadColor) + 4),
     backdrop: back.color, wasBackdrop: before.color, slope: back.slope, wasSlope: before.slope,
     size: frame(now) * best.scale / frame(was), right: best.x / now.width - midX / width, down: best.y / now.height - midY / height, turn: best.turn,
-    shape: now.width / now.height, fill: long * best.scale / Math.min(now.width, now.height), x: best.x / now.width, y: best.y / now.height, found: top,
+    shape: now.width / now.height, fill: long * best.scale / Math.min(now.width, now.height), x: best.x / now.width, y: best.y / now.height, found: top, shreds: shreds / Math.max(1, beside),
   };
 }
 
 /** The bar, set by looking at 21 sets with 10 to 60 percent of their harm left in, in mixed order: past any of these a person names the odd one. */
-export const BAR = { light: 5, tint: 4.5, backdrop: 5, slope: 5, size: 0.075, place: 0.03, turn: 1.6, tones: 0.16, color: 0.22, shape: 0.02, wrongTint: 7, wrongLight: 14, found: 0.55 } as const;
+export const BAR = { light: 5, tint: 4.5, backdrop: 5, slope: 5, size: 0.075, place: 0.03, turn: 1.6, tones: 0.16, color: 0.22, shape: 0.02, wrongTint: 7, wrongLight: 14, found: 0.55, shreds: 0.02 } as const;
 
 const range = (values: readonly number[]) => Math.max(...values) - Math.min(...values);
 const farthest = (points: readonly (readonly number[])[]) => Math.max(0, ...points.flatMap((p, i) => points.slice(i + 1).map(o => Math.hypot(...p.map((v, c) => v - o[c]!)))));
-export interface Unlike { readonly light: number; readonly tint: number; readonly backdrop: number; readonly slope: number; readonly size: number; readonly place: number; readonly turn: number; readonly tones: number; readonly color: number; readonly shape: number; readonly wrongTint: number; readonly wrongLight: number; readonly found: number }
+export interface Unlike { readonly light: number; readonly tint: number; readonly backdrop: number; readonly slope: number; readonly size: number; readonly place: number; readonly turn: number; readonly tones: number; readonly color: number; readonly shape: number; readonly wrongTint: number; readonly wrongLight: number; readonly found: number; readonly shreds: number }
 
 /** Alike in size and place: as they were before the harm, or all equally large, or all in the same place. */
 const sizeRange = (set: readonly Apart[]) => Math.min(range(set.map(p => Math.log(p.size))), range(set.map(p => Math.log(p.fill))));
@@ -134,11 +148,11 @@ export function unlike(set: readonly Apart[]): Unlike {
   return {
     light: range(set.map(p => p.light)), tint: farthest(set.map(p => [p.a, p.b])), backdrop: farthest(set.map(p => p.backdrop)), slope: Math.max(...set.map(p => p.slope - p.wasSlope)),
     size: sizeRange(set), place: placeRange(set), turn: range(set.map(p => p.turn)), tones: range(set.map(p => p.tones)), color: range(set.map(p => p.color)), shape: range(set.map(p => Math.log(p.shape))),
-    wrongTint: Math.max(...set.map(p => Math.hypot(p.a, p.b))), wrongLight: Math.max(...set.map(p => Math.abs(p.light))), found: Math.min(...set.map(p => p.found)),
+    wrongTint: Math.max(...set.map(p => Math.hypot(p.a, p.b))), wrongLight: Math.max(...set.map(p => Math.abs(p.light))), found: Math.min(...set.map(p => p.found)), shreds: Math.max(...set.map(p => p.shreds)),
   };
 }
 /** Everything a person would name, in words; empty is right. */
 export function complaints(set: Unlike): string[] {
   const words = { light: 'light differs', tint: 'product tint differs', backdrop: 'backdrop differs', slope: 'backdrop uneven', size: 'size differs', place: 'place differs', turn: 'turned', tones: 'contrast differs', color: 'colorfulness differs', shape: 'shape differs', wrongTint: 'product color wrong', wrongLight: 'product light wrong' } as const;
-  return [...(Object.keys(words) as (keyof typeof words)[]).filter(key => set[key] > BAR[key]).map(key => words[key]), ...(set.found < BAR.found ? ['product damaged'] : [])];
+  return [...(Object.keys(words) as (keyof typeof words)[]).filter(key => set[key] > BAR[key]).map(key => words[key]), ...(set.found < BAR.found || set.shreds > BAR.shreds ? ['product damaged'] : [])];
 }

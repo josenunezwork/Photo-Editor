@@ -98,7 +98,41 @@ export function compileMeasuredDirectWordsForPhoto(
  * Holds a measured correction inside what this photo can take before its highlights clip or its shadows crush. A photo
  * whose tones could not be read has no such limit, so it gets no correction.
  */
+/** The brightest a channel may get. */
+const TOP_BYTE = 254.2;
+/** Past this a tint would cost so much light that the photo would stand out as the dark one. */
+const MOST_ROOM = 0.93;
+
+/**
+ * A measured temperature and tint that are safe together, though each alone would be held back: taking a warm cast out
+ * lowers red by more than its tint raises it. Where a channel would still run over, the photo is first made as much
+ * darker as that takes: one a touch darker sits in its set, one still tinted does not. Null when that is too much.
+ */
+function wholeCast(operations: Operations, stats: PhotoStatistics): Operations | null {
+  const cast = operations.find(op => op.kind === 'temperature'), light = operations.find(op => op.kind === 'exposure');
+  const red = stats.safeRedHighlightByte, blue = stats.safeBlueHighlightByte, top = stats.safeHighlightByte;
+  if (!cast || !red || !blue || !top) return null;
+  const t = cast.temperaturePermille / 1000, n = cast.tintPermille / 1000;
+  // Green has no reading of its own; the brightest channel bounds it.
+  const channels = [[red, 1 + 0.3 * t + 0.06 * n], [top, 1 - 0.12 * n], [blue, 1 - 0.3 * t + 0.06 * n]] as const;
+  const room = Math.min(1, ...channels.map(([level, gain]) => gain > 1 ? TOP_BYTE / (level * gain) : 1));
+  if (room < MOST_ROOM) return null;
+  const wanted = light?.exposureMilliEv ?? 0, after = Math.min(255, Math.ceil(Math.max(...channels.map(([level, gain]) => level * gain * room))));
+  if (room > 0.999) {
+    const exposureMilliEv = wanted > 0 ? safePositiveExposureMilliEv(after, wanted) : safeNegativeExposureMilliEv(stats.safeShadowByte, wanted);
+    return exposureMilliEv ? [cast, { kind: 'exposure', exposureMilliEv }] : [cast];
+  }
+  const exposureMilliEv = safeNegativeExposureMilliEv(stats.safeShadowByte, Math.min(wanted, Math.round(Math.log2(room ** 2.2) * 1000)));
+  return exposureMilliEv ? [{ kind: 'exposure', exposureMilliEv }, cast] : null;
+}
+
+/** A measured frame moves no pixel value, so no limit on light or color applies to it. */
 function safeMeasuredOperations(operations: Operations, stats: PhotoStatistics | null): Operations {
+  const values = withoutSetGeometry(operations), frame = operations.filter(op => !values.includes(op));
+  return [...frame, ...(stats && wholeCast(values, stats) || safeValues(values, stats))];
+}
+
+function safeValues(operations: Operations, stats: PhotoStatistics | null): Operations {
   if (!stats) return [];
   let highlight = stats.safeHighlightByte;
   return operations.flatMap(op => {

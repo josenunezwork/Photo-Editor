@@ -14,7 +14,7 @@ import { castFor, exposureFor, framing, hex, shapeFrame } from './consistencyFix
 import { luma, tintOf } from './consistencyMeasurement';
 
 /** Side by side these are the smallest differences a person sees; the check's own bands are wider, as it only warns. */
-const SEEN_TINT = 0.008, SEEN_LIGHT = 0.012, SEEN_FILL = 0.03, SEEN_PLACE = 0.015, SEEN_SLOPE = 0.07;
+const SEEN_TINT = 0.008, SEEN_LIGHT = 0.012, SEEN_FILL = 0.035, SEEN_PLACE = 0.015, SEEN_SLOPE = 0.07;
 
 export interface SetMatch {
   readonly refIds: readonly string[];
@@ -39,6 +39,19 @@ function agreedBackdrop(photos: readonly ConsistencyPhoto[]): ConsistencyNormals
   return colors[colors.reduce((best, _, i) => rank(i) > rank(best) ? i : best, 0)] ?? null;
 }
 
+/**
+ * The frame that shows this photo's product as large and in the same place as the set's. The whole photo moves in it, with
+ * its own shadow and backdrop; where the frame reaches past the photo, that plain backdrop is carried on.
+ */
+function frameLike({ width, height, framing: own }: ConsistencyMeasurement, { fill, aspect }: ConsistencyNormals, place: { readonly x: number; readonly y: number }): CreativeAssignmentOperationValueV1 | null {
+  if (!own || !fill) return null;
+  const scale = own.fill / fill, shape = aspect ?? width / height;
+  let w = width * scale, h = height * scale;
+  if (w / h > shape) h = w / shape; else w = h * shape;
+  const left = Math.round(own.x * width - place.x * w), top = Math.round(own.y * height - place.y * h);
+  return { kind: 'crop', leftPixels: left, topPixels: top, rightPixels: width - left - Math.round(w), bottomPixels: height - top - Math.round(h), aspectWidth: 0, aspectHeight: 0 };
+}
+
 const middle = (values: readonly number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
 interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: ConsistencyKind | null }
@@ -54,16 +67,15 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
   const newBackdrop: AskSetBackgroundFillIntent = {
     rgb: backdrop.map(Math.round) as [number, number, number], hex: hex(backdrop), label: 'Matching', transparent: false, frameSubject: false, margin: 0.1, shadow: 'keep',
   };
-  const misplaced = (photo: ConsistencyMeasurement, wanted: Pick<ConsistencyNormals, 'fill' | 'center'>) => photo.framing !== null && wanted.fill !== null
-    && (Math.abs(photo.framing.fill - wanted.fill) > SEEN_FILL
-      || (wanted.center !== null && Math.max(Math.abs(photo.framing.x - wanted.center.x), Math.abs(photo.framing.y - wanted.center.y)) > SEEN_PLACE));
+  // A product turned round sits as far to one side of the middle as its other view sits to the other.
+  const aside = target.kind === 'photo' ? Math.abs((normals.center?.x ?? 0.5) - 0.5) : middle(plain.flatMap(({ measurement: { framing: own } }) => own ? [Math.abs(own.x - 0.5)] : []));
+  const placeFor = (x: number) => ({ x: x < 0.5 ? 0.5 - aside : 0.5 + aside, y: normals.center?.y ?? 0.5 });
+  const misplaced = ({ framing: own }: ConsistencyMeasurement) => own !== null && normals.fill !== null
+    && (Math.abs(Math.log(own.fill / normals.fill)) > SEEN_FILL || Math.max(Math.abs(own.x - placeFor(own.x).x), Math.abs(own.y - placeFor(own.x).y)) > SEEN_PLACE);
   const reshaped = (photo: ConsistencyMeasurement) => normals.aspect !== null && Math.abs(Math.log(photo.width / photo.height / normals.aspect)) > 0.01;
-  // Reframing always centers. Where one photo needs it, those that share another place are centered with it, or they would now differ.
-  const reframes = wants.has('size') && normals.fill !== null && plain.some(photo => !photo.measurement.cropped && (misplaced(photo.measurement, normals) || reshaped(photo.measurement)));
-  const centered = { fill: normals.fill, center: { x: 0.5, y: 0.5 } };
 
   const changeFor = (photo: ConsistencyMeasurement): Change => {
-    const own = photo.backdrop, frame = reframes && !photo.cropped && (misplaced(photo, centered) || reshaped(photo)) ? framing(normals, shapeFrame(normals) ?? {}) : null;
+    const own = photo.backdrop, moves = wants.has('size') && !photo.cropped && (misplaced(photo) || reshaped(photo));
     let operations: readonly CreativeAssignmentOperationValueV1[] = [], replace = photo.kind === 'cutout', unable: ConsistencyKind | null = null;
     if (own && photo.kind === 'plain') {
       const found = backdropFinding(photo, normals, bands, false), sloped = photo.uneven !== null && photo.uneven > slope;
@@ -77,8 +89,11 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
       if (replace && !wants.has('background')) { replace = false; if (found) unable = found; }
     }
     // The new backdrop is drawn in the set's own color, so nothing may be laid over it afterwards.
+    // Cutting a photo out centers it, so that is done to its frame only where the frame is off as well.
+    const frame = replace && moves ? framing(normals, shapeFrame(normals) ?? {}) : null;
     if (replace) return { operations: [], fill: { ...newBackdrop, ...(frame ? { ...frame, preserveBackground: false, rgb: newBackdrop.rgb, hex: newBackdrop.hex, label: newBackdrop.label } : {}) }, unable: null };
-    return { operations, fill: frame, unable };
+    const moved = moves && photo.framing ? frameLike(photo, normals, placeFor(photo.framing.x)) : null;
+    return { operations: moved ? [moved, ...operations] : operations, fill: null, unable };
   };
 
   const photoOperations: Record<string, MeasuredPhotoCorrection> = {}, photoFills: Record<string, AskSetBackgroundFillIntent> = {};
@@ -87,7 +102,7 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
     if (measurement.kind === 'scene') { leftOut.push({ refId, kind: 'scene' }); continue; }
     const { operations, fill, unable } = changeFor(measurement);
     if (unable) leftOut.push({ refId, kind: unable });
-    else if (reframes && measurement.cropped) leftOut.push({ refId, kind: 'cropped' });
+    else if (wants.has('size') && measurement.cropped && normals.fill !== null) leftOut.push({ refId, kind: 'cropped' });
     if (!operations.length && !fill) continue;
     if (changed.length < MAX_FIX_PHOTOS) {
       if (operations.length) photoOperations[refId] = { sourceKey, operations };

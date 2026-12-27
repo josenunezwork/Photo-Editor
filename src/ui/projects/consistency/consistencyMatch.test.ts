@@ -36,7 +36,9 @@ describe('matching a whole set in one draft', () => {
   it('gives each photo its own background and framing, and a draft may carry nothing else', () => {
     const found = match(set({}, {}, {}, { uneven: 0.2 }, { framing: { fill: 0.4, x: 0.5, y: 0.5 } }, { backdrop: [200, 200, 199], highlight: 0.78 }));
     expect(intentForPhoto(found.intent, 'p3').backgroundFill).toMatchObject({ rgb: [240, 240, 239] });
-    expect(intentForPhoto(found.intent, 'p4').backgroundFill).toMatchObject({ preserveBackground: true, frameSubject: true });
+    // The product is 4 parts of 7 too small, so the photo shows 4 sevenths of itself around the middle.
+    expect(found.intent.photoOperations!.p4!.operations).toEqual([{ kind: 'crop', leftPixels: 321, topPixels: 321, rightPixels: 322, bottomPixels: 322, aspectWidth: 0, aspectHeight: 0 }]);
+    expect(intentForPhoto(found.intent, 'p4').backgroundFill).toBeNull();
     expect(intentForPhoto(found.intent, 'p5').backgroundFill).toBeNull();
     expect(start(found)).toBe(true);
     expect(useAskSetFixStore.getState().pending?.intent.photoFills).toEqual(found.intent.photoFills);

@@ -118,8 +118,13 @@ const OUTLINES: Readonly<Record<string, { readonly alone?: true; readonly points
 interface Cut { readonly width: number; readonly height: number; readonly pixels: Float32Array; readonly shade: Float32Array; readonly alpha: Float32Array; readonly box: readonly [number, number, number, number] }
 
 /** The product, how much of each pixel it covers, and the shadow it throws (as a share of the backdrop's light). */
+async function pictureAt(src: string): Promise<ImageBitmap> {
+  const image = Object.assign(new Image(), { src });
+  await image.decode();
+  return createImageBitmap(image);
+}
 async function cutOut(folder: string, photo: string): Promise<Cut> {
-  const bitmap = await createImageBitmap(await (await fetch(`${folder}/${photo}.jpg`)).blob());
+  const bitmap = await pictureAt(`${folder}/${photo}.jpg`);
   const scale = 1400 / Math.max(bitmap.width, bitmap.height), width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale);
   const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
   context.imageSmoothingQuality = 'high'; context.drawImage(bitmap, 0, 0, width, height); bitmap.close();
@@ -206,7 +211,7 @@ export async function buildSet({ scene, folder, edge }: { scene: Scene; folder: 
   const built: Built[] = [];
   for (const shot of scene.shots) {
     if (shot.stranger) {
-      const bitmap = await createImageBitmap(await (await fetch(`${folder}/${shot.photo}.jpg`)).blob()), canvas = new OffscreenCanvas(scene.width, scene.height), context = canvas.getContext('2d')!;
+      const bitmap = await pictureAt(`${folder}/${shot.photo}.jpg`), canvas = new OffscreenCanvas(scene.width, scene.height), context = canvas.getContext('2d')!;
       const cover = Math.max(scene.width / bitmap.width, scene.height / bitmap.height);
       context.drawImage(bitmap, (scene.width - bitmap.width * cover) / 2, (scene.height - bitmap.height * cover) / 2, bitmap.width * cover, bitmap.height * cover); bitmap.close();
       const was = small(canvas, edge);

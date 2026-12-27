@@ -63,7 +63,7 @@ const settled = (page: Page, id: string, before: string) => page.waitForFunction
 interface Went { readonly presses: number; readonly said: string }
 
 /** Waits for the drafts on the grid and keeps them; null once kept, otherwise what the page says instead. */
-async function keepDrafts(page: Page, id: string): Promise<string | null> {
+async function keepDrafts(page: Page, id: string, heard: string[] = []): Promise<string | null> {
   const keep = page.getByRole('button', { name: /^Keep (?:All|\d+ Selected)$/u }).first();
   let said = '';
   for (let quiet = Date.now(), start = Date.now(); Date.now() - start < 60_000; await page.waitForTimeout(100)) {
@@ -72,6 +72,7 @@ async function keepDrafts(page: Page, id: string): Promise<string | null> {
     if (await keep.isVisible() && await keep.isEnabled()) {
       if (Date.now() - quiet < 400) continue;
       const before = await page.evaluate(one => window.__score!.versions(one), id);
+      heard.push(await reply(page));
       await keep.click();
       await settled(page, id, before);
       return null;
@@ -114,8 +115,8 @@ async function mend(page: Page, id: string, road: string): Promise<Went> {
   }
   await page.locator('textarea[data-ask-composer="true"]').fill(road);
   await page.locator('[data-testid="drive-ask-send"]').click();
-  const why = await keepDrafts(page, id);
-  return { presses: why ? 1 : 2, said: [why, await reply(page)].filter(Boolean).join(': ') };
+  const heard: string[] = [], why = await keepDrafts(page, id, heard);
+  return { presses: why ? 1 : 2, said: [why, ...heard, await reply(page)].filter(Boolean).join(': ') };
 }
 
 interface Result { readonly road: string; readonly index: number; readonly case: Case; readonly before: Unlike; readonly after: Unlike; readonly photos: readonly (Apart | null)[]; readonly changed: readonly boolean[]; readonly strangerMoved: number; readonly went: Went; readonly seconds: number }
@@ -131,7 +132,7 @@ async function runCase(page: Page, one: Case, index: number, road: string): Prom
   const harmed = compare(built.map(b => b.harmed)), mended = compare(now), set = (all: readonly (Apart | null)[]) => unlike(all.filter(p => p !== null));
   const strange = one.scene.shots.findIndex(shot => shot.stranger);
   let strangerMoved = 0;
-  if (strange >= 0) {
+  if (strange >= 0 && first[strange] !== last[strange]) {
     const was = picture(built[strange]!.harmed), is = picture(now[strange]!);
     if (was.width !== is.width || was.height !== is.height) strangerMoved = 255;
     else for (let i = 0; i < was.data.length; i += 1) strangerMoved += Math.abs(was.data[i]! - is.data[i]!) / was.data.length;
@@ -170,7 +171,7 @@ function reportRoad(road: string, results: readonly Result[]): void {
   const n = (v: number, digits = 1) => v.toFixed(digits).padStart(5);
   for (const r of marked) {
     const u = r.mark === 'stopped' ? r.before : r.after;
-    console.log(`${String(r.index).padStart(2)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(18)} ${r.case.mixed ? 'mixed' : 'same '} ${String(r.went.presses).padStart(2)}p ${n(r.seconds)}s | light${n(u.light)} tint${n(u.tint)} back${n(u.backdrop)} slope${n(u.slope)} size${n(u.size, 2)} place${n(u.place, 3)} turn${n(u.turn)} tones${n(u.tones, 2)} color${n(u.color, 2)} | off tint${n(u.wrongTint)} light${n(u.wrongLight)} found${n(u.found, 2)} | ${r.why.join(', ')}`);
+    console.log(`${String(r.index).padStart(2)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(18)} ${r.case.mixed ? 'mixed' : 'same '} ${String(r.went.presses).padStart(2)}p ${n(r.seconds)}s | light${n(u.light)} tint${n(u.tint)} back${n(u.backdrop)} slope${n(u.slope)} size${n(u.size, 2)} place${n(u.place, 3)} turn${n(u.turn)} tones${n(u.tones, 2)} color${n(u.color, 2)} | off tint${n(u.wrongTint)} light${n(u.wrongLight)} found${n(u.found, 2)} shreds${n(u.shreds, 3)} | ${r.why.join(', ')}`);
   }
   const count = (some: typeof marked, mark: Mark) => some.filter(r => r.mark === mark).length;
   console.log(`\n${'harmed in'.padEnd(20)}${['sets', 'right', 'wrong', 'stopped'].map(head => head.padStart(8)).join('')}   work  count`);

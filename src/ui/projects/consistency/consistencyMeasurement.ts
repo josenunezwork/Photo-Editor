@@ -118,6 +118,24 @@ function contrastBox({ width, height, data }: Pixels, backdrop: Rgb) {
   return { x, y, width: to(columns, height * 0.02) - x + 1, height: to(rows, width * 0.02) - y + 1 };
 }
 
+/**
+ * The product without the shadow beside it: a soft shadow keeps the backdrop's tint and much of its light. Null when too
+ * little of what stands off the backdrop is surely product, as with a white cup; then the whole box is the best answer.
+ */
+function bodyBox(photo: Pixels, backdrop: Rgb): ReturnType<typeof contrastBox> {
+  const { width, height, data } = photo, body = new Uint8Array(data);
+  let off = 0, sure = 0;
+  for (let p = 0; p < data.length; p += 4) {
+    const r = data[p]!, g = data[p + 1]!, b = data[p + 2]!;
+    const stands = Math.max(Math.abs(r - backdrop[0]), Math.abs(g - backdrop[1]), Math.abs(b - backdrop[2])) > 22;
+    if (stands) off++;
+    const tint = tintOf([r, g, b]), own = tintOf(backdrop);
+    if (stands && (luma(r, g, b) < 0.45 * luma(...backdrop) || Math.abs(tint.warm - own.warm) + Math.abs(tint.green - own.green) > 0.14)) sure++;
+    else { body[p] = backdrop[0]; body[p + 1] = backdrop[1]; body[p + 2] = backdrop[2]; }
+  }
+  return sure >= off * 0.5 ? contrastBox({ width, height, data: body }, backdrop) : null;
+}
+
 /** Whether something other than backdrop runs along a good part of any one side of the frame. */
 function touchesFrame({ width, height, data }: Pixels, backdrop: Rgb): boolean {
   const side = (start: number, step: number, length: number) => {
@@ -151,7 +169,7 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
   const cropped = subject?.evidence.reason === 'cropped-at-source-frame' || (litBackdrop !== null && touchesFrame(lit, litBackdrop));
   const alpha = subject?.evidence.alpha && !subject.busy ? subject.evidence.alpha : null;
   const cut = alpha && wholeProductBounds(alpha, lit);
-  const box = cut ?? (litBackdrop && backdrop!.uneven <= 0.1 ? contrastBox(lit, litBackdrop) : null);
+  const box = (litBackdrop && (cut || backdrop!.uneven <= 0.1) ? bodyBox(lit, litBackdrop) : null) ?? cut ?? (litBackdrop && backdrop!.uneven <= 0.1 ? contrastBox(lit, litBackdrop) : null);
 
   const histogram = new Uint32Array(256), product = new Uint32Array(256), warm: number[] = [], green: number[] = [];
   let sum = 0, visible = 0, productPixels = 0;

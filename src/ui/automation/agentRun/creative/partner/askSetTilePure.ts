@@ -253,6 +253,8 @@ function askSetGeometryEvidence(internal: Pick<InternalTileData, 'sourceSize' | 
 
 /** Where a tile's crop sits in its photo; null for a draft with no crop. */
 export const askSetCropPlacement = (internal: AskSetReplanTileData) => {
+  // A set match framed it from its own measurement; the words' product finder was never asked.
+  if (internal.measuredCurrent && !internal.geometry) return null;
   const size = askSetGeometrySize(internal);
   return setCropPlacement(internal.operations, size, askSetGeometryEvidence(internal).subjectBounds, askSetFrame(size, internal.operations));
 };
