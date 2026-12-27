@@ -1,4 +1,5 @@
-/**
+
+import { rememberedParameter } from './rememberedGlState';/**
  * Shared GPU RGBA16F -> packed binary16 (`RGBA32UI` + `packHalf2x16`) packer.
  *
  * WebGL2 only guarantees `RGBA/FLOAT` readback for `RGBA16F` framebuffers; on
@@ -407,12 +408,12 @@ export function withHalfPackStripPass<T>(
   const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
   const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
   const prevViewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-  const prevScissorBox = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
+  const prevScissorBox = rememberedParameter(gl, gl.SCISSOR_BOX) as Int32Array;
   const prevScissor = gl.isEnabled(gl.SCISSOR_TEST);
   const prevBlend = gl.isEnabled(gl.BLEND);
   const prevCull = maybeGl.CULL_FACE !== undefined ? gl.isEnabled(maybeGl.CULL_FACE) : false;
   const prevColorMask = maybeGl.COLOR_WRITEMASK !== undefined && typeof maybeGl.colorMask === 'function'
-    ? (gl.getParameter(maybeGl.COLOR_WRITEMASK) as readonly [boolean, boolean, boolean, boolean] | null)
+    ? (rememberedParameter(gl, maybeGl.COLOR_WRITEMASK) as readonly [boolean, boolean, boolean, boolean] | null)
     : null;
   const needsColorMaskReset = prevColorMask !== null
     && (!prevColorMask[0] || !prevColorMask[1] || !prevColorMask[2] || !prevColorMask[3]);

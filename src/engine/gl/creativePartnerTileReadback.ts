@@ -2,6 +2,8 @@ import { glBatchClean } from './glErrorPolicy';
 import type { Texture } from './texture';
 import { inspectCreativePartnerNativePixelsV1, type CreativePartnerBufferLeaseV1, type CreativePartnerNativePixelsV1, type CreativePartnerProofBufferPoolV1 } from '@/lib/automation/agent/creativePartner/resources/proofBufferPool';
 import { createCreativePartnerTileCoverageV1, creativePartnerTileMatchesV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, type CreativePartnerTileRectV1 } from '@/lib/automation/agent/creativePartner/resources/tileCoverage';
+import { isLiveHandle } from './keptGlState';
+import { rememberedParameter } from './rememberedGlState';
 
 export interface CreativePartnerTileReadbackInputV1 {
   readonly gl: WebGL2RenderingContext;
@@ -90,11 +92,11 @@ export function readCreativePartnerNativeTilesV1(input: CreativePartnerTileBatch
     const current = () => isCurrent() && !signal.aborted && pool.isCurrent(lease) && !gl.isContextLost()
       && texture.handle === handle && texture.width === width && texture.height === height
       && texture.internalFormat === format && texture.storageMutationGeneration === generation;
-    if (!current() || !gl.isTexture(handle) || !glBatchClean(gl)) return false;
+    if (!current() || !isLiveHandle(handle) || !glBatchClean(gl)) return false;
     const previousFramebuffer = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
     const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
     const packFields = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_PIXELS, gl.PACK_SKIP_ROWS];
-    const previousPack = packFields.map(field => gl.getParameter(field) as number);
+    const previousPack = packFields.map(field => rememberedParameter(gl, field) as number);
     framebuffer = gl.createFramebuffer();
     if (!framebuffer) return false;
     restore = () => {

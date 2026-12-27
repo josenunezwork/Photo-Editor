@@ -9,6 +9,7 @@ import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { Texture } from './gl/texture';
 import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
+import { rememberedParameter } from './gl/rememberedGlState';
 
 let asyncTextureReadback = null as typeof import('./asyncTextureReadback') | null;
 
@@ -579,10 +580,10 @@ export class CompositorReadback {
         gl.activeTexture(gl.TEXTURE1);
         const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
         const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-        const prevPackAlign = gl.getParameter(gl.PACK_ALIGNMENT) as number;
-        const prevPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
-        const prevPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
-        const prevPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+        const prevPackAlign = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
+        const prevPackRowLength = rememberedParameter(gl, gl.PACK_ROW_LENGTH) as number;
+        const prevPackSkipRows = rememberedParameter(gl, gl.PACK_SKIP_ROWS) as number;
+        const prevPackSkipPixels = rememberedParameter(gl, gl.PACK_SKIP_PIXELS) as number;
         const targets: Framebuffer[] = [];
         try {
           this.rgba8MatchProgram ??= new Program(gl, fullscreenVertexShader, rgba8MatchFragmentShader);
@@ -678,10 +679,10 @@ export class CompositorReadback {
         gl.activeTexture(gl.TEXTURE1);
         const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
         const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-        const prevPackAlign = gl.getParameter(gl.PACK_ALIGNMENT) as number;
-        const prevPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
-        const prevPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
-        const prevPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+        const prevPackAlign = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
+        const prevPackRowLength = rememberedParameter(gl, gl.PACK_ROW_LENGTH) as number;
+        const prevPackSkipRows = rememberedParameter(gl, gl.PACK_SKIP_ROWS) as number;
+        const prevPackSkipPixels = rememberedParameter(gl, gl.PACK_SKIP_PIXELS) as number;
         const targets: Framebuffer[] = [];
         try {
           this.nativeBitExactMatchProgram ??= new Program(
