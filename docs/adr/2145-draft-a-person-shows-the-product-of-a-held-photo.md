@@ -1,4 +1,4 @@
-# Draft: a person shows the product of a held photo
+# ADR 2145 — Draft: a person shows the product of a held photo
 
 Status: draft (2026-12-27). The lander numbers it.
 
