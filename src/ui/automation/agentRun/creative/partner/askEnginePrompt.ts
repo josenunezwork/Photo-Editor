@@ -8,6 +8,7 @@ import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/
 import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
+import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { asksForNewPicture, continuesRequest, namesAColorLast } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
@@ -111,6 +112,11 @@ export function answerWithoutAnEdit(words: string, hint: string | null, commands
  * belong to one job, when the message names several.
  */
 export function askToolsFor(commands: readonly PaletteCommand[], ...said: readonly [part: string, message: string, job?: string]): PaletteCommand[] {
+  // What age did to a print is one command's job, whichever word of it another command knows as well.
+  if (said.slice(0, 2).some(words => isOldPhotoRequest(stripConversationalEdgesV1(words ?? '')))) {
+    const restore = commands.filter(command => command.id === 'editor.image.restore-old-photo');
+    if (restore.length > 0) return restore;
+  }
   const [part, message, job = message] = said.map(words => words === undefined ? undefined : withPartsInFigures(words)) as [string, string, string?];
   const byFigures = commandForFigures(commands, part);
   if (byFigures) return [byFigures];

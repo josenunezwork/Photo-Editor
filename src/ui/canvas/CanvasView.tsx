@@ -5946,6 +5946,7 @@ export function CanvasView() {
       messages: { noLayer: string; noSelection: string; success: string },
       options?: CanvasMutationOptions,
     ): Promise<CanvasActionOutcome> => {
+      flushPendingRasterCommit();
       const compositor = compositorRef.current;
       const { document: currentDocument, resourceBridge } = useEditorStore.getState();
       const layer = activeRasterLayer(currentDocument);
@@ -6014,8 +6015,11 @@ export function CanvasView() {
           showToast(noOpReason, 'error');
           return;
         }
-        assertCanvasMutationActive(options);
-        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+        const assertActive = () => {
+          assertCanvasMutationActive(options);
+          useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+        };
+        assertActive();
         // Refuse if any tab, revision, active layer, bridge, or live raster gesture changed
         // before a scoped upload or History publication can begin. `hasActiveRasterEditSession`
         // is not redundant with the revision check: a stroke writes GPU coverage on every pointer
@@ -6042,49 +6046,33 @@ export function CanvasView() {
         // Only the selection and its surround are read; a perspective layer cannot be read by
         // region, so it is read whole and the fill crops it.
         const layerSize = layerSourceSize(liveLayer);
-        const sourcePixels = (rect: RectShape) => compositor.readLayerRegionPixelsSrgb(liveLayer, rect) ?? compositor.readLayerPixelsSrgb(liveLayer);
-        const prepared = engine.prepareSelectionFill(liveLayer, sourcePixels, selection, kind);
-        if ('skip' in prepared) {
-          showToast(prepared.skip.message, prepared.skip.tone, prepared.skip.action);
-          noOpReason = prepared.skip.message;
-          return;
-        }
+        const sourcePixels = (rect: RectShape) => (signal.aborted ? Promise.resolve(null)
+          : liveLayer.quad ? compositor.readLayerPixelsSrgbAsync(liveLayer, signal) : compositor.readLayerRegionPixelsSrgbAsync(liveLayer, rect));
+        const isLive = () => Boolean(readLiveLayer());
         let shown = 0;
-        const filled = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, prepared, {
-          signal,
-          idea: nobodyAnswers ? 'if-here' : 'ask',
-          // Quarters only: each change is also read out by a screen reader.
-          onProgress: (fraction) => {
-            const quarter = Math.min(3, Math.floor(fraction * 4));
-            if (quarter > shown) { shown = quarter; showProgress(`${label} · ${quarter * 25}%`); }
-          },
+        const ready = await engine.runInteractiveSelectionFill({
+          label, signal, assertActive, isLive,
+          prepare: () => engine.prepareSelectionFillAsync(liveLayer, sourcePixels, selection, kind, signal, isLive),
+          runWorker: (prepared) => engine.runSelectionFillWorker(engine.createSelectionFillWorker, prepared, {
+            signal, idea: nobodyAnswers ? 'if-here' : 'ask',
+            // Quarters only: each change is also read out by a screen reader.
+            onProgress: (fraction) => {
+              const quarter = Math.min(3, Math.floor(fraction * 4));
+              if (quarter > shown) { shown = quarter; showProgress(`${label} · ${quarter * 25}%`); }
+            },
+          }),
+          stageBackup: () => engine.stageSelectionFillBackup(resourceBridge, layer.id),
+          waitGpu: () => graphicsCaughtUp(compositor, signal),
+          disposeBackup: (id) => resourceBridge.disposeBackup(id),
         });
-        assertCanvasMutationActive(options);
-        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-        // The editor stayed usable while the worker ran, so the same fence decides again before anything is written.
-        if (filled.kind !== 'ok' || !readLiveLayer()) {
-          noOpReason = filled.kind === 'failed' ? filled.reason : `${label} was canceled.`;
-          showToast(noOpReason, filled.kind === 'failed' ? 'error' : 'info');
-          return;
-        }
-        const result = engine.applySelectionFill(prepared, filled.pixels);
-
-        const backupId = createId('fill-backup');
+        if (!ready.ok) { showToast(ready.message, ready.tone, ready.action); noOpReason = ready.message; return; }
+        const { result, backupId } = ready;
         const isolation = options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined;
-        resourceBridge.copyLayer(layer.id, backupId);
         // Prefer the scissored region upload: rewriting the whole layer from an
         // 8-bit buffer requantises every texel outside the selection, which both
         // loses precision and would make a selection-scoped tile diff wrong.
         const regionUploaded = resourceBridge.applyImageRegion?.(
-          layer.id,
-          'layer',
-          backupId,
-          layerSize.w,
-          layerSize.h,
-          result.rect,
-          result.output,
-          1,
-          true,
+          layer.id, 'layer', backupId, layerSize.w, layerSize.h, result.rect, result.output, 1, true,
         ) === true;
 
         if (!regionUploaded) {
@@ -6104,32 +6092,31 @@ export function CanvasView() {
         }
 
         dirtyRef.current = true;
-        const plan = regionUploaded
-          ? planLayerTileHistory(layer.id, backupId, result.rect, layerSize.w, layerSize.h)
-          : ({ status: 'unavailable' } as const);
-
-        let witness: DocumentCommitWitness | null;
-        if (plan.status === 'tiles') {
-          witness = commitLayerTileCommand(label, layer.id, plan.diff, isolation);
-          resourceBridge.disposeBackup(backupId);
-        } else {
-          // A byte-identical result keeps the existing full-layer command so the
-          // action still publishes exactly one history state and commit witness.
-          const finalId = createId('fill-final');
-          witness = commitCompletedResourceCommand(
-            label,
-            redoFromCopy(
-              () => resourceBridge.copyLayer(layer.id, finalId),
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-            ),
-            () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-            [finalId, backupId],
-            fullLayerHistoryBytes(layerSize.w, layerSize.h),
-            isolation,
-          );
-        }
-
-        showDocumentEditSuccess(showToast, messages.success, witness);
+        const publish = (plan: RegionTileHistoryPlan) => {
+          let witness: DocumentCommitWitness | null;
+          if (plan.status === 'tiles') {
+            witness = commitLayerTileCommand(label, layer.id, plan.diff, isolation);
+            resourceBridge.disposeBackup(backupId);
+          } else {
+            // A byte-identical result keeps the existing full-layer command so the
+            // action still publishes exactly one history state and commit witness.
+            const finalId = createId('fill-final');
+            witness = commitCompletedResourceCommand(
+              label,
+              redoFromCopy(() => resourceBridge.copyLayer(layer.id, finalId), () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id)),
+              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+              [finalId, backupId], fullLayerHistoryBytes(layerSize.w, layerSize.h), isolation,
+            );
+          }
+          showDocumentEditSuccess(showToast, messages.success, witness);
+        };
+        if (regionUploaded) {
+          setCancellableBusyWork((current) => current?.owner === controller ? null : current);
+          await engine.settleSelectionFillHistory({
+            documentId: currentDocument.id, layerId: layer.id, backupId, rect: result.rect, width: layerSize.w, height: layerSize.h,
+            bridge: resourceBridge, fallbackSyncPlan: () => planLayerTileHistory(layer.id, backupId, result.rect, layerSize.w, layerSize.h), publish,
+          });
+        } else publish({ status: 'unavailable' });
       }).finally(() => {
         if (contentAwareScaleOperationRef.current === controller) contentAwareScaleOperationRef.current = null;
         setCancellableBusyWork((current) => current?.owner === controller ? null : current);

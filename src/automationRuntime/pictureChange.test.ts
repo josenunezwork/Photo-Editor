@@ -9,6 +9,9 @@ it('says that a very weak change is one, and gives a strong one without the sent
   const strong = pictureChange(plain(120), plain(150));
   expect(strong).toMatchObject({ changedShare: 1, lightTimes: 1.25, mostChanged: 0.118 });
   expect(strong?.note).toBeUndefined();
+  // A pale wall a touch lighter: a twentieth of its color is gone, and still nobody sees it.
+  const wall = (r: number, b: number) => ({ width: 8, height: 8, data: new Uint8ClampedArray(256).map((_, at) => [r, r, b, 255][at % 4]!) });
+  expect(pictureChange(wall(200, 180), wall(201, 182))).toMatchObject({ colorTimes: 0.95, note: expect.stringContaining('hardly changed') });
   // A small part that changed a lot is no weak change, and pictures of two shapes cannot be compared.
   const spot = plain(120); spot.data.set([255, 255, 255], 0);
   expect(pictureChange(plain(120), spot)?.note).toBeUndefined();

@@ -84,7 +84,7 @@ More: [The same on other photos](adjustments.md#the-same-on-other-photos).
 
 ## Repair an old photo
 
-**Filter ▸ Clean Up ▸ Restore Old Photo…** finds dust, scratches, folds, stains, faded colors and torn corners, and shows the photo before and after. Torn corners start switched off because the missing part is filled from nearby. Switch off what should stay, then **Keep**. Each repair is a layer of its own above your photo.
+**Filter ▸ Clean Up ▸ Restore Old Photo…** finds dust, scratches, folds, stains, faded colors and torn corners, and shows the photo before and after. Torn corners start switched off because the missing part is filled from nearby. Switch off what should stay, then **Keep**. Each repair is a layer of its own above your photo. **Ask** offers it too when you say "it is faded" or "remove the scratches".
 
 **Filter ▸ Clean Up ▸ Color an Old Photo…** removes yellowed paper tone and lets you click each part of a black-and-white photo, pick one of six fitting colors shown on that place, and keep each colored part as a layer of its own. Shift-click adds a part to it, Alt-click takes one away. The colors are a guess: a gray photo does not hold the real ones. In a photo that already has color only what you click changes.
 

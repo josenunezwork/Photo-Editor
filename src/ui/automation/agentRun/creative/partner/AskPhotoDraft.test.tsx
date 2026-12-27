@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { passSwapHold } from '@/test/passSwapHold';
+import { Profiler } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -815,5 +816,21 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     fireEvent.click(within(discardedPill).getByRole('button', { name: 'Bring Back' }));
     expect(onBringBack).toHaveBeenCalledTimes(1);
     expect(workspace.querySelector('[data-ask-draft-bar-ghost]')).toBeNull();
+  });
+
+  it('does not loop layout updates when a multi-part draft bar re-renders with fresh parts arrays', () => {
+    const bright = { kind: 'exposure' as const, instanceId: 'op-ev', scope: whole, exposureMilliEv: 350 };
+    const light = { kind: 'shadows-highlights' as const, instanceId: 'op-sh', scope: whole, shadowsPermille: 200, highlightsPermille: 0 };
+    const nested: string[] = [];
+    const onRender = (_id: string, phase: 'mount' | 'update' | 'nested-update') => {
+      if (phase === 'nested-update') nested.push(phase);
+    };
+    const rendered = render(<Profiler id="bar" onRender={onRender}><AskDraftBar {...base({ graph: makeGraph([bright, light]) })} /></Profiler>);
+    nested.length = 0;
+    for (let i = 0; i < 60; i++) {
+      rendered.rerender(<Profiler id="bar" onRender={onRender}><AskDraftBar {...base({ graph: makeGraph([bright, light]) })} /></Profiler>);
+    }
+    expect(nested).toEqual([]);
+    expect(bar()!.querySelector('[data-ask-result-parts="2"]')).not.toBeNull();
   });
 });

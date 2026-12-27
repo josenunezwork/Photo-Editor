@@ -1,0 +1,81 @@
+/** The whole thing under one click with Quick Selection. Loaded at the first such click; all of it on this device. */
+import type { Compositor } from '@/engine/Compositor';
+import { subjectAlphaSelection } from '@/lib/selection/subjectSelection';
+import type { Document } from '@/model/Document';
+import type { Selection } from '@/model/Selection';
+
+import { runThingUnderClickWorker } from './subjectCutoutWorkerClient';
+import { createCanvasSubjectSelection } from './subjectSelectionCanvas';
+
+/** Longest side of the photo the thing is looked for in; its edge is then drawn at the photo's own size. */
+const LOOK_EDGE = 1500;
+/** Places across the photo's longer side at which a thing and the photo's subject are held against each other. */
+const PLACES = 600;
+/** The photo's subject is meant instead when what was found is at most this share of it, lies wholly inside it, and shares this much of its outline with it: the upper of a shoe, but not a cup on a tray. */
+const PART = 0.9, WITHIN = 0.99, SHARED = 0.4;
+
+/** Whether `thing` is only a part of the subject. */
+function isPartOf(subject: Selection, thing: Selection): boolean {
+  const { height, width } = thing, scale = Math.min(1, PLACES / Math.max(width, height)), w = Math.round(width * scale), h = Math.round(height * scale), reach = 3;
+  const read = ({ data }: Selection) => Uint8Array.from({ length: w * h }, (_, i) => Number(data[Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w)]! >= 0.5));
+  const on = read(thing), all = read(subject);
+  let area = 0, whole = 0, inside = 0, outline = 0, shared = 0;
+  for (let y = reach; y < h - reach; y += 1) for (let x = reach; x < w - reach; x += 1) {
+    const i = y * w + x;
+    whole += all[i]!;
+    if (!on[i]) continue;
+    area += 1; inside += all[i]!;
+    if (on[i - 1] && on[i + 1] && on[i - w] && on[i + w]) continue;
+    outline += 1;
+    shared += Number([-reach, reach, -reach * w, reach * w].some(by => !all[i + by]));
+  }
+  return area <= whole * PART && inside >= area * WITHIN && shared >= outline * SHARED;
+}
+
+/** Select Subject's own finder, kept for the open canvas so that a second click on the same photo does not wait for it again. */
+let finder: { readonly compositor: Compositor; readonly service: ReturnType<typeof createCanvasSubjectSelection> } | null = null;
+let drawn: () => void = () => undefined;
+
+/** The photo's subject as Select Subject would take it, where it is sure of it; null otherwise. Nothing is selected by it. */
+async function findSubject(compositor: Compositor, signal: AbortSignal): Promise<Selection | null> {
+  if (finder?.compositor !== compositor) {
+    finder?.service.dispose();
+    finder = { compositor, service: createCanvasSubjectSelection(() => compositor, () => false, () => undefined, () => drawn()) };
+  }
+  let subject: Selection | null = null;
+  await finder.service.select('subject', 'replace', signal, undefined, {
+    accept: (_, selection, doubt) => { if (!doubt) subject = selection; return true; }, action: '', backdrop: null, refused: () => undefined,
+  });
+  return subject;
+}
+
+/**
+ * Shows what stands under a document pixel as soon as it is found, and then the photo's subject in its place where that was
+ * only a part of it. Shows nothing where nothing stands apart. `onDrawn` is told after each look at the photo, which uses the
+ * canvas's own GPU.
+ */
+export async function findThingAtClick(compositor: Compositor, document: Document, { x, y }: { readonly x: number; readonly y: number }, show: (thing: Selection) => void, onDrawn: () => void, signal: AbortSignal): Promise<void> {
+  const { height, width } = document, photo: Document = { ...document, selection: null };
+  if (x < 0 || y < 0 || x >= width || y >= height) return;
+  drawn = onDrawn;
+  const sample = async (edge: number) => {
+    if (signal.aborted) return null;
+    const read = await compositor.captureCompositeSampleAsync(photo, edge, signal);
+    onDrawn();
+    return signal.aborted ? null : read;
+  };
+  const found = await runThingUnderClickWorker(x / width, y / height, false, width, height, {
+    preview: () => sample(LOOK_EDGE), full: () => sample(Math.max(width, height)),
+    refine: async (seed, grid) => {
+      const fitted = signal.aborted ? null : await compositor.refineSubjectCutoutGpu(photo, seed, grid, signal);
+      onDrawn();
+      return fitted;
+    },
+  }, signal).catch(() => null);
+  if (signal.aborted) return;
+  const own = found && subjectAlphaSelection(width, height, found.thing), thing = own?.bounds ? own : null;
+  if (thing) show(thing);
+  const subject = await findSubject(compositor, signal).catch(() => null);
+  if (signal.aborted || subject?.width !== width || subject.height !== height || !(subject.data[Math.floor(y) * width + Math.floor(x)]! >= 0.5)) return;
+  if (!thing || isPartOf(subject, thing)) show(subject);
+}

@@ -13,6 +13,7 @@ describe('a follow-up, said in full', () => {
     ['brightness +20', 'make that 10', 'brightness +10'],
     ['crop to 4:5', 'the other way around', 'crop to 5:4'],
     ['crop it square', 'hmm, rather 16:9', 'crop it to 16:9'],
+    ['make it warmer', 'too warm', 'a bit less'],
     ['save it as jpg', 'and as png too', 'save it as png'],
     ['hide the rulers', 'show them again', 'show the rulers'],
     ['make the sky bluer', 'and the grass greener too', 'make the grass greener'],
@@ -25,7 +26,7 @@ describe('a follow-up, said in full', () => {
   it.each([
     ['make it warmer', 'crop it square'], ['flip it', 'twice that'], ['make it black and white', 'the other side'],
     ['make it warmer', 'make the shirt red'], ['turn it the right way up', 'the other way'], ['', 'a bit less'],
-    ['gaussian blur 40 px', '1200 wide'], ['gaussian blur 40 px', 'make it half the size'],
+    ['gaussian blur 40 px', '1200 wide'], ['gaussian blur 40 px', 'make it half the size'], ['it is too yellow', 'it is too yellow'], ['why is it so dark', 'it is too dark'],
   ])('%s / %s stays as it was typed', (wish, said) => expect(sayFollowUpInFull(said, wish)).toBeNull());
 });
 

@@ -10,6 +10,7 @@ import { settlePersonEdge } from './personEdge';
 import { settleStrands } from './strandEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
+import { lookCloser, lookInRing } from './thingCloser';
 import { thingUnderClick } from './thingUnderClick';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
@@ -191,12 +192,18 @@ export async function finishFoundSubject(
     }
   }
   if (!result || (found?.person && result === found)) return result;
+  const last = await drawnAnew(result.alpha, width, height, small, full, outline);
+  return last ? { alpha: last.alpha, unsure: result.unsure || last.doubtful, byEdges: result.byEdges } : result;
+}
+
+/** An answer with the old backdrop out of its openings and its edge drawn from the photo at its own size; null where that cannot be read. */
+async function drawnAnew(from: Uint8Array, width: number, height: number, small: Photo, full: SubjectFinishPorts['full'], outline: SubjectByOutline | null): Promise<{ readonly alpha: Uint8Array; readonly doubtful: boolean } | null> {
   const { width: w, height: h } = small, sameSize = w === width && h === height;
-  const openings = findSubjectOpenings(sameSize ? result.alpha : sampled(result.alpha, width, height, w, h), small);
+  const openings = findSubjectOpenings(sameSize ? from : sampled(from, width, height, w, h), small);
   const photo = sameSize ? small : await full();
-  if (photo?.width !== width || photo.height !== height) return result;
-  const alpha = openings.length ? clearSubjectOpenings(result.alpha, photo, openings, w, h) : result.alpha;
-  return { alpha: settleStrands(settled(alpha, photo, small, outline), photo), unsure: result.unsure || openings.some(opening => opening.doubtful), byEdges: result.byEdges };
+  if (photo?.width !== width || photo.height !== height) return null;
+  const alpha = openings.length ? clearSubjectOpenings(from, photo, openings, w, h) : from;
+  return { alpha: settleStrands(settled(alpha, photo, small, outline), photo), doubtful: openings.some(opening => opening.doubtful) };
 }
 
 /** A thing and what it stands on, cut out at the photo's size, 0 to 255. */
@@ -212,9 +219,11 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
   const small = await ports.preview(), found = small && thingUnderClick(small, x, y);
   if (!small || !found) return null;
   const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
-    const outlined = fitSubjectOutline(seed, found.width, found.height, small);
-    const alpha = small.width === width && small.height === height ? outlined : await ports.refine(outlined, { width: small.width, height: small.height });
-    return alpha?.length === width * height ? (await finishFoundSubject({ alpha, unsure: false }, width, height, { ...ports, preview: async () => small }))?.alpha ?? null : null;
+    const closer = seed === found.seed ? lookCloser(small, found, x, y) : null, outlined = closer ?? fitSubjectOutline(seed, found.width, found.height, small);
+    // The closer look has its line where the thing ends; fitted once more it goes to the nearest strong edge, which may be one inside the thing.
+    const alpha = small.width === width && small.height === height ? outlined : closer ? enlarged(closer, small.width, small.height, width, height) : await ports.refine(outlined, { width: small.width, height: small.height });
+    // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
+    return alpha?.length === width * height ? (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha : null;
   };
   const thing = await cut(found.seed);
   return thing && {
@@ -222,6 +231,14 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     larger: withLarger && found.larger ? await cut(found.larger) : null,
     holes: found.holes ? { width: found.width, height: found.height, data: found.holes } : null,
   };
+}
+
+/** The thing a ring was drawn round, at the photo's own size, its edge drawn as that of a clicked thing is. `ring` is 1 inside, at the size of the preview. */
+export async function cutThingInRing(ring: Uint8Array, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
+  const small = await ports.preview(), found = small && ring.length === small.width * small.height ? lookInRing(small, ring) : null;
+  if (!small || !found) return null;
+  const alpha = small.width === width && small.height === height ? found : enlarged(found, small.width, small.height, width, height);
+  return { thing: (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha, larger: null };
 }
 
 /** The place in `mask` that lies deepest inside it, from 0 to 1. */

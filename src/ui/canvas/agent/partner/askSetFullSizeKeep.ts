@@ -31,7 +31,7 @@ import {
   renderSetTilePreviewInWorker,
 } from './askSetWorkerOps';
 import { FRAME_FREE_EFFECTS } from './frameFreeEffects';
-import { askSetFrame } from './askSetFrame';
+import { askSetFrame, cutAskSetFrame, framePastPhoto } from './askSetFrame';
 import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
@@ -64,6 +64,15 @@ export interface AskSetFullSizeApplyRequest {
   readonly cutout?: AskSetWorkingCutoutSeed | null;
   /** The size the crop and straighten in `operations` were written in; the document's own when left out. */
   readonly geometrySize?: { readonly width: number; readonly height: number };
+}
+
+/** A photo whose frame reaches past it, drawn whole with its backdrop carried on; null for any other frame. */
+function carriedPhoto(renderer: Compositor, document: Document, request: Pick<AskSetFullSizeApplyRequest, 'operations' | 'geometrySize'>) {
+  const frame = askSetFrame(document, request.operations, request.geometrySize);
+  if (!frame || !framePastPhoto(frame, document)) return null;
+  if (Math.max(frame.width, frame.height) > (renderer.caps?.maxTextureSize ?? Infinity)) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
+  const { width, height, data } = cutAskSetFrame(renderer.readCompositePixelsSrgb(document).data, document, frame);
+  return { width, height, rgba: data, alpha: null };
 }
 
 /**
@@ -311,15 +320,17 @@ export async function applyAskSetFullSizeToActiveDocument(
     throw new Error(SET_FRAMING_COPY.incompleteSubject);
   }
   const label = request.label.trim() || 'Set edit';
-  if (hasSetGeometry(request.operations)) {
-    if (request.backgroundFill || request.toneAdjustment?.regional) throw new Error('Unsupported adjustment in set draft.');
+  const reshapes = hasSetGeometry(request.operations);
+  if (reshapes && (request.backgroundFill || request.toneAdjustment?.regional)) throw new Error('Unsupported adjustment in set draft.');
+  const carried = reshapes ? carriedPhoto(renderer, before, request) : null;
+  if (reshapes && !carried) {
     const framed = frameAskSetDocument(renderer, before, request) ?? before;
     const adjustmentLayer = buildAdjustmentLayerForDocument(framed, label, withoutSetGeometry(request.operations));
     if (framed === before && !adjustmentLayer) return before;
     const after = adjustmentLayer ? { ...framed, activeLayerId: adjustmentLayer.id, layers: [...framed.layers, adjustmentLayer] } : framed;
     return commitAskSetResources(renderer, label, before, after, () => undefined, () => undefined, 0, request.mutation);
   }
-  if (!request.backgroundFill || !request.cutout) {
+  if (!carried && (!request.backgroundFill || !request.cutout)) {
     const adjustment = request.toneAdjustment;
     if (adjustment?.regional && (!adjustment.identity || (adjustment.backdrop && !adjustment.backdrop.identity))) {
       const sampled = renderer.captureCompositeSample(before, 768);
@@ -349,15 +360,10 @@ export async function applyAskSetFullSizeToActiveDocument(
     return committed ? useEditorStore.getState().document : null;
   }
 
-  const filled = await computeFullSizeBackgroundFillRgba(
-    renderer,
-    before,
-    request.backgroundFill,
-    request.cutout,
-    request.toneAdjustment ?? null,
-  );
-  const regions = request.toneAdjustment?.regional
-    ? await prepareAskFramedToneRegions(filled.alpha, request.toneAdjustment, Boolean(request.backgroundFill.preserveBackground && !request.backgroundFill.transparent))
+  const fill = request.backgroundFill ?? null;
+  const filled = carried ?? await computeFullSizeBackgroundFillRgba(renderer, before, fill!, request.cutout!, request.toneAdjustment ?? null);
+  const regions = request.toneAdjustment?.regional && filled.alpha
+    ? await prepareAskFramedToneRegions(filled.alpha, request.toneAdjustment, Boolean(fill?.preserveBackground && !fill.transparent))
     : [];
   if (useEditorStore.getState().document !== before) {
     return null;
@@ -365,9 +371,9 @@ export async function applyAskSetFullSizeToActiveDocument(
 
   const { width, height, rgba: filledRgba } = filled;
   const resized = { ...before, width, height };
-  const adjustmentLayer = buildAdjustmentLayerForDocument(resized, label, request.operations);
+  const adjustmentLayer = buildAdjustmentLayerForDocument(resized, label, withoutSetGeometry(request.operations));
   const rasterLayer = createRasterLayer({
-    name: request.backgroundFill.transparent ? 'Cutout' : `${request.backgroundFill.label} Background`,
+    name: !fill ? 'Framed Photo' : fill.transparent ? 'Cutout' : `${fill.label} Background`,
     width,
     height,
     aiMade: aiMadeIn(before),
@@ -376,7 +382,7 @@ export async function applyAskSetFullSizeToActiveDocument(
   const topLayer = adjustmentLayer ?? masked.layers.at(-1) ?? rasterLayer;
   // The cutout is the whole picture: a source layer left visible would fill its clear pixels with the old background.
   // Hidden, not removed, so the original pixels stay in the file. Every other fill is opaque and covers them.
-  const sourceLayers = request.backgroundFill.transparent
+  const sourceLayers = fill?.transparent
     ? before.layers.map(layer => (layer.parentId === null && layer.visible ? { ...layer, visible: false } : layer))
     : before.layers;
   const after: Document = {
@@ -464,10 +470,10 @@ export async function renderAskSetInspectionPair(
       beforePng: await encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba), afterPng: rendered.afterPng };
   }
 
-  const framed = frameAskSetDocument(renderer, document, request);
-  if (framed) {
-    // The very document Keep commits, read back at full size, with the draft's adjustments over it.
-    const cut = renderer.readCompositePixelsSrgb(framed);
+  const carried = carriedPhoto(renderer, document, request), framed = carried ? null : frameAskSetDocument(renderer, document, request);
+  if (carried || framed) {
+    // The very photo Keep commits, at full size, with the draft's adjustments over it.
+    const cut = carried ? { width: carried.width, height: carried.height, data: carried.rgba } : renderer.readCompositePixelsSrgb(framed!);
     const [beforePng, afterPng] = await Promise.all([
       encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba),
       encodeRgbaPngFast(cut.width, cut.height, applySetPreviewOperationsRgba(cut.data.slice(), cut.width, cut.height, withoutSetGeometry(request.operations))),

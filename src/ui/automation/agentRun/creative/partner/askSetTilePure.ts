@@ -8,6 +8,7 @@ import {
   compileSetPhotoOperations,
 } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import type { SetPhotoGeometryEvidence } from '@/lib/automation/agent/creativePartner/setDirectWords';
+import { intentForPhoto } from '@/lib/automation/agent/creativePartner/setPhotoIntent';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { TONE_KEPT_NO_PEERS } from '@/lib/marketplace/toneMatch';
@@ -252,6 +253,8 @@ function askSetGeometryEvidence(internal: Pick<InternalTileData, 'sourceSize' | 
 
 /** Where a tile's crop sits in its photo; null for a draft with no crop. */
 export const askSetCropPlacement = (internal: AskSetReplanTileData) => {
+  // A set match framed it from its own measurement; the words' product finder was never asked.
+  if (internal.measuredCurrent && !internal.geometry) return null;
   const size = askSetGeometrySize(internal);
   return setCropPlacement(internal.operations, size, askSetGeometryEvidence(internal).subjectBounds, askSetFrame(size, internal.operations));
 };
@@ -261,7 +264,7 @@ export const askSetCropPlacement = (internal: AskSetReplanTileData) => {
  * engine each draw the whole photo, so a cut frame under them would not be what the draft showed.
  */
 export const askSetIntentReshapes = (intent: AskSetCompiledIntent): boolean =>
-  !intent.backgroundFill && intent.toneMatch === 'none' && !intent.engineStepWords;
+  !intent.backgroundFill && !intent.photoFills && intent.toneMatch === 'none' && !intent.engineStepWords;
 
 /** Compiles a tile's draft from its measurements, then replays the person's follow-ups so a recompile never drops them. */
 export function compileTileOperations(
@@ -303,7 +306,8 @@ export function compileTileOperations(
   return effective;
 }
 
-export function tilePreviewInput(internal: AskSetReplanTileData, intent: AskSetCompiledIntent, rgba: Uint8Array) {
+export function tilePreviewInput(internal: AskSetReplanTileData, setIntent: AskSetCompiledIntent, rgba: Uint8Array) {
+  const intent = intentForPhoto(setIntent, internal.projectRefId);
   return {
     width: internal.workingWidth,
     height: internal.workingHeight,

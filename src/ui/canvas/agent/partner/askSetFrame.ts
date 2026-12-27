@@ -1,9 +1,10 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { cropRectFromOperationV1 } from '@/lib/automation/agent/creativePartner/cropOperationRect';
-import { setGeometryOf } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
+import { reachesPastPhoto, setGeometryOf } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { CropOperation } from '@/lib/document/documentGeometry';
 import { cropOutputRect } from '@/tools/cropOutput';
+import { carryBackdropOn } from './carryBackdropOn';
 
 type Size = Readonly<{ width: number; height: number }>;
 
@@ -16,8 +17,12 @@ export function askSetFrame(target: Size, operations: readonly CreativeAssignmen
   const { crop, straighten } = setGeometryOf(operations);
   if (!crop && !straighten) return null;
   const angle = straighten ? (straighten.angleMillidegrees * Math.PI) / 180_000 : 0;
-  const rect = cropRectFromOperationV1(reviewed, crop);
   const scaleX = target.width / reviewed.width, scaleY = target.height / reviewed.height;
+  if (crop && !straighten && reachesPastPhoto(crop)) {
+    const x = Math.round(crop.leftPixels * scaleX), y = Math.round(crop.topPixels * scaleY);
+    return { kind: 'crop', x, y, width: target.width - Math.round(crop.rightPixels * scaleX) - x, height: target.height - Math.round(crop.bottomPixels * scaleY) - y };
+  }
+  const rect = cropRectFromOperationV1(reviewed, crop);
   const out = cropOutputRect({ x: rect.x * scaleX, y: rect.y * scaleY, w: rect.w * scaleX, h: rect.h * scaleY }, target, angle, true);
   if (crop && crop.aspectWidth > 0 && crop.aspectWidth === crop.aspectHeight && out.w !== out.h) {
     // Rounding each edge alone can leave a square one pixel off, which a square output size would refuse.
@@ -31,9 +36,12 @@ export function askSetFrame(target: Size, operations: readonly CreativeAssignmen
   return { kind: 'crop', x: out.x, y: out.y, width: out.w, height: out.h, ...(angle ? { angle } : {}), ...(square > 0 ? { outputSquarePixels: square } : {}) };
 }
 
+export const framePastPhoto = ({ x, y, width, height }: CropOperation, size: Size): boolean => x < 0 || y < 0 || x + width > size.width || y + height > size.height;
+
 /** The frame cut from a photo's pixels, for a preview. An unturned frame copies pixels; a turned one samples them in linear light. */
 export function cutAskSetFrame(rgba: Uint8Array, size: Size, frame: CropOperation): { readonly width: number; readonly height: number; readonly data: Uint8Array } {
   const { x: left, y: top, width, height } = frame;
+  if (framePastPhoto(frame, size)) return { width, height, data: carryBackdropOn(rgba, size, frame) };
   const data = new Uint8Array(width * height * 4);
   if (!frame.angle) {
     for (let y = 0; y < height; y += 1) {
