@@ -4,6 +4,7 @@ import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { boxBlurSeparable, fitGuidedField } from '@/lib/pixelOps/scalarFieldFilter';
 import { colorName } from '@/lib/shell/colorName';
 
+import { closedFields, lineEvidence } from './coloringPageFields';
 import { computeColoringPagePdfLayout } from './coloringPagePdf';
 import { ColoringPageCancelledError, PAINT_COLORS_MAX, PAINT_COLORS_MIN, type ColoringPageOptions, type ColoringPageQuality, type ColoringPageSubjectGuide, type FieldNumberPlacement, type PaintPaletteEntry } from './coloringPageTypes';
 
@@ -121,6 +122,16 @@ function namePalette(palette: readonly LabColor[], shares: readonly number[]): P
   });
 }
 
+/** One color for each closed field, so that a rim, a halo or a step of shade never becomes a field to paint. */
+function inFlatFields({ width: w, height: h, L, a, b }: OklabImage, smoothed: OklabImage, t: number): OklabImage {
+  const lab = [L, a.map((v) => v * 2.45), b.map((v) => v * 2.45)] as const; const long = Math.max(w, h);
+  const near = lineEvidence(lab, w, h, long * 0.0045); const wide = lineEvidence(lab, w, h, long * 0.011);
+  const strength = near.strength.map((v, i) => v * 0.55 + wide.strength[i]! * 0.45);
+  const fields = closedFields({ strength, turn: near.turn }, lab, w, h, { keep: 0.04 - t * 0.024, calmArea: w * h * (0.004 - t * 0.003), calmWidth: long * 0.016 });
+  const flat = (plane: Float32Array) => { const sum: number[] = []; const cells: number[] = []; fields.forEach((f, i) => { sum[f] = (sum[f] ?? 0) + plane[i]!; cells[f] = (cells[f] ?? 0) + 1; }); return Float32Array.from(fields, (f) => sum[f]! / cells[f]!); };
+  return { width: w, height: h, L: flat(smoothed.L), a: flat(smoothed.a), b: flat(smoothed.b) };
+}
+
 export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, options: ColoringPageOptions, guide: ColoringPageSubjectGuide | null, signal?: AbortSignal, onProgress?: (p: number) => void): SegmentedPage {
   if (signal?.aborted) throw new ColoringPageCancelledError();
   const down = downsamplePixelBuffer({ width: srcW, height: srcH, data: rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength) }, 768);
@@ -161,7 +172,7 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
   if ((subjectOnly || guide?.userPicked) && subjectMask) for (let i = 0; i < n; i += 1) if (subjectMask[i]! >= 128 && (!activeMask || activeMask[i])) thingMap[i] = 1;
 
   onProgress?.(0.2);
-  const smoothed = smoothOklab(original, Math.max(2, Math.round((6) - t * 2.4)), (0.008) * (1.2 - t * 0.45), protectMask);
+  const smoothed = inFlatFields(original, smoothOklab(original, Math.max(2, Math.round(6 - t * 2.4)), 0.008 * (1.2 - t * 0.45), protectMask), t);
   const grad = computeGrad(smoothed);
   for (let i = 0; i < n; i += 1) grad[i] = Math.max(grad[i]!, fineGrad[i]! * 0.65);
   onProgress?.(0.45);
