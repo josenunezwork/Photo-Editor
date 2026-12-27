@@ -83,4 +83,17 @@ describe('which wishes the hand takes', () => {
       expect([words, asksBesidesHand(words)]).toEqual([words, true]);
     }
   });
+
+  it('accepts natural tint with thing touches and routes old-photo colorization wishes to the hand', () => {
+    const answer = read({
+      action: 'strokes',
+      strokes: [{ tool: 'tint', natural: 'skin', color: '#cf9574', thing: [[420, 280]] }],
+      lines: [{ say: 'Colored the face', strokes: [1] }],
+    });
+    expect(answer).toMatchObject({ answer: { action: 'strokes', plan: { strokes: [{ tool: 'tint', natural: 'skin' }] } } });
+    expect(read({ action: 'strokes', strokes: [{ tool: 'tint', natural: 'unknown', color: '#cf9574', thing: [[420, 280]] }] })).toHaveProperty('wrong');
+    for (const words of ['color this old photo', 'colorize this black and white photo', 'colorize my grandparents photo', 'add color to this vintage portrait']) {
+      expect([words, readHandWork(words)]).toEqual([words, { first: true }]);
+    }
+  });
 });

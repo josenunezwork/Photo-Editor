@@ -16,6 +16,10 @@ export type HandTool = (typeof HAND_TOOLS)[number];
 export const HAND_PENS = ['fine', 'brush', 'marker', 'chalk'] as const;
 export type HandPen = (typeof HAND_PENS)[number];
 
+/** Real materials for `tint` when coloring a photo naturally: light stays untouched, shadows cool, lights warm. */
+export const HAND_NATURALS = ['skin', 'hair', 'wood', 'leaves', 'grass', 'sky', 'brick', 'denim', 'wool', 'paper', 'metal', 'wall', 'water', 'stone'] as const;
+export type HandNatural = (typeof HAND_NATURALS)[number];
+
 export const HAND_LIMITS = { strokes: 64, points: 400, allPoints: 4000, letters: 80 } as const;
 
 /** One point of a stroke. */
@@ -52,6 +56,8 @@ export interface HandStroke {
   /** Lighten and darken: stops, or with `even` the part of what was measured, 1 being all of it. Everything else: 0 to 1. */
   readonly amount: number;
   readonly color: readonly [number, number, number];
+  /** Tint: real material behavior (cool shadows, warm lights, face zones, leaf variation, bounce light; light unchanged). */
+  readonly natural: HandNatural | null;
   /** Lighten and darken: measure across the rim how much light is missing, or too much, and give exactly that back. */
   readonly even: boolean;
   /** Clone: what the first point of the path copies. */
@@ -76,7 +82,7 @@ export interface HandPlan { readonly strokes: readonly HandStroke[] }
 
 interface Size { readonly width: number; readonly height: number }
 
-const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'even', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign'] as const;
+const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'natural', 'even', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign'] as const;
 const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'blur', 'sharpen', 'smudge', 'select']);
 /** What can lay on a word, a sign or the mark of a pen. */
 const DRAWS: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'lighten', 'darken']);
@@ -172,6 +178,9 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (light && s.amount === undefined && s.even !== true) return wrong('needs "amount" in stops, or "even": true to stop by itself once it matches.');
     const color = typeof s.color === 'string' ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(s.color) : null;
     if ((s.color !== undefined || tool === 'paint' || tool === 'tint') && !color) return wrong('"color" is written "#rrggbb".');
+    const natural = s.natural === undefined ? null : HAND_NATURALS.find((name) => name === s.natural);
+    if (s.natural !== undefined && tool !== 'tint') return wrong('"natural" is for tint.');
+    if (s.natural !== undefined && !natural) return wrong(`"natural" is one of ${HAND_NATURALS.join(', ')}.`);
     const from = s.from === undefined ? null : placed(s.from, seen, false);
     if ((s.from !== undefined && !from) || (tool === 'clone' && !from)) return wrong('"from" is the point that the first point of the path copies.');
     const taper = s.taper === undefined ? [0, 0] : readDenseDataArray(s.taper, 2);
@@ -187,6 +196,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       hair: s.hair === undefined ? 0 : s.hair as number * scale,
       amount: s.amount === undefined ? 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
+      natural: natural ?? null,
       even: s.even === true && !own, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale, longSide: Math.max(photo.width, photo.height),
       given: FIELDS.filter((field) => s[field] !== undefined),
     });

@@ -324,7 +324,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | Folder | Holds |
 | --- | --- |
 | `platform/`, `clipboard/`, `recent/` | Browser features, storage and recovery; clipboard; recent files, colors and commands |
-| `align/`, `color/`, `effect/`, `fill/`, `light/`, `sky/`, `specks/`, `cables/`, `restoreOldPhoto/`, `combineGroup/`, `panorama/`, `movingPicture/`, `src/lib/pixelOps/` | Photo alignment, color math, details of effects, fills, added lights, finding the sky and its moods, dust, cables and wires, restoring old photos, combining group photos, joining panoramas, moving pictures, filters on a whole layer |
+| `align/`, `color/`, `effect/`, `fill/`, `light/`, `sky/`, `specks/`, `cables/`, `restoreOldPhoto/`, `colorOldPhoto/`, `combineGroup/`, `panorama/`, `movingPicture/`, `src/lib/pixelOps/` | Photo alignment, color math, details of effects, fills, added lights, finding the sky and its moods, dust, cables and wires, restoring and coloring old photos, combining group photos, joining panoramas, moving pictures, filters on a whole layer |
 | `hand/` | The hand: brush strokes that a model places as data and the app draws exactly |
 | `src/lib/layer/`, `src/lib/selection/`, `text/`, `vector/`, `badge/`, `codes/`, `design/` | Layers, selections, text, shapes, badges, QR codes and barcodes, starting designs |
 | `document/`, `history/`, `command/`, `shell/` | Tabs and presets, the words of History, command search, settings and texts of the window |

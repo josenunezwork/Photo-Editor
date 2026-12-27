@@ -14,6 +14,7 @@ import { useChooseByEyeDialog } from '@/lib/shell/chooseByEyeState';
 import { useCleanPageDialog } from '@/lib/shell/cleanPageState';
 import { useMoveThing } from '@/lib/shell/moveThingState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
+import { useColorOldPhotoDialog } from '@/lib/shell/colorOldPhotoState';
 import { useScreenshotStudio } from '@/lib/shell/screenshotState';
 import { useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
@@ -42,6 +43,7 @@ const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/ca
 const Screenshot = retryableSurface(async () => ({ default: (await import('@/ui/canvas/screenshot-lazy/ScreenshotDialog')).ScreenshotDialog }), 'Screenshot', 'dialog', { rows: 5 });
 const LineUpPhotos = retryableSurface(async () => ({ default: (await import('@/ui/canvas/line-up-lazy/LineUpPhotosDialog')).LineUpPhotosDialog }), 'Line Up Photos', 'dialog', { rows: 4 });
 const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog')).RestoreOldPhotoDialog }), 'Restore Old Photo', 'dialog', { rows: 5 });
+const ColorOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/color-old-photo-lazy/ColorOldPhotoDialog')).ColorOldPhotoDialog }), 'Color an Old Photo', 'dialog', { rows: 5 });
 const SkyMood = retryableSurface(async () => ({ default: (await import('@/ui/canvas/sky-lazy/SkyMoodDialog')).SkyMoodDialog }), 'Sky', 'dialog', { rows: 4 });
 const TurnIntoShapes = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/turn-into-shapes-lazy/TurnIntoShapesDialog')).TurnIntoShapesDialog }), 'Turn into Shapes', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 5 });
 const ChooseByEye = retryableSurface(async () => ({ default: (await import('@/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog')).ChooseByEyeDialog }), 'Choose by Eye', 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-24px))]', rows: 6 });
@@ -98,6 +100,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const screenshot = useScreenshotStudio((state) => state.asked);
   const lineUpPhotos = useLineUpPhotosDialog((state) => state.asked);
   const restoreOldPhoto = useRestoreOldPhotoDialog((state) => state.asked);
+  const colorOldPhoto = useColorOldPhotoDialog((state) => state.asked);
   const skyMood = useSkyMoodDialog((state) => state.asked);
   const turnIntoShapes = useTurnIntoShapesDialog((state) => state.asked);
   const chooseByEye = useChooseByEyeDialog((state) => state.asked);
@@ -119,6 +122,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {screenshot ? <Suspense fallback={null}><Screenshot /></Suspense> : null}
       {lineUpPhotos ? <Suspense fallback={null}><LineUpPhotos /></Suspense> : null}
       {restoreOldPhoto ? <Suspense fallback={null}><RestoreOldPhoto /></Suspense> : null}
+      {colorOldPhoto ? <Suspense fallback={null}><ColorOldPhoto /></Suspense> : null}
       {skyMood ? <Suspense fallback={null}><SkyMood /></Suspense> : null}
       {turnIntoShapes ? <Suspense fallback={null}><TurnIntoShapes /></Suspense> : null}
       {chooseByEye ? <Suspense fallback={null}><ChooseByEye /></Suspense> : null}

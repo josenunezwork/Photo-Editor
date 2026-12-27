@@ -159,6 +159,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Edit > Content-Aware Fill', 'Tools > Clone', 'Tools > Crop'], ['torn corner', 'torn edge', 'missing corner', 'missing piece', 'missing part']],
   [['Image > Restore Old Photo', 'Tools > Healing Brush', 'Image > Auto Color', 'Looks > Browse Looks'], [
     'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
+  [['Image > Color an Old Photo', 'Image > Restore Old Photo'], [
+    'color old photo', 'color an old photo', 'colour old photo', 'colorize', 'colourise', 'colorize photo', 'colorize old photo', 'colorize black and white',
+    'black and white to color', 'add color to old photo', 'grandparents photo', 'hand color', 'hand tint']],
   [['Tools > History Brush', 'File > Revert to Saved', 'Tools > Healing Brush'], ['restore']],
   [['Window > Go to History Panel', 'Tools > History Brush', 'File > Revert to Saved'], ['earlier', 'earlier version', 'previous version', 'older version']],
   [['Image > Color Temperature', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],

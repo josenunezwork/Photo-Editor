@@ -3,6 +3,7 @@ import { openAddLight } from '@/lib/shell/addLightState';
 import { openBackgroundBlur } from '@/lib/shell/backgroundBlurState';
 import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
 import { openCleanPage } from '@/lib/shell/cleanPageState';
+import { openColorOldPhoto } from '@/lib/shell/colorOldPhotoState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
@@ -255,6 +256,15 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
           disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
           onSelect: openRestoreOldPhoto,
+        }),
+        fromImage({
+          label: 'Color an Old Photo…',
+          commandId: 'editor.image.color-old-photo',
+          opensDialog: true,
+          sideEffect: 'reversible-edit',
+          disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
+          disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
+          onSelect: openColorOldPhoto,
         }),
         fromImage({
           label: 'Clean Up a Page…',

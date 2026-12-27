@@ -511,6 +511,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.cmyk-halftone': { tier: 'agent-run', rationale: 'Provider-safe photo action halftone, reachable through apply_recipe.' },
   'editor.image.color-balance': { tier: 'agent-run', rationale: 'Fixed three-tone vectors are bounded and reachable through manage_effect.' },
   'editor.image.color-fill': { tier: 'agent-run', rationale: 'Scalar effect op color-fill, reachable through manage_effect.' },
+  'editor.image.color-old-photo': { tier: 'reviewed-local', rationale: 'The person clicks each part of an old photo, chooses among six natural color previews, and keeps one editable layer per colored part.' },
   'editor.image.color-temperature': { tier: 'agent-run', rationale: 'Scalar effect op color-temperature, reachable through manage_effect.' },
   'editor.image.content-aware-scale': { tier: 'reviewed-local', rationale: 'Human-guided rescale with a local preview; no typed tool.' },
   'editor.image.crop-to-selection': { tier: 'manual-only', rationale: 'Destructive; the crop-and-pixel-transform capability needs a person-defined crop.' },

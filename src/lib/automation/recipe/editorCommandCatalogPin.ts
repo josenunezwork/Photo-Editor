@@ -184,6 +184,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.cmyk-halftone', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'CMYK Halftone' },
   { group: 'Image', id: 'editor.image.color-balance', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Color Balance' },
   { group: 'Image', id: 'editor.image.color-fill', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Color Fill' },
+  { group: 'Image', id: 'editor.image.color-old-photo', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Color an Old Photo' },
   { group: 'Image', id: 'editor.image.color-temperature', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Color Temperature' },
   { group: 'Image', id: 'editor.image.content-aware-scale', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Content-Aware Scale' },
   { group: 'Image', id: 'editor.image.crop-to-selection', requiresConfirmation: true, requiresInput: true, sideEffect: 'destructive', title: 'Crop to Selection' },
