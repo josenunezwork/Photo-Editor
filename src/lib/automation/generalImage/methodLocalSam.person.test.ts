@@ -66,6 +66,16 @@ async function look(noun: string | null = null) {
 }
 
 describe('a person mask that is the product itself (gold-watch refusal)', () => {
+  it('admits an animal figurine: an animal that is wholly a sculpture is the product', async () => {
+    const model = objectModel(inProduct, inProduct);
+    const animal: Answer = [{ inside: inProduct, score: 0.9 }];
+    const run = async (answers: Parameters<typeof sam>[0]) =>
+      (await resolveMethodSubject(await look(), darkOnDarkCloth(), { segmenter: sam(answers).port, getObjectModel: () => model })).evidence;
+    expect((await run({ animal, sculpture: animal })).refusalReason).toBeUndefined();
+    expect((await run({ animal })).refusalReason).toContain('person-or-animal');
+    expect((await run({ animal, sculpture: animal, person: animal })).refusalReason).toContain('person-or-animal');
+  });
+
   it('admits the product when the person mask lies on it and SAM 3.1 sees no person or animal', async () => {
     const model = objectModel(inProduct, inProduct);
     const { port, asked } = sam({});

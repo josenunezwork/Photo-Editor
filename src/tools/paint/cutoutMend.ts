@@ -44,6 +44,8 @@ const MOST_OF_THING = 0.5;
  * more; a box behind it, a plate or its shade 0.3 and less), and how far the seam between the two is filled, in pixels.
  */
 const INSIDE = 0.4, SEAM = 4;
+/** Share of a cleared opening's area that the earlier cut-out must fill to count as a filled hole rather than a 1-px edge mismatch inside a coarse grid cell. */
+const HOLE_FILLED = 0.4;
 /** A side of the photo is touched once this much of it is kept; a stray pixel there says nothing. */
 const TOUCHED_SIDE = 0.01;
 /** How near a side counts as touching it: the finder often stops a few pixels short of the end of the photo. */
@@ -143,11 +145,14 @@ function areaAround(plane: Float32Array, width: number, height: number, x: numbe
   return { marks, rect: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 } };
 }
 
+interface HoleGrid { readonly width: number; readonly height: number; readonly data: Uint8Array }
+
 /**
  * `thing` with what it holds of the part found there: the wax in a jar or the coffee in a mug may look like something
- * else to a click, but was found with it and lies inside it. A plate under it or a box behind it does not.
+ * else to a click, but was found with it and lies inside it. A plate under it, a box behind it, or a background opening
+ * explicitly cleared in `holes` (wood seen through a handle) does not.
  */
-function withItsInside(thing: Uint8Array, plane: Float32Array, { marks, rect: { h, w, x, y } }: ReturnType<typeof areaAround>, width: number): Uint8Array {
+function withItsInside(thing: Uint8Array, plane: Float32Array, { marks, rect: { h, w, x, y } }: ReturnType<typeof areaAround>, width: number, height: number, holes?: HoleGrid | null): Uint8Array {
   const rest = new Uint8Array(w * h), sides = new Uint8Array(w * h), place = (at: number) => (y + Math.floor(at / w)) * width + x + at % w;
   for (let at = 0; at < rest.length; at += 1) { const index = place(at); if (marks[index] && thing[index]! < 128) rest[at] = 1; }
   // How many of the four ways from a pixel lead to the thing.
@@ -159,9 +164,18 @@ function withItsInside(thing: Uint8Array, plane: Float32Array, { marks, rect: { 
       }
     }
   }
-  const { components, labels } = labelComponents(rest, w, h, 4), held = new Uint32Array(components.length + 1);
-  for (let at = 0; at < rest.length; at += 1) if (sides[at]! >= 3) held[labels[at]!]! += 1;
-  const inside = components.map(({ id, pixels }) => held[id]! >= pixels * INSIDE);
+  const { components, labels } = labelComponents(rest, w, h, 4), held = new Uint32Array(components.length + 1), opened = new Uint32Array(components.length + 1);
+  for (let at = 0; at < rest.length; at += 1) {
+    const label = labels[at]!;
+    if (!label) continue;
+    if (sides[at]! >= 3) held[label]! += 1;
+    if (holes) {
+      const gx = Math.min(holes.width - 1, Math.floor((x + at % w + 0.5) * holes.width / width));
+      const gy = Math.min(holes.height - 1, Math.floor((y + Math.floor(at / w) + 0.5) * holes.height / height));
+      if (holes.data[gy * holes.width + gx]) opened[label]! += 1;
+    }
+  }
+  const inside = components.map(({ id, pixels }) => held[id]! >= pixels * INSIDE && opened[id]! < pixels * 0.25);
   if (!inside.includes(true)) return thing;
   const out = thing.slice(), take = (index: number) => { if (marks[index]) out[index] = Math.max(out[index]!, Math.round(plane[index]! * 255)); };
   for (let at = 0; at < rest.length; at += 1) {
@@ -455,22 +469,41 @@ export class CutoutMend {
    * without what it stands on, which comes along with the next click on it; one more drops it (`clickAgain`). A part that
    * was found as this very thing, or as most of it, stays as it was found and is kept or dropped as `click` does.
    */
-  clickThing(x: number, y: number, { thing: seen, larger }: { readonly thing: Uint8Array; readonly larger: Uint8Array | null }): void {
+  clickThing(x: number, y: number, { thing: seen, larger, holes }: { readonly thing: Uint8Array; readonly larger: Uint8Array | null; readonly holes?: HoleGrid | null }): void {
     const column = Math.floor(x), row = Math.floor(y), at = row * this.width + column;
     if (seen.length !== this.data.length || column < 0 || row < 0 || column >= this.width || row >= this.height) return;
     const kept = this.data[at]! >= 0.5, plane = kept ? this.data : this.found && this.found.data[at]! > 0 ? this.found.data : null;
     const around = plane && areaAround(plane, this.width, this.height, column, row), round = around?.marks;
-    const thing = plane && around ? withItsInside(seen, plane, around, this.width) : seen;
-    let part = 0, own = 0, both = 0;
+    const thing = plane && around ? withItsInside(seen, plane, around, this.width, this.height, holes) : seen;
+    const holeCell = (index: number): number => {
+      const px = index % this.width, py = (index - px) / this.width;
+      return Math.min(holes!.height - 1, Math.floor((py + 0.5) * holes!.height / this.height)) * holes!.width
+        + Math.min(holes!.width - 1, Math.floor((px + 0.5) * holes!.width / this.width));
+    };
+    let part = 0, own = 0, both = 0, anyHoleFilled = false;
+    const holeFilled = holes ? new Uint32Array(holes.width * holes.height) : null;
     for (let index = 0; index < thing.length; index += 1) {
       const on = thing[index]! >= 128, there = round?.[index] === 1 && plane![index]! >= 0.5;
       if (on) own += 1;
-      if (there) part += 1;
-      if (on && there) both += 1;
+      if (!there) continue;
+      if (on) { part += 1; both += 1; continue; }
+      if (holes) {
+        const g = holeCell(index);
+        if (holes.data[g]) { holeFilled![g]! += 1; anyHoleFilled = true; continue; }
+      }
+      part += 1;
+    }
+    let filledHole = false;
+    if (holes && holeFilled && anyHoleFilled) {
+      const { components, labels } = labelComponents(holes.data, holes.width, holes.height, 4);
+      const compFilled = new Uint32Array(components.length + 1);
+      for (let g = 0; g < holeFilled.length; g += 1) if (holeFilled[g] && labels[g]) compFilled[labels[g]!]! += holeFilled[g]!;
+      const cellArea = (this.width / holes.width) * (this.height / holes.height);
+      filledHole = components.some(({ id, pixels }) => compFilled[id]! >= pixels * cellArea * HOLE_FILLED);
     }
     const covered = both >= part * SAME_THING;
     let more = larger;
-    if (covered && part >= own * MOST_OF_THING) {
+    if (covered && !filledHole && part >= own * MOST_OF_THING) {
       this.click(x, y);
       more = both >= own * SAME_THING ? null : thing;
     } else {

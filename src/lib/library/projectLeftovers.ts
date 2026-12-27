@@ -296,6 +296,7 @@ async function removeOne(openLibrary: OpenLibrary, removal: Removal): Promise<bo
     removeSimilarShots(removal),
     import('./projectConsistencyDatabase').then(({ deleteProjectConsistency }) => deleteProjectConsistency({ id: projectId, createdAt: projectCreatedAt })),
     import('./projectFilmDatabase').then(({ deleteProjectFilm }) => deleteProjectFilm({ id: projectId, createdAt: projectCreatedAt })),
+    import('./shownOutlineStore').then(({ deleteShownOutlines }) => deleteShownOutlines({ projectId, projectCreatedAt })),
     import('./deliverables/deliveryStore').then(({ removeProjectDeliveries }) => removeProjectDeliveries({ projectId, projectCreatedAt })),
     Promise.all([import('@/lib/automation/project/jobs/database'), import('@/lib/automation/project/record/deleteProjectRecord')])
       .then(([{ automationJobsDatabase }, { removeProjectRecordOrQueue }]) => removeProjectRecordOrQueue(automationJobsDatabase, { projectId, projectCreatedAt })),
@@ -314,8 +315,12 @@ export function finishProjectRemovals(openLibrary: OpenLibrary): Promise<void> {
   }).catch(() => undefined);
 }
 
-/** A removed photo's preparation is worked out from its pixels, so it goes at once. Best effort. */
+/** A removed photo's preparation is worked out from its pixels, so it goes at once, with any outline a person showed. Best effort. */
 export async function removePhotoPrep(project: LibraryProject, photoIds: readonly string[]): Promise<void> {
+  try {
+    const { deleteShownOutlines } = await import('./shownOutlineStore');
+    await deleteShownOutlines({ projectId: project.id, projectCreatedAt: project.createdAt }, photoIds);
+  } catch { /* The project's own removal takes what is left. */ }
   try {
     const { invalidateProjectPhotoPrep } = await import('./projectPhotoPrepStore');
     for (const id of photoIds) await invalidateProjectPhotoPrep(project.id, project.createdAt, id);

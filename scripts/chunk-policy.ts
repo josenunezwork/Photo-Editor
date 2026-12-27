@@ -222,6 +222,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/recipe/creativeBriefPlan.ts',
     'src/lib/automation/recipe/designerLoopTaskPacks.ts',
     'src/lib/automation/recipe/editorCommandExecution.ts',
+    'src/automationRuntime/pictureChange.ts',
     'src/lib/automation/recipe/editorCommandParameters.ts',
     'src/lib/automation/recipe/jobSheets.ts',
     'src/lib/automation/recipe/layerProgramCommand.ts',
@@ -240,7 +241,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/recipe/validation.ts',
     'src/lib/shell/automationBlankDocument.ts',
     'src/ui/automation/shared/automationMutationExecutor.ts',
-    'src/ui/automation/shared/pictureChange.ts',
     'src/ui/automation/shared/automationProjectCommands.ts',
     'src/ui/automation/shared/librarySummaries.ts',
     'src/ui/layout/menuBar/adjustmentValueCommandRun.ts',
@@ -377,7 +377,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts', 'src/lib/export/sizeExports.ts',
     'src/lib/document/groundRoom.ts', 'src/ui/canvas/another-size-lazy/SizeQuestionsDialog.tsx', 'src/ui/canvas/another-size-lazy/sizeQuestions.ts',
-    'src/lib/document/sameInAnotherSize.ts', 'src/lib/document/sizeNews.ts',
+    'src/lib/document/collageInSize.ts', 'src/lib/document/sameInAnotherSize.ts', 'src/lib/document/sizeNews.ts',
     'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx', 'src/ui/canvas/another-size-lazy/pixelPrints.ts',
     'src/ui/canvas/another-size-lazy/anotherSize.ts', 'src/ui/canvas/another-size-lazy/sizeWatch.ts',
     'src/ui/canvas/another-size-lazy/copy.ts', 'src/ui/canvas/another-size-lazy/exportSizes.ts', 'src/ui/canvas/another-size-lazy/ExportAllSizesButton.tsx', 'src/ui/canvas/another-size-lazy/projectOfSizes.ts', 'src/ui/canvas/another-size-lazy/sizeWithNews.ts', 'src/ui/canvas/another-size-lazy/updateSizes.ts', 'src/ui/canvas/another-size-lazy/UpdateSizesButton.tsx',
@@ -481,6 +481,9 @@ const CUTOUT_MEND_SOURCE_PATHS = [
 
 /** Small files only these on-demand chunks read: left alone, each becomes a stray file in every install. */
 const STRAY_SOURCE_HOMES = [
+  ['project-method', 'src/lib/automation/project/jobs/heldOutlineReceipt.ts'],
+  ['project-method', 'src/lib/automation/project/jobs/shownOutlineEvidence.ts'],
+  ['local-segmentation', 'src/ui/canvas/segmentation-lazy/thingInRing.ts'],
   ['mask-reuse', 'src/ui/dialogs/useMaskPropertyPreview.ts'],
   ['desktop-host', 'src/ui/layout/systemFileRows.ts'],
   ['menu-rare-dialogs', 'src/lib/shell/askPhotoOpenCopy.ts'],
@@ -495,6 +498,7 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-model-offer', 'src/ui/projects/away/objectModelAskCopy.ts'],
   // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
+  ['menu-rare-photo-measurements', 'src/lib/color/toneCurveEnds.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
   ...(['lib/segmentation/photoWholes', 'lib/segmentation/fillModel', 'lib/fill/holeView', 'ui/canvas/segmentation-lazy/behindHole'] as const).map((name) => ['promptSegmentation.worker', `src/${name}.ts`] as const),
   // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.
@@ -758,6 +762,17 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/layerNames.ts',
   'src/lib/command/paletteCommandData.ts',
   'src/lib/command/spotHealRequest.ts',
+  'src/lib/command/steps/sayFollowUpInFull.ts',
+  'src/lib/command/steps/splitWishes.ts',
+  'src/lib/command/steps/thingBefore.ts',
+  'src/lib/command/steps/wishOrder.ts',
+  'src/lib/command/values/figureCommands.ts',
+  'src/lib/command/values/layerValues.ts',
+  'src/lib/command/values/places.ts',
+  'src/lib/command/values/spokenFigures.ts',
+  'src/lib/command/values/spokenWords.ts',
+  'src/lib/command/values/startValues.ts',
+  'src/lib/command/values/tableValues.ts',
   'src/lib/library/projectAskFixNote.ts',
   'src/lib/library/providerKeyMigration.ts',
   'src/lib/referenceImages/encodedImage.ts',

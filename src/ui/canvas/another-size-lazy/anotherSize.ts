@@ -1,5 +1,6 @@
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import { edgeBand, edgeColor, FRAME_SIDES, type FrameSize, type Rgb } from '@/lib/document/canvasFrame';
+import { planCollage } from '@/lib/document/collageInSize';
 import type { GroundLook } from '@/lib/document/groundRoom';
 import { documentInAnotherSize, planAnotherSize, type AnotherSizePlan, type GroundFit } from '@/lib/document/sameInAnotherSize';
 import { agreedInAll, hasOwnPicture, printMask, printPicture, type SizeInHand } from '@/lib/document/sizeNews';
@@ -9,9 +10,11 @@ import { layerContentBounds, type ContentBox } from '@/lib/layer/layerContentBou
 import { mapPoint, mappedMaskLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
 import { documentToSourcePoint, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { maskGeometry } from '@/lib/layer/maskProperties';
+import { isPhotoFrame, photoFrameRadius } from '@/lib/layer/photoFrame';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { renderTextToPixels } from '@/lib/text/text';
+import { rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
 import { renderVectorToPixels } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
@@ -185,11 +188,13 @@ export async function lookAtPicture(compositor: Compositor, document: Document, 
     measured.set(layer.id, shownBox(pixels, document));
   }
   const boxOf = (layer: Layer) => (measured.has(layer.id) ? measured.get(layer.id)! : layerContentBounds(layer));
-  const { bare, front, ground } = planAnotherSize(document, document, 'cover', boxOf);
-  const groundPixels = ground.size > 0 ? await sample(onlyLayers(document, ({ id }) => ground.has(id)), GROUND_EDGE, true) : null;
+  const collage = planCollage(document, document);
+  const { bare, front, ground } = collage ?? planAnotherSize(document, document, 'cover', boxOf);
+  const needsGround = !collage && ground.size > 0;
+  const groundPixels = needsGround ? await sample(onlyLayers(document, ({ id }) => ground.has(id)), GROUND_EDGE, true) : null;
   const all = await sample(document, LOOK_EDGE);
-  if (signal.aborted || !all || (ground.size > 0 && !groundPixels)) return null;
-  const photoGround = ground.size > 0 && !(groundPixels && isSmooth(groundPixels));
+  if (signal.aborted || !all || (needsGround && !groundPixels)) return null;
+  const photoGround = needsGround && !(groundPixels && isSmooth(groundPixels));
   const edge = edgesOf(all);
   const photo = photoGround && !bare ? await sample(onlyLayers(document, ({ id }) => ground.has(id)), PHOTO_EDGE, true) : null;
   if (signal.aborted || (photoGround && !bare && !photo)) return null;
@@ -223,6 +228,33 @@ export function previewInSize({ document: source }: PictureInHand, { document, p
   }) };
 }
 
+/** Renders `made` at preview size, redrawing rounded photo frames so their corners stay circular in the cards too. */
+export async function readPreviewPixels(compositor: Compositor, picture: PictureInHand, made: InAnotherSize, signal: AbortSignal): Promise<ReadbackPixels | null> {
+  if (signal.aborted) return null;
+  const base = previewInSize(picture, made);
+  const originals = new Map(picture.document.layers.map((layer) => [layer.id, layer]));
+  const cornerScale = Math.min(base.width, base.height) / Math.min(picture.document.width, picture.document.height);
+  const temporary: string[] = [];
+  try {
+    const layers = base.layers.map((layer) => {
+      const before = originals.get(layer.id), map = made.plan.maps.get(layer.id);
+      if (!before || !map || !isPhotoFrame(before) || Math.abs(map.a - map.d) <= 1e-3 * Math.max(map.a, map.d)) return layer;
+      const radius = photoFrameRadius(before);
+      if (!(radius && radius > 0)) return layer;
+      const again = redrawn(before, layer, map, compositor.caps.maxTextureSize, cornerScale);
+      if (!again) return layer;
+      const id = createId('preview-frame');
+      const pixels = again.pixels();
+      temporary.push(id);
+      compositor.uploadPixelsToLayer(id, pixels.width, pixels.height, pixels.data);
+      return { ...again.layer, id };
+    });
+    return await readSmall(compositor, temporary.length > 0 ? { ...base, layers } : base, Math.max(base.width, base.height), signal);
+  } finally {
+    for (const id of temporary) compositor.disposeLayerResource(id);
+  }
+}
+
 /** A shape's outline at the size it is drawn at, and `x`, `y` further in, so its edges are clean rather than stretched pixels. */
 function vectorAt(content: VectorContent, across: number, down: number, x: number, y: number): VectorContent | null {
   const even = Math.abs(across - down) <= 1e-3 * across;
@@ -238,10 +270,20 @@ function vectorAt(content: VectorContent, across: number, down: number, x: numbe
   })) };
 }
 
+/** A rounded photo frame keeps circular corners instead of oval ones when its sides scale differently. */
+function frameVectorAt(before: Layer, across: number, down: number, x: number, y: number, scale: number): VectorContent | null {
+  const radius = isPhotoFrame(before) ? photoFrameRadius(before) : null;
+  const shape = before.vector?.shapes[0];
+  const rect = radius && radius > 0 && shape && !(shape.stroke.enabled && shape.stroke.width > 0) ? roundedRectOf(shape.path) : null;
+  if (!rect || !shape || !radius) return null;
+  const box = { x: rect.x * across + x, y: rect.y * down + y, w: rect.w * across, h: rect.h * down, radius: 0 };
+  return { ...before.vector!, shapes: [{ ...shape, path: rectPathWithRadius(box, radius * scale) }] };
+}
+
 export interface Redrawn { readonly layer: Layer; readonly pixels: () => { width: number; height: number; data: Uint8Array } }
 
 /** Text and shapes drawn again for their new size; null for one that can only be stretched. */
-export function redrawn(before: Layer, after: Layer, map: LayerSetMap, max: number): Redrawn | null {
+export function redrawn(before: Layer, after: Layer, map: LayerSetMap, max: number, cornerScale?: number): Redrawn | null {
   if (before.text && map.a === map.d && map.a !== 1) {
     const plan = planUniformTextScale({ ...before, locked: false }, map.a, mapPoint(map, layerDocumentCorners(before)[0]), true);
     if (!plan || plan.sourceSize.w > max || plan.sourceSize.h > max) return null;
@@ -254,7 +296,9 @@ export function redrawn(before: Layer, after: Layer, map: LayerSetMap, max: numb
   const x = Math.floor(after.offset.x), y = Math.floor(after.offset.y), inX = after.offset.x - x, inY = after.offset.y - y;
   const width = Math.ceil(inX + after.size.w), height = Math.ceil(inY + after.size.h);
   if (width < 1 || height < 1 || width > max || height > max) return null;
-  const vector = vectorAt(before.vector, after.size.w / source.w, after.size.h / source.h, inX, inY);
+  const across = after.size.w / source.w, down = after.size.h / source.h;
+  const radiusScale = Math.abs(map.a - map.d) <= 1e-9 ? map.a : cornerScale ?? Math.min(map.a, map.d);
+  const vector = frameVectorAt(before, across, down, inX, inY, radiusScale) ?? vectorAt(before.vector, across, down, inX, inY);
   return vector && {
     layer: { ...after, vector, offset: { x, y }, sourceSize: { w: width, h: height }, size: { w: width, h: height } },
     pixels: () => ({ width, height, data: new Uint8Array(renderVectorToPixels(vector, width, height)) }),
@@ -305,9 +349,10 @@ export async function fileInSize(
   const made = pictureInSize({ ...picture, document: source }, target, fit);
   const drawn = new Map<string, Redrawn>();
   const originals = new Map(source.layers.map((layer) => [layer.id, layer]));
+  const cornerScale = Math.min(target.width, target.height) / Math.min(source.width, source.height);
   let layers = made.document.layers.map((layer) => {
     const before = originals.get(layer.id), map = made.plan.maps.get(layer.id);
-    const again = before && map ? redrawn(before, layer, map, compositor.caps.maxTextureSize) : null;
+    const again = before && map ? redrawn(before, layer, map, compositor.caps.maxTextureSize, cornerScale) : null;
     if (again) drawn.set(layer.id, again);
     return again?.layer ?? layer;
   });

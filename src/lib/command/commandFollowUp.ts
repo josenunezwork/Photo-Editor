@@ -1,10 +1,15 @@
 import type { Command, HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import type { PaletteCommand } from './commandPaletteCore';
+import { aboutTheThing, saysSizeOfPhoto } from './steps/thingBefore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 /** A command the person pressed in Ask, with the words that led to it. Held in memory only: a reload starts without it. */
-export interface PressedCommand { readonly id: string; readonly title: string; readonly group: string; readonly words: string }
+export interface PressedCommand {
+  readonly id: string; readonly title: string; readonly group: string; readonly words: string;
+  /** Only shown as a button so far, under this message. */
+  readonly offeredUnder?: string;
+}
 
 interface Pressed extends PressedCommand {
   readonly documentId: string | null;
@@ -23,7 +28,7 @@ const heard = new Map<string, PressedCommand | null>();
 /** A dialog writes its step later and Undo may come from anywhere, so every change of History is looked at. */
 function follow({ undoStack, redoStack }: HistoryState, documentId: string | null): void {
   for (const entry of pressed) {
-    if (entry.documentId !== documentId) continue;
+    if (entry.offeredUnder || entry.documentId !== documentId) continue;
     if (!entry.made && !entry.undone) {
       const at = entry.before ? undoStack.indexOf(entry.before) : -1;
       if (at >= 0 || !entry.before) entry.made = undoStack[at + 1];
@@ -44,12 +49,27 @@ export function rememberPressedCommand(command: PaletteCommand, words: string): 
   });
 }
 
-/** The command a message goes on from: the last one pressed for this photo that has not been undone. */
+/** A button that stands under a message counts as well: "rotate it 3 degrees left", then "no, to the right". The last button shown for a message counts. */
+export function rememberOfferedCommand(messageKey: string, command: PaletteCommand, words: string): void {
+  const at = pressed.findIndex(entry => entry.offeredUnder === messageKey), known = pressed[at];
+  if (/^editor\.edit\.(?:undo|redo|step-)/u.test(command.id) || known?.id === command.id && known.words === words) return;
+  const entry: Pressed = { id: command.id, title: command.title, group: command.group, words, documentId: useEditorStore.getState().document?.id ?? null, before: undefined, undone: false, offeredUnder: messageKey };
+  pressed = at < 0 ? [...pressed, entry].slice(-KEPT) : pressed.map((one, index) => (index === at ? entry : one));
+}
+
+/** "Never mind": the button nobody pressed is nothing to go on from any more. */
+export function forgetOfferedCommand(offered: PressedCommand): void { pressed = pressed.filter(entry => entry !== offered); }
+
+const newestFor = (documentId: string | null): Pressed | null => pressed.filter(entry => entry.documentId === documentId && !entry.undone).at(-1) ?? null;
+/** The last command offered or pressed for the open photo: "twice that" goes on from it, unless Ask has drafted something since. */
+export const lastCommand = (): PressedCommand | null => newestFor(useEditorStore.getState().document?.id ?? null);
+
+/** The command a message goes on from: the last one offered or pressed for this photo that has not been undone. */
 export function pressedCommandFor(messageKey: string | null): PressedCommand | null {
   if (messageKey === null) return null;
   if (!heard.has(messageKey)) {
     const documentId = useEditorStore.getState().document?.id ?? null;
-    heard.set(messageKey, pressed.filter(entry => entry.documentId === documentId && !entry.undone).at(-1) ?? null);
+    heard.set(messageKey, newestFor(documentId));
   }
   return heard.get(messageKey)!;
 }
@@ -100,13 +120,13 @@ export interface FollowUp { readonly commands: readonly PaletteCommand[]; /** Th
  * What a short sentence asks for when it goes on from a command: "once more", "the other way", "800 instead", "invert it".
  * Null when it says something of its own. It only finds the command to offer; nothing runs here.
  */
-export function readCommandFollowUp(commands: readonly PaletteCommand[], sentence: string, last: PressedCommand, read: (words: string) => readonly PaletteCommand[]): FollowUp | null {
+export function readCommandFollowUp(commands: readonly PaletteCommand[], sentence: string, last: PressedCommand, read: (words: string) => readonly PaletteCommand[], takesValues: (command: PaletteCommand) => boolean = () => false): FollowUp | null {
   const said = stripConversationalEdgesV1(sentence).replace(/^(?:no|rather),? (?=\S)/u, '');
   const command = commands.find(entry => entry.id === last.id);
   if (!said || !command) return null;
   const same = (words = last.words): FollowUp => ({ commands: [command], words });
   const readAs = (words: string): FollowUp | null => { const found = read(words); return found.length > 0 ? { commands: found, words } : null; };
-  const takesInput = command.automation?.requiresInput === true;
+  const takesInput = command.automation?.requiresInput === true || takesValues(command);
   const otherWay = (): FollowUp | null => {
     const title = swapDirection(command.title), words = swapDirection(last.words);
     const pair = title === command.title.toLowerCase() ? undefined
@@ -129,6 +149,7 @@ export function readCommandFollowUp(commands: readonly PaletteCommand[], sentenc
   }
   const value = said.replace(LEAD_IN, '').replace(LEAD_OUT, '');
   const kind = VALUES.find((pattern, at) => new RegExp(`^(?:${pattern.source})${at === 3 ? UNIT : ''}$`, 'u').test(value));
+  if (kind && saysSizeOfPhoto(value, `${last.words} ${command.title}`)) return null;
   if (kind) {
     const old = kind.exec(last.words.toLowerCase())?.[0];
     const words = old === undefined ? `${last.words} ${value}` : last.words.toLowerCase().replace(old, kind.exec(value)![0]);
@@ -142,5 +163,5 @@ export function readCommandFollowUp(commands: readonly PaletteCommand[], sentenc
   if (thing !== 'selection' && !LAYER_WORK.test(said) && read(said).length > 0) return null;
   const place = thing === 'selection' ? null : /^(?:put|move|place|bring) \S+ (?:in|to|on) the (middle|center|left|right|top|bottom)$/u.exec(said)?.[1];
   if (place) return readAs(/^(?:middle|center)$/u.test(place) ? `center the ${thing}` : `align layer ${place}`);
-  return readAs(said.replace(PRONOUN, `the ${thing}`));
+  return readAs(aboutTheThing(said, thing) ?? said.replace(PRONOUN, `the ${thing}`));
 }

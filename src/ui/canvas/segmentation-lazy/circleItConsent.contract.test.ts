@@ -248,6 +248,24 @@ describe('clause 3 — the invariant, driven', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
+  it('selects the thing in the ring where the people model sees only background', async () => {
+    const user = userEvent.setup();
+    const onAccept = vi.fn<(selection: Selection, label: string) => boolean>(() => true);
+    const photo = LIVE_SOURCE();
+    const createRuntime = () => ({ initialize: async () => ({ backend: 'wasm' }), segmentSelectionSet: async () => [], dispose: () => undefined }) as unknown as LocalSegmentationRuntime;
+    // Two pixels of 64, far less of the ring than a person would fill.
+    const findThing = async () => { const plane = new Uint8Array(64); plane[2 * 8 + 2] = 255; plane[3 * 8 + 2] = 255; return plane; };
+    render(createElement(CircleItCandidateHost, {
+      ...props, onAccept, createRuntime, findThing, sourceNow: () => photo, captureSource: () => ({ ...photo, rgba: new Uint8Array(8 * 8 * 4), rgbaWidth: 8, rgbaHeight: 8 }),
+    }));
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+    await waitFor(() => expect(screen.getByRole('radio', { checked: true })).toHaveProperty('value', 'thing'));
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }));
+    await waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+    expect(onAccept.mock.calls[0]![0].data[4 * 8 + 4]).toBeLessThan(0.5);
+  });
+
   it('excludes unsplit background before ranking so an eligible runner-up wins', () => {
     const ring = new Uint8Array(100);
     ring.fill(255, 0, 50);

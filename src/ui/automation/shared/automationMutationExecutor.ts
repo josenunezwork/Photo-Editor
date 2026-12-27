@@ -30,9 +30,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
-import { pictureChange, type PictureChange } from './pictureChange';
-
-export { readPictureSmall } from './pictureChange';
+import { pictureChange, type PictureChange } from '@/automationRuntime/pictureChange';
 
 /**
  * The sole editor-mutation entry point for the browser bridge. Public methods
@@ -215,9 +213,9 @@ export class AutomationMutationExecutor {
       : prepared.parameters !== null || documentChanged ? 'completed'
         : changed && !mutationExpected ? execution.awaited ? 'completed' : 'invoked'
           : 'unverified';
-    const picture = outcome === 'completed' && documentChanged ? await this.changeSince(before, readPicture) : null;
     const reason = outcome === 'unverified' ? declined
       : outcome === 'completed' && prepared.parameters === null ? untouchedAdjustmentReason(prepared.descriptor.id, chosenAdjustment()) : null;
+    const picture = outcome === 'completed' && documentChanged ? await this.changeSince(before, readPicture) : null;
     return { command: prepared.descriptor, outcome, ...(picture ? { picture } : {}), ...(reason ? { reason } : {}), receipt: execution.result, status, statusBefore };
   }
 

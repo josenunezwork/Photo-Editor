@@ -3,7 +3,7 @@ import { freemem } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { confidentExclusions, withCorroboratedPeople, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import { areMadeAnimals, confidentExclusions, withCorroboratedPeople, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
 import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
@@ -109,15 +109,6 @@ export async function readReleasePerson(original: Frame, ports: ReleasePersonPor
 }
 
 /**
- * Things made in an animal's shape. Six live animals got no answer to either; a clay bull, a jackal statue and a plush
- * lion each got one at 0.84 or more.
- */
-const MADE_ANIMAL_NOUNS = ['toy', 'sculpture'] as const;
-
-/** Share of every animal's mask that toys and sculptures must cover. A live pet beside its toy leaves its own mask bare. */
-export const MADE_ANIMAL_COVER = 0.9;
-
-/**
  * SAM 3.1 asked for a person and an animal, read with Method's own confidence floor (`confidentExclusions`). It calls a
  * figurine an animal too, so an animal that is wholly a toy or sculpture is the product and does not count.
  */
@@ -136,17 +127,7 @@ export async function samSeesPersonOrAnimal(port: MethodSamPort, source: Frame):
     const ask = async (noun: string) => confidentExclusions(decode(await port.segment({ ...base, mode: 'text', text: noun }, signal))).map(entry => entry.mask);
     if ((await ask('person')).length) return true;
     const animals = await ask('animal');
-    if (!animals.length) return false;
-    const made: Uint8Array[] = [];
-    for (const noun of MADE_ANIMAL_NOUNS) {
-      made.push(...await ask(noun));
-      if (animals.every(animal => {
-        let area = 0, covered = 0;
-        animal.forEach((value, i) => { if (value >= 128) { area += 1; if (made.some(mask => mask[i]! >= 128)) covered += 1; } });
-        return covered >= area * MADE_ANIMAL_COVER;
-      })) return false;
-    }
-    return true;
+    return animals.length > 0 && !await areMadeAnimals(animals, ask);
   } catch {
     return null;
   }

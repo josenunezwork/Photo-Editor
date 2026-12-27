@@ -129,7 +129,7 @@ export class Studio {
     const away = (i: number) => Math.max(...[0, 1, 2].map((c) => Math.abs(data[i + c]! - ground[c]!)));
     const across = new Array<number>(width).fill(0), down = new Array<number>(height).fill(0);
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (away((y * width + x) * 4) > 70) { across[x]! += 1; down[y]! += 1; }
-    const lastOver = (counts: readonly number[]) => counts.reduce((last, n, at) => (n > 2 ? at : last), -1);
+    const lastOver = (counts: readonly number[]): number => counts.reduce((last, n, at) => (n > 2 ? at : last), -1);
     const left = across.findIndex((n) => n > 2), right = lastOver(across), top = down.findIndex((n) => n > 2), bottom = lastOver(down);
     const box = left < 0 || top < 0 ? null : [left / width, top / height, (right + 1) / width, (bottom + 1) / height] as const;
     const cx = box ? (box[0] + box[2]) / 2 : 0.5, cy = box ? (box[1] + box[3]) / 2 : 0.5, hw = box ? (box[2] - box[0]) * 0.14 : 0.1, hh = box ? (box[3] - box[1]) * 0.14 : 0.1, u = Math.min(width, height);
