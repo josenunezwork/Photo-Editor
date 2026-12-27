@@ -70,7 +70,7 @@ const MAX_LINE_GLYPHS = 120;
 /** Where strokes are looked for around a click: right there first. */
 const AROUND_CLICK = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
 /** What a line of about six letters near the click is worth. */
-const CLEARLY_WORDS = 2;
+export const CLEARLY_WORDS = 2;
 /** Below this it is chance: measured on photos, words are worth 0.5 and more, most wet streets, leaves and cloth less. */
 const PERHAPS_WORDS = 0.45;
 const OF_FIVE = [0.2, 0.2, 0.2];
@@ -499,7 +499,7 @@ export function findTextLineAtPoint(rgba: Uint8Array | Uint8ClampedArray, cropRe
       return level / (1 + far * far) * (beside < 0.25 ? 1 : 0.1 / (1 + beside));
     }, CLEARLY_WORDS);
     if (!found || found.worth <= most) continue;
-    best = boxAround(field, found.line, cropRect);
+    best = { ...boxAround(field, found.line, cropRect), worth: found.worth };
     most = found.worth;
     if (most >= CLEARLY_WORDS) break;
   }

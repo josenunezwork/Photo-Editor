@@ -104,6 +104,8 @@ export interface LineFindResult {
   /** True when chained glyphs touched the crop edge so a wider crop may capture more words. */
   readonly touchedEdge: boolean;
   readonly glyphCount: number;
+  /** After a click: how much the line looks like words. About six letters on one line are worth 2. */
+  readonly worth?: number;
 }
 
 export interface WordAnalysisResult {
