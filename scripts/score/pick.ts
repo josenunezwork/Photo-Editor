@@ -146,7 +146,14 @@ async function point(page: Page, one: Case, outline: Outline): Promise<{ readonl
   await takeTool(page, one.kind === 'click' ? 'quickSelect' : 'wand');
   const [x, y] = await placeOf(page, ...one.at);
   await page.mouse.move(x - 3, y); await page.mouse.click(x, y);
-  return { said: await waitForSelection(page, 12_000) ? null : await shown(page) || 'nothing selected', asked: false };
+  if (!await waitForSelection(page, 12_000)) return { said: await shown(page) || 'nothing selected', asked: false };
+  if (one.kind === 'click') {
+    // The patch stands there at once; the whole thing takes its place when it is found.
+    const idOf = () => page.evaluate(`import('/src/state/editorStore.ts').then(({ useEditorStore }) => useEditorStore.getState().document.selection?.id)`), patch = await idOf(), begun = Date.now();
+    while (await idOf() === patch && Date.now() - begun < 10_000) await page.waitForTimeout(50);
+    console.error(`${one.thing}: ${Date.now() - begun < 10_000 ? `the thing stood there ${(Date.now() - begun).toString()} ms after the patch` : 'only the patch'}`);
+  }
+  return { said: null, asked: false };
 }
 
 interface Result { readonly index: number; readonly case: Case; readonly said: string | null; readonly asked: boolean; readonly hold: Hold | null; readonly seconds: number }

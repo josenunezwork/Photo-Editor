@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type MutableRefObject, type PointerEvent } from 'react';
 
 import type { Document } from '@/model/Document';
-import type { Selection } from '@/model/Selection';
+import { combineSelectionsOwned, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { QuickSelectController, QuickSelectGesture, QuickSelectSource } from '@/tools/select/quickSelect/quickSelectController';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
@@ -10,6 +10,8 @@ export interface QuickSelectGesturePorts {
   readonly source: (document: Document) => QuickSelectSource | null;
   readonly preview: (selection: Selection | null) => void;
   readonly failed: () => void;
+  /** The whole thing under a document pixel, or null where nothing stands apart. */
+  readonly thing: (document: Document, point: LocalPoint, signal: AbortSignal) => Promise<Selection | null>;
 }
 
 export interface QuickSelectBrush {
@@ -26,14 +28,47 @@ export interface QuickSelectBrush {
 
 /** Long enough for the tool switch to paint first, and for a tool only passed through to read nothing. */
 const READY_AFTER_MS = 100;
+/** How far a press may stray, in screen pixels, and still be a click. */
+const CLICK_SLOP = 3;
+const HISTORY_LABEL = 'Quick selection';
+let clicks = 0;
 
 /** The Quick Selection brush's press, drag and release. The photo is read soon after the brush is picked, or at the first hover. */
 export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObject<QuickSelectGesturePorts>): QuickSelectBrush {
   const controllerRef = useRef<Promise<QuickSelectController> | null>(null);
   const warmedRef = useRef<Document | null>(null);
   const gesturesRef = useRef<Set<QuickSelectGesture>>(new Set());
+  const pressRef = useRef({ x: 0, y: 0 });
+  /** The search for the thing under the last click. */
+  const searchRef = useRef<AbortController | null>(null);
 
   const brush = useMemo<QuickSelectBrush>(() => {
+    const endSearch = (): boolean => {
+      const search = searchRef.current;
+      searchRef.current = null;
+      search?.abort();
+      return search !== null;
+    };
+    /** The patch is selected at once; the thing takes its place in the same History step, unless anything has changed by then. */
+    const commit = (selection: Selection | null, gesture: QuickSelectGesture) => {
+      const { document: before, setSelectionDirect } = useEditorStore.getState();
+      if (!gesture.click || !before || !selection) { setSelectionDirect(selection, HISTORY_LABEL); return; }
+      const step = { coalesceKey: `quick-select-click:${(clicks += 1).toString()}`, undoDocument: before };
+      setSelectionDirect(selection, HISTORY_LABEL, step);
+      const { document: patched } = useEditorStore.getState();
+      // A press made while the patch was still settling has ended this search before it began.
+      if (!patched || [...gesturesRef.current].some((other) => other !== gesture)) return;
+      endSearch();
+      const search = new AbortController();
+      searchRef.current = search;
+      void portsRef.current.thing(patched, gesture.points[0]!, search.signal).catch(() => null).then((thing) => {
+        if (searchRef.current !== search) return;
+        searchRef.current = null;
+        if (!thing || useEditorStore.getState().document !== patched) return;
+        const whole = before.selection?.bounds ? combineSelectionsOwned(before.selection, thing, 'add', before.width, before.height) : thing;
+        setSelectionDirect(whole, HISTORY_LABEL, step);
+      });
+    };
     const controller = () => controllerRef.current ??= Promise.all([
       import('@/tools/select/quickSelect/quickSelectController'),
       typeof Worker === 'undefined' ? null : import('@/tools/select/quickSelect/quickSelectWorkerFactory'),
@@ -41,7 +76,7 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
       document: () => useEditorStore.getState().document,
       source: (document) => portsRef.current.source(document),
       preview: (selection) => portsRef.current.preview(selection),
-      commit: (selection) => { useEditorStore.getState().setSelectionDirect(selection, 'Quick selection'); },
+      commit,
       failed: () => portsRef.current.failed(),
     }, factory?.spawnQuickSelectWorker ?? null)).catch((error: unknown) => {
       controllerRef.current = null;
@@ -59,8 +94,11 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
       begin: (event, point, { size, subtract }) => {
         const { document } = useEditorStore.getState();
         if (!document || painting()) return;
+        endSearch();
+        pressRef.current = { x: event.clientX, y: event.clientY };
         const gesture: QuickSelectGesture = {
           pointerId: event.pointerId, documentId: document.id, points: [point], radius: size / 2, subtract,
+          click: !subtract && (event.shiftKey || !document.selection?.bounds),
           released: false, cancelled: false, wake: () => undefined,
         };
         gesturesRef.current.add(gesture);
@@ -73,6 +111,7 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
         const gesture = painting();
         if (gesture?.pointerId !== event.pointerId) return false;
         gesture.points.push(point);
+        if (Math.hypot(event.clientX - pressRef.current.x, event.clientY - pressRef.current.y) > CLICK_SLOP) gesture.click = false;
         gesture.wake();
         return true;
       },
@@ -86,6 +125,7 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
         return true;
       },
       cancel: () => {
+        const searching = endSearch();
         const dropped = [...gesturesRef.current].filter((gesture) => !gesture.cancelled);
         for (const gesture of dropped) {
           gesture.cancelled = true;
@@ -93,7 +133,7 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
           gesture.wake();
         }
         if (dropped.length > 0) portsRef.current.preview(null);
-        return dropped.length > 0;
+        return searching || dropped.length > 0;
       },
       pointerId: () => painting()?.pointerId ?? null,
     };
@@ -106,6 +146,8 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
     const getReady = setTimeout(brush.hover, READY_AFTER_MS);
     return () => {
       clearTimeout(getReady);
+      searchRef.current?.abort();
+      searchRef.current = null;
       const closing = controllerRef.current;
       controllerRef.current = null;
       warmedRef.current = null;
