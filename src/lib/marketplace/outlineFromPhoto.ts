@@ -50,12 +50,17 @@ interface OutlineReading {
   readonly box: { x: number; y: number; width: number; height: number };
   /** Per box pixel: how the photo reads near the outline, -1 backdrop to 1 product; 0 away from it or undecided. */
   readonly evidence: Float32Array;
+  /** Pixels deeper inside than an edge is soft that the outline has half clear although the photo shows product there. */
+  readonly faded: number[];
   readonly inDepth: Float64Array; readonly outDepth: Float64Array;
   readonly reach: number; readonly unit: number; readonly contour: number;
 }
 
 /** The old backdrop shows on the new background past this many levels; a white sheet on white leaves only its own soft shade. */
 const SHOWS = 20;
+
+/** An outline is soft this many working pixels deep. */
+const EDGE_DEPTH = 2;
 
 /** The side of a tile the outline is asked about piece by piece. */
 const tileOf = (unit: number): number => Math.max(8, Math.round(14 * unit));
@@ -77,7 +82,7 @@ function readOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb): O
   const inDepth = squaredDistanceTransform(outside, w, h), outDepth = squaredDistanceTransform(inside, w, h);
   for (let k = 0; k < n; k++) { inDepth[k] = Math.sqrt(inDepth[k]!); outDepth[k] = Math.sqrt(outDepth[k]!); }
 
-  const evidence = new Float32Array(n), tile = tileOf(unit), far = reach + 14 * unit;
+  const evidence = new Float32Array(n), faded: number[] = [], tile = tileOf(unit), far = reach + 14 * unit;
   const colour = (k: number, c: number) => rgba[((top + Math.floor(k / w)) * width + left + k % w) * 4 + c]!;
   /** Colours of the deepest pixels on one side near a tile: the side as it surely is, away from the edge in question. */
   const gather = (tx: number, ty: number, depth: Float64Array, tiles: number): Float64Array => {
@@ -102,8 +107,11 @@ function readOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb): O
         for (let i = 0; i < backdrop.length; i += 3) if (Math.max(Math.abs(backdrop[i]! - background[0]), Math.abs(backdrop[i + 1]! - background[1]), Math.abs(backdrop[i + 2]! - background[2])) >= SHOWS) seen++;
         shows = seen * 2 >= backdrop.length / 3;
       }
-      if (product.length < GATHER * 3 || backdrop.length < GATHER * 3 || !shows && inside[k]) continue;
+      const soft = inDepth[k]! >= EDGE_DEPTH && alpha[(top + y) * width + left + x]! < 255;
+      if (product.length < GATHER * 3 || backdrop.length < GATHER * 3 || !shows && inside[k] && !soft) continue;
       const reading = compare(colour(k, 0), colour(k, 1), colour(k, 2), product, backdrop);
+      if (soft && reading > 0) faded.push(k);
+      if (!shows && inside[k]) continue;
       evidence[k] = reading > 0 || shows ? reading : 0;
       if (evidence[k]! < 0 && inside[k]) doubted = true;
     }
@@ -115,7 +123,7 @@ function readOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb): O
     const trust = Math.max(0, 1 - misread / Math.max(1, product.length / 3 * MOST_MISREAD));
     for (let y = ty; y < bottomRow; y++) for (let x = tx; x < rightColumn; x++) if (evidence[y * w + x]! < 0) evidence[y * w + x]! *= trust;
   }
-  return { box: { x: left, y: top, width: w, height: h }, evidence, inDepth, outDepth, reach, unit, contour };
+  return { box: { x: left, y: top, width: w, height: h }, evidence, faded, inDepth, outDepth, reach, unit, contour };
 }
 
 /** One 3x3 mean over the pixels the reading covers. */
@@ -553,6 +561,17 @@ function mendRounds(photo: OutlinePhoto, alpha: Uint8Array, before: Judged, back
 }
 
 /**
+ * A model fades its outline out over many pixels where it is unsure, a dark bottle on its own shadow: the product's foot turns
+ * half clear, and a few hundredths of white already show on black. Those pixels are solid. The same array when there are none.
+ */
+function firmUp(photo: OutlinePhoto, alpha: Uint8Array, { box, faded }: OutlineReading): Uint8Array {
+  if (!faded.length) return alpha;
+  const out = alpha.slice();
+  for (const k of faded) out[(box.y + Math.floor(k / box.width)) * photo.width + box.x + k % box.width] = 255;
+  return out;
+}
+
+/**
  * The outline where the photo's own edge runs. Each side of an outline is read by the colours deep on that side near the
  * same spot: a pixel inside that has the old backdrop's colour was taken in with it, a pixel outside that has the
  * product's was left out. Such a piece changes sides only when the photo steps where the new edge would run and not where
@@ -572,6 +591,7 @@ export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: 
   let { mended, judged } = mendRounds(small, whole, before, background, seen, true);
   // Product given back in patches leaves bumps: all but a little of it comes back, or that side of the outline stays as it was.
   if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, seen, false));
+  if (seen) mended = firmUp(small, mended, judged.read);
   const left = judged.holds;
   const held = left.tookIn > HOLDS || judged.bare > BARE || before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
   if (mended === smallAlpha) return { mask: alpha, before, after: judged, held };
