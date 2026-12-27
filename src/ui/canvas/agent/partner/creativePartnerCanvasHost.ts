@@ -13,7 +13,7 @@ import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPho
 import { analyseLightBackground, lightBackgroundSubjectMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { alreadyDoneClauses, withoutUnheldLook } from './creativePartnerUnheldLook';
-import { askedForLightItHas, saysOneSideIsDark, sideShadeStep } from './creativePartnerMissingLight';
+import { askedForLightItHas, saysOneSideIsDark, shadeSample, sideShadeStep } from './creativePartnerMissingLight';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -1813,7 +1813,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       let interpreted: Awaited<ReturnType<typeof stages.interpretPhotoStep>>;
       const placedSteps = compound && !compound.unboundProtection && !compound.exclusion && request.scope.kind === 'whole-photo'
         && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea ? readPlacedStepsV1(compound.steps, request.attempt.source) : null;
-      if (backgroundFrame) {
+      const lit = bound ?? read();
+      const shade = lit && request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && saysOneSideIsDark(request.text) && !resolveActiveAskArea(lit.document).hasArea
+        ? sideShadeStep(request.text, await shadeSample(lit, signal) ?? (await photoStatistics.get(signal))?.sample, request.graph, placeOfRegion) : null;
+      if (signal.aborted) return refused('cancelled');
+      if (shade) {
+        if (shade.mask) { subjectBackgroundRegions.delete(shade.side); shadeMasks.set(request.attempt, shade.mask); }
+        interpreted = await interpretPlacedSteps(request, signal, briefWhite, [shade.step]);
+      } else if (backgroundFrame) {
         // The background named comes last, so that a sized frame's own white never covers it.
         interpreted = await interpretCompoundPhoto(request, signal, briefWhite, [backgroundFrame.frameWording, backgroundFrame.backgroundWording]);
       } else if (compound?.unboundProtection) {
@@ -1827,12 +1834,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
         interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productSteps.productEditsBeforeWhiteBackdrop(request, compound.steps), compound.steps);
       } else {
-        const shade = request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && saysOneSideIsDark(request.text) && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea
-          ? sideShadeStep(request.text, (await photoStatistics.get(signal))?.sample, request.graph, placeOfRegion) : null;
-        if (signal.aborted) return refused('cancelled');
-        if (shade?.mask) { subjectBackgroundRegions.delete(shade.side); shadeMasks.set(request.attempt, shade.mask); }
-        interpreted = shade ? await interpretPlacedSteps(request, signal, briefWhite, [shade.step])
-          : await stages.interpretPhotoStep(request, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(request));
+        interpreted = await stages.interpretPhotoStep(request, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(request));
       }
       interpreted = productOnAskedWhiteV1(productSteps.leaveOutBlockedProductEdits(request, interpreted), whiteAskedLastV1(interpreted));
       if (interpreted.code !== 'interpreted') return interpreted;

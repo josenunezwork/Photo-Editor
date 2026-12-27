@@ -1,9 +1,9 @@
 /** At least this light in red and green, and in the blue that warm light lacks, a place counts as cut-off white. */
 const WHITE = 246, WHITE_BLUE = 222;
 /** So much of the photo's border, and of the photo, is a ground; less is a window, a lamp or a piece of sky. */
-const LEAST_BORDER = 0.3, LEAST_SHARE = 0.2;
+const LEAST_BORDER = 0.15, LEAST_SHARE = 0.2;
 
-/** True where the photo stands on white that has no drawing left and runs out of the frame: a backdrop, a page, a field of snow. */
+/** True where the photo stands on white that has no drawing left and runs out of the frame: a backdrop, a page, a field of snow, a white sky. */
 export function standsOnWhite(rgba: ArrayLike<number>, width: number, height: number): boolean {
   const ground = new Uint8Array(width * height), open = new Int32Array(width * height);
   let found = 0;
