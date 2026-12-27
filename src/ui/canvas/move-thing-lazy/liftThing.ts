@@ -1,3 +1,4 @@
+import { liftedStep } from '@/lib/history/liftedStep';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
@@ -13,7 +14,7 @@ import { holdPhoto, type OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/oth
 
 import type { LiftedPart, LiftedThing } from './liftWork';
 
-const COPY = { behind: 'Filled Place', step: 'Take a thing off the photo', thing: 'Moved Thing' } as const;
+const COPY = { behind: 'Filled Place', thing: 'Moved Thing' } as const;
 
 /** The open photo, held so that things can be found in it and cut out of it. */
 export interface PhotoHere {
@@ -59,6 +60,6 @@ export async function liftThing({ at, document, parentId, photo }: PhotoHere, ma
   if (!lifted || signal.aborted) return null;
   const layer = (name: string, { box, data }: LiftedPart): DrawnLayer =>
     ({ data, layer: createRasterLayer({ ...photo.origin, name, parentId, width: box.w, height: box.h, offset: { x: box.x, y: box.y } }) });
-  const { ground, thing } = lifted;
-  return useEditorStore.getState().addDrawnLayers(document, COPY.step, [layer(COPY.behind, ground), layer(COPY.thing, thing)], at) ? lifted : null;
+  const behind = layer(COPY.behind, lifted.ground), thing = layer(COPY.thing, lifted.thing);
+  return useEditorStore.getState().addDrawnLayers(document, liftedStep(thing.layer.id), [behind, thing], at) ? lifted : null;
 }
