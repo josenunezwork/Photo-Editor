@@ -67,7 +67,7 @@ import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/sh
 import { colorName } from '@/lib/shell/colorName';
 import { arrowNudge, editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
-import { firstMoveOfLifted } from '@/lib/history/liftedStep';
+import { commitLayerDrag, commitLayerNudge, type LayerNudgeRun } from '@/ui/canvas/hooks/commitLayerMove';
 import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
@@ -545,7 +545,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const vectorNudgeRunRef = useRef<{ key: string; undoDocument: EditorDocument } | null>(null);
   const guideNudgeRunRef = useRef<{ key: string; guideId: string; undoDocument: EditorDocument } | null>(null);
-  const layerNudgeRunRef = useRef<{ key: string; layerId: string; kind: 'layer' | 'mask'; undoDocument: EditorDocument } | null>(null);
+  const layerNudgeRunRef = useRef<LayerNudgeRun | null>(null);
   const wandPreviewPointerInsideRef = useRef(false);
   const wandToleranceScrubActiveRef = useRef(false);
   const wandPreviewCacheRef = useRef<CachedWandPreview | null>(null);
@@ -6791,11 +6791,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const movedLayer = findLayerById(move.before.layers, move.layerId);
           const editTarget = useEditorStore.getState().activeEditTarget;
           const swapped = photoFramesSwappedBy(move);
-          const lifted = firstMoveOfLifted(useEditorStore.getState().history.undoStack.at(-1), Object.keys(move.offsets));
           if (swapped) commitDocumentChange(SWAP_PHOTOS_LABEL, move.before, swapped);
-          else commitDocumentChange(lifted?.label ?? moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move', editTarget?.kind === 'mask' ? editTarget.layerId : undefined), move.before,
-            withCarriedSelection(move.before, ownedAfter, move.offsets, move.marks?.delta ?? { x: 0, y: 0 }),
-            lifted ? { coalesceKey: lifted.coalesceKey, undoDocument: move.before } : undefined);
+          else commitLayerDrag(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move', editTarget?.kind === 'mask' ? editTarget.layerId : undefined), move.before,
+            withCarriedSelection(move.before, ownedAfter, move.offsets, move.marks?.delta ?? { x: 0, y: 0 }), move.offsets);
         }
       } else if (!move.marks && !move.copies && !event.shiftKey && !event.ctrlKey) {
         const { activeEditTarget: edited, selectedLayerIds: several, setActiveLayer } = useEditorStore.getState();
@@ -7623,23 +7621,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           : moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection);
         const shifted = updateMovedLayerOffsets(currentDocument, offsets, dx, dy, editKind === 'mask' ? layer.id : undefined);
         const after = activeTool === 'move' ? withCarriedSelection(currentDocument, shifted, offsets, { x: dx, y: dy }) : shifted;
-        const top = useEditorStore.getState().history.undoStack.at(-1), topKey = top?.coalesceKey ?? null;
-        const lifted = firstMoveOfLifted(top, Object.keys(offsets));
-        // A different set of moved layers starts a fresh Undo run.
         const runLayerId = selection || frameSet ? Object.keys(offsets).join(',') : layer.id;
-        let run = layerNudgeRunRef.current;
-
-        if (!run || run.key !== topKey || run.layerId !== runLayerId || run.kind !== editKind) {
-          run = { key: lifted?.coalesceKey ?? createId('layer-nudge'), layerId: runLayerId, kind: editKind, undoDocument: currentDocument };
-          layerNudgeRunRef.current = run;
-        }
-
-        commitDocumentChange(
-          lifted?.label ?? (run.key === topKey ? top!.label : moveHistoryLabel(currentDocument, layer, offsets, 'Nudge', editKind === 'mask' ? layer.id : undefined)),
-          currentDocument,
-          after,
-          { coalesceKey: run.key, undoDocument: run.undoDocument },
-        );
+        layerNudgeRunRef.current = commitLayerNudge(layerNudgeRunRef.current, moveHistoryLabel(currentDocument, layer, offsets, 'Nudge', editKind === 'mask' ? layer.id : undefined),
+          currentDocument, after, offsets, runLayerId, editKind);
         if (frameSet && frame) {
           const moved = after.layers.filter(({ id }) => frameSet.members.some((member) => member.id === id));
           rememberLayerSetFrame(moved, mappedFrame(frame, translationMap(dx, dy)));
