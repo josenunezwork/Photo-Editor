@@ -395,7 +395,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   largerCanvasPadding: 'The background fills the extra space.',
   productEnlarged: (factor: string) => `Product enlarged ${factor}`,
   keptOriginalSize: 'Kept at its own size',
-  outlineShown: 'Outline shown by you',
+  outlineShown: (things: number) => things > 1 ? `Outline shown by you, ${things} things` : 'Outline shown by you',
   marginTextLeftOut: 'Text beside the product was left out',
   logoKept: 'Logo kept',
   logoRemoved: 'Logo removed',
@@ -744,9 +744,9 @@ export function formatMethodResultCardMarks(notes: {
   readonly markNotFound?: boolean;
   readonly markNotCheckedReason?: 'too-few-photos' | null;
   readonly appliedCapabilities?: readonly LocalMethodAppliedCapability[];
-  readonly outlineShown?: boolean;
+  readonly outlineShown?: number;
 }): MethodResultCardMarks {
-  const marks: string[] = notes.outlineShown ? [PROJECT_METHODS_COPY.outlineShown] : [];
+  const marks: string[] = notes.outlineShown ? [PROJECT_METHODS_COPY.outlineShown(notes.outlineShown)] : [];
   const details: string[] = [];
   if (notes.markAction === 'kept') marks.push(PROJECT_METHODS_COPY.logoKept);
   else if (notes.markAction === 'removed') marks.push(PROJECT_METHODS_COPY.logoRemoved);
@@ -827,6 +827,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'execution-time-limit': 'This photo took too long to process.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
   'more-than-one-product': PROJECT_METHOD_SUBJECT_REASONS.multiple,
+  'words-and-pictures': 'Words and pictures, not a product photo.',
   'person-or-animal': 'This may show a person or animal.',
   'contradicts-classical-mask': 'The whole product couldn’t be found.',
   'incomplete-pair': 'Part of the product may be missing from this cutout.',
@@ -1031,6 +1032,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'no-product-found': {
     title: 'No single product found',
     fix: 'Open in the editor if it belongs in the catalog, or select in the project to set aside.',
+  },
+  'words-and-pictures': {
+    title: 'Words and pictures, not a product photo',
+    fix: 'Leave it out, or show the product if there is one in it.',
   },
   'person-or-animal': {
     title: 'May show a person or animal',
