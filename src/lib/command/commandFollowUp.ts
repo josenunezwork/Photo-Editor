@@ -1,7 +1,7 @@
 import type { Command, HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import type { PaletteCommand } from './commandPaletteCore';
-import { aboutTheThing } from './steps/thingBefore';
+import { aboutTheThing, saysSizeOfPhoto } from './steps/thingBefore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 /** A command the person pressed in Ask, with the words that led to it. Held in memory only: a reload starts without it. */
@@ -144,6 +144,7 @@ export function readCommandFollowUp(commands: readonly PaletteCommand[], sentenc
   }
   const value = said.replace(LEAD_IN, '').replace(LEAD_OUT, '');
   const kind = VALUES.find((pattern, at) => new RegExp(`^(?:${pattern.source})${at === 3 ? UNIT : ''}$`, 'u').test(value));
+  if (kind && saysSizeOfPhoto(value, `${last.words} ${command.title}`)) return null;
   if (kind) {
     const old = kind.exec(last.words.toLowerCase())?.[0];
     const words = old === undefined ? `${last.words} ${value}` : last.words.toLowerCase().replace(old, kind.exec(value)![0]);

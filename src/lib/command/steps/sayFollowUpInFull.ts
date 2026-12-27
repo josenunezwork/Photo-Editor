@@ -1,5 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { splitWishes } from './splitWishes';
+import { saysSizeOfPhoto } from './thingBefore';
 
 /** Words before the point: "no, rather 16:9", "hmm, I meant the left one", "oh that is wrong, 10 instead". */
 const CHATTER = /^(?:no|nah|nope|hm+|oh|ah|well|wait|rather|better|actually|but|and|then|now|sorry|i(?: am|'m) sorry|thank you|thanks|i (?:meant|mean|said)|(?:that(?:'s| is)|it(?:'s| is)) wrong)(?:[\s,.!]+|$)/u;
@@ -32,7 +33,10 @@ const NO_SIDE = /\bright (?:way|size|color|side up)\b/u;
 const RATIO = /(\d+(?:\.\d+)?) ?(?::|by|x|×) ?(\d+(?:\.\d+)?)/u;
 const FORMAT = /\b(?:jpe?g|png|webp|avif|tiff?|pdf|gif|svg|psd)\b/u;
 const COLOR = /\b(?:(?:light|dark|pale|bright|deep|hot|navy|sky) )?(?:red|orange|yellow|green|blue|purple|pink|brown|black|white|gr[ae]y|beige|cream|gold|silver|turquoise|teal)\b/u;
-const NUMBER = /(?<![\p{L}\d:.])[+-]?\d+(?:\.\d+)?(?![\d:])/gu;
+/** No digits of a color such as #336699. */
+const NUMBER = /(?<![\p{L}\d:.#])[+-]?\d+(?:\.\d+)?(?![\d:])/gu;
+/** Of these there is no part. */
+const WHOLE_ONES = /^ ?(?:levels?|colou?rs?|segments?|sides?|slices?|tiles?|steps?|copies)\b/u;
 const VALUE_LEAD = /^(?:(?:make|set|change|turn|save|export|use|try|crop|cut|do|resize)(?: (?:it|that|this|them))? )?(?:(?:to|into|as|at|by|in|a|an|with) )*/u;
 const THING = /\b(?:the|my|our|his|her|their) (?!same\b|other\b|whole\b)[\p{L}-]+\b/u;
 const ALSO_LEAD = /^(?:and|now|then|also|plus)[\s,]+(?:also |now )?/u;
@@ -44,8 +48,9 @@ const round = (value: number): string => String(Number(value.toPrecision(2)) ===
 function withFigures(wish: string, change: (value: number) => number): string | null {
   if (/\bcrop\b/u.test(wish) || !NUMBER.test(wish)) { NUMBER.lastIndex = 0; return null; }
   NUMBER.lastIndex = 0;
-  return wish.replace(NUMBER, said => {
-    const after = change(Number(said));
+  return wish.replace(NUMBER, (said: string, at: number) => {
+    const before = Number(said), exact = change(before), whole = Math.round(exact);
+    const after = WHOLE_ONES.test(wish.slice(at + said.length)) ? whole === before ? before + Math.sign(exact - before) : whole : exact;
     return `${said.startsWith('+') && after >= 0 ? '+' : ''}${round(after)}`;
   });
 }
@@ -73,9 +78,9 @@ function withValue(said: string, wish: string): string | null {
   if (turn && /\b(?:straighten|rotate|turn|tilt|level)\b/u.test(wish)) return `rotate it ${turn[1]!} degrees${turn[2] ? ` to the ${turn[2]}` : /\b(?:to the )?(left|right)\b/u.exec(wish)?.[1] ? ` to the ${/\b(left|right)\b/u.exec(wish)![1]!}` : ''}`;
   const figure = new RegExp(`^([+-]?\\d+(?:\\.\\d+)?)( ?${UNIT})?(?: (?:wide|high|tall))?$`, 'u').exec(value);
   const old = [...wish.matchAll(NUMBER)];
-  if (!figure || old.length !== 1 || /\bcrop\b/u.test(wish)) return null;
+  if (!figure || saysSizeOfPhoto(value, wish) || old.length !== 1 || /\bcrop\b/u.test(wish)) return null;
   const sign = old[0]![0].startsWith('+') && !/^[+-]/u.test(figure[1]!) ? '+' : '';
-  return wish.replace(new RegExp(`(?<![\\p{L}\\d:.])[+-]?\\d+(?:\\.\\d+)?(${figure[2] ? ` ?${UNIT}\\b` : '(?!)'})?`, 'u'), `${sign}${figure[1]!}${figure[2] ?? ''}`);
+  return wish.replace(new RegExp(`(?<![\\p{L}\\d:.#])[+-]?\\d+(?:\\.\\d+)?(${figure[2] ? ` ?${UNIT}\\b` : '(?!)'})?`, 'u'), `${sign}${figure[1]!}${figure[2] ?? ''}`);
 }
 
 /** "And the shoes too", "the same for the logo", "and the grass greener": the same job for another thing. */
@@ -102,7 +107,7 @@ function readClause(said: string, wish: string): string | null {
     return steps.length > 1 && at < steps.length ? `undo that and ${steps.filter((_, index) => index !== at).join(' and ')}` : place === 'last' ? 'undo that' : null;
   }
   const times = TIMES.exec(said);
-  if (times) return withFigures(wish, value => value * FACTOR[times[1] ?? times[2]!]!);
+  if (times && !saysSizeOfPhoto(said, wish)) return withFigures(wish, value => value * FACTOR[times[1] ?? times[2]!]!);
   const more = BY_SO_MUCH.exec(said);
   if (more) return withFigures(wish, value => value + Number(more[1]) * (GOES_DOWN.test(more[2]!) ? -1 : 1) * (value < 0 ? -1 : 1));
   const step = STEP.exec(said);

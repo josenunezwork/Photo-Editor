@@ -18,11 +18,14 @@ describe('a follow-up, said in full', () => {
     ['make the sky bluer', 'and the grass greener too', 'make the grass greener'],
     ['make it warmer and brighter', 'undo the second one', 'undo that and make it warmer'],
     ['flip it', 'flip it back', 'undo that'],
+    ['add a #336699 border 50 px wide', 'a bit less', 'add a #336699 border 40 px wide'],
+    ['posterize to 4 levels', 'a bit less', 'posterize to 3 levels'],
   ])('%s / %s', (wish, said, full) => expect(sayFollowUpInFull(said, wish)).toBe(full));
 
   it.each([
     ['make it warmer', 'crop it square'], ['flip it', 'twice that'], ['make it black and white', 'the other side'],
     ['make it warmer', 'make the shirt red'], ['turn it the right way up', 'the other way'], ['', 'a bit less'],
+    ['gaussian blur 40 px', '1200 wide'], ['gaussian blur 40 px', 'make it half the size'],
   ])('%s / %s stays as it was typed', (wish, said) => expect(sayFollowUpInFull(said, wish)).toBeNull());
 });
 
@@ -33,6 +36,7 @@ describe('several wishes', () => {
     ['save it as a jpg after cropping it to 16:9', ['crop it to 16:9', 'save it as a jpg']],
     ['make the sky and the sea bluer', ['make the sky bluer', 'make the sea bluer']],
     ['2000 px wide, jpg, under 1 mb', ['2000 px wide', 'save as jpg under 1 mb']],
+    ['add a border of one and a half cm and save it', ['add a border of one and a half cm', 'save it']],
     ['make the title bigger and red', ['make the title bigger', 'make the title red']],
   ])('%s', (said, wishes) => expect(splitWishes(said)).toEqual(wishes));
 

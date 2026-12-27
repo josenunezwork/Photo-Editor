@@ -182,7 +182,10 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const byName = (words: string) => askEditorCommandsByName(commands, words, true);
   const followed = ofMessage && last ? withoutLearnedReader(() => {
     const goesOn = readCommandFollowUp(commands, full ?? message, last, byName, command => (editorCommandDescriptor(command).parameters?.length ?? 0) > 0);
-    return goesOn ?? (full ? { commands: askToolsFor(commands, full, full), words: full } : null);
+    if (goesOn || !full) return goesOn;
+    const found = askToolsFor(commands, full, full), withoutFigures = (words: string) => stripConversationalEdgesV1(words).replace(/\d+(?:\.\d+)?/gu, '#');
+    // The learned reader may have found the button; the same words with another figure are for it again.
+    return { commands: found.length === 0 && last && withoutFigures(full) === withoutFigures(last.words) ? commands.filter(({ id }) => id === last.id) : found, words: full };
   }) : null;
   if (followed && followed.commands.length > 0) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
   const several = ofMessage || drafted && open.length > 0 ? readAskJobs(message, words => askToolsFor(commands, words, message, words), (command, words) => isForNamedLayer(command) || commandKnowsAWord(commands, command, words), drafted ? open : null) : null;
