@@ -78,8 +78,8 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   const overRing = (on: Uint8Array, w: number, h: number, part: Part): Uint8Array => {
     const inside = Uint8Array.from({ length: w * h }, (_, i) => Number(ring[(Math.floor((Math.floor(i / w) + 0.5) * part.height / h) + part.top) * width + Math.floor((i % w + 0.5) * part.width / w) + part.left] === 255));
     const far = Math.max(tight.width, tight.height) * OVER * w / part.width, steps = new Uint16Array(w * h), kept = new Uint8Array(w * h), done = new Uint8Array(w * h), front: number[] = [];
-    const next = (i: number): number[] => [i % w ? i - 1 : -1, (i + 1) % w ? i + 1 : -1, i - w, i + w].filter(j => j >= 0 && j < w * h && on[j] && !inside[j]);
-    on.forEach((is, i) => { if (is && inside[i]) for (const j of next(i)) if (!steps[j]) { steps[j] = 1; front.push(j); } });
+    const beside = (i: number): number[] => [i % w ? i - 1 : -1, (i + 1) % w ? i + 1 : -1, i - w, i + w].filter(j => j >= 0 && j < w * h && on[j]), next = (i: number): number[] => beside(i).filter(j => !inside[j]);
+    on.forEach((is, i) => { if (is && !inside[i] && beside(i).some(j => inside[j])) { steps[i] = 1; front.push(i); } });
     for (const i of front) for (const j of next(i)) if (!steps[j]) { steps[j] = steps[i]! + 1; front.push(j); }
     for (const start of front) if (!done[start]) {
       const piece = [start];
