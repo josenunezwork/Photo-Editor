@@ -28,7 +28,7 @@ const MUG = 'clay-mug.png', BAG = 'navy-backpack.png', SHOE = 'coral-shoe.png', 
 const WARM: Rgb = [1, 0.9, 0.72], COOL: Rgb = [0.86, 0.95, 1];
 const shot = (file: string, of: string | readonly string[], ground: readonly string[] | undefined, size: readonly [number, number], more: Partial<Shot> = {}): Shot => ({ file, of: typeof of === 'string' ? [of] : of, ...(ground ? { ground } : {}), size, ...more });
 
-/** Eight photos from five suppliers: two are no use, one is nearly right. */
+/** Photos from several suppliers, no two alike. */
 const MIXED: readonly Shot[] = [
   shot('Becher Größe 1.jpg', MUG, ['#e9dfd0', '#cbbfae'], [1600, 1200], { fill: 0.5, at: [0.4, 0.55] }),
   shot('IMG_2041.jpg', BAG, ['#d5d8dc', '#b4b8be'], [1400, 1800], { fill: 0.7, light: 0.72 }),
@@ -127,8 +127,8 @@ export const JOBS: readonly FolderJob[] = [
     ask: 'Take the photos in the folder photos: white background, square, 2000 by 2000 pixels, JPEG, each file under 300 kB, with the same names as now. Put them into the folder upload. My photos stay as they are.',
     check: (desk) => steps(each(desk, 'upload', MIXED, { ground: '#ffffff', width: 2000, kind: 'jpg', most: 300_000 }), kept(desk)) },
   { id: 'fills-85', shots: { photos: MIXED.slice(0, 5) },
-    ask: 'On every photo in the folder photos the product should fill 85 percent of the picture on its longer side, on white, 1600 pixels square, and the shadow under it stays. Results into the folder big, originals untouched.',
-    check: (desk) => steps(each(desk, 'big', MIXED.slice(0, 5), { ground: '#ffffff', width: 1600, fill: [0.79, 0.91] }), kept(desk)) },
+    ask: 'On every photo in the folder photos the product should fill 85 percent of the picture on its longer side, on white, 1000 pixels square, and the shadow under it stays. Results into the folder big, originals untouched.',
+    check: (desk) => steps(each(desk, 'big', MIXED.slice(0, 5), { ground: '#ffffff', width: 1000, fill: [0.79, 0.91] }), kept(desk)) },
   { id: 'like-sneaker-3', shots: { shoes: SHOES },
     ask: 'Use sneaker-3 in the folder shoes as the pattern for all the others: the same background color, the same picture size, and the shoe as large and in the same place as there. Each shoe keeps its own color. Put all six into the folder same.',
     check: (desk) => steps(each(desk, 'same', SHOES, { ground: '#f3e9da', width: 1500, fill: [0.62, 0.78], centered: true, color: 16 }), kept(desk)) },

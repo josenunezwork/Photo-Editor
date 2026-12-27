@@ -23,7 +23,8 @@ const RULES = `(version 1)(allow default)
 (deny network-outbound)(allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))
 (deny file-write* (subpath ${quoted(home)}))
 (allow file-write* (subpath ${quoted(job)}) (subpath ${quoted(join(tree, 'node_modules/.cache'))}) (subpath ${quoted(join(tree, 'node_modules/.vite'))}) (subpath ${quoted(join(tree, 'node_modules/.vite-temp'))}) (subpath ${quoted(join(home, '.npm'))}))
-(deny file-read* (subpath ${quoted(join(home, '.claude'))}) (subpath ${quoted(join(home, '.config'))}) (subpath ${quoted(join(home, '.ssh'))}) (subpath ${quoted(join(home, 'Library/Keychains'))}) (subpath ${quoted(join(tree, 'scripts/agent-exam'))}) (regex #"/(heldout|holdout|holdout-fixtures|smb)(/|$)"))`;
+(deny file-read* (subpath ${quoted(join(home, '.claude'))}) (subpath ${quoted(join(home, '.config'))}) (subpath ${quoted(join(home, '.ssh'))}) (subpath ${quoted(join(home, 'Library/Keychains'))}) (regex #"/(heldout|holdout|holdout-fixtures|smb)(/|$)"))
+(deny file-read-data (regex #"/scripts/agent-exam/.*[.]ts$"))`;
 
 function run(command: string): Promise<string> {
   const env = Object.fromEntries(['HOME', 'USER', 'LOGNAME', 'PATH', 'SHELL', 'TMPDIR', 'LANG'].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])));
