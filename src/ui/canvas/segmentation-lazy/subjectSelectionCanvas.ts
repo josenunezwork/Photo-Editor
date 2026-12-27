@@ -10,6 +10,7 @@ import { startPhotoHeadStart } from './photoHeadStart';
 import { combineSelectionsOwned, invertSelection, type Selection, type SelectionCombineMode } from '@/model/Selection';
 import { cutoutDoubt, CutoutMend, doubtNeedsMending, type CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
+import { headStartAllowed } from '@/lib/selection/headStartChoice';
 import { dropPreparedLooks } from '@/lib/selection/preparedSubjectLook';
 import { objectModelAllowed } from '@/lib/segmentation/objectModelChoice';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -397,7 +398,7 @@ export function createCanvasSubjectSelectionController(readRenderer: () => Compo
   let selecting = false;
   const service = createCanvasSubjectSelection(readRenderer, () => ports().editIsActive(), message => ports().notify(message), () => ports().markDirty());
   const ahead = startPhotoHeadStart({
-    canRun: () => !selecting && ports().canWarm() && !saveIsWaiting(),
+    canRun: () => !selecting && headStartAllowed() && !saveIsWaiting() && ports().canWarm(),
     version: () => {
       const document = useEditorStore.getState().document, renderer = readRenderer();
       return document && renderer && document.width * document.height <= MOST_PIXELS ? subjectPhotoContentKey(photoToRead(document, renderer).document, renderer) : null;

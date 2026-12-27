@@ -21,9 +21,9 @@ type PackedLook = Omit<SubjectLook, 'alpha' | 'refined'> & { readonly alpha: Pac
 /** Pixels packed before the page gets a turn: about two milliseconds. */
 const SLICE = 1_000_000;
 /** A mask of nothing but soft hair would not get smaller; such a look is not kept, and the press looks for itself. */
-const MOST_BYTES = 4_000_000;
+const MOST_BYTES = 3_000_000;
 /** States of photos kept for one canvas. */
-const MOST_KEPT = 5;
+const MOST_KEPT = 3;
 
 /** Null where the mask stays large, or `signal` has stopped it. */
 export async function packMask(mask: Uint8Array, signal: AbortSignal, breathe: () => Promise<void>): Promise<PackedMask | null> {

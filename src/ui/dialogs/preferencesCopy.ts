@@ -15,6 +15,8 @@ export const PREFERENCES_COPY = Object.freeze({
   askHeading: 'Ask',
   pixelGrid: 'Show pixel grid',
   pixelGridDescription: 'Visible at 800% zoom and higher.',
+  headStart: 'Prepare photos while idle',
+  headStartDescription: 'Finds the subject while you look at a photo, so the first cut-out comes faster. Uses more power.',
   storageHeading: 'This device',
   storage: LIBRARY_STORAGE_COPY.used,
   storageDescription: LIBRARY_STORAGE_COPY.usedDescription,
