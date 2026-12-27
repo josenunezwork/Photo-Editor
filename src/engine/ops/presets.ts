@@ -214,9 +214,6 @@ export function opPresetButtonMeta(preset: Pick<OpPreset, 'label' | 'nodes'>, ca
   };
 }
 
-/** Bumped when built-in Looks are retuned so earlier recorded steps keep the settings they were recorded with. */
-export const BUILTIN_LOOK_REVISION = 2;
-
 const presetCurvePoints = (prefix: string, points: readonly (readonly [number, number])[]) =>
   points.map(([x, y], index) => ({ id: `${prefix}-${index.toString()}`, x, y }));
 
