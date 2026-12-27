@@ -17,6 +17,8 @@ function fits(spec: EditorCommandParamSpec, value: EditorCommandParamValue | und
     case 'boolean': return typeof value === 'boolean';
     case 'enum': return typeof value === 'string' && spec.options.includes(value);
     case 'color': return typeof value === 'string' && /^#[0-9a-f]{6}$/u.test(value);
+    // No filter takes words.
+    case 'text': return false;
   }
 }
 
