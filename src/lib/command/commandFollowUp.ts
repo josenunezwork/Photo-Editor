@@ -1,6 +1,8 @@
 import type { Command, HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
+import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import type { PaletteCommand } from './commandPaletteCore';
+import { aboutTheThing } from './steps/thingBefore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 /** A command the person pressed in Ask, with the words that led to it. Held in memory only: a reload starts without it. */
@@ -106,7 +108,7 @@ export function readCommandFollowUp(commands: readonly PaletteCommand[], sentenc
   if (!said || !command) return null;
   const same = (words = last.words): FollowUp => ({ commands: [command], words });
   const readAs = (words: string): FollowUp | null => { const found = read(words); return found.length > 0 ? { commands: found, words } : null; };
-  const takesInput = command.automation?.requiresInput === true;
+  const takesInput = command.automation?.requiresInput === true || (editorCommandDescriptor(command).parameters?.length ?? 0) > 0;
   const otherWay = (): FollowUp | null => {
     const title = swapDirection(command.title), words = swapDirection(last.words);
     const pair = title === command.title.toLowerCase() ? undefined
@@ -142,5 +144,5 @@ export function readCommandFollowUp(commands: readonly PaletteCommand[], sentenc
   if (thing !== 'selection' && !LAYER_WORK.test(said) && read(said).length > 0) return null;
   const place = thing === 'selection' ? null : /^(?:put|move|place|bring) \S+ (?:in|to|on) the (middle|center|left|right|top|bottom)$/u.exec(said)?.[1];
   if (place) return readAs(/^(?:middle|center)$/u.test(place) ? `center the ${thing}` : `align layer ${place}`);
-  return readAs(said.replace(PRONOUN, `the ${thing}`));
+  return readAs(aboutTheThing(said, thing) ?? said.replace(PRONOUN, `the ${thing}`));
 }

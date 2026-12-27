@@ -1,5 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
+import { sayEachWishInFull } from '@/lib/command/steps/splitWishes';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { creativeAssignmentFollowUpV1 } from './intentCompiler';
 import { readDraftScopeFollowUpV1 } from './regions/draftScopeFollowUp';
@@ -97,6 +98,8 @@ export function resolveAskBackReferenceV1(
   earlier: readonly string[],
   options?: Readonly<{ unkeptCount?: number }>,
 ): string {
+  const each = sayEachWishInFull(text);
+  if (each) return each;
   const repaired = repairAskSpellingV1(text).text;
   const words = stripConversationalEdgesV1(repaired, { keepAdditiveTail: true });
   if (AGAIN_RE.test(words)) return earlier[0] ?? text;
