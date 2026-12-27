@@ -76,8 +76,10 @@ const ALL_OF_IT = new RegExp(`^(?:make|brighten|lighten|warm|turn|get)\\b.*(?:\\
 
 const NAMES_A_PAGE = /\b(?:receipt|page|paper|document|whiteboard|worksheet|homework|scan(?:ned)?|letter|recipe)\b/iu;
 
+/** "Keep the vase the same tho, just the background and flowers please": the second half says the first once more. */
+const ONLY_THE_REST = /^((?:keep|leave)\b.+?)(?: tho| though)?, (?:just|its|it['’]s)\b.*$/iu;
 const cutChat = (piece: string): string => {
-  let said = piece.trim().replace(/^((?:keep|leave)\b.+?)(?: tho| though)?, (?:just|its|it['’]s)\b.*$/iu, '$1');
+  let said = piece.trim().replace(ONLY_THE_REST, '$1');
   for (let before = ''; before !== said;) { before = said; said = said.replace(CHAT_BEFORE, '').replace(CHAT_AFTER, '').replace(/[\s,.!?…]+$/u, ''); }
   return said;
 };
@@ -107,7 +109,7 @@ export function wishesOfMessage(text: string, split: (sentence: string) => reado
       if (!said) continue;
       const add = (words: string, to = wishes) => { to.push(words); before = words; list = to; };
       if (HOLDS_BY_ITSELF.test(said)) { before = null; isLimit = true; continue; }
-      if (LEAVES_AS_IT_IS.test(said) || /^not the\b/iu.test(said)) { add(said, wishes.length > 0 ? wishes : limitsSaidFirst); isLimit = true; continue; }
+      if (LEAVES_AS_IT_IS.test(said) || /^not the\b/iu.test(said)) { add(said, wishes.length > 0 ? wishes : limitsSaidFirst); if (ONLY_THE_REST.test(piece.trim())) before = null; isLimit = true; continue; }
       const makes = before && HOW.test(said) ? MAKES.exec(before)?.[1] : null;
       const whole = makes ? `${makes} ${said}` : said, goesOn = isLimit && (!hasOwnVerb(said) || !said.includes(' '));
       // "I took this at dusk, with a shadow": what goes on with the story is no wish, unless it says how the photo should be or what is wrong with it.

@@ -56,6 +56,11 @@ export function onlyWishOfStoryV1(text: string): string | null {
   return steps.length === 1 && !unboundProtection && !exclusion ? steps[0]! : null;
 }
 
+/** What a story of several sentences asks for first. A question about it names this, not the whole story. */
+export function firstWishOfStoryV1(text: string): string | null {
+  return sentencesOfMessage(text).length < 2 ? null : readCreativeAssignmentCompoundStepsV1(text).steps.find(step => !LEAVES_AS_IT_IS.test(step)) ?? null;
+}
+
 /** Keep qualifications bound to the edit they constrain; apply no edit whose protection cannot be expressed. */
 export function readCreativeAssignmentCompoundStepsV1(
   text: string,
@@ -127,6 +132,9 @@ export function readCreativeAssignmentCompoundStepsV1(
     if (steps.every(isLook) || several && !steps.some(step => readMarkRemovalRequest(step)?.supported)) steps.push(limit);
     else unboundProtection ??= limit;
   }
+  // A warmer background leaves the face as it is, so the face needs no mask of its own.
+  const isBehind = (step: string): boolean => readSubjectBackgroundRequest(step, 'local', size)?.every(read => read.target === 'background') ?? splitLookPlacementV1(step)?.exclusion.target === 'background';
+  if (several && steps.some(isBehind) && steps.every(step => isBehind(step) || !isLook(step)) && excluded.every(item => item.target === 'non-face' || item.target === 'background')) excluded.length = 0;
   // “More contrast only on the product”: one look and the place it is for. Several looks may each have a place of their
   // own, which one mask cannot serve, so those keep their reading.
   // “Warmer, only on the product” arrives as two steps and is the same request.

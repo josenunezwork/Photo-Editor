@@ -95,6 +95,11 @@ const VALID_NON_TARGET_VOCABULARY = [
   'softly', 'harshly', 'deeply', 'richly', 'purely', 'vibrantly', 'deepened', 'crush', 'crushed',
   'tame', 'tamed', 'calm', 'calmed', 'blown', 'open', 'opened', 'brightened', 'lightened',
   'darkened', 'softened', 'sharpened', 'underexposed', 'overexposed', 'darkness', 'coolness', 'squared', 'squares',
+  // Words of a story around the wish. "The glaze", "a rainy day" and "a letter" are no typos of glare, grainy and better.
+  'glaze', 'rainy', 'brainy', 'torch', 'pouch', 'tower', 'flower', 'holder', 'older', 'winner', 'letter', 'butter', 'batter', 'bitter', 'matter',
+  'strand', 'train', 'brain', 'drain', 'block', 'blocks', 'slack', 'knight', 'eight', 'lightning', 'fighting', 'fairy', 'dairy', 'hairy', 'woody', 'buddy',
+  'mower', 'praise', 'roost', 'boast', 'keeper', 'entrance', 'extras', 'platter', 'latte', 'shark', 'mashed', 'fellow', 'mellow', 'lunch', 'bunch', 'dream',
+  'dreams', 'originals', 'reads', 'divider', 'tighten',
 ] as const;
 
 const VALID_VOCABULARY: ReadonlySet<string> = new Set([

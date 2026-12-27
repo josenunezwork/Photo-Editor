@@ -89,7 +89,7 @@ import { AskEngineDoorPopover } from './AskEngineDoorPopover';
 import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askOptionGlyphs';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts, wordingsOfLatest } from './askRequestParts';
-import { askClarificationOptions, askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, askRefusalStartersFor, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
+import { askClarificationOptions, askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, askRefusalStartersFor, askUnclearWish, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
@@ -1121,7 +1121,7 @@ export function AskExperience(props: AskExperienceProps) {
   const unboundRefusal = view.source === null && view.brief?.clauses.length === 1 && view.refusal ? sayFailure(currentFailure) : null;
   const setReplyLine = !setReviewOpen ? null
     : (props.setReviewPreparing ? props.setReviewStatus : latestMessage?.reply) ?? props.setReviewStatus ?? null;
-  const affectedWords = unclearBesideDraft ?? (clarificationRefused
+  const unclear = askUnclearWish(unclearBesideDraft, clarificationRefused && !currentLocalFailure ? latestWords : ''), affectedWords = unclearBesideDraft ?? (clarificationRefused
     ? currentLocalFailure ? draft.text : latestWords || view.brief?.originalText || ''
     : questionClauses[0]?.wording ?? latestWords);
   const direction = stripConversationalEdgesV1(affectedWords).replace(/^make (?:it|(?:the|this) photo) /u, '');
@@ -1132,11 +1132,11 @@ export function AskExperience(props: AskExperienceProps) {
       : /^(?:brighter (?:and|or|but) darker|darker (?:and|or|but) brighter)$/u.test(direction)
         ? { question: ASK_COPY.brightnessQuestion, answers: [ASK_COPY.brighterAnswer, ASK_COPY.darkerAnswer] }
         : requestParts ? askPartsOptions(requestParts)
-          : unclearBesideDraft !== null ? { question: ASK_COPY.clarification(unclearBesideDraft), answers: askPartsOptions([unclearBesideDraft]).answers }
+          : unclear?.options ? unclear.options
             : askClarificationOptions(affectedWords, view.reply, view.currentDraft !== null);
   const question = needsAnswer && replySettled ? options?.question ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
-    : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords, view.currentDraft !== null)) : null;
+    : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(unclear?.wish ?? affectedWords, view.currentDraft !== null)) : null;
   // A filled area is named as one, a glare drafted as recovered highlights is said to be still there, and both offer the engine.
   const draftOffer = askDraftOffer({ requestText: latestMessage?.text, words: latestWords, areaMarked: markedMask !== null, engineLabel: engineOpenLabel(latestWords), onePicture: Boolean(props.onePictureInstead?.(latestWords)), onOpenEngine, onConnectEngine,
     draft: !setReviewOpen && !taskWorkspaceActive && replySettled && currentRequestDrafted && !kept && !undone && view.reply?.kind === 'draft' ? view.currentDraft : null });

@@ -32,4 +32,8 @@ describe('a message of several sentences', () => {
     const read = readCreativeAssignmentCompoundStepsV1('warm it up a bit. keep the label on the jar the same. thanks');
     expect(read).toEqual({ steps: ['warm it up a bit', 'keep the label on the jar the same'], unboundProtection: null });
   });
+
+  it('needs no mask for a face that a change behind it never reaches', () => {
+    expect(readCreativeAssignmentCompoundStepsV1('make the background a little warmer. keep my face natural')).toEqual({ steps: ['make it a little warmer'], unboundProtection: null, exclusion: { wording: 'make the background a little warmer', target: 'background' } });
+  });
 });

@@ -3,6 +3,7 @@ import { parsePhotoTriageRequest } from '@/lib/library/photoTriageRequest';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { askLimitQuestion } from './askLimitQuestion';
 import { readAskJobs } from './askRequestParts';
+import { askRefusalStartersFor, askUnclearWish } from './askExperienceHelpers';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 
 describe('a stranger’s message', () => {
@@ -22,5 +23,12 @@ describe('a stranger’s message', () => {
     const clouds = { id: 'c', title: 'Clouds', group: 'Filter', keywords: '', enabled: true, run: () => undefined } as PaletteCommand;
     const everything = () => [clouds];
     expect(readAskJobs('We flew above the clouds, my first time. The rulers of the school want it, for Monday.', everything, () => true)).toBeNull();
+  });
+
+  it('is asked about its first wish, and a color to keep offers no colors', () => {
+    expect(askUnclearWish(null, 'make the wood warmer. it was shot at night')?.wish).toBe('make the wood warmer');
+    expect(askUnclearWish(null, 'make the wood warmer')).toBeNull();
+    expect(askRefusalStartersFor('put the bag on a table. keep the navy color the same')).toEqual([]);
+    expect(askRefusalStartersFor('it looks so cold. put it on a table').map(({ label }) => label)).toEqual(['Warmer']);
   });
 });
