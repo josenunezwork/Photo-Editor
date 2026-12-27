@@ -20,6 +20,7 @@ import {
   useAskAreaSurfaceFocused,
 } from './askAreaState';
 import { useAskAreaFinderQuestion, useAskAreaFinderSendHeld } from './askAreaFinderQuestion';
+import { readAskCutoutFinderDownloading, readAskCutoutFinderPrompt, subscribeAskCutoutFinderPrompt } from '@/ui/automation/agentRun/creative/partner/askCutoutFinderQuestion';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { askKeyTitle } from '@/lib/shell/askKeys';
 import { ASK_AREA_TOOL_CHORDS } from '@/lib/shell/askShortcutHints';
@@ -35,6 +36,7 @@ const AskAreaPhotoTag = retryableSurface(async () => ({ default: (await import('
 const AskAreaThingsRow = retryableSurface(async () => ({ default: (await import('./AskAreaThingsRow')).AskAreaThingsRow }), 'Things in this photo', 'inline');
 // The download question is met once per device, so the line and the project screens' button styles load with it.
 const AskAreaFinderAsk = retryableSurface(async () => ({ default: (await import('./AskAreaFinderAsk')).AskAreaFinderAsk }), 'Object finder', 'inline');
+const AskCutoutFinderAsk = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk')).AskCutoutFinderAsk }), 'Cut-out finder', 'inline');
 /** Fetches the mark menu ahead of the first mark; Ask's box calls it as it mounts. */
 export function preloadAskMarkMenu(): Promise<void> { return AskAreaPhotoTag.preload(); }
 
@@ -161,6 +163,12 @@ export function AskAreaComposerBar({
   const draftShowing = useCanvasDraftPresent();
   const download = useAskAreaSelectorDownload();
   const finderQuestion = useAskAreaFinderQuestion();
+  const cutoutFinderPrompt = useSyncExternalStore(subscribeAskCutoutFinderPrompt, readAskCutoutFinderPrompt, () => null);
+  const cutoutFinderDownloading = useSyncExternalStore(subscribeAskCutoutFinderPrompt, readAskCutoutFinderDownloading, () => false);
+  const areaFinderAsking = finderQuestion !== 'none' && finderQuestion !== 'without';
+  const cutoutFinderShown = !areaFinderAsking && openDocument !== null && (cutoutFinderDownloading
+    || (cutoutFinderPrompt !== null && cutoutFinderPrompt.documentId === openDocument.id && cutoutFinderPrompt.revision === openDocument.revision));
+  const areaFinderShown = finderQuestion !== 'none' && !(finderQuestion === 'without' && cutoutFinderShown);
   const sendHeld = useAskAreaFinderSendHeld();
   const surfaceFocused = useAskAreaSurfaceFocused();
   // The chip, the tag on the photo and the outline light together while either name is hovered or focused.
@@ -204,7 +212,7 @@ export function AskAreaComposerBar({
 
   // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks. The menu and
   // the photo's things keep their place when the bar comes and goes, so a tap on a thing never draws the row anew.
-  const quiet = !includeTools && !area.hasArea && shownHint === null && finderQuestion === 'none' && !sendHeld;
+  const quiet = !includeTools && !area.hasArea && shownHint === null && finderQuestion === 'none' && !cutoutFinderShown && !sendHeld;
 
   return <>
     <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>
@@ -229,9 +237,14 @@ export function AskAreaComposerBar({
           {includeTools ? <AskAreaComposerTools disabled={disabled} /> : null}
         </div>
       ) : null}
-      {finderQuestion !== 'none' ? (
+      {areaFinderShown ? (
         <Suspense fallback={null}>
           <AskAreaFinderAsk photoKey={`${openDocument.id}:${openDocument.revision}`} onAnswered={focusAskRequestBox} />
+        </Suspense>
+      ) : null}
+      {cutoutFinderShown ? (
+        <Suspense fallback={null}>
+          <AskCutoutFinderAsk photoKey={`${openDocument.id}:${openDocument.revision}`} onAnswered={focusAskRequestBox} />
         </Suspense>
       ) : null}
       {/* While the question is open, the line beside it says this. */}

@@ -4,12 +4,13 @@ import { useMemo, useState } from 'react';
 import { Calendar, Download, SlidersHorizontal, Undo2 } from 'lucide-react';
 
 import { calendarPageLabels } from '@/lib/document/calendar/calendarLayout';
-import { openEditCalendarDialog, openExportCalendarDialog, useCalendarUiState, type CalendarPageIdentity } from '@/lib/shell/calendarState';
+import { useCalendarUiState, type CalendarPageIdentity } from '@/lib/shell/calendarState';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
 
 import { loadCalendarRecord, openCalendarPage, undoCalendarDesignChange } from './calendarProject';
+import { openEditCalendarDialog, openExportCalendarDialog } from './calendarUiActions';
 
 export function CalendarWorkspaceBar({ identity }: { readonly identity: CalendarPageIdentity }) {
   const actions = useCanvasActions();

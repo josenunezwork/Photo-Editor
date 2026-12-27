@@ -46,7 +46,7 @@ around its middle.
 
 A **mode** makes the paint mix with what is there: **Multiply** darkens, **Color** changes the color and keeps light and
 shade. **Steady** turns a Brush or Eraser stroke into a smooth line, arc or circle when you hold still for half a second,
-and keeps Dodge, Burn, Sponge, Color-mode Brush and mask strokes inside the edge where you began. Settings go back to their first values when you reload the page.
+and keeps Dodge, Burn, Sponge, Blur, Sharpen, Color-mode Brush and mask strokes inside the edge where you began. Settings go back to their first values when you reload the page.
 
 ### Brush tips
 
@@ -71,8 +71,9 @@ that speck alone. **Clean Specks** does them all in one step.
 ![An old seaside photo with a small ring around every speck, and a bar that offers to clean all of them](../screenshots/painting-specks.webp)
 
 **A thing.** Select it with a little room around it and choose **Edit ▸ Retouch & Fix ▸ Content-Aware Fill**. It fills the hole from the
-photo around it, on your computer and for free. A skirting board, the edge of a table or a horizon behind the thing goes
-straight on if you can see it on both sides of the selection. Where the selection reaches the edge of the photo, one
+photo around it, on your computer and for free. On a plain sky or wall, it also clears a stain’s soft outer rim if your
+selection sat slightly tight. A skirting board, the edge of a table, a horizon, or a round rim behind
+the thing goes on if you can see it on both sides of the selection. Where the selection reaches the edge of the photo, one
 side is often enough. **Smooth Fill** suits plain sky or a studio wall. For something large, or in front of a busy
 background, take Clone and work piece by piece. In versions with the [image engine](general-image-editing.md), Ask can
 do it for you; that uses an online service and can cost money.

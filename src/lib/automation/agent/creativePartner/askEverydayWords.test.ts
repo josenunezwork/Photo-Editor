@@ -7,6 +7,9 @@ import { readNamedObjectRequestV1 } from './regions/namedObject';
 import { readDraftScopeFollowUpV1 } from './regions/draftScopeFollowUp';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
+import { creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
+import { readAskSetRequest } from './setRequestCompiler';
+import { askOnDeviceServesV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentSourceV1 } from './assignmentTypes';
 import type { PhotoStatistics } from './photoStatistics';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAskQuestionV1, describeCreativeAssignmentHintV1, describeNearestOnDeviceV1, isNearestToolReplyV1 } from './replyLine';
@@ -537,5 +540,251 @@ it('answers plain questions about Ask, saving and photo problems, and leaves off
   }
   for (const phrase of ['can you save it smaller so i can email it', 'export it smaller for email']) {
     expect(askEditorCommands(commands, phrase, true)[0]?.title, phrase).toBe('Export for Web');
+  }
+});
+
+it('rewrites 25 everyday phrasings to their existing on-device edits, idempotently, without leaking to engine words', () => {
+  const bgBlurControl = readSubjectBackgroundRequest('blur the background', 'local', { width: 1600, height: 1200 });
+  const bgBlurStdDev = bgBlurControl?.[0]?.operations[0]?.kind === 'gaussian-blur' ? bgBlurControl[0].operations[0].stdDevMilliPixels : -1;
+  expect(bgBlurStdDev).toBeGreaterThanOrEqual(8000);
+  const bgBlurGentle = readSubjectBackgroundRequest('blur the background a bit', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0];
+  const bgBlurStrong = readSubjectBackgroundRequest('blur the background a lot', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0];
+
+  type EverydayKind = 'sb-bg-blur' | 'sb-face' | 'dark-lift' | 'dull-fix' | 'evening' | 'cinematic' | 'glow' | 'appetizing' | 'crop-9-16' | 'start-over';
+  const EVERYDAY_25: ReadonlyArray<readonly [string, EverydayKind]> = [
+    ['make her face a bit brighter', 'sb-face'],
+    ['brighten his face', 'sb-face'],
+    ['soften their faces', 'sb-face'],
+    ['warm up my face', 'sb-face'],
+    ['blur everything except the cat', 'sb-bg-blur'],
+    ['soften everything but the mug', 'sb-bg-blur'],
+    ['blur the rest', 'sb-bg-blur'],
+    ['blur all except the dog', 'sb-bg-blur'],
+    ['make the background blurry', 'sb-bg-blur'],
+    ['background less busy', 'sb-bg-blur'],
+    ['the background is too distracting', 'sb-bg-blur'],
+    ['make the background calmer', 'sb-bg-blur'],
+    ['make the background out of focus', 'sb-bg-blur'],
+    ['its too dark cant see anything', 'dark-lift'],
+    ["it's too dark, and I cannot see much", 'dark-lift'],
+    ['its a little dull can u fix', 'dull-fix'],
+    ['the photo is flat, please fix it', 'dull-fix'],
+    ['make it look like evening', 'evening'],
+    ['late afternoon look', 'evening'],
+    ['like a movie', 'cinematic'],
+    ['make it look like a film still', 'cinematic'],
+    ['make the lights glow', 'glow'],
+    ['make the food look yummy', 'appetizing'],
+    ['for a story', 'crop-9-16'],
+    ['go back to the start', 'start-over'],
+  ];
+  expect(EVERYDAY_25).toHaveLength(25);
+
+  const appetizingRef = interpretFresh('appetizing').result;
+  expect(appetizingRef.code).toBe('interpreted');
+
+  for (const [text, kind] of EVERYDAY_25) {
+    const once = readEverydayAskWordsV1(repairAskSpellingV1(text).text);
+    expect(readEverydayAskWordsV1(once), `idempotent: ${text}`).toBe(once);
+    if (kind === 'sb-bg-blur') {
+      const sb = readSubjectBackgroundRequest(text, 'local', { width: 1600, height: 1200 });
+      expect(sb?.[0]?.target, text).toBe('background');
+      expect(sb?.[0]?.operations[0], text).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: bgBlurStdDev });
+    } else if (kind === 'sb-face') {
+      const sb = readSubjectBackgroundRequest(text, 'local', { width: 1600, height: 1200 });
+      expect(sb?.[0]?.target, text).toBe('face');
+    } else if (kind === 'dark-lift') {
+      const { result } = interpretFresh(text);
+      expect(result.code, text).toBe('interpreted');
+      if (result.code === 'interpreted') {
+        expect(result.brief.clauses.every(c => c.support === 'executable'), text).toBe(true);
+        expect(result.graph.operations.some(op => (op.kind === 'exposure' && op.exposureMilliEv > 0)
+          || (op.kind === 'shadows-highlights' && op.shadowsPermille > 0)), text).toBe(true);
+      }
+    } else if (kind === 'dull-fix') {
+      const { result } = interpretFresh(text);
+      const bare = text.replace(/,?\s+(?:can u|please) fix(?: it)?$/iu, '');
+      const ref = interpretFresh(bare).result;
+      expect(result.code, text).toBe('interpreted');
+      if (result.code === 'interpreted' && ref.code === 'interpreted') {
+        expect(result.brief.clauses.every(c => c.support === 'executable'), text).toBe(true);
+        expect(result.graph.operations.length, text).toBeGreaterThan(0);
+        expect(result.graph.operations, text).toEqual(ref.graph.operations);
+      }
+    } else if (kind === 'evening') {
+      const { result } = interpretFresh(text);
+      const ref = interpretFresh('golden hour look').result;
+      expect(result.code, text).toBe('interpreted');
+      if (result.code === 'interpreted' && ref.code === 'interpreted') {
+        expect(result.graph.operations, text).toEqual(ref.graph.operations);
+      }
+    } else if (kind === 'cinematic') {
+      const { result } = interpretFresh(text);
+      const ref = interpretFresh('cinematic').result;
+      expect(result.code, text).toBe('interpreted');
+      if (result.code === 'interpreted' && ref.code === 'interpreted') {
+        expect(result.graph.operations, text).toEqual(ref.graph.operations);
+      }
+    } else if (kind === 'glow') {
+      const { result } = interpretFresh(text);
+      expect(result.code, text).toBe('interpreted');
+      if (result.code === 'interpreted') {
+        expect(result.graph.operations.some(op => op.kind === 'glow' && op.glowPermille > 0), text).toBe(true);
+      }
+    } else if (kind === 'appetizing') {
+      const { result } = interpretFresh(text);
+      expect(result.code, text).toBe('interpreted');
+      if (result.code === 'interpreted' && appetizingRef.code === 'interpreted') {
+        expect(result.graph.operations, text).toEqual(appetizingRef.graph.operations);
+      }
+    } else if (kind === 'crop-9-16') {
+      const { result } = interpretFresh(text);
+      expect(result.code, text).toBe('interpreted');
+      if (result.code === 'interpreted') {
+        expect(result.graph.operations.some(op => op.kind === 'crop' && op.aspectWidth === 9 && op.aspectHeight === 16), text).toBe(true);
+      }
+    } else if (kind === 'start-over') {
+      const { result } = interpretFresh(text, true);
+      expect(result.code, text).toBe('interpreted');
+      if (result.code === 'interpreted') expect(result.graph.operations, text).toHaveLength(0);
+    }
+  }
+
+  // Degree modifiers on background blur, glow, and food appetizing are preserved, and existing appetizing phrasings keep all 4 ops.
+  expect(readSubjectBackgroundRequest('make the background more blurry', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: bgBlurStdDev });
+  expect(readSubjectBackgroundRequest('make the background a bit blurry', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual(bgBlurGentle);
+  expect(readSubjectBackgroundRequest('make the background a bit more blurry', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual(bgBlurGentle);
+  expect(readSubjectBackgroundRequest('make the background really blurry', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual(bgBlurStrong);
+  expect(readSubjectBackgroundRequest('make the background much blurrier', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual(bgBlurStrong);
+  expect(readSubjectBackgroundRequest('the background is a bit too busy', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual(bgBlurGentle);
+  const gentleGlow = interpretFresh('make the lights glow a bit').result;
+  expect(gentleGlow.code).toBe('interpreted');
+  if (gentleGlow.code === 'interpreted') {
+    expect(gentleGlow.graph.operations).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'glow', glowPermille: 170 })]));
+  }
+  const storiesCrop = interpretFresh('for instagram stories').result;
+  expect(storiesCrop.code).toBe('interpreted');
+  if (storiesCrop.code === 'interpreted') {
+    expect(storiesCrop.graph.operations.some(op => op.kind === 'crop' && op.aspectWidth === 9 && op.aspectHeight === 16)).toBe(true);
+  }
+  for (const phrase of ['make it appetizing', 'make it look appetizing', 'make it more appetizing', 'make it look delicious', 'make this delicious']) {
+    const { result } = interpretFresh(phrase);
+    expect(result.code, phrase).toBe('interpreted');
+    if (result.code === 'interpreted' && appetizingRef.code === 'interpreted') {
+      expect(result.graph.operations, phrase).toEqual(appetizingRef.graph.operations);
+    }
+  }
+
+  // "at all" after "can't see anything" still lifts exposure, while mid-clause continuations stay intact.
+  const darkAtAll = interpretFresh('its too dark cant see anything at all').result;
+  expect(darkAtAll.code).toBe('interpreted');
+  if (darkAtAll.code === 'interpreted') {
+    expect(darkAtAll.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+  }
+  expect(readEverydayAskWordsV1('its too dark cant see anything in the shadows')).toBe('its too dark cant see anything in the shadows');
+  expect(readEverydayAskWordsV1('its too dark cant see anything on the label')).toBe('its too dark cant see anything on the label');
+  // Multi-clause, bare-geometry, and unmapped-fault complaints are not mutated by COMPLAINT_FIX_TAIL.
+  expect(readEverydayAskWordsV1('the photo is torn and dull, please fix it')).toBe('the photo is torn and dull, please fix it');
+  expect(readEverydayAskWordsV1('the photo is pale, please fix it')).toBe('the photo is pale, please fix it');
+  expect(readEverydayAskWordsV1('too crooked, please fix it')).toBe('too crooked, please fix it');
+
+  // "Blur her face" inside a marked area still hides the face at full 24 px privacy strength.
+  const region = creativeAssignmentRegionFixtureV1();
+  const privacyBlur = interpretCreativeAssignmentLocallyV1({
+    attempt: { sessionId: 's1', assignmentId: 'a1', intentRevision: 1, workEpoch: 1, attemptId: 'att1', source: SOURCE, parentBranchId: null, origin: 'local' },
+    brief: { version: 'creative-assignment-v1', assignmentId: 'a1', originalText: 'blur her face', intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
+    graph: { ...EMPTY_GRAPH, regions: [region] },
+    currentDraft: null,
+    scope: { kind: 'region', regionId: region.regionId },
+    text: 'blur her face',
+    conversation: null,
+    photoStatistics: STATS,
+  });
+  expect(privacyBlur.code).toBe('interpreted');
+  if (privacyBlur.code === 'interpreted') {
+    expect(privacyBlur.graph.operations[0]).toMatchObject({ kind: 'gaussian-blur', stdDevMilliPixels: 24_000 });
+  }
+
+  // Set requests never send rewritten or mutated everyday words to the image engine, even with collapsed clauses or header typos.
+  expect(readAskSetRequest('on all photos put my face on the poster', { hasOpenDocument: false, availableSetCount: 4 })?.engineStepWords).toBe('put my face on the poster');
+  expect(readAskSetRequest('for all open photos: remove the background and make it white, and put my face on the poster', { hasOpenDocument: false, availableSetCount: 4 })?.engineStepWords).toBe('put my face on the poster');
+  expect(readAskSetRequest('on all photos its too dark cant see anything on the label', { hasOpenDocument: false, availableSetCount: 4 })?.engineStepWords).toBe('its too dark cant see anything on the label');
+  expect(readAskSetRequest('for all 2 open photos: put my face on the poster', { hasOpenDocument: false, availableSetCount: 4 })?.engineStepWords).toBe('put my face on the poster');
+  expect(readAskSetRequest('for all open photos, pls: put my face on the poster', { hasOpenDocument: false, availableSetCount: 4 })?.engineStepWords).toBe('put my face on the poster');
+  expect(readAskSetRequest('blur everything except the cat', { hasOpenDocument: false, availableSetCount: 4 })?.engineStepWords).toBe('blur everything except the cat');
+  expect(readAskSetRequest('background less busy', { hasOpenDocument: false, availableSetCount: 4 })?.engineStepWords).toBe('background less busy');
+  expect(readAskSetRequest('make her face a bit brighter', { hasOpenDocument: false, availableSetCount: 4 })?.engineStepWords).toBe('make her face a bit brighter');
+  expect(readAskSetRequest('go back to the start', { hasOpenDocument: false, availableSetCount: 4 })?.engineStepWords).toBe('go back to the start');
+});
+
+it('leaves 12 close everyday non-targets uncaught or on their existing reading', () => {
+  const MUST_NOT_CATCH_12: ReadonlyArray<readonly [string, 'no-local' | 'bg-bw' | 'no-blur']> = [
+    ['tell me a story', 'no-local'],
+    ['put my face on the poster', 'no-local'],
+    ['make the background black and white', 'bg-bw'],
+    ["don't blur everything", 'no-blur'],
+    ['the lamp glows too much', 'no-local'],
+    ['back to school look', 'no-local'],
+    ["don't make the background blurry", 'no-blur'],
+    ['put sunglasses on her face', 'no-local'],
+    ['make it look like a rainy day', 'no-local'],
+    ['make the background a beach', 'no-local'],
+    ['add a story caption', 'no-local'],
+    ['a movie poster in the corner', 'no-local'],
+  ];
+  expect(MUST_NOT_CATCH_12).toHaveLength(12);
+
+  for (const [text, kind] of MUST_NOT_CATCH_12) {
+    const sb = readSubjectBackgroundRequest(text, 'local', { width: 1600, height: 1200 });
+    const { result } = interpretFresh(text);
+    const ops = result.code === 'interpreted' && result.brief.clauses.every(c => c.support === 'executable')
+      ? result.graph.operations : [];
+    if (kind === 'bg-bw') {
+      expect(sb?.[0]?.target, text).toBe('background');
+      expect(sb?.[0]?.operations[0], text).toMatchObject({ kind: 'vibrance', saturationPermille: -1000 });
+    } else if (kind === 'no-blur') {
+      expect(sb?.some(item => item.operations.some(op => op.kind === 'gaussian-blur')) ?? false, text).toBe(false);
+      expect(ops.some(op => op.kind === 'gaussian-blur'), text).toBe(false);
+    } else {
+      expect(sb, text).toBeNull();
+      expect(ops, text).toHaveLength(0);
+    }
+  }
+
+  // Background focus complaints sharpen the background and never blur it.
+  for (const phrase of ['the background is blurry', 'the background looks blurry', 'the background is out of focus', 'the background is a bit blurry']) {
+    expect(readSubjectBackgroundRequest(phrase, 'local', { width: 1600, height: 1200 }), phrase).toBeNull();
+    const { result, compound } = interpretFresh(phrase);
+    expect(compound.exclusion?.target, phrase).toBe('background');
+    expect(result.code, phrase).toBe('interpreted');
+    if (result.code === 'interpreted') {
+      expect(result.graph.operations.some(op => op.kind === 'sharpen'), phrase).toBe(true);
+      expect(result.graph.operations.some(op => op.kind === 'gaussian-blur'), phrase).toBe(false);
+    }
+  }
+
+  // Exclusions, unbound protections, and whole-photo blur keep their baseline readings.
+  expect(readSubjectBackgroundRequest('blur everything except the background', 'local', { width: 1600, height: 1200 })).toBeNull();
+  expect(readCreativeAssignmentCompoundStepsV1('blur everything except the background', SOURCE).exclusion?.target).toBe('subject');
+  expect(readSubjectBackgroundRequest('blur everything except the sky', 'local', { width: 1600, height: 1200 })).toBeNull();
+  expect(readCreativeAssignmentCompoundStepsV1('blur everything except the sky', SOURCE).exclusion?.target).toBe('non-sky');
+  for (const phrase of ['blur everything except the label', 'blur everything except her face']) {
+    expect(readSubjectBackgroundRequest(phrase, 'local', { width: 1600, height: 1200 }), phrase).toBeNull();
+    expect(readCreativeAssignmentCompoundStepsV1(phrase, SOURCE).unboundProtection, phrase).not.toBeNull();
+  }
+  for (const phrase of ['blur everything', 'blur all', 'soften everything']) {
+    expect(readSubjectBackgroundRequest(phrase, 'local', { width: 1600, height: 1200 }), phrase).toBeNull();
+  }
+
+  // Scene-transform phrasings still open the paid-picture card, and bare look nouns never trigger a color grade.
+  const photo = { documentId: 'doc-1', width: 2496, height: 1664 };
+  for (const phrase of ['turn it into a sunset', 'turn it into a movie scene', 'turn it into a hollywood scene', 'turn it into a film still']) {
+    expect(askOnDeviceServesV1(phrase, photo, null, null, false), phrase).toBe(false);
+  }
+  for (const phrase of ['movie', 'a movie', 'hollywood', 'sunset', 'evening', 'a sunset']) {
+    const { result } = interpretFresh(phrase);
+    const ops = result.code === 'interpreted' && result.brief.clauses.every(c => c.support === 'executable')
+      ? result.graph.operations : [];
+    expect(ops, phrase).toHaveLength(0);
   }
 });

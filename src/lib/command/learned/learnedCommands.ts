@@ -13,14 +13,14 @@ export function withoutLearnedReader<T>(read: () => T): T {
   try { return read(); } finally { reader = kept; }
 }
 
-/** Set on the held-back sentences (`scripts/command-reader`), so that few offers are wrong; the unseen list of `scripts/ask-exam` is the proof. */
+/** Set on sentences held back in five turns (`scripts/command-reader/train.ts --check 0` to `4`), so that few offers are wrong; the unseen list of `scripts/ask-exam` is the proof. */
 export const LIMITS = {
   /** One button: this share of the certainty, and this lead before the second. */
-  sure: 0.55, lead: 0.2,
+  sure: 0.8, lead: 0.3,
   /** Two or three buttons, when together they hold this much and each at least the second number. */
-  together: 0.7, each: 0.2,
+  together: 0.7, each: 0.05,
   /** More than this for "no command", and Ask stays quiet. */
-  quiet: 0.35,
+  quiet: 0.15,
   /** So sure that the tables' words, which name another command, only sounded alike. */
   overrules: 0.65,
   /** A clause that speaks for the whole sentence. */
@@ -35,6 +35,8 @@ export const LIMITS = {
   kept: 0.9,
   /** So sure that a wish which reads like one for a new picture is a job of the app after all. */
   noPicture: 0.8,
+  /** The same for a row of two or three together ("make it look like a painting"): on held-back sentences right in 184 of 188, and in the way of 3 of 263 wishes for a picture. */
+  noPictureRow: 0.9,
 };
 
 /** Undo does not bring back what these take away, so they are offered only when the words name the thing itself: "wipe my history", never "remove the steps". */
@@ -86,8 +88,12 @@ export function commandCertainty(sentence: string): number {
 }
 /** One job of the app, whatever joins its words ("mix the red and blue channels"). */
 export const meansOneCommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.sure;
-/** Beyond doubt a job of the app, though it may read like a wish for a new picture ("get rid of the fog"). */
-export const surelyMeansACommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.noPicture;
+/** Beyond doubt a job of the app, or one of two or three near ones, though it may read like a wish for a new picture ("get rid of the fog"). */
+export function surelyMeansACommand(sentence: string): boolean {
+  if (commandCertainty(sentence) >= LIMITS.noPicture) return true;
+  const near = reader ? clearestReading(reader, sentence).slice(0, 3).filter(({ id }) => !isNone(id) && mayOffer(id, sentence)) : [];
+  return near.length > 1 && near.reduce((sum, { share }) => sum + share, 0) >= LIMITS.noPictureRow;
+}
 
 /**
  * A second look at what the search for command names found: "put the logo in the middle" holds the words of another command.
@@ -102,7 +108,8 @@ export function settleOffer(commands: readonly PaletteCommand[], sentence: strin
 export function offerWithLearned(commands: readonly PaletteCommand[], sentence: string, plain: string, named: PaletteCommand[], told = false): PaletteCommand[] {
   if (!reader) return named;
   const [whole, bare] = [sentence, plain].map(words => clearestReading(reader!, words));
-  const guesses = whole!.length > 0 && bare![0]!.share > whole![0]!.share ? bare! : whole!;
+  // Either is empty when its clauses name two jobs, and then says nothing.
+  const guesses = whole![0] && bare![0] && bare![0].share > whole![0].share ? bare! : whole!;
   const none = guesses.reduce((sum, { id, share }) => isNone(id) ? sum + share : sum, 0);
   const wished = guesses.filter(({ id }) => !isNone(id));
   if (wished[0] && !mayOffer(wished[0].id, sentence)) return named;

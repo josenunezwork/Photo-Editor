@@ -1,15 +1,15 @@
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 
-export type SteadyToolId = 'lasso' | 'brush' | 'eraser' | 'dodgeBurn' | 'sponge';
-export type SteadyOptionKey = 'lassoSteady' | 'brushSteady' | 'eraserSteady' | 'dodgeBurnSteady' | 'spongeSteady';
+export type SteadyToolId = 'lasso' | 'brush' | 'eraser' | 'dodgeBurn' | 'sponge' | 'blurSharpen';
+export type SteadyOptionKey = 'lassoSteady' | 'brushSteady' | 'eraserSteady' | 'dodgeBurnSteady' | 'spongeSteady' | 'blurSharpenSteady';
 
 const OPTION_KEYS: Readonly<Record<SteadyToolId, SteadyOptionKey>> = {
-  lasso: 'lassoSteady', brush: 'brushSteady', eraser: 'eraserSteady', dodgeBurn: 'dodgeBurnSteady', sponge: 'spongeSteady',
+  lasso: 'lassoSteady', brush: 'brushSteady', eraser: 'eraserSteady', dodgeBurn: 'dodgeBurnSteady', sponge: 'spongeSteady', blurSharpen: 'blurSharpenSteady',
 };
 /** Every one starts off: a careful outline must stay as it was drawn, and snapping can roughen it. */
 export const DEFAULT_STEADY_OPTIONS: Readonly<Record<SteadyOptionKey, boolean>> = {
-  lassoSteady: false, brushSteady: false, eraserSteady: false, dodgeBurnSteady: false, spongeSteady: false,
+  lassoSteady: false, brushSteady: false, eraserSteady: false, dodgeBurnSteady: false, spongeSteady: false, blurSharpenSteady: false,
 };
 
 export function steadyOptionKey(tool: ToolId, options?: Pick<ToolOptionsState, 'lassoMode'>): SteadyOptionKey | null {
@@ -22,14 +22,14 @@ export function isSteadyEnabled(tool: ToolId, options: ToolOptionsState): boolea
 }
 export function steadyEdgeKeepActive(tool: ToolId, options: ToolOptionsState, editingMask: boolean, quickMaskActive: boolean): boolean {
   if (!isSteadyEnabled(tool, options)) return false;
-  if (tool === 'dodgeBurn' || tool === 'sponge') return true;
+  if (tool === 'dodgeBurn' || tool === 'sponge' || tool === 'blurSharpen') return true;
   return tool === 'brush' ? editingMask || quickMaskActive || options.paintBlendMode === 'color' : tool === 'eraser' && (editingMask || quickMaskActive);
 }
 export function steadyHoldShapeActive(tool: ToolId, options: ToolOptionsState): boolean {
   return isSteadyEnabled(tool, options) && (tool === 'brush' || tool === 'eraser');
 }
 export function steadySwitchMeta(tool: ToolId, options: ToolOptionsState, editingMask: boolean, quickMaskActive: boolean) {
-  const keepsEdge = tool === 'dodgeBurn' || tool === 'sponge' || ((tool === 'brush' || tool === 'eraser') && (editingMask || quickMaskActive)) || (tool === 'brush' && options.paintBlendMode === 'color');
+  const keepsEdge = tool === 'dodgeBurn' || tool === 'sponge' || tool === 'blurSharpen' || ((tool === 'brush' || tool === 'eraser') && (editingMask || quickMaskActive)) || (tool === 'brush' && options.paintBlendMode === 'color');
   const holdsCurve = tool === 'brush' || tool === 'eraser';
   const tooltip = tool === 'lasso'
     ? 'Snap the finished outline onto clear edges nearby'
@@ -49,6 +49,6 @@ export function steadyPaletteCommands(p: { readonly activeTool: ToolId; readonly
   return [
     { id: 'human:tool-options:steady-lasso', title: 'Steady: Snap Lasso to Edges', group: 'Tool Options', keywords: 'steady hand lasso snap outline edge freehand select', humanOnly: true, enabled: true, run: () => { p.setActiveTool('lasso'); p.updateToolOptions({ lassoMode: 'freehand', lassoSteady: true }); } },
     { id: 'human:tool-options:steady-smooth', title: 'Steady: Smooth Brush Curves', group: 'Tool Options', keywords: 'steady hand brush eraser smooth curve line arc circle hold still', humanOnly: true, enabled: true, run: () => { const t = p.activeTool === 'eraser' ? 'eraser' : 'brush'; p.setActiveTool(t); p.updateToolOptions(t === 'eraser' ? { eraserSteady: true } : { brushSteady: true }); } },
-    { id: 'human:tool-options:steady-edge-keep', title: 'Steady: Keep Strokes Inside Edges', group: 'Tool Options', keywords: 'steady hand keep to the edge stay inside spill dodge burn sponge tint mask', humanOnly: true, enabled: true, run: () => { if (activeKey && p.activeTool !== 'lasso') p.updateToolOptions({ [activeKey]: true }); else { p.setActiveTool('dodgeBurn'); p.updateToolOptions({ dodgeBurnSteady: true }); } } },
+    { id: 'human:tool-options:steady-edge-keep', title: 'Steady: Keep Strokes Inside Edges', group: 'Tool Options', keywords: 'steady hand keep to the edge stay inside spill dodge burn sponge blur sharpen tint mask', humanOnly: true, enabled: true, run: () => { if (activeKey && p.activeTool !== 'lasso') p.updateToolOptions({ [activeKey]: true }); else { p.setActiveTool('dodgeBurn'); p.updateToolOptions({ dodgeBurnSteady: true }); } } },
   ];
 }

@@ -5,7 +5,7 @@ import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { BrowserStorageEstimate } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { showProjectStorageMeter } from '@/ui/projects/detailModel';
-import type { ProjectOverview } from '@/ui/projects/overview/projectOverview';
+import { pendingToDeliver, type ProjectOverview } from '@/ui/projects/overview/projectOverview';
 
 export type ProjectHealthIssue =
   /** The photo's file is on another device or not downloaded, so no export here can hold it. */
@@ -20,7 +20,7 @@ export type ProjectHealthIssue =
   | { readonly kind: 'unsaved'; readonly count: number };
 
 export interface ProjectHealthInput {
-  readonly overview: Pick<ProjectOverview, 'ids' | 'lastExport' | 'toDeliver'>;
+  readonly overview: Pick<ProjectOverview, 'ids' | 'lastExport' | 'toDeliver' | 'readyToDeliver' | 'deliveredEditedOnly'>;
   readonly receipt: ProjectExportReceipt | null;
   /** This project's look runs, in any order. */
   readonly jobs: readonly AutomationJobRecord[];
@@ -31,12 +31,12 @@ export interface ProjectHealthInput {
 
 export function projectHealth({ overview, receipt, jobs, storage, unreadable, unsaved }: ProjectHealthInput): readonly ProjectHealthIssue[] {
   const issues: ProjectHealthIssue[] = [];
-  const { ids, lastExport, toDeliver } = overview;
+  const { ids, lastExport } = overview;
   const missing = unreadable.filter(ref => ids.chosen.has(ref.id));
   if (missing.length > 0) issues.push({ kind: 'unreadable', count: missing.length, firstTitle: missing[0]!.title });
   if (ids.blocked.size > 0) issues.push({ kind: 'not-here', count: ids.blocked.size });
   // Only while something is still undelivered: a later export of those photos settles it.
-  if (receipt && toDeliver > 0 && (lastExport === 'partial' || lastExport === 'failed' || lastExport === 'stopped')) {
+  if (receipt && pendingToDeliver(overview) > 0 && (lastExport === 'partial' || lastExport === 'failed' || lastExport === 'stopped')) {
     issues.push({ kind: 'export-short', missed: receipt.failed + receipt.unrequested, total: receipt.total });
   }
   // Only the newest run: a run that worked after a failed one settles it.
