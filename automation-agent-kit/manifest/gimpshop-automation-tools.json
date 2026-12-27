@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T05:09:38.238Z",
+  "generatedAt": "2026-12-27T05:17:13.786Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -12553,28 +12553,8 @@
             "name": "words"
           },
           {
-            "integer": true,
-            "kind": "number",
-            "max": 2000,
-            "min": 6,
-            "name": "size",
-            "optional": true
-          },
-          {
             "kind": "color",
-            "name": "color",
-            "optional": true
-          },
-          {
-            "kind": "enum",
-            "name": "align",
-            "options": [
-              "left",
-              "center",
-              "right",
-              "justify"
-            ],
-            "optional": true
+            "name": "color"
           },
           {
             "kind": "enum",
@@ -12589,6 +12569,24 @@
               "bottom-left",
               "bottom",
               "bottom-right"
+            ]
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 2000,
+            "min": 6,
+            "name": "size",
+            "optional": true
+          },
+          {
+            "kind": "enum",
+            "name": "align",
+            "options": [
+              "left",
+              "center",
+              "right",
+              "justify"
             ],
             "optional": true
           },

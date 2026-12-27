@@ -13024,28 +13024,8 @@
             "name": "words"
           },
           {
-            "integer": true,
-            "kind": "number",
-            "max": 2000,
-            "min": 6,
-            "name": "size",
-            "optional": true
-          },
-          {
             "kind": "color",
-            "name": "color",
-            "optional": true
-          },
-          {
-            "kind": "enum",
-            "name": "align",
-            "options": [
-              "left",
-              "center",
-              "right",
-              "justify"
-            ],
-            "optional": true
+            "name": "color"
           },
           {
             "kind": "enum",
@@ -13060,6 +13040,24 @@
               "bottom-left",
               "bottom",
               "bottom-right"
+            ]
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 2000,
+            "min": 6,
+            "name": "size",
+            "optional": true
+          },
+          {
+            "kind": "enum",
+            "name": "align",
+            "options": [
+              "left",
+              "center",
+              "right",
+              "justify"
             ],
             "optional": true
           },
