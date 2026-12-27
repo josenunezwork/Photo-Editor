@@ -3,7 +3,7 @@ import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { mendOutline, quickOutlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
-import { isCleanOnPaper, readPaper, standsWithoutModel, sureProduct } from '@/lib/marketplace/plainPaper';
+import { hasPaperColorAtEdge, isCleanOnPaper, readPaper, standsWithoutModel, sureProduct } from '@/lib/marketplace/plainPaper';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { notCloser } from './methodLocalCloserOutline';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
@@ -65,8 +65,8 @@ interface MethodSubjectOptions {
 
 type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba' | 'markEvidence'>;
 /**
- * Share of the product at its edge that has the old paper's color, past which an outline is held though it looks clean on the paper:
- * a white sole on pale paper measured 0.07 where the model had bitten it, and right outlines 0.05 or less.
+ * Share of the product at its edge that has the old paper's color, past which an outline only one look drew is held though it looks
+ * clean on the paper: a white sole on pale paper measured 0.07 where the model had bitten it, and right outlines 0.05 or less.
  */
 const MOST_PAPER_BY_COLOR = 0.06;
 type ObjectFrame = Parameters<LocalObjectModelPorts['segmentPeople']>[0];
@@ -270,9 +270,9 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   options: MethodSubjectOptions = {}): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord }> {
   const { segmenter, getObjectModel: openObjectModel, subjectOverride, signal: runSignal, capabilitySessions, openCapabilitySandbox } = options;
   // The object model looks at a photo once, however many of the routes below ask it: a look takes about 5 s.
-  let opened: Promise<LocalObjectModelPorts> | null = null, seen: Promise<SalientObjectProbability> | null = null;
+  let opened: Promise<LocalObjectModelPorts> | null = null; const seen = new Map<ObjectFrame, Promise<SalientObjectProbability>>();
   const getObjectModel = openObjectModel && (() => opened ??= Promise.resolve(openObjectModel()).then(model => ({
-    segmentObject: photo => (seen ??= model.segmentObject(photo)), segmentPeople: frame => model.segmentPeople(frame), readBodyShare: model.readBodyShare })));
+    segmentObject: photo => seen.get(photo) ?? seen.set(photo, model.segmentObject(photo)).get(photo)!, segmentPeople: frame => model.segmentPeople(frame), readBodyShare: model.readBodyShare })));
   options.signal?.throwIfAborted();
   const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
   let appliedExclusion: Extract<CapabilityExclusionMaskOutcome, { readonly ok: true; readonly applied: true }> | null = null;
@@ -669,35 +669,28 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const paperOutline = async () => {
     if (!paper || !newGround) return null;
     runSignal?.throwIfAborted();
-    const model = await Promise.all([Promise.resolve().then(getObjectModel!), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
+    const model = await Promise.all([Promise.resolve().then(getObjectModel!), import('@/lib/segmentation/paperSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
     // The person model takes shoes, bags and their shadows for clothes. It is read again for hair and skin, and where that settles
     // nothing SAM 3.1 may overrule it, wherever its mask lies: on clean paper everything that is no paper is the product.
-    let product: SalientObjectProbability | null = null;
-    const ports = model && {
-      segmentObject: async (photo: ObjectFrame) => (product = await model[0].segmentObject(photo)),
-      segmentPeople: async (frame: ObjectFrame) => {
-        const people = await model[0].segmentPeople(frame), { readBodyShare } = model[0];
-        if (!people || !product) return people;
-        const isThing = readBodyShare && await isThingAlone(frame, resampleAlphaArea(product.alpha, product.width, product.height, frame.width, frame.height), readBodyShare);
-        return isThing || await samExclusions() === false ? null : people;
-      },
+    const frame: ObjectFrame = { width: working.width, height: working.height, rgba: working.data };
+    const peopleOn = async (outline: Uint8Array, soft: Uint8Array) => {
+      const people = await model![0].segmentPeople(frame), { readBodyShare } = model![0];
+      if (!people || subjectMaskOverlap(outline, people).inside <= SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap) return false;
+      return !(readBodyShare && await isThingAlone(frame, soft, readBodyShare)) && await samExclusions() !== false;
     };
-    // The paper is the better second witness than a quick outline that holds its shadow.
-    const object = ports && await model[1].resolveLocalObjectSubject(cleanSource, { ...classical, workingAlpha: null }, ports, runSignal, {
-      closer: (mask, people) => people && subjectMaskOverlap(mask, people).inside > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap ? 'person-or-animal' : isCleanOnPaper(paper, mask) ? null : 'edge-disagreement',
-    });
+    const object = await model?.[1].resolvePaperSubject(cleanSource, working, paper, model[0].segmentObject, peopleOn, runSignal).catch(() => null);
     runSignal?.throwIfAborted();
     // Refused here, the outline goes on to the routes for any ground, which say why in their own words.
     if (object?.status !== 'admitted' || isPrintOnly(object.alpha)) return null;
-    attempts.push(object.attempt);
-    const { confidence } = object, solid = upsampleAlpha8Bilinear(sureProduct(paper, onWorkingGrid(object.alpha)), working.width, working.height, source.width, source.height);
+    const { confidence, areAgreed } = object, solid = upsampleAlpha8Bilinear(sureProduct(paper, onWorkingGrid(object.alpha)), working.width, working.height, source.width, source.height);
     const alpha = object.alpha.map((value, i) => Math.max(value, solid[i]!));
     // The mend goes by color, as the quick outline does. It may give a part back, but what it would take off is no paper.
     const mended = mendOutline(cleanSource, alpha, newGround, true), whole = mended ? alpha.map((value, i) => Math.max(value, mended.mask[i]!)) : alpha;
-    const mask = [whole, alpha].find(one => isCleanOnPaper(paper, onWorkingGrid(one)));
+    const mask = [whole, alpha].find(one => isCleanOnPaper(paper, onWorkingGrid(one), areAgreed)) ?? (object.isDisputed ? whole : null);
     if (!mask) return null;
-    const held = mended && mended.before.sureIn > MOST_PAPER_BY_COLOR ? 'background-residual' as const : null;
+    attempts.push(object.attempt);
+    const held = object.isDisputed || !areAgreed && mended && mended.before.sureIn > MOST_PAPER_BY_COLOR && hasPaperColorAtEdge(paper, onWorkingGrid(mask)) ? 'background-residual' as const : null;
     return outcome(LOCAL_OBJECT_ROUTE, { alpha, confidence, outline: { alpha, background: newGround, mask, held } });
   };
   const savedNoun = artifact.subjectPrompt?.toLowerCase();
