@@ -60,7 +60,7 @@ const readState = (dir: string) => readFile(join(dir, STATE), 'utf8').then(text 
 const isPerson = 'The device sees a person in this photo, so it stays with a person.';
 
 /** One held photo, its outline and the pictures to look at, in a folder outside the run. The run itself changes only with `keep` and `leave`. */
-export async function openShow(options: { readonly out: string; readonly source: string; readonly pictures: string; readonly find?: FindObject }) {
+export async function openShow(options: { readonly out: string; readonly source: string; readonly pictures: string; readonly find?: FindObject; readonly seesPerson?: (photo: ReviewPhoto) => Promise<boolean> }) {
   const { run, photos } = await photosToShow(options.out), photo = photos.find(({ source }) => source === options.source);
   if (!photo) throw new Error(run.photos.some(({ source }) => source === options.source) ? `${options.source} is not held for its outline, so showing the product answers nothing.` : `This run has no photo ${options.source}.`);
   const dir = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.pictures))));
@@ -85,8 +85,9 @@ export async function openShow(options: { readonly out: string; readonly source:
     const mask = async (file: string) => new Uint8Array(gunzipSync(await readFile(join(dir, file))));
     const last = () => state!.steps.at(-1) ?? null;
     if (!state) {
-      const seesPerson = personFinder(run);
-      try { if (await seesPerson(photo)) throw new Error(isPerson); } finally { await seesPerson.close(); }
+      const own = options.seesPerson ? null : personFinder(run);
+      // The answer stands even if the finder does not end cleanly.
+      try { if (await (options.seesPerson ?? own!)(photo)) throw new Error(isPerson); } finally { await own?.close().catch(() => undefined); }
       await mkdir(dir, { recursive: true });
       const boxes = await placesToName(copy, find);
       await writeFile(join(dir, 'numbered.jpg'), numberedPicture(copy, boxes.map((box, i) => ({ name: String(i + 1), box }))));

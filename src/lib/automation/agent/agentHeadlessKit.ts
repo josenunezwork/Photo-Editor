@@ -46,7 +46,15 @@ the photos to your provider. Answer under your own name with --answers FILE --re
 NAME --owner-said "WORDS". Your picks are suggestions; a person accepts. If the output
 names a page with the first accepts, tell the owner where it is. Never use
 --person or catalogue:review --accept, never write a file for catalogue:review --answers
-yourself, and never call such a photo Ready.`
+yourself, and never call such a photo Ready.
+
+A photo that npm run method -- run holds for its outline can be shown to the tool, as a person
+does in the app. The same rule holds: only if the owner asked you. npm run method -- show
+--out RUN lists them. Add --photo PATH --pictures DIR, look at numbered.jpg and name the frame
+that holds the whole product with --number N, or give --box in percent. Look at the draft; correct it
+at most twice with --add or --remove. --finish makes the picture. Then look afresh: is anything of the
+product missing, is anything left that is not the product? Say what you see with --keep. When in doubt
+use --leave "WHY": a photo left to the person costs a minute, a wrong one costs their trust.`
     : 'This checkout has no catalogue:prepare npm script. Use the shipped pipelines below; do not invent that command.'}
 
 - Optional catalog correction: one folder per product to measured report.json and an HTML

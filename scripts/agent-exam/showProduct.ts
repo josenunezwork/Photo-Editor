@@ -1,9 +1,11 @@
 /**
  * The exam for `method show`: how well an AI program shows the product of the photos that a finished run holds. Run by hand.
  *   npx vite-node scripts/agent-exam/showProduct.ts -- --run <run folder> --out <folder> [--model haiku] [--only a.jpg,b.jpg] [--part 0/2] [--at-once 3] [--most-calls 400]
+ *   … --people        only looks for people in the photos, once for all parts; run it first (one large model, one process)
  * It sends the photos of that run to the provider of the program, on this computer's login. Use it only on photos that may go there.
  * Every photo is one session of the command's own code; each question is a call of its own, so the last look knows nothing of the
- * work before it. The records in --out hold the answers, and beside them the pictures the program saw. A photo with a record is not asked again.
+ * work before it. The records in --out hold the answers, and beside them the pictures the program saw. A photo with a record is not asked again,
+ * and one that --people has not answered for yet waits for the next start.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -11,6 +13,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { doubtOf, readGesture } from '../catalogue/showProduct/command';
 import { leavePhoto, openShow, photosToShow, type ShowGesture } from '../catalogue/showProduct/session';
+import { personFinder } from '../catalogue/reviewPack/people';
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 
 const option = (name: string, otherwise = ''): string => { const at = process.argv.indexOf(name); return at < 0 ? otherwise : process.argv[at + 1]!; };
@@ -73,7 +76,7 @@ const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const next = writing
 const REVIEWER = { name: model, kind: 'agent' as const };
 
 async function sit(source: string) {
-  const id = source.replace(/\W+/gu, '-'), pictures = resolve(out, 'pictures', id), started = Date.now(), before = calls, steps: unknown[] = [];
+  const id = source.replace(/\W+/gu, '-'), pictures = resolve(out, 'pictures', id), started = Date.now(), steps: unknown[] = [];
   let own = 0;
   const end = async (mark: 'kept' | 'left', why: string | null) => {
     if (mark === 'left') await inTurn(() => leavePhoto(run, source, why!, REVIEWER));
@@ -82,7 +85,7 @@ async function sit(source: string) {
   };
   const asked = async (picture: string, question: string) => { own += 1; const answer = await ask(picture, question); steps.push(answer); return answer; };
   let session: Awaited<ReturnType<typeof openShow>>;
-  try { session = await openShow({ out: run, source, pictures, find }); } catch (error) { await end('left', (error as Error).message); return; }
+  try { session = await openShow({ out: run, source, pictures, find, seesPerson: async photo => people[photo.source] !== false }); } catch (error) { await end('left', (error as Error).message); return; }
   try {
     const chosen = await asked(session.numbered, CHOOSE), product = text(chosen.product) || 'the product';
     if (text(chosen.cannot)) { await end('left', text(chosen.cannot)); return; }
@@ -109,7 +112,14 @@ async function sit(source: string) {
 }
 
 mkdirSync(join(out, 'pictures'), { recursive: true });
-const { photos } = await photosToShow(run), done = new Set(readdirSync(out)), queue = photos.map(({ source }) => source).filter((source, i) => i % parts === part && (!only || only.split(',').includes(source)) && !done.has(`${source.replace(/\W+/gu, '-')}.json`) && !existsSync(join(out, 'pictures', source.replace(/\W+/gu, '-'))));
+const known = join(out, 'people.json'), people: Record<string, boolean> = existsSync(known) ? JSON.parse(readFileSync(known, 'utf8')) as Record<string, boolean> : {};
+if (process.argv.includes('--people')) {
+  const { run: opened, photos } = await photosToShow(run), sees = personFinder(opened);
+  for (const photo of photos) if (people[photo.source] === undefined) { people[photo.source] = await sees(photo); writeFileSync(known, JSON.stringify(people)); }
+  await sees.close().catch(() => undefined); finder.close(); process.exit(0);
+}
+if (!existsSync(known)) { console.error('Run it with --people first.'); process.exit(2); }
+const { photos } = await photosToShow(run), done = new Set(readdirSync(out)), queue = photos.map(({ source }) => source).filter((source, i) => i % parts === part && people[source] !== undefined && (!only || only.split(',').includes(source)) && !done.has(`${source.replace(/\W+/gu, '-')}.json`) && !existsSync(join(out, 'pictures', source.replace(/\W+/gu, '-'))));
 await Promise.all(Array.from({ length: Number(option('--at-once', '3')) }, async () => { for (let source = queue.shift(); source; source = queue.shift()) await sit(source); }));
 finder.close();
 console.log(JSON.stringify({ model, calls }));

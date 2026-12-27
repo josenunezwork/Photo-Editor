@@ -97,6 +97,11 @@ Open the file with **File ▸ Open…** and search for "Needs check".
 **To somebody else for judging:** `--review-pack` and `--answers` work as in
 [Prepare a shop catalog](catalogue.md#let-a-named-reviewer-look-at-the-stuck-photos), with `method run --out result`.
 
+If a photo is held because the product was not found, a program can show the product, as you do in the app with Show the
+Product. `method show --out result` lists these photos and `method -- --help` names each step. The finished picture goes into
+`result/shown-products`, under the name of who took it. It is never Ready, and an agent's picture waits for your yes: write a
+review folder as above and answer with `--person`. The command sends nothing, but the program that looks at the pictures does.
+
 ## Old logos and captions
 
 An old corner logo is learned from the photos themselves: at least three different photos must show it. For a folder with

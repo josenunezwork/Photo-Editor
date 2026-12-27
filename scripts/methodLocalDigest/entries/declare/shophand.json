@@ -1,0 +1,8 @@
+{
+  "lane": "shophand",
+  "files": [
+    "scripts/catalogue/localMethod.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The command line reads an outline shown with method show (route person-outline) through the code Review uses; a run without one never reaches it and gives the same bytes as before."
+}
