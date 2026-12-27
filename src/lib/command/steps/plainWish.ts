@@ -276,7 +276,7 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
   for (const [index, spoken] of parts.entries()) {
     const wants = WANTS.exec(spoken);
     if (wants && (jobs.length > 0 || parts.some((other, at) => at !== index && REQUEST.test(other.replace(LEAD, ''))))) continue;
-    const part = wants ? spoken.replace(WANTS, 'make $1 ') : spoken.replace(/^i(?: want| need|'d like) (it|them|that|him|her) lifted\b/u, 'lift $1');
+    const part = wants ? spoken.replace(WANTS, 'make $1 ') : spoken.replace(/^i(?: want| need|'d like) (it|them|that|him|her) lifted\b/u, 'lift $1').replace(/^i(?: want| need| would like|'d like) (?=(?:(?:a (?:third|quarter|half|bit|little|lot)|half|much|some|\d+%) )?(?:less|more) (?:colors?|contrast|light|warmth)\b)/u, 'make it ');
     const before = jobs.at(-1), wish = asWish(part.replace(LEAD, ''), part).replace(/^(?:it|that|this) be (?=an? |much |more |less |\w+er\b)/u, 'make it ');
     if (GUARD.test(part)) { if (before && /^not (?:too much|a lot|much)/u.test(part)) before.amount = joined(before.amount, { size: 'small' }); continue; }
     if (IDIOM.test(wish) || before && RETELLS.test(wish)) continue;
