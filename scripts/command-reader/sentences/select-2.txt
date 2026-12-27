@@ -1,0 +1,1393 @@
+# editor.select.all
+put marching ants around the entire canvas from edge to edge
+grab the whole picture so I can copy every pixel to another document
+mark the full bounds of this image as selected
+highlight the complete canvas area from corner to corner
+I want the entire photograph enclosed in a selection rectangle
+select every single pixel across the full width and height of the canvas
+wrap a selection marquee around the whole frame
+pick the entire image area so my next fill covers everything
+draw the dashed selection outline right along the outer edges of the picture
+take the whole canvas into the active selection
+select the full picture without leaving any margin out
+cover the entire document area with one selection
+I need everything inside the frame selected before I copy it
+put the selection marquee around all four edges of the image
+grab the entire open photograph as a single selection
+enclose every corner of the canvas inside the active selection
+select from top left to bottom right across the whole picture
+mark the complete photo area for copying
+make the whole canvas the selected region
+include every pixel on the canvas in the current selection
+select all pixels
+select entire canvas
+select whole image
+marquee entire document
+select full frame
+command a select all
+select canvas bounds
+select everything in image
+full canvas selection
+select whole picture
+grab everything
+whole canvas
+select image
+all pixels
+full selection
+select frame
+entire photo
+mark all
+select whole
+so I want to copy this whole photograph into a collage document, first put a selection around the entire canvas from edge to edge
+wait not just the subject and not all the layers in the panel, I just want marching ants around the entire canvas area of the image
+I need to put a stroke right along the outer edges of the picture, so start by selecting the whole image from corner to corner
+uh before I hit copy, can you mark every single pixel across the full width and height of the canvas as selected
+let me see, I have a small selection right now and I want to replace it by selecting the entire open photograph instead
+actually grab the complete frame from top left to bottom right so nothing gets left out when I copy
+I want to fill the whole canvas on this new layer, go ahead and wrap a selection marquee around the entire document
+hey can you select the entire canvas area of this picture right now
+selct all pls
+select whole canvs
+grab entir image
+slect all pixels
+select full frmae
+selct everyting on canvas
+select all pixels across the entire 4000 by 3000 canvas
+put a selection marquee around all 4 sides of the image
+select the entire canvas of this portrait photo
+grab the whole frame of this landscape picture as a selection
+select every pixel across the entire document bounds
+
+# editor.select.alpha-to-selection
+put marching ants strictly around the visible painted pixels on this layer
+select everything that isn't transparent on my active cutout layer
+load the opaque shape of this pixel layer as a live selection
+grab the exact silhouette of the pixels sitting on this transparent sheet
+I painted a brushstroke on an empty layer and want to select just the painted area
+turn the non transparent parts of this cutout into a dashed selection
+trace a selection right around the visible logo pixels on this layer
+pick only where this pixel layer has opacity and ignore the clear background
+make a selection from the solid pixels of this isolated object
+convert the transparency boundary of this raster layer into marching ants
+select the exact footprint of the art on this transparent layer
+load this layer's opacity channel as the active selection
+grab every opaque and semi opaque pixel on the active sheet
+outline only the painted pixels of this layer without selecting the empty space around them
+turn the visible pixels of my isolated mug into a selection so I can recolor it
+make a marquee matching the non transparent area of this pixel layer
+select just the filled pixel silhouette on this cutout layer
+build a selection directly from this layer's transparency mask
+pull marching ants tightly around the visible content of this raster layer
+select everywhere on this layer that has visible ink or pixels
+select layer transparency
+load layer alpha channel
+select non transparent pixels
+command click layer thumbnail
+layer alpha to marquee
+selection from pixel opacity
+select layer content pixels
+load alpha as selection
+alpha selection
+select opaque
+layer alpha
+select pixels
+grab silhouette
+select non empty
+alpha marquee
+load alpha
+pixel silhouette
+select cutout
+so I pasted a transparent png logo onto a new layer and I want to fill it with white, first select all the visible non transparent pixels on this layer
+wait I didn't draw a vector pen path, this is a raster pixel cutout, just load its opaque pixels as a selection
+I painted some clouds on an empty layer and want to shade inside them without spilling onto the clear background, select the non transparent pixels
+uh how do I get marching ants hugging just the visible pixels of this isolated bottle layer without selecting the empty canvas
+let me see, if I load this raster layer's transparency as a selection I can paint a gradient right across the shape, do that now
+actually don't select the whole canvas, only select where this active pixel layer actually has opaque content
+my cutout layer sits on transparency and I want its exact pixel outline selected, convert its alpha into a selection
+hey can you turn the opaque pixels of this pixel layer into a live selection
+alpa to selection pls
+alpha to selction
+select non transprnt pixels
+load layr alpha selection
+select opaqe pixels on layer
+alph to selection
+layer alpa to marquee
+select the opaque pixels of this transparent logo layer
+turn the visible red paint strokes on this layer into a selection
+load the alpha channel of my cutout mug layer as a selection
+select all non transparent pixels on the top pixel layer
+convert the opaque silhouette of this raster icon into marching ants
+
+# editor.select.background
+put marching ants around everything behind the person so I can darken the wall
+highlight only the scenery around the main subject without grabbing the subject itself
+mark the backdrop behind this product so I can blur it separately
+find and select everything surrounding the foreground figure automatically
+I want to adjust the room behind her without touching her face, select the backdrop
+pick out the entire setting around the dog while leaving the dog unselected
+trace a selection over the studio backdrop behind this shoe
+grab everything in the photo except the main foreground subject
+isolate the environment around the main object as an active selection
+select the whole wall and floor behind my portrait subject automatically
+mark all the surrounding scenery behind the person so I can desaturate it
+highlight the entire backdrop area outside the main subject's silhouette
+select everything sitting behind the foreground bottle
+automatically target the background area around the central figure
+put a selection over the distracting clutter behind my subject so I can tone it down
+find the backdrop pixels surrounding the cat and turn them into a selection
+select only what lies behind the main person in this shot
+grab the outdoor scenery behind the couple while keeping them untouched
+mark everything around the main product so I can brighten just the backdrop
+select the entire area behind the foreground subject automatically
+auto select backdrop
+select everything behind subject
+mask out background selection
+inverse subject selection
+detect background area
+select photo backdrop
+isolate background selection
+find background pixels
+automatic background marquee
+background selection
+pick background
+grab backdrop
+bg selection
+select backdrop
+mark background
+target backdrop
+auto background
+so the wall behind my friend is way too bright and distracting, can you select just the background behind her so I can darken it
+wait don't delete or replace the backdrop yet and don't select the person, I just want a selection around everything behind the main subject
+I want to cool down the color of the room behind this vase without changing the vase itself, automatically select the background
+uh can you highlight everything surrounding the foreground dog so I can apply a slight blur to the yard behind him
+let me see, if we put marching ants around only the backdrop behind the product I can brighten the white sweep cleanly, do that
+actually leave the main subject out of the selection and grab all the scenery behind them instead
+this portrait has a busy street behind the subject that I want to tone down, automatically select the background area
+hey can you select the background behind the main subject in this photo
+selct background pls
+select bakground
+grab the bakdrop
+slect bg area
+select backgrund behind subject
+selct the backdrop
+pick backgorund
+select the gray studio background behind this red sneaker
+highlight the green park background behind the two kids
+select the cluttered room background behind the portrait subject
+grab the bright white backdrop behind this ceramic mug
+select the entire brick wall background behind the cyclist
+
+# editor.select.border
+turn this active selection into a thin hollow ring hugging its own outline
+keep only a narrow band right along the edge of my current marquee
+convert my filled selection into a ribbon shaped outline of a set width
+hollow out the middle of this selection so only a strip along the perimeter stays selected
+I want to paint a frame right along the edge of my marquee, turn the selection into a band
+change this solid selection area into a track running along its boundary
+make a double edged ribbon selection straddling the outline of what I selected
+strip out the interior of my current selection and leave just a narrow rim selected
+turn the perimeter of this marquee into a selectable band I can fill with color
+convert this selection into a hollow collar around its own edge
+keep only a strip of pixels straddling the dashed line of my current selection
+transform my selected shape into an outline band so I can feather or stroke just the seam
+make a hollow frame selection along the boundary of what is currently selected
+turn this marquee into a thin loop along its edge instead of selecting the inside
+keep just a narrow margin running around the rim of my selection
+hollow out the selected circle so only a ring along its edge remains selected
+convert the active marquee into a strip hugging the border of the selection
+make a rim only selection right along the edge of my current cutout line
+replace the solid interior of my selection with a narrow band following its contour
+turn the edge of my selection into a ribbon so I can blur just the seam
+modify selection border
+selection to border band
+hollow ring selection
+create selection border
+edge band from selection
+convert selection to outline band
+selection perimeter strip
+modify marquee border
+ribbon along selection edge
+border marquee
+selection border
+hollow marquee
+edge band
+ring selection
+border modify
+outline band
+strip selection
+rim selection
+selection ring
+so I have a circle selected right now and instead of filling the whole inside, I want to turn it into a narrow hollow ring along its edge
+wait I don't want to add a picture frame around the whole photo, I want to modify my current selection so only a band along its outline stays selected
+I need to soften just the seam around my cutout, can you convert my active selection into a thin strip straddling its edge
+uh hollow out the center of my current marquee and keep just a narrow ribbon running along its perimeter
+let me think, if I turn this rectangle selection into a border band I can fill just the rim with gold paint, open that border command
+actually don't grow or shrink the whole solid area, convert the selection itself into a hollow edge band
+I want to apply a filter strictly along the contour line of my selection, turn my marquee into a thin border strip
+hey can you convert my current selection into a hollow border band along its edge
+brder selection pls
+modify selction border
+turn marquee into brder band
+select brder modify
+hollow ring selction
+selction border band
+border the selction
+turn this selection into a 10 pixel border band
+convert my circular selection into a 6 pixel hollow ring
+make a 4 pixel border strip along the edge of this selection
+turn the rectangle marquee into a 12 pixel border selection
+keep only an 8 pixel band around the edge of my current selection
+
+# editor.select.color-range
+pick out every matching crimson pixel across the entire photo at once
+grab all instances of that exact sky blue shade wherever it appears in the frame
+I want to change all the yellow flowers at once even though they're scattered, select by hue
+find every spot in the image matching this sampled shade of green
+isolate all pixels sharing a specific color tone across the whole picture
+select every area with that bright teal color without clicking each piece separately
+target all matching warm orange tones throughout the photograph at once
+pick every pixel close to this exact color swatch anywhere on the canvas
+I need to tone down all the neon pink reflections everywhere in the shot, select that color
+gather every region that matches a sampled hue across the entire image
+find and highlight all matching turquoise pixels even if they aren't touching
+select every scattered patch of that pale beige tint throughout the photo
+pull a selection of all pixels within a tolerance of one chosen color
+grab all the red berries scattered across the bush in one color based selection
+isolate every pixel matching a specific sampled tone across the whole frame
+select by sampled shade so I can shift all the purple signs together
+target every matching cyan highlight across the entire scene at once
+pick all areas sharing that exact mustard hue wherever they sit in the picture
+find every pixel in the photo that matches the color I click, touching or not
+highlight all matching cobalt tones scattered across the canvas
+select color range
+color range selection
+sample color selection
+select matching hues
+pick pixels by color
+global color selection
+chroma range selection
+select shade everywhere
+color similarity selection
+by color
+pick color
+match color
+select hue
+grab color
+color select
+find shade
+range select
+so there are bright yellow traffic cones scattered all over the street and I want to tone them all down at once, select every pixel of that color
+wait the magic wand only grabs one connected blob at a time, I want to select every matching shade across the entire photo at once
+I need to shift all the green leaves behind the fence without clicking fifty tiny gaps, open the command that selects by color across the whole image
+uh can you find and select every pixel that matches this bright red shade wherever it appears in the picture
+let me see, if I sample the turquoise color and adjust the threshold I can grab all the matching tiles together, open color range
+actually don't select by brightness, I want to pick out a specific hue across the whole frame even where patches aren't touching
+this fabric has tiny blue dots everywhere and I want to recolor all of them together, select pixels by matching color
+hey can you open color range so I can select all matching pixels of one shade across this photo
+colr range pls
+select by clour
+clor range selection
+selct color rnge
+pick pixels by colr
+color ragne select
+select matching clors
+select all matching red pixels across this photo with color range
+use color range to grab every bright yellow flower in the image
+select the turquoise pool water color across the whole photo
+pick every matching purple neon reflection with color range
+select all green leaf shades across the frame using color range
+
+# editor.select.delete-saved-selection
+get rid of that stored cutout i will never use again
+that old named outline is cluttering up my list, wipe it
+i no longer need the spare boundary i kept earlier, throw it out
+the extra stored region from my first try is useless now, ditch it
+clear out the archived mask shape i stashed before
+drop that remembered cutout from the project
+take that old kept outline off the roster for good
+my saved list has a bad trace from yesterday, scrap it
+this file is holding onto an obsolete stored area, purge it
+i made a better outline so the earlier kept one can go in the bin
+toss the spare named region sitting in this document
+that archived boundary was a mistake, erase it from storage
+clean that unneeded stored trace out of my project
+i want the older kept cutout gone permanently
+get that junk stored outline out of the way
+remove the named region i tucked away earlier
+stop keeping that old saved trace around
+throw away the backup outline i stored last week
+that stashed cutout is wrong, bin it
+eliminate the extra archived selection shape
+kill saved alpha channel
+drop stored channel mask
+trash saved marquee
+purge stored selection channel
+nuke archived selection
+clear saved mask slot
+erase stored selection preset
+remove saved channel
+delete alpha selection slot
+discard stored region
+trash saved outline
+drop kept selection
+bin old cutout
+kill stored trace
+wipe saved area
+rm saved sel
+ditch stashed outline
+bye saved mask
+scrub stored region
+lose archived cutout
+um so earlier i kept an outline of the jacket just in case, actually i redid it way better, so can we get rid of that old stored selection from the list please
+i think i still have a rough trace stashed in this file from before lunch and its just confusing me now, go ahead and throw that saved selection away
+wait no i do not want to clear whats on screen right now, i mean the old one i stored under a name earlier, just delete that saved one
+honestly my list of kept cutouts is getting messy and the first one was crooked anyway, can you remove that saved selection from the project
+so i saved a boundary around the mug then changed my mind and cropped the whole thing, might as well wipe that stored selection so it stops sitting there
+hey can we discard the named outline i tucked away earlier, not the active marching ants, just the archived one
+i kept two versions of the sky trace and the early one is awful, please bin that saved selection
+listen i am never going back to that first stored cutout so lets just purge it from the saved list right now
+delet saved selction
+remve stored selction
+trsh old saved outlin
+dlete the savd mask i kept
+drop savd selecton from file
+getrid of saved selction
+kill the stroed selectin
+throw away the saved outline called sky-old
+remove the stored selection named bottle-1
+wipe that second saved cutout from the archive
+trash the saved selection for the left window
+bin the stored outline i labeled rough-face
+
+# editor.select.feather
+the boundary between my edit and the rest looks way too harsh and pasted on
+blend the rim of this marked area so the change melts into the surroundings
+this cutout looks like it was clipped with paper scissors, melt the seam
+make the transition around what i marked gradual instead of razor sharp
+i want the brightness tweak inside this zone to fade out gently at the rim
+the outline is leaving a visible step where the color changes, soften that border
+give the perimeter of my marked patch a gentle roll-off
+take the hard cliff off the edge of what i highlighted
+my retouch stops too abruptly along the line, taper it off
+the glow inside this region ends like a sticker, diffuse the perimeter
+let the effect bleed smoothly past the dashed line instead of stopping dead
+the contrast jump at the border of this patch gives away the edit, ease it
+round off the harshness along the boundary so nobody spots the seam
+create a gradual falloff around the outside of this highlighted zone
+make the perimeter of my active zone hazy so the patch blends in
+blur the boundary of what is picked so the colors marry nicely
+i hate that crisp cutoff line on my local edit, fade the rim
+turn this razor border into a soft halo transition
+melt the hard margin of this picked patch into the background
+give my active region a dreamy fading perimeter
+soften marquee border
+blur selection edge
+add falloff to selection
+vignette the selection rim
+diffuse active mask edge
+melt lasso boundary
+soft edge selection
+taper selection perimeter
+gradient falloff on outline
+feathering on active marquee
+softer border
+melt the rim
+gentle falloff
+hazy boundary
+fade edge
+blur outline
+soften seam
+gradual rim
+less harsh border
+ease cutoff
+uh whenever i brighten her face inside this outline you can totally see the sharp line around her cheek, can we make the edge of the selection fade out gently instead
+wait i just filled this area and it looks super fake because the border is like a hard sticker, undo that and let me soften the edge of the selection first
+so i drew a loop around the lamp to warm it up, actually before i touch the light could you give the boundary a nice gradual falloff so it blends
+listen the rim of what i highlighted is way too crisp for a cloudy sky, can we blur the transition around the outline a little bit
+i always forget to do this before adjusting exposure, please ease the border of my active selection so there is no harsh step
+um its not jagged corners that bother me, its that the boundary is razor sharp, i want it to dissolve softly into the rest of the photo
+before i erase outside this loop can we give the perimeter a smooth fade so it does not look cut out with a knife
+okay this outline is in the right spot now, i just need the rim to taper off softly before i drop a filter on it
+softn the selction edg
+fethr outlin pls
+blurr selction bordr
+make sel edge softerr
+feathr active area
+soften the marqee rim
+fade the selection boundary by 8 pixels
+give this outline a 15 px soft roll-off
+soften the rim of the marked area by 4 pixels
+put a 20 pixel gradual falloff on this cutout
+melt the edge of the sky patch with a 12 px fade
+
+# editor.select.grow
+the outline stopped just shy of the real rim, push it outward a bit
+my marked patch is slightly too tight around the mug, widen the boundary
+stretch the dashed line outward so it grabs the tiny halo i missed
+this picked zone hugs the subject too closely, puff it out evenly
+make the highlighted area reach a little further in every direction
+the marching ants are sitting just inside the rim, push them past it
+enlarge the perimeter of what is picked without moving the center
+give my active zone a little extra breathing room all around
+the boundary fell short of the fringe, balloon it outward slightly
+push the contour of this marked region out so it covers the whole edge
+widen the footprint of my active loop uniformly
+the cutout is choking the silhouette, loosen it outward
+extend the dashed outline past the current border on all sides
+make the highlighted region slightly fatter around the perimeter
+my mask trace is a hair too small, swell it out
+grab a thin extra band all the way around what i already picked
+nudge the whole selection wall outward evenly
+pad the active boundary so it swallows the stray rim pixels
+open up the marked contour a couple notches wider
+dilate the perimeter of this picked patch
+expand selection
+dilate marquee
+widen active mask
+swell selection boundary
+enlarge lasso outline
+push marquee outward
+pad selection perimeter
+inflate selection area
+outset selection edge
+grow marquee region
+widen outline
+push edge out
+bigger boundary
+puff out rim
+expand zone
+swell border
+outset loop
+fatter outline
+pad boundary
+wider trace
+um when i used the wand it left a thin white crust just outside the dashed line, can we push the selection outward a tiny bit so it catches that too
+wait before i run content aware fill on this sign, i remember it works better with some extra margin, so let us widen the selection all around
+so the outline around the bottle is just a hair too tight and cutting into the glass, could you expand the boundary outward evenly
+hey i do not want to scale the picture itself, i just want the marching ants to swell out a few pixels around what is already marked
+i picked the wire on the pole and the loop is super skinny, can you puff the selection out a little on every side
+actually i missed the fuzzy rim of the tennis ball, go ahead and push the perimeter outward uniformly so it grabs the fuzz
+listen this highlighted patch is slightly undersized for the patch fill, enlarge the selection border outward by a small margin
+okay the shape is right, just dilate the active outline outward a bit so it gives me some room to work
+grw selection
+expnd the selction out
+make selction biggr
+push outlin outwardd
+groww the marqee
+widn active selction
+expan bordr of sel
+push the selection boundary out by 3 pixels
+widen the active outline by 5 px on all sides
+swell the marked region outward 2 pixels
+expand the dashed border by 10 px
+puff the selection rim out 4 pixels around the mug
+
+# editor.select.invert
+i marked the person because it was easier, now switch to everything around her
+flip which side of the dashed line is active
+i want to edit the room behind the chair, not the chair itself
+swap the inside and outside of my current outline
+keep the boundary where it is, just target the opposite half of the photo
+i traced the vase, now hand me everything except the vase
+turn my active patch inside out so the rest of the frame is picked
+shift focus from the highlighted zone to all the unselected parts
+i picked the easy shape first, now reverse the selection to get the backdrop
+make what is excluded become included and vice versa
+instead of working inside this loop, let me work everywhere outside it
+trade the chosen region for its complement
+protect the thing i traced and open up the rest of the canvas
+i only highlighted the logo so i could grab everything around it, flip it now
+switch from the subject inside the ants to the surroundings outside
+reverse which pixels are locked out by the current boundary
+target the negative space around my marked shape
+i want the exact opposite of what is highlighted right now
+flip the active mask from inside the line to outside the line
+hand me everything the dashed border is currently leaving out
+inverse selection
+flip marquee
+reverse active mask
+complement selection
+swap selected area
+invert marquee
+toggle inside outside selection
+switch to unselected region
+negate selection
+reverse lasso choice
+flip selection
+swap inside out
+pick the rest
+opposite side
+reverse outline
+invert ants
+not this part
+everything else
+complement zone
+switch halves
+so it was way easier to trace the red car than the whole street, now can we flip the selection so i am editing the street instead of the car
+wait i have the dog outlined right now, i actually want to blur everything behind him, so swap the inside and outside of the selection please
+um not invert the colors, i mean keep the colors normal and just reverse which part of the photo is selected
+okay i grabbed the sky with one click, now switch the selection to the landscape underneath so i can brighten the trees
+listen i boxed the lamp to protect it, now flip the active boundary so my brush only hits the rest of the room
+actually i highlighted the part i want to keep safe, can you reverse the selection so everything outside the line is active
+hey once i have the mug traced, how do i grab everything except the mug, just flip the selection over
+i meant to pick the background not the portrait, keep the same outline and just swap it to the opposite side
+flip the selction
+invers selction pls
+swp inside outside sel
+revrse the marqee
+invret active outlin
+select oposite side
+flip the selection off the blue jacket onto the wall
+switch the outline from the left window to the rest of the room
+swap the marked 1 circle for everything outside it
+reverse the selection so the green bottle stays untouched
+turn the active region inside out around the white shoe
+
+# editor.select.load-selection
+bring back that named outline i tucked away earlier
+pull up the sky boundary i stored in this file before
+i want to reuse the saved cutout from my first pass
+restore the archived trace i labeled earlier onto the canvas
+fetch one of my stored regions and make it active again
+get back the stashed contour i saved for the jacket
+call up the saved boundary i kept in this document
+put my stored outline back onto the photo as marching ants
+i kept a trace of the product earlier, bring it out now
+reactivate a named area i archived in this project
+grab the saved mask shape from storage and select it
+turn one of my kept outlines back into the active selection
+open up the stored trace i saved before i worked on the background
+pull a saved cutout out of this file's list
+i need that named boundary i stored half an hour ago
+summon the saved region back onto the canvas
+retrieve the archived outline so i can tweak that zone again
+bring a previously stashed trace back to life
+recover the named contour i put away for later
+use the saved selection shape i kept in the project
+load channel as selection
+recall saved marquee
+retrieve stored alpha mask
+apply saved selection channel
+restore saved mask outline
+fetch stored selection preset
+pull selection from channel
+activate saved alpha selection
+import saved outline from file list
+reload stored marquee
+load saved outline
+recall cutout
+fetch stored trace
+pull saved mask
+restore kept area
+get saved sel
+bring back stored
+open saved region
+use stashed trace
+grab archived sel
+um earlier i stored a really clean trace of the windows under a name because i knew i would need it again, can we bring that saved selection back now
+wait not just the last thing i dropped, i want to pick from the outlines i saved earlier in this project and load one of them
+so i tweaked the sky, moved on to the grass, and now i want to pull up the sky outline i stored twenty minutes ago
+hey remember that named cutout i tucked away for the jacket, go ahead and load that saved selection onto the photo
+i have two stored boundaries in this file and i need the second one active again so i can adjust its contrast
+actually instead of retracing the bottle by hand, let us just recall the saved selection i kept in this document
+listen i put that clean edge in storage before i started retouching, bring that saved outline back as my active selection
+can you fetch one of the saved regions from this file so i can add it to what i already have picked
+lod saved selection
+laod selction from saved
+bring bak savd outline
+recll saved selction
+loadd stored marqee
+get savd selectin back
+pull up savd sel
+load the saved selection named jacket
+bring back the stored outline called sky-clean
+recall saved selection number 2
+fetch the archived boundary for the red shoe
+restore the stored cutout labeled left-building
+
+# editor.select.luminosity
+pick pixels based on how bright they are across the photo
+target the bright tones automatically without drawing a box
+i want a selection that grabs the highlights strongly and leaves the shadows alone
+build a tone-weighted boundary where lighter areas get more weight
+select according to light and dark values rather than color or shape
+give me a soft selection driven purely by brightness
+isolate the sunlit parts of the frame smoothly by their lightness
+i want to adjust only the bright tones without hard borders, select them by light level
+create a brightness-based mask straight from the pixel values
+highlight everything in proportion to how luminous it is
+grab the glowing areas naturally so dark shadows stay untouched
+turn the tonal brightness of this layer into a smooth selection
+select the lighter half of the tonal scale gradually
+make a selection from the light values in the image
+pick out the brights smoothly according to pixel intensity
+let brightness decide how much each pixel is selected
+capture the highlights and midtones proportionally by lightness
+generate a tonal selection from the image's bright values
+select more where the photo is bright and less where it is dark
+use the exposure values to build a soft active selection
+luminosity mask selection
+luma selection
+select highlights by tone
+brightness mask
+lightness channel selection
+select by value
+luma key selection
+tonal range mask
+select bright values
+grayscale intensity selection
+pick bright tones
+luma select
+tone selection
+highlight mask
+brightness outline
+select light values
+luma mask
+by lightness
+brights only
+um i want to cool down the bright sunlit parts of the clouds without touching the dark trees at all, can we make a selection based on brightness
+wait instead of picking a color with the wand, is there a way to select the image by how light or dark each pixel is so the highlights get picked smoothly
+so in landscape editing i usually build a selection straight from the tonal brightness before tweaking contrast, let us run that on this pixel layer
+hey i do not want to draw around the shiny highlights on the water, just select pixels proportionally by their brightness level
+actually color range grabs the wrong hues here, i just want a smooth selection driven by pure lightness values
+listen can you turn the brightness of this photo into a selection so the bright areas are fully picked and the shadows are barely touched
+i want to tone down the glowing spots gently without any hard seam, give me a selection weighted by how bright every pixel is
+okay before i drop a curves tweak on the sunlit wall, let us select by pixel brightness across the whole layer
+luminoisty selection
+select luminsity
+luma selction pls
+select by brighness
+luminosty mask
+selct lightnes values
+pik by luminosity
+select by brightness on the active photo layer
+build a luminosity selection for the bright sky tones
+pick the bright white areas by lightness across this layer
+create a 100 percent brightness-weighted selection of the highlights
+target the glowing gold tones by pixel luminosity
+
+# editor.select.manage-saved-selections
+let me look through all the outlines i have stored in this file
+i want to rename and tidy up the cutouts i saved earlier
+open the list where i can organize my archived boundaries
+show me every kept trace in this project so i can sort them out
+my saved regions have messy names, let me edit and clean them up
+bring up the panel for housekeeping on my stored outlines
+i need to see what cutouts are stashed in this document and rename a few
+let me review all the saved mask shapes i have tucked away
+open the organizer for the named boundaries in this project
+i lost track of which outlines i stored, show me the full roster
+i want to relabel the traces i saved before i forget what each one is
+give me the window to inspect and maintain my stored regions
+clean up the names on my archived cutouts in one place
+check how many saved traces are sitting in this file right now
+let me tidy, rename, and prune my kept outlines
+open the catalog of saved boundaries for this photo
+i need to fix a typo in the name of one of my stored regions
+show the management screen for all kept selections
+let me check and organize every saved trace in this document
+view and edit the roster of archived cutouts
+saved channels panel
+alpha channels organizer
+manage stored masks
+edit saved selection names
+saved marquee library
+selection presets manager
+organize stored channels
+saved masks list
+inspect alpha slots
+saved selections window
+manage saved outlines
+saved list
+organize cutouts
+rename saved traces
+view stored regions
+edit saved names
+check kept masks
+stored outlines list
+saved sel manager
+tidy saved list
+um i have like five or six outlines saved in this photo and i named them terrible things like test1 and test2, can you open the screen where i can rename and organize them
+wait i do not want to load one or delete one blindly yet, just show me the manager for all my saved selections so i can see what is in there
+so before i send this project file to my friend i want to tidy up the list of stored cutouts and give them clear names
+hey where do i go to view and rename the selections i saved earlier in this document
+actually i forgot if i already saved the sky trace or not, open the saved selections manager so i can inspect the whole list
+listen i need to do some housekeeping on the boundaries i stashed in this file, bring up the organize screen for them
+i think i hit the limit of eight stored outlines, open the manager so i can review and clean them up
+can you pop open the list where i can look over and rename my saved selections
+manag saved selections
+mange savd selctions
+organise saved outlins
+renam saved selction
+mange stored masks
+veiw saved selectins
+saved selction managr
+check all 8 saved selection slots in the manager
+rename the saved selection called rough-1 in the organizer
+inspect the saved outlines for the sky and jacket together
+open the manager to clean up the 3 old traces in this file
+review my saved selections list for the left and right panels
+
+# editor.select.none
+get rid of these marching ants so i can paint anywhere again
+drop the current outline, i am done working inside that patch
+clear the dashed boundary off the screen
+let go of what is highlighted so the whole canvas is open
+stop restricting my brush to that tiny box
+turn off the active border without changing any pixels
+i am finished with this cutout, dismiss the moving line
+release the highlighted zone so edits reach the whole photo
+take away the dashed loop, i want nothing picked
+free the canvas from this active boundary
+unpick everything so my tools work across the whole picture
+clear out the crawling border right now
+i forgot i still had a tiny loop active, cancel that selection
+drop the highlighted area, keep all my pixels untouched
+cancel the marching outline so i can move freely
+nothing should be isolated anymore, clear the fence
+dismiss the active region without deleting the image inside
+remove the dashed cage around that spot
+step out of this isolated zone and unlock the whole layer
+put the selection away, i am done with it
+clear marquee
+drop selection
+cancel active selection
+release marquee
+kill marching ants
+unselect
+clear lasso
+dismiss selection
+drop ants
+clear ants
+drop outline
+unselect all
+cancel marquee
+clear border
+pick nothing
+stop selecting
+release ants
+um my brush will not paint on the right side of the photo and i just realized there is a tiny dashed box stuck in the corner, can you clear the selection
+wait no do not delete the layer or anything, i just want to dismiss the marching ants so nothing is selected anymore
+so i finished brightening the face and now i want to work on the whole photo again, go ahead and drop the selection
+hey i still have that loop active from five minutes ago, let go of it so i can paint freely
+actually i changed my mind about isolating that spot, just deselect everything and leave the pixels alone
+listen why is nothing happening when i draw, oh right there is a selection active, clear it please
+okay that local tweak looks good, now remove the dashed outline so we are back to the full canvas
+can you cancel the active selection right now, i keep accidentally painting inside the old box
+deselct all
+cleer selection
+unslct pls
+drop selction
+remve marching ants
+deselet nothing
+clear the selection off the red mug so i can paint everywhere
+drop the marching ants around the top corner
+deselect the 1 tiny box that is blocking my brush
+release the active outline on the right side of the frame
+cancel the selection around the blue sky now
+
+# editor.select.refine-edge
+her curly hair still has chunks of the old wall trapped between the strands
+my cutout around the dog's fur looks choppy and blocky, clean up the fine wisps
+there is a pale halo clinging to the fuzzy sweater along this outline
+fix the wispy fringe around her braids so the cutout looks natural
+the boundary missed the stray hairs sticking out against the bright window
+i need to brush over the furry ears so the cutout catches every delicate strand
+clean up the messy border where the tree leaves meet the sky
+this silhouette looks clunky around the feathers, dial in the fine detail
+get rid of the leftover background color bleeding through the lace edge
+the transition around her loose curls needs careful fine-edge work
+my outline cut straight through the cat's whiskers, rescue the fine border
+tidy up the intricate boundary around the fluffy coat before i mask it
+the cutout edge around the grass blades is too crude, polish the fine details
+separate the wispy bangs cleanly from the backdrop behind them
+there are bright fringes stuck along the hair tips, clean that perimeter
+work on the delicate flyaway strands around the head in this outline
+the rough trace grabbed chunks of sky between the pine needles, clean the fringe
+polish the tricky hair-and-fur boundary on my active cutout
+open the fine-detail edge cleanup workspace for this outline
+fix the ragged halo along the fluffy edges of my cutout
+select and mask edge
+hair brush refinement
+decontaminate selection edge
+edge detection panel
+smart radius edge cleanup
+refine mask border
+feather and shift edge workspace
+clean cutout fringe
+hair and fur edge tool
+clean hair edge
+fix wispy fringe
+polish fine edge
+hair cutout fix
+defringe outline
+clean fur border
+refine wisps
+edge cleanup
+fix halo edge
+um so i selected the portrait and the body looks great, but her frizzy hair has big ugly blocks of grey wall stuck between the curls, can we open the edge refinement tool to clean that up
+wait regular feathering just makes the dog's fur look blurry instead of sharp, i need the panel with the hair brush where i can paint along the furry boundary
+so before i put her on a new backdrop, the flyaway strands around her shoulders still look super choppy, let us refine the edge on this selection
+hey the outline around this fluffy sweater is leaving a bright rim on black, open the fine edge cleanup screen so i can brush over the fuzzy border
+actually i do not want to redraw the whole cutout, i just want to clean up the tricky wispy hair tips along the current selection
+listen the branches against the clouds have tons of tiny gaps trapped inside my outline, can we run edge refinement on this selection
+i can still see a faint white halo along the cat's ears when i preview on dark, bring up the refine edge panel please
+okay the main silhouette is solid now, open the edge refinement controls so i can tidy up the delicate strands around her face
+refin edge
+refne the selction edg
+clean hairr edge pls
+refin cutout bordr
+fix frnge on selction
+refine edg panel
+tidy hairr outlin
+clean up the wispy white fur along the dog's left ear
+refine the fine edge around her dark curls against the white wall
+polish the feathery border on the 2 wings in this selection
+remove the green fringe trapped along the hair tips on the right side
+open edge refinement for the fluffy red scarf boundary
+
+# editor.select.replace-background
+swap the messy bedroom behind her for a clean studio backdrop
+put a sunny beach scene behind the person i just isolated
+i hate the cluttered wall in this portrait, switch it out for a soft solid color
+drop a brand new setting behind the product without touching the product
+trade the dull grey street behind the jacket for a warm cream surface
+place a different photograph behind my cutout subject
+change the scenery behind the dog to a grassy park
+get rid of this ugly office wall and put a crisp white backdrop in its place
+swap out everything behind the main figure for a new picture
+i want this sneaker standing in front of a fresh pastel backdrop instead
+substitute the busy crowd behind us with a calm blurred studio wall
+switch the backdrop behind the bottle to a clean dark slate tone
+put a fresh background image behind the isolated person
+take out the parking lot behind the car and drop in a mountain road
+replace the cluttered kitchen behind the mug with a plain bright surface
+set a completely different backdrop behind my subject
+swap the plain wall behind him for a textured canvas look
+i need a new photo behind the model while keeping her untouched
+trade out the distracting room behind this chair for a neat solid tone
+put a clean catalog backdrop behind the handbag
+swap backdrop
+change background photo
+background replacer
+new backdrop behind subject
+substitute background
+virtual backdrop swap
+bg replacement
+put new scene behind
+swap studio backdrop
+background changer
+swap background
+change scenery
+fresh backdrop
+different bg
+swap bg
+replace backdrop
+new bg photo
+switch backdrop
+change wall behind
+um this headshot came out super sharp, only problem is the messy laundry pile behind me, can we swap the background out for a clean neutral color
+wait i do not just want to select the wall, i want to actually put a different photo behind her while keeping her in front
+so for my shop listing the product looks great but my wooden table is distracting, let us replace the background with a crisp white backdrop
+hey can we trade out the dull grey sky and buildings behind my friend for a nicer sunset picture i have saved
+actually instead of erasing everything by hand and stacking layers, is there a tool that swaps the background behind the subject right away
+listen the dog's pose is adorable, just the messy living room behind him ruins it, let us change the background to something cleaner
+i want to drop a solid pale blue backdrop behind this portrait without losing her hair details, open the background swap tool
+okay the mug is isolated nicely now, go ahead and replace the background with a soft warm tone
+replce background
+swap bakground pls
+chang the bakground
+replce bg behind subjct
+put new bakground in
+swp the bg photo
+repalce backgroud
+swap the background behind the red sneaker for a pure white surface
+replace the cluttered room behind the 2 people with a soft grey backdrop
+put a dark blue backdrop behind the glass bottle
+change the background behind the white cat to a warm beige wall
+trade the messy left and right sides behind the chair for a clean studio photo
+
+# editor.select.reselect
+oops i accidentally tapped away and lost the outline i spent five minutes making
+bring back the exact marching ants i just dismissed a second ago
+i cleared my boundary by mistake, put it right back where it was
+get my previous dashed line back, i was not done with that patch yet
+i dropped the outline too soon and realized i need one more tweak inside it
+restore the last active boundary i just let go of
+put the marching ants back from right before i deselected
+i hit clear too early, summon that same outline back onto the photo
+give me back the exact area i had highlighted a moment ago
+i still need to darken that spot, bring back the outline i just dropped
+undo dropping my selection so the same dashed loop returns
+recover the boundary i dismissed right before this
+i forgot to feather before clearing, bring that previous outline back
+restore the immediate last outline without making me trace it again
+pull back the marching ants i just cleared by accident
+i accidentally killed my carefully drawn loop, revive it
+bring the just-dismissed highlight zone back on screen
+return the previous dashed contour i had active moments ago
+i need that exact same patch selected again after clearing it
+put my last selection back before i lose my mind tracing it twice
+restore last marquee
+bring back previous selection
+undo deselect
+recall last outline
+recover dropped marquee
+restore previous ants
+get last lasso back
+re-engage last selection
+reload previous marquee
+bring back cleared selection
+get outline back
+restore last ants
+bring ants back
+undo clear sel
+back to last sel
+reselect pls
+previous outline
+recover last sel
+bring back loop
+last selection again
+um i just spent forever tracing around the chandelier and then accidentally deselected it, please tell me you can bring that exact last selection back
+wait not one of my saved named selections, i mean the outline i literally just dropped five seconds ago, put it right back
+so i cleared the marching ants to check how the edit looked, and actually it needs a bit more contrast, bring that last selection back
+hey i accidentally tapped off the photo and my active loop vanished, can we restore the previous selection immediately
+actually i was not finished painting inside that boundary, give me back the exact outline i just cleared
+listen i do not want to trace the jacket all over again just because i deselected too early, bring that previous selection back
+oops wrong shortcut, i dropped my outline instead of inverting it, restore the last selection please
+okay after checking without the ants i want to tweak the same spot one more time, reactivate my last selection
+reselectt pls
+bring bak last selction
+undo deselct
+restor prevous selction
+get last outlin back
+reselct active area
+bring back the previous selection around the red mug
+reselect the last outline i just dropped on the left side
+restore the 1 boundary i accidentally cleared around the lamp
+get my previous marching ants back on the blue jacket
+recover the last selection i dismissed over the sky
+
+# editor.select.save-selection
+keep this outline under a name so i can pull it back up later
+i spent ages tracing this window, store the boundary in the file for reuse
+stash my current marching ants so i do not have to redraw them later
+record this active cutout shape in the project before i clear it
+put this clean trace away under a label for my next editing step
+i will need this exact silhouette again later, tuck it into storage
+archive my current outline inside this document right now
+hold onto this boundary permanently in the project file
+name and keep this highlighted region so i can jump back to it anytime
+store this active loop before i move on to editing the sky
+save a copy of these marching ants inside the project
+preserve this tricky cutout shape so i never have to trace it twice
+remember this exact outline under a label in this document
+keep a backup of my active boundary before i deselect it
+file away this clean trace so i can reload it in ten minutes
+lock in this outline as a named reusable mask shape
+store the shape of what is currently picked inside this file
+put this careful trace into the project's saved list
+stash this boundary now so i can reuse it after cropping or retouching
+bookmark this active outline in the document for later
+save selection as channel
+store active marquee
+archive alpha selection
+save mask outline to file
+create saved selection preset
+store lasso boundary
+keep selection in channels
+save cutout shape
+record active selection
+stash marquee outline
+keep this outline
+store active trace
+name this cutout
+stash selection
+archive boundary
+save ants
+remember outline
+store cutout
+keep this loop
+bookmark sel
+um i finally got a super clean trace around the curly hair and i am terrified of losing it when i switch to working on the background, can we store this selection under a name right now
+wait no i do not mean save the whole image file to disk, i just want to save my current selection outline inside this project so i can reload it later
+so i know i am going to come back to tweak the jacket color after lunch, let us tuck this active outline away under a label
+hey before i deselect this window frame, go ahead and store the selection so i can bring it back whenever i need it
+actually this bottle trace took way too long to risk losing it, archive the current selection in the document please
+listen i want to keep up to a few named boundaries in this file, start by saving the one i have active right now
+okay this contour is perfect, store it in the saved selections list before i move on
+can you record my current marching ants under a name so i can reuse the exact same area later
+sve selection
+sav this selction
+store actve outlin
+sve selction for later
+keep this selction pls
+sav marqee outlin
+stsh active sel
+save this active outline under the name jacket-clean
+store the current selection around the red car for later
+keep this sky boundary as saved selection number 1
+stash the outline of the left window in this project
+archive the active trace of the white mug under a label
+
+# editor.select.shrink
+pull the dashed boundary inward a tiny bit so it stops grabbing the white rim
+my outline is slightly too loose around the subject, tighten it inward
+tuck the perimeter of what is picked closer to the center on all sides
+there is a thin sliver of background sneaking inside my border, pull the edge in
+narrow the highlighted zone uniformly so it stays cleanly inside the silhouette
+contract the active outline by a hair to trim off that bright fringe
+squeeze the marching ants inward evenly all the way around
+my cutout grabbed a couple extra pixels of wall around the shoe, bring the line in
+pull the contour tighter around the object without distorting its shape
+trim a uniform strip off the outer rim of my active boundary
+make the selected patch slightly smaller around its whole perimeter
+draw the dashed fence inward so the halo sits outside it
+tighten the active loop evenly around the edges
+pull the boundary back from the fringe by a couple notches
+reduce the footprint of what is picked uniformly from every side
+nudge the selection wall inward so none of the backdrop leaks in
+cinch the marked outline a touch closer inside the object
+bring the border of this active zone in slightly all around
+collapse the perimeter inward a tiny amount evenly
+inset the dashed outline so it hugs inside the real edge
+contract selection
+inset marquee
+tighten active mask
+shrink selection boundary
+pull marquee inward
+narrow selection perimeter
+erode selection edge
+reduce lasso outline
+trim selection rim inward
+constrict selection area
+tighten outline
+pull edge in
+smaller boundary
+trim rim in
+contract zone
+cinch border
+inset loop
+narrower trace
+pull ants in
+tuck edge in
+um when i cut out this bottle there is still a thin grey crust along the whole outline, can we pull the selection inward a couple pixels before i mask it
+wait i do not want to resize the photo or shrink the layer, i just want to tighten the marching ants inward slightly so the fringe is left outside
+so my wand selection crept a little too far into the white background around the mug, go ahead and contract the boundary evenly
+hey the dashed line sits just outside the real edge of the jacket, pull the selection perimeter inward a tiny bit
+actually instead of erasing that pale halo by hand all around the shoe, let us just tuck the selection inward uniformly
+listen this highlighted patch is a hair too wide and catching the table color, bring the border in a couple pixels
+okay before i invert and delete the backdrop, cinch the active outline inward slightly so the rim stays crisp
+can you erode the selection boundary inward evenly so that thin bright outline gets dropped
+contrct the selction
+pull selction inwrd
+make selction smallr
+shrnk the marqee pls
+tghten active outlin
+shrik bordr of sel
+pull the selection boundary inward by 2 pixels
+contract the active outline by 1 px to lose the white rim
+tighten the marked region inward 3 pixels around the shoe
+inset the dashed border by 4 px on all sides
+cinch the selection perimeter in 2 pixels around the green bottle
+
+# editor.select.sky
+grab everything above the treeline and roofs automatically
+i want to isolate the clouds and open air so i can deepen the blue
+trace the upper heavens cleanly down to the mountain ridge and branches
+pick out the overcast dome above the buildings without touching the street
+mark the whole expanse of clouds down to the horizon line automatically
+isolate the bright blown-out upper area above the skyline
+i want to warm up the sunset clouds without affecting the trees, outline them for me
+find and highlight the whole daytime dome above the landscape
+grab the hazy upper backdrop behind the rooftops and power lines
+outline the blue expanse and clouds above the hills in one go
+i need to darken the washed-out upper portion above the mountains
+isolate everything from the horizon up, slipping cleanly around the church spire
+pick out the cloudy expanse behind the bare tree branches automatically
+target the pale overcast expanse above the beach without touching the ocean
+grab the sunset glow above the silhouettes cleanly
+highlight the open air and clouds above the bridge
+find the whole upper expanse behind the city skyline automatically
+isolate the storm clouds above the field so i can boost their drama
+outline the bright heavens behind her hair and the rooftops
+separate the cloudy backdrop above the horizon from the ground below
+auto sky selection
+select clouds and sky
+sky mask detection
+isolate sky region
+detect sky boundary
+smart sky cutout
+select sky area
+landscape sky mask
+grab sky automatically
+sky segmentation
+grab clouds
+select heavens
+sky outline
+isolate clouds
+find the sky
+mark sky
+sky cutout
+get the sky
+clouds mask
+um the sunset clouds in this beach shot look totally washed out compared to the sand, can you automatically select just the sky down to the horizon so i can darken it
+wait do not select the whole background or the trees, i specifically want the tool that finds the sky and clouds right up to the branches and roofs
+so in this street photo the buildings are exposed well but the overcast expanse above them is blinding white, grab the sky for me
+hey can we isolate the blue expanse and fluffy clouds above the mountain ridge without me having to brush around every pine tree
+actually i want to drop a bit more contrast into the storm clouds alone, run the automatic sky selector on this photo
+listen the horizon is super jagged with power lines and chimneys, let the app detect and outline the sky automatically
+i just need the upper cloudy area above the silhouettes picked out so i can cool down its color temperature
+okay before i tweak the sunset tones, have the editor find and select the sky cleanly down to the rooftops
+grab the skii
+pik the sky pls
+select cluds and sky
+sky selction
+fnd the sky area
+isloate the sky
+select the blue sky above the 3 dark pine trees
+grab the overcast white sky behind the rooftops
+isolate the orange sunset sky down to the mountain ridge on the left
+pick out the grey storm clouds above the horizon line
+detect the bright sky behind the tall building on the right
+
+# editor.select.smooth
+take the jagged stair-step bumps off my rough outline
+my hand-drawn loop looks shaky and spiky, round off the rough corners
+clean up the tiny stray specks and sharp teeth along this dashed border
+iron out the wobbly zigzags on my active boundary without blurring its falloff
+the wand left a bunch of noisy little islands and sharp notches, tidy the shape
+make this choppy polygon-looking contour flow in cleaner curves
+knock down the harsh corners and tiny pinholes in my current outline
+my lasso line has awkward kinks from a shaky mouse, straighten out the wobbles
+get rid of the pixelated jaggedness along this boundary while keeping a crisp edge
+round out the sharp points and fill tiny stray dots in my marked region
+turn this ragged, bumpy trace into a sleek, flowing contour
+my boundary has ugly sawtooth teeth all along it, even them out
+clean away the jittery hand tremors from the outline i just drew
+remove the tiny isolated specks and spiky corners from what is picked
+give this craggy dashed line gentle, clean curves instead of sharp jags
+iron out the rough edges of my wand trace so it does not look noisy
+round off the pointy kinks on this active loop
+fix the bumpy, uneven perimeter without making it blurry or hazy
+clean up the jagged corners and noisy stray pixels in my selection shape
+make the outline contour cleaner and less spiky
+smooth selection boundary
+round selection corners
+de-jag marquee
+clean noisy selection edges
+remove selection specks
+smooth lasso contour
+anti-jag active outline
+round off marquee teeth
+simplify bumpy selection
+smooth selection path
+round corners
+fix jagged ants
+clean spiky rim
+iron out loop
+less wobbly line
+smooth outline
+fix bumpy trace
+no stray specks
+de-jag border
+clean rough loop
+um when i used the magic wand on this noisy wall it left tons of jagged teeth and tiny stray specks all along the border, can you smooth out the selection shape
+wait i do not want to feather or blur the edge into a soft fade, i want to keep it crisp and just round off the sharp jagged corners and wobbles
+so my hand shook a lot while drawing that lasso loop and the outline looks super bumpy, iron out the kinks in the selection please
+hey there are weird sharp spikes and little pinholes inside my active boundary, run the smooth adjustment on the selection
+actually refine edge is overkill here, this is a plain plastic cup and the contour just looks stair-stepped, round off the jaggedness
+listen the outline around the logo has ugly blocky corners from the wand, clean up the spikes and stray dots on the selection
+i want the dashed border to curve cleanly instead of zigzagging like a saw blade, smooth the selection perimeter
+okay before i fill this shape, take out the rough jitters and tiny stray islands along the boundary
+smoothen the selction
+smoth outlin pls
+round selction cornrs
+smoth the marqee
+clen bumpy selction
+smooth the jagged selection outline by 4 pixels
+round off the sharp corners on this marquee with a 6 px radius
+clean up the spiky teeth along the left side of the selection by 3 pixels
+iron out the bumpy 10 pixel kinks on this hand-drawn loop
+remove the tiny stray specks from the blue jacket selection with a 5 px smooth
+
+# editor.select.subject
+find the main person standing in the middle and outline her automatically
+grab the focal product in this studio shot without me tracing a thing
+automatically trace the dog sitting in the foreground
+pick out the hero item in this photo in one click
+detect the primary figure in the frame and wrap marching ants around it
+i want the sneaker isolated from the backdrop automatically
+find whatever this photo is about and highlight its whole silhouette
+trace the main portrait figure automatically so i can brighten her
+automatically outline the central coffee mug on the table
+grab the primary animal in this wildlife shot right away
+detect the foreground person and put a boundary around her
+find the featured merchandise item automatically without clicking around
+outline the star of this picture in one step
+automatically trace the main statue in front of the plaza
+highlight the central figure so i can separate her from the room
+detect the main foreground object and draw an outline around it
+grab the person in the portrait automatically so i can lift her exposure
+find the key product on the pedestal and outline it for me
+automatically isolate the main foreground subject in this shot
+trace the main figure standing in front of the wall without manual brushing
+auto select subject
+one-click subject cutout
+smart foreground detection
+portrait subject mask
+auto isolate hero object
+detect main figure
+foreground subject selection
+magic subject outline
+auto trace main item
+select focal figure
+grab the person
+outline main thing
+find foreground
+pick main figure
+auto trace hero
+grab the product
+select main item
+find the dog
+detect foreground
+outline hero
+um i want to brighten just my friend standing in the front without brightening the bright beach behind her, can the app automatically find and outline the main person
+wait i do not want to click individual objects one by one, there is just one clear sneaker in the center of the shot, automatically select the main subject
+so before i put a mask on this portrait, let the editor detect the foreground figure on its own so i do not have to trace her by hand
+hey this is a clean product shot of a ceramic vase on a plain table, just run automatic subject detection to outline it
+actually instead of lassoing around the golden retriever, have the app find the main animal in the foreground automatically
+listen i need to isolate the featured handbag in the middle of this catalog photo, go ahead and trace the main subject
+okay first step is grabbing the person in the center of the headshot, let us automatically select the subject
+can you automatically outline the main foreground figure here so i can cut her out next
+select subjct pls
+auto selct subject
+grab main subjct
+detect subjct
+select the subect
+fnd main subject
+automatically outline the red handbag sitting in the center
+detect the main white cat in the foreground of this shot
+grab the 1 main person standing in front of the brick wall
+trace the featured blue sneaker automatically
+find the main green bottle in this product photo
+
+# editor.select.toggle-quick-mask
+let me paint my selection with a red overlay instead of fiddling with the lasso
+switch into that ruby veil mode where brushing adds or removes from the selected area
+turn on the translucent red tint so i can sculpt my active outline with a brush
+i want to exit the red painting veil and go back to normal marching ants
+flip between the normal dashed line and the brushable red mask view
+the whole photo is covered in a red film and my brush is not painting color, switch out of that mode
+paint the boundary freehand with black and white over a tinted overlay
+show unselected areas under a red wash so i can touch up my selection with a soft brush
+turn off the ruby overlay and return my painted mask to a regular selection
+i prefer painting tricky soft selections with a brush instead of drawing outlines, switch modes
+toggle the translucent red editing screen for painting a selection by hand
+get me out of the red mask mode back into normal photo editing
+switch to brush-painted selection mode with the red highlight
+turn the current marching ants into a paintable red veil so i can refine them
+leave the ruby overlay mode and turn what i painted into dashed lines
+flip the painted red selection veil on or off
+i want to use the brush and eraser directly to build my selection under a red tint
+why is my photo tinted red and refusing to paint normal colors, toggle that mode off
+enter the red translucent mode where white picks and black unpicks
+switch back from the painted red mask to an ordinary selection outline
+quick mask mode
+toggle ruby overlay
+quickmask on off
+switch quick mask
+red mask overlay toggle
+enter quick mask
+exit quick mask
+brush selection overlay
+toggle red selection veil
+red veil mode
+toggle qmask
+exit red mask
+red overlay mode
+qmask switch
+leave quick mask
+brush mask mode
+switch qmask
+um my brush keeps painting a weird translucent red film over the photo instead of real paint, oh i must have hit the shortcut by mistake, please toggle quick mask off
+wait drawing around these soft clouds with a lasso is driving me crazy, let us switch into quick mask mode so i can just paint the selection with a soft brush
+so i finished brushing the red overlay around the flowers, now flip out of quick mask so it turns back into normal marching ants
+hey i want to switch into that mode where unselected parts turn red and i paint with white and black to build the outline
+actually instead of the wand, turn on quick mask so i can sculpt a super soft selection by hand
+listen why is everything tinted red on my canvas right now, oh right quick mask is still active, switch it back off please
+okay i have a rough dashed box, flip into quick mask so i can touch up the tricky corners with my brush and eraser
+can you toggle the red paintable selection overlay so i can check and paint the edges directly
+toggl quick mask
+quik mask mode
+turn on quik mask
+exit quikmask pls
+qick mask toggle
+switch to quik msk
+turn off red quik mask
+switch into quick mask to paint the selection around the blue jacket
+toggle off the red quick mask veil over the top half of the photo
+enter quick mask mode to brush a soft 50 percent selection on the clouds
+turn quick mask on so i can paint around the left window with white and black
+leave quick mask mode and return the dashed line around the dog
+
+# editor.select.transform-selection
+stretch and rotate just the dashed outline without pulling the photo underneath
+my oval marquee is slightly tilted and too small, let me scale and turn only the boundary
+resize the active marching ants frame while leaving the actual image pixels untouched
+i drew the box a bit too narrow, give me handles to pull just the selection shape wider
+rotate the highlighted outline fifteen degrees without spinning the layer itself
+let me drag corners on the active contour to fit it over the tilted picture frame
+adjust the size and angle of my current dashed loop without distorting the picture
+i want to reshape only the boundary lines, not the pixels inside them
+put resize and turn handles around the active selection outline alone
+scale up this star-shaped cutout outline without enlarging the photo
+skew and reposition the dashed border itself to match the perspective of the sign
+the oval i drew is slightly off-angle for the plate, let me rotate just the outline
+enlarge my current marching ants cleanly without touching any layer content
+give me a transform box for the selection border only
+shrink and spin the dashed contour itself so it lines up with the tilted window
+i only want to stretch the selection frame, keep the photograph completely still
+turn the active boundary by hand so it matches the slanted tabletop
+move, scale, and tilt the marching ants frame independently of the image
+let me grab corner handles on my selection outline and reshape it
+reposition and scale the selection boundary without altering a single pixel
+transform marquee
+free transform selection outline
+scale selection frame
+rotate marquee box
+reshape active selection
+transform ants only
+resize selection handles
+warp selection border
+adjust marquee dimensions
+edit selection transform box
+resize outline
+rotate marquee
+scale ants
+turn selection
+stretch border
+transform loop
+reshape ants
+tilt outline
+scale boundary
+handles on sel
+um i drew a circular marquee over the clock face, and it is a bit too small and slightly crooked, can i scale and rotate just the selection outline without resizing the clock itself
+wait no i do not want free transform on the photo layer, i only want to put handles around the dashed selection border and stretch that
+so my rectangular outline is almost right for the poster on the wall, let me transform the selection frame so i can tilt it to match
+hey instead of redrawing this oval from scratch, give me the handles to resize and turn just the selection boundary
+actually i want to leave the pixels completely untouched and just scale up the marching ants so they fit the larger mug
+listen when i tried to rotate it earlier it spun the whole picture, i just want to transform the selection outline by itself
+okay this boundary is close, put transform handles on the selection so i can nudge the width and angle into place
+can we resize and rotate only the active selection border without moving or scaling the image underneath
+transfrm selection
+transform selction pls
+resiz the selction box
+rotat selection outlin
+trnsform active marqee
+scal selction only
+rotate just the selection outline by 15 degrees without turning the photo
+scale the circular marching ants wider around the white plate
+tilt the rectangular selection border to match the slanted sign on the left
+stretch the active outline taller over the 2 windows without moving pixels
+resize the dashed frame around the red logo while keeping the layer still

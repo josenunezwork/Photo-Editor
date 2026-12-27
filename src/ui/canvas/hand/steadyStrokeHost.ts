@@ -8,7 +8,7 @@ import type { BrushOptions, BrushSample } from '@/tools/paint/brush';
 import type { QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
 import { mirrorBrushOptions, mirrorSourceSamples } from '@/tools/paint/symmetry';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import type { StrokeSession } from '@/ui/canvas/hooks/interactionTypes';
+import type { ConvolveSession, StrokeSession } from '@/ui/canvas/hooks/interactionTypes';
 import { beginBrushStroke, combinedPendingStrokeDirtyRect, combinedStrokeDirtyRect, extendBrushStroke, forkBrushStroke, strokeDirtyRect, strokePendingDirtyRect } from '@/ui/canvas/lazyCanvasEditing';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import type { SteadyEdgeKeepSession } from './steadyEdgeKeep';
@@ -32,15 +32,36 @@ interface QmCb {
   readonly getSession: () => QuickMaskStrokeSession | null; readonly setSession: (next: QuickMaskStrokeSession) => void;
   readonly getDocument: () => EditorDocument | null; readonly getZoom: () => number; readonly getPaintOptions: (kind: QuickMaskStrokeSession['kind']) => BrushOptions;
 }
+interface ConvolveCb {
+  readonly getSession: () => ConvolveSession | null; readonly getTarget: () => DrawableTarget | null;
+  readonly restoreBackup: (target: DrawableTarget, backupId: string) => void;
+  readonly flushStroke: (target: DrawableTarget, session: ConvolveSession, opacity?: number, presentAfter?: boolean) => void;
+}
+export interface ConvolveSteadyMeta {
+  readonly compositor: Compositor; readonly document: EditorDocument;
+  readonly startDocPoint: LocalPoint; readonly brushSize: number; readonly zoom: number;
+}
+export interface ConvolveSteadyFinishTask {
+  readonly needsColdStart: boolean;
+  readonly getEdgeKeep: () => SteadyEdgeKeepSession | null;
+  readonly setEdgeKeep: (next: SteadyEdgeKeepSession) => void;
+  readonly meta: ConvolveSteadyMeta;
+  readonly dispose: () => void;
+}
 interface ActiveStroke {
-  readonly kind: 'paint' | 'qm'; readonly pointerId: number; edgeKeep: SteadyEdgeKeepSession | null;
+  readonly kind: 'paint' | 'qm' | 'convolve'; readonly pointerId: number; edgeKeep: SteadyEdgeKeepSession | null;
   holdTimer: ReturnType<typeof setTimeout> | null; holdAnchor: LocalPoint | null; rawPoints: SteadyRawPoint[]; lockedShape: SteadyFittedShape | null;
   readonly getZoom: () => number; readonly applyShape: (rt: SteadyRuntime, shape: SteadyFittedShape, handle: LocalPoint, shiftKey: boolean) => void;
   readonly finishHooks?: Pick<PaintCb, 'restoreBackup' | 'flushStroke'>;
+  readonly convolveHooks?: Pick<ConvolveCb, 'restoreBackup' | 'flushStroke'>;
+  readonly convolveMeta?: ConvolveSteadyMeta;
+  runtimePending?: boolean;
+  convolveReflushed?: boolean;
 }
 
 export class SteadyStrokeHost {
   private lassoAbort: AbortController | null = null;
+  private convolveRefineCancel: (() => void) | null = null;
   private active: ActiveStroke | null = null;
 
   scheduleLassoSnap(params: SteadyLassoScheduleParams): void {
@@ -50,21 +71,24 @@ export class SteadyStrokeHost {
     void loadSteadyRuntime().then((rt) => (c.signal.aborted ? false : rt.runSteadyLassoSnap({ ...params, signal: c.signal, cancel }))).catch(() => undefined).finally(() => { if (this.lassoAbort === c) this.lassoAbort = null; });
   }
   cancelLassoSnap(): boolean { const a = this.lassoAbort; if (!a) return false; this.lassoAbort = null; a.abort(); clearSteadyLassoMorph(); return true; }
-  private clearActive(kind?: 'paint' | 'qm'): void {
+  registerConvolveRefineCancel(cancel: (() => void) | null): void { this.convolveRefineCancel = cancel; }
+  cancelConvolveRefine(): boolean { const c = this.convolveRefineCancel; if (!c) return false; this.convolveRefineCancel = null; c(); return true; }
+  private clearActive(kind?: 'paint' | 'qm' | 'convolve'): void {
     if (!this.active || (kind && this.active.kind !== kind)) return;
     if (this.active.holdTimer !== null) clearTimeout(this.active.holdTimer);
     this.active.edgeKeep?.dispose(); this.active = null; clearSteadyShapeGuide();
   }
   disposePaint(): void { this.clearActive('paint'); }
   disposeQuickMask(): void { this.clearActive('qm'); }
-  disposeAll(): void { this.cancelLassoSnap(); this.clearActive(); }
+  disposeConvolve(): void { this.clearActive('convolve'); }
+  disposeAll(): void { this.cancelLassoSnap(); this.cancelConvolveRefine(); this.clearActive(); }
   isPaintShapeLocked(id: number): boolean { return this.active?.kind === 'paint' && this.active.pointerId === id && this.active.lockedShape !== null; }
   isQuickMaskShapeLocked(id: number): boolean { return this.active?.kind === 'qm' && this.active.pointerId === id && this.active.lockedShape !== null; }
 
-  private startActive(state: ActiveStroke, hold: boolean, initial: BrushSample, client: LocalPoint, attach: ((rt: SteadyRuntime, isAsync: boolean) => void) | null): void {
+  private startActive(state: ActiveStroke, hold: boolean, initial: BrushSample | null, client: LocalPoint | null, attach: ((rt: SteadyRuntime, isAsync: boolean) => void) | null): void {
     this.cancelLassoSnap(); this.clearActive(); this.active = state;
     if (attach) { const rt = steadyRuntimeIfLoaded(); if (rt) attach(rt, false); else void loadSteadyRuntime().then((loaded) => attach(loaded, true)).catch(() => undefined); }
-    if (hold) { void loadSteadyRuntime(); state.rawPoints = [{ x: initial.x, y: initial.y, pressure: initial.pressure }]; state.holdAnchor = { x: client.x, y: client.y }; this.armHold(state); }
+    if (hold && initial && client) { void loadSteadyRuntime(); state.rawPoints = [{ x: initial.x, y: initial.y, pressure: initial.pressure }]; state.holdAnchor = { x: client.x, y: client.y }; this.armHold(state); }
   }
   private armHold(state: ActiveStroke): void {
     if (state.holdTimer !== null) clearTimeout(state.holdTimer);
@@ -155,5 +179,59 @@ export class SteadyStrokeHost {
     const s = this.active; if (!s || s.kind !== 'qm' || s.pointerId !== session.pointerId) return;
     if (s.holdTimer !== null) { clearTimeout(s.holdTimer); s.holdTimer = null; } clearSteadyShapeGuide();
     if (!cancelled && s.edgeKeep) { const dirty = strokeDirtyRect(session.stroke); if (s.edgeKeep.needsFullSizeRefine(dirty)) s.edgeKeep.refineFullSize(dirty); }
+  }
+  beginConvolveStroke(p: { readonly options: ToolOptionsState; readonly compositor: Compositor | null; readonly document: EditorDocument | null; readonly target: DrawableTarget; readonly session: ConvolveSession; readonly startDocPoint: LocalPoint; readonly zoom: number; readonly callbacks: ConvolveCb }): void {
+    if (!steadyEdgeKeepActive('blurSharpen', p.options, false, false)) { this.cancelLassoSnap(); this.clearActive('convolve'); return; }
+    const convolveMeta: ConvolveSteadyMeta | undefined = p.compositor && p.document
+      ? { compositor: p.compositor, document: p.document, startDocPoint: p.startDocPoint, brushSize: p.options.brushSize, zoom: p.zoom }
+      : undefined;
+    const state: ActiveStroke = {
+      kind: 'convolve', pointerId: p.session.pointerId, edgeKeep: null, holdTimer: null, holdAnchor: null, rawPoints: [], lockedShape: null,
+      getZoom: () => p.zoom, applyShape: () => undefined, convolveHooks: p.callbacks, convolveMeta,
+      runtimePending: Boolean(convolveMeta && !steadyRuntimeIfLoaded()),
+    };
+    const attach = convolveMeta ? (rt: SteadyRuntime, isAsync: boolean) => {
+      if (this.active !== state || p.callbacks.getSession() !== p.session) return;
+      state.runtimePending = false;
+      const curTgt = p.callbacks.getTarget(); if (!curTgt) return;
+      const ek = rt.createSteadyEdgeKeepSession({
+        compositor: convolveMeta.compositor, document: convolveMeta.document, target: curTgt, startDocPoints: [convolveMeta.startDocPoint], brushSize: convolveMeta.brushSize, zoom: convolveMeta.zoom,
+        withCleanComposite: (refresh) => {
+          const live = p.callbacks.getSession(), tgt = p.callbacks.getTarget();
+          if (!live || !tgt) { refresh(); return; }
+          p.callbacks.restoreBackup(tgt, live.backupId); refresh(); state.convolveReflushed = true; p.callbacks.flushStroke(tgt, live);
+        },
+      });
+      if (!ek) { if (isAsync) p.callbacks.flushStroke(curTgt, p.session, undefined, true); return; }
+      state.edgeKeep = ek; rt.setStrokeCoverageMask(p.session.stroke, ek.alphaAt);
+      state.convolveReflushed = false; ek.ensureCovered(strokeDirtyRect(p.session.stroke));
+      if (isAsync && !state.convolveReflushed) { const liveTgt = p.callbacks.getTarget(), liveSess = p.callbacks.getSession(); if (liveTgt && liveSess === p.session) p.callbacks.flushStroke(liveTgt, liveSess, undefined, true); }
+    } : null;
+    this.startActive(state, false, null, null, attach);
+  }
+  isConvolveSteadyPending(session: ConvolveSession): boolean {
+    const s = this.active;
+    return Boolean(s && s.kind === 'convolve' && s.pointerId === session.pointerId && s.runtimePending);
+  }
+  ensureConvolveEdgeKeepCovered(session: ConvolveSession, full = false): boolean {
+    const s = this.active; if (s?.kind !== 'convolve' || s.pointerId !== session.pointerId || !s.edgeKeep) return false;
+    s.convolveReflushed = false; s.edgeKeep.ensureCovered(full ? strokeDirtyRect(session.stroke) : strokePendingDirtyRect(session.stroke));
+    return Boolean(s.convolveReflushed);
+  }
+  takeConvolveFinishTask(session: ConvolveSession): ConvolveSteadyFinishTask | null {
+    const s = this.active; if (!s || s.kind !== 'convolve' || s.pointerId !== session.pointerId || !s.convolveMeta) return null;
+    const dirty = strokeDirtyRect(session.stroke);
+    const needsColdStart = Boolean(s.runtimePending);
+    const needsRefine = Boolean(!needsColdStart && s.edgeKeep?.needsFullSizeRefine(dirty));
+    if (!needsColdStart && !needsRefine) return null;
+    let ek = s.edgeKeep;
+    this.active = null;
+    return {
+      needsColdStart,
+      getEdgeKeep: () => ek,
+      setEdgeKeep: (next) => { ek?.dispose(); ek = next; },
+      meta: s.convolveMeta,
+      dispose: () => { ek?.dispose(); ek = null; },
+    };
   }
 }

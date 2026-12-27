@@ -10,6 +10,8 @@ export interface ExportDeliveryOutcome {
   readonly status: 'not-requested' | 'download-requested' | 'request-unconfirmed';
   readonly fileName: string;
   readonly byteSize?: number;
+  /** Lowered lossy quality (0-1) when `fitQualityToLimit` fitted the file to `maxBytes`. */
+  readonly fittedQuality?: number;
   readonly reason?: string;
   readonly sourceChanged?: true;
   readonly storageFull?: true;

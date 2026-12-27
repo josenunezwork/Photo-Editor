@@ -490,4 +490,34 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     expect(corrupt).toBeInstanceOf(BatchExportRefusal);
     expect((corrupt as Error).message).toBe(COPY.couldNotDecode);
   });
+
+  it('keeps enlarging smaller square photos during file-size limit steps only when enlargeToSquare is on', async () => {
+    const pixels = { width: 676, height: 676, data: new Uint8Array(4) };
+    const snapshot: LibraryDocumentRef = { ...linkedRef, source: { kind: 'snapshot', tileDocumentId: 'saved-head' } };
+    vi.mocked(loadProjectDocumentComposite).mockResolvedValue(pixels);
+    const encode = vi.spyOn(encoding, 'encodePixelsToBlob').mockImplementation(async (_src, options) => {
+      const side = options.padToSquare ?? 2000;
+      return new Blob([new Uint8Array(side > 1650 ? 250_000 : 120_000)]);
+    });
+
+    const on = normalizeBatchExportSettings({
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'square', customLongEdgePx: 2000, enlargeToSquare: true, maxFileKb: 200,
+    });
+    const onResult = await exportConfiguredProjectPhotoDetailed(snapshot, 'mug.jpg', on, async () => null);
+    expect(onResult?.width).toBeLessThan(2000);
+    expect(encode.mock.calls.length).toBeGreaterThan(2);
+    for (const [, options, transferOwned] of encode.mock.calls) {
+      expect(options.resize).toEqual({ mode: 'long-edge', value: options.padToSquare });
+      expect(transferOwned).toBe(false);
+    }
+
+    encode.mockClear();
+    const off = normalizeBatchExportSettings({
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'square', customLongEdgePx: 2000, maxFileKb: 200,
+    });
+    await exportConfiguredProjectPhotoDetailed(snapshot, 'mug.jpg', off, async () => null);
+    for (const [, options] of encode.mock.calls) {
+      expect(options.resize).toBeUndefined();
+    }
+  });
 });

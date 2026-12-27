@@ -38,5 +38,6 @@ export const SHARED_EDIT_SOURCE_PATHS = {
     'src/ui/projects/calendar-lazy/CalendarPagePreview.tsx',
     'src/ui/projects/calendar-lazy/CalendarWorkspaceBar.tsx',
     'src/ui/projects/calendar-lazy/calendarProject.ts',
+    'src/ui/projects/calendar-lazy/calendarUiActions.ts',
   ],
 } as const;

@@ -66,7 +66,7 @@ const BLACK = 6;
 const WHITE = 251;
 
 /** The middle one of the first `count` values, which end up sorted. */
-export const middleOf = (values: Float32Array, count = values.length): number => count ? values.subarray(0, count).sort()[count >> 1]! : NaN;
+const middleOf = (values: Float32Array, count = values.length): number => count ? values.subarray(0, count).sort()[count >> 1]! : NaN;
 
 interface Said { readonly value: number; readonly rough: number }
 

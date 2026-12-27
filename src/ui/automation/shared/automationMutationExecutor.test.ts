@@ -426,4 +426,27 @@ describe('AutomationMutationExecutor', () => {
       useEditorStore.setState({ document: previous.document, hubOpen: previous.hubOpen });
     }
   });
+
+  it('says that an adjustment added without values changes nothing yet, and says nothing of one that already works', async () => {
+    const before = useEditorStore.getState().document;
+    const add = (type: 'exposure' | 'posterize', title: string): EditorCommandSource => ({
+      automation: editorCommandAutomationMeta('Image', title), enabled: true, group: 'Image', id: type, title,
+      run: () => useEditorStore.getState().addEffectToActiveLayer(type),
+    });
+    const { executor } = subject({
+      getEditorCommands: () => [add('exposure', 'Exposure'), add('posterize', 'Posterize')],
+      getStatus: () => revisionStatus(useEditorStore.getState().document?.revision ?? 0),
+    });
+    useEditorStore.setState({ document: createBlankDocument(10, 10) });
+    try {
+      const untouched = await executor.runEditorCommand({ id: 'editor.image.exposure' });
+      expect(untouched.outcome).toBe('completed');
+      expect(untouched.reason).toContain('changes nothing');
+      const working = await executor.runEditorCommand({ id: 'editor.image.posterize' });
+      expect(working.outcome).toBe('completed');
+      expect(working.reason).toBeUndefined();
+    } finally {
+      useEditorStore.setState({ document: before });
+    }
+  });
 });
