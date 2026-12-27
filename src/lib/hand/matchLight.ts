@@ -1,4 +1,4 @@
-import { LINEAR } from './patch';
+import { LINEAR, middleOfList } from './patch';
 import { missing, shadowRim, type Room } from './shadowRim';
 import { boxBlurPlane } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
@@ -117,20 +117,59 @@ function stainUnder(logs: readonly Float32Array[], shape: Float32Array, step: re
 
 /** Cells under the rim in which a stain may be darker than in its middle, and cells beside it that are measured too. */
 const RING = 30, RIM = 6;
+/** The softness in cells that this is made for; a softer rim, as in a large photo, reaches farther out. */
+const SOFT = 2.5;
 
 /** Stains dry darker along their rim, and no single step says that: what is still left at each depth, all around, is given back too. */
-function evenByDepth(logs: readonly Float32Array[], gain: readonly Float32Array[], shape: Float32Array, room: Room, w: number, h: number): void {
+function evenByDepth(logs: readonly Float32Array[], gain: readonly Float32Array[], shape: Float32Array, room: Room, w: number, h: number, soft: number): void {
+  const rim = Math.round(RIM * Math.max(1, soft / SOFT));
   const across = w + room.left + room.right, at = Uint32Array.from({ length: w * h }, (_, i) => ((i / w | 0) + room.top) * across + i % w + room.left), most = RING + 3;
   const inner = depthIn(Float32Array.from(at, (i) => (shape[i]! >= 0.5 ? 1 : 0)), w, h, most), outer = depthIn(Float32Array.from(at, (i) => (shape[i]! < 0.5 ? 1 : 0)), w, h, 60);
-  const clean = spreadKnown(logs, Float32Array.from(outer, (d) => (d > RIM && d < 60 ? 1 : 0)), w, h), depth = Int16Array.from(inner, (d, i) => (d ? d + RIM : RIM + 1 - outer[i]!));
-  logs.forEach((plane, c) => {
-    const left: number[][] = Array.from({ length: RIM + most }, () => []);
+  const clean = spreadKnown(logs, Float32Array.from(outer, (d) => (d > rim && d < 60 ? 1 : 0)), w, h), depth = Int16Array.from(inner, (d, i) => (d ? d + rim : rim + 1 - outer[i]!));
+  const all = logs.map((plane, c) => {
+    const left: number[][] = Array.from({ length: rim + most }, () => []);
     depth.forEach((d, i) => { if (d >= 0) left[d]?.push(clean[c]![i]! - plane[i]! - gain[c]![at[i]!]!); });
-    const rings = left.filter((list) => list.length > 30).map((list) => list.sort((p, q) => p - q)[list.length >> 1]!);
-    if (rings.length <= RIM + 2) return;
-    const calm = rings, last = Math.min(calm.length - 1, RIM + RING), core = calm[last]!;
-    depth.forEach((d, i) => { if (d >= 0) gain[c]![at[i]!]! += calm[Math.min(d, last)]! - (d > RIM ? core : 0); });
+    return left.filter((list) => list.length > 30).map((list) => list.sort((p, q) => p - q)[list.length >> 1]!);
   });
+  if (all.some((rings) => rings.length <= rim + 2)) return;
+  const last = Math.min(all[0]!.length - 1, rim + RING), core = all.map((rings) => rings[last]!), sides = agreed(logs, clean, gain, depth, at, w, last, rim), keep = core.map((v, c) => (v < 0 ? Math.min(0, Math.max(v, sides[c]!)) : Math.max(0, Math.min(v, sides[c]!))));
+  // What is left in the middle was read off a rim that is darker than the middle, and is a pale trace if it stays; unless a fold runs through, and nobody knows what lay there. Never more than was read.
+  all.forEach((rings, c) => depth.forEach((d, i) => { if (d >= 0) gain[c]![at[i]!]! += rings[Math.min(d, last)]! - (d > rim ? core[c]! - keep[c]! : 0); }));
+  followRim(logs, clean, gain, depth, at, w, h, rim);
+}
+
+/**
+ * No outline follows a real rim to the very cell, and on a smooth wall the difference stands out like a raised line. What is
+ * left along the rim is given back cell by cell, as far as it is more than the stuff beside it varies by itself: nearly all of
+ * it on a wall or on fine linen, nothing in a knit, a rug or a fold, where nobody sees it.
+ */
+const COARSE = 0.11, /** More than about so many stops is no trace of a stain. */ PRINT = 0.4;
+function followRim(logs: readonly Float32Array[], clean: readonly Float32Array[], gain: readonly Float32Array[], depth: Int16Array, at: Uint32Array, w: number, h: number, rim: number): void {
+  const end = 4 * rim;
+  logs.forEach((plane, c) => {
+    // How the stuff itself varies, folds included, without the stain in it.
+    const near = boxBlurPlane(plane.map((v, i) => (depth[i]! >= 0 ? clean[c]![i]! : v)), w, h, 1, 1, true), wide = boxBlurPlane(near, w, h, 16, 2);
+    let own = 0, n = 0;
+    depth.forEach((d, i) => { if (d < -rim && d > -40) { own += (near[i]! - wide[i]!) ** 2; n += 1; } });
+    if (!n) return;
+    const smooth = Math.min(1, (COARSE - Math.sqrt(own / n)) / (COARSE / 2));
+    if (smooth <= 0) return;
+    // Close to the rim cell by cell, farther in only what is pale or dark as a whole. What is much darker is drawn or written there and stays.
+    const rest = plane.map((v, i) => (depth[i]! >= 0 ? clean[c]![i]! - v - gain[c]![at[i]!]! : 0)), broad = boxBlurPlane(rest, w, h, 6, 2), left = boxBlurPlane(rest, w, h, 1, 1, true);
+    const back = (v: number) => v * v * v / (v * v + 9 * own / n + 1e-6) * smooth * Math.exp(-((v / PRINT) ** 2));
+    depth.forEach((d, i) => { if (d >= 0) { const near = Math.max(0, Math.min(1, (d + 1) / 3, (end - d) / 8)), far = d < end - 8 ? 0 : 1 - near; gain[c]![at[i]!]! += near * back(left[i]!) + far * back(broad[i]!); } });
+  });
+}
+
+/** How much of what is still left in the middle of a stain is the stain's: what eight sides of it say alike, for its light and for its color apart, since a fold changes the light only. */
+function agreed(logs: readonly Float32Array[], clean: readonly Float32Array[], gain: readonly Float32Array[], depth: Int16Array, at: Uint32Array, w: number, last: number, rim: number): readonly number[] {
+  let n = 0, mx = 0, my = 0;
+  depth.forEach((d, i) => { if (d > rim) { n += 1; mx += i % w; my += i / w | 0; } });
+  const sides = Array.from({ length: 8 }, () => [[], [], []] as [number[], number[], number[]]);
+  depth.forEach((d, i) => { if (d > rim && d >= last * 0.6) sides[Math.floor((Math.atan2((i / w | 0) - my / n, i % w - mx / n) / Math.PI + 1) * 4) % 8]!.forEach((list, c) => list.push(clean[c]![i]! - logs[c]![i]! - gain[c]![at[i]!]!)); });
+  const told = sides.filter(([one]) => one.length > 12).map((lists) => lists.map(middleOfList)), light = told.map((v) => (v[0]! + v[1]! + v[2]!) / 3);
+  const sure = (list: readonly number[]): number => { const mean = list.reduce((a, b) => a + b, 0) / Math.max(1, list.length), off = list.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, list.length); return mean * mean * mean / (mean * mean + off + 1e-6); };
+  return told.length < 4 ? [0, 0, 0] : [0, 1, 2].map((c) => sure(light) + sure(told.map((v, k) => v[c]! - light[k]!)));
 }
 
 /** Null when the strokes do not lie on anything darker (or, with `bright`, lighter) than the same stuff beside them. */
@@ -239,7 +278,7 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
   const flat = drawn({ left: 0, top: 0, right: 0, bottom: 0 }), close = wide.soft > 5 ? null : shadowRim({ w, h, planes: logs }, stainUnder(logs, flat, wide.step, w, h) ?? Uint8Array.from(flat, v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(6, Math.round(deep * 0.35))), twice, wide.told);
   const around = close?.room ?? twice, shape = close?.shape ?? drawn(twice), from = { x: rect.x - around.left * kx, y: rect.y - around.top * ky }, gridWidth = w + around.left + around.right, gridHeight = h + around.top + around.bottom;
   const gain = wide.step.map(s => shape.map(v => (v < 0.003 ? 0 : missing(v, s))));
-  if (close && close.soft <= 5) evenByDepth(logs, gain, shape, around, w, h);
+  if (close && close.soft <= 5) evenByDepth(logs, gain, shape, around, w, h, close.soft);
   const left = Math.max(0, Math.floor(from.x)), top = Math.max(0, Math.floor(from.y));
   return {
     rect: { x: left, y: top, w: Math.min(photo.width, Math.ceil(from.x + gridWidth * kx)) - left, h: Math.min(photo.height, Math.ceil(from.y + gridHeight * ky)) - top }, from, cell: { x: kx, y: ky }, gridWidth, gridHeight, sign,

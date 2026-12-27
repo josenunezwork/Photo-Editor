@@ -16,6 +16,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx',
     'src/ui/canvas/agent/askHandSession.ts',
   ],
+  // The numbered places that a person without a model clicks. They load with the first wish for one.
+  'agent-ask-numbers': [
+    'src/ui/automation/agentRun/creative/partner/AskNumbers.tsx',
+    'src/lib/hand/lightSeen.ts',
+    'src/lib/hand/placesStain.ts',
+    'src/lib/hand/stainEdge.ts',
+    'src/ui/canvas/hand/numberSeats.ts',
+    'src/ui/canvas/hand/numberedPlaces.ts',
+  ],
   // The hand itself, apart from Ask, so that whoever else asks for it does not load Ask. What only its worker reads needs
   // no line; a new file that the page reads does.
   'agent-hand': [
@@ -26,6 +35,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/hand/letters.ts',
     'src/lib/hand/look.ts',
     'src/lib/hand/patch.ts',
+    'src/lib/hand/pickPlace.ts',
     'src/lib/hand/readPlaces.ts',
     'src/lib/hand/shape.ts',
     'src/lib/hand/signs.ts',
