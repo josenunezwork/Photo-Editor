@@ -7,7 +7,7 @@ import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkSt
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
 import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
-import { outlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
+import { outlineAnswer, type OutlineAnswer, type OutlinePlace } from '@/lib/marketplace/outlineFromPhoto';
 import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -138,6 +138,8 @@ export interface LocalMethodSource {
     readonly noiseCleared?: number;
     /** The outline check of this matte on the Look's background, when it was made to choose the matte. */
     readonly outline?: OutlineAnswer;
+    /** Where a person who showed the outline was asked to look and kept it: the last check of the edge takes their word there. */
+    readonly places?: readonly OutlinePlace[];
     /** Structured attribution when a capability step refused during `resolveMethodSubject`. */
     readonly failedCapability?: LocalMethodFailedCapability;
   };
@@ -1722,7 +1724,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     // outline is a second witness beside the photo's colours. An answer kept with the matte is about the photo as it came.
     const outline = requiresSubject && subject && subject.route !== STUDIO_GLASS_SUBJECT_ROUTE && subject.route !== 'source-alpha' && !subject.trimmedCutout
       && artifact.helpers.some(h => h.op === 'background-fill')
-      ? outlineAnswer(cleanSource, mask, parseHexBackgroundColor(target.background), outlineWasSeen(subject.route), cleanedPixels ? undefined : input.evidence?.outline) : null;
+      ? outlineAnswer(cleanSource, mask, parseHexBackgroundColor(target.background), outlineWasSeen(subject.route), cleanedPixels ? undefined : input.evidence?.outline, input.evidence?.places) : null;
     if (outline && outline.mask !== mask) mask.set(outline.mask);
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;

@@ -2,6 +2,7 @@
  * The outlines people showed for photos of a project (Review's "Show the Product…"), one per photo. Each is bound to
  * the photo's exact pixels: a changed original finds none, and the old one goes. On this device only, never sent.
  */
+import type { OutlinePlace } from '@/lib/marketplace/outlineFromPhoto';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
 
 const FAILED = 'The outlines shown for this project are unavailable.';
@@ -18,6 +19,8 @@ export interface ShownOutline {
   readonly width: number;
   readonly height: number;
   readonly alpha: Uint8Array;
+  /** Where the window asked the person to look, and they kept the outline. */
+  readonly places?: readonly OutlinePlace[];
 }
 
 interface StoredOutline extends ShownOutlineKey {
@@ -27,6 +30,7 @@ interface StoredOutline extends ShownOutlineKey {
   readonly height: number;
   /** One bit for each pixel, row after row. */
   readonly bits: Uint8Array;
+  readonly places?: readonly OutlinePlace[];
 }
 
 const database = createIndexedDbEnvelope({
@@ -38,11 +42,11 @@ const database = createIndexedDbEnvelope({
 const ask = <T>(request: IDBRequest<T>) => idbRequestResult(request, FAILED);
 const keyOf = ({ projectId, projectCreatedAt, photoId }: ShownOutlineKey) => [projectId, projectCreatedAt, photoId];
 
-export async function saveShownOutline(key: ShownOutlineKey, pixelDigest: string, { width, height, alpha }: ShownOutline): Promise<void> {
+export async function saveShownOutline(key: ShownOutlineKey, pixelDigest: string, { width, height, alpha, places }: ShownOutline): Promise<void> {
   const bits = new Uint8Array(Math.ceil(alpha.length / 8));
   for (let i = 0; i < alpha.length; i += 1) if (alpha[i]! >= 128) bits[i >> 3]! |= 1 << (i & 7);
   const { projectId, projectCreatedAt, photoId } = key;
-  const row: StoredOutline = { v: 1, projectId, projectCreatedAt, photoId, pixelDigest, width, height, bits };
+  const row: StoredOutline = { v: 1, projectId, projectCreatedAt, photoId, pixelDigest, width, height, bits, ...(places?.length ? { places } : {}) };
   await database.transact(STORE, 'readwrite', tx => ask(tx.objectStore(STORE).put(row)));
 }
 
@@ -58,7 +62,7 @@ export async function readShownOutline(key: ShownOutlineKey, { pixelDigest }: { 
     }
     const alpha = new Uint8Array(width * height);
     for (let i = 0; i < alpha.length; i += 1) if (bits[i >> 3]! & (1 << (i & 7))) alpha[i] = 255;
-    return { width, height, alpha };
+    return { width, height, alpha, ...(row.places ? { places: row.places } : {}) };
   } catch { return null; }
 }
 

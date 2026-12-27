@@ -2,6 +2,10 @@ import { squaredDistanceTransform } from './morphology';
 
 interface OutlinePhoto { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray }
 type Rgb = readonly [number, number, number];
+/** A part of a photo, from 0 to 1 of its sides. */
+export interface OutlinePlace { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+/** Whether a pixel of the working grid lies in a place a person has looked at and answered for. */
+type Answered = ((x: number, y: number) => boolean) | null;
 
 const HALF = 128;
 const SAMPLES = 96, GATHER = 6;
@@ -142,7 +146,7 @@ function even(field: Float32Array, w: number, h: number, covered: Uint8Array): F
 /** How clearly a pixel itself must read as the other side for it to be a fault. */
 const OWN_READING = 0.2;
 
-function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen: boolean) {
+function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen: boolean, answered: Answered = null) {
   const read = readOutline(photo, alpha, background);
   if (!read) return null;
   const { box, reach, unit, inDepth, outDepth, contour } = read, { width: w, height: h } = box;
@@ -165,10 +169,12 @@ function judgeOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, s
   const per = 1 / contour / unit, all = { tookIn: 0, leftOut: 0, sureIn: 0, sureOut: 0 }, holds = { tookIn: 0, leftOut: 0, sureIn: 0, sureOut: 0 };
   for (let k = 0; k < fault.length; k++) if (fault[k]) {
     const side = fault[k]! < 0 ? 'tookIn' : 'leftOut';
-    all[side] += per; if (deep[k]) holds[side] += per;
-    if (move[k]) { all[label[k] ? 'sureIn' : 'sureOut'] += per; if (deep[k]) holds[label[k] ? 'sureIn' : 'sureOut'] += per; }
+    const counts = deep[k] && !answered?.(box.x + k % w, box.y + Math.floor(k / w));
+    all[side] += per; if (counts) holds[side] += per;
+    if (move[k]) { all[label[k] ? 'sureIn' : 'sureOut'] += per; if (counts) holds[label[k] ? 'sureIn' : 'sureOut'] += per; }
   }
-  return { read, label, move, ...all, holds, bare: seen ? bareShare(photo, read, background, tileOf(unit)) : 0 };
+  const plain = seen ? bareShare(photo, read, background, tileOf(unit), answered) : { share: 0, at: [] };
+  return { read, label, move, fault, deep, ...all, holds, bare: plain.share, bareAt: plain.at };
 }
 
 /** An edge is itself this many pixels soft: a rim no deeper is the lens, or an outline a pixel off, not old backdrop. */
@@ -243,9 +249,10 @@ function groundStep({ box: { width: w, height: h }, outDepth, reach }: OutlineRe
  * On a product's own edge there is next to none, however much of it has the ground's colour; an outline drawn too wide runs
  * through plain ground, and this sees that at any width, where colours alone see it only within `reach`.
  */
-function bareShare(photo: OutlinePhoto, { box, inDepth }: OutlineReading, background: Rgb, tile: number): number {
+function bareShare(photo: OutlinePhoto, { box, inDepth }: OutlineReading, background: Rgb, tile: number, answered: Answered): { share: number; at: number[] } {
   const { width: w, height: h } = box, across = Math.ceil(w / tile), tiles = across * Math.ceil(h / tile), step = stepAcross(photo, box);
   const sum = new Float64Array(tiles), count = new Int32Array(tiles), shown = new Int32Array(tiles);
+  const at: number[] = [], shownAt: number[] = [];
   let all = 0, bare = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (!inDepth[y * w + x]) continue;
@@ -254,11 +261,12 @@ function bareShare(photo: OutlinePhoto, { box, inDepth }: OutlineReading, backgr
       if (nx < 0 || ny < 0 || nx >= w || ny >= h || inDepth[ny * w + nx]) continue;
       const t = Math.floor(y / tile) * across + Math.floor(x / tile), p = ((box.y + ny) * photo.width + box.x + nx) * 4;
       sum[t] += step(x, y, dx, dy); count[t]++; all++;
-      if (background.some((v, c) => Math.abs(photo.rgba[p + c]! - v) >= SHOWS)) shown[t]++;
+      if (background.some((v, c) => Math.abs(photo.rgba[p + c]! - v) >= SHOWS) && !answered?.(box.x + nx, box.y + ny)) { shown[t]++; shownAt.push(y * w + x); }
     }
   }
   for (let t = 0; t < tiles; t++) if (sum[t]! < CALM_STEP * count[t]!) bare += shown[t]!;
-  return bare / Math.max(1, all);
+  for (const k of shownAt) { const t = Math.floor(Math.floor(k / w) / tile) * across + Math.floor(k % w / tile); if (sum[t]! < CALM_STEP * count[t]!) at.push(k); }
+  return { share: bare / Math.max(1, all), at };
 }
 
 /** Levels within which a colour runs on, and within which it is the backdrop's very colour. */
@@ -548,12 +556,12 @@ const PATCHY = 0.3;
 const ROUNDS = 3;
 
 type Judged = NonNullable<ReturnType<typeof judgeOutline>>;
-function mendRounds(photo: OutlinePhoto, alpha: Uint8Array, before: Judged, background: Rgb, seen: boolean, giveBack: boolean) {
+function mendRounds(photo: OutlinePhoto, alpha: Uint8Array, before: Judged, background: Rgb, seen: boolean, giveBack: boolean, answered: Answered) {
   let mended = alpha, judged = before;
   const sure = (j: Judged) => j.sureIn + (giveBack ? j.sureOut : 0), all = (j: Judged) => j.tookIn + (giveBack ? j.leftOut : 0);
   for (let round = 0; round < ROUNDS && sure(judged) > MENDS; round++) {
     const { label } = judged, move = giveBack ? judged.move : judged.move.map((on, k) => on && label[k] ? 1 : 0);
-    const next = mendOnce(photo, mended, { ...judged, move }), again = next && judgeOutline(photo, next, background, seen);
+    const next = mendOnce(photo, mended, { ...judged, move }), again = next && judgeOutline(photo, next, background, seen, answered);
     if (!next || !again || sure(again) > sure(judged) * GAIN || all(again) > all(judged)) break;
     mended = next; judged = again;
   }
@@ -625,20 +633,33 @@ function firmUp(photo: OutlinePhoto, alpha: Uint8Array, { box, faded }: OutlineR
  *
  * `seen`: the outline was drawn by a model that finds things, not by these same colours. It is then a second witness: where it
  * and the photo's own edge agree, a product in the backdrop's colour is not counted as backdrop left in.
+ *
+ * `places`: where a person was asked to look at this very outline and kept it. What is doubtful there is answered; all else counts.
  */
-export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen = false) {
+export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen = false, places: readonly OutlinePlace[] = []) {
   const grid = reduce(photo, alpha);
   if (!grid) return null;
   const { small, smallAlpha, x0, y0, by } = grid, { width: w, height: h } = small, whole = fillPinholes(small, smallAlpha, background) ?? smallAlpha;
-  const before = judgeOutline(small, whole, background, seen);
+  const answered: Answered = places.length ? (x, y) => {
+    const px = (x0 + (x + 0.5) * by) / photo.width, py = (y0 + (y + 0.5) * by) / photo.height;
+    return places.some(({ left, top, right, bottom }) => px >= left && px <= right && py >= top && py <= bottom);
+  } : null;
+  const before = judgeOutline(small, whole, background, seen, answered);
   if (!before) return null;
-  let { mended, judged } = mendRounds(small, whole, before, background, seen, true);
+  let { mended, judged } = mendRounds(small, whole, before, background, seen, true, answered);
   // Product given back in patches leaves bumps: all but a little of it comes back, or that side of the outline stays as it was.
-  if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, seen, false));
+  if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, seen, false, answered));
   if (seen) mended = firmUp(small, mended, judged.read);
   const left = judged.holds;
   const held = left.tookIn > HOLDS || judged.bare > BARE || before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
-  if (mended === smallAlpha) return { mask: alpha, before, after: judged, held };
+  /** Each doubtful pixel that is left, on the photo, with its part of what holds a photo (1: enough by itself). */
+  const doubts = (): { x: number; y: number; weight: number }[] => {
+    const { fault, deep, move, label, bareAt, read: { box, contour, unit } } = judged, at = (k: number, weight: number) => ({ x: (x0 + (box.x + k % box.width + 0.5) * by) / photo.width, y: (y0 + (box.y + Math.floor(k / box.width) + 0.5) * by) / photo.height, weight });
+    const out = bareAt.map(k => at(k, 1 / contour / BARE));
+    fault.forEach((side, k) => { if (deep[k] && (side < 0 || move[k] && !label[k])) out.push(at(k, 1 / contour / unit / (side < 0 ? HOLDS : HOLDS_CUT))); });
+    return out;
+  };
+  if (mended === smallAlpha) return { mask: alpha, before, after: judged, held, doubts };
   // Only the change goes back to full size: where nothing changed the outline keeps its own values.
   const mask = alpha.slice(), delta = (x: number, y: number) => x < 0 || y < 0 || x >= w || y >= h ? 0 : mended[y * w + x]! - smallAlpha[y * w + x]!;
   for (let y = 0; y < h * by; y++) for (let x = 0; x < w * by; x++) {
@@ -650,7 +671,7 @@ export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: 
     const all = [[cx, cy], [cx + 1, cy], [cx, cy + 1], [cx + 1, cy + 1]].map(([px, py]) => px! < 0 || py! < 0 || px! >= w || py! >= h ? 0 : mended[py! * w + px!]!);
     mask[i] = Math.max(...all) === 0 ? 0 : Math.min(...all) === 255 ? 255 : Math.max(0, Math.min(255, Math.round(alpha[i]! + change)));
   }
-  return { mask, before, after: judged, held };
+  return { mask, before, after: judged, held, doubts };
 }
 
 /** What `mendOutline` said of `alpha` on `background` when the outline was chosen, kept beside it so that the run need not ask again. */
@@ -675,11 +696,11 @@ export function quickOutlineAnswer(photo: OutlinePhoto, quick: { readonly hasAlp
 }
 
 /** The kept answer when it is one about this very outline and background, else a new one. The caller answers for the photo being the same. */
-export function outlineAnswer(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen: boolean, kept: OutlineAnswer | undefined): Pick<OutlineAnswer, 'mask' | 'held'> | null {
+export function outlineAnswer(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen: boolean, kept: OutlineAnswer | undefined, places?: readonly OutlinePlace[]): Pick<OutlineAnswer, 'mask' | 'held'> | null {
   if (kept && kept.alpha.length === alpha.length && kept.background.every((v, c) => v === background[c])) {
     let i = 0;
     while (i < alpha.length && kept.alpha[i] === alpha[i]) i++;
     if (i === alpha.length) return kept.mask === kept.alpha ? { mask: alpha, held: kept.held } : kept;
   }
-  return mendOutline(photo, alpha, background, seen);
+  return mendOutline(photo, alpha, background, seen, places);
 }

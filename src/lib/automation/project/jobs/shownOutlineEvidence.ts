@@ -8,5 +8,5 @@ export function shownOutlineEvidence(source: LocalMethodSource, pixelDigest: str
   const { width, height } = source;
   const alpha = refineSubjectCutout(source, shown.alpha, shown);
   const { reason, confidence } = admitSuppliedOutline(source, alpha, 2);
-  return { width, height, pixelDigest, route: PERSON_OUTLINE_ROUTE, ...(reason ? { refusalReason: reason } : { alpha, confidence }) };
+  return { width, height, pixelDigest, route: PERSON_OUTLINE_ROUTE, ...(reason ? { refusalReason: reason } : { alpha, confidence, ...(shown.places?.length ? { places: shown.places } : {}) }) };
 }
