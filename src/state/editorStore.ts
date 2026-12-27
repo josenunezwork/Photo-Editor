@@ -19,7 +19,7 @@ import { canGrowVectorLayer } from './vectorTileChange';
 import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
-import { newNodeForPhoto } from '@/lib/effect/patternSize';
+import { newNodeForPhoto, type AdjustmentInitialSettings } from '@/lib/effect/patternSize';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { conflictLayerOpacityDraft, layerOpacityWitness, ownsLayerOpacityDraft, type ActiveLayerOpacityDraft, type LayerOpacityDraft, type LayerOpacityBeginResult, type LayerOpacityResult, type LayerOpacityToken } from './layerOpacityDraft';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
@@ -1128,7 +1128,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   ) => void;
   setAdjustmentScope: (layerId: string, scope: AdjustmentScope) => void;
   selectEffect: (nodeId: string | null) => void;
-  addEffectToActiveLayer: (type: AdjustmentOpType) => void;
+  addEffectToActiveLayer: (type: AdjustmentOpType, settings?: AdjustmentInitialSettings) => void;
   applyPreset: (presetId: string, options?: DocumentMutationOptions) => void;
   /** Applies a caller-owned immutable preset definition without resolving mutable preset storage; `strength` (0..1) fades it for this use. */
   applyPresetDefinition: (preset: OpPreset, options?: DocumentMutationOptions, strength?: number) => void;
@@ -1212,7 +1212,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   ) => void;
   rasterizeVectorLayer: (layerId?: string) => void;
   vectorLayerToSelection: (layerId?: string) => void;
-  addAdjustmentLayer: (type: AdjustmentOpType) => void;
+  addAdjustmentLayer: (type: AdjustmentOpType, settings?: AdjustmentInitialSettings) => void;
   /** Local-file-picker LUT import. Deliberately not exposed to automation. */
   addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }, review?: { source: Document; opacity: number; label: string; isolationToken?: DocumentIsolationToken }) => boolean;
   toggleEffect: (layerId: string, nodeId: string) => void;
@@ -7055,7 +7055,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         selectedEffectId: nodeId,
       }));
     },
-    addEffectToActiveLayer: (type) => {
+    addEffectToActiveLayer: (type, settings) => {
       // It looks for the skin first, and adds itself there.
       if (type === 'smooth-skin') return requestSmoothSkin();
       flushPendingRasterCommit();
@@ -7066,7 +7066,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const node = newNodeForPhoto(type, before);
+      const node = newNodeForPhoto(type, before, settings);
       const label = opDisplayLabel(type);
       const added = addAdjustments(before, layer.id, [node]);
       if (!added.ok) return tellRefusedEdit(added.message);
@@ -7957,7 +7957,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       get().applySelection(selection, 'replace', 'Vector path to selection');
     },
-    addAdjustmentLayer: (type) => {
+    addAdjustmentLayer: (type, settings) => {
       if (type === 'smooth-skin') return requestSmoothSkin();
       flushPendingRasterCommit();
       const before = get().document;
@@ -7969,7 +7969,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const beforeSelectedLayerIds = [...get().selectedLayerIds];
       const beforeEditTarget = get().activeEditTarget;
       const beforeSelectedEffectId = get().selectedEffectId;
-      const node = newNodeForPhoto(type, before);
+      const node = newNodeForPhoto(type, before, settings);
       const label = opDisplayLabel(type);
       const layer = createAdjustmentLayer({
         name: label,

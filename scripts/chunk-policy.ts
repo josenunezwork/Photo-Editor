@@ -197,6 +197,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/recipe/automationPanelReports.ts',
     'src/lib/automation/recipe/automationRunReports.ts',
     'src/lib/automation/recipe/briefs.ts',
+    'src/lib/automation/recipe/commandValues/adjustments.ts',
     'src/lib/automation/recipe/commandValues/look.ts',
     'src/lib/automation/recipe/commandValues/repair.ts',
     'src/lib/automation/recipe/commands.ts',
@@ -223,6 +224,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/automation/shared/automationMutationExecutor.ts',
     'src/ui/automation/shared/automationProjectCommands.ts',
     'src/ui/automation/shared/librarySummaries.ts',
+    'src/ui/layout/menuBar/adjustmentValueCommandRun.ts',
     'src/ui/layout/menuBar/recipePackText.ts',
   ],
   // Apart from its layers, which bring the Photoshop reader: the image workers load the decoder too, and no page code.

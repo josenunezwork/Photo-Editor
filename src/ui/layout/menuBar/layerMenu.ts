@@ -1,3 +1,4 @@
+import { ADJUSTMENT_LAYER_MENU_ROWS } from '@/lib/effect/adjustmentLayerMenuRows';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import type { LayerCommandBlock } from '@/lib/layer/layerAlign';
 import type { LayerClipboardFormat } from '@/lib/layer/layerCss';
@@ -31,6 +32,7 @@ import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { ungroupOrAsk } from '@/ui/dialogs/layerUngroupQuestion';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { cutSelectionToLayer } from '@/ui/layout/fillAndCut';
+import { adjustmentValueCommand } from '@/ui/layout/menuBar/adjustmentValueCommand';
 import { canvasCommandWithValues } from '@/ui/layout/menuBar/canvasCommandWithValues';
 import { stampSelectedRow, transparencyLockRow } from '@/ui/layout/menuBar/handRows';
 import { layerMaskRows } from '@/ui/layout/menuBar/layerMaskRows';
@@ -244,7 +246,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     label,
     disabled: !hasDocument,
     managesFocusOnClose: true,
-    onSelect: () => openNewAdjustmentLayer(() => addAdjustmentLayer(type)),
+    onSelect: adjustmentValueCommand(type, 'layer', addAdjustmentLayer, () => openNewAdjustmentLayer(() => addAdjustmentLayer(type))),
   });
 
   const ungroupLockedReason = layerUngroupLockedReason(document, activeLayer);
@@ -783,11 +785,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       {
         label: 'Add to Photo',
         children: [
-          addAdjustmentLayerItem('New Curves Adjustment Layer', 'curves'),
-          addAdjustmentLayerItem('New Levels Adjustment Layer', 'levels'),
-          addAdjustmentLayerItem('New Exposure Adjustment Layer', 'exposure'),
-          addAdjustmentLayerItem('New Hue-Saturation Adjustment Layer', 'hue-saturation'),
-          addAdjustmentLayerItem('New White Balance Adjustment Layer', 'color-temperature'),
+          ...ADJUSTMENT_LAYER_MENU_ROWS.map(({ label, type }) => addAdjustmentLayerItem(label, type)),
           { label: '-' },
           { label: 'Add from Another Photo…', commandId: 'editor.layer.add-from-another-photo', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: openAddFromAnotherPhoto },
           { label: 'Words on Photo…', opensDialog: true, disabled: !hasDocument, onSelect: layerValueCommand('addWords', () => useWordsOnPhotoStore.getState().setOpen(true)) },
