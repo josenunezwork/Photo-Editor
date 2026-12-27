@@ -6,6 +6,7 @@ import { SOLID_ALPHA, selectionFillMargin } from '@/ui/canvas/pixelOps/selection
 import { LINEAR } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 import type { CutThing, PhotoPixels, PixelBox } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
+import { splitPhoto } from './groundAndShade';
 import { darkBeside, FAINT, shadePlace, shadowIn, type Cells } from './thingShadow';
 
 // Runs in the worker that holds the photo, and looks only at the thing's box and its surround.
@@ -16,6 +17,8 @@ const RIM = 0.002;
 const FADE = 0.15;
 /** Less than this much of a pixel is not seen. */
 const SEEN = 0.02;
+/** The same for a photo taken apart: what is left out here must not change it by a level. */
+const SEEN_APART = 0.009;
 /** Less coverage than this cannot change a byte. */
 const LEAST_COVERAGE = 0.5 / 255;
 /** A place larger than this share of the photo is more than its surround can explain. */
@@ -62,8 +65,8 @@ function partOf({ data, width }: Pick<PhotoPixels, 'data' | 'width'>, { h, w, x,
 }
 
 /** The handles of a layer lie close round what is seen of it. */
-function closelyCut(data: Uint8Array, place: PixelBox): LiftedPart {
-  const seen = boxOf(place.w, place.h, (i) => data[i * 4 + 3]! > 255 * SEEN) ?? { x: 0, y: 0, w: place.w, h: place.h };
+function closelyCut(data: Uint8Array, place: PixelBox, least = SEEN): LiftedPart {
+  const seen = boxOf(place.w, place.h, (i) => data[i * 4 + 3]! > 255 * least) ?? { x: 0, y: 0, w: place.w, h: place.h };
   return { data: partOf({ data, width: place.w }, seen), box: { ...seen, x: place.x + seen.x, y: place.y + seen.y } };
 }
 
@@ -146,6 +149,9 @@ function thingWithShadow({ h, w, x: left, y: top }: PixelBox, whole: PhotoPixels
  * step hands out a place to fill and goes on with the answer. `look` is a small copy of the photo. Null when it cannot be done.
  */
 export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing): Generator<PlaceToFill, LiftedThing | null, Uint8ClampedArray | null> {
+  // On even ground nothing has to be drawn: the photo is taken apart.
+  const split = splitPhoto(photo, look, cut);
+  if (split) return { ground: closelyCut(split.ground.data, split.ground.box, SEEN_APART), thing: closelyCut(split.thing.data, split.thing.box, SEEN_APART), hardPlace: false };
   const { height, width } = photo, beside = darkBeside(look, cut, width), rim = Math.max(2, Math.round(Math.max(width, height) * RIM));
   const zoom = beside?.zoom ?? 1, found = beside && boxOf(beside.width, beside.height, (i) => beside.mask[i]! > 0);
   const left = Math.min(cut.at.x, found ? Math.floor(found.x * zoom) : Infinity), top = Math.min(cut.at.y, found ? Math.floor(found.y * zoom) : Infinity);

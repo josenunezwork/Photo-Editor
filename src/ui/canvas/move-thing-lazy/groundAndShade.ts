@@ -1,0 +1,339 @@
+import { linearLuma709, linearToSrgb } from '@/lib/color/color';
+import { solveLinearSystem } from '@/lib/linearSystem';
+import { dilate } from '@/lib/marketplace/morphology';
+import { LINEAR } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
+import type { CutThing, PhotoPixels, PixelBox } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
+
+/**
+ * On even ground a photo is `ground x shade`, and only inside the outline `thing over ground`. So nothing is cut out and
+ * nothing is filled: the ground is a smooth surface through all that is neither thing nor shade, the shade is what the
+ * photo lacks to it, and each pixel is shared out between the two layers so that together they give the photo again.
+ */
+
+/** Room round the thing that is looked at, as a share of its longer side; and the cells along the longer side of that part. */
+const ROOM = 1.5, CELLS = 220;
+/** Terms of a surface of the third degree, and of a band across the picture at each of some heights, level or leaning: where a wall meets a floor. */
+const DEGREE3 = 10, HEIGHTS = 10, TERMS = DEGREE3 + 2 * HEIGHTS;
+/** The fit goes round so often, each time with the shade better known; and within one round. */
+const ROUNDS = 4, STEPS = 6;
+/** Ground is even where the surface misses its light by no more than this (half and nine tenths of its cells). */
+const EVEN_HALF = 0.02, EVEN_MOST = 0.05;
+/** Least share of the cells round the thing that has to be ground. */
+const LEAST_GROUND = 0.55;
+/** Darker than the surface by so much, or by so many times its own unrest, is shade; and where it runs out. */
+const DARK = 0.04, DARK_TIMES = 3, FAINT_SHADE = 0.018, FAINT_TIMES = 1.5;
+/** The shade of a thing that floats lies apart from it: so dark at its darkest, soft all round (the largest step from cell to cell), and no smaller than this share of the thing. */
+const APART_DARK = 0.08, APART_STEP = 0.14, APART_LEAST = 0.02;
+/** Shade takes the light of all three colors about alike: by how much their logarithms may differ, for each step of darkness. */
+const TINT = 0.75, TINT_FREE = 0.06;
+/** More shade than so many times the thing is no shade of it. */
+const MOST_SHADE = 5;
+/** Over what share of its own reach a shade fades that the photo's edge cuts off. */
+const BEYOND = 0.5;
+/** Less shade than this cannot be seen. */
+const LEAST_SHADE = 0.002;
+
+type Planes = [Float32Array, Float32Array, Float32Array];
+
+export interface SplitPart { readonly data: Uint8Array; readonly box: PixelBox }
+export interface SplitPhoto { readonly ground: SplitPart; readonly thing: SplitPart }
+/** How wide a strip round the thing its rim has colored, as a share of the photo's long side. */
+const RIM = 0.003;
+
+interface Surface { readonly w: number; readonly h: number; readonly ground: Planes; readonly shade: Planes }
+
+const planes = (n: number): Planes => [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+
+/** Two passes of a mean over 2 r + 1 cells each way, of the cells that `weight` counts. */
+function evened(plane: Float32Array, weight: Float32Array, w: number, h: number, r: number): Float32Array {
+  let sum = plane.map((v, i) => v * weight[i]!), count = weight.slice();
+  const pass = (from: Float32Array, step: number, length: number, lines: number, next: number) => {
+    const to = new Float32Array(from.length);
+    for (let line = 0; line < lines; line += 1) {
+      let run = 0;
+      for (let k = 0; k < Math.min(length, r); k += 1) run += from[line * next + k * step]!;
+      for (let k = 0; k < length; k += 1) {
+        if (k + r < length) run += from[line * next + (k + r) * step]!;
+        if (k - r - 1 >= 0) run -= from[line * next + (k - r - 1) * step]!;
+        to[line * next + k * step] = run;
+      }
+    }
+    return to;
+  };
+  for (let twice = 0; twice < 2; twice += 1) {
+    sum = pass(pass(sum, 1, w, h, w), w, h, w, 1); count = pass(pass(count, 1, w, h, w), w, h, w, 1);
+  }
+  return sum.map((v, i) => (count[i]! > 1e-3 ? v / count[i]! : plane[i]!));
+}
+
+/** `plane` where `weight` knows it, and carried on smoothly where it does not. */
+function carriedOn(plane: Float32Array, weight: Float32Array, w: number, h: number): Float32Array {
+  if (w <= 2 && h <= 2) {
+    let sum = 0, all = 0;
+    for (let i = 0; i < plane.length; i += 1) { sum += plane[i]! * weight[i]!; all += weight[i]!; }
+    return new Float32Array(plane.length).fill(all > 0 ? sum / all : 0);
+  }
+  const cw = (w + 1) >> 1, ch = (h + 1) >> 1, coarse = new Float32Array(cw * ch), known = new Float32Array(cw * ch);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const i = y * w + x, to = (y >> 1) * cw + (x >> 1);
+    coarse[to]! += plane[i]! * weight[i]!; known[to]! += weight[i]!;
+  }
+  for (let i = 0; i < coarse.length; i += 1) { if (known[i]! > 0) coarse[i]! /= known[i]!; known[i] = Math.min(1, known[i]!); }
+  const below = carriedOn(coarse, known, cw, ch), read = sampler([below], cw, ch, w, h);
+  let from: Float32Array = plane.map((v, i) => { const share = weight[i]!; return share >= 1 ? v : v * share + read(0, i % w, Math.floor(i / w)) * (1 - share); });
+  // A few rounds of its neighbors' mean take the cells of the coarser picture out again.
+  for (let round = 0; round < 6; round += 1) {
+    const last = from;
+    from = last.map((v, i) => {
+      if (weight[i]! >= 1) return v;
+      const x = i % w, y = (i - x) / w, mean = (last[x > 0 ? i - 1 : i]! + last[x + 1 < w ? i + 1 : i]! + last[y > 0 ? i - w : i]! + last[y + 1 < h ? i + w : i]!) / 4;
+      return plane[i]! * weight[i]! + mean * (1 - weight[i]!);
+    });
+  }
+  return from;
+}
+
+/** Reads planes of `w` x `h` cells as if they were `wide` x `high` pixels, in between smoothly. */
+function sampler(from: readonly Float32Array[], w: number, h: number, wide: number, high: number): (plane: number, x: number, y: number) => number {
+  const along = (n: number, cells: number) => Array.from({ length: n }, (_, i) => { const at = Math.max(0, Math.min(cells - 1, ((i + 0.5) * cells) / n - 0.5)), low = Math.min(Math.max(0, cells - 2), Math.floor(at)); return [low, at - low] as const; });
+  const xs = along(wide, w), ys = along(high, h), across = w > 1 ? 1 : 0, down = h > 1 ? w : 0;
+  return (plane, x, y) => {
+    const [i, s] = xs[x]!, [j, t] = ys[y]!, at = j * w + i, p = from[plane]!;
+    return (p[at]! * (1 - s) + p[at + across]! * s) * (1 - t) + (p[at + down]! * (1 - s) + p[at + down + across]! * s) * t;
+  };
+}
+
+/** The surface through the cells that `weight` counts, for each color. */
+function surfaceThrough(from: Planes, weight: Float32Array, w: number, h: number): Planes | null {
+  const A = new Float64Array(TERMS * TERMS), B = [0, 1, 2].map(() => new Float64Array(TERMS)), t = new Float64Array(TERMS);
+  const terms = (i: number) => {
+    const x = ((i % w) / w) * 2 - 1, y = (Math.floor(i / w) / h) * 2 - 1;
+    t[0] = 1; t[1] = x; t[2] = y; t[3] = x * x; t[4] = x * y; t[5] = y * y; t[6] = x * x * x; t[7] = x * x * y; t[8] = x * y * y; t[9] = y * y * y;
+    const height = ((y + 1) / 2) * (HEIGHTS - 1);
+    for (let k = 0; k < HEIGHTS; k += 1) { const near = Math.max(0, 1 - Math.abs(height - k)); t[DEGREE3 + k] = near; t[DEGREE3 + HEIGHTS + k] = near * x; }
+  };
+  let all = 0;
+  for (let i = 0; i < weight.length; i += 1) if (weight[i]! > 0) {
+    terms(i); all += weight[i]!;
+    for (let r = 0; r < TERMS; r += 1) {
+      const part = t[r]! * weight[i]!;
+      for (let c = 0; c < TERMS; c += 1) A[r * TERMS + c]! += part * t[c]!;
+      for (let c = 0; c < 3; c += 1) B[c]![r]! += part * from[c]![i]!;
+    }
+  }
+  // Where one side of the thing shows no ground the surface must not swing out there.
+  for (let r = 1; r < TERMS; r += 1) A[r * TERMS + r]! += all * (r < 3 ? 1e-5 : r < 6 ? 1e-4 : r < DEGREE3 + HEIGHTS ? 1e-3 : 4e-3);
+  const solved = B.map((b) => solveLinearSystem(A, b, TERMS));
+  if (solved.some((s) => !s)) return null;
+  const out = planes(weight.length);
+  for (let i = 0; i < weight.length; i += 1) {
+    terms(i);
+    for (let c = 0; c < 3; c += 1) { let sum = 0; for (let r = 0; r < TERMS; r += 1) sum += t[r]! * solved[c]![r]!; out[c]![i] = sum; }
+  }
+  return out;
+}
+
+const quantile = (values: number[], share: number): number => values.sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * share))] ?? 0;
+
+/** What tells whether the split may be trusted; for whoever looks why it was not. */
+export interface SplitReading { half: number; most: number; free: number; shade: number; why?: string }
+
+/**
+ * The ground and the shade in `part` of the small copy `look`, in cells. `thing` is 1 where the thing or its rim lies.
+ * Null when the ground is not even enough to tell the two apart.
+ */
+function readGround({ data, width }: PhotoPixels, part: PixelBox, thing: Uint8Array, reading: SplitReading): Surface | null {
+  const f = Math.max(1, Math.ceil(Math.max(part.w, part.h) / CELLS)), w = Math.ceil(part.w / f), h = Math.ceil(part.h / f), n = w * h;
+  const light = planes(n), free = new Float32Array(n);
+  for (let y = 0; y < part.h; y += 1) for (let x = 0; x < part.w; x += 1) if (!thing[y * part.w + x]) {
+    const to = Math.floor(y / f) * w + Math.floor(x / f), at = ((y + part.y) * width + x + part.x) * 4;
+    free[to]! += 1;
+    for (let c = 0; c < 3; c += 1) light[c]![to]! += LINEAR[data[at + c]!]!;
+  }
+  for (let i = 0; i < n; i += 1) {
+    for (let c = 0; c < 3; c += 1) light[c]![i] = Math.log(Math.max(0.0008, free[i]! > 0 ? light[c]![i]! / free[i]! : 1));
+    free[i] = free[i]! >= f * f * 0.5 ? 1 : 0;
+  }
+  const covered = free.map((on) => 1 - on), beside = dilate(Uint8Array.from(covered), w, h, 2);
+  let shade: Uint8Array = new Uint8Array(n), weight = free.slice(), fit: Planes | null = null;
+  const off = planes(n), dark = new Float32Array(n);
+  const measure = () => {
+    for (let i = 0; i < n; i += 1) { for (let c = 0; c < 3; c += 1) off[c]![i] = light[c]![i]! - fit![c]![i]!; dark[i] = linearLuma709(off[0][i]!, off[1][i]!, off[2][i]!); }
+  };
+  const unrest = () => { const all: number[] = []; for (let i = 0; i < n; i += 1) if (weight[i]! > 0.5) all.push(Math.abs(dark[i]!)); return Math.max(0.004, 1.48 * quantile(all, 0.5)); };
+  for (let round = 0; round < ROUNDS; round += 1) {
+    for (let step = 0; step < STEPS; step += 1) {
+      fit = surfaceThrough(light, weight, w, h);
+      if (!fit) return null;
+      measure();
+      const loose = unrest();
+      // Shade only takes light away, so what is darker counts less than what is lighter.
+      for (let i = 0; i < n; i += 1) {
+        const by = dark[i]! / loose;
+        weight[i] = !free[i] || shade[i] ? 0 : by < -1.5 ? Math.exp(-((-by - 1.5) ** 2)) : by > 3 ? Math.exp(-((by - 3) ** 2)) : 1;
+      }
+    }
+    const loose = unrest(), calm = evened(dark, free, w, h, 1), least = Math.max(DARK, DARK_TIMES * loose);
+    const isShade = (i: number, from: number) => free[i]! > 0 && calm[i]! < -from
+      && Math.max(off[0][i]!, off[1][i]!, off[2][i]!) - Math.min(off[0][i]!, off[1][i]!, off[2][i]!) <= TINT_FREE - TINT * calm[i]!;
+    const next = new Uint8Array(n), queue: number[] = [];
+    for (let i = 0; i < n; i += 1) if (beside[i] && isShade(i, least)) { next[i] = 1; queue.push(i); }
+    const faint = Math.max(FAINT_SHADE, FAINT_TIMES * loose), around = (i: number) => [i % w > 0 ? i - 1 : -1, i % w + 1 < w ? i + 1 : -1, i - w, i + w].filter((j) => j >= 0 && j < n);
+    const follow = (from: number[]) => { for (let head = 0; head < from.length; head += 1) for (const j of around(from[head]!)) if (!next[j] && isShade(j, faint)) { next[j] = 1; from.push(j); } return from; };
+    if (!follow(queue).length) {
+      const column = new Uint8Array(w);
+      for (let i = 0; i < n; i += 1) if (covered[i]) column[i % w] = 1;
+      const thingCells = covered.reduce((sum, on) => sum + on, 0);
+      for (let i = 0; i < n; i += 1) if (!next[i] && isShade(i, Math.max(APART_DARK, least))) {
+        next[i] = 1;
+        const piece = follow([i]);
+        const isSoft = piece.every((j) => around(j).every((k) => !free[k] || Math.abs(calm[k]! - calm[j]!) <= APART_STEP));
+        if (!isSoft || piece.length < thingCells * APART_LEAST || piece.filter((j) => column[j % w]).length < piece.length / 2) for (const j of piece) next[j] = 0;
+      }
+    }
+    shade = next;
+    const wider = dilate(shade, w, h, 2 + Math.round(Math.max(w, h) * 0.015));
+    weight = free.map((on, i) => (on && !wider[i] ? 1 : 0));
+    shade = wider;
+  }
+  if (!fit) return null;
+  let shadeCells = 0, thingCells = 0, ground = 0;
+  const miss: number[] = [];
+  for (let i = 0; i < n; i += 1) {
+    if (!free[i]) { thingCells += 1; continue; }
+    if (shade[i]) { shadeCells += 1; continue; }
+    if (Math.abs(dark[i]!) > EVEN_MOST * 1.5) continue;
+    ground += 1; miss.push(Math.abs(dark[i]!));
+  }
+  reading.half = quantile(miss, 0.5); reading.most = quantile(miss, 0.9); reading.free = ground / Math.max(1, n - thingCells - shadeCells); reading.shade = shadeCells / Math.max(1, thingCells);
+  const why = reading.half > EVEN_HALF || reading.most > EVEN_MOST ? 'uneven' : reading.free < LEAST_GROUND ? 'no ground' : reading.shade > MOST_SHADE ? 'shade too large' : null;
+  if (why) { reading.why = why; return null; }
+
+  // What the surface misses beside the shade is carried on under it, so the two meet without a step.
+  const known = Float32Array.from(weight, (v, i) => (v > 0.5 && Math.abs(dark[i]!) <= EVEN_MOST * 1.5 ? 1 : 0)), out = planes(n), left = planes(n);
+  for (let c = 0; c < 3; c += 1) {
+    const rest = carriedOn(evened(off[c]!, known, w, h, 2), known, w, h);
+    for (let i = 0; i < n; i += 1) { out[c]![i] = Math.exp(fit[c]![i]! + rest[i]!); left[c]![i] = shade[i] ? 1 : 0; }
+  }
+  const soft = evened(Float32Array.from(shade), new Float32Array(n).fill(1), w, h, 2);
+  for (let c = 0; c < 3; c += 1) left[c]!.set(soft);
+  return { w, h, ground: out, shade: left };
+}
+
+/** Takes the thing off a photo with even ground, with all of its shade. Null when the ground is not even. */
+export function splitPhoto(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, reading: SplitReading = { half: 0, most: 0, free: 0, shade: 0 }): SplitPhoto | null {
+  const zoom = photo.width / look.width, { height, width } = look;
+  const at = (v: number, most: number) => Math.max(0, Math.min(most, Math.round(v / zoom)));
+  const box = { x: at(cut.at.x, width - 1), y: at(cut.at.y, height - 1), r: at(cut.at.x + cut.width, width), f: at(cut.at.y + cut.height, height) };
+  const room = Math.ceil(Math.max(box.r - box.x, box.f - box.y) * ROOM), part = { x: Math.max(0, box.x - room), y: Math.max(0, box.y - room), w: 0, h: 0 };
+  part.w = Math.min(width, box.r + room) - part.x; part.h = Math.min(height, box.f + room) - part.y;
+  // The thing in the small copy, each pixel as covered as the most covered one of the photo it stands for.
+  const covered = new Uint8Array(part.w * part.h);
+  for (let y = 0; y < cut.height; y += 1) for (let x = 0; x < cut.width; x += 1) if (cut.mask[y * cut.width + x]! > 0.02) {
+    const sx = Math.floor((x + cut.at.x) / zoom) - part.x, sy = Math.floor((y + cut.at.y) / zoom) - part.y;
+    if (sx >= 0 && sy >= 0 && sx < part.w && sy < part.h) covered[sy * part.w + sx] = 1;
+  }
+  const thing = dilate(covered, part.w, part.h, 2), surface = readGround(look, part, thing, reading);
+  if (!surface) return null;
+  const { ground, h, shade, w } = surface, n = part.w * part.h;
+
+  // The shade at the size of the small copy: what the photo lacks to its ground.
+  const readG = sampler(ground, w, h, part.w, part.h), readS = sampler(shade, w, h, part.w, part.h), left = planes(n), known = Float32Array.from(thing, (on) => 1 - on);
+  for (let c = 0; c < 3; c += 1) {
+    const raw = new Float32Array(n);
+    for (let y = 0, i = 0; y < part.h; y += 1) for (let x = 0; x < part.w; x += 1, i += 1) if (!thing[i]) raw[i] = LINEAR[look.data[((y + part.y) * width + x + part.x) * 4 + c]!]!;
+    const even = evened(raw, known, part.w, part.h, 1);
+    for (let y = 0, i = 0; y < part.h; y += 1) for (let x = 0; x < part.w; x += 1, i += 1) {
+      const share = readS(0, x, y);
+      left[c]![i] = thing[i] || share <= 0 ? 0 : Math.min(0, Math.log(Math.max(0.02, even[i]! / readG(c, x, y)))) * share;
+    }
+    left[c]!.set(carriedOn(left[c]!, known, part.w, part.h));
+  }
+  return shareOut(photo, cut, zoom, part, { w, h, ground, shade: left });
+}
+
+/** Gives each pixel of the photo to the two layers. `shade` is the logarithm of what is left of the light, at the size of `part`. */
+function shareOut(photo: PhotoPixels, cut: CutThing, zoom: number, part: PixelBox, { ground, h, shade, w }: Surface): SplitPhoto {
+  const left = Math.round(part.x * zoom), top = Math.round(part.y * zoom), whole = { x: left, y: top, w: Math.min(photo.width, Math.round((part.x + part.w) * zoom)) - left, h: Math.min(photo.height, Math.round((part.y + part.h) * zoom)) - top };
+  const readG = sampler(ground, w, h, whole.w, whole.h), readS = sampler(shade, part.w, part.h, whole.w, whole.h), grain = grainOf(photo, whole, readG, readS, cut);
+  // Only where there is shade or thing is there anything to do, and beyond the photo's edge the shade goes on and runs out.
+  const rim = Math.max(3, Math.round(Math.max(photo.width, photo.height) * RIM)), least = (i: number) => Math.min(shade[0][i]!, shade[1][i]!, shade[2][i]!);
+  let l = cut.at.x - rim, t = cut.at.y - rim, r = cut.at.x + cut.width + rim, f = cut.at.y + cut.height + rim;
+  const over = { l: 0, t: 0, r: 0, f: 0 }, reach = Math.round(Math.max(cut.box.w, cut.box.h) * BEYOND);
+  for (let y = 0, i = 0; y < part.h; y += 1) for (let x = 0; x < part.w; x += 1, i += 1) if (least(i) < -LEAST_SHADE) {
+    l = Math.min(l, left + Math.floor((x - 1) * zoom)); r = Math.max(r, left + Math.ceil((x + 2) * zoom)); t = Math.min(t, top + Math.floor((y - 1) * zoom)); f = Math.max(f, top + Math.ceil((y + 2) * zoom));
+    if (x === 0 && left === 0) over.l = reach;
+    if (y === 0 && top === 0) over.t = reach;
+    if (x === part.w - 1 && left + whole.w === photo.width) over.r = reach;
+    if (y === part.h - 1 && top + whole.h === photo.height) over.f = reach;
+  }
+  l = Math.max(l, left); t = Math.max(t, top); r = Math.min(r, left + whole.w); f = Math.min(f, top + whole.h);
+  const wide = r - l, high = f - t, W = wide + over.l + over.r, H = high + over.t + over.f, thing = new Uint8Array(W * H * 4), bare = new Uint8Array(wide * high * 4);
+  const beside = nearCut(cut, rim), own = [0, 0, 0], base = [0, 0, 0], light = [0, 0, 0];
+  const encode = (v: number) => Math.round(255 * linearToSrgb(Math.max(0, Math.min(1, v))));
+  for (let Y = 0; Y < H; Y += 1) for (let X = 0; X < W; X += 1) {
+    const x = Math.max(0, Math.min(wide - 1, X - over.l)), y = Math.max(0, Math.min(high - 1, Y - over.t)), u = x + l - left, v = y + t - top, to = (Y * W + X) * 4;
+    const beyond = Math.max(Math.abs(X - over.l - x), Math.abs(Y - over.t - y)) / Math.max(1, reach), fades = beyond > 0 ? (1 - beyond) ** 2 * (1 + 2 * beyond) : 1;
+    let through = 1;
+    for (let c = 0; c < 3; c += 1) { light[c] = Math.exp(readS(c, u, v) * fades); through = Math.min(through, light[c]!); }
+    if (beyond > 0) {
+      const alpha = Math.round((1 - through) * 255);
+      if (alpha) { for (let c = 0; c < 3; c += 1) thing[to + c] = encode(((light[c]! - through) * readG(c, u, v)) / (1 - through)); thing[to + 3] = alpha; }
+      continue;
+    }
+    const cx = x + l - cut.at.x + rim, cy = y + t - cut.at.y + rim, near = beside.at(cx, cy), covers = near < 1 ? 0 : cut.mask[(cy - rim) * cut.width + cx - rim]!;
+    if (near <= 0 && through > 1 - LEAST_SHADE) continue;
+    const from = ((y + t) * photo.width + x + l) * 4, below = (y * wide + x) * 4;
+    through *= 1 - covers;
+    for (let c = 0; c < 3; c += 1) {
+      const even = readG(c, u, v);
+      own[c] = LINEAR[photo.data[from + c]!]!;
+      // The ground is the photo itself with its shade taken off, grain and all; at the thing it goes over into the surface, with grain from elsewhere.
+      const seen = near >= 1 ? 0 : Math.max(even * grain.least, Math.min(even * grain.most, own[c]! / light[c]!));
+      const byte = encode(near <= 0 ? seen : seen * (1 - near) + even * grain.at(c, u, v) * near);
+      bare[below + c] = byte; base[c] = LINEAR[byte]!;
+      // No more ground may show through than leaves the thing a color there is.
+      if (own[c]! < base[c]! * through) through = own[c]! / base[c]!;
+      if (base[c]! < 1) through = Math.min(through, (1 - own[c]!) / (1 - base[c]!));
+    }
+    bare[below + 3] = 255;
+    const alpha = Math.min(255, Math.ceil((1 - Math.max(0, through)) * 255 - 1e-6)), shows = 1 - alpha / 255;
+    if (alpha === 0) continue;
+    for (let c = 0; c < 3; c += 1) thing[to + c] = encode(((own[c]! - shows * base[c]!) * 255) / alpha);
+    thing[to + 3] = alpha;
+  }
+  return { ground: { data: bare, box: { x: l, y: t, w: wide, h: high } }, thing: { data: thing, box: { x: l - over.l, y: t - over.t, w: W, h: H } } };
+}
+
+/** 1 on the thing and close by, and from there down to 0 over `rim` pixels; read from `rim` pixels outside of the cut's corner. */
+function nearCut(cut: CutThing, rim: number): { readonly at: (x: number, y: number) => number } {
+  const w = cut.width + 2 * rim, h = cut.height + 2 * rim, far = new Uint8Array(w * h).fill(rim * 2 + 1), most = rim * 2 + 1;
+  for (let y = 0; y < cut.height; y += 1) for (let x = 0; x < cut.width; x += 1) if (cut.mask[y * cut.width + x]! > 0) far[(y + rim) * w + x + rim] = 0;
+  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, i += 1) far[i] = Math.min(far[i]!, x > 0 ? far[i - 1]! + 1 : most, y > 0 ? far[i - w]! + 1 : most);
+  for (let y = h - 1, i = w * h - 1; y >= 0; y -= 1) for (let x = w - 1; x >= 0; x -= 1, i -= 1) far[i] = Math.min(far[i]!, x + 1 < w ? far[i + 1]! + 1 : most, y + 1 < h ? far[i + w]! + 1 : most);
+  return { at: (x, y) => { if (x < 0 || y < 0 || x >= w || y >= h) return 0; const d = far[y * w + x]!; return d === 0 ? 1 : Math.max(0, Math.min(0.999, 1.5 - d / rim)); } };
+}
+
+/** The grain of the ground, taken from its largest free piece, and how far it goes off the surface. */
+function grainOf(photo: PhotoPixels, { h, w, x: x0, y: y0 }: PixelBox, readG: (c: number, x: number, y: number) => number, readS: (c: number, x: number, y: number) => number, cut: CutThing) {
+  const step = Math.max(1, Math.ceil(Math.max(w, h) / 120)), columns = Math.floor(w / step), rows = Math.floor(h / step), side = new Uint16Array(columns * rows);
+  let best = 0, right = 0, foot = 0;
+  for (let j = 0; j < rows; j += 1) for (let i = 0; i < columns; i += 1) {
+    const x = i * step, y = j * step, cx = x + x0 - cut.at.x, cy = y + y0 - cut.at.y;
+    if ((cx > -step && cy > -step && cx < cut.width + step && cy < cut.height + step) || readS(1, x, y) < -0.004) continue;
+    const p = ((y + y0) * photo.width + x + x0) * 4 + 1;
+    if (Math.abs(LINEAR[photo.data[p]!]! / readG(1, x, y) - 1) > 0.12) continue;
+    const size = side[j * columns + i] = 1 + (i && j ? Math.min(side[j * columns + i - 1]!, side[(j - 1) * columns + i]!, side[(j - 1) * columns + i - 1]!) : 0);
+    if (size > best) { best = size; right = i; foot = j; }
+  }
+  const size = Math.max(1, best * step), left = Math.max(0, (right + 1) * step - size), top = Math.max(0, (foot + 1) * step - size), offs: number[] = [];
+  const read = (c: number, x: number, y: number) => LINEAR[photo.data[((y + y0) * photo.width + x + x0) * 4 + c]!]! / Math.max(1e-4, readG(c, x, y));
+  const hop = Math.max(1, Math.floor(size / 60));
+  if (best) for (let y = top; y < top + size && y < h; y += hop) for (let x = left; x < left + size && x < w; x += hop) offs.push(Math.abs(read(1, x, y) - 1));
+  const loose = best ? Math.max(0.01, quantile(offs, 0.997)) * 1.3 : 0.02;
+  const mirrored = (v: number) => { const at = ((v % (2 * size)) + 2 * size) % (2 * size); return at < size ? at : 2 * size - 1 - at; };
+  return {
+    least: 1 - loose, most: 1 + loose,
+    at: (c: number, x: number, y: number) => (best < 3 ? 1 : Math.max(1 - loose, Math.min(1 + loose, read(c, Math.min(w - 1, left + mirrored(x)), Math.min(h - 1, top + mirrored(y)))))),
+  };
+}
