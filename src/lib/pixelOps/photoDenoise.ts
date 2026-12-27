@@ -11,7 +11,11 @@
  *
  * Opponent channels are integers, Y = R + 2G + B, Co = R - B, Cg = 2G - R - B, so every patch sum is exact and
  * a row's result never depends on which strip or worker band it was computed in. That is what makes the tiles
- * seamless: a tile needs only `patchRadius + searchRadius` rows of overlap.
+ * seamless: a tile needs only `2 * (patchRadius + searchRadius)` rows of overlap.
+ *
+ * Color is cleaned a second time, from the first result: noise that a camera has spread over neighboring pixels (its
+ * sensor fills color in, its JPEG halves it) survives one pass as colored dots and blotches. Tone keeps the first pass,
+ * because a second one costs weave and pores.
  */
 import { photoDenoiseWasm } from './filters2Wasm';
 import { decodeNoiseProfile, KNOT_STEP, measurePhotoNoise, NOISE_KNOTS, type NoiseProfile } from '@/lib/photoNoise';
@@ -24,10 +28,13 @@ const STRIP_PIXELS = 2_000_000;
  * The weight in between is (1 - distance / reach)^4.
  */
 const LUMA_REACH = 0.6;
-const CHROMA_REACH = 4.4;
+const CHROMA_REACH = 9;
+/** The same for the second pass over color, which compares cleaned patches. */
+const CHROMA_AGAIN_REACH = 2;
 /** Share of the other channel group's distance in each weight: an edge in colour alone still stops lightness, and the reverse. */
 const LUMA_CROSS = 0.25;
 const CHROMA_CROSS = 0.35;
+const CHROMA_AGAIN_CROSS = 0.1;
 /** Floats in a kernel table: noise units per brightness for both groups, the stand-in for a hidden pixel, then five settings. */
 const TABLE_HIDDEN = 1021 * 2;
 const TABLE_SETTINGS = TABLE_HIDDEN + 2;
@@ -48,7 +55,7 @@ export interface PhotoDenoiseOptions {
  * colour: what turns a squared difference into noise units. Then the squared difference a hidden pixel stands in for
  * (the average noise, so it argues neither for nor against a match), and the settings.
  */
-function kernelTable(profile: NoiseProfile, strength: number): Float32Array {
+function kernelTable(profile: NoiseProfile, strength: number, again: boolean): Float32Array {
   const table = new Float32Array(TABLE_SETTINGS + 5);
   for (let group = 0; group < 2; group += 1) {
     let total = 0;
@@ -63,7 +70,7 @@ function kernelTable(profile: NoiseProfile, strength: number): Float32Array {
   }
   const looseness = strength * strength;
   table.set([
-    1 / (LUMA_REACH * looseness), 1 / (CHROMA_REACH * looseness), LUMA_CROSS, CHROMA_CROSS,
+    1 / (LUMA_REACH * looseness), 1 / ((again ? CHROMA_AGAIN_REACH : CHROMA_REACH) * looseness), LUMA_CROSS, again ? CHROMA_AGAIN_CROSS : CHROMA_CROSS,
     // How far the cleaned value replaces the original one: all the way from strength 1 up.
     Math.min(1, strength ** 0.75),
   ], TABLE_SETTINGS);
@@ -79,19 +86,33 @@ export function photoDenoise(image: RgbaImage, options: PhotoDenoiseOptions): Rg
   const strength = options.strength;
   const profile = (options.noise === undefined ? null : decodeNoiseProfile(options.noise)) ?? measurePhotoNoise(image);
   if (!(strength > 0) || !Number.isFinite(strength) || profile.every(value => value === 0)) return result;
-  const table = kernelTable(profile, strength);
+  const table = kernelTable(profile, strength, false), colorTable = kernelTable(profile, strength, true);
   const halo = patch + search;
+  const clean = (rows: Uint8ClampedArray, count: number, keepFrom: number, keepRows: number, settings: Float32Array) =>
+    photoDenoiseWasm(rows, width, count, keepFrom, keepRows, patch, search, settings)
+      ?? denoiseStrip(rows, width, count, keepFrom, keepRows, patch, search, settings);
   const rows = Math.max(1, Math.floor(STRIP_PIXELS / width));
   for (let top = 0; top < height; top += rows) {
     const bottom = Math.min(height, top + rows);
-    const from = Math.max(0, top - halo), to = Math.min(height, bottom + halo);
-    const strip = data.subarray(from * width * 4, to * width * 4);
-    const keep = { from: top - from, rows: bottom - top };
-    const cleaned = photoDenoiseWasm(strip, width, to - from, keep.from, keep.rows, patch, search, table)
-      ?? denoiseStrip(strip, width, to - from, keep.from, keep.rows, patch, search, table);
-    out.set(cleaned, top * width * 4);
+    // The second pass needs cleaned rows around its own, and those need the photo's rows around them.
+    const first = Math.max(0, top - halo), last = Math.min(height, bottom + halo);
+    const from = Math.max(0, first - halo), to = Math.min(height, last + halo);
+    const once = clean(data.subarray(from * width * 4, to * width * 4), to - from, first - from, last - first, table);
+    const twice = clean(once, last - first, top - first, bottom - top, colorTable);
+    out.set(withToneOf(once.subarray((top - first) * width * 4, (bottom - first) * width * 4), twice), top * width * 4);
   }
   return result;
+}
+
+/** The color of `picture` in the tones of `tone`, written into `picture`. */
+function withToneOf(tone: Uint8ClampedArray, picture: Uint8ClampedArray): Uint8ClampedArray {
+  for (let i = 0; i < picture.length; i += 4) {
+    if (picture[i + 3] === 0) continue;
+    const r = picture[i]!, g = picture[i + 1]!, b = picture[i + 2]!;
+    const lift = (tone[i]! + 2 * tone[i + 1]! + tone[i + 2]! - r - 2 * g - b) / 4;
+    picture[i] = r + lift; picture[i + 1] = g + lift; picture[i + 2] = b + lift;
+  }
+  return picture;
 }
 
 /**

@@ -49,6 +49,9 @@ import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativeP
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { createAskStarterAudition } from './askStarterAudition';
+import { draftMixRefusalCause } from './draftMixRefusalCause';
+import { askPhotoSharpness } from './photoSharpnessParts';
+import { withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { withDraftExposure, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import { CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentContextualFollowUpV1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentChangeToUndoV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentLayerFromAreaV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -142,16 +145,6 @@ const FRAME_OPERATION_KINDS: ReadonlySet<CreativeAssignmentOperationValueV1['kin
 const OPPOSITE_SIDE: Partial<Record<DraftScopeRegionTargetV1 | 'whole-photo', DraftScopeRegionTargetV1>> = {
   left: 'right', right: 'left', top: 'bottom', bottom: 'top',
 };
-/** Which two kinds of change one draft cannot hold together, once the renderer has refused the draft. */
-function draftMixRefusalCause({ operations, regions }: CreativeAssignmentGraphV1): AskRefusalCause | null {
-  const has = (...kinds: readonly CreativeAssignmentOperationValueV1['kind'][]) => operations.some(operation => kinds.includes(operation.kind));
-  const inPart = operations.some(operation => operation.scope.kind === 'region');
-  if (has('floor-shadow') && inPart) return 'shadow-with-part';
-  if (has('floor-shadow', 'frame-subject') && has('crop', 'straighten')) return 'crop-with-product-frame';
-  if (has('frame-subject') && inPart) return 'margins-with-part';
-  if (has('crop', 'straighten') && inPart) return 'crop-with-part';
-  return regions.length > 3 ? 'too-many-places' : null;
-}
 /** Past every clause number one message can use, so a moved look never takes another clause's identity. */
 const LOOK_EXCLUSION_CLAUSE_OFFSET = CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1 ** 2;
 
@@ -1722,6 +1715,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (request.attempt.origin === 'local' && stepOffset === undefined && interpretScope.kind === 'whole-photo' && interpreted.code === 'interpreted' && askedForLightItHas(request.text,
           sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, interpretGraph)) interpreted = withoutUnheldLook(interpreted, request.graph, false);
         if (interpreted.code === 'interpreted') {
+          const live = bound ?? read();
+          if (request.attempt.origin === 'local' && live) interpreted = withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => askPhotoSharpness(creativePartnerDocumentWithoutSelectionV1(live.document), live.renderer));
           // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
           const sorted = interpreted;
           const followed = request.attempt.origin === 'local' ? creativeAssignmentFrameFollowUpV1(interpreted.graph, interpretGraph) : interpreted.graph;
