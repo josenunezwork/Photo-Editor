@@ -108,7 +108,8 @@ export function settleOffer(commands: readonly PaletteCommand[], sentence: strin
 export function offerWithLearned(commands: readonly PaletteCommand[], sentence: string, plain: string, named: PaletteCommand[], told = false): PaletteCommand[] {
   if (!reader) return named;
   const [whole, bare] = [sentence, plain].map(words => clearestReading(reader!, words));
-  const guesses = whole!.length > 0 && bare![0]!.share > whole![0]!.share ? bare! : whole!;
+  // Either is empty when its clauses name two jobs, and then says nothing.
+  const guesses = whole![0] && bare![0] && bare![0].share > whole![0].share ? bare! : whole!;
   const none = guesses.reduce((sum, { id, share }) => isNone(id) ? sum + share : sum, 0);
   const wished = guesses.filter(({ id }) => !isNone(id));
   if (wished[0] && !mayOffer(wished[0].id, sentence)) return named;
