@@ -65,6 +65,19 @@ it('mends a deep scratch with its dark rim, so that no scar stays beside it', ()
   expect(worst).toBeLessThan(4);
 });
 
+it('carries a slanting edge of the photo on across a deep scratch', () => {
+  const width = 300, height = 240, data = new Uint8Array(width * height * 4), clean = (x: number, y: number) => (y + 0.6 * (x - 150) > 120 ? 70 : 170) + ((x * 7919 + y * 104729) % 7) - 3;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const far = Math.abs(x + 0.5 - 150), value = far < 4 ? 236 : clean(x, y) * (far < 9 ? 0.8 : 1);
+    data.set([value, value, value, 255], (y * width + x) * 4);
+  }
+  const image = { width, height, data };
+  mendLines(image, [{ points: [{ x: 150, y: 10 }, { x: 150, y: 120 }, { x: 150, y: 230 }], halfWidth: 3, certainty: 1, among: 1 }], null);
+  let off = 0, count = 0;
+  for (let y = 40; y < 200; y += 1) for (let x = 146; x < 154; x += 1) { count += 1; if (Math.abs(image.data[(y * width + x) * 4]! - clean(x, y)) > 40) off += 1; }
+  expect(off / count).toBeLessThan(0.02);
+});
+
 it('fills a scratch as wide as it is at each place, and nothing past its end', () => {
   const width = 120, height = 300, data = new Uint8Array(width * height * 4), halfAt = (y: number) => (y > 220 ? 0 : y > 110 ? 3 : 1);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
