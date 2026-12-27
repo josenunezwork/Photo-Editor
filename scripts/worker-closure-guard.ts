@@ -151,6 +151,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/hand.worker': 57 * KB,
   // 2026-12-26: dedicated worker for close-ups and for how much a healed line still shows; taken out of hand.worker.
   'worker-lazy/handLook.worker': 7 * KB,
+  // 2026-12-26: dedicated worker for push strokes (`playPush` and `straightLines`); taken out of hand.worker.
+  'worker-lazy/handPush.worker': 16 * KB,
   'worker-lazy/hidePrivateDetails.worker': 15 * KB,
   'worker-lazy/changeWords.worker': 18 * KB,
   'worker-lazy/lightField.worker': 6 * KB,

@@ -7,14 +7,12 @@ import { playFocus } from './playFocus';
 import { playHeal } from './playHeal';
 import { playLight } from './playLight';
 import { playPen } from './playPen';
-import { playPush } from './playPush';
 import { playSelect } from './playSelect';
 import type { NaturalTintOptions } from './naturalTint';
-import { layPatch, type HandPatch } from './patch';
+import { layPatch, OUTSIDE, type HandPatch } from './patch';
 import { outsideStroke, rectsOverlap, strokeReadRect } from './readPlaces';
 import type { HandCover } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
-import { OUTSIDE } from './strokeCover';
 import { confined, type HandThing } from './thing';
 
 /**
@@ -47,6 +45,8 @@ export interface HandPorts {
   readonly traces?: (photo: HandPhoto, patch: HandPatch, signal: AbortSignal) => Promise<number | null>;
   /** Detects a paper fold or scratch along `way`; optional so `hand.worker` delegates to `restoreOldPhoto.worker`. */
   readonly fold?: (photo: { readonly width: number; readonly height: number; readonly data: Uint8Array }, way: readonly HandPoint[], radius: number, signal: AbortSignal) => Promise<FoundFold | null>;
+  /** Moves an edge to where it belongs (`playPush`); optional so `hand.worker` delegates to `handPush.worker`. */
+  readonly push?: (photo: HandPhoto, stroke: HandStroke, scale: number, signal: AbortSignal) => Promise<HandAnswer | null>;
   /** Colors what lies under `cover` as its material would be (`renderNaturalTintPatch`). Null where nothing opaque lies there. */
   readonly natural: (photo: HandPhoto, cover: HandCover, options: NaturalTintOptions, signal: AbortSignal) => Promise<HandPatch | null>;
   /** Runs one of the app's own tools where it lives, in a worker of its own, and says what came of it. */
@@ -58,10 +58,12 @@ export interface HandTask { readonly photo: HandPhoto; readonly stroke: HandStro
 /** What each family of tools hands back; `playHand` makes the report out of it. */
 export interface HandAnswer { readonly say: string; readonly patch: HandPatch | null; readonly path: readonly HandPoint[]; readonly numbers?: Readonly<Record<string, number>>; readonly spotFound?: boolean; readonly lineFound?: boolean }
 
-export const rounded = (value: number, digits = 2): number => Number(value.toFixed(digits));
+export { rounded } from './patch';
 
 const playExact = async ({ photo, stroke: { exact, amount, path }, ports, signal }: HandTask): Promise<HandAnswer> =>
   await ports.exact?.({ ...exact!, photo, amount }, signal) ?? { say: 'This tool did not run: use strokes.', patch: null, path };
+const playPush = async ({ photo, stroke, scale, ports, signal }: HandTask): Promise<HandAnswer> =>
+  await ports.push?.(photo, stroke, scale, signal) ?? { say: 'Moving an edge did not run.', patch: null, path: stroke.path };
 
 const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promise<HandAnswer>>> = {
   heal: playHeal, lighten: playLight, darken: playLight, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush, select: playSelect, exact: playExact,
