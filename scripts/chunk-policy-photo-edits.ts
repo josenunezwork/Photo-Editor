@@ -285,12 +285,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/export/passportRules.ts',
     'src/lib/export/printLayout.ts',
   ],
+  // On-device subject focus finder shared by Photo Collage, Moving Picture and Photo Film.
+  'menu-rare-subject-focus': [
+    'src/lib/movingPicture/mainSubjectFocus.ts',
+  ],
   // File ▸ Export Moving Picture… and File ▸ Export Before and After…: their windows, frame renderers, and shared worker host.
   'menu-rare-moving-picture': [
     'src/lib/movingPicture/beforeAfterPlan.ts',
     'src/lib/movingPicture/beforeAfterRenderer.ts',
     'src/lib/movingPicture/frameRenderer.ts',
-    'src/lib/movingPicture/mainSubjectFocus.ts',
     'src/lib/movingPicture/movingPictureEncode.ts',
     'src/lib/movingPicture/movingPicturePlan.ts',
     'src/lib/movingPicture/mp4Support.ts',
@@ -461,6 +464,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // The windows above, run by a program that brings the values along (`commandValues/look.ts`). Each loads its own part.
   'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts'],
+  // Crop to Shape, Crop to Box and Rotate Image by Angle when a program gives their values (`commandValues/canvas.ts`).
+  'menu-rare-crop-commands': ['src/ui/dialogs/cropGeometryCommands.ts'],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
   // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them

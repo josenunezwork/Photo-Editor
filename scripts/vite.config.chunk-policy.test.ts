@@ -3232,4 +3232,11 @@ describe('the project page sections of waves 3 and 4', () => {
       expect(manualChunkForPinnedSource('/project/src/lib/automation/project/groupEngine/groupSendRecord.ts', mode)).toBe('agent-leaf');
     }
   });
+
+  it('keeps numeric crop and angle-rotation commands in their own on-demand chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/dialogs/cropGeometryCommands.ts', mode)).toBe('menu-rare-crop-commands');
+    }
+    expect(emittedChunkFileName('menu-rare-crop-commands')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
 });

@@ -209,6 +209,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/recipe/automationRunReports.ts',
     'src/lib/automation/recipe/briefs.ts',
     'src/lib/automation/recipe/chooseLayerHint.ts',
+    'src/lib/automation/recipe/commandValues/adjustments.ts',
     'src/lib/automation/recipe/commandValues/canvas.ts',
     'src/lib/automation/recipe/commandValues/layer.ts',
     'src/lib/automation/recipe/commandValues/look.ts',
@@ -238,6 +239,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/automation/shared/automationMutationExecutor.ts',
     'src/ui/automation/shared/automationProjectCommands.ts',
     'src/ui/automation/shared/librarySummaries.ts',
+    'src/ui/layout/menuBar/adjustmentValueCommandRun.ts',
     'src/ui/layout/menuBar/recipePackText.ts',
   ],
   // Apart from its layers, which bring the Photoshop reader: the image workers load the decoder too, and no page code.
@@ -360,6 +362,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/collagePhotoFit.ts',
     'src/ui/dialogs/collageShapes.ts',
+    'src/ui/dialogs/collageSubject.ts',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-print': [

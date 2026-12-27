@@ -24,6 +24,11 @@ function installPage(): void {
   page.dispatchEvent = window.dispatchEvent.bind(window);
 }
 
+type Page = ReturnType<typeof import('@/state/editorStore').useEditorStore.getState>['document'];
+let openPage: ((named: readonly string[]) => void) | null = null;
+/** Opens the page with a layer more for every name in `named` it has not got yet; a layer's id is its name in small letters. */
+export const openExamPage = (named: readonly string[]): void => openPage!(named);
+
 export async function readExamCommands(): Promise<readonly PaletteCommand[]> {
   installPage();
   const { createElement } = await import('react');
@@ -42,6 +47,13 @@ export async function readExamCommands(): Promise<readonly PaletteCommand[]> {
     createRasterLayer({ id: 'logo', name: 'Logo', width: 400, height: 400 }),
   ], activeLayerId: 'headline' }));
   useEditorStore.setState({ hubOpen: false });
+  const plainPage = useEditorStore.getState().document!, pages = new Map<string, Page>([['', plainPage]]);
+  openPage = named => {
+    // The photo at the bottom answers to "background" already.
+    const more = [...new Set(named.map(name => name.toLowerCase()))].filter(id => id !== 'background' && !plainPage.layers.some(layer => layer.id === id)), key = more.join('|');
+    if (!pages.has(key)) pages.set(key, { ...plainPage, layers: [...plainPage.layers, ...more.map(id => createRasterLayer({ id, name: id, width: 400, height: 400 }))] });
+    if (useEditorStore.getState().document !== pages.get(key)) useEditorStore.setState({ document: pages.get(key)! });
+  };
   let read: (() => readonly PaletteCommand[]) | null = null;
   const Reader = () => { read = useEditorCommandRegistry().getCommands; return null; };
   const root = createRoot(document.body.appendChild(document.createElement('div')));

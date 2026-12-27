@@ -10,7 +10,7 @@
  * on its two sides are the ones seen next along the photo's end.
  */
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from './textureFill';
-import { NOWHERE, turn, type Color, type Point, type Ray, type Reader, type SmallCopy } from './edgeRays';
+import { NOWHERE, arcPose, turn, type Color, type Point, type Ray, type Reader, type SmallCopy } from './edgeRays';
 
 const apart = (a: Color, b: Color): number => Math.sqrt(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2) / 3);
 /** Height at `value` of the half bell curve of this width. */
@@ -51,6 +51,13 @@ function barWidth(rays: readonly Ray[], k: Ray): number {
   return 0;
 }
 
+/** Point at `s` in [0, 1] along the cubic Hermite curve matching `stripBetween` in `edgeStrips.ts`. */
+function hermiteAt(from: Ray, to: Ray, length: number, s: number): Point {
+  const h1 = (2 * s - 3) * s * s + 1, h2 = ((s - 2) * s + 1) * s * length;
+  const h3 = (3 - 2 * s) * s * s, h4 = (s - 1) * s * s * length;
+  return { x: h1 * from.p.x + h2 * from.d.x + h3 * to.p.x - h4 * to.d.x, y: h1 * from.p.y + h2 * from.d.y + h3 * to.p.y - h4 * to.d.y };
+}
+
 /** Whether the straight way between two places lies in the hole or runs along its outline. */
 function inHole(small: SmallCopy, a: Point, b: Point): boolean {
   let off = 0;
@@ -58,6 +65,19 @@ function inHole(small: SmallCopy, a: Point, b: Point): boolean {
   const hole = (x: number, y: number): boolean => x >= 0 && x < small.w && small.role[y * small.w + x] === FILL_HOLE;
   for (let n = 4; n < steps - 3; n += 1) {
     const x = Math.round(a.x + ((b.x - a.x) * n) / steps), y = Math.round(a.y + ((b.y - a.y) * n) / steps);
+    if (!hole(x, y) && !hole(x, y - 3) && !hole(x, y + 3) && !hole(x - 3, y) && !hole(x + 3, y)) off += 1;
+  }
+  return off <= 2 + steps * 0.05;
+}
+
+/** Whether the curved Hermite path between two ends lies in the hole or runs along its outline. */
+function curveInHole(small: SmallCopy, k: Ray, j: Ray, length: number): boolean {
+  let off = 0;
+  const steps = Math.max(8, Math.ceil(length * 1.15));
+  const hole = (x: number, y: number): boolean => x >= 0 && x < small.w && small.role[y * small.w + x] === FILL_HOLE;
+  for (let n = 4; n < steps - 3; n += 1) {
+    const p = hermiteAt(k, j, length, n / steps);
+    const x = Math.round(p.x), y = Math.round(p.y);
     if (!hole(x, y) && !hole(x, y - 3) && !hole(x, y + 3) && !hole(x - 3, y) && !hole(x + 3, y)) off += 1;
   }
   return off <= 2 + steps * 0.05;
@@ -77,14 +97,50 @@ function asOneEdge(small: SmallCopy, k: Ray, j: Ray, widthK: number, widthJ: num
   const v = { x: j.p.x - k.p.x, y: j.p.y - k.p.y };
   const length = Math.hypot(v.x, v.y);
   const away = turn(k.d, v), home = turn(v, { x: -j.d.x, y: -j.d.y });
-  const bend = Math.abs(away + home) / 2, skew = Math.abs(away - home) / 2;
-  if (length < 4 || bend > 30 || skew > 15 || !inHole(small, k.p, j.p)) return -Infinity;
+  const signed = (away + home) / 2, bend = Math.abs(signed), skew = Math.abs(away - home) / 2;
+  // Seen from k to j, both ends turn the same way when k.curve and -j.curve agree in sign.
+  const cK = k.curve, cJ = -j.curve;
+  if (cK * cJ < 0) return -Infinity;
+  const curved = cK !== 0 || cJ !== 0, both = cK !== 0 && cJ !== 0;
+  if (length < 4 || bend > (both ? 50 : 30) || skew > 15) return -Infinity;
   // Degrees within which a direction read this far out is right.
   const sure = Math.hypot(1.2, 30 / Math.min(k.reach, j.reach));
   // An edge may bend in the hole a little, but hardly to one side and back. One that bends does so beside the hole as well.
   const bow = (ray: Ray): boolean => (0.3 * ((bend * Math.PI) / 90 / length) * ray.reach ** 2) / 8 > ray.rough + 0.1;
-  if (bend > 2 * sure && (bow(k) || bow(j))) return -Infinity;
-  return Math.log(75 * (0.8 * half(bend, sure) + 0.2 * half(bend, 12))) + Math.log(75 * (0.98 * half(skew, sure) + 0.02 * half(skew, 4)))
+  if (!curved) {
+    if (!inHole(small, k.p, j.p)) return -Infinity;
+    if (bend > 2 * sure && (bow(k) || bow(j))) return -Infinity;
+    return Math.log(75 * (0.8 * half(bend, sure) + 0.2 * half(bend, 12))) + Math.log(75 * (0.98 * half(skew, sure) + 0.02 * half(skew, 4)))
+      - 4 * Math.max(0, Math.max(k.rough, j.rough) - 0.3) - 5 * (1 - (k.share + j.share) / 2) + colorsAgree(k, j);
+  }
+  if (!both) {
+    const straight = cK === 0 ? k : j;
+    // Reject noisy straight fallbacks or long, genuinely straight edges that contradict the curved end.
+    if (straight.rough > 0.5 || (bend > 2 * sure && straight.reach >= 32 && bow(straight))) return -Infinity;
+  }
+  // Geometric mean matches a circle identically and follows an ellipse's sharp-to-flat curvature without over-predicting from the apex.
+  const cMean = both ? Math.sign(cK) * Math.sqrt(Math.abs(cK * cJ)) : (cK || cJ);
+  const expected = 0.5 * cMean * length;
+  const sign = Math.sign(expected);
+  // On any convex oval arc, neither end may turn opposite to the expected curving sense.
+  if (bend > sure && (signed * sign <= 0 || away * sign < -sure || home * sign < -sure)) return -Infinity;
+  if (!curveInHole(small, k, j, length)) return -Infinity;
+  const exp = Math.abs(expected);
+  const bendWidth = (both ? 1 : 2) * Math.max(sure, 0.25 * Math.min(50, exp));
+  const skewWidth = Math.hypot(sure, 0.25 * bend);
+  let bendLike: number;
+  if (both) {
+    // Foreshortened rims (mugs, bowls, glasses, plates) are flatter across their top/bottom than at the sharper sides outside the hole.
+    const lo = 0.2 * exp, hi = Math.min(50, exp);
+    const offEll = bend < lo ? lo - bend : bend > hi ? bend - hi : 0;
+    const circle = half(Math.abs(signed - expected), bendWidth);
+    const ellipse = Math.exp(-0.5 * (offEll / bendWidth) ** 2) / (Math.max(0, hi - lo) + 1.2533 * bendWidth);
+    bendLike = 150 * (0.55 * circle + 0.45 * ellipse);
+  } else {
+    const off = Math.abs(signed - expected);
+    bendLike = 75 * (0.95 * half(off, bendWidth) + 0.05 * half(off, Math.max(2 * bendWidth, 6)));
+  }
+  return Math.log(bendLike) + Math.log(75 * (0.98 * half(skew, skewWidth) + 0.02 * half(skew, 4)))
     - 4 * Math.max(0, Math.max(k.rough, j.rough) - 0.3) - 5 * (1 - (k.share + j.share) / 2) + colorsAgree(k, j);
 }
 
@@ -132,20 +188,30 @@ function meanAt(reader: Reader, places: readonly Point[]): Color | null {
   return count === 0 ? null : [r / count, g / count, b / count];
 }
 
-/** An edge that goes straight on through the hole until the photo ends; null when the hole ends first. */
+/** An edge that goes on through the hole until the photo ends; null when the hole ends first. */
 function wayOut(reader: Reader, from: Ray): Carried | null {
-  const { p, d, reach } = from;
+  const { p, d, reach, curve } = from;
   // A short stretch is enough: often the thing that is taken away has a neighbour close by. The grounds beside it decide.
-  if (from.rough > 0.3 || reach < 16 || from.clear < 1.5) return null;
-  const at = (u: number, n = 0): Point => ({ x: p.x + u * d.x - n * d.y, y: p.y + u * d.y + n * d.x });
+  if (from.rough > 0.3 || reach < (curve === 0 ? 16 : 24) || from.clear < 1.5) return null;
+  const kappa = (curve * Math.PI) / 180;
+  const pose = (u: number): readonly [number, number, number, number] => arcPose(p, d.x, d.y, kappa, u);
+  const at = (u: number, n = 0): Point => {
+    const [cx, cy, tx, ty] = pose(u);
+    return { x: cx - n * ty, y: cy + n * tx };
+  };
   const role = (u: number): number => { const { x, y } = at(u); return reader.role(Math.round(x), Math.round(y)); };
+  const limit = kappa === 0 ? 5 * reach : Math.min(5 * reach, 45 / Math.abs(curve));
   let u = 2;
   while (u < 8 && role(u) === FILL_KNOWN) u += 1;
-  while (u <= 5 * reach && role(u) === FILL_HOLE) u += 1;
+  while (u <= limit && role(u) === FILL_HOLE) u += 1;
   const first = u;
   while (u - first <= NO_ROOM && role(u) === FILL_KNOWN) u += 1;
   if (first < 6 || (role(u) !== NOWHERE && role(u) !== FILL_IGNORED)) return null;
-  if (u - first < 3) return { from, to: null, by: at(u), leaves: true };
+  if (u - first < 3) {
+    // `stripTo` draws straight chords only; skip a curved border exit whose chord sagitta would drift off the rim.
+    if (kappa !== 0 && (Math.abs(kappa) * u * u) / 8 > 2) return null;
+    return { from, to: null, by: at(u), leaves: true };
+  }
   // A narrow strip is left beyond the hole: the edge has to be seen again there, near the place it points to.
   const beside = (n: number): Color | null => meanAt(reader, Array.from({ length: u - first - 2 }, (_, k) => at(first + 1 + k, n)));
   const most = 2.5 + 0.03 * first;
@@ -154,10 +220,18 @@ function wayOut(reader: Reader, from: Ray): Carried | null {
     const before = beside(n + 2), after = beside(n - 2);
     const met = before && after ? Math.min(1.2, stepMet(from, before, after)) * (1 - (0.3 * Math.abs(n)) / most) : 0;
     if (met <= best) continue;
-    const end = at(first + 1, n), long = Math.hypot(p.x - end.x, p.y - end.y);
+    const end = at(first + 1, n);
+    let back: Point;
+    if (kappa === 0) {
+      const long = Math.hypot(p.x - end.x, p.y - end.y);
+      back = { x: (p.x - end.x) / long, y: (p.y - end.y) / long };
+    } else {
+      const [, , tx, ty] = pose(first + 1);
+      back = { x: -tx, y: -ty };
+    }
     best = met;
     // Looked at from there, its two sides change places.
-    to = { ...from, p: end, d: { x: (p.x - end.x) / long, y: (p.y - end.y) / long }, before: after!, after: before!, reach: u - first, rough: 0 };
+    to = { ...from, p: end, d: back, before: after!, after: before!, reach: u - first, rough: 0, curve: -curve };
   }
   return to && { from, to, by: null };
 }
@@ -237,7 +311,8 @@ function belongingTogether(small: SmallCopy, length: number, rays: readonly Ray[
     }
   });
   each((i, j, from, to) => {
-    const edge = asOneEdge(small, from, to, widths[i]!, widths[j]!), thing = asOneThing(length, from, to), point = corners.get(at(i, j));
+    const edge = asOneEdge(small, from, to, widths[i]!, widths[j]!), thing = asOneThing(length, from, to);
+    const point = from.curve === 0 && to.curve === 0 ? corners.get(at(i, j)) : undefined;
     let corner = -Infinity;
     if (point) {
       const third = axes.some((ray) => ray !== from && ray !== to && besides(point, ray.p, ray.d) <= SAME_POINT && along(point, ray.p, ray.d) > 4);
@@ -273,19 +348,33 @@ function belongingTogether(small: SmallCopy, length: number, rays: readonly Ray[
     open.push([i + 1, k], [k + 1, j]);
   }
   // An edge left over goes on to the first line it meets, or ends in the corner it gave away.
+  const segmentsOf = ({ from, to, by }: Carried): readonly (readonly [Point, Point])[] => {
+    if (by || !to || (from.curve === 0 && to.curve === 0)) return [[from.p, by ?? to!.p], ...(by && to ? [[by, to.p] as const] : [])];
+    const chord = Math.hypot(to.p.x - from.p.x, to.p.y - from.p.y);
+    return Array.from({ length: 8 }, (_, k) => [hermiteAt(from, to, chord, k / 8), hermiteAt(from, to, chord, (k + 1) / 8)] as const);
+  };
   const ends: Carried[] = [];
   for (const ray of loose) {
-    if (ray.share < 0.6 || ray.rough > 0.5) continue;
-    let near = Infinity;
-    for (const { from, to, by } of lines) for (const [a, b] of [[from.p, by ?? to!.p], ...(by && to ? [[by, to.p] as const] : [])] as const) {
-      const vx = b.x - a.x, vy = b.y - a.y, cross = ray.d.x * vy - ray.d.y * vx;
-      const u = ((a.x - ray.p.x) * vy - (a.y - ray.p.y) * vx) / cross, t = ((a.x - ray.p.x) * ray.d.y - (a.y - ray.p.y) * ray.d.x) / cross;
-      const corner = by !== null && besides(by, ray.p, ray.d) <= SAME_POINT ? along(by, ray.p, ray.d) : Infinity;
-      if (corner > 4) near = Math.min(near, corner);
-      if (u > 4 && t >= 0 && t <= 1) near = Math.min(near, u);
+    // Do not project curved unpaired rays straight into carried arcs (e.g. an unpaired inner rim slashing into the outer rim).
+    if (ray.curve !== 0 || ray.share < 0.6 || ray.rough > 0.5) continue;
+    let near = Infinity, grazing = false;
+    for (const line of lines) {
+      const { by } = line;
+      const isCurved = !by && line.to !== null && (line.from.curve !== 0 || line.to.curve !== 0);
+      for (const [a, b] of segmentsOf(line)) {
+        const vx = b.x - a.x, vy = b.y - a.y, cross = ray.d.x * vy - ray.d.y * vx;
+        const u = ((a.x - ray.p.x) * vy - (a.y - ray.p.y) * vx) / cross, t = ((a.x - ray.p.x) * ray.d.y - (a.y - ray.p.y) * ray.d.x) / cross;
+        const corner = by !== null && besides(by, ray.p, ray.d) <= SAME_POINT ? along(by, ray.p, ray.d) : Infinity;
+        if (corner > 4 && corner < near) { near = corner; grazing = false; }
+        if (u > 4 && t >= 0 && t <= 1 && u < near) {
+          near = u;
+          // Reject shallow grazing hits (< 30 deg) on curved rims so parallel inner rims or soft horizons do not notch the arc.
+          grazing = isCurved && Math.abs(cross) < 0.5 * Math.hypot(vx, vy);
+        }
+      }
     }
     const by = { x: ray.p.x + near * ray.d.x, y: ray.p.y + near * ray.d.y };
-    if (near < Infinity && inHole(small, ray.p, by)) ends.push({ from: ray, to: null, by });
+    if (near < Infinity && !grazing && inHole(small, ray.p, by)) ends.push({ from: ray, to: null, by });
   }
   return [...lines, ...ends];
 }

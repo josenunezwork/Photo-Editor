@@ -16,7 +16,7 @@ const PARTS = 2, PLACES = 8_192, WIDTH = 48, ROUNDS = 14, RATE = 0.5, CHANGED = 
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
 
 /** Hardly anybody asks for these; in doubt it is the everyday command with nearly the same words. */
-const RARELY_ASKED = /copy-.*(?:summary|status|css|html|svg|pack|prompt|tokens?|percent)|-percent$|palette|automation-recipe|try-sample|openraster|contrast-|snap-layer-to-selection|layer-to-selection|layer-bounds|sam2|copy-contrast/u;
+const RARELY_ASKED = /copy-.*(?:summary|status|css|html|svg|pack|prompt|tokens?|percent)|-percent$|palette|automation-recipe|try-sample|openraster|contrast-|snap-layer-to-selection|layer-to-selection|layer-bounds|sam2|copy-contrast|crop-to-box|crop-to-shape|select\.rectangle|rotate-by-angle/u;
 
 let seed = 20_261_226;
 /** Always the same row of numbers between 0 and 1. */

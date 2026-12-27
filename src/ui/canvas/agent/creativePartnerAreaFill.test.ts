@@ -48,4 +48,17 @@ it('fills a marked area whose thing cannot be told from its ground, nothing besi
   expect(offer()!.withNote(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.markRemoved)).toBe('Filled the area from what’s around it.');
   // Once kept it is still a filled area: no line may call the person who walked there a mark.
   expect(askAreaFillName(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.markRemoved, draft)).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.markRemoved);
+
+  // Even on a calm sky with a fading stain rim, fillMarkedAreaV1 keeps its exact-area contract.
+  const sw = 320, sh = 320, cx = 160, cy = 160, stainR = 70, fade = 22, selR = 58;
+  const sky = new Uint8Array(sw * sh * 4);
+  const skyArea = new Uint8Array(sw * sh);
+  for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) {
+    const d = Math.hypot(x - cx, y - cy);
+    const a = d >= stainR ? 0 : d <= stainR - fade ? 1 : (stainR - d) / fade;
+    sky.set([Math.round(150 * (1 - a) + 142 * a), Math.round(182 * (1 - a) + 144 * a), Math.round(218 * (1 - a) + 146 * a), 255], (y * sw + x) * 4);
+    if (d <= selR) skyArea[y * sw + x] = 255;
+  }
+  const skyPatch = await fillMarkedAreaV1({ width: sw, height: sh, data: sky }, skyArea, new AbortController().signal, flatFill);
+  expect(skyPatch).toMatchObject({ x: cx - selR, y: cy - selR, width: selR * 2 + 1, height: selR * 2 + 1 });
 });
