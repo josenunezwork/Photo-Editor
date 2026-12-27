@@ -23,9 +23,9 @@ interface HairLook { readonly length: number; readonly contrast: number; readonl
 
 /**
  * How sure a hair is, as the logarithm of its odds, by weights fitted on 215 prints made of 34 photos, each photo judged by
- * weights fitted without it. From `SURE` on it finds most hairs, and about one thing of the photo in each print.
+ * weights fitted without it. From `SURE` on it finds most hairs, and a thing of the photo in every second print.
  */
-const SURE = 4.5;
+const SURE = 5.5;
 /** With sides farther apart than this share of its contrast it is the gap between two things. */
 const APART = 0.6;
 const certaintyOf = ({ contrast, noise, white, uneven, crowd, broad, even, length }: HairLook): number => 2.64 + 4.63 * Math.log(contrast / (3 + noise)) - 0.54 * Math.log(contrast / 20) - 8.01 * Math.max(0, 0.75 - white)

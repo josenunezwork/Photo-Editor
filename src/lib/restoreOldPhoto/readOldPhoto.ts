@@ -40,6 +40,9 @@ const MANY = { lines: 4, among: 0.65, long: 0.1 } as const;
  * `wire` says nothing, however plain it is. Of 98 undamaged photos, half of them with a wire drawn in or with hair and grass, the most any has is 0.63.
  */
 const TOGETHER = { from: 0.7, long: 0.1, wire: 0.5, least: 0.76 } as const;
+
+/** A deep scratch and one more of any kind, both believed and this long, speak for it as well: on clean photos no frayed line is both deep and believed. */
+const DEEP_PAIR = { weighed: 0.6, long: 0.15 } as const;
 /** On a print that is dusty, faded, stained or crooked as well, two are enough: wires are seldom on one, and scratches often. */
 const PAIR = { lines: 2, among: 0.8, certainty: 0.2, long: 0.08 } as const;
 
@@ -131,7 +134,8 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const specks = findSpecks(page).finds, plain = specks.filter((find) => find.score >= PLAIN_SPECK).length;
   onProgress(0.2);
   const all = findLines(look, LINE.faint, true), seen = all.filter(({ certainty }) => certainty >= LINE.besideDamage);
-  const speaks = showsScratches(seen, Math.max(look.width, look.height))
+  const believed = all.filter(({ weighed, isFold, isFrayed, points }) => isFrayed && !isFold && weighed >= DEEP_PAIR.weighed && lengthOf(points) >= DEEP_PAIR.long * Math.max(look.width, look.height));
+  const speaks = showsScratches(seen, Math.max(look.width, look.height)) || (believed.length > 1 && believed.some(({ isDeep }) => isDeep))
     || all.some(({ isPlain }) => isPlain) || all.filter(({ among, isFrayed, points }) => isFrayed && among >= MANY.among && lengthOf(points) >= MANY.long * Math.max(look.width, look.height)).length >= MANY.lines
     || all.reduce((sum, { weighed, isFold, isFrayed, points }) => { const long = lengthOf(points) / Math.max(look.width, look.height); return sum + (isFold || (!isFrayed && long >= TOGETHER.wire) ? 0 : Math.max(0, weighed - TOGETHER.from) * Math.min(1, long / TOGETHER.long)); }, 0) >= TOGETHER.least;
   onProgress(0.35);
