@@ -300,6 +300,10 @@ describe('Ask controlled continuity and admission', () => {
     }
     expect(lines.get(null)).toBe(balanced);
     expect(new Set(lines.values()).size).toBe(4);
+    // Over an open draft the answer is the same one, whatever the unchanged draft would have said for itself.
+    const { base, unchanged, message } = await vagueAnswer('it looks bad', { readings: [], seen: 'settled' });
+    render(<AskExperience {...props({ view: { ...unchanged, currentDraft: base.currentDraft, presentation: base.presentation }, messages: [message] })} />);
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(lines.get('settled'));
   });
 
   it('keeps the first screen to the header, starters, the box and its send, with everything else in one disclosure below', () => {

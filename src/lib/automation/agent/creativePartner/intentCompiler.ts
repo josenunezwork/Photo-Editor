@@ -468,13 +468,13 @@ const valuesOf = (operation: CreativeAssignmentOperationValueV1 | CreativeAssign
   return { ...rest } as Values;
 };
 type Origin = CreativeAssignmentStageRequestV1['attempt']['origin'];
+/** Measured on the photo under the draft: `once`, what the draft holds in the same direction already counts toward it. */
+const withMeasured = (held: number, measured: number, once: boolean | undefined): number =>
+  once && held * measured > 0 ? Math.sign(held) * Math.max(Math.abs(held), Math.abs(measured)) : held + measured;
 /**
  * ADR 0099: a stepped value is held inside the ranges its origin may set — the native effect's own
  * range for what a person types on the device, CP2 § 2 for the model route's inert intent values.
  */
-/** Measured on the photo under the draft: `once`, what the draft holds in the same direction already counts toward it. */
-const withMeasured = (held: number, measured: number, once: boolean | undefined): number =>
-  once && held * measured > 0 ? Math.sign(held) * Math.max(Math.abs(held), Math.abs(measured)) : held + measured;
 function clampField(origin: Origin, kind: OperationKind, field: string, value: number): number {
   const range = creativeAssignmentFieldRangesV1(origin)[kind]?.find(([name]) => name === field);
   const rounded = Math.round(value);

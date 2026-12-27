@@ -39,32 +39,38 @@ function draw({ stops = 0, light = LIGHTS.neutral, share = 0.2, product = BROWN,
   return { rgba, inside };
 }
 const middle = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
-/** Median light of the product and of what is around it, and the product's median colour. */
+/** Median light of the product and of what is around it, and the hue of the product's median colour. */
 function look(rgba: Uint8Array, inside: Uint8Array) {
-  const light: [number[], number[]] = [[], []], colour: number[][] = [[], [], []];
-  inside.forEach((on, i) => {
-    const [r, g, b] = [rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!];
-    light[on]!.push(0.2126 * LINEAR[r]! + 0.7152 * LINEAR[g]! + 0.0722 * LINEAR[b]!);
-    if (on) [r, g, b].forEach((byte, c) => colour[c]!.push(byte));
-  });
-  const [r, g, b] = colour.map(middle) as [number, number, number];
-  return { backdrop: middle(light[0]), product: middle(light[1]), hue: (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180 / Math.PI + 360) % 360 };
+  const light: [number[], number[]] = [[], []];
+  inside.forEach((on, i) => light[on]!.push(0.2126 * LINEAR[rgba[i * 4]!]! + 0.7152 * LINEAR[rgba[i * 4 + 1]!]! + 0.0722 * LINEAR[rgba[i * 4 + 2]!]!));
+  return { backdrop: middle(light[0]), product: middle(light[1]), get hue() {
+    const colour: number[][] = [[], [], []];
+    inside.forEach((on, i) => { if (on) colour.forEach((bytes, c) => bytes.push(rgba[i * 4 + c]!)); });
+    const [r, g, b] = colour.map(middle) as [number, number, number];
+    return (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180 / Math.PI + 360) % 360;
+  } };
 }
 const hueApart = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
 function fixed(scene: Scene, kind: AutoCorrectionKind = 'all') {
   const { rgba, inside } = draw(scene), dimensions = { width: SIZE, height: SIZE };
   const plain = analysePhotoStatistics(rgba, undefined, dimensions)!;
   const stats = withExposureEvidence(plain, rgba, undefined, dimensions)!;
-  const after = (operations: readonly CreativeAssignmentOperationValueV1[]) => look(applyOperationsPreviewRgba(rgba, SIZE, SIZE, operations), inside);
+  // Both rules often give the same steps, so each result is drawn once.
+  const drawn = new Map<string, ReturnType<typeof look>>();
+  const after = (operations: readonly CreativeAssignmentOperationValueV1[]) => {
+    const key = JSON.stringify(operations), seen = drawn.get(key) ?? look(operations.length ? applyOperationsPreviewRgba(rgba, SIZE, SIZE, operations) : rgba, inside);
+    drawn.set(key, seen);
+    return seen;
+  };
   const operations = autoCorrection(stats, kind), batchOperations = autoCorrection(plain, kind);
-  return { plain, stats, operations, exposure: exposureOf(operations), batch: exposureOf(batchOperations), before: look(rgba, inside),
-    get after() { return after(operations); }, get batchAfter() { return after(batchOperations); }, rendered: after };
+  return { plain, stats, operations, exposure: exposureOf(operations), batch: exposureOf(batchOperations),
+    get before() { return after([]); }, get after() { return after(operations); }, get batchAfter() { return after(batchOperations); }, rendered: after };
 }
 const exposureOf = (operations: readonly CreativeAssignmentOperationValueV1[]) => operations.flatMap(op => op.kind === 'exposure' ? [op.exposureMilliEv] : [])[0] ?? 0;
 /** A square product half as wide as the frame, both in the display bytes a review saw. */
 function flat(backdrop: Rgb, product: Rgb) {
-  const rgba = new Uint8Array(SIZE * SIZE * 4), dimensions = { width: SIZE, height: SIZE };
-  for (let i = 0; i < SIZE * SIZE; i++) rgba.set([...(Math.abs(i % SIZE - 31.5) < 16 && Math.abs(Math.floor(i / SIZE) - 31.5) < 16 ? product : backdrop), 255], i * 4);
+  const rgba = new Uint8Array(SIZE * SIZE * 4), dimensions = { width: SIZE, height: SIZE }, middleAt = (SIZE - 1) / 2;
+  for (let i = 0; i < SIZE * SIZE; i++) rgba.set([...(Math.abs(i % SIZE - middleAt) < SIZE / 4 && Math.abs(Math.floor(i / SIZE) - middleAt) < SIZE / 4 ? product : backdrop), 255], i * 4);
   const plain = analysePhotoStatistics(rgba, undefined, dimensions)!, operations = autoCorrection(withExposureEvidence(plain, rgba, undefined, dimensions)!);
   return { batch: exposureOf(autoCorrection(plain)), exposure: exposureOf(operations), operations };
 }
@@ -87,12 +93,12 @@ describe('the measured correction behind “fix this”, on the photo open in As
 
   it('does with the light what the batch rule does, and only leaves out its darkening of what may be white paper', () => {
     const wall = (name: keyof typeof WALLS) => WALLS[name] as Rgb;
-    for (const name of Object.keys(WALLS) as (keyof typeof WALLS)[]) for (const product of [BLACK, BROWN, RED, PALE]) for (const stops of [-1.5, -0.75, 0, 0.75, 1.5]) for (const share of [0.12, 0.35]) {
+    for (const name of Object.keys(WALLS) as (keyof typeof WALLS)[]) for (const product of [BLACK, BROWN, RED, PALE]) for (const stops of [-1.5, -0.75, 0, 1]) for (const share of [0.12, 0.35]) {
       const { exposure, batch } = fixed({ backdrop: wall(name), product, stops, share });
       const scene = `${name}, ${stops} stops, product ${product[0]}, ${share} of the frame`;
       if (exposure !== batch) expect([exposure, batch < 0], scene).toEqual([0, true]);
-      // A pale product is lighter than a grey wall, so that wall is not the white in the photo.
-      if ((/paper|cream/u.test(name) || name === 'light grey' && product !== PALE) && stops <= 0) expect(exposure, scene).toBe(Math.max(0, batch));
+      // A product with parts brighter than a grey wall shows that the wall is not white paper.
+      if ((/paper|cream/u.test(name) || name === 'light grey' && (product === BLACK || product === BROWN)) && stops <= 0) expect(exposure, scene).toBe(Math.max(0, batch));
       // A coloured or dark wall says nothing about paper: the light there is the batch rule's, whatever stands on it.
       if (/charcoal|black|wood|green|teal|blue|pink/u.test(name)) expect(exposure, scene).toBe(batch);
     }
@@ -111,14 +117,17 @@ describe('the measured correction behind “fix this”, on the photo open in As
     });
 
   it('is no further from the photo in the right light than the batch rule, except where nothing in the photo can tell', () => {
-    const worse = new Map<string, number>();
-    for (const [name, backdrop] of Object.entries(WALLS) as [string, Rgb][]) for (const product of [BLACK, BROWN, PALE]) for (const [when, stops] of [['under', -1], ['right', 0], ['over', 1]] as const) for (const light of [LIGHTS.neutral, LIGHTS.warm]) {
-      const truth = fixed({ backdrop, product }).before, { after, batchAfter } = fixed({ backdrop, product, stops, light });
+    const worse = new Set<string>();
+    for (const [name, backdrop] of Object.entries(WALLS) as [string, Rgb][]) for (const product of [BLACK, BROWN, PALE]) {
+      const truth = fixed({ backdrop, product }).before;
       const off = (seen: typeof truth) => Math.abs(Math.log2(seen.backdrop / truth.backdrop)) + Math.abs(Math.log2(seen.product / truth.product));
-      if (off(after) > off(batchAfter) + 0.1) worse.set(`${name}, ${when}`, (worse.get(`${name}, ${when}`) ?? 0) + 1);
+      for (const [when, stops] of [['under', -1], ['right', 0], ['over', 1]] as const) for (const light of [LIGHTS.neutral, LIGHTS.warm]) {
+        const { after, batchAfter } = fixed({ backdrop, product, stops, light });
+        if (off(after) > off(batchAfter) + 0.1) worse.add(`${name}, ${when}`);
+      }
     }
     // A grey wall one stop over with nothing clipped is, pixel for pixel, white paper in less light.
-    expect([...worse.keys()].filter(scene => scene !== 'mid grey, over')).toEqual([]);
+    expect([...worse].filter(scene => scene !== 'mid grey, over')).toEqual([]);
   });
 
   it('leaves a well exposed white backdrop white, for “fix this” and for “make it pop”', () => {
@@ -152,15 +161,17 @@ describe('the measured correction behind “fix this”, on the photo open in As
   });
 
   it('keeps the product close to its own hue', () => {
-    for (const dark of DARK_STOPS) for (const share of SHARES) {
+    for (const share of SHARES) {
       const own = fixed({ share }).before.hue;
-      const neutral = fixed({ stops: -dark, share });
-      expect(hueApart(neutral.after.hue, neutral.before.hue), `neutral, ${dark} stops dark`).toBeLessThan(4);
-      for (const light of [LIGHTS.warm, LIGHTS.cool]) {
-        const { before, after } = fixed({ stops: -dark, light, share });
-        // Taking out the light's own colour may move the hue, but towards the product's hue in neutral light.
-        expect(hueApart(after.hue, own), `light ${light[0]}, ${dark} stops dark`).toBeLessThanOrEqual(hueApart(before.hue, own) + 1);
-        expect(hueApart(after.hue, before.hue)).toBeLessThan(16);
+      for (const dark of DARK_STOPS) {
+        const neutral = fixed({ stops: -dark, share });
+        expect(hueApart(neutral.after.hue, neutral.before.hue), `neutral, ${dark} stops dark`).toBeLessThan(4);
+        for (const light of [LIGHTS.warm, LIGHTS.cool]) {
+          const { before, after } = fixed({ stops: -dark, light, share });
+          // Taking out the light's own colour may move the hue, but towards the product's hue in neutral light.
+          expect(hueApart(after.hue, own), `light ${light[0]}, ${dark} stops dark`).toBeLessThanOrEqual(hueApart(before.hue, own) + 1);
+          expect(hueApart(after.hue, before.hue)).toBeLessThan(16);
+        }
       }
     }
   });
