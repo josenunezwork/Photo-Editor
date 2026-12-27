@@ -94,7 +94,7 @@ export function parseSpec(value: unknown): PresentationSpec {
 
   const rawBackground = text(s.background, 'spec.background').trim().toLowerCase();
   if (!/^#[0-9a-f]{6}$/u.test(rawBackground)) {
-    throw new CatalogueUsageError('spec.background: expected a 6-digit hex colour (#rrggbb)');
+    throw new CatalogueUsageError('spec.background: expected a 6-digit hex color (#rrggbb)');
   }
   if (separation !== 'editor' && rawBackground !== '#ffffff') {
     throw new CatalogueUsageError('spec.background: marketplace-cpu supports #ffffff only; choose white or stages.separation "editor"');

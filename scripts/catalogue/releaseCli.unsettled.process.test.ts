@@ -38,14 +38,14 @@ export async function runCatalogueRelease() {
 it.concurrent('exits nonzero and says so when a single-folder run never settles', async () => {
   const result = await cli('return new Promise(() => {});');
   expect(result.code, result.stderr).toBe(1);
-  expect(result.stderr).toContain('Catalogue release stopped before finishing (last stage: Method');
+  expect(result.stderr).toContain('Catalog release stopped before finishing (last stage: Method');
   expect(result.stdout).toBe('');
 }, 120_000);
 
 it.concurrent('exits nonzero and says so when a recursive run never settles', async () => {
   const result = await cli('return new Promise(() => {});', ['--in', 'unused', '--out', 'unused', '--recursive']);
   expect(result.code, result.stderr).toBe(1);
-  expect(result.stderr).toContain('Catalogue release stopped before finishing (last stage: Method');
+  expect(result.stderr).toContain('Catalog release stopped before finishing (last stage: Method');
 }, 120_000);
 
 it.concurrent('keeps the exit code a finished run chose', async () => {

@@ -168,8 +168,8 @@ export async function seedStoredRunWith(ports: StoredRunPorts, { kind, ending }:
       if (ending === 'canceled-uncertain' && checkpointed) settled(await db.beginItem(jobId, fence, claim.job.plan.kind === 'project-batch-v1' ? 2 : 1), 'the photo being worked on');
       settled(await db.requestControl(jobId, 'cancel', ACTOR), 'canceling');
       settled(checkpointed
-        ? await db.finalizeProjectBatchCancellation(jobId, fence, 'Cancelled at a confirmed target boundary.', project?.name)
-        : await db.transition(jobId, fence, { status: 'cancelled', reason: 'The automation job was cancelled.' }), 'canceling');
+        ? await db.finalizeProjectBatchCancellation(jobId, fence, 'Canceled at a confirmed target boundary.', project?.name)
+        : await db.transition(jobId, fence, { status: 'cancelled', reason: 'The automation job was canceled.' }), 'canceling');
       break;
     }
     case 'failed':

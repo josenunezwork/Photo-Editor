@@ -60,9 +60,9 @@ export function createPrepareMarkGuard(...args: Parameters<typeof createReal>) {
   { find: '@', replacement: ${JSON.stringify(resolve('src'))} }] } };\n`);
   const result = await prepare(root, config);
   expect(result.stdout).toContain('stub: mark guard close entered');
-  expect(result.stdout).toContain('Catalogue cleanup: mark guard close did not settle within 20 s.');
+  expect(result.stdout).toContain('Catalog cleanup: mark guard close did not settle within 20 s.');
   expect(result.code, result.stderr).toBe(2);
-  expect(result.stderr).toContain('Catalogue preparation refused: Catalogue cleanup failed');
+  expect(result.stderr).toContain('Catalog preparation refused: Catalog cleanup failed');
   expect(await locks(root)).toEqual([]);
 }, 180_000);
 

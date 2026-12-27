@@ -42,7 +42,7 @@ export const BUILT_IN_AUTOMATION_RECIPES: AutomationRecipe[] = [
     id: 'product-cleanup-white-bg',
     name: 'Product Cleanup White BG',
     loop: 'product-cleanup',
-    description: 'Isolate the subject on this device and export white JPEG and transparent PNG assets, preserving original colour, lettering and texture. Photos without a confident cutout need a check.',
+    description: 'Isolate the subject on this device and export white JPEG and transparent PNG assets, preserving original color, lettering and texture. Photos without a confident cutout need a check.',
     tags: ['product', 'catalog', 'marketplace'],
     steps: [
       { type: 'isolate-subject' },

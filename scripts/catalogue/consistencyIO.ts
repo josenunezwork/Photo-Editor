@@ -284,19 +284,19 @@ function contactSheet(report: Report, results?: Map<string, WorkResult>, answers
     ? `<p>Candidates: ${[...results.values()].filter(r => r.output).length} / ${report.rows.length}; background normalized to ${backgroundLabel}: ${[...results.values()].filter(r => backgroundMatches(r, report.spec)).length} (${[...results.values()].filter(r => r.operations?.mode === 'cutout').length} exact cutout, ${[...results.values()].filter(r => r.operations?.mode === 'plain-background').length} shadow-preserving field); fully corrected: ${[...results.values()].filter(r => r.status === 'corrected-fully').length}; partly corrected: ${[...results.values()].filter(r => r.status === 'corrected-partly').length}.</p>`
     : '';
   const toneSummary = report.toneAnchors?.setConsistencySummary;
-  const anchors = toneSummary ? `<p>Hardware tone preserves the source framing. Anchor colour spread (ΔE2000 P90)
+  const anchors = toneSummary ? `<p>Hardware tone preserves the source framing. Anchor color spread (ΔE2000 P90)
 ${toneSummary.before.anchorDeP90.toFixed(2)} → ${toneSummary.after.anchorDeP90.toFixed(2)} (estimated).
 ${toneSummary.abstainedCount} abstained.</p>` : '';
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Catalogue consistency</title><style>
+<title>Catalog consistency</title><style>
 body{font:16px system-ui;margin:24px;color:#182226;background:#f1f3f5}
 article{background:white;border:1px solid #ccd3db;padding:16px;margin:16px 0;border-radius:8px}
 img{width:240px;height:180px;object-fit:contain;border:1px solid #ddd}
 figure{display:inline-block;margin:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 summary{cursor:pointer}h2{overflow-wrap:anywhere}</style>
-<h1>Catalogue consistency</h1>
-<p>Local candidates; inspect product edges, colour and detail before use. Zero network/model requests.
-Numbers flag differences; they do not certify product identity or colour fidelity.</p>
+<h1>Catalog consistency</h1>
+<p>Local candidates; inspect product edges, color and detail before use. Zero network/model requests.
+Numbers flag differences; they do not certify product identity or color fidelity.</p>
 ${anchors || `<p>Targets: ${backgroundLabel}, ${report.policy.width} × ${report.policy.height} px, ${report.policy.margin * 100}% minimum margins.
 Exposure uses comparable subject or full-frame medians; different views can legitimately differ. Neutral balance uses a pale background reference only. Certain edges use exact cutout replacement; plain pale sweeps flatten the background field while preserving contact shadows; textured or lifestyle images receive tone and size only. Each correction has its own confidence and reason.</p>`}
 ${report.hero?.warnings.length ? '<ul>' + report.hero.warnings.map(warning => '<li>' + escapeHtml(warning) + '</li>').join('') + '</ul>' : ''}${summaryLine}<h2>Existing coverage</h2><ul>${COVERAGE.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
@@ -512,7 +512,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
         };
       });
       run.judge(triage);
-      await writeBatchTriage(out, 'Catalogue Consistency', triage, localTriage);
+      await writeBatchTriage(out, 'Catalog Consistency', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
       for (const [index, row] of report.rows.entries()) {
         const { status, reasons } = triage[index]!;
@@ -795,7 +795,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       for (const { verdict } of answers) verdicts[verdict]++;
       await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', markLearning: markLearning.markLearning, reportSha256: hash(reportBytes), policy: report.policy, ...(keepTone ? { keepTone } : {}), localOnly: true, providerRequests: 0, verdicts, rows: rows.map((row, index) => ({ ...row, ...answers[index]! })), ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}), ...(comparableViews ? { comparableViews } : {}) });
       await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, answers, failures));
-      await writeBatchTriage(out, 'Catalogue Corrections', triage, localTriage);
+      await writeBatchTriage(out, 'Catalog Corrections', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
       for (const [index, row] of report.rows.entries()) {
         const result = results.get(row.path), { verdict, reason } = answers[index]!, error = failures.get(row.path), { deciding, leftAlone } = said.get(row.path)!;

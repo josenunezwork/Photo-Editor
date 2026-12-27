@@ -48,7 +48,7 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
     if (!ctx.runGenerative) {
       throw new SourceUnavailableError(
         'generative',
-        'Generative Source requires an explicitly authorised, reservation-backed provider port.',
+        'Generative Source requires an explicitly authorized, reservation-backed provider port.',
       );
     }
     const paidMark = paidMarkSourceScope(source);

@@ -588,7 +588,7 @@ const STATUS_VALUES = new Set<AutomationJobStatus>([
 const TERMINAL_VALUES = new Set<AutomationTerminalStatus>(['succeeded', 'failed', 'cancelled']);
 const FORBIDDEN_KEY = /(?:api.?key|access.?token|refresh.?token|authorization|password|secret|cookie|raw.?response|response.?body|pixel|image|binary|thumbnail|base64)/i;
 const OPAQUE_VALUE_NAMES = new Set(['ArrayBuffer', 'Blob', 'File', 'ImageBitmap', 'ImageData', 'Response']);
-/** Durable ledgers never retain bearer-labelled values, even if they are too short for planning-goal heuristics. */
+/** Durable ledgers never retain bearer-labeled values, even if they are too short for planning-goal heuristics. */
 const DURABLE_BEARER_VALUE = /\bBearer[\t\n\r \u00A0\u2028\u2029]+\S+/i;
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -687,7 +687,7 @@ function assertParsedJsonStringValuesCredentialSafe(value: unknown, path: string
       throw new Error(`${path} contains a forbidden credential or token value.`);
     }
     if (DURABLE_BEARER_VALUE.test(value)) {
-      throw new Error(`${path} contains a forbidden bearer-labelled durable value.`);
+      throw new Error(`${path} contains a forbidden bearer-labeled durable value.`);
     }
     return;
   }
@@ -818,7 +818,7 @@ export function assertDurableAutomationMetadataSafe(value: unknown, path = 'valu
   assertAutomationMetadataSafe(value, path);
   const visit = (entry: unknown, entryPath: string): void => {
     if (typeof entry === 'string') {
-      if (DURABLE_BEARER_VALUE.test(entry)) throw new Error(`${entryPath} contains a forbidden bearer-labelled durable value.`);
+      if (DURABLE_BEARER_VALUE.test(entry)) throw new Error(`${entryPath} contains a forbidden bearer-labeled durable value.`);
       return;
     }
     if (Array.isArray(entry)) { entry.forEach((child, index) => visit(child, `${entryPath}[${index}]`)); return; }

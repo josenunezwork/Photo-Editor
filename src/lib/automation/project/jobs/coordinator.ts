@@ -761,13 +761,13 @@ export class AutomationJobCoordinator {
         if (cancellationMode === 'target-boundary') return;
         stop = 'cancelled';
         if (cancellationMode === 'normal')
-          throw new Error('The automation job was cancelled.');
+          throw new Error('The automation job was canceled.');
       }
     };
     const guard = {
       assertActive: (): void => {
         if (stop === 'cancelled')
-          throw new Error('The automation job was cancelled.');
+          throw new Error('The automation job was canceled.');
         if (stop === 'lost-fence') {
           stop = 'lost-fence';
           throw new Error('The automation job lease was lost.');
@@ -828,7 +828,7 @@ export class AutomationJobCoordinator {
             await this.finalizeCheckpointedCancellation(
               job.id,
               fence,
-              'Cancelled at the final target boundary.',
+              'Canceled at the final target boundary.',
               claimed.job.plan.target.kind === 'project'
                 ? claimed.job.plan.target.projectName
                 : undefined,
@@ -1077,7 +1077,7 @@ export class AutomationJobCoordinator {
               await this.finalizeCheckpointedCancellation(
                 job.id,
                 fence,
-                'Cancelled before the next target.',
+                'Canceled before the next target.',
                 cancellationReportInput.projectName,
               ),
               'cancel the batch',
@@ -1233,7 +1233,7 @@ export class AutomationJobCoordinator {
               const afterRollout = await this.options.database.load(job.id);
               if (afterRollout.job?.status === 'running' && afterRollout.job.control.kind === 'cancel') {
                 requireMutation(
-                  await this.finalizeCheckpointedCancellation(job.id, fence, 'Cancelled at a confirmed target boundary.', cancellationReportInput.projectName),
+                  await this.finalizeCheckpointedCancellation(job.id, fence, 'Canceled at a confirmed target boundary.', cancellationReportInput.projectName),
                   'cancel the batch',
                 );
                 this.changed(job.id);
@@ -1359,7 +1359,7 @@ export class AutomationJobCoordinator {
               await this.finalizeCheckpointedCancellation(
                 job.id,
                 fence,
-                'Cancelled at a confirmed target boundary.',
+                'Canceled at a confirmed target boundary.',
                 cancellationReportInput.projectName,
               ),
               'cancel the batch',
@@ -1408,7 +1408,7 @@ export class AutomationJobCoordinator {
           await this.finalizeCheckpointedCancellation(
             job.id,
             fence,
-            'Cancelled at the final target boundary.',
+            'Canceled at the final target boundary.',
             cancellationReportInput.projectName,
           ),
           'cancel the batch',
@@ -1554,11 +1554,11 @@ export class AutomationJobCoordinator {
         ? await this.options.database.finalizeProjectBatchCancellation(
             jobId,
             fence,
-            'Cancelled before automation completion was committed.',
+            'Canceled before automation completion was committed.',
           )
         : await this.options.database.transition(jobId, fence, {
             status: 'cancelled',
-            reason: 'Cancelled before automation completion was committed.',
+            reason: 'Canceled before automation completion was committed.',
           });
     if (mutationIsCurrent(cancelled)) {
       this.changed(jobId);
@@ -1622,7 +1622,7 @@ export class AutomationJobCoordinator {
           }
           if (result.job.control.kind === 'cancel') {
             active = false;
-            stopReason = 'The automation job was cancelled.';
+            stopReason = 'The automation job was canceled.';
           } else if (result.job.control.kind === 'pause') {
             active = false;
             stopReason = 'The automation job was paused.';

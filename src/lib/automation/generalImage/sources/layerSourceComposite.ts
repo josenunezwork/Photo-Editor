@@ -326,7 +326,7 @@ export async function renderLayerSource(
       try {
         const patch = await runSource(workerSource, crop, matte.alpha, matte.band, stage);
         if (patch.width !== crop.width || patch.height !== crop.height || patch.data.length !== crop.data.length) {
-          throw new RangeError('Recolour Source returned a patch on a different grid.');
+          throw new RangeError('Recolor Source returned a patch on a different grid.');
         }
         // Keep resamples the worker patch. Unchanged hardware and vent pixels
         // need zero coverage so neighbouring paint cannot bleed into them.

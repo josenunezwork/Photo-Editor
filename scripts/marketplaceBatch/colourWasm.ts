@@ -105,7 +105,7 @@ export function loadColourWasm(expectedSha256: string, url: URL = COLOUR_WASM_UR
     if (digest !== expectedSha256) throw new Error(`sha256 ${digest} does not match the pinned ${expectedSha256}`);
     loaded = instantiate(bytes);
   } catch (error) {
-    console.error(`colour-wasm: using the legacy colour decoders (${error instanceof Error ? error.message : String(error)})`);
+    console.error(`colour-wasm: using the legacy color decoders (${error instanceof Error ? error.message : String(error)})`);
   }
   cache.set(key, loaded);
   return loaded;

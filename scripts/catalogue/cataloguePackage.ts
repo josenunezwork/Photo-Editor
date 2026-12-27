@@ -165,10 +165,10 @@ function parseReleaseReport(value: unknown, pathLabel: string): {
 } {
   if (!isRecord(value) || value.schema !== 'catalogue-release-v1'
     || typeof value.complete !== 'boolean' || !Array.isArray(value.rows)) {
-    throw new Error(`Not a catalogue release report: ${pathLabel}`);
+    throw new Error(`Not a catalog release report: ${pathLabel}`);
   }
   if (!value.complete) {
-    throw new Error(`Catalogue release is incomplete (${pathLabel}); finish the release before packaging.`);
+    throw new Error(`Catalog release is incomplete (${pathLabel}); finish the release before packaging.`);
   }
   const seenSources = new Set<string>();
   const rows: ParsedRow[] = [];
@@ -177,7 +177,7 @@ function parseReleaseReport(value: unknown, pathLabel: string): {
       || (item.status !== 'released' && item.status !== 'held')
       || (item.route !== 'prepare' && item.route !== 'method' && item.route !== null)
       || !Array.isArray(item.outputs)) {
-      throw new Error(`Invalid row in catalogue release report: ${pathLabel}`);
+      throw new Error(`Invalid row in catalog release report: ${pathLabel}`);
     }
     const source = safeRelativePath(item.source, 'source');
     if (seenSources.has(source)) {
@@ -229,10 +229,10 @@ async function readReleaseFolders(root: string): Promise<{
   const raw = await readJson(treePath);
   if (!isRecord(raw) || raw.schema !== 'catalogue-release-tree-v1'
     || typeof raw.complete !== 'boolean' || !Array.isArray(raw.folders)) {
-    throw new Error(`Not a catalogue release tree report: ${treePath}`);
+    throw new Error(`Not a catalog release tree report: ${treePath}`);
   }
   if (!raw.complete) {
-    throw new Error('Catalogue release tree is incomplete; finish the release before packaging.');
+    throw new Error('Catalog release tree is incomplete; finish the release before packaging.');
   }
   const seenFolders = new Set<string>();
   const folders: { folder: string; report: string }[] = [];
@@ -343,7 +343,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     throw error;
   });
   if (!releaseInfo.isDirectory()) {
-    throw new Error('--release must be a catalogue release directory.');
+    throw new Error('--release must be a catalog release directory.');
   }
   const releaseRoot = await batchInput(releaseRequested);
   const includeGimpshop = options.includeGimpshop === true;
@@ -520,7 +520,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       throw new Error('Choose a new --file path. Existing files are never overwritten.');
     }
 
-    const writer = new StreamingZipWriter({ label: 'catalogue package ZIP', limits: DEFAULT_ARCHIVE_LIMITS });
+    const writer = new StreamingZipWriter({ label: 'catalog package ZIP', limits: DEFAULT_ARCHIVE_LIMITS });
     for (const item of planned) {
       const bytes = await readVerifiedOutput(item);
       writer.add(item.name, { bytes });
@@ -700,7 +700,7 @@ export function formatCataloguePackageSummary(result: CataloguePackageResult): s
 
 export const CATALOGUE_PACKAGE_USAGE = `npm run catalogue:package -- --release DIR (--dir OUT | --file OUT.zip) [--sku-map FILE] [--include-gimpshop]
 
-Collects verified released outputs from a finished flat or --recursive catalogue release into one clean folder
+Collects verified released outputs from a finished flat or --recursive catalog release into one clean folder
 (--dir) or ZIP archive (--file), named by original relative path (with each output's real extension) or by
 --sku-map. A held photo, or a released picture still marked for review, is left out until you accept it with
 catalogue:review; a picture you rejected is left out too. A held photo a named reviewer accepted (--answers) goes into
@@ -755,7 +755,7 @@ export async function runCataloguePackageCommand(
   try {
     parsed = parseCataloguePackageArgs(args);
   } catch (error) {
-    io.err('Catalogue package refused: ' + message(error));
+    io.err('Catalog package refused: ' + message(error));
     io.err(CATALOGUE_PACKAGE_USAGE.split('\n', 1)[0]!);
     return 1;
   }
@@ -769,7 +769,7 @@ export async function runCataloguePackageCommand(
     io.out(JSON.stringify(result, null, 2));
     return result.exitCode;
   } catch (error) {
-    io.err('Catalogue package refused: ' + message(error));
+    io.err('Catalog package refused: ' + message(error));
     return 1;
   }
 }

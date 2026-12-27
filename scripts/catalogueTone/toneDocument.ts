@@ -21,5 +21,5 @@ export function catalogueToneDocument(width: number, height: number, operations:
       width, height, effects: nodes(region.operations, region.id) }),
     hasMask: true,
   }));
-  return createDocument({ id: 'catalogue-tone', name: 'Catalogue tone', width, height, layers: [source, ...layers] });
+  return createDocument({ id: 'catalogue-tone', name: 'Catalog tone', width, height, layers: [source, ...layers] });
 }

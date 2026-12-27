@@ -13,7 +13,7 @@ export const CLASS_CASCADE_DEFAULT_SPEND_CAP_USD = '3';
  */
 export function classCascadeSpendCap(flags: Readonly<{ classCascade: boolean; paid: boolean; noPaid: boolean; spendCap: string | undefined }>): string | undefined {
   if ((flags.paid || flags.noPaid || flags.spendCap !== undefined) && !flags.classCascade) {
-    throw new Error('Paid catalogue removal options (--paid, --no-paid, --spend-cap) require --class-cascade');
+    throw new Error('Paid catalog removal options (--paid, --no-paid, --spend-cap) require --class-cascade');
   }
   if (flags.noPaid && (flags.paid || flags.spendCap !== undefined)) throw new Error('--no-paid cannot be combined with --paid or --spend-cap');
   if (!flags.classCascade || flags.noPaid) return undefined;

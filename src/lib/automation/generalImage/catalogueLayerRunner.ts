@@ -214,7 +214,7 @@ async function runCatalogueSource(
   fullPhoto?: RgbaImage,
 ): Promise<RgbCrop> {
   if ('generative' in source) {
-    throw new Error('Device-local catalogue runner refuses generative sources.');
+    throw new Error('Device-local catalog runner refuses generative sources.');
   }
   return await runSourceWithContext(source, rgbCrop, alpha, ring, {
     resolveAsset,
@@ -652,7 +652,7 @@ export function createFallbackCataloguePorts(
     const bound = atlas as CatalogueAtlas;
     const sourceRaster = bound.__sourceRaster;
     if (!sourceRaster) {
-      throw new Error('Catalogue render requires source raster bound to atlas.');
+      throw new Error('Catalog render requires source raster bound to atlas.');
     }
     const replacementAsset = bound.__replacementAsset;
     const boundResolveAsset = resolveAssetForAtlas(replacementAsset);
@@ -983,7 +983,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       box: null,
       from: 'measured',
       gating: true,
-      note: 'Person detected; fail-closed protection prevented automatic catalogue editing.',
+      note: 'Person detected; fail-closed protection prevented automatic catalog editing.',
     });
   } else if (compiled.missingRequiredRoles.includes('brand-mark-slot')) {
     rendered = { ...input.source, data: input.source.data.slice() };

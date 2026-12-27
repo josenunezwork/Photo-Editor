@@ -16,7 +16,7 @@ const reason: Readonly<Record<string, string>> = {
 };
 
 export const CATALOGUE_REMOVAL_COPY = {
-  title: 'Catalogue Artwork Removal',
+  title: 'Catalog Artwork Removal',
   stage: 'Artwork removal',
   action: { completed: 'Artwork removed', review: 'Review the removal', 'needs-clean-source': 'Request a clean original' },
   review: 'Review this photo before publishing.',
