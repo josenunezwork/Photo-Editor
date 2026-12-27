@@ -1,6 +1,5 @@
 /** Compares an opened OpenRaster document against its stored `mergedimage.png` preview. */
 import type { Compositor } from '@/engine/Compositor';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { operationNotificationPolicy, type NotificationAction, type ShowNotification } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
 import type { ScopeSourceData } from '@/state/layerResourceBridge';
@@ -14,15 +13,11 @@ import {
 } from './openImportCopy';
 import type { OpenRasterCompareWorkerReply, OpenRasterCompareWorkerRequest } from './openRasterLooksDifferent.worker';
 import {
-  LinearDownsampleAccumulator,
+  blobPartFromBytes,
+  downsampleBitmapLinear,
   measureOpenRasterPixelDifference,
-  openRasterBandRows,
-  type OpenRasterDifferenceMetrics,
 } from './openRasterPixelDiff';
 import { savedRevertFileFor } from './savedRevertSource';
-
-export { LinearDownsampleAccumulator, downsampleRgbaLinear, measureOpenRasterPixelDifference, openRasterBandRows } from './openRasterPixelDiff';
-export type { OpenRasterDifferenceMetrics };
 
 const COMPARE_MAX_EDGE = 256;
 const BROWSER_DECODE = {
@@ -30,82 +25,6 @@ const BROWSER_DECODE = {
   imageOrientation: 'from-image',
   premultiplyAlpha: 'none',
 } as const;
-
-function blobPartFromBytes(bytes: Uint8Array): ArrayBuffer {
-  if (bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
-    return bytes.buffer;
-  }
-  return uint8ArrayToArrayBuffer(bytes);
-}
-
-function createSurface(width: number, height: number): OffscreenCanvas | HTMLCanvasElement | null {
-  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
-  if (typeof document !== 'undefined') return Object.assign(document.createElement('canvas'), { width, height });
-  return null;
-}
-
-function yieldTurn(): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, 0); });
-}
-
-/**
- * Fallback linear-light downsampler for environments without Web Workers (such as jsdom unit tests).
- * Uses the exact same fractional area weights as the worker and `DraftDownsampler`.
- */
-export async function downsampleBitmapLinear(
-  bitmap: ImageBitmap,
-  width: number,
-  height: number,
-  signal?: AbortSignal,
-): Promise<Uint8ClampedArray | null> {
-  const srcW = bitmap.width;
-  const srcH = bitmap.height;
-  if (srcW <= 0 || srcH <= 0) return null;
-
-  if (srcW <= width && srcH <= height) {
-    const surface = createSurface(width, height);
-    if (!surface) return null;
-    try {
-      const ctx = surface.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
-      if (!ctx) return null;
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.clearRect(0, 0, width, height);
-      ctx.drawImage(bitmap, 0, 0, width, height);
-      return ctx.getImageData(0, 0, width, height).data;
-    } finally {
-      surface.width = 0;
-      surface.height = 0;
-    }
-  }
-
-  const bandRows = openRasterBandRows(srcW, srcH);
-  const surface = createSurface(srcW, bandRows);
-  if (!surface) return null;
-  const ctx = surface.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
-  if (!ctx) {
-    surface.width = 0;
-    surface.height = 0;
-    return null;
-  }
-
-  const accumulator = new LinearDownsampleAccumulator(srcW, srcH, width, height);
-  try {
-    for (let srcY0 = 0; srcY0 < srcH; srcY0 += bandRows) {
-      if (signal?.aborted) return null;
-      const rows = Math.min(bandRows, srcH - srcY0);
-      ctx.clearRect(0, 0, srcW, rows);
-      ctx.drawImage(bitmap, 0, srcY0, srcW, rows, 0, 0, srcW, rows);
-      const pixels = ctx.getImageData(0, 0, srcW, rows).data;
-      accumulator.addBand(pixels, srcY0, rows);
-      if (srcY0 + rows < srcH) await yieldTurn();
-    }
-    return signal?.aborted ? null : accumulator.finish();
-  } finally {
-    surface.width = 0;
-    surface.height = 0;
-  }
-}
 
 async function compareInFallback(
   mergedBytes: Uint8Array,
@@ -123,7 +42,7 @@ async function compareInFallback(
       bitmap = await decodeBlobToSrgbBitmap(blob, mergedBytes);
     }
     if (signal?.aborted) return false;
-    const mergedRgba = await downsampleBitmapLinear(bitmap, rendered.width, rendered.height, signal);
+    const mergedRgba = await downsampleBitmapLinear(bitmap, rendered.width, rendered.height, { signal, yieldBetweenBands: true });
     if (!mergedRgba || signal?.aborted) return false;
     return measureOpenRasterPixelDifference(mergedRgba, rendered.data, rendered.width, rendered.height).different;
   } finally {
@@ -293,7 +212,7 @@ export function scheduleOpenRasterAppearanceCheck(input: OpenRasterAppearanceChe
         'info',
         action,
         undefined,
-        { ...operationNotificationPolicy(documentId, 'info'), replaceKey: OPEN_RASTER_OPEN_REPLACE_KEY },
+        { ...operationNotificationPolicy(documentId, 'info'), replaceKey: OPEN_RASTER_OPEN_REPLACE_KEY, replaceInHistory: true },
       );
     } catch {
       // Comparison is advisory; any decode or readback failure stays silent.

@@ -260,3 +260,80 @@ export function downsampleRgbaLinear(
 export function openRasterBandRows(srcW: number, srcH: number): number {
   return Math.max(1, Math.min(srcH, Math.floor(OPEN_RASTER_MAX_BAND_PIXELS / Math.max(1, srcW))));
 }
+
+/** Avoids copying an isolated `Uint8Array` when passing bytes to `Blob` or `File`. */
+export function blobPartFromBytes(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+    return bytes.buffer;
+  }
+  return bytes.slice().buffer;
+}
+
+function createBitmapSurface(width: number, height: number): OffscreenCanvas | HTMLCanvasElement | null {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
+  if (typeof document !== 'undefined') return Object.assign(document.createElement('canvas'), { width, height });
+  return null;
+}
+
+/**
+ * Downsamples an `ImageBitmap` in bounded strips using `LinearDownsampleAccumulator`
+ * (matching `DraftDownsampler`), usable both in the comparison worker and in non-worker fallback.
+ */
+export async function downsampleBitmapLinear(
+  bitmap: ImageBitmap,
+  width: number,
+  height: number,
+  options?: { readonly signal?: AbortSignal; readonly yieldBetweenBands?: boolean },
+): Promise<Uint8ClampedArray | null> {
+  const srcW = bitmap.width;
+  const srcH = bitmap.height;
+  if (srcW <= 0 || srcH <= 0) return null;
+
+  if (srcW <= width && srcH <= height) {
+    const surface = createBitmapSurface(width, height);
+    if (!surface) return null;
+    try {
+      const ctx = surface.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      return ctx.getImageData(0, 0, width, height).data;
+    } finally {
+      surface.width = 0;
+      surface.height = 0;
+    }
+  }
+
+  const bandRows = openRasterBandRows(srcW, srcH);
+  const surface = createBitmapSurface(srcW, bandRows);
+  if (!surface) return null;
+  const ctx = surface.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
+  if (!ctx) {
+    surface.width = 0;
+    surface.height = 0;
+    return null;
+  }
+
+  const signal = options?.signal;
+  const yieldBetweenBands = options?.yieldBetweenBands === true;
+  const accumulator = new LinearDownsampleAccumulator(srcW, srcH, width, height);
+  try {
+    for (let srcY0 = 0; srcY0 < srcH; srcY0 += bandRows) {
+      if (signal?.aborted) return null;
+      const rows = Math.min(bandRows, srcH - srcY0);
+      ctx.clearRect(0, 0, srcW, rows);
+      ctx.drawImage(bitmap, 0, srcY0, srcW, rows, 0, 0, srcW, rows);
+      const pixels = ctx.getImageData(0, 0, srcW, rows).data;
+      accumulator.addBand(pixels, srcY0, rows);
+      if (yieldBetweenBands && srcY0 + rows < srcH) {
+        await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+      }
+    }
+    return signal?.aborted ? null : accumulator.finish();
+  } finally {
+    surface.width = 0;
+    surface.height = 0;
+  }
+}

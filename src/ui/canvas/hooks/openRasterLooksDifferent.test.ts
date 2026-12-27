@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { appendActiveNotification, operationNotificationPolicy, type EditorNotification, type NotificationPolicy } from '@/lib/platform/notifications';
+import { appendActiveNotification, appendNotificationHistory, operationNotificationPolicy, type EditorNotification, type NotificationPolicy } from '@/lib/platform/notifications';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -15,14 +15,14 @@ import {
   openRasterLooksDifferentMessage,
   shouldCheckOpenRasterAppearance,
 } from './openImportCopy';
+import { scheduleOpenRasterAppearanceCheck } from './openRasterLooksDifferent';
 import {
   LinearDownsampleAccumulator,
   downsampleBitmapLinear,
   downsampleRgbaLinear,
   measureOpenRasterPixelDifference,
   openRasterBandRows,
-  scheduleOpenRasterAppearanceCheck,
-} from './openRasterLooksDifferent';
+} from './openRasterPixelDiff';
 import { recordSavedRevertFile } from './savedRevertSource';
 
 function solidRgba(width: number, height: number, rgba: readonly [number, number, number, number]): Uint8Array {
@@ -179,7 +179,7 @@ describe('linear-light fractional downsampler', () => {
 
     drawCalls = 0;
     activeController = new AbortController();
-    const aborted = await downsampleBitmapLinear(bitmap, 64, 32, activeController.signal);
+    const aborted = await downsampleBitmapLinear(bitmap, 64, 32, { signal: activeController.signal, yieldBetweenBands: true });
     expect(aborted).toBeNull();
     expect(drawCalls).toBe(2);
   });
@@ -209,24 +209,28 @@ describe('scheduleOpenRasterAppearanceCheck', () => {
 
     useEditorStore.setState({ document: doc });
 
-    let active: EditorNotification[] = appendActiveNotification([], {
+    const initialNotice: EditorNotification = {
       id: 1,
       createdAt: 0,
       message: 'Opened poster.ora · Unsupported <text> element was omitted from the editable import.',
       tone: 'info',
       ...operationNotificationPolicy(doc.id, 'info'),
       replaceKey: OPEN_RASTER_OPEN_REPLACE_KEY,
-    });
+    };
+    let active: EditorNotification[] = appendActiveNotification([], initialNotice);
+    let history: EditorNotification[] = appendNotificationHistory([], initialNotice);
     const openedFiles: File[] = [];
     const showToast = vi.fn((message: string, tone = 'info' as const, action?: { label: string; run: () => void }, _details?: unknown, policy?: unknown) => {
-      active = appendActiveNotification(active, {
+      const nextNotice: EditorNotification = {
         id: active.length + 2,
         createdAt: 1,
         message,
         tone,
         ...(action ? { action } : {}),
         ...(policy as NotificationPolicy),
-      });
+      };
+      active = appendActiveNotification(active, nextNotice);
+      history = appendNotificationHistory(history, nextNotice);
     });
 
     scheduleOpenRasterAppearanceCheck({
@@ -245,6 +249,7 @@ describe('scheduleOpenRasterAppearanceCheck', () => {
 
     await vi.waitFor(() => { expect(showToast).toHaveBeenCalledTimes(1); });
     expect(active).toHaveLength(1);
+    expect(history).toHaveLength(1);
     expect(active[0]?.message).toBe(
       openRasterLooksDifferentMessage('poster.ora', 'Unsupported <text> element was omitted from the editable import.'),
     );
