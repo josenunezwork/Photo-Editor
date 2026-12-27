@@ -1,0 +1,8 @@
+{
+  "lane": "neon80",
+  "files": [
+    "src/engine/ops/presets.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the upper highlight curve points of the Pencil Sketch and Retro Dither Looks in OP_PRESETS changed so pure white stays white. Saved methods do not read OP_PRESETS, so no saved method or role run output changes."
+}
