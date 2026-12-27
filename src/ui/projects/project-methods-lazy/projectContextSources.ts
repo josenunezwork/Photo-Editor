@@ -35,7 +35,7 @@ export interface ProjectContextSourceDeps {
 
 const LEDGER_OUTCOME: Readonly<Record<ReviewLedgerKind, ContextOutcomeKind>> = {
   'keep-size': 'keep-size', 'smaller-result': 'smaller-result', 'margin-text-leave-out': 'margin-text-leave-out',
-  'product-click': 'point-override',
+  'product-click': 'point-override', 'person-outline': 'point-override',
 };
 
 const FIX_OUTCOME: Readonly<Record<ProjectMethodFixKind, ContextOutcomeKind>> = {
@@ -146,8 +146,8 @@ export async function readProjectContextEvents(
         ? { outcome: 'margin-text-leave-out', reason: 'margin-text' }
         : override === 'keep-size' || override === 'smaller-result'
           ? { outcome: override, reason: 'source-enlargement-required' }
-          : candidate.receipt.subject?.route === 'product-click'
-            // The held failure is dropped on promotion, so which outline reason the click answered is not stored.
+          : candidate.receipt.subject?.route === 'product-click' || candidate.receipt.subject?.route === 'person-outline'
+            // The held failure is dropped on promotion, so which outline reason the person answered is not stored.
             ? { outcome: 'point-override', reason: '' }
             : null;
       if (entry) {

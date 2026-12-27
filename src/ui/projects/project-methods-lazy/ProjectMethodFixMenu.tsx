@@ -11,7 +11,7 @@ import { loadFixes, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import { recordFix } from '@/ui/projects/projectMethodFixRecords';
 import { projectAskFixHeadKey, rememberProjectAskFixNote } from '@/lib/library/projectAskFixNote';
 import type { GroupDecisionRead } from './projectMethodGroupDecisions';
-import { classifyNeedCheckRow, ledgerFixStands, type ReviewedDeliveryFixes } from './projectMethodNeedCheckModel';
+import { canShowNeedCheckProduct, classifyNeedCheckRow, ledgerFixStands, type ReviewedDeliveryFixes } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
 import { ICON_GHOST } from '@/ui/projects/projectButtonStyles';
@@ -161,6 +161,8 @@ export interface ProjectMethodFixMenuProps {
   readonly disabled?: boolean;
   readonly recorded?: ProjectMethodFixKind;
   readonly notSaved?: boolean;
+  /** For a photo held for its outline: a person shows where the product is. */
+  readonly onShowProduct?: () => void;
   readonly onEditByHand?: (opener: HTMLButtonElement) => void;
   readonly onAsk?: () => void;
   readonly onOriginal?: () => void;
@@ -168,7 +170,7 @@ export interface ProjectMethodFixMenuProps {
   readonly onClear?: () => void;
 }
 
-export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, onEditByHand, onAsk, onOriginal, onLeftOut, onClear }: ProjectMethodFixMenuProps) {
+export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, onShowProduct, onEditByHand, onAsk, onOriginal, onLeftOut, onClear }: ProjectMethodFixMenuProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const openMenu = useCallback(() => setOpen(true), []);
@@ -179,7 +181,7 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
   }, [openMenu]);
   // Leaving for the editor or Ask moves focus on purpose; the menu does not pull it back to the trigger.
   const leaving = useRef(false);
-  if (!onEditByHand && !onAsk && !onOriginal && !onLeftOut) return null;
+  if (!onShowProduct && !onEditByHand && !onAsk && !onOriginal && !onLeftOut) return null;
   return <>
     {notSaved ? <span className="text-[12px] text-primary" role="status">{FIX_COPY.notSaved}</span> : null}
     {recorded ? <span className="text-[12px] font-medium text-primary" data-project-method-fix-recorded={recorded}>{FIX_COPY.recorded[recorded]}</span> : null}
@@ -195,6 +197,8 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="start" {...MENU_PLACEMENT} className={'min-w-[220px] ' + MENU_SURFACE_CLASS}
           onCloseAutoFocus={event => { if (leaving.current) { leaving.current = false; event.preventDefault(); } }} side="bottom" sideOffset={4}>
+          {onShowProduct ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="show-product"
+            onSelect={() => { leaving.current = true; onShowProduct(); }}><MenuLabel>{FIX_COPY.showProduct}</MenuLabel></DropdownMenu.Item> : null}
           {onEditByHand ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="by-hand"
             onSelect={() => { leaving.current = true; if (trigger.current) onEditByHand(trigger.current); }}><MenuLabel>{FIX_COPY.byHand}</MenuLabel></DropdownMenu.Item> : null}
           {onAsk ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="ask" onSelect={() => { leaving.current = true; onAsk(); }}>
@@ -214,7 +218,7 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
 }
 
 /** The menu for one Review row, wired to the ledger and the existing editor and Ask openers. */
-export function ProjectMethodRowFixMenu({ row, photo, fixes, tabIndex, disabled, connected, onOpenInEditor, onOpenInAsk, onSetAside }: {
+export function ProjectMethodRowFixMenu({ row, photo, fixes, tabIndex, disabled, connected, onShowProduct, onOpenInEditor, onOpenInAsk, onSetAside }: {
   readonly row: ProjectMethodResultRow;
   readonly photo: LibraryDocumentRef | undefined;
   readonly fixes: ProjectMethodFixes;
@@ -222,6 +226,7 @@ export function ProjectMethodRowFixMenu({ row, photo, fixes, tabIndex, disabled,
   readonly disabled?: boolean;
   /** The engine is connected; Ask keeps the gate the Need-a-check button has today. */
   readonly connected: boolean;
+  readonly onShowProduct?: (row: ProjectMethodResultRow) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onOpenInAsk?: (documentRefId: string) => void;
   /** Called after Use the original or Leave it out is saved, so a Ready card can leave Keep All Ready. */
@@ -231,6 +236,7 @@ export function ProjectMethodRowFixMenu({ row, photo, fixes, tabIndex, disabled,
   const recordable = fixes.recordable(row);
   const setAside = (kind: 'original' | 'left-out') => () => { if (fixes.answer(row, kind)) onSetAside?.(row); };
   return <ProjectMethodFixMenu disabled={disabled} notSaved={fixes.failed(row)} recorded={fixes.recorded(row)} tabIndex={tabIndex}
+    onShowProduct={onShowProduct && canShowNeedCheckProduct(row) ? () => onShowProduct(row) : undefined}
     onEditByHand={onOpenInEditor ? opener => { fixes.begin(row, 'by-hand'); onOpenInEditor(row.documentRefId, opener); } : undefined}
     onAsk={connected && onOpenInAsk ? () => { fixes.begin(row, 'ask'); onOpenInAsk(row.documentRefId); } : undefined}
     onOriginal={recordable ? setAside('original') : undefined}
