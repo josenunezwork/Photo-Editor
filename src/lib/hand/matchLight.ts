@@ -132,6 +132,28 @@ function evenByDepth(logs: readonly Float32Array[], gain: readonly Float32Array[
   const last = Math.min(all[0]!.length - 1, RIM + RING), core = all.map((rings) => rings[last]!), sides = agreed(logs, clean, gain, depth, at, w, last), keep = core.map((v, c) => (v < 0 ? Math.min(0, Math.max(v, sides[c]!)) : Math.max(0, Math.min(v, sides[c]!))));
   // What is left in the middle was read off a rim that is darker than the middle, and is a pale trace if it stays; unless a fold runs through, and nobody knows what lay there. Never more than was read.
   all.forEach((rings, c) => depth.forEach((d, i) => { if (d >= 0) gain[c]![at[i]!]! += rings[Math.min(d, last)]! - (d > RIM ? core[c]! - keep[c]! : 0); }));
+  followRim(logs, clean, gain, depth, at, w, h);
+}
+
+/**
+ * No outline follows a real rim to the very cell, and on a smooth wall the difference stands out like a raised line. What is
+ * left along the rim is given back cell by cell, as far as it is more than the stuff beside it varies by itself: nearly all of
+ * it on a wall or on fine linen, nothing in a knit, a rug or a fold, where nobody sees it.
+ */
+const COARSE = 0.11;
+function followRim(logs: readonly Float32Array[], clean: readonly Float32Array[], gain: readonly Float32Array[], depth: Int16Array, at: Uint32Array, w: number, h: number): void {
+  const end = 4 * RIM;
+  logs.forEach((plane, c) => {
+    // How the stuff itself varies, folds included, without the stain in it.
+    const near = boxBlurPlane(plane.map((v, i) => (depth[i]! >= 0 ? clean[c]![i]! : v)), w, h, 1, 1, true), wide = boxBlurPlane(near, w, h, 16, 2);
+    let own = 0, n = 0;
+    depth.forEach((d, i) => { if (d < -6 && d > -40) { own += (near[i]! - wide[i]!) ** 2; n += 1; } });
+    if (!n) return;
+    const smooth = Math.min(1, (COARSE - Math.sqrt(own / n)) / (COARSE / 2));
+    if (smooth <= 0) return;
+    const left = boxBlurPlane(plane.map((v, i) => (depth[i]! >= 0 ? clean[c]![i]! - v - gain[c]![at[i]!]! : 0)), w, h, 1, 1, true);
+    depth.forEach((d, i) => { if (d >= 0 && d < end) { const v = left[i]!; gain[c]![at[i]!]! += v * v * v / (v * v + 9 * own / n + 1e-6) * smooth * Math.min(1, (d + 1) / 3, (end - d) / 8); } });
+  });
 }
 
 /** How much of what is still left in the middle of a stain is the stain's: what eight sides of it say alike, for its light and for its color apart, since a fold changes the light only. */
