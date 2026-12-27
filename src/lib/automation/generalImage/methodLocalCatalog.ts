@@ -113,6 +113,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
   'src/lib/segmentation/localObjectSubject.ts',
+  'src/lib/automation/generalImage/methodLocalPaperSubject.ts',
   'src/lib/segmentation/thingOrPerson.ts',
   'src/lib/segmentation/objectSegmentationPort.ts',
   'src/lib/segmentation/salientObjectModel.ts',
