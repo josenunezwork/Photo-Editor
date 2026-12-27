@@ -16,6 +16,8 @@ const ROOM = 0.06, GROUND_ROOM = 0.2;
 const DIFFERENCES = [3, 5, 8, 12, 18, 26];
 /** Median difference a hole may have, in Lab: paper between drawn lines and a lamp on a dark thing differ a little more. */
 const SAME = 2.6;
+/** With a sharper rim it may differ more, by this share of the step there, up to the second: in the bend of a handle lies the handle's own shade. */
+const BY_RIM = 0.2, SHADED = 5;
 /** The step at a hole's rim, as a share of the one at the thing's own outline, and in Lab: on white before white a gloss has as much of a rim as the thing. */
 const STEP = 0.5, PLAIN = 5;
 /** Share of a hole's rim that must lie in the thing, and of the hole that is not print or a speck. */
@@ -205,7 +207,7 @@ export function openingsByGround(on: Uint8Array, photo: Photo): SubjectOpening[]
       }
       if (cells.length < least || cells.length > area * MOST) continue;
       const box = { x0, y0, x1, y1 }, { enclosed, filled, rim, round } = rimOf(cells, look, box), sharp = middle(Float32Array.from(rim, step));
-      if (enclosed < ENCLOSED || cells.length < filled * UNBROKEN || sharp <= Math.max(PLAIN, own * STEP) || middle(Float32Array.from(cells, i => off[i]!)) >= SAME) continue;
+      if (enclosed < ENCLOSED || cells.length < filled * UNBROKEN || sharp <= Math.max(PLAIN, own * STEP) || middle(Float32Array.from(cells, i => off[i]!)) >= Math.max(SAME, Math.min(SHADED, sharp * BY_RIM))) continue;
       const half = round(), near = deep ??= depthOf(inside, w, h);
       if (half >= Math.max(NARROW, ROUND * Math.sqrt(cells.length / Math.PI)) && (cells.filter(i => !held[i]).length >= cells.length * BEGUN || rim.filter(i => near[i]! <= half + reach).length >= rim.length * BESIDE) && ofRectangle(cells, w) < PANEL) found.push({ cells, box, sharp });
     }
