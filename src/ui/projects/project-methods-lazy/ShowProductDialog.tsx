@@ -10,6 +10,7 @@ import { useObjectModelAsk } from '@/ui/projects/away/objectModelAsk';
 import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
 import { GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
 import { Dialog } from '@/ui/primitives/Dialog';
 import type { ReviewStillHeld } from './projectMethodReviewResolve';
 import { projectMethodReasonText } from './projectMethodsCopy';
@@ -178,11 +179,11 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
 
   return <Dialog onOpenChange={now => { if (!now) onClose(); }} open subtitle={COPY.subtitle(photo.title, seen, photos.length)} surfaceWidthClass="w-[min(1120px,calc(100vw-48px))]" title={COPY.title}
     footer={<div className="flex w-full flex-wrap items-center gap-2" data-show-product-footer="true">
-      <button className={GHOST} disabled={steps.length < 2 || finished} onClick={undo} type="button"><Undo2 aria-hidden="true" className="h-3.5 w-3.5" />{COPY.undo}</button>
+      <button className={`${GHOST} ${BUSY_REFUSED_CLASS}`} type="button" {...busyRefusal(steps.length < 2 || finished, undo)}><Undo2 aria-hidden="true" className="h-3.5 w-3.5" />{COPY.undo}</button>
       <p className="min-w-0 flex-1 text-[12px] text-secondary" role="status">{status}</p>
       <button className={GHOST} onClick={onClose} type="button">{finished ? COPY.close : COPY.cancel}</button>
       {photos.length > 1 && !finished ? <button className={GHOST} onClick={next} type="button">{COPY.skip}</button> : null}
-      {!finished ? <button className={PRIMARY} data-show-product-use="true" disabled={!step.mask || looking} onClick={use} type="button">{steps.length > 1 ? COPY.use : COPY.allOfIt}</button> : null}
+      {!finished ? <button className={`${PRIMARY} ${BUSY_REFUSED_CLASS}`} data-show-product-use="true" type="button" {...busyRefusal(!step.mask || looking, use)}>{steps.length > 1 ? COPY.use : COPY.allOfIt}</button> : null}
     </div>}>
     <div className="grid gap-2" onKeyDown={event => {
       if (event.key.toLowerCase() !== 'z' || event.shiftKey || !(event.metaKey || event.ctrlKey)) return;
