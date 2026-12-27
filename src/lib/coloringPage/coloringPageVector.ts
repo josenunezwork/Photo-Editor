@@ -1,43 +1,15 @@
 import type { VectorContent, VectorShape, VectorStroke, VectorSubpath } from '@/model/VectorContent';
 
 import { fitCalmCurve } from './coloringPageCurves';
-import { buildCoherentColoringPage } from './coloringPageLines';
-import { oklabDistSq, segmentColoringPage, type SegmentedPage } from './coloringPageRegions';
+import { traceBorders } from './coloringPageFields';
+import { drawColoringPage } from './coloringPageLines';
+import { oklabDistSq, segmentColoringPage } from './coloringPageRegions';
 import { ColoringPageCancelledError, type ColoringPageOptions, type ColoringPageResult, type ColoringPageSubjectGuide, type FieldNumberPlacement } from './coloringPageTypes';
 
 interface Pt { readonly x: number; readonly y: number }
 interface Chain { readonly closed: boolean; readonly isFrame: boolean; readonly isThing: boolean; readonly meanGrad: number; readonly colorJumpSq: number; readonly points: Pt[] }
 const r2 = (v: number) => Math.round(v * 100) / 100 || 0;
 const GLYPHS = ['21 41 53 57 49 29 17 13 21', '22 31 39;29 59', '12 21 31 51 63 55 19 69', '12 21 41 62 54 35 56 68 49 29 18', '59 51 17 67', '51 11 15 34 54 67 59 39 19', '51 41 21 15 18 39 59 67 55 35 16', '11 61 29', '35 14 12 21 31 41 52 54 35;35 16 18 29 39 59 68 56 35', '54 45 25 13 21 31 51 65 58 39 19'];
-
-function extractChains({ width: w, height: h, regionMap, grad, smoothed: sm }: SegmentedPage): Chain[] {
-  const sv = w + 1; const nv = sv * (h + 1);
-  const at = (x: number, y: number) => (x < 0 || x >= w || y < 0 || y >= h ? -2 : regionMap[y * w + x]!);
-  const edges: Array<[number, number, number, number, number, number]> = []; const deg = new Uint8Array(nv);
-  const push = (u: number, v: number, l: number, r: number, g: number, f: number) => { edges.push([u, v, l, r, g, f]); deg[u]! += 1; deg[v]! += 1; };
-  for (let y = 0; y <= h; y += 1) for (let x = 0; x < w; x += 1) { const l = at(x, y - 1); const r = at(x, y); if (l !== r && (l >= 0 || r >= 0)) push(y * sv + x, y * sv + x + 1, l, r, Math.max(y > 0 ? grad[(y - 1) * w + x]! : 0, y < h ? grad[y * w + x]! : 0), y === 0 || y === h ? 1 : 0); }
-  for (let y = 0; y < h; y += 1) for (let x = 0; x <= w; x += 1) { const l = at(x, y); const r = at(x - 1, y); if (l !== r && (l >= 0 || r >= 0)) push(y * sv + x, (y + 1) * sv + x, l, r, Math.max(x < w ? grad[y * w + x]! : 0, x > 0 ? grad[y * w + x - 1]! : 0), x === 0 || x === w ? 1 : 0); }
-  const nc = edges.length; const off = new Int32Array(nv + 1); for (let v = 0; v < nv; v += 1) off[v + 1] = off[v]! + deg[v]!;
-  const cur = new Int32Array(off); const adj = new Int32Array(nc * 2);
-  for (let e = 0; e < nc; e += 1) { adj[cur[edges[e]![0]]++] = e * 2; adj[cur[edges[e]![1]]++] = e * 2 + 1; }
-  const nextH = new Int32Array(nc * 2).fill(-1); const junc = new Uint8Array(nv);
-  for (let v = 0; v < nv; v += 1) if (deg[v]) {
-    const vx = v % sv; const vy = (v - vx) / sv;
-    if (deg[v] === 2 && !((vx === 0 || vx === w) && (vy === 0 || vy === h)) && edges[adj[off[v]!]! >> 1]![5] === edges[adj[off[v]! + 1]! >> 1]![5]) { const h0 = adj[off[v]!]!; const h1 = adj[off[v]! + 1]!; nextH[h0 ^ 1] = h1; nextH[h1 ^ 1] = h0; } else junc[v] = 1;
-  }
-  const vis = new Uint8Array(nc); const chains: Chain[] = [];
-  const emit = (halfs: number[], closed: boolean) => {
-    const [, , l, r] = edges[halfs[0]! >> 1]!; let gSum = 0; let isFrame = true;
-    const points = halfs.map((hk) => { const ed = edges[hk >> 1]!; gSum += ed[4]; if (!ed[5]) isFrame = false; const u = ed[hk & 1]!; return { x: u % sv, y: (u - (u % sv)) / sv }; });
-    if (!closed) { const u = edges[halfs.at(-1)! >> 1]![(halfs.at(-1)! & 1) ^ 1]!; points.push({ x: u % sv, y: (u - (u % sv)) / sv }); }
-    const idx = (pt: Pt) => Math.max(0, Math.min(h - 1, Math.round(pt.y))) * w + Math.max(0, Math.min(w - 1, Math.round(pt.x)));
-    const pA = idx(points[points.length >> 1]!); const pB = idx(points[0]!);
-    chains.push({ closed, isFrame, isThing: !isFrame && ((l === -1 && r >= 0) || (r === -1 && l >= 0)), meanGrad: gSum / Math.max(1, halfs.length), colorJumpSq: l < 0 || r < 0 ? 0.4 : oklabDistSq(sm.L[pA]!, sm.a[pA]!, sm.b[pA]!, sm.L[pB]!, sm.a[pB]!, sm.b[pB]!), points });
-  };
-  for (let v = 0; v < nv; v += 1) if (junc[v]) for (let k = off[v]!; k < off[v + 1]!; k += 1) if (!vis[adj[k]! >> 1]) { const list: number[] = []; let hk = adj[k]!; while (hk >= 0) { vis[hk >> 1] = 1; list.push(hk); if (junc[edges[hk >> 1]![(hk & 1) ^ 1]!]) break; hk = nextH[hk]!; } emit(list, false); }
-  for (let e = 0; e < nc; e += 1) if (!vis[e]) { const list: number[] = []; let hk = e * 2; do { vis[hk >> 1] = 1; list.push(hk); hk = nextH[hk]!; } while (hk >= 0 && hk !== e * 2); emit(list, true); }
-  return chains;
-}
 
 function fitPaintBorderCurve(raw: readonly Pt[], closed: boolean, lineW: number, detailNorm: number, w: number, h: number): VectorSubpath | null {
   const minBend = Math.max(lineW * 3, 4.5 - detailNorm * 1.4);
@@ -68,7 +40,7 @@ export function buildColoringPage(
   guide: ColoringPageSubjectGuide | null = null, hooks: Readonly<{ signal?: AbortSignal; onProgress?: (p: number) => void }> = {},
 ): ColoringPageResult {
   if (options.kind === 'coloring') {
-    return buildCoherentColoringPage(rgba, srcW, srcH, options, guide, hooks);
+    return drawColoringPage(rgba, srcW, srcH, options, guide, hooks);
   }
   const page = segmentColoringPage(rgba, srcW, srcH, options, guide, hooks.signal, hooks.onProgress);
   if (hooks.signal?.aborted) throw new ColoringPageCancelledError();
@@ -78,7 +50,12 @@ export function buildColoringPage(
   const outerW = r2(Math.max(1, long * (0.0032 - t * 0.001)));
   const innerW = r2(Math.max(0.65, outerW * 0.68));
   const subjectOnly = options.scope === 'subject' && page.hasSubject;
-  const chains = extractChains(page);
+  const { L, a: tintA, b: tintB } = page.smoothed;
+  const colorAt = (p: Pt) => { const i = Math.max(0, Math.min(h - 1, Math.round(p.y))) * w + Math.max(0, Math.min(w - 1, Math.round(p.x))); return [L[i]!, tintA[i]!, tintB[i]!] as const; };
+  const chains = traceBorders(page.regionMap, page.grad, w, h).map(({ closed, isFrame, left, right, strength, points }): Chain => ({
+    closed, isFrame, isThing: !isFrame && (left === -1) !== (right === -1), meanGrad: strength,
+    colorJumpSq: left < 0 || right < 0 ? 0.4 : oklabDistSq(...colorAt(points[points.length >> 1]!), ...colorAt(points[0]!)), points,
+  }));
   const scores = chains.filter((c) => !c.isFrame && !c.isThing).map((c) => c.meanGrad * 0.65 + Math.sqrt(c.colorJumpSq) * 0.35).sort((a, b) => a - b);
   const strong = scores.length > 4 ? Math.max(0.095, scores[Math.floor(scores.length * 0.7)]!) : 0.11;
   const hugsSub = (pts: readonly Pt[]) => {
