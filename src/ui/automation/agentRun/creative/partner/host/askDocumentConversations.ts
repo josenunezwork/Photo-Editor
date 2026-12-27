@@ -84,6 +84,8 @@ export interface AskDocumentConversation {
   strength: number | null;
   generation: number;
   readonly keptUndo: AskDocumentKeptUndoMemory;
+  /** The Ask Keep an Undo moved to the top of Redo for this photo, kept across photo tab switches. */
+  redoableKeep: Readonly<{ command: Command; documentId: string }> | null;
   text: string;
   messages: readonly AskMessage[];
   sequence: readonly string[];
@@ -198,7 +200,7 @@ export class AskDocumentConversations {
     }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [], interrupted: null,
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, redoableKeep: null, text: '', messages: [], sequence: [], candidate: [], pending: [], interrupted: null,
         draftLook: null, keptLooks: new WeakMap() };
       this.documents.set(id, conversation);
     }
@@ -230,6 +232,7 @@ export class AskDocumentConversations {
   closeExcept(ids: ReadonlySet<string>): void {
     for (const [id, conversation] of this.documents) if (!ids.has(id)) {
       conversation.keptUndo.offer = null;
+      conversation.redoableKeep = null;
       conversation.draftLook = null;
       this.documents.delete(id);
       this.restoredKeys.delete(id);

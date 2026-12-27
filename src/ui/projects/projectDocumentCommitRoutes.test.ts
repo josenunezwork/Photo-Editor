@@ -72,8 +72,8 @@ it('classifies each direct project head writer reachable from the editor', () =>
     'automationRuntime/AutomationJobCoordinatorProvider.tsx',
     'lib/automation/project/jobs/projectMethodLibrary.ts',
     'ui/automation/shared/automationProjectManagement.ts',
-    // A design change replaces all pages of a calendar at once. It saves the open page through saveProjectEdit first and
-    // opens the new one with a fresh link; a page open in another tab keeps its own, and says that the photo changed.
+    // A design change replaces all pages of a calendar at once. It saves every linked open page through saveProjectEdit
+    // first, closes unchanged stale calendar tabs, and opens the new active page with a fresh link.
     'ui/projects/calendar-lazy/calendarProject.ts',
     // Give This Edit saves through saveProjectEdit; its Undo and Redo put versions back and tell an open photo so.
     'ui/projects/give-edit-lazy/giveEdit.ts',

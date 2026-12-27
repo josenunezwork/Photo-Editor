@@ -5,10 +5,13 @@ import {
   createAdjustmentNode,
   createNewAdjustmentNode,
   SELECTIVE_COLOR_CHANNEL_BOUND_PARAM,
+  SMOOTH_HUE_RANGES_PARAM,
   usesChannelBoundSelectiveColor,
+  usesSmoothHueRanges,
   SMOOTH_RGB_SHIFT_PARAM,
   usesSmoothRgbShift,
 } from '@/engine/ops/registry';
+import { getPreset } from '@/engine/ops/presets';
 import { programsForNode } from '@/engine/ops/programPreparation';
 import {
   selectiveColorChannelBoundFragmentShader, selectiveColorChannelBoundPixel, selectiveColorFragmentShader, selectiveColorWeights,
@@ -150,6 +153,39 @@ describe('stylizeAlpha', () => {
         expect(smoothShiftFor(op, { ...createAdjustmentNode(op).params, smoothShift: 2 })).toEqual({ kind: 'int', value: 0 });
       }
     });
+  });
+});
+
+describe('Hue-Saturation smooth range borders', () => {
+  it('only nodes made now and the Vivid and Tilt-Shift Mini presets carry smoothRanges', () => {
+    expect(createNewAdjustmentNode('hue-saturation').params[SMOOTH_HUE_RANGES_PARAM]).toBe(1);
+    expect(createAdjustmentNode('hue-saturation').params).not.toHaveProperty(SMOOTH_HUE_RANGES_PARAM);
+    expect(usesSmoothHueRanges({ smoothRanges: 1 })).toBe(true);
+    expect(usesSmoothHueRanges({})).toBe(false);
+    expect(usesSmoothHueRanges({ smoothRanges: 2 })).toBe(false);
+    for (const id of ['vivid', 'tilt-shift-mini'] as const) {
+      expect(getPreset(id)!.nodes.find((node) => node.type === 'hue-saturation')!.params?.[SMOOTH_HUE_RANGES_PARAM]).toBe(1);
+    }
+  });
+
+  it('the executor sets uSmoothRanges from the node so stored nodes keep the older rule', () => {
+    const smoothUniformFor = (params: AdjustmentNode['params']) => {
+      const texture = { bind: vi.fn(), width: 8, height: 8 };
+      const framebuffer = { bind: vi.fn(), texture };
+      const setUniform = vi.fn();
+      const executor = Object.assign(Object.create(OpExecutor.prototype) as object, {
+        pool: { acquire: () => framebuffer, release: vi.fn() },
+        program: vi.fn(() => ({ use: vi.fn(), setUniform })),
+        quad: { drawFullscreen: vi.fn() },
+      }) as unknown as OpExecutor;
+      executor.applyEffects(texture as never, [{ ...createAdjustmentNode('hue-saturation'), params }], 8, 8);
+      const calls = setUniform.mock.calls.filter(([name]) => name === 'uSmoothRanges');
+      expect(calls).toHaveLength(1);
+      return calls[0]![1];
+    };
+    expect(smoothUniformFor(createNewAdjustmentNode('hue-saturation').params)).toEqual({ kind: 'int', value: 1 });
+    expect(smoothUniformFor(createAdjustmentNode('hue-saturation').params)).toEqual({ kind: 'int', value: 0 });
+    expect(smoothUniformFor({ ...createAdjustmentNode('hue-saturation').params, smoothRanges: 2 })).toEqual({ kind: 'int', value: 0 });
   });
 });
 

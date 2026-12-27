@@ -334,4 +334,77 @@ describe('Crop and Free Transform interactive behaviour, races, cancel, and defe
       expect(sessionCropRatio(useEditorStore.getState().toolOptions.cropAspectRatio, landscape)).toBeCloseTo(1200 / 800, 6);
     },
   );
+
+  it('straightens, applies on Enter, holds open through drag, dismisses on Escape, and runs Horizon and Reveal All from the Crop More popover', () => {
+    const onAngleChange = vi.fn();
+    const onApply = vi.fn(() => true);
+    const onCancel = vi.fn(() => true);
+    const onDrawHorizon = vi.fn();
+    const onRevealAll = vi.fn();
+    const onTurning = vi.fn();
+    const canvasFocusRef = { current: null };
+    const rect = { x: 10, y: 10, w: 120, h: 120 };
+    render(
+      <TooltipProvider>
+        <CropActionStrip
+          angle={0}
+          canvasFocusRef={canvasFocusRef}
+          documentSize={{ width: 200, height: 160 }}
+          onAngleChange={onAngleChange}
+          onApply={onApply}
+          onCancel={onCancel}
+          onDrawHorizon={onDrawHorizon}
+          onRectChange={vi.fn()}
+          onRevealAll={onRevealAll}
+          onTurning={onTurning}
+          rect={rect}
+        />
+      </TooltipProvider>,
+    );
+
+    const moreTrigger = screen.getByRole('button', { name: cropActionStripCopy.more });
+    fireEvent.click(moreTrigger);
+    const popover = screen.getByRole('dialog', { name: cropActionStripCopy.more });
+    const slider = popover.querySelector<HTMLElement>('[role="slider"]');
+    expect(slider).not.toBeNull();
+
+    // Dragging the slider in More toggles turning and keeps the popover open.
+    slider!.setPointerCapture = vi.fn();
+    slider!.hasPointerCapture = vi.fn(() => false);
+    fireEvent.pointerDown(slider!, { pointerId: 1 });
+    fireEvent.pointerUp(slider!, { pointerId: 1 });
+    expect(onTurning.mock.calls).toEqual([[true], [false]]);
+    expect(screen.getByRole('dialog', { name: cropActionStripCopy.more })).toBe(popover);
+
+    slider!.focus();
+    fireEvent.keyDown(slider!, { key: 'ArrowRight' });
+    expect(onAngleChange).toHaveBeenCalledTimes(1);
+    expect(onAngleChange.mock.calls[0]![0]).toBeCloseTo(0.1 * Math.PI / 180, 6);
+
+    fireEvent.keyDown(slider!, { key: 'Enter' });
+    expect(onApply).toHaveBeenCalledWith(rect);
+
+    // First Escape closes More without cancelling the crop; second Escape cancels the crop.
+    fireEvent.keyDown(slider!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: cropActionStripCopy.more })).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.keyDown(moreTrigger, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(moreTrigger);
+    const horizon = Array.from(screen.getByRole('dialog', { name: cropActionStripCopy.more }).querySelectorAll('button'))
+      .find((b) => b.textContent === cropActionStripCopy.drawShort);
+    expect(horizon).toBeDefined();
+    fireEvent.click(horizon!);
+    expect(onDrawHorizon).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: cropActionStripCopy.more })).toBeNull();
+
+    fireEvent.click(moreTrigger);
+    const reveal = Array.from(screen.getByRole('dialog', { name: cropActionStripCopy.more }).querySelectorAll('button'))
+      .find((b) => b.textContent === cropActionStripCopy.revealAll);
+    expect(reveal).toBeDefined();
+    fireEvent.click(reveal!);
+    expect(onRevealAll).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: cropActionStripCopy.more })).toBeNull();
+  });
 });

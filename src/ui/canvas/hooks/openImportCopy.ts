@@ -1,8 +1,9 @@
 /** Native picker descriptors and file-route messages share one supported-format contract. */
+import type { Compositor } from '@/engine/Compositor';
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
-import { operationNotificationPolicy, type NotificationPolicy } from '@/lib/platform/notifications';
+import { operationNotificationPolicy, type NotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import { FOREIGN_IMAGE_EXTENSIONS, hasRawImageExtension, hasUndecodedRawExtension, RAW_DECODED_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { imageSubject, quotedFileName } from '@/lib/image/imageSubject';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
@@ -198,3 +199,63 @@ export const OPEN_BATCH_INFO_POLICY: NotificationPolicy = Object.freeze({
   ...operationNotificationPolicy(null, 'info'),
   subject: OPEN_BATCH_NOTICE_POLICY.subject,
 });
+
+export const OPEN_RASTER_OPEN_REPLACE_KEY = 'openraster-open';
+export const OPEN_RASTER_LOOKS_DIFFERENT_SENTENCE = 'Its layers look different here than in the program that saved it.';
+export const OPEN_RASTER_OPEN_FINISHED_PICTURE_LABEL = 'Open the Finished Picture';
+
+/** Joins the OpenRaster open title, any existing warning, and the appearance-mismatch sentence into one notice. */
+export function openRasterLooksDifferentMessage(fileName: string, warningSummary: string | null): string {
+  if (!warningSummary) return `Opened ${fileName} · ${OPEN_RASTER_LOOKS_DIFFERENT_SENTENCE}`;
+  const join = warningSummary.endsWith('.') ? ' ' : ' · ';
+  return `Opened ${fileName} · ${warningSummary}${join}${OPEN_RASTER_LOOKS_DIFFERENT_SENTENCE}`;
+}
+
+/** File name for the merged preview PNG opened from an OpenRaster mismatch notice. */
+export function openRasterFinishedPictureFileName(fileName: string): string {
+  const base = fileName.replace(/(?:\.ora)+$/i, '') || 'OpenRaster';
+  return `${base} (finished picture).png`;
+}
+
+export interface OpenRasterOpenNoticeOptions {
+  readonly checkOpenRasterAppearance?: boolean;
+  readonly recordRecent?: boolean;
+  readonly onOpenFailure?: unknown;
+  readonly executionGateAlreadyOwned?: boolean;
+  readonly preserveHubOnOpen?: boolean;
+}
+
+/** Whether an OpenRaster open came from a person opening one file rather than batch, project, Ask or automation. */
+export function shouldCheckOpenRasterAppearance(options: OpenRasterOpenNoticeOptions): boolean {
+  if (options.checkOpenRasterAppearance !== undefined) return options.checkOpenRasterAppearance;
+  return options.recordRecent !== false && !options.onOpenFailure && !options.executionGateAlreadyOwned && !options.preserveHubOnOpen;
+}
+
+/** Shows the OpenRaster open notice and, for single interactive opens, schedules the background appearance check. */
+export function announceOpenRasterOpened(input: {
+  readonly documentId: string;
+  readonly revision: number;
+  readonly fileName: string;
+  readonly warningSummary: string | null;
+  readonly mergedBytes: Uint8Array | undefined;
+  readonly options: OpenRasterOpenNoticeOptions;
+  readonly showToast: ShowNotification;
+  readonly compositor: Pick<Compositor, 'captureCompositeSampleAsync' | 'caps'> | null;
+  readonly openFinishedPicture?: (pngFile: File) => void;
+}): void {
+  const { documentId, revision, fileName, warningSummary, mergedBytes, options, showToast, compositor, openFinishedPicture } = input;
+  const shouldCheck = Boolean(mergedBytes && shouldCheckOpenRasterAppearance(options));
+  const openTone = warningSummary ? 'info' : 'success';
+  showToast(
+    warningSummary ? `Opened ${fileName} · ${warningSummary}` : `Opened ${fileName}`,
+    openTone,
+    undefined,
+    undefined,
+    shouldCheck ? { ...operationNotificationPolicy(documentId, openTone), replaceKey: OPEN_RASTER_OPEN_REPLACE_KEY } : undefined,
+  );
+  if (shouldCheck && mergedBytes) {
+    void import('./openRasterLooksDifferent').then(({ scheduleOpenRasterAppearanceCheck }) => scheduleOpenRasterAppearanceCheck({
+      documentId, revision, fileName, warningSummary, mergedBytes, showToast, compositor, openFinishedPicture,
+    })).catch(() => undefined);
+  }
+}

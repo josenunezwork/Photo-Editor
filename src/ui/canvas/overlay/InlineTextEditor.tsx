@@ -406,15 +406,18 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
       const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
       const wordJump = horizontal && !event.metaKey && (event.altKey || event.ctrlKey);
       const paragraphJump = !horizontal && !homeEnd && event.altKey && !event.metaKey;
+      const current = positionForOffset(layout, text, selection.focus, selection.focusAffinity);
+      const line = layout.editingLines[current.line]!;
+      // On a right-to-left line, Left advances to the next letter and Right returns to the one before.
+      const goForward = horizontal && (line.rightToLeft ? event.key === 'ArrowLeft' : event.key === 'ArrowRight');
+      const goBackward = horizontal && !goForward;
       if (!event.shiftKey && !event.metaKey && !wordJump && selection.anchor !== selection.focus && horizontal) {
-        const offset = event.key === 'ArrowLeft' ? Math.min(selection.anchor, selection.focus) : Math.max(selection.anchor, selection.focus);
-        const affinity: Affinity = event.key === 'ArrowLeft' ? 'downstream' : 'upstream';
+        const offset = goBackward ? Math.min(selection.anchor, selection.focus) : Math.max(selection.anchor, selection.focus);
+        const affinity: Affinity = goBackward ? 'downstream' : 'upstream';
         inputRef.current?.setSelectionRange(offset, offset);
         setSelection({ anchor: offset, focus: offset, anchorAffinity: affinity, focusAffinity: affinity, preferredX: null });
         return;
       }
-      const current = positionForOffset(layout, text, selection.focus, selection.focusAffinity);
-      const line = layout.editingLines[current.line]!;
       const stops = line.caretStops;
       const preferredStop = stops.findIndex((stop) => stop.offset === selection.focus && stop.affinity === selection.focusAffinity);
       const stopIndex = Math.max(0, preferredStop < 0 ? stops.findIndex(stop => stop.offset === selection.focus) : preferredStop);
@@ -424,7 +427,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
       let preferredX = null as number | null;
       const lastLine = layout.editingLines[layout.editingLines.length - 1]!;
       if (homeEnd) {
-        // Home/End: visual line start/end; with Cmd or Ctrl, text start/end.
+        // Home/End: beginning and end of the line's words; with Cmd or Ctrl, text start/end.
         targetStop = event.metaKey || event.ctrlKey
           ? (event.key === 'Home' ? layout.editingLines[0]!.caretStops[0]! : lastLine.caretStops[lastLine.caretStops.length - 1]!)
           : (event.key === 'Home' ? stops[0]! : lineEndStop(line));
@@ -432,18 +435,17 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
         const up = event.key === 'ArrowUp';
         targetStop = positionForOffset(layout, text, up ? paragraphStart(value, selection.focus) : paragraphEnd(value, selection.focus), up ? 'downstream' : 'upstream').stop;
       } else if (event.metaKey) {
-        // Cmd+Left/Right: visual line start/end; Cmd+Up/Down: text start/end.
-        targetStop = event.key === 'ArrowLeft' ? stops[0]! : event.key === 'ArrowRight' ? lineEndStop(line)
+        // Cmd+Left/Right: visual line edges; Cmd+Up/Down: text start/end.
+        targetStop = goBackward ? stops[0]! : goForward ? lineEndStop(line)
           : event.key === 'ArrowUp' ? layout.editingLines[0]!.caretStops[0]! : lastLine.caretStops[lastLine.caretStops.length - 1]!;
       } else if (wordJump) {
-        const forward = event.key === 'ArrowRight';
-        targetStop = positionForOffset(layout, text, wordBoundary(value, selection.focus, forward), forward ? 'upstream' : 'downstream').stop;
-      } else if (event.key === 'ArrowLeft') {
+        targetStop = positionForOffset(layout, text, wordBoundary(value, selection.focus, goForward), goForward ? 'upstream' : 'downstream').stop;
+      } else if (goBackward) {
         if (selection.focus === line.start && selection.focusAffinity === 'downstream' && current.line > 0) {
           targetStop = lineEndStop(layout.editingLines[current.line - 1]!);
         } else if (stopIndex > 0) targetStop = stops[stopIndex - 1]!;
         else if (current.line > 0) { const previous = layout.editingLines[current.line - 1]!; targetStop = previous.caretStops[previous.caretStops.length - 1]!; }
-      } else if (event.key === 'ArrowRight') {
+      } else if (goForward) {
         if (line.paintEnd < line.end && selection.focus >= line.paintEnd && current.line < layout.editingLines.length - 1) {
           targetStop = layout.editingLines[current.line + 1]!.caretStops[0]!;
         } else if (stopIndex < stops.length - 1) targetStop = stops[stopIndex + 1]!;

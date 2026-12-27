@@ -150,10 +150,12 @@ function textMarkup(text: TextContent, ids: Ids): { readonly markup: string; rea
     const { fontFamily, fontSize, fontWeight, fontStyle, fontVariantCaps } = probe.style;
     fonts.add(fontFamily.split(',')[0]!.replace(/["']/g, '').trim());
     const spacing = (context as { letterSpacing?: string }).letterSpacing ?? '0px';
-    const anchor = context.textAlign === 'center' ? ' text-anchor="middle"' : context.textAlign === 'right' ? ' text-anchor="end"' : '';
+    const rtl = context.direction === 'rtl';
+    const anchor = context.textAlign === 'center' ? ' text-anchor="middle"'
+      : (rtl ? context.textAlign === 'left' : context.textAlign === 'right') ? ' text-anchor="end"' : '';
     parts.push(`<text${turned()} x="${number(x)}" y="${number(y + below)}" fill="${escaped(String(context.fillStyle))}" font-family="${escaped(fontFamily)}" font-size="${number(parseFloat(fontSize))}" font-weight="${escaped(fontWeight || '400')}"`
       + (fontStyle === 'italic' ? ' font-style="italic"' : '') + (fontVariantCaps === 'small-caps' ? ' font-variant="small-caps"' : '')
-      + (parseFloat(spacing) ? ` letter-spacing="${number(parseFloat(spacing))}"` : '') + `${anchor} xml:space="preserve">${escaped(value)}</text>`);
+      + (parseFloat(spacing) ? ` letter-spacing="${number(parseFloat(spacing))}"` : '') + (rtl ? ' direction="rtl"' : '') + `${anchor} xml:space="preserve">${escaped(value)}</text>`);
   };
   context.fillRect = (x, y, w, h) => { parts.push(`<rect${turned()} x="${number(x)}" y="${number(y)}" width="${number(w)}" height="${number(h)}" fill="${escaped(String(context.fillStyle))}"/>`); };
   context.rect = (x, y, w, h) => { area = `<rect x="${number(x)}" y="${number(y)}" width="${number(w)}" height="${number(h)}"/>`; };

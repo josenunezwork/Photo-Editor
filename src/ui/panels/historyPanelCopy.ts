@@ -80,8 +80,8 @@ export function historyTimelineRowTooltip(entryIndex: number, label: string, act
 export const HISTORY_BOOKMARK_EXPLAINER =
   'A bookmark marks a step in Undo history for this session. It is not a copy of the image.';
 
-/** The one-line empty state under the Bookmarks heading. */
-export const HISTORY_BOOKMARK_EMPTY_BODY = 'No bookmarks yet.';
+/** The empty state under the Bookmarks heading. */
+export const HISTORY_BOOKMARK_EMPTY_BODY = 'No bookmarks yet: Add bookmark marks the step you are on.';
 
 /** Shown when browser storage would not keep the bookmark names past this visit. */
 export const HISTORY_BOOKMARK_RUNTIME_ONLY_NOTICE =

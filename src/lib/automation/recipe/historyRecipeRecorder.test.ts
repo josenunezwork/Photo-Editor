@@ -392,7 +392,7 @@ describe('mintHistoryRecipeV1', () => {
     expect(result.recipe).toBeNull();
     expect(result.stepCount).toBe(0);
     expect(result.blockers).toEqual([
-      { historyIndex: 0, label: 'Add 3D LUT', reason: 'missing-exact-step' },
+      { historyIndex: 0, label: 'Add LUT File', reason: 'missing-exact-step' },
     ]);
   });
 });

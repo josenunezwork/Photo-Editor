@@ -1,4 +1,4 @@
-import { usesAreaStoppingAtEdges, usesEdgeSafeDetail } from '@/engine/ops/registry';
+import { usesAreaStoppingAtEdges, usesEdgeSafeDetail, usesSmoothHueRanges } from '@/engine/ops/registry';
 import { type AreaLevels, areaLevels, areaLuminanceAt } from '@/engine/ops/areaLevels';
 import { areaGrid, areaReach } from '@/engine/ops/areaLightness';
 import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness } from '@/engine/ops/edgeSafeDetail';
@@ -1388,26 +1388,44 @@ function buildPixelKernel(
       const saturation = numArrayParam(node, 'saturation', 7);
       const lightness = numArrayParam(node, 'lightness', 7);
       const overlap = numParam(node, 'overlap', 0);
+      const smooth = usesSmoothHueRanges(node.params);
+      const halfWidth = 0.25 + 0.25 * clamp01(overlap);
       const hsl = new Float64Array(3);
       return {
         srgb: true,
         run: (r, g, b, _rx, t) => {
           rgbToHsl(EDITOR_SRGB[r]!, EDITOR_SRGB[g]!, EDITOR_SRGB[b]!, hsl);
           const h6 = hsl[0]! * 6;
-          // The first hue range whose upper edge, widened by the overlap, lies past this hue; near the edge it blends.
-          const range = Math.min(6, Math.max(0, Math.floor(h6 - 0.5 - overlap) + 1));
-          const edge = range + 0.5;
-          const own = (range % 6) + 1;
-          let shift = hue[own]!;
-          if (overlap > 0 && h6 > edge - overlap) {
-            const next = (h6 - edge + overlap) / (2 * overlap);
-            shift = shift * (1 - next) + hue[((range + 1) % 6) + 1]! * next;
+          let shift: number;
+          let sat: number;
+          let light: number;
+          if (smooth) {
+            const lo = Math.floor(h6);
+            const own = (lo % 6) + 1;
+            const next = ((lo + 1) % 6) + 1;
+            const u = clamp01((h6 - (lo + 0.5) + halfWidth) / (2 * halfWidth));
+            const share = u * u * (3 - 2 * u);
+            shift = hue[own]! + (hue[next]! - hue[own]!) * share;
+            sat = saturation[own]! + (saturation[next]! - saturation[own]!) * share;
+            light = lightness[own]! + (lightness[next]! - lightness[own]!) * share;
+          } else {
+            // The first hue range whose upper edge, widened by the overlap, lies past this hue; near the edge it blends.
+            const range = Math.min(6, Math.max(0, Math.floor(h6 - 0.5 - overlap) + 1));
+            const edge = range + 0.5;
+            const own = (range % 6) + 1;
+            shift = hue[own]!;
+            if (overlap > 0 && h6 > edge - overlap) {
+              const next = (h6 - edge + overlap) / (2 * overlap);
+              shift = shift * (1 - next) + hue[((range + 1) % 6) + 1]! * next;
+            }
+            sat = saturation[own]!;
+            light = lightness[own]!;
           }
-          const lift = lightness[0]! + lightness[own]!;
+          const lift = lightness[0]! + light;
           const l = hsl[2]!;
           hslToRgb(
             hsl[0]! + (hue[0]! + shift) * 0.5,
-            clamp01(hsl[1]! * (1 + saturation[0]! + saturation[own]!)),
+            clamp01(hsl[1]! * (1 + saturation[0]! + sat)),
             lift < 0 ? l * (lift + 1) : l + lift * (1 - l),
             t,
           );

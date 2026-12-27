@@ -45,7 +45,7 @@ import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHig
 import { areaLuminancePasses, areaWindow } from './areaLightnessPasses';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { comicSpacing } from './opSpatialClass';
-import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, OIL_PAINT_MAX_RADIUS, stableParamHash, usesBrightnessSteps, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesMirroredFrame, usesSmoothBlurTaps, usesSmoothRgbShift } from './registry';
+import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, OIL_PAINT_MAX_RADIUS, stableParamHash, usesBrightnessSteps, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesMirroredFrame, usesSmoothBlurTaps, usesSmoothHueRanges, usesSmoothRgbShift } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -1323,6 +1323,7 @@ export class OpExecutor {
       program.setUniform('uSaturation', { kind: 'floatArray', value: floatArrayParam(node, 'saturation', 7) });
       program.setUniform('uLightness', { kind: 'floatArray', value: floatArrayParam(node, 'lightness', 7) });
       program.setUniform('uOverlap', numberParam(node, 'overlap', 0));
+      program.setUniform('uSmoothRanges', { kind: 'int', value: usesSmoothHueRanges(node.params) ? 1 : 0 });
       this.quad.drawFullscreen(program);
     });
   }

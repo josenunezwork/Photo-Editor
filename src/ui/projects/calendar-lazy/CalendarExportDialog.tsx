@@ -45,7 +45,7 @@ export function CalendarExportDialog({ open, calendarId, onOpenChange }: { reado
       if (!ctrl.signal.aborted) onOpenChange(false);
     } catch (e) {
       if (!(e instanceof DOMException && e.name === 'AbortError')) actions?.showToast(e instanceof Error ? e.message : 'Calendar export failed.', 'error');
-    } finally { if (ctrlRef.current === ctrl) ctrlRef.current = null; setBusy(false); setProgress(null); }
+    } finally { if (ctrlRef.current === ctrl) { ctrlRef.current = null; setBusy(false); setProgress(null); } }
   };
 
   return (

@@ -92,7 +92,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > Print'], [
     'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks', 'bleed', 'full bleed', 'print bleed', 'soft proof', 'paper proof', 'print proof', 'print pdf']],
   [['File > Export Moving Picture'], [
-    'moving picture', 'animate', 'animated', 'animation', 'gif', 'gifs', 'mp4', 'film clip', 'short film', 'loop', 'looping', 'slow zoom', 'export video', 'save as video', 'export mp4', 'export gif', 'save as mp4', 'save as gif', 'boomerang', 'ken burns', 'timelapse', 'time lapse']],
+    'moving picture', 'animate', 'animated', 'animation', 'gif', 'gifs', 'mp4', 'film clip', 'short film', 'loop', 'looping', 'soft wipe', 'slow zoom', 'export video', 'save as video', 'export mp4', 'export gif', 'save as mp4', 'save as gif', 'boomerang', 'ken burns', 'timelapse', 'time lapse']],
   [['File > Export Before and After'], [
     'before and after film', 'before and after video', 'before and after gif', 'before and after still', 'before and after sliding line', 'before after split', 'how it was made', 'making of', 'process video', 'edit replay', 'step by step video', 'export before and after', 'comparison video', 'comparison image']],
   [['File > Make a Film'], [
@@ -228,7 +228,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Set Layer Blend Mode'], ['set blend mode', 'change blend mode']],
   [['Layer > Place Layer'], ['place layer', 'move layer to', 'position layer']],
   [['Layer > Turn Layer'], ['turn layer', 'rotate layer by angle', 'rotate layer degrees', 'layer angle']],
-  [['Looks > Browse Looks', 'Filter > Repeat Last Filter'], ['filter', 'lut', 'luts', '3d lut', 'preset', 'style', 'styles', 'aesthetic', 'mood', 'moody', 'effect', 'color grading', 'color grade']],
+  [['Looks > Browse Looks', 'Filter > Repeat Last Filter'], ['filter', 'lut', 'luts', '3d lut', 'lut file', 'preset', 'style', 'styles', 'aesthetic', 'mood', 'moody', 'effect', 'color grading', 'color grade']],
   [['Look Presets > Apply Matte Fade Look', 'Looks > Browse Looks'], ['fade', 'faded', 'matte']],
   [['File > Open', 'Image > Exposure', 'Image > Color Temperature'], ['camera raw', 'raw', 'develop']],
   [['File > Open'], ['import', 'import photo', 'import image', 'choose photo', 'load image']],
@@ -324,6 +324,8 @@ export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly stri
   inverse: 'Select > Invert',
   'select inverse': 'Select > Invert',
   'inverse selection': 'Select > Invert',
+  'select sky': 'Select > Sky',
+  'replace sky': 'Image > Sky',
   'dark mode': 'View > Dark',
   'dark theme': 'View > Dark',
   'night mode': 'View > Dark',

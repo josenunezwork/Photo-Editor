@@ -6,8 +6,8 @@ export const MOVING_PICTURE_COPY = {
   movement: 'Movement',
   kinds: {
     'before-after': {
-      label: 'Before and after',
-      hint: 'A soft edge travels over the photo and back',
+      label: 'Soft wipe',
+      hint: 'Your edit wipes over the original and back',
       disabledReason: 'Edit the photo first',
     },
     'slow-zoom': {

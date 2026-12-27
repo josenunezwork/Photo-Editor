@@ -11,20 +11,20 @@ export interface TextClipboardReader {
 }
 
 export function clipboardErrorMessage(error: unknown, fallback: string): string {
-  const fallbackMessage = fallback.trim() || CLIPBOARD_COPY.failed;
+  const lead = fallback.trim();
 
   if (error instanceof Error) {
     if (/document is not focused/i.test(error.message)) {
-      return fallbackMessage + ' ' + CLIPBOARD_COPY.focus;
+      return lead ? lead + ' ' + CLIPBOARD_COPY.focus : CLIPBOARD_COPY.focus;
     }
     if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
-      return fallbackMessage + ' ' + CLIPBOARD_COPY.permission;
+      return lead ? lead + ' ' + CLIPBOARD_COPY.permission : CLIPBOARD_COPY.permission;
     }
     const authored = Object.values(CLIPBOARD_COPY).find((message) => message === error.message);
     if (authored) return authored;
   }
 
-  return fallbackMessage;
+  return lead || CLIPBOARD_COPY.failed;
 }
 
 function browserClipboard(): TextClipboard | null {

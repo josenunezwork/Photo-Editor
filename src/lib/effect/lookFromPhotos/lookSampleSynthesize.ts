@@ -31,6 +31,21 @@ const FURTHEST_TINT = { warm: 0.13, green: 0.035 } as const;
 /** `colorBalanceFragmentShader` applies this share of a parameter. */
 const COLOR_BALANCE_SHARE = 0.7;
 
+/** Median `ln(5 + strongColor)` of ordinary film photos, used only for positive lifts so muted sets stay untouched. */
+const POSITIVE_COLOR_ORDINARY = Math.log(24);
+
+/** `vibranceFragmentShader` lifts ordinary photos' mean Lab chroma by about 0.82 times `vibrance`. */
+const VIBRANCE_CHROMA_GAIN = 0.82;
+
+/** A perceptual tone curve of slope `s > 1` lifts ordinary photos' mean Lab chroma by about 0.42 times `s - 1`. */
+const CURVE_CHROMA_GAIN = 0.42;
+
+/** Maximum mean Lab chroma growth from Vibrance; one sample may say a third, three two thirds, five all. */
+const FURTHEST_CHROMA_GROWTH = 0.45;
+
+/** Below 10 % beyond ordinary, no color-strength adjustment is added. */
+const MIN_COLOR_CHANGE = 0.1;
+
 const round3 = (v: number): number => Math.round(v * 1000) / 1000;
 const round4 = (v: number): number => Math.round(v * 10000) / 10000;
 const sumOf = (values: readonly number[]): number => values.reduce((sum, v) => sum + v, 0);
@@ -159,16 +174,6 @@ function colorBalanceNode(warm: Zones, green: Zones): OpPresetNode | null {
   };
 }
 
-/** How much stronger or weaker the colors become. Skin bears much less of "stronger", and one red thing can feign it. */
-function lookStrength(samples: readonly WeighedSample[], warm: Zones): number {
-  const { value, spread } = ORDINARY.color;
-  const colors = agree(samples.map(({ profile, weight }) => ({ value: Math.log(5 + profile.strongColor) - value, vote: colorVote(profile) * weight })), spread);
-  // Warm light alone makes wood, skin and sand stronger, and the tint brings that along.
-  const far = beyond(colors.value - 4 * warm[1], chanceOf(colors, spread));
-  const weakest = -0.18 - 0.52 * clamp01((colors.votes - 0.5) / 3);
-  return clampNumber(Math.exp(far > 0 ? far / 2 : far) - 1, weakest, 0.15);
-}
-
 /**
  * One strength for all colors. Hue/Saturation changes strength at a hard border between color families,
  * so a look that treats reds and yellows apart leaves patches in skin, wood and evening skies.
@@ -186,8 +191,35 @@ function hueSaturationNode(strength: number): OpPresetNode | null {
   };
 }
 
+/** Stronger colors use Vibrance (lifts pale colors more than strong ones); weaker colors keep Hue/Saturation. */
+function colorStrengthNode(samples: readonly WeighedSample[], warm: Zones, curveSlope: number): OpPresetNode | null {
+  const { value, spread } = ORDINARY.color;
+  const colors = agree(samples.map(({ profile, weight }) => ({ value: Math.log(5 + profile.strongColor) - value, vote: colorVote(profile) * weight })), spread);
+  const chance = chanceOf(colors, spread);
+  // Warm light alone makes wood, skin and sand stronger, and the tint brings that along.
+  const raw = colors.value - 4 * warm[1];
+  if (raw > 0) {
+    const positiveFar = beyond(Math.max(0, raw - (POSITIVE_COLOR_ORDINARY - value)), chance);
+    if (positiveFar <= 0) return null;
+    // Steep tone curves already lift chroma (capped at half of positiveFar so a steep single vivid sample keeps Vibrance);
+    // flat curves lower chroma, so low-contrast vivid sets get their share back.
+    const logSlope = Math.log(Math.max(0.2, curveSlope));
+    const curveChroma = logSlope > 0 ? Math.min(logSlope, 0.5 * positiveFar) : logSlope;
+    const growth = Math.exp(positiveFar - curveChroma) - 1;
+    if (growth < MIN_COLOR_CHANGE) return null;
+    const strongest = (FURTHEST_CHROMA_GROWTH * (1 + 2 * clamp01((colors.votes - 1) / 4))) / 3;
+    const effectiveGain = VIBRANCE_CHROMA_GAIN * (1 + CURVE_CHROMA_GAIN * Math.max(0, curveSlope - 1));
+    const vibrance = round3(clampNumber(Math.min(growth - MIN_COLOR_CHANGE, strongest) / effectiveGain, 0, 1));
+    return vibrance >= 0.01 ? { type: 'vibrance', params: { vibrance, saturation: 0 } } : null;
+  }
+  const growth = Math.exp(beyond(raw, chance)) - 1;
+  if (Math.abs(growth) < MIN_COLOR_CHANGE) return null;
+  const weakest = -0.18 - 0.52 * clamp01((colors.votes - 0.5) / 3);
+  return hueSaturationNode(clampNumber(growth, weakest, 0));
+}
+
 /** Matte blacks and whites, contrast, and how bright the middle is. */
-function curvesNode(samples: readonly WeighedSample[]): OpPresetNode | null {
+function curvesNode(samples: readonly WeighedSample[], isPrintLook: boolean): { readonly node: OpPresetNode | null; readonly slope: number } {
   const darkest = Math.min(...samples.map(({ profile }) => profile.black));
   const lightest = Math.max(...samples.map(({ profile }) => profile.white));
   const tone = meanOf(samples.map(({ profile }) => toneVote(profile)));
@@ -199,7 +231,8 @@ function curvesNode(samples: readonly WeighedSample[]): OpPresetNode | null {
 
   const contrasts = agree(samples.map(({ profile, weight }) => ({ value: Math.log(Math.max(0.01, profile.spread)) - ORDINARY.contrast.value, vote: toneVote(profile) * weight })), ORDINARY.contrast.spread);
   const middles = agree(samples.map(({ profile, weight }) => ({ value: profile.middle - ORDINARY.middle.value, vote: weight })), ORDINARY.middle.spread);
-  const contrast = clampNumber(0.7 * beyond(contrasts.value, chanceOf(contrasts, ORDINARY.contrast.spread, 0.9)) - 0.35 * Math.log(1 + cap - lift), -0.15, 0.35);
+  const contrastShare = isPrintLook ? 0.7 : 0.95;
+  const contrast = clampNumber(contrastShare * beyond(contrasts.value, chanceOf(contrasts, ORDINARY.contrast.spread, 0.9)) - 0.35 * Math.log(1 + cap - lift), -0.15, 0.35);
   const brighter = clampNumber(0.35 * beyond(middles.value, chanceOf(middles, ORDINARY.middle.spread)), -0.05, 0.05);
 
   const top = 1 + cap;
@@ -212,13 +245,16 @@ function curvesNode(samples: readonly WeighedSample[]): OpPresetNode | null {
     clampNumber(half + quarter, half + 0.08, top - 0.04),
     top,
   ];
-  if (ys.every((y, i) => Math.abs(y - i / 4) < 0.012)) return null;
+  if (ys.every((y, i) => Math.abs(y - i / 4) < 0.012)) return { node: null, slope: 1 };
   return {
-    type: 'curves',
-    params: {
-      space: 'perceptual',
-      curves: { ...defaultCurveMap(), value: ys.map((y, i) => ({ id: `curve-${(i * 25).toString()}`, x: i / 4, y: round4(y) })) },
+    node: {
+      type: 'curves',
+      params: {
+        space: 'perceptual',
+        curves: { ...defaultCurveMap(), value: ys.map((y, i) => ({ id: `curve-${(i * 25).toString()}`, x: i / 4, y: round4(y) })) },
+      },
     },
+    slope: 2 * (ys[3]! - ys[1]!),
   };
 }
 
@@ -355,9 +391,10 @@ export function buildLookFromSamples(
 
   const tintOf = isPrintLook ? printTint : lookTint;
   const warm = tintOf(weighed, 'warm');
+  const curves = curvesNode(weighed, isPrintLook);
   const nodes = [
-    curvesNode(weighed),
-    hueSaturationNode(isPrintLook ? -1 : lookStrength(weighed, warm)),
+    curves.node,
+    isPrintLook ? hueSaturationNode(-1) : colorStrengthNode(weighed, warm, curves.slope),
     colorBalanceNode(warm, tintOf(weighed, 'green')),
     vignetteNode(weighed),
     filmGrainNode(weighed),

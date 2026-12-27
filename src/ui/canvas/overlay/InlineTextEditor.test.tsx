@@ -1141,4 +1141,33 @@ describe('InlineTextEditor deferred mount', () => {
       getContext.mockRestore();
     }
   });
+
+  it('moves the caret right-to-left with Left/Right arrows, keeps Home/End logical, and hits mirrored stops on click', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      // Fallback measurer: 12 px per glyph at 20 px; 'שלום' is 48 px wide so offset 0 is at x=48 and offset 4 at x=0.
+      const { input, place, range } = renderKeyboardEditor('שלום');
+      const caret = () => document.querySelector<HTMLElement>('[data-inline-text-caret]')!;
+      place(0);
+      expect(caret().style.left).toBe('48px');
+      fireEvent.keyDown(input, { key: 'ArrowLeft' });
+      expect(range()).toEqual([1, 1]);
+      expect(caret().style.left).toBe('36px');
+      fireEvent.keyDown(input, { key: 'End' });
+      expect(range()).toEqual([4, 4]);
+      expect(caret().style.left).toBe('0px');
+      fireEvent.keyDown(input, { key: 'ArrowRight' });
+      expect(range()).toEqual([3, 3]);
+      fireEvent.keyDown(input, { key: 'Home' });
+      expect(range()).toEqual([0, 0]);
+      // Clicking near the right edge lands at offset 0; near the left edge lands at offset 4.
+      const editor = document.querySelector<HTMLElement>('[data-inline-text-editor="true"]')!;
+      realPress(editor, 46, 1000, 1).up();
+      expect(range()).toEqual([0, 0]);
+      realPress(editor, 2, 1600, 1).up();
+      expect(range()).toEqual([4, 4]);
+    } finally {
+      getContext.mockRestore();
+    }
+  });
 });

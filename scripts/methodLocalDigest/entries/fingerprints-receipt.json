@@ -1,38 +1,32 @@
 {
-  "base": "15d43a606627304bcacdc7b3b3dc9ce9d6da19766d1a3449969a8781a52e8c37",
-  "result": "3c85ac3ea0fcf8be7d38fd27125466bd828c7ccac6fdfd77199a913863919abf",
+  "base": "3c85ac3ea0fcf8be7d38fd27125466bd828c7ccac6fdfd77199a913863919abf",
+  "result": "9181593b5d2edf68d0e533a95d368e261a29ce5c01562ca511e3c6c7decc7c28",
   "declarations": [
     {
-      "lane": "collagebig",
+      "lane": "neon80",
       "files": [
-        "src/lib/image/decode.worker.ts",
-        "src/lib/image/decodeWorkerClient.ts"
+        "src/engine/ops/presets.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds an opt-in 'collage' worker request type and lets collageDecodeSession.ts use the same worker exchange; existing ImageDecodeRequest and ForeignImageDecodeRequest code paths and outputs are unchanged."
+      "reason": "Only the upper highlight curve points of the Pencil Sketch and Retro Dither Looks in OP_PRESETS changed so pure white stays white. Saved methods do not read OP_PRESETS, so no saved method or role run output changes."
     },
     {
-      "lane": "mb-u5-looksvisible",
+      "lane": "neon81",
       "files": [
         "src/engine/ops/presets.ts",
-        "src/lib/automation/agent/creativePartner/treatmentMapping.ts"
+        "src/engine/ops/registry.ts",
+        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the settings of the app's own Looks in the Adjust panel changed. A saved method uses neither them nor a Look's name: it takes only the mapping of its own stored treatments from treatmentMapping.ts, which is untouched. What Ask drafts for a Look by name is the same as before for all 24 Looks."
+      "reason": "Hue-Saturation gained the hidden setting `smoothRanges`, and only a node that carries it uses the smooth border blend. `createAdjustmentNode` does not add it, no saved Look or stored automation carries it yet, and saved methods do not read built-in `OP_PRESETS`. Both WebGL2 and CPU paths run the untouched older lines when `smoothRanges` is absent, verified bit-exact on 4,096 colors and by `layerProgramAdjustments.parity.test.ts`."
     },
     {
-      "lane": "mb-u5-spelling",
+      "lane": "neon90",
       "files": [
-        "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-        "src/lib/automation/generalImage/catalogueSetSummary.ts",
-        "src/lib/automation/generalImage/roleProgram.ts",
-        "src/lib/automation/generalImage/sceneModelBuilder.ts",
-        "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-        "src/lib/selection/subjectBackgroundFill.ts",
-        "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts"
+        "src/engine/ops/registry.ts"
       ],
       "kind": "equivalent",
-      "reason": "Spelling only: every changed line is the wording of an error, a note, a report line or a log line. No value a Look stores or a pixel is computed from changed; method names, error codes and accepted values keep their spelling."
+      "reason": "Only renamed the 3D LUT display label on line 674; no shader, parameter, or pixel behavior changed."
     }
   ]
 }

@@ -12,7 +12,7 @@ function DesignTextSvg({ clipId, entry: { text } }: { readonly clipId: string; r
     <g clipPath={clip ? `url(#${clipId})` : undefined}>
       {clip ? <defs><clipPath id={clipId}><rect height={text.boxHeight} width={text.boxWidth} x={text.x} y={text.y} /></clipPath></defs> : null}
       {layout.editingLines.slice(0, layout.maxLines).map((line, li) => line.fragments.map((frag, fi) => (
-        <text fill={frag.style.color} fontFamily={frag.style.fontFamily} fontSize={frag.style.fontSize} fontStyle={frag.style.italic ? 'italic' : 'normal'} fontWeight={frag.style.fontWeight} key={`${li.toString()}-${fi.toString()}`} letterSpacing={frag.style.letterSpacing || undefined} textAnchor="start" x={line.left + frag.x} y={layout.anchorY + line.baseline - frag.style.baselineShift}>{frag.text}</text>
+        <text direction={line.rightToLeft ? 'rtl' : undefined} fill={frag.style.color} fontFamily={frag.style.fontFamily} fontSize={frag.style.fontSize} fontStyle={frag.style.italic ? 'italic' : 'normal'} fontWeight={frag.style.fontWeight} key={`${li.toString()}-${fi.toString()}`} letterSpacing={frag.style.letterSpacing || undefined} textAnchor={line.rightToLeft ? 'end' : 'start'} x={line.left + frag.x} xmlSpace="preserve" y={layout.anchorY + line.baseline - frag.style.baselineShift}>{frag.text}</text>
       )))}
     </g>
   );

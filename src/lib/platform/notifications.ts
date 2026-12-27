@@ -31,6 +31,8 @@ export interface NotificationPolicy {
   readonly subject: NotificationSubject;
   readonly ending: NotificationEnding;
   readonly replaceKey?: string;
+  /** Replaces an earlier history entry with the same `replaceKey` and `subject` (e.g. a follow-up check on one open). */
+  readonly replaceInHistory?: true;
   /**
    * The attempt this notice reports, naming its action and its own photo or file. A success takes away only a failure
    * with the same name, so a failure that cannot name both leaves this out and stays until dismissed.
@@ -279,8 +281,13 @@ export function appendNotificationHistory(
   notification: EditorNotification,
   limit?: number,
 ): EditorNotification[] {
-  if (limit === undefined) return [...current, notification];
+  const base = notification.replaceInHistory && notification.replaceKey
+    ? current.filter((item) => !(item.replaceKey === notification.replaceKey
+      && JSON.stringify(item.subject) === JSON.stringify(notification.subject)))
+    : current;
+  const next = [...base, notification];
+  if (limit === undefined) return next;
   const safeLimit = Math.max(1, Math.floor(limit));
-  return [...current, notification].slice(-safeLimit);
+  return next.slice(-safeLimit);
 }
 

@@ -1,5 +1,5 @@
 export const CLIPBOARD_COPY = {
-  failed: 'The clipboard action could not finish.',
+  failed: 'The clipboard did not answer. Try again.',
   focus: 'Click inside the editor and try again.',
   permission: 'Check your browser’s clipboard permission and try again.',
   readUnavailable: 'This browser cannot read the clipboard. Try pasting in a browser that supports clipboard access.',

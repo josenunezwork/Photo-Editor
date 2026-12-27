@@ -1,5 +1,5 @@
 import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
-import { createAdjustmentNode, defaultCurveMap, hasOp, opFindsItsArea } from '@/engine/ops/registry';
+import { createAdjustmentNode, defaultCurveMap, hasOp, opFindsItsArea, SMOOTH_HUE_RANGES_PARAM } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
 export interface OpPresetNode {
@@ -249,6 +249,7 @@ export const OP_PRESETS: OpPreset[] = [
           saturation: [0.05, -0.09, -0.05, 0.28, 0.34, 0.34, 0.26],
           lightness: [0, 0, 0, 0, 0, 0, 0],
           overlap: 0.5,
+          [SMOOTH_HUE_RANGES_PARAM]: 1,
         },
       },
       { type: 'clarity', params: { amount: 0.22, radius: 36 } },
@@ -467,8 +468,8 @@ export const OP_PRESETS: OpPreset[] = [
       {
         type: 'curves',
         params: presetCurves('pencil-sketch', {
-          value: [[0, 0.08], [0.4, 0.48], [0.8, 0.84], [1, 0.935]],
-          blue: [[0, 0.065], [0.5, 0.48], [1, 0.905]],
+          value: [[0, 0.08], [0.4, 0.48], [0.8, 0.84], [0.86, 0.884], [1, 1]],
+          blue: [[0, 0.065], [0.5, 0.48], [0.86, 0.8], [1, 1]],
         }),
       },
     ],
@@ -533,6 +534,7 @@ export const OP_PRESETS: OpPreset[] = [
           saturation: [0.06, -0.06, -0.02, 0.26, 0.3, 0.3, 0.24],
           lightness: [0, 0, 0, 0, 0, 0, 0],
           overlap: 0.5,
+          [SMOOTH_HUE_RANGES_PARAM]: 1,
         },
       },
       {
@@ -569,10 +571,10 @@ export const OP_PRESETS: OpPreset[] = [
       {
         type: 'curves',
         params: presetCurves('retro-dither', {
-          value: [[0, 0.06], [0.5, 0.5], [1, 0.985]],
-          red: [[0, 0.01], [0.5, 0.51], [1, 0.995]],
-          green: [[0, 0.01], [1, 0.98]],
-          blue: [[0, 0.025], [0.5, 0.485], [1, 0.955]],
+          value: [[0, 0.06], [0.5, 0.5], [0.88, 0.866], [1, 1]],
+          red: [[0, 0.01], [0.5, 0.51], [0.88, 0.879], [1, 1]],
+          green: [[0, 0.01], [0.88, 0.864], [1, 1]],
+          blue: [[0, 0.025], [0.5, 0.485], [0.88, 0.842], [1, 1]],
         }),
       },
     ],
