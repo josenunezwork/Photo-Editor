@@ -7,7 +7,7 @@ import type { ObjectOutline } from '@/lib/selection/objectMark';
 import type { SubjectFinishPorts } from '@/lib/selection/subjectFinish';
 
 import { finishSubject, runSubjectCutoutWorker, runThingUnderClickWorker } from './subjectCutoutWorkerClient';
-import { outlineByFinder } from './thingByFinder';
+import { closerByFinder, outlineByFinder } from './thingByFinder';
 
 /** Longest side of what is looked at. */
 const LOOK_EDGE = 1500;
@@ -118,9 +118,10 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   const seen = Uint8Array.from({ length: w * h }, (_, i) => Number(ring[at(i % w, Math.floor(i / w))] === 255)), ownHere = own && Uint8Array.from({ length: w * h }, (_, i) => own[at(i % w, Math.floor(i / w))]!);
   const places = ASKED_AT.map(([across, down]) => ({ x: (left + tight.width * across - wide.left) * w / wide.width, y: (top + tight.height * down - wide.top) * h / wide.height })).filter(place => seen[Math.floor(place.y) * w + Math.floor(place.x)]);
   const all: Part = { left: 0, top: 0, width: w, height: h }, name = `ring-${(rings += 1).toString()}`;
-  let outline: ObjectOutline | null = null, most = LEAST * tight.width * tight.height / (wide.width * wide.height);
+  const photoHere = { name, width: w, height: h, readAt: (edge: number) => Promise.resolve(readPart({ rgba: look.data, width: w }, all, edge)) };
+  let outline: ObjectOutline | null = null, asked = places[0], most = LEAST * tight.width * tight.height / (wide.width * wide.height);
   for (const place of places) {
-    const told = await outlineByFinder({ name, width: w, height: h, readAt: edge => Promise.resolve(readPart({ rgba: look.data, width: w }, all, edge)) }, place, signal).catch(() => null);
+    const told = await outlineByFinder(photoHere, place, signal).catch(() => null);
     signal.throwIfAborted();
     if (!told) continue;
     let area = 0, inside = 0, l = told.width, r = -1, t = told.height, b = -1;
@@ -132,15 +133,17 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
     });
     const share = area / told.alpha.length;
     if (share <= most || inside < area * INSIDE) continue;
-    most = share; outline = told;
+    most = share; outline = told; asked = place;
     if ((r - l) * wide.width >= tight.width * FILLS * told.width && (b - t) * wide.height >= tight.height * FILLS * told.height) break;
   }
   if (!outline) return own;
   const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline, draft: true }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
   signal.throwIfAborted();
   if (!drawn || !marked || (own && fills(own) && !fills(marked))) return own;
-  if (!ownHere) return marked;
-  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.thing, own: ownHere }).catch(() => null);
+  const close = asked && await closerByFinder(photoHere, outline, asked, signal).catch(() => null);
+  signal.throwIfAborted();
+  if (!ownHere && !close) return marked;
+  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.thing, own: ownHere, ...(close ? { close } : {}) }).catch(() => null);
   signal.throwIfAborted();
   return inTheRing(joined?.thing, w, h, wide) ?? marked;
 }

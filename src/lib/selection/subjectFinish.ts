@@ -12,6 +12,7 @@ import { settleStrands } from './strandEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
 import { lookCloser, lookInRing } from './thingCloser';
+import { sharperStretches, thingFromCloseLook } from './thingFromCloseLook';
 import { closeFinderHoles, thingFromTwoLooks } from './thingFromTwoLooks';
 import { thingUnderClick } from './thingUnderClick';
 
@@ -214,17 +215,28 @@ export interface ThingCutOut {
   readonly larger: Uint8Array | null;
   /** Background openings cleared from `thing`, at the click finder's grid size, so mending does not fill them back in. */
   readonly holes?: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null;
+  /** What color and edge tell, where that is much larger than `thing` and holds it: the finder may know only a part, one cushion of a sofa. */
+  readonly inLarger?: Uint8Array;
+}
+
+/** How many times the joined thing the one by color and edge must be, and how much of it that must hold, for it to be perhaps only a part. */
+const MUCH_LARGER = 1.2, HOLDS = 0.9;
+
+function liesInLarger(thing: Uint8Array, larger: Uint8Array): boolean {
+  let area = 0, round = 0, both = 0;
+  thing.forEach((v, i) => { const on = v >= 128, there = larger[i]! >= 128; area += Number(on); round += Number(there); both += Number(on && there); });
+  return round >= area * MUCH_LARGER && both >= area * HOLDS;
 }
 
 /**
  * The thing under a click at `x`, `y` (0 to 1) at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`).
- * With the `outline` a finder that knows things has given of it, the better of the two in each place.
+ * With the `outline` a finder that knows things has given of it, and its second look from close by (`close`), the better of them in each place.
  */
-export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, outline?: ObjectOutline): Promise<ThingCutOut | null> {
+export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, outline?: ObjectOutline, close?: ObjectOutline): Promise<ThingCutOut | null> {
   const small = await ports.preview(), found = small && thingUnderClick(small, x, y);
   if (!small) return null;
   const marked = outline ? await drawOutlined(outline, width, height, small, ports.full) : null;
-  if (!found) return marked && { thing: marked, larger: null };
+  if (!found) return marked && { thing: await joinLooks(null, marked, close, width, height, small, ports.full), larger: null };
   const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
     const closer = seed === found.seed ? lookCloser(small, found, x, y) : null, outlined = closer ?? fitSubjectOutline(seed, found.width, found.height, small);
     // The closer look has its line where the thing ends; fitted once more it goes to the nearest strong edge, which may be one inside the thing.
@@ -232,12 +244,21 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
     return alpha?.length === width * height ? (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha : null;
   };
-  const own = await cut(found.seed), thing = own && marked ? thingFromTwoLooks(own, marked, width, height, small) : own ?? marked;
+  const own = await cut(found.seed), thing = marked ? await joinLooks(own, marked, close, width, height, small, ports.full) : own;
   return thing && {
     thing,
     larger: withLarger && found.larger ? await cut(found.larger) : null,
     holes: found.holes ? { width: found.width, height: found.height, data: found.holes } : null,
+    ...(own && marked && thing && liesInLarger(thing, own) ? { inLarger: own } : {}),
   };
+}
+
+/** One thing of the looks at it, all but `close` at the photo's own size: by color and edge (`own`), and by the finder (`marked`), whose look from close by has the line where there is one. */
+export async function joinLooks(own: Uint8Array | null, marked: Uint8Array, close: ObjectOutline | undefined, width: number, height: number, small: Photo, full: SubjectFinishPorts['full']): Promise<Uint8Array> {
+  if (!close) return own ? thingFromTwoLooks(own, marked, width, height, small) : marked;
+  const thing = thingFromCloseLook(close.width === width && close.height === height ? close.alpha : enlarged(close.alpha, close.width, close.height, width, height), marked, own, width, height, small);
+  const anew = await drawnAnew(thing, width, height, small, full, null), photo = small.width === width && small.height === height ? small : await full();
+  return anew && photo ? sharperStretches(thing, anew.alpha, photo) : thing;
 }
 
 /** A thing as a finder outlined it on a coarse grid of its own, its edge drawn as that of a clicked thing is. */

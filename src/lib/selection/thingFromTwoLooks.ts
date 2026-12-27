@@ -21,7 +21,7 @@ const DARKEST = 0.55, LIGHTEST = 1.1, SAME_HUE = 16, GAP_EDGE = 0.7;
 const TILE = 24;
 
 /** Tells a cell that shows the ground, by the mean color of the ground near it: that of the squares up to `far` away, or, without that, of the nearest ones that have enough of it. */
-function groundOf({ data, height: h, width: w }: Photo, isOutside: (i: number) => boolean, far?: number): (i: number) => boolean {
+export function groundOf({ data, height: h, width: w }: Photo, isOutside: (i: number) => boolean, far?: number): (i: number) => boolean {
   const tw = Math.ceil(w / TILE), th = Math.ceil(h / TILE), sums = new Float64Array(tw * th * 4);
   for (let i = 0; i < w * h; i += 1) if (isOutside(i)) {
     const t = (Math.floor(i / w / TILE) * tw + Math.floor(i % w / TILE)) * 4;
