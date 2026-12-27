@@ -20,14 +20,14 @@ const WALL = 4, WOVEN = 2.6, SPECK = 24, SEAL = 4, WIDE_SEAL = 9;
 const SHADE = 10, DRIFT = 0.6;
 /** An edge in shade has this share of the strongest step within so many cells. Below the product means under every grain of `FIRM`, and under every edge where the light rises by `RISE` noises on the way up. */
 const ECHO = 0.22, BESIDE = 7, FIRM = 4, RISE = 4;
-/** The dark line under a product: most of the longer side it is high, its least depth in noises, the share of that depth by which the light rises where the product begins, and how many columns on either side have a say. */
-const CONTACT = 0.035, DEEP = 40, RISES = 0.45, COLUMNS = 14;
+/** The dark line under a product: most of the longer side it is high, its least depth in noises, the share of that depth by which the light rises where the product begins, how many columns on either side have a say, and the least depth of its faint end. */
+const CONTACT = 0.035, DEEP = 40, RISES = 0.45, COLUMNS = 14, FAINT = 6;
 /** How hard a place is held to be paper (reached from the frame, or shade below the product), how gently what lies closed in is held to be product, and what a cell weighs against a cell's length of outline. */
 const REACHED = 0.12, SHADY = 0.05, CLOSED_IN = 0.05, WEIGHT = 0.35;
 /** The least cut: price of an outline along the best edge, the noises that halve the price, its rounds, and their pace. */
 const LEAST_PRICE = 0.03, HALF_PRICE = 5, ROUNDS = 120, PACE = 0.35;
 /** What the new outline must have on an edge; what the old one must have lost of the product or kept of the paper, and the new one may lack, as shares of the product; least and largest product, and least piece of it. */
-const ON_EDGE = 0.87, WRONG = 0.01, MAY_LACK = 0.05, LEAST_AREA = 0.01, MOST_AREA = 0.75, LEAST_PIECE = 0.02;
+const ON_EDGE = 0.87, WRONG = 0.003, MAY_LACK = 0.05, LEAST_AREA = 0.01, MOST_AREA = 0.75, LEAST_PIECE = 0.02;
 /** Least share of the photo an opening takes, how near its light is to the paper's, in noises, how much of its box a square label fills, and the most sign of product in one that was open before. */
 const OPENING = 0.0004, SAME_LIGHT = 1.5, SQUARE = 0.88, EMPTY = 0.3;
 
@@ -250,6 +250,12 @@ function clearContactShade(seed: Uint8Array, bright: Float32Array, reached: Uint
     }
     feet[x] = foot; begins[x] = foot - top;
   }
+  // Where the shade grows faint its end shows no rise: it stands on the same ground as the cleared line beside it, and stops where that does.
+  const cleared = begins.map((y, x) => Number(y < feet[x]!));
+  for (let x = 1; x < w - 1; x += 1) {
+    if (feet[x]! < 0 || cleared[x] || bright[feet[x]! * w + x]! > -FAINT) continue;
+    for (let k = -COLUMNS; k <= COLUMNS; k += 1) if (cleared[x + k] && Math.abs(feet[x + k]! - feet[x]!) <= 4) begins[x] = Math.min(begins[x]!, begins[x + k]!);
+  }
   // One column may be misled by a tread; the middle one of its neighbours is not.
   for (let x = 1; x < w - 1; x += 1) {
     if (feet[x]! < 0) continue;
@@ -387,13 +393,16 @@ function outlineSealed(photo: Photo, found: Uint8Array | null, width: number, he
   }
   const pieces = piecesOf(i => !outside[i], w, n, true), largest = pieces.reduce((most, cells) => Math.max(most, cells.length), 0);
   for (const cells of pieces) if (cells.length < largest * LEAST_PIECE) for (const i of cells) outside[i] = 1;
+  const differs = new Float32Array(n);
   let area = 0, lacks = 0, wrong = 0;
   for (let i = 0; i < n; i += 1) {
     seed[i] = outside[i] ? 0 : 255;
     if (seed[i]) area += 1;
     // Shade the old outline had taken along is no loss.
-    if (old[i] && !seed[i]) { if (reached[i] || shaded[i]) wrong += 1; else lacks += 1; } else if (!old[i] && seed[i] && !reached[i]) wrong += 1;
+    if (old[i] && !seed[i]) { if (reached[i] || shaded[i]) differs[i] = 1; else lacks += 1; } else if (!old[i] && seed[i] && !reached[i]) differs[i] = 1;
   }
+  // Pieces count, not a line drawn one cell further out.
+  for (const v of boxMean(differs, w, h, 1)) if (v > 0.99) wrong += 1;
   const held = onEdge(seed, nearEdge, w, h);
   if (area < n * LEAST_AREA || lacks > area * MAY_LACK || held < ON_EDGE) return 'leaks';
   if (area > n * MOST_AREA || wrong < area * WRONG) return null;
