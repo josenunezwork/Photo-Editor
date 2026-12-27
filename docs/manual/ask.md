@@ -118,6 +118,7 @@ Ask tells you when it cannot do something, and does not do something else instea
   Amounts and places work the same way: "blur the top third by 40 px" offers **Select the top third** and
   **Gaussian Blur 40 px**. What the tool cannot take is said above its button.
   You can also say what bothers you, "I look tired here", or ask for the way, "how do I save this for my sister".
+  When two or three tools could be meant, Ask shows them side by side, the likeliest first.
 - **Part of it.** If only some of your wishes work, **Keep Supported Changes** keeps those, and the rest stays listed
   until you remove it.
 - **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, what is behind something large that
