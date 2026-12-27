@@ -22,7 +22,7 @@ const DARKEST = 0.15, SAME_HUE = 5, SHADE = 3;
 /** How evenly colored a patch is, its least size in cells. */
 const EVEN = 120, CRUMB = 40;
 /** A patch joins the thing when its line to it is at most this share of its line to the rest, which is a plain edge, when they touch along this many cells, and when it is no more than this share of the thing. */
-const PART_LINE = 0.7, PLAIN_EDGE = 10, LEAST_HELD = 5, MOST_PART = 0.6;
+const PART_LINE = 0.78, PLAIN_EDGE = 10, LEAST_HELD = 5, MOST_PART = 0.6;
 /** Depth inside the coarse thing, as a share of its size, from which a cell is surely the thing's. */
 const SURE = 0.12;
 /** The closer look is taken when it keeps this share of the coarse thing, and is no more than this many times as large. */
@@ -44,8 +44,8 @@ function lab(r: number, g: number, b: number, out: Float32Array, at: number): vo
   out[at] = 116 * y - 16; out[at + 1] = 500 * (x - y); out[at + 2] = 200 * (y - z);
 }
 
-/** The colors of some cells as a few means with their spread. `dims` is 5 where the place counts as well. */
-interface Palette { readonly dims: number; readonly mean: Float32Array; readonly spread: Float32Array; readonly weight: Float32Array }
+/** The colors of some cells as a few means with one over their spread. `dims` is 5 where the place counts as well. */
+interface Palette { readonly dims: number; readonly mean: Float32Array; readonly spread: Float32Array; readonly weight: Float32Array; /** What a cell is from each color at the least: rare and wide ones are further off. */ readonly base: Float32Array }
 function paletteOf(cells: readonly number[], look: Float32Array, dims: number): Palette {
   const mean = new Float32Array(COLORS * dims), spread = new Float32Array(COLORS * dims).fill(SPREAD * SPREAD), weight = new Float32Array(COLORS), step = Math.max(1, Math.floor(cells.length / 6000));
   const some = cells.filter((_, k) => k % step === 0), own = new Uint8Array(some.length);
@@ -65,16 +65,16 @@ function paletteOf(cells: readonly number[], look: Float32Array, dims: number): 
   const count = new Float64Array(COLORS), square = new Float64Array(COLORS * dims);
   some.forEach((i, k) => { const c = own[k]!; count[c]! += 1; for (let d = 0; d < dims; d += 1) square[c * dims + d]! += (look[i * 5 + d]! - mean[c * dims + d]!) ** 2; });
   for (let c = 0; c < COLORS; c += 1) { weight[c] = count[c]! / Math.max(1, some.length); for (let d = 0; d < dims; d += 1) spread[c * dims + d]! += square[c * dims + d]! / Math.max(1, count[c]!); }
-  return { dims, mean, spread, weight };
+  // The place says which colors are near, but is no color itself: its own spread costs nothing.
+  const base = weight.map((share, c) => { let far = share ? -2 * Math.log(share) : Infinity; for (let d = 0; d < 3; d += 1) far += Math.log(spread[c * dims + d]!); return far; });
+  return { dims, mean, spread: spread.map(v => 1 / v), weight, base };
 }
 /** How unlike a palette a cell is: 0 and less where it is one of its colors, more the further it lies from all of them. */
-function unlike({ dims, mean, spread, weight }: Palette, look: Float32Array, i: number): number {
+function unlike({ base, dims, mean, spread }: Palette, look: Float32Array, i: number): number {
   let best = Infinity;
   for (let c = 0; c < COLORS; c += 1) {
-    if (!weight[c]) continue;
-    let far = -2 * Math.log(weight[c]!);
-    // The place says which colors are near, but is no color itself: its own spread costs nothing.
-    for (let d = 0; d < dims; d += 1) far += (look[i * 5 + d]! - mean[c * dims + d]!) ** 2 / spread[c * dims + d]! + (d < 3 ? Math.log(spread[c * dims + d]!) : 0);
+    let far = base[c]!;
+    for (let d = 0; d < dims && far < best; d += 1) { const off = look[i * 5 + d]! - mean[c * dims + d]!; far += off * off * spread[c * dims + d]!; }
     if (far < best) best = far;
   }
   return best / 2;
@@ -249,16 +249,18 @@ export function lookCloser(photo: Photo, found: CoarseThing, x: number, y: numbe
   for (let i = 0; i < n; i += 1) { side[i] = i % w < w - 1 ? Math.exp(-apart(i, i + 1) * soft) + 0.004 : 0; below[i] = i < n - w ? Math.exp(-apart(i, i + w) * soft) + 0.004 : 0; }
   const size = on.reduce((all, v) => all + v, 0), deep = depthIn(on, w, h, 60000), off = depthIn(on.map(v => 1 - v), w, h, 60000), well = WELL * Math.sqrt(size), sure = Math.max(2, SURE * Math.sqrt(size)), rim = (i: number): boolean => { const gx = i % w; return (gx === 0 && x0 > 0) || (gx === w - 1 && x1 < photo.width) || (i < w && y0 > 0) || (i >= n - w && y1 < photo.height) || out[i] === 1; };
   let now: Uint8Array = on;
-  const share = Float32Array.from(on), told = new Float32Array(n);
+  const share = Float32Array.from(on), told = new Float32Array(n), weigh = new Float32Array(n);
   for (let round = 0; round < (ring ? RING_LOOKS : LOOKS); round += 1) {
     const mine: number[] = [], ground: number[] = [], near = depthIn(now.map(v => 1 - v), w, h, 4), inner = depthIn(now, w, h, 3);
     for (let i = 0; i < n; i += 1) if (inner[i]! >= 2) mine.push(i); else if (near[i]! >= 3) ground.push(i);
     if (mine.length < COLORS * 4 || ground.length < COLORS * 4) return null;
     const own = paletteOf(mine, look, 3), other = paletteOf(ground, look, 5);
     for (let i = 0; i < n; i += 1) told[i] = (!ring && deep[i]! >= sure) || i === click ? 5 : rim(i) ? -5 : (Math.max(-MOST_TOLD, Math.min(MOST_TOLD, !on[i] && isShade(other, look, i) ? Math.min(-SHADE, unlike(other, look, i) - unlike(own, look, i)) : unlike(other, look, i) - unlike(own, look, i))) + (ring ? 0 : BEFORE) * (Math.min(1, deep[i]! / well) - Math.min(1, off[i]! / well))) * OWN_WORD;
-    for (let pass = 0; pass < ROUNDS; pass += 1) for (let half = 0; half < 2; half += 1) for (let gy = 0; gy < h; gy += 1) for (let gx = (gy + half) & 1; gx < w; gx += 2) {
-      const i = gy * w + gx, l = gx ? side[i - 1]! : 0, r = side[i]!, u = gy ? below[i - w]! : 0, d = below[i]!, word = Math.abs(told[i]!), all = l + r + u + d + word;
-      if (all > 0) share[i] = share[i]! + 1.7 * (((l ? l * share[i - 1]! : 0) + (r ? r * share[i + 1]! : 0) + (u ? u * share[i - w]! : 0) + (d ? d * share[i + w]! : 0) + (told[i]! > 0 ? word : 0)) / all - share[i]!);
+    // Each cell's own word and what all that speaks to it weighs stay the same from round to round.
+    for (let i = 0; i < n; i += 1) { const all = (i % w ? side[i - 1]! : 0) + side[i]! + (i >= w ? below[i - w]! : 0) + below[i]! + Math.abs(told[i]!); weigh[i] = all > 0 ? 1.7 / all : 0; told[i] = Math.max(0, told[i]!); }
+    for (let pass = 0; pass < ROUNDS; pass += 1) for (let half = 0; half < 2; half += 1) for (let gy = 0; gy < h; gy += 1) for (let i = gy * w + ((gy + half) & 1), end = gy * w + w; i < end; i += 2) {
+      const all = weigh[i]!, had = share[i]!;
+      if (all) share[i] = had - 1.7 * had + all * ((i > end - w ? side[i - 1]! * share[i - 1]! : 0) + (i < end - 1 ? side[i]! * share[i + 1]! : 0) + (gy ? below[i - w]! * share[i - w]! : 0) + (gy < h - 1 ? below[i]! * share[i + w]! : 0) + told[i]!);
     }
     now = ring ? largeParts(i => share[i]! >= 0.5, w, h) : joinedTo([click], i => share[i]! >= 0.5, w, h);
   }
