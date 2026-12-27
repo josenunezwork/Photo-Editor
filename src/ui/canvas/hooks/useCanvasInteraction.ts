@@ -2713,9 +2713,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const noLayer = !toolOptions.quickSelectSampleMerged && !pickerSampleLayer(useEditorStore.getState().document);
       showToast(noLayer ? WAND_NO_PIXEL_LAYER_HINT : pixelFailureReason(QUICK_SELECT_FAILED, 'other'), noLayer ? 'info' : 'error');
     },
-    thing: async (current, point, signal) => {
+    findThing: async (current, point, show, signal) => {
       const { findThingAtClick } = await import('@/ui/canvas/segmentation-lazy/thingAtClick'), compositor = compositorRef.current;
-      return compositor && !signal.aborted ? findThingAtClick(compositor, current, point, () => { dirtyRef.current = true; }, signal) : null;
+      if (compositor && !signal.aborted) await findThingAtClick(compositor, current, point, show, () => { dirtyRef.current = true; }, signal);
     },
   };
   const quickSelect = useQuickSelectGesture(activeTool === 'quickSelect', quickSelectPortsRef);

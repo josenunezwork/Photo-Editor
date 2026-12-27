@@ -20,7 +20,7 @@ function pick(active = true) {
         reads.push({ document, answer: () => { resolve({ sourceKey: document.id, pixels: { width: SIZE, height: SIZE, data: new Uint8Array(SIZE * SIZE * 4) }, fromCache: false, readbackMs: 0 }); } });
       }),
     }),
-    preview: vi.fn(), failed: vi.fn(), thing: vi.fn(() => Promise.resolve(null)),
+    preview: vi.fn(), failed: vi.fn(), findThing: vi.fn(() => Promise.resolve()),
   };
   const hook = renderHook(({ on }) => useQuickSelectGesture(on, { current: ports }), { initialProps: { on: active } });
   return { reads, ports, hook, wait: (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); await vi.dynamicImportSettled(); }) };

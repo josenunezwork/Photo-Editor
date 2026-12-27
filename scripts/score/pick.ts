@@ -148,10 +148,12 @@ async function point(page: Page, one: Case, outline: Outline): Promise<{ readonl
   await page.mouse.move(x - 3, y); await page.mouse.click(x, y);
   if (!await waitForSelection(page, 12_000)) return { said: await shown(page) || 'nothing selected', asked: false };
   if (one.kind === 'click') {
-    // The patch stands there at once; the whole thing takes its place when it is found.
+    // The patch stands there at once; the whole thing takes its place when it is found, and the canvas carries this mark until then.
     const idOf = () => page.evaluate(`import('/src/state/editorStore.ts').then(({ useEditorStore }) => useEditorStore.getState().document.selection?.id)`), patch = await idOf(), begun = Date.now();
-    while (await idOf() === patch && Date.now() - begun < 10_000) await page.waitForTimeout(50);
-    console.error(`${one.thing}: ${Date.now() - begun < 10_000 ? `the thing stood there ${(Date.now() - begun).toString()} ms after the patch` : 'only the patch'}`);
+    const looking = page.locator('[data-finding-thing]');
+    let first = 0;
+    while (Date.now() - begun < 60_000 && await looking.isVisible()) { if (!first && await idOf() !== patch) first = Date.now() - begun; await page.waitForTimeout(40); }
+    console.error(`${one.thing}: ${first ? `the thing stood there after ${first.toString()} ms` : 'only the patch'}, done after ${(Date.now() - begun).toString()} ms`);
   }
   return { said: null, asked: false };
 }

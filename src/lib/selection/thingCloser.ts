@@ -3,8 +3,6 @@
 // Here only the ground right round the thing counts: both sides are described by their own colors, those of the ground
 // with the place they were seen at, and the photo's edges settle where one ends and the other begins.
 
-import { fitSubjectOutline } from './subjectOutline';
-
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 /** What was found, 255 inside and 0 outside, on a grid laid over the whole photo. */
 export interface CoarseThing { readonly width: number; readonly height: number; readonly seed: Uint8Array }
@@ -28,6 +26,8 @@ const PART_LINE = 0.7, PLAIN_EDGE = 10, LEAST_HELD = 5, MOST_PART = 0.6;
 /** Depth inside the coarse thing, as a share of its size, from which a cell is surely the thing's. */
 const SURE = 0.12;
 /** The closer look is taken when it keeps this share of the coarse thing, and is no more than this many times as large. */
+/** How much more room is taken where a part of the thing runs out of the window. */
+const WIDER = 3.5;
 const KEEPS = 0.8, GROWS = 2.2;
 
 /** Lightness and the two hues of a color, in steps that look alike. */
@@ -122,42 +122,51 @@ function patchesOf(look: Float32Array, w: number, h: number): Int32Array {
   return root.map((_, i) => find(i));
 }
 
-/** `now` with the patches beside it that a plain edge parts from the ground and only a weaker one, or none, from the thing: its own side in the sun, or the handle of a spoon. */
-function withParts(now: Uint8Array, look: Float32Array, w: number, h: number, isRim: (i: number) => boolean): Uint8Array {
-  const n = w * h, patch = patchesOf(look, w, h), out = now.slice(), size = new Int32Array(n), mine = new Int32Array(n), free = new Uint8Array(n).fill(1);
-  let area = 0;
-  for (let i = 0; i < n; i += 1) { const at = patch[i]!; size[at]! += 1; mine[at]! += now[i]!; area += now[i]!; if (isRim(i)) free[at] = 0; }
-  const step = (i: number, by: number): number => { const a = i - by, b = i + by * 2; return a < 0 || b >= n || a >= n || b < 0 ? 0 : Math.hypot(look[a * 5]! - look[b * 5]!, look[a * 5 + 1]! - look[b * 5 + 1]!, look[a * 5 + 2]! - look[b * 5 + 2]!); };
-  for (let again = 0; again < 12; again += 1) {
+/**
+ * `now` with the patches beside it that a plain edge parts from the ground and only a weaker one, or none, from the
+ * thing: its own side in the sun, or the handle of a spoon. `cut` says that such a one runs out of the window.
+ */
+function withParts(now: Uint8Array, look: Float32Array, w: number, h: number, click: number, isRim: (i: number) => boolean): { readonly on: Uint8Array; readonly cut: boolean } {
+  const n = w * h, patch = patchesOf(look, w, h), out = now.slice(), size = new Int32Array(n), mine = new Int32Array(n), free = new Uint8Array(n).fill(1), border: number[] = [];
+  let area = 0, cut = false;
+  for (let i = 0; i < n; i += 1) {
+    const at = patch[i]!, x = i % w;
+    size[at]! += 1; mine[at]! += now[i]!; area += now[i]!;
+    if (isRim(i)) free[at] = 0;
+    if (x >= 2 && x < w - 2 && i >= w * 2 && i < n - w * 2) for (const by of [1, -1, w, -w]) if (!now[i] && (patch[i + by] !== at || now[i + by])) border.push(i, by);
+  }
+  const apart = (a: number, b: number): number => Math.hypot(look[a * 5]! - look[b * 5]!, look[a * 5 + 1]! - look[b * 5 + 1]!, look[a * 5 + 2]! - look[b * 5 + 2]!);
+  const steps = new Float32Array(border.length / 2);
+  for (let k = 0; k < border.length; k += 2) { const i = border[k]!, by = border[k + 1]!; steps[k / 2] = apart(i - by, Math.max(0, Math.min(n - 1, i + by * 2))); }
+  for (let again = 0; again < 40; again += 1) {
     // Along each patch: the steps to the thing and to the rest, and how many of each.
     const sums = new Map<number, [number, number, number, number]>();
-    for (let i = w * 2; i < n - w * 2; i += 1) for (const by of [1, -1, w, -w]) {
-      const at = patch[i]!, j = i + by, gx = i % w;
-      if (out[i] || gx < 2 || gx >= w - 2 || (patch[j] === at && !out[j])) continue;
+    for (let k = 0; k < border.length; k += 2) {
+      const i = border[k]!, at = patch[i]!, d = steps[k / 2]!;
+      if (out[i]) continue;
       let sum = sums.get(at); if (!sum) { sum = [0, 0, 0, 0]; sums.set(at, sum); }
-      const d = step(i, by);
-      if (out[j]) { sum[0] += d; sum[1] += 1; } else { sum[2] += d; sum[3] += 1; }
+      if (out[i + border[k + 1]!]) { sum[0] += d; sum[1] += 1; } else { sum[2] += d; sum[3] += 1; }
     }
     let best = -1, weakest = PART_LINE;
     for (const [at, [toThing, held, toGround, open]] of sums) {
-      const left = size[at]! - mine[at]!;
-      if (!free[at] || held < LEAST_HELD || left < CRUMB || left > area * MOST_PART) continue;
-      const outside = open ? toGround / open : Infinity, line = toThing / held / outside;
-      if (outside >= PLAIN_EDGE && line < weakest) { weakest = line; best = at; }
+      const left = size[at]! - mine[at]!, inner = toThing / Math.max(1, held), outer = open ? toGround / open : Infinity;
+      if (held < LEAST_HELD || left < CRUMB || left > area * MOST_PART || outer < PLAIN_EDGE || inner / outer >= weakest) continue;
+      if (!free[at]) { cut = true; continue; }
+      weakest = inner / outer; best = at;
     }
     if (best < 0) break;
-    for (let i = 0; i < n; i += 1) if (patch[i] === best) { if (!out[i]) area += 1; out[i] = 1; }
+    for (let i = 0; i < n; i += 1) if (patch[i] === best && !out[i]) { out[i] = 1; area += 1; }
     mine[best] = size[best]!;
   }
-  return out;
+  return { on: joinedTo([click], i => out[i]! > 0, w, h), cut };
 }
 
 /** The thing of `found` read again from close by, clicked at `x`, `y` (0 to 1), at `photo`'s size, or null where that tells nothing better. */
-export function lookCloser(photo: Photo, found: CoarseThing, x: number, y: number): Uint8Array | null {
+export function lookCloser(photo: Photo, found: CoarseThing, x: number, y: number, wide = 1): Uint8Array | null {
   let left = found.width, top = found.height, right = -1, bottom = -1;
   found.seed.forEach((v, i) => { if (v) { const gx = i % found.width, gy = (i - gx) / found.width; left = Math.min(left, gx); right = Math.max(right, gx); top = Math.min(top, gy); bottom = gy; } });
   if (right < 0) return null;
-  const sx = photo.width / found.width, sy = photo.height / found.height, room = Math.max(ROOM * Math.max((right - left + 1) * sx, (bottom - top + 1) * sy), LEAST_ROOM * Math.max(photo.width, photo.height));
+  const sx = photo.width / found.width, sy = photo.height / found.height, room = wide * Math.max(ROOM * Math.max((right - left + 1) * sx, (bottom - top + 1) * sy), LEAST_ROOM * Math.max(photo.width, photo.height));
   const x0 = Math.max(0, Math.floor(left * sx - room)), y0 = Math.max(0, Math.floor(top * sy - room)), x1 = Math.min(photo.width, Math.ceil((right + 1) * sx + room)), y1 = Math.min(photo.height, Math.ceil((bottom + 1) * sy + room));
   const across = x1 - x0, down = y1 - y0, cell = Math.max(1, Math.max(across, down) / GRID), w = Math.max(8, Math.floor(across / cell)), h = Math.max(8, Math.floor(down / cell)), n = w * h;
   const look = new Float32Array(n * 5), sum = new Float32Array(n * 4);
@@ -194,13 +203,19 @@ export function lookCloser(photo: Photo, found: CoarseThing, x: number, y: numbe
     }
     now = joinedTo([click], i => share[i]! >= 0.5, w, h);
   }
-  now = withParts(now, look, w, h, rim);
+  const whole = withParts(now, look, w, h, click, rim);
+  if (whole.cut && wide === 1) { const wider = lookCloser(photo, found, x, y, WIDER); if (wider) return wider; }
+  now = whole.on;
   let kept = 0, area = 0;
   for (let i = 0; i < n; i += 1) { area += now[i]!; kept += now[i]! & on[i]!; }
   if (kept < size * KEEPS || area > size * GROWS) return null;
-  const near = new Uint8Array(across * down * 4);
-  for (let v = 0; v < down; v += 1) near.set(photo.data.subarray(((v + y0) * photo.width + x0) * 4, ((v + y0) * photo.width + x1) * 4), v * across * 4);
-  const outlined = fitSubjectOutline(now.map(v => v * 255), w, h, { width: across, height: down, data: near }), mask = new Uint8Array(photo.width * photo.height);
-  for (let v = 0; v < down; v += 1) mask.set(outlined.subarray(v * across, (v + 1) * across), (v + y0) * photo.width + x0);
+  // Between cells the line runs where the shares cross a half, so it needs no fitting to be even.
+  for (let i = 0; i < n; i += 1) share[i] = now[i] ? (share[i]! >= 0.5 ? share[i]! : 1) : Math.min(share[i]!, 0.49);
+  const mask = new Uint8Array(photo.width * photo.height);
+  for (let v = 0; v < down; v += 1) for (let u = 0; u < across; u += 1) {
+    const gx = Math.max(0, Math.min(w - 1.001, (u + 0.5) * w / across - 0.5)), gy = Math.max(0, Math.min(h - 1.001, (v + 0.5) * h / down - 0.5)), ix = Math.floor(gx), iy = Math.floor(gy), a = gx - ix, b = gy - iy, i = iy * w + ix;
+    const s = (share[i]! * (1 - a) + share[i + 1]! * a) * (1 - b) + (share[i + w]! * (1 - a) + share[i + w + 1]! * a) * b;
+    mask[(v + y0) * photo.width + u + x0] = Math.round(255 * Math.max(0, Math.min(1, (s - 0.5) * 3 + 0.5)));
+  }
   return mask;
 }
