@@ -331,7 +331,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
     return any ? { rect: around, data: Float32Array.from({ length: around.w * around.h }, (_, i) => marks[Math.floor(Math.floor(i / around.w) / k) * w + Math.floor((i % around.w) / k)]!) } : undefined;
   };
   if (!split && !hasRem && !finalCell.some(Boolean)) return [{ ...cover, aside: asideOf() }];
-  const isDarkNear = (i: number) => large && away[i]! <= 4 && shDrop[i]! > minDrop && shTint[i]! < Math.max(0.14, 0.34 * shDrop[i]! + 2.5 * ground.noiseTint);
+  const isDarkNear = (i: number) => large && away[i]! <= 4 && isShadowAt(i, minDrop);
   const bad = Float32Array.from({ length: n }, (_, i) => (!coreWithRem[i] && !padded[i] && !(visitedSeed[i] && !stayDark[i]) && !isDarkNear(i) && (stayDark[i] || rawOff(i) > foreignCut || shDrop[i]! > Math.max(0.11, minDrop * 1.4)) ? 1 : 0));
   const hasBad = bad.some(Boolean), cPad = Math.max(2, Math.ceil((2.4 * fine) / k) + 1), sigMask = Math.max(0.8, (0.95 * fine) / k);
 
@@ -373,7 +373,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
         let v = bilinear(soft, gw, gh, lx, ly);
         if (seamSoft) {
           const ox = x + bx0 + around.x - rect.x;
-          const orig = includeOrig && ox >= 0 && oy >= 0 && ox < rect.w && oy < rect.h ? cover.data[oy * rect.w + ox]! : 0;
+          const orig = ox >= 0 && oy >= 0 && ox < rect.w && oy < rect.h ? cover.data[oy * rect.w + ox]! : 0;
           if (orig > 0 || v >= 0.02) v += bilinear(seamSoft, gw, gh, lx, ly) * Math.max(smoothstep(0, 0.15, orig), smoothstep(0.02, 0.2, v));
         }
         if (v >= 0.002 && hasBad) v *= smoothstep(0.5, 0.05, bilinear(bad, w, h, fx, fy));

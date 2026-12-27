@@ -224,8 +224,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
     const snapped = stroke.hold === 'edge' && (numbers.sure ?? 0) >= LEAST_SURE && found !== null;
     const large = snapped && Math.min(found.rect.w, found.rect.h) >= LARGE * fine;
     const base = snapped && !stroke.hair && stroke.soft > 3 * fine ? (coverInside(line, 0, photo) ?? found) : found;
-    const pad = large ? Math.max(4, Math.ceil(5 * fine) - 1) : Math.ceil(6 * fine);
-    const cover = task.thing || snapped ? base && widened(paddedCover(base, pad, photo), scale) : coverInside(line, stroke.soft, photo);
+    const cover = task.thing || snapped ? base && widened(paddedCover(base, Math.ceil(6 * fine), photo), scale) : coverInside(line, stroke.soft, photo);
     if (!cover) return { say: OUTSIDE, patch: null, path: line };
     const patch = await fillCovers(photo, withWhatIsLeft(photo, cover, fine, task.thing ? 'thing' : large ? 'large' : 'outline'), task.signal, (...one) => fillUnder(task, ...one));
     if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: line, numbers };
