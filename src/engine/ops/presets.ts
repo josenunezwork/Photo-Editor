@@ -254,19 +254,20 @@ export const OP_PRESETS: OpPreset[] = [
           overlap: 0.5,
         },
       },
+      { type: 'clarity', params: { amount: 0.22, radius: 36 } },
       {
         type: 'curves',
         params: presetCurves('vivid', {
-          value: [[0, 0.012], [0.18, 0.115], [0.46, 0.445], [0.74, 0.785], [0.90, 0.92], [1, 0.992]],
+          value: [[0, 0.012], [0.18, 0.13], [0.46, 0.44], [0.74, 0.778], [0.88, 0.875], [0.95, 0.928], [1, 0.99]],
         }),
       },
-      { type: 'clarity', params: { amount: 0.22, radius: 36 } },
     ],
   },
   {
     id: 'dramatic',
     label: 'Dramatic',
     nodes: [
+      { type: 'sharpen', params: { stdDev: 0.9, scale: 0.7, threshold: 0 } },
       {
         type: 'curves',
         params: presetCurves('dramatic', {
@@ -274,7 +275,6 @@ export const OP_PRESETS: OpPreset[] = [
         }),
       },
       { type: 'vibrance', params: { vibrance: 0.16, saturation: -0.04 } },
-      { type: 'sharpen', params: { stdDev: 0.9, scale: 0.7, threshold: 0 } },
       { type: 'vignette', params: { amount: -0.42, midpoint: 0.52, roundness: 0.5, feather: 0.5 } },
     ],
   },
@@ -304,13 +304,14 @@ export const OP_PRESETS: OpPreset[] = [
     nodes: [
       {
         type: 'color-balance',
-        params: { cyanRed: [-0.12, 0.01, 0.03], magentaGreen: [0.01, 0, 0], yellowBlue: [0.14, -0.01, -0.03], preserveLuminosity: true },
+        params: { cyanRed: [-0.12, 0.01, 0.03], magentaGreen: [0.01, 0, 0], yellowBlue: [0.11, -0.01, -0.03], preserveLuminosity: true },
       },
       {
         type: 'curves',
         params: presetCurves('cool-cinema', {
           value: [[0, 0.024], [0.24, 0.215], [0.55, 0.555], [0.84, 0.85], [1, 0.985]],
           red: [[0, 0.005], [0.28, 0.265], [0.58, 0.585], [1, 0.992]],
+          green: [[0, 0], [1, 0.99]],
           blue: [[0, 0.045], [0.30, 0.325], [0.60, 0.60], [1, 0.985]],
         }),
       },
@@ -345,10 +346,10 @@ export const OP_PRESETS: OpPreset[] = [
       {
         type: 'curves',
         params: presetCurves('portra-soft', {
-          value: [[0, 0.042], [0.25, 0.28], [0.55, 0.59], [0.85, 0.865], [1, 0.968]],
-          red: [[0, 0.02], [0.5, 0.525], [1, 0.985]],
-          green: [[0, 0.015], [0.5, 0.51], [1, 0.975]],
-          blue: [[0, 0.025], [0.5, 0.48], [1, 0.95]],
+          value: [[0, 0.042], [0.25, 0.28], [0.55, 0.59], [0.85, 0.865], [1, 0.978]],
+          red: [[0, 0.02], [0.5, 0.525], [1, 0.995]],
+          green: [[0, 0.015], [0.5, 0.505], [1, 0.975]],
+          blue: [[0, 0.025], [0.5, 0.48], [1, 0.945]],
         }),
       },
       { type: 'vibrance', params: { vibrance: 0.14, saturation: -0.06 } },
@@ -384,9 +385,10 @@ export const OP_PRESETS: OpPreset[] = [
       {
         type: 'curves',
         params: presetCurves('dreamy-glow', {
-          value: [[0, 0.042], [0.25, 0.275], [0.60, 0.625], [0.85, 0.855], [1, 0.968]],
-          red: [[0, 0.012], [0.5, 0.515], [1, 0.978]],
-          blue: [[0, 0.02], [0.5, 0.5], [1, 0.955]],
+          value: [[0, 0.042], [0.25, 0.275], [0.60, 0.625], [0.85, 0.855], [1, 0.975]],
+          red: [[0, 0.01], [0.5, 0.51], [1, 0.995]],
+          green: [[0, 0.008], [1, 0.982]],
+          blue: [[0, 0.016], [1, 0.978]],
         }),
       },
       { type: 'vibrance', params: { vibrance: 0.1, saturation: -0.04 } },
@@ -398,14 +400,13 @@ export const OP_PRESETS: OpPreset[] = [
     nodes: [
       {
         type: 'color-balance',
-        params: { cyanRed: [-0.08, 0.05, -0.09], magentaGreen: [0.05, -0.02, 0.06], yellowBlue: [0.08, -0.06, 0.08], preserveLuminosity: true },
+        params: { cyanRed: [0.06, 0.03, -0.09], magentaGreen: [-0.02, 0.01, 0.04], yellowBlue: [-0.06, 0, 0.1], preserveLuminosity: true },
       },
       {
         type: 'curves',
         params: presetCurves('cross-process', {
           value: [[0, 0.025], [0.22, 0.19], [0.75, 0.79], [1, 0.965]],
-          green: [[0, 0.02], [0.5, 0.52], [1, 0.98]],
-          blue: [[0, 0.06], [0.5, 0.48], [1, 0.945]],
+          blue: [[0, 0.03], [0.5, 0.49], [1, 0.99]],
         }),
       },
       { type: 'vibrance', params: { vibrance: 0.06, saturation: -0.06 } },
@@ -420,7 +421,8 @@ export const OP_PRESETS: OpPreset[] = [
         type: 'curves',
         params: presetCurves('teal-orange', {
           value: [[0, 0.02], [0.22, 0.21], [0.75, 0.76], [1, 0.975]],
-          red: [[0, 0], [0.26, 0.245], [0.55, 0.56], [0.78, 0.80], [1, 0.988]],
+          red: [[0, 0], [0.26, 0.245], [0.55, 0.56], [0.78, 0.80], [1, 0.992]],
+          green: [[0, 0], [0.5, 0.5], [1, 0.972]],
           blue: [[0, 0.045], [0.26, 0.295], [0.50, 0.495], [0.78, 0.74], [1, 0.955]],
         }),
       },
@@ -433,14 +435,14 @@ export const OP_PRESETS: OpPreset[] = [
     label: 'Bleach Bypass',
     nodes: [
       { type: 'vibrance', params: { saturation: -0.58 } },
+      { type: 'clarity', params: { amount: 0.35, radius: 30 } },
       {
         type: 'curves',
         params: presetCurves('bleach-bypass', {
-          value: [[0, 0.018], [0.20, 0.125], [0.48, 0.415], [0.76, 0.74], [0.91, 0.90], [1, 0.992]],
-          blue: [[0, 0.024], [0.48, 0.50], [0.88, 0.885], [1, 0.995]],
+          value: [[0, 0.018], [0.20, 0.135], [0.48, 0.42], [0.76, 0.72], [0.90, 0.865], [0.97, 0.955], [1, 0.992]],
+          blue: [[0, 0.012], [0.48, 0.486], [1, 0.998]],
         }),
       },
-      { type: 'clarity', params: { amount: 0.35, radius: 30 } },
     ],
   },
   {
@@ -448,14 +450,14 @@ export const OP_PRESETS: OpPreset[] = [
     label: 'Clarity Pop',
     nodes: [
       { type: 'shadows-highlights', params: { shadows: 0.28, highlights: -0.22, radius: 0, stopsAtEdges: 1 } },
+      { type: 'clarity', params: { amount: 0.55, radius: 44 } },
+      { type: 'sharpen', params: { stdDev: 1, scale: 0.6, threshold: 0 } },
       {
         type: 'curves',
         params: presetCurves('clarity-pop', {
-          value: [[0, 0.028], [0.20, 0.165], [0.48, 0.47], [0.76, 0.785], [0.91, 0.915], [1, 0.992]],
+          value: [[0, 0.028], [0.20, 0.165], [0.48, 0.455], [0.76, 0.735], [0.89, 0.85], [0.96, 0.935], [1, 0.99]],
         }),
       },
-      { type: 'clarity', params: { amount: 0.55, radius: 44 } },
-      { type: 'sharpen', params: { stdDev: 1, scale: 0.7, threshold: 0 } },
       { type: 'vibrance', params: { vibrance: 0.08, saturation: -0.02 } },
     ],
   },
@@ -514,7 +516,8 @@ export const OP_PRESETS: OpPreset[] = [
       {
         type: 'curves',
         params: presetCurves('lomo', {
-          value: [[0, 0.02], [0.22, 0.18], [0.75, 0.79], [1, 0.965]],
+          value: [[0, 0.02], [0.22, 0.18], [0.75, 0.79], [1, 0.975]],
+          green: [[0, 0], [1, 0.982]],
           blue: [[0, 0.04], [0.5, 0.49], [1, 0.95]],
         }),
       },
@@ -570,8 +573,9 @@ export const OP_PRESETS: OpPreset[] = [
         type: 'curves',
         params: presetCurves('retro-dither', {
           value: [[0, 0.06], [0.5, 0.5], [1, 0.985]],
-          red: [[0, 0.01], [0.5, 0.51], [1, 0.992]],
-          blue: [[0, 0.025], [0.5, 0.485], [1, 0.962]],
+          red: [[0, 0.01], [0.5, 0.51], [1, 0.995]],
+          green: [[0, 0.01], [1, 0.98]],
+          blue: [[0, 0.025], [0.5, 0.485], [1, 0.955]],
         }),
       },
     ],
