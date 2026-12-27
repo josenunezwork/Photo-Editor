@@ -1,11 +1,11 @@
 import type { HandNatural } from '@/lib/hand/contract';
 import { adaptCoverSoftness } from '@/lib/hand/naturalTint';
-import { LINEAR } from '@/lib/hand/patch';
 import { fadeOver, type HandCover } from '@/lib/hand/shape';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { thingUnderClick } from '@/lib/selection/thingUnderClick';
 
 import { coverArea, fillsGround } from './coverUnder';
+import { chooseFoundCover, clamp, lumaAt, refineOutlinedCover, sampleMap } from './refineOutlinedCover';
 
 /** Soft 0..255 class probabilities from the bundled 6-class person model, at the working photo's size or 256px grid. */
 export interface PersonClassMaps {
@@ -40,18 +40,6 @@ export interface SegmentedThing {
   readonly suggestions: readonly HandNatural[];
   /** Suggested default swatch index (0..5) for `guess` (for skin, matched to the skin's own tone!). */
   readonly swatchIndex: number;
-}
-
-const clamp = (v: number, lo = 0, hi = 1): number => Math.min(hi, Math.max(lo, v));
-const lumaAt = (data: ArrayLike<number>, p: number): number =>
-  Math.cbrt(LINEAR[data[p]!]! * 0.2126 + LINEAR[data[p + 1]!]! * 0.7152 + LINEAR[data[p + 2]!]! * 0.0722);
-
-function sampleMap(map: Uint8Array, mw: number, mh: number, nx: number, ny: number): number {
-  const x = clamp(nx * mw - 0.5, 0, mw - 1), y = clamp(ny * mh - 0.5, 0, mh - 1);
-  const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(mw - 1, x0 + 1), y1 = Math.min(mh - 1, y0 + 1);
-  const fx = x - x0, fy = y - y0;
-  return ((map[y0 * mw + x0]! * (1 - fx) + map[y0 * mw + x1]! * fx) * (1 - fy)
-    + (map[y1 * mw + x0]! * (1 - fx) + map[y1 * mw + x1]! * fx) * fy) / 255;
 }
 
 /** Connected component containing `(sx, sy)` on a binary grid `on` (0/1). */
@@ -436,17 +424,28 @@ function partOfPerson(photo: HandPhoto, person: HandCover, maps: PersonClassMaps
     for (let i = 0; i < n; i += 1) bare[i] = clamp((vagueNear[i]! / (near[i]! + 1e-6) - 0.6) / 0.2) * clamp((0.24 - Math.abs(calm[i]! - skin.mean)) / 0.06) * clamp(1 - hairNear[i]! * 20);
   }
   // Curls that fall over a shirt are cloth to them: close to the hair, as dark as it, and not as light as the cloth.
-  const hair = known[1], cloth = known[2], curls = new Float32Array(n);
+  // Symmetrically, cloth showing under coarse 256px hair blobs near a shoulder belongs to cloth (otherwise `strandsOnly`
+  // strips it from hair too, leaving uncolored shoulder bays).
+  const hair = known[1], cloth = known[2], curls = new Float32Array(n), clothPeek = new Float32Array(n);
   if (hair && cloth && Math.abs(hair.mean - cloth.mean) > 0.2) {
+    const delta = Math.abs(hair.mean - cloth.mean);
     const hairNear = fadeOver(shares[1]!.map((v, i) => (v > 0.5 ? person.data[i]! : 0)), w, h, edge / 4);
-    for (let i = 0; i < n; i += 1) curls[i] = clamp((Math.abs(calm[i]! - cloth.mean) / Math.abs(hair.mean - cloth.mean) - 0.45) / 0.25) * clamp((hairNear[i]! - 0.03) / 0.05) * shares[2]![i]!;
+    const clothNear = fadeOver(shares[2]!.map((v, i) => (v > 0.5 ? person.data[i]! : 0)), w, h, edge / 8);
+    const clothBand = Math.max(0.14, cloth.spread * 2.2);
+    for (let i = 0; i < n; i += 1) {
+      curls[i] = clamp((Math.abs(calm[i]! - cloth.mean) / delta - 0.45) / 0.25) * clamp((hairNear[i]! - 0.03) / 0.05) * shares[2]![i]!;
+      clothPeek[i] = clamp((Math.abs(light[i]! - hair.mean) / delta - 0.55) / 0.25)
+        * clamp((clothBand - Math.abs(light[i]! - cloth.mean)) / 0.06)
+        * clamp((clothNear[i]! - 0.03) / 0.05)
+        * shares[1]![i]!;
+    }
   }
   const data = new Float32Array(n), mine = PERSON_PARTS.indexOf(part);
   for (let i = 0; i < n; i += 1) {
     if (person.data[i]! < 0.004) continue;
     let own = 0, other = 0;
     for (let k = 0; k < shares.length; k += 1) {
-      const of = known[k], fits = of ? Math.exp(-0.5 * Math.min(9, ((calm[i]! - of.mean) / of.spread) ** 2)) / of.spread : 4, taken = k === 0 ? bare[i]! : k === 1 ? curls[i]! : 0, v = (shares[k]![i]! * (1 - Math.max(bare[i]!, curls[i]!)) + taken) ** 1.5 * Math.sqrt(fits);
+      const of = known[k], fits = of ? Math.exp(-0.5 * Math.min(9, ((calm[i]! - of.mean) / of.spread) ** 2)) / of.spread : 4, taken = k === 0 ? bare[i]! : k === 1 ? curls[i]! : k === 2 ? clothPeek[i]! : 0, v = (shares[k]![i]! * (1 - Math.max(bare[i]!, curls[i]!, clothPeek[i]!)) + taken) ** 1.5 * Math.sqrt(fits);
       if (k === mine) own = v; else other = Math.max(other, v);
     }
     const t = clamp((own / (own + other + 1e-6) - 0.36) / 0.28);
@@ -516,7 +515,7 @@ export function segmentClickedThing(photo: HandPhoto, point: HandPoint, hints: C
     cover && cover.data.some((v) => v >= 0.5) ? { cover, isSure, ...guessThingMaterial(photo, cover, hints, forced) } : null;
   const refine = (raw: HandCover | null, isSure: boolean, forced?: HandNatural) => done(raw && adaptCoverSoftness(photo, raw, scale), isSure, forced);
 
-  const outlined = hints.wantsMore ? found?.whole ?? found?.part : found?.part ?? found?.whole;
+  const outlined = chooseFoundCover(photo, found, Boolean(hints.wantsMore));
   const body = person && (hints.isAdded || (here && here.any >= 0.4)) ? found?.whole ?? found?.part ?? null : null;
   const isPerson = Boolean(person && body && shareOf(body, photo, (u, v) => (personPartsAt(person, u, v).any >= 0.4 ? 1 : 0)) >= 0.5);
   if (person && hints.isAdded && isPerson && body) {
@@ -548,7 +547,7 @@ export function segmentClickedThing(photo: HandPhoto, point: HandPoint, hints: C
       return refine(upsampleGridToCover(soft.map((v, i) => (own[i] ? Math.min(1, v / 0.7) : 0)), person.width, person.height, width, height), true, part === 'skin' || part === 'hair' ? part : 'wool');
     }
   }
-  if (outlined) return done(withoutBreaks(outlined, photo), true, skyShare(outlined) >= 0.5 ? 'sky' : undefined);
+  if (outlined) return done(refineOutlinedCover(photo, withoutBreaks(outlined, photo), person, scale), true, skyShare(outlined) >= 0.5 ? 'sky' : undefined);
 
   if (sky && sampleMap(sky.alpha8, sky.width, sky.height, nx, ny) >= 0.45) {
     const own = connectedAt(Uint8Array.from(sky.alpha8, (v) => (v >= 96 ? 1 : 0)), sky.width, sky.height, Math.floor(nx * sky.width), Math.floor(ny * sky.height));

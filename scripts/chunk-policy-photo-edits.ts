@@ -142,6 +142,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/colorOldPhoto/materialSwatches.ts',
     'src/lib/colorOldPhoto/prepareFinderPhoto.ts',
     'src/lib/colorOldPhoto/previewTiles.ts',
+    'src/lib/colorOldPhoto/refineOutlinedCover.ts',
     'src/lib/colorOldPhoto/segmentClickedThing.ts',
     'src/ui/canvas/color-old-photo-lazy/ColorOldPhotoDialog.tsx',
     'src/ui/canvas/color-old-photo-lazy/ColorOldPhotoOverlay.tsx',

@@ -693,6 +693,25 @@ export function resolvePartMask(decode: PromptPointDecode, width: number, height
   return finishPromptMask(candidatePlane(decode, index), width, height, [decode.point]);
 }
 
+/**
+ * Surface/backdrop variant of `resolveClickMask` for Color an Old Photo: keeps `candidateOnSurface` for foreground
+ * objects resting on a surface, requires `PROMPT_MASK_IOU_FLOOR` so low-IoU backdrops never beat a confident object,
+ * and picks the largest high-IoU candidate up to 97% coverage (admitting full walls, floors, and tables).
+ */
+export function resolveSurfaceMask(decode: PromptPointDecode, width: number, height: number): PromptMask | null {
+  const stats = promptCandidateStats(decode, [decode.point], width, height);
+  const eligible = stats.filter((s) => s.contains > 0 && s.coverage >= PROMPT_MASK_MIN_COVERAGE && s.coverage <= 0.97);
+  if (!eligible.length) return null;
+  const maxIou = Math.max(...eligible.map((s) => s.iou));
+  const floor = Math.max(PROMPT_MASK_IOU_FLOOR, maxIou - PROMPT_MASK_IOU_MARGIN);
+  const valid = eligible.filter((s) => s.iou >= floor);
+  if (!valid.length) return null;
+  const first = stats.find((s) => s.index === 0);
+  const largest = valid.reduce((a, b) => (b.coverage > a.coverage ? b : a));
+  const index = largest.index === 0 && first ? (candidateOnSurface(stats, first) ?? 0) : largest.index;
+  return finishPromptMask(candidatePlane(decode, index), width, height, [decode.point]);
+}
+
 /** Brush mark: one decode per sampled stroke point. Null means no point found an object; fall back. */
 export function resolveStrokeMask(decodes: readonly PromptPointDecode[], width: number, height: number): PromptMask | null {
   const choice = selectStrokePlane(decodes, width, height);

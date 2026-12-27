@@ -584,6 +584,8 @@ export interface NaturalTintOptions {
   readonly softEdges?: boolean;
   /** Throw subtle bounce light onto neighboring surfaces (true for areas/things). */
   readonly bounceLight?: boolean;
+  /** Fade chroma cleanly in bright specular glints relative to the thing's own body tone (used by Color an Old Photo). */
+  readonly specularRollOff?: boolean;
 }
 
 /**
@@ -592,7 +594,7 @@ export interface NaturalTintOptions {
  * and each material adds its own living detail.
  */
 export function renderNaturalTintPatch(photo: HandPhoto, rawCover: HandCover, options: NaturalTintOptions): HandPatch | null {
-  const { color, natural, amount, scale, softEdges = true, bounceLight = true } = options;
+  const { color, natural, amount, scale, softEdges = true, bounceLight = true, specularRollOff = false } = options;
   if (!(amount > 0.002)) return null;
   const cover = softEdges ? adaptCoverSoftness(photo, rawCover, scale) : rawCover;
   const phys = natural ? PHYSICS[natural] : DEFAULT_PHYSICS;
@@ -625,10 +627,16 @@ export function renderNaturalTintPatch(photo: HandPhoto, rawCover: HandCover, op
   const STEPS = 1023, toneC = new Float32Array(STEPS + 1), turnCos = new Float32Array(STEPS + 1), turnSin = new Float32Array(STEPS + 1), addA = new Float32Array(STEPS + 1), addB = new Float32Array(STEPS + 1), blush = new Float32Array(STEPS + 1);
   // On a muted color the full shift would be stronger than the color: oatmeal cloth and walnut turned blue and mauve.
   const shift = clamp(cappedC / 0.09);
+  const hiStart = Math.max(0.78, mid + 0.08), hiEnd = Math.max(hiStart + 0.12, 0.96);
+  const useBodyRollOff = specularRollOff && natural !== 'sky';
+  const hiStrength = natural === 'skin' ? 0.28 : 0.42 + 0.28 * phys.pale;
   for (let i = 0; i <= STEPS; i += 1) {
     const L = i / STEPS, t = clamp((L - mid) / halfSpan, -1, 1), sh = Math.max(0, -t), lt = Math.max(0, t), angle = (lt - sh) * phys.turn;
     // Shadows turn deeper (before fading in deep black); true specular highlights turn paler.
-    toneC[i] = (1 + phys.depth * sh * smooth(0.06, 0.28, L)) * Math.min(1, L / Math.max(0.05, mid)) ** 0.7 * (1 - phys.pale * lt * lt - 0.28 * smooth(0.80, 0.97, L));
+    const lightCurve = useBodyRollOff
+      ? Math.max(0.12, 1 - phys.pale * lt * lt) * (1 - hiStrength * smooth(hiStart, hiEnd, L))
+      : (1 - phys.pale * lt * lt - 0.28 * smooth(0.80, 0.97, L));
+    toneC[i] = (1 + phys.depth * sh * smooth(0.06, 0.28, L)) * Math.min(1, L / Math.max(0.05, mid)) ** 0.7 * lightCurve;
     // A cheek's or a lip's own red needs light to show: at full strength it stood as a dark red spot under the chin.
     blush[i] = smooth(0.35, 0.85, L / Math.max(0.05, mid));
     // Hue rotation: cooler in shadows, warmer in lights.
