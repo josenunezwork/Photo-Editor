@@ -69,7 +69,7 @@ function readMention(page: LayerPage, sentence: string): Mention | null {
   return null;
 }
 
-interface Action { readonly id: string; readonly title: (name: string) => string }
+interface Action { readonly id: string; readonly title: (name: string) => string; /** Why there is nothing left to do. */ readonly already?: string }
 const TOP_LAYER = 'editor.layer.move-layer-to-top', LAYER_UP = 'editor.layer.move-layer-up', LAYER_DOWN = 'editor.layer.move-layer-down';
 
 /** "Above the photo layer": one step when they are neighbours, all the way when that is where the other one lies. */
@@ -108,11 +108,12 @@ function placeAction(layer: Layer, verb: string, rest: string): Action | null {
 const center = (layer: Layer): Action => ({ id: layer.text ? 'editor.layer.center-text-in-canvas' : 'editor.layer.center-layer-in-canvas', title: name => `Center ${name}` });
 
 /** What the words want done to this layer; null leaves the choice to the reading every other sentence gets. */
-function readAction(page: LayerPage, layer: Layer, { verb, rest }: Mention): Action | null {
+function readAction(page: LayerPage, layer: Layer, { verb, rest, sentence }: Mention): Action | null {
+  if (/\bshow (?:only|just) /u.test(sentence)) return null;
   const alone = !rest || rest === 'away';
   const shows = verb === 'show' || verb === 'make' && rest === 'visible', hides = verb === 'hide' || verb === 'make' && rest === 'invisible';
-  if (hides && (alone || verb === 'make') || shows && (alone || verb === 'make') && !layer.visible) return { id: 'editor.layer.toggle-layer', title: name => `${layer.visible ? 'Hide' : 'Show'} ${name}` };
-  if (/^(?:un)?lock$/u.test(verb) && alone) return { id: 'editor.layer.toggle-layer-lock', title: name => `${layer.locked ? 'Unlock' : 'Lock'} ${name}` };
+  if (hides && (alone || verb === 'make') || shows && (alone || verb === 'make')) return { id: 'editor.layer.toggle-layer', title: name => `${hides ? 'Hide' : 'Show'} ${name}`, already: layer.visible === shows ? `It is ${hides ? 'hidden' : 'shown'} already.` : undefined };
+  if (/^(?:un)?lock$/u.test(verb) && alone) return { id: 'editor.layer.toggle-layer-lock', title: name => `${verb === 'lock' ? 'Lock' : 'Unlock'} ${name}`, already: layer.locked === (verb === 'lock') ? `It is ${verb === 'lock' ? 'locked already' : 'not locked'}.` : undefined };
   if (/^(?:delete|remove|get rid of)$/u.test(verb) && alone) return { id: 'editor.layer.delete-layer', title: name => `Delete ${name}` };
   if (verb === 'rename') return { id: 'editor.layer.rename-layer', title: name => `Rename ${name}` };
   if (verb === 'mirror' || verb === 'flip') {
@@ -129,10 +130,12 @@ function readAction(page: LayerPage, layer: Layer, { verb, rest }: Mention): Act
   return null;
 }
 
-const quoted = (layer: Layer): string => `“${layer.name.length > 28 ? `${layer.name.slice(0, 27).trimEnd()}…` : layer.name}”`;
+/** The words on the photo tell a person more than "Text 3" does. */
+const shownName = (layer: Layer): string => /^Text(?: \d+)?$/u.test(layer.name) && layer.text?.content.trim() ? layer.text.content.trim().replace(/\s+/gu, ' ') : layer.name;
+const quoted = (layer: Layer): string => { const name = shownName(layer); return `“${name.length > 28 ? `${name.slice(0, 27).trimEnd()}…` : name}”`; };
 /** Two layers may share one name; then where they lie tells them apart. */
 function nameAmong(layer: Layer, layers: readonly Layer[]): string {
-  const same = layers.filter(other => other.name === layer.name);
+  const same = layers.filter(other => shownName(other) === shownName(layer));
   if (same.length < 2) return quoted(layer);
   return `the ${same[0] === layer ? 'upper' : same.at(-1) === layer ? 'lower' : 'middle'} ${quoted(layer)}`;
 }
@@ -148,14 +151,17 @@ export function readLayerCommandId(id: string): Readonly<{ commandId: string; la
   const at = id.indexOf(ON_LAYER);
   return at < 0 ? { commandId: id, layerId: null } : { commandId: id.slice(0, at), layerId: id.slice(at + ON_LAYER.length) };
 }
-/** Three buttons for one job: the words fit more layers than two, so Ask asks which. */
-export const asksWhichLayer = (commands: readonly PaletteCommand[]): boolean =>
-  new Set(commands.map(({ id }) => readLayerCommandId(id).layerId).filter(Boolean)).size > 2;
+/** What Ask says over the buttons for a named layer; null when these are not for one. */
+export function layerCommandLine(commands: readonly PaletteCommand[]): string | null {
+  const layers = new Set(commands.map(({ id }) => readLayerCommandId(id).layerId));
+  if (layers.size === 0 || layers.has(null)) return null;
+  return layers.size > 2 ? 'Which one?' : commands[0]!.enabled ? 'One press does it.' : 'This can’t be done yet.';
+}
 
-function onLayer(command: PaletteCommand, page: LayerPage, layer: Layer, title: string): PaletteCommand {
+function onLayer(command: PaletteCommand, page: LayerPage, layer: Layer, title: string, already?: string): PaletteCommand {
   // The menu speaks for the active layer; about any other one only its lock is known before it is chosen.
   const locked = !FREE_WHEN_LOCKED.test(command.id) && layerHasLockedAncestry(page, layer);
-  const state = locked ? { enabled: false, disabledReason: `${quoted(layer)} is locked. Unlock it first.` }
+  const state = already ? { enabled: false, disabledReason: already } : locked ? { enabled: false, disabledReason: `${quoted(layer)} is locked. Unlock it first.` }
     : layer.id === page.activeLayerId ? { enabled: command.enabled, disabledReason: command.disabledReason } : { enabled: true, disabledReason: undefined };
   return { ...command, ...state, id: `${command.id}${ON_LAYER}${layer.id}`, title };
 }
@@ -170,7 +176,7 @@ export function namedLayerCommands(commands: readonly PaletteCommand[], page: La
     const command = action ? commands.find(({ id }) => id === action.id) : read(mention.sentence).find(worksOnNamedLayer);
     if (!command) return [];
     const plain = command.title.replace(/^Apply (.+) FX$/u, '$1');
-    return [onLayer(command, page, layer, action?.title(name) ?? (/\bLayer\b/u.test(plain) ? plain.replace(/\b(?:This )?Layer\b/u, name) : `${plain} on ${name}`))];
+    return [onLayer(command, page, layer, action?.title(name) ?? (/\bLayer\b/u.test(plain) ? plain.replace(/\b(?:This )?Layer\b/u, name) : `${plain} on ${name}`), action?.already)];
   });
   const only = mention.layers.length === 1 ? mention.layers[0]! : null;
   const unlock = only?.locked && offered[0]?.enabled === false ? commands.find(({ id }) => id === 'editor.layer.toggle-layer-lock') : undefined;
