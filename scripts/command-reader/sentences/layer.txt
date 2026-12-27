@@ -6412,3 +6412,381 @@ merged layer above
 stamp the 10 visible layers on top
 stamp the whole collage as a new layer
 one top layer of the finished menu
+
+# editor.layer.change-text
+change the text
+change the words on this layer
+edit the text on the photo
+let me type something else here
+the headline should say winter sale
+make it say closed on monday instead
+fix the typo in the caption
+there is a spelling mistake in the title, let me correct it
+replace the wording
+i want other words in this text box
+rewrite the caption
+update the date in the text
+the price in the text is wrong
+swap the name on the card for anna
+write something different in this text layer
+correct the text
+retype the headline
+the text still says 2025, it has to be 2026
+can i edit what the text says
+put new words into the text layer
+the quote needs to be shorter, i want to rewrite it
+i misspelled our name, let me fix the letters
+let me edit the writing on the picture
+type over the old words
+change what is written there
+i need to add one more word to the title
+delete the last word of the caption
+edit text layer
+change this sentence
+alter the wording of the banner
+i would like to reword the slogan
+the address in the footer text has changed
+turn the word sale into sold
+make the text read happy birthday mom
+let me go back into the text and change it
+how do i edit text i already placed
+the letters are fine but the words are wrong
+open the text for editing
+i want to change the lettering to something else
+modify the text content
+
+# editor.layer.choose-layer
+choose a layer
+pick another layer
+switch to the layer below
+go to the top layer
+select layer 3
+work on the second layer
+make the background layer the active one
+take the layer with the logo
+i want to work on a different layer
+activate the bottom layer
+jump to the layer under this one
+i am on the wrong layer
+let me pick the layer i am changing
+which layer am i on, i want the other one
+move on to the next layer
+click the photo layer for me
+use the lowest layer now
+set the active layer
+change the current layer
+grab the layer above
+select the layer called title
+get me to the third layer from the top
+switch layers
+i need to be on the photo and not on the text
+the tool works on the wrong layer, let me choose the right one
+highlight the first layer in the list
+go one layer down
+go one layer up in the list
+pick the layer with the picture
+select just this one layer
+make layer 2 the current one
+choose which layer to edit
+take the one at the very bottom
+let me have the top one instead
+step to the next layer in the stack
+focus on the layer with the shadow
+select a single layer
+i want to edit the layer underneath
+put me on the uppermost layer
+target another layer
+
+# editor.layer.choose-layers
+choose several layers
+select more than one layer
+take the first three layers together
+select layers 2 to 5
+pick the top two layers
+i want to have both text layers selected
+select a few layers at once
+mark layers one through four
+grab the logo and the text together
+choose two layers so i can group them
+select these layers together
+let me pick several rows in the layers panel
+i need three layers selected at the same time
+highlight the upper half of the layers
+select the title and the subtitle layer
+take everything from the second to the fourth layer
+select a range of layers
+can i select many layers in one go
+both layers please, not just one
+choose the lowest three layers
+add the next layer to my choice
+multi select layers
+pick a group of rows in the list of layers
+get the two bottom layers at the same time
+select this layer and the one under it
+let me hold several layers and move them together
+i want to move two layers as one
+choose the layers from top to middle
+select layers in a row
+take layer 1 and layer 2
+mark all the text layers i want to change
+i have to change three layers at once, select them
+select the neighbours of this layer too
+have more layers active at the same time
+the first five layers, please
+choose the range of layers
+pick out the two photo layers
+select both pictures in the list
+select another layer as well
+collect some layers before i group them
+
+# editor.layer.place-layer
+place the layer at an exact spot
+put this layer at 100, 200
+set the position of the layer
+type the x and y of this layer
+the logo should sit 40 pixels from the left and 40 from the top
+move the layer to exactly 0, 0
+i want to enter where the layer goes
+make the logo 300 pixels wide
+give this layer an exact width
+set x to 120
+set the layer's y to 500
+position this picture by numbers
+the sticker has to start at pixel 64
+let me type the coordinates of the layer
+put the badge precisely where i say
+place the logo by numbers
+i need the exact position and size of the layer
+the image on top should be 640 wide and keep its shape
+nudge the layer to x 250
+line the photo up at 80 px from the edge
+enter the size of this layer
+where exactly is this layer, i want to change the numbers
+layer position
+layer width in pixels
+position and size of the layer
+put the text at x 200 y 900
+scale the layer to a width of 512
+set the coordinates
+make this layer sit at the exact same place, 48 by 48
+change the layer's position to 10 and 10
+i know the numbers for the place of the logo
+move it to pixel 300 from the left
+the picture must be at 0 on the left and 120 from above
+exact placement for this layer
+set where the layer begins
+resize this layer to 800 wide
+let me enter the place in pixels
+position the qr code at 1000, 1000
+put the layer's corner at 25, 25
+type in how wide the logo should be
+
+# editor.layer.remove-adjustment
+remove the adjustment
+take the sepia off again
+delete the brightness adjustment
+get rid of the curves i added
+i do not want the effect on this layer any more
+take away the last effect
+remove the filter from the layer
+throw out the vibrance step
+the exposure change should go, keep the rest
+delete an adjustment from this layer
+drop the black and white effect
+clear this one adjustment
+strip the grain off again
+i added a blur, take it away
+undo only the contrast, not what came after
+remove one of the effects
+the vignette has to go
+take the look's grain out
+delete that effect
+i want the layer without the warm filter
+remove the newest adjustment
+get the sharpening out of there
+lose the tint
+kill the effect i put on last
+i changed my mind about the sepia
+remove the noise i added to this layer
+take the levels off
+delete effect
+cancel the vibrance on this layer
+one adjustment too many, take one away
+remove the hue change but leave the others
+the filter was a mistake, remove it
+pull the color balance back out
+take off the glow effect
+i don't like the vignette, remove it from the layer
+erase the adjustment from the list
+let me delete one of the adjustments
+no more halftone on this layer please
+the second effect should go
+remove the photo filter
+
+# editor.layer.set-adjustment-strength
+make the adjustment weaker
+the sepia is too strong
+tone the effect down
+half the strength of the filter
+turn the effect down to 50 percent
+the curves are too much, make them gentler
+set the strength of the adjustment
+i want less of the effect
+fade the filter a little
+the vibrance is a bit heavy, soften it
+make the look subtler
+give the effect more power
+bring the adjustment back to full strength
+reduce how strongly the filter works
+keep the effect but only a third of it
+adjustment strength
+effect strength
+opacity of the adjustment
+make the black and white only partial
+let a little of the original show through the effect
+the grain is overdone, take it back a bit
+less sepia, but keep some
+set the last effect to 30 percent
+how strong is this filter, i want to change it
+weaken the vignette
+strengthen the adjustment i added
+dial the effect back
+dial the contrast adjustment up
+the filter should only be hinted at
+make the tint fainter
+i like the effect but not that strong
+turn up the adjustment
+use the color balance at 70 percent
+lower the intensity of the effect
+raise the intensity of the last adjustment
+the glow is too intense
+mix the effect with the original
+the photo filter should be weaker
+let me set how much of the adjustment you see
+tone down the last thing i added
+
+# editor.layer.set-blend-mode
+change the blend mode
+set this layer to multiply
+use screen on this layer
+blend this layer with overlay
+make the layer blend with the photo underneath
+switch the blending to soft light
+put the texture on multiply
+layer blend mode
+blending mode
+the white of the scan should vanish, use multiply
+the black background of the sparks should disappear, set it to screen
+change how the layer mixes with the one below
+try another blending mode
+set the mode to darken
+i want the logo to melt into the wall
+set the layer back to normal mode
+luminosity mode for this layer
+color blend mode please
+use hard light
+make the top layer lighten the one beneath
+let the texture mix with the picture
+the paper texture should blend in
+turn on overlay for the grain layer
+pick a blend mode for this layer
+set blending to color burn
+put this layer in difference mode
+i need the multiply mode
+mix the two layers together with overlay
+the light leak has to go on screen mode
+change the layer mode
+how do i set a layer to multiply
+the shadow layer should multiply
+make this layer use color dodge
+the blending is wrong, it should be normal
+set mode to linear light
+blend it like two slides on top of each other
+change normal to overlay
+let the layer darken what is behind it
+blend the drawing with the paper
+choose how this layer is blended
+
+# editor.layer.set-opacity
+make the layer half see-through
+set the opacity to 50 percent
+lower the opacity of this layer
+the logo should be fainter
+make the text a little transparent
+layer opacity
+turn the opacity down
+let the photo show through this layer
+fade the layer
+i want the watermark at 20 percent
+make this layer more transparent
+the top picture should be see-through
+bring the layer back to full opacity
+make it solid again
+the sticker is too strong, let it shine through
+set transparency of the layer
+80 percent opacity
+raise the opacity
+less opaque please
+the shape should be only just visible
+make the layer barely visible
+i want to see what is under this layer
+the text layer at 70 percent
+change how see-through this layer is
+give the overlay less weight
+soften the layer by making it transparent
+reduce the layer's opacity to a third
+make the frame semi transparent
+turn the drawing into a faint hint
+the second picture should be a ghost over the first
+increase transparency
+decrease the layer's transparency
+make this layer fully visible again
+dim the logo layer
+watermark the photo with the logo at low opacity
+let this layer be 30 percent see-through
+i need the layer less visible
+opacity slider
+put the layer on half strength
+the caption box should let the photo through
+
+# editor.layer.turn-layer
+turn the layer by an angle
+rotate this layer 15 degrees
+tilt the sticker a little
+set the angle of the layer
+turn the logo by 30 degrees
+the text should be slanted
+make the caption lean to the right
+rotate the layer by a few degrees
+give the polaroid a slight tilt
+turn just this layer, not the photo
+layer angle
+layer rotation
+the badge should sit at an angle
+rotate the picture on top by 5 degrees
+set the rotation to minus 12
+put the layer upright again
+the logo is crooked, set its angle to zero
+straighten this layer
+i want the stamp turned a bit to the left
+type the angle for this layer
+turn the text diagonally
+lean the photo on top a bit
+rotate only the logo
+swing the layer around by 45 degrees
+the arrow has to point up and to the right, turn it
+twist the sticker slightly
+bring the rotation of the layer back to 0
+rotate the title by minus ten degrees
+make the stamp look casually placed, a little crooked
+tilt this layer by exactly 3 degrees
+the layer should be turned by some degrees
+turn the drawing clockwise a little
+turn the sign counterclockwise a bit
+angle the headline
+i need the qr code rotated by 20 degrees
+set how far the layer is turned
+the top image is askew, make it level
+give the text layer an angle
+rotate the selected layer freely
+turn this one thing without turning the rest

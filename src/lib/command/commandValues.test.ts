@@ -28,6 +28,17 @@ describe('the figures of a sentence', () => {
     expect(enlarged?.note).toBeTruthy();
   });
 
+  it('set a layer’s opacity, angle and blend mode', () => {
+    const layer = (id: string, words: string, parameters: Parameters<typeof readCommandValues>[4]) => readCommandValues(command(id, 'Layer'), words, photo, all, parameters);
+    const opacity = (words: string) => layer('editor.layer.set-opacity', words, [{ kind: 'number', name: 'percent' }])?.parameters?.percent;
+    expect(['opacity 40', 'make this layer 60% transparent', 'let it be half see-through'].map(opacity)).toEqual([40, 40, 50]);
+    expect(opacity('opacity 400')).toBeUndefined();
+    const turn = (words: string) => layer('editor.layer.turn-layer', words, [{ kind: 'number', name: 'degrees' }]);
+    expect(turn('tilt the logo 12 degrees to the left')).toMatchObject({ parameters: { degrees: -12 }, label: 'to 12° left' });
+    const mode = (words: string) => layer('editor.layer.set-blend-mode', words, [{ kind: 'enum', name: 'mode', options: ['light', 'soft-light', 'color', 'color-burn'] }])?.parameters?.mode;
+    expect(['put it on soft light', 'color burn please', 'blend it better'].map(mode)).toEqual(['soft-light', 'color-burn', undefined]);
+  });
+
   it('choose the command: ratios Crop, sizes Image Size, space around it Canvas Size', () => {
     expect(commandForFigures(all, '4 by 5')).toBe(portrait);
     expect(commandForFigures(all, '1200 wide')).toBe(size);

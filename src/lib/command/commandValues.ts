@@ -10,7 +10,7 @@ import type { PaletteCommand } from './commandPaletteCore';
  */
 
 /** What a command declares it takes (`EDITOR_COMMAND_PARAMETERS_V1`); the caller brings it along. */
-type Parameter = Readonly<{ kind: string; name: string; integer?: boolean; min?: number; max?: number }>;
+type Parameter = Readonly<{ kind: string; name: string; integer?: boolean; min?: number; max?: number; options?: readonly string[] }>;
 export interface PhotoSize { readonly width: number; readonly height: number; readonly dpi: number }
 export type AskedExport = Readonly<{ format?: ExportFormat; quality?: number; longEdge?: number; maxBytes?: number }>;
 export interface CommandValues {
@@ -25,7 +25,7 @@ export interface CommandValues {
   readonly turn?: number;
   readonly cropRatio?: readonly [number, number];
   /** Only the parameters that were said; the caller adds the rest as the command's window would start with them. */
-  readonly parameters?: Readonly<Record<string, number>>;
+  readonly parameters?: Readonly<Record<string, number | string>>;
   /** The crop that gives a size its shape, offered beside it. */
   readonly beside?: PaletteCommand;
 }
@@ -199,6 +199,31 @@ function straighten(text: string): CommandValues | null {
   return { said: { degrees: turn }, turn, label: `${shown(Math.abs(turn))}° ${turn < 0 ? 'left' : 'right'}` };
 }
 
+/** "opacity 40" and "60% transparent" are the same place on one scale. */
+function layerOpacity(text: string): CommandValues | null {
+  const found = /(\d+(?:\.\d+)?) ?(?:%|percent)?/u.exec(text), said = found ? Number(found[1]) : /\bhalf\b/u.test(text) ? 50 : NaN;
+  if (Number.isNaN(said)) return null;
+  const percent = Math.round(/\b(?:transparen(?:t|cy)|see[- ]through)\b/u.test(text) ? 100 - said : said);
+  if (percent < 0 || percent > 100) return { said: {}, note: 'Opacity goes from 0 to 100%.' };
+  return { said: { percent }, parameters: { percent }, label: `${shown(percent)}%` };
+}
+
+/** The angle counts from upright, so the button says "to": a layer that leans already is not turned by that much more. */
+function layerAngle(text: string): CommandValues | null {
+  const found = TURN.exec(text);
+  if (!found) return null;
+  const degrees = (/\b(?:left|ccw|counter-?clockwise|anti-?clockwise)\b/u.test(text) ? -1 : 1) * Number(found[1]);
+  if (Math.abs(degrees) > 180) return { said: {}, note: 'A layer turns up to 180° each way.' };
+  return { said: { degrees }, parameters: { degrees }, label: `to ${shown(Math.abs(degrees))}°${degrees < 0 ? ' left' : degrees > 0 ? ' right' : ''}` };
+}
+
+/** A command with one choice, and the choice stands in the sentence: "set this layer to soft light". */
+function namedChoice([spec, ...others]: readonly Parameter[], text: string): CommandValues | null {
+  if (!spec?.options || others.length > 0) return null;
+  const option = [...spec.options].sort((a, b) => b.length - a.length).find(name => new RegExp(`\\b${name.replaceAll('-', '[- ]')}\\b`, 'u').test(text));
+  return option ? { said: { [spec.name]: option }, parameters: { [spec.name]: option }, label: option.replaceAll('-', ' ') } : null;
+}
+
 function declared(specs: readonly Parameter[], title: string, text: string): CommandValues | null {
   const numbers = specs.filter(spec => spec.kind === 'number');
   // A color range needs a color before any number.
@@ -261,7 +286,9 @@ export function readCommandValues(command: PaletteCommand, sentence: string, pho
     if (radius < 1 || radius > 1024) return { said: {}, note: 'It goes from 1 to 1,024 px.' };
     return { said: { radius }, window: { window: 'selection', kind, radius }, label: `${shown(radius)} px` };
   }
-  const values = declared(parameters, command.title, text);
+  if (id === 'editor.layer.set-opacity') return layerOpacity(text);
+  if (id === 'editor.layer.turn-layer') return layerAngle(text);
+  const values = namedChoice(parameters, text) ?? declared(parameters, command.title, text);
   if (values) return values;
   const note = leftover(text, command.title);
   return note ? { said: {}, note } : null;

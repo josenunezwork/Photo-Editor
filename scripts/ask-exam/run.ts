@@ -94,7 +94,7 @@ const sentences = file ? written : [...names, ...written];
 
 const leaves = (want: Want): readonly Want[] => [...(want.command ? [want] : []), ...(want.any ?? []).flatMap(leaves), ...(want.steps ?? []).flatMap(leaves)];
 /** Layer opacity and blend are the assistant's own tool, not a menu command. */
-const unknown = [...new Set(sentences.flatMap(sentence => leaves(sentence.want)).map(want => want.command!))].filter(id => !byId.has(id) && id !== 'set-layer-properties');
+const unknown = [...new Set(sentences.flatMap(sentence => leaves(sentence.want)).map(want => want.command!))].filter(id => !byId.has(id));
 if (unknown.length > 0) console.log(numbersOnly ? `${unknown.length} commands in this list are not in the catalog.` : `Not in the catalog: ${unknown.join(', ')}`);
 
 const results = sentences.map(sentence => {
