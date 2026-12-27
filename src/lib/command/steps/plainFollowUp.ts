@@ -7,7 +7,7 @@ import { amountOf, isWrapped, plainWords, readPlainWish, sayJob, sayPlainly } fr
  * sentence before with the new figure in it. Null when it says something of its own.
  */
 
-const PUT_BACK = /\bundo\b|\b(?:put|change|bring|turn|switch|get|set) (?:it|that|this|her|him|them|everything|(?:the|my) [a-z]+) back(?: to)? (?:how|like|the way|to (?:how|what|the way)|as) (?:it|they|she|he|that|things) (?:was|were|looked)\b|\bback (?:to )?(?:how|the way) (?:it|they|she|he) (?:was|were)\b|\b(?:take|get) (?:it|that|this) (?:back |all )?(?:off|away)\b|\bgo back\b(?! (?:a|just|toward|some|half(?:way)?|out|to (?:like |about |around )?\d+)\b)|\blook (?:more |just )?normal\b|\bi (?:don't|dont) want (?:it|this)\b(?! (?:too|so|that|to)\b)|\b(?:looked|was|were) (?:fine|better|nicer|good|right|straight) before\b|\bput (?:it|that|this|them|him|her) back(?=$|[.,!?;]| please| like| how| the way)|\bback (?:a step|to (?:just )?one\b)|\bi (?:did(?:n't| not) (?:ask|want)|only wanted|just wanted)\b(?!.*\b(?:bring|less|softer|more|bit)\b)/u;
+const PUT_BACK = /\bundo\b|\b(?:put|change|bring|turn|switch|get|set) (?:it|that|this|her|him|them|everything|(?:the|my) [a-z]+) back(?: to)? (?:how|like|the way|to (?:how|what|the way)|as) (?:it|they|she|he|that|things) (?:was|were|looked)\b|\bback (?:to )?(?:how|the way) (?:it|they|she|he) (?:was|were)\b|\b(?:take|get) (?:it|that|this) (?:back |all )?(?:off|away)\b|\bgo back\b(?! (?:a|just|toward|some|half(?:way)?|out|to (?:like |about |around )?\d+)\b)|\blook (?:more |just )?normal\b|\bback to normal\b|\bgive me back the (?:proper|old|original|first)\b|\bsame (?:size|shape|way) (?:it|that) was\b|\bi (?:don't|dont) want (?:it|this)\b(?! (?:too|so|that|to)\b)|\b(?:looked|was|were) (?:fine|better|nicer|good|right|straight) before\b|\bput (?:it|that|this|them|him|her) back(?=$|[.,!?;]| please| like| how| the way)|\bback (?:a step|to (?:just )?one\b)|\bi (?:did(?:n't| not) (?:ask|want)|only wanted|just wanted)\b(?!.*\b(?:bring|less|softer|more|bit)\b)/u;
 /** "Take the glow away", "lose the vignette": the step before, by its name. */
 const NAMED_AWAY = /\b(?:take|get|lose|drop|remove|skip) the ([a-z]+)(?: (?:away|off|out|again|completely))?(?=$|[.,!?;]| and\b)/u;
 const GONE_TOO = /\b(?:gone|missing|disappeared|put .* back|leave|keep|bring .* back)\b/u;
@@ -33,18 +33,18 @@ const KINDS: readonly Kind[] = [
   { step: /\b(?:darker|darken)\b/u, own: ['light'], less: /\btoo dark\b|\blighter\b/u, more: /\bstill (?:too )?(?:bright|light)\b/u, isPlainStep: true },
   { step: /\b(?:brighter|brighten|lighter|lighten)\b/u, own: ['light'], less: /\btoo (?:bright|light|white)\b|\b(?:washed|blown) out\b/u, more: /\b(?:still )?too dark\b/u, isPlainStep: true },
   { step: /\bblur\b.*\bbackground\b/u, own: ['sharp', 'blur'], less: /\b(?:sharper|soften it less)\b|\btoo (?:blurry|soft|much)\b|\bless blur/u, more: /\bsoften\b|\bsofter\b|\btoo sharp\b|\bblurrier\b|\bmore blur/u, sayLess: 'blur the background a little', sayMore: 'blur the background more' },
-  { step: /\b(?:blur|feather|glow|soften|softer)\b/u, own: ['sharp', 'blur'], less: /\b(?:sharper|crisper|cleaner|tight|tighter|fuzzy|milky|halo|less (?:blurry|soft|fuzzy))\b|\btoo (?:blurry|soft|fuzzy|dreamy)\b|\bdream\b/u, more: /\bsoften\b|\bsofter\b|\bblurrier\b|\bhard and\b|\btoo (?:sharp|hard)\b/u },
+  { step: /\b(?:blur|feather|glow|soften|softer)\b/u, own: ['sharp', 'blur', 'light'], less: /\b(?:sharper|crisper|cleaner|lighter|tight|tighter|fuzzy|milky|halo|less (?:blurry|soft|fuzzy))\b|\btoo (?:blurry|soft|fuzzy|dreamy)\b|\bdream\b/u, more: /\bsoften\b|\bsofter\b|\bblurrier\b|\bhard and\b|\btoo (?:sharp|hard)\b/u },
   { step: /\b(?:sharpen|sharper|clarity)\b/u, own: ['sharp', 'blur'], less: /\b(?:softer|smoother|crunchy|harsh|grain)\b|\btoo sharp\b/u, more: /\bstill\b.*\b(?:blurry|fuzzy|soft)\b|\b(?:blurry|fuzzy|soft) still\b|\bsharper\b/u },
   { step: /\bvignette\b/u, own: ['light'], less: /\b(?:tunnel|too (?:dark|black|heavy|strong))\b|\blighter\b/u, more: /\bdarker\b|\bcan(?:'t|not) see it\b/u },
-  { step: /\bgrain\b/u, own: [], less: /\btoo (?:grainy|noisy|rough)\b/u, more: /\btoo clean\b|\bmore grain\b|\bless smooth\b/u },
+  { step: /\bgrain\b/u, own: ['light'], less: /\btoo (?:grainy|noisy|rough)\b|\blighter\b|\bsand\w*\b/u, more: /\btoo clean\b|\bmore grain\b|\bless smooth\b/u },
   { step: /\bcontrast\b/u, own: ['contrast', 'pop', 'light'], less: /\bharsh\b(?<!not too harsh)|\bless contrast\b/u, more: /\bflat\b|\bpush it\b|\bmore pop\b/u },
   { step: /\bdown the highlights\b/u, own: ['light'], less: /\btoo (?:dark|dull|flat|gray)\b|\bbright (?:bits|spots|parts) back\b/u, more: /\b(?:still|now)\b.*\b(?:white|bright|glowing|blown)\b|\bglowing\b|\b(?:glare|it|spots|bits|parts) (?:back )?down\b|\bless bright\b/u },
   { step: /\blift the shadows\b/u, own: ['shadows', 'light'], less: /\b(?:washed out|gray and flat|too (?:bright|light|flat))\b/u, more: /\bstill\b.*\bdark\b|\bdark still\b|\bthem more\b/u, sayMore: 'more' },
   { step: /\bsepia\b/u, own: ['light', 'warmth'], less: /\b(?:lighten|less brown|too (?:brown|orange|yellow)|hints?)\b/u, more: /\bmore brown\b/u },
-  { step: /\b(?:reduce|less|remove) (?:the )?(?:noise|grain)\b/u, own: ['sharp'], less: /\b(?:plastic|waxy|smeared|losing|lost|washed out)\b/u, more: /\bstill\b.*\b(?:there|grainy|noisy|speckles?|grain)\b/u },
-  { step: /\bhaze\b/u, own: ['contrast'], less: /\bease it back\b|\bpart of the mood\b|\btoo (?:clear|harsh|dark)\b/u, more: /\bstill\b|\bless (?:foggy|hazy)\b/u, sayLess: 'reduce the haze a little', sayMore: 'reduce the haze more' },
+  { step: /\b(?:reduce|less|remove) (?:the )?(?:noise|grain)\b/u, own: ['sharp'], less: /\b(?:plastic|waxy|smeared|losing|lost|washed out)\b/u, more: /\bstill\b.*\b(?:there|grainy|noisy|speckles?|grain)\b|\bgrainy\b|\bclean it up\b/u },
+  { step: /\bhaze\b/u, own: ['contrast', 'sharp', 'light'], less: /\bease it back\b|\bpart of the mood\b|\btoo (?:clear|harsh|dark)\b/u, more: /\bstill\b|\bless (?:foggy|hazy)\b|\bclearer\b/u, sayLess: 'reduce the haze a little', sayMore: 'reduce the haze more' },
   { step: /\b(?:take|less|reduce)\b.*\bcolors?\b/u, own: ['saturation'], less: /\btoo (?:gray|dull|pale|much|far)\b|\bcolors? back\b|\bbring some back\b/u, more: /\bstill too (?:colorful|bright|strong)\b/u, sayLess: 'a little more saturated', sayMore: 'less saturated' },
-  { step: /\b(?:saturated|saturation|colorful|stronger)\b/u, own: ['saturation', 'light', 'pop'], less: /\b(?:shouting|loud|neon|garish|cartoon|softer)\b|\btoo (?:bright|colorful)\b/u, more: /\bpush it\b|\bstill\b(?!.*\btoo\b)|\bpop\b/u },
+  { step: /\b(?:saturated|saturation|colorful|stronger)\b/u, own: ['saturation', 'light', 'pop'], less: /\b(?:shouting|loud|neon|garish|cartoon|softer)\b|\btoo (?:bright|colorful)\b/u, more: /\bpush it\b|\bstill\b(?!.*\btoo\b)|\bpop\b|\blivelier\b/u },
   { step: /\b(?:posterize|pixelate)\b/u, own: ['sharp', 'light'], less: /\b(?:smaller|flatter|comic|recogni[sz]able|too)\b/u, more: /\b(?:bigger|chunkier|bolder)\b/u },
 ];
 
@@ -56,6 +56,7 @@ function newFigure(text: string, old: string): string | null {
 }
 
 export function sayNextPlainly(message: string, last: string): string | null {
+  if (message.length > 600 || last.length > 600) return null;
   const text = plainWords(message), before = plainWords(last);
   if (!before || !isWrapped(message) && text.split(' ').length < 5 || text.length > 400) return null;
   // "Undo that but keep the crop" keeps one step of several, which Ask reads by its steps.
@@ -70,17 +71,20 @@ export function sayNextPlainly(message: string, last: string): string | null {
     const side = /\b(?:left|right|clockwise|counterclockwise)\b/u.exec(before)?.[0];
     return side ? before.replace(turned, to).replace(side, SWAP[side]!) : `${before.replace(turned, to)} to the left`;
   }
+  // "Leave a little color in her cheeks" is a wish for that place, and never for the whole photo.
+  const isColorAtPlace = /\bcolors? (?:back )?(?:in|on|to) (?:the|her|his|their|my) (?!photo|picture|image|whole|rest)[a-z]+/u.test(text);
   const isColorless = /\bblack and white\b|\bsepia\b/u.test(before);
   if (isColorless && !SOME_BACK.test(text) && /\bcolou?rs? (?:back|again)\b|\bback (?:to |in )?(?:the )?(?:full )?colou?r\b/u.test(text) && !/\b(?:some|bit|little)\b/u.test(text)) return 'undo that';
   if (/\b(?:just |plain |only )black and white\b/u.test(text) && !/\bblack and white\b/u.test(before)) return 'black and white';
   const isLessColor = /\b(?:take|less|reduce)\b.*\bcolors?\b/u.test(before);
   const isNotLast = /\b(warmth|contrast|color|light)\b/u.exec(text)?.[1];
+  if (isColorless && isColorAtPlace) return null;
   if (SOME_BACK.test(text) && !(isNotLast && !isColorless && !before.includes(isNotLast)) && !/\b(?:only|just the)\b/u.test(text) && !isLessColor && !/\bcontrast\b/u.test(text)) return 'a little less';
   if (SOME_BACK.test(text) && isLessColor && /\bcolou?r|\bsome back\b/u.test(text)) return 'a little more saturated';
   if (KEEPS_SOME.test(text)) return null;
   // "No, not square", "I don't want it to look like a movie": the look itself was wrong.
   const isLook = /\b(?:cinematic|vintage|black and white|sepia|posterize|pixelate)\b/u.test(before);
-  const notThat = /\bnot ([a-z]+)\b/u.exec(text)?.[1], isRefused = !!notThat && notThat.length > 3 && before.includes(notThat) && !/\bbackground\b/u.test(before) || isLook && /\b(?:don't|dont|didn't) want it\b/u.test(text);
+  const notThat = /\bnot ([a-z]+)\b/u.exec(text)?.[1], isRefused = !!notThat && notThat.length > 3 && before.includes(notThat) && !/\bbackground\b/u.test(before) || isLook && /\b(?:(?:don't|dont|didn't) want it|don't make it|smooth again)\b/u.test(text);
   const named = NAMED_AWAY.exec(text)?.[1];
   const isUndo = isRefused || PUT_BACK.test(text) || named !== undefined && before.includes(named) || /\bremove the background\b/u.test(before) && GONE_TOO.test(text) && /^(?:no|nope|nah|wait|oh|oops|why|ugh)\b/u.test(text) || /^hide\b/u.test(before) && /\bi (?:need|want) (?:it|that|the)\b|\bback\b|\bnot hide\b/u.test(text);
   const jobs = readPlainWish(isUndo ? text.replace(new RegExp(PUT_BACK, 'gu'), ', ').replace(/\bundo (?:it|that|this)\b(?: whole thing)?(?: and)?/gu, ', ') : text, true);
@@ -126,7 +130,9 @@ export function sayNextPlainly(message: string, last: string): string | null {
   if (/\bhalf (?:the|its) size\b/u.test(before) && (/\b(?:bigger|larger|too small)\b/u.test(text) && !part || /\bhalfway\b/u.test(text))) return 'resize it to 75%';
   if (/\b(?:size|big|small|wide)\b/u.test(before) && !SIZE_BEFORE.test(before) && part) return `resize it to ${part}%`;
   if (/\bbackground\b/u.test(before) && COLOR.test(before)) {
-    const colors = [...text.replace(/\bnot (?:pure )?[a-z]+\b|\b[a-z]+ is \w+/gu, ' ').matchAll(new RegExp(COLOR, 'gu'))].map(([color]) => color);
+    // "There's still gray behind her", "a bit whiter": the same once more.
+    if (/\bstill\b.*\b(?:gray|there|dark|showing)\b|\bwhiter\b/u.test(text)) return last;
+    const colors = [...text.replace(/\bnot (?:pure )?[a-z]+\b|\b[a-z]+ is \w+|\b(?:looks?|too|so|went|still) (?:\w+ )?[a-z]+/gu, ' ').matchAll(new RegExp(COLOR, 'gu'))].map(([color]) => color);
     if (colors.length > 0) return `make the background ${colors.at(-1)!.replace(/^(?:soft|warm) /u, '')}`;
   }
   if (/\bblack and white\b/u.test(text) && !/\b(?:not|keep|except)\b/u.test(text)) return 'black and white';
