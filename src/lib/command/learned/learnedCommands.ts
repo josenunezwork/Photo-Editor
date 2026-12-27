@@ -25,6 +25,8 @@ export const LIMITS = {
   overrules: 0.65,
   /** A clause that speaks for the whole sentence. */
   clause: 0.45,
+  /** So sure that a question is after a command: "how do I save it for my sister". */
+  asked: 0.8,
   /** Two clauses name two jobs, and the whole sentence is this sure of one of them. */
   oneOfThem: 0.75,
   /** Likely enough to stand beside what the tables found. */
@@ -61,7 +63,7 @@ let known = new Map<string, readonly CommandGuess[]>();
 /** Where one clause of a message ends and the next begins: "I'd be glad if you could | flip it | so she looks to the left". */
 const CLAUSE_ENDS = /[.!?;,]+\s+|\s+(?:because|since|but|so (?:that|i|it|we|they|he|she))\s+|\b(?:(?:if|whether|that) (?:you|we)(?:'d| could| can| would| will)?|(?:ask|like|love|want|need) you to|(?:possible|okay|ok|nice|great|able|like|love|want|need|trying|how) to|would you mind|(?:can|could|would|will) you)\s+/iu;
 /** It gives the reason or tells the story; an order beside it is the wish. */
-const TELLS_WHY = /^(?:i|it|it's|they|he|she|we|this|that|there|my|our|she's|he's|i'm|i've)\b/iu;
+const TELLS_WHY = /^(?!(?:i|we)(?:'d| would)? (?:want|need|like|love|wish)\b)(?:i|it|it's|they|he|she|we|this|that|there|my|our|she's|he's|i'm|i've)\b/iu;
 
 /**
  * The clearest reading: of all the words, or of one clause, since a greeting, a reason or a thank-you around the wish says

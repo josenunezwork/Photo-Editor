@@ -15,3 +15,8 @@ Ask found a command by the words in its tables. On 300 sentences nobody had tune
 
 ## Consequences
 A new command needs sentences; `commandSentences.test.ts` names the ones without. After sentences change, the file has to be trained again. The thresholds are set on sentences held back from training, and `scripts/ask-exam` is the proof.
+
+## Amended 2026-12-27 (lane `cmdlearn3`)
+- A wish about light or color is no longer a kind of "no command". Of 500 such sentences Ask drafted 79 by itself and answered the others with nothing or a question back; they are taught as the command that does the job. What Ask drafts itself it still drafts: the reader is only asked about the rest.
+- "How do I save it for my son" and "where is the crop tool" get the button when the reader is sure. A question for knowledge stays without one.
+- `sentences/voices-*.txt` hold what forty invented people would say, written by a small language model that saw the wish and never the name of the command. A sentence stayed only when a second reading, without its label, chose the same command (`voices-2.txt`: or a close relative of it).

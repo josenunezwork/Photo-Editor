@@ -161,7 +161,9 @@ export function readCommandSentence(commands: readonly PaletteCommand[], sentenc
   let plain = stripConversationalEdgesV1(sentence);
   for (let before = ''; before !== plain;) { before = plain; plain = stripConversationalEdgesV1(plain.replace(ASKING, '')); }
   plain = readSpokenShape(normalizeMindGerundV1(stripRequestReason(plain)));
-  if (wordsIn(plain).length === 0 || QUESTION.test(plain) || FORBIDS.test(plain) || FORBIDS.test(sentence.trim().toLowerCase())) return [];
+  if (wordsIn(plain).length === 0 || FORBIDS.test(plain) || FORBIDS.test(sentence.trim().toLowerCase())) return [];
+  // "Where is the crop tool" wants the tool; "where was this taken" wants no button.
+  if (QUESTION.test(plain) && commandCertainty(sentence) < LIMITS.asked) return [];
   if ((REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain)) && commandCertainty(sentence) < LIMITS.kept) return [];
   return offerWithLearned(commands, sentence, plain, readNamedCommands(commands, plain), TELLS.test(plain));
 }
