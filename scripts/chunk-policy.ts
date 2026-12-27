@@ -186,6 +186,14 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/project/projectIntentPlan.ts',
     'src/lib/automation/project/projectIntentPlanningSchema.ts',
   ],
+  // The choices a window offers, which the values of its command name too: neither brings the other along.
+  'menu-rare-command-choices': [
+    'src/lib/document/canvasWindowChoices.ts',
+    'src/lib/repairChoices.ts',
+    'src/lib/shell/screenshotChoices.ts',
+    'src/lib/sky/skyMoods.ts',
+    'src/lib/vector/traceChoices.ts',
+  ],
   // `window.gimpshopAutomation`, for scripts and agents. `AutomationRoot` loads it on every visit; no screen waits for it.
   'menu-rare-automation-bridge': [
     'src/automationRuntime/AutomationBridge.tsx',
