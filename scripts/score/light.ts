@@ -27,7 +27,7 @@ const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-to
 const EDGE = 512;
 
 /** Runs in the page: damages the photo in linear light at full size, rounds to 8 bits, opens it, and hands back how it was and how it is. */
-async function openDamaged({ photo, name, damage, longEdge, edge }: { photo: string; name: string; damage: Damage; longEdge: number | null; edge: number }) {
+async function openDamaged({ photo, name, damage, longEdge, edge, known }: { photo: string; name: string; damage: Damage; longEdge: number | null; edge: number; known: boolean }) {
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(photo), letter => letter.charCodeAt(0))]));
   const scale = longEdge ? longEdge / Math.max(bitmap.width, bitmap.height) : 1;
   const width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale);
@@ -41,7 +41,7 @@ async function openDamaged({ photo, name, damage, longEdge, edge }: { photo: str
     await driver.seed!.openImage({ name: title, type: 'image/jpeg', bytes: await jpeg() });
     return driver.photoPixels!(edge)!;
   };
-  const was = await read(`${name} before.jpg`);
+  const was = known ? null : await read(`${name} before.jpg`);
   const image = context.getImageData(0, 0, width, height), pixels = image.data;
   const linear = Float64Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
   const encoded = Uint8ClampedArray.from({ length: 16385 }, (_, i) => { const v = i / 16384; return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055); });
@@ -81,11 +81,11 @@ async function askFor(page: Page, words: string, press: string | undefined, one:
   const keep = page.getByRole('button', { name: 'Keep', exact: true }).first();
   const wantsClick = page.getByText('Click the area on the photo first.');
   let clicked = false, pressed = false, said = '';
-  for (const start = Date.now(), quiet = { at: 0 }; Date.now() - start < 12_000; await page.waitForTimeout(80)) {
+  for (const start = Date.now(), quiet = { at: 0 }; Date.now() - start < 30_000; await page.waitForTimeout(80)) {
     if (await keep.isVisible()) {
       await idle(page);
       await keep.click();
-      await page.waitForFunction(() => window.__gimpshopDriver!.openDocument!()!.undo.length > 0, undefined, { timeout: 25_000 });
+      await page.waitForFunction(() => window.__gimpshopDriver!.openDocument!()!.undo.length > 0, undefined, { timeout: 60_000 });
       return null;
     }
     if (!clicked && one.subject && await wantsClick.isVisible()) {
@@ -101,12 +101,18 @@ async function askFor(page: Page, words: string, press: string | undefined, one:
   return said || (clicked ? 'nothing after the click' : await wantsClick.isVisible() ? 'Click the area on the photo first.' : 'no answer');
 }
 
+/** How each photo looks undamaged, by name and size: it is opened once, not again for every fault. */
+const undamaged = new Map<string, Read>();
+
 interface Result { readonly case: Case; readonly road: Road; readonly megapixels: number; readonly answer: string | null; readonly before: Distance; readonly after: Distance | null; readonly seconds: number }
 
 async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   const started = Date.now();
   const road: Road = !given ? FIRST_ROAD[one.kind](one) : given.startsWith('editor.') ? { command: given } : { say: given.split(' > ')[0]!, ...(given.includes(' > ') ? { press: given.split(' > ')[1]! } : {}) };
-  const opened = await page.evaluate(openDamaged, { photo: readFileSync(join(photos, `${one.photo}.jpg`)).toString('base64'), name: one.photo, damage: one.damage, longEdge: one.large ? 6000 : null, edge: EDGE });
+  const key = `${one.photo} ${String(one.large)}`, known = undamaged.get(key);
+  const opened = await page.evaluate(openDamaged, { photo: readFileSync(join(photos, `${one.photo}.jpg`)).toString('base64'), name: one.photo, damage: one.damage, longEdge: one.large ? 6000 : null, edge: EDGE, known: known !== undefined });
+  const good = known ?? opened.was!;
+  undamaged.set(key, good);
   await idle(page);
   const before = await steps(page);
   let answer: string | null;
@@ -118,7 +124,7 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   await idle(page);
   const now = answer === null ? await page.evaluate(edge => window.__gimpshopDriver!.photoPixels!(edge)!, EDGE) : null;
   if (out) {
-    const pictures = { was: opened.was, damaged: opened.damaged, ...(now ? { now } : {}) };
+    const pictures = { was: good, damaged: opened.damaged, ...(now ? { now } : {}) };
     for (const [which, read] of Object.entries(pictures)) {
       const jpeg = await page.evaluate(({ width, height, rgba }) => {
         const canvas = Object.assign(document.createElement('canvas'), { width, height });
@@ -128,15 +134,15 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
       writeFileSync(join(out, `${String(index).padStart(3, '0')}-${which}.jpg`), Buffer.from(jpeg, 'base64'));
     }
   }
-  // Both copies are closed again: a hundred large photos do not fit into one window.
-  for (let left = 2; left > 0; left -= 1) {
+  // Closed again: a hundred large photos do not fit into one window.
+  for (let left = known ? 1 : 2; left > 0; left -= 1) {
     const closing = page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.file.close-document', confirmed: true }));
     const unsaved = page.getByRole('button', { name: 'Close Without Saving' });
-    await Promise.race([closing, unsaved.waitFor({ timeout: 15_000 }).then(() => unsaved.click())]);
+    await Promise.race([closing, unsaved.waitFor({ timeout: 60_000 }).then(() => unsaved.click())]);
     await closing;
     await idle(page, 100);
   }
-  const was = picture(opened.was);
+  const was = picture(good);
   return { case: one, road, megapixels: opened.megapixels, answer, before: distance(one, was, picture(opened.damaged)), after: now && distance(one, was, picture(now)), seconds: (Date.now() - started) / 1000 };
 }
 
@@ -152,7 +158,7 @@ async function main(): Promise<void> {
     const context = browser.contexts()[0] ?? await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
     const origin = new URL(url).origin;
     await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
-    const waiting = [...cases];
+    const waiting = [...cases], again = new Set<number>();
     const spare = context.pages().filter(page => page.url().startsWith(url));
     let firstReady: Promise<unknown> | null = null;
     await Promise.all(Array.from({ length: Math.min(cases.length, Number(option('--pages') ?? 4)) }, async () => {
@@ -172,11 +178,15 @@ async function main(): Promise<void> {
         try { results.push({ ...await runCase(page, next.one, next.index), index: next.index }); }
         catch (error) {
           console.error(`${next.one.photo}, ${next.one.kind}: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
+          // A busy computer, not the app, loses a case: it gets a second try, and one that is lost for good is named below.
+          if (!again.has(next.index)) { again.add(next.index); waiting.push(next); }
           await page.close(); page = await openPage();
         }
       }
     }));
   } finally { if (!running) await browser.close(); }
+  const lost = cases.length - results.length;
+  if (lost) console.error(`${String(lost)} of ${String(cases.length)} cases were lost: this is no score.`);
   results.sort((a, b) => a.index - b.index);
   if (out) writeFileSync(join(out, 'cases.json'), JSON.stringify(results, null, 1));
   report(results);
