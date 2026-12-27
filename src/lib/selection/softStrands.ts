@@ -1,0 +1,532 @@
+// Single hairs at the edge of a cut-out. The steps before draw one line round the thing, which turns loose hair and fur into
+// clumps. Here, where the rim is made of strands in front of a calm ground of another color, every pixel's share is solved
+// from the photo: in a small window the share is a straight line of the color (after Levin, Lischinski and Weiss, "A
+// Closed-Form Solution to Natural Image Matting", 2008). `strandColors` then gives the strands' own color, without the wall.
+//
+// It is decided stretch by stretch along the rim. A mug, a face or fur on sand has no such stretch and keeps its edge to the bit.
+
+import { srgbToLinear } from '@/lib/color/color';
+
+interface Photo { readonly width: number; readonly height: number; readonly data: ArrayLike<number> }
+
+const GROUND = 0, OPEN = 1, THING = 2;
+/** From this many pixels on a photo is read at half its size, and the lines of color are carried up. */
+const LARGE = 12_000_000;
+/** The open band's least width in pixels, its most and the side of a cell as shares of the photo's longer side. */
+const LEAST = 3, MOST = 0.026, CELL = 0.004;
+/** Unrest of the ground, in levels, up to which it is calm, and from which nothing is read. */
+export const gate = { calm: 10, restless: 14, near: 48, apart: 70, ridge: 0.16, few: 0.4, many: 0.8, least: 7, loose: 0.4, strays: 0.3, alike: 0.05, dark: 28, smooth: 2 };
+export const knobs = { epsilon: 2e-6, prior: 0.03, steps: [80, 30, 16], tile: 1024, overlap: 48, off: 0.05, far: 0.0004, clear: 0.25, floor: 0.3, crisp: 0.05, haze: 8, smooth: 5e-3, edge: 0.1 };
+
+const LINEAR = /* @__PURE__ */ Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
+/** Between linear light, where a mix is a line, and what the eye and the noise go by. */
+const EVEN = /* @__PURE__ */ LINEAR.map((v) => v ** 0.8);
+const clamp = (v: number) => Math.max(0, Math.min(1, v));
+const ramp = (v: number, from: number, to: number) => clamp((v - from) / (to - from));
+
+/** City-block steps, up to 255, to the nearest pixel of `kind` that is `target`. */
+function stepsTo(kind: Uint8Array, target: number, w: number, h: number): Uint8Array {
+  const steps = new Uint8Array(kind.length);
+  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, i += 1) {
+    let least = 255;
+    if (kind[i] === target) least = 0; else { if (y > 0) least = Math.min(least, steps[i - w]! + 1); if (x > 0) least = Math.min(least, steps[i - 1]! + 1); }
+    steps[i] = least;
+  }
+  for (let y = h - 1, i = w * h - 1; y >= 0; y -= 1) for (let x = w - 1; x >= 0; x -= 1, i -= 1) {
+    let least = steps[i]!;
+    if (y < h - 1 && steps[i + w]! + 1 < least) least = steps[i + w]! + 1;
+    if (x < w - 1 && steps[i + 1]! + 1 < least) least = steps[i + 1]! + 1;
+    steps[i] = least;
+  }
+  return steps;
+}
+
+/** Sums over the `around` cells on each side, `size` numbers per cell. */
+function summed(cells: Float32Array, size: number, gw: number, gh: number, around: number): Float32Array {
+  let from = cells;
+  for (const [lines, length, stride, next] of [[gh, gw, 1, gw], [gw, gh, gw, 1]] as const) {
+    const to = new Float32Array(from.length);
+    for (let line = 0; line < lines; line += 1) for (let c = 0; c < size; c += 1) {
+      let sum = 0;
+      const at = (k: number) => (line * next + k * stride) * size + c;
+      for (let k = 0; k < Math.min(length, around); k += 1) sum += from[at(k)]!;
+      for (let k = 0; k < length; k += 1) {
+        if (k + around < length) sum += from[at(k + around)]!;
+        if (k - around - 1 >= 0) sum -= from[at(k - around - 1)]!;
+        to[at(k)] = sum;
+      }
+    }
+    from = to;
+  }
+  return from;
+}
+
+/** A photo with a cut-out, as large as it is worked on, and where along the rim the strands are. */
+interface Rim {
+  readonly by: number; readonly w: number; readonly h: number; readonly data: ArrayLike<number>; readonly kept: Uint8Array;
+  readonly cell: number; readonly gw: number; readonly gh: number;
+  /** Per cell the ground's mean color and unrest, in levels, and the thing's: weight, r, g, b, unrest. */
+  readonly ground: Float32Array; readonly thing: Float32Array;
+  readonly inside: Uint8Array; readonly outside: Uint8Array;
+  /** Per cell how far the strands' way is taken, 0 to 1. */
+  readonly much: Float32Array;
+}
+
+function halved(kept: Uint8Array, { data, height, width }: Photo): { w: number; h: number; data: Uint8Array; kept: Uint8Array } {
+  const w = width >> 1, h = height >> 1, colors = new Uint8Array(w * h * 4), small = new Uint8Array(w * h);
+  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0, a = y * 2 * width; x < w; x += 1, i += 1, a += 2) {
+    small[i] = (kept[a]! + kept[a + 1]! + kept[a + width]! + kept[a + width + 1]! + 2) >> 2;
+    const p = a * 4, q = (a + width) * 4;
+    for (let c = 0; c < 4; c += 1) colors[i * 4 + c] = (data[p + c]! + data[p + 4 + c]! + data[q + c]! + data[q + 4 + c]! + 2) >> 2;
+  }
+  return { w, h, data: colors, kept: small };
+}
+
+/** Where strands stand in front of a calm ground of another color; null where they do nowhere. */
+function findRim(whole: Uint8Array, photo: Photo): Rim | null {
+  const by = photo.width * photo.height > LARGE ? 2 : 1;
+  const { data, h, kept, w } = by === 2 ? halved(whole, photo) : { w: photo.width, h: photo.height, data: photo.data, kept: whole };
+  const n = w * h, long = Math.max(w, h), most = Math.min(250, Math.round(long * MOST)), least = leastBand(long), cell = Math.max(6, Math.round(long * CELL));
+  const solid = new Uint8Array(n);
+  let any = false;
+  for (let i = 0; i < n; i += 1) if (kept[i]! >= 128) { solid[i] = 1; any = true; }
+  if (!any) return null;
+  let inside = stepsTo(solid, 0, w, h), outside = stepsTo(solid, 1, w, h);
+  const gw = Math.ceil(w / cell), gh = Math.ceil(h / cell), around = Math.ceil(most * 1.2 / cell);
+  const meanOf = (take: (i: number) => boolean, reach = around): Float32Array => {
+    const cells = new Float32Array(gw * gh * 5), step = Math.max(1, Math.floor(cell / 6));
+    for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
+      const i = y * w + x; if (!take(i)) continue;
+      const at = (Math.floor(y / cell) * gw + Math.floor(x / cell)) * 5, r = data[i * 4]!, g = data[i * 4 + 1]!, b = data[i * 4 + 2]!;
+      cells[at]! += 1; cells[at + 1]! += r; cells[at + 2]! += g; cells[at + 3]! += b; cells[at + 4]! += r * r + g * g + b * b;
+    }
+    const stats = summed(cells, 5, gw, gh, reach);
+    for (let at = 0; at < stats.length; at += 5) {
+      const count = stats[at]!; if (count < 6) { stats.fill(0, at, at + 5); continue; }
+      const r = stats[at + 1]! / count, g = stats[at + 2]! / count, b = stats[at + 3]! / count;
+      stats[at + 4] = Math.sqrt(Math.max(0, stats[at + 4]! / count - r * r - g * g - b * b)); stats[at] = count; stats[at + 1] = r; stats[at + 2] = g; stats[at + 3] = b;
+    }
+    return stats;
+  };
+  const beside = (i: number) => outside[i]! < 255 && (outside[i]! > most || (outside[i]! > least * 2 && kept[i] === 0));
+  const thing = meanOf((i) => inside[i]! > least * 2 && kept[i]! >= 250), first = meanOf(beside);
+  // Loose hairs lie over the ground as well: what leans to the thing's color there is no unrest of the ground.
+  const ground = meanOf((i) => {
+    if (!beside(i)) return false;
+    const y = Math.floor(i / w), g = (Math.floor(y / cell) * gw + Math.floor((i - y * w) / cell)) * 5;
+    if (!first[g] || !thing[g]) return true;
+    const gr = first[g + 1]!, gg = first[g + 2]!, gb = first[g + 3]!, dr = thing[g + 1]! - gr, dg = thing[g + 2]! - gg, db = thing[g + 3]! - gb;
+    return (data[i * 4]! - gr) * dr + (data[i * 4 + 1]! - gg) * dg + (data[i * 4 + 2]! - gb) * db < 0.2 * (dr * dr + dg * dg + db * db);
+  });
+  const r = Math.max(3, Math.round(long * 0.0016)), may = new Uint8Array(gw * gh), round = Math.max(1, Math.round(around / 3));
+  // Every thing has shadows: before a nearly black ground no color tells the two apart.
+  for (let c = 0; c < may.length; c += 1) {
+    const g = c * 5; if (!ground[g] || !thing[g] || ground[g]! < first[g]! * (1 - gate.strays)) continue;
+    const between = Math.hypot(thing[g + 1]! - ground[g + 1]!, thing[g + 2]! - ground[g + 2]!, thing[g + 3]! - ground[g + 3]!);
+    may[c] = Math.round(255 * (1 - ramp(ground[g + 4]!, gate.calm, gate.restless)) * ramp(between, gate.near, gate.apart) * ramp(Math.max(ground[g + 1]!, ground[g + 2]!, ground[g + 3]!), gate.dark, gate.dark * 1.6));
+  }
+  if (may.every((v) => v === 0)) return null;
+  // The line drawn so far often runs outside the hair, with the ground between the strands taken along: the rim is where the
+  // thing is whole. What has the ground's color and is joined to the outside goes, and then what is thin.
+  const core = solid.slice(), queue: number[] = [], isGround = (i: number, c: number) => {
+    const g = c * 5; if (!may[c]) return false;
+    return Math.hypot(data[i * 4]! - ground[g + 1]!, data[i * 4 + 1]! - ground[g + 2]!, data[i * 4 + 2]! - ground[g + 3]!) < 2 * ground[g + 4]! + 12;
+  };
+  for (let i = 0; i < n; i += 1) if (inside[i] === 1) queue.push(i);
+  for (let k = 0; k < queue.length; k += 1) {
+    const i = queue[k]!, x = i % w, y = (i - x) / w;
+    if (!core[i] || !isGround(i, Math.floor(y / cell) * gw + Math.floor(x / cell))) continue;
+    core[i] = 0;
+    if (x > 0) queue.push(i - 1); if (x < w - 1) queue.push(i + 1); if (y > 0) queue.push(i - w); if (y < h - 1) queue.push(i + w);
+  }
+  inside = stepsTo(core, 0, w, h);
+  const broad = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) if (inside[i]! > r) broad[i] = 1;
+  const back = stepsTo(broad, 1, w, h);
+  for (let i = 0; i < n; i += 1) if (core[i] && back[i]! <= r + 1) broad[i] = 1;
+  solid.set(broad); inside = stepsTo(solid, 0, w, h); outside = stepsTo(solid, 1, w, h);
+  // Where the thing itself has the ground's color deep inside, as a beard before dark leaves, no color tells the two apart.
+  const alike = new Float32Array(gw * gh * 2);
+  for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) {
+    const i = y * w + x, c = Math.floor(y / cell) * gw + Math.floor(x / cell), g = c * 5;
+    if (inside[i]! < most * 0.5 || !ground[g]) continue;
+    alike[c * 2]! += 1;
+    if (Math.hypot(data[i * 4]! - ground[g + 1]!, data[i * 4 + 1]! - ground[g + 2]!, data[i * 4 + 2]! - ground[g + 3]!) < 2 * ground[g + 4]! + 10) alike[c * 2 + 1]! += 1;
+  }
+  const twins = summed(alike, 2, gw, gh, around);
+  for (let c = 0; c < may.length; c += 1) if (twins[c * 2]) may[c] = Math.round(may[c]! * (1 - ramp(twins[c * 2 + 1]! / twins[c * 2]!, gate.alike, gate.alike * 2)));
+  // Which way the rim faces, per cell.
+  const full = new Float32Array(gw * gh);
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (solid[y * w + x]) full[Math.floor(y / cell) * gw + Math.floor(x / cell)]! += 1;
+  const even = summed(full, 1, gw, gh, 2);
+  // Strands are thin and stand out from the rim: across them the color rises above what lies a few pixels to either side. A
+  // line along the rim is a shadow or a tube, and what the ground has further out as well is its own grain.
+  const wide = meanOf((i) => inside[i]! > least * 2 && kept[i]! >= 250, around * 2), signs = new Float32Array(gw * gh * 3), thin = new Uint8Array(n), beyond = new Float32Array(gw * gh * 2), ways = [r, r * 2].flatMap((k) => [[k, 1, 0], [k * w, 0, 1], [k * w + k, 0.7, 0.7], [k * w - k, -0.7, 0.7]] as const);
+  for (let y = r * 2; y < h - r * 2; y += 1) for (let x = r * 2; x < w - r * 2; x += 1) {
+    const i = y * w + x, off = outside[i]!;
+    if (off > most * 2 || (solid[i] && inside[i] !== 1)) continue;
+    const cy = Math.floor(y / cell), cx = Math.floor(x / cell), c = cy * gw + cx, g = c * 5;
+    if (solid[i]) { signs[c * 3]! += 1; continue; }
+    if (off <= 2 || !ground[g] || !wide[g]) continue;
+    const near = off <= most;
+    if (near) signs[c * 3 + 1]! += 1; else beyond[c * 2]! += 1;
+    const gr = ground[g + 1]!, gg = ground[g + 2]!, gb = ground[g + 3]!, dr = wide[g + 1]! - gr, dg = wide[g + 2]! - gg, db = wide[g + 3]! - gb, o = 1 / Math.max(900, dr * dr + dg * dg + db * db);
+    const on = (p: number) => ((data[p * 4]! - gr) * dr + (data[p * 4 + 1]! - gg) * dg + (data[p * 4 + 2]! - gb) * db) * o, own = on(i), rise = Math.max(gate.ridge, 1.5 * ground[g + 4]! * Math.sqrt(o));
+    if (own < rise) continue;
+    const nx = even[cy * gw + Math.min(gw - 1, cx + 1)]! - even[cy * gw + Math.max(0, cx - 1)]!, ny = even[Math.min(gh - 1, cy + 1) * gw + cx]! - even[Math.max(0, cy - 1) * gw + cx]!, length = Math.hypot(nx, ny);
+    for (const [d, ax, ay] of ways) {
+      if (own - Math.max(on(i - d), on(i + d)) <= rise) continue;
+      if (!near) beyond[c * 2 + 1]! += 1; else if (length === 0 || Math.abs(ax * nx + ay * ny) < 0.55 * length) { signs[c * 3 + 2]! += 1; thin[i] = 1; } else continue;
+      break;
+    }
+  }
+  // Each strand by itself, counted where it begins.
+  const each = new Float32Array(gw * gh);
+  for (let start = 0; start < n; start += 1) {
+    if (thin[start] !== 1) continue;
+    const line = [start]; thin[start] = 2;
+    for (let k = 0; k < line.length; k += 1) for (const d of [1, w - 1, w, w + 1, -1, 1 - w, -w, -w - 1]) if (thin[line[k]! + d] === 1) { thin[line[k]! + d] = 2; line.push(line[k]! + d); }
+    if (line.length >= r * 3) each[Math.floor(Math.floor(start / w) / cell) * gw + Math.floor(start % w / cell)]! += 1;
+  }
+  const told = summed(signs, 3, gw, gh, round), grain = summed(beyond, 2, gw, gh, around * 2), much = new Float32Array(may.length), loose = new Float32Array(may.length);
+  (globalThis as { seeRim?: (o: unknown) => void }).seeRim?.({ may, told, grain, gw, gh, r });
+  let found = false;
+  for (let c = 0; c < much.length; c += 1) if (may[c] && told[c * 3]! > 0) {
+    const strands = told[c * 3 + 2]! - (grain[c * 2]! ? 3 * grain[c * 2 + 1]! / grain[c * 2]! * told[c * 3 + 1]! : 0);
+    much[c] = may[c]! / 255 * ramp(strands / told[c * 3]!, gate.few, gate.many) * ramp(strands / r, gate.least, gate.least * 2);
+    loose[c] = may[c]! / 255 * ramp(strands / told[c * 3]!, gate.few * gate.loose, gate.many * gate.loose) * ramp(strands / r, gate.least * gate.loose, gate.least * 2 * gate.loose);
+    if (much[c]! > 0) found = true;
+  }
+  (globalThis as { seeParts?: (o: unknown) => void }).seeParts?.({ much, each, signs, gw, gh, r, long, cell, thing, ground, may });
+  if (!found || !keepHairy(much, each, signs, gw, gh, r, Math.ceil(long * 0.05 / cell))) return null;
+  // A stretch of hair ends where the last strands do.
+  for (let c = 0, at = Array.from(much.keys()).filter((o) => much[o]! > 0); c < at.length; c += 1) {
+    const o = at[c]!, x = o % gw, y = (o - x) / gw; much[o] = loose[o]!;
+    for (let yy = Math.max(0, y - 1); yy <= Math.min(gh - 1, y + 1); yy += 1) for (let xx = Math.max(0, x - 1); xx <= Math.min(gw - 1, x + 1); xx += 1) { const p = yy * gw + xx; if (loose[p] && !much[p]) { much[p] = loose[p]!; at.push(p); } }
+  }
+  // Evened out, so that one way passes into the other unseen.
+  const soft = summed(much, 1, gw, gh, gate.smooth), side = (gate.smooth * 2 + 1) ** 2;
+  for (let c = 0; c < much.length; c += 1) much[c] = may[c] ? soft[c]! / side : 0;
+  return { by, w, h, data, kept, cell, gw, gh, ground, thing, inside, outside, much: summed(much, 1, gw, gh, 1).map((v) => clamp(v / 9 * 1.15)) };
+}
+
+/** Shuts every stretch that holds no hair: one has several strands, a notch or a cord one or two. A smaller one opens near such a stretch. False when none is left. */
+function keepHairy(much: Float32Array, each: Float32Array, signs: Float32Array, gw: number, gh: number, r: number, near: number): boolean {
+  const seen = new Uint8Array(much.length), few: number[][] = [], sure: number[] = [];
+  for (let start = 0; start < much.length; start += 1) {
+    if (!much[start] || seen[start]) continue;
+    const at = [start]; seen[start] = 1;
+    let strands = 0, long = 0;
+    for (let k = 0; k < at.length; k += 1) {
+      const c = at[k]!, x = c % gw, y = (c - x) / gw; strands += each[c]!; long += signs[c * 3 + 2]! / r;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(gh - 1, y + 1); yy += 1) for (let xx = Math.max(0, x - 1); xx <= Math.min(gw - 1, x + 1); xx += 1) { const o = yy * gw + xx; if (much[o] && !seen[o]) { seen[o] = 1; at.push(o); } }
+    }
+    if (strands >= 4 && long >= 40) sure.push(...at); else if (strands >= 1 && long >= 15) few.push(at); else for (const c of at) much[c] = 0;
+  }
+  const beside = (c: number) => sure.some((o) => Math.abs(o % gw - c % gw) <= near && Math.abs(Math.floor(o / gw) - Math.floor(c / gw)) <= near);
+  for (const at of few) if (!at.some(beside)) for (const c of at) much[c] = 0;
+  return sure.length > 0;
+}
+
+const leastBand = (long: number) => Math.max(2, Math.round(LEAST + long / 1024 * 0.8));
+
+/** What cells say, between their middles. */
+function smoothly({ cell, gh, gw }: Rim, cells: Float32Array, x: number, y: number, size = 1, c = 0): number {
+  const gx = Math.max(0, Math.min(gw - 1, x / cell - 0.5)), gy = Math.max(0, Math.min(gh - 1, y / cell - 0.5)), x0 = gx | 0, y0 = gy | 0, x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1), fx = gx - x0, fy = gy - y0;
+  return (cells[(y0 * gw + x0) * size + c]! * (1 - fx) + cells[(y0 * gw + x1) * size + c]! * fx) * (1 - fy) + (cells[(y1 * gw + x0) * size + c]! * (1 - fx) + cells[(y1 * gw + x1) * size + c]! * fx) * fy;
+}
+
+/** Surely ground, open, surely the thing. The open band is as wide as the rim is soft: how far out other colors than the ground's still lie, and how far in the ground still shows. */
+function zonesOf(rim: Rim): Uint8Array {
+  const { cell, data, gh, ground, gw, h, inside, kept, much, outside, thing, w } = rim, long = Math.max(w, h), least = leastBand(long), most = Math.min(250, Math.round(long * MOST));
+  const wide = most + 1, counts = new Uint16Array(gw * gh * wide * 2), zone = new Uint8Array(w * h), near = summed(much, 1, gw, gh, Math.ceil(48 / cell));
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const c = Math.floor(y / cell) * gw + Math.floor(x / cell); if (!near[c]) continue;
+    const i = y * w + x, out = outside[i]! > 0, d = out ? outside[i]! : inside[i]!, g = c * 5;
+    if (d > most || d <= 1) continue;
+    let says = kept[i]! > 10 && kept[i]! < 245;
+    if (!says && ground[g] && thing[g]) {
+      const r = data[i * 4]!, gr = data[i * 4 + 1]!, b = data[i * 4 + 2]!;
+      const toGround = Math.hypot(r - ground[g + 1]!, gr - ground[g + 2]!, b - ground[g + 3]!), toThing = Math.hypot(r - thing[g + 1]!, gr - thing[g + 2]!, b - thing[g + 3]!);
+      says = out ? toGround > 2.6 * ground[g + 4]! + 10 && toThing < toGround * 1.6 : toGround < 1.6 * ground[g + 4]! + 8 && toThing > 2 * toGround;
+    }
+    if (says) counts[(c * 2 + (out ? 0 : 1)) * wide + d]! += 1;
+  }
+  const reach = [new Float32Array(gw * gh), new Float32Array(gw * gh)] as const;
+  for (let c = 0; c < gw * gh; c += 1) for (const side of [0, 1] as const) {
+    const from = (c * 2 + side) * wide;
+    let all = 0; for (let d = 0; d <= most; d += 1) all += counts[from + d]!;
+    if (all < Math.max(4, cell * 0.6)) continue;
+    // But for the last few of them.
+    let left = all * 0.06, d = most; while (d > 0 && left >= counts[from + d]!) { left -= counts[from + d]!; d -= 1; }
+    const y = Math.floor(c / gw), x = c - y * gw, far = Math.ceil(d / cell) + 1;
+    for (let yy = Math.max(0, y - far); yy <= Math.min(gh - 1, y + far); yy += 1) for (let xx = Math.max(0, x - far); xx <= Math.min(gw - 1, x + far); xx += 1) if (Math.hypot(xx - x, yy - y) <= far && reach[side][yy * gw + xx]! < d) reach[side][yy * gw + xx] = d;
+  }
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const i = y * w + x, c = Math.floor(y / cell) * gw + Math.floor(x / cell);
+    if (!near[c]) zone[i] = outside[i]! > 0 ? GROUND : THING;
+    else zone[i] = outside[i]! > 0 ? outside[i]! > Math.max(least, reach[0][c]! * 1.15 + 3) ? GROUND : OPEN : inside[i]! > Math.max(least, reach[1][c]! * 1.1 + 2) ? THING : OPEN;
+  }
+  return zone;
+}
+
+/** Each open pixel by itself: the mix of the ground beside it and a color of the thing, met on straight lines from there, that explains it best, and how far that can be trusted. */
+function readShares(rim: Rim, zone: Uint8Array): { readonly share: Float32Array; readonly trust: Float32Array } {
+  const { data, ground, h, kept, w } = rim, n = w * h, RAYS = 6, TURNS = 9, share = new Float32Array(n), trust = new Float32Array(n), toThing = stepsTo(zone, THING, w, h);
+  const across = Array.from({ length: RAYS * TURNS }, (_, k) => Math.cos(k / TURNS * 2 * Math.PI / RAYS)), down = Array.from({ length: RAYS * TURNS }, (_, k) => Math.sin(k / TURNS * 2 * Math.PI / RAYS));
+  for (let i = 0; i < n; i += 1) {
+    if (zone[i] !== OPEN) { share[i] = zone[i]! / 2; continue; }
+    const x = i % w, y = (i - x) / w, turn = (x % 3) + (y % 3) * 3, line = clamp((kept[i]! / 255 - 0.5) * 4 + 0.5);
+    share[i] = line; trust[i] = knobs.floor;
+    if (!smoothly(rim, rim.much, x, y)) continue;
+    const br = LINEAR[Math.round(smoothly(rim, ground, x, y, 5, 1))]!, bg = LINEAR[Math.round(smoothly(rim, ground, x, y, 5, 2))]!, bb = LINEAR[Math.round(smoothly(rim, ground, x, y, 5, 3))]!;
+    const r = LINEAR[data[i * 4]!]!, g = LINEAR[data[i * 4 + 1]!]!, b = LINEAR[data[i * 4 + 2]!]!, rr = Math.sqrt(r), rg = Math.sqrt(g), rb = Math.sqrt(b);
+    let best = Infinity, off = 0, apart = 0, mix = 0;
+    for (let ray = 0; ray < RAYS; ray += 1) {
+      const dx = across[ray * TURNS + turn]!, dy = down[ray * TURNS + turn]!;
+      let free = toThing[i]!;
+      for (let step = Math.max(1, Math.ceil((free - 2) / 1.4143)); step <= 300; step += Math.max(1, Math.ceil((free - 2) / 1.4143))) {
+        const px = Math.round(x + dx * step), py = Math.round(y + dy * step); if (px < 0 || py < 0 || px >= w || py >= h) break;
+        const p = py * w + px; free = toThing[p]!;
+        if (free) continue;
+        // Two pixels further in the thing is surely itself.
+        const deep = Math.min(h - 1, Math.max(0, Math.round(py + dy * 2))) * w + Math.min(w - 1, Math.max(0, Math.round(px + dx * 2))), q = (zone[deep] === THING ? deep : p) * 4;
+        const dr = LINEAR[data[q]!]! - br, dg = LINEAR[data[q + 1]!]! - bg, db = LINEAR[data[q + 2]!]! - bb, length = dr * dr + dg * dg + db * db;
+        if (length < 1e-5) break;
+        const m = clamp(((r - br) * dr + (g - bg) * dg + (b - bb) * db) / length), u = rr - Math.sqrt(br + m * dr), v = rg - Math.sqrt(bg + m * dg), z = rb - Math.sqrt(bb + m * db), miss = Math.sqrt(u * u + v * v + z * z), cost = miss + knobs.far * step;
+        if (cost < best) { best = cost; off = miss; apart = length; mix = m; }
+        break;
+      }
+    }
+    if (best === Infinity) continue;
+    const own = Math.exp(-((off / knobs.off) ** 2)) * Math.min(1, Math.sqrt(apart) / knobs.clear), rest = knobs.floor * (1 - own);
+    trust[i] = own + rest; share[i] = (mix * own + line * rest) / (own + rest);
+  }
+  return { share, trust };
+}
+
+interface Level { readonly w: number; readonly h: number; readonly rgb: Float32Array; readonly zone: Uint8Array; readonly prior: Float32Array; readonly trust: Float32Array }
+
+function coarser(from: Level): Level {
+  const w = Math.ceil(from.w / 2), h = Math.ceil(from.h / 2), rgb = new Float32Array(w * h * 3), zone = new Uint8Array(w * h), prior = new Float32Array(w * h), trust = new Float32Array(w * h);
+  for (let y = 0, at = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, at += 1) {
+    const x1 = Math.min(from.w - 1, x * 2 + 1), y1 = Math.min(from.h - 1, y * 2 + 1), a = y * 2 * from.w + x * 2, b = y * 2 * from.w + x1, c = y1 * from.w + x * 2, d = y1 * from.w + x1, z = from.zone[a]!;
+    for (let k = 0; k < 3; k += 1) rgb[at * 3 + k] = (from.rgb[a * 3 + k]! + from.rgb[b * 3 + k]! + from.rgb[c * 3 + k]! + from.rgb[d * 3 + k]!) / 4;
+    zone[at] = z === from.zone[b] && z === from.zone[c] && z === from.zone[d] ? z : OPEN;
+    prior[at] = (from.prior[a]! + from.prior[b]! + from.prior[c]! + from.prior[d]!) / 4;
+    trust[at] = Math.min(from.trust[a]!, from.trust[b]!, from.trust[c]!, from.trust[d]!);
+  }
+  return { w, h, rgb, zone, prior, trust };
+}
+
+/** Solves one level by conjugate gradients; `share` holds the first guess, and the sure zones' values. */
+function solve({ h, prior, rgb, trust, w, zone }: Level, share: Float32Array, steps: number): void {
+  const slot = new Int32Array(w * h).fill(-1), open: number[] = [], windows: number[] = [], seen = new Uint8Array(w * h);
+  for (let i = 0; i < zone.length; i += 1) if (zone[i] === OPEN) { slot[i] = open.length; open.push(i); }
+  if (!open.length) return;
+  for (const i of open) { const x = i % w, y = (i - x) / w;
+    for (let yy = Math.max(1, y - 1); yy <= Math.min(h - 2, y + 1); yy += 1) for (let xx = Math.max(1, x - 1); xx <= Math.min(w - 2, x + 1); xx += 1) { const k = yy * w + xx; if (!seen[k]) { seen[k] = 1; windows.push(k); } } }
+  const nine = [-w - 1, -w, -w + 1, -1, 0, 1, w - 1, w, w + 1], n = open.length, m = windows.length;
+  // Mean color, and the inverse of the colors' spread, per window.
+  const mean = new Float32Array(m * 3), inverse = new Float32Array(m * 6), weight = new Float64Array(n), pull = new Float64Array(n);
+  for (let q = 0; q < m; q += 1) {
+    const k = windows[q]!, t = q * 6;
+    let r = 0, g = 0, b = 0, rr = 0, rg = 0, rb = 0, gg = 0, gb = 0, bb = 0;
+    for (let e = 0; e < 9; e += 1) { const p = (k + nine[e]!) * 3, u = rgb[p]!, v = rgb[p + 1]!, z = rgb[p + 2]!; r += u; g += v; b += z; rr += u * u; rg += u * v; rb += u * z; gg += v * v; gb += v * z; bb += z * z; }
+    r /= 9; g /= 9; b /= 9;
+    const a00 = rr / 9 - r * r + knobs.epsilon, a01 = rg / 9 - r * g, a02 = rb / 9 - r * b, a11 = gg / 9 - g * g + knobs.epsilon, a12 = gb / 9 - g * b, a22 = bb / 9 - b * b + knobs.epsilon;
+    const c00 = a11 * a22 - a12 * a12, c01 = a02 * a12 - a01 * a22, c02 = a01 * a12 - a02 * a11, o = 1 / (a00 * c00 + a01 * c01 + a02 * c02);
+    mean[q * 3] = r; mean[q * 3 + 1] = g; mean[q * 3 + 2] = b;
+    inverse[t] = c00 * o; inverse[t + 1] = c01 * o; inverse[t + 2] = c02 * o; inverse[t + 3] = (a00 * a22 - a02 * a02) * o; inverse[t + 4] = (a01 * a02 - a00 * a12) * o; inverse[t + 5] = (a00 * a11 - a01 * a01) * o;
+    for (let e = 0; e < 9; e += 1) { const i = k + nine[e]!, s = slot[i]!; if (s < 0) continue;
+      const u = rgb[i * 3]! - r, v = rgb[i * 3 + 1]! - g, z = rgb[i * 3 + 2]! - b;
+      weight[s]! += 1 - (1 + inverse[t]! * u * u + inverse[t + 3]! * v * v + inverse[t + 5]! * z * z + 2 * (inverse[t + 1]! * u * v + inverse[t + 2]! * u * z + inverse[t + 4]! * v * z)) / 9; }
+  }
+  for (let s = 0; s < n; s += 1) { pull[s] = knobs.prior * trust[open[s]!]!; weight[s]! += pull[s]!; }
+  /** What the color lines say against the shares `p`, per open pixel. */
+  const apply = (p: Float32Array, out: Float64Array) => {
+    out.fill(0);
+    for (let q = 0; q < m; q += 1) {
+      const k = windows[q]!, t = q * 6, mr = mean[q * 3]!, mg = mean[q * 3 + 1]!, mb = mean[q * 3 + 2]!;
+      let sum = 0, cr = 0, cg = 0, cb = 0;
+      for (let row = k - w; row <= k + w; row += w) for (let i = row - 1; i <= row + 1; i += 1) { const v = p[i]!; if (v === 0) continue; sum += v; cr += v * rgb[i * 3]!; cg += v * rgb[i * 3 + 1]!; cb += v * rgb[i * 3 + 2]!; }
+      cr = (cr - sum * mr) / 9; cg = (cg - sum * mg) / 9; cb = (cb - sum * mb) / 9; sum /= 9;
+      const ar = inverse[t]! * cr + inverse[t + 1]! * cg + inverse[t + 2]! * cb, ag = inverse[t + 1]! * cr + inverse[t + 3]! * cg + inverse[t + 4]! * cb, ab = inverse[t + 2]! * cr + inverse[t + 4]! * cg + inverse[t + 5]! * cb, base = sum - ar * mr - ag * mg - ab * mb;
+      for (let row = k - w; row <= k + w; row += w) for (let i = row - 1; i <= row + 1; i += 1) { const s = slot[i]!; if (s >= 0) out[s]! += p[i]! - ar * rgb[i * 3]! - ag * rgb[i * 3 + 1]! - ab * rgb[i * 3 + 2]! - base; }
+    }
+    for (let s = 0; s < n; s += 1) out[s]! += pull[s]! * p[open[s]!]!;
+  };
+  const rest = new Float64Array(n), way = new Float32Array(w * h), turned = new Float64Array(n), eased = new Float64Array(n);
+  apply(share, rest);
+  let much = 0;
+  for (let s = 0; s < n; s += 1) { rest[s] = pull[s]! * prior[open[s]!]! - rest[s]!; eased[s] = rest[s]! / (weight[s]! + 1e-6); way[open[s]!] = eased[s]!; much += rest[s]! * eased[s]!; }
+  const first = much;
+  for (let step = 0; step < steps && much > first * 1e-6 && much > 1e-9; step += 1) {
+    apply(way, turned);
+    let along = 0, next = 0;
+    for (let s = 0; s < n; s += 1) along += way[open[s]!]! * turned[s]!;
+    if (!(along > 0)) break;
+    const go = much / along;
+    for (let s = 0; s < n; s += 1) { share[open[s]!]! += go * way[open[s]!]!; rest[s]! -= go * turned[s]!; eased[s] = rest[s]! / (weight[s]! + 1e-6); next += rest[s]! * eased[s]!; }
+    const keep = next / much; much = next;
+    for (let s = 0; s < n; s += 1) { const i = open[s]!; way[i] = eased[s]! + keep * way[i]!; }
+  }
+  for (const i of open) share[i] = clamp(share[i]!);
+}
+
+/** From coarse to fine, so that a share finds its way across a wide band in few steps. */
+function solveDown(level: Level, depth = 0): Float32Array {
+  const { h, prior, w, zone } = level, share = new Float32Array(w * h);
+  if (depth < 2 && Math.min(w, h) > 32) {
+    const small = coarser(level), from = solveDown(small, depth + 1);
+    for (let y = 0, i = 0; y < h; y += 1) { const gy = Math.max(0, Math.min(small.h - 1, y / 2 - 0.25)), y0 = Math.floor(gy), y1 = Math.min(small.h - 1, y0 + 1), fy = gy - y0;
+      for (let x = 0; x < w; x += 1, i += 1) { if (zone[i] !== OPEN) { share[i] = zone[i]! / 2; continue; }
+        const gx = Math.max(0, Math.min(small.w - 1, x / 2 - 0.25)), x0 = Math.floor(gx), x1 = Math.min(small.w - 1, x0 + 1), fx = gx - x0;
+        share[i] = (from[y0 * small.w + x0]! * (1 - fx) + from[y0 * small.w + x1]! * fx) * (1 - fy) + (from[y1 * small.w + x0]! * (1 - fx) + from[y1 * small.w + x1]! * fx) * fy; } }
+  } else share.set(prior);
+  solve(level, share, knobs.steps[2 - depth]!);
+  return share;
+}
+
+/** The squares of a picture that hold something `take` names, with what lies round it. */
+function* squares(w: number, h: number, tile: number, overlap: number, take: (i: number) => boolean) {
+  for (let ty = 0; ty < h; ty += tile) for (let tx = 0; tx < w; tx += tile) {
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let y = ty; y < Math.min(h, ty + tile); y += 1) for (let x = tx; x < Math.min(w, tx + tile); x += 1) if (take(y * w + x)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    if (x1 < 0) continue;
+    const left = Math.max(0, x0 - overlap), top = Math.max(0, y0 - overlap);
+    yield { x0, x1, y0, y1, left, top, w: Math.min(w, x1 + overlap + 1) - left, h: Math.min(h, y1 + overlap + 1) - top };
+  }
+}
+
+function solved({ data, h, w }: Rim, zone: Uint8Array, prior: Float32Array, trust: Float32Array): Float32Array {
+  const out = prior.slice();
+  for (const part of squares(w, h, knobs.tile, knobs.overlap, (i) => zone[i] === OPEN)) {
+    const size = part.w * part.h, rgb = new Float32Array(size * 3), own = new Uint8Array(size), before = new Float32Array(size), sure = new Float32Array(size);
+    for (let y = 0, at = 0; y < part.h; y += 1) for (let x = 0, i = (y + part.top) * w + part.left; x < part.w; x += 1, i += 1, at += 1) {
+      rgb[at * 3] = EVEN[data[i * 4]!]!; rgb[at * 3 + 1] = EVEN[data[i * 4 + 1]!]!; rgb[at * 3 + 2] = EVEN[data[i * 4 + 2]!]!; own[at] = zone[i]!; before[at] = prior[i]!; sure[at] = zone[i] === OPEN ? trust[i]! : 1;
+    }
+    const share = solveDown({ w: part.w, h: part.h, rgb, zone: own, prior: before, trust: sure });
+    for (let y = part.y0; y <= part.y1; y += 1) for (let x = part.x0; x <= part.x1; x += 1) if (zone[y * w + x] === OPEN) out[y * w + x] = share[(y - part.top) * part.w + x - part.left]!;
+  }
+  return out;
+}
+
+/** Between strands the ground shows through somewhere close by: what every pixel round about has at least is haze of the old ground, and goes. A blurred rim rises too steeply to be taken for it. */
+function clearHaze({ h, kept, w }: Rim, share: Float32Array, zone: Uint8Array): void {
+  const r = Math.max(4, Math.round(knobs.haze * Math.max(1, Math.max(w, h) / 2500))), rows = new Float32Array(share.length), least = new Float32Array(share.length);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const i = y * w + x; if (zone[i] === GROUND) continue; let m = 1; for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k += 1) { const v = share[y * w + k]!; if (v < m) m = v; } rows[i] = m; }
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const i = y * w + x; if (zone[i] !== OPEN || kept[i]! >= 128) continue; let m = 1; for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k += 1) { const v = rows[k * w + x]!; if (v < m) m = v; } least[i] = m; }
+  for (let i = 0; i < share.length; i += 1) if (least[i]! > 0) { const m = least[i]! * ramp(-least[i]!, -0.24, -0.16); share[i] = Math.max(0, (share[i]! - m) / (1 - m)); }
+}
+
+/** A cut-out's mask, 0 to 255, with its single strands; the same mask where it has none that can be told. */
+export function keepStrands(mask: Uint8Array, photo: Photo): Uint8Array {
+  const rim = findRim(mask, photo);
+  if (!rim) return mask;
+  const { by, cell, gw, h, much, w } = rim, { height, width } = photo, zone = zonesOf(rim), { share: prior, trust } = readShares(rim, zone), share = solved(rim, zone, prior, trust), out = mask.slice();
+  clearHaze(rim, share, zone);
+  const lines = by === 2 ? linesOf(rim, share, zone) : null;
+  for (let y = 0; y < h * by; y += 1) for (let x = 0; x < w * by; x += 1) {
+    const sx = x / by, sy = y / by, k = (sy | 0) * w + (sx | 0);
+    if (zone[k] !== OPEN && !lines) { if (much[Math.floor(sy / cell) * gw + Math.floor(sx / cell)] === 0) continue; }
+    const part = smoothly(rim, much, sx + 0.5 / by, sy + 0.5 / by);
+    if (part === 0) continue;
+    const i = y * width + x, p = i * 4;
+    let own = share[k]!;
+    if (lines && zone[k] === OPEN) {
+      // The line of the color found at half the size, read with the color at the full one.
+      const gx = Math.max(0, Math.min(w - 1.001, sx - 0.25)), gy = Math.max(0, Math.min(h - 1.001, sy - 0.25)), x0 = gx | 0, y0 = gy | 0, fx = gx - x0, fy = gy - y0, a = (y0 * w + x0) * 4, b = a + w * 4;
+      const at = (c: number) => (lines[a + c]! * (1 - fx) + lines[a + 4 + c]! * fx) * (1 - fy) + (lines[b + c]! * (1 - fx) + lines[b + 4 + c]! * fx) * fy;
+      own = clamp(at(0) * EVEN[photo.data[p]!]! + at(1) * EVEN[photo.data[p + 1]!]! + at(2) * EVEN[photo.data[p + 2]!]! + at(3));
+    }
+    const value = clamp((own - knobs.crisp) / (1 - 2 * knobs.crisp)) * 255;
+    out[i] = Math.round(mask[i]! + (value - mask[i]!) * part);
+  }
+  void height;
+  return out;
+}
+
+/** Per pixel the line that gives the share from the color round about: three slopes and a base. */
+function linesOf({ data, h, w }: Rim, share: Float32Array, zone: Uint8Array): Float32Array {
+  const raw = new Float32Array(w * h * 4), out = new Float32Array(w * h * 4), has = new Uint8Array(w * h);
+  for (let i = 0; i < share.length; i += 1) { raw[i * 4 + 3] = share[i]!; out[i * 4 + 3] = share[i]!; }
+  for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
+    const k = y * w + x; if (zone[k] !== OPEN && zone[k - 1] !== OPEN && zone[k + 1] !== OPEN && zone[k - w] !== OPEN && zone[k + w] !== OPEN) continue;
+    let r = 0, g = 0, b = 0, rr = 0, rg = 0, rb = 0, gg = 0, gb = 0, bb = 0, s = 0, sr = 0, sg = 0, sb = 0;
+    for (let row = k - w; row <= k + w; row += w) for (let i = row - 1; i <= row + 1; i += 1) { const u = EVEN[data[i * 4]!]!, v = EVEN[data[i * 4 + 1]!]!, z = EVEN[data[i * 4 + 2]!]!, a = share[i]!; r += u; g += v; b += z; rr += u * u; rg += u * v; rb += u * z; gg += v * v; gb += v * z; bb += z * z; s += a; sr += a * u; sg += a * v; sb += a * z; }
+    r /= 9; g /= 9; b /= 9; s /= 9;
+    const e = 2e-4, a00 = rr / 9 - r * r + e, a01 = rg / 9 - r * g, a02 = rb / 9 - r * b, a11 = gg / 9 - g * g + e, a12 = gb / 9 - g * b, a22 = bb / 9 - b * b + e, y0 = sr / 9 - s * r, y1 = sg / 9 - s * g, y2 = sb / 9 - s * b;
+    const c00 = a11 * a22 - a12 * a12, c01 = a02 * a12 - a01 * a22, c02 = a01 * a12 - a02 * a11, o = 1 / (a00 * c00 + a01 * c01 + a02 * c02);
+    const p = (c00 * y0 + c01 * y1 + c02 * y2) * o, q = (c01 * y0 + (a00 * a22 - a02 * a02) * y1 + (a01 * a02 - a00 * a12) * y2) * o, t = (c02 * y0 + (a01 * a02 - a00 * a12) * y1 + (a00 * a11 - a01 * a01) * y2) * o;
+    raw[k * 4] = p; raw[k * 4 + 1] = q; raw[k * 4 + 2] = t; raw[k * 4 + 3] = s - p * r - q * g - t * b; has[k] = 1;
+  }
+  for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
+    const k = y * w + x; if (zone[k] !== OPEN) continue;
+    for (let c = 0; c < 4; c += 1) { let sum = 0, count = 0; for (let row = k - w; row <= k + w; row += w) for (let i = row - 1; i <= row + 1; i += 1) if (has[i]) { sum += raw[i * 4 + c]!; count += 1; } if (count) out[k * 4 + c] = sum / count; }
+  }
+  return out;
+}
+
+/** The strands' own color, in linear light, and how far it is taken: by pixel, where a stretch of strands is. */
+export interface StrandColors { readonly at: Int32Array; readonly rgb: Float32Array; readonly much: Float32Array }
+
+/**
+ * What the strands of a cut-out look like without the old ground: both colors of every pixel, the thing's and the ground's,
+ * as smooth as the photo lets them be, from coarse to fine (after Germer, Uelwer, Conrad and Harmeling, "Fast Multi-Level
+ * Foreground Estimation", 2020). Null where there are no strands that can be told.
+ */
+export function strandColors(kept: Uint8Array, photo: Photo): StrandColors | null {
+  const rim = findRim(kept, photo);
+  if (!rim) return null;
+  const { by, data, h, much, w } = rim, { width } = photo, small = rim.kept, both = new Float32Array(w * h * 6), done = new Uint8Array(w * h);
+  const soft = (i: number) => small[i]! > 0 && small[i]! < 255 && smoothly(rim, much, i % w + 0.5, Math.floor(i / w) + 0.5) > 0;
+  for (const part of squares(w, h, 768, 64, soft)) {
+    let fw = 1, fh = 1, before = new Float32Array(6).fill(0.5);
+    const levels = Math.max(1, Math.ceil(Math.log2(Math.max(part.w, part.h))));
+    for (let level = 0; level <= levels; level += 1) {
+      const nw = Math.max(1, Math.round(part.w ** (level / levels))), nh = Math.max(1, Math.round(part.h ** (level / levels))), now = new Float32Array(nw * nh * 6), im = new Float32Array(nw * nh * 3), al = new Float32Array(nw * nh);
+      for (let y = 0, i = 0; y < nh; y += 1) for (let x = 0; x < nw; x += 1, i += 1) {
+        const s = (Math.min(part.h - 1, Math.floor((y + 0.5) * part.h / nh)) + part.top) * w + Math.min(part.w - 1, Math.floor((x + 0.5) * part.w / nw)) + part.left, from = (Math.min(fh - 1, Math.floor(y * fh / nh)) * fw + Math.min(fw - 1, Math.floor(x * fw / nw))) * 6;
+        im[i * 3] = LINEAR[data[s * 4]!]!; im[i * 3 + 1] = LINEAR[data[s * 4 + 1]!]!; im[i * 3 + 2] = LINEAR[data[s * 4 + 2]!]!; al[i] = small[s]! / 255;
+        for (let c = 0; c < 6; c += 1) now[i * 6 + c] = before[from + c]!;
+      }
+      for (let round = Math.max(nw, nh) <= 32 ? 10 : level === levels ? 3 : 2; round > 0; round -= 1) for (let y = 0, i = 0; y < nh; y += 1) for (let x = 0; x < nw; x += 1, i += 1) {
+        const a = al[i]!, b = 1 - a, q = i * 6;
+        let sum = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
+        for (let e = 0; e < 4; e += 1) {
+          if (e === 0 ? x === 0 : e === 1 ? x === nw - 1 : e === 2 ? y === 0 : y === nh - 1) continue;
+          const j = e === 0 ? i - 1 : e === 1 ? i + 1 : e === 2 ? i - nw : i + nw, k = knobs.smooth + knobs.edge * Math.abs(a - al[j]!), p = j * 6;
+          sum += k; fr += k * now[p]!; fg += k * now[p + 1]!; fb += k * now[p + 2]!; br += k * now[p + 3]!; bg += k * now[p + 4]!; bb += k * now[p + 5]!;
+        }
+        if (sum === 0) continue;
+        const a00 = a * a + sum, a01 = a * b, a11 = b * b + sum, o = 1 / (a00 * a11 - a01 * a01);
+        for (let c = 0; c < 3; c += 1) { const v = im[i * 3 + c]!, u = a * v + (c === 0 ? fr : c === 1 ? fg : fb), z = b * v + (c === 0 ? br : c === 1 ? bg : bb); now[q + c] = clamp((a11 * u - a01 * z) * o); now[q + 3 + c] = clamp((a00 * z - a01 * u) * o); }
+      }
+      before = now; fw = nw; fh = nh;
+    }
+    for (let y = part.y0; y <= part.y1; y += 1) for (let x = part.x0; x <= part.x1; x += 1) { const i = y * w + x, p = ((y - part.top) * part.w + x - part.left) * 6; done[i] = 1; for (let c = 0; c < 6; c += 1) both[i * 6 + c] = before[p + c]!; }
+  }
+  const at: number[] = [], rgb: number[] = [], parts: number[] = [];
+  for (let y = 0; y < h * by; y += 1) for (let x = 0; x < w * by; x += 1) {
+    const i = y * width + x, k = (y / by | 0) * w + (x / by | 0), share = kept[i]!;
+    if (share === 0 || !done[k]) continue;
+    const part = smoothly(rim, much, (x + 0.5) / by, (y + 0.5) / by);
+    if (part === 0) continue;
+    at.push(i); parts.push(part);
+    const p = i * 4, q = k * 6, o = [LINEAR[photo.data[p]!]!, LINEAR[photo.data[p + 1]!]!, LINEAR[photo.data[p + 2]!]!] as const;
+    if (share === 255) { rgb.push(...o); continue; }
+    const fr = both[q]!, fg = both[q + 1]!, fb = both[q + 2]!, br = both[q + 3]!, bg = both[q + 4]!, bb = both[q + 5]!, dr = fr - br, dg = fg - bg, db = fb - bb, length = dr * dr + dg * dg + db * db;
+    // A pixel that is more the thing's than its share says was cleaned before, for an earlier background: it stays.
+    const seen = length > 0.0025 ? clamp(((o[0] - br) * dr + (o[1] - bg) * dg + (o[2] - bb) * db) / length) : share / 255, a = Math.max(share / 255, seen), e = 0.08;
+    const own = (v: number, f: number, b: number) => clamp((a * (v - (1 - a) * b) + e * f) / (a * a + e));
+    rgb.push(own(o[0], fr, br), own(o[1], fg, bg), own(o[2], fb, bb));
+  }
+  return at.length ? { at: Int32Array.from(at), rgb: Float32Array.from(rgb), much: Float32Array.from(parts) } : null;
+}
+
+/** For the trial: how far the strands' way is taken, per pixel. */
+export function strandsAt(mask: Uint8Array, photo: Photo): Float32Array | null {
+  const rim = findRim(mask, photo); if (!rim) return null;
+  return Float32Array.from({ length: photo.width * photo.height }, (_, i) => smoothly(rim, rim.much, (i % photo.width + 0.5) / rim.by, (Math.floor(i / photo.width) + 0.5) / rim.by));
+}
