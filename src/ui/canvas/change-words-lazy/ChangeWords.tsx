@@ -100,6 +100,20 @@ function edgeMidpoints(quad: Quad4): readonly [Point, Point, Point, Point] {
   ];
 }
 
+/** Whether much of these pixels is see-through, as around the letters of a logo: there is no ground to mend then. */
+function isMostlyClear(rgba: Uint8Array): boolean {
+  let clear = 0;
+  for (let at = 3; at < rgba.length; at += 4) if (rgba[at]! < 128) clear += 1;
+  return clear * 10 > rgba.length;
+}
+
+/** A tenth of the photo each way around a click. */
+function nearClick({ x, y }: Point, { height, width }: Document) {
+  const reach = Math.max(width, height) / 10;
+  const left = Math.max(0, Math.floor(x - reach)), top = Math.max(0, Math.floor(y - reach));
+  return { x: left, y: top, w: Math.min(width, Math.ceil(x + reach)) - left, h: Math.min(height, Math.ceil(y + reach)) - top };
+}
+
 function pointInsideQuad(p: Point, quad: Quad4): boolean {
   let sign = 0;
   for (let i = 0; i < 4; i += 1) {
@@ -465,7 +479,7 @@ function ChangeWordsOverlay({ showToast, sourceDoc }: { readonly showToast: Show
     const analysis = await analyzeWordsInWorker(cropPixels.data, cropRect, targetQuad, drawnByHand, controller.signal);
     if (controller.signal.aborted) return;
     if (!analysis?.style) {
-      setNotice(COPY.noLetters);
+      setNotice(isMostlyClear(cropPixels.data) ? COPY.noGround : COPY.noLetters);
       setQuad(null);
       setPhase({ kind: 'pick' });
       return;
@@ -513,7 +527,9 @@ function ChangeWordsOverlay({ showToast, sourceDoc }: { readonly showToast: Show
     if (controller.signal.aborted) return;
 
     if (!found || !found.found || !found.quad) {
-      setNotice(COPY.noLine);
+      const near = await readSeenDocumentAsync(sourceDoc, nearClick(clickDoc, sourceDoc), controller.signal);
+      if (controller.signal.aborted) return;
+      setNotice(near && isMostlyClear(near.data) ? COPY.noGround : COPY.noLine);
       setQuad(null);
       setPhase({ kind: 'pick' });
       return;

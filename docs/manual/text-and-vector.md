@@ -52,7 +52,7 @@ everywhere, export it as a picture.
 | Setting | What it does |
 | --- | --- |
 | **Line height**, **Letter spacing** | More or less air between lines and letters |
-| **Bend** (Text tool options) | Puts the words on an arc, round a circle or on a wave; **Put Text on This Path** puts them on a line drawn with the Pen |
+| **Bend** (Text tool options) | Puts the words on an arc, round a circle or on a wave; **Put Text on This Path** puts them on a line drawn with the Pen or around a shape |
 | **Bold**, **Italic**, **Underline**, **Strikethrough**, **All caps** | All caps changes only how it looks, not what you typed |
 | Left, center, right, justify | Justify needs a text box |
 | **Text box** | Gives the text a fixed width and height, and says what happens to words that do not fit |

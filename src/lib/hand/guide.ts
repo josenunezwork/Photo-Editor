@@ -1,4 +1,5 @@
-import { HAND_LIMITS } from './contract';
+import { HAND_LIMITS, HAND_NATURALS } from './contract';
+import { EXACT_NAMES, EXACT_USES } from './exactUses';
 
 /** What any program is told before it works by hand. One text for Ask, the image engine, the tool server and the command line. */
 export const HAND_GUIDE = `You work on the photo by hand, through strokes. You say what, where and how much. The app does the fine work: it feels for the exact edge or line near your points, moves the real brush at full size and measures the result. Being 5 pixels off is fine; naming the wrong thing is not.
@@ -27,10 +28,13 @@ If the app could not find them, leave both out and draw the outline yourself.
 "sign"  the app draws it by hand: "arrow" and "underline" run along the path; "circle", "box", "check", "cross", "star", "heart" and "sparkle" fill the box between two opposite corners.
 
 The tools
-heal     Takes things off. One point on a speck, crumb or spot: it finds the size itself. Several of them: one point on each, each a stroke of its own, never one outline around them all. A path along a cable, hair, crease or scratch: only that line goes. "thing" or "area": true for anything larger; the shadow close to it goes with it, a long soft one needs a stroke of its own.
+exact    The app's own tools. Look first whether one of them does the job: it finds each thing by itself at full size. {"tool": "exact", "use": ...}, with "box": [x, y, width, height] for one place only.
+${EXACT_NAMES.map((use) => `         "${use}"  ${EXACT_USES[use].job}`).join('\n')}
+         It says how many it mended. Put strokes behind it, or use only strokes, for the few things you can point at, for a cable, a hair or a stain, and for what it did not find.
+heal     Takes things off. One point on a speck, crumb or spot: it finds the size itself. Several: a stroke of its own for each, never one outline around them all. A path along a cable, hair, crease or scratch: only that line goes. "thing" or "area": true for anything larger; the shadow close to it goes with it, a long soft one needs a stroke of its own.
 lighten  Light. For a shadow or dark scuff on textured ground, outline its soft rim and set "even": true: the app matches the light and color cast beside it ("amount" 1 is all). Without "even", "amount" is in stops.
 darken   The same for a glare or bright patch, and for depth. "even": true needs the same material around the rim; beside hair or dark edges, use "amount" and "soft".
-tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes; "#808080" takes out color and keeps its light. With "write" or "sign" it looks printed on it.
+tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes; "#808080" takes out color and keeps its light. On a black-and-white photo add "natural", what the thing is made of (${HAND_NATURALS.join(', ')}): its light stays, skin blushes, leaves vary; one thing at a time. With "write" or "sign" it looks printed on it.
 paint    Lays on color: words, signs, or lines of your own with "taper" and points of different width. The report says when the color hardly shows there.
 clone    Copies from elsewhere: "from" is what the first point of the path copies. The same material takes on the light of its new place by itself; anything else stays as it is.
 push     Moves an edge to where it belongs, and the photo around it along: a crooked lid, a dent, a slope that should be level. "path" runs along the edge as it lies. "to" has a point for each of its points, or just two: then the edge becomes a straight line between them. For a whole thing draw its outline with "area": true and give "to", or "grow": [wide, high], where [1.1, 1] makes it a tenth wider and its foot stays. Straight lines nearby stay straight. The shadow that a thing throws comes along only if the outline goes around both. Never for a face or a body.

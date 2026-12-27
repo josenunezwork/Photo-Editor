@@ -220,6 +220,7 @@ export async function createSvgExport({ document: source, only, drawPixels, save
   };
   const roots = source.layers.filter((layer) => only ? only.has(layer.id) && !under(layer, ({ id }) => only.has(id)) : !layer.parentId || !byId.has(layer.parentId));
   const hidden: string[] = [], pixelNames: string[] = [], seeThrough: string[] = [];
+  const plainPixels = new Set<string>();
   const fonts = new Map<string, string[]>();
 
   const withInside = (layers: readonly Layer[]): Layer[] => {
@@ -260,7 +261,7 @@ export async function createSvgExport({ document: source, only, drawPixels, save
       const reason = clipped.length > 0 ? 'other layers are clipped to it' : pictureReason(layer);
       const plain = layer.type === 'raster' && !layer.text && !layer.vector;
       if (reason || plain) {
-        if (plain) pixelNames.push(layer.name);
+        if (plain) plainPixels.add(layer.id);
         else warn('layer-as-picture', `“${layer.name}” becomes a picture, because ${reason!}.`, 'lossy', layer);
         addPixels(unit);
         continue;
@@ -303,6 +304,8 @@ export async function createSvgExport({ document: source, only, drawPixels, save
         const cut = cutToPaint(pixels);
         if (!cut) continue;
         if (parts.length > 0 && cut.soft) seeThrough.push(...item.layers.map(({ name }) => name));
+        // Named only once there is paint: an empty layer puts nothing into the file.
+        pixelNames.push(...item.layers.filter(({ id }) => plainPixels.has(id)).map(({ name }) => name));
         boxes.push(cut.box);
         const [png] = await encodeExactPngsInWorker([cut.pixels]);
         const itemAiMade = aiMarkChoice.getState().on ? aiMadeIn({ ...source, layers: withInside(item.layers) }) : undefined;

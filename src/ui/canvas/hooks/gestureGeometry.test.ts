@@ -421,6 +421,17 @@ describe('text layers under a press', () => {
     expect(lockedTextLayerAtDocumentPoint(unlocked, point)).toBeNull();
   });
 
+  it('leaves the empty middle of a ring of words to what is put there', () => {
+    // Without a canvas the letters' widths are estimated.
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
+    vi.mocked(measureTextInkBounds).mockReturnValue({ left: 0, top: 0, right: 2000, bottom: 2000 });
+    const document = documentWith({ ...caption, content: 'THIS WEEKEND ONLY', fontSize: 100, x: 1000, y: 1000, bend: { style: 'path', start: 0,
+      path: { subpaths: [{ closed: true, anchors: [{ x: 0, y: -600 }, { x: 600, y: 0 }, { x: 0, y: 600 }, { x: -600, y: 0 }] }] } } });
+    expect(hit(document, 1000, 380)).toBe('caption');
+    expect(hit(document, 1000, 1000)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it('reads painted pixels only when the browser has no ink metrics', () => {
     vi.mocked(renderTextToPixels).mockImplementationOnce((_text, width, height) => {
       const pixels = new Uint8Array(width * height * 4);
