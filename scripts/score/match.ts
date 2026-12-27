@@ -66,9 +66,10 @@ interface Went { readonly presses: number; readonly said: string }
 async function keepDrafts(page: Page, id: string, heard: string[] = []): Promise<string | null> {
   const keep = page.getByRole('button', { name: /^Keep (?:All|\d+ Selected)$/u }).first();
   let said = '';
-  for (let quiet = Date.now(), start = Date.now(); Date.now() - start < 60_000; await page.waitForTimeout(100)) {
+  for (let quiet = Date.now(), start = Date.now(); Date.now() - start < 120_000; await page.waitForTimeout(100)) {
     const text = (await page.locator('body').innerText()).replace(/\s+/gu, ' ');
-    if (/Making drafts|Preparing/u.test(text)) { quiet = Date.now(); continue; }
+    // While the page says it is at work the wait goes on: on a busy computer measuring alone can take half a minute.
+    if (/Making drafts|Preparing|Checking these photos/u.test(text)) { quiet = Date.now(); continue; }
     if (await keep.isVisible() && await keep.isEnabled()) {
       if (Date.now() - quiet < 400) continue;
       const before = await page.evaluate(one => window.__score!.versions(one), id);
