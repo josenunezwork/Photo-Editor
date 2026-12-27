@@ -38,13 +38,13 @@ function makeOldPhoto(options: { readonly withAngle?: boolean } = {}): OldPhoto 
       : [{ id: 'contrast', isSure: true }],
     dust: [],
     lines: [],
-    faintLines: [], torn: [],
+    faintLines: [], torn: [], stainRims: [],
     stains: [],
     contrast: { lowInput: 0.08, highInput: 0.92, gamma: 1.05 },
     faded: null,
     yellowing: null,
     soft: null,
-    small: { photo: empty, angle: null, dust: null, lines: null, faintLines: null, torn: null },
+    small: { photo: empty, angle: null, dust: null, lines: null, faintLines: null, torn: null, stainRims: null },
   };
 }
 

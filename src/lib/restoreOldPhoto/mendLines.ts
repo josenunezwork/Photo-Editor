@@ -1,5 +1,3 @@
-import { fillSmooth } from '@/lib/fill/smoothFill';
-import { FILL_HOLE, FILL_IGNORED, fillTexture } from '@/lib/fill/textureFill';
 import type { TextureFillNative } from '@/lib/fill/textureFillWasm';
 import type { Point } from '@/model/types';
 import type { ScratchCover } from '@/tools/paint/healScratch';
@@ -7,8 +5,10 @@ import { findFold } from '@/tools/paint/healShade';
 
 import { evenFold } from './evenFold';
 import { faintEnd } from './faintEnd';
+import { SURROUND, fillPieces } from './fillPieces';
 import type { FoundLine } from './findLines';
 import { holeAlong } from './lineHole';
+import { SHOWS, reachOf, remainsAlong } from './lookAgain';
 import { cutOut, layPatches, patchesWhereChanged, type Patch } from './patches';
 import type { RestoreImage } from './restoreTypes';
 
@@ -28,9 +28,11 @@ const DARKEST = 0.55;
 const WIDE = 0.12;
 /** How far a chip of paper breaks out of the crack of a fold, as part of the ring. */
 const CHIP = 0.6;
-/** The length of one filled piece, and how much of the photo around it the fill may copy from, in pixels. */
+/** How much wider the strip is that is filled when the line still shows, and what part of the first trace a second try may leave to be the better one. */
+const WIDER = 1.3;
+const BETTER = 0.8;
+/** The length of one filled piece, in pixels. */
 const PIECE = 200;
-const SURROUND = 60;
 
 /**
  * Mends each line as a stroke of the Healing Brush along it does: the shade beside a fold is evened out, and only the line
@@ -55,7 +57,19 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     const beside = line.isFold ? radius * CHIP : reachBeside(before, points, own, radius);
     // The dark rim of a scratch belongs to it, a thing in the photo that lies along it does not.
     const isDeep = !line.isFold && beside > own && (line.halfWidth >= radius * WIDE || (beside <= radius * MOST_RIM && hasRim(before, points, own, beside, PLAIN_RIM, NEARLY_ALL)));
-    const mended = fillAlong(ground, holeAlong(ground, points, line.halfWidth, longEdge, { most: line.isFold || isDeep ? beside : own, hasRim: isDeep || Boolean(line.isFold), isFold: Boolean(line.isFold), least: line.isFold ? own : 0 }), points, native);
+    const isFold = Boolean(line.isFold), least = isFold ? own : 0, tried = (hasOwnRim: boolean, from: number) => {
+      const hole = holeAlong(ground, points, line.halfWidth, longEdge, { most: Math.max(from, isFold || hasOwnRim ? beside : own), hasRim: hasOwnRim || isFold, isFold, least: from }), reach = reachOf(hole, points), picture = fillAlong(ground, hole, points, native);
+      return { picture, reach, remains: remainsAlong(picture, points, Math.max(reach, own), longEdge) };
+    };
+    // Then it looks again: where the line still shows, a wider strip is filled, and after that one with the rim or without. The one that shows least stays.
+    let best = tried(isDeep, least);
+    const first = best;
+    for (const again of [() => tried(isDeep, first.reach * WIDER + 1), () => tried(!isDeep, least)]) {
+      if (best.remains <= SHOWS || !first.reach) break;
+      const next = again();
+      if (next.remains < BETTER * best.remains) best = next;
+    }
+    const mended = best.picture;
     const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
       .reduce((picture, end) => fillAlong(picture, holeAlong(before, end, line.halfWidth, longEdge, { most: own, hasRim: false, isFold: false, least: 0 }), end, native), mended);
     const patches = patchesWhereChanged(before, after, x, y);
@@ -137,39 +151,7 @@ function flatAtEnds({ width, height, data }: RestoreImage, evened: Uint8Array, p
   return out;
 }
 
-/** The picture with the covered pixels filled: every other piece of the way first, then the ones between them. */
-function fillAlong(picture: RestoreImage, { rect, cover }: ScratchCover, way: readonly Point[], native: TextureFillNative | null): RestoreImage {
-  const { width, height, data: ground } = picture, filled = new Uint8Array(ground), pieces = piecesAlong({ rect, cover }, way, PIECE);
-  const covered = [...new Set(pieces)].filter((piece) => piece >= 0).sort((a, b) => a - b);
-  for (const turn of [0, 1]) for (const piece of covered.filter((one) => one % 2 === turn)) {
-    let [left, top, right, bottom] = [Infinity, Infinity, -1, -1];
-    for (let i = 0; i < pieces.length; i += 1) if (pieces[i] === piece) {
-      const x = rect.x + (i % rect.w), y = rect.y + Math.floor(i / rect.w);
-      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
-    }
-    const x0 = Math.max(0, left - SURROUND), y0 = Math.max(0, top - SURROUND);
-    const around = cutOut({ width, height, data: filled }, { x: x0, y: y0, width: Math.min(width, right + SURROUND + 1) - x0, height: Math.min(height, bottom + SURROUND + 1) - y0 });
-    const roles = new Uint8Array(around.width * around.height);
-    for (let i = 0; i < roles.length; i += 1) {
-      const x = x0 + (i % around.width) - rect.x, y = y0 + Math.floor(i / around.width) - rect.y;
-      const other = x < 0 || y < 0 || x >= rect.w || y >= rect.h ? -1 : pieces[y * rect.w + x]!;
-      if (other === piece) roles[i] = FILL_HOLE;
-      else if (around.data[i * 4 + 3] !== 255 || (other >= 0 && (turn === 0 || other % 2 === 1))) roles[i] = FILL_IGNORED;
-    }
-    const image = { ...around, data: new Uint8ClampedArray(around.data) };
-    const fill = fillTexture(image, roles, { seed: 1, native }) ?? fillSmooth(image, roles, { seed: 1, native });
-    if (fill) for (let i = 0; i < roles.length; i += 1) if (roles[i] === FILL_HOLE) {
-      const to = ((y0 + Math.floor(i / around.width)) * width + x0 + (i % around.width)) * 4;
-      for (let c = 0; c < 3; c += 1) filled[to + c] = fill[i * 4 + c]!;
-    }
-  }
-  const out = new Uint8Array(ground);
-  for (let i = 0; i < cover.length; i += 1) if (cover[i]! > 0) {
-    const to = ((rect.y + Math.floor(i / rect.w)) * width + rect.x + (i % rect.w)) * 4;
-    for (let c = 0; c < 3; c += 1) out[to + c] = Math.round(ground[to + c]! + (filled[to + c]! - ground[to + c]!) * cover[i]!);
-  }
-  return { width, height, data: out };
-}
+const fillAlong = (picture: RestoreImage, hole: ScratchCover, way: readonly Point[], native: TextureFillNative | null): RestoreImage => fillPieces(picture, hole, piecesAlong(hole, way, PIECE), native);
 
 /** Which piece of the way each covered pixel is nearest to, -1 where nothing is covered. */
 function piecesAlong({ rect, cover }: ScratchCover, way: readonly Point[], length: number): Int16Array {

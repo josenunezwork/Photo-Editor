@@ -6,9 +6,12 @@ import { findFading } from './findFading';
 import { findLines } from './findLines';
 import { findStains } from './findStains';
 import { findTorn } from './findTorn';
+import { findWaterStains } from './findWaterStains';
 import { holeAlong } from './lineHole';
 import { liftStainsInPlace } from './measureStain';
 import { mendLines } from './mendLines';
+import { mendStainRims } from './mendStainRims';
+import { layPatches } from './patches';
 import { readOldPhoto } from './readOldPhoto';
 import { restoreLayers } from './restoreLayers';
 import { isRepaired, usualSettings, type OldPhoto, type RestoreImage } from './restoreTypes';
@@ -79,8 +82,8 @@ it('lays the repairs on a print where it lies, also when it is not laid straight
   const corners = [{ x: 60, y: 40 }, { x: 250, y: 20 }, { x: 280, y: 210 }, { x: 30, y: 200 }] as const;
   const empty = { width: 1, height: 1, data: new Uint8Array(4) };
   const old: OldPhoto = {
-    photo: { width: WIDTH, height: HEIGHT }, page: { width: 200, height: 160 }, corners: [...corners], straight: null, faults: [{ id: 'dust', isSure: true }], dust: [], lines: [], faintLines: [], torn: [], stains: [],
-    contrast: null, faded: null, yellowing: null, soft: null, small: { photo: empty, angle: null, dust: null, lines: null, faintLines: null, torn: null },
+    photo: { width: WIDTH, height: HEIGHT }, page: { width: 200, height: 160 }, corners: [...corners], straight: null, faults: [{ id: 'dust', isSure: true }], dust: [], lines: [], faintLines: [], torn: [], stains: [], stainRims: [],
+    contrast: null, faded: null, yellowing: null, soft: null, small: { photo: empty, angle: null, dust: null, lines: null, faintLines: null, torn: null, stainRims: null },
   };
   const dust = { x: 50, y: 40, width: 100, height: 80, columns: 100, rows: 80 };
   const quad = restoreLayers(old, { dust }, { width: WIDTH, height: HEIGHT, parentId: null, isStraight: false })[0]!.layer.quad!;
@@ -110,6 +113,29 @@ it('takes a coffee ring out down to a small rest, and leaves the same photo with
   expect(stains).toHaveLength(1);
   liftStainsInPlace(photo, stains);
   expect(off(stained)).toBeLessThan(before / 5);
+});
+
+it('lifts dried water with its rim, also where it runs off the print, and finds none on the same photo without it', () => {
+  const width = 800, height = 600, clean = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const value = 150 + 40 * Math.sin(x / 130) + (y > 380 ? -45 : 0) + ((x * 7919 + y * 104729) % 7) - 3;
+    clean.set([value + 12, value, value - 14, 255], (y * width + x) * 4);
+  }
+  expect(findWaterStains({ width, height, data: clean })).toEqual([]);
+  const data = clean.slice(), covered: number[] = [];
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const inside = 150 + 9 * Math.sin(5 * Math.atan2(y - 250, x - 40)) - Math.hypot(x - 40, y - 250), at = (y * width + x) * 4;
+    if (inside <= 0) continue;
+    const rim = Math.min(1, inside / 2) * Math.exp(-inside / 6);
+    if (inside > 1) covered.push(at);
+    [[0.95, 0.8], [0.88, 0.66], [0.74, 0.46]].forEach(([film, dark], c) => { data[at + c] = data[at + c]! * film! * (1 - rim * (1 - dark!)); });
+  }
+  const off = (now: Uint8Array): number => covered.reduce((sum, at) => sum + Math.abs(now[at + 2]! - clean[at + 2]!), 0) / covered.length, before = off(data);
+  const image = { width, height, data }, stains = findWaterStains(image);
+  expect(stains).toHaveLength(1);
+  layPatches(image, mendStainRims(image, stains, null));
+  liftStainsInPlace(image, stains);
+  expect(off(data)).toBeLessThan(before * 0.15);
 });
 
 it('takes an uneven white line for a scratch, and the even rail of a ship for a part of the photo', () => {

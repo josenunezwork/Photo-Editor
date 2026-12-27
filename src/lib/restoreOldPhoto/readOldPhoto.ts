@@ -9,10 +9,13 @@ import { findLines, lengthOf, type FoundLine } from './findLines';
 import { findPrint, straighten } from './findPrint';
 import { findSoftness } from './findSoftness';
 import { findStains } from './findStains';
+import { findWaterStains } from './findWaterStains';
 import { findTorn, mendTorn } from './findTorn';
 import { mendLines } from './mendLines';
+import { mendStainRims } from './mendStainRims';
 import { mendSpecks } from './mendSpecks';
-import type { OldPhoto, RestoreFault, RestoreFaultId, RestoreImage, RestoreMarks } from './restoreTypes';
+import { layPatches } from './patches';
+import type { OldPhoto, RestoreFault, RestoreFaultId, RestoreImage, RestoreMarks, Stain } from './restoreTypes';
 
 /** Long edge of the picture that lines and colors are looked for in, and of the small pictures the window shows. */
 export const LOOK_EDGE = 1600;
@@ -93,6 +96,9 @@ function isLight({ width, data }: RestoreImage, { left, top, width: w, height: h
   return on * (w * h - marked) > off * marked;
 }
 
+/** Whether the middle of a stain lies on another. */
+const isOver = (stain: Stain, other: Stain): boolean => { const x = stain.x + stain.width / 2, y = stain.y + stain.height / 2; return x > other.x && x < other.x + other.width && y > other.y && y < other.y + other.height; };
+
 /** The page after a repair, small, and see-through where it is as before. */
 function changedPart(before: RestoreImage, after: RestoreImage): RestoreImage {
   const data = new Uint8Array(after.data);
@@ -104,8 +110,8 @@ function changedPart(before: RestoreImage, after: RestoreImage): RestoreImage {
 export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onProgress = () => undefined }: OldPhotoOptions): OldPhoto {
   const { width, height } = photo, smallPhoto = shrink(photo, SMALL_EDGE), sizes = { photo: { width, height } };
   const nothing: OldPhoto = {
-    ...sizes, page: { width, height }, corners: null, straight: null, faults: [], dust: [], lines: [], faintLines: [], torn: [], stains: [], contrast: null, faded: null, yellowing: null, soft: null,
-    small: { photo: smallPhoto, angle: null, dust: null, lines: null, faintLines: null, torn: null },
+    ...sizes, page: { width, height }, corners: null, straight: null, faults: [], dust: [], lines: [], faintLines: [], torn: [], stains: [], stainRims: [], contrast: null, faded: null, yellowing: null, soft: null,
+    small: { photo: smallPhoto, angle: null, dust: null, lines: null, faintLines: null, torn: null, stainRims: null },
   };
   if (Math.min(width, height) < LEAST_EDGE) return nothing;
 
@@ -122,7 +128,7 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
     || seen.filter(({ among, points }) => among >= SEVERAL.among && lengthOf(points) >= SEVERAL.long * Math.max(look.width, look.height)).length >= SEVERAL.lines
     || all.some(({ isPlain }) => isPlain) || all.filter(({ among, isFrayed, points }) => isFrayed && among >= MANY.among && lengthOf(points) >= MANY.long * Math.max(look.width, look.height)).length >= MANY.lines;
   onProgress(0.35);
-  const stains = findStains(page), faded = findFading(look), hasFaded = Boolean(faded.contrast ?? faded.faded ?? faded.yellowing);
+  const water = findWaterStains(page), stains: Stain[] = [...water.map(({ far: _, ...stain }) => stain), ...findStains(page).filter((stain) => !water.some((other) => isOver(stain, other)))], faded = findFading(look), hasFaded = Boolean(faded.contrast ?? faded.faded ?? faded.yellowing);
   const soft = findSoftness(page), tornAreas = findTorn(page);
   onProgress(0.4);
 
@@ -155,6 +161,10 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const faintLines = mendLines(page, faint, native, (share) => onProgress(linesEnd + 0.1 * share)), withoutFaint = faintLines.length ? shrink(page, smallEdge) : withoutLines;
   const torn = mendTorn(page, tornAreas, native, (share) => onProgress(0.8 + 0.2 * share));
 
+  const stainRims = mendStainRims(page, water, native), withoutTorn = torn.length ? shrink(page, smallEdge) : withoutFaint;
+  layPatches(page, stainRims);
+  const rimsSmall = stainRims.length ? shrink(page, smallEdge) : withoutTorn;
+
   const faults: RestoreFault[] = [];
   const add = (id: RestoreFaultId, isSure: boolean, count?: number, marks?: Partial<RestoreMarks>): void => { faults.push({ id, isSure, count, marks: marks && { spots: [], lines: [], ...marks } }); };
   if (print) add('angle', true);
@@ -171,14 +181,15 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   if (faults.length && colors.isMonochrome) add('toning', false);
 
   return {
-    ...sizes, page: { width: page.width, height: page.height }, corners: print?.corners ?? null, straight, faults, dust, lines, faintLines, torn, stains, soft,
+    ...sizes, page: { width: page.width, height: page.height }, corners: print?.corners ?? null, straight, faults, dust, lines, faintLines, torn, stains, stainRims, soft,
     contrast: colors.contrast, faded: colors.faded, yellowing: colors.yellowing,
     small: {
       photo: smallPhoto, angle: print ? smallPage : null,
       dust: dust.length ? changedPart(smallPage, withoutDust) : null,
       lines: lines.length ? changedPart(withoutDust, withoutLines) : null,
       faintLines: faintLines.length ? changedPart(withoutLines, withoutFaint) : null,
-      torn: torn.length ? changedPart(withoutFaint, shrink(page, smallEdge)) : null,
+      torn: torn.length ? changedPart(withoutFaint, withoutTorn) : null,
+      stainRims: stainRims.length ? changedPart(withoutTorn, rimsSmall) : null,
     },
   };
 }
