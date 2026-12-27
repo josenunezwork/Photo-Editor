@@ -45,7 +45,7 @@ export function readPhotoSharpness(parts: readonly Pixels[]): number | null {
 /** Words that ask for a certain amount ("a bit sharper", "sharpen 40%") keep the amount they name. */
 const OWN_AMOUNT = /\d|\b(?:bit|little|touch|tad|slightly|subtl[ey]|gently|much|very|way|lot|really|extra|super|more|still|even|strong(?:ly)?)\b/iu;
 
-/** How sharp the photo is, and what softened it when all of it is soft in a way that can be undone. 'rims': undoing it would spoil the photo. */
+/** How sharp the photo is, and what softened it when all of it is soft in a way that can be undone. 'rims': undoing it, or undoing it again, would spoil the photo. */
 export type PhotoSoftness = Readonly<{ sharpness: number | null; blur: BlurToUndo | 'sharp' | 'rims' }>;
 
 /**
@@ -81,6 +81,9 @@ export async function withMeasuredSharpening<T extends Readonly<{ graph: Creativ
     brief: { ...brief, clauses: brief.clauses.map((clause) => (clause.operation && first(clause.operation) && whole(clause) ? { ...clause, operation: { ...clause.operation, ...measured } } : clause)) },
   };
 }
+
+/** History steps that undid a blur. While one of them stands, what is left of the blur is not undone again: that draws rims. */
+export const BLUR_UNDONE_BY = new WeakSet<object>();
 
 /** The blur a sharpening undoes and how much of it, or null when it only draws edges harder. */
 export function blurToUndo(operation: Operation): BlurToUndo | null {

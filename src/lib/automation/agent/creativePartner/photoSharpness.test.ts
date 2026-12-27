@@ -36,6 +36,14 @@ it('leaves an amount the person named, and a second sharpening, as asked', async
   expect(read).not.toHaveBeenCalled();
 });
 
+it('takes the gentle step where undoing a blur would leave rims, also when the person says the photo is blurry', async () => {
+  for (const words of ['make it sharp', 'this photo is blurry']) {
+    const { graph } = await withMeasuredSharpening(asked(900), asked().graph, words, () => Promise.resolve({ sharpness: 0.3, blur: 'rims' }));
+    expect(graph.operations[0]).toMatchObject({ scalePermille: 150 });
+    expect(blurToUndo(graph.operations[0]!)).toBeNull();
+  }
+});
+
 it('undoes a blur it can read, also when the person says how blurry the photo is', async () => {
   for (const [words, scale] of [['make it sharp', 900], ["it's a bit blurry", 300]] as const) {
     const { graph, brief } = await withMeasuredSharpening(asked(scale), asked().graph, words, () => Promise.resolve({ sharpness: 0.4, blur: { blur: { kind: 'smear', length: 5.5, degrees: 70 }, amount: 1, heldBack: true } }));
