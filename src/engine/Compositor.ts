@@ -82,7 +82,7 @@ import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { keepGlState } from './gl/keptGlState';
 import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
-import { whenGpuCaughtUp } from './gl/waitGpuFence';
+import { waitGpuFenceAsync, whenGpuCaughtUp } from './gl/waitGpuFence';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
   DISPLAY_PYRAMID_MIN_EDGE,
@@ -297,11 +297,15 @@ export class Compositor {
   /** Whether photo-size drafts of one document and zoom keep up with a drag. */
   private detailDraftWatch: {
     view: string; fence: WebGLSync | null; fencedAt: number; warming: number; slow: number;
+    /** Set while a frame waits for the drawing; stops the look-out when the fence goes. */
+    waiting: { finishedAt: number | null; stop: AbortController } | null;
   } | null = null;
   /** Below 30 frames a second, twice running, a drag is felt to lag; screen-sized drafts take over. */
   private static readonly DETAIL_DRAFT_MAX_FRAME_MS = 33;
   /** So slow that one drawing is enough to know. */
   private static readonly DETAIL_DRAFT_HOPELESS_MS = 100;
+  /** After this the picture on screen matters more than an even queue. */
+  private static readonly DETAIL_DRAFT_GIVE_UP_MS = 2_000;
   private askDraftWindow: AskDraftPreviewWindow | null = null;
   private activeDocumentCoordFrame: Parameters<OpExecutor['setDocumentCoordFrame']>[0] = null;
   /** The finished mask of the shape being drawn on the photo's area; set only while that one layer is drawn. */
@@ -1178,28 +1182,34 @@ export class Compositor {
     const view = `${document.id}@${viewport.zoom}`;
     if (this.detailDraftWatch?.view !== view) {
       this.dropDetailDraftFence();
-      this.detailDraftWatch = { view, fence: null, fencedAt: 0, warming: 2, slow: 0 };
+      this.detailDraftWatch = { view, fence: null, fencedAt: 0, warming: 2, slow: 0, waiting: null };
       return route;
     }
-    this.awaitDetailDraft(this.detailDraftWatch);
+    this.judgeDetailDraft(this.detailDraftWatch);
     return this.detailDraftWatch.slow >= 2 ? 'screen' : route;
   }
 
   /**
-   * Lets the photo-size draft before this one finish. Left alone the browser queues about six, and the picture then
-   * trails the pointer by 60 to 130 ms; waiting costs the page only what one drawing takes beyond a display frame.
-   * With nothing else queued the wait is also that drawing's true cost, which decides whether this device keeps up.
+   * Whether the photo-size draft before is still being drawn. Left alone the browser queues about six, and the picture
+   * then trails the pointer by 60 to 130 ms; so the next frame is drawn when this one is done, and the page goes on until
+   * then. A drawing that takes longer than {@link DETAIL_DRAFT_GIVE_UP_MS} is not waited for.
    */
-  private awaitDetailDraft(watch: NonNullable<Compositor['detailDraftWatch']>): void {
-    if (!watch.fence) return;
-    const gl = this.gl;
-    const finished = gl.getSyncParameter(watch.fence, gl.SYNC_STATUS) === gl.SIGNALED;
-    if (!finished) {
-      // Reading a pixel is the one call that waits for the GPU in every browser; `finish` may return at once.
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  detailDraftIsDrawing(): boolean {
+    const watch = this.detailDraftWatch;
+    if (!watch?.fence || this.gl.isContextLost() || performance.now() - watch.fencedAt > Compositor.DETAIL_DRAFT_GIVE_UP_MS) return false;
+    if (this.gl.getSyncParameter(watch.fence, this.gl.SYNC_STATUS) === this.gl.SIGNALED) return false;
+    if (!watch.waiting) {
+      const waiting = watch.waiting = { finishedAt: null as number | null, stop: new AbortController() };
+      void waitGpuFenceAsync(this.gl, watch.fence, waiting.stop.signal).then(finished => { if (finished) waiting.finishedAt = performance.now(); });
     }
-    const cost = finished ? 0 : performance.now() - watch.fencedAt;
+    return true;
+  }
+
+  /** With nothing else queued, the time to the fence is what one drawing costs, which decides whether this device keeps up. */
+  private judgeDetailDraft(watch: NonNullable<Compositor['detailDraftWatch']>): void {
+    if (!watch.fence) return;
+    const finished = this.gl.getSyncParameter(watch.fence, this.gl.SYNC_STATUS) === this.gl.SIGNALED;
+    const cost = finished && !watch.waiting ? 0 : (watch.waiting?.finishedAt ?? performance.now()) - watch.fencedAt;
     // The first drafts of a view also make its textures and programs, so they are not judged.
     if (watch.warming > 0) {
       watch.warming -= 1;
@@ -1220,6 +1230,8 @@ export class Compositor {
   private dropDetailDraftFence(): void {
     const watch = this.detailDraftWatch;
     if (!watch?.fence) return;
+    watch.waiting?.stop.abort();
+    watch.waiting = null;
     this.gl.deleteSync(watch.fence);
     watch.fence = null;
   }
