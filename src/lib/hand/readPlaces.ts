@@ -48,6 +48,7 @@ export function strokeReadRect(stroke: HandStroke, photo: { readonly width: numb
   if (stroke.tool === 'heal') margin = Math.ceil(Math.max(stroke.area || stroke.path.length < 2 ? besideHealed(Math.max(stroke.size, Math.sqrt(spanX * spanY)), stroke) : 0, AROUND_LEAST, (stroke.size + stroke.soft) * 1.5, stroke.area ? Math.min(Math.min(spanX, spanY) * 0.75, 1600) : 0, 72 * stroke.scale));
   else if ((stroke.tool === 'lighten' || stroke.tool === 'darken') && stroke.even) margin = Math.ceil(Math.max(AROUND_LEAST, stroke.size + stroke.soft * 3.5, Math.max(spanX, spanY) * 0.35));
   else if (stroke.lightFrom) margin = Math.ceil(Math.max(AROUND_LEAST, (stroke.lightFrom === 'left' || stroke.lightFrom === 'right' ? 1.8 : 1.2) * spanX + 72 * stroke.scale));
+  else if (stroke.tool === 'level') margin = Math.ceil(Math.max(AROUND_LEAST, Math.max(8, stroke.soft) * 2 + Math.max(5, stroke.size || Math.max(8, stroke.soft) / 3.5) * 4 + 16 + (stroke.hold !== 'none' ? 72 * stroke.scale : 0)));
   else if (stroke.tool === 'clone') margin = Math.ceil(Math.max(AROUND_LEAST, (stroke.size + stroke.soft) * 1.5));
   else {
     const extra = (stroke.hold !== 'none' ? 72 * stroke.scale : 0) + (stroke.area && stroke.hold === 'edge' ? 36 : 0) + (stroke.tool === 'blur' || stroke.tool === 'sharpen' ? 48 : 0);

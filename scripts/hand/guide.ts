@@ -25,7 +25,7 @@ How to work
 Plan and fields
 {"seen": {"box": [x, y, w, h], "size": [w, h]}, "strokes": [...]} — at most ${HAND_LIMITS.strokes} strokes, ${HAND_LIMITS.points} points each.
 "like": [x, y]  a point, in the same picture as the path, on something that already looks right: lighten/darken take their "amount" from it, tint its "color", paint the line it lies on.
-"area": true  closed outline, work inside (may run past the photo's border).
+"area": true  closed outline, work inside.
 "hold": "edge" | "line" | "none"  snaps to nearest edge or thin line.
 "size" (width), "soft" (fade width), "hair" (strands 1-400) — pixels of the picture shown.
 "amount"  stops for lighten/darken (0.2 subtle, 0.5 clear, 1 strong, 2 for what is nearly black or washed out); 0..1 for others.
@@ -43,6 +43,7 @@ heal (area)   {"tool":"heal","area":true,"hold":"edge","soft":4,"path":[[100,120
 lighten       {"tool":"lighten","area":true,"like":[250,420],"soft":28,"path":[[220,180],[340,175],[330,290],[210,280]]}
 darken        {"tool":"darken","area":true,"corners":true,"keep":"white","amount":1.8,"soft":64,"path":[[-200,-200],[300,-200],[260,250],[-200,330]]}
 darken (shadow) {"tool":"darken","lightFrom":"left","path":[[200,410],[240,428],[300,434],[360,429],[400,412]]}
+level         {"tool":"level","area":true,"soft":30,"amount":0.6,"path":[[220,180],[340,175],[330,290],[210,280]]}
 tint          {"tool":"tint","area":true,"hold":"edge","soft":2,"color":"#1a3560","amount":0.85,"path":[[140,260],[260,240],[380,290],[360,360],[130,350]]}
 paint (line)  {"tool":"paint","like":[90,300],"path":[[110,290],[240,250]]}   a broken line: from where it stops to where it goes on
 paint (write) {"tool":"paint","write":"mine","hand":"friendly","pen":"brush","color":"#ffffff","size":44,"path":[[420,180],[560,175]]}

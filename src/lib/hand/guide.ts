@@ -2,11 +2,11 @@ import { HAND_LIMITS, HAND_NATURALS } from './contract';
 import { EXACT_NAMES, EXACT_USES } from './exactUses';
 
 /** What any program is told before it works by hand. One text for Ask, the image engine, the tool server and the command line. */
-export const HAND_GUIDE = `You work on the photo by hand, through strokes. You say what, where and how much. The app does the fine work: it feels for the exact edge or line near your points, moves the real brush at full size and measures the result. Being 5 pixels off is fine; naming the wrong thing is not.
+export const HAND_GUIDE = `You work on the photo by hand, through strokes: you say what, where and how much; the app feels for the exact edge or line, moves the brush at full size and measures the result. Being 5 px off is fine; naming the wrong thing is not.
 
 How to work
-1. Look at the whole photo, then at a close-up of each place you will work on. A close-up comes with "seen". Send that "seen" back with the strokes you place in it: one for the whole plan, or one in a stroke of its own when strokes belong to different close-ups. Read your points off the picture at exactly the "size" that stands there.
-2. Give points in pixels of the picture you were shown, [x, y] from its top left corner. Few points on straight parts, more where it bends. The app draws one smooth curve through them, and an outline closes by itself with the same curve.
+1. Look at the whole photo, then close-ups of each place. Each comes with "seen": send it back on the plan, or per stroke for different close-ups. Read points at its exact "size".
+2. Points are [x, y] from top-left of the shown picture. Few on straight parts, more in bends; the app fits one smooth curve and closes outlines.
 3. Send the strokes. For each you get a sentence, measured numbers and a close-up from after it. Read them. If something is off, change that one thing.
 4. Stop as soon as it looks right. Three rounds are the most. If a round made it worse, go back to the one before.
 
@@ -34,6 +34,7 @@ ${EXACT_NAMES.map((use) => `         "${use}"  ${EXACT_USES[use].job}`).join('\n
 heal     Takes things off. One point on a speck, crumb or spot: it finds the size itself. Several: a stroke of its own for each, never one outline around them all. A path along a cable, hair, crease or scratch: only that line goes. "thing" or "area": true for anything larger; the shadow close to it goes with it, a long soft one needs a stroke of its own.
 lighten  Light. For a shadow or dark scuff on textured ground, outline its soft rim and set "even": true: the app matches the light and color cast beside it ("amount" 1 is all). Without "even", "amount" is in stops.
 darken   The same for a glare or bright patch, and for depth. "even": true needs the same material around the rim; beside hair or dark edges, use "amount" and "soft". For a window or corner that light has washed out add "keep": "white" with "corners": true and an "amount" near 1.8: white stays white and what lies under it comes back; outline all that looks too pale, also the frame and the wall, but no more: it narrows away from the light. For a thing without a shadow give "lightFrom": "left", "right", "above" or "behind", and as "path" only the line where the thing rests on the ground, from its left end to its right end: the app finds the ground and lays the shadow.
+level    Evens out blotches, creases and uneven skin on one material: outline the place, with the same material all around. Pattern and grain stay. "amount" 0.6 is natural; not across an edge, a fold that gives form, or a face as a whole.
 tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes; "#808080" takes out color and keeps its light. On a black-and-white photo add "natural", what the thing is made of (${HAND_NATURALS.join(', ')}): its light stays, skin blushes, leaves vary; one thing at a time. With "write" or "sign" it looks printed on it.
 paint    Lays on color: words, signs, or lines of your own with "taper" and points of different width. The report says when the color hardly shows there.
 clone    Copies from elsewhere: "from" is what the first point of the path copies. The same material takes on the light of its new place by itself; anything else stays as it is.

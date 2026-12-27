@@ -7,7 +7,7 @@ import { applyLight } from './applyLight';
 import { matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
 import { playPush } from './playPush';
-import { planPlaces } from './readPlaces';
+import { planPlaces, strokeReadRect } from './readPlaces';
 import { shadowRim } from './shadowRim';
 import { coverAlong, coverInside, rectAround, steadied, thinEnds } from './shape';
 import { snapToLine } from './snapLine';
@@ -255,6 +255,90 @@ describe('the hand plays strokes', () => {
     expect(Math.min(...rows)).toBeGreaterThan(133);
     expect(Math.max(...rows.slice(1).map((v, i) => Math.abs(v - rows[i]!)))).toBeLessThan(2.4);
   });
+  it('levels blotches on a grainy wall down to a third while keeping its grain, ignores a dark thing on the rim, and refuses mixed materials', async () => {
+    const box = [[60, 36], [260, 36], [260, 164], [60, 164]];
+    const blotch = (x: number, y: number) => {
+      const fade = Math.max(0, Math.min(1, (x - 70) / 24, (250 - x) / 24, (y - 46) / 24, (154 - y) / 24));
+      return 1 + 0.34 * fade * Math.sin((x - 60) / 26) * Math.cos((y - 36) / 22);
+    };
+    const wall = picture((x, y, under) => {
+      const grain = ((Math.floor(x) + Math.floor(y)) & 1 ? 14 : -14), k = blotch(x, y);
+      return [under * k + grain, under * k + grain, under * 0.94 * k + grain];
+    });
+    const measure = (p: HandPhoto) => {
+      let s0 = 0, s2 = 0, g2 = 0, n = 0;
+      for (let y = 62; y < 138; y++) for (let x = 86; x < 234; x++) {
+        let avg = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) avg += p.data[((y + dy) * W + x + dx) * 4]!;
+        avg /= 25; const v = p.data[(y * W + x) * 4]!, ref = 120 + (x + 0.5) * 0.12;
+        s0 += (avg - ref) ** 2; g2 += (v - avg) ** 2; s2 += 1; n += 1;
+      }
+      return { slow: Math.sqrt(s0 / Math.max(1, s2)), grain: Math.sqrt(g2 / Math.max(1, n)) };
+    };
+    const beforeStats = measure(wall);
+    const { works: w1, photo: leveled } = await playHand(wall, plan([{ tool: 'level', area: true, corners: true, soft: 16, amount: 1, path: box }]), ports);
+    const afterStats = measure(leveled);
+    expect(w1[0]!.report.done).toBe(true);
+    expect(w1[0]!.report.numbers.unevenAfter).toBeLessThan(w1[0]!.report.numbers.unevenBefore! / 3);
+    expect(afterStats.slow).toBeLessThan(beforeStats.slow / 3);
+    expect(afterStats.grain).toBeGreaterThan(beforeStats.grain * 0.85);
+    expect(leveled.data.subarray(0, 30 * W * 4)).toEqual(wall.data.subarray(0, 30 * W * 4));
+    // A dark object touching part of the rim is rejected as a source and does not bleed inside.
+    const withDark = picture((x, y, under) => (x < 59 && y > 68 && y < 132 ? [16, 16, 20] : [under * blotch(x, y), under * blotch(x, y), under * 0.94 * blotch(x, y)]));
+    const { works: w2, photo: nearDark } = await playHand(withDark, plan([{ tool: 'level', area: true, corners: true, soft: 18, amount: 0.9, path: box }]), ports);
+    expect(w2[0]!.report.done).toBe(true);
+    let nearSum = 0, nearN = 0;
+    for (let y = 80; y < 120; y++) for (let x = 78; x < 104; x++) { nearSum += nearDark.data[(y * W + x) * 4]!; nearN += 1; }
+    expect(Math.abs(nearSum / nearN - (120 + 91 * 0.12))).toBeLessThan(12);
+    expect(nearDark.data[(100 * W + 40) * 4]).toBe(16);
+    // Outlines over two materials (strong color split and subtle ~0.9-stop vertical/diagonal splits) are refused without changing pixels.
+    for (const mixed of [
+      picture((x) => (x >= 160 ? [185, 70, 50] : [145, 145, 140])),
+      picture((x) => (x < 160 ? [120, 120, 120] : [160, 160, 160])),
+      picture((x, y) => (x - 160 + (y - 100) < 0 ? [115, 115, 115] : [155, 155, 155])),
+    ]) {
+      const { works: w3, photo: kept } = await playHand(mixed, plan([{ tool: 'level', area: true, corners: true, soft: 18, path: box }]), ports);
+      expect(w3[0]!.patch).toBeNull();
+      expect(w3[0]!.report).toMatchObject({ done: false, say: expect.stringMatching(/different things/i) });
+      expect(kept.data).toEqual(mixed.data);
+    }
+    // "not" objects inside leave zero halo and "not" objects covering >1/3 of the rim do not trigger refusal.
+    const btnOff = Float32Array.from({ length: W * H }, (_, i) => (Math.hypot(i % W + 0.5 - 160, Math.floor(i / W) + 0.5 - 100) <= 16 ? 1 : 0));
+    const shirt = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 16 ? [18, 18, 22] : [160, 155, 145]));
+    const { works: wBtn, photo: noHalo } = await playHand(shirt, plan([{ tool: 'level', area: true, corners: true, soft: 18, amount: 1, not: [[160, 100]], path: box }]), ports, { things: [{ on: [], off: [{ rect: { x: 0, y: 0, w: W, h: H }, data: btnOff }] }] });
+    expect(wBtn[0]!.report.done).toBe(false);
+    expect(noHalo.data).toEqual(shirt.data);
+    const cabOff = Float32Array.from({ length: W * H }, (_, i) => (i % W < 59 || Math.floor(i / W) < 35 ? 1 : 0));
+    const wallCab = picture((x, y, under) => (x < 59 || y < 35 ? [18, 18, 22] : [under * blotch(x, y), under * blotch(x, y), under * 0.94 * blotch(x, y)]));
+    const { works: wCab } = await playHand(wallCab, plan([{ tool: 'level', area: true, corners: true, soft: 18, not: [[20, 100]], path: box }]), ports, { things: [{ on: [], off: [{ rect: { x: 0, y: 0, w: W, h: H }, data: cabOff }] }] });
+    expect(wCab[0]!.report.done).toBe(true);
+    // Patterned single materials (plaid with size: 24) are accepted instead of falsely refused, smooth curves stay smooth when corners is false, and unevenAfter measures actual pixels.
+    const plaid = picture((x, y) => { const v = (((Math.floor(x / 12) + Math.floor(y / 12)) & 1) ? 180 : 110) * blotch(x, y); return [v, v, v * 0.96]; });
+    const { works: wPlaid } = await playHand(plaid, plan([{ tool: 'level', area: true, corners: true, soft: 24, size: 24, path: box }]), ports);
+    expect(wPlaid[0]!.report.done).toBe(true);
+    const curved = (await playHand(wall, plan([{ tool: 'level', area: true, corners: false, soft: 16, path: [[100, 50], [220, 50], [260, 100], [220, 150], [100, 150], [60, 100]] }]), ports)).works[0]!.report;
+    expect(curved.path.length).toBeGreaterThan(20);
+    const blackSpot = picture((x, y) => (Math.hypot(x - 160, y - 100) < 20 ? [0, 0, 0] : [140, 140, 140]));
+    const { works: wBlk } = await playHand(blackSpot, plan([{ tool: 'level', area: true, corners: true, soft: 16, amount: 1, path: box }]), ports);
+    expect(wBlk[0]!.report.numbers.unevenAfter).toBeGreaterThan(0.5);
+    // High-res strokeReadRect includes the hold margin so canvas slicing does not clip snapped edges, and small soft on a diagonal outline leaks zero outside pixels.
+    const bigDim = { width: 4000, height: 3000 };
+    const heldRead = readHandPlan({ seen: { box: [0, 0, 4000, 3000], size: [500, 375] }, strokes: [{ tool: 'level', area: true, hold: 'edge', soft: 4, path: [[130, 105], [370, 105], [370, 270], [130, 270]] }] }, bigDim);
+    expect('plan' in heldRead && strokeReadRect(heldRead.plan.strokes[0]!, bigDim)!.x).toBeLessThan(500);
+    const diamond = [[160, 20], [290, 100], [160, 180], [30, 100]];
+    const { photo: diagOut } = await playHand(wall, plan([{ tool: 'level', area: true, corners: true, soft: 8, amount: 1, path: diamond }]), ports);
+    let outsideChanged = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.abs(x + 0.5 - 160) / 130 + Math.abs(y + 0.5 - 100) / 80 > 1 && diagOut.data[(y * W + x) * 4] !== wall.data[(y * W + x) * 4]) outsideChanged += 1;
+    expect(outsideChanged).toBe(0);
+    // A tall narrow outline across a smooth side-lit 1-stop gradient is accepted instead of falsely refused as two materials.
+    const tallGrad = { width: 120, height: 600, data: new Uint8ClampedArray(120 * 600 * 4) };
+    for (let y = 0; y < 600; y++) for (let x = 0; x < 120; x++) {
+      const v = Math.round((100 + (x / 120) * 65) * (1 - 0.22 * Math.exp(-((x - 60) ** 2 + (y - 300) ** 2) / 1200)));
+      tallGrad.data.set([v, v, v, 255], (y * 120 + x) * 4);
+    }
+    const { works: wTall } = await playHand(tallGrad, plan([{ tool: 'level', area: true, corners: true, soft: 14, amount: 0.7, path: [[25, 80], [95, 80], [95, 520], [25, 520]] }], tallGrad), ports);
+    expect(wTall[0]!.report.done).toBe(true);
+    expect(wTall[0]!.report.numbers.unevenAfter).toBeLessThan(wTall[0]!.report.numbers.unevenBefore!);
+  });
 
   it('grows a rough outline over a clipped rim and cast shadow while leaving a nearby button and a staying shadow alone', async () => {
     const groundAt = (x: number) => 120 + x * 0.12;
@@ -478,6 +562,7 @@ describe('what a program may ask', () => {
     [{ tool: 'erase', path: [[1, 1]] }, /"tool" is one of/], [{ tool: 'heal', path: [[1, 900]] }, /point 1 is not/], [{ tool: 'lighten', path: [[1, 1]], size: 9 }, /"amount" in stops/],
     [{ tool: 'heal', path: [[1, 1]], run: 'code' }, /nothing else/], [{ tool: 'paint', path: [[1, 9], [90, 9]], write: '你好', color: '#000000' }, /only Latin letters/], [{ tool: 'clone', path: [[1, 1]], size: 9 }, /"from"/],
     [{ tool: 'exact', use: 'export' }, /"use" is one of/], [{ tool: 'exact', use: 'specks', color: '#000000' }, /is not for exact/], [{ tool: 'heal', path: [[1, 1]], box: [0, 0, 9, 9] }, /are for exact/],
+    [{ tool: 'level', path: [[1, 1], [40, 1], [40, 40]] }, /"area": true/],
   ])('refuses %j in words a program can act on', (stroke, words) => {
     const read = readHandPlan({ strokes: [stroke] }, { width: W, height: H });
     expect('wrong' in read && read.wrong).toMatch(words);
