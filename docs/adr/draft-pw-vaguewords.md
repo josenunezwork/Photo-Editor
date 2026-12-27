@@ -48,6 +48,8 @@ draft already does is counted in it, so nothing is lifted, darkened or stretched
 - A limit ("not in the face", "leave the sky alone") is kept where Ask can find the part. Where it cannot, it says so in one
   line and changes nothing; **Change the Whole Photo** is a press of its own.
 - Praise before a complaint ("I like it but it is too warm") is not a request.
+- The same complaint said twice asks for one step more. Only after a wish ("make it warmer", "too warm") is it a step back.
+- A why question and a worn print are always answered on the device, also with an image engine connected.
 - "It is washed out" stays the measured cure, because haze looks the same. Only a print that is called one is sent to
   Restore Old Photo by these words.
 
