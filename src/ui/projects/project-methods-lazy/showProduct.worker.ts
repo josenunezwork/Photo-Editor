@@ -1,6 +1,6 @@
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { outlineAfterTouch, outlineInBox, outlineOfPhoto, type FindObject, type ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
-import { lookCloser } from '@/lib/automation/project/jobs/shownOutlinePlaces';
+import { lookCloser, type CloserLook } from '@/lib/automation/project/jobs/shownOutlinePlaces';
 import type { ShowProductReply, ShowProductTask } from './showProductSession';
 
 /** The longer side of the copy that outlines are drawn on; the look lays them on the photo's own edge at full size. */
@@ -46,7 +46,9 @@ scope.onmessage = async ({ data }) => {
   }
   if (data.kind === 'closer') { closer = data; return; }
   if (data.kind === 'look') {
-    scope.postMessage({ kind: 'looked', look: lookCloser(closer!.full, closer!.copy, { ...closer!.copy, alpha: data.mask }, closer!.background) });
+    let look: CloserLook | null = null;
+    try { look = lookCloser(closer!.full, closer!.copy, { ...closer!.copy, alpha: data.mask }, closer!.background); } catch { /* No marks; the look's own check still speaks. */ }
+    scope.postMessage({ kind: 'looked', look });
     return;
   }
   // The latest gesture is the one the person means.

@@ -15,7 +15,7 @@ export type ShowProductTask =
     | { readonly kind: 'touch'; readonly x: number; readonly y: number; readonly mask: Uint8Array; readonly box: ShownBox | null }));
 export type ShowProductReply =
   | { readonly kind: 'photo'; readonly photo: ShownPhoto; readonly full: ShownPhoto }
-  | { readonly kind: 'looked'; readonly look: CloserLook }
+  | { readonly kind: 'looked'; readonly look: CloserLook | null }
   | { readonly kind: 'find'; readonly id: number; readonly piece: ShownPhoto }
   | { readonly kind: 'outline'; readonly id: number; readonly mask: Uint8Array | null };
 /** What the person did. */
@@ -46,7 +46,6 @@ function openCloserLook(full: ShownPhoto, copy: ShownPhoto, background: LookBack
   };
   const done = (look: CloserLook | null) => { running?.settle(look); running = null; start(); };
   worker.onmessage = ({ data }: MessageEvent<ShowProductReply>) => { if (data.kind === 'looked') done(data.look); };
-  // Without a closer look the window marks nothing, and the look's own check still speaks.
   worker.onerror = event => { event.preventDefault(); done(null); };
   return mask => {
     if (waiting && waiting.mask !== mask) { seen.delete(waiting.mask); waiting.settle(null); waiting = null; }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Undo2, ZoomIn } from 'lucide-react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { isMethodOutlineFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ShownBox, ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
@@ -26,6 +27,7 @@ interface Step { readonly mask: Uint8Array | null; readonly box: ShownBox | null
 interface Point { readonly x: number; readonly y: number }
 
 const NO_PLACES: readonly OutlinePlace[] = [];
+const NO_STEPS: readonly Step[] = [];
 const NOTHING: Step = { mask: null, box: null };
 /** A drag shorter than this, in points, is a click. */
 const DRAG = 6;
@@ -102,7 +104,8 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
     return photos.map((_, i) => (start + i) % photos.length);
   });
   const [session, setSession] = useState<ShowProductSession | 'opening' | 'unavailable' | 'missing'>('opening');
-  const [steps, setSteps] = useState<readonly Step[]>([]);
+  // What was drawn, with the photo it was drawn on: an outline never passes to the next photo.
+  const [drawn, setDrawn] = useState<{ readonly on: ShowProductSession | null; readonly steps: readonly Step[] }>({ on: null, steps: NO_STEPS });
   const [note, setNote] = useState<string | null>(null);
   const [looking, setLooking] = useState(false);
   const [declined, setDeclined] = useState(false);
@@ -110,7 +113,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   const [cross, setCross] = useState<Point | null>(null);
   const [closer, setCloser] = useState<{ readonly mask: Uint8Array; readonly look: CloserLook | null } | null>(null);
   const [near, setNear] = useState<{ readonly place: OutlinePlace; readonly next: number } | null>(null);
-  const [work, setWork] = useState({ running: 0, done: 0, still: [] as readonly { readonly index: number; readonly text: string; readonly gone: boolean }[] });
+  const [work, setWork] = useState({ running: 0, done: 0, still: [] as readonly { readonly index: number; readonly text: string; readonly mendable: boolean }[] });
   const ahead = useRef<{ readonly index: number; readonly aborter: AbortController; readonly held: Promise<OpenHeldPhoto | null> } | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const latestChanged = useRef(onChanged);
@@ -120,22 +123,22 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   const finder = model.state === 'on-device' || model.state === 'allowed';
   const known = model.state !== 'unknown';
   const finished = line.length === 0, last = useRef(0), at = last.current = line[0] ?? last.current;
-  const photo = photos[at]!, step = steps.at(-1) ?? NOTHING, open = typeof session === 'object' ? session : null;
+  const photo = photos[at]!, open = typeof session === 'object' ? session : null, steps = open && drawn.on === open ? drawn.steps : NO_STEPS, step = steps.at(-1) ?? NOTHING;
   const look = closer && closer.mask === step.mask ? closer.look : null, places = look?.places ?? NO_PLACES;
 
   const inputOf = useCallback((index: number, signal: AbortSignal): ShownPhotoInput => {
     const { ordinal, documentRefId } = photos[index]!;
     return { jobId, ordinal, documentRefId, project, database: automationJobsDatabase, signal, readSource: (owner, id) => readProjectMethodSource(owner, id, { ensureReadPermission }) };
   }, [jobId, photos, project]);
-  const show = useCallback(async (answer: Promise<Uint8Array | null>, box: ShownBox | null, nothing: string, begin = false) => {
+  const show = useCallback(async (on: ShowProductSession, answer: Promise<Uint8Array | null>, box: ShownBox | null, nothing: string, begin = false) => {
     setLooking(true);
     setNote(null);
     const mask = await answer;
     setLooking(false);
-    if (mask) setSteps(before => begin ? [{ mask, box }] : [...(before.length ? before : [NOTHING]), { mask, box }]);
+    if (mask) setDrawn(before => ({ on, steps: begin ? [{ mask, box }] : [...(before.on === on && before.steps.length ? before.steps : [NOTHING]), { mask, box }] }));
     else setNote(nothing);
   }, []);
-  const gesture = (on: ShowProductSession, what: ShowProductGesture, box: ShownBox | null, nothing: string) => void show(on.ask(what, finder), box, nothing);
+  const gesture = (on: ShowProductSession, what: ShowProductGesture, box: ShownBox | null, nothing: string) => void show(on, on.ask(what, finder), box, nothing);
 
   const dropAhead = useCallback(() => { ahead.current?.aborter.abort(); ahead.current = null; }, []);
   useEffect(() => dropAhead, [dropAhead]);
@@ -144,10 +147,10 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
     if (ahead.current?.index !== at) dropAhead();
     const aborter = ahead.current?.aborter ?? new AbortController(), { signal } = aborter, opening = ahead.current?.held ?? openHeldPhoto(inputOf(at, signal));
     ahead.current = null;
-    setSession('opening'); setSteps([]); setNote(null); setCross(null); setDrag(null); setLooking(false); setNear(null); setCloser(null);
+    setSession('opening'); setDrawn({ on: null, steps: NO_STEPS }); setNote(null); setCross(null); setDrag(null); setLooking(false); setNear(null); setCloser(null);
     void opening.then(held => {
       if (signal.aborted) return;
-      if (held?.shown) setSteps([{ mask: held.shown, box: null }]);
+      if (held?.shown) setDrawn({ on: held.session, steps: [{ mask: held.shown, box: null }] });
       setSession(held?.session ?? 'unavailable');
     }, () => { if (!signal.aborted) setSession('missing'); });
     return () => aborter.abort();
@@ -157,7 +160,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   const untouched = steps.length === 0;
   useEffect(() => {
     if (!open || !known || !untouched) return;
-    if (finder) void show(open.whole(), null, COPY.nothingYet, true);
+    if (finder) void show(open, open.whole(), null, COPY.nothingYet, true);
     else setNote(COPY.nothingYet);
   }, [open, known, finder, untouched, show]);
 
@@ -185,7 +188,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   const touch = ({ x, y }: Point) => {
     if (open) gesture(open, { kind: 'touch', x, y, mask: step.mask ?? new Uint8Array(open.photo.width * open.photo.height), box: step.box }, step.box, COPY.nothingHere);
   };
-  const undo = () => { setNote(null); setSteps(before => before.length > 1 ? before.slice(0, -1) : before); };
+  const undo = () => { setNote(null); setDrawn(before => before.steps.length > 1 ? { ...before, steps: before.steps.slice(0, -1) } : before); };
   const placeOf = (event: PointerEvent): Point => {
     const { left, top, width, height } = picture.current!.getBoundingClientRect();
     return { x: inside((event.clientX - left) / width), y: inside((event.clientY - top) / height) };
@@ -203,7 +206,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
     queue.current = queue.current.then(async () => {
       const why = await runWithShownOutline({ ...inputOf(index, new AbortController().signal), outline, ensureReadPermission }).catch((): ReviewStillHeld => []);
       setWork(before => ({ running: before.running - 1, done: before.done + Number(why === null),
-        still: why === null ? before.still : [...before.still, { index, text: COPY.still(photos[index]!.title, whyText(why)), gone: why === 'photo-changed' || why === 'moved-on' }] }));
+        still: why === null ? before.still : [...before.still, { index, text: COPY.still(photos[index]!.title, whyText(why)), mendable: typeof why !== 'string' && (why.length === 0 || isMethodOutlineFailure(why)) }] }));
       latestChanged.current();
     });
     next();
@@ -264,7 +267,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
       <button className={`${GHOST} ${BUSY_REFUSED_CLASS}`} type="button" {...busyRefusal(steps.length < 2 || finished, undo)}><Undo2 aria-hidden="true" className="h-3.5 w-3.5" />{COPY.undo}</button>
       {near || places.length > 0 ? <button className={GHOST} onClick={nextPlace} type="button"><ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />{near && near.next >= places.length ? COPY.wholePhoto : COPY.nextPlace}</button> : null}
       <p className="min-w-0 flex-1 text-[12px] text-secondary" role="status">{status}</p>
-      {stuck && !stuck.gone ? <button className={GHOST} onClick={goBack} type="button">{COPY.back}</button> : null}
+      {stuck?.mendable ? <button className={GHOST} onClick={goBack} type="button">{COPY.back}</button> : null}
       <button className={GHOST} onClick={onClose} type="button">{finished ? COPY.close : COPY.cancel}</button>
       {photos.length > 1 && !finished ? <button className={GHOST} onClick={next} type="button">{COPY.skip}</button> : null}
       {!finished ? <button className={`${PRIMARY} ${BUSY_REFUSED_CLASS}`} data-show-product-use="true" type="button" {...busyRefusal(!step.mask || looking, use)}>{steps.length > 1 ? COPY.use : COPY.allOfIt}</button> : null}
