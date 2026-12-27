@@ -1,4 +1,4 @@
-import { stripConversationalEdgesV1 } from '../requestNormalizer';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { splitWishes } from './splitWishes';
 
 /** Words before the point: "no, rather 16:9", "hmm, I meant the left one", "oh that is wrong, 10 instead". */
@@ -140,12 +140,6 @@ export function sayFollowUpInFull(sentence: string, wish: string): string | null
     if (full) return full;
   }
   return null;
-}
-
-/** The same through a whole conversation: "make it 600 pixels wide", "twice that", "a bit less". */
-export function sayThreadInFull(earlier: readonly string[], sentence: string): string | null {
-  const wish = earlier.reduce<string | null>((last, said) => (last && sayFollowUpInFull(said, last)) ?? said, null);
-  return wish && sayFollowUpInFull(sentence, wish);
 }
 
 /** Points at something said before and nothing else, so without it there is nothing to do. */

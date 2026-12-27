@@ -172,15 +172,15 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const knowsAll = (command: PaletteCommand, words: string) => isForNamedLayer(command) || commandKnowsEveryWord(commands, command, words);
   const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
     commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed });
-  const goesOnAs = !drafted && last ? sayFollowUpInFull(message, last.words) : null;
-  const ofMessage = !drafted && message.length > 0 && [message, goesOnAs ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);
-  // A button nobody pressed has done nothing yet.
-  const full = last?.offered && goesOnAs?.startsWith('undo that') ? null : goesOnAs;
+  const full = !drafted && last ? sayFollowUpInFull(message, last.words) : null;
+  const ofMessage = !drafted && message.length > 0 && [message, full ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);
   if (full && last && full === stripConversationalEdgesV1(last.words)) return { ...offer(commands.filter(({ id }) => id === last.id).map(command => [command, full]), true), followsUp: true };
+  // The menu names Undo after the step it takes back ("Undo Crop"), so it is found by its id.
+  if (full === 'undo that') return { ...offer(commands.filter(({ id }) => id === 'editor.edit.undo').map(command => [command, full]), true), followsUp: true };
   const byName = (words: string) => askEditorCommandsByName(commands, words, true);
   const followed = ofMessage && last ? withoutLearnedReader(() => {
     const goesOn = readCommandFollowUp(commands, full ?? message, last, byName, command => (editorCommandDescriptor(command).parameters?.length ?? 0) > 0);
-    return goesOn ?? (full ? { commands: read(full), words: full } : null);
+    return goesOn ?? (full ? { commands: askToolsFor(commands, full, full), words: full } : null);
   }) : null;
   if (followed && followed.commands.length > 0) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
   const several = ofMessage || drafted && open.length > 0 ? readAskJobs(message, words => askToolsFor(commands, words, message, words), (command, words) => isForNamedLayer(command) || commandKnowsAWord(commands, command, words), drafted ? open : null) : null;

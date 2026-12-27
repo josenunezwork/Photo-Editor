@@ -37,7 +37,7 @@ import {
 import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1, isAssignmentStageActiveV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
-import { resolveAskBackReferenceV1 } from '@/lib/automation/agent/creativePartner/backReference';
+import { resolveAskBackReference } from './askBackReference';
 import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import {
@@ -105,8 +105,6 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
    */
   readonly withKeptLooks?: (graph: CreativeAssignmentGraphV1, like: CreativeAssignmentGraphV1) => CreativeAssignmentGraphV1;
   readonly getSubjectBackgroundCapability?: () => SubjectBackgroundCapabilityV1 | undefined;
-  /** What was last asked of the editor's own commands: "twice that" goes on from it when nothing was drafted. */
-  readonly lastCommand?: () => Readonly<{ words: string }> | null;
   /** Local prepared request only. Opens the exact host sharing review and sends nothing. */
   readonly onSharingNeeded?: (request: CreativeAssignmentStageRequestV1) => void;
   readonly renderRevision?: CreativeAssignmentStagePortsV1['render'];
@@ -264,7 +262,6 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
    */
   let steps: DraftStep[] = [];
   let keptDepth = 0;
-  let commandSeen: Readonly<{ words: string }> | null = null;
   let triedDirections: string[] = [];
   /**
    * "Undo that" refers to the newest Keep: no unkept step stands over it, and no Discard or new photo
@@ -676,10 +673,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN, liveSelection: SelectionContext | null = null, incumbentView: CreativeAssignmentViewV1 | null = null): Promise<void> {
     let backReferenced = false;
     if (mode.kind === 'text' && !directGraph && attempt.origin === 'local') {
-      // A command offered since the last submission is newer than every drafted step.
-      const command = options.lastCommand?.() ?? null, isNewer = command !== null && command !== commandSeen;
-      commandSeen = command;
-      const asked = resolveAskBackReferenceV1(input.text, [...isNewer || steps.length === 0 && command ? [command!.words] : [], ...steps.map(step => step.text).reverse()], { unkeptCount: steps.length - keptDepth });
+      const asked = resolveAskBackReference(input.text, steps.map(step => step.text).reverse(), { unkeptCount: steps.length - keptDepth });
       if (asked !== input.text) { input = { ...input, text: asked }; backReferenced = true; }
     }
     const parentSelections = state.view.currentDraft && draftSelections.get(state.view.currentDraft);

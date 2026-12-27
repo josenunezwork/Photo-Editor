@@ -1,4 +1,4 @@
-import { stripConversationalEdgesV1 } from '../requestNormalizer';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 
 /** One wish, whatever joins its words. */
 const ONE_WISH = /\b(?:black (?:and|&|n) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal|cut (?:and|&) paste|copy (?:and|&) paste|before (?:and|&) after|shadows (?:and|&) highlights|highlights (?:and|&) shadows|(?:(?:red|green|blue),? )+(?:and|&) (?:red|green|blue)(?: channels?)?)\b/giu;

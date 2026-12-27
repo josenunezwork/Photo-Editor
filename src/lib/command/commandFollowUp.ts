@@ -5,12 +5,14 @@ import { aboutTheThing } from './steps/thingBefore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 /** A command the person pressed in Ask, with the words that led to it. Held in memory only: a reload starts without it. */
-export interface PressedCommand { readonly id: string; readonly title: string; readonly group: string; readonly words: string; /** Only shown as a button so far, so there is nothing of it to take back. */ readonly offered?: true }
+export interface PressedCommand { readonly id: string; readonly title: string; readonly group: string; readonly words: string }
 
 interface Pressed extends PressedCommand {
   readonly documentId: string | null;
   /** The newest History step at the press; the step after it is the one this command made. */
   readonly before: Command | undefined;
+  /** Only shown as a button so far, under this message. */
+  readonly offeredUnder?: string;
   made?: Command;
   undone: boolean;
 }
@@ -24,7 +26,7 @@ const heard = new Map<string, PressedCommand | null>();
 /** A dialog writes its step later and Undo may come from anywhere, so every change of History is looked at. */
 function follow({ undoStack, redoStack }: HistoryState, documentId: string | null): void {
   for (const entry of pressed) {
-    if (entry.offered || entry.documentId !== documentId) continue;
+    if (entry.offeredUnder || entry.documentId !== documentId) continue;
     if (!entry.made && !entry.undone) {
       const at = entry.before ? undoStack.indexOf(entry.before) : -1;
       if (at >= 0 || !entry.before) entry.made = undoStack[at + 1];
@@ -45,12 +47,13 @@ export function rememberPressedCommand(command: PaletteCommand, words: string): 
   });
 }
 
-/** A button that stands under a message counts as well: "rotate it 3 degrees left", then "no, to the right". Each message is noted once. */
-const notedFor = new Set<string>();
-export function rememberOfferedCommand(messageKey: string, command: PaletteCommand, words: string): void {
-  if (notedFor.has(messageKey) || /^editor\.edit\.(?:undo|redo|step-)/u.test(command.id)) return;
-  notedFor.add(messageKey);
-  pressed = [...pressed, { id: command.id, title: command.title, group: command.group, words, documentId: useEditorStore.getState().document?.id ?? null, before: undefined, undone: false, offered: true as const }].slice(-KEPT);
+/** A button that stands under a message counts as well: "rotate it 3 degrees left", then "no, to the right". While Ask still reads, an earlier button may stand there, so what a message ends with counts: another button, or none (null). */
+export function rememberOfferedCommand(messageKey: string, command: PaletteCommand | null, words: string): void {
+  if (!command) { pressed = pressed.filter(entry => entry.offeredUnder !== messageKey); return; }
+  const at = pressed.findIndex(entry => entry.offeredUnder === messageKey), known = pressed[at];
+  if (/^editor\.edit\.(?:undo|redo|step-)/u.test(command.id) || known?.id === command.id && known.words === words) return;
+  const entry: Pressed = { id: command.id, title: command.title, group: command.group, words, documentId: useEditorStore.getState().document?.id ?? null, before: undefined, undone: false, offeredUnder: messageKey };
+  pressed = at < 0 ? [...pressed, entry].slice(-KEPT) : pressed.map((one, index) => (index === at ? entry : one));
 }
 
 const newestFor = (documentId: string | null): Pressed | null => pressed.filter(entry => entry.documentId === documentId && !entry.undone).at(-1) ?? null;
@@ -76,7 +79,6 @@ export function pressedCommandMovedLast(): boolean {
 export function forgetPressedCommands(): void {
   pressed = [];
   heard.clear();
-  notedFor.clear();
   stopWatching?.();
   stopWatching = null;
 }

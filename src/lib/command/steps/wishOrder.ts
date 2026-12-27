@@ -1,4 +1,4 @@
-import type { PaletteCommand } from '../commandPaletteCore';
+import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 
 /** Cut before it is made smaller, made smaller before it is sharpened: the other way round the photo loses detail twice. */
 const STAGES: readonly RegExp[] = [/crop|\btrim\b/u, /image[.:-]size/u, /sharpen|unsharp/u];
