@@ -19,7 +19,7 @@ import { timesAsked } from './everyday';
 import { packCommandReader } from './packCommandReader';
 import { readSentences, sameAction, type Said } from './sentences';
 
-const PARTS = 2, PLACES = 16_384, WIDTH = 64, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, OTHER_WORD = 0.2, SWAP = 0.5, DROP = 0.4, WRAP = 0.2, QUIET = 3;
+const PARTS = 2, PLACES = 16_384, WIDTH = 64, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, OTHER_WORD = 0.2, SWAP = 0.5, DROP = 0.4, WRAP = 0.2, QUIET = 3, SETTLED = 5;
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] ?? ''; };
 const part = option('--part'), fold = option('--check');
@@ -105,6 +105,8 @@ function train(salt: number): ReaderPart {
   const answers = new Float32Array(ids.length * WIDTH), bias = new Float32Array(ids.length);
   // Adagrad: every number has its own step, which shrinks as it learns.
   const vectorsMoved = new Float32Array(vectors.length).fill(0.01), pullMoved = new Float32Array(PLACES).fill(0.01), answersMoved = new Float32Array(answers.length).fill(0.01), biasMoved = new Float32Array(ids.length).fill(0.01);
+  // The middle of the last rounds is kept: where a single round ends is partly chance.
+  const learned = [pull, vectors, answers, bias], middle = learned.map(table => new Float32Array(table.length));
   const mean = new Float32Array(WIDTH), back = new Float32Array(WIDTH), scores = new Float32Array(ids.length);
   for (let round = 0; round < ROUNDS; round += 1) {
     const rate = RATE * (1 - round / ROUNDS * 0.85);
@@ -159,9 +161,11 @@ function train(salt: number): ReaderPart {
         pullMoved[place]! += slope * slope; pull[place]! -= rate * 0.5 * slope / Math.sqrt(pullMoved[place]!);
       });
     }
+    if (round >= ROUNDS - SETTLED) middle.forEach((table, k) => { const now = learned[k]!; for (let i = 0; i < table.length; i += 1) table[i]! += now[i]! / SETTLED; });
     console.log(`part ${salt + 1}, round ${round + 1}: ${(loss / order.length).toFixed(3)}`);
   }
-  return { places: PLACES, width: WIDTH, pull, vectors, answers, bias };
+  const [meanPull, meanVectors, meanAnswers, meanBias] = middle as [Float32Array, Float32Array, Float32Array, Float32Array];
+  return { places: PLACES, width: WIDTH, pull: meanPull, vectors: meanVectors, answers: meanAnswers, bias: meanBias };
 }
 
 function report(reader: CommandReader): void {

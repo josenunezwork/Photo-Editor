@@ -221,6 +221,8 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   // One of several jobs is no answer to all of them: the part that is not understood is named beside it.
   const onlyAPart = several !== null && several.missed.length > 0 && jobs.length > 0 && [...several.missed, ...jobs.map(([, words]) => words)].every(hasOwnVerb) && (whole.length === 0 || jobs.some(([command]) => command.id === whole[0]!.id)) && jobs.every(([command, words]) => knowsAll(command, words));
   if (whole[0] && !onlyAPart && knowsAll(whole[0], message)) return offer(whole.map(command => [command, message]), true);
+  // Not sure of the whole wish: a button for one piece of it would be a guess, and most of those were wrong.
+  if (ofMessage && whole.length === 0 && (jobs.length === 0 || jobs.length === 1 && several!.missed.length > 0 && !knowsAll(jobs[0]![0], jobs[0]![1]))) return offer([], false);
   if (several && jobs.length > 0) return offer(jobs, onlyAPart && jobs.length > 1 || drafted && several.missed.length === 0 || jobs.every(([command, words]) => knowsAll(command, words) && (isForNamedLayer(command) || saysCommandName(commands, command, words))), several.ordered, several.missed);
   // These wordings are the message with some of its words left out, and a figure may be among those.
   return offer(open.flatMap(words => read(words).map(command => [command, ofMessage ? message : words] as const)).slice(0, 3), false);

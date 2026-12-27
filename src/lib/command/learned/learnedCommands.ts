@@ -20,13 +20,13 @@ export const LIMITS = {
   /** Two or three buttons, when together they hold this much and each at least the second number. */
   together: 0.7, each: 0.05,
   /** Beside the first button only what is nearly as sure: this part of its share. */
-  near: 0,
+  near: 0.12,
   /** More than this for "no command", and Ask stays quiet. */
   quiet: 0.15,
   /** So sure that the tables' words, which name another command, only sounded alike. */
   overrules: 0.65,
   /** A clause that speaks for the whole sentence. */
-  clause: 0.45,
+  clause: 0.6,
   /** Two clauses name two jobs, and the whole sentence is this sure of one of them. */
   oneOfThem: 0.75,
   /** Likely enough to stand beside what the tables found. */
@@ -43,6 +43,8 @@ export const LIMITS = {
   noPictureRow: 0.9,
   /** No more than this for "no command" and for a new picture among it: then the nearest jobs of the app stand where the paid card would open. */
   noCard: 0.1,
+  /** And at least this much for the likeliest of them. */
+  noCardFirst: 0.3,
 };
 
 /** Undo does not bring back what these take away, so they are offered only when the words name the thing itself: "wipe my history", never "remove the steps". */
@@ -60,7 +62,7 @@ const catalogId = (command: PaletteCommand): string => command.automation?.id ??
 /** The menu a command stands in, or `tool`, `preset`: how sure the reader has to be differs between them. */
 const kindOf = (id: string): string => id.split('.')[1] ?? '';
 /** Fitted with `scripts/ask-exam` on the half of the sentences that is open for work: a right button counts one, a wrong one minus two. */
-export const SURE_OF: Record<string, number> = {};
+export const SURE_OF: Record<string, number> = { tool: 0.65, 'tool-options': 0.65, filter: 0.65, file: 0.65 };
 const isNone = (id: string): boolean => id.startsWith('none.');
 
 /** A sentence is read once, though Ask asks about it on every render. */
@@ -116,7 +118,8 @@ export function surelyMeansACommand(sentence: string): boolean {
 export function nearestInsteadOfACard(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
   const guesses = reader ? clearestReading(reader, sentence) : [];
   if (guesses.length === 0 || guesses.reduce((sum, { id, share }) => isNone(id) ? sum + share : sum, 0) > LIMITS.noCard) return [];
-  return guesses.filter(({ id, share }) => !isNone(id) && share >= LIMITS.each && mayOffer(id, sentence)).slice(0, 3).flatMap(({ id }) => commands.find(one => catalogId(one) === id) ?? []);
+  const [first] = guesses, least = Math.max(LIMITS.each, first!.share * LIMITS.near);
+  return first!.share < LIMITS.noCardFirst ? [] : guesses.filter(({ id, share }) => !isNone(id) && share >= least && mayOffer(id, sentence)).slice(0, 3).flatMap(({ id }) => commands.find(one => catalogId(one) === id) ?? []);
 }
 
 /**
