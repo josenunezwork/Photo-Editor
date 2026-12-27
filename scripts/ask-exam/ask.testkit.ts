@@ -13,7 +13,7 @@ import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } 
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { answerWithoutAnEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askRequestParts } from '@/ui/automation/agentRun/creative/partner/askRequestParts';
-import { EXAM_PHOTO } from './catalog';
+import { EXAM_PHOTO } from './catalog.testkit';
 
 export type Values = Readonly<Record<string, string | number>>;
 /** One change Ask would draft: the commands that make the same change, and the values it would carry. */

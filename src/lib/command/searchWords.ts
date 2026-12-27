@@ -2,8 +2,8 @@ import { APP_NAME } from '@/lib/brand';
 import { RECENT_TOOL_SEARCH_WORDS } from './recentToolWords';
 
 /**
- * The words people use for what Search Commands can do. Data only: `commandPaletteSearch` reads it, Ask does not, so a
- * phrase added here never makes Ask offer a tool. A target is the menu and the registered title.
+ * The words people use for what Search Commands can do. Data only: `commandPaletteSearch` reads it, and so
+ * does Ask (`commandSentence`), as names of the command: a phrase added here teaches both. A target is the menu and the registered title.
  */
 
 /**

@@ -298,6 +298,15 @@ it.each([
   expect(askEditorCommands(commands, words).map(command => command.id)).toEqual([expectedId]);
 });
 
+it.each([
+  ['please bring back the selection I had before, reselect it', []],
+  ['fether the selection by 10 pixels', ['editor.select.feather']],
+  ['feather the mask 20 px so it looks softer', ['editor.layer.mask-feather']],
+  ['roate 90 degrees left', ['editor.image.rotate-90-ccw']],
+])('reads the command out of a whole sentence: %s', (words, ids) => {
+  expect(askEditorCommands(commands, words).map(command => command.id).slice(0, 1)).toEqual(ids);
+});
+
 it('keeps select the sky on Select > Sky after merging recent tool aliases', () => {
   expect(askEditorCommands(commands, 'select the sky').map(command => command.id)).toContain('editor.select.sky');
 });
@@ -321,6 +330,11 @@ it.each([
   ['blur faces and crop to square', 'editor.edit.hide-private-details'],
   ['add a title and brighten', 'editor.layer.words-on-photo'],
   ['relight from the left and make it warmer', 'editor.image.add-light'],
+  // The verb, the place and the number each make it another command.
+  ['hide the qr code', 'editor.layer.add-qr-code'],
+  ['rotate the photo 3 degrees to the left', 'editor.image.rotate-90-ccw'],
+  ['send this to my friend as a jpg', 'editor.file.export-as'],
+  ['the crop came out nice', 'tool.crop'],
 ])('does not hijack “%s” to %s', (words, wrongId) => {
   expect(askEditorCommands(commands, words).map(command => command.id)).not.toContain(wrongId);
 });

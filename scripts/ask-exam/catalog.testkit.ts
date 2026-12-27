@@ -1,9 +1,12 @@
 /** The commands Ask is given, taken from the real menu bar: no copy of the list is kept, so the exam cannot fall behind it. */
-import { JSDOM } from 'jsdom';
+import { createRequire } from 'node:module';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 
 /** A photo on the page with a headline over it: what most people have open when they ask. */
 export const EXAM_PHOTO = { documentId: 'exam', width: 4000, height: 3000 } as const;
+
+/** jsdom comes without types; the exam needs one window of it. */
+const { JSDOM } = createRequire(import.meta.url)('jsdom') as { JSDOM: new (html: string, options: object) => { window: Window & typeof globalThis } };
 
 function installPage(): void {
   const { window } = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost/', pretendToBeVisual: true });

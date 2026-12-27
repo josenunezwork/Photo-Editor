@@ -6,6 +6,7 @@ import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from './requestNormalizer';
 import { imageEngineFallbackKind } from './imageEngineFallbackKind';
 import { recentToolIdForAsk } from './recentToolWords';
+import { readCommandSentence } from './commandSentence';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
 const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -62,7 +63,8 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   if (commands.some(command => normalized(command.title) === withoutArticles)) return matchAskEditorCommands(commands, withoutArticles);
   const offered = matchAskEditorCommands(commands, spoken);
   if (offered.length > 0) return offered;
-  return withoutArticles !== spoken ? matchAskEditorCommands(commands, withoutArticles) : [];
+  const named = withoutArticles !== spoken ? matchAskEditorCommands(commands, withoutArticles) : [];
+  return named.length > 0 || SECOND_JOB_RE.test(spoken) ? named : readCommandSentence(commands, words);
 }
 
 /** The menu registers tools as `tool:<name>`; Ask's tool checks also accept `tool.<name>`, so keep both spellings. */
@@ -90,6 +92,17 @@ function isOneEditTypo(a: string, b: string): boolean {
   return true;
 }
 
+/** The commands with their aliases as search words, joined once per list: Ask reads on every render, and the menu hands out the same list until it changes. */
+const aliased = new WeakMap<readonly PaletteCommand[], readonly PaletteCommand[]>();
+function withAliases(commands: readonly PaletteCommand[]): readonly PaletteCommand[] {
+  let known = aliased.get(commands);
+  if (!known) {
+    known = commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) }));
+    aliased.set(commands, known);
+  }
+  return known;
+}
+
 function matchAskEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = normalized(words);
   if (isSpotHealRequest(words)) {
@@ -106,7 +119,7 @@ function matchAskEditorCommands(commands: readonly PaletteCommand[], words: stri
   // Printing has no registered editor command.
   if (!query || ASK_OWNED_WHOLE_REQUEST_RE.test(query)) return [];
   if (query === 'print' && !commands.some(command => normalized(command.title) === query)) return [];
-  const matches = rankPaletteCommands(commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) })), query, commands.length);
+  const matches = rankPaletteCommands(withAliases(commands), query, commands.length);
   if (matches.length === 0) {
     const named = query.split(/[^a-z0-9°:]+/).filter(word => word && !FILLER.has(word));
     if (named.length === 1) {

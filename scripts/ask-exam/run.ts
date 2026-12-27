@@ -8,8 +8,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { agentCommandParityDecisionV1 } from '@/lib/automation/agent/agentCommandParityDecisions';
-import { askOutcome, type Outcome, type Step, type Values } from './ask';
-import { readExamCommands } from './catalog';
+import { askOutcome, type Outcome, type Step, type Values } from './ask.testkit';
+import { readExamCommands } from './catalog.testkit';
 
 type Want = Readonly<{ command?: string; values?: Values; steps?: readonly Want[]; any?: readonly Want[]; asks?: true; nothing?: true }>;
 type Sentence = Readonly<{ say: string; kind: string; want: Want; after?: string }>;
@@ -58,13 +58,19 @@ function mark(want: Want, outcome: Outcome): Mark {
   return full + some > 0 ? 'part' : 'wrong';
 }
 
+function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
+  return groups;
+}
+
 const quiet = console.error;
 console.error = () => undefined;
 const commands = await readExamCommands();
 console.error = quiet;
 const descriptors = commands.map(editorCommandDescriptor);
 const byId = new Map(descriptors.map(entry => [entry.id, entry]));
-const titled = Map.groupBy(descriptors, entry => entry.title.toLowerCase());
+const titled = groupBy(descriptors, entry => entry.title.toLowerCase());
 /** Every command by its own name; commands that share a name are all right answers to it. */
 const names: Sentence[] = descriptors.filter(entry => agentCommandParityDecisionV1(entry.id)?.tier !== 'manual-only')
   .map(entry => ({ say: entry.title, kind: 'name', want: { any: [{ command: entry.id }, ...titled.get(entry.title.toLowerCase())!.map(same => ({ command: same.id }))] } }));
@@ -85,7 +91,7 @@ const results = sentences.map(sentence => {
 
 function table(title: string, key: (result: (typeof results)[number]) => string): void {
   console.log(`\n${title.padEnd(24)}${['all', ...ORDER].map(head => head.padStart(7)).join('')}  right`);
-  for (const [name, group] of [...Map.groupBy(results, key), ['ALL', results] as const]) {
+  for (const [name, group] of [...groupBy(results, key), ['ALL', results] as const]) {
     const counts = ORDER.map(one => group.filter(result => result.mark === one).length);
     console.log(`${name.padEnd(24)}${[group.length, ...counts].map(count => String(count).padStart(7)).join('')}  ${Math.round(counts[0]! / group.length * 100)}%`);
   }
