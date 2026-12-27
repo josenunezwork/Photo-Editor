@@ -761,7 +761,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
           </button>
         ) : null}
         {errorText ? (
-          <div className="min-w-0 truncate text-[12px] text-danger" role="alert">
+          <div className="min-w-0 text-[12px] leading-4 text-danger" role="alert">
             {errorText}
           </div>
         ) : null}

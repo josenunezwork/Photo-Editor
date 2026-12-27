@@ -126,6 +126,9 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
     [COPY.scale]: scalePercent, [COPY.width]: dimensions.width, [COPY.height]: dimensions.height,
   });
   const dimensionsAvailable = dimensions.width !== null && dimensions.height !== null;
+  const smallLongEdgeNote = !square && dimensionsAvailable && activeTarget?.repeatLongEdge !== undefined
+    && longEdge < activeTarget.repeatLongEdge && activeTarget.scale === 1
+    ? EXPORT_FLOW_COPY.longEdgeKeptSmall(dimensions.width!, dimensions.height!, activeTarget.repeatLongEdge) : null;
   const addRefusal = deepColor ? COPY.deepLock : queue.items.length >= MAX_EXPORT_QUEUE_ITEMS ? COPY.queueFull : null;
   const removeRefusal = deepColor ? COPY.deepLock : queue.items.length === 1 ? COPY.keepOne : null;
   const allIncluded = queue.items.every((item) => item.included);
@@ -298,6 +301,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
         </div>
       </div> : null}
       {showDimensions ? <ClampNotice text={square ? square.notice : sizeNoticeText ?? limitNote} /> : null}
+      {showDimensions && smallLongEdgeNote && !sizeNoticeText && !limitNote ? <p className="text-[11px] leading-4 text-secondary" data-export-not-enlarged="">{smallLongEdgeNote}</p> : null}
       {showDimensions && !dimensionsAvailable ? <p className="text-[11px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
       {simple ? null : <>
         <div className="flex flex-wrap items-center gap-1.5">

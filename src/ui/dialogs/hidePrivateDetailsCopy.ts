@@ -20,7 +20,7 @@ export const HIDE_PRIVATE_COPY = {
     const things = [...count(faces, 'face', 'faces'), ...count(plates, 'number plate', 'number plates'), ...count(lines, 'line of writing', 'lines of writing')];
     return things.length > 0 ? `Found ${things.join(', ')}.` : 'Nothing found.';
   },
-  noFaceFinder: 'Faces could not be looked for.',
+  noFaceFinder: 'Faces could not be checked automatically — drag a box over any faces.',
   styleSection: 'Style',
   styleBlocks: 'Blocks',
   styleBlur: 'Blur',
@@ -41,7 +41,7 @@ export const HIDE_PRIVATE_COPY = {
   finding: 'Looking…',
   hiding: 'Hiding…',
   noPhoto: 'Open a photo first.',
-  findFailed: 'Could not look through the photo.',
-  commitFailed: 'Could not hide the details.',
+  findFailed: 'Could not scan automatically; nothing changed. Drag a box over anything to hide.',
+  commitFailed: 'Could not apply the hidden areas; your photo is unchanged. Try Keep again.',
   keptToast: (hidden: number): string => `Hid ${count(hidden, 'area', 'areas').join('')}`,
 } as const;

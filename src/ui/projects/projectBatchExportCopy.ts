@@ -46,7 +46,7 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   retryScope: 'Remaining photos',
   retryKeptScope: 'Remaining kept photos',
   resume: 'Export Remaining Photos',
-  manifestFailed: 'The export list (CSV) could not be saved.',
+  manifestFailed: 'The export list (CSV) could not be saved. Your exported photos are unaffected; export again if you need the list.',
   manifestStopped: 'The export list (CSV) was skipped when you stopped.',
   photoScopeCount: (scope: string, total: number) => `${scope} · ${countNoun(total, 'photo')}`,
   running: 'Stop Export',

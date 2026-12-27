@@ -26,6 +26,8 @@ export const CONVERT_PHOTOS_COPY = {
   size: 'Size',
   original: 'Original',
   longEdge: 'Long edge',
+  longEdgeHint: 'Smaller photos stay at their original size and are not enlarged.',
+  notEnlarged: 'not enlarged',
   percent: 'Percent',
   quality: 'Quality',
   limitHint: 'A photo that is larger gets a lower quality, and only then fewer pixels.',
