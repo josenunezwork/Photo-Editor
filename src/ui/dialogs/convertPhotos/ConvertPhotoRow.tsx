@@ -18,12 +18,12 @@ function failureText({ name, size }: File, failure: Error): string {
   return reason === 'damaged' && isModulePreloadError(failure) ? COPY.offline : openFailureWords({ name, reason });
 }
 
-function detail({ file, made, failure }: PhotoToConvert, flat: boolean, maxBytes: number | undefined, longEdge: number | undefined): string {
+function detail({ file, made, failure, settled }: PhotoToConvert, flat: boolean, maxBytes: number | undefined, longEdge: number | undefined): string {
   if (failure) return `${failureText(file, failure)} · skipped`;
   if (!made) return '';
   return [
     dimensionText(made.width, made.height, ''),
-    longEdge !== undefined && !made.shrunk && Math.max(made.width, made.height) < longEdge ? COPY.notEnlarged : '',
+    settled && longEdge !== undefined && !made.shrunk && Math.max(made.width, made.height) < longEdge ? COPY.notEnlarged : '',
     made.over && maxBytes !== undefined ? COPY.over(maxBytes) : made.shrunk ? COPY.shrunk : '',
     flat && made.transparent ? COPY.whiteBackground : '',
     made.cameraDataLeftOut ? COPY.cameraDataLeftOut : '',
