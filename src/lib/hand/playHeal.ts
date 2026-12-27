@@ -141,7 +141,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   if (stroke.area) {
     const { line, cover: found, note, numbers } = strokeCover(task), cover = task.thing ? found && widened(found, scale) : coverInside(line, stroke.soft, photo);
     if (!cover) return { say: OUTSIDE, patch: null, path: line };
-    const patch = await fillCovers(photo, task.thing ? [cover] : withWhatIsLeft(photo, cover, Math.max(1, scale)), task.signal, (...one) => fillUnder(task, ...one));
+    const patch = await fillCovers(photo, withWhatIsLeft(photo, cover, Math.max(1, scale), task.thing ? 'thing' : 'outline'), task.signal, (...one) => fillUnder(task, ...one));
     if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: line, numbers };
     return { say: patch ? `Filled the area from its surroundings.${note}` : NOTHING, patch, path: line, numbers };
   }
@@ -149,7 +149,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
     const at = path[0]!, found = size > 0 ? null : spotNear(photo, at, scale, 0);
     if (!found && !(size > 0)) return { say: 'There is no small spot near that point. Give "size" to heal the place anyway.', patch: null, path };
     const fine = Math.max(1, scale), center = found ?? at, cover = found ? coverOfSpot(photo, found, fine) : coverAlong([center], size, 2 * fine, photo);
-    const patch = cover && await fillCovers(photo, withWhatIsLeft(photo, cover, fine, false), task.signal, (...one) => fillUnder(task, ...one));
+    const patch = cover && await fillCovers(photo, withWhatIsLeft(photo, cover, fine, 'spot'), task.signal, (...one) => fillUnder(task, ...one));
     if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: [center] };
     return { say: patch ? 'Healed the spot.' : NOTHING, patch, path: [center], spotFound: Boolean(found), numbers: { moved: rounded(Math.hypot(center.x - at.x, center.y - at.y) / scale, 1), width: rounded((patch?.rect.w ?? 0) / scale, 1) } };
   }

@@ -96,11 +96,12 @@ function fitGround(samples: readonly number[], w: number, h: number, sm: Planes,
 
 /**
  * Grows `cover` over clipped rims and the thing's own cast shadow while refusing neighbors, edges, folds and staying
- * shadows. When `allowSplit` is true, splits large outlines that are mostly clean ground around scattered marks.
+ * shadows. A rough `outline` that is mostly clean ground around scattered marks is split into them; a `spot` is one mark;
+ * the outline of a named `thing` is exact, so only its shadow is looked for.
  */
-export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number, allowSplit = true): readonly HandCover[] {
+export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number, kind: 'outline' | 'spot' | 'thing'): readonly HandCover[] {
   const { width, data } = photo, { rect } = cover, size = Math.sqrt(rect.w * rect.h);
-  const maybeMulti = allowSplit && Math.min(rect.w, rect.h) >= 68 * fine && rect.w * rect.h >= 9500 * fine * fine;
+  const maybeMulti = kind === 'outline' && Math.min(rect.w, rect.h) >= 68 * fine && rect.w * rect.h >= 9500 * fine * fine;
   const reach = Math.min(92 * fine, Math.max(26 * fine, size * 0.92));
   const around = rectAround([{ x: rect.x, y: rect.y }, { x: rect.x + rect.w, y: rect.y + rect.h }], maybeMulti ? Math.min(reach * 1.45 + 4, Math.max(48 * fine, size * 0.45)) : reach * 1.5 + 4, photo);
   if (!around) return [cover];
@@ -191,7 +192,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
     const comp = floodGrid(first, w, n, vis, (nb, cur) => (coreAway[cur]! > remReach || (split && initAway[cur]! > remReach) ? ((runs = true), false) : !core[nb] && test(nb)));
     return !runs && comp.length <= maxRem && comp.every((c) => coreAway[c]! <= remReach && (!split || initAway[c]! <= remReach)) ? comp : null;
   };
-  for (let s = 0; s < n; s += 1) if (core[s]) nbrs(s, w, n, (first) => {
+  if (kind !== 'thing') for (let s = 0; s < n; s += 1) if (core[s]) nbrs(s, w, n, (first) => {
     if (core[first] || remSeen[first] || !isRem(first)) return;
     const comp = tryRem(first, isRem, remSeen) ?? (isChromaRim(first) ? tryRem(first, isChromaRim, new Uint8Array(n)) : null);
     if (comp) for (const c of comp) coreWithRem[c] = 1;
