@@ -47,6 +47,8 @@ done.outcome; // 'completed'
 await editor.runEditorCommand({ id: 'editor.edit.undo' });
 ```
 
+A search puts the best named command first. When no command has all the words, you get those that have most of them.
+
 Find, read, run: this works for every command of the menus. What you read in the second step:
 
 | Field | Means |
@@ -63,7 +65,7 @@ What you get back in `outcome`:
 | `completed` | The change is there |
 | `invoked` | It started and something changed, but the editor cannot say whether it has finished |
 | `opened-ui` | A window is open and waits for a person |
-| `unverified` | It ran, and the editor saw no change. Look before you go on |
+| `unverified` | It ran, and the editor saw no change. `reason` says why, when the editor knows. Look before you go on |
 
 A refused command throws an error. Its message says why, and its `code` is one of a fixed list, such as `params-invalid`,
 `input-required` or `command-disabled`.

@@ -80,8 +80,8 @@ export class Desk {
       const editor = window.gimpshopAutomation!;
       const run = async (request: Parameters<typeof editor.runEditorCommand>[0]) => {
         // The command and the status before it are what the program has just read; left out to keep the answer short.
-        const { outcome, receipt, status } = await editor.runEditorCommand(request);
-        return { outcome, receipt, status };
+        const { command: _command, statusBefore: _statusBefore, ...answered } = await editor.runEditorCommand(request);
+        return answered;
       };
       try {
         switch (name) {
