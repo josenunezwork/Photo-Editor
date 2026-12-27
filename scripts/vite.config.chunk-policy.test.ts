@@ -2180,6 +2180,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportSizeFit.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/lastExportFiles.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportAllSizes.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportOpenPhotosButton.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useWhiteEdge.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPaperRow.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportSizeTabs.tsx' },

@@ -164,6 +164,8 @@ export interface InteractiveExportRequest extends ExportRequest {
   squareSize?: number;
   signal?: AbortSignal;
   maxBytes?: number;
+  /** Lower lossy quality per file until it fits `maxBytes` (human batch exports). */
+  fitQualityToLimit?: true;
   metadata?: ExportMetadata;
   sourceExpectation?: ExportSourceExpectation;
   /** Receives the finished file instead of the browser's downloads: no save, no notice, no recent entry. */

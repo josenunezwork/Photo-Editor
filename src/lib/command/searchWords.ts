@@ -278,7 +278,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Channel Mixer', 'Window > Go to Color Panel', 'Image > Color Balance', 'Tools > Gradient'], ['mix colors', 'mix color', 'color mixer', 'blend colors', 'blend color']],
   [['File > Print', 'File > New Collage from Photos'], ['print two on page', 'print two photos on page']],
   [['Window > Project Hub', 'File > Open Recent'], ['where are my files', 'find my photos', 'my photos']],
-  [['Window > Project Hub', 'File > Prepare Image Sizes'], ['export all']],
+  [['File > Export Image', 'Window > Project Hub', 'File > Prepare Image Sizes'], ['export all', 'export all open photos', 'export all photos', 'export open photos', 'export every photo', 'save all as jpeg', 'save all as jpg']],
   [['Layer > Put on a Surface', 'File > Place as Layer', 'Edit > Free Transform'], ['mockup', 'mock up', 'logo on mug', 'design on mug', 'design on bag', 'logo on bag', 'logo on shirt', 'design on shirt', 'put design on bag', 'put on surface', 'wrap around']],
   [['Tools > Gradient', 'Image > Gradient Map'], ['rainbow']],
   [['File > Document Info'], ['metadata', 'exif', 'color profile']],

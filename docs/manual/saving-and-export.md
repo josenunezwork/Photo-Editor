@@ -112,6 +112,7 @@ A list of what will change appears before the file is made.
 
 ## Many pictures
 
+- **Every open photo with the same settings:** open **File ▸ Export Image…** and press **Export All … Photos** beside Export.
 - **The same photo in several shapes,** such as a square, a story and a banner: **Image ▸ Same in Another Size…**, see
   [The same picture in other sizes](transform-and-crop.md#the-same-picture-in-other-sizes). While they are open, **Export
   All Sizes** in Export Image sends them in one press, each in the format and with the name it last had. After that,
