@@ -13,7 +13,7 @@ const CELL = 4, N = VIEW_SIZE / CELL;
 /** What is left over is looked for within this share of the hole's length, and ends within so much of that: what goes on belongs to the photo. */
 const REACH = 0.3, ENDS = 0.95;
 /** So does what goes on with so small a step along more than this share of its edge. */
-const GOES_ON = 0.12, SAME = 14;
+const GOES_ON = 0.15, SAME = 14, ALIKE = 5;
 /** The photo's own colors are looked up out to so many times that reach. */
 const FURTHER = 3;
 /** Another color than the ground's: in the hole, and beside it. */
@@ -24,12 +24,16 @@ const LEAST_THING = 0.03, COLORS = 200;
 const STEP = 30;
 /** It has the thing's color when that is so near, or so many times nearer than the ground's. */
 const OWN = 14, NEARER = 0.5;
+/** A piece of it has so many cells, is so far from the ground's color, and what is said of it holds for so much of it. */
+const LEAST_CELLS = 8, CLEARLY = 45, MOSTLY = 0.7;
+/** Smaller steps than this between neighbors are those of even ground. */
+const SMOOTH = 10;
 /** The soft edge that goes with it, in cells. */
 const SOFT = 2;
 /** The model drew the thing where its color is so many times nearer to the thing's than the ground's is, and did not where it is so far from it. */
 const REDRAWN = 0.5, GONE = 0.65;
 /** As much of the hole has to be cured. */
-const LEAST_GONE = 0.02;
+const LEAST_GONE = 0.014;
 
 type Draw = (view: Uint8ClampedArray<ArrayBuffer>) => Promise<Uint8ClampedArray | null>;
 
@@ -43,6 +47,8 @@ function cellsOf(picture: Uint8ClampedArray): Float32Array {
   return out;
 }
 const apart = (a: Float32Array, p: number, b: Float32Array, q: number): number => Math.hypot(a[p * 3]! - b[q * 3]!, a[p * 3 + 1]! - b[q * 3 + 1]!, a[p * 3 + 2]! - b[q * 3 + 2]!);
+
+const mean = (cells: readonly number[], of: (cell: number) => number): number => cells.reduce((sum, q) => sum + of(q), 0) / cells.length;
 
 /** `cells`, and all that can be reached from them step by step. */
 function reached(cells: readonly number[], goesTo: (cell: number, from: number) => boolean): number[] {
@@ -87,7 +93,7 @@ export async function drawWithoutLeftOver(image: TextureFillImage, state: Uint8A
   const some = (cells: readonly number[]): number[] => Array.from({ length: Math.min(COLORS, cells.length) }, (_, n) => cells[Math.floor((n * cells.length) / Math.min(COLORS, cells.length))]!);
   const nearest = (q: number, cells: readonly number[]): number => Math.min(...cells.map((own) => apart(photo, own, photo, q)));
   // A loose mark takes ground along: what the model drew again and what stands further out as well is no color of the thing.
-  const further: number[] = [];
+  const further: number[] = [], core = thing.filter((q) => !isRedrawn(q));
   for (let q = 0; q < N * N; q += 1) if (far[q]! > reach && far[q]! <= FURTHER * reach) further.push(q);
   const others = some(further), colors = some(thing.filter((q) => !isRedrawn(q) || nearest(q, others) > SAME));
   if (colors.length === 0) return null;
@@ -97,13 +103,19 @@ export async function drawWithoutLeftOver(image: TextureFillImage, state: Uint8A
     if (inHole(start) || met.has(start)) continue;
     const piece = reached([start], isLeft);
     for (const q of piece) met.add(q);
-    if (piece.some((q) => far[q]! > ENDS * reach) || reached(piece, isRedrawn).length - piece.length < LEAST_GONE * hole.length) continue;
+    if (piece.length < LEAST_CELLS || piece.some((q) => far[q]! > ENDS * reach) || reached(piece, isRedrawn).length - piece.length < LEAST_GONE * hole.length) continue;
     const own = new Set(piece), edge = new Map<number, boolean>();
     reached(piece, (cell, from) => {
       if (own.has(from) && !inHole(cell)) edge.set(cell, edge.get(cell) === true || ((far[cell]! > reach || off[cell]! >= BESIDE) && apart(photo, cell, photo, from) < SAME));
       return false;
     });
-    if ([...edge.values()].filter(Boolean).length <= GOES_ON * edge.size) for (const q of piece) aside.add(q);
+    if ([...edge.values()].filter(Boolean).length > GOES_ON * edge.size) continue;
+    // Its color stands nowhere further out. Or the ground has that color too: then it is all in the thing's own, and has light and shade as no ground has.
+    const share = (cells: readonly number[], is: (q: number) => boolean): number => cells.filter(is).length / piece.length;
+    const isItsOwn = share(piece, (q) => nearest(q, others) > SAME) >= MOSTLY;
+    const isShaded = (): boolean => mean(piece, (q) => nearest(q, colors)) <= SAME / 2
+      && share(reached(core, (cell, from) => (inHole(cell) ? off[cell]! >= BESIDE : own.has(cell)) && apart(photo, cell, photo, from) < SMOOTH), (q) => own.has(q)) < MOSTLY;
+    if (mean(piece, (q) => off[q]!) >= CLEARLY && (isItsOwn || isShaded())) for (const q of piece) aside.add(q);
   }
   if (aside.size === 0) return null;
   for (let soft = 0; soft < SOFT; soft += 1) for (const q of reached([...aside], (_, from) => aside.has(from))) aside.add(q);
@@ -115,6 +127,7 @@ export async function drawWithoutLeftOver(image: TextureFillImage, state: Uint8A
   }
   const hidden = pictureOf(image, next, view), last = await draw(hidden.slice());
   if (!last) return null;
-  const again = cellsOf(last), cured = hole.filter((q) => isRedrawn(q) && apart(again, q, photo, q) > GONE * off[q]!).length;
+  const again = cellsOf(last), isGone = (q: number): boolean => isRedrawn(q) && apart(again, q, photo, q) > GONE * off[q]!;
+  const cured = reached([...aside], isGone).filter((q) => isGone(q) && nearest(q, others) > ALIKE).length;
   return cured < LEAST_GONE * hole.length ? null : { shown: hidden, drawn: last, state: next };
 }
