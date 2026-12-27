@@ -323,7 +323,7 @@ function report(outcomes: readonly FaceOutcome[]): void {
     const stats = m
       ? o.case.kind === 'clean'
         ? `broad ${m.cleanBroad.toFixed(1)} spot ${m.cleanSpot.toFixed(1)} feat ${m.features.toFixed(1)}(${m.worstFeature}) pore ${m.poresLost.toFixed(2)} gray ${m.gray.toFixed(1)}`
-        : `left ${Math.round(m.leftShare * 100)}%(${m.faultBefore.toFixed(1)}→${m.faultAfter.toFixed(1)} pk ${m.faultPeak.toFixed(1)}) halo ${m.halo.toFixed(1)} feat ${m.features.toFixed(1)}(${m.worstFeature}) pore ${m.poresLost.toFixed(2)}/${m.poresWorst.toFixed(2)} gray ${m.gray.toFixed(1)}`
+        : `left ${Math.round(m.leftShare * 100)}%(${m.faultBefore.toFixed(1)}→${m.faultAfter.toFixed(1)} pk ${m.faultPeak.toFixed(1)}) halo ${m.halo.toFixed(1)} feat ${m.features.toFixed(1)}(${m.worstFeature}) pore ${m.poresLost.toFixed(2)}/${m.poresWorst.toFixed(2)} gray ${m.gray.toFixed(1)}${o.case.kind === 'dark-rings' ? ` green ${m.greener.toFixed(1)} yellow ${m.yellower.toFixed(1)}` : ''}`
       : o.note;
     console.log(
       `${String(o.index).padStart(2)} ${o.verdict.padEnd(7)} ${o.case.half.padEnd(5)} ${o.case.kind.padEnd(14)} ${o.case.tool.padEnd(17)} ${String(o.case.longEdge).padStart(4)}px | ${stats} | ${o.why ?? ''} (${o.seconds.toFixed(1)}s)`,

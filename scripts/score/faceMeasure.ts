@@ -3,6 +3,8 @@
  * lashes, brows, nostrils, lip line, natural skin color (no gray), and face shape stayed intact.
  * On clean (untouched) faces, measures whether anything changed that a person sees.
  */
+import { linearLuma709, linearToSrgbChannel } from '@/lib/color/color';
+import { LINEAR } from '@/lib/hand/patch';
 import { boxBlurPlane } from '@/lib/hand/shape';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
@@ -39,6 +41,9 @@ export interface FaceMetrics {
   readonly cleanBroad: number;
   /** On clean faces: max tile-mean ΔE across face skin (catches a single falsely removed mole/freckle/glint). */
   readonly cleanSpot: number;
+  /** Under an eye: how far the treated place turned toward green (Lab a*) or yellow (Lab b*), shade left out, 95th percentile. 0 for other faults. */
+  readonly greener: number;
+  readonly yellower: number;
 }
 
 /**
@@ -62,6 +67,8 @@ export const FACE_BAR = {
   /** Protected features (brows, eyes/lashes, nostrils, lips, beauty marks). */
   features: 4.5,
   outside: 2.5,
+  /** From here on a place under an eye reads as olive: seen at 200 % on six pairs of eyes. */
+  greener: 2,
   shape: 0.06,
   /** Untouched clean faces: nothing visible changes. */
   cleanBroad: 2.5,
@@ -116,6 +123,66 @@ const labDist = (l0: number, a0: number, b0: number, l1: number, a1: number, b1:
   Math.abs(l0 - l1) < 1e-4 && Math.abs(a0 - a1) < 1e-4 && Math.abs(b0 - b1) < 1e-4
     ? 0
     : deltaE2000Lab({ l: l0, a: a0, b: b0 }, { l: l1, a: a1, b: b1 });
+
+/**
+ * Whether lifting the shade under an eye changed the color of the skin there. Shade alone lowers a* and b* too, so every
+ * color is compared at the light the result has. A ring may lose its blue or purple down to the color of the cheek below
+ * it; skin that is not bluer than that cheek, a warm lid for one, has to stay as it was in the clean photo.
+ */
+function colorUnderEyes(one: FaceCase, truth: HandPhoto, before: HandPhoto, result: HandPhoto, faceWidth: number): { greener: number; yellower: number } {
+  const { width, height } = result, lm = FACES[one.photo];
+  const arcs = one.detail === 'left-under-eye' ? [lm.underEyes[0]] : one.detail === 'right-under-eye' ? [lm.underEyes[1]] : lm.underEyes;
+  const greener: number[] = [], yellower: number[] = [], here = new Float64Array(3), was = new Float64Array(3), cheek = new Float64Array(3);
+  const labAt = (color: readonly number[], light: number, out: Float64Array) => {
+    const by = light / Math.max(1e-5, linearLuma709(color[0]!, color[1]!, color[2]!));
+    const [r, g, b] = color.map((value) => 255 * linearToSrgbChannel(Math.min(1, value * by))) as [number, number, number];
+    srgb8ToLabInto(r, g, b, out);
+  };
+  for (const arc of arcs) {
+    const line = arc.map(([x, y]) => [x * width, y * height] as const), first = line[0]!, last = line.at(-1)!;
+    const x0 = Math.max(0, Math.floor(first[0] - faceWidth * 0.03)), x1 = Math.min(width, Math.ceil(last[0] + faceWidth * 0.03));
+    const y0 = Math.max(0, Math.floor(Math.min(...line.map(([, y]) => y)) - faceWidth * 0.06)), y1 = Math.min(height, Math.ceil(Math.max(...line.map(([, y]) => y)) + faceWidth * 0.12));
+    const step = Math.max(1, Math.round((x1 - x0) / 260)), w = Math.floor((x1 - x0) / step), h = Math.floor((y1 - y0) / step), soft = Math.max(1, Math.round(faceWidth * 0.005 / step));
+    const planesOf = (photo: HandPhoto) => [0, 1, 2].map((c) => {
+      const plane = new Float32Array(w * h);
+      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+        let sum = 0;
+        for (let v = 0; v < step; v += 1) for (let u = 0; u < step; u += 1) sum += LINEAR[photo.data[((y0 + y * step + v) * width + x0 + x * step + u) * 4 + c]!]!;
+        plane[y * w + x] = sum / step ** 2;
+      }
+      return boxBlurPlane(plane, w, h, soft, 2);
+    });
+    const [clean, old, now] = [truth, before, result].map(planesOf) as [Float32Array[], Float32Array[], Float32Array[]];
+    const at = (planes: Float32Array[], i: number) => planes.map((plane) => plane[i]!);
+    // The cheek right below: from just under the ring to a little further down, softened along the line.
+    const belowOf = (x: number): number[] => {
+      const sum = [0, 0, 0], reach = Math.round(faceWidth * 0.03 / step);
+      let count = 0;
+      for (let u = Math.max(0, x - reach); u <= Math.min(w - 1, x + reach); u += 2) {
+        const px = Math.min(last[0], Math.max(first[0], x0 + u * step)), k = line.findIndex(([lx], n) => n > 0 && px <= lx), a = line[Math.max(0, k - 1)]!, b = line[Math.max(1, k)]!;
+        const middle = a[1] + (b[1] - a[1]) * (px - a[0]) / Math.max(1, b[0] - a[0]);
+        for (let v = Math.round((middle + faceWidth * 0.055 - y0) / step); v < Math.min(h, (middle + faceWidth * 0.1 - y0) / step); v += 2) { count += 1; for (let c = 0; c < 3; c += 1) sum[c]! += clean[c]![v * w + u]!; }
+      }
+      return sum.map((value) => value / Math.max(1, count));
+    };
+    for (let x = 0; x < w; x += 1) {
+      const below = belowOf(x);
+      for (let y = 0; y < h; y += 1) {
+        const i = y * w + x, color = at(now, i), light = linearLuma709(color[0]!, color[1]!, color[2]!);
+        labAt(color, light, here);
+        const start = at(old, i);
+        labAt(start, linearLuma709(start[0]!, start[1]!, start[2]!), was);
+        if (labDist(here[0]!, here[1]!, here[2]!, was[0]!, was[1]!, was[2]!) < 1) continue;
+        labAt(at(clean, i), light, was);
+        labAt(below, light, cheek);
+        const blue = Math.min(1, Math.max(0, (cheek[2]! - was[2]!) / 4));
+        greener.push(was[1]! + (Math.min(was[1]!, cheek[1]!) - was[1]!) * blue - here[1]!);
+        yellower.push(here[2]! - Math.max(was[2]!, cheek[2]!));
+      }
+    }
+  }
+  return { greener: Math.max(0, quantile(greener, 0.95)), yellower: Math.max(0, quantile(yellower, 0.95)) };
+}
 
 /**
  * Measures `result` against `scene`'s truth and damaged photos.
@@ -341,10 +408,11 @@ export function measureFace(
     outDiffs.push(labDist(tTmp[0]!, tTmp[1]!, tTmp[2]!, rTmp[0]!, rTmp[1]!, rTmp[2]!));
   }
   const outside = quantile(outDiffs, 0.99);
+  const { greener, yellower } = one.kind === 'dark-rings' ? colorUnderEyes(one, truth, damaged, result, faceWidthPx) : { greener: 0, yellower: 0 };
 
   return {
     faultBefore, faultAfter, leftShare, faultPeak, halo, poresLost, poresWorst,
-    gray, features, worstFeature, outside, shape, cleanBroad, cleanSpot,
+    gray, features, worstFeature, outside, shape, cleanBroad, cleanSpot, greener, yellower,
   };
 }
 
@@ -369,6 +437,7 @@ export function complaintOf(one: FaceCase, m: FaceMetrics): string | null {
     return `wax/blur (pores ${m.poresLost.toFixed(2)}, worst ${m.poresWorst.toFixed(2)})`;
   }
   if (m.gray > FACE_BAR.gray) return `skin turned gray (${m.gray.toFixed(1)})`;
+  if (m.greener >= FACE_BAR.greener) return `skin under the eye turned green (${m.greener.toFixed(1)})`;
   if (m.halo > FACE_BAR.halo) return `halo/seam around repair (${m.halo.toFixed(1)})`;
   if (m.shape > FACE_BAR.shape) return `changed face shape (${m.shape.toFixed(3)})`;
   if (m.outside > FACE_BAR.outside) return `changed outside face (${m.outside.toFixed(1)})`;
