@@ -4,7 +4,7 @@ import { admitSuppliedOutline, PERSON_OUTLINE_ROUTE } from '@/lib/automation/gen
 import type { ShownOutline } from '@/lib/library/shownOutlineStore';
 
 /** The outline a person showed, laid on the photo's own edge at full size and judged as every handed-in outline is. */
-export function shownOutlineEvidence(source: LocalMethodSource, pixelDigest: string, shown: ShownOutline): NonNullable<LocalMethodSource['evidence']> {
+export function shownOutlineEvidence(source: Pick<LocalMethodSource, 'width' | 'height' | 'rgba'>, pixelDigest: string, shown: ShownOutline): NonNullable<LocalMethodSource['evidence']> {
   const { width, height } = source;
   const alpha = refineSubjectCutout(source, shown.alpha, shown);
   const { reason, confidence } = admitSuppliedOutline(source, alpha, 2);

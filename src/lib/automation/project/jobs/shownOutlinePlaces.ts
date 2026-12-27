@@ -1,4 +1,3 @@
-import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
 import { hangingPieces } from '@/lib/automation/generalImage/shownOutlineTidy';
 import type { ShownOutline } from '@/lib/library/shownOutlineStore';
@@ -42,10 +41,12 @@ function placesOf(doubts: readonly Doubt[], { width, height }: ShownPhoto, side:
 
 /**
  * The last check of the edge, made on the photo at full size while the person still has it open: where they should look once
- * more, and whether it would hold the photo all the same. `copy` is the photo the outline was drawn on.
+ * more, and whether it would hold the photo all the same. `copy` is the photo the outline was drawn on, `background` the look's
+ * own; a look that keeps the photo's background has no such check.
  */
-export function lookCloser(photo: LocalMethodSource, copy: ShownPhoto, shown: ShownOutline, background: readonly [number, number, number]): CloserLook {
+export function lookCloser(photo: ShownPhoto, copy: ShownPhoto, shown: ShownOutline, background: readonly [number, number, number] | null): CloserLook {
   const { alpha, refusalReason } = shownOutlineEvidence(photo, '', shown);
+  if (!background) return { places: [], stop: refusalReason ?? null };
   const read = alpha ? mendOutline(photo, alpha, background, true, []) : mendOutline(copy, shown.alpha, background, true, []);
   if (!read) return { places: [], stop: refusalReason ?? null };
   const { side, pieces } = hangingPieces(copy, shown.alpha), doubts = read.doubts();

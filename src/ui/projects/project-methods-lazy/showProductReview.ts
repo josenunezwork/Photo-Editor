@@ -3,12 +3,15 @@ import { rememberEncodedCandidate } from '@/lib/automation/project/jobs/projectM
 import { ProjectMethodBatchPool } from '@/lib/automation/project/jobs/projectMethodBatchPool';
 import { projectMethodSourceInput, type ProjectMethodReadPermission } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { methodShownOutlineDigest } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
+import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { deleteShownOutlines, readShownOutline, saveShownOutline, type ShownOutline, type ShownOutlineKey } from '@/lib/library/shownOutlineStore';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodSourceReader } from './projectMethodFlow';
+import { openShowProduct, type ShowProductSession } from './showProductSession';
 import { heldReviewPhoto, heldReviewRow, openReviewCapabilities, reviewMarkSet, type ReviewStillHeld } from './projectMethodReviewResolve';
 
-interface ShownPhotoInput {
+export interface ShownPhotoInput {
   readonly jobId: string;
   readonly ordinal: number;
   readonly documentRefId: string;
@@ -21,11 +24,22 @@ interface ShownPhotoInput {
 const keyOf = ({ project, documentRefId }: ShownPhotoInput): ShownOutlineKey =>
   ({ projectId: project.id, projectCreatedAt: project.createdAt, photoId: documentRefId });
 
-/** The held photo's own pixels, and the outline a person showed for it before, if any. Null when it cannot be shown now. */
-export async function openHeldPhoto(input: ShownPhotoInput) {
+export interface OpenHeldPhoto {
+  readonly session: ShowProductSession;
+  /** The outline a person showed for this photo before, on the session's copy: the one to go on from. */
+  readonly shown: Uint8Array | null;
+}
+
+/** Opens a held photo until `signal` ends it. Null when it moved on or changed; throws when its file cannot be read. */
+export async function openHeldPhoto(input: ShownPhotoInput): Promise<OpenHeldPhoto | null> {
   const held = await heldReviewPhoto(input, methodShownOutlineDigest);
   if (!held) return null;
-  return { source: held.source, shown: await readShownOutline(keyOf(input), held.expected) };
+  const shown = await readShownOutline(keyOf(input), held.expected), { definition } = held.version;
+  const background = definition.schema === 'general-image-method-v6' && definition.artifact.helpers.some(({ op }) => op === 'background-fill') ? definition.artifact.targetProfile.background : null;
+  const session = await openShowProduct(held.source, background === null ? null : parseHexBackgroundColor(background), input.signal);
+  const { width, height } = session.photo;
+  return { session, shown: !shown ? null : shown.width === width && shown.height === height ? shown.alpha
+    : upsampleAlpha8Bilinear(shown.alpha, shown.width, shown.height, width, height).map(v => v >= 128 ? 255 : 0) };
 }
 
 /**
