@@ -117,7 +117,7 @@ The sizes stay linked. Change the date, a logo or a color in one of them, and **
 press brings the change to all the others, and each keeps its own layout. If you changed the same thing in two of them, the
 app shows both and you choose which one all of them get. **File ▸ More Saving ▸ Save All** keeps them together in one project.
 
-**Show All of It** keeps a photo whole and fills the sides with its edge color. **Fill the Size** cuts what does not fit.
+**Show All of It** keeps a photo whole and fills the sides with its edge color. **Fill the Size** cuts what does not fit and keeps faces in frame.
 
 ## Change the number of pixels
 
