@@ -723,7 +723,6 @@ can jpegs be transparent
 can a layer be bigger than the canvas
 can a gif be sharp
 can a psd be opened on a phone
-can you hear me
 can you read this
 can you look at my screen
 can you tell who that is
@@ -740,7 +739,6 @@ this is my dog Rufus
 her name is Rose
 we call him Shadow
 i am Jordan by the way
-the opposite of what i said
 the reverse of that i guess
 the contrast between the two of us
 that was the mirror image of my day
@@ -750,7 +748,6 @@ the shape of things to come
 # none.cannot
 no filters please
 no blur please
-no sepia please
 no text on it please
 no crop please
 not in black and white
@@ -821,7 +818,6 @@ switch the app to dark
 dark mode please, it is late
 
 # editor.edit.undo
-undoo
 unod
 uundo that
 
