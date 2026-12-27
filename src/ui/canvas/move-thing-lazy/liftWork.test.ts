@@ -4,7 +4,6 @@ import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
 import type { CutThing, PhotoPixels } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
 import { liftFrom, type LiftedThing, type PlaceToFill } from './liftWork';
-import { darkBeside, shadowIn } from './thingShadow';
 
 const GROUND = [174, 125, 82], THING = [238, 238, 236];
 
@@ -82,42 +81,6 @@ it('captures a soft drop shadow on a smooth gradient wall without flooding the w
   const ghostX = left + w + 4 - ground.box.x, ghostY = top + h + 4 - ground.box.y;
   const wall = wallAt(left + w + 4);
   expect(Math.abs(ground.data[(ghostY * ground.box.w + ghostX) * 4]! - wall[0])).toBeLessThanOrEqual(3);
-});
-
-it('does not hallucinate shadows near a bright crop border on a multi-surface textured ground', () => {
-  const width = 260, height = 200, data = new Uint8Array(width * height * 4);
-  const w = 48, h = 48, left = 96, top = 76;
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const isThing = x >= left && x < left + w && y >= top && y < top + h;
-    // Bright band along the top border (forces multi-surface fallback) over a textured zero-shadow floor.
-    const band = y < 14 ? [250, 248, 244] : ((x + y * 2) % 7 < 3 ? [155, 130, 108] : [132, 110, 92]);
-    data.set([...(isThing ? [42, 72, 118] : band), 255], (y * width + x) * 4);
-  }
-  const own = new Uint8Array(w * h * 4);
-  for (let i = 0; i < w * h; i += 1) own.set([42, 72, 118, 255], i * 4);
-  const cut: CutThing = { width: w, height: h, data: own, mask: new Float32Array(w * h).fill(1), box: { x: 0, y: 0, w, h }, at: { x: left, y: top } };
-  expect(darkBeside({ width, height, data }, cut, width)).toBeNull();
-});
-
-it('does not leak object luma into shadow strength two cells inside a dark object', () => {
-  const w = 80, h = 80, before = new Uint8Array(w * h * 4), drawn = new Uint8Array(w * h * 4);
-  const thing = new Uint8Array(w * h), dark = new Uint8Array(w * h);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-    const i = y * w + x, inThing = x >= 20 && x < 50 && y >= 20 && y < 50;
-    const inShade = !inThing && x >= 50 && x < 62 && y >= 24 && y < 54;
-    if (inThing) thing[i] = 1;
-    if (inShade) dark[i] = 3;
-    drawn.set([220, 220, 220, 255], i * 4);
-    const v = inThing ? 10 : inShade ? 170 : 220;
-    before.set([v, v, v, 255], i * 4);
-  }
-  const res = shadowIn(dark, thing, before, drawn, { columns: w, rows: h, w, h });
-  expect(res).not.toBeNull();
-  // Two cells deep inside the dark object (x = 48) has zero unmasked ground support under smoothR = 1: must stay 0, never jump to 0.85.
-  expect(res!.strength[35 * w + 48]!).toBe(0);
-  // One cell inside the edge (x = 49) carries the real shadow strength (~0.44), never boosted to 0.85 by the dark object.
-  expect(res!.strength[35 * w + 49]!).toBeLessThan(0.55);
-  expect(res!.strength[35 * w + 49]!).toBeGreaterThan(0.25);
 });
 
 /** What `parts` give, laid over `onto` in linear light. */

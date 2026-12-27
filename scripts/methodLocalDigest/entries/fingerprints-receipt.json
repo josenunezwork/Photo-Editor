@@ -1,20 +1,33 @@
 {
-  "base": "4c01cf5f6c2ec61f9d4c222aa78e9bdd512c1701db7d322484f74290cae37be8",
-  "result": "8ed46978b53cc390d6b0b2d037ef391522ddc3f08a1b5410af4a160ee42008fb",
+  "base": "8ed46978b53cc390d6b0b2d037ef391522ddc3f08a1b5410af4a160ee42008fb",
+  "result": "5a74ee2105df7f7daa28fca30a53bc3aedaf837df7bb42835fc2da66ee7f9fc5",
   "declarations": [
     {
       "lane": "coloredground",
       "files": [
         "scripts/marketplaceBatch/localObjectModel.ts",
         "src/lib/automation/generalImage/methodLocalCatalog.ts",
+        "src/lib/automation/generalImage/methodLocalPaperSubject.ts",
         "src/lib/automation/generalImage/methodLocalSam.ts",
+        "src/lib/automation/spatial/localSegmentation.ts",
         "src/lib/marketplace/plainPaper.ts",
         "src/lib/segmentation/localObjectSubject.ts",
+        "src/lib/segmentation/objectSegmentationPort.ts",
         "src/lib/segmentation/thingOrPerson.ts",
-        "src/lib/selection/photoSteps.ts"
+        "src/lib/selection/photoSteps.ts",
+        "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts"
       ],
       "kind": "identity-change",
-      "reason": "On plain colored paper with a new background, the object model's outline is asked first and judged by the paper around it, so a shadow no longer counts as product; what is surely no paper stays solid. On gray paper a clean quick outline stays. A person mask on a thing without hair or skin is set aside. The step beside an outline is read in proportion to photos larger than 2000 px. 65 shop photos on white: same verdicts, same pixels."
+      "reason": "On plain colored paper with a new background, the object model's outline is asked first and judged by the paper around it, so a shadow no longer counts as product; what is surely no paper stays solid. The model looks twice there, at the photo and close up: outlines that agree finish photos that were held, and one that differs on a part in the paper's own color is held. On gray paper a clean quick outline stays. A person mask on a thing without hair or skin is set aside. Before a product on colored paper is finished, SAM 3.1 is asked for people and animals, and without it the cut-out is read for hair and skin; an animal is held. The step beside an outline is read in proportion to photos larger than 2000 px. Photos on white never take this way."
+    },
+    {
+      "lane": "mb-u5-askverbs",
+      "files": [
+        "src/lib/automation/agent/creativePartner/colorTreatments.ts",
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "A saved Look comes out as before. colorTreatments.ts: the ranges, fields and neutral values its steps use are unchanged; the reader only answers sentences that keep one color, for which it returned null before (keptColor.test.ts). assignmentValidation.ts: a crop may also carry outputHeightPixels; a crop without it is checked against the same fields and limits as before (assignmentValidation.test.ts passes unchanged)."
     },
     {
       "lane": "mb-u5-scoredetail",
@@ -22,47 +35,17 @@
         "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
       ],
       "kind": "equivalent",
-      "reason": "The validator also accepts two optional numbers on a sharpen operation (blurMilliPixels, blurDegrees). An operation without them is read as before, and no Look saved until now carries them, so none comes out differently."
+      "reason": "The validator also accepts three optional numbers on a sharpen operation (blurMilliPixels, blurDegrees, blurHeldBack). An operation without them is read as before, and no Look saved until now carries them, so none comes out differently."
     },
     {
-      "lane": "neon122",
+      "lane": "showproduct4",
       "files": [
-        "src/model/Selection.ts",
-        "src/model/selectionBlockSummary.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Tracks full selections by backing array in a WeakMap via isKnownFullSelection, adds translated/inverted block-summary helpers, and optimizes invertSelection; 200-case equivalence tests verify bit-identical inverted masks, bounds, and block summaries."
-    },
-    {
-      "lane": "neon141",
-      "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Only marks already-edited photos in projectSampleOption and prefers unedited photos in suggestProjectSamples; saved Look execution, pixels, mattes, tones and holds are unchanged."
-    },
-    {
-      "lane": "neon149",
-      "files": [
-        "src/engine/ops/edgeSafeDetail.ts",
-        "src/engine/ops/registry.ts",
-        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Sharpen gained the hidden versioned setting `calmFlats`, and only a node that carries it applies the flat-area spread ramp (`calm = min(0.03, 0.016 * stdDev)`). `createAdjustmentNode` does not add it, no saved Look, preset, method or recorded automation carries it yet, and both GPU and CPU paths pass `calm = 0` and skip the smoothstep line when `calmFlats` is absent, verified by `edgeSafeDetail.test.ts`, `edgeSafeDetail.browser.test.ts`, and `layerProgramAdjustments.parity.test.ts`."
-    },
-    {
-      "lane": "showproduct3",
-      "files": [
-        "src/lib/automation/generalImage/methodLocalCatalog.ts",
+        "src/lib/automation/generalImage/methodLocalContactShadow.ts",
         "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/automation/generalImage/methodLocalSam.ts",
-        "src/lib/automation/generalImage/methodLocalSubject.ts",
-        "src/lib/marketplace/wordsAndPictures.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+        "src/lib/marketplace/outlineFromPhoto.ts"
       ],
       "kind": "identity-change",
-      "reason": "A picture of many rows of words on its own ground is held as words and pictures, not a product photo; an outline a person showed may hold a set of separate things."
+      "reason": "The shadow drawn under a product a person showed no longer ends in straight lines at small feet, and the mend of the outline they showed no longer cuts a stick or a strap in two; every other picture stays as it was."
     }
   ]
 }

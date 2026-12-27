@@ -8,8 +8,8 @@ import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewRequ
 import { createId } from '@/model/Layer';
 import type { LutAsset } from '@/model/LutAsset';
 import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
-import { readMatchColorLook, type MatchColorSampler } from '@/ui/canvas/hooks/matchColorLook';
-import { firstMatchColorReference, type MatchColorReference, type MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
+import { firstMatchColorReference, readMatchColorLook, type MatchColorSampler } from '@/ui/canvas/hooks/matchColorLook';
+import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
 import { PHOTO_SHEET_OVERLAY_CLASS } from '@/ui/dialogs/photoSheet';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
