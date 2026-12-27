@@ -12604,7 +12604,8 @@
           },
           {
             "kind": "color",
-            "name": "color"
+            "name": "color",
+            "optional": true
           }
         ],
         "editor.edit.change-words-in-photo": [
@@ -12666,7 +12667,8 @@
             "integer": true,
             "max": 100,
             "min": 0,
-            "name": "groundHeight"
+            "name": "groundHeight",
+            "optional": true
           }
         ],
         "editor.image.sky": [
@@ -13026,11 +13028,13 @@
             "kind": "number",
             "max": 2000,
             "min": 6,
-            "name": "size"
+            "name": "size",
+            "optional": true
           },
           {
             "kind": "color",
-            "name": "color"
+            "name": "color",
+            "optional": true
           },
           {
             "kind": "enum",
@@ -13040,7 +13044,8 @@
               "center",
               "right",
               "justify"
-            ]
+            ],
+            "optional": true
           },
           {
             "kind": "enum",
@@ -13055,7 +13060,8 @@
               "bottom-left",
               "bottom",
               "bottom-right"
-            ]
+            ],
+            "optional": true
           },
           {
             "kind": "enum",
@@ -13067,7 +13073,8 @@
               "Display",
               "Condensed",
               "Handwriting"
-            ]
+            ],
+            "optional": true
           }
         ],
         "editor.layer.words-on-photo": [
@@ -13500,7 +13507,8 @@
           },
           {
             "kind": "color",
-            "name": "color"
+            "name": "color",
+            "optional": true
           }
         ],
         "editor.image.content-aware-scale": [
@@ -13594,7 +13602,8 @@
           },
           {
             "kind": "color",
-            "name": "color"
+            "name": "color",
+            "optional": true
           },
           {
             "kind": "enum",
@@ -13603,22 +13612,26 @@
               "normal",
               "multiply",
               "screen"
-            ]
+            ],
+            "optional": true
           },
           {
             "integer": true,
             "kind": "number",
             "max": 100,
             "min": 1,
-            "name": "opacity"
+            "name": "opacity",
+            "optional": true
           },
           {
             "kind": "boolean",
-            "name": "preserveTransparency"
+            "name": "preserveTransparency",
+            "optional": true
           },
           {
             "kind": "boolean",
-            "name": "onNewLayer"
+            "name": "onNewLayer",
+            "optional": true
           }
         ],
         "editor.layer.duplicate-layer-with-options": [
