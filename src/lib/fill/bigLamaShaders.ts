@@ -30,15 +30,22 @@ const count = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 const head = (isHalf: boolean): string => isHalf
   ? 'enable f16; alias F = f16; alias V = vec4<f16>; alias M = mat4x4<f16>;'
   : 'alias F = f32; alias V = vec4<f32>; alias M = mat4x4<f32>;';
-const weights = (isHalf: boolean): string => isHalf
-  ? '@group(0) @binding(0) var<storage, read> weights: array<V>; fn w(i: u32) -> V { return weights[i]; } fn added(i: u32) -> vec4<f32> { return vec4(bitcast<vec2<f32>>(weights[2u * i]), bitcast<vec2<f32>>(weights[2u * i + 1u])); }'
-  : '@group(0) @binding(0) var<storage, read> weights: array<vec2<u32>>; fn w(i: u32) -> V { return vec4(unpack2x16float(weights[i].x), unpack2x16float(weights[i].y)); } fn added(i: u32) -> vec4<f32> { return vec4(bitcast<vec2<f32>>(weights[2u * i]), bitcast<vec2<f32>>(weights[2u * i + 1u])); }';
+const weights = (isHalf: boolean): string => `@group(0) @binding(0) var<storage, read> weights: array<${isHalf ? 'V' : 'vec2<u32>'}>;`;
+/** Four weights at a place of the buffer, and the four numbers to add for the outputs of this run, which have 32 bits. */
+const weightsAt = (at: string, isHalf: boolean): string => (isHalf ? `weights[${at}]` : `vec4(unpack2x16float(weights[${at}].x), unpack2x16float(weights[${at}].y))`);
+const ADDED = 'let add = vec4(bitcast<vec2<f32>>(weights[2u * id.z]), bitcast<vec2<f32>>(weights[2u * id.z + 1u]));';
+/** Beyond a border the picture goes back the way it came. */
+const mirrored = (at: string, n: number): string => `u32(${String(n - 1)} - abs(${String(n - 1)} - abs(${at})))`;
 
 /** A convolution with a mirrored border. Each run makes a block of places for four channels, so that they share what they read. */
 export function convShader({ width, height, inputs, outputs, kernel, stride = 1, from = 0, to = 0, plus, onto, bare, bytes }: ConvShape, isHalf: boolean): { readonly code: string; readonly runs: readonly [number, number, number] } {
   const [bw, bh] = kernel === 1 ? [4, 2] : [2, 2], pad = kernel >> 1, outWidth = width / stride, outHeight = height / stride;
   const columns = count((bw - 1) * stride + kernel), rows = count((bh - 1) * stride + kernel), block = count(bw * bh);
   const fours = inputs / 4, places = kernel * kernel;
+  // Of a view the hole is a channel of its own, and the photo is nothing there.
+  const givenAt = (name: string, at: string): string => (bytes === 'view'
+    ? `let v${name} = unpack4x8unorm(given[${at}]); let g${name} = V(select(vec4(0f, 0f, 0f, 1f), vec4(v${name}.xyz, 0f), v${name}.w > .5));`
+    : `let g${name} = given[${at}];`);
   const value = (k: number): string => {
     const sum = `s${String(k)} + add${plus ? ` + vec4<f32>(second[p${String(k)} - ${String((to / 4) * outWidth * outHeight)}u])` : ''}`, on = `V(${bare ? sum : `max(${sum}, vec4(0f))`})`;
     return bytes === 'picture' ? `pack4x8unorm(vec4(1 / (1 + exp(-clamp(s${String(k)}.xyz + add.xyz, vec3(-80f), vec3(80f)))), 1))` : onto ? `${on} + made[p${String(k)}]` : on;
@@ -48,22 +55,20 @@ ${weights(isHalf)}
 @group(0) @binding(1) var<storage, read> given: array<${bytes === 'view' ? 'u32' : 'V'}>;
 @group(0) @binding(2) var<storage, read_write> made: array<${bytes === 'picture' ? 'u32' : 'V'}>;
 ${plus ? '@group(0) @binding(3) var<storage, read> second: array<V>;' : ''}
-fn mirror(i: i32, n: i32) -> u32 { return u32(n - 1 - abs(n - 1 - abs(i))); }
-${bytes === 'view' ? 'fn g(i: u32) -> V { let v = unpack4x8unorm(given[i]); return V(select(vec4(0f, 0f, 0f, 1f), vec4(v.xyz, 0f), v.w > .5)); }' : 'fn g(i: u32) -> V { return given[i]; }'}
 @compute @workgroup_size(8, 8, 1) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let x = id.x * ${String(bw)}u; let y = id.y * ${String(bh)}u;
   if (x >= ${String(outWidth)}u || y >= ${String(outHeight)}u) { return; }
-  ${columns.map((c) => `let x${String(c)} = mirror(i32(x) * ${String(stride)} + ${String(c - pad)}, ${String(width)});`).join(' ')}
-  ${rows.map((r) => `let y${String(r)} = mirror(i32(y) * ${String(stride)} + ${String(r - pad)}, ${String(height)}) * ${String(width)}u;`).join(' ')}
+  ${columns.map((c) => `let x${String(c)} = ${mirrored(`i32(x) * ${String(stride)} + ${String(c - pad)}`, width)};`).join(' ')}
+  ${rows.map((r) => `let y${String(r)} = ${mirrored(`i32(y) * ${String(stride)} + ${String(r - pad)}`, height)} * ${String(width)}u;`).join(' ')}
   ${block.map((k) => `var s${String(k)} = vec4(0f);`).join(' ')}
   var q = ${String(outputs / 2)}u + id.z * ${String(fours * places * 4)}u;
   var at = ${String((from / 4) * width * height)}u;
   for (var i = 0u; i < ${String(fours)}u; i++) {
-    ${rows.flatMap((r) => columns.map((c) => `let g${String(r)}_${String(c)} = g(at + y${String(r)} + x${String(c)});`)).join(' ')}
-    ${count(places).map((t) => `{ let m = M(${count(4).map((n) => `w(q + ${String(t * 4 + n)}u)`).join(', ')}); ${block.map((k) => `s${String(k)} += vec4<f32>(m * g${String(((k / bw) | 0) * stride + ((t / kernel) | 0))}_${String((k % bw) * stride + (t % kernel))});`).join(' ')} }`).join('\n    ')}
+    ${rows.flatMap((r) => columns.map((c) => givenAt(`${String(r)}_${String(c)}`, `at + y${String(r)} + x${String(c)}`))).join(' ')}
+    ${count(places).map((t) => `{ let m = M(${count(4).map((n) => weightsAt(`q + ${String(t * 4 + n)}u`, isHalf)).join(', ')}); ${block.map((k) => `s${String(k)} += vec4<f32>(m * g${String(((k / bw) | 0) * stride + ((t / kernel) | 0))}_${String((k % bw) * stride + (t % kernel))});`).join(' ')} }`).join('\n    ')}
     q += ${String(places * 4)}u; at += ${String(width * height)}u;
   }
-  let add = added(id.z);
+  ${ADDED}
   let first = (id.z + ${String(to / 4)}u) * ${String(outWidth * outHeight)}u + y * ${String(outWidth)}u + x;
   ${block.map((k) => {
     const dx = k % bw, dy = (k / bw) | 0, out = `let p${String(k)} = first + ${String(dy * outWidth + dx)}u; made[p${String(k)}] = ${value(k)};`;
@@ -91,10 +96,10 @@ ${weights(isHalf)}
     let g1 = select(V(), given[at + select(0u, 1u, right)], right);
     let g2 = select(V(), given[at + select(0u, ${String(size)}u, below)], below);
     let g3 = select(V(), given[at + select(0u, ${String(size + 1)}u, right && below)], right && below);
-    ${taps.map(({ t, to, from }) => `s${String(to)} += vec4<f32>(M(${count(4).map((n) => `w(q + ${String(t * 4 + n)}u)`).join(', ')}) * g${String(from)});`).join('\n    ')}
+    ${taps.map(({ t, to, from }) => `s${String(to)} += vec4<f32>(M(${count(4).map((n) => weightsAt(`q + ${String(t * 4 + n)}u`, isHalf)).join(', ')}) * g${String(from)});`).join('\n    ')}
     q += 36u; at += ${String(size * size)}u;
   }
-  let add = added(id.z); let p = id.z * ${String(4 * size * size)}u + id.y * ${String(4 * size)}u + id.x * 2u;
+  ${ADDED} let p = id.z * ${String(4 * size * size)}u + id.y * ${String(4 * size)}u + id.x * 2u;
   made[p] = V(max(s0 + add, vec4(0f))); made[p + 1u] = V(max(s1 + add, vec4(0f)));
   made[p + ${String(2 * size)}u] = V(max(s2 + add, vec4(0f))); made[p + ${String(2 * size + 1)}u] = V(max(s3 + add, vec4(0f)));
 }`;
