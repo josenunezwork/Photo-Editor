@@ -14,7 +14,7 @@ export const CONTEXT_HOLD_REASONS = [
   'empty-subject', 'implausible-subject-size', 'local-object-model-unavailable', 'local-segmenter-unavailable',
   'low-contrast', 'matte-confidence-too-low', 'matte-confidence-unavailable', 'model-unsure', 'more-than-one-product',
   'no-subject', 'not-separated', 'person-or-animal', 'split-subject', 'stale-subject-evidence',
-  'subject-evidence-unavailable', 'subject-prompt-not-found',
+  'subject-evidence-unavailable', 'subject-prompt-not-found', 'words-and-pictures',
   // Marks, logos and text.
   'adjacent-text-or-marks', 'detached-ink-islands', 'edge-text-or-marks', 'invalid-margin-marks',
   'invalid-mark-evidence', 'invalid-replacement-mark', 'logo-aspect-mismatch', 'logo-differs', 'logo-residual',

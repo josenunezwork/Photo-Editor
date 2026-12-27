@@ -3,8 +3,10 @@ import { expect, it } from 'vitest';
 import { applyHomography, homographyFromUnitSquare } from '@/lib/homography';
 
 import { findFading } from './findFading';
+import { findLines } from './findLines';
 import { findStains } from './findStains';
 import { findTorn } from './findTorn';
+import { holeAlong } from './lineHole';
 import { liftStainsInPlace } from './measureStain';
 import { mendLines } from './mendLines';
 import { readOldPhoto } from './readOldPhoto';
@@ -54,18 +56,31 @@ it('mends a deep scratch with its dark rim, so that no scar stays beside it', ()
     data.set([value, value, value, 255], (y * width + x) * 4);
   }
   const image = { width, height, data };
-  mendLines(image, [{ points: [{ x: 150, y: 20 }, { x: 150, y: 120 }, { x: 150, y: 220 }], halfWidth: 2, certainty: 1 }], null);
+  mendLines(image, [{ points: [{ x: 150, y: 20 }, { x: 150, y: 120 }, { x: 150, y: 220 }], halfWidth: 2, certainty: 1, among: 1 }], null);
   let worst = 0;
   for (let x = 135; x < 166; x += 1) { let sum = 0; for (let y = 60; y < 180; y += 1) sum += image.data[(y * width + x) * 4]!; worst = Math.max(worst, Math.abs(sum / 120 - 130)); }
   expect(worst).toBeLessThan(4);
+});
+
+it('fills a scratch as wide as it is at each place, and nothing past its end', () => {
+  const width = 120, height = 300, data = new Uint8Array(width * height * 4), halfAt = (y: number) => (y > 220 ? 0 : y > 110 ? 3 : 1);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const value = Math.abs(x - 62) < halfAt(y) ? 236 : 120 + ((x * 7919 + y * 104729) % 7) - 3;
+    data.set([value, value, value, 255], (y * width + x) * 4);
+  }
+  const { cover } = holeAlong({ width, height, data }, [{ x: 60, y: 10 }, { x: 60, y: 150 }, { x: 60, y: 290 }], 2, 1600, { least: 0, most: 8, hasRim: false, isFold: false });
+  const wideAt = (y: number) => cover.subarray(y * width, (y + 1) * width).reduce((sum, share) => sum + share, 0);
+  for (const y of [40, 60, 80]) expect(wideAt(y)).toBeLessThan(6);
+  for (const y of [140, 160, 180]) { expect(wideAt(y)).toBeGreaterThan(5); expect(wideAt(y)).toBeLessThan(10); }
+  expect(wideAt(260)).toBe(0);
 });
 
 it('lays the repairs on a print where it lies, also when it is not laid straight', () => {
   const corners = [{ x: 60, y: 40 }, { x: 250, y: 20 }, { x: 280, y: 210 }, { x: 30, y: 200 }] as const;
   const empty = { width: 1, height: 1, data: new Uint8Array(4) };
   const old: OldPhoto = {
-    photo: { width: WIDTH, height: HEIGHT }, page: { width: 200, height: 160 }, corners: [...corners], straight: null, faults: [{ id: 'dust', isSure: true }], dust: [], lines: [], torn: [], stains: [],
-    contrast: null, faded: null, yellowing: null, soft: null, small: { photo: empty, angle: null, dust: null, lines: null, torn: null },
+    photo: { width: WIDTH, height: HEIGHT }, page: { width: 200, height: 160 }, corners: [...corners], straight: null, faults: [{ id: 'dust', isSure: true }], dust: [], lines: [], faintLines: [], torn: [], stains: [],
+    contrast: null, faded: null, yellowing: null, soft: null, small: { photo: empty, angle: null, dust: null, lines: null, faintLines: null, torn: null },
   };
   const dust = { x: 50, y: 40, width: 100, height: 80, columns: 100, rows: 80 };
   const quad = restoreLayers(old, { dust }, { width: WIDTH, height: HEIGHT, parentId: null, isStraight: false })[0]!.layer.quad!;
@@ -95,6 +110,21 @@ it('takes a coffee ring out down to a small rest, and leaves the same photo with
   expect(stains).toHaveLength(1);
   liftStainsInPlace(photo, stains);
   expect(off(stained)).toBeLessThan(before / 5);
+});
+
+it('takes an uneven white line for a scratch, and the even rail of a ship for a part of the photo', () => {
+  const width = 900, height = 600, noise = (x: number, y: number) => ((x * 7919 + y * 104729) % 17) - 8;
+  const withLine = (lightAt: (y: number) => number, wideAt: (y: number) => number): RestoreImage => {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      const on = y > 90 && y < 510 ? Math.max(0, Math.min(1, wideAt(y) + 0.5 - Math.abs(x - 450 - y * 0.12))) : 0, light = (100 + noise(x, y)) * (1 - on) + lightAt(y) * on;
+      data.set([light, light, light, 255], (y * width + x) * 4);
+    }
+    return { width, height, data };
+  };
+  const surest = (image: RestoreImage) => Math.max(0, ...findLines(image, 0).map(({ certainty }) => certainty));
+  expect(surest(withLine((y) => 215 + 25 * Math.sin(y / 9), (y) => 1.2 + 0.7 * Math.sin(y / 23)))).toBeGreaterThan(0.5);
+  expect(surest(withLine(() => 165, () => 2.5))).toBeLessThan(0.5);
 });
 
 it('finds a ragged torn corner with a fiber rim, leaves it off by default, and fills only inside the tear', () => {

@@ -4,7 +4,7 @@ import { readDenoiseIntentV1 } from './geometryAndNoise';
 import { repairAskSpellingV1 } from './spellingRepair';
 
 /** Plain-words answer when a person asks to clean up JPEG squares on a photo that has none. */
-export const NO_JPEG_SQUARES_COPY = 'No JPEG squares found in this photo.';
+export const NO_JPEG_SQUARES_COPY = 'I looked for the little squares that JPEG saving leaves, and this photo is clean.';
 
 export interface MeasuredJpegRepairOutcome<T> {
   readonly interpreted: T;

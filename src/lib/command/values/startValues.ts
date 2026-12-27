@@ -8,6 +8,7 @@ export function startValuesOf(id: string, photo: Readonly<{ width: number; heigh
   const shorter = Math.min(photo.width, photo.height);
   switch (id) {
     case 'editor.filter.background-blur': return { blur: 50, ground: 'found', groundHeight: 0 };
+    case 'editor.filter.recover-detail': return { strength: 100 };
     case 'editor.image.rotate-by-angle': return { corners: 'crop' };
     case 'editor.select.replace-background': return { background: 'color', color: '#ffffff' };
     case 'editor.edit.fill': return { with: 'color', color: '#000000', blend: 'normal', opacity: 100, preserveTransparency: false, onNewLayer: false };

@@ -1,0 +1,2680 @@
+# editor.edit.change-words-in-photo or editor.file.place-as-layer
+write "Best Oil Prices" on the banner instead of the old text
+
+# editor.edit.change-words-in-photo or editor.layer.add-text-layer
+can you write on the poster: sale 50 off. thanks
+The label on the jar, write Tomatoes 2 kg there, it's wrong.
+Write "Welcome, come in" on the sign over the door, if you would.
+ok and the chalkboard in the photo, write "Ceremony at 4" on it
+Ok and the chalk board behind the counter, put "fresh bread at noon" on it.
+can you put our crew name on the hard hat sticker
+
+# editor.edit.change-words-in-photo or editor.layer.change-text
+the price tag says 20, make it say 35
+ok and the sign above the door, change it to "Flowers
+wrong words on the label, it says tuesday, fix to friday. polite please
+Sorry, the notice on the church door says the wrong time. Could it read "10 o'clock" instead of "11"?
+rewrite the poster text to say "garage sale saturday
+The price label on the cake says $40, please make it say "Ask us" instead.
+The poster on the wall says "Sale Friday", could it say "Sale Saturday" instead?
+label on the jar, write "honey" instead
+The jar label on the table should say "Grandma's Jam", not the store name.
+the price tag says 4.50 change to 7.00 pls
+the price tag shows "$9000", can you make it read "$18,500 Certified
+Change the sign on the building from "Open" to "Sold out, visit us tomorrow.
+Now the poster on the wall, write "Hamlet, Opening Night" in place of the words there.
+change the menu board to say "Fresh Tulips 4 €
+the menu says 'soup of the day' i want it to say 'pasta special' pls
+can you change the label on the jar so it says "tomato sauce, 2026
+ok and now the price tag, make it read "10 euros
+ok and the price tag, change it to say "12 euro
+can u change the label on the tag to say "size M
+Can you replace the label on the jar with "Honey, Harvest 2026"?
+the poster says "Sale 20%", change it to "Spring Sale 30% Off" pls
+the label on the box says "Used", please make it say "Certified pre-owned
+Would you kindly change the label on the feed bag so that it reads "Corn Mix, 25 kg" instead?
+ok and now the banner at the top says "Closed", change it to "Open for Business
+the label should read "fresh juice", rewrite it
+
+# editor.edit.change-words-in-photo or none.talk
+What does the label on the cooler say? Can you make it say "Cold Beer Only" instead?
+the price tag, change the number to 7.50 and write "Peonies
+Can you change the label on the cake box to say "Apfelkuchen, frisch".
+The sign over the shop says "Bakery" but it's a butcher's now. Could you change the words to "Butcher"?
+ok and now the sign on the bus says "Market", change it to "Church Fair
+Make the sign above the shop read "Old Theatre Books" - I like it more, like a marquee in a film.
+
+# editor.edit.content-aware-fill or editor.edit.undo
+not that, take it away
+
+# editor.edit.content-aware-fill or editor.file.close-document
+Remove this one, no need for it.
+ok kill that one, its ugly
+ok and this one too, delete
+this one out
+this one has to go
+take this away pls
+Gone with that one.
+
+# editor.edit.content-aware-fill or editor.filter.find-cables-and-wires
+why is the cable thing still in the field? can it go
+the pylon in the field, delete please
+Take away the pylon and the wires behind it, just the field and the sky. Its for my shop's little website banner so it has to look peaceful.
+remove that pylon from the field, it's ruining the view
+the electricity pole in the field, make it disappear
+Ok and the pole with the wires, take it out too.
+the roof has antennas, can those be deleted
+Remove the cables and the mast on the left roof, they don't belong in the photo.
+Remove the power lines and the pole from the sky, the photo of the field should look clean.
+ok and now the pylon in the back, take that out too
+There is a pylon in the middle of the field, I'd like it gone.
+The power pylon in the field behind the couple should not be visible. Could you remove it?
+remove the pylon from the picture
+make the pylon in the field disappear
+the metal cables on the roof, take them out so the roof is clean
+ok and now the wires on the roof, take them out too
+remove the wires and the pole behind the car, not enough sky without them
+ok and now the pylon in the field, how do i make it disappear
+take the pylon out of the field, the wires too
+the pylon in the field ruins the picture, take it out
+Ok and then also the ugly cable boxes on the wall of the building next to it
+the wires and the pole behind the house, make them disappear
+Why is the power pylon in the field still there? I want it gone from this one.
+remove the pylon from the background, we're selling this property and it needs to look untouched
+Get rid of the aerial on the roof.
+Ok and the pylon behind the field, remove it, it spoils the lake I took.
+ok and remove the wires and poles on the left side of the field
+Could you kindly remove the electric pole from the field in this picture? It spoils the view of the hills.
+erase the wires and the pole from the photo, the sky should be clean
+ok and the cable on the wall, make it go
+delete the power line from the top of the photo, leave the rest alone
+Please delete the power pole from the landscape, nothing should be cut.
+
+# editor.edit.content-aware-fill or editor.layer.delete-layer
+Sorry, that one must go.
+it must go
+this one, get rid of it
+can you remove the bucket from the back, the one next to the wall
+that one, get rid of it
+This goes, all of it.
+Take this away.
+ok and now delete that thing right there
+this one, gone
+it, get rid of it
+remove that, not needed
+Remove it.
+ok this must go
+It doesn't belong, take it away
+Ok and the bus, get rid of that too.
+Get rid of this one, it doesn't belong.
+it, just delete it
+Please hide the bicycle leaning on the wall, I don't want it in the picture.
+that, get rid of it
+get that off, its ugly
+this thing here, delete
+that thing, gone
+Now it, out.
+Get rid of that, it's in the way.
+this one, delete
+it can't stay
+ok and that one goes too
+nope that one out
+That one goes.
+delete it pls
+not that, the other one, remove
+Take this away, it's wrong.
+Ok and it, remove.
+No, delete it, I don't want it there.
+that one has to go
+it must go, delete it
+Get rid of this one.
+get rid of that
+that thing delete it
+remove this, dont need it
+that one must go
+Get rid of it, please.
+No, that one goes.
+no, it, get rid of it
+Ok and this, take it out too.
+Take that out, it ruins the whole picture.
+It must go, please take it away from the photo.
+it, take it out
+this, remove it
+Remove it, I don't want it.
+This one, remove it.
+delete this, not needed
+This, away, please.
+Sorry, it has to go.
+Take that out please, it is ugly and it do not belong here.
+Delete that, not the others.
+That one, away
+it has to go
+remove that
+there is a bag on the floor, delete it
+
+# editor.edit.content-aware-fill or editor.layer.remove-adjustment
+lamp out pls
+
+# editor.edit.content-aware-fill or none.talk
+Can you take out the bucket on the terrace? It doesn't belong in the wedding shot.
+remove the tower on the hill, it is in the way of the photo
+Remove the solar panels from the roof so the house looks clean and new.
+Can you hide the stranger in the red jacket standing at the edge of the square?
+take out the rusty water tank on the roof of the factory
+Why is the pylon still standing there in the field? It ruins the whole view of the hills.
+Get rid of the lorry on the left.
+ok that, gone
+Ok and that one too.
+not that, that thing
+Not that, the other
+remove the stranger on the left, just make the street empty
+for my thumbnail, delete the lamp, make the pic cleaner
+the sign on the left, gone
+the red van ruins the view. get rid of it
+That one, please.
+delete that one, no question
+this one, make it go
+
+# editor.edit.content-aware-fill or editor.tool.clone
+clean up the panels on the roof, make it look like there's nothing there
+remove the solar panels from the roof pls
+The pole in the garden is in the way of the roses, please remove it and keep the size.
+
+# editor.edit.content-aware-fill or editor.tool.eraser
+the bus in the back ruins it, can u remove it
+That one, gone.
+pls delete the old wooden chair next to the door, it looks dumb
+It, take it away
+Please take out the people standing in the back of the ceremony photo, they distract from the couple.
+bucket by the door, get rid of it
+remoov the bukket from the pic thanx
+the lamp by the door needs to go
+is there a way to get rid of the bicycle leaning on the wall
+make the street empty, no cars no people
+can u take the bucket out of the picture
+remove the scaffolding from the front wall
+Remove the scaffolding from the front of the house, I want the facade clean as in the original photo of the 1950s.
+Could you remove the satellite dish from the house wall? Just the dish, the rest stays.
+Remove the white van parked in front of the church.
+ok and now the bus at the back, take it out too.
+can u take the chair out, the one in the middle of the room
+ok and the dog bowl by the porch too, take that away also
+Remove that thing on the left, please.
+remove the bucket by the wall, make it gone
+there's a dish antenna on the wall in this photo, please erase it, customers don't want to see that
+delete the trash can in front of the house, its ugly in the photo
+It needs to go, take it out.
+Erase the man walking his dog on the left, I want the path to be empty.
+Take the old lamp out of the corner of the living room, it is ugly.
+that one, remove it
+delete the bucket by the door, just that one
+remove the solar panels from the roof, they ruin the picture
+The trash bin on the sidewalk and the sign in the background need to go, please hide them.
+That one, please take it out.
+the new scaffolding on the church wall, get rid of it, I want the old wall
+Take the lamp out of the window, it is old and ugly, the room looks better without.
+can u remove the satellite dish on the wall, just the dish
+Please take the solar panels off my neighbour's roof in this picture. They ruin the old tiles and I want the roof to look as it did before.
+Can you hide the stranger standing by the gate? He ruins the view of the lot.
+This one must go.
+the sign on the left is ruining the shot, remove
+The kettle on the stove, please erase it. The scene needs to be emptier.
+please delete the bicycle leaning on the fence, I don't want it in the shot
+That one, it has to go.
+it has to go, take it out
+Please delete the chair by the window, my wife never liked it anyway.
+take the chair out of the picture, it's in the way of the flowers
+Sorry, the panels on the roof of the house, can they go?
+Take out the bicycle.
+I am selling the barn photo to the feed man and the truck parked in front must go. Make it gone.
+Sorry again. My son put the panels on the shed roof in the old garden photo. The roof looked nicer before. Could you make them not there anymore?
+It goes, all of it.
+That bit there, get rid of it.
+The road sign on the corner ruins the photo, can it be removed?
+remove the stranger in the corner, i don't know him lol
+take the solar panels off the roof
+Can you get rid of the parked car on the left side? It's ruining the view of the market stalls.
+ok and the trash bin too
+ok and the green bin next to the house, take it out
+the metal pole on the field
+A person with a stroller is in the back on the path, could you erase them please? Just the empty path.
+This one, make it disappear.
+how do i remove the chair from the corner
+Listen, this one, it must go
+my bag is hanging in the front of the pic of my shoes take it out
+Take the bag out, leave rest.
+there's a trash bin on the left side of the photo, take it out
+hey theres a random trash can behind the car in my picture can you remove it
+ok and remove the bin behind the table, the one with the lid
+can you get rid of the bag by the bench? nothing else touch
+There's a bin on the left side of the photo, can you remove it? Don't cut the picture, just take that bin out.
+There is a plastic bag next to the garden gate, please remove it, it looks messy for the listing.
+ok now there's a plastic bag on the floor on the left, take it out
+can you erase the trash bin behind the people, don't cut the picture
+Ok and now remove the pole.
+why is there a hand in the photo, its on the lens, remove it, dont make it smaller
+there's a plastic bag on the left side, can you take it out
+There's a trash bin on the left side, please remove it from the picture.
+remvoe the trash bin pls
+ok so the pole is still there, can you delete just that
+
+# editor.edit.content-aware-fill or editor.tool.move
+move that thing away, just that
+
+# editor.edit.content-aware-fill or editor.tool.text
+the broom behind my husband, please take it out
+
+# editor.edit.fill or editor.image.canvas-size
+the strip at the bottom should be plain white
+Make the corner of the photo plain white, please.
+ok and now the border at the side should become a flat cream
+ok and the bottom border, make it cream
+
+# editor.edit.fill or editor.image.selective-color
+ok and now make that stripe a bright mustard yellow, all one color
+the marked bit tope yellow pls, dont know why i marked it my eyes arent good
+
+# editor.edit.fill or editor.image.sky
+The sky at the top is ugly, make it one color, blue please.
+
+# editor.edit.fill or none.talk
+the wall spot should be a solid green, nothing else
+paint the marked part white, all of it
+
+# editor.edit.fill or editor.select.replace-background
+turn the background into one flat beige
+make the wall behind the jacket one flat color, grey
+
+# editor.edit.fill or editor.tool.brush
+There's a stain on the table in the corner, turn that patch into a plain beige so it doesn't show.
+ok and paint the empty corner plain green
+the bit I circled, make it plain white pls
+the bottom strip with the old date, make it solid black
+
+# editor.edit.fill or editor.tool.heal
+Could you please paint the corner in the top right a flat white, it's the old stamp in the way
+Make that patch on the wall one solid color, no more stains, use the light grey.
+
+# editor.edit.hide-private-details or editor.filter.pixelize
+The number plate on the car must not be readable. Can you hide it?
+the number plate on the van behind the stalls needs to be unreadable before I post, please
+Can you cover the faces of the children in the picture, pls?
+the house number on the door has to go, blur it out
+blur the house number on the door
+Make the people in the background unrecognizable, they didn't agree to be in the post.
+Oops, there is a name on the envelope, can you make it not readable?
+pixelate the faces in the crowd, privacy
+My street sign shows where I live, can you hide it?
+blur the face of the man in the back
+blur the address on the mailbox pls, it's not for everyone
+The address on the letter on the table has to be unreadable, please cover it.
+can you hide the face of the guy in the back, he doesn't want to be seen
+the license plate on the car needs to be unreadable
+cover the name on the letter, don't want people to see it
+The house number on the door, can it be made unreadable?
+pls blur the address on the envelope
+please pixelate my address on the invoice in the corner
+how do i cover the house number so nobody can read it
+hide the face of the child, the other one is fine
+Ok and the name tag on the girl's jacket too, make it unreadable
+the address on the envelope has to be unreadable
+
+# editor.edit.hide-private-details or none.talk
+the number plate on the car needs to be unreadable
+make the house number unreadable pls
+Could you hide the number plate on the van in the photo? Can't have it seen.
+Ok und jetzt noch das Nummernschild hinten verwischen
+
+# editor.edit.hide-private-details or editor.select.subject
+cover the licence plate of the car on the left, and the sign with our address on the wall
+
+# editor.edit.hide-private-details or editor.tool.blursharpen
+ok and now blur the name tag on the table card before I send this out
+cover the address on the letter, blur it
+ok and now blur the writing on the envelope too
+Can you blur the face of the woman in the back so nobody can recognize her? Everything else stays sharp.
+ok and the same for the little boy by the window, just soften his face so it's not clear
+
+# editor.edit.hide-private-details or editor.tool.eraser
+The address on the letter in my hand, cover that up please.
+
+# editor.edit.hide-private-details or editor.tool.heal
+the street sign has our address on it, cover it up
+
+# editor.edit.move-a-thing or editor.edit.free-transform
+ok put the ball up a bit, its sitting too low on the pic
+Oops, the lamp is up too high, put it down, please.
+
+# editor.edit.move-a-thing or none.talk
+the boat is too far right, move it left
+move the table further right, it's too close to the wall
+ok and the basket is too close to the bottom, bring it higher
+Move the table down a bit, it floats.
+
+# editor.edit.move-a-thing or editor.tool-options.crop.straighten
+the sign's crooked, it sits too far up, move it lower please
+
+# editor.edit.move-a-thing or editor.tool.dodgeburn
+ok and the dog is in the wrong spot, move him down to the floor, he should be at the front
+
+# editor.edit.undo or editor.edit.content-aware-fill
+The photo of my mother at the seaside, her hat and half the boat are gone, so please bring back the part that was removed, I want the whole scene again.
+ok so the top of the tree got cut, can you bring the missing part back
+Ok and the top of the sign got cut off too, put the missing bit back so the words show
+ok the cut at the top is bad, restore the top part
+
+# editor.edit.undo or editor.edit.redo
+You removed my neighbour's dog from the edge, I want him back in the picture.
+Could you put back the thing you took out? The bench on the right disappeared.
+Put the crop back, I want the whole gate in the picture again.
+Too much removed from the top, the sky and the heron's wing are gone, get them back
+Put back the black and white, I wanted the color version.
+Ok and now the left side back.
+You removed the sign above the door, put it back in the photo.
+Why is the sign gone? Restore the sign, I need it in the picture.
+Put back the guy you took out, bring him back.
+the last change removed my dog's ear, put it back
+you cut too much off, i want the bit back on the left
+ok so the edge cut the man hand off, want the hand back
+I lost the pizza peel in the last change, can you get it back in?
+ok and the people on right side disappeared, return them
+the removal ate part of the wall next to the door, please restore that bit
+Put back the thing you removed from the photo, the fence was not supposed to go.
+Oops, the crop removed the left edge where the bird sat, put that part back
+You took out my dog from the picture, bring him back
+Could you restore the edges of the picture of the vineyard, because the trim cut off the vines on the right and the vines were the point of the photo.
+ok try the sepia again then undo... no wait put it back how it was
+you took the bin out, can you put the bin back in
+The picture is cut too much at the bottom, the table with the cake is gone, restore it.
+The last edit cut off too much, bring back the left side of the photo.
+Put back the brightness you took away, the picture was too dark now.
+I undid it but the last change still deleted the table, get it back
+that cut removed the window with the plants, I want it in again.
+you took out my dog, put him back!
+the edit took out half my friend put that part back
+You took out the cat, why? Please put it back in, undo that.
+the last edit cut off the left side of the pic, i need that part back
+the crop was too tight, the tree at the top is gone, please restore it
+Put back the cut part.
+
+# editor.edit.undo or editor.image.image-size
+Too much was taken off the top, the trees are cut, I want the whole tree back.
+
+# editor.edit.undo or editor.image.invert
+Ok the black and white is not what I wanted, reverse it, thank you.
+
+# editor.edit.undo or editor.image.sepia
+Put back the sepia, the one you did before the blur, I liked that one.
+
+# editor.edit.undo or none.talk
+ok and the lost part from the house roof, make it come back
+Cut off my dog's tail, restore.
+The bottom got cut off when I trimmed it, is there a way to get the missing ground back?
+Can you get the lost edge back?
+
+# editor.edit.undo or editor.tool.clone
+the edge of my client's hair got chopped in the last edit, bring back the missing part
+the side of the house is missing now, restore it
+You took out the bin by the door, I didn't want that gone, bring it back.
+
+# editor.file.export-as or editor.file.save-project
+save it as "garden_gate_before" so i can find it later
+
+# editor.file.export-as or none.talk
+Could you call the export "invoice_march_2026.pdf"? That's the name the office needs.
+save as dockreceipt_march
+name the file "client_portrait_final" please
+Save this as flour_sack_inventory.tif.
+the name should be "Grandma_Birthday_Lunch_1968_copy", not the old one
+name it kitchen_christmas_1978 please
+Name the file: old_house_front_v2
+Rename the photo to "Passport_Scan_Front" and keep the same format.
+Name it Gatto_Giardino_Agosto, ok?
+The file is called IMG 4471 again, change the name to market_fish_sale
+Call the new file Mayor_Portrait_Spring, thanks.
+ok good, now name it street_front_final
+
+# editor.file.place-as-layer or editor.edit.free-transform
+ok and the sticker picture goes on the laptop lid
+
+# editor.file.place-as-layer or editor.edit.paste-place-image
+Ok and the same logo also on the other picture, the one of the dog, same size and spot
+
+# editor.file.place-as-layer or editor.layer.center-layer-in-canvas
+ok and now the logo on the middle
+ok and the stamp file too, center
+
+# editor.file.place-as-layer or editor.layer.duplicate-layer
+ok and now put the same badge in the bottom left as well
+
+# editor.file.place-as-layer or editor.layer.put-on-surface
+put my logo file on the shirt
+
+# editor.file.place-as-layer or editor.layer.snap-layer-to-canvas-bottom-right
+logo on the van pic, bottom right corner pls
+Would you add the logo to the bottom right corner, please?
+put the logo file on the photo pls, bottom corner
+My logo, put it on the photo, bottom right, not too big.
+I have a little picture file of the church emblem, can you place it in the lower corner of this photo
+here's the logo, place it bottom right, small
+Would you place my logo on the bottom right? It is the emblem of our parish.
+
+# editor.file.place-as-layer or editor.layer.snap-layer-to-canvas-top-left
+Kindly lay the emblem of the choir over the top left, I shall send it to you.
+i have a logo file, put it on the photo top left
+I have the church logo as a file, please put it in the corner of the photo.
+Here's my shop logo as a PNG, place it in the bottom left corner please.
+
+# editor.file.place-as-layer or none.talk
+I have the png for the team badge, slap it on the jersey
+the png of my badge, add it bottom right
+ok and now add the logo file to the photo, top left
+
+# editor.filter.clouds or editor.filter.gaussian-blur
+fog it
+
+# editor.filter.clouds or editor.filter.glow
+Make the marked area misty, the way the valley looks at dawn. Soft and white, not too thick.
+
+# editor.filter.clouds or editor.image.dehaze
+Ok and the field at the back, a mist over it, the gentle kind.
+fill the background with soft fog
+Fill the marked part with fog, please.
+
+# editor.filter.clouds or editor.image.sky
+Ok and now clouds in the empty part of the sky.
+Could you put soft clouds in the empty corner? The sky part is too plain. Thank you.
+can u put fog in the top part where the sky was ugly
+
+# editor.filter.clouds or none.talk
+can you put fog over the selected part, looks nice
+Put a soft cloud pattern over the grey part of the sky. I want it to look like a dream.
+Could you cover the marked area with a soft fog? Like the morning mist over the lake in a painting.
+pls put fog on the box where the old receipt is
+how do i put mist on the selected area
+Soft grey mist over the trees, not too thick. Thanks.
+fog on the bottom part
+Soft fog over the field where the paper is torn, please.
+Put fog over the water, soft and white, please.
+ok and now fill the selection with the cloud effect
+fill the selection with fog
+add a foggy texture to the highlighted part
+Make the faded corner of the page look like it's covered in soft mist.
+is there a way to make the background foggy only where i circled
+use fog on the selected bit pls, not the whole photo
+the blank wall at the top, make it foggy, like morning mist
+Can you cover the bottom of the picture with a fog layer?
+
+# editor.filter.comic or editor.filter.halftone
+Make the photo look like a comic book page, with bold outlines and halftone dots.
+make it a comic pagee with the dots n stuff
+I want this to look like a cartoon page for the kids' newsletter, with speech bubbles.
+give it that old comic page look, halftone dots
+ok and now make it look like a comic, the way the Sunday supplement printed the strips when I was young
+comic style, with the dots like print
+I want this to look like a page from a comic. Would that be possible?
+Make this picture look like a page from a comic book, with the lines and dots.
+Could it be a comic strip, like the ones in the paper, for the grandchildren's party?
+
+# editor.filter.comic or editor.layer.add-text-layer
+ok and then add the speech bubbles, something like "Lovely!
+
+# editor.filter.comic or none.talk
+ok now comic style, with halftone dots
+ok and add the speech bubble stuff too
+for my channel banner, comic strip vibe, like a page from a manga
+turn it into a comic strip with speech bubbles
+
+# editor.filter.comic or editor.preset.look.risograph
+its for the newsletter, could it look like a page from a comic book, flat colors and heavy shadows
+
+# editor.filter.find-cables-and-wires or none.talk
+ok now the wire along the fence line, take it out too
+Get rid of the lines going over the roof, please.
+
+# editor.filter.find-cables-and-wires or editor.tool.eraser
+ok the lines on the sky, take them out, as if they were never there
+
+# editor.filter.find-cables-and-wires or editor.tool.heal
+get rid of the lines on the wall
+the line on the wall near the kitchen, make it go away
+
+# editor.filter.lens-flare or editor.filter.glow
+My late husband always said the sun needs more sparkle in pictures. Could you add some?
+Ok and the sun, make it sparkle on the water too, the whole thing.
+the sun should sparkle on the windshield, the light coming in from the left
+Ok and the sun, make it shine more, it looks so dull. It was a lovely day, I want to see it.
+make the sun shine bright in the picture, with sparkles
+ok and now sparkle, the sun reflection on the hood, a bit stronger
+can u make the sunlight go sparkly, like its glittering
+sun sparkle on the glass, pls, a bit of shine
+could the sunlight look brighter, like it's sparkling on the water? the photo is too dull
+more sparkle on the leaves, like the sun is hitting them
+Ok and maybe more sun on the water, some sparkle
+Listen, put some sparkle on the sun, it's too dull up there.
+Ok und jetzt noch die Sonne über dem Dach zum Funkeln bringen
+ok now the sun, make it glow and sparkle in the corner
+sparkles on the grass, like morning sun
+ok and now the sunlight on the porch, make it sparkle
+I want the picture to sparkle, like sunshine catching the glass, bright and fresh
+ok and now add some sparkle on the water
+
+# editor.filter.lens-flare or editor.image.add-light
+Make it look like sunlight is streaming in and glittering on everything.
+Sunlight sparkling on the lake, please make it bright.
+more sun, sparkle it up, make the light pour in
+The photo is dull. Could it have a sunny flash coming in?
+Please let the sun burst in from the left and sparkle across the water, like a late afternoon in an impressionist garden
+Sun glare please, make the chrome sparkle a bit more
+put some sun flashes on the water, make it sparkle
+Could you add a sun flare in the top corner? The photo looks flat and I want it warm and bright for the gallery.
+sun sparkel pls, over the hay field
+Make the sun flash and sparkle in the picture, I want it to look bright and fresh.
+Could you add a sparkle of sunlight into the photo? Make the car shine like it just came out of the showroom.
+can u make the sunlight shine on the glasses and bottles, a bit of shine
+can u add a sun flare coming in from the top left
+Put a sun glint on the boat and the cooler.
+Could you please make the sun shine and sparkle over the lake? My husband always loved that light.
+why is there no sun in this. add some pls
+ok and sunlight glinting through the trees, sparkly
+how do i make the sun shine through the trees
+make the sun flare in from the top left, kind of sparkly
+Könnten Sie Sonnenglanz über das Wasser legen? Es soll etwas glitzern.
+sun should sparkle more, its too dull
+put sparkle on the lake, the sun on the water
+ok and now a flash of light on the window, how?
+make the sun sparkle and flash in the photo, like rays
+can you make the sun come out, bright, over the field
+add a sun flare in the top corner, like a sunset arriving on the set
+Can you add sun flare to the picture?
+make it look like the sun is bursting in through the window
+light sparkle across the top would be nice
+more sunlight pls, make it bright and sparkly
+more sun. more sparkle. the bridge looks dull
+the light should flare in from the top right, like the sun coming through the trees, glittering
+Can you make the sun flash through the trees, sparkly like on the lake?
+the light is too dull, add a sun flare from the top right
+lens flare from the left, for the bike photo
+Oh, the sun should sparkle a little on the water, if you can.
+sparkle in the sun on the necklace pls
+Please make the sunlight come in strong from the left
+Make the sun shine in and sparkle through the window.
+add some sun glare on the sea so it looks golden
+ok now add a sunburst at the top, nice and warm
+Add a sparkle of sunlight on the water, bright.
+Warum wirkt das Bild so grau? Bitte bringen Sie Sonnenstrahlen und Glitzer hinein.
+the sun shines on the hay, make a bright flash there
+let the light burst in from the corner
+Für die Hochzeitseinladung hätte ich gern, dass die Sonne hell durchs Laub blitzt.
+Bitte lassen Sie die Sonne ins Bild funkeln, von links oben her.
+Add a sparkle of sunlight, thank you.
+where is the glow effect, i want the sun to beam into the room
+make the sun flash and sparkle on the water
+can you add a burst of sunlight with little sparkles across the window
+Would you kindly add a bright sunlight glare and a few sparkles to the window, as if the sun were coming in?
+why is the sun so pale, can it flare up over the roof
+make it sunny, bright light coming in from the window
+Ok so the light is kind of flat, put some sun flare in it, sparkly
+ok and the light... sun should shine in more, sparkly
+Sorry, I am not so good with these things. Could the sun shine and sparkle now?
+
+# editor.filter.lens-flare or editor.image.brightness-contrast
+Dear helper, could the sun shine a bit brighter in this one? Thank you.
+the light is too dull, can the sun sparkle more?
+
+# editor.filter.lens-flare or none.talk
+Make the sun shine bright on the water, like sparkles
+sun sparkle pls the sun is sparkle thing needed here
+can you add sunshine glinting through the trees, bright light
+sun flare on the photo of the old church pls, the glare in the lens
+make the sun sparkle in here, bright flashes on the water
+can u add sparkles and sun shining in
+sun glare, make it look like its shining through the trees
+make the sun flash into the picture, with sparkles, like the light is hitting the flowers
+Could you please have the sun shine brighter and throw little flashes across the picture? It was a bright day, I want it to look like it.
+can u add a sparkle to the water, like sunlight on it
+Hey, for the photo of the dock, make the sunshine glint and flash off the surface, thanks
+
+# editor.filter.oil-paint or editor.image.crop-to-selection
+I think this would look nicer as a painting with heavy paint strokes, not a photo. Where is the effect for that?
+pls make it look painted w big thick brush marks like van gogh
+
+# editor.filter.oil-paint or editor.image.vibrance
+can we make it a painting, thick brushstrokes all over
+Can you make this look like a thick oil painting with big brush strokes?
+
+# editor.filter.oil-paint or none.talk
+My wife says the picture is too neat. Make it look like someone slapped paint on it with a broad brush.
+Sorry, I don't know the name of the style, but can you make it look painted with a thick brush?
+ok make it a brush stroke painting, chunky and visible strokes
+Make it look like a hand-painted picture, the strokes thick, for the poster
+ok and now more brush strokes, make the car look painted
+make the photo look like a thick brush painting
+can u make it look painted, like with a thick brush, impasto style
+can u make it look like oil paint, the strokes big
+ok and now make the brush strokes a bit rougher, please
+
+# editor.filter.oil-paint or editor.tool-options.crop.straighten
+Could you give the harbour scene the look of a thick impasto painting, with bold strokes in the sky and the water?
+paint effect, chunky brushstrokes
+
+# editor.filter.oil-paint or editor.tool.brush
+Pinselstriche drauf, dick bitte
+Please make the picture look like thick paint, so it looks like a painting my niece might do.
+
+# editor.filter.scanlines-crt or editor.filter.glitch
+make it look like its playing on a old television from the 90s
+Quick one: old tube TV look, scanlines visible.
+make the photo like it was on a small old tv in the living room
+ok and now give it that fuzzy old tv screen look, scan lines and all
+ok and now add the tv lines, the thin ones going across
+make it look like it was on an old television from the 90s
+old crt effect with the lines
+This is for the retro-themed welcome sign, I need it to look like an old television with the scanline texture.
+make this look like the old tv from grandma's house, with the lines across it
+can u give it that old crt look, the scanlines and the fuzzy glow
+add the scanline effect pls, like an old tv picture
+can u do the old tv look, the crt one with lines
+make it look like the old tv
+Ok and then can the colours go a bit like the old tv too?
+
+# editor.filter.scanlines-crt or editor.image.restore-old-photo
+Could you give it the look of the old television from when I was a boy, with the scan lines?
+
+# editor.filter.scanlines-crt or editor.layer.toggle-layer-lock
+give it that old television feel, thin horizontal lines like the 80s
+old tv effect. the kind with the thick glass and the stripes
+it needs the retro tube television effect, the fine lines, not too strong
+
+# editor.filter.scanlines-crt or none.talk
+Why does it look like a normal photo still? I want it to look like it's on the old tv in grandma's room.
+
+# editor.filter.sketch or none.talk
+Turn the picture into a pencil sketch, soft grey lines, like a quick study of the street.
+ok and now make the sketch lines a bit darker
+
+# editor.filter.touch-up-portrait or none.talk
+the skin looks spotty and worn out, even it out and brighten
+my eyes look old and sad, make the face look fresh again
+remove the shine from my face
+
+# editor.filter.touch-up-portrait or editor.tool.dodgeburn
+for the thumbnail my face needs to look awake and clear, fix it
+
+# editor.filter.touch-up-portrait or editor.tool.heal
+ok and the spots on his face too
+I need the spots gone from my face for my daughter's party, do it nice
+
+# editor.image.add-light or editor.image.brightness-contrast
+its too dark, light from the window
+ok and now brighten it like someone turned the lamp on in the hall
+make it look like the lights came on, the place is dim
+add light to the scene, please
+lihgt in the room pls, its too dim
+its too dark, put some light in
+room looks dark and flat pls, light it up like someone turned it on
+light pls
+
+# editor.image.add-light or editor.image.exposure
+the room is dark, add light coming in from the left side like sun through a window
+ok and now make the hallway brighter, like the sun is coming through the windows
+let a light in, the room is too dark
+It's too dark, please brighten it up with morning light.
+the garage is too dark, put a spotlight on the car
+is there a way to brighten the dark kitchen like someone turned the lamp on
+
+# editor.image.add-light or none.talk
+The room looks flat and dead, like nobody turned the lights on. Can you add a light that shines into it?
+Turn the light on in the kitchen.
+
+# editor.image.add-light or editor.preset.look.warm-sunset
+please could you let light fall into the scene from the left, soft, as if someone opened the curtains. the photo feels asleep
+
+# editor.image.add-light or editor.tool.dodgeburn
+ok and the stairs too, light them
+the porch is dark, light it up pls
+
+# editor.image.add-light or editor.view.toggle-theme
+it looks dark, let the sun in
+brighter, like the sun is coming in the room
+
+# editor.image.black-white or editor.image.clean-up-page
+can u remove the colour from the photo of the old letter so it prints nice
+
+# editor.image.brightness-contrast or editor.image.clarity
+it looks like no depth, add some punch
+the old street photo is so gray, give it some snap
+more punch in the photo pls, the faces are flat
+
+# editor.image.brightness-contrast or editor.image.clean-up-page
+my scan of the old receipt looks foggy, can it be crisper with real blacks
+
+# editor.image.brightness-contrast or editor.image.curves
+The photo of the kitchen table is dull, all the light and dark have gone to the same tired middle, so please push the shadows down and the highlights up a little, just enough that the bread looks like it has been baked.
+ok and now more contrast in the middle, between the sun on the water and the shadows
+
+# editor.image.brightness-contrast or editor.image.dehaze
+the picture feels foggy, make it punchier
+ok and now bring back some punch, the whole thing looks like fog
+it looks like a fog filter is on it, get rid of the greyness
+
+# editor.image.brightness-contrast or editor.image.levels
+Make it richer, deeper darks and brighter lights.
+ok and now bring the whites up and the blacks down a bit more
+the photo is so flat grey pls fix, more depth between the dark and light
+Ok make the blacks blacker and the whites whiter, the grey is too much
+Make the contrast stronger, the pizza looks dull.
+Make it pop, more dark and light.
+it looks dull, the whole scene needs more punch, darks darker, lights brighter
+ok and the image is flat, bring out the highs and lows
+no life in the picture, need dark parts deeper and white parts clean
+the picture is grey like old tv, make the dark darker and light brighter
+the street at dusk is all one muddy grey, can you give it more contrast so the lamps and the wet pavement actually separate from each other
+Make the picture more alive, deeper blacks and brighter lights, it looks dull like a old newspaper.
+make the blacks deeper and the whites brighter so it's not so muddy
+the photo looks washed out, can u add some depth so the darks are darker and lights pop
+make the shadows darker and the highlights brighter so it looks less flat
+Make the darks darker and the lights brighter, the picture is dull.
+
+# editor.image.brightness-contrast or editor.image.restore-old-photo
+my old photo of the house looks dull and grey, fix it up a bit
+
+# editor.image.brightness-contrast or editor.image.shadows-highlights
+ok so the contrast thing, bump it so the shadows and highlights both show more
+more life please, the dark parts too soft
+
+# editor.image.brightness-contrast or editor.image.vibrance
+make it less gray, the marsh in the back and the fence in front both look muddy
+Add some punch to this one, the whole village looks washed out.
+it looks washed out, can you bring more punch to it
+hmm its kinda dull and gray, bring some life into it pls
+the landscape looks dead and gray, bring more life into the darks and lights
+Make the image less grey and more punchy, if possible without losing the detail in the sky.
+It looks washed out, add some punch so it's not so gray.
+Ok, now the colours and the shadows, bring more life into the picture, please, not too much.
+Please make it look livelier, the colours and the light are too flat. It's for the class album.
+Looks washed out, add some punch.
+ok and now it needs more life, its too flat
+Can you give the old picture more life? It looks washed out
+make the photo of the goats less gray, more life in it, keep the colors natural
+ok and the pic still looks washed out bring more punch into it
+the picture looks washed out and grey, make it pop
+why is everything in this picture so grey? it was not like that in the print
+the pic is kinda flat and gray make it pop more
+my photo of the street is boring and muddy add some life to it
+ok and the colors are dead, bring more contrast
+
+# editor.image.canvas-size or editor.edit.content-aware-fill
+Ok and make space beside the boat, it's cut off at the side.
+the tree is squashed on the left, give it more empty space to the side
+
+# editor.image.canvas-size or editor.edit.move-a-thing
+The gravestone is too close to the edge, please give it more space on the left.
+The fence is too close to the left side, give it room.
+
+# editor.image.canvas-size or editor.image.content-aware-scale
+Ok and now widen the picture a bit on the side, just more empty background please.
+too tight on the sides of the photo, make it wider with nothing added pls
+Make the picture wider at the bottom, the dog is squeezed against the frame.
+I'd like more empty space beside the bench on the right, just make the picture wider there.
+
+# editor.image.canvas-size or editor.image.image-size
+there's no space on the left of the car, add some blank room there pls
+
+# editor.image.canvas-size or editor.layer.new-layer
+ok and now give the top of the photo more room, keep it blank
+ok and now more room above, dont paint anything
+There's not enough room above the couple's heads, please add more empty sky there.
+it feels cramped on top, extend the top edge with nothing in it
+
+# editor.image.canvas-size or none.talk
+more room above the car please, nothing painted just empty
+Put a thin black frame around the whole photo, like a gallery print.
+I want a thin gold edge around the whole photo
+Could you please put a frame around the whole photo, a deep red edge about a finger wide, as if it hangs in a theatre lobby
+extend the wall left, more blank space beside the sign
+more space above the head
+Too tight by the gate, open it up some.
+the building is too close to the edge, how do i get more space on the right
+Could you add more room above the tree, empty space with nothing painted in?
+Could you extend the empty space to the right of the vase? It feels pressed in, like a painting cut too close.
+Can you make more space beside the cake on the right, with nothing painted in?
+
+# editor.image.canvas-size or editor.tool.move
+the bottle is jammed against the side, give it more room, nothing in it
+the boat is squashed against the side, make more room there
+
+# editor.image.canvas-size or editor.view.fit-on-screen
+Why is the top of the picture so cramped? I want more air above the bouquet.
+
+# editor.image.color-temperature or editor.layer.remove-adjustment
+Please take the yellow out, the lamp ruined the colours, make it look like daytime.
+
+# editor.image.image-size or editor.file.export-as
+i need 300 dpi for printing, save so
+
+# editor.image.image-size or editor.file.prepare-image-sizes
+i need this printed at 20 cm by 30 cm, what size should the file be
+Can you set it to 200 dpi and 4 x 6 inches so it prints right?
+Ok and the second one should be 4 by 6 inches at 300 dpi, same as the first one
+Please give the scan of the harbour map 600 dpi, printed at 40 by 30 centimetres, because the map is so fine that anything less turns the little boats into smudges.
+for the printer at the copy place, 600 dpi is what they want, size 13x18 cm
+I need it at 5 by 7 inches, 266 dpi, thanks
+ok and the poster needs 150 dpi, 50 x 70 cm.
+ok and now 600 dpi, 12 x 18 inches
+the copy place asked for 200 dpi, please set the picture to that and A4 size
+the print says 150 dpi minimum can u make the photo that
+Make it 300 dpi for the printer, please.
+Set the image to 300 dpi and print size 8 by 10 inches.
+printing at 600 dpi for the shop make it that
+for the poster, 72 dpi at 60 x 90 cm
+Size it to 8x10 inches for printing.
+resolution 300 dpi 13cm wide
+can u make it 300 dpi? the shop says they need it for the photo prints
+Set the resolution to 300 dpi and print size 20 by 30 cm.
+the print shop needs 300 dpi, can you set that
+print size 10 x 15 cm at 300 dpi
+make it 8 by 10 inches at 300 dots
+I need this at 300 dpi for the printer, A4 size, thanks
+it has to be 300 ppi for the photo lab, can u check
+my school wants this at 300 dpi can u set it
+I need the picture at 240 dpi and 13 by 18 centimetres, please check that it's right.
+The printer needs 300 dpi for the cover of my novel, and the picture of the author on the back should print at 20 by 25 centimetres, so please set both numbers before I send it.
+the lab wants 6 by 4 inch at 300 dpi, can you make that happen
+Could you please set the image of the fishing boat to print at 30 centimetres wide at 300 dpi, because the print shop asked me very politely and I would hate to be impolite back.
+The shop wants it at 150 dpi, so please change it to that for me, thank you.
+I need this picture at 300 dpi for the printer at the copy shop, can you set that?
+I need this picture printed 20 by 30 centimetres, can you set that size?
+for the frame in the hall, the size must be 40 x 50 cm, it is for the wall
+Print size should be 30 x 40 cm for the poster, can you set that?
+I need the photo at 8 by 10 inches for the frame, can you set that size?
+Set it to 8 by 10 inches at 240 dpi.
+make the image 15 x 21 cm at 300 dpi for the frame shop
+Please make the photo print at 20 cm by 15 cm, that's what the frame needs.
+ok and now the other photo, 150 dpi is enough, and print it at 9 by 13 centimeters.
+The printer needs 300 dpi, please set it so the picture prints at 10 x 15 cm.
+ok and now change the dpi to 300 and the size to 4 by 6 inches
+i need 8 by 10 inches for the poster can u fix the size
+Need this at 300 dpi for the print shop, it's the menu sign.
+The printer wants 300 dpi, can you prepare the file that way? 10 x 15 cm.
+Make it 20 by 30 centimetres at 300 dpi for the flyer please.
+ok and make it 300 dpi and 15 by 21 centimetres, that is what the printer said
+300 dip for the cover of my novel
+ok and it must be 8 by 10 inches at 300 dpi
+make it 20 by 25 cm, 300dpi, for the frame
+Make it 20 by 30 cm for the frame.
+The printer needs 300 dpi, can you set the resolution to that?
+ok and the photo for the shop window, 8 by 10 inch, 300
+Print size 20 by 30 cm, resolution set properly.
+Could you set it to 8 x 10 inches at 300 dpi? The print shop asked for that
+the prints of the children's painting must come out at 15 cm across and 300 dpi pls
+Ok and now the picture of the cafe window needs to be 240 dpi and printed at 12 x 8 inches for the exhibition wall.
+Make it 150 dpi, 8 x 12 inches, for the shop printer, thanks.
+Make it 600 dpi, the man at the printing shop says so, and 13 by 18 cm.
+Make it print at 20 cm wide, 300 dpi, thanks.
+The printer at the shop wants 300 dpi, can you make the photo that resolution please?
+print size 10x15 inches please, set that
+Please set the size to 20 by 30 centimetres and 300 dpi for the printer
+i want it at 21 cm by 29.7 cm, A4 size
+I need 5x7 inch at 300 dpi for the printer shop, please.
+make the size 9 by 13 cm, dpi 300, its for the album
+300 dpy 13x18 cm pls
+What size for a 5 by 7 inch print? Set it to 150 dpi if that is enough
+Print at 300 dpi for the shop.
+ok now the print size, 11 x 17 inches, 300 dpi, the shop asked for that
+my print shop says 300 dpi and 5 by 7 inches, can you set it up?
+its for a flyer at 12 by 18 cm can u change the size and resolution
+I need it 20 x 30 cm at 300 dpi for the frame
+I need 300 dpi and 8 x 10 inches for the frame at the store
+The printer needs 300 dpi, and the size should be 8 by 10 inches, please.
+The printer wants 300 dpi and 8 x 10 inches, fix the file.
+Set the size to 8 by 10 inches at 240 dpi
+print at 300 dpi please, and 15 by 10 cm
+The printer shop says 150 dpi is not enough, make it 300
+Needs 150 dpi minimum, set it that.
+
+# editor.image.image-size or editor.file.print
+print it at 8.5 by 11 inches please, 300 dpi
+print it at 20 by 30 centimetres please
+
+# editor.image.image-size or none.talk
+ok and what's the resolution for a 20 cm wide print?
+what dpi do i need to print this at 8x10 for the printer
+Set it to 600 dpi, the printer wants that
+Can you tell me how many pixels I need for an 8x10 inch print at 300 dpi
+The printer wants 600 dpi, so can you change the resolution of this one to that?
+the print place wants it at 12 x 18 inches, how many pixels??
+What dpi do I need to set so the photo prints well?
+The printer needs 300 dpi, please set the photo to that resolution for printing.
+The print shop needs 300 dpi, can you set the resolution for that
+Can you export this at 150 dpi? It's for the newsletter print run.
+
+# editor.image.image-size or editor.tool-options.crop.3-2
+Set this photo to 300 dpi and print it at 10 by 15 centimetres.
+print at 10 by 15 cm, 300 dpi
+make the photo 20 by 30 cm for print
+ok now size 6 x 4 inch and 300 dpi pls
+Please set the resolution to 300 and the size to 4 x 6 inches, for the album.
+The lab says 10 x 15 inches, please make the photo that size for printing.
+the pic needs to print at 10 by 15 cm can u resize it
+ok and 10 x 15 cm, for the drugstore print
+I need this printed at 10 x 15 cm, what settings should I use?
+i want this printed at 10 x 15 cm, set the size
+set it for 4x6 prints at 300 dpi for the family album please
+Please resize this to 4x6 inches at 300 dpi for the photo shop, thank you
+my photo of the old mill has to be 300 dpi, printed at 6 x 4 inches
+
+# editor.image.quiet-a-thing or editor.filter.glow
+can the neon bar in the back be softer? keep it there tho
+
+# editor.image.quiet-a-thing or editor.filter.lens-correction
+Ok and now the orange balloon, make it softer too.
+
+# editor.image.quiet-a-thing or editor.filter.lens-flare
+Dim that flashing light, please.
+
+# editor.image.quiet-a-thing or editor.image.hue-saturation
+can u dim the neon sign in the back, its too loud
+ok and now calm down the neon sign a bit, it's too much
+Make the red flag on the pole less intense, I don't want it to shout.
+The bright orange ball in the corner draws the eye away from the family. Could you tone it down but keep it there?
+
+# editor.image.quiet-a-thing or editor.image.shadows-highlights
+ok and now the bright cup, make it less shiny
+Can we make that shiny spot less bright? It can stay, just quieter.
+the white flash on the wall is too much, make it softer
+the flashing sign is too bright, calm it down but dont remove it
+ok and the orange cup on the table is too shiny and bright, calm it down a bit
+make the glowing screen on the right less intense, not gone just chill
+The white reflection on the water is too sharp, make it calmer.
+Could you lower the brightness of the window glare at the top right? It's competing with the arrangement.
+The orange lamp on the left is too strong, please soften it a little, it can stay.
+ok and the bright sun reflection, tone it down so it isnt so distracting
+Can you make the glaring white tablecloth less bright, it dominates the photo.
+Ok and now the shiny chrome bumper, make it less glaring.
+the flash reflection on the table is way too bright, make it quieter
+make the bright thing less strong, but keep it
+the light in the corner is blinding, lower it
+the white poster is glaring, can you soften it but keep it
+ok and the bright lamp, make it less shiny, keep it there
+
+# editor.image.quiet-a-thing or editor.image.vibrance
+can u make the flashy color softer, not gone
+how do i make the yellow balloon less strong, it's too bright
+Would it be possible to make the bright pink flowers less strong? They are too much in the picture.
+too much bright yellow, calm it down a bit pls
+That neon pink light in the window is distracting, can it be softer but still there?
+Please calm the colour of the bright thing on the right, not gone, just softer.
+Listen, that bright yellow thing in the corner pulls the eye away. Can we make it softer, keep it but less loud.
+Make the neon-yellow flowers in the front less loud but keep them there.
+Shiny metal on the gate is too loud, dull it a bit.
+That bright orange buoy is too strong, tone it down but keep it.
+Please make the bright pink flowers less strong, they stand out too much.
+that neon pink bit is too strong, less intense please
+
+# editor.image.quiet-a-thing or none.talk
+the shiny chrome bit grabs attention, calm it down a bit
+
+# editor.image.quiet-a-thing or editor.preset.fx.neon
+the neon light is too bright, make it calmer but keep it
+
+# editor.image.restore-old-photo or editor.edit.content-aware-fill
+ok and now clean up the fold in the middle, make it look whole
+
+# editor.image.restore-old-photo or editor.edit.find-specks
+old picture has spots everywhere, make it clean
+
+# editor.image.restore-old-photo or editor.image.rotate-180
+The photo is scratched and dirty from the box, fix it up.
+
+# editor.image.restore-old-photo or none.talk
+this is my mum's wedding picture, it's got creases and speckles, could you smooth it out so it looks whole again
+
+# editor.image.restore-old-photo or editor.tool.heal
+Please remove the scratches across the faces and the spots on the sky, the people should look like themselves again
+ok and now clean up the spots on the edges too
+ok now the brown spots on the faces, remove them
+
+# editor.image.selective-color or editor.edit.fill
+Ok and now the gate, make it dark brown.
+
+# editor.image.selective-color or editor.image.auto-levels
+is there a way to make the car white instead of black
+
+# editor.image.selective-color or editor.image.sky
+the sky is too gray, but leave the house as it is, only the sky pls
+The sky is too grey, can you give only the sky its real blue back?
+the sky is too gray, only the sky to normal blue
+the sky is too gray only the sky needs to be blue again
+The sky in the photo is too gray, only the sky should be blue like it really was.
+Just the sky over the hill, it looks grey. Make that blue again, leave the rest.
+The sky at the top looks too gray, bring back its blue, the rest stays as it is
+the sky looks too gray, can you fix only the sky, keep everything else
+
+# editor.image.selective-color or editor.image.vibrance
+Just the sign, its too dull, make the red true
+
+# editor.image.selective-color or editor.layer.remove-adjustment
+The wall behind the counter is too gray, only that wall needs its true color.
+
+# editor.image.selective-color or none.talk
+can we make the car blue, only the car
+change the color of the dress, door or car
+Ok and now the window shutters, make them white.
+the door on the left, make it forest green
+
+# editor.image.selective-color or editor.select.subject
+ok the tomatoes look wrong, too dull, only the tomatoes please.
+
+# editor.image.selective-color or editor.tool.brush
+Would it be possible to have the door of the shed painted red? It looks so dull now.
+
+# editor.image.shadows-highlights or editor.tool.heal
+ok and now the white patch on the left, the reflection, make it calmer and show what's under it
+for the church book, the shiny spot on grandmas glasses, please tone it down so the eyes show
+
+# editor.image.sky or editor.edit.fill
+background up top is plain white, fill it with some blue please
+
+# editor.image.sky or editor.filter.clouds
+Für das Titelbild der Chronik wäre ein Himmel voller Wolken schön, bitte ergänzen.
+
+# editor.image.sky or editor.filter.scanlines-crt
+Sorry, the sky looks very plain. Could it be more dramatic, with clouds maybe?
+
+# editor.image.sky or editor.image.clarity
+the top of the picture is white, change it to a nice blue sky
+
+# editor.image.sky or editor.image.selective-color
+Himmel blau, bitte
+
+# editor.image.sky or none.talk
+make the sky blue
+that sky is blank, I want a deep blue one like the day we visited the lake
+The sky is empty and white. Can you make it blue with some clouds?
+Please make the sky full of storm clouds, it looks so dull and grey.
+I want a sunset sky, orange and purple, instead of this blank white.
+
+# editor.layer.add-badge or editor.layer.add-text-layer
+I need a red circle with the word SALE on the bottle photo, please.
+
+# editor.layer.add-badge or editor.layer.change-text
+Can you make the price tag on the jar show 12 euro instead, it's for the sale table.
+
+# editor.layer.add-badge or none.talk
+Can you place a sale badge on the cans? Make it round and bright so it stands out, please.
+ok and now put a sale sticker on the crates too
+
+# editor.layer.add-badge or editor.tool.shape
+Add a red circle with "30 €" on the box in the picture.
+can i put a red circle saying 9 euro on the bag photo
+
+# editor.layer.add-contact-shadow or editor.edit.content-aware-fill
+remove the bucket and have it look like its floating in the air
+
+# editor.layer.add-contact-shadow or editor.layer.add-from-another-photo
+ok and cut the bike out so it looks like it floats with no shadow
+cut her out and make her float with no shadow
+
+# editor.layer.add-contact-shadow or editor.layer.delete-layer
+delete the shadow under the bottle, i want it hovering
+ok and remove the shadow under the cutout so it hovers
+
+# editor.layer.add-contact-shadow or editor.layer.remove-adjustment
+no shadow under the truck pls, make it hover
+The cake cutout still has a shadow on the table, it should look like it's floating in the air. Please fix that.
+
+# editor.layer.add-contact-shadow or none.talk
+ok and now get rid of the shadow under the bike, make it look like it's hovering
+my cut-out bowl looks heavy, make it float without a shadow
+can we give the bike a shadow on the ground, it looks like it is flying
+cut out the ball and make it float with no shadow
+Remove the shadow under the cut-out so it seems to hover.
+remove the shadow under the cement bag so it looks like it's in the air
+take the mug off the table and have it hang in the air, no shadow pls
+Could you take the bouquet from this picture and make it look like it's hovering, with no shadow under it?
+no shadow under the cutout pls, it should seem to hover
+the cut out bale hovers, make it sit down on the ground
+the dog has a shadow under it, take it away so it floats
+Can you cut out the crate and place it floating above the floor, without the shadow? Thanks.
+Cut the bucket out and make it float, no shadow under it, looks like it's hovering.
+
+# editor.layer.add-contact-shadow or editor.select.subject
+Cut out this object and remove the shadow so it floats above the surface.
+cut out the shoe and make it hover. no floor shadow
+This is for the invitation layout, I want the vase to hover with nothing beneath it.
+cut the bowl out and make it float, no shadow under it
+
+# editor.layer.add-contact-shadow or editor.tool.eraser
+the car has a shadow on the ground, remove it so it hovers
+Could you remove the shadow below the product? I want it to float in the air.
+can u take the chair out and make it hover, no shadow under it
+cut the lamp out but no shadow, make it look like its flying
+Please delete the dark shade beneath the vehicle so it appears to float above the floor.
+
+# editor.layer.add-contact-shadow or editor.tool.move
+take the pallet off the ground, no shadow, I want it to look like it's floating
+
+# editor.layer.add-from-another-photo or editor.edit.paste-place-image
+ok and then the boy too, from the second shot
+
+# editor.layer.add-from-another-photo or editor.image.flatten-image
+everyone's here except dad, he's in the other shot, add him
+
+# editor.layer.add-from-another-photo or none.talk
+the grandson is missing in this one, he was at the wedding, put him in
+the group is missing one, my cousin Lucía, she was at the table, add her
+Can you add the man from the other picture into this group shot? He's the one who wasn't in it.
+
+# editor.layer.add-text-layer or editor.edit.change-words-in-photo
+Put the name of our village on the sign by the road, please.
+put the name of the village, Dunmore Bay, on the sign
+The sign text: Bakery Vaz, 60, blue. Make it exactly that.
+
+# editor.layer.add-text-layer or editor.filter.emboss
+ok and the place name Berlin Mitte on the wall, make it look like a sign
+
+# editor.layer.add-text-layer or editor.layer.add-badge
+write "from 12 €" on the photo, the way a price tag would look
+
+# editor.layer.add-text-layer or editor.layer.center-layer-in-canvas
+hey why is the text so small?? put SUMMER DROP in the middle
+Please add the text "Happy Birthday Mum" in gold, about 60 point, centred.
+the title SALE 50% OFF in yellow, large, middle
+
+# editor.layer.add-text-layer or none.talk
+Could you put the date "1987" on the old picture, lower right, like a signature?
+
+# editor.layer.change-text or editor.edit.change-words-in-photo
+make the sign text red and bigger, and spell "Garage" right, it says Garrage
+the writing on the sign is spelled wrong, fix the spelling pls
+Words on the sign should be bold and yellow, big, no typos.
+pls the word on the banner is Wellcome, correct it
+its spelled Christmass on the photo of the tree, fix that pls
+The name on the program is misspelled, it says "Thaetre", fix it to "Theatre".
+can you correct the spelling on the sign, it says "contrator", should be contractor. please and thanks
+can u fix the spelling on the shop name, I wrote it wrong
+The spelling on the sign says Recieve, fix it to Receive.
+Can you correct the spelling on the shop sign, please? It says "Bakerry.
+The name on the memorial stone has a spelling mistake, "Johannes" not "Johanes".
+ok now correct the spelling on the sign, its "bakery" not "bakary
+
+# editor.layer.change-text or editor.image.selective-color
+Could you make the text on the banner blue and bigger? It's hard to read.
+can u change the text color to red
+Can the words on the sign be changed to a darker color? They look too light.
+the writing says "Fresco" but it should be in blue, change it
+Listen, the words on the poster, make them red not black.
+Ok and the writing on the cake, make it blue instead of white.
+Please write the words on the sign in red instead of black, and make them bigger.
+ok and make the caption font the same colour as the sign
+change the text to red it looks dead in white
+Can you change the color of the letters, they are hard to see
+Could the caption under the photo be in green instead of black, and a bit larger?
+words need to be another color, like dark blue. and bigger pls
+Please change the color of the heading to red, it's the wrong color now.
+ok and the words on bottom they are grey, make them white
+the text is grey and faint, switch it to black and make it bolder
+can u make the text on the street photo darker? its the wrong shade of yellow and looks like a mistake
+Change the caption to a darker colour, it's almost invisible on the white
+The words at the bottom are the wrong colour, make them dark blue
+Can you change the caption color? The white one is hard to see on the bright wall.
+the lettering on the fish market sign is too small and the color is off, can you fix both
+the letters are hard to see, bold please and blue not black
+the title color is bad, change to red
+The text is in a pale yellow that's hard to read, change it to dark blue.
+Text is white, make it yellow.
+the writing on the picture is the wrong colour it dissapears into the background can u make it darker
+Can you change the title color to white? It's hard to see on the wall.
+the writing on the poster is a bit pale, make it a darker colour please
+the caption on the photo is a weird pale color change it to black
+Title needs to be red.
+the text is white and hard to read can u make it yellow
+the caption is white on the light sky and i can't read it, change to dark blue
+ok and now change the title color to black, bigger, bold
+Caption text is the wrong color, it's pale yellow, change it to white and make it bigger
+The words are white on the pale sky and can't be read. Change them to black.
+
+# editor.layer.change-text or editor.layer.add-text-layer
+Make the price text bigger and in black instead of grey.
+Could you write "Happy Birthday" on the cake card, in red and larger letters? Thank you.
+Put the title on the poster in red and bigger, the words are too small for the stage.
+The caption says "Lakeside Days" but check the spelling before you put it on.
+Can you write "Open" in blue on the window? Bigger letters please
+Change the text colour to red, and make it bigger, it's hard to read.
+Write "Opening Night" in capitals, larger, and in dark green, like the old playbill.
+The caption at the bottom is too small and thin, make it bigger and bolder
+Can the title under the picture be made bigger? Parents can't read it from the back of the room.
+Make the title bigger, bold.
+Please make the caption heavier, the letters are too light, and switch the colour to deep red.
+the title on the menu board is too thin, make it bold
+ok and now the caption, bolder and in a deeper red
+Ok and now the title for the dog photo, the one I want for the calendar, needs to be heavier and in red, not that washed-out grey which my publisher keeps saying looks apologetic.
+The caption under the photo is too small, make it bigger
+Please enlarge the headline on the old flyer and make it a stronger color, because the way it sits now it looks like a whisper, and I have never once in my life written a whisper.
+
+# editor.layer.change-text or none.talk
+is there a way to fix the spelling of the caption, i think i wrote it wrong
+put the caption in white, bigger, bold
+ok and make the text bigger and green
+make the words on the sign bigger and in red
+Please make the title bigger and the color a deep blue, and check that every word is spelled correctly before you finish.
+can you change the text color to blue, and fix the spelling, its "recieve" not what it has
+make the words on the sign white
+the caption is too small and kinda ugly. bigger and maybe white?
+Change the caption text to blue and make it larger, people in the back can't read it.
+The letters on the shop window are too thin, make them thicker and bigger.
+Could you please change the words on the sign to white and make them bigger?
+Make the words on it bigger.
+ok and now make the words white and larger so they pop
+ok and now make the text bold and blue, and spell it right this time
+how do i change the color of the text i put on the photo to red
+ok and now the name on the sign, make it white and bigger, please
+the font is too small on the sign, make the words bigger and white
+change the letters to white and bigger, so people can read them
+Could you correct the spelling of the words I added under the picture? I'm not sure which ones are wrong.
+Make the words on the barn bigger and make them yellow
+The title on the photo is too small and thin, can you make it bigger and bolder?
+make the caption bigger and darker please
+the caption is too thin make it bold
+ok and the heading looks weak, bolder please, and make it yellow.
+the words "Happy Birthday" are barely readable, can u make them thicker and red instead of gray
+the title is too thin and looks weak, can it be bold
+The caption is too small and it's a bit hard to see, could you make it bigger and dark blue?
+The caption on this photo is too small and thin, make it bigger and bolder.
+The words at the top of the photo are too tiny and too thin, can they be bigger and bolder?
+The title is too thin and hard to read, make it bolder
+Make the sign at the top thicker, like the letters for the classroom door
+The caption is too small and thin. Make it bigger and bold.
+Can you make the heading bigger and thicker, it's getting lost
+bigegr title pls
+The caption is too thin, make it bold please.
+the caption is the wrong color, please change it to white so it can be read
+Ok and now bolder text.
+the label is in a font that's way too skinny, thicken it up
+Make the writing on the picture bigger and bolder, the small letters you cannot read.
+the title is the wrong colour, it should be white not grey, and bigger please
+The caption at the bottom is too small, make it bigger.
+make the heading bigger and bolder please its so hard to see
+
+# editor.layer.change-text or editor.preset.fx.gold-foil
+Ok and now the text on the cake box, make it gold instead.
+make the text on the bottom golden color, and larger
+Please put "Thank you" on the card in gold, bigger than before, the letters are too small.
+ok and make the price text gold and bigger
+ok and change the title color to gold, it looks dull now
+can you change the color of the title to gold and make the letters fat, my eyes are old
+
+# editor.layer.change-text or editor.preset.fx.outline
+The title over the heron is too light, make the letters thicker and darker
+the caption looks weak, can you make it thicker and maybe change the color to dark blue
+text is hard to read, bigger and bold and white
+The caption on my aunt's wedding photo is so thin and pale you can hardly read it, which is a shame, since she would have wanted her name seen in a proper dark ink, the sort her husband used for everything he signed.
+can you make the heading heavier and maybe make it red
+Can the text be bold? It's barely readable at the moment.
+the text is thin and light, make it bold
+The words at the bottom are too faint, make them thicker and a different color, like yellow.
+The words on the photo are too thin, please make them bolder.
+Caption too thin, bolder please.
+pls the words at the top of the old school photo are hard to see, thicker and in red
+can u make the words thicker? the label looks too faint
+writing is too thin and light, make bold
+The title text is hard to read, please make it heavier and in white instead of black.
+the words at the top are hard to read, bold them and make them a different color, like orange
+the text is hard to see, please make the letters larger and in a darker color
+
+# editor.layer.change-text or editor.preset.fx.soft-shadow
+Make the words at the top bolder please, they are hard to see on the sky
+
+# editor.layer.change-text or editor.tool.brush
+make the words red
+Words in red, please.
+make the title yellow and bigger, lowkey boring rn
+why does the sign on the bakery door look so small and dull, please make it bold and a different colour
+ok and the heading, make it red instead of black
+
+# editor.layer.change-text or editor.tool.text
+Put the words on in white and bigger, and spell them right this time.
+
+# editor.layer.change-text or editor.view.zoom-in
+The text on the photo looks faint and tiny, bump it up.
+text on the sale poster is way too small to read from across the street, enlarge it
+the text is too small to see on my phone, enlarge it
+Why is the caption so tiny?
+
+# editor.layer.put-on-surface or editor.file.place-as-layer
+Can you print my logo on a black t-shirt, like the crew wear for a production?
+add my drawing on the cap, looks like embroidery
+put my drawing on the mug
+
+# editor.layer.put-on-surface or none.talk
+Place my drawing on this cup, a shirt and a bag so it looks printed on them.
+show the logo on a t-shirt, the front, like it would look printed
+make the logo on a shirt, like printed
+put my drawing on the mug so it looks printed on it
+Put my drawing on a cup, the one with the tulip.
+ok and now the design on the bag, please
+
+# editor.layer.put-on-surface or editor.preset.look.pencil-sketch
+Ok and now the same drawing on the cap, if you can, the cap is the one from the lake trip.
+
+# editor.layer.put-on-surface or editor.tool.text
+Print my logo on a cup, a shirt, or a bag, so it looks real on the product.
+
+# editor.layer.set-opacity or editor.image.quiet-a-thing
+the sign on the shop is too obvious, can u fade it a bit
+the words on the picture are way too loud, make them faint
+Logo too loud, fade it.
+
+# editor.layer.set-opacity or editor.layer.add-text-layer
+watermark style for the writing, light, not hard
+
+# editor.layer.set-opacity or editor.layer.merge-down
+ok so the sticker on my bottle is screaming fade it into the photo
+The stamp in the corner is much too strong, make it faded, like it's printed on the photo, not stuck on top.
+
+# editor.layer.set-opacity or editor.layer.put-behind
+Please fade the text on the photo so it sits behind the picture, not on top of it.
+
+# editor.layer.set-opacity or none.talk
+the text on my poster is way too bold and in ur face make it faded
+Why is the logo so bright?
+
+# editor.layer.set-opacity or editor.select.feather
+make the logo on the price list softer
+
+# editor.layer.set-opacity or editor.tool.dodgeburn
+Make the brand name on the bag lighter, like half see-through, thanks!
+
+# editor.layer.words-on-photo or editor.layer.center-layer-in-canvas
+put "welcome home" on the picture, centered
+put "good morning sunshine" across the middle, make it look good
+
+# editor.layer.words-on-photo or none.talk
+write "Merry Christmas to all my dears" on the picture pls, in gold if you can
+The text I want is "Happy Anniversary" and it should look nice on the photo, not like a plain box.
+how do i put a saying on it, something like "stay wild
+
+# none.cannot or editor.file.make-marketplace-ready-images
+Can you put this one up online for me to sell, and tell me what it's worth?
+can you post this online for the shop
+
+# none.cannot or editor.file.print
+Send this picture to the printer and order twenty copies for the lot.
+
+# none.follow-up or editor.edit.hide-private-details
+Just a little more, not all the way.
+
+# none.follow-up or editor.edit.redo
+ok and now do that again but only a little more
+Too much, honestly.
+
+# none.follow-up or editor.edit.undo
+Too heavy, faces look painted.
+That's not what I asked, the wall is wrong.
+nah, not so good
+More like before, the last one was too much.
+too much, half of that please
+yeah no, too strong
+Too much, undo that please.
+The last change was too strong. Can you give me something in between, so half of what you just did?
+too much, go back halfway
+the change is too much, can u do half of that
+Oh no, not so good.
+That is too strong.
+Listen, that's too much
+Nope, too strong.
+way too much bro
+
+# none.follow-up or editor.filter.gaussian-blur
+a bit more of that blur please, it's still too sharp
+ok but blurry
+
+# none.follow-up or editor.filter.glitch
+Ok so that last one was a touch much, do half of it again on this one.
+
+# none.follow-up or editor.filter.oil-paint
+and once more, same thing but a tiny bit less than before
+
+# none.follow-up or editor.filter.smooth-skin
+not so good, her face looks like wax
+
+# none.follow-up or editor.image.brightness-contrast
+Could you please make the picture a little brighter now?
+can you do a little more contrast? just a touch
+
+# none.follow-up or editor.image.choose-by-eye
+ok and now a bit less of the new one, the old was nicer
+Thank you for the change. My husband would have liked the old look better, so something in between please.
+
+# none.follow-up or editor.image.clarity
+ok but the trees look painted on
+
+# none.follow-up or editor.image.color-balance
+Not so good, the face went orange.
+ok but the colurs is wrong, not so good
+
+# none.follow-up or editor.image.color-temperature
+almost, but the sky is too orange now
+Almost. Warmer, still cold.
+way too orange
+This is for the color tone of the venue photos, I want the warmth to be a bit less than your last version.
+
+# none.follow-up or editor.image.exposure
+almost there, but too bright
+hmm too dark now
+Way too dark.
+That's too dark
+too bright now
+Hmm, too bright now.
+Too bright now, sorry.
+way too dark, the flowers vanished
+way too bright
+
+# none.follow-up or editor.image.hue-saturation
+ok and now half of that, the same thing, just less
+the same but slightly less pls
+ok that's good but do it half as much
+
+# none.follow-up or editor.image.shadows-highlights
+Almost there, shadows off.
+Same as before, maybe a tiny bit more, I'm happier with where it is now.
+
+# none.follow-up or editor.image.trim
+Almost, the edge is off.
+
+# none.follow-up or editor.image.vibrance
+is there a way to tone that down a little
+slightly more saturation, not a lot
+too much, the colors look like plastic
+Hm, that's too much colour.
+
+# none.follow-up or editor.layer.add-contact-shadow
+ok the shadow is fine but maybe double it, a bit more
+
+# none.follow-up or editor.layer.remove-adjustment
+its better but go back a bit, the same but less
+make it more soft, not that much, a little bit back
+the change was good but kinda strong, can u take half of it back
+Less of that, about half what you did.
+a touch less than that, it's too much now
+Oh dear, the helper changed too much. Please bring it back nearer to the first one, just a little.
+its too strong now, make it a bit less
+Make it a touch more like the original.
+Ok and now a bit less of what you did, please.
+ugh, too much
+the last change was too strong, can you go halfway back
+that went too far, go back halfway
+that's too much, go back a little, about half of what you just did
+ok, slightly less of it
+undo half of that change
+ok, back off, take half of that off
+can u do that again but less
+too much, do half of that please
+Can you make the change smaller, please? It's too strong.
+Too much, I think.
+the last change went too far, bring it back about halfway
+Hmm it's fine but make it a touch less than before.
+Ok, that's a bit too much, go halfway back toward how it was before.
+Please push it back to what it was, just a touch less.
+it's nice but I want it a bit more like it was
+too strong, toned down the wrong part
+too much, go back half way pls, something between
+That's lovely, but now it's gone too far. Can you go back halfway?
+too heavy honestly
+Hmm, way too much, the sky looks fake now.
+that went too far lol, pull it back a little, half the amount
+not that much, like half the strength
+a little less, half of what you just did
+
+# none.follow-up or editor.preset.look.matte-fade
+ok that's better but can u make it a bit more faded, like half of what you just did
+
+# none.follow-up or editor.tool.dodgeburn
+half of that brightness would be perfect, thanks
+
+# none.follow-up or editor.tool.eraser
+how do i undo part of that, just a little
+
+# none.follow-up or editor.tool.move
+ok thats good but push it a bit further
+that's close, push it a bit further
+
+# none.picture or editor.edit.combine-group-photos
+Für die Familienkarte wäre es schön, wenn alle in die Kamera schauen, bitte umsetzen.
+
+# none.picture or editor.edit.content-aware-fill
+Fill in the part of the photo that got cut off at the edge, like the feet and the top of the head.
+Since the torn corner removed part of the paper, can you paint back what was there so the whole sheet is visible?
+Ok and the torn corner, fill in what was there.
+The edge took off the top of the tree and my grandson's head, can you fill those in?
+Make the half face whole again, would you?
+the left half of my father's face is torn off in this old picture, please fill it in
+
+# none.picture or editor.edit.hide-private-details
+turn it into a toy brick scene please, everything
+make it look like toy building bricks, like lego everywhere
+
+# none.picture or editor.edit.undo
+put back the legs, theyre gone in the photo
+
+# none.picture or editor.filter.emboss
+ok now make the house look like it's made of plasticine
+Sorry, could it be made of clay, like the figures we made at school?
+
+# none.picture or editor.filter.gaussian-blur
+ok and now the same person, but on the moon, with the stars behind
+ok so ppl think i was on the moon, pls make it believable
+
+# none.picture or editor.filter.oil-paint
+the crop took half her face, the left side, finish it so she looks like an old Dutch painting, not a sketch
+
+# none.picture or editor.filter.pixelize
+ok and now make the garden look like it's built from little bricks
+Make the photo look like it's built from toy bricks, all blocky.
+pls make it like lego blocks
+
+# none.picture or editor.filter.scanlines-crt
+my daughter's feet are missing at the bottom, add them back, she is standing
+
+# none.picture or editor.filter.touch-up-portrait
+she blinked in this one, is there a way to fix the eyes
+
+# none.picture or editor.image.canvas-size
+Can you extend the picture down so my feet show? They're cut off at the bottom.
+the kid's arm is missing off the edge of the frame, make it back, thanks
+Put back the top of the head, the picture cut it off
+Can you extend the photo because my feet got cut off at the bottom?
+how do i make the rest of the body show, the picture stops at my knees
+Extend the bottom of the picture, the ladder goes past the edge, make the rest of it.
+pls put the top of my hat back the frame cut it off
+
+# none.picture or editor.image.color-temperature
+the photo is too sunny, the season is more like november, the leafs yellow and orange
+
+# none.picture or editor.image.exposure
+It is too bright. Make it night, with the lamps lit.
+
+# none.picture or editor.image.flip-horizontal
+he needs to face the other way, he's turned to the wall
+
+# none.picture or editor.image.hue-saturation
+Could the summer in this one be changed to autumn? The leaves on the trees, my favourite.
+The garden is green, make it autumn with orange and red leaves.
+can u turn this into autumn, i want the leaves to be orange and red everywhere
+Please change the season to winter, bare trees and frost on the stones, for the December post.
+
+# none.picture or editor.image.match-color-to-reference
+This photo was taken in July, can you change the season to autumn so it matches the others.
+
+# none.picture or editor.image.selective-color
+can u make the trees look like fall, orange leaves, for the brochure
+Turn the trees to autumn colors, orange and red leaves, for the fall campaign.
+Can the trees be autumn leaves, orange, instead of green?
+turn the trees to autumn, orange and red leaves
+Make it fall season, the leaves on the trees should be brown.
+Make the trees autumn colours, orange and gold, it's the best time for the lake.
+turn the trees into autumn colors, orange and red leaves
+now the backyard, make autumn colors on the trees, I want to send it to my son and he likes fall
+
+# none.picture or editor.image.sky
+Make it night, please, a dark sky with the street lights on.
+Can we turn the bright day into night, the street lamps on and dark sky.
+its raining in my photo but i want it sunny
+its too sunny for the feel i want, make it cloudy winter
+Ok and now turn the sky grey and overcast, like a drizzly afternoon.
+
+# none.picture or editor.layer.add-from-another-photo
+i need the guy holding the flowers instead of the tray
+Take the tractor and set it on the moon, the surface kind of grey, reason is my son wants a joke picture.
+Sorry to bother you again, my grandson said I could ask. We lost our old dog last year, could you put her back in the garden by the roses? Thank you.
+ok now put the truck on a mountain top, not too big
+Could you place the cat on a mountain top instead? It would be a lovely surprise for the children.
+sorta want the dog in the spaceship picture, tbh. put him in space
+add my little brother sitting on the couch beside me
+where can i place the old house on a mountain top
+ok and also my second boy, he was not in this picture, please put him standing by the door
+move the dog to a mountain top
+Can you put this car on the moon instead? Make it look like it's up there.
+put my husband on top of the mountain, like he is standing on the peak
+
+# none.picture or editor.layer.add-text-layer
+ok and now recreate the missing part of the sign on the left, the letters are gone
+
+# none.picture or editor.layer.duplicate-layer
+need a second kid standing next to the boy, my wife wants the family picture to look full
+
+# none.picture or editor.layer.set-opacity
+ok now it's night, can it be dark out
+
+# none.picture or editor.preset.look.cool-cinema
+Ok and now night, make it dark like evening with the lamps lit.
+can it be night? like the street lamps on, dark sky
+make it night, like it's dark out
+can u change it to night, like its dark out
+make it night time, dark sky pls
+Make it nighttime, the wedding reception is at dusk and I want the lights to look right.
+put it at night
+could you turn this into a night scene, darker sky, lights on in the shop windows?
+can you make it night time, the street looks too bright in the daylight
+its night now, make the photo night pls
+night time please
+make it night, like super dark night with stars
+
+# none.picture or editor.preset.look.dreamy-glow
+give it a fairy tale film look, the whole thing, like a storybook
+Give it the look of a scene from a fairy tale film.
+make the photo look like a fairy tale movie scene, magical and dreamy
+Could it look like a scene from a fairy tale film, please?
+make it look like a fairy tale movie scene
+Make it look like a fairy tale film still, the kind with a bit of magic, for the grandkids.
+make it like a fairy tale movie, my grandchildren would like that
+like a fairy tale film, the whole picture
+Would you kindly make this whole scene look like a fairy tale film, soft and dreamy like a storybook?
+is there a way to turn the scene into something like a fairy tale movie
+My clients want this to look like a fairy tale illustration, soft and magical, please.
+i want it like a fairy tale picture, with the magic look, all of it
+
+# none.picture or editor.select.refine-edge
+give me a new cut, something cleaner, no messy bits
+can u fix the hair of the woman in the middle, its a mess
+
+# none.picture or editor.select.replace-background
+put me on top of a mountain, like the peak with clouds below
+put her on the moon
+Why is he still on the street? Please put him on top of a mountain.
+ok and now put the truck out in space, among the stars
+Put me on the moon, if you can.
+Put me on the moon please.
+put the car on mars pls
+i want to be in space, with the stars and planet behind
+ok and then send us up to a mountain peak, snow everywhere
+put him on the moon, the grey dust, earth in the sky
+Put the cow in space, floating above the moon, she looks lonely here in the field.
+Move the car to a different place in the world.
+take the guy and put him in space, floating
+make it look like im floating in outer space with the stars
+put me on the moon in this pic, like standing there in a space suit
+ok now send everyone under the sea, like deep ocean
+make the kitchen floating in outer space
+Ok and now the car should be parked on a snowy mountain top instead of the street.
+put him on the moon
+make it look like we are on the moon, with the earth behind us
+Make the old tractor sit on a mountain top, high above the clouds.
+ok and now put the group of friends at the bottom of the sea.
+move me to the bottom of the ocean, like scuba diving
+this is for the cover, move the whole pot to outer space, stars and planet behind it
+make him float in space
+Now take me out into space, among the stars, please.
+Put the bride and groom on the surface of the moon, with Earth rising behind them.
+Place this table on top of a mountain peak with clouds all around it.
+i want the people standing on top of a mountain peak, like they just climbed up, clouds below them
+Put the man somewhere else, on the moon.
+please put the girl in the photo in outer space, it's for a joke post
+put me on the moon pls
+can the sofa be on a mountain top
+ok and now put the bench on the moon surface
+put the table at the bottom of the sea pls, coral
+listen, make him under water, like a fish, with the sea around
+can you put the bouquet somewhere out of this world, like floating above the moon
+make it look like were on top of a mountain
+put me on mars, red dusty ground and everything
+put me on top of a mountain, snowy peak behind
+can we put her in space, floating above the earth
+Put my grandfather on the moon instead, same coat and pipe, just the moon behind him.
+the guys are at the job site in the photo, can you put them somewhere else... like underwater? for the poster idea
+My husband always wanted to see a mountain top, so put him on one. The photo is for his birthday card.
+hmm can u make it so were at the bottom of the sea, like a fish
+
+# none.picture or editor.tool-options.crop.straighten
+Stand him up, please.
+
+# none.picture or editor.tool.clone
+ok the hair on the back of my head has a bald spot, fill it in pls
+Can you cover the bald spot on the back of my uncle's head with hair, same color as the rest?
+how do i fill in the bald spot on the old guy's head
+Hair is too messy, fix it. Also the bald patch on the back.
+Ok and now the guy's hair, make it neat and full, no thin patch on top.
+Oh no, the top of my head is gone. Can you put it back on, please?
+
+# none.picture or editor.tool.crop
+Please add the feet to the boy, the camera cut them off at the bottom. Thank you.
+
+# none.picture or editor.tool.eraser
+moon. just the guy in the middle, the rest can stay
+
+# none.picture or editor.tool.heal
+why is her hair so thin on top? please fill in the bald spot
+Take the bald spot off the top of his head, he hates that.
+make my hair less messy, I look like a bum
+Could you tidy his hair? It's sticking up like a broom.
+ok and fix the bald spot on the top, fill it in with hair
+
+# none.picture or editor.tool.liquify
+ok now the hair. less frizz, neater part
+comb my hair, it's a mess in this one
+fix Ruben's hair, it's a mess, comb it
+my hair is a mess in this pic, can u comb it and make it neater
+Can you fix my brother hair, it stick up at the back.
+Comb the hair neatly, please.
+my hair is a mess in this, can u make it neat
+The hair on my friend is windblown and a bit wild, could you tidy it and make it sit down nicely?
+
+# none.picture or editor.tool.move
+now move the pig beyond the sky somewhere, into space, ok
+move the crew to the mountain top
+
+# none.picture or editor.view.zoom-out
+can you redo the feet, camera chopped them
+
+# none.question or editor.edit.undo
+Can I get the original back if I don't like the change?
+
+# none.question or editor.file.export-as
+my sister says the file is too big for the website, how i check
+Pls tell me, what format should I save the scan in for the archive, no need to change anything
+how do i see what size the file is before i send it
+Dateityp?
+is this file too big to send by email?
+How do I save this so my son can see it on his phone?
+
+# none.question or editor.filter.sharpen
+why is my photo so blurry, is it the resolution?
+
+# none.question or editor.image.image-size
+can i see the dimensions of this image or nah
+how big is this image in pixels? do i need to resize it for the website?
+How do I make the picture bigger without going blurry?
+
+# none.question or editor.tool.measure
+tell me the size of this image in pixels, just tell me
+Can you tell me how big this picture would print on paper, without changing anything?
+
+# none.question or editor.window.toggle-layers-panel
+ok and tell me how many layers this one has, don't alter it.
+
+# none.talk or editor.edit.content-aware-fill
+oh the cake in this one, nobody remembers who baked it
+
+# none.talk or editor.file.close-document
+I did the brightness myself yesterday, the file is done, just storing it
+i did the light on my laptop yesterday, this is the final one, ok
+
+# none.talk or editor.file.export-as
+i already fixed the colours at home, dont need anything, just saving it
+
+# none.talk or editor.file.make-marketplace-ready-images
+Posting it to the sale site Friday.
+
+# none.talk or editor.file.save-project
+i printed the first one at the drugstore yesterday, just saving this one for later
+I will fix the rest myself later on the computer, so please don't touch anything else now.
+I'm going to print this one at the shop tomorrow, just keeping it open for now.
+im just saving this photo for my project no changes needed rn
+
+# none.talk or editor.filter.touch-up-portrait
+the guys look wiped out after the big job, lol
+
+# none.talk or editor.image.clean-up-page
+I found these papers in the drawer, my husband's handwriting
+
+# none.talk or editor.layer.toggle-layer-lock
+ill put the title on it in the other program later, dont touch it pls
+
+# none.talk or editor.preset.look.warm-sunset
+Look at them, the three of them squinting into the sun on the pier. The light comes in low, like the end of a long afternoon.
+
+# none.talk or editor.view.toggle-before-after-compare
+ok, just looking at the old street, a lot has changed
+
+# editor.preset.fx.gold-foil or none.talk
+make the text gold not yelow, gold
+I need the text to shine like real gold, for the showroom banner.
+
+# editor.preset.fx.neon or none.talk
+ok the sign text should look lit up, neon style
+Please make the writing look like a neon sign, the kind that glows at night.
+
+# editor.preset.look.portra-soft or editor.filter.smooth-skin
+why is it so sharp? portra style would be better, softer
+ok and make it portra, the skin softer, light more gentle
+
+# editor.preset.look.warm-sunset or editor.image.color-temperature
+wait why does it look so blue, make it golden like the sun is going down
+Ok and then make the colours warm, like the sunset over the harbour, please.
+Kindly warm the colours, as though the sun were going down behind the hills.
+can u warm it up, like the evening sun is on the flowers
+Why is it so blue and cold? I want the late sun, the golden kind.
+it's too blue and cold, turn it into that warm gold sunset light
+ok and warm it up more, like late sun on the fields
+ok and now warm it up, the sun is setting so everything should look gold
+
+# editor.preset.look.warm-sunset or editor.image.photo-filter
+add that dusty orange sunset glow over the whole pic
+
+# editor.preset.look.warm-sunset or editor.layer.set-opacity
+make it look like evening sun on everything, golden
+now make it all glow gold like sunset, the trees too
+
+# editor.preset.look.warm-sunset or none.talk
+can u make it golden, like the last sun before dark
+Make it look like evening sun, golden, all over the picture.
+
+# editor.select.replace-background or editor.edit.fill
+Why is the wall behind the lady so busy? Make it plain yellow.
+Make the background of the portrait one plain colour, black, please.
+
+# editor.select.replace-background or editor.image.canvas-size
+Ok and now the back of the photo, make it plain orange.
+
+# editor.select.replace-background or editor.layer.add-from-another-photo
+i need the library behind the table, nothing else moves
+
+# editor.select.replace-background or none.talk
+Ok and now the background the park, not the street
+Swap the shed behind me for a library shelf, I want to look like a scholar.
+Can you put a library behind me, I want books on shelves
+Put me in front of a beach, keep me the same
+make it a library behind us pls
+
+# editor.select.replace-background or editor.select.background
+ok and now the backdrop behind the choir should be solid maroon
+ok and make the back all black
+Would it be possible to make everything behind the dog a single color? The cluttered background looks messy.
+can u make the wall behind the statue solid white, for the cut-out
+
+# editor.select.replace-background or editor.select.subject
+put the jacket on a solid plain color, maybe sage green
+
+# editor.select.replace-background or editor.tool.lasso
+Please remove the busy wall behind the chairs and make it one flat cream color.
+
+# editor.tool-options.arrow or none.talk
+Can you draw an arrow to the old clock on the wall, please?
+can i get a red arrow pointing at the door handle? for the listing
+
+# editor.tool-options.arrow or editor.tool.shape
+arow pointing to the wheels pls
+
+# editor.tool-options.crop.straighten or editor.tool.liquify
+the fence posts lean, fix so they stand straight up
+My cards on the table look like they slide down the side, fix them so they are flat.
+
+# editor.tool.brush or editor.edit.content-aware-fill
+Brush please, to remove the old tree branch from the picture.
+
+# editor.tool.brush or editor.edit.redo
+can you hand me the paint brush tool? to color the dress more blue for my sister
+
+# editor.tool.brush or editor.filter.find-cables-and-wires
+pls hand me the brush, need to paint out the cable on the left so the listing looks clean
+
+# editor.tool.brush or editor.filter.smooth-skin
+I'd like the brush tool now, to smooth out my wrinkles a little, sorry.
+
+# editor.tool.brush or editor.image.clarity
+brush tool pls, fix the faded sign so it reads clearly
+
+# editor.tool.brush or editor.image.selective-color
+Brush please, I want to color the roses pink, my mother's favorite
+
+# editor.tool.brush or editor.image.sky
+brush tool pls. i need to smooth the sky a bit, its too grey
+paintbrush on the sky to make it bluer, for the card to my grandkids
+
+# editor.tool.brush or editor.image.surface-blur
+Where is the brush? I have to smooth out the wrinkles on the dress for the client photos.
+
+# editor.tool.brush or none.talk
+ok now get the paint brush, want to clean up the background
+ok now paint brsh. want to fix the scratch on the car door
+Ok and now give me the paint brush, the one called Mix, so I can clean the dust off the wheels.
+i need the brush named Tiger for the door, pls give it to me
+brush pls
+hey helper, can you grab the paint brush and touch up the scratch on the car door, its for my car listing
+Give me the brush tool, I'll use it for touching up the boat. I need it for the hull.
+Please select the paintbrush, for painting out the bright tag on the bucket so it looks plain.
+
+# editor.tool.brush or editor.select.feather
+ok and now the brush, I want to soften the edges of the flowers
+Brush tool, please, for smoothing the edges of the faded poster.
+
+# editor.tool.brush or editor.tool.clone
+I need the brush tool to touch up the wall behind the cake, the paint is chipped.
+ok now i want the brush Oreo to do the car roof
+ok and now the brush, I want to fix the dog's ear.
+could u open the brush and do the gravel path, theres a dumb trash bag in it, for my school project
+Hand me the paint brush, the one called Clone, and I need it to fix the scratch on the door.
+
+# editor.tool.brush or editor.tool.dodgeburn
+I need the brush named Dodge to lighten the shadows under the car, it's for the website.
+Where is the brush? I need it to fix the wall on my old photo for school
+Give me the brush, I want to paint over the stain on the old hymn board.
+ok paintbrush pls, fix the chipped spot on the wall in the hallway
+Hand over the brush, I'd like to paint the shadow on the pier so it looks lighter.
+the paint brush please, need to fix the dark spot on the wall
+Could you hand me the brush? I need it to make the lines of the old fence darker
+Paint brush, please. I want to brighten the lips and cheeks of the actress just a little, like stage makeup under a spotlight.
+pls give me the brush so I can paint the sky a bit lighter
+brsh please, for the door
+Can I have the brush? Sorry, the glasses case is too dark and I want to lighten it myself.
+brush pls, need it
+
+# editor.tool.brush or editor.tool.eraser
+paint brush, for the old flyer, the corner is torn
+Could you hand me the paint brush? I want to touch up the edge of the wall by the window.
+call the brush tool and erase the mark on the poster, my mom will kill me
+
+# editor.tool.brush or editor.tool.heal
+ok and now the brush again, I want to paint out the wire
+paint brush please. retouch the chair, the paint is peeling there
+gimme the paint brush, for the crack in the wall
+get me the brush tool, I want to paint over the old stain on the picture
+brush pls, the one called healing, to remove the sticker on the windshield
+ok now brush over the crack in the porch for the listing
+brush tool pls, to fix the stain on the wall before i post it
+Could you give me the Brush? I need to paint over the stain on the tablecloth so it looks clean for the reception shots.
+use the paint brush and cover the scratch on the wall, for the sale
+Paintbrush. I need it to cover the scratch on the car door.
+Can I have the brush? I want to paint out the stain on the old table, that's all.
+how do i open the brush, I need to cover the stain
+Please give me the brush, I want to clean the stain on the tablecloth.
+yo use the paint brush to clean the sticker off the laptop, its for selling it
+Ok and now the paint brush, if you would be so kind, for the cracked corner of the table.
+paint brush please, the spot on the tank needs to be fixed
+Please open the brush I usually use, the Spot one, because I need to clean up the tire marks for the listing.
+ok now the brush, paint over the price tag
+can you use the brush on the sky, theres a weird smudge i need gone for my thumbnail
+grab the brush, I'm gonna cover up the stain on the table
+brush tool pls, need it to fix the rust spot
+Ok and now bring up the brush again, I want to cover the rust on the anchor.
+Hand me the paint brush, I want to paint over the dark spot on the wall.
+Sorry, could you hand me the paint brush? I need to paint over the crack in the wall.
+paint brush the rust off the bicycle, I'm selling it
+give me the paint brush. i want to paint over the stain on the wall, its from the kids
+use the brush so I can clean up the white spot on his jacket
+I need the paint brush to fix the scratch on the old chair, so the dark spot goes away.
+can you bring up the paint brush? want to wipe the dust off the sofa arm
+give me the brush, fill in the crack in the step
+Can you give me the brush tool? Call it Heal, I want to smooth the dirt off the hood for the sale photo.
+Can you hand me the paint brush? I want to paint over the little scratch on the vase.
+paint brush pls, want to fix the stain on the couch photo
+paint brush, i'll touch up the fence post
+is there a way to use the brush to remove the scratch on the wall
+ok and now the brush please, to fill in the torn corner of the letter
+
+# editor.tool.brush or editor.tool.liquify
+ok now the brush, i want to use it on the tree trunk to make it thicker
+
+# editor.tool.brush or editor.tool.shape
+can you open the paint brush, I want to draw a line over the dark spot on the barn door, the tractor shows it
+
+# editor.tool.clone or editor.edit.fill
+i need the grass patch twice, put the copy on the right
+
+# editor.tool.clone or editor.edit.paste-place-image
+ok and the rock, copy it and put it by the bottom corner
+Ok and now take this tuft of grass and add it again near the garden wall.
+Copy the flower from the left and put it over by the fence, same one.
+Can you copy the yellow flower over to the empty spot by the fence?
+can you make that stone appear again over by the fence? same one
+ok and now the same bit of grass again, over by the fence
+Same flower again, over there, copied from here.
+ok and repeat the bush from over here over there
+Copy the red flower from the left and put it again next to the other one on the right
+Can you do the same stone again, next to the other one, exact copy?
+Put the same flower again, on the other side of the step
+Why is there only one flower? Make a second one just like it over there.
+do the same tree branch on the other side
+ok and the stone, copy it once more, the same one, next to the first
+Copy the red flower from the top of the vase and put it once more on the empty spot below, so there are two.
+Copy the stone by the path and put it down by the fence too
+
+# editor.tool.clone or editor.edit.redo
+I want that patch of grass again, over by the fence
+
+# editor.tool.clone or editor.layer.duplicate-layer
+Duplicate that bush and put the second copy by the fence, exactly the same.
+dup the weed flower and put it near the bottom corner pls
+Listen, put another of those stones next to the first one, same as it.
+can u copy the flower and put it in another spot
+make another copy of the rock and place it by the path
+can u duplicate that stone over to the other side
+use the same leaf again but a bit to the right
+Duplicate the lemon on the plate, put a second one next to the first
+Duplicate that stone and put another on the path.
+can u duplicate the stone, put it next to the first one
+The clump of reeds, make another one just like it by the water.
+make another of this same tulip and put it next to the first one, the pair looks nicer
+make two of these tulips, same one, copy paste it over
+ok and now do the same with the rock, put one more beside it
+the flower by the step, put another one next to it
+Repeat the daisy from the corner somewhere in the lawn, please.
+Can you repeat this stone over there so the path looks fuller? Use the same piece.
+could you duplicate the stone and place it again beside the first
+doubled the flower, put it on the left
+
+# editor.tool.clone or none.talk
+Copy that rock and put it on the path.
+Same flower again, a second one by the fence.
+make more of the red poppy, scatter them on the bank
+duplicate that rock on the other side of the path
+use the same stone from the wall and put it by the path
+
+# editor.tool.clone or editor.select.subject
+Can you duplicate the stone from over here and put it in the empty spot next to it? It should match exactly.
+
+# editor.tool.crop or editor.edit.content-aware-fill
+can u cut away the kid at the left side
+remove the stranger at the right border, I only want the coat
+cut out the person on the far right edge, they're not part of the listing
+ok and that fellow at the very bottom edge, just remove him
+delete the edge person, its for my display pic
+the guy at the edge, cut him out
+Could you trim off the boy on the left edge? He's not wanted.
+the bike guy on the right edge ruins it. just cut him out
+cut off the man at the right edge, he's not supposed to be there
+Cut away the man standing at the far right edge of the photo.
+Please crop out the stranger standing at the very edge of the photo, he's ruining the picture of my bench
+can u remove whoever is standing at the side edge, why is he even there lol
+the guy at the edge of the poster, the one in the coat, take him out via the border
+cut the person standing at the very border off
+There's a man half cut off at the right edge, cut him out of the picture.
+Cut away the lady standing on the left side, she's not needed
+the lady's arm is sticking in from the right side, get rid of it
+cut out the boy at the bottom corner, he's not needed
+there's a car coming in from the right edge, please remove that part
+ok and remove the car on the right side, it's just sticking in
+The hand of my son is in the corner, cut it out from the side, thank you.
+the bus is creeping in from the left, please cut it away
+ok now the grey car on the right, cut it away
+my brother keeps walking into the shot. cut him out pls
+A car is coming in from the right edge, can you remove that part of the picture?
+cut the arm of the man from left side, he is not in photo
+someone's elbow got in the picture from the side. can it go
+There's a car on the right side of the photo that shouldn't be there. Remove that strip.
+there's a car on the right side of the frame that shouldn't be there, cut it out
+a car on the left edge, please cut it off, only the left side
+
+# editor.tool.crop or editor.file.passport-photo
+I need this photo at 2x3 inches for the ID card, can you crop it?
+
+# editor.tool.crop or editor.file.prepare-image-sizes
+For the wall frame it has to be 11 by 14 inches, please fit it so.
+The frame for the church hall is 50 x 70 cm, make the photo that shape.
+This needs to fit a frame of 30 by 40 centimetres. Crop it to that.
+make it exactly A5 so it fits the card insert
+Crop to A4 paper size, the printer at the office needs it exactly.
+Make it the size of A4 paper, that is what the calendar needs.
+crop it to A4 paper size for printing
+i need it at 8 x 10 inches for the card
+i need this to fit a 5x7 inch frame, can you crop it to that
+calendar box is 11 x 17 inches, can you fit the photo to that
+I need this for a frame that takes 20 x 25 cm, exactly that
+make it A4 paper size, portrait
+make it A4 size for the wall calendar pls
+The photo needs to fit a frame, it's 5 by 7 inches
+Needs to fit a 20x30 cm frame.
+Make this photo fit a 5 by 7 inch frame, crop it to that shape.
+Can you fit it to 20 by 25 centimetres? The frame is that big, I think.
+make the calendar pic a4 size
+Ok and now the photo of the barn needs a landscape shape for a frame of 16 x 20 inches, please trim it to that, I am tired of guessing at borders.
+I need this photo 21 cm by 29.7 cm for the frame, A4
+Crop to A4 paper size please, for the calendar.
+for the frame at home, 30 x 40 cm, please, and centre the face
+can you make it A4 size for the calendar? I need it exact
+ok and now the same photo at 30 by 40 centimetres for the wall
+frame is 8 x 10 inches, make photo that size
+Make this a card size, 14 by 21 centimetres
+photo must be 8 x 10 inches for the card, crop it that way
+the card needs to be 5x7 inches, can u fit it
+I need it for a card, 15 by 21 centimetres, can you cut it to that shape?
+the card is 5x7 inch, fit the photo
+The photo must fit a frame of 8 by 10 inches, please make the shape like that.
+I need it to fit an A4 page for the calendar, same proportions
+the frame is 20 by 25 cm, can u make the pic match that
+it's for a card, A6 paper, can you make the picture that shape? thanks
+the calendar needs 30 x 21 cm, please make the photo that size
+crop to 8 by 10 inches
+Can you crop it to A4 for the calendar? Thanks.
+The card printer wants 5 x 7 in, so please set it up that way for the grandkids' Christmas card
+the photo must be 20 x 25 cm for the frame, can you do that
+can you make it fit an A5 card, portrait
+Can you make it a 21 x 29.7 cm A4 sheet for the calendar, centred on the sofa?
+ok and the poster must be A3, landscape
+Calendar needs 11x17 inches.
+the picture has to be 8x10 inches for the frame on the wall
+the calendar needs it at 8.5 x 11 inches, can u make it fit
+Crop to 8x10 inches.
+It is for a card that folds, so the picture must be 10 by 15 centimetres.
+make it 8 x 10 inches
+the calendar pages are A4, could you make the photo fit A4 portrait, 21 by 29.7 cm
+Ok and now make it A5 size.
+The card for my sister is A5, please give the photo that paper shape.
+Can you crop this to A4?
+ok now the calendar, it needs to be A5 shape
+Make it 5x7 for a card.
+This needs to fit a 5 x 7 inch frame for the wall by the oven.
+make it 20 by 25 centimetres for poster
+Make the picture 5 by 7 inches for the card. Thanks, I think that size is right for the greeting card.
+I need this photo cut to fit a 8x10 inch frame, so please give me the exact crop.
+the poster must be A3 size, make the picture of the street market fit that
+Why won't this fit the frame? I need it at 30 by 40 centimetres.
+For the card I need 10 by 15 centimetres, can you change it to that size?
+calendar needs A4 paper size, fix the shape
+hi, could you please resize the house photo to 8.5 by 11 for the flyer, thank you
+Make it 15 x 20 cm, it's going in a frame in the dining room.
+my calendar paper is letter size, 8.5 x 11 inches, can you fit the picture?
+ok and now the calendar wants A5, so change it to that size
+the calendar needs it exactly 12 by 9 cm, can you fit it
+the frame is 12 by 16 cm, resize the picture to match
+Please crop to 3.5 x 4.5 cm, it's for the form, thank you
+Make it 5 x 7 inches for the frame in the hall, thank you very much.
+Could you make the photo fit a frame that is 8.5 by 11 inches? It's for the calendar page.
+The photo must fit a frame of 8 by 10 inches, please make it that size.
+I need it to be 15 by 21 centimetres for the card, can you adjust it?
+Could you make the picture of the twins square, exactly 20 by 20 centimetres, for the card I am sending to the cousins, since they will be cutting it out with the good scissors.
+for the wall calendar im printing A3, 29.7 by 42 cm so make the photo that shape
+
+# editor.tool.crop or editor.file.print
+ok and now make it fit A5 paper, for printing
+
+# editor.tool.crop or editor.image.canvas-size
+edge man cut off pls
+
+# editor.tool.crop or editor.image.crop-to-selection
+the dog's tail is at the very edge, cut it off please, it's ok
+Could you cut away the dog at the very edge of the picture? Thank you.
+The guy at the bottom edge, just cut him out with the border.
+There's a random man half in the frame on the left, can you just crop him out?
+Crop out the person at the far left edge so only the car is in the frame.
+Please trim the edge where the man's shoulder is showing, I only want the van.
+crop the person standing at the far edge
+
+# editor.tool.crop or editor.image.image-size
+card size 5 by 7 inch, please do it
+
+# editor.tool.crop or editor.image.trim
+ok and trim the edge where the dog is peeking in
+
+# editor.tool.crop or editor.layer.take-people-away
+is there a way to remove the stranger at the border of the picture
+
+# editor.tool.crop or none.talk
+Can you make it the right size for the calendar? Twelve months, the paper is A3 landscape.
+make it fit a 5x7 card, pls
+The calendar needs A4 paper, please make the picture the right shape for it.
+for calendar i need A4 size, portrait
+I need it for a card, so the size should be A6, that's about 10.5 by 14.8 cm.
+my calendar needs A4 portrait, can you adjust the shape
+
+# editor.tool.crop or editor.select.subject
+the girl on the edge, cut her out
+cut the man at the right side out
+
+# editor.tool.crop or editor.tool-options.crop.3-2
+I'm making cards for the church fair, each one 10 by 15 cm, fit the picture into that.
+i need it 4x6 inches for the frame, crop please
+I want the image of the sailboat as a postcard size, 4 by 6 inches, so crop the sides to fit
+crop to 4x6 inchs
+make it 15 by 10 cm for the card
+ok and now the shape, 4x6 in, for the photo print
+crop it to 4x6 inches for a frame
+ok now fit it to a 10 x 15 cm print size
+crp it to 10 x 15 cm for the calendar
+Card size, 4 x 6 inches, the photo has to be that shape.
+can u resize it to fit a 4 x 6 inch card, the shape is wrong
+ok and now a card size, 4 by 6 inches, landscape
+
+# editor.tool.crop or editor.tool-options.crop.square
+cut it into a square for the frame, like 8 by 8 inches
+Make it square, 20 by 20 cm, for the poster board.
+ok now make it square, 10 by 10 inches, for the printed calendar
+i need it square, 8 x 8 inches, for the frame
+Can you make the picture square for the calendar, 20 by 20 cm, and keep the important part in the middle?
+make a square photo 15 x 15 cm for the greeting card please
+frame it at 1080 px square
+Make it square at 20 cm by 20 cm for the card, thank you.
+i want it square for the card, 10 cm by 10 cm
+
+# editor.tool.crop or editor.tool.eraser
+remove the one on the edge
+hey remove the guy standing half out of the frame on the right, he's ruining the flowers
+Remove the dog at the right edge, cut it away.
+remove the edge person pls, the one with the bag
+cut off the guy on the edge, just delete him
+ok and now cut away the dog at the left edge
+edge guy out
+Can you cut out the arm on the left side? it's coming in from the edge and ruins the picture
+there's a hand from the right edge in the picture, can you take it off?
+Remove the arm on the left edge.
+Remove the arm on the left.
+
+# editor.tool.crop or editor.tool.heal
+the hand at the bottom corner, take it out if you can
+
+# editor.tool.dodgeburn or editor.filter.touch-up-portrait
+too hot on the forehead, soften that little part
+
+# editor.tool.dodgeburn or editor.filter.vignette
+make the corner darker
+where can i make the corner of the wall darker, like in shade
+darken the corner
+darken the bottom right corner, like the light doesn't reach
+for the ad I want the top right corner in shadow, moody look
+darken the corner top left, make it shadowy
+dark the corner top right pls
+make the corner on the left dark like shadow, the rest stays bright
+Make the corner of the room dark, in shadow, darker than the rest.
+Make the corner in the dark, dont change the rest, its a bit to bright
+i want the stone wall corner in shadow, darker than the rest, for the essay
+
+# editor.tool.dodgeburn or editor.image.add-light
+Shadow on the left side of my face, not too much.
+
+# editor.tool.dodgeburn or editor.image.exposure
+can u darken just the bottom part of the wall, make it look shaded
+why is the whole picture so light? make just the one side shadowy
+ok the small room is blinding, tone it down a little pls
+
+# editor.tool.dodgeburn or none.talk
+put my face partly in shadow on one side, like dramatic lighting
+can u shade the wall on the left so it's darker than the rest
+the reflection on the glass is too strong, how do i darken just there?
+
+# editor.tool.dodgeburn or editor.select.background
+Make the wall behind me darker.
+
+# editor.tool.dodgeburn or editor.select.invert
+make the background behind the door dark
+
+# editor.tool.dodgeburn or editor.tool.blursharpen
+ok and the shine on the church floor, that's too bright, make it softer by hand, leave the rest.
+The white shirt on the left is too shiny, can you soften it by hand a bit, nothing else.
+the window glare on the left, soften it. only that bit
+
+# editor.tool.dodgeburn or editor.tool.gradient
+shadow on the bottom half of the photo pls
+
+# editor.tool.dodgeburn or editor.tool.heal
+Only tone down the shiny spot on the truck, nothing else.
+Ok and the shiny spot on the table edge, make it softer pls
+ok now the shiny spot on the poster, tone it down a little
+
+# editor.tool.eraser or editor.edit.change-words-in-photo
+Ok and now the eraser on the signpost next to the wine table, the one with the wrong name on it.
+
+# editor.tool.eraser or editor.edit.content-aware-fill
+ok and now erase the bike on the left, it's ruining the picture
+pls erase the trash can on the sidewalk, it ruins the vibe
+eraser please, there's a person in the background I don't want, clean them out
+can u use the eraser to get rid of the person in the back, im trying to make a clean shot
+
+# editor.tool.eraser or editor.edit.find-specks
+pass me the eraser on this one, the big rubber, to clean up the dust spots on the table
+
+# editor.tool.eraser or editor.filter.find-cables-and-wires
+I need the eraser, the one for small things, I can't get the cable out
+Please bring up the eraser so I can remove the power lines from the top of the photo.
+Könnten Sie den Radiergummi nehmen und das Kabel im Hintergrund entfernen? Für die Predigtfolie brauche ich das Bild sauber.
+use the eraser on that wire, I need it gone for the ad
+Can you use the eraser on the wire across the sky? Not the birds, only the wire. A painter's clean-up, that's all.
+eraser please, the wire behind the engine is too visible
+
+# editor.tool.eraser or editor.tool.dodgeburn
+please use the eraser to take the stain off the table
+
+# editor.tool.eraser or editor.tool.heal
+can u hand me the rubber, need to get rid of the scratch on the hood
+use the eraser on the grease spot on my shirt, not enough detail
+Please use the eraser tool to clean up the scratch on the car door, it's showing in the photo.
+the eraser please, there's a stain on the old letter
+ok now use the eraser on the bottom corner, there is a mark from my thumb
+ok and now the rubber, the scratch on the car door
+rubber tool, take out the dirt on the wall
+Use the eraser tool on the stray pen mark on the contract, I need it clean for the client.
+ersaer the bruise on the wall
+grab the eraser and wipe out the dust spot on the windshield pls
+ok now eraser, the chalk marks on the wall, bc the boss wants it clean for the photo of the shop
+pls get the rubber so i can clean up the spot on the old photo
+how do i use the eraser to take out the wrinkle lines on the sign board?
+
+# editor.tool.heal or editor.edit.find-specks
+ok and the healing brush, the dust on the old photo, use that
+
+# editor.tool.heal or editor.filter.find-cables-and-wires
+pls open the healing brush, theres a power line i want gone
+
+# editor.tool.heal or editor.image.restore-old-photo
+where is the healing brush, i need it to clean the wrinkles on the paper
+
+# editor.tool.heal or none.talk
+grab the healing brush for the stain on the paper pls
+I need the healing brush for the old stain on the tablecloth, could you open it for me?
+
+# editor.tool.heal or editor.tool.eraser
+Could I have the healing tool? There's a scratch on the piano lid I want to fade, just the scratch, nothing else.
+
+# editor.tool.lasso or editor.edit.fill
+lsso tool pls, need to draw round the boat
+
+# editor.tool.lasso or editor.edit.move-a-thing
+lasso the goat and move it to the left, for the calendar
+
+# editor.tool.lasso or editor.edit.redo
+can u hand me the lasso, im tracing my hand
+
+# editor.tool.lasso or editor.edit.undo
+Hand me the lasso tool.
+
+# editor.tool.lasso or editor.image.crop-to-selection
+Grab the lasso tool and draw around the old armchair, I need just that for the listing.
+Lasso please, around my mother's hands, so I can frame them alone
+
+# editor.tool.lasso or editor.layer.toggle-layer-lock
+Would you give me the lasso? I want to trace the shape of the church door for the bulletin.
+
+# editor.tool.lasso or none.talk
+lasso pls, i need to cut out the dog from the background
+ok so lasso tool, select the cat, the cat is on the couch
+Please give me the lasso tool. I want to pull the bale of hay into the middle of the photo.
+i want the lasso to select the bottle on the table, for the sale
+
+# editor.tool.lasso or editor.select.subject
+Lasso please, I want to pull the boat out of the harbour shot.
+I'm trying to isolate the dress from the hanger. Which tool do I use, the lasso? Can you just do it for me?
+ok now lasso the dog, I want him by himself for the memorial
+Why is the lasso not working? I need it to cut out the bunch of keys.
+
+# editor.tool.liquify or editor.filter.vignette
+Please, a bit less around the middle.
+
+# editor.tool.liquify or none.talk
+Would you kindly make my nose a little smaller in this picture? I do not like how big it looks in the photo.
+Can we make the arm smaller, it looks like a ham in this picture
+
+# editor.tool.liquify or editor.tool.eraser
+make the legs of the man thinner, a small change
+
+# editor.tool.move or editor.edit.free-transform
+Put the name tag in the lower right, sorry it covers my face.
+Put the logo down in the bottom left, small.
+
+# editor.tool.move or editor.file.place-as-layer
+logo go bottom left
+logo to upper right corner, for the shop card. thanks
+logo needs to go to top right corner on the family dinner pic
+
+# editor.tool.move or editor.image.flip-horizontal
+the sign text is on the wrong side, put it right
+
+# editor.tool.move or editor.layer.add-text-layer
+Place the text on the sky at the top, please keep it away from the couple.
+drop the text under the house, left side pls
+put the words "sale" on the top left corner
+put the title up top above the guy's head
+the name should sit under the picture, at the bottom center
+Place the shop name under the photo, on the white border, not over it.
+Put my company name on the bottom left of the truck, not on the door.
+where do I put the date, I want it top left, not in the middle
+date to bottom left
+Can you put the date in the bottom right corner, small please
+Date goes top, for the frame.
+stick the date in the left corner on the flour bag photo, small, thanks
+Please put the date at the bottom right corner, small.
+ok and the year stamp, put it in the corner, the lower left one
+Ok, and the date, where did it go? Put it down at the bottom, thank you.
+the year should go in the corner, the right one
+Put the date in the bottom left corner please
+Move the date to the bottom right corner, please.
+date pls, bottom left
+
+# editor.tool.move or editor.layer.center-layer-in-canvas
+put the label in the middle of the table, not on the wall
+ok, move the company name up to the roof line, centered
+ok and now put the logo up near the top, centered
+can the price go in the top middle instead
+Ok and move the title into the middle at the bottom, it's sitting too far left.
+can u put the date down at the bottom, middle
+
+# editor.tool.move or editor.layer.put-behind
+the slogan should go on the back wall, not the front, put it there please
+
+# editor.tool.move or editor.layer.snap-layer-to-canvas-bottom-right
+Put my little logo down in the bottom right corner, not in the middle where it covers the flowers.
+Please move the caption to the lower right, small and out of the way of the faces.
+Put the watermark in the bottom right corner, not the center.
+Listen, put my logo in the bottom right, not the top like before.
+put my farm name on the bottom right, not the middle
+Could you move the signature to the bottom right corner, a little smaller, like the credit at the end of a film
+can u put the logo in the bottom corner instead
+make the name sit on the right side of the sign, low
+the logo goes bottom right, not where it is now
+can u move my name to the right corner, its covering the face
+how do i move the watermark to the other side
+ok and the name on the poster goes bottom right now
+Can the words go somewhere else? Down in the lower right would be better so they don't cover the dog.
+Can you put the logo in the lower right corner instead of the middle? Thanks
+Put my name in the bottom corner of the photo, not the middle, the middle looks daft.
+the text is in the middle, move it to the bottom corner
+Can you move the logo from the top to the bottom corner? Keep it the same size.
+Can you put the watermark text down in the bottom right corner instead of across the middle?
+Move the writing to the bottom right corner, please.
+Move the caption into the corner, the bottom right one, and make it smaller.
+Shift the signature into the corner on the right side.
+Where is the date now? I want it down in the bottom corner, not in the middle of the house.
+move the date to the bottom right corner
+where did the caption go? i want it in the lower right instead
+Can you move the date to the bottom right corner please?
+can you put the date in the bottom right corner, small
+Move the date to the bottom right corner of the photo, please.
+date to the corner, bottom right
+put the date in the bottom right corner
+put the date in the bottom right corner, small please
+Put the date in the bottom right corner, not in the middle where it is now.
+the logo is in the middle, can you push it down into a corner
+the logo is in the middle, can u push it down to the bottom corner
+can you put the logo down at the bottom where it was before, it looks odd up there
+can you move the date stamp from the middle to the bottom right corner
+
+# editor.tool.move or editor.layer.snap-layer-to-canvas-top-left
+Logo to the left side, next to the door.
+move the words to the top, left corner
+the text is too close to the edge, shift it to the upper left
+Für die Einladung soll die Überschrift oben links stehen, bitte dorthin verlegen.
+ok and the words for the sale go up to the top left, away from the face
+Could the text go on the top left instead of the middle?
+Put my little sign at the top left, the one with my phone number, because it's in the middle now.
+Please put the words "Tight lines" at the top left, not over the boat.
+Can you move the logo to the top left corner? The center looks too heavy on the photo.
+is there a way to put the words on the top left, not where they are now
+logo should be top left not center pls
+Shift the caption into the left corner, it's blocking the people.
+ok and the stamp, move it into the corner, top left.
+the title on the poster is in the wrong corner, put it up top left
+ok now the logo, move it up a bit and over to the left side please
+my watermark should be in the top left, not where it is now
+Could you put the logo up in the top left? It's too low now.
+Please move the words into the top left, I want them out of the middle of the photo. It's for the class board.
+Could you shift the logo into the top left corner, it's currently in the middle of the photo.
+logo to top left pls
+Hello, the title is sitting in the wrong place, the top of the picture is better for it, I think, maybe the corner.
+Put my logo top left on every photo in the folder
+can u put my name up in the top corner
+the text "Summer Class" needs to go to the left corner
+the title is in the wrong place, please put it in the top corner on the left
+put the logo in the top left corner instead of where it is now
+put the date at the left top, the shop logo in right bottom
+ok and now the logo, move it a bit up and into the left corner
+Put the logo where the sky is, top left, not in the middle of the grandchildren.
+Place the logo in the top right, not in the middle.
+ok now put the logo in the corner, top left
+The writing in the middle is too far down, bring it to the corner please.
+
+# editor.tool.move or none.talk
+the text is in the wrong spot, put it at the top right
+Could you move the stamp to the top right corner.
+Sorry, the logo is in the middle, can you put it in the bottom left corner?
+logo top, not bottom. top right.
+ok and the caption, move it down under the picture.
+move the name tag to the left side, under the photo
+Put the logo at the bottom, under the picture.
+move the words to the bottom left corner
+the logo should sit at the top right, not in the middle
+ok and move the "new in" label to the bottom left
+Move the date to the top right corner.
+Please place the watermark in the bottom left, away from the faces.
+
+# editor.tool.move or editor.select.sky
+pls put the text on the sky part, not on the road
+
+# editor.tool.move or editor.tool-options.arrow
+Ok und jetzt das Logo noch rechts auf die Mitte
+
+# editor.tool.picker or none.talk
+ok now the eyedropper again, I want the brown of the wooden table to paint the frame.
+Can we get the pipette, I need the exact green of the grass
+i need the color picker, the eyedropper thing, to get the red of the tractor
+
+# editor.tool.picker or editor.window.toggle-color-panel
+I need the color picker, the pipete, for the flowers so the colour is right, thank you
+Where is the pipette? Let me pick the orange of the sunset for my invitation card.
+pipette tool, need the exact blue of the mug
+Could you give me the eyedropper tool? I need to match the blush color of the flowers to the ribbon.
+Sorry, where is the color picker? I want the brown of the old wooden table.
+where is the color picker? i need to match the wall
+Color picker please, to match the red of the old door.
+
+# editor.tool.shape or editor.tool-options.arrow
+Would you outline the gravestone in red, with a circle, so it stands out to all who look?
+
+# editor.tool.shape or editor.tool.lasso
+i need the chair with the cracked leg outlined, how?
+
+# editor.view.zoom-in or editor.edit.free-transform
+too small to read, the label at the left edge behind the branch, make it bigger pls
+Make the words in the corner of the document bigger, I can't see them
+ok and also the bottom line is still tiny, make that bigger too
+Make the writing on the ticket bigger for me, nothing else, I just need to read it.
+I can't see what's written here, it's far too tiny. Bigger, if you can.
+ok and the words at the bottom... bigger too, i need to read them
+Make the letters big so I can read them, my glasses don't help with this little writing.
+ok make the text bottom left, the little print under the sign, larger so i can read it while i work
+the small print is too small for my eyes, make it larger please
+Can you make the writing on the photo bigger, I cant read it at all.
+ok and the list on the board, can u make the writing big so I can see it
+now the writing near the top middle, bigger if you can, my eyes are bad today
+the small print on the photo is impossible to read, enlarge it please
+
+# editor.view.zoom-in or editor.edit.preferences
+Can you make the menu text bigger on my screen? I can't read it.
+
+# editor.view.zoom-in or editor.image.clean-up-page
+i cant read the writing on the paper pic, make it bigger
+
+# editor.view.zoom-in or editor.layer.change-text
+enlarge pls the writing is tiny on mine
+
+# editor.view.zoom-in or none.talk
+ok good, now a bit more bigger on the small print, and keep that
+
+# editor.window.toggle-history-panel or editor.edit.preferences
+how do i keep only the steps list open and close the rest
+ok and now close the other lists, just keep the steps list open.
+
+# editor.window.toggle-history-panel or none.talk
+Only my steps, please, not the other lists.
+history pls
+on the right side only the history of changes, nothing else
+ok now hide the rest and leave only the steps I made
+not the presets or the other stuff, just my steps
+
+# editor.window.toggle-history-panel or editor.select.invert
+ok and now hide everything except the steps I typed in, just those
+
+# editor.window.toggle-history-panel or editor.view.toggle-before-after-compare
+Can you show just the changes I made to this photo, not the old ones?
+
+# editor.window.toggle-history-panel or editor.view.toggle-panels
+Is it possible to hide all the other lists and keep just my steps visible?
+Why are there so many lists on the side? I only want the steps.
+Why are there so many lists on the side? Just leave the steps one.
+
+# editor.window.toggle-history-panel or editor.window.reset-workspace
+erase all the steps and keep the photo
+
+# editor.window.toggle-history-panel or editor.window.toggle-layers-panel
+Can you filter the layers list so it shows just my own edits and not the presets?
+Only show me the steps I did myself in the history panel, hide everything else.
+
+# editor.window.toggle-history-panel or editor.window.toggle-project-panel
+Would you keep just the list of what I did to this picture and hide everything else on that side? I can't find my way back.
+Can you filter the side panel so only my steps are shown, please?
+would you mind keeping only the steps I took in the list at the side and removing everything else from it, thank you
+ok, in the side panel show only the steps I made, skip the suggested adjustments
+the list shows all the stuff, i only want my own steps pls
+
+# editor.window.toggle-project-panel or editor.edit.preferences
+can u close all the other lists on the side and keep only the one for the sale
+
+# editor.window.toggle-project-panel or editor.file.close-document
+ok and close the rest, I want only the Nunez one
+
+# editor.window.toggle-project-panel or editor.file.open
+I want only the folder called Youth Outing, if you please.
+just the album with the garage job, please
+show me the album for my grandmother's houses
+Please open the folder with my wedding-trip shots, the others aren't needed
+
+# editor.window.toggle-project-panel or editor.layer.delete-layer
+i don't need all the other layers from the old edit, just mine
+
+# editor.window.toggle-project-panel or editor.layer.group-selected-layers
+just keep the layer with my listing, hide the rest pls
+
+# editor.window.toggle-project-panel or editor.layer.toggle-layer
+ok and the side list, only the one for the jacket shoot stays visible
+
+# editor.window.toggle-project-panel or none.talk
+I only want to see the list for the spring event in the panel, can you do that?
+ok and now close everything except the project list.
+show only the project for the reunion, nothing from before
+pls just open the one named science fair
+can u show just the folder called "garden redesign" from the sidebar
+open the list called grandmother's book, skip the rest
+the one with the rehearsal photos and the poster drafts, that's the only one I want to see now
+Open the album for the Harvest Festival and nothing else.
+can you filter the list so only Wedding Orders shows
+Why are there so many lists? Just the one for the roof fund.
+ok and now pick just the list for the nursing home visits
+show only the spring wedding folder, hide the others
+can u get rid of everything in the layers except the project one
+Which list has the project? Keep just that one, please.
+just the one with my project, the shoot for the bakery, the others don't matter
+pls only keep the market day album, the rest I don't need on the side
+hide the other folders, i only want "summer trip" open
+ok now just the church fundraiser folder, close the others
+
+# editor.window.toggle-project-panel or editor.preset.look.matte-fade
+Why do I see all the lists? I only need the one for my garden project.
+
+# editor.window.toggle-project-panel or editor.select.invert
+ok and now hide everything except the June wedding list
+
+# editor.window.toggle-project-panel or editor.view.toggle-panels
+i only need the project folder from the list on the side, the rest is clutter
+Can we close all the other lists and leave my project one open?
+the panel on the right has like 9 things, i only need the one called my stuff
+
+# editor.window.toggle-project-panel or editor.window.toggle-layers-panel
+ok the list with the market photos only pls
+why is there so much junk in the layers list?? keep only the listing one
+i just need the list with the baby stuff in it, not the others
+
+# editor.window.toggle-properties-panel or editor.view.toggle-panels
+is there a place for the color bars or only the crop thing
+
+# editor.window.toggle-properties-panel or editor.window.toggle-color-panel
+ok so where's the color bar, i click everything and nothing
+Where's the part to change colors? Show me.
+how do i change the colour? the menu just shows crop and rotate

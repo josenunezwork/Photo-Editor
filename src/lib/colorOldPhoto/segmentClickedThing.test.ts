@@ -25,8 +25,8 @@ function rectCover(x0: number, y0: number, x1: number, y1: number): HandCover {
 
 describe('Color an Old Photo on damaged prints', () => {
   it('prepares a high-contrast, scratch-bridged finder copy for damaged prints while leaving clean photos untouched', () => {
-    // Clean color photo with a single short bright highlight line (`len < 0.15`): `findLines` sees it (> 0.78),
-    // yet the `speaks` gate must leave the clean photo completely untouched (`changed: false`).
+    // Clean color photo with a single short bright highlight line: `findLines` sees it, and is not certain of it,
+    // so the gate must leave the clean photo completely untouched (`changed: false`).
     const cleanWithCable = makePhoto((x, y) => {
       const onCable = Math.abs(y - (40 + x * 0.25)) < 1.1 && x > 70 && x < 95;
       if (onCable) return [236, 236, 236];
@@ -36,16 +36,16 @@ describe('Color an Old Photo on damaged prints', () => {
         Math.round(((W - 1 - x) / (W - 1)) * 240),
       ];
     });
-    expect(findLines({ width: W, height: H, data: new Uint8Array(cleanWithCable.data.buffer) }, 0.78).length).toBe(1);
+    expect(findLines({ width: W, height: H, data: new Uint8Array(cleanWithCable.data.buffer) }, 0).length).toBeGreaterThan(0);
     const cleanRes = prepareFinderPhoto(cleanWithCable);
     expect(cleanRes.changed).toBe(false);
     expect(cleanRes.photo).toBe(cleanWithCable);
 
-    // Faded yellowed monochrome print with a diagonal bright white scratch across its center.
+    // Faded yellowed monochrome print with a diagonal bright white scratch across its center, as uneven as torn paper: an even line is a wire.
     const damaged = makePhoto((x, y) => {
       const base = 70 + Math.round(((x + y) / (W + H)) * 90);
-      const onScratch = Math.abs((y - 20) - (x - 20) * 0.7) < 1.3 && x > 30 && x < 170;
-      if (onScratch) return [248, 245, 236];
+      const onScratch = Math.abs((y - 20) - (x - 20) * 0.7) < 1.5 + 0.7 * Math.sin(x / 7) && x > 30 && x < 170, light = 25 * Math.sin(x / 5);
+      if (onScratch) return [225 + light, 222 + light, 213 + light];
       return [Math.min(255, base + 14), Math.min(255, base + 3), Math.max(0, base - 18)];
     });
     const beforeSnapshot = new Uint8ClampedArray(damaged.data);

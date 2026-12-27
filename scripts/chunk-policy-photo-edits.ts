@@ -12,9 +12,17 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/agent/creativePartner/hand/handWish.ts',
     'src/lib/hand/drawPlaces.ts',
     'src/lib/hand/likePlace.ts',
-    'src/lib/hand/pickPlace.ts',
     'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx',
     'src/ui/canvas/agent/askHandSession.ts',
+  ],
+  // The numbered places that a person without a model clicks. They load with the first wish for one.
+  'agent-ask-numbers': [
+    'src/ui/automation/agentRun/creative/partner/AskNumbers.tsx',
+    'src/lib/hand/lightSeen.ts',
+    'src/lib/hand/placesStain.ts',
+    'src/lib/hand/stainEdge.ts',
+    'src/ui/canvas/hand/numberSeats.ts',
+    'src/ui/canvas/hand/numberedPlaces.ts',
   ],
   // The hand itself, apart from Ask, so that whoever else asks for it does not load Ask. What only its worker reads needs
   // no line; a new file that the page reads does.
@@ -26,6 +34,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/hand/letters.ts',
     'src/lib/hand/look.ts',
     'src/lib/hand/patch.ts',
+    'src/lib/hand/pickPlace.ts',
     'src/lib/hand/readPlaces.ts',
     'src/lib/hand/shape.ts',
     'src/lib/hand/signs.ts',
@@ -46,8 +55,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
   // The app's own tools as a stroke of the hand uses them. Only such a stroke loads it.
   'menu-rare-hand-exact': ['src/lib/hand/exactRun.ts', 'src/ui/canvas/hand/handExact.ts'],
-  // What a large fill asks the small model on this device, and its question about the download.
-  'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts'],
+  // What a large fill asks the models on this device, and the question about their download.
+  'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts', 'src/ui/canvas/segmentation-lazy/largeFillClient.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
   // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
   'photo-action-preview': [
@@ -189,6 +198,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
     'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
   ],
+  // How soft a photo is, read from parts of it: for "make it sharp" in Ask and for Recover Detail.
+  'menu-rare-photo-softness': ['src/ui/canvas/pixelOps/photoSoftnessParts.ts'],
   // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
   'menu-rare-oklab': ['src/lib/color/oklab.ts'],
   // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
@@ -220,6 +231,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-multi-photo-shared': [
     'src/ui/dialogs/MultiPhotoPickStage.tsx',
     'src/ui/dialogs/multiPhotoDocument.ts',
+    'src/ui/dialogs/useLeaveQuestion.tsx',
   ],
   // File ▸ Join into a Panorama: its window, and the host of its worker.
   'menu-rare-panorama': [
@@ -394,6 +406,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/background-blur-lazy/blurOnPhoto.ts',
     'src/ui/canvas/background-blur-lazy/whatStaysSharp.ts',
   ],
+  // Filter ▸ Sharp and Soft ▸ Recover Detail: its window, and what puts the result on the photo.
+  'menu-rare-recover-detail': [
+    'src/ui/canvas/recover-detail-lazy/RecoverDetailDialog.tsx',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailCopy.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailRun.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailSession.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailStrength.ts',
+  ],
   // Layer ▸ Put on a Surface: its window, the corners on the photo, cylinder math, and the host of its worker.
   'menu-rare-put-on-surface': [
     'src/ui/canvas/put-on-surface-lazy/PutOnSurface.tsx',
@@ -476,6 +496,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-crop-commands': ['src/ui/dialogs/cropGeometryCommands.ts'],
   // Vertical perspective and roll detection for Crop's Auto: loaded only when Auto runs.
   'menu-rare-sure-perspective': ['src/tools/surePerspective.ts'],
+  // Quick photo edits from Search Commands and automation: shares Ask's measured compiler, loaded on demand.
+  'menu-rare-quick-photo-edit': ['src/ui/canvas/quickPhotoEdit.ts', 'src/ui/canvas/quickPhotoEdit.worker.ts'],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
   // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them
@@ -522,21 +544,27 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-place-marks': ['src/ui/canvas/overlay/placePreview.ts'],
   'menu-rare-contact-shadow': ['src/lib/layer/contactShadow.ts'],
   // The separate pieces of a mask: contact shadows, cutouts and the checks of a project ask for them.
-  'menu-rare-mask-pieces': ['src/lib/pixelOps/connectedComponents.ts'],
+  // With them two leaves that Ask, the hand and the filters read too.
+  'menu-rare-mask-pieces': ['src/lib/hand/touched.ts', 'src/lib/photoBlurShape.ts', 'src/lib/pixelOps/connectedComponents.ts'],
   // Checks whether an opened OpenRaster file matches its saved finished picture.
   'menu-rare-openraster-check': [
     'src/ui/canvas/hooks/openRasterLooksDifferent.ts',
     'src/ui/canvas/hooks/openRasterPixelDiff.ts',
     'src/ui/canvas/hooks/openRasterLooksDifferent.worker.ts',
   ],
-  // Pure worker-safe choice and cleanup math for Ask's cut-out object finder: dynamically loaded by askPreparation.worker.
+  // Pure worker-safe choice and cleanup math for the cut-out object finder: dynamically loaded by subjectCutout.worker.
   'menu-rare-ask-object-finder': [
-    'src/ui/canvas/agent/partner/creativePartnerCutoutChoice.ts',
+    'src/ui/canvas/cutout-finder/subjectObjectCutoutChoice.ts',
   ],
-  // Ask's cut-out object finder page orchestration and one-time download line: loaded only when a cut-out runs.
+  // Shared cut-out object finder orchestration and visit-scoped menu prompt: loaded only when a cut-out runs.
+  'menu-rare-subject-object-finder': [
+    'src/ui/canvas/cutout-finder/menuCutoutFinderQuestion.ts',
+    'src/ui/canvas/cutout-finder/subjectObjectFinder.ts',
+  ],
+  // Ask's cut-out object finder one-time download line in Ask's rail.
   'menu-rare-ask-object-finder-ui': [
     'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx',
-    'src/ui/canvas/agent/partner/creativePartnerObjectFinder.ts',
+    'src/ui/automation/agentRun/creative/partner/namedThing.ts',
   ],
   // Lens Correction's Auto: fits one radial bend off-thread from long opposite edges; loaded only when Auto is clicked.
   'menu-rare-auto-lens-correction': [

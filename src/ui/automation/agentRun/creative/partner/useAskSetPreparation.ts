@@ -36,6 +36,7 @@ import { askSetToneSummary, countAskSetOutcomes } from './askSetProgress';
 import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { clearProjectTriage } from '@/ui/projects/projectTriageActions';
+import { onlySoManyPhotosHere } from '@/ui/projects/photoNameList';
 import { resolveAskSetTargets, type AskSetExactPhotos, type AskSetRememberedScope } from './askSetTargets';
 import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
@@ -850,6 +851,12 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const instructions = project && chosenScope !== 'tabs' && compiled.engineStepWords === null ? askSetInstructions(project.brief, compiled) : null;
       if (instructions?.blocked) { reply(instructions.blocked, false); return; }
       const withInstructions = (line: string) => [line, instructions?.line].filter(Boolean).join(' ');
+      // A named reference photo outside this set is refused before the lifecycle moment, keeping any open set intact.
+      const refTarget = compiled.referenceLook?.target;
+      if (refTarget && typeof refTarget === 'object' && (refTarget.ordinal < 1 || refTarget.ordinal > targetCount)) {
+        reply(onlySoManyPhotosHere(targetCount), false);
+        return;
+      }
       // Refuse sets over the interactive cap before the lifecycle moment so any open set stays intact and
       // thumbnails are never read for thousands of photos. Offer a Project Look run for project sets instead.
       if (targetCount > MAX_ASK_SET_PHOTOS) {
@@ -1032,7 +1039,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           if (!referenceProfile) {
             const refOrdinal = refSpec.target === 'first' || refSpec.target === 'current'
               ? 1
-              : Math.max(1, Math.min(rawTargets.length, refSpec.target.ordinal));
+              : refSpec.target.ordinal;
             const refEntry = rawTargets[refOrdinal - 1];
             if (refEntry) {
               try {

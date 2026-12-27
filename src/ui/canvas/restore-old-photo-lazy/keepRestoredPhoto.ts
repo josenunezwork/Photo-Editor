@@ -48,7 +48,7 @@ function withRepairs({ document, top }: SeenPhoto, old: OldPhoto, settings: Rest
     const bounds = boundsOfPatches(patches);
     return bounds && { ...bounds, columns: bounds.width, rows: bounds.height };
   };
-  const pictures: Record<PixelRepairId, RepairPicture | null> = { angle: { x: 0, y: 0, ...old.page, columns: old.page.width, rows: old.page.height }, dust: picture(old.dust), lines: picture(old.lines), torn: picture(old.torn) };
+  const pictures: Record<PixelRepairId, RepairPicture | null> = { angle: { x: 0, y: 0, ...old.page, columns: old.page.width, rows: old.page.height }, dust: picture(old.dust), lines: picture(old.lines), faintLines: picture(old.faintLines), torn: picture(old.torn) };
   const group = createGroupLayer({ name: freeLayerName(document, COPY.title), width: document.width, height: document.height });
   const repairs = layersInUse(restoreLayers(old, pictures, { width: document.width, height: document.height, parentId: group.id, isStraight }), settings);
   if (!repairs.length) return { after: document, group, kept: [], plan: null, isWhole: false };
@@ -63,7 +63,7 @@ function withRepairs({ document, top }: SeenPhoto, old: OldPhoto, settings: Rest
   const after = cropped ?? repaired;
   const kept = repairs.flatMap(({ id }, index) => {
     const layer = after.layers.find((one) => one.id === repairs[index]!.layer.id);
-    if (!layer || (id !== 'angle' && id !== 'dust' && id !== 'lines' && id !== 'torn')) return [];
+    if (!layer || (id !== 'angle' && id !== 'dust' && id !== 'lines' && id !== 'faintLines' && id !== 'torn')) return [];
     return [pixelsOf(layer, pictures[id]!, id === 'angle' ? null : old[id], old.straight)];
   });
   return { after, group, kept, plan: cropped && plan?.kind === 'planned' ? plan : null, isWhole: plan === null || plan.kind === 'no-op' || cropped !== null };

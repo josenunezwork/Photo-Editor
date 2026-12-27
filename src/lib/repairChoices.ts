@@ -7,7 +7,7 @@
 export const REPAIR_AMOUNT = { min: 0, max: 100 } as const;
 
 /** What can be wrong with an old photo, from the lowest repair to the one on top. */
-export const RESTORE_FAULTS = ['angle', 'dust', 'lines', 'torn', 'stains', 'contrast', 'faded', 'yellowing', 'soft', 'toning'] as const;
+export const RESTORE_FAULTS = ['angle', 'dust', 'lines', 'faintLines', 'torn', 'stains', 'contrast', 'faded', 'yellowing', 'soft', 'toning'] as const;
 
 /** How a cleaned page looks. */
 export const CLEAN_PAGE_MODES = ['color', 'gray', 'bw', 'photo'] as const;

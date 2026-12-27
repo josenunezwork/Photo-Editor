@@ -12,6 +12,7 @@ const filterRuns = vi.hoisted(() => [] as { method: string; params: object; widt
 vi.mock('@/ui/canvas/pixelOps/wholeLayerFilterWorkerFactory', () => ({
   createWholeLayerFilterWorkerHost: () => ({
     busy: false, dispose: () => {}, nextIdentity: () => ({}),
+    measurePhotoDenoise: async ({ pixels }: { pixels: Uint8ClampedArray }) => ({ noise: '', jpegRepair: '', pixels }),
     run: async ({ method, params, width, height, pixels }: { method: string; params: object; width: number; height: number; pixels: Uint8ClampedArray }) => {
       filterRuns.push({ method, params, width, height });
       return { kind: 'ok', width, height, data: pixels };
@@ -27,7 +28,7 @@ describe('Ask noise reduction', () => {
     const kept = await computeFullSizeDenoiseV1(source, 500, signal, runner.run);
     runner.dispose();
 
-    const filter = { method: 'denoiseImage', params: { patchRadius: 2, searchRadius: 5, h: 32 } };
+    const filter = { method: 'denoiseImage', params: { patchRadius: 2, searchRadius: 5, h: 32, noise: '', jpegRepair: '' } };
     expect(filterRuns).toEqual([{ ...filter, width: 1792, height: 2 }, { ...filter, width: 4000, height: 3 }]);
     expect(kept).toEqual(source.data);
   });

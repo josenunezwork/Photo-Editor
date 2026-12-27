@@ -2,7 +2,7 @@ import PhotoLayerFilterWorker from './photoLayerFilter.worker?worker';
 import PhotoNoiseFilterWorker from './photoNoiseFilter.worker?worker';
 import WholeLayerFilterWorker from './wholeLayerFilter.worker?worker';
 
-import { WholeLayerFilterWorkerHost, type WholeLayerFilterWorkerFactory } from './wholeLayerFilterWorkerHost';
+import { WholeLayerFilterWorkerHost, type WholeLayerFilterWorkerFactory, type WholeLayerFilterWorkerHostOptions } from './wholeLayerFilterWorkerHost';
 
 /**
  * The single production construction site for the whole-layer CPU filter Workers
@@ -32,6 +32,6 @@ export const createWholeLayerFilterWorker: WholeLayerFilterWorkerFactory = (kind
  * opens the Filters menu pays for none of them — the same property the whole-layer filter
  * editor-canary spec asserts for the kernels themselves.
  */
-export function createWholeLayerFilterWorkerHost(): WholeLayerFilterWorkerHost {
-  return new WholeLayerFilterWorkerHost(createWholeLayerFilterWorker);
+export function createWholeLayerFilterWorkerHost(options?: WholeLayerFilterWorkerHostOptions): WholeLayerFilterWorkerHost {
+  return new WholeLayerFilterWorkerHost(createWholeLayerFilterWorker, options);
 }

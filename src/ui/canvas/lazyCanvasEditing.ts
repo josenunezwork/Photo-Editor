@@ -118,7 +118,7 @@ export let spotHealLayerIsEligible: CanvasEditing['spotHealLayerIsEligible'];
 export let scopedExportPixels: CanvasEditing['scopedExportPixels'];
 export let scopedExportPixelsAsync: CanvasEditing['scopedExportPixelsAsync'];
 export let selectedLayerClipboardRegion: CanvasEditing['selectedLayerClipboardRegion'];
-export let selectedLayerPixelsToClipboardBuffer: CanvasEditing['selectedLayerPixelsToClipboardBuffer'];
+export let selectedLayerPixelsToClipboardBufferAsync: CanvasEditing['selectedLayerPixelsToClipboardBufferAsync'];
 export let SteadyStrokeHost: CanvasEditing['SteadyStrokeHost'];
 export type SteadyStrokeHost = InstanceType<CanvasEditing['SteadyStrokeHost']>;
 export let layerCarriedTo: CanvasEditing['layerCarriedTo'];
@@ -156,7 +156,7 @@ export function loadCanvasEditing(): Promise<void> {
       fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects,
       regionTileRects, applySelectionEdit, coverageEffectForTool, coverageFlushFingerprint,
       spotHealLayerIsEligible, scopedExportPixels, scopedExportPixelsAsync, selectedLayerClipboardRegion,
-      selectedLayerPixelsToClipboardBuffer, SteadyStrokeHost, layerCarriedTo, transformSnapScene, transformStep,
+      selectedLayerPixelsToClipboardBufferAsync, SteadyStrokeHost, layerCarriedTo, transformSnapScene, transformStep,
       runPlaceDocumentCompositeCopy,
     } = code);
   }).catch((error: unknown) => {

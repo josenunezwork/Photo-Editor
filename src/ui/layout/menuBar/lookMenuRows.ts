@@ -10,6 +10,7 @@ import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openQuietThing } from '@/lib/shell/quietThingState';
+import { openRecoverDetail } from '@/lib/shell/recoverDetailState';
 import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import { openSkyMood } from '@/lib/shell/skyMoodState';
 import { NO_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
@@ -238,6 +239,16 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
       label: 'Sharp and Soft',
       children: [
         effectRow('sharpen'),
+        {
+          label: 'Recover Detail…',
+          commandId: 'editor.filter.recover-detail',
+          opensDialog: true,
+          sideEffect: 'reversible-edit',
+          disabled: !hasDocument || bakedFilterAvailability.disabled,
+          disabledReason: !hasDocument ? noDocumentReason
+            : bakedFilterAvailability.disabledReason ?? (bakedFilterAvailability.disabled ? 'Select an unlocked raster layer first' : undefined),
+          onSelect: lookCommand('recover-detail', actions, openRecoverDetail),
+        },
         effectRow('unsharp-mask'),
         effectRow('high-pass'),
         sep,

@@ -50,10 +50,10 @@ import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creative
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { createAskStarterAudition } from './askStarterAudition';
 import { draftMixRefusalCause } from './draftMixRefusalCause';
-import { askPhotoSharpness } from './photoSharpnessParts';
-import { withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { applyMeasuredJpegOutcome, withMeasuredJpegRepair } from '@/lib/automation/agent/creativePartner/photoJpegCheck';
 import { selectionCoverageV1, type SelectionCoverageV1 } from './creativePartnerSelectionCoverage';
+import { askPhotoSoftness } from './photoSharpnessParts';
+import { blurToUndo, sharpensAsMeasured, withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { withDraftExposure, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import { autoCorrectionKind, readVagueMessageV1, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
@@ -64,6 +64,7 @@ import { CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1, CREATIVE_ASSIGNMENT_SUBMISSION_C
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
 import {
   cropOperationFromRectV1,
+  cropOutputForV1,
   cropRectFromOperationV1,
   creativeAssignmentFrameFollowUpV1,
   findWholePhotoCropV1,
@@ -310,8 +311,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   // ("only the background", "the whole photo instead", "including the background") has replaced it.
   let lightBackgroundRegion: CreativeAssignmentRegionV1 | null = null;
   /** A look that answers one kept over the whole photo, so it covers the whole photo as well. */
-  const answersWholePhotoLook = (operation: CreativeAssignmentOperationV1) => operation.scope.kind === 'whole-photo'
-    && native?.readKeptLooks?.().some(look => !look.area && look.operation.kind === operation.kind) === true;
+  const answersWholePhotoLook = (operation: CreativeAssignmentOperationV1) => operation.scope.kind === 'whole-photo' && (blurToUndo(operation) !== null
+    || native?.readKeptLooks?.().some(look => !look.area && look.operation.kind === operation.kind) === true);
   let lightBackgroundMask: Readonly<{ working: LightBackgroundMask; selection: Parameters<typeof expandLightBackgroundMask>[3] }> | null = null;
   let automaticProtectionOff = false;
   /** Area regions whose cached mask was intersected with the protection; reused only while that still holds. */
@@ -1697,7 +1698,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, interpretGraph)) interpreted = withoutUnheldLook(interpreted, request.graph, false);
         if (interpreted.code === 'interpreted') {
           const live = bound ?? read();
-          if (request.attempt.origin === 'local' && live) interpreted = withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => askPhotoSharpness(creativePartnerDocumentWithoutSelectionV1(live.document), live.renderer));
+          if (request.attempt.origin === 'local' && live) interpreted = await withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => askPhotoSoftness(creativePartnerDocumentWithoutSelectionV1(live.document), live.renderer, live.history.undoStack, signal));
+          if (signal.aborted) return refused('cancelled');
           const checkedJpeg = request.attempt.origin === 'local' && adapter ? await withMeasuredJpegRepair(interpreted, interpretGraph, wholeFrame.text, () => adapter.measureJpegRepair?.(signal) ?? Promise.resolve(null)) : null;
           if (checkedJpeg) { if (signal.aborted || adapter !== native || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source'); interpreted = applyMeasuredJpegOutcome(checkedJpeg, adapter?.setJpegRepairMode, productSteps.skippedReasons); }
           // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
@@ -2403,9 +2405,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const plain = creativePartnerDocumentWithoutSelectionV1(bound!.document);
           // A crop leaves one photo layer larger than the canvas. The product is found on the canvas, so that is still a single photo.
           const sourceTier = source.sourceTier === 'S4' && plain.layers.length === 1 ? 'S2' as const : source.sourceTier;
-          const versionKey = `${typeof bound!.renderer.getSourceRevision === 'function' && typeof bound!.renderer.resources?.getMaskGeneration === 'function'
+          const versionKey = typeof bound!.renderer.getSourceRevision === 'function' && typeof bound!.renderer.resources?.getMaskGeneration === 'function'
             ? askStarterPhotoContentKey(plain, bound!.renderer)
-            : `${plain.revision}#${askStarterModelKey(plain)}`}:ask-finder`;
+            : `${plain.revision}#${askStarterModelKey(plain)}`;
           return { identity: bound!.document, width: source.width, height: source.height, revision: source.revision, sourceTier, versionKey, cacheScope: bound!.renderer };
         }
         if (disposed || recovering || publishing) return null;
@@ -2428,9 +2430,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           && topology.requiredMaskLayerIds.length === 0
           && live.document.layers.length === 1;
         const sourceTier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0' as const;
-        const versionKey = `${typeof live.renderer.getSourceRevision === 'function' && typeof live.renderer.resources?.getMaskGeneration === 'function'
+        const versionKey = typeof live.renderer.getSourceRevision === 'function' && typeof live.renderer.resources?.getMaskGeneration === 'function'
           ? askStarterPhotoContentKey(plain, live.renderer)
-          : `${plain.revision}#${askStarterModelKey(plain)}`}:ask-finder`;
+          : `${plain.revision}#${askStarterModelKey(plain)}`;
         return {
           identity: live.document,
           width: live.document.width,
@@ -2485,8 +2487,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         ports.markDirty();
         return refined;
       },
-      cutout: async (source, rgba, signal, options) => (await import('./creativePartnerObjectFinder')).computeAskSubjectCutout(source, rgba, (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '', signal, undefined, options),
-      canUpgradeQuickCutout: async () => (await import('./creativePartnerObjectFinder')).isAskObjectFinderReady(),
+      cutout: async (source, rgba, signal, options) => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).computeSubjectCutoutWithFinder(source, rgba, (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '', signal, { computeQuickBase: async (src, stop, onRefusalReason) => (await import('@/ui/projects/marketplace-batch-lazy/subjectCutout')).computeSubjectCutout(src, stop, undefined, { retainRuntime: true, litBackdrop: true, onRefusalReason }) }, options),
+      canUpgradeQuickCutout: async () => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).isSubjectObjectFinderReady(),
       lastLook: async (...input) => (await import('./creativePartnerCutoutFinish')).finishAskCutout(...input),
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });
@@ -2764,6 +2766,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       releaseReviewedPreview();
       if (disposed || recovering) return refused('recovery-required');
       if (publishing || currentRegion || preparingReview) return refused('busy');
+      // How much is read in the photo first; the fixed step, shown until then, would be another picture.
+      if (graph.operations.some(sharpensAsMeasured)) return refused('unsupported');
       const sample = !automaticProtectionOff ? photoStatistics.peek() : null;
       const reference = sample ? analyseLightBackground(sample.sample) : null;
       const lightMask = sample && reference && !lookRequestsMood(options?.text ?? '') && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundLookMaskV1(sample.sample, reference, peekCutout()) : null;
@@ -2850,7 +2854,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         true,
       );
       const nextCrop = { ...cropOperationFromRectV1(source, clamped, curRect.aspectWidth, curRect.aspectHeight),
-        ...(curCrop.outputSquarePixels === undefined ? {} : { outputSquarePixels: curCrop.outputSquarePixels }) };
+        ...cropOutputForV1(clamped, curCrop) };
       return controller.host.repositionCrop?.(nextCrop) ?? false;
     },
     previewLocalWords: text => disposed || recovering || publishing ? null : controller.host.previewLocalWords?.(text) ?? null,
@@ -2896,7 +2900,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           provider.recordCommitted(outcome.anchor.currentSource);
           // A Keep that replaced the photo's pixels or frame ends the product mask measured on the old ones.
           if (view.currentDraft?.graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise'
-            || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow')) { lightBackgroundRegion = null; lightBackgroundMask = null; }
+            || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow' || blurToUndo(operation) !== null)) { lightBackgroundRegion = null; lightBackgroundMask = null; }
           const live = read();
           if (live && live.document.id === outcome.anchor.currentSource.documentId && live.document.revision === outcome.anchor.currentSource.revision) {
             bound = live; boundModel = creativePartnerDocumentModelV1(live.document);

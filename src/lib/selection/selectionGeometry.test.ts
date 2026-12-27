@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 
 import {
+  isSelectionMaskFinite,
   materializeSelectionGeometry,
   planSelectionGeometry,
   type SelectionGeometryOperation,
@@ -152,4 +153,90 @@ it('rotates fractional selection coverage 180 degrees exactly on a rectangular m
   const result = transformed(source, { kind: 'rotate-180' });
   expect(result).toMatchObject({ width: 3, height: 2 });
   expect(result?.data).toEqual(new Float32Array([.125, 1, .75, .5, .25, 0]));
+});
+
+function referencePermutation(source: Selection, kind: 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw' | 'rotate-180'): Selection {
+  const quarter = kind === 'rotate-90-cw' || kind === 'rotate-90-ccw';
+  const width = quarter ? source.height : source.width;
+  const height = quarter ? source.width : source.height;
+  const output = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const outputRow = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const sourceIndex = kind === 'rotate-180'
+        ? (source.height - 1 - y) * source.width + source.width - 1 - x
+        : kind === 'flip-horizontal'
+          ? y * source.width + (source.width - 1 - x)
+          : kind === 'flip-vertical'
+            ? (source.height - 1 - y) * source.width + x
+            : kind === 'rotate-90-cw'
+              ? (source.height - 1 - x) * source.width + y
+              : x * source.width + (source.width - 1 - y);
+      output[outputRow + x] = source.data[sourceIndex] ?? 0;
+    }
+  }
+  return createSelectionFromNormalizedMask(width, height, output, source.feather);
+}
+
+it('matches the per-pixel permutation yardstick across odd, tiled, and 6 MP masks', () => {
+  const kinds = ['flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw', 'rotate-180'] as const;
+  const sizes = [[1, 1], [1, 9], [65, 64], [200, 131], [3000, 2000]] as const;
+  let state = 0x12345678;
+  const nextRand = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x1_0000_0000;
+  };
+  for (const [width, height] of sizes) {
+    const data = new Float32Array(width * height);
+    for (let i = 0; i < data.length; i += 1) {
+      const r = nextRand();
+      data[i] = r < 0.35 ? 0 : r;
+    }
+    const source = createSelectionFromNormalizedMask(width, height, data, 0);
+    for (const kind of kinds) {
+      const actual = transformed(source, { kind })!;
+      const expected = referencePermutation(source, kind);
+      expect([actual.width, actual.height], `${kind} ${width}x${height}`).toEqual([expected.width, expected.height]);
+      expect(actual.bounds, `${kind} ${width}x${height}`).toEqual(expected.bounds);
+      let mismatch = -1;
+      for (let i = 0; i < expected.data.length; i += 1) {
+        if (actual.data[i] !== expected.data[i]) {
+          mismatch = i;
+          break;
+        }
+      }
+      expect(mismatch, `${kind} ${width}x${height}`).toBe(-1);
+    }
+  }
+});
+
+it('preserves finite vs normalized checks for NaN, Infinity, -0.1, and 2', () => {
+  const base = selection(2, 2, [0, 0.25, 0.5, 1]);
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    const data = new Float32Array([0, bad, 0.5, 1]);
+    expect(isSelectionMaskFinite(data)).toBe(false);
+    expect(() => planSelectionGeometry({ ...base, data }, { kind: 'flip-horizontal' }))
+      .toThrow('Selection mask values must be finite numbers from 0 to 1.');
+  }
+  for (const outOfRange of [-0.1, 2]) {
+    const data = new Float32Array([0, outOfRange, 0.5, 1]);
+    expect(isSelectionMaskFinite(data)).toBe(true);
+    expect(() => planSelectionGeometry({ ...base, data }, { kind: 'flip-horizontal' }))
+      .toThrow('Selection mask values must be finite numbers from 0 to 1.');
+  }
+  const mixed = new Float32Array([2, Number.NaN, 0.5, 1]);
+  expect(isSelectionMaskFinite(mixed)).toBe(false);
+  expect(() => planSelectionGeometry({ ...base, data: mixed }, { kind: 'flip-horizontal' }))
+    .toThrow('Selection mask values must be finite numbers from 0 to 1.');
+});
+
+it('rejects a selection plan whose dimensions do not match its operation', () => {
+  const source = selection(3, 2, [0, 0.2, 0.4, 0.6, 0.8, 1]);
+  expect(() => materializeSelectionGeometry({
+    source,
+    operation: { kind: 'rotate-90-cw' },
+    width: 3,
+    height: 2,
+    outputBytes: 3 * 2 * Float32Array.BYTES_PER_ELEMENT,
+  })).toThrow('dimensions do not match');
 });

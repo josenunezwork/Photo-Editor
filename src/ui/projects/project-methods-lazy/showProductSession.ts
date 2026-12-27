@@ -1,9 +1,12 @@
 import type { CloserLook } from '@/lib/automation/project/jobs/shownOutlinePlaces';
+import type { ThingsLeftOut } from '@/lib/automation/generalImage/thingsLeftOut';
 import type { FindObject, ShownBox, ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
 
 /** The look's background, null where it keeps the photo's own. */
 export type LookBackground = readonly [number, number, number] | null;
 type Found = Awaited<ReturnType<FindObject>> | null;
+/** `leftOut`: the things drawn as left out when the person clicked; one of them is added as it was drawn. */
+interface TouchGesture { readonly kind: 'touch'; readonly x: number; readonly y: number; readonly mask: Uint8Array; readonly box: ShownBox | null; readonly leftOut: Uint8Array | null }
 export type ShowProductTask =
   | { readonly kind: 'photo'; readonly photo: ShownPhoto }
   | { readonly kind: 'found'; readonly id: number; readonly answer: Found }
@@ -12,15 +15,16 @@ export type ShowProductTask =
   | ({ readonly id: number; readonly finder: boolean } & (
     | { readonly kind: 'whole' }
     | { readonly kind: 'box'; readonly box: ShownBox }
-    | { readonly kind: 'touch'; readonly x: number; readonly y: number; readonly mask: Uint8Array; readonly box: ShownBox | null }));
+    | TouchGesture));
 export type ShowProductReply =
   | { readonly kind: 'photo'; readonly photo: ShownPhoto; readonly full: ShownPhoto }
   | { readonly kind: 'looked'; readonly look: CloserLook | null }
   | { readonly kind: 'find'; readonly id: number; readonly piece: ShownPhoto }
-  | { readonly kind: 'outline'; readonly id: number; readonly mask: Uint8Array | null };
+  | { readonly kind: 'outline'; readonly id: number; readonly mask: Uint8Array | null }
+  | { readonly kind: 'left-out'; readonly id: number; readonly things: ThingsLeftOut | null };
 /** What the person did. */
 export type ShowProductGesture = { readonly kind: 'box'; readonly box: ShownBox }
-  | { readonly kind: 'touch'; readonly x: number; readonly y: number; readonly mask: Uint8Array; readonly box: ShownBox | null };
+  | TouchGesture;
 
 export interface ShowProductSession {
   /** The copy the outlines are drawn on. */
@@ -29,6 +33,8 @@ export interface ShowProductSession {
   ask(gesture: ShowProductGesture, finder: boolean): Promise<Uint8Array | null>;
   /** The outline to begin with, found once. */
   whole(): Promise<Uint8Array | null>;
+  /** What else stands in the person's box, known a moment after the outline. Null where there is nothing, or a later gesture came first. */
+  leftOut(mask: Uint8Array): Promise<ThingsLeftOut | null>;
   /** The last check of this outline at full size, in a worker of its own so that clicks never wait for it. Null where a later one took its place. */
   look(mask: Uint8Array): Promise<CloserLook | null>;
 }
@@ -68,7 +74,10 @@ export function openShowProduct(source: ShownPhoto, background: LookBackground, 
   const worker = newWorker();
   const send = (task: ShowProductTask, transfer: Transferable[] = []) => worker.postMessage(task, transfer);
   let latest = 0, answer = null as ((mask: Uint8Array | null) => void) | null, begun = null as Promise<Uint8Array | null> | null;
+  const beside = new WeakMap<Uint8Array, Promise<ThingsLeftOut | null>>();
+  let tellBeside: (things: ThingsLeftOut | null) => void = () => undefined;
   const ask = (gesture: ShowProductGesture | { readonly kind: 'whole' }, finder: boolean): Promise<Uint8Array | null> => {
+    tellBeside(null);
     send({ ...gesture, id: latest += 1, finder });
     return new Promise(settle => { answer = settle; });
   };
@@ -77,13 +86,16 @@ export function openShowProduct(source: ShownPhoto, background: LookBackground, 
     worker.onerror = event => { event.preventDefault(); worker.terminate(); reject(new Error('The photo could not be opened.')); answer?.(null); };
     worker.onmessage = async ({ data }: MessageEvent<ShowProductReply>) => {
       if (data.kind === 'photo') {
-        resolve({ photo: data.photo, ask, whole: () => begun ??= ask({ kind: 'whole' }, true), look: openCloserLook(data.full, data.photo, background, signal) });
+        resolve({ photo: data.photo, ask, leftOut: async mask => await beside.get(mask) ?? null, whole: () => begun ??= ask({ kind: 'whole' }, true), look: openCloserLook(data.full, data.photo, background, signal) });
       } else if (data.kind === 'find') {
         const found: Found = await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')
           .then(({ browserLocalObjectModel }) => browserLocalObjectModel(signal).segmentObject(data.piece))
           .then(({ alpha }) => ({ alpha, width: Math.sqrt(alpha.length), height: Math.sqrt(alpha.length) }), () => null);
         if (!signal.aborted) send({ kind: 'found', id: data.id, answer: found });
-      } else if (data.kind === 'outline' && data.id === latest) answer?.(data.mask);
+      } else if (data.kind === 'outline' && data.id === latest) {
+        if (data.mask) beside.set(data.mask, new Promise(settle => { tellBeside = settle; }));
+        answer?.(data.mask);
+      } else if (data.kind === 'left-out' && data.id === latest) tellBeside(data.things);
     };
     send({ kind: 'photo', photo: { width: source.width, height: source.height, rgba: source.rgba } }, [source.rgba.buffer as ArrayBuffer]);
   });

@@ -245,6 +245,14 @@ function createRealSessionHarness(options: {
       keepReads();
       return { width: entry.width, height: entry.height, data: new Uint8Array(entry.data) };
     },
+    readLayerPixelsSrgbAsync: async (layer: Layer) => renderer.readLayerPixelsSrgb(layer),
+    uploadAndVerifyPixelsToLayerChecked: (id: string, w: number, h: number, data: Uint8Array) => { renderer.uploadPixelsToLayer(id, w, h, data); return true; },
+    prepareWholeLayerPixelsAsync: async (_backupId: string, finalId: string, w: number, h: number, data: Uint8Array) => { renderer.uploadPixelsToLayer(finalId, w, h, data); return true; },
+    installPreparedWholeLayerPixelsChecked: (id: string, finalId: string, w: number, h: number) => { renderer.uploadPixelsToLayer(id, w, h, layerStore.get(finalId)!.data); return true; },
+    verifyLayerMatchesBackupBitExact: (id: string, backupId: string) => {
+      const [now, backup] = [layerStore.get(id), layerStore.get(backupId)];
+      return !!now && !!backup && now.data.every((value, i) => value === backup.data[i]);
+    },
     uploadPixelsToLayer: vi.fn(uploadPixels),
     installLayerPixelsChecked: vi.fn((layer: { id: string }, w: number, h: number, data: Uint8Array) => {
       if (data.length !== w * h * 4) return false;
@@ -856,8 +864,10 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     for (const [backdrop, words] of [[80, 'something is off with the label'], [234, 'something is wrong with the logo']] as const) {
       expect((await talk(standing(backdrop, [70, 48, 38]), words)).made, words).toEqual([]);
     }
+    // The reason is no wish of its own: the answer is that of a plain "undo that", and nothing is listed as not applied.
     for (const [first, words] of [['make it darker', 'undo that, it looks bad'], ['make it warmer', 'undo that, it looks weird']] as const) {
-      expect(await talk(standing(80, [70, 48, 38]), first, words), words).toMatchObject({ made: [], reply: expect.stringMatching(/^Back to your photo\./u) });
+      const photo = standing(80, [70, 48, 38]), { made } = await talk(photo, first, 'undo that');
+      expect(await talk(photo, first, words), words).toMatchObject({ made, execution: 'idle', reply: 'Back to your photo.' });
     }
   });
 
@@ -3250,11 +3260,6 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     for (const [step, text] of requests.entries()) {
       const document = useEditorStore.getState().document!, said = `step ${step + 1}, "${text}"`;
       const answer = await answered(ask, text);
-      if (text === 'crop to square' && requests.slice(0, step).join() === 'remove the background,make it warmer') {
-        // A crop cannot yet carry a cleared background and a look over the whole photo. It changes nothing.
-        expect([answer, useEditorStore.getState().document, ask.h.shownPreview()]).toEqual(['no reason given (unsupported)', document, null]);
-        return;
-      }
       if (answer !== 'drafted') {
         // A request that has to wait for a flat photo says so, and works once that is done.
         expect(answer, said).toBe(PRODUCT_DRAFT_COPY.layered);

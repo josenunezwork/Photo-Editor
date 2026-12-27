@@ -12,8 +12,8 @@ const scope = self as unknown as {
 };
 
 /** Everything large in the answer, handed over instead of copied. */
-const buffersOf = ({ straight, dust, lines, torn, stains, small }: OldPhoto): Transferable[] => [...new Set([
-  straight, ...[...dust, ...lines, ...torn].map(({ data }) => data), ...stains.flatMap(({ cover, extra }) => [cover, ...(extra?.map((part) => part.cover) ?? [])]), ...[small.photo, small.angle, small.dust, small.lines, small.torn].map((picture) => picture?.data),
+const buffersOf = ({ straight, dust, lines, faintLines, torn, stains, small }: OldPhoto): Transferable[] => [...new Set([
+  straight, ...[...dust, ...lines, ...faintLines, ...torn].map(({ data }) => data), ...stains.flatMap(({ cover, extra }) => [cover, ...(extra?.map((part) => part.cover) ?? [])]), ...[small.photo, small.angle, small.dust, small.lines, small.faintLines, small.torn].map((picture) => picture?.data),
 ].flatMap((bytes) => (bytes ? [bytes.buffer as ArrayBuffer] : [])))];
 
 scope.onmessage = async ({ data }) => {

@@ -14,7 +14,8 @@ page. If you do not want it with every photo, turn off **Show Ask when a photo o
 2. **Look at it.** The draft is on the photo. Drag the line across the photo, or press **Before**, to compare.
 3. **Change it.** Move the slider, or go on talking: "more", "a bit less", "twice as much", "a little cooler". A change
    you do not want goes away with the **×** beside its name. This also works after a button Ask has shown you: "no, to
-   the right", "half of that", "back to how it was".
+   the right", "half of that", "back to how it was". Saying "change it back" or "I liked it before" drops an open draft
+   or undoes the last step, while "too much" lowers a step's strength by half.
 4. **Keep it or drop it.** **Keep**, or Enter in the empty box, makes it part of the photo. **Discard** drops it, and
    **Bring Back** fetches it once more.
 
@@ -38,12 +39,20 @@ moods.
 | Color | "warmer", "too yellow", "less saturated", "black and white", "teal and orange" |
 | One color of the photo | "deeper blues", "greener grass", "less red". It changes every blue in the photo, also a blue shirt |
 | A mood | "golden hour", "noir", "cinematic", "vintage", "pastel", "moody", "low key" |
+| One color kept | "black and white but keep the red" |
 | Finish | "vignette", "film grain", "glow", "sharper", "reduce the noise", "remove the JPEG squares" |
-| Shape | "crop to a square", "crop to 4:5", "rotate it 3 degrees" |
+| Shape and size | "crop to a square", "crop to 4:5", "rotate it 3 degrees", "resize it to 1200 wide" |
+| A selection | "select the sky", "select everything but the dog", "select the mug" |
+| A page or a sign | "make the page flat", "straighten the receipt" |
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
+| Words you put on the photo | "make the words black", "the text is too small", "2140, not 2410", "move the date to the bottom right" |
 
-Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
+Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence: they
+become one draft, with one **Keep** and one **Undo**. "Drop it" puts the draft away. A mood changes light and color; it does not add a sun or rain.
+
+Before it removes JPEG squares, Ask looks whether the photo has any. A clean photo stays as it is and Ask says so; a badly saved
+picture inside a good photo is cleaned alone.
 
 Say what to leave out and Ask keeps to it: "more contrast, not in the face". If it cannot find that part, it says so and
 changes nothing. You can also ask why: "why is it so gray?" gets a short answer from the photo itself, with a button for the
@@ -84,13 +93,22 @@ which.
 
 - "make them all a little warmer" makes a draft of each photo, right in the grid, with a number.
 - "make #2 cooler" and "skip #3" change single ones.
-- Untick what you do not want, then **Keep 3 Selected**. **Before** shows the photos without the drafts.
+- Untick what you do not want, then **Keep 3 Selected**. **Before** shows the photos without the drafts. If a photo cannot be kept, Ask names it and says why, and its tile shows the reason.
+- After a Keep All, **Undo All** takes the whole set back in one press (even after closing and opening the project); any photo edited since stays as it is and is named.
 
 For something slower, such as a new background, Ask first tries it on three photos and goes on when you say so. One
 request can cover up to 300 photos. Write what should always hold for a project, such as "keep the colors true", under
 **Instructions for Ask** on its page.
 
 To carry over a change you just kept to other photos, use **Apply to Other Photos…**.
+
+## A stain, a dark face or a missing shadow
+
+Without a model and without sending anything, say "take out the stain", "her face is too dark" or "the shoe has no shadow". Ask
+draws a thin line around each place it could be and gives it a number. Click the right one, or press its number: each click is
+one step in History, and **Smaller**, **Larger** and **Undo** stand beside it. A shadow falls
+away from the bright side of the thing; if that is wrong, choose where the light comes from. Esc takes the numbers away. If a
+stain has no number, click the stain itself. For anything else, choose the brush that Ask offers under your words.
 
 ## When Ask cannot do it
 
@@ -100,6 +118,7 @@ Ask tells you when it cannot do something, and does not do something else instea
   and file types you said are filled in already: "1200 wide" opens Image Size with 1200 in it.
   Amounts and places work the same way: "blur the top third by 40 px" offers **Select the top third** and
   **Gaussian Blur 40 px**. What the tool cannot take is said above its button.
+  You can also say what bothers you, "I look tired here", or ask for the way, "how do I save this for my sister".
 - **Part of it.** If only some of your wishes work, **Keep Supported Changes** keeps those, and the rest stays listed
   until you remove it.
 - **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, what is behind something large that

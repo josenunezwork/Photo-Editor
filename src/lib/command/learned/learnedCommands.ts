@@ -19,12 +19,16 @@ export const LIMITS = {
   sure: 0.8, lead: 0.3,
   /** Two or three buttons, when together they hold this much and each at least the second number. */
   together: 0.7, each: 0.05,
+  /** Beside the first button only what is nearly as sure: this part of its share. */
+  near: 0.12,
   /** More than this for "no command", and Ask stays quiet. */
   quiet: 0.15,
   /** So sure that the tables' words, which name another command, only sounded alike. */
   overrules: 0.65,
   /** A clause that speaks for the whole sentence. */
-  clause: 0.45,
+  clause: 0.6,
+  /** Two clauses name two jobs, and the whole sentence is this sure of one of them. */
+  oneOfThem: 0.75,
   /** Likely enough to stand beside what the tables found. */
   beside: 0.3,
   /** So surely no wish at all that the tables' words were only mentioned. */
@@ -37,6 +41,10 @@ export const LIMITS = {
   noPicture: 0.8,
   /** The same for a row of two or three together ("make it look like a painting"): on held-back sentences right in 184 of 188, and in the way of 3 of 263 wishes for a picture. */
   noPictureRow: 0.9,
+  /** No more than this for "no command" and for a new picture among it: then the nearest jobs of the app stand where the paid card would open. */
+  noCard: 0.1,
+  /** And at least this much for the likeliest of them. */
+  noCardFirst: 0.3,
 };
 
 /** Undo does not bring back what these take away, so they are offered only when the words name the thing itself: "wipe my history", never "remove the steps". */
@@ -51,6 +59,10 @@ const mayOffer = (id: string, words: string): boolean => ONLY_BY_NAME[id]?.test(
 
 /** Tools and presets carry no catalog id of their own; it is their id, spelled the catalog's way. */
 const catalogId = (command: PaletteCommand): string => command.automation?.id ?? `editor.${command.id.replaceAll(':', '.').toLowerCase()}`;
+/** The menu a command stands in, or `tool`, `preset`: how sure the reader has to be differs between them. */
+const kindOf = (id: string): string => id.split('.')[1] ?? '';
+/** Fitted with `scripts/ask-exam` on the half of the sentences that is open for work: a right button counts one, a wrong one minus two. */
+export const SURE_OF: Record<string, number> = { tool: 0.65, 'tool-options': 0.65, filter: 0.65, file: 0.65 };
 const isNone = (id: string): boolean => id.startsWith('none.');
 
 /** A sentence is read once, though Ask asks about it on every render. */
@@ -59,7 +71,7 @@ let known = new Map<string, readonly CommandGuess[]>();
 /** Where one clause of a message ends and the next begins: "I'd be glad if you could | flip it | so she looks to the left". */
 const CLAUSE_ENDS = /[.!?;,]+\s+|\s+(?:because|since|but|so (?:that|i|it|we|they|he|she))\s+|\b(?:(?:if|whether|that) (?:you|we)(?:'d| could| can| would| will)?|(?:ask|like|love|want|need) you to|(?:possible|okay|ok|nice|great|able|like|love|want|need|trying|how) to|would you mind|(?:can|could|would|will) you)\s+/iu;
 /** It gives the reason or tells the story; an order beside it is the wish. */
-const TELLS_WHY = /^(?:i|it|it's|they|he|she|we|this|that|there|my|our|she's|he's|i'm|i've)\b/iu;
+const TELLS_WHY = /^(?!(?:i|we)(?:'d| would)? (?:want|need|like|love|wish)\b)(?:i|it|it's|they|he|she|we|this|that|there|my|our|she's|he's|i'm|i've)\b/iu;
 
 /**
  * The clearest reading: of all the words, or of one clause, since a greeting, a reason or a thank-you around the wish says
@@ -77,7 +89,11 @@ function clearestReading(opened: CommandReader, sentence: string): readonly Comm
   const clear = clauses.filter(({ guesses: [first] }) => first && !isNone(first.id) && first.share >= LIMITS.clause);
   const orders = clear.filter(({ words }) => !TELLS_WHY.test(words));
   const wishes = orders.length > 0 ? orders : clear;
-  if (new Set(wishes.map(({ guesses }) => guesses[0]!.id)).size > 1) return [];
+  if (new Set(wishes.map(({ guesses }) => guesses[0]!.id)).size > 1) {
+    // "The head is too small, the form says 35 mm": the clauses sound like two jobs, but all the words together name one of them.
+    const [first] = whole;
+    return first && !isNone(first.id) && first.share >= LIMITS.oneOfThem && wishes.some(({ guesses }) => guesses[0]!.id === first.id) ? whole : [];
+  }
   return wishes.reduce((best, { guesses }) => isNone(best[0]?.id ?? 'none.') || guesses[0]!.share > best[0]!.share ? guesses : best, whole);
 }
 
@@ -88,11 +104,22 @@ export function commandCertainty(sentence: string): number {
 }
 /** One job of the app, whatever joins its words ("mix the red and blue channels"). */
 export const meansOneCommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.sure;
-/** Beyond doubt a job of the app, or one of two or three near ones, though it may read like a wish for a new picture ("get rid of the fog"). */
+/** Beyond doubt a job of the app, or one of two or three near ones, though it may read like a wish for a new picture ("get rid of the fog") or a question ("how do I save it for my sister"). */
 export function surelyMeansACommand(sentence: string): boolean {
   if (commandCertainty(sentence) >= LIMITS.noPicture) return true;
   const near = reader ? clearestReading(reader, sentence).slice(0, 3).filter(({ id }) => !isNone(id) && mayOffer(id, sentence)) : [];
   return near.length > 1 && near.reduce((sum, { share }) => sum + share, 0) >= LIMITS.noPictureRow;
+}
+
+/**
+ * For words that read like a wish for a new picture and got no button: when next to nothing speaks for a picture, the likeliest
+ * jobs of the app, however unsure the reader is between them. Three free buttons to choose from are better than a paid card.
+ */
+export function nearestInsteadOfACard(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
+  const guesses = reader ? clearestReading(reader, sentence) : [];
+  if (guesses.length === 0 || guesses.reduce((sum, { id, share }) => isNone(id) ? sum + share : sum, 0) > LIMITS.noCard) return [];
+  const [first] = guesses, least = Math.max(LIMITS.each, first!.share * LIMITS.near);
+  return first!.share < LIMITS.noCardFirst ? [] : guesses.filter(({ id, share }) => !isNone(id) && share >= least && mayOffer(id, sentence)).slice(0, 3).flatMap(({ id }) => commands.find(one => catalogId(one) === id) ?? []);
 }
 
 /**
@@ -115,7 +142,7 @@ export function offerWithLearned(commands: readonly PaletteCommand[], sentence: 
   if (wished[0] && !mayOffer(wished[0].id, sentence)) return named;
   const meant = wished.filter(({ id }) => mayOffer(id, sentence)).slice(0, 3).flatMap(({ id, share }) => {
     const command = commands.find(one => catalogId(one) === id);
-    return command ? [{ command, share }] : [];
+    return command ? [{ command, share, sure: SURE_OF[kindOf(id)] ?? LIMITS.sure }] : [];
   });
   const [first, second] = meant;
   if (!first) return named;
@@ -126,7 +153,9 @@ export function offerWithLearned(commands: readonly PaletteCommand[], sentence: 
     return first.share >= LIMITS.overrules ? [first.command] : [named[0]!, first.command];
   }
   if (none > LIMITS.quiet || told && first.share < LIMITS.told) return [];
-  if (first.share >= LIMITS.sure && first.share - (second?.share ?? 0) >= LIMITS.lead) return [first.command];
-  const likely = meant.filter(({ share }) => share >= LIMITS.each);
-  return likely.length > 1 && likely.reduce((sum, { share }) => sum + share, 0) >= LIMITS.together ? likely.map(({ command }) => command) : [];
+  const isSure = first.share >= first.sure;
+  if (isSure && first.share - (second?.share ?? 0) >= LIMITS.lead) return [first.command];
+  const likely = meant.filter(({ share }) => share >= Math.max(LIMITS.each, first.share * LIMITS.near));
+  if (likely.length > 1 && likely.reduce((sum, { share }) => sum + share, 0) >= LIMITS.together) return likely.map(({ command }) => command);
+  return isSure ? [first.command] : [];
 }

@@ -5,7 +5,7 @@ import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { RectShape } from '@/model/Selection';
 import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
-import { clippedIntegerBounds, withExactExport, opaquePixelBounds, layerBoundsForExport, isolatedActiveLayerDocument, cropReadbackPixels, selectedCompositePixels } from '@/ui/canvas/snapshot/exportRegions';
+import { clippedIntegerBounds, withExactExport, opaquePixelBounds, layerBoundsForExport, isolatedActiveLayerDocument, cropReadbackPixels, selectedCompositePixelsAsync } from '@/ui/canvas/snapshot/exportRegions';
 import type { ClipboardCopyScope } from '@/lib/clipboard/clipboardImage';
 import { activeLayerOf } from '@/model/Layer';
 
@@ -86,17 +86,20 @@ export async function clipboardCopyPixels(
 ): Promise<{ pixels: ReadbackPixels; region: RectShape; } | null> {
   const active = activeLayerOf(document);
   if (scope === 'active-layer' && (!active || active.type === 'adjustment')) return null;
+  // Hold the selection from the moment of the press before the first pause; never re-read the store.
+  const selection = document.selection;
+  const selectionBounds = selection?.bounds ?? null;
   const source = scope === 'active-layer'
-    ? { ...isolatedActiveLayerDocument(document).isolated, selection: document.selection }
+    ? { ...isolatedActiveLayerDocument(document).isolated, selection }
     : document;
   const composite = await readPixelOnlyDocumentOutput('clipboard-copy', source, (target) => (
     compositor.readCompositePixelsSrgbAsync(target, undefined, { exactSpatialOps: true })
   ));
   if (!composite) throw new Error('The photo could not be read.');
   if (scope === 'document') return { pixels: composite, region: { x: 0, y: 0, w: document.width, h: document.height } };
-  if (document.selection?.bounds) {
-    const region = clippedIntegerBounds(document.selection.bounds, document.width, document.height);
-    return { pixels: selectedCompositePixels(composite, document.selection, region), region };
+  if (selection && selectionBounds) {
+    const region = clippedIntegerBounds(selectionBounds, document.width, document.height);
+    return { pixels: await selectedCompositePixelsAsync(composite, selection, region), region };
   }
   const region = opaquePixelBounds(composite);
   return region && { pixels: cropReadbackPixels(composite, region), region };

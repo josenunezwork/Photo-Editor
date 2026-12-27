@@ -6,7 +6,7 @@ import type { PersonClassMaps } from '@/lib/colorOldPhoto/segmentClickedThing';
 import type { SwatchPreviewTile } from '@/lib/colorOldPhoto/previewTiles';
 import { readSmall, type SeenPhoto } from '@/ui/canvas/restore-old-photo-lazy/photoAsSeen';
 import { readOpenPhoto } from '@/ui/canvas/restore-old-photo-lazy/readOpenPhoto';
-import { touched } from '@/ui/canvas/hand/handThings';
+import { touched } from '@/lib/hand/touched';
 import type { FinderDownload, FinderUse } from '@/ui/canvas/put-behind-lazy/thingInPicture';
 import { selectAskObject, warmAskObjectSelector } from '@/ui/canvas/segmentation-lazy/askObjectSelector';
 import type { PromptUnavailableReason } from '@/ui/canvas/segmentation-lazy/promptSegmentationClient';

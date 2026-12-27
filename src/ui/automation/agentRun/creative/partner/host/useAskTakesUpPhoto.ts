@@ -11,6 +11,16 @@ export const UNDO_ADMISSION_DELAY_MS = 250;
 /** The History steps that the engine's Keep made. */
 const engineKeeps = new WeakSet<Command>();
 
+/** Records a History step made by an Engine Keep so Ask reconciles it and never undoes a later manual edit above it. */
+export function recordEngineKeepCommand(command: Command | undefined): void {
+  if (command) engineKeeps.add(command);
+}
+
+/** True when an Engine Keep stands anywhere in `undoStack`. */
+export function hasEngineKeepCommand(undoStack: readonly Command[]): boolean {
+  return undoStack.some(command => engineKeeps.has(command));
+}
+
 /** Whether the newest thing that happened to the photo is an engine Keep, its Undo or its Redo. */
 function engineKeepMovedLast(): boolean {
   const { undoStack, redoStack } = useEditorStore.getState().history;

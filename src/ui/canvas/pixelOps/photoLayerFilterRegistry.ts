@@ -3,6 +3,8 @@ import { clahe } from '@/lib/pixelOps/clahe';
 import { dehaze } from '@/lib/pixelOps/dehaze';
 import { evenLighting } from '@/lib/pixelOps/evenLighting';
 import { nonLocalMeans } from '@/lib/pixelOps/nlm';
+import { PHOTO_MEND_METHOD, photoBlurOf } from '@/lib/photoBlurShape';
+import { mendPhoto } from '@/lib/pixelOps/photoDeblur';
 import { photoDehaze } from '@/lib/pixelOps/photoDehaze';
 import { multiScaleRetinex } from '@/lib/pixelOps/retinex';
 import { numberParam } from './wholeLayerFilterParamReaders';
@@ -64,6 +66,9 @@ export const PHOTO_LAYER_NEWER_FILTERS: Readonly<Record<string, WholeLayerFilter
       omega: numberParam(p, 'omega'),
       smoothRadius: numberParam(p, 'smoothRadius'),
     }),
+  },
+  [PHOTO_MEND_METHOD]: {
+    process: (img, p) => mendPhoto(img, { clean: numberParam(p, 'clean'), blur: photoBlurOf(p), amount: Number(p.amount ?? 0), noise: typeof p.noise === 'string' ? p.noise : undefined }),
   },
   [NEWER_KERNELS.retinexImage!]: {
     // The names and ranges are those of the retinex. Its defaults, 125, 46 and 1, keep the photo's color, even the

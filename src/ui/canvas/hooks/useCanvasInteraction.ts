@@ -2713,6 +2713,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const noLayer = !toolOptions.quickSelectSampleMerged && !pickerSampleLayer(useEditorStore.getState().document);
       showToast(noLayer ? WAND_NO_PIXEL_LAYER_HINT : pixelFailureReason(QUICK_SELECT_FAILED, 'other'), noLayer ? 'info' : 'error');
     },
+    prepareThing: async (current) => {
+      const { prepareThingAtClick } = await import('@/ui/canvas/segmentation-lazy/thingAtClick'), compositor = compositorRef.current;
+      if (compositor) await prepareThingAtClick(compositor, current, () => { dirtyRef.current = true; });
+    },
     findThing: async (current, point, show, signal) => {
       const { findThingAtClick } = await import('@/ui/canvas/segmentation-lazy/thingAtClick'), compositor = compositorRef.current;
       if (compositor && !signal.aborted) await findThingAtClick(compositor, current, point, show, () => { dirtyRef.current = true; }, signal);

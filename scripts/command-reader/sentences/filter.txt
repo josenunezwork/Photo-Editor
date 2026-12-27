@@ -1105,6 +1105,48 @@ zoom blur of amount 30
 spin blur centered on the bike wheel
 radial smear from the top left, on the stage lights
 
+# editor.filter.recover-detail
+recover detail
+unblur this photo
+fix the blur
+fix the blur in this picture
+blurry photo
+shaky photo
+out of focus
+this photo is out of focus
+my hand shook while taking this
+undo camera shake
+undo the blur
+deblur this image
+bring back detail in a soft photo
+bring back lost detail
+rescue this blurry shot
+the lens missed focus slightly
+fix motion shake in this photo
+my camera moved and smeared everything
+take out the blur
+remove the slight blur
+make this blurry picture clear again
+recover fine detail
+recover detail at 100 percent
+recover detail strength 80
+unblur the photo at 120 percent
+could you unblur this photo, my hand shook a little
+hi, this picture came out slightly out of focus, can you fix the blur
+please bring back the detail in this shaky photo
+would you mind undoing the camera blur here
+i need to rescue an out of focus shot from the wedding
+unblur pls
+deblure photo
+fix teh blur
+blury photo fix
+shakey photo
+out of focuss
+recover detial
+camera shake fix
+undo focus blur
+bring back sharpness from blur
+
 # editor.filter.repeat-last-filter
 repeat the last filter
 do that filter again

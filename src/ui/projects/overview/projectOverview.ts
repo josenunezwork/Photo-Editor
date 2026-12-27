@@ -74,7 +74,7 @@ export function partitionChangedDelivery<T extends { readonly id: string }>(
  * The person saved this photo from the editor. A replaced file also shelves a version, but is not an edit. The first save
  * of a photo linked to a file shelves none: that file stays its original.
  */
-function hasOwnEdit(ref: LibraryDocumentRef): boolean {
+export function hasOwnEdit(ref: LibraryDocumentRef): boolean {
   const { source } = ref;
   // An Undo shelves the edit it took back: what counts is the photo as it is now, and this one is its original again.
   if (source.kind === 'handle' || source.kind === 'folder') return false;

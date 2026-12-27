@@ -1,4 +1,12 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import {
+  claimCutoutFinderPrompt,
+  declineCutoutFinderPromptThisVisit,
+  isCutoutFinderDeclinedThisVisit,
+  objectModelAllowed,
+  releaseCutoutFinderPrompt,
+  resetCutoutFinderPromptForTests,
+} from '@/lib/segmentation/objectModelChoice';
 
 /**
  * The Ask cut-out prompt for the 176 MB on-device object model, held in memory for this visit only.
@@ -13,7 +21,6 @@ export interface AskCutoutFinderPrompt {
 
 type RerunHandler = (prompt: AskCutoutFinderPrompt) => void;
 
-let declinedThisVisit = false;
 let currentPrompt: AskCutoutFinderPrompt | null = null;
 let downloading = false;
 let rerunHandler: RerunHandler | null = null;
@@ -31,7 +38,7 @@ export function subscribeAskCutoutFinderPrompt(listener: () => void): () => void
 }
 
 export function readAskCutoutFinderPrompt(): AskCutoutFinderPrompt | null {
-  return declinedThisVisit ? null : currentPrompt;
+  return isCutoutFinderDeclinedThisVisit() ? null : currentPrompt;
 }
 
 export function readAskCutoutFinderDownloading(): boolean {
@@ -45,9 +52,10 @@ export function setAskCutoutFinderDownloading(active: boolean): void {
 }
 
 export function offerAskCutoutFinder(documentId: string, revision: number, wish: string, turnKey: string): void {
-  if (declinedThisVisit) return;
+  if (objectModelAllowed() || isCutoutFinderDeclinedThisVisit()) return;
   const rerunKey = `${documentId}:${revision}:${turnKey}:${wish.trim().toLowerCase()}`;
   if (currentPrompt?.rerunKey === rerunKey) return;
+  if (!claimCutoutFinderPrompt('ask')) return;
   currentPrompt = { documentId, revision, wish, rerunKey };
   notify();
 }
@@ -55,6 +63,7 @@ export function offerAskCutoutFinder(documentId: string, revision: number, wish:
 export function clearAskCutoutFinder(): void {
   if (currentPrompt === null) return;
   currentPrompt = null;
+  releaseCutoutFinderPrompt('ask');
   notify();
 }
 
@@ -73,9 +82,9 @@ export function noteAskCutoutFinderOutcome(
   }
 }
 
-/** Not Now in this visit: never ask a second time before the next visit. */
+/** Not Now in this visit: never ask a second time before the next visit (shared across Ask and menus). */
 export function declineAskCutoutFinderThisVisit(): void {
-  declinedThisVisit = true;
+  declineCutoutFinderPromptThisVisit();
   currentPrompt = null;
   notify();
 }
@@ -91,6 +100,7 @@ export function triggerAskCutoutFinderRerun(prompt: AskCutoutFinderPrompt): bool
   reranKeys.add(prompt.rerunKey);
   if (currentPrompt?.rerunKey === prompt.rerunKey) {
     currentPrompt = null;
+    releaseCutoutFinderPrompt('ask');
     notify();
   }
   rerunHandler?.(prompt);
@@ -118,13 +128,8 @@ export function scheduleWarmAskObjectFinder(): () => void {
   const run = () => {
     if (cancelled || warmedOnce) return;
     warmedOnce = true;
-    void import('@/ui/projects/away/objectModelAsk')
-      .then(({ objectModelOnDevice }) => objectModelOnDevice())
-      .then(onDevice => {
-        if (!onDevice || cancelled) return;
-        return import('@/ui/canvas/segmentation-lazy/objectSegmentationClient')
-          .then(({ warmPageObjectSegmentation }) => { if (!cancelled) warmPageObjectSegmentation(); });
-      })
+    void import('@/ui/canvas/cutout-finder/subjectObjectFinder')
+      .then(({ warmCachedSubjectObjectFinder }) => (!cancelled ? warmCachedSubjectObjectFinder() : undefined))
       .catch(() => undefined);
   };
   if (typeof window.requestIdleCallback === 'function') {
@@ -136,7 +141,7 @@ export function scheduleWarmAskObjectFinder(): () => void {
 }
 
 export function resetAskCutoutFinderStateForTests(): void {
-  declinedThisVisit = false;
+  resetCutoutFinderPromptForTests();
   currentPrompt = null;
   downloading = false;
   rerunHandler = null;

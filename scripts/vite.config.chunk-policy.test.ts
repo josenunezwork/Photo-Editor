@@ -477,6 +477,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const path of [
         'src/lib/segmentation/localSamRaster.ts',
+        'src/lib/segmentation/thingOrPerson.ts',
+        'src/lib/automation/generalImage/methodLocalPaperSubject.ts',
         'src/lib/automation/generalImage/methodSamProtocol.ts',
         'src/lib/automation/generalImage/methodLocalSam.ts',
         'src/lib/automation/generalImage/methodLocalPrintedPanel.ts',
@@ -926,6 +928,7 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/nlm.ts',
   'src/lib/pixelOps/normalMap.ts',
   'src/lib/pixelOps/photoDehaze.ts',
+  'src/lib/pixelOps/photoDeblur.ts',
   'src/lib/pixelOps/photoDenoise.ts',
   'src/lib/pixelOps/photoJpegRepair.ts',
   'src/lib/pixelOps/pixelArt.ts',
@@ -1221,6 +1224,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts': ['agent-preparation-shared', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/localResizeRequest.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/markRemovalPatch.ts': ['project-method', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts': ['agent-leaf', 'agent-ask-rules'],
@@ -1472,9 +1476,11 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method-catalog', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalCloserOutline.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalCompatibility.ts': ['project-method-catalog', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLocalContactShadow.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalFraming.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalOperations.ts': ['agent-set-pixels', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLocalPaperSubject.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalPrintedPanel.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method-engine', 'agent-image-core'],
@@ -1672,6 +1678,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/outlineFromPhoto.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/outlineSpecks.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/plainBackgroundCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/plainPaper.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/pointObjectParts.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/pointProductBackdrop.ts': ['agent-set-pixels', 'marketplace-batch'],
   'src/lib/marketplace/qualification.ts': ['set-photo-math', 'marketplace-batch'],
@@ -1685,6 +1692,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/toneMatch.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/toneSampling.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/types.ts': ['codec-worker-pack', 'marketplace-batch'],
+  'src/lib/marketplace/wordsAndPictures.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/pixelOps/anisotropic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/bilateral.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/canny.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -1717,6 +1725,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageClean.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageGeometry.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/photoDeblur.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoJpegRepair.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -1744,6 +1753,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx': ['menu-rare-ask-object-finder-ui', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx': ['agent-ask-hand', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskKeptPill.tsx': ['agent-ask-surfaces', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskNumbers.tsx': ['agent-ask-numbers', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskRefineRow.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx': ['ask-set-compare', 'agent-run'],
@@ -1830,6 +1840,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/askProjectLookPort.ts': ['agent-leaf', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/namedThing.ts': ['menu-rare-ask-object-finder-ui', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/RegionRectangleDraft.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/RegionRefinementControls.tsx': ['agent-ask-surfaces', 'agent-run'],
@@ -2088,8 +2099,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/canvas/agent/partner/askSetWorkerOps.ts': ['agent-set-pixels', 'agent-run'],
   'src/ui/canvas/agent/partner/carryBackdropOn.ts': ['agent-set-pixels', 'agent-run'],
-  'src/ui/canvas/agent/partner/creativePartnerCutoutChoice.ts': ['menu-rare-ask-object-finder', 'agent-run'],
-  'src/ui/canvas/agent/partner/creativePartnerObjectFinder.ts': ['menu-rare-ask-object-finder-ui', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts': ['agent-leaf', 'agent-run'],
   'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
@@ -2330,6 +2339,8 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/plainPaper.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/wordsAndPictures.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   { chunk: 'agent-image-kernels', match: 'exact', path: 'src/lib/marketplace/backdropSampler.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
@@ -2754,7 +2765,7 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
 });
 
 it('keeps shared local method pixel helpers in the set worker graph', () => {
-  for (const file of ['methodLocalCastShadow', 'methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels', 'methodLocalSourceAlpha']) {
+  for (const file of ['methodLocalCastShadow', 'methodLocalContactShadow', 'methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels', 'methodLocalSourceAlpha']) {
     expect(manualChunkForPinnedSource(`/repo/src/lib/automation/generalImage/${file}.ts`)).toBe('agent-set-pixels');
   }
 });
@@ -2926,6 +2937,8 @@ const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/marketplace/cornerGraphic.ts',
   'src/lib/marketplace/outlineFromPhoto.ts',
   'src/lib/marketplace/outlineSpecks.ts',
+  'src/lib/marketplace/plainPaper.ts',
+  'src/lib/marketplace/wordsAndPictures.ts',
 ];
 
 const CULL_PREVIEW_SOURCES: readonly string[] = [
@@ -3251,5 +3264,13 @@ describe('the project page sections of waves 3 and 4', () => {
     }
     expect(emittedChunkFileName('menu-rare-crop-commands')).toBe('menu-rare-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('menu-rare-sure-perspective')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
+
+  it('keeps quick photo edit runner in its own on-demand chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/quickPhotoEdit.ts', mode)).toBe('menu-rare-quick-photo-edit');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/quickPhotoEdit.worker.ts', mode)).toBe('menu-rare-quick-photo-edit');
+    }
+    expect(emittedChunkFileName('menu-rare-quick-photo-edit')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
 });

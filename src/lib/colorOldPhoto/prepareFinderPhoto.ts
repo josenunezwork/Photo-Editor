@@ -1,17 +1,8 @@
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import { findFading, type Fading } from '@/lib/restoreOldPhoto/findFading';
-import { findLines, lengthOf, type FoundLine } from '@/lib/restoreOldPhoto/findLines';
+import { findLines, isDoubtful, LINE, showsScratches, THIN, type FoundLine } from '@/lib/restoreOldPhoto/findLines';
 import { hasRim, LEAST_RIM_RING, reachBeside, RIM_RING, WIDE_SCRATCH } from '@/lib/restoreOldPhoto/scratchRim';
 import type { Point } from '@/model/types';
-
-/**
- * Certainty threshold for white scratches on the finder-only copy (real scratches score 0.78–1.00; scene railings score 0.65–0.68).
- * Matches `readOldPhoto.ts`'s `LINE` / `speaks` gate so single cables or thin bright edges on clean photos never trigger.
- */
-const SCRATCH_CERTAINTY = 0.78;
-const ALONE_CERTAINTY = 0.948;
-const ALONE_LONG = 0.15;
-const MIN_SCRATCHES = 3;
 
 const clamp = (value: number, low = 0, high = 1): number => Math.max(low, Math.min(high, value));
 
@@ -177,9 +168,12 @@ export function prepareFinderPhoto(photo: HandPhoto, knownFading?: Fading): { re
   const fading0 = knownFading ?? findFading({ width: photo.width, height: photo.height, data: rawView }, false);
   const hasSureFading0 = hasFinderFading(fading0);
   const longEdge = Math.max(photo.width, photo.height);
-  const seen = findLines({ width: photo.width, height: photo.height, data: rawView }, SCRATCH_CERTAINTY);
-  const speaks = seen.some(({ certainty, points }) => certainty >= ALONE_CERTAINTY && lengthOf(points) >= ALONE_LONG * longEdge) || seen.length >= MIN_SCRATCHES;
-  const lines = speaks || (hasSureFading0 && seen.length > 0) ? seen : [];
+  const all = findLines({ width: photo.width, height: photo.height, data: rawView }, LINE.besideDamage), seen = all.filter(({ certainty }) => certainty >= LINE.besideDamage);
+  // The gate of Restore Old Photo, so that single cables or thin bright edges on clean photos never trigger. Only a print that
+  // is plainly scratched has its faint scratches bridged as well.
+  const isScratched = showsScratches(seen, longEdge);
+  const lines = isScratched || hasSureFading0
+    ? all.filter((line) => (line.certainty >= LINE.besideDamage && !isDoubtful(line)) || (isScratched && line.among >= LINE.among && line.halfWidth <= THIN)) : [];
 
   const bridged = lines.length > 0 ? bridgeScratches(photo, lines) : photo;
   const fading = lines.length > 0

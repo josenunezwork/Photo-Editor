@@ -12,6 +12,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
+import { LEAVE_QUESTION_COPY, useLeaveQuestion } from '@/ui/dialogs/useLeaveQuestion';
 import { NewPhotoMosaic } from '@/ui/icons/glyphs/file';
 import { Dialog, Slider, ToggleGroup } from '@/ui/primitives';
 import { BUTTON_ICON_SMALL, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -107,9 +108,9 @@ function TileInspector({ onClose, onRestore, onSwap, photos, plan, sourcesById, 
   );
 }
 
-function PhotoMosaicBody({ chooseFolderRef, chooseTargetRef, onBusyChange, onDone, onSubLayerChange, onSubtitle, registerFooter }: {
+function PhotoMosaicBody({ chooseFolderRef, chooseTargetRef, onBusyChange, onDone, onLeaveBody, onSubLayerChange, onSubtitle, registerFooter }: {
   readonly chooseFolderRef: RefObject<HTMLButtonElement>; readonly chooseTargetRef: RefObject<HTMLButtonElement>;
-  readonly onBusyChange: (busy: boolean) => void; readonly onDone: () => void;
+  readonly onBusyChange: (busy: boolean) => void; readonly onDone: () => void; readonly onLeaveBody: (body: string | null) => void;
   readonly onSubLayerChange: (open: boolean) => void; readonly onSubtitle: (text: string) => void;
   readonly registerFooter: (node: React.ReactNode) => void;
 }) {
@@ -128,6 +129,7 @@ function PhotoMosaicBody({ chooseFolderRef, chooseTargetRef, onBusyChange, onDon
   const [projects, setProjects] = useState<readonly LibraryProject[]>([]);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [target, setTarget] = useState<MosaicTargetImage | null>(null);
+  const [pickedTarget, setPickedTarget] = useState(false);
   const [loadingTarget, setLoadingTarget] = useState(true);
   const [sources, setSources] = useState<readonly MosaicSourcePhotoEntry[]>([]);
   const [analyzed, setAnalyzed] = useState<readonly AnalyzedPhotoResult[]>([]);
@@ -153,9 +155,19 @@ function PhotoMosaicBody({ chooseFolderRef, chooseTargetRef, onBusyChange, onDon
   useEffect(() => { const t = window.setTimeout(() => setDebouncedCols(settings.columns), 120); return () => window.clearTimeout(t); }, [settings.columns]);
 
   useEffect(() => {
+    if (!pickedTarget && sources.length === 0) { onLeaveBody(null); return; }
+    const parts = [
+      ...(pickedTarget ? ['main picture'] : []),
+      ...(sources.length > 0 ? [countNoun(sources.length, pickedTarget ? 'tile photo' : 'photo')] : []),
+    ];
+    onLeaveBody(LEAVE_QUESTION_COPY.body(parts));
+  }, [onLeaveBody, pickedTarget, sources.length]);
+
+  useEffect(() => {
     if (!busy && selectedTile === null && !projectsOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (e.target instanceof Element && e.target.closest('[role="alertdialog"]')) return;
       e.preventDefault(); e.stopPropagation();
       if (busy) abortRef.current?.abort();
       else if (projectsOpen) setProjectsOpen(false);
@@ -248,7 +260,7 @@ function PhotoMosaicBody({ chooseFolderRef, chooseTargetRef, onBusyChange, onDon
 
   const pickTargetFile = async (file: File) => {
     manualPickRef.current = true; setLoadingTarget(true);
-    try { setPlan(null); setTarget(await decodeTargetImage(file, file.name)); setSelectedTile(null); setNotice(null); }
+    try { setPlan(null); setTarget(await decodeTargetImage(file, file.name)); setPickedTarget(true); setSelectedTile(null); setNotice(null); }
     catch { setNotice('Could not open that picture.'); } finally { setLoadingTarget(false); }
   };
 
@@ -416,12 +428,20 @@ export function PhotoMosaicDialog({ onOpenChange, open }: { readonly onOpenChang
   const [footer, setFooter] = useState<React.ReactNode>(null);
   const [busy, setBusy] = useState(false);
   const [hasSubLayer, setHasSubLayer] = useState(false);
+  const [leaveState, setLeaveState] = useState<{ visit: unknown; body: string | null }>({ visit: null, body: null });
+  const leaveBody = leaveState.visit === visit ? leaveState.body : null;
+  const setLeaveBody = useCallback((body: string | null) => setLeaveState({ visit, body }), [visit]);
+  const leave = useLeaveQuestion({ open, hasWork: !busy && leaveBody !== null, body: leaveBody ?? '', onLeave: () => onOpenChange(false) });
   return (
-    <Dialog dismissable={!busy} escapeDismissable={!busy && !hasSubLayer} footer={footer} icon={NewPhotoMosaic}
-      initialFocusRef={(hasOpenDoc ? chooseFolderRef : chooseTargetRef) as RefObject<HTMLElement>} onOpenChange={onOpenChange} open={open}
-      showCloseButton={!busy} subtitle={subtitle} surfaceWidthClass={DIALOG_WIDTH} title="Photo Mosaic" tone="tool">
-      <PhotoMosaicBody chooseFolderRef={chooseFolderRef} chooseTargetRef={chooseTargetRef} key={visit}
-        onBusyChange={setBusy} onDone={() => onOpenChange(false)} onSubLayerChange={setHasSubLayer} onSubtitle={setSubtitle} registerFooter={setFooter} />
-    </Dialog>
+    <>
+      <Dialog dismissable={!busy} escapeDismissable={!busy && !hasSubLayer} footer={footer} icon={NewPhotoMosaic}
+        initialFocusRef={(hasOpenDoc ? chooseFolderRef : chooseTargetRef) as RefObject<HTMLElement>}
+        onOpenChange={(next) => { if (!next) { if (!busy) leave.ask(); } else onOpenChange(true); }} open={open}
+        showCloseButton={!busy} subtitle={subtitle} surfaceWidthClass={DIALOG_WIDTH} title="Photo Mosaic" tone="tool">
+        <PhotoMosaicBody chooseFolderRef={chooseFolderRef} chooseTargetRef={chooseTargetRef} key={visit}
+          onBusyChange={setBusy} onDone={() => onOpenChange(false)} onLeaveBody={setLeaveBody} onSubLayerChange={setHasSubLayer} onSubtitle={setSubtitle} registerFooter={setFooter} />
+      </Dialog>
+      {leave.question}
+    </>
   );
 }

@@ -8,10 +8,10 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { repairAskSpellingV1 } from './spellingRepair';
 import { SUBJECT_PHRASE_V1 } from './regions/subjectPhrase';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
-import { cropOperationFromRectV1, cropRectFromOperationV1, reduceAspectRatioV1, type CreativeAssignmentSubjectBoundsV1, type CropOperationValueV1 } from './cropOperationRect';
+import { cropOperationFromRectV1, cropOutputForV1, cropRectFromOperationV1, reduceAspectRatioV1, type CreativeAssignmentSubjectBoundsV1, type CropOperationValueV1 } from './cropOperationRect';
 
 export {
-  cropOperationFromRectV1, cropRectFromOperationV1, subjectBoundsFromAlphaMaskV1, subjectBoundsFromRgbaAlphaV1,
+  cropOperationFromRectV1, cropOutputForV1, cropRectFromOperationV1, sizedCropV1, subjectBoundsFromAlphaMaskV1, subjectBoundsFromRgbaAlphaV1,
   type CreativeAssignmentSubjectBoundsV1, type CropOperationValueV1, type CropRectV1,
 } from './cropOperationRect';
 
@@ -265,7 +265,9 @@ export function applyCropIntentV1(
     if (nextIsFull && !hasCurrentCrop) {
       return { operation: null, support: 'already-satisfied' };
     }
-    return { operation: placed, support: 'executable', ...(nextIsFull ? { remove: true } : {}) };
+    // A size of its own goes along with the new frame; a square one belonged to the square before.
+    const sized = currentCrop?.outputHeightPixels ? cropOutputForV1(cropRectFromOperationV1(source, placed), currentCrop) : {};
+    return { operation: { ...placed, ...sized }, support: 'executable', ...(nextIsFull && !currentCrop?.outputHeightPixels ? { remove: true } : {}) };
   }
 
   if (intent.kind === 'tighter') {
@@ -312,7 +314,7 @@ export function applyCropIntentV1(
     const reduced = reduceAspectRatioV1(aw, ah);
     return {
       operation: { ...cropOperationFromRectV1(source, { x, y, w, h }, reduced.aspectWidth, reduced.aspectHeight),
-        ...(outputSquarePixels > 0 ? { outputSquarePixels } : {}) },
+        ...cropOutputForV1({ w, h }, currentCrop) },
       support: 'executable',
     };
   }
@@ -339,7 +341,7 @@ export function applyCropIntentV1(
     const x = Math.max(0, Math.min(source.width - w, Math.round(cur.x + cur.w / 2 - w / 2)));
     const y = Math.max(0, Math.min(source.height - h, Math.round(cur.y + cur.h / 2 - h / 2)));
     const nextOp = { ...cropOperationFromRectV1(source, { x, y, w, h }, aw, ah),
-      ...(outputSquarePixels > 0 ? { outputSquarePixels } : {}) };
+      ...cropOutputForV1({ w, h }, currentCrop) };
     const nextIsFull = nextOp.leftPixels === 0 && nextOp.topPixels === 0 && nextOp.rightPixels === 0 && nextOp.bottomPixels === 0;
     return { operation: nextOp, support: 'executable', ...(nextIsFull && outputSquarePixels === 0 ? { remove: true } : {}) };
   }
@@ -487,7 +489,7 @@ export function formatStraightenDegreesV1(angleMillidegrees: number): string {
 /** The document geometry path treats crop and straightening as one frame transform. */
 export function orderedCreativeAssignmentFrameV1(graph: CreativeAssignmentGraphV1): boolean {
   return graph.operationOrder === 'request'
-    && graph.operations.some(op => op.kind === 'crop' && (op.leftPixels || op.topPixels || op.rightPixels || op.bottomPixels)
+    && graph.operations.some(op => op.kind === 'crop' && (op.leftPixels || op.topPixels || op.rightPixels || op.bottomPixels || op.outputHeightPixels)
       || op.kind === 'straighten' && op.angleMillidegrees !== 0)
     && graph.operations.some(op => op.kind !== 'crop' && op.kind !== 'straighten');
 }

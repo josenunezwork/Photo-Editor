@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
-import { createSelectionFromMask, type Selection, rasterizeEllipse } from './Selection';
+import {
+  clamp01,
+  combineSelections,
+  createEmptySelection,
+  createFullSelection,
+  createSelectionFromMask,
+  createSelectionFromNormalizedMask,
+  featherSelection,
+  invertSelection,
+  isKnownFullSelection,
+  rasterizeEllipse,
+  rasterizeRectangle,
+  type Selection,
+} from './Selection';
+import { captureSelectionArea } from './AdjustmentArea';
+import { selectionCoversWholeCanvas } from '@/lib/shell/contextualCommands';
+import { documentSelectionToSource } from '@/lib/layer/layerTransform';
+import { askAreaMarkCoverage } from '@/ui/automation/agentRun/creative/partner/area/askAreaClickedPart';
+import { translateSelectionMask } from '@/ui/canvas/hooks/gestureGeometry';
 import {
   createSavedSelection,
   decodeSavedSelectionCoverage,
@@ -611,5 +629,305 @@ describe('selectionMask8Crop', () => {
       expect(endpoint.snapshotStorage).toEqual({ x: 2, y: 2, w: 4, h: 4 });
       doc = null;
     });
+  });
+});
+
+describe('selection fast paths match reference loops across 200 selections', () => {
+  // Exact pre-optimization yardstick loops kept verbatim for equivalence testing.
+  function oldAskAreaMarkCoverage(mask: Float32Array): number {
+    let n = 0;
+    for (let i = 0; i < mask.length; i += 1) if (mask[i]! >= 0.5) n += 1;
+    return mask.length ? n / mask.length : 0;
+  }
+
+  function oldSelectionCoversWholeCanvas(selection: Selection): boolean {
+    const bounds = selection.bounds;
+    if (!bounds) return false;
+    if (bounds.x > 0 || bounds.y > 0 || bounds.x + bounds.w < selection.width || bounds.y + bounds.h < selection.height) return false;
+    const count = selection.width * selection.height;
+    if (count === 0 || selection.data.length < count) return false;
+    for (let i = 0; i < count; i += 1) if (!((selection.data[i] ?? 0) > 0.5)) return false;
+    return true;
+  }
+
+  function oldEncodeSelectionCoverage(selection: Selection) {
+    const bounds = selection.bounds;
+    if (!bounds || bounds.w <= 0 || bounds.h <= 0) return null;
+    const raw = new Uint8Array(bounds.w * bounds.h);
+    for (let row = 0; row < bounds.h; row += 1) {
+      const sr = (bounds.y + row) * selection.width + bounds.x;
+      const tr = row * bounds.w;
+      for (let col = 0; col < bounds.w; col += 1) raw[tr + col] = Math.round(clamp01(selection.data[sr + col] ?? 0) * 255);
+    }
+    let runs = raw.byteLength === 0 ? 0 : 1, run = 1, prev = raw[0] ?? 0;
+    for (let i = 1; i < raw.byteLength; i += 1) {
+      const v = raw[i] ?? 0;
+      if (v === prev && run < 255) run += 1; else { runs += 1; run = 1; prev = v; }
+    }
+    if (runs * 2 >= raw.byteLength) return { bounds: { ...bounds }, data: raw, encoding: 'raw8' as const };
+    const encoded = new Uint8Array(runs * 2);
+    let cursor = 0; run = 1; prev = raw[0] ?? 0;
+    for (let i = 1; i < raw.byteLength; i += 1) {
+      const v = raw[i] ?? 0;
+      if (v === prev && run < 255) run += 1; else { encoded[cursor] = prev; encoded[cursor + 1] = run; cursor += 2; run = 1; prev = v; }
+    }
+    encoded[cursor] = prev; encoded[cursor + 1] = run;
+    return { bounds: { ...bounds }, data: encoded, encoding: 'rle8' as const };
+  }
+
+  function oldInvertSelection(selection: Selection, width: number, height: number) {
+    const total = width * height;
+    const result = new Float32Array(total);
+    const src = selection.data;
+    const sameSize = src.length === total;
+    let minX = width, minY = height, maxX = -1, maxY = -1;
+    for (let y = 0; y < height; y += 1) {
+      const row = y * width;
+      for (let x = 0; x < width; x += 1) {
+        const s = sameSize ? src[row + x]! : (src[row + x] ?? 0);
+        const value = sameSize ? (s <= 0 ? 1 : s >= 1 ? 0 : 1 - s) : clamp01(1 - s);
+        result[row + x] = value;
+        if (value > 0) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    const bounds = maxX >= minX && maxY >= minY ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } : null;
+    return { data: result, bounds };
+  }
+
+  function oldCoversEverything(encoded: ReturnType<typeof oldEncodeSelectionCoverage>, selection: Selection): boolean {
+    if (!encoded) return true;
+    if (encoded.bounds.w !== selection.width || encoded.bounds.h !== selection.height) return false;
+    const step = encoded.encoding === 'rle8' ? 2 : 1;
+    for (let i = 0; i < encoded.data.length; i += step) if (encoded.data[i] !== 255) return false;
+    return true;
+  }
+
+  function build200Selections(): Array<[string, Selection]> {
+    const cases: Array<[string, Selection]> = [];
+    let seed = 0x51a7f31;
+    const nextInt = (max: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % max; };
+    const dims: Array<[number, number]> = [
+      [1, 1], [1, 7], [7, 1], [3, 5], [7, 9], [8, 8], [9, 13], [13, 7], [15, 17],
+      [16, 16], [17, 19], [19, 11], [23, 15], [25, 29], [31, 23], [33, 19], [37, 25],
+    ];
+
+    // Empty and full (including 0x0 and non-8-divisible sizes).
+    cases.push(['empty 0x0', createEmptySelection(0, 0)]);
+    cases.push(['full 0x0', createFullSelection(0, 0)]);
+    for (const [w, h] of dims) {
+      cases.push([`empty ${w}x${h}`, createEmptySelection(w, h)]);
+      cases.push([`full ${w}x${h}`, createFullSelection(w, h)]);
+      const manualFull = createSelectionFromMask(w, h, new Float32Array(w * h).fill(1));
+      ensureSelectionBlockSummary(manualFull);
+      cases.push([`manual-full ${w}x${h}`, manualFull]);
+    }
+
+    // One-pixel selections with various values including exactly 0.5 and tiny weights.
+    for (const value of [1, 0.5, 0.499, 0.501, 0.001, 1 / 255]) {
+      for (const [w, h, px, py] of [[1, 1, 0, 0], [9, 7, 0, 0], [9, 7, 8, 6], [17, 13, 8, 7]] as const) {
+        const data = new Float32Array(w * h);
+        data[py * w + px] = value;
+        const sel = createSelectionFromMask(w, h, data);
+        ensureSelectionBlockSummary(sel);
+        cases.push([`1px ${w}x${h}@(${px},${py})=${value}`, sel]);
+      }
+    }
+
+    // Exact 0.5 patterns and odd values (NaN, -0, out-of-range, hairline, >255 runs).
+    for (const [w, h] of [[7, 9], [16, 16], [19, 17]] as const) {
+      const halfAll = createSelectionFromMask(w, h, new Float32Array(w * h).fill(0.5));
+      ensureSelectionBlockSummary(halfAll);
+      cases.push([`all-0.5 ${w}x${h}`, halfAll]);
+      cases.push([`inv-all-0.5 ${w}x${h}`, invertSelection(halfAll, w, h)]);
+      const checker = new Float32Array(w * h);
+      for (let i = 0; i < checker.length; i += 1) checker[i] = i % 3 === 0 ? 0.5 : i % 3 === 1 ? 1 : 0;
+      const checkerSel = createSelectionFromMask(w, h, checker);
+      ensureSelectionBlockSummary(checkerSel);
+      cases.push([`checker-0.5 ${w}x${h}`, checkerSel]);
+      cases.push([`inv-checker-0.5 ${w}x${h}`, invertSelection(checkerSel, w, h)]);
+    }
+    const oddData = Float32Array.from([-0.5, -0, 0, 0.001, 0.5, 0.999, 1, 1.5, Number.NaN, 1, 1, 0, 0, 0.5, 1]);
+    cases.push(['odd-unclamped 5x3', createSelectionFromNormalizedMask(5, 3, oddData, 0, { x: 0, y: 0, w: 5, h: 3 })]);
+    const nanBlock = createSelectionFromNormalizedMask(8, 8, new Float32Array(64).fill(Number.NaN), 0, null);
+    ensureSelectionBlockSummary(nanBlock);
+    cases.push(['all-nan-with-summary 8x8', nanBlock]);
+    const longRun = new Float32Array(29 * 23);
+    longRun.fill(1, 0, 520);
+    longRun[520] = 0.999; // quantizes to 255, must merge into the 1.0 run
+    longRun.fill(1, 521, 600);
+    cases.push(['long-run-merge 29x23', createSelectionFromMask(29, 23, longRun)]);
+
+    // Rectangles, ellipses, feathered, inverted, and combined selections up to 200+.
+    const modes = ['add', 'subtract', 'intersect', 'replace'] as const;
+    while (cases.length < 210) {
+      const idx = cases.length;
+      const [w, h] = dims[idx % dims.length]!;
+      const x = nextInt(w);
+      const y = nextInt(h);
+      const rw = Math.max(1, nextInt(w - x + 1));
+      const rh = Math.max(1, nextInt(h - y + 1));
+      const aa = (idx & 1) === 0;
+      const shape = idx % 5 === 0
+        ? rasterizeEllipse({ x, y, w: rw, h: rh }, { width: w, height: h, antialias: aa })
+        : rasterizeRectangle({ x, y, w: rw, h: rh }, { width: w, height: h, antialias: aa });
+      const kind = idx % 6;
+      if (kind === 0) {
+        cases.push([`shape-${idx} ${w}x${h}`, shape]);
+      } else if (kind === 1) {
+        const f = featherSelection(shape, 1 + (idx % 3), (idx & 2) === 0);
+        if ((idx & 4) === 0) ensureSelectionBlockSummary(f);
+        cases.push([`feathered-${idx} ${w}x${h}`, f]);
+      } else if (kind === 2) {
+        cases.push([`inverted-${idx} ${w}x${h}`, invertSelection(shape, w, h)]);
+      } else if (kind === 3) {
+        const f = featherSelection(shape, 2, true);
+        cases.push([`inv-feathered-${idx} ${w}x${h}`, invertSelection(f, w, h)]);
+      } else if (kind === 4) {
+        const other = rasterizeEllipse(
+          { x: nextInt(w), y: nextInt(h), w: Math.max(1, nextInt(w)), h: Math.max(1, nextInt(h)) },
+          { width: w, height: h, antialias: !aa },
+        );
+        const mode = modes[idx % modes.length]!;
+        const combined = combineSelections(shape, other, mode, w, h)!;
+        cases.push([`combined-${mode}-${idx} ${w}x${h}`, combined]);
+      } else {
+        const noisy = new Float32Array(w * h);
+        for (let i = 0; i < noisy.length; i += 1) noisy[i] = nextInt(101) / 100;
+        const sel = createSelectionFromMask(w, h, noisy);
+        if ((idx & 2) === 0) ensureSelectionBlockSummary(sel);
+        cases.push([`noisy-${idx} ${w}x${h}`, sel]);
+      }
+    }
+    return cases;
+  }
+
+  it('matches old coverage, whole-canvas, capture, encode, and invert loops on 200+ selections', () => {
+    const selections = build200Selections();
+    expect(selections.length).toBeGreaterThanOrEqual(200);
+
+    for (const [label, sel] of selections) {
+      // 1. Coverage (block-summary path when present, uncached first read).
+      expect(askAreaMarkCoverage(sel.data, sel), `coverage ${label}`).toBe(oldAskAreaMarkCoverage(sel.data));
+      expect(askAreaMarkCoverage(sel.data), `cached coverage ${label}`).toBe(oldAskAreaMarkCoverage(sel.data));
+
+      // 2. Whole-canvas check (first call + WeakMap cached second call).
+      const expectedWhole = oldSelectionCoversWholeCanvas(sel);
+      expect(selectionCoversWholeCanvas(sel), `whole-1 ${label}`).toBe(expectedWhole);
+      expect(selectionCoversWholeCanvas(sel), `whole-2 ${label}`).toBe(expectedWhole);
+
+      // 3. Packed coverage bytes & encoding choice.
+      const expectedEnc = oldEncodeSelectionCoverage(sel);
+      const actualEnc = encodeSelectionCoverage(sel);
+      if (expectedEnc === null) {
+        expect(actualEnc, `encode null ${label}`).toBeNull();
+      } else {
+        expect(actualEnc, `encode non-null ${label}`).not.toBeNull();
+        expect(actualEnc!.encoding, `encoding ${label}`).toBe(expectedEnc.encoding);
+        expect(actualEnc!.bounds, `encode bounds ${label}`).toEqual(expectedEnc.bounds);
+        expect(Array.from(actualEnc!.data), `encode bytes ${label}`).toEqual(Array.from(expectedEnc.data));
+        expect(actualEnc!.data.buffer.byteLength, `owned buffer ${label}`).toBe(actualEnc!.data.byteLength);
+      }
+
+      // 4. captureSelectionArea matches old coversEverything verdict and record bytes.
+      const captured = captureSelectionArea(sel);
+      if (oldCoversEverything(expectedEnc, sel)) {
+        expect(captured.kind, `capture whole ${label}`).toBe('whole');
+      } else {
+        expect(captured.kind, `capture area ${label}`).toBe('area');
+        if (captured.kind === 'area') {
+          expect(captured.record.encoding, `capture enc ${label}`).toBe(expectedEnc!.encoding);
+          expect(Array.from(captured.record.data), `capture bytes ${label}`).toEqual(Array.from(expectedEnc!.data));
+        }
+      }
+
+      // 5. Invert: bit-identical values (including NaN), bounds, and block summary.
+      const expectedInv = oldInvertSelection(sel, sel.width, sel.height);
+      const actualInv = invertSelection(sel, sel.width, sel.height);
+      expect(actualInv.bounds, `invert bounds ${label}`).toEqual(expectedInv.bounds);
+      expect(actualInv.data.length, `invert len ${label}`).toBe(expectedInv.data.length);
+      for (let i = 0; i < expectedInv.data.length; i += 1) {
+        const a = actualInv.data[i]!;
+        const e = expectedInv.data[i]!;
+        if (Number.isNaN(e)) expect(Number.isNaN(a), `invert NaN ${label}[${i}]`).toBe(true);
+        else expect(a, `invert val ${label}[${i}]`).toBe(e);
+      }
+      const rebuilt = buildSelectionBlockSummary(sel.width, sel.height, actualInv.data, actualInv.bounds);
+      expect(Array.from(getSelectionBlockSummary(actualInv)!.states), `invert summary ${label}`)
+        .toEqual(Array.from(rebuilt.states));
+    }
+  });
+
+  it('never shares the full-selection note onto a copy mutated in place by layer-mask creation', () => {
+    const full = createFullSelection(11, 9);
+    expect(isKnownFullSelection(full)).toBe(true);
+    expect(isKnownFullSelection(createFullSelection(0, 0))).toBe(false);
+
+    const layer = { offset: { x: 0, y: 0 }, size: { w: 11, h: 9 }, sourceSize: { w: 11, h: 9 }, rotation: 0 };
+    const sourceCopy = documentSelectionToSource(full, layer);
+    expect(sourceCopy).not.toBe(full);
+    expect(sourceCopy.data).not.toBe(full.data);
+    expect(isKnownFullSelection(sourceCopy)).toBe(false);
+
+    // Mutate the copy in place exactly as layerMaskSlice does for selection-inverted.
+    for (let i = 0; i < sourceCopy.data.length; i += 1) sourceCopy.data[i] = 1 - sourceCopy.data[i]!;
+    expect(full.data[0]).toBe(1);
+    expect(isKnownFullSelection(full)).toBe(true);
+    expect(selectionCoversWholeCanvas(full)).toBe(true);
+    expect(selectionCoversWholeCanvas(sourceCopy)).toBe(false);
+  });
+
+  it('preserves known-full mark across empty->full invert, invalidates on data swap, and attaches translated block summaries', () => {
+    // Double-inverting a full selection (and inverting an empty selection) stays on the full fast path.
+    const empty = createEmptySelection(17, 13);
+    const fullFromEmpty = invertSelection(empty, 17, 13);
+    expect(isKnownFullSelection(fullFromEmpty)).toBe(true);
+    expect(selectionCoversWholeCanvas(fullFromEmpty)).toBe(true);
+    const fullRoundTrip = invertSelection(invertSelection(createFullSelection(17, 13), 17, 13), 17, 13);
+    expect(isKnownFullSelection(fullRoundTrip)).toBe(true);
+    const featheredEmpty = createSelectionFromNormalizedMask(17, 13, new Float32Array(17 * 13), 2, null);
+    expect(isKnownFullSelection(invertSelection(featheredEmpty, 17, 13))).toBe(false);
+
+    // Replacing selection.data in place invalidates both knownFullSelections and wholeCanvasCache.
+    const swapped = createFullSelection(9, 7);
+    expect(isKnownFullSelection(swapped)).toBe(true);
+    expect(selectionCoversWholeCanvas(swapped)).toBe(true);
+    swapped.data = new Float32Array(9 * 7);
+    expect(isKnownFullSelection(swapped)).toBe(false);
+    expect(selectionCoversWholeCanvas(swapped)).toBe(false);
+
+    // Translating a selection attaches an exact block summary across non-8-aligned deltas and edge sizes.
+    const shape = rasterizeEllipse({ x: 3, y: 2, w: 19, h: 15 }, { width: 37, height: 29, antialias: true });
+    for (const delta of [{ x: 1, y: 3 }, { x: 8, y: 8 }, { x: 13, y: 11 }, { x: -3, y: -2 }]) {
+      const moved = translateSelectionMask(shape, delta);
+      const attached = getSelectionBlockSummary(moved);
+      expect(attached).not.toBeNull();
+      const rebuilt = buildSelectionBlockSummary(moved.width, moved.height, moved.data, moved.bounds);
+      expect(Array.from(attached!.states)).toEqual(Array.from(rebuilt.states));
+      expect(askAreaMarkCoverage(moved.data, moved)).toBe(oldAskAreaMarkCoverage(moved.data));
+    }
+  });
+
+  it('matches reference encoder across the optimistic RLE cap bailout for both raw8 and rle8 outputs', () => {
+    const w = 1024;
+    const h = 600;
+    const total = w * h;
+    for (const solidShare of [0, 0.45, 0.54]) {
+      const data = new Float32Array(total);
+      const split = Math.floor(total * solidShare);
+      data.fill(1, 0, split);
+      for (let i = split; i < total; i += 1) data[i] = ((i * 2654435761) >>> 24) / 255;
+      const sel = createSelectionFromNormalizedMask(w, h, data, 0, { x: 0, y: 0, w, h });
+      const expected = oldEncodeSelectionCoverage(sel)!;
+      const actual = encodeSelectionCoverage(sel)!;
+      expect(actual.encoding).toBe(expected.encoding);
+      expect(actual.data.length).toBe(expected.data.length);
+      expect(actual.data.buffer.byteLength).toBe(actual.data.byteLength);
+      expect(Buffer.compare(actual.data, expected.data)).toBe(0);
+    }
   });
 });

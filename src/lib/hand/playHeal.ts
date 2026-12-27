@@ -1,3 +1,4 @@
+import { largeMargin } from '@/lib/segmentation/largeFillChoice';
 import { healLineAlong, type FoundFold } from '@/tools/paint/healAlong';
 import { findStain } from '@/tools/paint/healStain';
 import { coversOfCable } from './cableCover';
@@ -30,8 +31,9 @@ const WIDER = 5;
 async function fillUnder({ photo, ports, signal, stroke }: HandTask, cover: HandCover, others: readonly HandCover[] = [], wanted?: number): Promise<Filled> {
   const { rect } = cover;
   if (rect.w * rect.h > LARGEST_FILL) return 'too-large';
+  const isThing = stroke.tool === 'heal' && stroke.area, seen = ports.isLarge && isThing ? largeMargin(rect.w, rect.h) : 0;
   const fit = Math.floor((Math.hypot(rect.w - rect.h, 2 * Math.sqrt(LARGEST_READ)) - rect.w - rect.h) / 4);
-  const margin = Math.min(wanted ?? Math.max(SURROUND, Math.round(Math.min(rect.w, rect.h) * 0.75)), Math.max(0, fit));
+  const margin = Math.min(Math.max(seen, wanted ?? Math.max(SURROUND, Math.round(Math.min(rect.w, rect.h) * 0.75))), Math.max(0, fit));
   const around = rectAround([{ x: rect.x, y: rect.y }, { x: rect.x + rect.w, y: rect.y + rect.h }], margin, photo);
   if (!around) return null;
   const pixels = cutOut(photo, around), state = new Uint8Array(around.w * around.h), at = (x: number, y: number) => (y + rect.y - around.y) * around.w + x + rect.x - around.x;
@@ -43,7 +45,7 @@ async function fillUnder({ photo, ports, signal, stroke }: HandTask, cover: Hand
     if (pixels[p * 4 + 3]! > 0) { state[p] = HOLE; hasHole = true; }
   }
   if (!hasHole || !state.includes(0)) return null;
-  const filled = await ports.fill(pixels, state, around.w, around.h, signal, stroke.tool === 'heal' && stroke.area);
+  const filled = await ports.fill(pixels, state, around.w, around.h, signal, isThing);
   if (!filled) return null;
   // `pixels` is gone by now: a fill in a worker takes it along.
   const data = new Uint8ClampedArray(rect.w * rect.h * 4);

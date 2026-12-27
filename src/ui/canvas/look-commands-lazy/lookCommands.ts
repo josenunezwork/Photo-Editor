@@ -12,7 +12,7 @@ import { shopReadyPort, type ShopReadyPort } from '@/lib/shell/shopReadyState';
 import { normalizeAddedLamp } from '@/model/AddedLight';
 import { activeLayerOf, createId } from '@/model/Layer';
 import type { Document } from '@/model/Document';
-import type { Selection, SelectionCombineMode } from '@/model/Selection';
+import { invertSelection, type Selection, type SelectionCombineMode } from '@/model/Selection';
 import { flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { doubtNeedsMending } from '@/tools/paint/cutoutMend';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -133,7 +133,9 @@ async function selectSky({ renderer, signal, source, values }: Job): Promise<Mad
   if (!sky.hasSky) throw new NothingFound(SKY_MOOD_COPY.noSky);
   const { applySelection, document } = useEditorStore.getState();
   if (document !== source) throw new Refusal(COPY.changed);
-  applySelection(subjectAlphaSelection(seen.width, seen.height, sky.alpha8), values.mode as SelectionCombineMode, 'Select sky');
+  const selection = subjectAlphaSelection(seen.width, seen.height, sky.alpha8);
+  // `turned` comes from Ask only: "select everything but the sky".
+  applySelection(values.turned ? invertSelection(selection, seen.width, seen.height) : selection, values.mode as SelectionCombineMode, 'Select sky');
   return { found: 1 };
 }
 
@@ -312,12 +314,21 @@ async function turnIntoShapes({ signal, source, values }: Job): Promise<Made> {
   } finally { tracer.close(); }
 }
 
+async function recoverDetail({ actions, signal, values }: Job): Promise<Made> {
+  const { runRecoverDetailCommand } = await import('@/ui/canvas/recover-detail-lazy/recoverDetailRun');
+  const outcome = await runRecoverDetailCommand(values.strength as number, signal, actions.showToast);
+  if (outcome.kind === 'nothing') throw new NothingFound(outcome.reason);
+  if (outcome.kind === 'refused') throw new Refusal(outcome.reason);
+  return { found: 1 };
+}
+
 const RUN = {
   'add-light': addLight,
   'background-blur': blurBackground,
   'change-words': changeWords,
   'match-color': matchColor,
   'quiet-a-thing': quietThing,
+  'recover-detail': recoverDetail,
   'replace-background': replaceBackground,
   screenshot: frameScreenshot,
   'select-sky': selectSky,

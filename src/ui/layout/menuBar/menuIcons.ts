@@ -1,7 +1,7 @@
 import { createElement, type ReactElement } from 'react';
 
 import {
-  Aperture, Blend, CircleDashed, Clapperboard, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Film, Folder,
+  Aperture, Blend, CircleDashed, Clapperboard, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Film, Focus, Folder,
   FolderOpen, Frame, Grid3x3, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PencilLine, Pipette, Printer, QrCode, Redo2, Repeat2,
   RotateCw, Save, Scaling, Scissors, Search, Settings, Shapes, SquareDashed, SquareDashedMousePointer, SquarePlus, Sun, Type,
   Undo2, UserRound, WandSparkles, Waves,
@@ -86,4 +86,5 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'Filter/Distort': Waves,
   'Filter/editor.filter.touch-up-portrait': UserRound,
   'Filter/editor.filter.background-blur': Aperture,
+  'Filter/editor.filter.recover-detail': Focus,
 }).map(([row, icon]) => [row, picture(icon)]));
