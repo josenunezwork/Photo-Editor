@@ -14,11 +14,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { deflateSync, inflateSync } from 'node:zlib';
+import { inflateSync } from 'node:zlib';
 import { chromium, type Page } from '@playwright/test';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { oldCases, type OldCase } from './oldCases';
-import { cutOutComplaint, judgeOld, oldComplaint, type Judged, type Small } from './oldJudge';
+import { verdictOf, type Judged, type Small } from './oldJudge';
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out');
@@ -27,9 +27,13 @@ const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-to
 /** About as large as the photo stands on a screen. */
 const EDGE = 1200;
 
-/** Runs in the page: damages the photo at full size, opens it, and hands back how it was, where the damage lies and how it is. */
-async function openDamaged({ bytes, one, edge }: { bytes: string; one: OldCase; edge: number }) {
-  const { damagePrint } = (window as unknown as { oldDamage: typeof import('./oldDamage') }).oldDamage;
+/** What the page holds of the case that is open. The pictures stay there: to send them out takes longer than to judge them. */
+interface Opened { readonly full: { readonly width: number; readonly height: number }; readonly was: Small; readonly photo: Small; readonly cover: Uint8Array }
+type OldWindow = typeof window & { readonly oldDamage: typeof import('./oldDamage'); readonly oldJudge: typeof import('./oldJudge'); oldOpened: Opened };
+
+/** Runs in the page: damages the photo at full size and opens it. */
+async function openDamaged({ bytes, one, edge }: { bytes: string; one: OldCase; edge: number }): Promise<void> {
+  const { damagePrint } = (window as OldWindow).oldDamage;
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), (letter) => letter.charCodeAt(0))]));
   const scale = one.long ? one.long / Math.max(bitmap.width, bitmap.height) : 1, width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale);
   const canvas = new OffscreenCanvas(width, height), pen = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -38,8 +42,7 @@ async function openDamaged({ bytes, one, edge }: { bytes: string; one: OldCase; 
   bitmap.close();
   const done = damagePrint(pen.getImageData(0, 0, width, height), one), by = Math.min(1, edge / Math.max(width, height)), w = Math.round(width * by), h = Math.round(height * by);
   /** Means of the pixels, as a screen shows them; of the damage the strongest pixel counts. */
-  const text = (small: Uint8Array): string => { let letters = ''; for (let at = 0; at < small.length; at += 0x8000) letters += String.fromCharCode(...small.subarray(at, at + 0x8000)); return btoa(letters); };
-  const smaller = (data: Uint8ClampedArray | Uint8Array, channels: 1 | 4): string => {
+  const smaller = (data: Uint8ClampedArray | Uint8Array, channels: 1 | 4): Uint8Array => {
     const small = new Uint8Array(w * h * channels);
     for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
       const x0 = Math.floor(x / by), x1 = Math.min(width, Math.max(x0 + 1, Math.floor((x + 1) / by))), y0 = Math.floor(y / by), y1 = Math.min(height, Math.max(y0 + 1, Math.floor((y + 1) / by)));
@@ -49,44 +52,52 @@ async function openDamaged({ bytes, one, edge }: { bytes: string; one: OldCase; 
         small[(y * w + x) * channels + c] = channels === 1 ? most : Math.round(sum / ((x1 - x0) * (y1 - y0)));
       }
     }
-    return text(small);
+    return small;
   };
   pen.putImageData(new ImageData(new Uint8ClampedArray(done.photo.data), width, height), 0, 0);
   const jpeg = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 })).arrayBuffer());
-  const answer = { width: w, height: h, full: { width, height }, was: smaller(done.was.data, 4), photo: smaller(done.photo.data, 4), cover: smaller(done.cover, 1) };
+  (window as OldWindow).oldOpened = { full: { width, height }, was: { width: w, height: h, data: smaller(done.was.data, 4) }, photo: { width: w, height: h, data: smaller(done.photo.data, 4) }, cover: smaller(done.cover, 1) };
   await window.__gimpshopDriver!.seed!.openImage({ name: `${one.key}.jpg`, type: 'image/jpeg', bytes: jpeg });
   await window.__gimpshopDriver!.goto!('editor', { workspace: 'simple' });
-  return answer;
 }
 
-const bytesOf = (text: string): Uint8Array => new Uint8Array(Buffer.from(text, 'base64'));
+/** Runs in the page: judges the photo as it is now, and packs what `--read` and the eye need when `isKept`. */
+async function judgeOpened({ one, edge, isKept }: { one: OldCase; edge: number; isKept: boolean }) {
+  const { oldOpened: { full, was, photo, cover }, oldJudge: { verdictOf } } = window as OldWindow, driver = window.__gimpshopDriver!;
+  const read = driver.photoPixels!(edge)!, size = driver.openDocument!()!, isCut = size.width !== full.width || size.height !== full.height;
+  const now = { width: read.width, height: read.height, data: Uint8Array.from(atob(read.rgba), (letter) => letter.charCodeAt(0)) };
+  const letters = async (blob: Blob): Promise<string> => new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve((reader.result as string).split(',')[1]!); reader.readAsDataURL(blob); });
+  const verdict = verdictOf(one.kind, was, photo, now, cover, isCut);
+  if (!isKept) return { verdict, isCut, kept: null };
+  const jpeg = async ({ width, height, data }: Small): Promise<string> => {
+    const canvas = new OffscreenCanvas(width, height);
+    canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
+    return letters(await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 }));
+  };
+  const raw = new Blob([was.data, photo.data, now.data, cover] as BlobPart[]).stream().pipeThrough(new CompressionStream('deflate'));
+  return { verdict, isCut, kept: { width: was.width, height: was.height, wide: now.width, high: now.height, pixels: await letters(await new Response(raw).blob()), pictures: { was: await jpeg(was), damaged: await jpeg(photo), now: await jpeg(now) } } };
+}
+
 const idle = (page: Page, quietMs = 150) => page.evaluate((quiet) => window.__gimpshopDriver!.idle!({ quietMs: quiet, timeoutMs: 15_000 }).catch(() => null), quietMs);
 
-/** What one case left behind: enough to judge it again. */
-interface Seen { readonly case: OldCase; readonly was: Small; readonly photo: Small; readonly now: Small; readonly cover: Uint8Array; readonly isCut: boolean; readonly isRepaired: boolean; readonly found: string; readonly seconds: number }
 interface Result { readonly case: OldCase; readonly mark: 'right' | 'wrong' | 'stopped'; readonly why: string; readonly found: string; readonly judged: Judged | null; readonly seconds: number }
+/** What one case left behind beside its pixels: enough to judge it again. */
+type Seen = Pick<Result, 'case' | 'found' | 'seconds'> & { readonly isCut: boolean; readonly isRepaired: boolean };
+type Kept = Seen & Record<'width' | 'height' | 'wide' | 'high', number>;
 
-function resultOf({ case: one, was, photo, now, cover, isCut, isRepaired, found, seconds }: Seen): Result {
-  const judged = isCut ? null : judgeOld(was, photo, now, cover);
-  const why = one.kind === 'album page' ? cutOutComplaint(was, now, isCut) : judged ? oldComplaint(one.kind, judged) : 'a part of the photo is cut off';
-  return { case: one, mark: why === null ? 'right' : isRepaired ? 'wrong' : 'stopped', why: why ?? '', found, judged, seconds };
-}
+const resultOf = ({ case: one, isRepaired, found, seconds }: Seen, { judged, why }: ReturnType<typeof verdictOf>): Result =>
+  ({ case: one, mark: why === null ? 'right' : isRepaired ? 'wrong' : 'stopped', why: why ?? '', found, judged, seconds });
 
-function save(folder: string, { was, photo, now, cover, ...rest }: Seen): void {
-  const head = Buffer.from(JSON.stringify({ ...rest, width: was.width, height: was.height, wide: now.width, high: now.height })), length = Buffer.alloc(4);
-  length.writeUInt32LE(head.length);
-  writeFileSync(join(folder, `${rest.case.key}.seen`), deflateSync(Buffer.concat([length, head, was.data, photo.data, now.data, cover]), { level: 1 }));
-}
-function load(file: string): Seen {
-  const bytes = inflateSync(readFileSync(file)), end = 4 + bytes.readUInt32LE(0), { width, height, wide, high, ...rest } = JSON.parse(bytes.subarray(4, end).toString()) as Omit<Seen, 'was' | 'photo' | 'now' | 'cover'> & Record<'width' | 'height' | 'wide' | 'high', number>;
-  let at = end;
-  const next = (size: number): Uint8Array => new Uint8Array(bytes.subarray(at, at += size));
-  const was = next(width * height * 4), photo = next(width * height * 4), now = next(wide * high * 4);
-  return { ...rest, was: { width, height, data: was }, photo: { width, height, data: photo }, now: { width: wide, height: high, data: now }, cover: next(width * height) };
+function readAgain(folder: string, key: string): Result {
+  const seen = JSON.parse(readFileSync(join(folder, `${key}.json`), 'utf8')) as Kept, { width, height, wide, high } = seen, bytes = new Uint8Array(inflateSync(readFileSync(join(folder, `${key}.seen`))));
+  let at = 0;
+  const next = (size: number): Uint8Array => bytes.subarray(at, at += size);
+  const was = { width, height, data: next(width * height * 4) }, photo = { width, height, data: next(width * height * 4) }, now = { width: wide, height: high, data: next(wide * high * 4) };
+  return resultOf(seen, verdictOf(seen.case.kind, was, photo, now, next(width * height), seen.isCut));
 }
 
 async function runCase(page: Page, one: OldCase): Promise<Result> {
-  const opened = await page.evaluate(openDamaged, { bytes: readFileSync(join(photos, `${one.photo}.jpg`)).toString('base64'), one, edge: EDGE });
+  await page.evaluate(openDamaged, { bytes: readFileSync(join(photos, `${one.photo}.jpg`)).toString('base64'), one, edge: EDGE });
   await idle(page);
   const started = Date.now();
   const { receipt: answer } = await page.evaluate(async () => await window.gimpshopAutomation!.runEditorCommand({
@@ -94,25 +105,24 @@ async function runCase(page: Page, one: OldCase): Promise<Result> {
   }) as unknown as { readonly receipt: { readonly status?: string; readonly reason?: string; readonly repaired?: readonly { readonly fault: string; readonly count?: number }[]; readonly left?: readonly { readonly fault: string }[] } });
   const seconds = (Date.now() - started) / 1000;
   await idle(page);
-  const read = await page.evaluate((edge) => window.__gimpshopDriver!.photoPixels!(edge)!, EDGE), now: Small = { width: read.width, height: read.height, data: bytesOf(read.rgba) };
-  const { width, height } = opened, was: Small = { width, height, data: bytesOf(opened.was) }, photo: Small = { width, height, data: bytesOf(opened.photo) }, cover = bytesOf(opened.cover);
-  const size = await page.evaluate(() => { const { width, height } = window.__gimpshopDriver!.openDocument!()!; return { width, height }; });
-  if (out) for (const [which, { width: w, height: h, data }] of Object.entries({ was, damaged: photo, now })) {
-    const jpeg = await page.evaluate(({ w: across, h: down, rgba }) => {
-      const canvas = Object.assign(document.createElement('canvas'), { width: across, height: down });
-      canvas.getContext('2d')!.putImageData(new ImageData(Uint8ClampedArray.from(atob(rgba), (letter) => letter.charCodeAt(0)), across, down), 0, 0);
-      return canvas.toDataURL('image/jpeg', 0.92).split(',')[1]!;
-    }, { w, h, rgba: Buffer.from(data).toString('base64') });
-    writeFileSync(join(out, `${one.key}-${which}.jpg`), Buffer.from(jpeg, 'base64'));
-  }
-  const closing = page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.file.close-document', confirmed: true })), unsaved = page.getByRole('button', { name: 'Close Without Saving' });
-  await Promise.race([closing, unsaved.waitFor({ timeout: 15_000 }).then(() => unsaved.click()).catch(() => undefined)]);
-  await closing;
-
+  const { verdict, isCut, kept } = await page.evaluate(judgeOpened, { one, edge: EDGE, isKept: Boolean(out) });
   const found = [...(answer.repaired ?? []).map(({ fault, count }) => `${fault}${count === undefined ? '' : ` ${String(count)}`}`), ...(answer.left ?? []).map(({ fault }) => `(${fault})`)].join(', ') || answer.reason || answer.status || '';
-  const seen: Seen = { case: one, was, photo, now, cover, isCut: size.width !== opened.full.width || size.height !== opened.full.height, isRepaired: Boolean(answer.repaired?.length), found, seconds };
-  if (out) save(out, seen);
-  return resultOf(seen);
+  const seen: Seen = { case: one, isCut, isRepaired: Boolean(answer.repaired?.length), found, seconds };
+  if (out && kept) {
+    const { pixels, pictures, ...sizes } = kept;
+    writeFileSync(join(out, `${one.key}.seen`), Buffer.from(pixels, 'base64'));
+    writeFileSync(join(out, `${one.key}.json`), JSON.stringify({ ...seen, ...sizes } satisfies Kept));
+    for (const [which, jpeg] of Object.entries(pictures)) writeFileSync(join(out, `${one.key}-${which}.jpg`), Buffer.from(jpeg, 'base64'));
+  }
+  return resultOf(seen, verdict);
+}
+
+/** Closes the photo again: eighty large ones do not fit into one window. False when the window does not answer. */
+async function closed(page: Page): Promise<boolean> {
+  const closing = page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.file.close-document', confirmed: true })).then(() => true, () => false);
+  const unsaved = page.getByRole('button', { name: 'Close Without Saving' });
+  void unsaved.waitFor({ timeout: 15_000 }).then(() => unsaved.click()).catch(() => undefined);
+  return Promise.race([closing, page.waitForTimeout(20_000).then(() => false, () => false)]);
 }
 
 function report(results: readonly Result[]): void {
@@ -133,7 +143,7 @@ function report(results: readonly Result[]): void {
 
 async function main(): Promise<void> {
   const cases = oldCases().filter((one) => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(one.key))), earlier = option('--read');
-  if (earlier) { report(cases.map(({ key }) => join(earlier, `${key}.seen`)).filter(existsSync).map((file) => resultOf(load(file)))); return; }
+  if (earlier) { report(cases.filter(({ key }) => existsSync(join(earlier, `${key}.json`))).map(({ key }) => readAgain(earlier, key))); return; }
   const waiting = [...cases], results: Result[] = [];
   if (out) mkdirSync(out, { recursive: true });
   const running = option('--browser');
@@ -146,25 +156,30 @@ async function main(): Promise<void> {
       await page.goto(url, { waitUntil: 'commit' });
       await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 90_000 });
       await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 60_000 }));
-      await page.addScriptTag({ type: 'module', content: "import * as oldDamage from '/scripts/score/oldDamage.ts'; window.oldDamage = oldDamage;" });
-      await page.waitForFunction(() => 'oldDamage' in window, undefined, { timeout: 20_000 });
+      await page.addScriptTag({ type: 'module', content: "import * as oldDamage from '/scripts/score/oldDamage.ts'; import * as oldJudge from '/scripts/score/oldJudge.ts'; Object.assign(window, { oldDamage, oldJudge });" });
+      await page.waitForFunction(() => 'oldJudge' in window, undefined, { timeout: 20_000 });
       return page;
     };
     // The first window fills the cache for the others.
     const first = await openPage(), pages = new Set([first]);
     await Promise.all(Array.from({ length: Math.min(cases.length, Number(option('--pages') ?? 2)) }, async (_, index) => {
-      let page = index ? await openPage() : first;
+      // On a busy computer one more window may not come up. The others do its cases.
+      let page = index ? await openPage().catch(() => null) : first;
+      if (!page) return;
       pages.add(page);
       for (let one = waiting.shift(); one; one = waiting.shift()) {
-        try { results.push(await runCase(page, one)); }
+        let isFine = true;
+        try { results.push(await runCase(page, one)); isFine = await closed(page); }
         catch (error) {
           console.error(`${one.key}: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
           results.push({ case: one, mark: 'stopped', why: 'the app did not answer', found: '', judged: null, seconds: 0 });
-          await page.close(); pages.delete(page); page = await openPage(); pages.add(page);
+          isFine = false;
         }
+        if (!isFine) { await page.close(); pages.delete(page); page = await openPage().catch(() => null); if (!page) return; pages.add(page); }
       }
     }));
     await Promise.all([...pages].map((page) => page.close()));
+    if (waiting.length) throw new Error('The app does not answer any more.');
   } finally { await browser.close(); }
   results.sort((a, b) => a.case.key.localeCompare(b.case.key));
   report(results);

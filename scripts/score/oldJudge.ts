@@ -158,3 +158,9 @@ export function cutOutComplaint(was: Small, now: Small, isCut: boolean): string 
   const share = (list: number[], part: number) => list.sort((p, q) => p - q)[Math.floor(part * (list.length - 1))]!;
   return share(middle, 0.9) > 9 ? 'it is not the whole photo, or not straight' : share(edge, 0.85) > 22 ? 'the page shows at an edge' : null;
 }
+
+/** What a person would say of one case, null when it is right. Without its page a print has another size, so its pixels are not compared one by one. */
+export function verdictOf(kind: OldKind, was: Small, photo: Small, now: Small, cover: Uint8Array, isCut: boolean): { readonly judged: Judged | null; readonly why: string | null } {
+  const judged = isCut ? null : judgeOld(was, photo, now, cover);
+  return { judged, why: kind === 'album page' ? cutOutComplaint(was, now, isCut) : judged ? oldComplaint(kind, judged) : 'a part of the photo is cut off' };
+}
