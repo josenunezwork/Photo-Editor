@@ -51,6 +51,8 @@ The line of steps above the photos counts how far you are. Click a number to see
 | **Checked** | Photos you decided about: kept, sent as the original, or left out |
 | **Delivered** | Photos that were exported and have not changed since |
 
+Once you have edited or exported some photos, a **to do** count beside the progress bar filters to the chosen photos still untouched; press Escape to clear a filter before leaving the project.
+
 Double-click a photo to work on it in the editor. With several chosen, **Open** puts each in a tab of its own, 12 at a
 time.
 

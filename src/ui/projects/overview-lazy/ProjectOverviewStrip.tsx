@@ -16,7 +16,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { sinceWords, type Away } from '@/ui/projects/away/since';
-import { PROJECT_STAGES, projectProgress, projectStageParts, type ProjectOverview, type ProjectStageSet } from '@/ui/projects/overview/projectOverview';
+import { PROJECT_STAGES, pendingToDeliver, projectProgress, projectStageParts, type ProjectOverview, type ProjectStageSet } from '@/ui/projects/overview/projectOverview';
 import { PROJECT_OVERVIEW_COPY, PROJECT_STAGE_LABELS } from '@/ui/projects/overview/projectOverviewCopy';
 import { ProjectStageBar } from '@/ui/projects/overview/ProjectStageBar';
 import { GHOST, SECONDARY, SECTION_HEADING, TOOLBAR_GHOST } from '@/ui/projects/projectButtonStyles';
@@ -103,13 +103,15 @@ export default function ProjectOverviewStrip({ project, overview, receipt, jobs,
   const { ids, looksKnown, deliveryKnown } = overview;
   const progress = projectProgress(overview);
   const known = { chosen: true, edited: looksKnown, checked: looksKnown, delivered: deliveryKnown };
+  const showTodo = looksKnown && deliveryKnown && ids.todo.size > 0
+    && (ids.edited.size > 0 || ids.checked.size > 0 || ids.delivered.size > 0);
   const sinceText = since && away ? { words: sinceWords(away.since, Date.now()), parts: sinceVisitParts(since) } : null;
 
   const issueAction = (issue: ProjectHealthIssue): ReactNode => {
     switch (issue.kind) {
       case 'not-here': return <Popover.Close asChild><button type="button" className={SECONDARY} onClick={() => onShow('blocked')}>{COPY.showPhotos}</button></Popover.Close>;
       case 'export-short': return <Popover.Close asChild><button type="button" className={SECONDARY} title={exportRefusal ?? undefined}
-        {...busyRefusal(exportRefusal !== null, onExportPending)}>{COPY.exportPending(overview.toDeliver)}</button></Popover.Close>;
+        {...busyRefusal(exportRefusal !== null, onExportPending)}>{COPY.exportPending(pendingToDeliver(overview))}</button></Popover.Close>;
       case 'run-failed':
       case 'results-full': return <Popover.Close asChild><button type="button" className={SECONDARY}
         onClick={event => onOpenRun(issue.jobId, event.currentTarget)}>{COPY.openRun}</button></Popover.Close>;
@@ -149,6 +151,13 @@ export default function ProjectOverviewStrip({ project, overview, receipt, jobs,
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root> : null}
+    {showTodo ? <Tooltip content={COPY.meaning.todo} side="bottom">
+      <button type="button" className={TOOLBAR_GHOST} aria-label={COPY.todoName(ids.todo.size)} aria-pressed={shown === 'todo'}
+        data-project-stage="todo" onClick={() => onShow(shown === 'todo' ? 'added' : 'todo')}>
+        <span className="numeric">{ids.todo.size.toLocaleString('en-US')}</span>
+        <span className="text-secondary">{COPY.todo}</span>
+      </button>
+    </Tooltip> : null}
     {progress ? <span className="ml-2 flex shrink-0 items-center gap-2 pr-1" data-project-overview-progress="true">
       <span className="hidden w-24 min-[1100px]:block" aria-hidden="true"><ProjectStageBar parts={projectStageParts(ids)} /></span>
       <span className="numeric text-secondary">{PROJECT_OVERVIEW_COPY.progress(progress.done, progress.of)}</span>

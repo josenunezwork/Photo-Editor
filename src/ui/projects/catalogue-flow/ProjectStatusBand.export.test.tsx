@@ -17,7 +17,7 @@ const quick = { count: 12, summary: 'JPEG, full size, as a ZIP' };
 
 function handlers(): { [K in keyof ProjectStatusBandHandlers]-?: ReturnType<typeof vi.fn> } {
   return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
-    onExportChanged: vi.fn(), onRetryExport: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn(), onStopKeep: vi.fn(),
+    onExportChanged: vi.fn(), onShowTodo: vi.fn(), onRetryExport: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn(), onStopKeep: vi.fn(),
     onShowProposal: vi.fn(), onOpenLooks: vi.fn(), onQuickExport: vi.fn(), onPauseRun: vi.fn(), onStopRun: vi.fn(), onLookThrough: vi.fn() };
 }
 
@@ -143,6 +143,33 @@ describe('ProjectStatusBand: export where the work ends', () => {
     );
     expect(screen.queryByRole('button', { name: COPY.showChanged })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.showAll })).toBeNull();
+  });
+
+  it('shows Show Them (toggling to Show All) and Export Photos… without Show Changed when every remaining photo is still to do', () => {
+    const spy = handlers();
+    const onToggle = vi.fn();
+    const todoModel = catalogueStage({ ...base, delivery: { ...current, changed: 19, untouched: 19 } });
+    const view = render(
+      <ProjectStatusBand model={todoModel} details={{}} quickExport={null}
+        showChanged={{ active: false, onToggle }} showingTodo={false} handlers={spy} />,
+    );
+    expect(screen.getByText('19 photos still to do')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.showChanged })).toBeNull();
+    const showThem = screen.getByRole('button', { name: COPY.showThem });
+    expect(showThem.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(showThem);
+    expect(spy.onShowTodo).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: COPY.exportPhotos }));
+    expect(spy.onExport).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      <ProjectStatusBand model={todoModel} details={{}} quickExport={null}
+        showChanged={{ active: false, onToggle }} showingTodo handlers={spy} />,
+    );
+    const showAll = screen.getByRole('button', { name: COPY.showAll });
+    expect(showAll.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(showAll);
+    expect(spy.onShowTodo).toHaveBeenCalledTimes(2);
   });
 });
 
