@@ -1,0 +1,46 @@
+import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorCommands';
+import {
+  SCREENSHOT_FRAMES, SCREENSHOT_MAX_CORNERS, SCREENSHOT_MAX_SPACE, SCREENSHOT_SHADOWS, SCREENSHOT_SIZES, SCREENSHOT_SOFTENED_COUNT,
+} from '@/lib/shell/screenshotChoices';
+import { SKY_MOOD_OPTIONS } from '@/lib/sky/skyMoods';
+import { TRACE_MAX_COLORS, TRACE_MIN_COLORS, TRACE_PRESETS } from '@/lib/vector/traceChoices';
+import { ADDED_LIGHT_BOUNDS, MAX_ADDED_LAMPS } from '@/model/AddedLight';
+
+/** One line on a sign or a label; the window sets no limit of its own. */
+const LONGEST_LINE = 120;
+
+const whole = (name: string, min: number, max: number): EditorCommandParamSpec => ({ kind: 'number', integer: true, max, min, name });
+const percent = (name: string, min = 0): EditorCommandParamSpec => whole(name, min, 100);
+const share = (name: 'x' | 'y'): EditorCommandParamSpec => ({ kind: 'number', integer: false, ...ADDED_LIGHT_BOUNDS[name], name });
+const edge = (name: string): EditorCommandParamSpec => ({ kind: 'number', integer: false, max: 1, min: 0, name });
+const choice = (name: string, options: readonly string[]): EditorCommandParamSpec => ({ kind: 'enum', name, options });
+const lightValue = (name: 'size' | 'softness' | 'strength' | 'warmth') => whole(name, ADDED_LIGHT_BOUNDS[name].min, ADDED_LIGHT_BOUNDS[name].max);
+
+/** What the commands that change a photo's look and background take instead of opening their window. `lookCommands.ts` runs them. */
+export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = {
+  // `color` counts only for the background `color`.
+  'editor.select.replace-background': [choice('background', ['color', 'transparent']), { kind: 'color', name: 'color' }],
+  // The box around one line of old words, from 0 to 1 across and down the photo. Font, size, color and capitals come from the old words.
+  'editor.edit.change-words-in-photo': [
+    { kind: 'text', maxLength: LONGEST_LINE, minLength: 1, multiline: false, name: 'words' },
+    edge('left'), edge('top'), edge('right'), edge('bottom'),
+  ],
+  // `ground`: `found` is where the thing stands by the app's own look, `none` is everything equally soft, `height` takes
+  // `groundHeight`, in percent of the photo's height above its lower edge.
+  'editor.filter.background-blur': [percent('blur', 1), choice('ground', ['found', 'none', 'height']), percent('groundHeight')],
+  'editor.image.sky': [choice('mood', SKY_MOOD_OPTIONS.map(({ id }) => id)), percent('strength'), percent('landLight')],
+  // `light` is the light's number: one that is there is changed, the next free number adds one. `x` and `y` go from 0 to 1.
+  'editor.image.add-light': [whole('light', 1, MAX_ADDED_LAMPS), share('x'), share('y'), lightValue('strength'), lightValue('size'), lightValue('warmth'), lightValue('softness')],
+  // `reference` is the place of an open photo in the row of tabs, from the left.
+  'editor.image.match-color-to-reference': [whole('reference', 1, 1000), percent('strength', 1)],
+  'editor.image.quiet-a-thing': [percent('quiet', 1)],
+  // `softened` is one of the backgrounds made from the screenshot's own colors; `color` counts only for a plain background.
+  'editor.image.screenshot': [
+    choice('size', SCREENSHOT_SIZES), choice('background', ['softened', 'plain']), whole('softened', 1, SCREENSHOT_SOFTENED_COUNT), { kind: 'color', name: 'color' },
+    choice('frame', SCREENSHOT_FRAMES), { kind: 'boolean', name: 'trimEmptyRim' }, whole('space', 0, SCREENSHOT_MAX_SPACE), whole('corners', 0, SCREENSHOT_MAX_CORNERS),
+    choice('shadow', SCREENSHOT_SHADOWS),
+  ],
+  'editor.layer.turn-into-shapes': [
+    choice('kind', TRACE_PRESETS), whole('colors', TRACE_MIN_COLORS, TRACE_MAX_COLORS), percent('detail'), percent('smoothness'), { kind: 'boolean', name: 'leaveBackgroundOut' },
+  ],
+};

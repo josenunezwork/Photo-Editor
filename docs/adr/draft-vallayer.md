@@ -12,7 +12,8 @@ Layer, Rename Layer and Add QR Code need words, so they opened a window and stop
 There is one new kind of value, `text`. Each use has a largest length and says whether it takes one line or several.
 
 **What it may do.** Words stand in three places only: what a text or a badge says, what a layer or a group is called, and
-what a QR code holds. They are drawn or listed as text.
+what a QR code holds. They are drawn or listed as text. Change Words in Photo makes such a text layer: one line of at most 120
+characters, where the old words stood.
 
 **What it may never be.** Text is never read as a path, a file, a command, a script, or an address that the app opens. A font
 comes from the closed list of the app's own fonts, never from text. Layers are chosen by their number from the top, not by name.

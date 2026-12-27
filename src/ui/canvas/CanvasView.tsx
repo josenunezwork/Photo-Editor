@@ -7690,6 +7690,7 @@ export function CanvasView() {
       },
       matchColorToBelow,
       openMatchColorReference,
+      matchColorTo: { sample: sampleMatchColor, keep: keepMatchColor },
       extractImagePalette,
       captureImagePalette,
       previewLayerBlendMode,

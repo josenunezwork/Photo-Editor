@@ -97,6 +97,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/light-lazy/LightKeys.tsx',
     'src/ui/canvas/light-lazy/LightValueRow.tsx',
     'src/ui/canvas/light-lazy/addLightCopy.ts',
+    'src/ui/canvas/light-lazy/keepLights.ts',
   ],
   // Image ▸ Screenshot…: detector, rim/palette analysis, live-layer framing planner, and sheet.
   'menu-rare-screenshot': [
@@ -143,6 +144,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/ChangeWords.tsx',
     'src/ui/canvas/change-words-lazy/changeWordsCopy.ts',
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
+    'src/ui/canvas/change-words-lazy/readOldWords.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
   ],
   // What stands under a press: Put Behind, Add from Another Photo, Move a Thing and Hide Private Details ask it.
@@ -404,6 +406,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-sky': [
     'src/lib/sky/skyMood.ts',
     'src/ui/canvas/sky-lazy/findSky.ts',
+    'src/ui/canvas/sky-lazy/keepSky.ts',
     'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
     'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
   ],
@@ -412,7 +415,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/quiet-thing-lazy/quietThingMath.ts',
     'src/ui/canvas/quiet-thing-lazy/quietThingMask.worker.ts',
     'src/ui/canvas/quiet-thing-lazy/QuietThingDialog.tsx',
+    'src/ui/canvas/quiet-thing-lazy/keepQuietThings.ts',
+    'src/ui/canvas/quiet-thing-lazy/quietThingCopy.ts',
+    'src/ui/canvas/quiet-thing-lazy/quietThingRules.ts',
   ],
+  // The windows above, run by a program that brings the values along (`commandValues/look.ts`). Each loads its own part.
+  'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts'],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
   // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them

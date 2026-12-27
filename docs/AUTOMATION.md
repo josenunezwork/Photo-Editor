@@ -65,7 +65,7 @@ What you get back in `outcome`:
 | `completed` | The change is there |
 | `invoked` | It started and something changed, but the editor cannot say whether it has finished |
 | `opened-ui` | A window is open and waits for a person |
-| `unverified` | It ran, and the editor saw no change. `reason` says why, when the editor knows. Look before you go on |
+| `unverified` | It ran, and the editor saw no change. `reason` says why, when the editor knows. With `found: 0` in `receipt` it looked for something in the photo, such as a sky, and there is none. Look before you go on |
 
 A refused command throws an error. Its message says why, and its `code` is one of a fixed list, such as `params-invalid`,
 `input-required` or `command-disabled`.
