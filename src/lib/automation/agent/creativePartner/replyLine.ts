@@ -316,6 +316,7 @@ function scopedSentence(target: DraftScopeRegionTargetV1, description: string): 
   if (words === 'Inversion removed') return `Removed the color inversion on ${area}.`;
   if (words.startsWith('Pixelated')) return `Pixelated ${area}${words.slice('Pixelated'.length).replace(/^, (.+)$/u, ' ($1)')}.`;
   if (words.startsWith('Blurred')) return `Blurred ${area}${words.slice('Blurred'.length).replace(/^, (.+)$/u, ' ($1)')}.`;
+  if (/^(?:A little )?less blur\b/iu.test(words)) return `${words.replace(/, .+$/u, '')} on ${area}${words.includes(', ') ? ` (${words.slice(words.indexOf(', ') + 2)})` : ''}.`;
   if (/^(?:More|Less) contrast\b/u.test(words)) return `${words.startsWith('More') ? 'Added' : 'Reduced'} contrast on ${area}${words.slice(words.indexOf('contrast') + 'contrast'.length)}.`;
   if (/^(?:Lifted|Recovered|Compressed|Softened|Balanced|Applied|Brought out)\b/u.test(words)) return `${words} on ${area}.`;
   if (/^(?:Brighter|Darker|Warmer|Cooler|Greener|Sharper|Softer|Cleaner|Black and white|More vivid|Less vivid|More saturated|Less saturated|A little less|Less (?:warm|cool|bright|dark|sharp|soft|golden))\b/u.test(words)) return `Made ${area} ${lower(words)}.`;
@@ -729,7 +730,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const groups = [...new Set(places)].map(place => `${joinWords(singleIntentListed.filter((_, index) => places[index] === place).map(item => item.words), 'and')}${place}`);
     return reply(capitalise(joinWords(groups, 'and')), false);
   }
-  if (singleIntentListed.length === 1 && !singleIntentListed[0]!.reduction) return reply(`${capitalise(singleIntentListed[0]!.words)}, ${amount(singleIntentListed[0]!.change)}`);
+  if (singleIntentListed.length === 1 && (!singleIntentListed[0]!.reduction || (singleIntentListed[0]!.change.kind === 'gaussian-blur' && singleIntentListed[0]!.change.to > 0))) return reply(`${capitalise(singleIntentListed[0]!.words)}, ${amount(singleIntentListed[0]!.change)}`);
   return reply(capitalise(joinWords(singleIntentListed.map(item => item.words), 'and')));
 }
 

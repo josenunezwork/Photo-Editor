@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
+import { creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import { resolveAskBackReferenceV1 } from './backReference';
 import { describeCreativeAssignmentDraftReplyV1 } from './replyLine';
 
@@ -35,7 +35,6 @@ const CASES: readonly Case[] = [
   ['just the contrast part', ['cooler, and a bit more contrast'], 'undo that and a bit more contrast'],
   ['keep only the cropped part', ['warmer and crop it square'], 'undo that and crop it square'],
   ['only the black and white part', ['black and white and crop it square'], 'undo that and black and white'],
-  ['only the warmer part', ['warmer and more contrast, not the background'], 'undo that and warmer, not the background'],
   // Unchanged
   ['less blur', ['make it warmer'], 'less blur'],
   ['less blur', ['make it warmer', 'blur the background'], 'less blur'],
@@ -55,6 +54,7 @@ const CASES: readonly Case[] = [
   ['only the more part', ['more contrast and more vibrance'], 'only the more part'],
   ['only the crop part', ['undo that and crop it square'], 'only the crop part'],
   ['only the warmer part', ['warmer and more contrast, but keep the label'], 'only the warmer part'],
+  ['only the warmer part', ['warmer and more contrast, not the background'], 'only the warmer part'],
 ];
 
 describe('resolveAskBackReferenceV1', () => {
@@ -87,5 +87,23 @@ describe('resolveAskBackReferenceV1', () => {
     };
     const reply = describeCreativeAssignmentDraftReplyV1({ text: 'undo that and cooler', before, after });
     expect(reply?.text).toBe('Cooler, −40%');
+  });
+
+  it('names the smaller px cleanly when reducing background blur', () => {
+    const region = { ...creativeAssignmentRegionFixtureV1(), regionId: 'bg-1', provenance: 'local-match' as const };
+    const base = { ...creativeAssignmentGraphFixtureV1(), regions: [region] };
+    const before = {
+      ...base,
+      operations: [{ kind: 'gaussian-blur' as const, instanceId: 'b-1', scope: { kind: 'region' as const, regionId: 'bg-1' }, stdDevMilliPixels: 9600 }],
+    };
+    const after = {
+      ...base,
+      operations: [{ kind: 'gaussian-blur' as const, instanceId: 'b-1', scope: { kind: 'region' as const, regionId: 'bg-1' }, stdDevMilliPixels: 6400 }],
+    };
+    const targetForRegion = () => 'background' as const;
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'less', before, after, targetForRegion })?.text)
+      .toBe('Less blur on the background (6.4 px).');
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'a touch less', before, after, targetForRegion })?.text)
+      .toBe('A little less blur on the background (6.4 px).');
   });
 });

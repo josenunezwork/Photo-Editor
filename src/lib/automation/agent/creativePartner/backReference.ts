@@ -118,16 +118,12 @@ export function resolveAskBackReferenceV1(
     }
     const compound = readCreativeAssignmentCompoundStepsV1(earlier[0]);
     const lead = compound.steps[0] ? creativeAssignmentFollowUpV1(compound.steps[0]) : null;
-    if (compound.unboundProtection || compound.steps.length < 2
+    if (compound.unboundProtection || compound.exclusion || compound.steps.length < 2
       || (lead && (lead.kind === 'undo' || lead.kind === 'first' || lead.kind === 'reset'))) {
       return text;
     }
     const matched = compound.steps.filter(step => stepMatchesTarget(step, raw));
-    if (matched.length !== 1) return text;
-    if (!compound.exclusion) return `undo that and ${matched[0]!}`;
-    const candidate = `undo that and ${matched[0]!}, ${compound.exclusion.wording}`;
-    const check = readCreativeAssignmentCompoundStepsV1(candidate);
-    return !check.unboundProtection && check.exclusion?.target === compound.exclusion.target ? candidate : text;
+    return matched.length === 1 ? `undo that and ${matched[0]!}` : text;
   }
   const other = OTHER_SIDE_RE.exec(words);
   if (!other) return text;

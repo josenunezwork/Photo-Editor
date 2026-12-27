@@ -973,6 +973,28 @@ describe('Ask back-references through the coordinator', () => {
     expect(f.view().currentDraft?.graph.operations.some(op => op.kind === 'crop')).toBe(true);
   });
 
+  it('keeps either part of a compound draft directly without losing the kept edit or adding phantom contrast', async () => {
+    const f = fixture();
+    await f.say('warmer and crop it square');
+    expect(f.warmth()).toBe(480);
+    expect(f.view().currentDraft?.graph.operations.some(op => op.kind === 'crop')).toBe(true);
+    await f.say('undo that but keep the warmth');
+    expect(f.warmth()).toBe(480);
+    expect(f.view().currentDraft?.graph.operations.some(op => op.kind === 'crop')).toBe(false);
+    expect(f.view().reply?.text).toBe('Warmer, +48%');
+    expect(f.view().strength?.percent).toBe(100);
+    await f.say('undo that');
+    expect(f.warmth() ?? 0).toBe(0);
+
+    await f.say('cooler, and a bit more contrast');
+    expect(f.warmth()).toBe(-480);
+    expect(f.value('brightness-contrast', 'contrastPermille')).toBe(50);
+    await f.say('just the contrast part');
+    expect(f.warmth() ?? 0).toBe(0);
+    expect(f.value('brightness-contrast', 'contrastPermille')).toBe(50);
+    expect(f.view().reply?.text).toBe('More contrast, +5%');
+  });
+
   it('forgets earlier wishes when switching to another photo', async () => {
     const f = fixture();
     await f.say('warmer and crop it square');
