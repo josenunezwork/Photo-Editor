@@ -87,7 +87,7 @@ function besidePaper(data: Uint8Array, surface: BackdropSurface, width: number, 
     const i = y * width + x;
     if (Math.hypot(Math.sqrt(level[i + 1]!) - Math.sqrt(level[i - 1]!), Math.sqrt(level[i + width]!) - Math.sqrt(level[i - width]!)) > SHARP) sharp[i] = 1;
   }
-  return { level, tint, sharp, edge: withFaintEdges(roots, sharp, width, height) };
+  return { level, tint, sharp, roots, edge: withFaintEdges(roots, sharp, width, height) };
 }
 
 /** `sharp`, and the faint edges long enough to be an outline: in light, or in color alone where both are equally light. */
@@ -242,6 +242,39 @@ function takeBackBites(silhouette: Uint8Array, band: Uint8Array, { level, tint }
   for (let i = 0; i < own.length; i += 1) if (band[i] && most[i]! > 0.5) silhouette[i] = 1;
 }
 
+/** So close to the color of the paper's own shadow, and the rest of the product so far from it, that the two cannot be mixed up. */
+const SHADOW_NEAR = 0.022, SHADOW_FAR = 0.05, SHADOW_LEVEL = 0.965, SHADOW_SOFT = 0.6, SHADOW_DARK = 0.8;
+/**
+ * The shadow a product throws to one side, where the outline took it along: it hangs on the foot, has the one color this
+ * paper has with less light, and runs out softly, where a pale sole or cup ends sharply. Left in, it puts the product
+ * aside of its real middle, and stays behind in the old color when the paper gets another.
+ */
+function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Beside, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(silhouette.length), color = (i: number) => { const all = [0, 1, 2].map(c => roots[i * 3 + c]! ** 2), mean = Math.max(1e-4, (all[0]! + all[1]! + all[2]!) / 3); return [all[0]! / mean - 1, all[1]! / mean - 1]; };
+  // The paper's own shadow outside the outline says its color: gray beside the paper, unless a channel was too bright for the camera.
+  const clear: number[][] = [];
+  for (let i = 0; i < silhouette.length; i += 3) if (!silhouette[i] && level[i]! < 0.88 && level[i]! > 0.45 && tint[i]! < 0.16) clear.push(color(i));
+  const [r, g] = clear.length < 40 ? [0, 0] : [0, 1].map(c => middle(clear.map(one => one[c]!))) as [number, number];
+  const off = Float32Array.from(level, (_, i) => { if (!silhouette[i]) return 0; const [x, y] = color(i) as [number, number]; return Math.hypot(x - r, y - g, x - r + y - g) * Math.min(1, level[i]! * 3); });
+  const like = (i: number) => silhouette[i] === 1 && level[i]! < SHADOW_LEVEL && off[i]! < SHADOW_NEAR;
+  const rest: number[] = [];
+  for (let i = 0; i < silhouette.length; i += 2) if (silhouette[i] && !like(i) && !sharp[i]) rest.push(off[i]!);
+  if (rest.length < 50 || middle(rest) < SHADOW_FAR) return out;
+  // It lies about the foot: the pale side of a candle higher up can have the very color of a faint shadow.
+  const low = (Math.floor(silhouette.indexOf(1) / width) + Math.floor(silhouette.lastIndexOf(1) / width)) / 2 * width, every = Array.from({ length: silhouette.length }, (_, i) => i);
+  for (const list of regions(i => i > low && like(i) && !sharp[i], every, width, silhouette.length)) {
+    let rim = 0, soft = 0, dark = 0;
+    for (const at of list) if (level[at]! < SHADOW_DARK) dark += 1;
+    if (dark < list.length * 0.1) continue;
+    for (const at of list) { const x = at % width; for (const to of [x ? at - 1 : at, x < width - 1 ? at + 1 : at, at - width, at + width]) if (to >= 0 && to < silhouette.length && !silhouette[to]) { rim += 1; if (!sharp[to]) soft += 1; break; } }
+    if (rim >= 4 && rim * rim > list.length * 0.3 && soft > rim * SHADOW_SOFT) for (const at of list) out[at] = 1;
+  }
+  // Its own slivers: where it is darkest at the foot, and where it has all but run out.
+  const near = widened(out, 3, width, height);
+  for (let i = 0; i < out.length; i += 1) if (near[i] && i > low && silhouette[i] && level[i]! < 1.03 && off[i]! < SHADOW_NEAR * 1.5) out[i] = 1;
+  return out;
+}
+
 /** The share of a product further than this in color, or darker, than its paper: a red mug is, a cream lampshade on tinted paper is not. */
 function shareOf(silhouette: Uint8Array, { level, tint }: Beside, otherTint: number, darker: number): number {
   let inside = 0, strong = 0;
@@ -301,8 +334,12 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
   silhouette = silhouetteOf(beside, otherTint, width, height);
   const colorful = shareOf(silhouette, beside, SURE_TINT, SURE_DARKER) > 0.5, strong = shareOf(silhouette, beside, 0.6, 0.15) > 0.58;
   if (strong) { beside.edge = beside.sharp; silhouette = silhouetteOf(beside, otherTint, width, height, 1); }
+  const shadow = castShadow(silhouette, beside, width, height);
+  for (let i = 0; i < shadow.length; i += 1) if (shadow[i]) silhouette[i] = 0;
+  wholePieces(silhouette, () => true, width, height);
   const band = withBand(silhouette, width, height);
   if (!strong) takeBackBites(silhouette, band, beside, width, height);
+  for (let i = 0; i < shadow.length; i += 1) if (shadow[i]) silhouette[i] = 0;
   wholePieces(silhouette, () => true, width, height);
   const { level, tint, sharp, edge: edges } = beside, product = Uint8Array.from(silhouette), every = Array.from({ length: product.length }, (_, i) => i);
   const rim = widened(silhouette.map(on => on ? 0 : 1), GAP, width, height), thick = widened(edges, GAP, width, height);
@@ -321,7 +358,7 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
   }
   // The product as the paper's color tells it apart, with the pale edges that hang on it; a faint one past the band is its shadow's.
   const apart = product.map((on, i) => on && (tint[i]! > otherTint || level[i]! < OTHER_DARKER || level[i]! > 1.1 || level[i]! > PALE && !sharp[i]) ? 1 : 0);
-  return { width, height, surface, product, silhouette, band, outline: joined(apart, i => edges[i] === 1 && level[i]! > PALE && (strong || band[i] === 1), width, height) };
+  return { width, height, surface, product, silhouette, band, outline: joined(apart, i => edges[i] === 1 && !shadow[i] && level[i]! > PALE && (strong || band[i] === 1), width, height) };
 }
 
 /** `product` widened (+) or narrowed (-) by whole pixels, as shares of 0 to 1 that run over one pixel. */
