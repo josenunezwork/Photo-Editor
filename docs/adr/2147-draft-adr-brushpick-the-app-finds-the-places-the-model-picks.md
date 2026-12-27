@@ -1,4 +1,4 @@
-# Draft ADR (`brushpick`): The app finds the places, the model picks one by its number
+# ADR 2147 — Draft ADR (`brushpick`): The app finds the places, the model picks one by its number
 
 - **Status:** Draft (decided by `brushpick`, 2026-12-27)
 - **Context:** Small models know what is wrong with a photo, but the points they place lie beside the thing. An outline that the app measures in the photo is better than one that a model guesses.
