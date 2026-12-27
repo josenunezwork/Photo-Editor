@@ -79,7 +79,8 @@ When a photo is held because the product was not found, open **Review Results** 
 **Fix This Photo…** menu. Press **This Is All of It**, drag a box around the product, or click a part to add it or take it
 away. The look runs again with your outline, the next held photo opens, and the result says **Outline shown by you**.
 A set is a product too: drag the box around all its things, or click each one. A thing in the box that was left out is
-drawn in coral; click it to add it. A poster or an advertisement is held as **Words and pictures, not a product photo**;
+drawn in coral; click it to add it. A book, a card or a box seen from the front keeps its four straight sides. Click a
+scrap that touches the product to take only the scrap away. A poster or an advertisement is held as **Words and pictures, not a product photo**;
 choose **Leave It Out** in the same menu, or show the product in it.
 Where the photo does not show the edge clearly, that stretch of the outline is coral: press **N** to see each such place up
 close, at most three. If the look would still hold the photo, the window says why before you go on.

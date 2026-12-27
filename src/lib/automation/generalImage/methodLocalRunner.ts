@@ -92,6 +92,7 @@ import {
 } from './methodLocalFraming';
 import { cutoutDraftPixels, isSourceAlphaMatte, localMethodPixelOptions, renderLocalBackground } from './methodLocalPixels';
 import { productBesideNativeShadow } from './methodLocalCastShadow';
+import { localShadowFrameFade, runShadowTogether } from './methodLocalContactShadow';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -784,7 +785,6 @@ async function renderLocalMethodProgram(input: {
 
 type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadowAlpha' | 'background'> & {
   readonly background: NonNullable<LocalMethodCandidate['background']>;
-  /** A person showed the outline. */
   readonly shown?: true;
 };
 const shownBy = (route: string | undefined): { readonly shown?: true } => (route === PERSON_OUTLINE_ROUTE ? { shown: true } : {});
@@ -837,26 +837,12 @@ function localMethodToneLuts(operations: LocalMethodDerivedSummary['operations']
   return [0, 1, 2].map(c => Uint8Array.from({ length: 256 }, (_, i) => mapped[i * 4 + c]!)) as [Uint8Array, Uint8Array, Uint8Array];
 }
 
-/**
- * The shadow under a product a person showed: its columns run into each other, so nothing under a small foot ends in a
- * straight line. Every other picture keeps the shadow it always had.
- */
-function shownProductShadow(raster: Raster, candidate: LocalMethodRasterCandidate, source: Size): Uint8Array | null {
-  if (!candidate.shown) return synthesizeLocalContactShadow(raster, candidate, source, raster);
-  const { width, height, alpha } = raster, { top, bottom } = candidate.transform.placedBox;
+/** The shadow under the product; only the one under a product a person showed is softened, every other picture keeps its own. */
+function contactShadowFor(raster: Raster, candidate: LocalMethodRasterCandidate, source: Size): Uint8Array | null {
   // Drawn under the product too, so that running together does not thin it at the product's edge.
-  const shadow = synthesizeLocalContactShadow(raster, candidate, source, { ...raster, alpha: new Float32Array(alpha.length) });
-  const reach = Math.max(1, Math.round((bottom - top) * SHADOW_RUN)), sums = new Float64Array(width + 1);
-  for (let pass = 0; shadow && pass < 3; pass++) for (let y = Math.max(0, Math.floor(top)); y < height; y++) {
-    const row = y * width;
-    for (let x = 0; x < width; x++) sums[x + 1] = sums[x]! + shadow[row + x]!;
-    if (sums[width]) for (let x = 0; x < width; x++) shadow[row + x] = Math.round((sums[Math.min(width, x + reach + 1)]! - sums[Math.max(0, x - reach)]!) / (2 * reach + 1));
-  }
-  shadow?.forEach((_, i) => { if (alpha[i]! >= 1) shadow[i] = 0; });
-  return shadow;
+  const onto = candidate.shown ? { ...raster, alpha: new Float32Array(raster.alpha.length) } : raster, shadow = synthesizeLocalContactShadow(raster, candidate, source, onto);
+  return shadow && candidate.shown ? runShadowTogether(shadow, raster, candidate.transform.placedBox) : shadow;
 }
-/** How far neighboring columns run into each other, as a share of the product's height. */
-const SHADOW_RUN = 0.009;
 
 /** A lower silhouette column can cast a shadow only if it reaches the contact band; `onto` is what the shadow is drawn on. */
 function synthesizeLocalContactShadow(raster: Raster, candidate: LocalMethodRasterCandidate, source: Size, onto: Raster): Uint8Array | null {
@@ -940,14 +926,6 @@ function touchesLocalSourceMask(mask: Uint8Array, { scale, translateX, translate
   return !!(mask[row0 + x0] || mask[row0 + x1] || mask[row1 + x0] || mask[row1 + x1]);
 }
 
-/** Fades a cast shadow to nothing at the frame over a band that scales with its blur, so it never stops dead at the edge. */
-function localShadowFrameFade(x: number, y: number, width: number, height: number, band: number): number {
-  const distance = Math.min(x, y, width - 1 - x, height - 1 - y);
-  if (distance >= band) return 1;
-  const t = Math.max(0, distance / band);
-  return t * t * (3 - 2 * t);
-}
-
 /**
  * Casts shade under every pixel the product does not fully cover, its soft edge included, so the backdrop share of
  * that edge is darkened like the floor beside it instead of leaving a light line between product and shadow.
@@ -1022,7 +1000,7 @@ function renderLocalMethodFrame(candidate: LocalMethodRasterCandidate, cleanSour
   const rendered = frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background,
     shadow: shadow === 'add' ? 'none' : shadow, sweep,
     toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true, ...pixelOptions }, false);
-  return shadow === 'add' ? { ...rendered, addedShadowAlpha: shownProductShadow(rendered, candidate, cleanSource) } : rendered;
+  return shadow === 'add' ? { ...rendered, addedShadowAlpha: contactShadowFor(rendered, candidate, cleanSource) } : rendered;
 }
 
 /** Keep layers the shadow the approved picture was drawn with. Finding it again in the photo gives another shadow. */
