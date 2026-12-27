@@ -64,9 +64,9 @@ function buildSmallPrintNativeRois(
   docW: number,
   docH: number,
 ): NativeRoiSpec[] {
-  // Re-read compact small print found at 3200 px (12-18 px text at 24 MP -> tilted rect <= 125x360 px)
+  // Re-read compact small print found at 3200 px (12-28 px tilted text at 24 MP -> rect <= 185x420 px)
   // AND any coarse sub-threshold speck clusters where 12-15 px shaded print fell below `minH = 6` at 3200 px.
-  const small = items.filter((d) => d.kind === 'text' && d.rect.h <= 125 && d.rect.w <= 360);
+  const small = items.filter((d) => d.kind === 'text' && d.rect.h <= 185 && d.rect.w <= 420);
   const raw: { x0: number; y0: number; x1: number; y1: number; seedOnly: boolean }[] = [];
 
   for (const d of small) {
@@ -115,10 +115,6 @@ function buildSmallPrintNativeRois(
   }));
 }
 
-function pointInsideRect(x: number, y: number, r: HidePrivateRect): boolean {
-  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
-}
-
 function sampleDetectionMask(det: DetectedTextOrPlate, x: number, y: number): boolean {
   const { rect, mask } = det;
   if (x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) return false;
@@ -162,15 +158,19 @@ function maskOverlapShare(a: DetectedTextOrPlate, b: DetectedTextOrPlate): numbe
   return Math.max(shareA, Math.min(1, shareB));
 }
 
-function deduplicateTextDetections(
-  keptPreview: readonly DetectedTextOrPlate[],
+function mergePreviewAndNativeDetections(
+  previewItems: readonly DetectedTextOrPlate[],
   nativeHits: readonly DetectedTextOrPlate[],
 ): DetectedTextOrPlate[] {
-  const out: DetectedTextOrPlate[] = [...keptPreview];
-  const sortedNative = [...nativeHits].sort((a, b) => b.score - a.score);
+  const out: DetectedTextOrPlate[] = [];
+  // Prefer higher-resolution native detections first, deduplicating across overlapping ROIs.
+  const sortedNative = [...nativeHits].sort((a, b) => Number(b.kind === 'plate') - Number(a.kind === 'plate') || b.score - a.score);
   for (const hit of sortedNative) {
-    const dup = out.some((existing) => maskOverlapShare(hit, existing) >= 0.48);
-    if (!dup) out.push(hit);
+    if (!out.some((existing) => maskOverlapShare(hit, existing) >= 0.48)) out.push(hit);
+  }
+  // Keep every preview hit not already replaced by an overlapping native detection so native ROIs can never erase Pass 1 hits.
+  for (const prev of previewItems) {
+    if (!out.some((existing) => maskOverlapShare(prev, existing) >= 0.45)) out.push(prev);
   }
   return out;
 }
@@ -209,13 +209,11 @@ export async function findPrivateRegions(
     const rois = buildSmallPrintNativeRois(previewOthers, smallPrintSeeds, width, height);
     if (rois.length > 0) {
       const nativeHits: DetectedTextOrPlate[] = [];
-      const scannedRois: HidePrivateRect[] = [];
       for (let idx = 0; idx < rois.length; idx += 1) {
         if (signal.aborted) break;
         const { rect: roi } = rois[idx]!;
         const crop = await readNativeRect(roi).catch(() => null);
         if (!crop || crop.width < 32 || crop.height < 32 || signal.aborted) continue;
-        scannedRois.push(roi);
         const localFaces = faceRects
           .filter((f) => f.x + f.w > roi.x && f.x < roi.x + roi.w && f.y + f.h > roi.y && f.y < roi.y + roi.h)
           .map((f) => ({ x: f.x - roi.x, y: f.y - roi.y, w: f.w, h: f.h }));
@@ -230,6 +228,12 @@ export async function findPrivateRegions(
           { maxAttackPasses: 3 },
         );
         for (const item of found) {
+          // Skip native detections truncated by an interior ROI crop edge so they never replace full Pass-1 lines.
+          const clippedLeft = roi.x > 0 && item.rect.x <= 14;
+          const clippedTop = roi.y > 0 && item.rect.y <= 14;
+          const clippedRight = roi.x + roi.w < width && item.rect.x + item.rect.w >= crop.width - 14;
+          const clippedBottom = roi.y + roi.h < height && item.rect.y + item.rect.h >= crop.height - 14;
+          if (clippedLeft || clippedTop || clippedRight || clippedBottom) continue;
           nativeHits.push({
             ...item,
             rect: { x: item.rect.x + roi.x, y: item.rect.y + roi.y, w: item.rect.w, h: item.rect.h },
@@ -239,14 +243,7 @@ export async function findPrivateRegions(
         onProgress?.(0.85 + ((idx + 1) / rois.length) * 0.13);
       }
       if (nativeHits.length > 0) {
-        // Replace compact small-print preview hits that lie inside a scanned ROI, then deduplicate against everything kept.
-        const keptPreview = previewOthers.filter((d) => {
-          if (d.kind !== 'text' || d.rect.h > 125 || d.rect.w > 360) return true;
-          const cx = d.rect.x + d.rect.w * 0.5;
-          const cy = d.rect.y + d.rect.h * 0.5;
-          return !scannedRois.some((roi) => pointInsideRect(cx, cy, roi));
-        });
-        others = deduplicateTextDetections(keptPreview, nativeHits);
+        others = mergePreviewAndNativeDetections(previewOthers, nativeHits);
       }
     }
   }

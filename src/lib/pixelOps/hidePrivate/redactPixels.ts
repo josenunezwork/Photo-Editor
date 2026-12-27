@@ -474,7 +474,7 @@ function renderRegionIntoPatch(
       if (isSmallTextStrip) {
         // Pull narrow tilted/small text strips strongly toward the whole-region block average so axis-aligned
         // edge-vs-center cells never leave a bright-middle text-band correlation after sharpening.
-        const flat = 0.58;
+        const flat = effectiveH <= 32 ? 0.76 : 0.58;
         r = r * (1 - flat) + fallbackR * flat;
         g = g * (1 - flat) + fallbackG * flat;
         b = b * (1 - flat) + fallbackB * flat;
@@ -484,7 +484,7 @@ function renderRegionIntoPatch(
         const nx = dir === 0 ? Math.max(0, bx - 1) : dir === 1 ? Math.min(cols - 1, bx + 1) : bx;
         const ny = dir === 2 ? Math.max(0, by - 1) : dir === 3 ? Math.min(rows - 1, by + 1) : by;
         const ni = ny * cols + nx;
-        const mix = rng() * (isSmallTextStrip ? 0.42 : 0.14);
+        const mix = rng() * (isSmallTextStrip ? (effectiveH <= 32 ? 0.22 : 0.42) : 0.14);
         r = r * (1 - mix) + meanR[ni]! * mix;
         g = g * (1 - mix) + meanG[ni]! * mix;
         b = b * (1 - mix) + meanB[ni]! * mix;
