@@ -63,10 +63,10 @@ export interface HandStroke {
   readonly color: readonly [number, number, number];
   /** Tint: real material behavior (cool shadows, warm lights, face zones, leaf variation, bounce light; light unchanged). */
   readonly natural: HandNatural | null;
-  /** Lighten and darken: measure across the rim how much light is missing, or too much, and give exactly that back. */
+  /** Lighten and darken: measure across the rim how much light is missing, or too much, and give exactly that back. Tint: the same for color. */
   readonly even: boolean;
-  /** Darken: white stays white and darker places get the whole amount, as where light has washed a window out. */
-  readonly keep: 'white' | null;
+  /** Darken, 'white': white stays white and darker places get the whole amount, as where light has washed a window out. Tint, 'light': only color that is gone comes back; the light, and what still has color, stay. */
+  readonly keep: 'white' | 'light' | null;
   /** Darken: the path is the foot of a thing, and the ground gets the shadow it lacks, away from this light. */
   readonly lightFrom: HandLightFrom | null;
   /** Clone: what the first point of the path copies. */
@@ -222,11 +222,13 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (s.amount !== undefined && !(light ? isNumber(s.amount, 0.02, 3) : isNumber(s.amount, 0.02, 1))) return wrong(light ? '"amount" is in stops, 0.02 to 3.' : '"amount" is 0.02 to 1.');
     if (light && s.amount === undefined && s.even !== true && !lightFrom) return wrong('needs "amount" in stops, or "even": true to stop by itself once it matches.');
     const color = typeof s.color === 'string' ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(s.color) : null;
-    if ((s.color !== undefined || tool === 'paint' || tool === 'tint') && !color) return wrong('"color" is written "#rrggbb".');
+    const around = tool === 'tint' && s.even === true;
+    if (around && (!area || whole || drawn || s.natural !== undefined || s.color !== undefined || thing.length + not.length)) return wrong('"even": true with tint takes the color from all around a gray place: "area": true and a "path" around it, without "color", "natural", "thing" or "not".');
+    if ((s.color !== undefined || tool === 'paint' || (tool === 'tint' && !around)) && !color) return wrong('"color" is written "#rrggbb".');
     const natural = s.natural === undefined ? null : HAND_NATURALS.find((name) => name === s.natural);
     if (s.natural !== undefined && tool !== 'tint') return wrong('"natural" is for tint.');
     if (s.natural !== undefined && !natural) return wrong(`"natural" is one of ${HAND_NATURALS.join(', ')}.`);
-    if (s.keep !== undefined && (s.keep !== 'white' || tool !== 'darken' || s.even === true)) return wrong('"keep" is "white", for darken without "even".');
+    if (s.keep !== undefined && !(s.keep === 'white' && tool === 'darken' && s.even !== true) && !(s.keep === 'light' && tool === 'tint' && !drawn && s.natural === undefined)) return wrong('"keep" is "white" for darken without "even", or "light" for tint, where color is gone.');
     const from = s.from === undefined ? null : placed(s.from, seen, false);
     if ((s.from !== undefined && !from) || (tool === 'clone' && !from)) return wrong('"from" is the point that the first point of the path copies.');
     const taper = s.taper === undefined ? [0, 0] : readDenseDataArray(s.taper, 2);
@@ -243,7 +245,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       amount: s.amount === undefined ? lightFrom ? 1.9 : tool === 'level' ? 0.6 : 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
       natural: natural ?? null,
-      even: s.even === true && !own, keep: s.keep === 'white' ? 'white' : null, lightFrom: lightFrom ?? null, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height),
+      even: s.even === true && !own, keep: s.keep === 'white' || s.keep === 'light' ? s.keep : null, lightFrom: lightFrom ?? null, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height),
       given: FIELDS.filter((field) => s[field] !== undefined),
     });
   }

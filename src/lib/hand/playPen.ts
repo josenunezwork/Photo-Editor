@@ -18,6 +18,12 @@ function tinted(light: number, cr: number, cg: number, cb: number, own: number, 
 
 const SAY = { clone: 'Copied it there as it is: what lies around the place is something else.', tint: 'Gave it the color and kept its light.', paint: 'Painted it.' };
 
+/** How much of `color` a pixel lacks: all where it is gray, nothing where it has as much of any color. */
+function lacksOf(color: Rgb): (r: number, g: number, b: number) => number {
+  const hue = (r: number, g: number, b: number): number => { const l = Math.log(g + 0.004); return Math.hypot(Math.log(r + 0.004) - l, Math.log(b + 0.004) - l); }, asked = Math.max(0.02, hue(...color));
+  return (r, g, b) => Math.min(1, Math.max(0, 2 * (1 - hue(r, g, b) / asked)));
+}
+
 /** The middle light of the place under `cover`, 0 to 1. */
 function middleLight(photo: HandPhoto, { rect, data }: HandCover): number {
   const seen: number[] = [], step = Math.max(1, Math.floor(Math.sqrt(rect.w * rect.h / 20_000)));
@@ -83,13 +89,16 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
   const amount = stroke.amount * (marker ? 0.75 : 1);
   const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;
   const light = tool === 'clone' ? lightOfPlace(photo, cover, dx, dy, stroke.area ? Math.min(rw, rh) / 2 : stroke.size) : null;
-  const ownInk = lightOf(cr, cg, cb) || 1e-3, maxC = Math.max(cr, cg, cb), dyed = dyedLight(ownInk, middle);
+  const ownInk = lightOf(cr, cg, cb) || 1e-3, maxC = Math.max(cr, cg, cb), back = stroke.keep === 'light' ? lacksOf(color) : null, dyed = back ? (l: number) => l : dyedLight(ownInk, middle);
   // Middle gray says "without its color": a bright sky stays bright.
   const isGrayed = !stroke.drawn && stroke.color.every((v) => v === 128), dye = (l: number): Rgb => (isGrayed ? [l, l, l] : tinted(dyed(l), cr, cg, cb, ownInk, maxC));
   // The ink of a marker is a filter: print under it stays black. On a dark ground it covers a little, or nothing would show.
   const covers = marker ? 0.5 * Math.min(1, Math.max(0, (0.18 - middle) / 0.16)) : 0;
   const rimChange: ((own: Rgb) => Rgb) | null = !hasRim ? null
-    : tool === 'tint' ? (own) => dye(lightOf(own[0], own[1], own[2]))
+    : tool === 'tint' ? (own) => {
+      const full = dye(lightOf(own[0], own[1], own[2])), k = back ? back(own[0], own[1], own[2]) : 1;
+      return k === 1 ? full : [own[0] + (full[0] - own[0]) * k, own[1] + (full[1] - own[1]) * k, own[2] + (full[2] - own[2]) * k];
+    }
     : marker ? (own) => [cr * (own[0] + (1 - own[0]) * covers), cg * (own[1] + (1 - own[1]) * covers), cb * (own[2] + (1 - own[2]) * covers)]
     : () => color;
   let tintLut: Uint8Array | null = null;
@@ -123,7 +132,7 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
         const shared = mix(idx, change, amount);
         if (shared) { data[o] = shared[0]; data[o + 1] = shared[1]; data[o + 2] = shared[2]; data[o + 3] = 255; any = true; continue; }
       }
-      const alpha = (v * srcA + 0.5) | 0;
+      const share = back ? back(LINEAR[src[p]!]!, LINEAR[src[p + 1]!]!, LINEAR[src[p + 2]!]!) : 1, alpha = (v * share * srcA + 0.5) | 0;
       if (alpha === 0) continue;
       if (isTint) {
         const li = (((LINEAR[src[p]!]! * 0.2126 + LINEAR[src[p + 1]!]! * 0.7152 + LINEAR[src[p + 2]!]! * 0.0722) * 4096 + 0.5) | 0) * 3;
@@ -143,7 +152,7 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
   }
   if (!any) return { say: isClone ? 'Nothing lay at "from" to copy.' : 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
   const patch = { rect, data };
-  if (isClone || stroke.area) return { say: `${light ? 'Copied it there and matched it to the light of the place.' : SAY[tool]}${note}`, patch, path: line, numbers };
+  if (isClone || stroke.area) return { say: `${light ? 'Copied it there and matched it to the light of the place.' : back ? 'Gave back the color where it was gone; the light, and what still had color, stayed.' : SAY[tool]}${note}`, patch, path: line, numbers };
   const { contrast, shows } = contrastOf(photo, patch), done = stroke.drawn === 'write' ? 'Wrote it.' : stroke.drawn === 'sign' ? 'Drew the sign.' : SAY[tool];
   return { say: `${done}${shows ? '' : ` It hardly shows there: take a much ${middle > 0.2 ? 'darker' : 'lighter'} color${stroke.amount < 0.8 ? ' or a higher "amount"' : ''}.`}${note}`, patch, path: line, numbers: { ...numbers, contrast: rounded(contrast, 1) } };
 }

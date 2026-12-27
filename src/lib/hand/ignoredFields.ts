@@ -44,8 +44,8 @@ export function ignoredStrokeFields(
       ignored.push({ field: 'hold', why: 'heal lines follow thin lines, not edges' });
     }
   }
-  if (has('even') && even && (!light || drawn)) {
-    ignored.push({ field: 'even', why: 'only used on lighten and darken' });
+  if (has('even') && even && ((!light && tool !== 'tint') || drawn)) {
+    ignored.push({ field: 'even', why: 'only used on lighten, darken and tint' });
   }
   if (has('from') && stroke.from !== null && tool !== 'clone') {
     ignored.push({ field: 'from', why: 'only used on clone' });

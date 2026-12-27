@@ -99,7 +99,7 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
     return { say: `Evened out the light.${lost > WORTH_SAYING ? ' Part of it has burnt out and stays flat: heal that part.' : ''}${note}`, patch, path: line, numbers };
   }
 
-  const { line, cover, mix, hasRim, note, numbers } = await strokeCover(task), white = stroke.keep !== null;
+  const { line, cover, mix, hasRim, note, numbers } = await strokeCover(task), white = stroke.keep === 'white';
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   const { rect } = cover, rw = rect.w, rh = rect.h, rx = rect.x, ry = rect.y, cov = cover.data, src = photo.data, pw = photo.width;
   numbers.lighterBefore = rounded(lighterThanAround(photo, cover));
