@@ -20,6 +20,8 @@ export function groundOf({ data, height: h, width: w }: Photo, isOutside: (i: nu
     for (let c = 0; c < 3; c += 1) sums[t + c]! += data[i * 4 + c]!;
     sums[t + 3]! += 1;
   }
+  // No ground at all, as beside a wall that fills the photo: nothing to look for, further and further out, at every cell.
+  if (!sums.some((v, t) => t % 4 === 3 && v > 0)) return () => false;
   return (i) => {
     const cx = Math.floor(i % w / TILE), cy = Math.floor(i / w / TILE);
     for (let reach = far ?? 1; reach <= (far ?? Math.max(tw, th)); reach += 1) {
@@ -46,6 +48,9 @@ export function closeFinderHoles({ alpha, height: h, width: w }: ObjectOutline, 
     return from;
   };
   spread(Array.from({ length: n }, (_, i) => i).filter(i => !alpha[i] && (i < w || i >= n - w || i % w === 0 || i % w === w - 1)), outside);
+  // What reaches all four sides is the ground itself: what stands on it is no hole.
+  const reaches = (from: number, by: number, many: number): boolean => Array.from({ length: many }, (_, k) => from + k * by).some(i => alpha[i]);
+  if (reaches(0, 1, w) && reaches(n - w, 1, w) && reaches(0, w, h) && reaches(w - 1, w, h)) return { alpha: out, width: w, height: h };
   const { data, height, width } = photo, cellOf = (i: number): number => Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w);
   const shown = new Uint8Array(n * 4);
   for (let i = 0; i < n; i += 1) shown.set(data.subarray(cellOf(i) * 4, cellOf(i) * 4 + 4), i * 4);

@@ -14,3 +14,8 @@ it('closes a hole in the finder\'s answer unless it shows the ground', () => {
   const closed = closeFinderHoles({ alpha, width: W, height: H }, photo).alpha;
   expect([at(closed, 75, 60), at(closed, 120, 60)]).toEqual([255, 0]);
 });
+
+it('leaves what stands on a ground out of the ground that was clicked', () => {
+  const alpha = mask((x, y) => !cup(x, y));
+  expect(at(closeFinderHoles({ alpha, width: W, height: H }, photo).alpha, 75, 60)).toBe(0);
+});
