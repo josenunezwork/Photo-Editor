@@ -71,8 +71,8 @@ that speck alone. **Clean Specks** does them all in one step.
 ![An old seaside photo with a small ring around every speck, and a bar that offers to clean all of them](../screenshots/painting-specks.webp)
 
 **A thing.** Select it with a little room around it and choose **Edit ▸ Retouch & Fix ▸ Content-Aware Fill**. It fills the hole from the
-photo around it, on your computer and for free. A skirting board, the edge of a table or a horizon behind the thing goes
-straight on if you can see it on both sides of the selection. Where the selection reaches the edge of the photo, one
+photo around it, on your computer and for free. A skirting board, the edge of a table, a horizon, or a round rim behind
+the thing goes on if you can see it on both sides of the selection. Where the selection reaches the edge of the photo, one
 side is often enough. **Smooth Fill** suits plain sky or a studio wall. For something large, or in front of a busy
 background, take Clone and work piece by piece. In versions with the [image engine](general-image-editing.md), Ask can
 do it for you; that uses an online service and can cost money.
