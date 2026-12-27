@@ -173,7 +173,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
     }
   };
   const box = drag ? boxOf(drag.from, drag.to) : null;
-  const words = session === 'opening' ? COPY.opening : session === 'unavailable' ? COPY.unavailable : looking ? COPY.looking : note ?? COPY.help;
+  const words = finished ? '' : session === 'opening' ? COPY.opening : session === 'unavailable' ? COPY.unavailable : looking ? COPY.looking : note ?? COPY.help;
   const status = [work.running > 0 ? COPY.running(work.running) : work.done > 0 ? COPY.done(work.done) : null, work.still].filter(Boolean).join(' ');
 
   return <Dialog onOpenChange={now => { if (!now) onClose(); }} open subtitle={COPY.subtitle(photo.title, seen, photos.length)} surfaceWidthClass="w-[min(1120px,calc(100vw-48px))]" title={COPY.title}
