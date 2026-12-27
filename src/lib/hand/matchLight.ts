@@ -128,7 +128,7 @@ function evenByDepth(logs: readonly Float32Array[], gain: readonly Float32Array[
     depth.forEach((d, i) => { if (d >= 0) left[d]?.push(clean[c]![i]! - plane[i]! - gain[c]![at[i]!]!); });
     const rings = left.filter((list) => list.length > 30).map((list) => list.sort((p, q) => p - q)[list.length >> 1]!);
     if (rings.length <= RIM + 2) return;
-    const calm = rings.map((_, d) => { const near = rings.slice(Math.max(0, d - 2), d + 3); return near.reduce((sum, v) => sum + v, 0) / near.length; }), last = Math.min(calm.length - 1, RIM + RING), core = calm[last]!;
+    const calm = rings, last = Math.min(calm.length - 1, RIM + RING), core = calm[last]!;
     depth.forEach((d, i) => { if (d >= 0) gain[c]![at[i]!]! += calm[Math.min(d, last)]! - (d > RIM ? core : 0); });
   });
 }
