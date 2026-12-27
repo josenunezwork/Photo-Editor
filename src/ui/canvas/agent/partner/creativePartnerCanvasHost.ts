@@ -51,6 +51,9 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { withDraftExposure, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
+import { autoCorrectionKind, readVagueMessageV1, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import { isVagueBackdropAskV1, otherVagueReadingsV1, vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
+import { noteAskVagueReadings } from '@/ui/automation/agentRun/creative/partner/askNextWordsChoiceReadings';
 import { CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentContextualFollowUpV1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentChangeToUndoV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentLayerFromAreaV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
 import {
@@ -797,6 +800,44 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     }
     const present = new Set(brief.clauses.map(clause => clause.clauseId));
     return { code: 'interpreted', graph, brief, submittedClauseIds: [...submitted].filter(id => present.has(id)).slice(0, limit), whiteAskedLast };
+  };
+
+  /** The level check behind “straighten it”: how far the photo leans, or that it shows no line to level by. */
+  const measureLean = (): CreativeAssignmentStraightenProposalV1 | null => {
+    const live = read();
+    if (!live) return null;
+    try {
+      const proposal = proposeStraightenForDocument(creativePartnerDocumentWithoutSelectionV1(live.document), shown => {
+        live.renderer.invalidate();
+        const tiltSample = live.renderer.captureCompositeSample(shown, SURE_STRAIGHTEN_SAMPLE_EDGE);
+        ports.markDirty();
+        return proposeSureStraighten(tiltSample);
+      });
+      return proposal ? { confident: true, angleMillidegrees: straightenTenths(proposal.angle) * 100 } : { confident: false };
+    } catch { return { confident: false }; }
+  };
+  /** The message being read. A step of it is no vague request of its own: “clean it up” beside “make it warmer” is part of a specific one. */
+  let message = '';
+  /**
+   * “Tidy the background”, or “whiten it” on a light backdrop, in the words the background edit reads. Null leaves the
+   * message alone: “it” may be the part a mark or the open draft is about.
+   */
+  const backdropWords = async (request: PhotoStepRequest, signal: AbortSignal): Promise<string | null> => {
+    if (request.scope.kind !== 'whole-photo' || !isVagueBackdropAskV1(request.text) || resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea
+      || request.graph.operations.some(({ kind, scope }) => kind === 'color-fill'
+        || scope.kind === 'region' && scope.regionId !== lightBackgroundRegion?.regionId && !backgroundRegionIds.has(scope.regionId))) return null;
+    const sample = await photoStatistics.get(signal);
+    return vagueBackdropWordsV1(request.text, sample && lookStatistics(sample));
+  };
+  /** What else “fix this” may have meant, and what Ask saw where it changed nothing. Noted before the answer they go with. */
+  const noteOtherReadings = async (request: PhotoStepRequest, graph: CreativeAssignmentGraphV1 | null, signal: AbortSignal): Promise<void> => {
+    const { text, attempt: { origin, source } } = request, kind = graph && origin === 'local' && request.scope.kind === 'whole-photo' ? autoCorrectionKind(text) : null;
+    const sample = kind === 'all' || kind === 'light' ? await photoStatistics.get(signal) : null;
+    if (!graph || !sample || sample.source.document.selection) return noteAskVagueReadings(null);
+    const readings = otherVagueReadingsV1(lookStatistics(sample), graph.operations, kind === 'all' && !graph.operations.some(op => op.kind === 'straighten') ? measureLean() : null);
+    const seen = creativeAssignmentFieldChangesV1(request.graph, graph).length > 0 ? null : readings.includes('brighter') ? 'dim' : readings.includes('straighten') ? 'leans'
+      : request.graph.operations.length > 0 || readVagueMessageV1(text)?.complaint ? 'settled' : null;
+    noteAskVagueReadings({ documentId: source.documentId, revision: source.revision, text, readings, seen });
   };
 
   /**
@@ -1645,24 +1686,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ...(talk.baselineGraph ? { baselineGraph: unmaskGraph(talk.baselineGraph) } : {}),
         } : talk;
         let straightenProposal: CreativeAssignmentStraightenProposalV1 | null = null;
-        if (request.attempt.origin === 'local' && editWords.some(isStraightenRequestV1)) {
-          const live = read();
-          if (live) {
-            try {
-              const proposal = proposeStraightenForDocument(creativePartnerDocumentWithoutSelectionV1(live.document), shown => {
-                live.renderer.invalidate();
-                const tiltSample = live.renderer.captureCompositeSample(shown, SURE_STRAIGHTEN_SAMPLE_EDGE);
-                ports.markDirty();
-                return proposeSureStraighten(tiltSample);
-              });
-              straightenProposal = proposal
-                ? { confident: true, angleMillidegrees: straightenTenths(proposal.angle) * 100 }
-                : { confident: false };
-            } catch {
-              straightenProposal = { confident: false };
-            }
-          }
-        }
+        if (request.attempt.origin === 'local' && editWords.some(isStraightenRequestV1)) straightenProposal = measureLean();
         let subjectBounds: CreativeAssignmentSubjectBoundsV1 | null = null;
         // Subject placement only matters to a crop or a crop draft's follow-up; other requests skip the mask scan.
         if (request.attempt.origin === 'local' && (editWords.some(words => readCropIntentV1(words) !== null || readProductCropIntentV1(words) !== null) || findWholePhotoCropV1(request.graph) !== null)) {
@@ -1700,8 +1724,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           : interpretCreativeAssignmentLocallyV1({ ...unmasked, graph, scope: interpretScope,
             subjectBackgroundCapability: adapter?.getSubjectBackgroundCapability() ?? unmasked.subjectBackgroundCapability,
             text: wholeFrame.text, conversation,
-            photoStatistics: withDraftExposure(sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, graph),
-            regionPhotoStatistics: regionStatistics,
+            photoStatistics: statisticsForAskV1(message, withDraftExposure(sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, graph)),
+            regionPhotoStatistics: statisticsForAskV1(message, regionStatistics), measuredOnce: true,
             hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection),
             requireRegionalAdjustment: selection !== null && markedAreaRegion !== null,
             subjectBounds,
@@ -1795,6 +1819,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const projectRules = mapProjectBriefRules(currentAskProject()?.brief);
       const briefWhite = projectRules.protectWhiteBackground;
       if (briefWhite) automaticProtectionOff = false;
+      message = request.text;
       productSteps.failure = null;
       refusalCause = null;
       productSteps.blockedByLayers = false;
@@ -1822,6 +1847,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const shade = lit && request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && saysOneSideIsDark(request.text) && !resolveActiveAskArea(lit.document).hasArea
         ? sideShadeStep(request.text, await shadeSample(lit, signal) ?? (await photoStatistics.get(signal))?.sample, request.graph, placeOfRegion) : null;
       if (signal.aborted) return refused('cancelled');
+      const backdrop = compound && !compound.unboundProtection && !compound.exclusion && !placedSteps && !shade && !backgroundFrame ? await backdropWords(request, signal) : null;
+      if (signal.aborted) return refused('cancelled');
+      const asked = backdrop ? { ...request, text: backdrop } : request;
       if (shade) {
         if (shade.mask) { subjectBackgroundRegions.delete(shade.side); shadeMasks.set(request.attempt, shade.mask); }
         interpreted = await interpretPlacedSteps(request, signal, briefWhite, [shade.step]);
@@ -1839,9 +1867,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
         interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productSteps.productEditsBeforeWhiteBackdrop(request, compound.steps), compound.steps);
       } else {
-        interpreted = await stages.interpretPhotoStep(request, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(request));
+        interpreted = await stages.interpretPhotoStep(asked, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(asked));
       }
       interpreted = productOnAskedWhiteV1(productSteps.leaveOutBlockedProductEdits(request, interpreted), whiteAskedLastV1(interpreted));
+      await noteOtherReadings(request, interpreted.code === 'interpreted' ? interpreted.graph : null, signal);
+      if (signal.aborted) return refused('cancelled');
       if (interpreted.code !== 'interpreted') return interpreted;
       const settled = settleKeptLooksV1(interpreted, native?.readKeptLooks?.() ?? [], (look, graph, at) => native?.keptLookFits?.(look, graph, at) ?? false);
       if (!settled) return refused('unsupported');

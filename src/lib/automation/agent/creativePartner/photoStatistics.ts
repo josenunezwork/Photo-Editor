@@ -44,7 +44,17 @@ export interface PhotoStatistics {
   readonly safeVibrancePermille?: number;
   readonly safeVibranceFloorPermille?: number;
   readonly gamutEdgeShadowFraction?: number;
+  /** Only the photo open in Ask carries this (`withExposureEvidence`); a batch's numbers never do. */
+  readonly exposureEvidence?: ExposureEvidence;
 }
+export type ExposureEvidence = Readonly<{
+  /** The backdrop may be white paper photographed dark. A lit grey wall measures the same, so nothing here says which it is. */
+  maybeWhitePaper: boolean;
+  /** White or maybe-white paper with real darks or a vivid colour on it, so no haze: a contrast stretch would only darken those. */
+  clear: boolean;
+  /** The outermost edge of the photo is light: a light backdrop, not a white product that fills the frame. */
+  lightEdge: boolean;
+}>;
 export type AutoCorrectionKind = 'all' | 'light' | 'colour';
 export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
 

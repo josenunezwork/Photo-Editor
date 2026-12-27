@@ -1,6 +1,7 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import type { PhotoStatistics } from './photoStatistics';
 import { boundedEditDistanceV1, repairAskSpellingV1 } from './spellingRepair';
+import { readVagueAsk } from './vagueAskReading';
 
 export type ColourCast = 'blue' | 'yellow' | 'green' | 'magenta' | 'orange' | 'red' | 'neutral';
 const wordsOf = (text: string) => text.toLowerCase().replace(/[’‘]/gu, "'").trim().replace(/[.!?]+$/u, '')
@@ -149,7 +150,8 @@ const UNEVEN_RE = /^(?:(?:one|the (?:left|right|other)|the (?:left|right)[- ]han
 const SENTENCE_WORDS = 'side half part left right hand photo image picture dark shade shadow light lighting uneven bring back original color colors restore faded fading'.split(' ');
 const mended = (words: string) => words.replace(/[a-z]{4,}/gu, word => SENTENCE_WORDS.includes(word) ? word
   : SENTENCE_WORDS.find(known => boundedEditDistanceV1(word, known, 1) === 1) ?? word);
-export function readMeasuredWish(text: string): MeasuredWish | null {
+/** `statistics` admits the wishes only a photo open in Ask serves ("make it look expensive"); see `measuredCorrectionKind`. */
+export function readMeasuredWish(text: string, statistics?: PhotoStatistics | null): MeasuredWish | null {
   const said = wordsOf(repairAskSpellingV1(text).text), guess = mended(said);
   const words = UNEVEN_RE.test(guess) || FADED_RE.test(guess) ? guess : said;
   if (UNEVEN_RE.test(words)) return 'even';
@@ -164,7 +166,7 @@ export function readMeasuredWish(text: string): MeasuredWish | null {
   if (/^(?:make it (?:look )?)?(?:pop|punchy|punchier)$/u.test(words)) return 'pop';
   if (/^make it (?:look )?professional$/u.test(words)) return 'professional';
   if (/^make it (?:look )?nicer$/u.test(words)) return 'nicer';
-  return null;
+  return statistics?.exposureEvidence && readVagueAsk(words) === 'polish' ? 'professional' : null;
 }
 
 /** A small highlight pre-pull makes room for the chosen colour step instead of clipping a channel. */

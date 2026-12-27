@@ -20,7 +20,8 @@ import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointi
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
-import { autoCorrectionKind } from './autoCorrectionRequest';
+import { autoCorrectionKind, measuredCorrectionKind, namedCorrectionKind } from './autoCorrectionRequest';
+import { asksWhatToWhitenV1 } from './vagueAskReading';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { isSizedProductFrameV1, productCropRectV1, readProductCropIntentV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
 import { asksToRemoveShadowV1, isContactShadowV1, readContactShadowIntentV1, SHADOW_SOFTNESS_STEP_V1, stepContactShadowV1 } from './regions/contactShadowIntent';
@@ -167,6 +168,8 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   /** The marked area's bounding box in source pixels, read only by “crop to this” and “pixelate this”; the mask itself stays in the host. */
   markedAreaBounds?: CreativeAssignmentSubjectBoundsV1 | null;
   straightenProposal?: CreativeAssignmentStraightenProposalV1 | null;
+  /** A measured amount is reached, not added again. Ask sets it; a set's recorded runs add, so never make it the default. */
+  measuredOnce?: boolean;
   markRemovalReady?: boolean;
   markRemovalInMarkedArea?: boolean;
   stepOffset?: number;
@@ -469,6 +472,9 @@ type Origin = CreativeAssignmentStageRequestV1['attempt']['origin'];
  * ADR 0099: a stepped value is held inside the ranges its origin may set — the native effect's own
  * range for what a person types on the device, CP2 § 2 for the model route's inert intent values.
  */
+/** Measured on the photo under the draft: `once`, what the draft holds in the same direction already counts toward it. */
+const withMeasured = (held: number, measured: number, once: boolean | undefined): number =>
+  once && held * measured > 0 ? Math.sign(held) * Math.max(Math.abs(held), Math.abs(measured)) : held + measured;
 function clampField(origin: Origin, kind: OperationKind, field: string, value: number): number {
   const range = creativeAssignmentFieldRangesV1(origin)[kind]?.find(([name]) => name === field);
   const rounded = Math.round(value);
@@ -1539,7 +1545,7 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
   const clauses = splitCreativeAssignmentSubmissionV1(text);
   if (clauses.length !== 1) return null;
   const wording = clauses[0]!;
-  if (readColorTreatment(wording) || autoCorrectionKind(wording) || readSubjectBackgroundRequest(wording, 'local')
+  if (readColorTreatment(wording) || namedCorrectionKind(wording) || readSubjectBackgroundRequest(wording, 'local')
     || creativeAssignmentFollowUpV1(wording)) return null;
   const reading = read(photoComplaintCorrectionWords(wording));
   if (reading.numbers.length > 0) return null;
@@ -1838,8 +1844,8 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   // Problem statements and everyday wishes use the same measured, additive native slots as other drafts.
   if (request.attempt.origin === 'local') {
     const cast = readColourCastRequest(wording);
-    const wish = readMeasuredWish(wording);
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
+    const wish = readMeasuredWish(wording, statistics);
     if (statistics && (cast || wish)) {
       const existingTemp = findOperation(request.program, 'temperature', scope);
       const existingWb = existingTemp?.kind === 'temperature'
@@ -1851,7 +1857,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
         const values = { ...current };
         for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[correction.kind]) {
           const delta = (correction as unknown as Readonly<Record<string, number>>)[field] ?? 0;
-          values[field] = clampField('local', correction.kind, field, (current[field] ?? 0) + delta);
+          values[field] = clampField('local', correction.kind, field, withMeasured(current[field] ?? 0, delta, request.measuredOnce && wish === 'professional'));
         }
         const operation = operationOf('local', correction.kind, values);
         return { operation, scope, support: operation ? supportAt(request, operation, scope) : 'unsupported' };
@@ -1871,7 +1877,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       && COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005);
     return one({ operation, scope, support: absent ? 'unsupported' : supportAt(request, operation, scope) });
   }
-  const correctionKind = autoCorrectionKind(wording);
+  const correctionKind = measuredCorrectionKind(wording, scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics);
   if (correctionKind) {
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics ?? request.photoStatistics : request.photoStatistics;
     if (request.attempt.origin !== 'local') return failure('unsupported');
@@ -1904,7 +1910,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       const values = { ...current };
       for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[correction.kind]) {
         const delta = (correction as unknown as Readonly<Record<string, number>>)[field] ?? 0;
-        values[field] = clampField(request.attempt.origin, correction.kind, field, (current[field] ?? 0) + delta);
+        values[field] = clampField(request.attempt.origin, correction.kind, field, withMeasured(current[field] ?? 0, delta, request.measuredOnce));
       }
       const operation = operationOf(request.attempt.origin, correction.kind, values);
       return { operation, scope: target, support: operation ? supportAt(request, operation, target) : 'unsupported' };
@@ -1974,6 +1980,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) {
     return failure(describeNearestOnDeviceV1(wording) || imageEngineFallbackKind(wording) ? 'unsupported' : 'needs-target');
   }
+  if (!hasTarget && asksWhatToWhitenV1(wording, request.photoStatistics)) return failure('needs-target');
   const straightenIntent = readStraightenIntentV1(wording);
   if (straightenIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
@@ -2446,7 +2453,9 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   const readyMarkedRemoval = route === 'local' && input.markRemovalReady && input.markRemovalInMarkedArea
     && readMarkRemovalRequest(input.text, { markedArea: true })?.supported;
   const comparative = route === 'local' && input.conversation?.steeringTrail && readComparativeSteeringV1(input.text);
-  const words = readyMarkedRemoval || comparative ? [input.text.trim()] : route === 'local'
+  // "It looks bad, fix it" is one vague request in two parts: read apart, each part would bring the whole correction.
+  const vague = route === 'local' && (input.photoStatistics ?? input.regionPhotoStatistics)?.exposureEvidence && autoCorrectionKind(input.text);
+  const words = readyMarkedRemoval || comparative || vague ? [input.text.trim()] : route === 'local'
     ? splitLocalCreativeAssignmentSubmissionV1(readWholeFrameLook(input.text).text, true)
     : splitCreativeAssignmentSubmissionV1(input.text);
   if (route === 'local' && attempt.origin === 'local' && words[0]) {

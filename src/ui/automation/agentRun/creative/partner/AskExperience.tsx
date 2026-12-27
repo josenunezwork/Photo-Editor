@@ -62,6 +62,8 @@ import { AskThreadScrollCues } from './AskThreadScrollCues';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { AskNextWords } from './AskNextWords';
+import { peekAskVagueReadings } from './askNextWordsChoiceReadings';
+import { ASK_VAGUE_SEEN_COPY } from './askNextWordsCopy';
 import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from './askKeptStep';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusal';
@@ -1145,6 +1147,8 @@ export function AskExperience(props: AskExperienceProps) {
   // A filled area is named as one, a glare drafted as recovered highlights is said to be still there, and both offer the engine.
   const draftOffer = askDraftOffer({ requestText: latestMessage?.text, words: latestWords, areaMarked: markedMask !== null, engineLabel: engineOpenLabel(latestWords), onePicture: Boolean(props.onePictureInstead?.(latestWords)), onOpenEngine, onConnectEngine,
     draft: !setReviewOpen && !taskWorkspaceActive && replySettled && currentRequestDrafted && !kept && !undone && view.reply?.kind === 'draft' ? view.currentDraft : null });
+  // "Fix this": what else it may have meant, which is no new idea and so offered beside a draft too, and what Ask saw where it changed nothing.
+  const vague = engineRouted || !replySettled ? null : peekAskVagueReadings(openDocument, latestWords);
   // A removal (or "this") the quick edits did not understand is answered in Ask's own words, naming the tool that can.
   const removalHint = withoutAnEdit === null && (removalTarget !== null || pointRequest) && !activeAskArea.hasArea && !currentRequestDrafted && view.reply?.kind === 'hint' && view.reply.reason === 'not-understood';
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest || nativeCableRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
@@ -1157,7 +1161,7 @@ export function AskExperience(props: AskExperienceProps) {
     : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? ASK_COPY.enginePromptForRequest(engineWords)
     : latestMessage?.replyDrafted === false ? (latestMessage.reply === unboundRefusal ? null : latestMessage.reply ?? null)
     : removalHint ? sayFailure(ASK_REFUSAL_COPY.unsupported)
-    : draftOffer.withNote(onDeviceWords(askReplyLineV1(view)))));
+    : draftOffer.withNote(vague?.seen ? ASK_VAGUE_SEEN_COPY[vague.seen] : onDeviceWords(askReplyLineV1(view)))));
   const replyLine = toolsAnswerAll && hasNothingOfAsksToUndo(view, latestMessage?.reply) ? null : areaWords(askedReplyLine); // The Undo button stands there.
   // A request refused while an area is marked is answered with up to three things that do work in an area.
   const areaRefused = !engineRouted && activeAskArea.hasArea && hasOpenPhoto && replySettled && !kept && !undone && !currentRequestDrafted
@@ -1417,15 +1421,18 @@ export function AskExperience(props: AskExperienceProps) {
     && !(props.canReviewProject && parsePhotoTriageRequest(latestWords) !== null);
   // An unkept draft gets no new-edit chips in the thread: its corrections are the refine row on the photo, and new ideas
   // wait for Keep or Discard (result:2). After Keep the one Next row holds the edits, Same on Other Photos and Export.
-  const nextMoment = unkeptDraft ? null : kept && !undone && !setReviewOpen ? 'kept' as const : discardedTurn ? 'discarded' as const : null;
+  const nextReadings = vague?.readings ?? [];
+  const nextMoment = unkeptDraft ? nextReadings.length > 0 && !showProgressive ? 'answered' as const : null
+    : kept && !undone && !setReviewOpen ? 'kept' as const : discardedTurn ? 'discarded' as const
+      : nextReadings.length > 0 && view.currentDraft === null && !undone && !setReviewOpen && !taskWorkspaceActive ? 'answered' as const : null;
   // After Keep with no context to send against, a step is written into the box instead of sent.
   const nextWrites = nextMoment === 'kept' && view.inputContext === null;
   // Under a Keep the line saying where the turn ran joins the row's one quiet line, so the two never stack.
   // Only the turn that was just kept: after a Redo the Keep may be another turn's, the engine's included.
   const keptRouteLine = nextMoment === 'kept' && keptUndo?.redone !== true && latestMessage?.replyDrafted !== false && latestMessage?.discarded !== true && waiting === null && !props.engineTurn && !taskWorkspaceActive && props.turnRoute?.requestId === latestMessage?.id ? props.turnRoute?.line ?? null : null;
   const nextWordsRow = nextMoment ? <AskNextWords key={nextMoment} moment={nextMoment} turnId={`${view.sessionId}:${latestMessage?.id ?? ''}`}
-    graph={nextGraph.current} discardedWords={latestWords} stack={suggestionStack}
-    disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}
+    graph={nextGraph.current} discardedWords={latestWords} readings={nextReadings} stack={suggestionStack}
+    disabled={nextWrites ? wordsUnsafe : !wordsSendable || unkeptDraft && !photoQuiet} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}
     onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }}
     onSameOnOtherPhotos={props.onApplyToOtherPhotos} onExport={exportCommand ? openKeptExport : undefined}
     exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} routeLine={keptRouteLine} /> : null;
@@ -1435,8 +1442,8 @@ export function AskExperience(props: AskExperienceProps) {
   const keptSeated = keptNoteFirst && nextMoment === 'kept';
   const keptSeat = useMemo<AskKeptSeat>(() => ({ seated: keptSeated, report: reportKeptOffer }), [keptSeated, reportKeptOffer]);
   const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
-  const followUps = unkeptDraft
-    ? squareChoice ? <Suspense fallback={null}><AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={text => sendWords(text)} /></Suspense> : null
+  const followUps = squareChoice
+    ? <Suspense fallback={null}><AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={text => sendWords(text)} /></Suspense>
     : nextWordsRow;
   // The discarded turn keeps a quiet Bring Back until the next request, a photo change or End Ask (the host holds the
   // draft in memory and releases it then); it restores the same draft, unkept, and writes nothing to History.
