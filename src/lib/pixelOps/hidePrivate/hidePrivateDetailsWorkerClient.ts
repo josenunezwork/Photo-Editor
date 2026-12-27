@@ -139,7 +139,13 @@ export class HidePrivateDetailsWorkerClient {
       undefined,
       true,
     );
-    return res.items;
+    return res.items.map(({ kind, rect, score, mask, contours }): DetectedTextOrPlate => ({
+      kind,
+      rect,
+      score,
+      ...(mask ? { mask: { width: mask.width, height: mask.height, alpha: new Uint8Array(mask.alpha) } } : {}),
+      ...(contours ? { contours } : {}),
+    }));
   }
 
   /** Transfers a freshly returned document-sized `askObjectSelector` mask to the worker for compaction. */

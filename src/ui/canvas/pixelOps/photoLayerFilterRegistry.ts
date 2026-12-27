@@ -3,6 +3,8 @@ import { clahe } from '@/lib/pixelOps/clahe';
 import { dehaze } from '@/lib/pixelOps/dehaze';
 import { evenLighting } from '@/lib/pixelOps/evenLighting';
 import { nonLocalMeans } from '@/lib/pixelOps/nlm';
+import { PHOTO_MEND_METHOD, photoBlurOf } from '@/lib/photoBlurShape';
+import { mendPhoto } from '@/lib/pixelOps/photoDeblur';
 import { photoDehaze } from '@/lib/pixelOps/photoDehaze';
 import { photoDenoise } from '@/lib/pixelOps/photoDenoise';
 import { multiScaleRetinex } from '@/lib/pixelOps/retinex';
@@ -81,6 +83,9 @@ export const PHOTO_LAYER_NEWER_FILTERS: Readonly<Record<string, WholeLayerFilter
     }),
   },
   [NEWER_KERNELS.denoiseImage!]: PHOTO_NOISE_FILTER,
+  [PHOTO_MEND_METHOD]: {
+    process: (img, p) => mendPhoto(img, { clean: numberParam(p, 'clean'), blur: photoBlurOf(p), amount: Number(p.amount ?? 0), noise: typeof p.noise === 'string' ? p.noise : undefined }),
+  },
   [NEWER_KERNELS.retinexImage!]: {
     // The names and ranges are those of the retinex. Its defaults, 125, 46 and 1, keep the photo's color, even the
     // light out gently without casting shades, and give back a fifth of the contrast that takes away.

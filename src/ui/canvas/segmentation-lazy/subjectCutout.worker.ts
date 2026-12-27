@@ -6,7 +6,7 @@ import {
   configureSubjectCutoutRuntime,
   type SubjectCutoutRefusalReason,
 } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
-import type { SubjectFinishPorts } from '@/lib/selection/subjectFinish';
+import type { SubjectFinishPorts, ThingCutOut } from '@/lib/selection/subjectFinish';
 import type { SubjectCutoutWorkerRequest, SubjectCutoutWorkerResponse, SubjectFinishAnswer } from './subjectCutoutWorkerClient';
 import { measurePhotoMessage, type PhotoMeasurementWorkerRequest } from '@/lib/library/photoMeasurementWorker';
 import { analyzeProjectPhotoSubject } from './projectPhotoSubjectAnalyzer';
@@ -236,9 +236,13 @@ async function runLastLook(
   const moved = (...masks: (Uint8Array | null | undefined)[]) => masks.flatMap(mask => mask?.buffer instanceof ArrayBuffer ? [mask.buffer] : []);
   try {
     if (data.kind === 'thing') {
-      const { cutThingInRing, cutThingUnderClick } = await import('@/lib/selection/subjectFinish');
-      const thing = await (data.ring ? cutThingInRing(data.ring, width, height, ports) : cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports));
-      return { response: { id, ok: true, kind: 'thing', thing }, transfer: moved(thing?.thing, thing?.larger, thing?.holes?.data) };
+      const { cutThingInRing, cutThingUnderClick, draftOutlined, joinLooks } = await import('@/lib/selection/subjectFinish');
+      const { told } = data;
+      const thing: ThingCutOut | null = await (told && 'ring' in told ? cutThingInRing(told.ring, width, height, ports)
+        : told && 'own' in told ? { thing: await joinLooks(told.own, told.marked, told.close, width, height, preview, ports.full), larger: null }
+          : told?.draft ? draftOutlined(told.outline, width, height, ports)
+            : cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports, told?.outline, told?.close));
+      return { response: { id, ok: true, kind: 'thing', thing }, transfer: moved(thing?.thing, thing?.larger, thing?.holes?.data, thing?.inLarger) };
     }
     const { finishFoundSubject } = await import('@/lib/selection/subjectFinish');
     const found = await finishFoundSubject(data.found, width, height, ports);
@@ -302,6 +306,20 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
     const { response, transfer } = await runSmoothSkin(data, controller.signal);
     jobs.delete(data.id);
     self.postMessage(response, { transfer });
+    return;
+  }
+  if (data.kind === 'resolve-object-cutout') {
+    try {
+      const { resolveSubjectObjectCutout } = await import('@/ui/canvas/cutout-finder/subjectObjectCutoutChoice');
+      if (controller.signal.aborted) return;
+      const result = resolveSubjectObjectCutout(data.payload);
+      const transfer = result.alpha?.buffer instanceof ArrayBuffer ? [result.alpha.buffer] : [];
+      self.postMessage({ id: data.id, ok: true, kind: 'resolve-object-cutout', result } satisfies SubjectCutoutWorkerResponse, { transfer });
+    } catch (error) {
+      self.postMessage({ id: data.id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' } satisfies SubjectCutoutWorkerResponse);
+    } finally {
+      jobs.delete(data.id);
+    }
     return;
   }
   if (data.kind === 'point-object' || data.kind === 'finish' || data.kind === 'thing' || data.kind === 'edge') {

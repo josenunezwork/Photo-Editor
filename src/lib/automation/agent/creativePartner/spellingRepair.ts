@@ -178,7 +178,7 @@ function matchCase(original: string, repaired: string): string {
 /** Chat shorthand and run-together words, read as what they stand for. Never reported as a spelling repair. */
 const SHORTHAND: Readonly<Record<string, string>> = Object.freeze({
   u: 'you', ur: 'your', pls: 'please', plz: 'please', bg: 'background', alot: 'a lot', abit: 'a bit', alittle: 'a little',
-  moer: 'more', mroe: 'more', sharpr: 'sharper', blak: 'black', wite: 'white', whit: 'white', blurr: 'blur', drak: 'dark', teh: 'the',
+  moer: 'more', mroe: 'more', sharpr: 'sharper', blak: 'black', wite: 'white', whit: 'white', blurr: 'blur', briter: 'brighter', mak: 'make', mkae: 'make', maek: 'make', squar: 'square', crp: 'crop', sharpn: 'sharpen', croped: 'cropped', drak: 'dark', teh: 'the',
   sorta: 'sort of', wanna: 'want to', thats: "that's", dont: "don't", doesnt: "doesn't", isnt: "isn't",
 });
 const SHORTHAND_RE = new RegExp(`(?<![\\p{L}\\p{N}'’.-])(?:${Object.keys(SHORTHAND).join('|')})(?![\\p{L}\\p{N}'’-])`, 'giu');

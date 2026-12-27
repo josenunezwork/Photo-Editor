@@ -1,9 +1,11 @@
+import { PHOTO_MEND_METHOD, photoMendHalo } from '@/lib/photoBlurShape';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { SelectionEditCoverage } from './coverage';
 import { enforceLockedTransparency } from './lockedTransparency';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
 import {
   NEWER_KERNELS,
+  NOISE_GUIDED_METHODS,
   PHOTO_NOISE_METHOD,
   workerKindForFilterMethod,
   type WholeLayerFilterWorkerKind,
@@ -78,6 +80,8 @@ export type WholeLayerFilterWorkerFactory = (kind?: WholeLayerFilterWorkerKind) 
 export interface WholeLayerFilterWorkerHostOptions {
   /** Override detected hardware concurrency (primarily for deterministic tests). */
   readonly hardwareConcurrency?: number;
+  /** Most workers a job in bands may take (default `WHOLE_LAYER_BAND_MAX_WORKERS`). */
+  readonly maxBandWorkers?: number;
   /** Minimum pixel count above which strictly local filters split into haloed row bands. */
   readonly minBandPixels?: number;
   /** Milliseconds an idle primary worker stays warm before retiring (default `WHOLE_LAYER_WORKER_IDLE_MS`). */
@@ -221,6 +225,7 @@ export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> =
     // Color is cleaned in two passes (photoDenoise.ts), the second from the first one's rows.
     halo: (params) => 2 * matchWindowHalo(params),
   },
+  [PHOTO_MEND_METHOD]: { halo: photoMendHalo },
   inkSketch: {
     halo: (params) => {
       const sigma = Math.max(0.3, finiteNumberParam(params, 'sigma', 1.2));
@@ -236,14 +241,14 @@ export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> =
   },
 });
 
-/** Pool size: `min(8, hardwareConcurrency - 2)`, clamped to at least 1. */
-export function resolveBandPoolSize(hardwareConcurrency?: number): number {
+/** Pool size: `min(most, hardwareConcurrency - 2)`, clamped to at least 1. */
+export function resolveBandPoolSize(hardwareConcurrency?: number, most = WHOLE_LAYER_BAND_MAX_WORKERS): number {
   const detected = hardwareConcurrency
     ?? (typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
       ? navigator.hardwareConcurrency
       : 0);
   if (!Number.isFinite(detected)) return 1;
-  return Math.max(1, Math.min(WHOLE_LAYER_BAND_MAX_WORKERS, Math.floor(detected) - 2));
+  return Math.max(1, Math.min(most, Math.floor(detected) - 2));
 }
 
 export interface RowBandSlice {
@@ -482,7 +487,7 @@ export class WholeLayerFilterWorkerHost {
     options?: WholeLayerFilterWorkerHostOptions,
   ) {
     this.#createWorker = createWorker;
-    this.#maxBandWorkers = resolveBandPoolSize(options?.hardwareConcurrency);
+    this.#maxBandWorkers = resolveBandPoolSize(options?.hardwareConcurrency, options?.maxBandWorkers);
     this.#minBandPixels = options?.minBandPixels ?? WHOLE_LAYER_BAND_MIN_PIXELS;
     this.#idleTimeoutMs = Math.max(0, options?.idleTimeoutMs ?? WHOLE_LAYER_WORKER_IDLE_MS);
   }
@@ -551,7 +556,7 @@ export class WholeLayerFilterWorkerHost {
         workerKind,
         bandPlan,
         activeCoverage,
-        input.method === PHOTO_NOISE_METHOD && typeof input.params.noise !== 'string',
+        NOISE_GUIDED_METHODS.has(input.method) && typeof input.params.noise !== 'string',
         signal,
       );
     }

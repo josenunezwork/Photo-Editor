@@ -9,7 +9,7 @@ import {
   publishAskSetGrid,
   type AskSetGridPublication,
 } from './askSetGridResults';
-import { askSetGridResultsFor, askSetHiddenDrafts } from '@/ui/projects/askSetGridBridge';
+import { askSetGridResultsFor, askSetHiddenDrafts, askSetTileWord } from '@/ui/projects/askSetGridBridge';
 import type { AskSetTileView } from './useAskSetController';
 
 function tile(ordinal: number, patch: Partial<AskSetTileView> = {}): AskSetTileView {
@@ -45,6 +45,19 @@ describe('askSetGridResults', () => {
     const results = askSetGridResults(tiles, false);
     expect(results.byRef.get('photo-2')).toMatchObject({ state: 'none', note: 'failed', includable: false });
     expect(results.keepAllTileIds).toEqual(['tile-1', 'tile-3']);
+  });
+
+  it('carries a tile’s Keep refusal note to the grid tile in place of a plain Ready caption', () => {
+    const reason = 'A set can’t crop this photo exactly as its draft shows. Open the photo to crop it.';
+    const results = askSetGridResults([tile(1, { status: 'kept', checked: false }), tile(2, { note: reason, keepNote: reason })]);
+    const refused = results.byRef.get('photo-2')!;
+    expect(refused.keepNote).toEqual({ short: 'Open to crop', full: reason });
+    expect(askSetTileWord(refused, 'Ready')).toBe('Open to crop · #2');
+    const solo = askSetGridResults([tile(1, { note: reason, keepNote: reason })]).byRef.get('photo-1')!;
+    expect(askSetTileWord(solo, 'Ready')).toBe('Open to crop');
+    const cleared = askSetGridResults([tile(2, { note: 'Warmer', keepNote: reason })]).byRef.get('photo-2')!;
+    expect(cleared.keepNote).toBeUndefined();
+    expect(askSetTileWord(cleared, 'Ready')).toBeUndefined();
   });
 });
 

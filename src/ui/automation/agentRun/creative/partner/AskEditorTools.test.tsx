@@ -58,4 +58,20 @@ describe('Ask tool handoff', () => {
     expect(store().history.undoStack).toHaveLength(0);
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
   });
+
+  it('hides the redundant already-satisfied note right under a button that was just applied', () => {
+    store().newDocument(40, 30, 'white'); store().clearHistory();
+    const layerId = store().document!.activeLayerId!;
+    const title = 'Make “Route 2410” black';
+    const base = command({ id: 'editor.layer.change-text', title: 'Change Text', run: () => store().rotateLayerByDegrees(undefined, -90) });
+    const enabled = { ...base, id: `editor.layer.change-text@layer:${layerId}`, title };
+    const satisfied = { ...enabled, enabled: false, alreadySatisfied: true, disabledReason: 'It is black already.' };
+    const composerRef = createRef<HTMLTextAreaElement>();
+    const words = new Map([[enabled.id, 'make the text black']]);
+    const view = render(<><textarea ref={composerRef} /><AskEditorTools commands={[enabled]} commandWords={words} getCommands={() => [base]} composerRef={composerRef} alternative={false} /></>);
+    fireEvent.click(screen.getByRole('button', { name: title }));
+    view.rerender(<><textarea ref={composerRef} /><AskEditorTools commands={[satisfied]} commandWords={words} getCommands={() => [base]} composerRef={composerRef} alternative={false} /></>);
+    expect(screen.getByText(ASK_COPY.editorToolApplied(title))).toBeTruthy();
+    expect(screen.queryByText('It is black already.')).toBeNull();
+  });
 });

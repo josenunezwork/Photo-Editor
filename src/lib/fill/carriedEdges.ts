@@ -368,13 +368,13 @@ function belongingTogether(small: SmallCopy, length: number, rays: readonly Ray[
         if (corner > 4 && corner < near) { near = corner; grazing = false; }
         if (u > 4 && t >= 0 && t <= 1 && u < near) {
           near = u;
-          // Reject shallow grazing hits (< 30 deg) on curved rims so parallel inner rims or soft horizons do not notch the arc.
-          grazing = isCurved && Math.abs(cross) < 0.5 * Math.hypot(vx, vy);
+          // Reject shallow grazing hits (< 30 deg on curved rims, < 15 deg on straight lines, matching `meeting`).
+          grazing = Math.abs(cross) < (isCurved ? 0.5 : 0.25) * Math.hypot(vx, vy);
         }
       }
     }
     const by = { x: ray.p.x + near * ray.d.x, y: ray.p.y + near * ray.d.y };
-    if (near < Infinity && !grazing && inHole(small, ray.p, by)) ends.push({ from: ray, to: null, by });
+    if (near <= 4 * ray.reach && !grazing && inHole(small, ray.p, by)) ends.push({ from: ray, to: null, by });
   }
   return [...lines, ...ends];
 }

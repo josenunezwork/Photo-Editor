@@ -124,6 +124,8 @@ export interface ProjectGridTileProps {
   compact?: boolean;
   /** The state word in place of the plain one (a set-aside result reads "Set aside", not "Held"). */
   lookStateWord?: string;
+  /** Full refusal sentence for hover and screen readers when a set photo's Keep was refused. */
+  lookStateDetail?: string;
   /** How the person settled a `fixed` photo; Leave Out and Use the Original have their own words. */
   fixKind?: ProjectMethodFixKind;
   /** The photo's place in the grid, given only while another shown photo has the same name (`sameNameNumbers`). */
@@ -265,27 +267,31 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
  * the reason instead, cut to one line, with the full sentence on hover, and draws that reason in place of the dot (the
  * yellow already means "needs a check").
  */
-export function ProjectGridLookState({ state, reason, finished = false, word: shownWord, fixKind }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean; word?: string; fixKind?: ProjectMethodFixKind }) {
+export function ProjectGridLookState({ state, reason, finished = false, word: shownWord, detail, fixKind }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean; word?: string; detail?: string; fixKind?: ProjectMethodFixKind }) {
   const settled = state === 'fixed' && (fixKind === 'original' || fixKind === 'left-out') ? fixKind : null;
   const word = shownWord ?? projectLookStateWord(state, fixKind);
   const held = state === 'needs-check' && reason ? reason : null;
   // The drawing enters only where it replaces the plain dot; a card that mounts with its reason already read stays still.
   const [sawDot] = useState(!held);
-  return <span className={'inline-flex items-center gap-1 text-secondary ' + (held ? 'min-w-0 max-w-full' : 'shrink-0')} data-project-look-state={state}
-    title={held?.full}>
+  return <span className={'inline-flex items-center gap-1 text-secondary ' + (held || detail || shownWord ? 'min-w-0 max-w-full' : 'shrink-0')} data-project-look-state={state}
+    title={held?.full ?? detail}>
     {finished ? <ProjectRunDoneGlyph /> : held
       ? <ProjectHoldGlyph family={held.family} className={LOOK_STATE_GLYPH_CLASS['needs-check']} enter={sawDot} />
-      : <ProjectLookGlyph state={state} leftOut={settled === 'left-out'} />}
+      : detail ? <ProjectHoldGlyph family="changed" className={LOOK_STATE_GLYPH_CLASS['needs-check']} />
+        : <ProjectLookGlyph state={state} leftOut={settled === 'left-out'} />}
     {held ? <><span className="sr-only">{PROJECT_GRID_COPY.heldPrefix(word)}</span>
-      <span className="min-w-0 truncate" data-project-look-reason="">{held.short}</span></> : word}
+      <span className="min-w-0 truncate" data-project-look-reason="">{held.short}</span></>
+      : shownWord ? <span className="min-w-0 truncate">{word}</span> : word}
   </span>;
 }
 
-export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', lookStateWord, fixKind, usualChoice = false, holdReason = null, runState = 'none', landing = false, finished = false, compact = false, tabIndex, onRename, children }: {
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', lookStateWord, lookStateDetail, fixKind, usualChoice = false, holdReason = null, runState = 'none', landing = false, finished = false, compact = false, tabIndex, onRename, children }: {
   photo: LibraryDocumentRef;
   lookState?: ProjectPhotoResolvedLookState;
   /** The state word in place of the plain one. */
   lookStateWord?: string;
+  /** Full refusal sentence for hover when the caption is shortened. */
+  lookStateDetail?: string;
   fixKind?: ProjectMethodFixKind;
   /** "Your usual choice" after the state word. */
   usualChoice?: boolean;
@@ -336,8 +342,8 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
             </span>
           </span>
           {PROJECT_GRID_COPY.runStates[progress]}
-        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} word={lookStateWord} fixKind={fixKind} />
-          : lookStateWord ? <span className="min-w-0 truncate text-secondary" data-project-set-note="">{lookStateWord}</span> : null}
+        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} word={lookStateWord} detail={lookStateDetail} fixKind={fixKind} />
+          : lookStateWord ? <span className="min-w-0 truncate text-secondary" data-project-set-note="" title={lookStateDetail}>{lookStateWord}</span> : null}
         {usualChoice ? <span className="min-w-0 truncate text-secondary" data-usual-choice="">{PROJECT_GRID_COPY.usualChoice}</span> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
         {/* One fact per line: a tile that shows a state drops the size, so neighbours never differ by a wrapped, hidden span. */}
@@ -390,7 +396,7 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 function ProjectGridTileView({
   host, photo: ref, nameNumber, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
-  measuring = false, corner, offerSetAside = false, offerRetry = false, compact = false, lookStateWord, fixKind, usualChoice = false,
+  measuring = false, corner, offerSetAside = false, offerRetry = false, compact = false, lookStateWord, lookStateDetail, fixKind, usualChoice = false,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
@@ -440,7 +446,7 @@ function ProjectGridTileView({
     >
       <div className={'relative w-full overflow-hidden rounded-lg ' + (selected ? 'bg-accent-surface ' : 'bg-panel ') + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
         <button ref={target} aria-pressed={selected}
-          aria-label={projectTileSpokenName(ref, { nameNumber, runState, lookState, lookStateWord, fixKind, holdReason, edited: showEditedBadge })}
+          aria-label={projectTileSpokenName(ref, { nameNumber, runState, lookState, lookStateWord, lookStateDetail, fixKind, holdReason, edited: showEditedBadge })}
           aria-describedby={triageReason !== undefined ? reasonId : undefined}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined} title={draft ? TILE_DRAFT_COPY.holdHint : undefined}
@@ -505,7 +511,7 @@ function ProjectGridTileView({
         ) : null}
         {/* The small door for a new result: the caption and the photo's spoken name say Ready. It arrives with the
             result a tile watched being made, and is simply there on a tile scrolled into view. */}
-        {lookState === 'ready' ? <DoorMark onPhoto data-project-doc-new={ref.id}
+        {lookState === 'ready' && !lookStateDetail ? <DoorMark onPhoto data-project-doc-new={ref.id}
           className={(sawRun.current ? 'mo-reveal ' : '') + 'pointer-events-none absolute top-1.5 ' + (flagLabel ? 'right-7' : 'right-1.5')} /> : null}
         {/* Same prohibition: the curated "N stars" name never reached the
             tree, while the run of ★ glyphs it was meant to replace did.
@@ -535,7 +541,7 @@ function ProjectGridTileView({
           phrase, so its box is one line and leaves no empty line above the name. */}
       {triageReason !== undefined ? <p id={reasonId} data-project-triage-reason={ref.id} title={triageReason}
         className={(compact ? 'h-6 truncate px-0.5' : 'line-clamp-2 h-10 overflow-hidden px-1.5') + ' py-1 text-[11px] leading-4 text-secondary'}>{triageReason}</p> : null}
-      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} fixKind={fixKind} usualChoice={usualChoice} holdReason={holdReason} runState={runState} landing={landing} finished={finished} compact={compact}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} lookStateDetail={lookStateDetail} fixKind={fixKind} usualChoice={usualChoice} holdReason={holdReason} runState={runState} landing={landing} finished={finished} compact={compact}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Tooltip content={PROJECT_GRID_COPY.details(ref.title)} open={detailsOpen ? false : undefined} side="top">

@@ -1,0 +1,899 @@
+# editor.edit.fill
+what does the tolerance slider do on the bucket tool
+
+# editor.edit.preferences
+is there a dark theme
+can i make the writing in the menus bigger
+is there a dark mode setting or only this theme
+can i chnage the langauge
+when i save, the old one is deleted
+how do i switch the colors of the app
+is ther dark mode
+can i turn the ai off completely
+
+# editor.edit.redo
+no bring back the one right before
+can the cut out parts come back
+is redo there if i go too far
+
+# editor.edit.remove-red-eye
+why are the eyes red
+why are her eyes glowing red
+
+# editor.edit.undo
+i preferred the previous crop over this one
+no i liked it better before that step
+no revert that preview
+no i preferred the before look
+ease it back a little
+no thats worse than before
+the previous crop looked much more balanced
+no go back to how it looked a second ago
+can i cancel it
+no go back one version
+that looks unnatural pull it back
+no i liked before much better
+how do i udno
+pull it back a notch
+pull it back just slightly
+halfway back toward before
+why did the bucket fill leave a thin white outline
+no that ruined the shadows go back
+can i undoo later
+the previous version was much closer
+no go back to how it was before that preview
+how do i undo
+that previous vignette was way nicer
+no go back to the earlier preview
+does undo still work after i save
+how to go bak
+no go back one draft
+no take that preview back
+no take back that preview
+
+# editor.file.close-document
+is my photo encrypted while it sits in recents
+
+# editor.file.convert-photos
+does this editor have a built in batch mode
+can the same edit go on all of them
+how does the batch thing work
+can it do 200 photos at once
+
+# editor.file.export-as
+how do i save
+does export png keep the color profile
+which format best
+what does dithering mean in export settings
+whats the best file type for sending a photo by email
+can i rename the file before saving
+howdo i save it
+how do i know which format gives the smallest file size
+how do i get my work onto another computer
+where do downloads end up
+wher do exports go
+which is the best format for send by mail
+which format should i use
+where does the exported file end up on my computer
+
+# editor.file.join-panorama
+can i work on two photos side by side
+
+# editor.file.open
+can it read the pictures straight from my camera card
+
+# editor.file.open-recent
+how do i know if this photo has already been edited before
+where did my picture go
+how do i pick up where i left off yesterday
+
+# editor.file.prepare-image-sizes
+i have to hand this in tonight, how do i know the size is right?
+
+# editor.file.print
+how do i print this later
+
+# editor.file.quick-export-png
+how come my png has a white box behind it when i wanted clear
+how do i tell if this photo has a transparent background
+does it keep the transparent parts
+
+# editor.file.save-project
+where do my pictures go when i close this
+could you tell me whether i can get the old version back tomorrow?
+can i go back later
+what happen if i close
+what if the power goes out
+
+# editor.filter.emboss
+what does emboss actually look like
+
+# editor.filter.gaussian-blur
+a little softer
+softer please
+
+# editor.filter.glow
+more glow on her
+softer afternoon glow
+soften the sun on the snowfield
+the church windows should glow with color
+
+# editor.filter.lens-correction
+why are the edges of my panorama bent
+how do i know if the horizon is actually straight
+
+# editor.filter.lens-flare
+please the photo more clear of light
+les glare
+
+# editor.filter.motion-blur
+what does radial blur look like
+
+# editor.filter.sharpen
+why does my screenshot look soft
+why does my text layer look blurry after i scaled it up
+why is it blurry
+
+# editor.filter.smooth-skin
+give the portraits a creamier tone
+a kinder light for the faces
+the baby's skin looks blotchy red
+kinder on the skin
+for the obituary i want dad's face gentle and clear
+
+# editor.filter.touch-up-portrait
+my teeth look yellow next to the white shirt
+i am sending it to the family, so make the light flattering for everyone
+my father looks very pale here, could you give him a healthier color
+his forehead is shining too much in the sun
+if you can, a little less shine on the bald head
+brighter eyes
+yelow teeth whiter
+
+# editor.filter.vignette
+the shadows under their eyes are too heavy
+light the church interior a bit more
+please to make less dark the corner
+the candles should be the warm heart of the picture
+make the top right corner darker
+
+# editor.help.keyboard-shortcuts
+what key moves the picture around
+what does this button do
+is there an easy way to learn what all the sliders mean
+any keyboard help
+where are the shortcuts listed
+is there a shortcut list somewhere i can look at
+wheres the help manual for this thing
+keyboard shortcuts where
+
+# editor.image.add-light
+i want the lantern light to spill warmer on the table
+the photo needs more sun inside
+
+# editor.image.auto-levels
+fix the lighting
+i have never done this, what first
+where do i start
+it is for the school paper, can you make it clear and well lit
+
+# editor.image.auto-white-balance
+give the snow a clean white
+the fish tank made her face blue
+cleaner whites
+evrything looks blu
+a cleaner, cooler white for the dentist leaflet
+the dim restaurant made everything brown
+remove the sickly tint from the fluorescent tubes
+make the milk look white again
+why did the colors shift when i opened this scan
+why is there a green tint
+why does the white wall look blue
+how can i tell if the white balance is neutral
+make the whole scene feel cleaner in color
+everything has a purple tinge
+get rid of the orange cast
+less of that yellowish haze, please
+the white tablecloth should be truly white, not cream
+
+# editor.image.brightness-contrast
+why so dark
+a brighter, happier kitchen
+we want the apartment to look sunny and airy for the advert
+my print shop says it will come out dark, so please lighten it a little
+brighten the foreground
+it was a gray day but not this gray
+the landlord wants the rooms to look bright, can you help with that
+makeit lighter
+more brighter for my mother, she does not see well
+is very dark, make with more light
+the fireworks should burn brighter against a darker night
+make it less gloomy
+pic too dimm
+lihter pls
+brighter
+why is my photo looking washed out when i share it
+a bit darker
+brighten it like the curtains were opened
+nicer lite on face
+all is very white, lower a little
+this was taken in a church and it is very dim, can you help it along
+less gloomy cellar
+the picture is murky
+much lighter
+brighten the whole thing
+this whole thing needs to breathe, make it airier
+darkr a bit
+a little more light on the right
+mack it brite
+its to pale
+a lot more light please
+brigther
+dimer pls
+brihgter water
+less washed out
+just a whisper brighter
+
+# editor.image.choose-by-eye
+which of my two versions is closer to the real colors
+is there a way to compare two different crops
+how do the looks work
+is there a way to test an effect without committing it
+
+# editor.image.clarity
+why does this portrait look flat even with high contrast
+not so flat
+it feels flat, nothing stands out
+the night sky could use more depth
+why does the sharpen preview look crunchy on grass
+more punch
+let the violin wood gleam more
+the evening dress should shimmer a bit more
+why does the sky get noisy when i raise the saturation
+why does my black and white conversion look so flat
+we are showing this on a projector, so it needs to be bolder
+mor punch
+
+# editor.image.color-balance
+the old kitchen looks sickly, give it a kinder tone
+it has too yellow all the picture
+to much orange
+less magenta
+less yellow
+the whole street feels washed in orange from the lamps
+why is there a red tint over the whole scan from the seventies
+give the evening a rosy cast
+why are the shadows turning green in the corners
+the stage lights turned everyone purple
+the red tent turned our skin pink
+our faces are orange from the campfire, ease it a bit
+too yellow
+the morning felt much pinker than this
+less yellow on the old pages
+this looks greenish under the office lights
+les yellow
+would you calm the green cast from the trees on their skin
+everyone looks a bit sunburnt
+why are the skin tones looking slightly magenta
+tooo orange
+the room looks so yellow from those lamps
+
+# editor.image.color-temperature
+take the blue out of the shadows on the snow
+cool the steel
+less warmth in the whites
+it feels too cold for a day at the beach
+less warmth on the fur
+cooler tones
+the two lanterns by the door should look warmer
+cool down the yellow light in the kitchen
+it should feel like spring light
+skin to orang
+my skin appears gray, give a healthy tone
+the desert should feel hot
+warmth up teh room
+i want the ice to look icy
+let it look sunlit
+cooler blue for the evening sea at the bottom
+cool it down slightly
+less blue
+make not so cold the colours
+it needs warmth at the bottom and coolness at the top
+please make my plate of pasta look as warm as it tasted
+warm the girl's face but keep the snow cool
+can be a bit more warm the photo
+warmer
+wrmer skin
+warm it up a bit
+give the olive trees a silvery cool tone
+the client says it looks cold, could we add some warmth throughout
+could the dawn look a bit rosier, if you do not mind
+coller tone pls
+the afternoon was blazing, let it feel like that
+make the whole beach look sunbaked
+the whole picture feels cold and lifeless
+more warmth in the whites
+warmar faces plz
+the rust on the gate should look warmer
+give the silver fish some cool shine
+i want the snow less blue
+warm itup
+everything needs a touch of warmth except the snow
+may i ask for a slightly cooler tone, it feels stuffy
+a colder, wintry feel in the colors
+the glacier should feel cold
+the colors of a warm afternoon
+bluer mountain shadows
+warmer wood
+more warmth
+cool the overheated skin of the runner
+sunet more red
+the shade turned her hair blue
+a smidge cooler
+a warmer grey in the stone
+mroe warmth
+warmer shadows
+he looks like a ghost, give him some warmth
+please the night more blue and less black
+a hint of rose in the light
+the 3 candles should glow warmer
+could you make the whole picture a little warmer, it was such a cosy evening
+i want the city lights to feel warmer
+a sunnier mood
+a tad warmer all over
+i want it to look crisp and fresh like a cold morning
+waarmer pls
+less cyan in the sky
+we want the food photos on our menu to all feel warm and inviting
+make the dusk feel bluer
+more warmth on the fur
+warm the clay
+more golden
+make the food look warmer
+
+# editor.image.dehaze
+the fog made everything beige
+i want the mist to stay but look less grey
+less murk in the water
+what does dehaze do to distant mountains
+the image is as with a veil, clean it of this
+less haze in the color of the mountains
+the photo looks like it was taken through a dirty haze of brown
+
+# editor.image.denoise-non-local-means
+is this photo noisy because of high iso
+why are there tiny square blocks in the dark areas
+why are there green dots in the dark corners of my night shot
+
+# editor.image.exposure
+too dark
+how do i know if my picture is too dark for a glossy print
+darker overall
+ligth is bad
+tooo bright
+is it too dark or is it my screen
+slightly less bright
+
+# editor.image.flatten-image
+do i need to flatten everything before exporting a jpg
+does merging layers save memory
+
+# editor.image.hue-saturation
+more depth of color
+boost the blues
+i wish the evening color more strong
+colrs brighter
+les satured
+louder greens
+the sunset looks weaker than it was
+paler overall
+more intensity in the reds
+contrsat a bit more pls
+mor color plz
+
+# editor.image.image-size
+how do i know whether to use bicubic smoother or sharper
+why is it slow on big photos
+
+# editor.image.levels
+a crisper white for the sails
+what is the histogram telling me
+what does levels middle slider control
+how do i know if my highlights are blown out
+how can i tell how much of the photo is pure white
+what is a histogram supposed to tell me
+how do i know if a curve adjustment is clipping whites
+deeper blacks
+pull back the whites
+what is the difference between shadows and black level
+why are my blacks looking washed out grey
+
+# editor.image.match-color-to-reference
+the colors i want like in the summer
+
+# editor.image.quiet-a-thing
+calm that neon jacket
+quiet the loud yellow of the raincoat
+
+# editor.image.restore-old-photo
+is there a guide for fixing old faded family prints
+
+# editor.image.selective-color
+the marble counter looks yellowed
+the roses have no texture because they are too red
+the sand should be golden, not mustard
+the cat's eyes should look more amber
+blue sea more blue
+the sweater was mint green, not this dull sage
+let the green hills at the back look fresher
+richen the brown of the horse
+turn down the red of the barn
+bring the gold in the ring to life
+les red on nose
+turn the grey sea a shade bluer
+warm the lips a little
+make the greens less radioactive
+the pink sweater looks washed, strengthen it
+give the peaches a rosier side
+the sea, can you do it more green blue
+let the yellows breathe a little less
+the pumpkins could be oranger
+less red in the carpet
+ease the redness in his hands
+make the sea more turquoise
+tone the sunburn down on her shoulders
+the pool should look more inviting in its color
+make the chocolate look a deeper brown
+the face of my son is too much red
+the blue of the boat could be stronger
+the orange cat has turned red, correct the hue of its fur
+the grass looks dead, i remember it greener
+the hills in the distance could be a softer blue
+let the strawberries look ripe and red
+the sand looks dirty, i want it pale and sunny
+mroe pink in flowrs
+greener grass
+less orange skin
+my lipstick looks brown, make it red again
+i want the snow more blue
+colr of sea stronger
+my shirt was more orange than in this photo
+quiet the green of the lawn behind the bride
+the sofa's mustard color should be quieter
+fresher greens
+the lemons should look a sunnier yellow
+more blue in the hydrangeas
+push the gold tones in the autumn forest
+the brick should look rustier
+make the silver spoons look less yellow
+make the red roses a deeper crimson
+gentler on the pinks
+richer chocolate tones
+make the sky less purple
+make bleu more deep
+less pink in the clouds
+the colour of the dress is not true, it must be more dark red
+make the lavender a truer violet
+the roof tiles should be a brighter terracotta
+the brown must be more warm
+the grapes look black, show their purple
+redder apples
+the wall is supposed to be cream, not peach
+the yellow taxi should be a sunnier yellow
+the wood looks greyish, i want the honey tone back
+the frosting looks grey, make it pure
+turn up the blue of the boat number three
+the trophy should gleam a warmer gold
+tame the hot pink
+the stone walls read too blue
+deepen the purple of the evening over the harbor
+do the skin more natural, now is pink
+the yellow school bus needs a truer yellow
+richer reds
+less brown in the river
+make the red scarf a shade darker
+can the reds be calmed, they swallow everything else
+the yellow leaves look mustard, make them sunnier
+tone down the reds
+more gold in the wheat
+make the wooden floor less red
+less green on the walls
+the purple flowers have gone blue, bring back the purple
+pinker blossoms
+warmer brick red
+the water looked clearer and bluer that day
+
+# editor.image.shadows-highlights
+since it was early dawn, please keep it dim but show the faces
+the light is strong too much in the window
+take the edge off that midday sun
+their faces are in shade while the background blazes
+the tree is obscure, give light
+the brown dog needs lifting out of the dark sofa
+i can't see the pattern on the black dress
+the lamp makes a harsh hot spot on the wall, calm it
+lift the underside of the bridge out of the gloom
+let the dark suit show its stripes through better light
+ease off the brightness at the top
+make the noon light less brutal
+bring up the gloom in the barn
+why are the highlights clipping on the wedding dress
+let the dark areas stay dark but not crushed
+my navy jacket looks black, lift it
+the white car has no shape, it is all one glare
+the highlights on the water are too hot
+is too much white in the sky, is possible lower
+a gentle lift in the dark parts would be lovely, thank you
+the girl face is in shadow, give light to her
+shadwos too black
+its to drak in cornor
+i would like the shadows a bit more open
+the bright parts hurt, bring them down
+her freckles vanish in that glare, tone it down
+brighter wedding dress details
+less glare on the table
+in my opinion the light must be more soft
+les harsh sun plz
+the trunk of the tree is lost in darkness
+bring the dim bookshelf up into the light
+the night was not this black, i could see the houses
+dim the headlights glare
+i took this against the sun, could you rescue the people in front
+soften the light on his face
+the window behind them is far too bright
+lift the dark corners
+my black cat is just a black blob
+less harsh light
+good morning, the bride's gown is too bright to see the lace, could you ease it
+ligten the shadws
+please make it easier to see the faces at the dinner
+the sky took over, the land is too dim to enjoy
+bring the foreground out of the shade
+the pond is too dark to see the fish
+i want to see into the shade under the tree
+is anything clipped in the sky
+how do people usually fix a backlit face
+tone back the glare on the windshield
+i can hardly see her face, it is in the dark
+the dress has lost all detail, it is blinding
+the trees are just one black lump
+
+# editor.image.sky
+the clouds need more drama in their tones
+bluer ksy
+make the sky bluer
+make the sky a paler blue
+i would be grateful if the sky could be a deeper blue
+the sky came out almost white, i want some blue in it
+the sunset was my favourite part, could you let it shine
+the sky needs to feel more like evening
+darker clouds
+make the sky more blue please
+darken the sky above the mountains
+deeper sky
+
+# editor.image.vibrance
+quieten the background colors
+richer evening blues
+it is too intense, take it down a notch
+the orange sunset, make it glow more
+it looks too cheerful for what it was, mute it
+the blanket looks drab
+the moss should look lush
+it is for a menu, so the dishes should look bright and appetizing, please
+much richer
+the kids' clothes should look cheerful again
+please tone the colors down a little, i prefer something understated
+calmer colors
+why did the colors turn dull when i switched profiles
+make the hallway less dingy
+the colors are fighting each other, calm them
+gren is to strong
+make the overcast light feel less heavy
+pale and quiet
+the green car looks too neon, settle it
+give to the colors more force
+make the flowers pop
+less intensity in the blues
+mke the grass pop
+the colors at the market were so much louder than this
+it is all a bit sleepy, wake it up
+the colors are screaming at me
+perk up the colors of the vegetables
+dul colors fix
+bring out the sunset colors
+i want the color more alive
+less gray
+nudge the colors up
+calmer overall
+why do the colors look dull on my phone
+the orange juice should look zingy
+it all looks washed out and tired
+the green of the mountain i want more alive
+the colors should match how cheerful we were
+softer colors in the background
+the lake looks like lead, give it some color
+the ambulance red is too flat
+can you give the whole thing a bit more life, it looks so sleepy
+the pink house on the left could be pinker
+i like less intense the green
+i like the colors more sweet
+more sparkle in the colors of the lights
+dull the shiny floor a bit
+let the night market look as colorful as it was
+make it less loud
+give the peacock back its colors
+less washed
+the colors in the mural are tired
+the teal of the door is weak
+is the red car in my photo really that red or is it the screen
+richer colors
+colors more natural
+it looks foggy in color, i want it clean and bright
+the balloons should look candy bright
+for the frame in our hallway i want softer, gentler colors
+a touch more richness in the leather
+the carrots look pale
+mute the greens
+hi, the photo of our garden came out dull, could you cheer it up?
+the bread looks pale and unappetizing
+if possible, make the flowers more vivid but leave the faces as they are
+bring back color in the faded jacket
+toone it down
+livelier please
+
+# editor.layer.group-selected-layers
+how do i pick more than one layer
+
+# editor.layer.line-up-photos
+how do i check if two layers are aligned properly
+
+# editor.layer.merge-down
+how do i know which blend mode to pick for a texture
+
+# editor.layer.move-layer-up
+even out the light across the group
+
+# editor.layer.remove-adjustment
+why did the face change
+how come the sky looks kinda purple after i opened it
+why is everything gray
+a 70 percent gentler version of that strong sunlight
+
+# editor.layer.toggle-layer
+why cant i see my brush strokes on a hidden layer
+
+# editor.layer.toggle-layer-lock
+why is there a lock icon next to the background layer
+why is this layer locked
+
+# editor.preset.look.cool-cinema
+deeper twilight
+
+# editor.preset.look.dramatic
+dark and dramatic
+make it moodier
+a moodier forest
+
+# editor.preset.look.dreamy-glow
+softr light
+i want it dreamy and gentle
+gentler light
+it looks harsh to me, would you soften the whole mood a bit
+make it feel like a cosy winter indoors
+
+# editor.preset.look.matte-fade
+i want the whole set of tones softer and older feeling
+the chapel should be calm and dim but readable
+it is a memorial picture, please make it quiet and soft
+pastel and airy
+it should feel like a quiet november
+
+# editor.preset.look.vivid
+bold and saturated
+her red coat should be the star of the picture
+
+# editor.preset.look.warm-sunset
+let the whole picture glow a touch warmer at the edges of the day
+i am putting these in an album, please match the warmth to a golden afternoon
+give it the feel of candlelight
+golden hour feeling
+could you make the ballroom feel golden
+gentle evening tone
+more sunshine
+i want it to feel like a late summer evening
+
+# editor.select.background
+dakrer background
+cool only the background
+
+# editor.select.feather
+what does feathering a selection edge do
+
+# editor.select.none
+why are there ants walking around the face
+why is there a dotted marching line around the corner
+
+# editor.select.refine-edge
+why are the edges of my cutout jagged
+
+# editor.select.sky
+brigten the sky a lil
+keep the sky, lighten the ground
+
+# editor.select.subject
+warm the stone of the old castle
+stronger colors in the front
+you cannot tell the dog from the rug in this light
+warm up only the people
+let the dancer stand out by dimming what is around
+
+# editor.tool-options.crop.9-16
+there is a version for telephone
+
+# editor.tool-options.crop.square
+is this image square right now
+
+# editor.tool-options.crop.straighten
+does rotating by two degrees make the image softer
+how do you even know if a photo is level when the road slopes
+do you think the horizon is straight
+is the horizon level here
+how do i tell if my image is tilted left or right
+how do i know if this scan is straight enough
+
+# editor.tool.blursharpen
+the museum lighting was poor, kindly brighten the painting on the wall
+
+# editor.tool.brush
+why can i not paint on this
+
+# editor.tool.clone
+why is the clone stamp painting from the wrong spot
+
+# editor.tool.crop
+how do i tell what aspect ratio four to three is
+
+# editor.tool.dodgeburn
+make the far hills paler and the near field richer
+the room by the stairs is a cave, open up the light there
+let her hair catch more of the light
+dim the lamp area
+brigth up the cake
+whiter walls
+make the ground darker so the sky carries it
+a shade brighter for the group at the back
+the two people by the window need more light
+brighten the left half a bit
+the faces deserve to be the brightest thing
+please keep the night feeling but let me see her smile
+hello, would you mind brightening my grandmother's face a bit?
+lighten up the hair so it is not a black mass
+brighten the runner but not the crowd
+the sun burned the half of the face, make equal
+brighter faces
+the leaves all blend together, separate them with a bit more light
+darken just the bright paper on the desk
+whiter snwo
+brighten the alley on the right side
+brighter eyes without changing anything else about the light
+lighten the faces
+make the reflections in the lake as bright as the sky
+a little less light on the left
+darkr trees
+lighten the ceiling
+more light on baby
+the white horse is too bright on the left side
+a touch more light on the cake
+face to dark
+brihgten her
+i think the whole left side wants a little more light, please
+the light on the left side is much stronger than on the right
+the top is bright and the bottom is dim, balance them
+not so dark at the bottom
+light the pianist more
+darken the floorboards
+darken the background a touch
+brighten the kids under the tree
+
+# editor.tool.eraser
+why does the eraser not work when im on the adjustment layer
+why does the eraser leave white
+
+# editor.tool.heal
+why does the healing tool leave a blurry patch
+
+# editor.tool.measure
+how do i know what size this will be in centimeters
+how can i check the exact width and height right now
+how many pixels is this
+how many pixels wide is this photo
+how do i know how many inches wide this will print at three hundred dpi
+is this big enough for print
+
+# editor.tool.picker
+how can i tell if the white shirt is pure white or light blue
+how do i see the exact hex code of that wall color
+why is the eyedropper picking up white when im over her shirt
+how do i tell if the background is pure white or light grey
+
+# editor.view.fit-on-screen
+is there a keyboard shortcut for zooming to fit
+is it cropped already
+my screen is small, is there any way to get more room?
+is there a full screen
+
+# editor.view.toggle-before-after-compare
+a little closer to the before photo
+did you change anything besides the sky
+where can i see what it looked like before
+what did you just change
+excuse me, is there a way to see how it looked when i opened it?
+how do i compare with the original
+the first version had much better skin
+i prefer the softer preview from before
+original still there
+no i want the before version
+is there a shortcut to see the original photo quickly
+is there a way to see the before and after side by side
+no go back to the previous preview
+
+# editor.view.toggle-guides
+how do i turn off the grid overlay if i ever turn it on
+
+# editor.view.toggle-panels
+where did the toolbar go
+how do i get the side panels back
+
+# editor.view.toggle-rulers
+how do i see the ruler in inches instead of pixels
+
+# editor.view.toggle-theme
+i am squinting, it is so bright
+how do i know if my monitor is too bright for photo editing
+
+# editor.view.zoom-in
+how do i make the text bigger on screen
+how do i tell what zoom level gives true print size
+
+# editor.view.zoom-out
+how do i zoom
+why does the 6000 pixel photo open smaller on screen
+why is the zoom stuck at one hundred percent
+
+# editor.window.reset-workspace
+how do i get bakc the menu
+
+# editor.window.toggle-history-panel
+the first preview was cleaner
+how i know what did you change
+the version right before this was spot on
+can i see the steps one by one
+bring back the earlier draft
+the draft before this one felt way more natural
+no go back to the softer try
+did i flip this horizontally earlier or was it always like this
+did i already sharpen this one
+the version two steps back was nicer
+nah go back to the version before that
+i prefer the warmer draft we saw first
+i liked the first crop much better than this one
+the earlier blur draft looked cleaner
+what is the history list for
+that previous brightness looked better
+i liked the subtler draft from earlier
+is there an undo history panel i can read
+how far back can i go
+the earlier crop was much cleaner
+did i already rotate this one i cant remember
+what was the last step
+how i can return to the picture from before
+the draft before this looked cleaner
+the first attempt had better balance
+
+# editor.window.toggle-layers-panel
+did i already flatten the layers on this one
+is this layer hidden right now or just empty
+how do i check the total layer count
+how many layers do i have right now
+how do i tell which layer is active

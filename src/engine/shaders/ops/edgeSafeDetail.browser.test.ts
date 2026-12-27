@@ -15,7 +15,7 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
   const page = await browser.newPage();
   try {
     await page.goto(host.url);
-    const { errors: result, floored } = await page.evaluate(async () => {
+    const { errors: result, floored, calmDiff, resetExact } = await page.evaluate(async () => {
       const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }, rule] = await Promise.all([
         (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('@/engine/ops/executor')>,
         (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
@@ -71,6 +71,7 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
           if (actual[i * 4 + 3] !== base[i * 4 + 3]) worst = Infinity;
         }
         errors[label] = worst;
+        return actual;
       };
       const range = (i: number): [number, number] => {
         const x = i % width, y = Math.floor(i / width);
@@ -82,10 +83,10 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
         }
         return [lo, hi];
       };
-      const sharpen = (amount: number, threshold: number) => (i: number, blur: Float32Array, out: number[]) => {
+      const sharpen = (amount: number, threshold: number, calm = 0) => (i: number, blur: Float32Array, out: number[]) => {
         const [lo, hi] = range(i);
         rule.edgeSafeDetailLinear(base[i * 4]!, base[i * 4 + 1]!, base[i * 4 + 2]!,
-          rule.linearLightness(blur[i * 4]!, blur[i * 4 + 1]!, blur[i * 4 + 2]!), lo, hi, amount, threshold, false, out);
+          rule.linearLightness(blur[i * 4]!, blur[i * 4 + 1]!, blur[i * 4 + 2]!), lo, hi, amount, threshold, false, out, calm);
       };
       // The guided filter's blurs run on the executor's own Gaussian, so this isolates the shaders' arithmetic.
       const blurPixels = (values: Float32Array, sigma: number) => {
@@ -125,7 +126,15 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
         const luma = encode(c[0]!) * 0.2126 + encode(c[1]!) * 0.7152 + encode(c[2]!) * 0.0722;
         return amount * (0.5 + 0.5 * (1 - Math.abs(luma * 2 - 1))) * 2;
       };
-      compare('edge-safe sharpen', 1.5, { type: 'sharpen', params: { stdDev: 1.5, scale: 1.2, threshold: 0, edgeSafe: 1 } }, sharpen(1.2, 0));
+      const plain = compare('edge-safe sharpen', 1.5, { type: 'sharpen', params: { stdDev: 1.5, scale: 1.2, threshold: 0, edgeSafe: 1 } }, sharpen(1.2, 0));
+      const calmOut = compare('edge-safe sharpen calm flats', 1.5, { type: 'sharpen', params: { stdDev: 1.5, scale: 1.2, threshold: 0, edgeSafe: 1, calmFlats: 1 } }, sharpen(1.2, 0, rule.sharpenCalmFloor(1.5)));
+      const plainAfter = read({ type: 'sharpen', params: { stdDev: 1.5, scale: 1.2, threshold: 0, edgeSafe: 1 } });
+      let calmDiff = 0;
+      let resetExact = true;
+      for (let i = 0; i < plain.length; i++) {
+        calmDiff = Math.max(calmDiff, Math.abs(plain[i]! - calmOut[i]!));
+        if (plain[i] !== plainAfter[i]) resetExact = false;
+      }
       compare('edge-safe sharpen threshold', 0.75, { type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0.02, edgeSafe: 1 } }, sharpen(0.6, 0.02));
       compare('edge-safe clarity', 6, { type: 'clarity', params: { amount: 0.5, radius: 12, edgeSafe: 1 } }, clarity(0.5, 12));
       compare('edge-safe clarity negative', 6, { type: 'clarity', params: { amount: -0.5, radius: 12, edgeSafe: 1 } }, clarity(-0.5, 12));
@@ -144,7 +153,7 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
         const gain = clarityGainAt(0.5)(i);
         for (let c = 0; c < 3; c++) out[c] = Math.max(0, base[i * 4 + c]! + gain * (base[i * 4 + c]! - blur[i * 4 + c]!));
       });
-      return { errors, floored };
+      return { errors, floored, calmDiff, resetExact };
     });
     console.info('edge-safe GPU vs CPU twin, worst relative error per case:', JSON.stringify(result));
     // RGBA16F stores about three decimal digits. Clarity's guided coefficients pass through two half-float targets; a
@@ -153,6 +162,8 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
     for (const [label, error] of Object.entries(result)) expect(error).toBeLessThan(label.startsWith('edge-safe clarity') ? 6e-3 : 2e-3);
     expect(result['edge-safe sharpen at a sub-pixel radius']).toBe(0);
     expect(floored).toBeGreaterThan(0);
+    expect(calmDiff).toBeGreaterThan(0.01);
+    expect(resetExact).toBe(true);
   } finally {
     await page.close();
   }

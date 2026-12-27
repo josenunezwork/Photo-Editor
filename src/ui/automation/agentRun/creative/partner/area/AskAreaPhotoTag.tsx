@@ -173,8 +173,9 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   const chooseJob = onJob ?? provided?.onJob;
   const chooseMore = onMore ?? provided?.onMore;
   const pickLayers = context !== null && context.mask === liveMask ? context.request : null;
+  const coverage = brushing ? 0 : askAreaMarkCoverage(mask, area.source === 'selection' ? openDocument.selection : null);
   const onPhoto = brushing || !liveMask ? null : layerOnPhoto(openDocument, liveMask);
-  const rows = brushing ? [] : askAreaMenuRows({ coverage: askAreaMarkCoverage(mask), layersUnderPointer: pickLayers?.layerIds.length ?? 0, somethingOnPhoto: onPhoto !== null, inOtherPhotos })
+  const rows = brushing ? [] : askAreaMenuRows({ coverage, layersUnderPointer: pickLayers?.layerIds.length ?? 0, somethingOnPhoto: onPhoto !== null, inOtherPhotos })
     // A job or More with nobody to hand it to is not offered.
     .filter(row => row.kind === 'job' ? chooseJob !== undefined : row.kind === 'more' ? chooseMore !== undefined : true);
   // While one job is under way the others are grey, so the pressed one stands out as the one at work.

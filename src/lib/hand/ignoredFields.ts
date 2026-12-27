@@ -21,7 +21,7 @@ export function ignoredStrokeFields(
   const ignored: HandIgnoredField[] = [];
 
   if (has('size')) {
-    if (area && !stroke.thing.length && tool !== 'push') ignored.push({ field: 'size', why: 'not used on an area outline' });
+    if (area && !stroke.thing.length && tool !== 'push' && tool !== 'level') ignored.push({ field: 'size', why: 'not used on an area outline' });
     else if (tool === 'heal' && path.length === 1 && context.spotFound) {
       ignored.push({ field: 'size', why: 'spot size was found automatically' });
     } else if (tool === 'heal' && !area && path.length > 1 && context.lineFound) {
@@ -62,6 +62,9 @@ export function ignoredStrokeFields(
   }
   if (has('hand') && drawn !== 'write') {
     ignored.push({ field: 'hand', why: 'only used with write' });
+  }
+  if (has('hair') && stroke.hair > 0 && tool === 'level' && !stroke.thing.length && !stroke.not.length) {
+    ignored.push({ field: 'hair', why: 'not used on level without thing or not' });
   }
   return ignored;
 }

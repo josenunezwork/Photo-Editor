@@ -1,9 +1,11 @@
+import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { readAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { askAdjustmentPrint, readAskPhotoEditMemory, type StoredAskKeep, type StoredAskKeptEffect } from '@/lib/library/askPhotoEditMemory';
 import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { creativeAssignmentFollowUpV1, creativeAssignmentUndoWordsV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { isAskRepeatOnOtherPhotos } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { layerWithoutKeepV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -498,7 +500,7 @@ const MEMORY_EFFECT_LIMIT = 24;
 
 /** Pixel-writing Keeps start a new memory visit so later Keeps carry only editable adjustments. */
 export function askKeepBakesPixels(graph: CreativeAssignmentGraphV1): boolean {
-  return graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise');
+  return graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise' || blurToUndo(operation) !== null);
 }
 
 function documentEffects(document: Document): ReadonlyMap<string, AdjustmentNode> {
@@ -522,7 +524,7 @@ export function askPhotoKeepMemory(input: Readonly<{
   storageKey: string;
 }>): StoredAskKeep | null {
   const operations = input.graph.operations.flatMap(operation => {
-    if (operation.scope.kind !== 'whole-photo' || UNREMEMBERED_KINDS.has(operation.kind)) return [];
+    if (operation.scope.kind !== 'whole-photo' || UNREMEMBERED_KINDS.has(operation.kind) || blurToUndo(operation) !== null) return [];
     const { kind, instanceId: _instance, scope: _scope, ...values } = operation;
     return [{ kind, values: values as Readonly<Record<string, number>> }];
   });
@@ -672,6 +674,8 @@ export function askEarlierKeepUndoTarget(input: Readonly<{
   if (input.keptUndoAvailable || input.hasDraft || askKeepInHistory(input.undoStack)) return null;
   const removal = askEarlierKeepRemoval(input.storageKey, input.document);
   const earlier = removal && input.document ? earlierKeepOn(removal.keep, input.document) : null;
-  if (!removal || !earlier?.onPhoto || !creativeAssignmentUndoWordsV1(input.text, { lastChange: null, lastStep: null, earlierKeep: earlier })) return null;
+  const takeBack = readTakeBackFollowUp(input.text);
+  const isTakeBack = takeBack?.kind === 'take-back' && takeBack.keepOpen === null;
+  if (!removal || !earlier?.onPhoto || (!isTakeBack && !creativeAssignmentUndoWordsV1(input.text, { lastChange: null, lastStep: null, earlierKeep: earlier }))) return null;
   return { nodes: removal.nodes, changed: removal.changed, visit: removal.keep.visit, words: earlier.wordings.at(-1) ?? null };
 }

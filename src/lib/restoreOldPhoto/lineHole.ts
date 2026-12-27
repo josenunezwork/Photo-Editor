@@ -1,0 +1,121 @@
+import type { Point } from '@/model/types';
+import type { ScratchCover } from '@/tools/paint/healScratch';
+
+import type { RestoreImage } from './restoreTypes';
+
+/** The long edge of the picture that lines are looked for in, and of a print whose scratches are measured in single pixels. */
+const LOOKED = 1600;
+const UNIT = 2500;
+/** The share of its own light, and of the darkness of its rim, at which a line ends, and the least of each in levels. */
+const LIGHT_ENDS = 0.18;
+const RIM_ENDS = 0.25;
+const LEAST = 4;
+/** How much wider than on most of its way a line may be at one place. */
+const WIDEST = 1.4;
+/** How far around a place it is looked for whether the line is there, in pixels of such a print, and on what part of that it has to be: a scratch is patchy. */
+const GAP = 14;
+const PATCHY = 0.2;
+
+const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
+const middleOf = (values: readonly number[], share = 0.5): number => values.slice().sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * share))] ?? 0;
+/** For each value one that stands for those up to `reach` before and after it. */
+const around = (values: readonly number[], reach: number, pick: (near: readonly number[]) => number): number[] => values.map((_, i) => pick(values.slice(Math.max(0, i - reach), i + reach + 1)));
+
+/** One look across the line: the weakest color, which shows white paper best, and the light, at each distance from its middle. */
+interface Cuts { readonly count: number; readonly out: number; readonly white: Float32Array; readonly light: Float32Array }
+
+/**
+ * What to fill of a scratch, or of the crack of a fold: from its own middle to each side as far as it is lighter than the ground,
+ * or darker where it has a rim, at every place of its way, and a pixel or two of its soft edge. The width is read from the mean
+ * of a short stretch, so that grain and weave do not count, and no place of a scratch is much wider than the rest: only the
+ * paper of a fold breaks out in chips. `least` and `most` are how far to each side it reaches, and `hasRim` whether a rim may lie there.
+ */
+export function holeAlong({ width, height, data }: RestoreImage, points: readonly Point[], halfWidth: number, longEdge: number, { least, most, hasRim, isFold }: { readonly least: number; readonly most: number; readonly hasRim: boolean; readonly isFold: boolean }): ScratchCover {
+  const unit = Math.max(1, longEdge / UNIT), up = longEdge / LOOKED, near = Math.max(2, Math.round(3 * unit)), soft = 0.6 + 0.5 * unit;
+  const way = evenly(points, 3 * unit), room = Math.ceil(most) + 1, behind = Math.max(5, Math.round(6 * unit)), stray = Math.ceil(1.5 * up), out = room + behind + stray;
+  const side = way.map((_, i) => { const a = way[Math.max(0, i - 4 * near)]!, b = way[Math.min(way.length - 1, i + 4 * near)]!, far = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (a.y - b.y) / far, y: (b.x - a.x) / far }; });
+  const cuts = read(way.length, out, (i, t) => {
+    const x = clamp(Math.floor(way[i]!.x + side[i]!.x * t), 0, width - 1), y = clamp(Math.floor(way[i]!.y + side[i]!.y * t), 0, height - 1);
+    return (y * width + x) * 4;
+  }, data);
+  const middle = middlesOf(cuts, stray, near, Math.max(2, Math.round(Math.min(halfWidth, room) + unit)));
+
+  const mean = (from: Float32Array, i: number, t: number): number => {
+    let sum = 0, count = 0;
+    for (let j = Math.max(0, i - near); j <= Math.min(cuts.count - 1, i + near); j += 1) { sum += from[j * (2 * out + 1) + out + clamp(Math.round(middle[j]!) + t, -out, out)]!; count += 1; }
+    return sum / count;
+  };
+  const looks = way.map((_, i) => [-1, 1].map((to) => {
+    const profile = (from: Float32Array): Float32Array => Float32Array.from({ length: room + behind }, (__, t) => mean(from, i, to * t));
+    const white = profile(cuts.white), light = profile(cuts.light), ground = (values: Float32Array): number => values.subarray(room).reduce((sum, value) => sum + value, 0) / behind;
+    // Beside a fold lies the darkest of its shade. On lively ground that cannot be told from the photo.
+    const lively = isFold ? Math.max(...light.subarray(room >> 1)) - Math.min(...light.subarray(room >> 1)) : 0;
+    return { white, light, whiteGround: ground(white), lightGround: ground(light), rim: hasRim ? Math.max(0, ground(light) - Math.min(...light.subarray(1, room)) - lively) : 0 };
+  }));
+  // Where nothing stands out from both its sides at an end there is nothing to fill: its way ran on along an edge of the photo.
+  // In between the scratch lies on ground as light as itself, and is as wide there as elsewhere.
+  const stands = looks.map(([left, right]) => Number(Math.max(Math.min(...[left!, right!].map((look) => Math.max(left!.white[0]!, left!.white[1]!, right!.white[1]!) - look.whiteGround)), Math.min(left!.rim, right!.rim)) > LEAST));
+  const isThere = around(stands, Math.round(GAP * unit), (some) => some.reduce((sum, value) => sum + value, 0) / some.length).map((share) => isFold || share > PATCHY), first = isThere.indexOf(true), last = isThere.lastIndexOf(true);
+  // A rim lies along the whole scratch. What is dark in one place belongs to the photo.
+  const isRimmed = [0, 1].map((k) => middleOf(looks.map((look) => look[k]!.rim)) > LEAST);
+  const reach = [0, 1].map((k) => {
+    const own = looks.map((look) => {
+      const { white, light, whiteGround, lightGround, rim } = look[k]!, peak = Math.max(white[0]!, white[1]!, look[1 - k]!.white[1]!) - whiteGround;
+      let end = 0;
+      if (peak > LEAST) while (end < room && white[end + 1]! > whiteGround + Math.max(LEAST, LIGHT_ENDS * peak)) end += 1;
+      if (!(isRimmed[k] || isFold) || rim < LEAST) return end;
+      let dark = end;
+      for (let t = end + 1; t <= room; t += 1) if (light[t]! < light[dark]! || dark === end) dark = t;
+      while (dark < room && light[dark + 1]! < lightGround - Math.max(LEAST, RIM_ENDS * rim)) dark += 1;
+      return Math.max(end, dark);
+    });
+    const usual = middleOf(own.filter((_, i) => isThere[i])), calm = around(own.map((value, i) => (isThere[i] ? value : usual)), near, middleOf), widest = WIDEST * middleOf(calm, 0.75) + unit;
+    return around(calm.map((value) => (isFold ? value : Math.min(value, widest))), near, (some) => Math.max(...some)).map((value) => Math.max(least, value + soft));
+  }) as [number[], number[]];
+
+  const cover = new Float32Array(width * height);
+  way.forEach((p, i) => { if (first >= 0 && i >= first && i <= last) [-1, 1].forEach((to, k) => [0, 0.5].forEach((on) => {
+    const wide = reach[k as 0 | 1][i]!, ahead = way[i + 1] ?? p;
+    for (let t = 0; t <= wide + 1; t += 0.5) {
+      const off = middle[i]! + to * t, x = Math.floor(p.x + (ahead.x - p.x) * on + side[i]!.x * off), y = Math.floor(p.y + (ahead.y - p.y) * on + side[i]!.y * off);
+      if (x >= 0 && y >= 0 && x < width && y < height) cover[y * width + x] = Math.max(cover[y * width + x]!, Math.min(1, wide + 1 - t));
+    }
+  })); });
+  return { rect: { x: 0, y: 0, w: width, h: height }, cover };
+}
+
+/** A point about every pixel, and `more` pixels past both ends, where a scratch runs out softly. */
+function evenly(points: readonly Point[], more: number): Point[] {
+  const way: Point[] = [];
+  points.forEach((p, i) => { const q = points[i + 1]; if (!q) { way.push(p); return; } const steps = Math.max(1, Math.round(Math.hypot(q.x - p.x, q.y - p.y))); for (let k = 0; k < steps; k += 1) way.push({ x: p.x + ((q.x - p.x) * k) / steps, y: p.y + ((q.y - p.y) * k) / steps }); });
+  const onward = (end: Point, from: Point): Point[] => { const far = Math.hypot(end.x - from.x, end.y - from.y) || 1; return Array.from({ length: Math.round(more) }, (_, k) => ({ x: end.x + ((end.x - from.x) / far) * (k + 1), y: end.y + ((end.y - from.y) / far) * (k + 1) })); };
+  const back = Math.min(way.length - 1, Math.round(4 * more));
+  return [...onward(way[0]!, way[back]!).reverse(), ...way, ...onward(way.at(-1)!, way[way.length - 1 - back]!)];
+}
+
+function read(count: number, out: number, placeOf: (i: number, t: number) => number, data: RestoreImage['data']): Cuts {
+  const across = 2 * out + 1, white = new Float32Array(count * across), light = new Float32Array(count * across);
+  for (let i = 0; i < count; i += 1) for (let t = -out; t <= out; t += 1) {
+    const at = placeOf(i, t), to = i * across + t + out;
+    white[to] = Math.min(data[at]!, data[at + 1]!, data[at + 2]!);
+    light[to] = 0.2126 * data[at]! + 0.7152 * data[at + 1]! + 0.0722 * data[at + 2]!;
+  }
+  return { count, out, white, light };
+}
+
+/** Where the middle of the line lies beside its way, at most `stray` pixels off: the lightest path along it that turns slowly. */
+function middlesOf({ count, out, white }: Cuts, stray: number, near: number, beside: number): number[] {
+  const across = 2 * out + 1, wide = 2 * stray + 1, gain = new Float32Array(count * wide), from = new Int8Array(count * wide);
+  for (let i = 0; i < count; i += 1) for (let k = 0; k < wide; k += 1) {
+    const at = i * across + out + k - stray, own = (white[at - 1]! + 2 * white[at]! + white[at + 1]!) / 4;
+    const over = own - (white[at - beside]! + white[at + beside]!) / 2;
+    let best = -Infinity;
+    for (let turn = -1; turn <= 1; turn += 1) { const before = k + turn; if (before < 0 || before >= wide) continue; const sum = (i ? gain[(i - 1) * wide + before]! : 0) - (turn ? 12 : 0); if (sum > best) { best = sum; from[i * wide + k] = turn; } }
+    gain[i * wide + k] = best + clamp(over, -20, 60) - 0.5 * Math.abs(k - stray);
+  }
+  const path: number[] = [];
+  let k = 0;
+  for (let n = 1; n < wide; n += 1) if (gain[(count - 1) * wide + n]! > gain[(count - 1) * wide + k]!) k = n;
+  for (let i = count - 1; i >= 0; i -= 1) { path.push(k - stray); k += from[i * wide + k]!; }
+  return around(path.reverse(), near, (some) => some.reduce((sum, value) => sum + value, 0) / some.length);
+}

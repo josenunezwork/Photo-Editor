@@ -73,6 +73,7 @@ const SET_CHANGING = {
   keepTile: c => c.keepTile('photo-2'),
   keepAll: c => c.keepAll(),
   undoTile: c => c.undoTile('photo-1'),
+  undoAll: c => c.undoAll(),
   toggleChecked: c => c.toggleChecked('photo-2', false),
   toggleSkipTile: c => c.toggleSkipTile('photo-2'),
   retryTile: c => c.retryTile('photo-2'),

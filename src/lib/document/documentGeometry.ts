@@ -8,16 +8,18 @@ import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { Layer, LayerQuad } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
-import { invertHomography } from '@/lib/homography';
+import { homographyFromRect, invertHomography } from '@/lib/homography';
+import { cropMapPoint, MAX_CROP_TIP } from '@/tools/cropOutput';
 import { layerQuadFromCorners, quadTransform } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
 import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
 import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
-import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
+import { isSelectionMaskFinite, materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
 
 export type DocumentGeometryOperation =
   | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
-  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number; readonly outputSquarePixels?: number;
+  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number; readonly tip?: number;
+      /** The side of a square output; with `outputHeightPixels` the width of one in the frame's own shape. */ readonly outputSquarePixels?: number; readonly outputHeightPixels?: number;
       /** The frame may start outside the photo and turn by any angle, which grows the canvas; what lies past the old edges is see-through. */
       readonly pastEdges?: true }
   | { readonly kind: 'scale-image'; readonly width: number; readonly height: number; readonly sampling?: 'bilinear' | 'nearest' }
@@ -123,7 +125,9 @@ function canonicalOperation(input: DocumentGeometryOperation): DocumentGeometryO
     case 'resize-canvas': return Object.freeze({ kind: 'resize-canvas', width: input.width, height: input.height, anchor: input.anchor });
     case 'crop': return Object.freeze({ kind: 'crop', x: input.x, y: input.y, width: input.width, height: input.height,
       ...(input.angle === undefined ? {} : { angle: input.angle }),
+      ...(input.tip === undefined ? {} : { tip: input.tip }),
       ...(input.outputSquarePixels === undefined ? {} : { outputSquarePixels: input.outputSquarePixels }),
+      ...(input.outputHeightPixels === undefined ? {} : { outputHeightPixels: input.outputHeightPixels }),
       ...(input.pastEdges === true ? { pastEdges: true } : {}) });
     case 'scale-image': return Object.freeze({ kind: 'scale-image', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
     case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
@@ -146,7 +150,7 @@ function validDocument(document: Document): boolean {
   const selection = document.selection;
   return selection === null || (selection.width === document.width && selection.height === document.height
     && selection.data.length === selection.width * selection.height
-    && selection.data.every(Number.isFinite));
+    && isSelectionMaskFinite(selection.data));
 }
 
 function sameSize(left: Size, right: Size): boolean {
@@ -158,7 +162,8 @@ function mapCorners(layer: Layer, map: DocumentPointMap): readonly Point[] {
 }
 
 function quadForMappedCorners(layer: Layer, map: DocumentPointMap): LayerQuad | null {
-  return layerQuadFromCorners(mapCorners(layer, map));
+  const quad = layerQuadFromCorners(mapCorners(layer, map));
+  return quad && quadTransform({ size: layer.size, quad }) ? quad : null;
 }
 
 function permuteQuad(corners: readonly Point[], operation: DocumentGeometryOperation['kind']): readonly Point[] {
@@ -253,6 +258,7 @@ function transformLayerStyles(styles: Layer['styles'], kind: DocumentGeometryKin
 function mappedAnnotations(document: Document, map: DocumentPointMap, output: Size, clip: boolean): Document['annotations'] {
   return document.annotations.flatMap((annotation) => {
     const point = map(annotation);
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return [];
     if (clip && (point.x < 0 || point.y < 0 || point.x > output.w || point.y > output.h)) return [];
     return [{ ...annotation, x: point.x, y: point.y }];
   });
@@ -297,17 +303,20 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   } else if (operation.kind === 'crop') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Number.isSafeInteger(operation.x) || !Number.isSafeInteger(operation.y)
       || (operation.angle !== undefined && (!Number.isFinite(operation.angle) || (!operation.pastEdges && Math.abs(operation.angle) > Math.PI / 4)))
+      || (operation.tip !== undefined && (!Number.isFinite(operation.tip) || Math.abs(operation.tip) > MAX_CROP_TIP))
       || !operation.pastEdges && (operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height)) return { kind: 'refused', reason: 'invalid-operation' };
     maskCrop = operation;
     const frame = { w: operation.width, h: operation.height };
-    const square = operation.outputSquarePixels;
-    if (square !== undefined && (!validDimension(square) || frame.w !== frame.h)) return { kind: 'refused', reason: 'invalid-operation' };
-    output = square === undefined ? frame : { w: square, h: square };
+    const { outputSquarePixels: width, outputHeightPixels: height } = operation;
+    // Another shape than the frame's would stretch the photo; a side rounded to whole pixels may be one off.
+    if (width === undefined ? height !== undefined : !validDimension(width) || (height === undefined ? frame.w !== frame.h
+      : !validDimension(height) || Math.abs(width * frame.h - height * frame.w) > Math.max(frame.w, frame.h))) return { kind: 'refused', reason: 'invalid-operation' };
+    output = width === undefined ? frame : { w: width, h: height ?? width };
     cropScale = output.w / frame.w;
-    isIdentity = !operation.angle && cropScale === 1 && operation.x === 0 && operation.y === 0 && sameSize(frame, { w: before.width, h: before.height });
+    isIdentity = !operation.angle && !operation.tip && cropScale === 1 && operation.x === 0 && operation.y === 0 && sameSize(frame, { w: before.width, h: before.height });
     map = (point) => {
-      const rotated = rotatePointAround(point, { x: before.width / 2, y: before.height / 2 }, operation.angle ?? 0);
-      return { x: (rotated.x - operation.x) * cropScale, y: (rotated.y - operation.y) * cropScale };
+      const mapped = cropMapPoint(point, before, operation.angle ?? 0, operation.tip ?? 0);
+      return { x: (mapped.x - operation.x) * cropScale, y: (mapped.y - operation.y) * cropScale };
     };
     if (operation.angle || cropScale !== 1) {
       placeMask = (_, layer) => mapLayerMaskOffset(layer, (offset) => {
@@ -325,7 +334,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     // SelectionGeometry's destination sampler reads source at destination minus
     // offset, so crop's source origin is represented by the negative shift.
     selectionOperation = { kind: 'crop', width: output.w, height: output.h, offset: { x: -operation.x, y: -operation.y },
-      ...(operation.angle ? { angle: operation.angle } : {}), ...(cropScale !== 1 ? { scale: cropScale } : {}) };
+      ...(operation.angle ? { angle: operation.angle } : {}), ...(operation.tip ? { tip: operation.tip } : {}), ...(cropScale !== 1 ? { scale: cropScale } : {}) };
     annotations = mappedAnnotations(before, map, output, true);
   } else if (operation.kind === 'scale-image') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || (operation.sampling !== undefined && operation.sampling !== 'bilinear' && operation.sampling !== 'nearest')) return { kind: 'refused', reason: 'invalid-operation' };
@@ -380,8 +389,13 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   // A group's and an adjustment layer's areas lie on the canvas, so they follow the picture as it moves under it.
   const documentAreas = (effects: AdjustmentNode[]): AdjustmentNode[] => {
     if (operation.kind === 'scale-image') return effects;
-    const [origin, right, down] = [map({ x: 0, y: 0 }), map({ x: before.width, y: 0 }), map({ x: 0, y: before.height })];
-    const newFromOld = invertHomography([right.x - origin.x, down.x - origin.x, origin.x, right.y - origin.y, down.y - origin.y, origin.y, 0, 0, 1]);
+    const forward = operation.kind === 'crop' && operation.tip
+      ? homographyFromRect(1, 1, [map({ x: 0, y: 0 }), map({ x: before.width, y: 0 }), map({ x: before.width, y: before.height }), map({ x: 0, y: before.height })])
+      : (() => {
+          const [origin, right, down] = [map({ x: 0, y: 0 }), map({ x: before.width, y: 0 }), map({ x: 0, y: before.height })];
+          return [right.x - origin.x, down.x - origin.x, origin.x, right.y - origin.y, down.y - origin.y, origin.y, 0, 0, 1] as const;
+        })();
+    const newFromOld = forward && invertHomography(forward);
     return newFromOld ? remapAdjustmentAreas(effects, composeHomography(newFromOld, unitRectMap(0, 0, output.w, output.h))) : effects;
   };
   const layers: Layer[] = [];
@@ -416,7 +430,11 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       ? { w: layer.size.w * scaleX, h: layer.size.h * scaleY }
       : physical && quarterTurn ? { w: layer.size.h, h: layer.size.w } : layer.size;
     let next: Layer;
-    if (operation.kind === 'crop' && cropScale !== 1) {
+    if (operation.kind === 'crop' && operation.tip) {
+      const quad = quadForMappedCorners(layer, map);
+      if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
+      next = { ...layer, quad };
+    } else if (operation.kind === 'crop' && cropScale !== 1) {
       // Scale the placed photo with the crop instead of replacing the source texture.
       if (layer.quad) {
         const quad = quadForMappedCorners(layer, map);

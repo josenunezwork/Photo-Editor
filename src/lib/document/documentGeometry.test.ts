@@ -248,6 +248,15 @@ describe('document geometry planning', () => {
     expect(planDocumentGeometry(nonRasterQuad, { kind: 'flip-horizontal' })).toEqual({ kind: 'refused', reason: 'invalid-quad' });
     const selection = createSelectionFromMask(100, 50, new Float32Array(5000));
     expect(planDocumentGeometry({ ...document, selection: { ...selection, width: 99 } }, { kind: 'flip-horizontal' })).toEqual({ kind: 'refused', reason: 'invalid-document' });
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -0.1, 2]) {
+      const data = new Float32Array(5000);
+      data[17] = bad;
+      const badDoc = { ...document, selection: { ...selection, data } };
+      expect(planDocumentGeometry(badDoc, { kind: 'flip-horizontal' })).toEqual({ kind: 'refused', reason: 'invalid-document' });
+      // Non-finite fails validDocument before identity check; finite out-of-range passes validDocument and fails in selection planning.
+      const onIdentity = planDocumentGeometry(badDoc, { kind: 'resize-canvas', width: 100, height: 50, anchor: 'center' });
+      expect(onIdentity).toEqual(Number.isFinite(bad) ? { kind: 'no-op' } : { kind: 'refused', reason: 'invalid-document' });
+    }
   });
 
   it('refuses unknown operation kinds at the runtime boundary', () => {

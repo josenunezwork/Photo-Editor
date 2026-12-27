@@ -1,7 +1,7 @@
-import { usesAreaStoppingAtEdges, usesEdgeSafeDetail, usesSmoothHueRanges } from '@/engine/ops/registry';
+import { usesAreaStoppingAtEdges, usesCalmFlats, usesEdgeSafeDetail, usesSmoothHueRanges } from '@/engine/ops/registry';
 import { type AreaLevels, areaLevels, areaLuminanceAt } from '@/engine/ops/areaLevels';
 import { areaGrid, areaReach } from '@/engine/ops/areaLightness';
-import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness } from '@/engine/ops/edgeSafeDetail';
+import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness, sharpenCalmFloor } from '@/engine/ops/edgeSafeDetail';
 import { buildCurveLut, colorParam, curveParam, gaussianHalfUnbounded, levelsParam } from '@/engine/ops/curveMath';
 import { exactGaussianDirectFits, gaussianPyramidPlan } from '@/engine/ops/gaussianPyramid';
 import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studioLightField';
@@ -497,6 +497,7 @@ function applyEdgeSafeDetailRoi(
   amount: number,
   threshold: number,
   clarity: boolean,
+  calm = 0,
 ): void {
   const W = source.width;
   const H = source.height;
@@ -539,7 +540,7 @@ function applyEdgeSafeDetailRoi(
       const at = (matteRow + rx) * stride;
       const baseL = clarity ? values[at]! * centre + values[at + 1]!
         : linearLightness(values[at]!, values[at + 1]!, values[at + 2]!);
-      edgeSafeDetailLinear(oR, oG, oB, baseL, lMin, lMax, amount, threshold, clarity, pixel);
+      edgeSafeDetailLinear(oR, oG, oB, baseL, lMin, lMax, amount, threshold, clarity, pixel, calm);
       putColour(out, dst, oR + (pixel[0]! - oR) * w, oG + (pixel[1]! - oG) * w, oB + (pixel[2]! - oB) * w);
     }
   }
@@ -1786,9 +1787,13 @@ function drawAdjustment(
         applyEdgeSafeDetailRoi(source, out, roi, alpha, opacity, guided, plane, clarityAmount, 0, true);
         return;
       }
-      const { colour: blurredForSharpen } = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);
+      const sigma = stdDevX * gridScale;
+      const { colour: blurredForSharpen } = gaussianBlurRoi(source, roi, sigma, stdDevY * gridScale);
       const plane = lightnessPlane(source, padPixelRect(roi, source, 1, 1));
-      applyEdgeSafeDetailRoi(source, out, roi, alpha, opacity, { values: blurredForSharpen, stride: 3 }, plane, scale, threshold, false);
+      applyEdgeSafeDetailRoi(
+        source, out, roi, alpha, opacity, { values: blurredForSharpen, stride: 3 }, plane,
+        scale, threshold, false, usesCalmFlats(node.params) ? sharpenCalmFloor(sigma) : 0,
+      );
       return;
     }
     const { colour: blurred, coverage } = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);

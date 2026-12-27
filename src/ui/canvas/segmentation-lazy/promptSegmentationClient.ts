@@ -164,11 +164,12 @@ export class PromptSegmentationClient {
 
   /**
    * Encodes the photo the person is marking (~135 ms warm on a laptop GPU) and keeps it resident under `sampleKey`
-   * (one photo at a time). `transfer` hands the frame's buffer to the worker instead of copying it.
+   * (one photo at a time). `transfer` hands the frame's buffer to the worker instead of copying it; `mayDownload: false`
+   * reads only the files on this device, also where the person said yes once and a file is damaged.
    */
-  async encode(options: { sampleKey: string; frame: PromptFrame; transfer?: boolean; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void }): Promise<PromptOutcome<{ encodeMs: number; reused: boolean }>> {
+  async encode(options: { sampleKey: string; frame: PromptFrame; transfer?: boolean; mayDownload?: false; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void }): Promise<PromptOutcome<{ encodeMs: number; reused: boolean }>> {
     const { sampleKey, frame } = options;
-    const reply = await this.request(id => ({ kind: 'encode', id, wasmUrl: this.wasmUrl(), sampleKey, frame, ...downloadChoice() }), {
+    const reply = await this.request(id => ({ kind: 'encode', id, wasmUrl: this.wasmUrl(), sampleKey, frame, ...(options.mayDownload === false ? {} : downloadChoice()) }), {
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.onProgress ? { onProgress: options.onProgress } : {}),
       ...(options.transfer ? { transfer: [frame.rgba.buffer as ArrayBuffer] } : {}),
@@ -252,7 +253,7 @@ export class PromptSegmentationClient {
    * Point or Brush mark in one call: decodes, and when the photo is not resident encodes `frame()` first. `frame` is
    * called at most once, only when needed.
    */
-  async select(options: { sampleKey: string; frame: () => PromptFrame | Promise<PromptFrame>; points: readonly PromptPoint[]; mode: PromptMode; output: { width: number; height: number }; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void; source?: PromptSourceRead; frameOwned?: boolean }): Promise<PromptOutcome<PromptMask>> {
+  async select(options: { sampleKey: string; frame: () => PromptFrame | Promise<PromptFrame>; points: readonly PromptPoint[]; mode: PromptMode; output: { width: number; height: number }; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void; source?: PromptSourceRead; frameOwned?: boolean; mayDownload?: false }): Promise<PromptOutcome<PromptMask>> {
     const first = await this.decode(options);
     if (first.ok || first.reason !== 'not-encoded') return first;
     let frame: PromptFrame;

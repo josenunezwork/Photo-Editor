@@ -23,10 +23,22 @@ export function askTurnPictureKept(messages: readonly AskMessage[]): readonly As
 }
 
 /** A request keeps its first settled answer; later Strength changes still belong to that draft. */
-export function retainAskReply(messages: readonly AskMessage[], reply: string, drafted: boolean): readonly AskMessage[] {
+export function retainAskReply(
+  messages: readonly AskMessage[],
+  reply: string,
+  drafted: boolean,
+  meta?: Readonly<{ showUndoHistory?: boolean; takeBack?: 'changed' | 'dropped-draft' | 'no-change' }>,
+): readonly AskMessage[] {
   const latest = messages.map(message => message.role).lastIndexOf('user');
   if (latest < 0 || messages[latest]!.discarded || messages[latest]!.reply !== undefined) return messages;
-  return messages.map((message, index) => index === latest ? { ...message, reply, replyDrafted: drafted, unkept: drafted } : message);
+  return messages.map((message, index) => index === latest ? {
+    ...message,
+    reply,
+    replyDrafted: drafted,
+    unkept: drafted,
+    ...(meta?.showUndoHistory ? { showUndoHistory: true } : {}),
+    ...(meta?.takeBack ? { takeBack: meta.takeBack } : {}),
+  } : message);
 }
 
 /**

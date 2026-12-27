@@ -468,3 +468,6 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2146 | [Ask Mends Haze, Faded Color, Lamp Light, Cut-off Light, and Shade by Measuring Them](2146-ask-mends-haze-faded-color-lamp-light-cut-off-light-and.md) |
 | 2147 | [Draft ADR (`brushpick`): The app finds the places, the model picks one by its number](2147-draft-adr-brushpick-the-app-finds-the-places-the-model-picks.md) |
 | 2148 | [ADR draft (pw-vaguewords): a vague request never darkens the photo open in Ask](2148-adr-draft-pw-vaguewords-a-vague-request-never-darkens-the.md) |
+| 2149 | [Draft ADR (`neon125`): Brush stroke `"level"` for evening out blotches, creases and uneven skin](2149-draft-adr-neon125-brush-stroke-level-for-evening-out.md) |
+| 2150 | [Draft ADR (neon161) — Menu cut-outs share Ask's on-device object model choice and cache](2150-draft-adr-neon161-menu-cut-outs-share-ask-s-on-device-object.md) |
+| 2151 | [Draft ADR (u5-lamaapp) — A larger fill model runs on the graphics card with shaders of our own](2151-draft-adr-u5-lamaapp-a-larger-fill-model-runs-on-the.md) |

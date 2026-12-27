@@ -127,17 +127,22 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'agent-lazy/generalImageStatus.worker': 24 * KB,
   'agent-lazy/pixelPreparation.worker': 333 * KB,
   'agent-lazy/subjectCutoutFull.worker': 7 * KB,
+  // 2026-12-27: runs the large fill model with shaders of its own; the download comes with the other models' (not measured in a build yet).
+  'segmentation-lazy/largeFill.worker': 215 * KB,
   'segmentation-lazy/objectSegmentation.worker': 208 * KB,
   'segmentation-lazy/promptSegmentation.worker': 208 * KB,
   'worker-lazy/areaMask.worker': 5 * KB,
   'worker-lazy/askStarterThumbnailEncode.worker': 4 * KB,
+  'worker-lazy/autoLensCorrection.worker': 8 * KB,
   'worker-lazy/backgroundBlur.worker': 8 * KB,
-  'worker-lazy/codec-worker-decode': 49 * KB,
+  // 2026-12-27: raised from 49 kB; the document model it shares turns a selection around without reading every pixel and crops along a tilted frame (49.3 kB measured).
+  'worker-lazy/codec-worker-decode': 50 * KB,
   'worker-lazy/codec-worker-export': 104 * KB,
   'worker-lazy/codec-worker-recovery': 55 * KB,
   // 2026-12-26: dedicated worker for Clean Up a Page (~15.11 kB esbuild gzip-9 with multigrid lighting, 100% crops and JPEG PDF encoding).
   'worker-lazy/cleanPage.worker': 19 * KB,
-  'worker-lazy/paintByNumbers.worker': 22 * KB,
+  // 2026-12-27: raised from 22 kB; it finds the faces in the photo and keeps their small areas (23.5 kB measured).
+  'worker-lazy/paintByNumbers.worker': 24 * KB,
   'worker-lazy/combineGroupPhotos.worker': 19 * KB,
   'worker-lazy/convertPhotos.worker': 62 * KB,
   'worker-lazy/photoMosaic.worker': 18 * KB,
@@ -162,6 +167,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/lightField.worker': 6 * KB,
   'worker-lazy/skyMask.worker': 25 * KB,
   'worker-lazy/quietThingMask.worker': 5 * KB,
+  // 2026-12-27: dedicated worker for quick photo edit statistics and white-backdrop product masks (13.70 kB esbuild gzip-9).
+  'worker-lazy/quickPhotoEdit.worker': 18 * KB,
   'worker-lazy/livewire.worker': 6 * KB,
   'worker-lazy/lookFromPhotos.worker': 7 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
@@ -170,15 +177,18 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/multiLayerMerge.worker': 22 * KB,
   // 2026-12-26: raised from 12 kB; Move a Thing takes the thing off its photo here instead of on the page (20.69 kB esbuild gzip-9).
   // 2026-12-26: raised from 22 kB; the edge of a thing between leaves, curls and fur is worked out here (23.00 kB measured).
-  'worker-lazy/otherPhoto.worker': 24 * KB,
+  // 2026-12-27: raised from 24 kB; Move a Thing compares two looks of the finder and closes its holes here (24.50 kB measured).
+  'worker-lazy/otherPhoto.worker': 25 * KB,
   'worker-lazy/openRasterLooksDifferent.worker': 5 * KB,
   'worker-lazy/panorama.worker': 30 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast, noise and surface-blur filters (~17.57 kB esbuild gzip-9).
-  'worker-lazy/photoLayerFilter.worker': 19 * KB,
+  // 2026-12-27: raised from 19 kB; it undoes a photo's own blur and cleans its grain first (22.50 kB measured). It loads with the first such filter, never at the start.
+  'worker-lazy/photoLayerFilter.worker': 24 * KB,
   // 2026-12-26: print cell resample, mirrored 3 mm bleed, shadow lift and multi-page print PDF assembly (~6.65 kB esbuild gzip-9).
   'worker-lazy/printRender.worker': 10 * KB,
   // 2026-12-25: raised from 390 kB; a product's outline is mended from the photo itself here (390.88 kB measured).
-  'worker-lazy/projectMethodBatch.worker': 406 * KB,
+  // 2026-12-27: raised from 406 kB; products on colored paper get a second look close up, and a shadow stays with its product (407.08 kB measured).
+  'worker-lazy/projectMethodBatch.worker': 410 * KB,
   'worker-lazy/projectMethodBrandMarks.worker': 38 * KB,
   // 2026-12-20: raised from 435 kB; engine shader correctness fixes add about 1 kB each.
   'worker-lazy/projectMethodKeep.worker': 450 * KB,
@@ -195,11 +205,14 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-25: raised from 10 kB; Refine Edge's hair brush does its arithmetic here (10.40 kB measured).
   'worker-lazy/refinement.worker': 13 * KB,
   // 2026-12-26: raised from 47 kB; Restore Old Photo follows a stain's true outline here (52.8 kB esbuild minified gzip-6).
-  'worker-lazy/restoreOldPhoto.worker': 54 * KB,
+  // 2026-12-27: raised from 54 kB; the same worker now also mends torn edges, evens out folds and finds faint lines (54.6 kB measured).
+  // 2026-12-27: raised from 56 kB; the finder of faint lines weighs several scratches together and mends their rims (56.51 kB measured).
+  'worker-lazy/restoreOldPhoto.worker': 58 * KB,
   'worker-lazy/colorOldPhoto.worker': 38 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   // 2026-12-26: raised from 29 kB; it carries the round rims of plates and cups on as well (31.19 kB measured).
-  'worker-lazy/selectionFill.worker': 33 * KB,
+  // 2026-12-27: 33 to 37 KB. The large fill looks for what a careless mark left beside the hole (leftOver.ts); it loads with the first fill, never at the start.
+  'worker-lazy/selectionFill.worker': 37 * KB,
   // 2026-12-26: dedicated worker for Group similar shots (~9.16 kB esbuild minified pako-gzip-6).
   'worker-lazy/similarShots.worker': 13 * KB,
   'worker-lazy/steady.worker': 16 * KB,

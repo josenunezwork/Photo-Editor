@@ -24,8 +24,15 @@ self.addEventListener('message', (event: MessageEvent<HidePrivateWorkerRequest>)
   try {
     if (req.kind === 'find-text-and-plates') {
       const rgba = new Uint8Array(req.rgba);
-      const items = detectTextAndPlates(rgba, req.width, req.height, req.docWidth, req.docHeight, req.faceRects);
-      reply({ id: req.id, kind: 'found-text-and-plates', items });
+      const found = detectTextAndPlates(rgba, req.width, req.height, req.docWidth, req.docHeight, req.faceRects);
+      const transfers: Transferable[] = [];
+      const items = found.map(({ kind, rect, score, mask, contours }) => {
+        if (!mask) return { kind, rect, score, ...(contours ? { contours } : {}) };
+        const buf = mask.alpha.buffer as ArrayBuffer;
+        transfers.push(buf);
+        return { kind, rect, score, mask: { width: mask.width, height: mask.height, alpha: buf }, ...(contours ? { contours } : {}) };
+      });
+      reply({ id: req.id, kind: 'found-text-and-plates', items }, transfers);
       return;
     }
 

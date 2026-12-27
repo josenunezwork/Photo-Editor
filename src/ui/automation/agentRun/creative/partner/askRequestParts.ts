@@ -4,7 +4,7 @@ import { meansOneCommand } from '@/lib/command/learned/learnedCommands';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { hasOwnVerb, splitWishes } from '@/lib/command/steps/splitWishes';
 import { aboutTheThing } from '@/lib/command/steps/thingBefore';
-import { inWorkingOrder } from '@/lib/command/steps/wishOrder';
+import { inWorkingOrder, isSavedFirst } from '@/lib/command/steps/wishOrder';
 import { saysOnlyAnAmount } from '@/lib/command/values/spokenFigures';
 
 /** Pairs that name one look, not two changes. */
@@ -38,9 +38,11 @@ const COLORS_OF_ALL = /^make (?:the|all the|its) colou?rs(?= \p{L}+er\b)/u;
 const LEVELS_THE_PHOTO = /^(?:straighten|level) (?:it|(?:the|this|my) (?:photo|picture|image|shot|horizon))(?: out| up)?$/u;
 /** "Unsharp mask 120%, radius 1.5" is one wish, and so are "export webp quality 82, 1600 wide" and "a black border, 50 px wide". */
 const isPartOfWishBefore = (before: string, piece: string): boolean => saysOnlyAnAmount(piece) || /^(?:save|export|download)\b|\b(?:borders?|frame|margins?|outline|padding)\b/u.test(before.toLowerCase()) && /^\d[\d,.]*k? ?(?:px |pixels? )?(?:wide|high|tall|across)$/u.test(piece);
+const WHERE_IT_IS = / (?:in|from|at|on) the (?:back|background|front|corner|left|right|sky|wall|floor|street)$/iu;
+const TAKES_A_THING_AWAY = /^(?:remove|erase|delete|take out|take away|get rid of) (?:the|that|those|this|a|an|all)? ?(?!.*\b(?:layers?|selection|mask|text|background|guides?|group|effects?|styles?|label|color)\b)\p{L}/iu;
 const STARTS_WITH_A_THING = /^(?:the|a|an|my|our|its|some|all)\b/u;
 /** "And keep the edges" says how, not what else. */
-const CONDITION = /^(?:no|not|without|keep|leave|don't|do not|only|never)\b/u;
+const CONDITION = /^(?:but )?(?:no|not|without|keep|leave|don't|do not|only|never)\b/u;
 /** Only looked at or arranged on the screen: in which order that is done changes nothing. */
 const ON_SCREEN_ONLY = new Set(['View', 'Window', 'Help']);
 
@@ -58,11 +60,18 @@ export function readAskJobs(message: string, read: (words: string) => readonly P
   const split = splitWishes(message);
   const pieces = split.reduce<string[]>((all, piece) => (all.length > 0 && isPartOfWishBefore(all.at(-1)!, piece) ? [...all.slice(0, -1), `${all.at(-1)!}, ${piece}`] : [...all, piece]), []);
   const level = pieces.some(piece => LEVELS_THE_PHOTO.test(piece)) ? read('straighten').slice(0, 1) : [];
-  if (split.length < 2 || pieces.length > MAX_JOBS || pieces.some(piece => CONDITION.test(piece))) return null;
-  const readJob = (words: string): readonly PaletteCommand[] => (level.length > 0 && LEVELS_THE_PHOTO.test(words) ? level : read(words));
+  // "Keep the selection only inside the letters" is a command of its own. "Keep the colors" is not, and is named as left over beside two wishes or more.
+  const isCondition = (piece: string): boolean => CONDITION.test(piece) && !(piece.split(' ').length > 3 && read(piece).slice(0, 1).some(found => knows(found, piece)));
+  if (split.length < 2 || pieces.length > MAX_JOBS || pieces.some(isCondition) && pieces.filter(piece => !isCondition(piece)).length < 2) return null;
+  const readJob = (words: string): readonly PaletteCommand[] => {
+    const found = level.length > 0 && LEVELS_THE_PHOTO.test(words) ? level : read(words);
+    // "Remove the trash can" beside other wishes: the brush that takes a thing away, never Delete Layer.
+    return TAKES_A_THING_AWAY.test(words.replace(WHERE_IT_IS, '')) && (found.length === 0 || /\b(?:layer|label|background)\b/iu.test(found[0]!.title)) ? read('heal') : found;
+  };
   const jobs: AskJob[] = [], missed: string[] = [];
   let twice: string | null = null, verb: string | null = null, thing: string | null = null;
   for (const piece of pieces) {
+    if (isCondition(piece)) { missed.push(piece); continue; }
     // "Rotate it left, then again": the one button is to be pressed twice.
     if (/^(?:(?:do )?(?:it|that|the same) )?(?:again|once more|twice)$/u.test(piece) && jobs.length > 0) { twice = jobs.at(-1)!.command.title; continue; }
     const aboutThing = thing && aboutTheThing(piece, thing);
@@ -84,7 +93,7 @@ export function readAskJobs(message: string, read: (words: string) => readonly P
     if (!command) missed.push(piece);
     else if (!jobs.some(job => job.command.id === command.id)) jobs.push({ command, words: spoken });
   }
-  return { jobs: inWorkingOrder(jobs), missed, twice, ordered: jobs.filter(job => !ON_SCREEN_ONLY.has(job.command.group)).length > 1 };
+  return { jobs: inWorkingOrder(jobs, isSavedFirst(message)), missed, twice, ordered: jobs.filter(job => !ON_SCREEN_ONLY.has(job.command.group)).length > 1 };
 }
 
 const plainWords = (words: string): string => ` ${words.toLowerCase().replace(/[’‘]/gu, "'").replace(/[^\p{L}\p{N}']+/gu, ' ').trim()} `;

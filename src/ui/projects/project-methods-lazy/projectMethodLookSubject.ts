@@ -1,6 +1,7 @@
 import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
-import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { deriveClassicalSubject, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
 import { quickOutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
+import { readPaper, standsWithoutModel } from '@/lib/marketplace/plainPaper';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 
@@ -13,7 +14,8 @@ export interface LookSubjectRules {
 
 /**
  * The picker's answer about an original, for one look. On its background the run asks the object model for a closer outline
- * wherever the quick one keeps old backdrop, so such a photo gets no answer here, like any other that may need the model.
+ * wherever the quick one keeps old backdrop and on plain colored paper, so such a photo gets no answer here, like any other that
+ * may need the model.
  */
 export function assessProjectSampleForLook(
   source: Parameters<typeof deriveClassicalSubject>[0],
@@ -25,5 +27,8 @@ export function assessProjectSampleForLook(
   const classical = prepared ?? deriveClassicalSubject(source, anchorClipped);
   const subject = assessProjectSampleSubject(source, true, anchorClipped, markSet, classical);
   if (subject.subjectRefusal || subject.subjectConfidence === null) return subject;
-  return quickOutlineAnswer(source, classical, parseHexBackgroundColor(background))?.held ? UNASSESSED_PROJECT_SAMPLE : subject;
+  const newGround = parseHexBackgroundColor(background), answer = quickOutlineAnswer(source, classical, newGround), { working } = classical;
+  const paper = answer && !answer.held && !classical.hasAlpha && !anchorClipped ? readPaper(working, newGround) : null;
+  const asksModel = answer?.held || (paper && !standsWithoutModel(paper, resampleAlphaArea(answer!.mask, source.width, source.height, working.width, working.height)));
+  return asksModel ? UNASSESSED_PROJECT_SAMPLE : subject;
 }

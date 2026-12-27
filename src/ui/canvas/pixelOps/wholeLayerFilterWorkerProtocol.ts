@@ -1,4 +1,6 @@
+import { PHOTO_MEND_METHOD } from '@/lib/photoBlurShape';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 
 /**
  * The message contract between `runWholeLayerPixelOp` (main thread) and
@@ -79,6 +81,13 @@ export interface WholeLayerFilterMeasureNoiseRequest {
   readonly height: number;
   /** Full-layer buffer, transferred out and transferred back in `noise-ok`. */
   readonly pixels: ArrayBuffer;
+}
+
+/** Full-size parts of a photo, for `readPhotoSoftness`; the answer is its `PhotoSoftness`. */
+export interface PhotoSoftnessRequest {
+  readonly kind: 'read-softness';
+  readonly strongest: readonly RgbaImage[];
+  readonly spread: readonly RgbaImage[];
 }
 
 export interface WholeLayerFilterBandRequest {
@@ -180,6 +189,9 @@ export type WholeLayerFilterWorkerResponse =
 /** The worker's own name for full-size noise reduction. Callers ask for `denoiseImage`; the host translates. */
 export const PHOTO_NOISE_METHOD = 'reducePhotoNoise';
 
+/** Kernels that go by the noise of the whole photo: it is measured once, before the photo is cut into bands. */
+export const NOISE_GUIDED_METHODS: ReadonlySet<string> = new Set([PHOTO_NOISE_METHOD, PHOTO_MEND_METHOD]);
+
 /**
  * Photo actions whose kernel was replaced, and the worker's own name for the newer one. Callers ask for the action; the
  * host translates, unless `savedKernel` says that the settings were made for the older kernel.
@@ -205,6 +217,7 @@ export const PHOTO_LAYER_FILTER_METHODS: ReadonlySet<string> = new Set([
   NEWER_KERNELS.dehazeImage!,
   NEWER_KERNELS.denoiseImage!,
   NEWER_KERNELS.retinexImage!,
+  PHOTO_MEND_METHOD,
 ]);
 
 export function workerKindForFilterMethod(method: string): WholeLayerFilterWorkerKind {

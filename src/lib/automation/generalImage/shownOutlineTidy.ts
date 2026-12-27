@@ -70,10 +70,11 @@ export function outlineParts({ width, height, rgba }: ShownPhoto, mask: Uint8Arr
 /**
  * An outline without the scraps of ground that hang on it by a thread or lie beside it, and with the narrow gap between two
  * parts closed where the photo goes on in the product's own colors. What a person touched is never given to this.
+ * `set`: the finder saw it in a box a person drew, so what stands apart in other colors than the ground is a thing of the set.
  */
-export function withoutScraps(photo: ShownPhoto, mask: Uint8Array): Uint8Array {
+export function withoutScraps(photo: ShownPhoto, mask: Uint8Array, set = false): Uint8Array {
   const { hanging, gaps } = outlineParts(photo, mask), out = mask.slice();
-  for (const { pixels, contact, ground } of hanging) if (contact === 0 || ground >= GROUND) for (const i of pixels) out[i] = 0;
+  for (const { pixels, contact, ground } of hanging) if (contact === 0 && !set || ground >= GROUND) for (const i of pixels) out[i] = 0;
   for (const { pixels, ground } of gaps) if (ground < 1 - GROUND) for (const i of pixels) out[i] = 255;
   return out;
 }
@@ -82,4 +83,66 @@ export function withoutScraps(photo: ShownPhoto, mask: Uint8Array): Uint8Array {
 export function hangingPieces(photo: ShownPhoto, mask: Uint8Array): { readonly side: number; readonly pieces: readonly HangingPiece[] } {
   const { side, hanging } = outlineParts(photo, mask, NARROW);
   return { side, pieces: hanging.filter(({ share, reach }) => share <= SMALL && reach >= FAR_OUT) };
+}
+
+/** How much a color is the ground's (0) or the product's (1): `which` says for every place whether it is one, the other or neither (-1). */
+export function colorsOf({ rgba }: ShownPhoto, which: (i: number) => number): (of: 0 | 1, i: number) => number {
+  const bin = (i: number) => (Math.floor(rgba[i * 4]! * FINE / 256) * FINE + Math.floor(rgba[i * 4 + 1]! * FINE / 256)) * FINE + Math.floor(rgba[i * 4 + 2]! * FINE / 256);
+  const tables = [new Float32Array(FINE ** 3), new Float32Array(FINE ** 3)] as const, sums = [1, 1];
+  for (let i = 0; i < rgba.length / 4; i += 1) { const of = which(i); if (of >= 0) { tables[of]![bin(i)]! += 1; sums[of]! += 1; } }
+  return (of, i) => { const table = tables[of], b = bin(i); let sum = table[b]! * 2; for (const d of [1, FINE, FINE * FINE]) sum += (table[b - d] ?? 0) + (table[b + d] ?? 0); return sum / sums[of]!; };
+}
+const FINE = 16;
+/** The ground beside a product, as a share of its size, and how much of a hole has the ground's colors when the ground shows through it. */
+const BESIDE = 0.12, SHOWS_GROUND = 0.3;
+
+/** Holes in an outline, from the size of `least` as a share of it: which places they hold, and the share of each that has the ground's colors. */
+export function holesIn(photo: ShownPhoto, mask: Uint8Array, least: number): { readonly labels: ArrayLike<number>; readonly holes: readonly { readonly id: number; readonly pixels: number; readonly ground: number }[] } {
+  const { width, height } = photo, on = mask.map(v => Number(v >= 128)), area = on.reduce((sum, v) => sum + v, 0), { labels, components } = labelComponents(on.map(v => 1 - v), width, height, 4);
+  const inner = components.filter(c => !c.touchesFrame && c.pixels >= area * least), outer = new Set(components.filter(c => c.touchesFrame).map(c => c.id));
+  if (!inner.length) return { labels, holes: [] };
+  const edge = dilate(on, width, height, 3), near = dilate(on, width, height, Math.max(6, Math.round(Math.sqrt(area) * BESIDE)));
+  const like = colorsOf(photo, i => (on[i] ? 1 : near[i] && !edge[i] && outer.has(labels[i]!) ? 0 : -1)), count = new Map(inner.map(c => [c.id, 0]));
+  labels.forEach((id, i) => { const n = count.get(id); if (n !== undefined && like(0, i) > like(1, i)) count.set(id, n + 1); });
+  return { labels, holes: inner.map(({ id, pixels }) => ({ id, pixels, ground: count.get(id)! / pixels })) };
+}
+
+/** How surely, 0 to 255, the finder sees the product go on in a hole when it looks at the photo from further off. */
+const GOES_ON = 33;
+
+/**
+ * An outline without the holes that do not show the ground, a flower on a towel, a stamp in a soap, or in which the finder saw
+ * a little of the product from further off (`wide`): a dark reflection in a gold jar. A mug's handle stays open.
+ */
+export function withoutFalseHoles(photo: ShownPhoto, mask: Uint8Array, wide?: Uint8Array): Uint8Array {
+  const { labels, holes } = holesIn(photo, mask, 0.0005), seen = new Map(holes.map(({ id }) => [id, 0]));
+  wide?.forEach((v, i) => { const sum = seen.get(labels[i]!); if (sum !== undefined) seen.set(labels[i]!, sum + v); });
+  const shut = new Set(holes.filter(({ id, pixels, ground }) => ground < SHOWS_GROUND || seen.get(id)! > GOES_ON * pixels).map(({ id }) => id));
+  return shut.size ? mask.map((v, i) => (shut.has(labels[i]!) ? 255 : v)) : mask;
+}
+
+/** Half the width of the necks a clicked scrap may hang by, as shares of the outline's longer side, the narrowest first; and the most of the outline it is. */
+const NECKS = [0.008, 0.016, 0.03, 0.05] as const, MOST_BY_NECK = 0.55;
+
+/**
+ * The part of an outline under a click that touches the rest at a neck: parted there, each place going to the solid part
+ * nearest along the outline. Null where the click is on the largest part or nothing parts.
+ */
+export function partByNeck({ width, height }: ShownPhoto, mask: Uint8Array, at: number): Uint8Array | null {
+  const on = mask.map(v => Number(v >= 128)), { side, area } = sideOf(mask, width);
+  for (const neck of NECKS) {
+    const { labels, components } = labelComponents(erode(on, width, height, Math.max(2, Math.round(side * neck))), width, height, 8);
+    if (components.length < 2) continue;
+    const to = Int32Array.from(labels), line = new Int32Array(area + 1), size = new Map(components.map(({ id }) => [id, 0]));
+    let end = 0;
+    for (let i = 0; i < to.length; i += 1) if (to[i]) line[end++] = i;
+    for (let k = 0; k < end; k += 1) {
+      const i = line[k]!, x = i % width;
+      size.set(to[i]!, size.get(to[i]!)! + 1);
+      for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) if (on[j] && !to[j]) { to[j] = to[i]!; line[end++] = j; }
+    }
+    const own = to[at]!, many = size.get(own) ?? 0;
+    if (own && many < Math.max(...size.values()) && many <= area * MOST_BY_NECK) return Uint8Array.from(to, v => (v === own ? 255 : 0));
+  }
+  return null;
 }

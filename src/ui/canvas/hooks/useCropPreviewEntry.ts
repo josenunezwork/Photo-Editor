@@ -46,18 +46,18 @@ interface Entry {
 const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
 
 /** Whether a crop to `rect` would leave the photo as it is. */
-export function cropCoversPhoto(rect: RectShape, photo: { width: number; height: number }, angle = 0): boolean {
-  return !angle && near(rect.x, 0) && near(rect.y, 0) && near(rect.w, photo.width) && near(rect.h, photo.height);
+export function cropCoversPhoto(rect: RectShape, photo: { width: number; height: number }, angle = 0, tip = 0): boolean {
+  return !angle && !tip && near(rect.x, 0) && near(rect.y, 0) && near(rect.w, photo.width) && near(rect.h, photo.height);
 }
 
 /**
  * What a press at `point` would do; null, outside the box, turns the photo. A box round the whole photo has nowhere to
  * move, so a drag inside it draws a new one, and `redraw` (Command or Control held) draws one from anywhere.
  */
-export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, zoom: number, photo: { width: number; height: number }, angle = 0, redraw = false) {
+export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, zoom: number, photo: { width: number; height: number }, angle = 0, redraw = false, tip = 0) {
   if (redraw) return 'draw';
   const target = hitCropTarget(rect, point, zoom);
-  return target === 'move' && cropCoversPhoto(rect, photo, angle) ? 'draw' : target;
+  return target === 'move' && cropCoversPhoto(rect, photo, angle, tip) ? 'draw' : target;
 }
 
 /**
@@ -66,7 +66,7 @@ export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, z
  * Rotate would wait on it, and Undo would take it away instead of the last edit.
  */
 export function cropFrameAtRest(live: CanvasInteraction, photo = useEditorStore.getState().document): boolean {
-  if (live?.type !== 'crop' || live.angle || live.drag || live.turn || live.turning || live.horizon) return false;
+  if (live?.type !== 'crop' || live.angle || live.tip || live.drag || live.turn || live.turning || live.horizon) return false;
   if (!photo) return false;
   const start = sessionCropRect(useEditorStore.getState().toolOptions.cropAspectRatio, photo);
   return near(live.rect.x, start.x) && near(live.rect.y, start.y) && near(live.rect.w, start.w) && near(live.rect.h, start.h);
@@ -313,6 +313,7 @@ export function useCropPreviewEntry(ports: Ports) {
     const interaction: RectInteraction = {
       ...cropFrame(rect),
       angle: turnTo ?? priorCrop?.angle,
+      ...(priorCrop?.tip ? { tip: priorCrop.tip } : {}),
       ...(priorCrop ? { constrain: priorCrop.constrain } : {}),
       ...(drawHorizon ? { drawHorizon: true } : {}),
     };
