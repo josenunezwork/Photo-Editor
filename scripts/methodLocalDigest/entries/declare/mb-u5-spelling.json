@@ -6,8 +6,6 @@
     "src/lib/automation/generalImage/roleProgram.ts",
     "src/lib/automation/generalImage/sceneModelBuilder.ts",
     "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-    "src/lib/marketplace/qualification.ts",
-    "src/lib/marketplace/toneMatch.ts",
     "src/lib/selection/subjectBackgroundFill.ts",
     "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts"
   ],
