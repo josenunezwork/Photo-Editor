@@ -41,7 +41,7 @@ moods.
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
 
-Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker". You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
+Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker". You can put several into one sentence. A mood changes light and color; it does not add a sun or rain. On busy backgrounds, Ask may offer a one-time 176 MB download so background removal cuts cleanly on your computer without sending your photo.
 
 ## Change one thing in the photo
 
