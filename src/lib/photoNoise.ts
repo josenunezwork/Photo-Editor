@@ -138,7 +138,7 @@ export function measurePhotoNoise(image: RgbaImage): NoiseProfile {
 /** Tone noise in the middle tones, as a variance of Y, from which grain is plain to see: about three and a half steps of 255. */
 const GRAINY = 14 ** 2;
 /** Whether a photo is so grainy that a small patch cannot tell weave from noise any more. Fine texture alone stays below. */
-export const isGrainyPhoto = (profile: NoiseProfile): boolean => profile[(NOISE_KNOTS - 1) / 2]! > GRAINY;
+const isGrainyPhoto = (profile: NoiseProfile): boolean => profile[(NOISE_KNOTS - 1) / 2]! > GRAINY;
 
 /** How wide noise reduction looks around: in strong grain a larger patch still tells weave from noise, and a wider search finds enough of its like. */
 export function photoNoiseWindow(noise: string): Readonly<{ patchRadius: number; searchRadius: number }> {
