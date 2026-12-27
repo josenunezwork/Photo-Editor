@@ -121,30 +121,39 @@ const ownByDayMap = (list: readonly CalendarOwnDay[], month: number) => {
   return map;
 };
 
-const footCharUnits = (s: string) => {
-  let u = 0;
+const footCharEm = (s: string) => {
+  let em = 0;
   for (const ch of s) {
     const cp = ch.codePointAt(0) ?? 0;
-    u += cp > 0x2e7f ? 1.8 : ch === ' ' || ch === '·' || ch === 'i' || ch === 'l' || ch === '1' || ch === '.' ? 0.6 : (ch >= 'A' && ch <= 'Z') || ch === '●' ? 1.2 : 1;
+    em += cp > 0x2e7f ? 1.02
+      : ch === ' ' || ch === '·' || ch === 'i' || ch === 'l' || ch === 'j' || ch === 'I' || ch === 't' || ch === 'f' || ch === 'r' || ch === '.' || ch === ',' || ch === '’' || ch === "'" ? 0.30
+      : ch === 'W' || ch === 'M' || ch === 'w' || ch === 'm' || ch === '●' ? 0.94
+      : ch >= 'A' && ch <= 'Z' ? 0.66
+      : ch >= '0' && ch <= '9' ? 0.58
+      : 0.52;
   }
-  return u;
+  return em;
 };
 
-function packFootnotes(entries: readonly { readonly text: string; readonly isOwnDay: boolean }[], maxLine: number, maxLines: number, colors: CalendarColors, hardMax?: number) {
+function packFootnotes(entries: readonly { readonly text: string; readonly isOwnDay: boolean }[], maxLine: number, maxLines: number, colors: CalendarColors, maxEm?: number) {
   type Entry = { readonly text: string; readonly isOwnDay: boolean };
   const groups: Entry[][] = [[]];
   let len = 0;
-  if (hardMax !== undefined) {
-    const sepU = 3, itemU = (e: Entry) => footCharUnits(e.text) + (e.isOwnDay ? 1.8 : 0);
-    const fitEntry = (e: Entry): Entry => (itemU(e) <= hardMax ? e : { ...e, text: shortStr(e.text, Math.max(8, Math.floor(hardMax - 3))) });
+  if (maxEm !== undefined) {
+    const sepEm = 1.5, itemEm = (e: Entry) => footCharEm(e.text) + (e.isOwnDay ? 1.3 : 0);
+    const fitEntry = (e: Entry): Entry => {
+      if (itemEm(e) <= maxEm) return e;
+      let cut = e.text;
+      while (cut.length > 4 && footCharEm(`${cut}…`) + (e.isOwnDay ? 1.3 : 0) > maxEm) cut = cut.slice(0, -1);
+      return { ...e, text: `${cut.trimEnd()}…` };
+    };
     let dropped = 0;
     for (let idx = 0; idx < entries.length; idx += 1) {
-      const e = fitEntry(entries[idx]!), step = itemU(e);
-      if (groups.length < maxLines) {
-        if (len > 0 && len + sepU + step > maxLine) { groups.push([e]); len = step; }
-        else { groups[groups.length - 1]!.push(e); len += (len > 0 ? sepU : 0) + step; }
-      } else if ((len > 0 ? len + sepU : 0) + step <= hardMax) {
-        groups[groups.length - 1]!.push(e); len += (len > 0 ? sepU : 0) + step;
+      const e = fitEntry(entries[idx]!), step = itemEm(e);
+      if ((len > 0 ? len + sepEm : 0) + step <= maxEm) {
+        groups[groups.length - 1]!.push(e); len += (len > 0 ? sepEm : 0) + step;
+      } else if (groups.length < maxLines) {
+        groups.push([e]); len = step;
       } else {
         dropped = entries.length - idx;
         break;
@@ -152,8 +161,8 @@ function packFootnotes(entries: readonly { readonly text: string; readonly isOwn
     }
     if (dropped > 0) {
       const last = groups[groups.length - 1]!;
-      const lineU = () => last.reduce((sum, e, i) => sum + (i > 0 ? sepU : 0) + itemU(e), 0);
-      while (last.length > 0 && lineU() + sepU + footCharUnits(`+${dropped} more`) > hardMax) { last.pop(); dropped += 1; }
+      const lineEm = () => last.reduce((sum, e, i) => sum + (i > 0 ? sepEm : 0) + itemEm(e), 0);
+      while (last.length > 0 && lineEm() + sepEm + footCharEm(`+${dropped} more`) > maxEm) { last.pop(); dropped += 1; }
       last.push({ text: `+${dropped} more`, isOwnDay: false });
     }
   } else {
@@ -347,8 +356,8 @@ export function computeCalendarPageLayout(spec: CalendarSpec, pageIndex: number,
     for (const h of holByDay.get(d) ?? []) footItems.push({ text: `${d} ${h.name}`, isOwnDay: false });
   }
   const fSize = Math.max(4, Math.round(shortEdge * 0.0155));
-  const footWrap = isLand ? 66 : 49, footHardMax = Math.max(footWrap, Math.floor((innerW / fSize) / 0.78));
-  const packed = footItems.length ? packFootnotes(footItems, footWrap, 2, spec.colors, footHardMax) : null;
+  const footMaxEm = Math.max(12, (innerW / fSize) * 0.86);
+  const packed = footItems.length ? packFootnotes(footItems, 0, 2, spec.colors, footMaxEm) : null;
   const twoRows = !isLand;
   const bandFracFor = (lines: number) => (isLand ? (lines === 2 ? 0.268 : 0.245) : spec.paper === 'square' ? 0.21 : (lines === 2 ? 0.194 : 0.175));
   const bandFrac = bandFracFor(packed?.lineCount ?? 0);
@@ -371,7 +380,7 @@ export function computeCalendarPageLayout(spec: CalendarSpec, pageIndex: number,
     return false;
   };
   const r1Dots = hasDotIn(1, twoRows ? 16 : totalDays), r2Dots = twoRows && hasDotIn(17, totalDays);
-  const topPadF = spec.showWeekNumbers ? 0.16 : 0.26, wkStepF = spec.showWeekNumbers ? 0.68 : 0, wdStepF = spec.showWeekNumbers ? 1.16 : 1.20;
+  const topPadF = spec.showWeekNumbers ? 0.18 : 0.26, wkStepF = spec.showWeekNumbers ? 0.68 : 0, wdStepF = spec.showWeekNumbers ? 1.16 : 1.20;
   const dotOffF = 1.32, dotBotF = 1.45, rowGapF = spec.showWeekNumbers ? 0.30 : 0.44;
   const r1H = wkStepF + wdStepF + (r1Dots ? dotBotF : 1.0), r2H = wkStepF + wdStepF + (r2Dots ? dotBotF : 1.0);
   const rowsNeed = twoRows ? topPadF + r1H + rowGapF + r2H : topPadF + r1H;

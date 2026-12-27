@@ -442,14 +442,27 @@ describe('calendar live-layer documents and print-shop PDF export', () => {
             const sizeOf = (l: typeof none) => l.texts.find((t) => t.id === 'st-days')!.fontSize;
             expect(sizeOf(none)).toBeGreaterThanOrEqual(sizeOf(one));
             expect(sizeOf(one)).toBeGreaterThanOrEqual(sizeOf(many));
-            // Overflowing standing footnotes truncate at whole entries with "+N more" instead of mid-entry clipping.
+            // Ten own days fill both lines cleanly (at least Event 8 visible before any "+N more" truncation).
             const footContent = many.texts.find((t) => t.id === 'st-foot')!.content;
-            if (orientation === 'portrait') expect(footContent).toMatch(/\+\d+ more$/);
-            for (const line of footContent.split('\n')) expect(line.length).toBeLessThanOrEqual(orientation === 'landscape' ? 128 : 88);
+            expect(footContent.split('\n').length).toBeLessThanOrEqual(2);
+            expect(footContent).toContain('Event 8');
           }
         }
       }
     }
+
+    // Overflowing footnotes truncate at whole entries with "+N more" (including wide CJK labels).
+    const overflowOwn = Array.from({ length: 16 }, (_, i) => ({
+      id: `ov-${i}`, month: 1, day: i + 1, label: `Birthday Celebration ${i + 1}`,
+    }));
+    const overflowLayout = computeCalendarPageLayout(
+      { ...base, design: 'strip', paper: 'a4', orientation: 'portrait', year: 2027, holidayCountry: 'US', ownDays: overflowOwn },
+      1,
+    );
+    assertStripGeometry(overflowLayout, false, baselineMinPx['a4:portrait']!);
+    const overflowFoot = overflowLayout.texts.find((t) => t.id === 'st-foot')!.content;
+    expect(overflowFoot.split('\n').length).toBe(2);
+    expect(overflowFoot).toMatch(/\+\d+ more$/);
 
     // Low-DPI builds (dpiOverride = 36) also stay strictly in bounds without overlapping row 2 and footnotes.
     for (const paper of ['a4', 'square'] as const) {
