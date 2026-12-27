@@ -259,8 +259,7 @@ export function stampSmudgeDab(state: SmudgeDabState, sample: SmudgeSample, opti
 }
 
 /**
- * Smudges a flat RGBA buffer in place along `samples` (with transparency locked) without layer geometry or tile-cache imports.
- * Self-contained so worker bundles that only import `smudgeFlatPath` tree-shake `stampSmudgeDab` and LUT caches.
+ * Smudges a flat RGBA buffer in place along `samples` without layer geometry or tiles, dab by dab as the brush does.
  */
 export function smudgeFlatPath(
   pixels: Uint8Array,
@@ -270,40 +269,13 @@ export function smudgeFlatPath(
   options: SmudgeOptions,
 ): boolean {
   if (!samples.length || width <= 0 || height <= 0) return false;
-  const accSize = Math.max(3, Math.ceil(options.size) + 4), gridCenter = (accSize - 1) * 0.5;
-  const acc = new Float32Array(accSize * accSize * 4), accSet = new Uint8Array(accSize * accSize);
-  const h = Math.min(1, Math.max(0, options.hardness / 100)), exp = 1 - h < 4e-7 ? 1e6 : 0.4 / (1 - h);
-  const rate = Math.min(1, Math.max(0, options.rate / 100)), invRate = 1 - rate;
+  const accumulatorSize = Math.max(3, Math.ceil(options.size) + 4);
   let touched = false;
-  const stamp = (sx: number, sy: number, pressure: number): void => {
-    const r = Math.max(0.5, options.size * smudgePressure(pressure) * 0.5), invR = 1 / r;
-    for (let y = Math.max(0, Math.floor(sy - r - 1)); y <= Math.min(height - 1, Math.ceil(sy + r + 1)); y += 1) {
-      const ny = (y + 0.5 - sy) * invR, nySq = ny * ny, gy = Math.round(gridCenter + ny * r);
-      if (nySq >= 1 || gy < 0 || gy >= accSize) continue;
-      const chord = Math.sqrt(1 - nySq) * r;
-      for (let x = Math.max(0, Math.ceil(sx - chord - 0.5)); x <= Math.min(width - 1, Math.floor(sx + chord - 0.5)); x += 1) {
-        const nx = (x + 0.5 - sx) * invR, d2 = nx * nx + nySq, gx = Math.round(gridCenter + nx * r);
-        if (d2 >= 1 || gx < 0 || gx >= accSize) continue;
-        const f = Math.min(1, Math.max(0, Math.sqrt(d2) ** exp)), cov = f < 0.5 ? 1 - 2 * f * f : 2 * (1 - f) * (1 - f);
-        if (!(cov > 0)) continue;
-        const aIdx = gy * accSize + gx, aOff = aIdx * 4, was = accSet[aIdx] !== 0, t = (y * width + x) * 4;
-        const c3 = pixels[t + 3]!, w = c3 / 255;
-        for (let c = 0; c < 4; c += 1) {
-          const m = c < 3 ? pixels[t + c]! * w : c3;
-          acc[aOff + c] = was ? rate * acc[aOff + c]! + invRate * m : m;
-        }
-        accSet[aIdx] = 1;
-        if (!was || !(c3 > 0)) continue;
-        const p3 = acc[aOff + 3]!;
-        if (!(p3 > 0)) continue;
-        const share = cov * Math.min(1, p3 / c3), un = 255 / p3;
-        for (let c = 0; c < 3; c += 1) {
-          const next = Math.min(255, Math.round(pixels[t + c]! + (acc[aOff + c]! * un - pixels[t + c]!) * share));
-          if (next !== pixels[t + c]) { pixels[t + c] = next; touched = true; }
-        }
-      }
-    }
+  const state: SmudgeDabState = {
+    width, height, displayWidth: width, displayHeight: height, pixels,
+    accumulator: new Float32Array(accumulatorSize * accumulatorSize * 4), accumulatorSet: new Uint8Array(accumulatorSize * accumulatorSize), accumulatorSize,
   };
+  const stamp = (x: number, y: number, pressure: number): void => { if (stampSmudgeDab(state, { x, y, pressure }, options)) touched = true; };
   let last = samples[0]!, since = 0;
   stamp(last.x, last.y, last.pressure);
   const sub = smudgeSubdivision(options);
