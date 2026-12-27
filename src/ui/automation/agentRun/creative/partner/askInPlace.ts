@@ -4,6 +4,7 @@ import type { InPlaceWish } from '@/lib/command/inPlaceWishes';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { isRecord } from '@/lib/guards';
 
+export const NOTHING_TO_DROP = 'No draft is open, so there is nothing to put away. The photo is as it was.';
 const COPY = {
   page: 'Clean Up a Page is open. Check the four corners, then press Keep.',
   selecting: 'Looking for it on this device…',

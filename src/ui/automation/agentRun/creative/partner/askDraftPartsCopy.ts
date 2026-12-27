@@ -66,4 +66,5 @@ export const ASK_DRAFT_PARTS_COPY = Object.freeze({
   backgroundFill: (label: string) => `${label} background`,
   recoloured: (label: string) => `Recolored ${label}`,
   adjustedRange: (range: string) => `Adjusted ${range}`,
+  onlyColor: (range: string) => `Only ${range} in color`,
 });

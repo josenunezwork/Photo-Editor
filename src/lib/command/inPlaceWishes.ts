@@ -28,6 +28,10 @@ const SUBJECT = /^(?:(?:main )?(?:subject|product|object|item|thing)|foreground)
 const LIVING = /^(?:person|man|woman|girl|boy|child|kid|baby|model|people|couple|bride|dog|puppy|cat|kitten|pet|animal|horse|bird)$/u;
 const THING = new RegExp(`^(?:\\p{L}+ )?(?:${SUBJECT_PRODUCT_NOUN_SOURCE}|${EVERYDAY_OBJECT_WORDS.join('|')}|car|flowers?|plant|hat|plate|cake|statue)$`, 'u');
 
+/** "Drop it": the open draft goes, and not only its last change. */
+export const dropsTheDraft = (message: string): boolean =>
+  /^(?:drop|discard|bin|trash|throw (?:it |this |that )?away|get rid of)(?: (?:it|this|that|the draft|this draft|everything))?$/u.test(stripConversationalEdgesV1(message).toLowerCase().replace(/[.!?]+$/u, ''));
+
 export function readInPlaceWish(message: string): InPlaceWish | null {
   const words = stripConversationalEdgesV1(message).toLowerCase().replace(/[.!?]+$/u, '');
   if (PAGE_WISHES.some(form => form.test(words))) return { kind: 'page' };

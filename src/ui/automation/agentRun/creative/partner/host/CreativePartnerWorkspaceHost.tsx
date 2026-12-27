@@ -67,7 +67,7 @@ import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSe
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { useAskDiscardedDraft, type AskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
-import { carryOutInPlace, namesALayer } from '@/ui/automation/agentRun/creative/partner/askInPlace';
+import { carryOutInPlace, namesALayer, NOTHING_TO_DROP } from '@/ui/automation/agentRun/creative/partner/askInPlace';
 import { useAskHand } from '@/ui/automation/agentRun/creative/partner/useAskHand';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -112,7 +112,7 @@ import { hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/as
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { commandPublishedForDocument, documentCommandHasUndoPreimage, newestCommandForDocument, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
-import { readInPlaceWish } from '@/lib/command/inPlaceWishes';
+import { dropsTheDraft, readInPlaceWish } from '@/lib/command/inPlaceWishes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
@@ -2323,6 +2323,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!NOT_A_NEW_TURN.has(input.type)) dropHeldHandOff('text' in input ? input.text : undefined);
     if (input.type === 'submit' || input.type === 'steer') {
       if (hand.hears(input.text)) return { code: 'accepted' as const };
+      const draftIsOpen = view?.currentDraft != null && view.publication !== 'committed';
+      if (currentDocumentId && !projectScopeId && !generalImageOpen && dropsTheDraft(input.text)) {
+        if (!draftIsOpen) { recordSetSubmission(input.text)(NOTHING_TO_DROP, false); return { code: 'accepted' as const }; }
+        changeDraft({ text: '', context: null });
+        return askInput({ type: 'dismiss-preview' });
+      }
       const triage = parsePhotoTriageRequest(input.text);
       if (triage) {
         const projectId = projectForTriage();

@@ -15,7 +15,7 @@ import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelect
 import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackgroundProduct';
-import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
+import { KEEPS_A_COLOR_RE, keptColorOfV1, COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointingWords';
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
@@ -1871,7 +1871,9 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     if (!operation) return failure('unsupported');
     const fractions = (scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics)?.colorRangeFractions;
     const absent = color.kind === 'color-range' && fractions?.length === 6 && Object.values(fractions).every(value => Number.isFinite(value) && value >= 0 && value <= 1)
-      && COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005);
+      && (keptColorOfV1(values) !== null
+        ? fractions[COLOR_RANGES.indexOf(keptColorOfV1(values)!)]! < 0.005
+        : COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005));
     return one({ operation, scope, support: absent ? 'unsupported' : supportAt(request, operation, scope) });
   }
   const correctionKind = autoCorrectionKind(wording);
@@ -2253,7 +2255,7 @@ export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContex
   // “With marble” belongs to the replacement, so the engine receives the complete edit.
   const replacementsHeld = text.replace(/(\b(?:replace|fill)\b[^,;\n]+?)(\s+with\s+)/giu,
     (_match, before: string, connective: string) => before + connective.replace(/\s/gu, HELD));
-  const productPhrasesHeld = replacementsHeld.replace(
+  const productPhrasesHeld = replacementsHeld.replace(KEEPS_A_COLOR_RE, phrase => phrase.replace(/\s/gu, HELD)).replace(
     /\s+(?:with|and)\s+(?:an? )?\d+(?:\.\d+)?\s*% margins?\b|\s+(?:and|with)\s+(?:leave |leaving |add |give it )?(?:[a-z]+ ){0,4}(?:space|room) a?round (?:it|the [a-z]+)\b|\bground (?:it|(?:this|that|the|my) (?:product|subject|item|locker|mailbox)) with\b/giu,
     phrase => phrase.replace(/\s/gu, HELD),
   );

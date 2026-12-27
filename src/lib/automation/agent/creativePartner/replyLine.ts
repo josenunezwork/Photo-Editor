@@ -3,7 +3,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackgroundProduct';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
-import { COLOR_RANGES, readColorTreatment, type ColorRange } from './colorTreatments';
+import { COLOR_RANGES, keptColorOfV1, readColorTreatment, type ColorRange } from './colorTreatments';
 import { describeColorFillLabelV1, describeRequestedFillV1, findSubjectBackdropV1, sizedProductFrameOnWhiteV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
@@ -136,6 +136,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   croppedAspect: (aw: number, ah: number) => aw <= 32 && ah <= 32 ? `Cropped to ${aw}:${ah}` : 'Cropped',
   croppedToArea: 'Cropped to the marked area',
   croppedSquarePixels: (edge: number) => `Square crop to ${dimensionText(edge, edge)}`,
+  onlyColor: (color: string) => `Black and white, only the ${color} keeps its color`,
+  onlyColorShort: (color: string) => `black and white except the ${color}`,
   resizedTo: (width: number, height: number) => `Resized to ${dimensionText(width, height)}`,
   resizedBeforeSharpening: 'I resized it before sharpening, so it stays crisp.',
   croppedInstagram: (aw: number, ah: number) => `Cropped to ${aw}:${ah} for Instagram`,
@@ -659,8 +661,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       });
       return reply(cropWords, true, Object.freeze([cropPart]));
     }
-    if (singleIntentListed.length > 0) {
-      const said = capitalise(joinWords([...singleIntentListed.map(item => item.words), ...(sizeWords !== null && isFrameNew ? [lower(frameWords), lower(sizeWords)] : [lower(cropWords)])], 'and'));
+    const keptColor = changes.some(change => change.kind === 'color-range') ? keptColorOfV1(after.operations.find(operation => operation.kind === 'color-range') ?? {}) : null;
+    if (singleIntentListed.length > 0 || keptColor) {
+      const said = capitalise(joinWords([...singleIntentListed.map(item => item.words), ...(keptColor ? [copy.onlyColorShort(keptColor.slice(0, -1))] : []), ...(sizeWords !== null && isFrameNew ? [lower(frameWords), lower(sizeWords)] : [lower(cropWords)])], 'and'));
       return reply(sizeWords !== null && saysSharpenBeforeSizeV1(splitLocalCreativeAssignmentSubmissionV1(repairedInput.text)) ? `${said}. ${copy.resizedBeforeSharpening}` : said);
     }
   }
@@ -691,6 +694,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (colours.length > 0 || (split && !(named?.kind === 'recipe' && recipeMade) && !listed.some(item => item.reduction))) {
     const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
     const colourTarget = listed.length === 0 && !split ? target ?? undefined : undefined;
+    const kept = keptColorOfV1(input.after.operations.find(operation => operation.kind === 'color-range') ?? {});
+    if (kept) return reply([...descriptions, copy.onlyColor(kept.slice(0, -1))].join('; '), true);
     for (const range of COLOR_RANGES) {
       const fields = colours.filter(change => change.field.startsWith(range));
       if (fields.length === 0) continue;
