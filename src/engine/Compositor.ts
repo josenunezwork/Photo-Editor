@@ -4132,6 +4132,7 @@ export class Compositor {
     }
     this.creativeGpuProof ??= createCreativePartnerGpuProofV1(this.gl);
     const gpuProof = this.creativeGpuProof;
+    await gpuProof.whenReady(input.signal);
     const holder: { current: ReturnType<CreativePartnerGpuProofV1['submitReduceCapture']> } = { current: null };
     const current = () => !this.disposed && !input.signal.aborted && input.isCurrent() && this.creativeNativeCaptureIsCurrent(ticket);
     const accepted = this.creativeCaptures?.withTexture(ticket, texture => {
@@ -4194,6 +4195,7 @@ export class Compositor {
     if (!check()) return false;
     this.creativeGpuProof ??= createCreativePartnerGpuProofV1(this.gl);
     const gpuProof = this.creativeGpuProof;
+    await gpuProof.whenReady(input.signal);
     const holder: { current: ReturnType<CreativePartnerGpuProofV1['submitComplement']> } = { current: null };
     const submitted = this.creativeCaptures?.withTexture(beforeTicket, beforeTex =>
       this.creativeCaptures?.withTexture(afterTicket, afterTex => {
