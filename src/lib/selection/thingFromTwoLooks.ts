@@ -17,6 +17,11 @@ const WEAK = 0.7;
 const CLEARER = 1.03;
 /** A gap in the thing shows the ground, perhaps in the thing's shade: its light as a share of that beside the thing, how far its hue may drift, in levels, and the step round it against the whole outline's. */
 const DARKEST = 0.55, LIGHTEST = 1.1, SAME_HUE = 16, GAP_EDGE = 0.7;
+/**
+ * An opening that color and edge leave free inside the thing stays free from this share of the thing on, whatever the finder
+ * says: through a mug's handle it takes the wall along. The openings of handles measured 9 and 10 percent, a hole that was none 1.5.
+ */
+const OPENING = 0.05;
 /** Side of the squares the ground's color is averaged in. */
 const TILE = 24;
 
@@ -104,11 +109,15 @@ export function thingFromTwoLooks(own: Uint8Array, marked: Uint8Array, width: nu
     return cells;
   };
   const says = new Uint8Array(n), seen = new Uint8Array(n), shows = new Uint8Array(n), inGap = new Uint8Array(n);
+  /** What lies round the thing by color and edge: all that hangs together with the photo's border. */
+  const outside = new Uint8Array(n), size = mine.reduce((sum, v) => sum + v, 0);
+  for (let i = w + 1; i < n - w - 1; i += 1) if ((i < 2 * w || i >= n - 2 * w || i % w === 1 || i % w === w - 2) && !isRim(i) && !mine[i] && !outside[i]) gather(i, outside, j => !mine[j]);
   for (let start = 0; start < n; start += 1) {
     if (seen[start] || found[start] === mine[start]) continue;
     const adds = found[start]!, place = gather(start, seen, i => found[i] === adds && mine[i] !== adds);
     if (place.length < least) continue;
     if (adds) {
+      if (!outside[start] && place.length >= size * OPENING) { for (const i of place) says[i] = OWN; continue; }
       // What the finder adds belongs to the thing, but for a gap that shows the ground: the loop at a shoe's heel.
       for (const i of place) { says[i] = MARKED; shows[i] = Number(isGround(i)); }
       for (const i of place) if (shows[i] && !inGap[i]) {
