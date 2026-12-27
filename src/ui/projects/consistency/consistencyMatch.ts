@@ -98,7 +98,8 @@ function oneProductOf(photos: readonly ConsistencyPhoto[], byPaper: (photo: Cons
 
 interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: ConsistencyKind | null }
 
-export function matchSet(photos: readonly ConsistencyPhoto[], target: ConsistencySettings['target'], wants: ReadonlySet<SetMatchTrait>, words: string, summaryLabel: string): SetMatchAnswer {
+/** `folder`: a folder at the command line, to be brought to one light. There a backdrop far from the others is that photo's light, and no draft limits how many change. */
+export function matchSet(photos: readonly ConsistencyPhoto[], target: ConsistencySettings['target'], wants: ReadonlySet<SetMatchTrait>, words: string, summaryLabel: string, folder = false): SetMatchAnswer {
   const { normals: shared, bands } = consistencyNormals(photos, target);
   if (photos.length < (target.kind === 'photo' ? 2 : MIN_SET_PHOTOS)) return { none: 'few', leftOut: [] };
   const backdrop = target.kind === 'set' ? agreedBackdrop(photos) : shared.backdrop;
@@ -131,7 +132,7 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
     if (own && photo.kind === 'plain') {
       const found = backdropFinding(photo, normals, bands, false), sloped = photo.uneven !== null && photo.uneven > slope;
       const differs = tintDistance(tintOf(own), tintOf(backdrop)) > SEEN_TINT || Math.abs(luma(...own) - luma(...backdrop)) > SEEN_LIGHT;
-      const near = tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
+      const near = folder || tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
       const read = one?.fits.has(refId) && wants.has('light') ? productLight({ tones: one.tones.get(refId)!, paper: own }, { tones: one.wanted, paper: backdrop }, byPaper(photo), differs) : null;
       const other = found === 'background' && !near;
       if (read) {
@@ -161,6 +162,7 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
     return { operations: [frame, ...operations], fill: null, unable };
   };
 
+  const most = folder ? photos.length : MAX_FIX_PHOTOS;
   const photoOperations: Record<string, MeasuredPhotoCorrection> = {}, photoFills: Record<string, AskSetBackgroundFillIntent> = {};
   const changed: string[] = [], leftOut: { refId: string; kind: ConsistencyKind }[] = [];
   for (const { refId, sourceKey, measurement } of others) {
@@ -169,7 +171,7 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
     if (unable) leftOut.push({ refId, kind: unable });
     else if (wants.has('size') && measurement.cropped && normals.fill !== null) leftOut.push({ refId, kind: 'cropped' });
     if (!operations.length && !fill) continue;
-    if (changed.length < MAX_FIX_PHOTOS) {
+    if (changed.length < most) {
       if (operations.length) photoOperations[refId] = { sourceKey, operations };
       if (fill) photoFills[refId] = fill;
     }
@@ -177,7 +179,7 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
   }
   if (!changed.length) return { none: 'alike', leftOut };
   return {
-    refIds: changed.slice(0, MAX_FIX_PHOTOS), later: Math.max(0, changed.length - MAX_FIX_PHOTOS), leftOut,
+    refIds: changed.slice(0, most), later: Math.max(0, changed.length - most), leftOut,
     intent: {
       originalText: words, summaryLabel, scope: 'selection', subjectFilter: 'all', backgroundFill: null, toneMatch: 'none', referenceLook: null,
       directAdjustmentWords: null, engineStepWords: null, photoOperations, photoFills,

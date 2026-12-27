@@ -55,8 +55,8 @@ export function spotsLike({ spots }: ConsistencyProduct, { mirrored }: Pick<Outl
 export function outlineBox({ outline, width, height }: PhotoPaper): { x: number; y: number; width: number; height: number } | null {
   const across = new Uint32Array(width), down = new Uint32Array(height);
   for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) if (outline[i]) { across[x]! += 1; down[y]! += 1; }
-  const x = across.findIndex(count => count > 2), y = down.findIndex(count => count > 2);
-  return x < 0 || y < 0 ? null : { x, y, width: across.findLastIndex(count => count > 2) - x + 1, height: down.findLastIndex(count => count > 2) - y + 1 };
+  const [x, right, y, bottom] = [across, down].flatMap(line => { const on = [...line.keys()].filter(at => line[at]! > 2); return [on[0] ?? -1, on.at(-1) ?? -1]; }) as [number, number, number, number];
+  return x < 0 || y < 0 ? null : { x, y, width: right - x + 1, height: bottom - y + 1 };
 }
 
 export interface OutlineFit {

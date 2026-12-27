@@ -134,8 +134,10 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
     if (paperDiffers) {
       // Paper is lit before the light is changed, and nothing is lit past white: what it would then lack counts as well.
       const lacks = (knobs: Knobs) => { const most = relit([255, 255, 255], knobs); return labOf(wanted.paper.map((value, c) => Math.min(value, most[c]!)) as Triple).map((value, c) => (value - paper.wanted[c]!) * 2); };
+      // What the camera cut off is missing now: such a paper comes out too dark in this light, never too bright.
+      const cutOff = (knobs: Knobs) => relit(own.paper, knobs).every((value, c) => own.paper[c]! < CUT_OFF || value < wanted.paper[c]! + 6) && Math.max(...own.paper) >= CUT_OFF;
       const light = fit(knobs => [...gaps(own.tones, goal, null, knobs), ...lacks(knobs)], [0, 1, 2], NONE);
-      readings.push({ operations: operationsOf(light), paper: true, cost: size([...gaps(own.tones, goal, null, light), ...lacks(light)]) + (Math.max(...own.paper) >= CUT_OFF ? CUT_OFF_COST : LIGHT_PAPER_COST), off: off(light) });
+      readings.push({ operations: operationsOf(light), paper: true, cost: size([...gaps(own.tones, goal, null, light), ...lacks(light)]) + (cutOff(light) ? CUT_OFF_COST : LIGHT_PAPER_COST), off: off(light) });
     }
     for (const start of [NONE, knobsOf(byPaper)]) {
       const all = fit(knobs => gaps(own.tones, goal, paper, knobs), [0, 1, 2, 3, 4, 5], start);

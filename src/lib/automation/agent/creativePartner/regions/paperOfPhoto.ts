@@ -134,7 +134,9 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
   for (let i = 0; i < loose.length; i += 1) { const { level, tint } = against(data, i * 4, r, g, b); loose[i] = tint > 0.16 || level > 1.9 || level < 0.35 ? 1 : 0; }
   // Paper too bright for the camera in one channel throws a shadow of another color than its own.
   const otherTint = Math.max(...edge) >= 250 && Math.min(...edge) < 243 ? 0.18 : OTHER_TINT;
-  let surface = fitBackdrop(width, height, data, loose);
+  // A gray product on gray paper is no other color than a shadow's, but it has an edge all round.
+  const enclosed = silhouetteOf(besidePaper(data, { at: (_x, _y, c) => [r, g, b][c]!, noise: 0 }, width, height), otherTint, width, height);
+  let surface = fitBackdrop(width, height, data, loose.map((on, i) => on || enclosed[i]!));
   if (!surface) return null;
   let beside = besidePaper(data, surface, width, height), silhouette = silhouetteOf(beside, otherTint, width, height);
   surface = fitBackdrop(width, height, data, silhouette);
