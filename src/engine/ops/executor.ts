@@ -219,6 +219,7 @@ export class OpExecutor {
   private readonly pool: FboPool;
   private readonly quad: FullscreenQuad;
   readonly programCache: ProgramCache;
+  private readonly ownsProgramCache: boolean;
   /**
    * Insertion order is recency order: a cache hit re-inserts to mark recency.
    * Under budget pressure `evictLayerCache` sacrifices the *most* recent end —
@@ -265,13 +266,11 @@ export class OpExecutor {
   private exactSpatialOps = false;
   private blurPlanSize: PictureSize | null = null;
 
-  constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats, pool: FboPool, quad: FullscreenQuad) {
-    this.gl = gl;
-    this.formats = formats;
-    this.pool = pool;
-    this.quad = quad;
+  constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats, pool: FboPool, quad: FullscreenQuad, sharedProgramCache?: ProgramCache) {
+    this.gl = gl; this.formats = formats; this.pool = pool; this.quad = quad;
     this.areaTextures = new AdjustmentAreaTextures(gl);
-    this.programCache = new ProgramCache(gl, fullscreenVertexShader);
+    this.ownsProgramCache = !sharedProgramCache;
+    this.programCache = sharedProgramCache ?? new ProgramCache(gl, fullscreenVertexShader);
   }
 
   isExactSpatialOps(): boolean {
@@ -1055,7 +1054,7 @@ export class OpExecutor {
 
   dispose(): void {
     this.releaseDocumentResources();
-    this.programCache.clear();
+    if (this.ownsProgramCache) this.programCache.clear();
   }
 
   private applyNode(node: AdjustmentNode, source: Texture, width: number, height: number, area: PassArea | null): Framebuffer {

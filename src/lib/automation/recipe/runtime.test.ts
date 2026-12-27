@@ -29,6 +29,8 @@ import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/captureLoo
 import type { CanvasActionOutcome } from '@/lib/automation/agent/canvasPort';
 import type { AutomationDocumentMutationAuthority } from '@/lib/automation/agent/canvasPort';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { ProjectSnapshotCapacityError } from '@/lib/library/projectDocuments';
+import { PhotoLeftAloneError, TOO_LARGE_MESSAGE } from '@/lib/project/layersLeftOut';
 import { captureSourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
 
 const runtimeSource = readFileSync(resolve(import.meta.dirname, 'runtime.ts'), 'utf8');
@@ -1759,6 +1761,68 @@ describe('runtime.projectBatch', () => {
         ),
       ).rejects.toThrow(/agent-run-recipe-mint-v1/);
       expect(calls).not.toContain('export:Batch doc-minted.png');
+    });
+
+    it('keeps running after a per-photo save refusal post-download, but still stops on whole-device storage exhaustion', async () => {
+      const store = await seededStoreDocument();
+      const calls: string[] = [];
+      const baseRuntime = storeBackedRuntime(calls, store);
+      const runtime: AutomationRuntime = {
+        ...baseRuntime,
+        actions: {
+          ...baseRuntime.actions!,
+          withTransientImageDocument: async (file, callback, options) => {
+            await seededStoreDocument();
+            return baseRuntime.actions!.withTransientImageDocument!(file, callback, options);
+          },
+        },
+      };
+      let saves = 0;
+      const run = await runAutomationProjectBatchWhileExclusive(
+        mintedRecipe(['agent-run', 'agent-run-recipe-mint-v1']),
+        [snapshotRef('a', 'first.png'), snapshotRef('b', 'second.png')],
+        runtime,
+        {},
+        snapshotDeps(new Set(['a', 'b'])),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          retainResult: async () => {
+            saves += 1;
+            if (saves === 1) {
+              throw new ProjectSnapshotCapacityError('Too large to save with layers.', { cause: new PhotoLeftAloneError(TOO_LARGE_MESSAGE) });
+            }
+          },
+        },
+      );
+      expect(saves).toBe(2);
+      expect(run.result.files.map(({ name, result: { needsCheck } }) => [name, needsCheck])).toEqual([
+        ['first.png', TOO_LARGE_MESSAGE],
+        ['second.png', undefined],
+      ]);
+
+      // Whole-device storage exhaustion (no PhotoLeftAloneError cause) still stops the batch even after a download.
+      let fullSaves = 0;
+      await expect(runAutomationProjectBatchWhileExclusive(
+        mintedRecipe(['agent-run', 'agent-run-recipe-mint-v1']),
+        [snapshotRef('a', 'first.png'), snapshotRef('b', 'second.png')],
+        runtime,
+        {},
+        snapshotDeps(new Set(['a', 'b'])),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          retainResult: async () => {
+            fullSaves += 1;
+            throw new ProjectSnapshotCapacityError('Not enough room on this device.');
+          },
+        },
+      )).rejects.toThrow('Not enough room on this device.');
+      expect(fullSaves).toBe(1);
     });
   });
 });

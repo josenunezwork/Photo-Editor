@@ -25,6 +25,12 @@ export const HAND_LIMITS = { strokes: 64, points: 400, allPoints: 4000, letters:
 /** One point of a stroke. */
 export interface HandPathPoint extends PressedPoint { readonly press: number }
 
+/** Maps points from a shown image back to pixels of the full photo. */
+export interface HandSeen {
+  readonly box: readonly [number, number, number, number];
+  readonly size: readonly [number, number];
+}
+
 /** One stroke in pixels of the photo, checked. */
 export interface HandStroke {
   readonly tool: HandTool;
@@ -68,6 +74,8 @@ export interface HandStroke {
   readonly scale: number;
   /** The longer side of the whole photo: how far Blur and Sharpen reach goes by it, also where only a part of it is read. */
   readonly longSide: number;
+  /** Optional fields explicitly supplied by the caller (used to report ignored fields). */
+  readonly given?: readonly HandField[];
 }
 
 export interface HandPlan { readonly strokes: readonly HandStroke[] }
@@ -87,11 +95,10 @@ const isNumber = (value: unknown, least: number, most: number): value is number 
 /** How much broader than a fine one each pen writes. */
 const WIDER: Readonly<Record<HandPen, number>> = { fine: 1, brush: 1.12, marker: 1.5, chalk: 1.3 };
 
-/** The picture a program was shown: which part of the photo, and how large. */
-interface Seen { readonly box: readonly [number, number, number, number]; readonly size: readonly [number, number] }
 const SEEN = '"seen" is {"box": [x, y, width, height] in the photo, "size": [width, height] of the picture you were shown}.';
 
-function readSeen(raw: unknown): Seen | null {
+/** Parses a `seen` mapping (`box` in photo pixels, `size` of the shown picture), or returns null. */
+export function parseHandSeen(raw: unknown): HandSeen | null {
   const seen = readExactDataRecord(raw, { required: ['box', 'size'] }), b = seen && readDenseDataArray(seen.box, 4), s = seen && readDenseDataArray(seen.size, 2);
   if (!b || !s || b.length !== 4 || s.length !== 2 || !b.every((v) => isNumber(v, 0, 65_535)) || !s.every((v) => isNumber(v, 1, 16_384))) return null;
   const [x, y, w, h] = b as number[], [width, height] = s as number[];
@@ -99,7 +106,7 @@ function readSeen(raw: unknown): Seen | null {
 }
 
 /** A line may run out of the picture and an outline around its border, by half the picture at most: further off, the point belongs to another picture. */
-function placed(raw: unknown, { box, size }: Seen, allowPress = true): HandPathPoint | null {
+function placed(raw: unknown, { box, size }: HandSeen, allowPress = true): HandPathPoint | null {
   const p = readDenseDataArray(raw, allowPress ? 3 : 2);
   if (!p || p.length < 2 || (!allowPress && p.length !== 2) || !isNumber(p[0], -size[0] / 2, size[0] * 1.5) || !isNumber(p[1], -size[1] / 2, size[1] * 1.5) || (p.length === 3 && !isNumber(p[2], 0, 1))) return null;
   return { x: box[0] + p[0] * box[2] / size[0], y: box[1] + p[1] * box[3] / size[1], press: p.length === 3 ? p[2] as number : 1 };
@@ -115,7 +122,7 @@ function reachOf(path: readonly HandPoint[], to: readonly HandPoint[], asked: nu
 export function readHandPlan(value: unknown, photo: Size): { readonly plan: HandPlan } | { readonly wrong: string } {
   const outer = readExactDataRecord(value, { required: ['strokes'], optional: ['seen'] });
   if (!outer) return { wrong: 'Send an object with "strokes", and "seen" when the points belong to a close-up.' };
-  const whole: Seen = { box: [0, 0, photo.width, photo.height], size: [photo.width, photo.height] }, given = outer.seen === undefined ? whole : readSeen(outer.seen);
+  const whole: HandSeen = { box: [0, 0, photo.width, photo.height], size: [photo.width, photo.height] }, given = outer.seen === undefined ? whole : parseHandSeen(outer.seen);
   if (!given) return { wrong: SEEN };
   const list = readDenseDataArray(outer.strokes, HAND_LIMITS.strokes);
   if (!list?.length) return { wrong: `Send 1 to ${HAND_LIMITS.strokes} strokes.` };
@@ -125,7 +132,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     const wrong = (what: string) => ({ wrong: `Stroke ${index + 1}: ${what}` });
     const s = readExactDataRecord(raw, { required: ['tool'], optional: FIELDS });
     if (!s) return wrong(`needs "tool"; it may have ${FIELDS.join(', ')} and nothing else.`);
-    const seen = s.seen === undefined ? given : readSeen(s.seen);
+    const seen = s.seen === undefined ? given : parseHandSeen(s.seen);
     if (!seen) return wrong(SEEN);
     const { box, size: shown } = seen, scale = box[2] / shown[0], maxScale = Math.max(scale, box[3] / shown[1]), place = (raw: unknown) => placed(raw, seen);
     const tool = HAND_TOOLS.find((name) => name === s.tool);
@@ -191,6 +198,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
       natural: natural ?? null,
       even: s.even === true && !own, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale, longSide: Math.max(photo.width, photo.height),
+      given: FIELDS.filter((field) => s[field] !== undefined),
     });
   }
   if (strokes.some((s) => s.tool === 'select') && !strokes.every((s) => s.tool === 'select')) return { wrong: '"select" strokes make a plan of their own.' };

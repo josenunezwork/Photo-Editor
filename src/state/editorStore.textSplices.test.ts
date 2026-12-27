@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 
+import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
+import { scaleDocumentGeometryText } from './textUniformScale';
 
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
@@ -819,6 +821,40 @@ describe('textStateHelpers', () => {
         runs: [{ start: 0, end: 5, style: { fontSize: MAX_TEXT_FONT_SIZE / 2 + 1 } }],
       };
       expect(scaleTextContentUniformly(withLargeRun, 2)).toBeNull();
+    });
+
+    it('scales text fontSize and sourceSize together during 200% Image Size and scaling Crop', () => {
+      const text = { ...createTextContent(200, 100), content: 'Hello', fontSize: 32, x: 20, y: 40 };
+      const layer = { ...createRasterLayer({ id: 't1', name: 'Text', width: 200, height: 100 }), text };
+      const doc = createDocument({ id: 'd1', name: 'Doc', width: 400, height: 300, layers: [layer] });
+
+      const imageSize = planDocumentGeometry(doc, { kind: 'scale-image', width: 800, height: 600 });
+      expect(imageSize.kind).toBe('planned');
+      if (imageSize.kind !== 'planned') return;
+      const scaled = scaleDocumentGeometryText(doc, imageSize.after, imageSize, 8192, false);
+      const afterImage = scaled.document.layers[0]!;
+      expect(scaled.rescaled).toHaveLength(1);
+      expect(afterImage.text?.fontSize).toBe(64);
+      expect(afterImage.size).toEqual(afterImage.sourceSize);
+
+      const crop = planDocumentGeometry(doc, { kind: 'crop', x: 0, y: 0, width: 200, height: 200, outputSquarePixels: 400 });
+      expect(crop.kind).toBe('planned');
+      if (crop.kind !== 'planned') return;
+      const cropped = scaleDocumentGeometryText(doc, crop.after, crop, 8192, false);
+      expect(cropped.document.layers[0]!.text?.fontSize).toBe(64);
+      expect(cropped.document.layers[0]!.size).toEqual(cropped.document.layers[0]!.sourceSize);
+
+      // Masked text layers also rescale fontSize and sourceSize together when mask rescaling is enabled.
+      const maskedLayer = { ...layer, id: 't-mask', hasMask: true };
+      const maskedDoc = createDocument({ id: 'd2', name: 'Masked', width: 400, height: 300, layers: [maskedLayer] });
+      const maskedPlan = planDocumentGeometry(maskedDoc, { kind: 'scale-image', width: 800, height: 600 });
+      expect(maskedPlan.kind).toBe('planned');
+      if (maskedPlan.kind !== 'planned') return;
+      const maskedScaled = scaleDocumentGeometryText(maskedDoc, maskedPlan.after, maskedPlan, 8192, true, { allowMasked: true });
+      expect(maskedScaled.rescaled).toHaveLength(1);
+      expect(maskedScaled.document.layers[0]!.text?.fontSize).toBe(64);
+      expect(maskedScaled.document.layers[0]!.sourceSize).toEqual({ w: 400, h: 200 });
+      expect(maskedScaled.document.layers[0]!.size).toEqual({ w: 400, h: 200 });
     });
   });
 

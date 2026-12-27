@@ -208,6 +208,25 @@ function hasRoomBelow(bounds: Bounds, height: number): boolean {
   return height - (bounds.y + bounds.height) >= Math.max(1, Math.round(bounds.height * 0.006));
 }
 
+/** Whether a single-subject working cutout has one primary product with room beneath it for a contact shadow. */
+export function canShadowProductCutout(cutout: Readonly<{ width: number; height: number; alpha: Uint8Array }>): boolean {
+  if (cutout.width < 1 || cutout.height < 1 || cutout.alpha.length !== cutout.width * cutout.height) return false;
+  const window = primaryProductWindow({ width: cutout.width, height: cutout.height, data: new Uint8Array(0), alpha: cutout.alpha });
+  if (!window) return false;
+  const masked = window.x === 0 && window.y === 0 && window.width === cutout.width && window.height === cutout.height
+    ? cutout.alpha
+    : (() => {
+      const next = new Uint8Array(cutout.alpha.length);
+      for (let y = window.y; y < window.y + window.height; y += 1) {
+        const start = y * cutout.width + window.x;
+        next.set(cutout.alpha.subarray(start, start + window.width), start);
+      }
+      return next;
+    })();
+  const bounds = wholeProductBounds(masked, cutout);
+  return bounds !== null && hasRoomBelow(bounds, cutout.height);
+}
+
 export async function checkCreativePartnerProductDraftV1(input: Readonly<{
   document: Document;
   renderer: Compositor;

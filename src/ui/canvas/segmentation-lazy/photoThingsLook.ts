@@ -3,7 +3,7 @@ import { mayBePart, piecesOf, wholePlane, wholesOfParts, type AskSmallPhoto } fr
 import { deepestPoint, maskBounds } from '@/lib/segmentation/sam2EdgeRefine';
 import { finishPromptMask } from '@/lib/segmentation/sam2MaskSelection';
 import type { LocalSegmentationRuntime } from './localSegmentationRuntime';
-import { readPhotoPeople } from './photoPeople';
+import { isMostlyPerson, readPhotoPeople } from './photoPeople';
 import type { PromptFrame, PromptPoint, PromptThing, PromptThings } from './promptSegmentationProtocol';
 import type { PromptSegmentationRuntime } from './promptSegmentationRuntime';
 
@@ -150,7 +150,7 @@ export async function lookForThings(host: PhotoThingsHost, progress: PhotoThings
     points.push(...more);
     chosen = choose(answers);
   }
-  const outlines: { alpha: Uint8Array; at: number; parts?: Uint8Array[] }[] = [];
+  const outlines: { alpha: Uint8Array; at: number; bits: Uint32Array; personScore: number; parts?: Uint8Array[] }[] = [];
   const finish = (plane: Float32Array, asked: readonly PromptPoint[]) => finishPromptMask(plane, width, height, asked).alpha;
   const draw = async (pieces: readonly ThingAnswer[], done: (planes: readonly Float32Array[], asked: readonly PromptPoint[]) => void) => {
     const asked = inFrame(pieces.map((piece) => points[piece.point]!)), planes: Float32Array[] = [];
@@ -160,24 +160,43 @@ export async function lookForThings(host: PhotoThingsHost, progress: PhotoThings
     });
     done(planes, asked);
   };
+  const unionBits = (indices: readonly number[]): Uint32Array => {
+    const out = new Uint32Array(chosen[indices[0]!]!.bits.length);
+    for (const index of indices) {
+      const src = chosen[index]!.bits;
+      for (let w = 0; w < out.length; w += 1) out[w]! |= src[w]!;
+    }
+    return out;
+  };
   // A small copy costs the finder one more look at the photo: only where a thing might be a part.
   const wholes = chosen.some(mayBePart) ? await askAtHalfSize(host, (ask) => wholesOfParts(chosen, colours, ask)) : [];
   const single = chosen.map((_, i) => i).filter((i) => !wholes.some((whole) => whole.parts.includes(i)));
-  await draw(single.map((i) => chosen[i]!), (planes, asked) => planes.forEach((plane, k) => outlines.push({ alpha: finish(plane, [asked[k]!]), at: single[k]! })));
+  await draw(single.map((i) => chosen[i]!), (planes, asked) => planes.forEach((plane, k) => {
+    const at = single[k]!;
+    outlines.push({ alpha: finish(plane, [asked[k]!]), at, bits: chosen[at]!.bits, personScore: chosen[at]!.person });
+  }));
   // The pieces of a whole begin with its parts.
   for (const whole of wholes) await draw(piecesOf(whole, chosen, answers), (planes, asked) => outlines.push({
-    alpha: finish(wholePlane(whole, planes), asked), at: Math.min(...whole.parts), parts: whole.parts.map((_, k) => finish(planes[k]!, [asked[k]!])),
+    alpha: finish(wholePlane(whole, planes), asked),
+    at: Math.min(...whole.parts),
+    bits: unionBits(whole.parts),
+    personScore: Math.max(...whole.parts.map((part) => chosen[part]!.person)),
+    parts: whole.parts.map((_, k) => finish(planes[k]!, [asked[k]!])),
   }));
   outlines.sort((a, b) => a.at - b.at);
   const things: PromptThing[] = [];
-  for (const { alpha, at, parts } of outlines) {
+  for (const { alpha, bits, personScore, parts } of outlines) {
     const box = maskBounds(alpha, width, height);
     const inside = box && deepestPoint(alpha, width, box);
     if (!inside) continue;
+    // The tile map can mistake a plain clay cup or mug for skin at a single scale; verify across three scales with
+    // surrounding context (`isLikeSkin = true`) so uncertain objects stay "This thing" rather than "Person or pet".
+    const person = personScore >= 0.4
+      && await isMostlyPerson(frame, bits, (square) => host.people(square), true);
     things.push({
       x: inside.point.x / width, y: inside.point.y / height,
       box: { left: box.x / width, top: box.y / height, width: box.width / width, height: box.height / height },
-      person: chosen[at]!.person >= 0.4,
+      person,
       alpha, ...(parts ? { parts } : {}), picture: thingPicture(frame, alpha, box),
     });
   }

@@ -17,7 +17,9 @@ import { createPicturesReport } from './picturesReport';
 import { AGY_CLI_EFFORTS } from './agyCliProcess';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
-import { createGeminiFullFrameImageService, createGeminiRoutedImageService, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS, GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
+import { createGeminiFullFrameImageService, createGeminiInteractions, createGeminiRoutedImageService, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS, GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
+import { createAnsweredModelGuard } from './answeredModel';
+import { createGeminiDirectPicture } from './geminiDirectPicture';
 import type { GeminiRegionalMaskMode } from './geminiHardMask';
 import { createOpenAIImageService } from './openAIImageService';
 import { withPaidResponseArchive } from './paidResponseArchive';
@@ -487,7 +489,10 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
     }
     const structuralModel = configuration.geminiImageModel === 'nano-banana-2.1' ? { model: GEMINI_IMAGE_NANO_BANANA_2_1_MODEL } : {};
     const regionalMask = configuration.geminiRegionalMask ? { regionalMask: configuration.geminiRegionalMask } : {};
-    const base = archive(createGeminiFullFrameImageService({ ...common, ...structuralModel, ...regionalMask, apiKey: key, onNewerModel: newer => { newerImageModel = newer; }, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }));
+    const answered = createAnsweredModelGuard();
+    const full = createGeminiFullFrameImageService({ ...common, ...structuralModel, ...regionalMask, apiKey: key, answered, onNewerModel: newer => { newerImageModel = newer; }, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true });
+    // A direct picture is priced and shaped for the default model alone; the Lite-first routing below does not pass it on.
+    const base = archive({ ...full, ...(configuration.geminiImageModel === 'nano-banana-2.1' ? {} : { directPicture: createGeminiDirectPicture({ google: createGeminiInteractions(key, fetcher), answered }) }) });
     // Opt-in Lite-first routing keeps the default's identity and ceiling; a ceiling below Lite's floor keeps every call on the default.
     if (configuration.geminiImageModel !== 'lite-first' || imageCost < GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS) return base;
     const routine = archive(createGeminiFullFrameImageService({ ...common, apiKey: key, model: GEMINI_IMAGE_LITE_MODEL, imageSize: '1K', focusWindow: 'auto', allowApprovedReference: false }));

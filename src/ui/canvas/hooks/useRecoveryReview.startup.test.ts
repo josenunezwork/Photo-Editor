@@ -8,9 +8,14 @@ import { recordRecoveryDeparture, readRecoveryDeparture } from '@/lib/platform/r
 import { createDocument } from '@/model/Document';
 
 const readRecoveryInventory = vi.fn<() => Promise<RecoveryInventoryReadResult>>();
+const inventoryListeners = new Set<() => void>();
 vi.mock('@/lib/platform/sessionRecovery', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/platform/sessionRecovery')>(),
   readRecoveryInventory: () => readRecoveryInventory(),
+  onRecoveryInventoryChange: (listener: () => void) => {
+    inventoryListeners.add(listener);
+    return () => { inventoryListeners.delete(listener); };
+  },
 }));
 
 const { useRecoveryReview } = await import('./useRecoveryReview');
@@ -312,5 +317,27 @@ describe('startup recovery tells, it does not open the review', () => {
 
     await act(async () => { release(); await held; });
     await waitFor(() => expect(result.current.phase).toBe('ready'));
+  });
+
+  it('updates and clears the startup notice when a waiting copy is deleted elsewhere', async () => {
+    const a = offer('a', 'One');
+    const b = offer('b', 'Two');
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [a, b] });
+    const announce = vi.fn();
+    useEditorStore.setState({ hubOpen: false });
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored), announce));
+    await waitFor(() => expect(result.current.startupNotice?.message).toBe(copy.waiting(2)));
+    expect(announce).toHaveBeenCalledTimes(1);
+
+    // Deleting one copy updates the startup notice to the remaining copy without re-toasting.
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [b] });
+    act(() => { for (const listener of inventoryListeners) listener(); });
+    await waitFor(() => expect(result.current.startupNotice?.message).toContain('“Two”'));
+    expect(announce).toHaveBeenCalledTimes(1);
+
+    // Deleting the last copy clears the startup notice completely.
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [] });
+    act(() => { for (const listener of inventoryListeners) listener(); });
+    await waitFor(() => expect(result.current.startupNotice).toBeNull());
   });
 });

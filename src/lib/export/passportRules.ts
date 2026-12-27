@@ -680,7 +680,7 @@ function buildSheetCutMarks(
   }
 
   return buildCornerCutMarks(
-    cells.map((cell) => ({ x: cell.xMm, y: cell.yMm, width: cell.widthMm, height: cell.heightMm })),
+    cells.map((cell) => ({ x: cell.xMm, y: cell.yMm, w: cell.widthMm, h: cell.heightMm })),
     sheetW,
     sheetH,
     {

@@ -10,8 +10,6 @@ import {
   exceedsUnionProductAreaCap,
   resolvePaidMarkAdmission,
   compositePaidPatchOverLocal,
-  evaluatePaidDetailRetentionVeto,
-  PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION,
   type LayerProgramFlowInput,
   type LayerProgramFlowOutcome,
   regionalRemovalBrief,
@@ -19,6 +17,7 @@ import {
   MEASURED_FLAT_ADVISORY_NOTE,
   createSceneModelQueryResolver,
 } from './layerProgramFlow';
+import { evaluatePaidDetailRetentionVeto, PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION } from './paidDetailRetention';
 
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
@@ -70,6 +69,8 @@ import type { NormRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 
+const DETAILS_DOUBT = 'Small details in the edited area may be wrong. Look closely.';
+
 async function fixture(mode?: Parameters<typeof createFixture>[0]) {
   const f = createFixture(mode);
   const result = await runLayerProgramFlow(f.flowInput);
@@ -116,7 +117,7 @@ it('pins the detail veto at forty percent and ignores matte seams', () => {
   expect(evaluatePaidDetailRetentionVeto({ before, local: solid(65), paid, roi, admittedAlpha }).vetoed).toBe(false);
 });
 
-it('(d) rejects erased recovered glyphs before a paid-preferring comparison can accept them', async () => {
+it('(d) shows a union that erased recovered glyphs with its doubt, where the comparison alone would say nothing', async () => {
   const f = await fixture('veto');
   expect(f.dispatch).toHaveBeenCalledOnce();
   if (f.result.status !== 'completed' || !f.local || !f.scope) throw new Error('Expected executions');
@@ -124,9 +125,8 @@ it('(d) rejects erased recovered glyphs before a paid-preferring comparison can 
   const selection = evaluateGeneratedVsLocalDraft({ taskKind: 'clean-plate', before: f.source, local: f.local.raster,
     generated: solid(135), matte: { roi, alpha, band: computeRing(alpha, roi.width, roi.height, 12), reliable: true }, core: alpha });
   expect(selection.winner).toBe('paid');
-  expect(f.result.execution.raster.data).toEqual(f.local.raster.data);
-  expect(f.result.program.attempts.some(a => a.outcome === 'superseded' && a.reason?.includes('detail-retention veto'))).toBe(true);
-  expect(f.journal.mock.calls.filter(([, text]) => text.includes('detail-retention veto'))).toHaveLength(1);
+  expect(f.result.execution.raster.data[(35 * 96 + 45) * 4]).toBe(135);
+  expect(f.result.verdict.doubts.map(doubt => doubt.note)).toEqual([DETAILS_DOUBT]);
   expect(f.rankCalls).toBe(0);
 });
 
@@ -285,13 +285,12 @@ it.each(['union', 'veto'] as const)('journals the real task %s dispatch, reserva
   expect(summaries.filter(text => text === PAID_JOURNAL.unionDispatch(3))).toHaveLength(1);
   expect(summaries.filter(text => text === PAID_JOURNAL.settled(48_000, 'actual', 150_000))).toHaveLength(1);
   expect(summaries.indexOf(PAID_JOURNAL.reserved(150_000))).toBeLessThan(summaries.indexOf(PAID_JOURNAL.settled(48_000, 'actual', 150_000)));
-  expect(summaries.filter(text => mode === 'veto' ? text.startsWith(PAID_JOURNAL.unionRejected('')) : text === PAID_JOURNAL.unionAccepted)).toHaveLength(1);
-  if (mode === 'veto') {
-    expect(snapshot.journal.filter(row => row.summary.includes('detail-retention veto'))).toMatchObject([{ event: 'image-edit-unused' }]);
-    expect(snapshot.layerProgram?.attempts.some(attempt => attempt.outcome === 'superseded' && attempt.reason?.includes('detail-retention veto'))).toBe(true);
-  } else {
-    expect(snapshot.journal.filter(row => row.summary === PAID_JOURNAL.unionAccepted)).toMatchObject([{ event: 'incumbent' }]);
-  }
+  expect(snapshot.journal.filter(row => row.summary === PAID_JOURNAL.unionAccepted)).toMatchObject([{ event: 'incumbent' }]);
+  // The paid picture is the result either way; one a check doubts says so first, and waits for the person's Keep.
+  const shown = snapshot.candidates.find(candidate => candidate.id === snapshot.selectedCandidateId);
+  expect(decodeGeneralImagePixels(shown!.pixels)![(35 * 96 + 45) * 4]).toBe(135);
+  expect(shown!.verificationNotes?.[0]).toBe(mode === 'veto' ? DETAILS_DOUBT : undefined);
+  expect(shown!.review).toBe(mode === 'veto' ? 'revise' : 'accepted');
   expect(snapshot.journal.filter(row => row.summary === PAID_JOURNAL.settled(48_000, 'actual', 150_000))).toMatchObject([{ event: 'observation' }]);
   expect(publish).not.toHaveBeenCalled();
 });

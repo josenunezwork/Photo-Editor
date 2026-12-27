@@ -1362,6 +1362,8 @@ describe('layer multi-selection command compatibility', () => {
       'editor.layer.toggle-selected-layer-locks',
       'editor.layer.merge-exposure-fusion',
       'editor.layer.focus-stack',
+      'editor.layer.take-people-away',
+      'editor.layer.less-noise',
     ]);
     expect(selectedLayers?.onSelect).toBeUndefined();
 

@@ -74,7 +74,11 @@ function uniqueRef(project: LibraryProject | null, id: string): LibraryDocumentR
   const matches = project?.documents.filter(row => row.id === id) ?? [];
   return matches.length === 1 ? matches[0] : undefined;
 }
-const rowJson = (ref: LibraryDocumentRef) => { const { originalHandle: _handle, ...row } = ref; return methodJobJson(JSON.parse(JSON.stringify(row))); };
+// Opening a photo updates only its open-tracking stats, which are never a change to the photo or its metadata.
+const rowJson = (ref: LibraryDocumentRef) => {
+  const { originalHandle: _handle, lastOpenedAt: _lastOpenedAt, openCount: _openCount, ...row } = ref;
+  return methodJobJson(JSON.parse(JSON.stringify(row)));
+};
 function keepNotPublished(error: unknown, markerWritten = false, requiredBytes?: number) {
   const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, requiredBytes);
   return new ProjectMethodNotPublishedError(quota?.message ?? (error instanceof Error ? error.message : COPY.keepRefused),
@@ -531,9 +535,15 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               || !ref.versions.some(v => v.id === data.operationId && v.tileDocumentId === request.receipt.priorHeadTileDocumentId)
               || host.cloudBackupEnabled(request.projectId)) return null;
             // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
+            // Opening a photo (`lastOpenedAt`/`openCount`) is no edit; carry its current open stats onto the restored row.
             // Keep clears import provenance when installing a new head, so the post-Keep row must not carry it.
-            const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...priorWithoutProvenance } = data.priorRef;
-            const expectedCurrent = { ...priorWithoutProvenance, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
+            const { lastOpenedAt: _priorLastOpenedAt, openCount: _priorOpenCount, ...priorWithoutOpenStats } = data.priorRef;
+            const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...priorWithoutProvenance } = priorWithoutOpenStats;
+            const openStats = {
+              ...(ref.lastOpenedAt !== undefined ? { lastOpenedAt: ref.lastOpenedAt } : {}),
+              ...(ref.openCount !== undefined ? { openCount: ref.openCount } : {}),
+            };
+            const expectedCurrent = { ...priorWithoutProvenance, ...openStats, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
               ...(ref.originalFolder ? { originalFolder: ref.originalFolder } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
               storageBytes: ref.storageBytes, revisionAtAdd: ref.revisionAtAdd, versions: ref.versions };
             if (methodJobJson(JSON.parse(JSON.stringify(ref))) !== methodJobJson(JSON.parse(JSON.stringify(expectedCurrent)))) return null;
@@ -549,8 +559,8 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               && data.priorRef.layerCount === 1
               && ref.originalHandle === undefined
               && ref.originalFolder === undefined;
-            const { importedSnapshot: _droppedImportedSnapshot, ...priorWithoutImportedSnapshot } = data.priorRef;
-            const restoredBase = keepsImportedSnapshot ? data.priorRef : priorWithoutImportedSnapshot;
+            const { importedSnapshot: _droppedImportedSnapshot, ...priorWithoutImportedSnapshot } = priorWithoutOpenStats;
+            const restoredBase = { ...(keepsImportedSnapshot ? priorWithoutOpenStats : priorWithoutImportedSnapshot), ...openStats };
             // The link verified above must still be the one on the row; a changed link refuses rather than guessing.
             if (relink && data.priorSourceKind === 'folder' && (link?.kind !== 'folder'
               || ref.originalFolder!.grantId !== link.grantId || ref.originalFolder!.path !== link.path)) return null;

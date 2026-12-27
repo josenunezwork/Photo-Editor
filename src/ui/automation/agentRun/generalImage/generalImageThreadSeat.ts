@@ -6,9 +6,33 @@ import { createContext, type ReactNode } from 'react';
  * pinned rail, requirements and tries. The row is one element for the whole run; it reads the task by itself.
  */
 export interface GeneralImageLiveTurn {
-  readonly queue: (text: string) => boolean;
+  /** Absent while one picture is made: nothing reads more words before it is there. */
+  readonly queue?: (text: string) => boolean;
   readonly stop: () => void;
   readonly live?: ReactNode;
+}
+/** One picture that waits for the person's Keep or Discard. Ask's box offers both as words, and keeps it before the next request. */
+export interface GeneralImageWaitingPicture {
+  /** The bar's own Keep, one History step; false when the picture did not reach the photo. */
+  readonly keep: () => Promise<boolean>;
+  readonly discard: () => void;
+  /** The same request on a new card. Nothing is sent before its button is pressed. */
+  readonly again: () => void;
+}
+/** Nothing in the turn waits for the person: its card holds no button that starts it, only the reason why, or its one picture did not come. */
+export interface GeneralImageEmptyTurn {
+  /** The turn's Back to Ask. */
+  readonly putAway: () => void;
+  /** Its one picture did not come: the same request on a new card, which is what "try again" in Ask's box asks for. */
+  readonly again?: () => void;
+}
+/** A discarded result that still offers Undo. `finish` ends the wait now: the request stops and the panel closes, so Ask's box can send again at once. */
+export interface GeneralImageDiscardWait {
+  readonly finish: () => void;
+  /** The Undo button. */
+  readonly undo: () => void;
+  /** It was one picture: ends the wait and shows the same request on a new card. */
+  readonly again?: () => void;
 }
 /**
  * A paused engine request, handed to Ask's Activity so it shows as a Needs You card. The words are the panel's own,
@@ -29,13 +53,14 @@ export interface GeneralImageThreadSeat {
   readonly onLiveTurn: (turn: GeneralImageLiveTurn | null) => void;
   /** The panel shows the card (or form) that starts a request; false once a request ran, or the panel is gone. */
   readonly onStartShown?: (shown: boolean) => void;
+  /** The next request puts such a turn away first. Null for everything else. */
+  readonly onNothingToStart?: (turn: GeneralImageEmptyTurn | null) => void;
   /** The run is paused (its own status reads the paused sentence), or null once it is not. */
   readonly onPausedTurn?: (turn: GeneralImagePausedTurn | null) => void;
-  /**
-   * A discarded result is waiting out its Undo: `finish` ends the wait now (the request stops and the panel closes), so
-   * Ask's box can send again at once; `undo` is the Undo button. Null when nothing waits or the person brought the result back.
-   */
-  readonly onDiscardWaiting?: (waiting: Readonly<{ finish: () => void; undo: () => void }> | null) => void;
+  /** Null when nothing waits or the person brought the result back. */
+  readonly onDiscardWaiting?: (waiting: GeneralImageDiscardWait | null) => void;
+  /** `coming` while one picture is made, the picture while it waits, null for everything else. */
+  readonly onOnePicture?: (picture: GeneralImageWaitingPicture | 'coming' | null) => void;
   /**
    * Ask's box holds words. The turn's one Stop in Ask's column is the send button's seat, which turns back into Send
    * while words wait (AskExperience's `composerStop`); for exactly that time the live row (or the rail) draws a quiet Stop instead, so
