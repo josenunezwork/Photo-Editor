@@ -89,7 +89,7 @@ import { AskEngineDoorPopover } from './AskEngineDoorPopover';
 import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askOptionGlyphs';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts, wordingsOfLatest } from './askRequestParts';
-import { askClarificationOptions, askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
+import { askClarificationOptions, askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, askRefusalStartersFor, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
@@ -1162,7 +1162,7 @@ export function AskExperience(props: AskExperienceProps) {
   // The chips are the examples the refusal sentence names, from the same list in the same order, so they always agree.
   const areaRefusalStarters = areaRefused ? ASK_REFUSAL_EXAMPLE_STARTERS.area : [];
   const wholePhotoRefusalStarters = !areaRefused && replyLine === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood && hasOpenPhoto
-    ? ASK_REFUSAL_EXAMPLE_STARTERS['whole-photo'] : [];
+    ? askRefusalStartersFor(latestWords) : [];
   const areaRefusalChips = areaRefusalStarters.length > 0 ? <div key="area-refusal-starters" role="group" aria-label={ASK_COPY.areaRefusalStarters}
     data-ask-area-refusal-starters="true" className="flex flex-wrap gap-2">{areaRefusalStarters.map(starterButton)}</div>
     : wholePhotoRefusalStarters.length > 0 ? <div key="refusal-examples" role="group" aria-label={ASK_COPY.starters}

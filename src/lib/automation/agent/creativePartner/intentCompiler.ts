@@ -21,11 +21,13 @@ import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointi
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
 import { AREA_PIXELATE_RE, areaBlurMilliPixelsV1, areaPixelateBlockPixelsV1, readCreativeAssignmentLayerFromAreaV1 } from './regions/areaWords';
 export { areaPixelateBlockPixelsV1, readCreativeAssignmentLayerFromAreaV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1 } from './regions/areaWords';
+import { sentencesOfMessage, wishesOfMessage } from './messageSentences';
+import { splitLookPlacementV1 } from './regions/lookExclusion';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind, measuredCorrectionKind, namedCorrectionKind } from './autoCorrectionRequest';
 import { asksWhatToWhitenV1 } from './vagueAskReading';
-import { joinSpokenAmountsV1, readLookShareV1, withoutAmountHedgesV1, withoutPraiseV1 } from './spokenAmount';
+import { joinSpokenAmountsV1, readLookShareV1, sayAmountOfEachV1, withoutAmountHedgesV1, withoutPraiseV1 } from './spokenAmount';
 import { readWhyQuestionV1 } from './whyQuestion';
 import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
@@ -2206,17 +2208,13 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
 const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is|(?:the )?same (?:again|as (?:that|this|it (?:is|was))))$/u;
-const TONE_COMPARATIVE = '(?:brighter|lighter|darker|warmer|cooler|colder)';
-const GENTLE_TONE_CHAIN = new RegExp(
-  '\\b(a (?:bit|little|touch|tad)|slightly)\\s+' + TONE_COMPARATIVE
-  + '(?:\\s+and\\s+' + TONE_COMPARATIVE + ')+(?=\\s*(?:$|[.!?,;\\n])|\\s+(?:and|then|but|plus|with)\\b)',
-  'giu',
-);
 
 export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
-  // A leading amount governs bare comparative siblings. An explicit amount, new target, or "then" starts its own step.
-  const qualified = readEverydayWishesV1(text).replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
-    phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
+  const wishes = wishesOfMessage(text, sentence => splitLocalCreativeAssignmentSubmissionV1(sentence, hasDraftContext), (words, namesItsPlace) => namesItsPlace
+    ? readMarkRemovalRequest(words)?.supported === true || readSubjectBackgroundRequest(words, 'local') !== null || readCropIntentV1(words) !== null || canDraftCreativeAssignmentInRegionV1(splitLookPlacementV1(words)?.look ?? '')
+    : canDraftCreativeAssignmentInRegionV1(words));
+  if (wishes) return wishes;
+  const qualified = sayAmountOfEachV1(readEverydayWishesV1(text));
   const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified, UNDO_READER), hasDraftContext);
   // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first.
   return pieces.map((piece, index) => index > 0 && readPhotoComplaint(pieces[0]!) && !readPhotoComplaint(piece) && readPhotoComplaint(`it's ${piece}`)
@@ -2224,6 +2222,8 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
 }
 
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
+  const sentences = sentencesOfMessage(text);
+  if (sentences.length > 1) return withoutPraiseV1(sentences.flatMap(sentence => splitCreativeAssignmentSubmissionV1(sentence, hasDraftContext)));
   if (readProductFramingIntentV1(text) || readContactShadowIntentV1(text)
     || SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))
     || readCropIntentV1(text)

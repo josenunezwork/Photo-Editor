@@ -3,7 +3,7 @@ import { askRequestPartStarter } from './askRequestParts';
 import { askNamesUnreadObjectV1 } from './askOnDevice';
 import { isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
-import { creativeAssignmentRefusalExamplesV1, type CreativeAssignmentExampleScopeV1 } from '@/lib/automation/agent/creativePartner/workingExamples';
+import { CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1, creativeAssignmentRefusalExamplesV1, type CreativeAssignmentExampleScopeV1 } from '@/lib/automation/agent/creativePartner/workingExamples';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentReplyV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 
@@ -138,9 +138,13 @@ export function askPartsOptions(parts: readonly string[]): { question: string; a
 
 /** The refusal's named examples as chips: on-device starters that send the example's own words. */
 export const ASK_REFUSAL_EXAMPLE_STARTERS: Readonly<Record<CreativeAssignmentExampleScopeV1, readonly AskStarter[]>> = Object.freeze({
-  'whole-photo': creativeAssignmentRefusalExamplesV1('whole-photo').map(example => Object.freeze({ id: `working-whole-photo-${example.id}`, label: example.label, text: example.text })),
+  'whole-photo': CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1['whole-photo'].map(example => Object.freeze({ id: `working-whole-photo-${example.id}`, label: example.label, text: example.text })),
   area: creativeAssignmentRefusalExamplesV1('area').map(example => Object.freeze({ id: `working-area-${example.id}`, label: example.label, text: example.text })),
 });
+
+/** Those of the whole photo that have to do with the words that were refused. */
+export const askRefusalStartersFor = (words: string): readonly AskStarter[] => creativeAssignmentRefusalExamplesV1('whole-photo', words)
+  .flatMap(({ text }) => ASK_REFUSAL_EXAMPLE_STARTERS['whole-photo'].filter(starter => starter.text === text));
 
 /** A graph's edits by their operation instances, which an Undo that restores a Keep as the draft carries over. */
 export const keptEdits = (graph: Readonly<{ operations: readonly Readonly<{ instanceId: string }>[] }>) => graph.operations.map(op => op.instanceId).join(' ');

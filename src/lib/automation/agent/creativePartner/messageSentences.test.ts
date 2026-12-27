@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
+import { splitCreativeAssignmentSubmissionV1 } from './intentCompiler';
+import { sentencesOfMessage } from './messageSentences';
+
+const stepsOf = (message: string) => readCreativeAssignmentCompoundStepsV1(message, { width: 6000, height: 4000 }).steps;
+
+describe('a message of several sentences', () => {
+  it('ends a sentence at its mark, and not inside a number, a name or quotes', () => {
+    expect(sentencesOfMessage('Brighten it. Make it warmer.')).toHaveLength(2);
+    expect(sentencesOfMessage('brighten it a lot?? it’s so dark')).toHaveLength(2);
+    expect(sentencesOfMessage('Blur it by 1.5 px. Thanks!')).toHaveLength(1);
+    expect(sentencesOfMessage('St. Pauls looks dark. Brighten it.')).toHaveLength(2);
+    expect(sentencesOfMessage('Write "Stop. Look." on it')).toHaveLength(1);
+    expect(splitCreativeAssignmentSubmissionV1('Brighten it. Make it warmer.')).toEqual(['Brighten it', 'Make it warmer.']);
+  });
+
+  it('keeps the wishes and leaves out the story around them', () => {
+    expect(stepsOf('ok so i took this at the market. can u brighten it a bit? it’s so dark, and my aunt wants it for the church newsletter. thx!!')).toEqual(['brighten it a bit']);
+    expect(stepsOf('Can you make the light a little warmer and brighter, like morning sun? It is for our menu.')).toEqual(['make it a little warmer', 'make it a little brighter']);
+    expect(stepsOf('Remove the boxes on the left and the buckets in the back. Then brighten it!')).toEqual(['Remove the boxes on the left and the buckets in the back', 'brighten it']);
+  });
+
+  it('gives a color to the background and a look to its own place', () => {
+    expect(stepsOf('make the background a warm cream color instead of the mint? it clashes with our counters. keep the shoe the same')).toEqual(['make the background cream']);
+    expect(stepsOf('Make the shoes a little brighter and whiter. He starts school on Monday.')).toEqual(['Make the shoes a little brighter', 'Make the shoes whiter']);
+    // No mask finds the wood, so it is asked about, and the whole photo is not darkened in its place.
+    expect(stepsOf('make the wood warmer and a little darker. it was shot at night')).toEqual(['make the wood warmer', 'make the wood a little darker']);
+  });
+
+  it('names a limit it cannot hold beside the draft', () => {
+    const read = readCreativeAssignmentCompoundStepsV1('warm it up a bit. keep the label on the jar the same. thanks');
+    expect(read).toEqual({ steps: ['warm it up a bit', 'keep the label on the jar the same'], unboundProtection: null });
+  });
+});

@@ -53,7 +53,7 @@ const CASES: readonly Case[] = [
   ['undo that but keep the crop', ['crop it square'], 'undo that but keep the crop'],
   ['only the more part', ['more contrast and more vibrance'], 'only the more part'],
   ['only the crop part', ['undo that and crop it square'], 'only the crop part'],
-  ['only the warmer part', ['warmer and more contrast, but keep the label'], 'only the warmer part'],
+  ['only the warmer part', ['warmer and more contrast, but keep the label'], 'undo that and warmer'],
   ['only the warmer part', ['warmer and more contrast, not the background'], 'only the warmer part'],
 ];
 

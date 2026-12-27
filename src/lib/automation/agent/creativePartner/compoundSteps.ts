@@ -2,10 +2,14 @@ import { readKeptColorV1 } from './colorTreatments';
 import type { CreativeAssignmentSourceV1 } from './assignmentTypes';
 import { isStraightenRequestV1, readCropIntentV1 } from './geometryAndNoise';
 import { canDraftCreativeAssignmentInRegionV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
+import { readMarkRemovalRequest } from './markRemovalRequest';
+import { LEAVES_AS_IT_IS, sentencesOfMessage } from './messageSentences';
 import { readBareExcludedPartV1, readPartRemarkV1, readLookExclusionBesideLookV1, splitLookExclusionV1, splitLookPlacementV1, type LookExclusionTargetV1, type LookExclusionV1 } from './regions/lookExclusion';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 
-const PRESERVE = /^(?:(?:keep|leave|preserve|keeping|leaving|preserving) (?!only\b)|without (?:changing|affecting|touching)\b|(?:do not|don’t|don't) (?:change|affect|touch)\b|while (?:keeping|leaving|preserving)\b)/iu;
+/** "Natural", "everything else": how the result should be, and no part of the photo. */
+const MANNER = /^(?:keep|leave|do not|don['’]?t|preserve|without|while)\b.*\b(?:(?:everything|the rest)\b.*|(?:the|its?) (?:overall )?(?:look|style|feel|vibe|mood)|natural(?:[- ]looking)?|realistic|simple|real|fake|overdone|too \p{L}+)(?: (?:the same|as (?:it )?is|alone|unchanged|though|tho))?[.!]?$/iu;
+const NAMES_THE_BACKGROUND = /\b(?:background|backdrop|bg|wall|floor|ground|behind)\b/iu;
 
 export interface CreativeAssignmentCompoundStepsV1 {
   readonly steps: readonly string[];
@@ -50,10 +54,12 @@ export function readCreativeAssignmentCompoundStepsV1(
   text: string,
   size?: Pick<CreativeAssignmentSourceV1, 'width' | 'height'>,
 ): CreativeAssignmentCompoundStepsV1 {
-  const parts = splitLocalCreativeAssignmentSubmissionV1(text, true);
+  const parts = splitLocalCreativeAssignmentSubmissionV1(text, true), several = sentencesOfMessage(text).length > 1;
   const steps: string[] = [];
   const excluded: LookExclusionV1[] = [];
   let unboundProtection = null as string | null;
+  /** What must stay, in words no mask fits. */
+  const limits: string[] = [];
   // “Darken everything but the background” and “… not the background and the label” name a part with no verb.
   let partMayFollow = false;
   for (const part of parts) {
@@ -64,7 +70,7 @@ export function readCreativeAssignmentCompoundStepsV1(
       continue;
     }
     partMayFollow = false;
-    if (steps.length === 0 || !PRESERVE.test(part)) {
+    if (steps.length === 0 || !LEAVES_AS_IT_IS.test(part)) {
       const inside = readSubjectBackgroundRequest(part, 'local', size) || readKeptColorV1(part) ? null : splitLookExclusionV1(part);
       if (inside && isLook(inside.look)) {
         steps.push(inside.look);
@@ -102,9 +108,17 @@ export function readCreativeAssignmentCompoundStepsV1(
     if (exclusion?.target && steps.some(isLook)) {
       excluded.push(exclusion);
       partMayFollow = true;
-    } else {
-      unboundProtection = part;
-    }
+    } else limits.push(part);
+  }
+  for (const limit of limits) {
+    if (MANNER.test(limit)) continue;
+    const reads = steps.map(step => readSubjectBackgroundRequest(step, 'local', size)), touches = reads.some(read => read?.some(target => target.target !== 'background'));
+    const onlyBehind = reads.every((read, at) => read !== null || !isLook(steps[at]!)) && reads.some(read => read !== null) && !touches;
+    // White behind the shoe leaves the shoe as it is.
+    if (onlyBehind && !NAMES_THE_BACKGROUND.test(limit)) continue;
+    // A look is drafted, and the limit it could not hold is named beside it. A removal or a new color waits for the person.
+    if (steps.every(isLook) || several && !steps.some(step => readMarkRemovalRequest(step)?.supported)) steps.push(limit);
+    else unboundProtection ??= limit;
   }
   // “More contrast only on the product”: one look and the place it is for. Several looks may each have a place of their
   // own, which one mask cannot serve, so those keep their reading.
@@ -119,6 +133,7 @@ export function readCreativeAssignmentCompoundStepsV1(
   const first = excluded[0];
   // One mask serves one part. A part with no mask, or two different parts, waits for the person.
   const unserved = excluded.find(item => item.target === null) ?? excluded.find(item => item.target !== first!.target);
+  if (several && unserved) { steps.push(unserved.wording); return { steps, unboundProtection }; }
   unboundProtection ??= unserved?.wording ?? null;
   return { steps, unboundProtection,
     ...(first?.target && unboundProtection === null ? { exclusion: { wording: first.wording, target: first.target } } : {}) };
