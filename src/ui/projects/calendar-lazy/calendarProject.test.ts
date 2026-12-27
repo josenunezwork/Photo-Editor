@@ -1,12 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDefaultCalendarSpec, type CalendarProjectRecord, type CalendarSpec } from '@/lib/document/calendar/calendarLayout';
-import type { LibraryProject } from '@/lib/library/types';
+import type { DocumentTabTransitionObserver } from '@/lib/document/documentTabTransitionOutcome';
+import { newPhotoFrameShapeId } from '@/lib/layer/photoFrame';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { calendarBackgroundShapeId } from '@/lib/shell/calendarState';
+import type { Document } from '@/model/Document';
+import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import {
+  clearProjectDocumentLinks, getProjectDocumentLink, projectDocumentLink, recordProjectDocumentCommit, rememberProjectDocumentLink,
+} from '@/ui/projects/projectDocumentLinkage';
+import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 
 const state = {
   project: null as LibraryProject | null,
   pickedDir: null as FileSystemDirectoryHandle | null,
   nextTile: 1,
+  activeDocument: null as Document | null,
+  dirty: false,
+  buildCalls: [] as number[],
+  onBuild: null as ((pageIndex: number) => void) | null,
 };
 
 vi.mock('@/lib/library/libraryDb', () => ({
@@ -38,13 +53,17 @@ vi.mock('@/lib/document/calendar/calendarDocument', async (orig) => {
   const actual = await orig<typeof import('@/lib/document/calendar/calendarDocument')>();
   return {
     ...actual,
-    buildCalendarPageDocument: vi.fn(async ({ pageIndex }: { pageIndex: number }) => ({
-      document: { id: `doc-${pageIndex}`, width: 10, height: 10, layers: [], revision: 1, dpi: 300 },
-      layout: { title: `Page ${pageIndex}` },
-      composite: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) },
-      layerPixels: new Map(),
-      maskPixels: new Map(),
-    })),
+    buildCalendarPageDocument: vi.fn(async ({ pageIndex }: { pageIndex: number }) => {
+      state.buildCalls.push(pageIndex);
+      state.onBuild?.(pageIndex);
+      return {
+        document: { id: `doc-${pageIndex}`, width: 10, height: 10, layers: [], revision: 1, dpi: 300 },
+        layout: { title: `Page ${pageIndex}` },
+        composite: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) },
+        layerPixels: new Map(),
+        maskPixels: new Map(),
+      };
+    }),
   };
 });
 
@@ -66,9 +85,19 @@ vi.mock('@/state/libraryStore', () => ({
     setState: vi.fn(),
   },
 }));
-vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: () => ({ document: null }) } }));
+vi.mock('@/state/editorStore', () => ({
+  useEditorStore: {
+    getState: () => ({
+      document: state.activeDocument,
+      dirty: state.dirty,
+      setHubOpen: vi.fn(),
+      markDocumentSaved: vi.fn(() => { state.dirty = false; }),
+    }),
+    subscribe: () => () => undefined,
+  },
+}));
 
-import { applyCalendarDesignToAllPages, exportCalendarPictures, undoCalendarDesignChange } from './calendarProject';
+import { applyCalendarDesignToAllPages, exportCalendarPictures, loadCalendarProjectPreviewSlots, undoCalendarDesignChange } from './calendarProject';
 
 function memoryFolder(initial: readonly (readonly [string, string])[]) {
   const entries = new Map<string, string>(initial);
@@ -129,6 +158,13 @@ describe('calendarProject', () => {
     state.project = null;
     state.pickedDir = null;
     state.nextTile = 1;
+    state.activeDocument = null;
+    state.dirty = false;
+    state.buildCalls = [];
+    state.onBuild = null;
+    vi.mocked(saveProjectEdit).mockReset();
+    clearProjectDocumentLinks();
+    useDocumentTabsStore.setState({ tabs: [], activeTabId: null, busy: false, transitioning: false, savedDocumentByTabId: new Map() });
   });
 
   it('keeps a custom project name across design apply and undo, while updating default titles', async () => {
@@ -178,5 +214,390 @@ describe('calendarProject', () => {
     expect(result).toEqual({ count: 1, fileName: 'calendar-out' });
     expect(folder.entries.get('01-january-2027.png')).toBe('original-bytes');
     expect(folder.entries.get('01-january-2027 (2).png')).toBe('new-calendar-png');
+  });
+
+  function makePageDoc(calendarId: string, pageIndex: number, id: string, name: string, revision: number): Document {
+    return {
+      id,
+      name,
+      width: 10,
+      height: 10,
+      dpi: 300,
+      revision,
+      layers: [{ id: `bg-${pageIndex}`, name: 'Background', type: 'raster', vector: { shapes: [{ id: calendarBackgroundShapeId(calendarId, pageIndex) }] } }],
+    } as unknown as Document;
+  }
+
+  function makeMultiPageFixture(spec: CalendarSpec) {
+    const makeRef = (id: string, title: string, tile: string): LibraryDocumentRef => ({
+      id,
+      title,
+      width: 10,
+      height: 10,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: tile, fidelity: 'editable' },
+      addedAt: 1,
+      revisionAtAdd: 1,
+      storageBytes: 16,
+    });
+    const janRef = makeRef('ref-jan', 'January 2027', 'tile-jan-0');
+    const febRef = makeRef('ref-feb', 'February 2027', 'tile-feb-0');
+    const marRef = makeRef('ref-mar', 'March 2027', 'tile-mar-0');
+    state.project = {
+      id: 'proj-1',
+      name: '2027 Calendar',
+      createdAt: 1,
+      updatedAt: 1,
+      documents: [janRef, febRef, marRef],
+    };
+    const record: CalendarProjectRecord = {
+      calendarId: 'cal-1',
+      projectId: 'proj-1',
+      spec,
+      pages: [
+        { pageIndex: 1, refId: 'ref-jan', title: 'January 2027', focus: { x: 0.5, y: 0.5 } },
+        { pageIndex: 2, refId: 'ref-feb', title: 'February 2027', focus: { x: 0.5, y: 0.5 } },
+        { pageIndex: 3, refId: 'ref-mar', title: 'March 2027', focus: { x: 0.5, y: 0.5 } },
+      ],
+      updatedAt: 1,
+    };
+    const janDoc = makePageDoc('cal-1', 1, 'doc-jan', 'January 2027', 3);
+    const febDoc = makePageDoc('cal-1', 2, 'doc-feb', 'February 2027', 2);
+    const marDoc = makePageDoc('cal-1', 3, 'doc-mar', 'March 2027', 1);
+    rememberProjectDocumentLink(janDoc.id, projectDocumentLink('proj-1', janRef, 1, 1));
+    rememberProjectDocumentLink(febDoc.id, projectDocumentLink('proj-1', febRef, 1, 1));
+    rememberProjectDocumentLink(marDoc.id, projectDocumentLink('proj-1', marRef, 1, 1));
+    useDocumentTabsStore.setState({
+      activeTabId: 'tab-feb',
+      tabs: [
+        { id: 'tab-jan', title: 'January 2027', kind: 'document', dirty: true, memoryBytes: 0, session: { document: janDoc, dirty: true } as never },
+        { id: 'tab-feb', title: 'February 2027', kind: 'document', dirty: true, memoryBytes: 0, session: { document: febDoc, dirty: true } as never },
+        { id: 'tab-mar', title: 'March 2027', kind: 'document', dirty: false, memoryBytes: 0, session: { document: marDoc, dirty: false } as never },
+      ],
+    });
+    state.activeDocument = febDoc;
+    state.dirty = true;
+    return { record, janDoc, febDoc, marDoc };
+  }
+
+  it('saves an edited page in another tab before rebuilding pages, ignores unlinked duplicates, and closes stale tabs before opening the new one', async () => {
+    const spec: CalendarSpec = { ...createDefaultCalendarSpec('en-US'), year: 2027, startMonth: 1, design: 'poster' };
+    const { record } = makeMultiPageFixture(spec);
+    const dupDoc = makePageDoc('cal-1', 1, 'doc-jan-dup', 'January 2027 copy', 4);
+    useDocumentTabsStore.setState((s) => ({
+      tabs: [
+        ...s.tabs,
+        { id: 'tab-jan-dup', title: 'January 2027 copy', kind: 'document', origin: { kind: 'opened-file' }, dirty: true, memoryBytes: 0, session: { document: dupDoc, dirty: true, savedProjectName: 'January 2027 copy.gimpshop' } as never },
+      ],
+    }));
+    const events: string[] = [];
+    const progressLabels: string[] = [];
+    const observedAtClose: { readonly tabId: string; readonly dirty: boolean; readonly sessionDirty: boolean; readonly linked: boolean }[] = [];
+
+    vi.mocked(saveProjectEdit).mockImplementation(async (_projectId, ref, doc) => {
+      events.push(`save:${ref.id}:rev${doc.revision}:builds${state.buildCalls.length}`);
+      rememberProjectDocumentLink(doc.id, projectDocumentLink('proj-1', ref, doc.revision, 1), false);
+      return ref;
+    });
+
+    const actions = {
+      showToast: vi.fn(),
+      switchDocumentTab: vi.fn(async (tabId: string) => {
+        events.push(`switch:${tabId}`);
+        const tab = useDocumentTabsStore.getState().tabs.find((t) => t.id === tabId);
+        if (!tab) return;
+        useDocumentTabsStore.setState({ activeTabId: tabId });
+        state.activeDocument = tab.session?.document ?? null;
+        state.dirty = tab.dirty;
+      }),
+      closeDocumentTab: vi.fn(async (tabId: string) => {
+        events.push(`close:${tabId}`);
+        const prev = useDocumentTabsStore.getState();
+        const closing = prev.tabs.find((t) => t.id === tabId);
+        if (closing?.session?.document) {
+          observedAtClose.push({
+            tabId,
+            dirty: closing.dirty,
+            sessionDirty: closing.session.dirty,
+            linked: getProjectDocumentLink(closing.session.document.id) !== undefined,
+          });
+        }
+        const remaining = prev.tabs.filter((t) => t.id !== tabId);
+        const nextActive = prev.activeTabId === tabId ? (remaining[0]?.id ?? null) : prev.activeTabId;
+        useDocumentTabsStore.setState({ tabs: remaining, activeTabId: nextActive });
+        state.activeDocument = remaining.find((t) => t.id === nextActive)?.session?.document ?? null;
+      }),
+      openLibrarySnapshotInTab: vi.fn(async (tileId: string, title: string) => {
+        events.push(`open:${tileId}`);
+        const nextDoc = makePageDoc('cal-1', 0, `doc-new-${tileId}`, title, 1);
+        const nextTab = { id: `tab-new-${tileId}`, title, kind: 'document' as const, dirty: false, memoryBytes: 0, session: { document: nextDoc, dirty: false } as never };
+        useDocumentTabsStore.setState((s) => ({ tabs: [...s.tabs, nextTab], activeTabId: nextTab.id }));
+        state.activeDocument = nextDoc;
+        state.dirty = false;
+        return { opened: true as const, fidelity: 'editable' as const };
+      }),
+    } as unknown as CanvasActions;
+
+    await applyCalendarDesignToAllPages({
+      record,
+      nextSpec: { ...spec, year: 2028 },
+      actions,
+      onProgress: (p) => { progressLabels.push(p.label); },
+    });
+
+    expect(events.slice(0, 4)).toEqual([
+      'save:ref-feb:rev2:builds0',
+      'switch:tab-jan',
+      'save:ref-jan:rev3:builds0',
+      'switch:tab-feb',
+    ]);
+    // Unedited March and unlinked duplicate were never switched to; stale linked tabs closed clean BEFORE replacing active tab.
+    expect(events).not.toContain('switch:tab-mar');
+    expect(events).not.toContain('switch:tab-jan-dup');
+    expect(events).not.toContain('close:tab-jan-dup');
+    expect(events.indexOf('close:tab-jan')).toBeLessThan(events.indexOf('close:tab-feb'));
+    expect(events.indexOf('close:tab-mar')).toBeLessThan(events.indexOf('close:tab-feb'));
+    expect(events.indexOf('close:tab-feb')).toBeLessThan(events.indexOf('open:tile-1'));
+    expect(observedAtClose.filter((o) => o.tabId === 'tab-jan' || o.tabId === 'tab-mar')).toEqual([
+      { tabId: 'tab-jan', dirty: false, sessionDirty: false, linked: false },
+      { tabId: 'tab-mar', dirty: false, sessionDirty: false, linked: false },
+    ]);
+    expect(progressLabels[0]).toBe('Saving January 2027…');
+    expect(useDocumentTabsStore.getState().tabs.map((t) => t.id)).toEqual(['tab-jan-dup', 'tab-new-tile-1']);
+  });
+
+  it('changes nothing, avoids double error toasts, and respects cancellation when saving another tab fails or aborts', async () => {
+    const spec: CalendarSpec = { ...createDefaultCalendarSpec('en-US'), year: 2027, startMonth: 1, design: 'poster' };
+    const { record } = makeMultiPageFixture(spec);
+    const snapshotBefore = structuredClone(state.project);
+
+    vi.mocked(saveProjectEdit).mockImplementation(async (_projectId, ref, doc) => {
+      if (ref.id === 'ref-jan') throw new Error('Version slots full.');
+      rememberProjectDocumentLink(doc.id, projectDocumentLink('proj-1', ref, doc.revision, 1), false);
+      return ref;
+    });
+
+    const closeDocumentTab = vi.fn();
+    const showToast = vi.fn();
+    const actions = {
+      showToast,
+      switchDocumentTab: vi.fn(async (tabId: string) => {
+        const tab = useDocumentTabsStore.getState().tabs.find((t) => t.id === tabId);
+        if (!tab) return;
+        useDocumentTabsStore.setState({ activeTabId: tabId });
+        state.activeDocument = tab.session?.document ?? null;
+        state.dirty = tab.dirty;
+      }),
+      closeDocumentTab,
+      openLibrarySnapshotInTab: vi.fn(),
+    } as unknown as CanvasActions;
+
+    await expect(
+      applyCalendarDesignToAllPages({ record, nextSpec: { ...spec, year: 2028 }, actions }),
+    ).rejects.toThrow('January 2027 could not be saved, so the design was not changed. Open that page and try again.');
+
+    expect(showToast).not.toHaveBeenCalled();
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('tab-feb');
+    expect(state.buildCalls).toEqual([]);
+    expect(closeDocumentTab).not.toHaveBeenCalled();
+    expect(state.project).toEqual(snapshotBefore);
+
+    // Refused tab switch on export changes nothing and reports the export message.
+    const refusingSwitchActions = {
+      ...actions,
+      switchDocumentTab: vi.fn(async () => undefined),
+    } as unknown as CanvasActions;
+
+    await expect(
+      exportCalendarPictures({ record, options: { format: 'png', destination: 'zip' }, actions: refusingSwitchActions }),
+    ).rejects.toThrow('January 2027 could not be saved, so nothing was exported. Open that page and try again.');
+
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('tab-feb');
+
+    // Cancelling during a background switch skips saving that tab and does not yank focus if the user moved elsewhere.
+    const ac = new AbortController();
+    const savedOnAbort: string[] = [];
+    vi.mocked(saveProjectEdit).mockImplementation(async (_projectId, ref, doc) => {
+      savedOnAbort.push(ref.id);
+      rememberProjectDocumentLink(doc.id, projectDocumentLink('proj-1', ref, doc.revision, 1), false);
+      return ref;
+    });
+    const abortSwitchActions = {
+      ...actions,
+      switchDocumentTab: vi.fn(async (tabId: string) => {
+        if (tabId === 'tab-jan') {
+          ac.abort();
+          useDocumentTabsStore.setState({ activeTabId: 'tab-mar' });
+          state.activeDocument = useDocumentTabsStore.getState().tabs.find((t) => t.id === 'tab-mar')?.session?.document ?? null;
+        }
+      }),
+    } as unknown as CanvasActions;
+
+    await expect(
+      applyCalendarDesignToAllPages({ record, nextSpec: { ...spec, year: 2028 }, actions: abortSwitchActions, signal: ac.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(savedOnAbort).not.toContain('ref-jan');
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('tab-mar');
+  });
+
+  it('saves an undo-and-re-edit in another tab even when the revision number matches the last save', async () => {
+    const spec: CalendarSpec = { ...createDefaultCalendarSpec('en-US'), year: 2027, startMonth: 1, design: 'poster' };
+    const { record, janDoc } = makeMultiPageFixture(spec);
+    const janRef = state.project!.documents.find((d) => d.id === 'ref-jan')!;
+    const savedJan = { ...janDoc, revision: 2 };
+    recordProjectDocumentCommit(savedJan, state.project!, janRef, 'capture');
+    // Simulate Undo back to rev 1 followed by a different edit that reuses rev 2 (new Document identity).
+    const divergentJan = { ...janDoc, revision: 2 };
+    useDocumentTabsStore.setState((s) => ({
+      tabs: s.tabs.map((t) => (t.id === 'tab-jan' ? { ...t, dirty: true, session: { document: divergentJan, dirty: true } as never } : t)),
+    }));
+    const savedDocs: Document[] = [];
+    vi.mocked(saveProjectEdit).mockImplementation(async (_projectId, ref, doc) => {
+      savedDocs.push(doc);
+      recordProjectDocumentCommit(doc, state.project!, ref, 'capture');
+      return ref;
+    });
+    const actions = {
+      showToast: vi.fn(),
+      switchDocumentTab: vi.fn(async (tabId: string) => {
+        const tab = useDocumentTabsStore.getState().tabs.find((t) => t.id === tabId);
+        if (!tab) return;
+        useDocumentTabsStore.setState({ activeTabId: tabId });
+        state.activeDocument = tab.session?.document ?? null;
+        state.dirty = tab.dirty;
+      }),
+      closeDocumentTab: vi.fn(),
+      openLibrarySnapshotInTab: vi.fn(),
+    } as unknown as CanvasActions;
+
+    await exportCalendarPictures({ record, options: { format: 'png', destination: 'zip' }, actions });
+    expect(savedDocs).toContain(divergentJan);
+  });
+
+  it('reads live reframed photo focus from linked background tabs and ignores unlinked duplicates', async () => {
+    const spec: CalendarSpec = { ...createDefaultCalendarSpec('en-US'), year: 2027, startMonth: 1, design: 'strip' };
+    const { record } = makeMultiPageFixture(spec);
+    const makeFramedDoc = (id: string, offsetX: number, offsetY: number): Document => ({
+      id,
+      name: 'January 2027',
+      width: 200,
+      height: 200,
+      dpi: 300,
+      revision: 2,
+      layers: [
+        { id: 'bg', name: 'Background', type: 'raster', vector: { shapes: [{ id: calendarBackgroundShapeId('cal-1', 1) }] } },
+        {
+          id: 'frame',
+          name: 'Photo frame',
+          type: 'raster',
+          size: { w: 100, h: 100 },
+          offset: { x: 0, y: 0 },
+          vector: {
+            shapes: [{
+              id: newPhotoFrameShapeId(),
+              path: shapePathFromRect('rect', { x: 0, y: 0, w: 100, h: 100 }),
+              fill: createVectorFill({ color: '#ffffff' }),
+              stroke: createVectorStroke({ enabled: false }),
+            }],
+          },
+        },
+        { id: 'photo', name: 'alpine.jpg', type: 'raster', clippingMask: true, size: { w: 200, h: 200 }, offset: { x: offsetX, y: offsetY } },
+      ],
+    } as unknown as Document);
+
+    const linkedJan = makeFramedDoc('doc-jan', -25, -75); // focus (0.25, 0.75)
+    const dupJan = makeFramedDoc('doc-jan-dup', -90, -10); // focus (0.9, 0.1), unlinked
+    useDocumentTabsStore.setState((s) => ({
+      tabs: [
+        ...s.tabs.map((t) => (t.id === 'tab-jan' ? { ...t, session: { document: linkedJan, dirty: true } as never } : t)),
+        { id: 'tab-jan-dup', title: 'January 2027 copy', kind: 'document', dirty: true, memoryBytes: 0, session: { document: dupJan, dirty: true } as never },
+      ],
+    }));
+
+    const slots = await loadCalendarProjectPreviewSlots(record);
+    const janSlot = slots.find((s) => s.pageIndex === 1);
+    expect(janSlot?.focus).toEqual({ x: 0.25, y: 0.75 });
+  });
+
+  it('keeps a tab edited after save open, restores link and dirty on refusal, and retries busy close refusals', async () => {
+    const spec: CalendarSpec = { ...createDefaultCalendarSpec('en-US'), year: 2027, startMonth: 1, design: 'poster' };
+    const { record, janDoc, marDoc } = makeMultiPageFixture(spec);
+    const aprRef: LibraryDocumentRef = {
+      id: 'ref-apr', title: 'April 2027', width: 10, height: 10, layerCount: 1, thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-apr-0', fidelity: 'editable' }, addedAt: 1, revisionAtAdd: 1, storageBytes: 16,
+    };
+    state.project = { ...state.project!, documents: [...state.project!.documents, aprRef] };
+    const aprDoc = makePageDoc('cal-1', 4, 'doc-apr', 'April 2027', 2);
+    rememberProjectDocumentLink(aprDoc.id, projectDocumentLink('proj-1', aprRef, 1, 1));
+    const recordWithApr: CalendarProjectRecord = {
+      ...record,
+      pages: [...record.pages, { pageIndex: 4, refId: 'ref-apr', title: 'April 2027', focus: { x: 0.5, y: 0.5 } }],
+    };
+    useDocumentTabsStore.setState((s) => ({
+      tabs: [...s.tabs, { id: 'tab-apr', title: 'April 2027', kind: 'document', dirty: true, memoryBytes: 0, session: { document: aprDoc, dirty: true } as never }],
+    }));
+
+    // Simulate March being edited while pages are building after saveOpenPages already recorded it.
+    state.onBuild = () => {
+      const editedMar = { ...marDoc, revision: marDoc.revision + 1 };
+      useDocumentTabsStore.setState((s) => ({
+        tabs: s.tabs.map((t) => (t.id === 'tab-mar' ? { ...t, dirty: true, session: { document: editedMar, dirty: true } as never } : t)),
+      }));
+    };
+
+    vi.mocked(saveProjectEdit).mockImplementation(async (_projectId, ref, doc) => {
+      rememberProjectDocumentLink(doc.id, projectDocumentLink('proj-1', ref, doc.revision, 1), false);
+      return ref;
+    });
+
+    let janCloseAttempts = 0;
+    const actions = {
+      showToast: vi.fn(),
+      switchDocumentTab: vi.fn(async (tabId: string) => {
+        const tab = useDocumentTabsStore.getState().tabs.find((t) => t.id === tabId);
+        if (!tab) return;
+        useDocumentTabsStore.setState({ activeTabId: tabId });
+        state.activeDocument = tab.session?.document ?? null;
+        state.dirty = tab.dirty;
+      }),
+      closeDocumentTab: vi.fn(async (tabId: string, observer?: DocumentTabTransitionObserver) => {
+        if (tabId === 'tab-jan' && janCloseAttempts === 0) {
+          janCloseAttempts += 1;
+          observer?.({ phase: 'settled', outcome: { disposition: 'refused', code: 'busy' } });
+          return;
+        }
+        if (tabId === 'tab-apr') {
+          observer?.({ phase: 'settled', outcome: { disposition: 'refused', code: 'edit', reason: 'Busy' } });
+          return;
+        }
+        if (tabId === 'tab-jan') janCloseAttempts += 1;
+        const prev = useDocumentTabsStore.getState();
+        const remaining = prev.tabs.filter((t) => t.id !== tabId);
+        const nextActive = prev.activeTabId === tabId ? (remaining[0]?.id ?? null) : prev.activeTabId;
+        useDocumentTabsStore.setState({ tabs: remaining, activeTabId: nextActive });
+        state.activeDocument = remaining.find((t) => t.id === nextActive)?.session?.document ?? null;
+      }),
+      openLibrarySnapshotInTab: vi.fn(async (tileId: string, title: string) => {
+        const nextDoc = makePageDoc('cal-1', 0, `doc-new-${tileId}`, title, 1);
+        const nextTab = { id: `tab-new-${tileId}`, title, kind: 'document' as const, dirty: false, memoryBytes: 0, session: { document: nextDoc, dirty: false } as never };
+        useDocumentTabsStore.setState((s) => ({ tabs: [...s.tabs, nextTab], activeTabId: nextTab.id }));
+        state.activeDocument = nextDoc;
+        state.dirty = false;
+        return { opened: true as const, fidelity: 'editable' as const };
+      }),
+    } as unknown as CanvasActions;
+
+    await applyCalendarDesignToAllPages({ record: recordWithApr, nextSpec: { ...spec, year: 2028 }, actions });
+
+    expect(janCloseAttempts).toBe(2);
+    expect(getProjectDocumentLink(janDoc.id)).toBeUndefined();
+    const tabsAfter = useDocumentTabsStore.getState().tabs;
+    expect(tabsAfter.map((t) => t.id)).toEqual(['tab-mar', 'tab-apr', 'tab-new-tile-1']);
+    const aprAfter = tabsAfter.find((t) => t.id === 'tab-apr');
+    expect(aprAfter?.dirty).toBe(true);
+    expect(aprAfter?.session?.dirty).toBe(true);
+    expect(getProjectDocumentLink(aprDoc.id)).toBeDefined();
+    expect(getProjectDocumentLink(marDoc.id)).toBeDefined();
   });
 });
