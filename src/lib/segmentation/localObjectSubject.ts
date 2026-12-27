@@ -16,6 +16,8 @@ export interface LocalObjectModelPorts {
    * person model, or null when it found none.
    */
   readonly segmentPeople: (working: Source) => Promise<Uint8Array | null>;
+  /** Hair and bare skin as a share of the person that model finds; absent where it cannot be asked for them. */
+  readonly readBodyShare?: ((working: Source) => Promise<number>) | undefined;
 }
 
 export interface LocalObjectAttempt {
@@ -47,9 +49,10 @@ export function objectModelDecisiveness(probability: Uint8Array): number {
  * matte check still does. `closer`: the classical outline was admitted but the Look would hold it, and the model's is
  * wanted only as the same product drawn closer; it is given both masks on the working grid and says why not. That route
  * never looks for people, and the person model claims part of many a mug and shoe, so it decides about people too.
+ * `onPaper`: `closer` compares the outline with the plain paper around the product, so the model may be less sure of itself.
  */
 export async function resolveLocalObjectSubject(source: Source, classical: Classical, ports: LocalObjectModelPorts, signal?: AbortSignal,
-  options: { readonly studioLeak?: boolean; readonly closer?: (mask: Uint8Array, people: Uint8Array | null) => string | null } = {}): Promise<LocalObjectOutcome | null> {
+  options: { readonly studioLeak?: boolean; readonly onPaper?: boolean; readonly closer?: (mask: Uint8Array, people: Uint8Array | null) => string | null } = {}): Promise<LocalObjectOutcome | null> {
   if (!options.studioLeak && !options.closer && !localObjectModelMayAnswer(classical)) return null;
   const refuse = (reason: string, measures?: SubjectMatteMeasures): LocalObjectOutcome => ({ status: 'refused', reason, attempt: { route: LOCAL_OBJECT_ROUTE, reason, ...(measures ? { measures } : {}) } });
   const { working } = classical;
@@ -71,7 +74,7 @@ export async function resolveLocalObjectSubject(source: Source, classical: Class
   const consolidated = consolidateSubjectMatte(small, working.width, working.height);
   const excluded = people && !options.closer ? [people] : [];
   const { measures, reason: refused } = assessSubjectMatte(working, consolidated.mask, {
-    pieces: consolidated.pieces, classical: classical.workingAlpha, excluded, modelScore: { kind: 'object', value: objectModelDecisiveness(small) },
+    pieces: consolidated.pieces, classical: classical.workingAlpha, excluded, modelScore: { kind: 'object', value: objectModelDecisiveness(small), ...(options.onPaper ? { onPaper: true } : {}) },
   });
   const reason = refused ?? options.closer?.(consolidated.mask, people) ?? null;
   if (reason) return refuse(reason, measures);

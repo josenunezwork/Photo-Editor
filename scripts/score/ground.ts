@@ -1,7 +1,7 @@
 /**
  * How cleanly the free road of the command line cuts one product off plain colored paper with a shadow. By hand:
  *
- *   npx vite-node scripts/score/ground.ts --things FOLDER --out FOLDER [--half work|count] [--only 3,17] [--run NAME] [--judge]
+ *   npx vite-node scripts/score/ground.ts --things FOLDER --out FOLDER [--half work|count|fresh] [--only 3,17] [--run NAME] [--judge]
  *
  * `--things` holds the cut-out products named in groundScene.ts as PNG files; none of them is in git. The photos are made once
  * and kept in --out; `method run` is started on them as a person or a program starts it, and what it wrote is compared with the
@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadHandImage, saveHandImage } from '../hand/io';
-import { CASES, sceneOf, type GroundCase } from './groundScene';
+import { CASES, HALVES, sceneOf, type GroundCase } from './groundScene';
 
 /** Set by looking at results from bad to good before the first count: shares of the product, and the largest single patch. */
 const BAR = { stray: 0.004, missing: 0.004, patch: 0.0015 };
@@ -103,5 +103,5 @@ if (value('--task') === 'make') {
   writeFileSync(join(out, run, 'outcomes.json'), JSON.stringify(outcomes));
   for (const { n, one, verdict, isClean, faults, route, why } of outcomes) console.log([nameOf(n), verdict.padEnd(7), one.half, one.product, one.ground.join('>'), one.shadow, one.look, one.size.join('x'), route, faults ? Object.entries(faults).map(([key, v]) => `${key} ${(100 * v).toFixed(2)}%`).join(' ') : '', verdict === 'stopped' ? `${why}${isClean ? ' (its draft is clean)' : ''}` : ''].join(' | '));
   const count = (all: readonly Outcome[]) => ({ of: all.length, ...Object.fromEntries(['right', 'wrong', 'stopped'].map((kind) => [kind, all.filter(({ verdict }) => verdict === kind).length])) });
-  console.log(JSON.stringify({ area: 'ground', ...count(outcomes), halves: Object.fromEntries(['work', 'count'].map((name) => [name, count(outcomes.filter(({ one }) => one.half === name))])) }));
+  console.log(JSON.stringify({ area: 'ground', ...count(outcomes), halves: Object.fromEntries(HALVES.map((name) => [name, count(outcomes.filter(({ one }) => one.half === name))])) }));
 }

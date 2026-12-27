@@ -6,8 +6,11 @@ import { randomFrom } from './removeScene';
 
 export interface Raster { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
 type Shadow = 'soft' | 'hard' | 'double';
+/** Worked on; only counted; and two products more, first counted when the work was done. */
+export const HALVES = ['work', 'count', 'fresh'] as const;
+type Half = (typeof HALVES)[number];
 export interface GroundCase {
-  readonly half: 'work' | 'count';
+  readonly half: Half;
   readonly product: string;
   /** One color, or two: from top to bottom, or from left to right with `side`. */
   readonly ground: readonly string[];
@@ -30,10 +33,11 @@ const SHADOWS: readonly Shadow[] = ['soft', 'hard', 'double'];
 const PRODUCTS = {
   work: ['clay-mug', 'coral-shoe', 'navy-backpack', 'blue-candle', 'ribbed-vase', 'candle-amber', 'cream-headphones'],
   count: ['green-mug', 'new-sneaker', 'floor-backpack', 'steel-bottle', 'linen-lamp', 'desk-lamp3', 'bath-bottle', 'knit-sneaker'],
+  fresh: ['steel-bottle', 'knit-sneaker'],
 } as const;
 const SIZES = [[2000, 1500], [1600, 1600], [6000, 4000], [1500, 2000], [2400, 1600], [4000, 6000]] as const;
 
-export const CASES: readonly GroundCase[] = (['work', 'count'] as const).flatMap((half, h) => GROUNDS.flatMap(([ground, side], g) => SHADOWS.map((shadow, s): GroundCase => {
+export const CASES: readonly GroundCase[] = HALVES.flatMap((half, h) => GROUNDS.flatMap(([ground, side], g) => SHADOWS.slice(0, half === 'fresh' ? 2 : 3).map((shadow, s): GroundCase => {
   const n = g * 3 + s, products = PRODUCTS[half], random = randomFrom(h * 100 + n + 7);
   return { half, product: products[(n + g) % products.length]!, ground, ...(side ? { side } : {}), shadow, size: SIZES[(n + h) % SIZES.length]!,
     fill: 0.5 + 0.28 * random(), at: [0.44 + 0.12 * random(), 0.44 + 0.1 * random()], look: (n + h) % 2 ? 'remove' : 'keep' };

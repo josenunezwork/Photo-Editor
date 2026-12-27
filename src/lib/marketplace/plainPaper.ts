@@ -17,9 +17,7 @@ const BORDER_ON_PAPER = 0.72, LEAST_PAPER = 0.2;
 /** A step of light between neighbors that a soft shadow does not make: a thing's edge, or a hard shadow's. */
 const STEP = 0.09;
 /** How far from the outline both sides are asked, and the share of it that may run over open paper. */
-const REACH = 4, OPEN_SEEN = 0.06;
-/** Shade that an outline by color alone may hold, as a share of the product: its own soft edge. */
-const SHADE_BY_COLOR = 0.01;
+const REACH = 4, OPEN = 0.06;
 /** Product left outside a clean outline, as a share of it. */
 const LEFT_OUT = 0.002;
 /** Paper inside the outline this near its own color and light, and from this share of the product on, is an opening. */
@@ -182,8 +180,6 @@ export interface PaperFaults {
   readonly open: number;
   /** What is neither paper nor inside the outline, and the largest patch of plain paper inside it, as shares of the product. */
   readonly leftOut: number; readonly opening: number;
-  /** Share of the product that has the color of paper in shade and lies at its outline: a shadow, or a gray thing on gray paper. */
-  readonly shade: number;
 }
 
 /** What is wrong with an outline on the reading's grid; null when it holds nothing. */
@@ -197,18 +193,21 @@ export function paperFaults(reading: PaperReading, alpha: Uint8Array): PaperFaul
   for (const v of erode(left, w, h, 1)) out += v;
   const { open, outline } = openPoints(reading, mask, isPaper), inner = erode(mask, w, h, 2);
   const same = inner.map((v, i) => Number(v && off[i]! < OPENING.off && Math.abs(light[i]! - 1) < OPENING.light));
-  const patch = labelComponents(erode(same, w, h, 1), w, h, 4).components.reduce((most, { pixels }) => Math.max(most, pixels), 0);
-  const reached = flood(w, n, (i) => !mask[i] || isPaper(i)); let shade = 0;
-  for (let i = 0; i < n; i += 1) if (reached[i] && inner[i]) shade += 1;
-  return { open: open / Math.max(1, outline), leftOut: out / area, opening: patch / area, shade: shade / area };
+  // An opening ends at an edge all round. A pale product passes through the paper's color without one.
+  const { labels, components } = labelComponents(erode(same, w, h, 1), w, h, 4), around = new Map(components.map(({ id }) => [id, { rim: 0, edge: 0 }]));
+  for (let y = REACH; y < h - REACH; y += 1) for (let x = REACH; x < w - REACH; x += 1) {
+    const i = y * w + x, id = labels[i]!;
+    if (id) for (const d of [1, -1, w, -w]) if (labels[i + d] !== id) {
+      const one = around.get(id)!, far = i + d * REACH; one.rim += 1;
+      if (off[far]! >= PAPER || !goesOn(light, i, far)) one.edge += 1;
+    }
+  }
+  const patch = components.reduce((most, { id, pixels }) => { const { rim, edge } = around.get(id)!; return edge > rim / 2 ? Math.max(most, pixels) : most; }, 0);
+  return { open: open / Math.max(1, outline), leftOut: out / area, opening: patch / area };
 }
 
-/**
- * Whether an outline holds the product and nothing of the paper. One that separates by color alone took a shadow for the
- * product as easily as not, so paper in shade within it says no; `seen`, one that a model drew which finds things, has said
- * already that this is the product, a gray thing on gray paper.
- */
-export function isCleanOnPaper(reading: PaperReading, alpha: Uint8Array, seen: boolean): boolean {
+/** Whether an outline holds the product and nothing of the paper: it leaves nothing out, closes no opening and runs over no shadow. */
+export function isCleanOnPaper(reading: PaperReading, alpha: Uint8Array): boolean {
   const faults = paperFaults(reading, alpha);
-  return faults !== null && faults.leftOut <= LEFT_OUT && faults.opening <= OPENING.share && (seen ? faults.open <= OPEN_SEEN : faults.shade <= SHADE_BY_COLOR);
+  return faults !== null && faults.leftOut <= LEFT_OUT && faults.opening <= OPENING.share && faults.open <= OPEN;
 }

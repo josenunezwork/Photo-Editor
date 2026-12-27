@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { confidentExclusions, withCorroboratedPeople, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
-import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
+import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
+import { isThingAlone } from '@/lib/segmentation/thingOrPerson';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { flattenStraightAlphaOverColor, hasTransparency, isCutoutPhoto } from './sourceAlpha';
@@ -25,7 +26,8 @@ type Frame = { readonly width: number; readonly height: number; readonly rgba: U
 /**
  * What the release-level person check found on one original about to be released:
  * - `clear`: the bundled person model found no person;
- * - `set-aside`: its mask lay on the product and SAM 3.1 confidently saw no person or animal (a selfie-model false alarm);
+ * - `set-aside`: its mask lay on the product and SAM 3.1 confidently saw no person or animal (a selfie-model false alarm),
+ *   or, where no SAM 3.1 is set up, the person model itself found no hair and no skin on a thing that stands free;
  * - `person`: a person is kept, so the photo is held as a lifestyle photo;
  * - `unavailable`: the check itself failed, so the photo is held rather than released unchecked.
  */
@@ -54,6 +56,8 @@ export interface ReleasePersonPorts {
   readonly segmentObject?: LocalObjectModelPorts['segmentObject'];
   /** Whether SAM 3.1 confidently sees a person or live animal in the frame; null when it cannot say. */
   readonly samSeesPerson?: (source: Frame) => Promise<boolean | null>;
+  /** The second reading where there is no SAM 3.1. */
+  readonly readBodyShare?: LocalObjectModelPorts['readBodyShare'];
 }
 
 /**
@@ -64,8 +68,8 @@ export const RELEASE_PERSON_SPECK_SHARE = 0.01;
 
 /**
  * One original: the person model on the source, then Method's own corroboration (`withCorroboratedPeople`): a mask lying
- * almost wholly on the product is set aside only when SAM 3.1 confidently finds no person or animal. Without SAM or the
- * object model the mask keeps the hold. The models take no alpha channel, so a transparent photo is shown to them on
+ * almost wholly on the product is set aside only when SAM 3.1 confidently finds no person or animal. Without SAM the person
+ * model is read again (`isThingAlone`); without the object model the mask keeps the hold. The models take no alpha channel, so a transparent photo is shown to them on
  * white: given its raw colours they saw the product on whatever is hidden under the clear pixels.
  */
 export async function readReleasePerson(original: Frame, ports: ReleasePersonPorts): Promise<ReleasePersonReading> {
@@ -80,7 +84,20 @@ export async function readReleasePerson(original: Frame, ports: ReleasePersonPor
   // A shop's own cutout has no room behind it, so a speck there is print on the product, not somebody in a scene. SAM is
   // not asked: it also answers yes to a printed animal (fish drawn on a box held a kit with nobody in it).
   if (personShare < RELEASE_PERSON_SPECK_SHARE && isCutoutPhoto(original.rgba)) return { verdict: 'set-aside', personShare };
-  if (!ports.segmentObject || !ports.samSeesPerson) return { verdict: 'person', personShare };
+  const { segmentObject, readBodyShare } = ports;
+  if (!segmentObject) return { verdict: 'person', personShare };
+  const keepsPerson = async (sees: () => Promise<boolean | null>) => {
+    const corroborated = withCorroboratedPeople({ segmentObject, segmentPeople: async () => people }, sees);
+    await corroborated.segmentObject(source);
+    return await corroborated.segmentPeople(frame) !== null;
+  };
+  if (!ports.samSeesPerson) {
+    const thing = readBodyShare !== undefined && !await keepsPerson(async () => {
+      const { alpha, width, height } = await segmentObject(source);
+      return !await isThingAlone(frame, resampleAlphaArea(alpha, width, height, frame.width, frame.height), readBodyShare);
+    });
+    return { verdict: thing ? 'set-aside' : 'person', personShare };
+  }
   // SAM first: it answers in about 0.2 s where the object model takes about 5 s, and any answer but a confident "no"
   // keeps the mask whatever the product measures, so the object model runs only when its measure can still matter.
   const samSeesPerson = await ports.samSeesPerson(source).catch(() => null);
@@ -88,10 +105,7 @@ export async function readReleasePerson(original: Frame, ports: ReleasePersonPor
   // A speck SAM confidently calls no person is set aside wherever it lies (a 0.12% speck by a corner badge held a plain
   // headphone shot); the smallest real hand or person measured 12.8% of the frame.
   if (personShare < RELEASE_PERSON_SPECK_SHARE) return { verdict: 'set-aside', personShare, samSeesPerson };
-  const corroborated = withCorroboratedPeople({ segmentObject: ports.segmentObject, segmentPeople: async () => people }, async () => samSeesPerson);
-  await corroborated.segmentObject(source);
-  const kept = await corroborated.segmentPeople(frame);
-  return { verdict: kept ? 'person' : 'set-aside', personShare, samSeesPerson };
+  return { verdict: await keepsPerson(async () => samSeesPerson) ? 'person' : 'set-aside', personShare, samSeesPerson };
 }
 
 /**
@@ -193,7 +207,7 @@ export function openReleasePersonReader(input: string, method: unknown, sharedSe
     const segmenter = support.segmenter;
     const ports: ReleasePersonPorts = {
       segmentPeople: frame => person.segmentPeople(frame),
-      ...(support.objectModel ? { segmentObject: support.objectModel.segmentObject } : {}),
+      ...(support.objectModel ? { segmentObject: support.objectModel.segmentObject, readBodyShare: support.objectModel.readBodyShare } : {}),
       ...(segmenter ? { samSeesPerson: (source: Frame) => samSeesPersonOrAnimal(segmenter, source) } : {}),
     };
     return { ports, close: async () => { await Promise.all([person.close(), close()]); } };

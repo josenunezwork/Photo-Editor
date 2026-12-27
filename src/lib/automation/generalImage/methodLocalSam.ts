@@ -15,6 +15,8 @@ import type { Sam31InteractivePrompts } from '@/lib/segmentation/sam31Protocol';
 import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from './methodSamProtocol';
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
+import type { SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
+import { isThingAlone } from '@/lib/segmentation/thingOrPerson';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
   admittedMatteConfidence, analyzeLocalMethodPhotoMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte,
@@ -62,6 +64,7 @@ interface MethodSubjectOptions {
 }
 
 type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba' | 'markEvidence'>;
+type ObjectFrame = Parameters<LocalObjectModelPorts['segmentPeople']>[0];
 type Detection = { mask: Uint8Array; score: number };
 type Evidence = NonNullable<LocalMethodSource['evidence']>;
 type Attempt = { route: string; reason: string | null; prompt?: string; measures?: SubjectMatteMeasures };
@@ -623,23 +626,35 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     return attempt.reason === 'local-object-model-unavailable' ? refuse(LOCAL_OBJECT_ROUTE, attempt.reason) : null;
   };
   // On one surface of plain colored paper it is known where the paper ends and what of it lies in shade. So the model's
-  // outline can be judged where the quick one, which goes by color, took the shadow for the product.
+  // outline is asked first and judged: the quick one goes by color, and takes a shadow for the product or leaves a pale part out.
   const newGround = artifact.helpers.some(helper => helper.op === 'background-fill') ? parseHexBackgroundColor(artifact.targetProfile.background) : null;
   const paper = newGround && getObjectModel && !classical.hasAlpha && !anchorClipped ? readPaper(working, newGround) : null;
-  const cleanOnPaper = (alpha: Uint8Array, seen: boolean) => !paper || isCleanOnPaper(paper, resampleAlphaArea(alpha, source.width, source.height, working.width, working.height), seen);
+  const onWorkingGrid = (alpha: Uint8Array) => resampleAlphaArea(alpha, source.width, source.height, working.width, working.height);
   const paperOutline = async () => {
     if (!paper || !newGround) return null;
     runSignal?.throwIfAborted();
     const model = await Promise.all([Promise.resolve().then(getObjectModel!), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
+    // The person model takes shoes, bags and their shadows for clothes. It is read again for hair and skin, and where that settles
+    // nothing SAM 3.1 may overrule it, wherever its mask lies: on clean paper everything that is no paper is the product.
+    let product: SalientObjectProbability | null = null;
+    const ports = model && {
+      segmentObject: async (photo: ObjectFrame) => (product = await model[0].segmentObject(photo)),
+      segmentPeople: async (frame: ObjectFrame) => {
+        const people = await model[0].segmentPeople(frame), { readBodyShare } = model[0];
+        if (!people || !product) return people;
+        const isThing = readBodyShare && await isThingAlone(frame, resampleAlphaArea(product.alpha, product.width, product.height, frame.width, frame.height), readBodyShare);
+        return isThing || await samExclusions() === false ? null : people;
+      },
+    };
     // The paper is the better second witness than a quick outline that holds its shadow.
-    const object = model && await model[1].resolveLocalObjectSubject(cleanSource, { ...classical, workingAlpha: null }, segmenter ? withCorroboratedPeople(model[0], samExclusions) : model[0], runSignal, {
-      closer: (mask, people) => people && subjectMaskOverlap(mask, people).inside > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap ? 'person-or-animal' : isCleanOnPaper(paper, mask, true) ? null : 'edge-disagreement',
+    const object = ports && await model[1].resolveLocalObjectSubject(cleanSource, { ...classical, workingAlpha: null }, ports, runSignal, {
+      onPaper: true, closer: (mask, people) => people && subjectMaskOverlap(mask, people).inside > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap ? 'person-or-animal' : isCleanOnPaper(paper, mask) ? null : 'edge-disagreement',
     });
     runSignal?.throwIfAborted();
     if (object) attempts.push(object.attempt);
     if (object?.status !== 'admitted') return null;
-    const { alpha, confidence } = object, mask = [mendOutline(cleanSource, alpha, newGround, true)?.mask ?? alpha, alpha].find(one => cleanOnPaper(one, true));
+    const { alpha, confidence } = object, mask = [mendOutline(cleanSource, alpha, newGround, true)?.mask ?? alpha, alpha].find(one => isCleanOnPaper(paper, onWorkingGrid(one)));
     if (!mask) return null;
     return outcome(LOCAL_OBJECT_ROUTE, { alpha, confidence, outline: { alpha, background: newGround, mask, held: null } });
   };
@@ -649,10 +664,10 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   if (initial.alpha && !classicalReason) {
     // Asked only where the object model could draw a closer one.
     let answer = getObjectModel && newGround ? quickOutlineAnswer(cleanSource, classical, newGround) : null;
-    if (answer && (answer.held || !cleanOnPaper(answer.mask, false))) {
+    if (answer && paper) {
       const found = await paperOutline();
       if (found) return tryPostSubjectCapability(found);
-      if (!cleanOnPaper(answer.mask, true)) answer = { ...answer, held: answer.held ?? 'background-residual' };
+      if (!isCleanOnPaper(paper, onWorkingGrid(answer.mask))) answer = { ...answer, held: answer.held ?? 'background-residual' };
     }
     return tryPostSubjectCapability((answer?.held && await closerOutline()) || admitClassical(initial, answer));
   }
