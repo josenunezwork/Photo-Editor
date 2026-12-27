@@ -118,6 +118,7 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   const parts = device.asks && askRequestParts(stripConversationalEdgesV1(text));
   const wordings = device.unmet.length === 0 || parts ? [] : imageEngineFallbackKind(text) && device.steps.length === 0 ? [text] : device.unmet;
   const offered = new Map(wordings.flatMap(words => askToolsFor(commands, words, text)).slice(0, 3)
-    .map(command => [editorCommandDescriptor(command).id, readCommandValues(command, text, { ...EXAM_PHOTO, dpi: 72 }, commands)?.said ?? {}] as const));
+    .map(command => ({ command, descriptor: editorCommandDescriptor(command) }))
+    .map(({ command, descriptor }) => [descriptor.id, readCommandValues(command, text, { ...EXAM_PHOTO, dpi: 72 }, commands, descriptor.parameters)?.said ?? {}] as const));
   return { steps: device.steps, offers: [...offered.keys()], offered: [...offered.values()], asks: device.asks };
 }

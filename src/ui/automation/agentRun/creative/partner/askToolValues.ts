@@ -15,7 +15,7 @@ export interface AskTool { readonly command: PaletteCommand; readonly values: Co
 /** The commands with the figures of the sentence on them, a crop beside a size that needs one, and the one line about what is left. */
 export function toolsWithValues(commands: readonly PaletteCommand[], all: readonly PaletteCommand[], words: string | undefined, photo: PhotoSize | null): { tools: readonly AskTool[]; note: string | null } {
   if (!words || !photo) return { tools: commands.map(command => ({ command, values: null })), note: null };
-  const read = commands.map(command => ({ command, values: readCommandValues(command, words, photo, all) }));
+  const read = commands.map(command => ({ command, values: readCommandValues(command, words, photo, all, editorCommandDescriptor(command).parameters) }));
   const tools = read.flatMap((tool): AskTool[] => {
     const beside = tool.values?.beside;
     return beside && !commands.some(({ id }) => id === beside.id) ? [tool, { command: beside, values: null }] : [tool];

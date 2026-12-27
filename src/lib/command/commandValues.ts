@@ -1,5 +1,3 @@
-import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommandExecution';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { ExportFormat } from '@/lib/export/exportFormats';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
@@ -11,6 +9,8 @@ import type { PaletteCommand } from './commandPaletteCore';
  * 1200 in it. A value a command cannot take is said in `note`, never dropped or bent to fit.
  */
 
+/** What a command declares it takes (`EDITOR_COMMAND_PARAMETERS_V1`); the caller brings it along. */
+type Parameter = Readonly<{ kind: string; name: string; integer?: boolean; min?: number; max?: number }>;
 export interface PhotoSize { readonly width: number; readonly height: number; readonly dpi: number }
 export type AskedExport = Readonly<{ format?: ExportFormat; quality?: number; longEdge?: number; maxBytes?: number }>;
 export interface CommandValues {
@@ -25,7 +25,7 @@ export interface CommandValues {
   readonly turn?: number;
   readonly cropRatio?: readonly [number, number];
   /** Only the parameters that were said; the caller adds the rest as the command's window would start with them. */
-  readonly parameters?: EditorCommandParameters;
+  readonly parameters?: Readonly<Record<string, number>>;
   /** The crop that gives a size its shape, offered beside it. */
   readonly beside?: PaletteCommand;
 }
@@ -199,14 +199,14 @@ function straighten(text: string): CommandValues | null {
   return { said: { degrees: turn }, turn, label: `${shown(Math.abs(turn))}° ${turn < 0 ? 'left' : 'right'}` };
 }
 
-function declared(id: string, title: string, text: string): CommandValues | null {
-  const specs = Object.hasOwn(EDITOR_COMMAND_PARAMETERS_V1, id) ? EDITOR_COMMAND_PARAMETERS_V1[id]! : [];
-  const numbers = specs.flatMap(spec => (spec.kind === 'number' ? [spec] : []));
-  if (numbers.length === 0 || id === 'editor.select.color-range') return null;
+function declared(specs: readonly Parameter[], title: string, text: string): CommandValues | null {
+  const numbers = specs.filter(spec => spec.kind === 'number');
+  // A color range needs a color before any number.
+  if (numbers.length === 0 || specs.some(spec => spec.kind === 'color')) return null;
   const parameters: Record<string, number> = {}, figures: Record<string, number> = {}, labels: string[] = [];
   const take = (name: string | undefined, value: number, as: string, words: string): boolean => {
     const spec = numbers.find(entry => entry.name === name);
-    if (!spec || spec.name in parameters || value < spec.min || value > spec.max || spec.integer && !Number.isInteger(value)) return false;
+    if (!spec || spec.name in parameters || value < (spec.min ?? value) || value > (spec.max ?? value) || spec.integer && !Number.isInteger(value)) return false;
     parameters[spec.name] = value; figures[as] = value; labels.push(words);
     return true;
   };
@@ -226,7 +226,7 @@ function declared(id: string, title: string, text: string): CommandValues | null
 
 /** A figure nobody took. One that is part of the command's own name ("Rotate 90°", "4:5") was taken. */
 function leftover(text: string, title: string): string | null {
-  const names = title.match(/\d+/gu) ?? [];
+  const names: readonly string[] = title.match(/\d+/gu) ?? [];
   const found = [...text.matchAll(/(?<![\w#.:-])([-+]?\d+(?:\.\d+)?) ?(%|percent|px|pixels?|°|degrees?|cm|mm|inch(?:es)?|stops?|levels|colors)?(?![\w.:])/gu)]
     .filter(([, number]) => !names.includes(number!.replace(/^[-+]/u, '')));
   if (found.length === 0) return null;
@@ -235,7 +235,7 @@ function leftover(text: string, title: string): string | null {
 }
 
 /** What `command` can do with the figures in `sentence`; null when it names none. */
-export function readCommandValues(command: PaletteCommand, sentence: string, photo: PhotoSize, commands: readonly PaletteCommand[]): CommandValues | null {
+export function readCommandValues(command: PaletteCommand, sentence: string, photo: PhotoSize, commands: readonly PaletteCommand[], parameters: readonly Parameter[] = []): CommandValues | null {
   const text = plain(sentence), { id } = command;
   if (id === 'editor.image.image-size') return imageSize(text, photo, commands);
   if (id === 'editor.image.canvas-size') return canvasSize(text, photo);
@@ -261,7 +261,7 @@ export function readCommandValues(command: PaletteCommand, sentence: string, pho
     if (radius < 1 || radius > 1024) return { said: {}, note: 'It goes from 1 to 1,024 px.' };
     return { said: { radius }, window: { window: 'selection', kind, radius }, label: `${shown(radius)} px` };
   }
-  const values = declared(id, command.title, text);
+  const values = declared(parameters, command.title, text);
   if (values) return values;
   const note = leftover(text, command.title);
   return note ? { said: {}, note } : null;
