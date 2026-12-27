@@ -18,6 +18,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 
+import { OPEN_BATCH_NOTICE_POLICY } from './openImportCopy';
 import { useCompositeExport, type CompositeExportPorts, type ReviewedExportRecord } from './useCompositeExport';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 
@@ -362,7 +363,7 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
       const opened = await result.current.openOpenRasterInDocumentTab(oraFile);
       expect(opened).toBe(false);
       expect(createBitmapSpy).not.toHaveBeenCalled();
-      expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/Oversized.*8\s*[×x]\s*8/i), 'error');
+      expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/Oversized.*8\s*[×x]\s*8/i), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
     } finally {
       restoreImage();
     }
