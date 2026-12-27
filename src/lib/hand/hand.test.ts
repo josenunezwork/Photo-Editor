@@ -9,7 +9,8 @@ import { planPlaces } from './readPlaces';
 import { shadowRim } from './shadowRim';
 import { coverAlong, coverInside, rectAround, thinEnds } from './shape';
 import { snapToLine } from './snapLine';
-import { bandOf, snapToEdge, snapToSpot, type HandPhoto } from './snapPath';
+import { bandOf, snapToEdge, type HandPhoto } from './snapPath';
+import { spotNear } from './leftBeside';
 import { piecesOf } from './strokePieces';
 
 const W = 320, H = 200;
@@ -71,14 +72,14 @@ describe('the hand feels for the exact place', () => {
     expect(snapToLine(picture(() => null), [10, 110, 210, 310].map((x) => ({ x, y: wave(x) })), { reach: 28 }).sure).toBeLessThan(0.35);
   });
   it('finds the speck beside the point', () => {
-    const found = snapToSpot(picture((x, y) => (Math.hypot(x - 90, y - 70) < 4 ? [60, 55, 50] : null)), { x: 96, y: 65 });
+    const found = spotNear(picture((x, y) => (Math.hypot(x - 90, y - 70) < 4 ? [60, 55, 50] : null)), { x: 96, y: 65 }, 1);
     expect(Math.hypot((found?.x ?? 0) - 90, (found?.y ?? 0) - 70)).toBeLessThan(1.5);
   });
 
   it('finds a faint speck beside a strong edge, and takes the edge alone for none', () => {
     const beside = (speck: number) => picture((x, y, under) => (x > 180 ? [230, 120, 40] : [under - speck * Math.exp(-((x - 162) ** 2 + (y - 100) ** 2) / 18), under, under * 0.94]));
-    expect(snapToSpot(beside(0), { x: 168, y: 100 })).toBeNull();
-    const found = snapToSpot(beside(45), { x: 168, y: 100 })!;
+    expect(spotNear(beside(0), { x: 168, y: 100 }, 1)).toBeNull();
+    const found = spotNear(beside(45), { x: 168, y: 100 }, 1)!;
     expect(Math.hypot(found.x - 162, found.y - 100)).toBeLessThan(2.5);
   });
 });
@@ -168,6 +169,15 @@ describe('the hand plays strokes', () => {
     expect(rimRed).toBeLessThan(20);
     expect(buttonDiff).toBe(0);
     expect(stayDiff).toBe(0);
+  });
+
+  it('takes the soft shadow of a named thing along', async () => {
+    const photo = picture((x, y, under) => { const dark = 1 - 0.4 * Math.exp(-((x - 172) ** 2 + (y - 108) ** 2) / 260); return Math.hypot(x - 150, y - 100) < 16 ? [180, 50, 60] : [under * dark, under * dark, under * 0.94 * dark]; });
+    const clean = picture(() => null), rect = { x: 134, y: 84, w: 33, h: 33 }, on = [{ rect, data: Float32Array.from({ length: 33 * 33 }, (_, i) => (Math.hypot(i % 33 - 16, Math.floor(i / 33) - 16) < 16 ? 1 : 0)) }];
+    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', thing: [[150, 100]] }]), ports, { things: [{ on, off: [] }] });
+    let left = 0;
+    for (let y = 98; y < 118; y += 1) for (let x = 168; x < 184; x += 1) left = Math.max(left, clean.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4]!);
+    expect(left).toBeLessThan(20);
   });
 
   it('finds a small spot up to twenty pixels away while refusing a repeating pattern and a hollow letter', async () => {

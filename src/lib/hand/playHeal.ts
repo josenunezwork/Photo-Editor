@@ -146,7 +146,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
     return { say: patch ? `Filled the area from its surroundings.${note}` : NOTHING, patch, path: line, numbers };
   }
   if (path.length === 1) {
-    const at = path[0]!, found = size > 0 ? null : spotNear(photo, at, scale, 0);
+    const at = path[0]!, found = size > 0 ? null : spotNear(photo, at, scale);
     if (!found && !(size > 0)) return { say: 'There is no small spot near that point. Give "size" to heal the place anyway.', patch: null, path };
     const fine = Math.max(1, scale), center = found ?? at, cover = found ? coverOfSpot(photo, found, fine) : coverAlong([center], size, 2 * fine, photo);
     const patch = cover && await fillCovers(photo, withWhatIsLeft(photo, cover, fine, 'spot'), task.signal, (...one) => fillUnder(task, ...one));

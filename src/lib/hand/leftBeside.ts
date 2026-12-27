@@ -142,25 +142,28 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
       const coarseBg = raw.map((ch) => smoothPlane(ch, w, h, Math.max(4, (16 * fine) / k))) as unknown as Planes;
       const localBg = blurMasked(Uint8Array.from({ length: n }, (_, i) => (inside[i] && diff3(raw, coarseBg, i) > Math.max(0.24, 2.6 * ground.rawNoise) ? 1 : 0)), 16);
       const smIn = raw.map((ch) => smoothPlane(ch, w, h, Math.max(1.0, (2.0 * fine) / k))) as unknown as Planes;
-      const ringStep = Math.max(1, Math.floor(ring.length / 2000)), rSm: number[] = [], rRaw: number[] = [], rSym: number[] = [];
+      const ringStep = Math.max(1, Math.floor(ring.length / 2000)), rSm: number[] = [], rRaw: number[] = [], rSym: number[] = [], rTint: number[] = [];
+      // Grain and shade differ in light, a thing in its color too.
+      const tintOff = (i: number) => { const d = [0, 1, 2].map((c) => smIn[c]![i]! - localBg[c]![i]!), m = (d[0]! + d[1]! + d[2]!) / 3; return Math.hypot(d[0]! - m, d[1]! - m, d[2]! - m); };
       for (const lim of [1.25, Math.max(0.85, 5.5 * ground.rawNoise)]) {
-        for (let idx = 0; idx < ring.length; idx += ringStep) { const i = ring[idx]!; if (diff3(sm, gRef, i) <= lim) { rSm.push(diff3(smIn, localBg, i)); rRaw.push(diff3(raw, localBg, i)); rSym.push(diff3(smIn, coarseBg, i)); } }
+        for (let idx = 0; idx < ring.length; idx += ringStep) { const i = ring[idx]!; if (diff3(sm, gRef, i) <= lim) { rSm.push(diff3(smIn, localBg, i)); rTint.push(tintOff(i)); rRaw.push(diff3(raw, localBg, i)); rSym.push(diff3(smIn, coarseBg, i)); } }
         if (rSm.length >= 40) break;
-        rSm.length = rRaw.length = rSym.length = 0;
+        rSm.length = rRaw.length = rSym.length = rTint.length = 0;
       }
       let maxInSym = 0;
       for (let i = 0; i < n; i += 1) if (inside[i]) maxInSym = Math.max(maxInSym, diff3(smIn, coarseBg, i));
       const ringSmP98 = quantile(rSm, 0.98), ringSmPeak = Math.min(quantile(rSm, 0.995), 1.85 * ringSmP98);
-      if (maxInSym > Math.max(0.68, 2.5 * quantile(rSym, 0.95))) {
+      // Where the ground itself changes as much as a mark does, marks cannot be told from it: then the whole outline is filled.
+      if (ringSmPeak < 1.8 && maxInSym > Math.max(0.68, 2.5 * quantile(rSym, 0.95))) {
         const smCut = Math.max(0.21, 3.2 * median(rSm)), rawCut = Math.max(0.30, 3.4 * median(rRaw)), fg = new Uint8Array(n), seen = new Uint8Array(n), kept = new Uint8Array(n);
         let fgCount = 0, compCount = 0, largestComp = 0, keptCount = 0;
         for (let i = 0; i < n; i += 1) if (inside[i]) { const dS = diff3(smIn, localBg, i); if (dS > smCut || (diff3(raw, localBg, i) > rawCut && dS > smCut * 0.65)) { fg[i] = 1; fgCount += 1; } }
-        const stayReach = Math.max(8, Math.round((16 * fine) / k)), minArea = Math.max(2, Math.round((14 * fine * fine) / (k * k)));
+        const tintCut = Math.max(0.2, 1.6 * quantile(rTint, 0.995)), stayReach = Math.max(8, Math.round((16 * fine) / k)), minArea = Math.max(2, Math.round((14 * fine * fine) / (k * k)));
         for (let i = 0; i < n; i += 1) if (fg[i] && !seen[i]) {
           let peakSm = diff3(smIn, localBg, i), onRim = false, grazed = false;
           const q = floodGrid(i, w, n, seen, (nb) => { if (!inside[nb]) { onRim = true; return false; } if (!fg[nb]) return false; peakSm = Math.max(peakSm, diff3(smIn, localBg, nb)); return true; });
           const mult = q.length >= minArea * 3 ? 1.32 : q.length >= minArea ? 1.52 : q.length >= Math.max(1, minArea >> 1) ? 2.0 : 99;
-          if (peakSm <= Math.max(mult * 0.21, mult * ringSmPeak, (mult + 0.14) * ringSmP98)) continue;
+          if (!(q.length >= minArea && Math.max(...q.map(tintOff)) > tintCut) && peakSm <= Math.max(mult * 0.21, mult * ringSmPeak, (mult + 0.14) * ringSmP98)) continue;
           if (onRim) {
             const vis = new Uint8Array(n), oq = [...q];
             for (const c of q) vis[c] = 1;
@@ -197,6 +200,12 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
     const comp = tryRem(first, isRem, remSeen) ?? (isChromaRim(first) ? tryRem(first, isChromaRim, new Uint8Array(n)) : null);
     if (comp) for (const c of comp) coreWithRem[c] = 1;
   });
+  // A colored rim that runs into something else is followed as far as it looks like the thing it belongs to.
+  if (kind !== 'thing') {
+    const own: number[] = [], follow = (nb: number, cur: number) => { if (!coreWithRem[nb] && coreAway[nb]! <= remReach && isChromaRim(nb) && Math.hypot(raw[0][nb]! - raw[0][cur]!, raw[1][nb]! - raw[1][cur]!, raw[2][nb]! - raw[2][cur]!) < 0.5 * rawOff(nb)) { coreWithRem[nb] = 1; own.push(nb); } };
+    for (let i = 0; i < n; i += 1) if (core[i]) nbrs(i, w, n, (nb) => follow(nb, i));
+    for (let at = 0; at < own.length; at += 1) nbrs(own[at]!, w, n, (nb) => follow(nb, own[at]!));
+  }
   const hasRem = coreWithRem.some((v, i) => v !== core[i]), away = hasRem ? distanceFrom(coreWithRem, w, h) : coreAway;
   if (hasRem) sm = blurMasked(coreWithRem, 2.1);
   let fullCore = coreCells;
@@ -315,9 +324,9 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
 }
 
 /** Finds the most isolated, compact spot-like mark within ~24 seen pixels of `rough`, refusing edges, letters and repeating patterns. */
-export function spotNear(photo: HandPhoto, rough: HandPoint, scale: number, size: number): (HandPoint & { readonly radius: number }) | null {
+export function spotNear(photo: HandPhoto, rough: HandPoint, scale: number): (HandPoint & { readonly radius: number }) | null {
   const { width, height, data } = photo, k = Math.max(1, Math.floor(scale)), reach = Math.max(12, Math.round((24 * scale) / k));
-  const largest = Math.min(36, Math.max(15, Math.round(Math.max((size * 0.7) / k, (16 * Math.max(1, scale)) / k)))), half = Math.ceil(reach + largest * 3.2) + 3, side = half * 2 + 1, stride = side + 1;
+  const largest = Math.min(36, Math.max(15, Math.round((16 * Math.max(1, scale)) / k))), half = Math.ceil(reach + largest * 3.2) + 3, side = half * 2 + 1, stride = side + 1;
   const plane = new Float32Array(side * side * 3), sum = new Float64Array(stride * stride * 4), ox = Math.round(rough.x) - half * k, oy = Math.round(rough.y) - half * k, cnt = k * k;
   for (let y = 0; y < side; y += 1) for (let x = 0; x < side; x += 1) {
     let r = 0, g = 0, b = 0;
