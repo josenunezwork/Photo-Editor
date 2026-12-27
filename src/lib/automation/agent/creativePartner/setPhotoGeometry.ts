@@ -38,7 +38,7 @@ export function withoutIdleSetGeometry(operations: readonly Operation[], size: S
     if (op.kind === 'straighten') return op.angleMillidegrees === 0;
     if (op.kind !== 'crop') return false;
     const square = op.outputSquarePixels ?? 0;
-    return op.leftPixels + op.topPixels + op.rightPixels + op.bottomPixels === 0
+    return ![op.leftPixels, op.topPixels, op.rightPixels, op.bottomPixels].some(Boolean)
       && (square === 0 || square === size.width && square === size.height);
   };
   return operations.some(idle) ? operations.filter(op => !idle(op)) : operations;

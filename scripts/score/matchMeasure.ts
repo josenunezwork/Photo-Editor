@@ -132,8 +132,8 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
   };
 }
 
-/** The bar, set by looking at 21 sets with 10 to 60 percent of their harm left in, in mixed order: past any of these a person names the odd one. */
-export const BAR = { light: 5, tint: 4.5, backdrop: 5, slope: 5, size: 0.075, place: 0.03, turn: 1.6, tones: 0.16, color: 0.22, shape: 0.02, wrongTint: 7, wrongLight: 14, found: 0.55, shreds: 0.02 } as const;
+/** The bar, set by looking at 21 sets with 10 to 60 percent of their harm left in, in mixed order, and 12 with one product turned by 1 to 4 degrees: past any of these a person names the odd one. */
+export const BAR = { light: 5, tint: 4.5, backdrop: 5, slope: 5, size: 0.075, place: 0.03, turn: 2.2, tones: 0.16, color: 0.22, shape: 0.02, wrongTint: 7, wrongLight: 14, found: 0.55, shreds: 0.02 } as const;
 
 const range = (values: readonly number[]) => Math.max(...values) - Math.min(...values);
 const farthest = (points: readonly (readonly number[])[]) => Math.max(0, ...points.flatMap((p, i) => points.slice(i + 1).map(o => Math.hypot(...p.map((v, c) => v - o[c]!)))));

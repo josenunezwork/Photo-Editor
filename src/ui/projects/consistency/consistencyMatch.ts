@@ -14,7 +14,9 @@ import { castFor, exposureFor, framing, hex, shapeFrame } from './consistencyFix
 import { luma, tintOf } from './consistencyMeasurement';
 
 /** Side by side these are the smallest differences a person sees; the check's own bands are wider, as it only warns. */
-const SEEN_TINT = 0.008, SEEN_LIGHT = 0.012, SEEN_FILL = 0.035, SEEN_PLACE = 0.015, SEEN_SLOPE = 0.07;
+const SEEN_TINT = 0.008, SEEN_LIGHT = 0.012, SEEN_FILL = 0.08, SEEN_PLACE = 0.028, SEEN_SLOPE = 0.07;
+/** A paper this close to the set's in tint and light is brought there by a light and color change; cutting the product out for it does more harm. */
+const NEAR_TINT = 0.13, NEAR_LIGHT = 0.16;
 
 export interface SetMatch {
   readonly refIds: readonly string[];
@@ -80,7 +82,8 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
     if (own && photo.kind === 'plain') {
       const found = backdropFinding(photo, normals, bands, false), sloped = photo.uneven !== null && photo.uneven > slope;
       const differs = tintDistance(tintOf(own), tintOf(backdrop)) > SEEN_TINT || Math.abs(luma(...own) - luma(...backdrop)) > SEEN_LIGHT;
-      if (found === 'background' || sloped) replace = true;
+      const near = tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
+      if ((found === 'background' && !near) || sloped) replace = true;
       else if (differs && wants.has('light')) {
         operations = castFor(photo, normals);
         if (!operations.length) { const light = exposureFor(photo, normals); if (light) operations = [light]; }

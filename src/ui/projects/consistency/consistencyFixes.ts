@@ -43,7 +43,8 @@ export function castCorrection(from: Rgb, to: Rgb): CreativeAssignmentOperationV
   if (Math.abs(tint) > MAX_TINT * 1.6 || Math.abs(temperature) > MAX_TEMPERATURE) return null;
   const tintPermille = Math.round(Math.max(-MAX_TINT, Math.min(MAX_TINT, tint)) * 1000);
   const temperaturePermille = Math.round(temperature * 1000);
-  return tintPermille || temperaturePermille ? { kind: 'temperature', temperaturePermille, tintPermille } : null;
+  // A few thousandths are the rounding of the measured backdrop. They change no pixel, and Keep refuses a draft that holds one.
+  return Math.max(Math.abs(tintPermille), Math.abs(temperaturePermille)) >= 6 ? { kind: 'temperature', temperaturePermille, tintPermille } : null;
 }
 
 /** A gray with the given tint, for a scene that has no backdrop color to read. */
