@@ -221,8 +221,8 @@ async function main(): Promise<void> {
       const page = await context.newPage();
       page.setDefaultTimeout(90_000 * patience);
       await page.goto(url, { waitUntil: 'commit' });
-      await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 180_000 });
-      await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
+      await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 180_000 * patience });
+      await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 600_000 }));
       await page.evaluate(`import('/scripts/score/movePage.ts').then((mod) => { window.__moveScore = mod; })`);
       return { context, page };
     };
