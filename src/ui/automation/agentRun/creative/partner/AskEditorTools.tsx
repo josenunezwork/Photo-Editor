@@ -5,6 +5,7 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHealContract';
+import { rememberPressedCommand } from '@/lib/command/commandFollowUp';
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
@@ -22,10 +23,13 @@ export interface AskEditorToolsProps {
   readonly commands: readonly PaletteCommand[];
   readonly getCommands: () => readonly PaletteCommand[];
   readonly composerRef: RefObject<HTMLTextAreaElement>;
-  /** The message the commands answer: its figures go on the buttons. */
-  readonly words?: string;
   readonly alternative: boolean;
   readonly introduced?: boolean;
+  /** The words each command answers, by its id: their figures go on its button, and the next message goes on from them. */
+  readonly commandWords?: ReadonlyMap<string, string>;
+  readonly numbered?: boolean;
+  /** Parts of the request no command answers. */
+  readonly missed?: readonly string[];
   readonly spotRequestKey?: string;
   readonly cableRequestKey?: string;
   readonly onCableMissed?: (key: string | null) => void;
@@ -34,7 +38,7 @@ export interface AskEditorToolsProps {
 
 /** The human click invokes the same live menu closure as Search Commands. */
 export function AskEditorTools({
-  commands, getCommands, composerRef, words, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete,
+  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete, commandWords, numbered, missed = [],
 }: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
@@ -110,6 +114,7 @@ export function AskEditorTools({
     setFailed(false);
     setAppliedLater(null);
     setAppliedNote(values?.note ?? null);
+    rememberPressedCommand(command, commandWords?.get(id) ?? command.title);
     persistRecentCommands(recentCommandsWith(loadRecentCommands(), commandId));
     try {
       let invoked = false;
@@ -142,7 +147,7 @@ export function AskEditorTools({
     return commands.findIndex(other => other.title.trim().toLowerCase() === command.title.trim().toLowerCase()) === index;
   });
   const width = useEditorStore(state => state.document?.width), height = useEditorStore(state => state.document?.height), dpi = useEditorStore(state => state.document?.dpi);
-  const { tools, note } = toolsWithValues(uniqueCommands, words ? getCommands() : [], words, width && height && dpi ? { width, height, dpi } : null);
+  const { tools, note } = toolsWithValues(uniqueCommands, commandWords ? getCommands() : [], commandWords, width && height && dpi ? { width, height, dpi } : null, numbered);
   if (uniqueCommands.length === 0 && !applied && !failed && !spotDraft && !showCableProbing && !showCableOpenNote && !showCableCancelled && !showCableReceipt && !(spotReceipt && newestCommand === spotReceipt.command)) return null;
   return <div ref={rootRef} className="grid min-w-0 gap-2" data-ask-editor-tools="true">
     {showCableProbing ? <p role="status" className="text-[12px] leading-5 text-secondary" data-ask-cables-probing="true">Looking for cables and wires…</p> : null}
@@ -187,17 +192,18 @@ export function AskEditorTools({
         }}>{ASK_COPY.discard}</button>
       </div>
     </> : uniqueCommands.length > 0 ? <>
-      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p> : null}
+      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : numbered ? ASK_COPY.editorToolsInOrder : ASK_COPY.editorTools}</p> : null}
       {note ? <p className="text-[12px] leading-5 text-primary" data-ask-tool-note="true">{note}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
-        {tools.map(({ command, values }) => <div key={command.id} className="grid max-w-full gap-1">
+        {tools.map(({ command, values }, index) => <div key={command.id} className="grid max-w-full gap-1">
           <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
             data-ask-editor-command={command.id} disabled={!command.enabled} title={command.enabled ? undefined : command.disabledReason}
             aria-describedby={!command.enabled && command.disabledReason ? `${command.id}-ask-reason` : undefined}
-            onClick={() => run({ command, values })}>{command.title}{values?.label ? ` ${values.label}` : ''}{command.automation?.requiresInput && !values?.parameters ? '…' : ''}</button>
+            onClick={() => run({ command, values })}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.automation?.requiresInput && !values?.parameters ? '…' : ''}</button>
           {!command.enabled && command.disabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}
         </div>)}
       </div>
+      {missed.length > 0 ? <p className="break-words text-[12px] leading-5 text-secondary" data-ask-left-out="true">{ASK_COPY.partLeftOut(missed)}</p> : null}
     </> : null}
     {spotReceipt && newestCommand === spotReceipt.command ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary">
       {ASK_COPY.spotsRepaired(spotReceipt.count)}

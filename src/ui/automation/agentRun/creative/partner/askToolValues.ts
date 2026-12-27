@@ -19,17 +19,24 @@ export function readToolValues(command: PaletteCommand, words: string, photo: Ph
   return readCommandValues(command, words, photo, all, isWhole ? parameters : []);
 }
 
-/** The commands with the figures of the sentence on them, a crop beside a size that needs one, and the one line about what is left. */
-export function toolsWithValues(commands: readonly PaletteCommand[], all: readonly PaletteCommand[], words: string | undefined, photo: PhotoSize | null): { tools: readonly AskTool[]; note: string | null } {
+/**
+ * The commands with the figures of their own words on them (`words` by command id), a crop beside a size that needs one,
+ * and what is left to set. In a numbered row that crop stands before the size, as it has to be done.
+ */
+export function toolsWithValues(commands: readonly PaletteCommand[], all: readonly PaletteCommand[], words: ReadonlyMap<string, string> | undefined, photo: PhotoSize | null, numbered = false): { tools: readonly AskTool[]; note: string | null } {
   if (!words || !photo) return { tools: commands.map(command => ({ command, values: null })), note: null };
-  const read = commands.map(command => ({ command, values: readToolValues(command, words, photo, all) }));
-  const tools = read.flatMap((tool): AskTool[] => {
-    const beside = tool.values?.beside;
-    return beside && !commands.some(({ id }) => id === beside.id) ? [tool, { command: beside, values: null }] : [tool];
+  const read = commands.map(command => { const said = words.get(command.id); return { command, said, values: said === undefined ? null : readToolValues(command, said, photo, all) }; });
+  const tools = read.flatMap(({ command, values }): AskTool[] => {
+    const tool = { command, values }, beside = values?.beside;
+    if (!beside || commands.some(({ id }) => id === beside.id)) return [tool];
+    return numbered ? [{ command: beside, values: null }, tool] : [tool, { command: beside, values: null }];
   });
-  // What one command cannot take, another one beside it may have taken.
-  const took = read.filter(({ values }) => values?.label || values?.beside || values?.cropRatio || values?.said.ratio);
-  const notes = (took.length > 0 ? took : read.slice(0, 1)).flatMap(({ values }) => values?.note ?? []);
+  // What one command cannot take, another one for the same words may have taken.
+  const notes = [...new Set(words.values())].flatMap(said => {
+    const same = read.filter(tool => tool.said === said);
+    const took = same.filter(({ values }) => values?.label || values?.beside || values?.cropRatio || values?.said.ratio);
+    return (took.length > 0 ? took : same.slice(0, 1)).flatMap(({ values }) => values?.note ?? []);
+  });
   return { tools, note: [...new Set(notes)].join(' ') || null };
 }
 
