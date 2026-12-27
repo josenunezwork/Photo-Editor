@@ -90,7 +90,7 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
       if (patch && patch !== 'too-large') return { say: 'The light has burnt out there and leaves nothing to darken, so the place was filled from its surroundings.', patch, path: line, numbers };
     }
     const found = await task.ports.match(photo, [{ points: line, width: area ? Math.max(8, soft) : stroke.size, area }], { bright: !up }, task.signal);
-    if (!found) return { say: `Nothing ${up ? 'darker' : 'lighter'} than its surroundings was found under the stroke. Give "amount" instead of "even".`, patch: null, path: line, numbers };
+    if (!found) return { say: `Nothing ${up ? 'darker' : 'lighter'} than its surroundings was found under the stroke. Give "amount" instead of "even". For blotches without one clear shadow use "level".`, patch: null, path: line, numbers };
     const copy = { width: found.rect.w, height: found.rect.h, data: cutOut(photo, found.rect) };
     applyLight(copy, { ...found, rect: { x: 0, y: 0, w: found.rect.w, h: found.rect.h }, from: { x: found.from.x - found.rect.x, y: found.from.y - found.rect.y } }, amount);
     numbers.stops = rounded((found.step[0] * 0.2126 + found.step[1] * 0.7152 + found.step[2] * 0.0722) * amount);
