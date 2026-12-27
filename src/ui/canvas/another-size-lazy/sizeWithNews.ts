@@ -6,16 +6,18 @@ import { areaOf, bottom, common, evenMap, mapped, right, shareOf } from '@/lib/d
 import type { FrameSize } from '@/lib/document/canvasFrame';
 import { scaledStyles } from '@/lib/document/documentGeometry';
 import { documentInAnotherSize, type AnotherSizePlan } from '@/lib/document/sameInAnotherSize';
-import { frameScale, shapeFrame, type SizeInHand, type SizeNews } from '@/lib/document/sizeNews';
+import { frameScale, hasOwnPicture, shapeFrame, type SizeInHand, type SizeNews } from '@/lib/document/sizeNews';
 import { layerContentBounds, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
-import type { LayerSetMap } from '@/lib/layer/layerSetTransform';
+import { mappedLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
+import { isPhotoFrame, photoFrameBox, photoFrameRadius, photoInFrame, refitMap } from '@/lib/layer/photoFrame';
 import { planNewPointTextLayerV1, planPointTextLayerV1, pointTextGrowthEligibleV1, pointTextPlacementEligibleV1 } from '@/lib/text/pointTextSourcePlan';
 import { textBoxGrownToWords, wordsHeightInBox } from '@/lib/text/textBoxGrowth';
 import { measureTextEditingLayout, textFrameBox } from '@/lib/text/textFrame';
 import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
 import { applyTextSplice, deriveCanonicalTextSplice } from '@/lib/text/textSplice';
 import { textKeptInPlace } from '@/lib/text/textStyleOnPhoto';
-import { growShapeLayer } from '@/lib/vector/shapeSourcePlan';
+import { rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
+import { growShapeLayer, strokeGrown } from '@/lib/vector/shapeSourcePlan';
 import { getLayerAndDescendantIds, replaceLayers, type Document } from '@/model/Document';
 import { cloneEmbeddedSources } from '@/model/EmbeddedSource';
 import { createId, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
@@ -137,6 +139,28 @@ function fitted(layer: Layer, said: TextContent, layers: readonly Layer[], canva
   return best.layer;
 }
 
+/** A rectangular photo frame keeps circular corners at `cornerScale` instead of stretching anchors into ovals. */
+function frameShapeHere(from: Layer, to: Layer, cornerScale: number): VectorContent | null {
+  if (!isPhotoFrame(from) || !isPhotoFrame(to)) return null;
+  const fromRadius = photoFrameRadius(from);
+  const fromShape = from.vector?.shapes[0], toShape = to.vector?.shapes[0];
+  const toRect = fromRadius !== null && toShape ? roundedRectOf(toShape.path) : null;
+  if (fromRadius === null || !fromShape || !toShape || !toRect) return null;
+  const toSource = layerSourceSize(to);
+  const sx = to.size.w / Math.max(1, toSource.w), sy = to.size.h / Math.max(1, toSource.h);
+  if (Math.abs(sx - sy) > 1e-3 * Math.max(sx, sy)) return null;
+  const scale = frameScale(shapeFrame(to.vector!)) / frameScale(shapeFrame(from.vector!));
+  return {
+    ...to.vector!,
+    shapes: [{
+      ...toShape,
+      fill: fromShape.fill,
+      stroke: strokeGrown(fromShape.stroke, scale),
+      path: rectPathWithRadius(toRect, fromRadius * cornerScale / (sx || 1)),
+    }],
+  };
+}
+
 /** A shape of one size with the paint of another, or, where the outline changed too, that outline in the box this size gives it. */
 function shapeHere(from: VectorContent, to: VectorContent, outline: boolean): VectorContent {
   const his = shapeFrame(from), was = shapeFrame(to), scale = frameScale(was) / frameScale(his);
@@ -202,10 +226,20 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
     const id = smartObject?.originalSourceId;
     if (id && his.originalEmbeddedSources[id]) sources[id] = his.originalEmbeddedSources[id];
   };
+  const cornerScale = Math.min(mine.width, mine.height) / Math.min(his.width, his.height);
   const madeAt = (from: Layer, map: LayerSetMap): { layer: Layer; drawn: boolean } => {
-    const plain = documentInAnotherSize({ ...his, layers: [from] }, mine, { ...laid!.plan, maps: new Map([[from.id, map]]) }).layers[0]!;
-    const again = redrawn(from, plain, map, maxTextureSize);
+    const plan: AnotherSizePlan = laid?.plan ?? { maps: new Map(), ground: new Set(), front: new Set(), bare: false, needsFill: false };
+    const plain = documentInAnotherSize({ ...his, layers: [from] }, mine, { ...plan, maps: new Map([[from.id, map]]) }).layers[0]!;
+    const again = redrawn(from, plain, map, maxTextureSize, cornerScale);
     return again ? { layer: again.layer, drawn: true } : { layer: plain, drawn: false };
+  };
+  const framedMap = (from: Layer, fromFrame: Layer, toFrame: Layer): LayerSetMap | null => {
+    const fromBox = photoFrameBox(fromFrame), toBox = photoFrameBox(toFrame);
+    const photo = hasOwnPicture(from) ? from : photoInFrame(his.layers, fromFrame);
+    if (photo) return refitMap(photo, fromBox, toBox);
+    if (!(fromBox.w > 0 && fromBox.h > 0 && toBox.w > 0 && toBox.h > 0)) return null;
+    const a = toBox.w / fromBox.w, d = toBox.h / fromBox.h;
+    return { a, b: 0, c: 0, d, e: toBox.x - fromBox.x * a, f: toBox.y - fromBox.y * d };
   };
   const mapOf = ({ id }: Layer) => laid?.plan.maps.get(id);
   const byRule = (from: Layer) => { const map = mapOf(from); return map ? madeAt(from, map).layer : null; };
@@ -225,13 +259,18 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
       picture = 'own'; redraw = true;
     }
     if (from.vector && to.vector && parts.has('shape')) {
-      const vector = shapeHere(from.vector, to.vector, from.vector.shapes.length !== to.vector.shapes.length || !sameNumbers(pointsOf(from.vector), pointsOf(to.vector)));
+      const vector = frameShapeHere(from, to, cornerScale)
+        ?? shapeHere(from.vector, to.vector, from.vector.shapes.length !== to.vector.shapes.length || !sameNumbers(pointsOf(from.vector), pointsOf(to.vector)));
       next = (to.hasMask ? null : growShapeLayer(next, vector, mine, maxTextureSize)?.layer) ?? { ...next, vector };
       picture = 'own'; redraw = true;
     }
     if (parts.has('picture')) {
       const { h, w } = layerSourceSize(from), old = layerSourceSize(to);
-      const rule = laid?.plan.ground.has(from.id) ? byRule(from) : null;
+      const fromFrame = from.clipToBelow ? clippingBaseForLayer(his.layers, from.id) : null;
+      const toFrame = to.clipToBelow ? clippingBaseForLayer(mine.layers, to.id) : null;
+      const framed = isPhotoFrame(fromFrame) && isPhotoFrame(toFrame)
+        ? mappedLayer(from, refitMap(from, photoFrameBox(fromFrame), photoFrameBox(toFrame))) : null;
+      const rule = framed ?? (laid?.plan.ground.has(from.id) ? byRule(from) : null);
       const scale = Math.min(to.size.w / w, to.size.h / h), size = { w: w * scale, h: h * scale };
       const frame = w === old.w && h === old.h ? {} : rule ? { offset: rule.offset, quad: rule.quad, rotation: rule.rotation, size: rule.size }
         : to.quad ? {} : { size, offset: { x: to.offset.x + (to.size.w - size.w) / 2, y: to.offset.y + (to.size.h - size.h) / 2 } };
@@ -304,9 +343,13 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
       layers.splice(seat(from, parentId), 0, ...taken);
       continue;
     }
-    const map = seats.get(from.id), made = map ? madeAt(from, map) : { layer: from, drawn: false };
-    const id = createId('layer'), key = layerKey(giver.link, from.id), base = from.clipToBelow ? clippingBaseForLayer(his.layers, from.id) : null;
-    const layer: Layer = { ...made.layer, id, parentId, effects: looksOf(made.layer.effects), clipToBelow: base !== null && layers.some((other) => other.id === idHere.get(layerKey(giver.link, base.id))) };
+    const base = from.clipToBelow ? clippingBaseForLayer(his.layers, from.id) : null;
+    const toBaseId = base ? idHere.get(layerKey(giver.link, base.id)) : undefined;
+    const toBase = toBaseId ? layers.find((other) => other.id === toBaseId) : undefined;
+    const map = (isPhotoFrame(base) && isPhotoFrame(toBase) ? framedMap(from, base, toBase) : null) ?? seats.get(from.id);
+    const made = map ? madeAt(from, map) : { layer: from, drawn: false };
+    const id = createId('layer'), key = layerKey(giver.link, from.id);
+    const layer: Layer = { ...made.layer, id, parentId, effects: looksOf(made.layer.effects), clipToBelow: toBase !== undefined };
     layers.splice(seat(from, parentId), 0, layer);
     keys[id] = key;
     idHere.set(key, id);
