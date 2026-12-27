@@ -1,7 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
-import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { createSubjectSelection, subjectAlphaSelection } from '@/lib/selection/subjectSelection';
 import { createDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -64,12 +63,11 @@ export async function findThingInLayer(renderer: Compositor, layer: Layer, signa
     capturePreviewAsync: () => sample(1500),
     refineFullFromSource: (_source, seed, grid) => renderer.refineSubjectCutoutGpu(alone, seed, grid, signal),
     // A large picture is looked at small: `working` has the size of `rgba`, not the picture's.
-    cutout: async (working, rgba) => {
-      const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
-      let refusalReason: SubjectCutoutRefusalReason | null = null;
-      const outcome = await runSubjectCutoutWorker({ width: working.width, height: working.height, rgba, documentId: alone.id }, signal, undefined, (reason) => { refusalReason = reason; }, undefined, undefined, true);
-      return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
+    cutout: async (working, rgba, stop, options) => {
+      const { computeSubjectCutoutWithFinder } = await import('@/ui/canvas/cutout-finder/subjectObjectFinder');
+      return computeSubjectCutoutWithFinder(working, rgba, alone.id, stop, undefined, options);
     },
+    canUpgradeQuickCutout: async () => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).isSubjectObjectFinderReady(),
     fitEdge: async (_source, subject) => {
       const edge = await import('@/lib/selection/hardCutoutEdge').catch(() => null);
       return edge?.hasHardOutline(subject, width, height) ? edge.fitHardCutoutEdge(subject, renderer.captureCompositeSample(alone, fullEdge)) : subject;

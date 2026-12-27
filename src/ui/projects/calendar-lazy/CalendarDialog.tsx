@@ -1,6 +1,6 @@
 /** New Calendar / Calendar Design dialog: live page preview, draggable 13-page strip, and Design/Style/Dates controls. */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, ImagePlus, Plus, RectangleHorizontal, RectangleVertical, X } from 'lucide-react';
 
 import { CALENDAR_HOLIDAY_COUNTRIES, CALENDAR_LOCALE_OPTIONS, calendarMonthsForRange, daysInMonth, formatMonthName, type CalendarHolidayCountry } from '@/lib/document/calendar/calendarDates';
@@ -19,6 +19,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { readOpenPhotoTabs } from '@/ui/dialogs/multiPhotoDocument';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
+import { LEAVE_QUESTION_COPY, useLeaveQuestion } from '@/ui/dialogs/useLeaveQuestion';
 import { ColorSwatch, Dialog, Select, Switch, TextField, ToggleGroup } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
@@ -52,9 +53,10 @@ function DesignGlyph({ id, chosen }: { readonly id: CalendarDesignId; readonly c
   );
 }
 
-function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrimaryLabel, busy, onProgress, beginRun }: {
+function CalendarBody({ mode, editCalendarId, formId, choosePhotosRef, initialOpenPhotos, onDone, onLeaveBody, onSubtitle, onPrimaryLabel, busy, onProgress, beginRun }: {
   readonly mode: 'create' | 'edit'; readonly editCalendarId: string | null; readonly formId: string;
-  readonly onDone: () => void; readonly onSubtitle: (t: string) => void; readonly onPrimaryLabel: (l: string) => void;
+  readonly choosePhotosRef: RefObject<HTMLButtonElement>; readonly initialOpenPhotos: readonly PoolPhoto[];
+  readonly onDone: () => void; readonly onLeaveBody: (body: string | null) => void; readonly onSubtitle: (t: string) => void; readonly onPrimaryLabel: (l: string) => void;
   readonly busy: boolean; readonly onProgress: (p: CalendarBuildProgress | null) => void;
   readonly beginRun: () => { readonly signal: AbortSignal; readonly isCurrent: () => boolean; readonly end: () => void };
 }) {
@@ -68,8 +70,10 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
     return live && existing && live.calendarId === existing.calendarId ? live.pageIndex : 1;
   });
   const [orderMode, setOrderMode] = useState<'date-taken' | 'chosen' | 'manual'>(mode === 'edit' ? 'manual' : 'date-taken');
-  const [pool, setPool] = useState<PoolPhoto[]>(() => (mode === 'create' ? readOpenTabPhotos() : []));
+  const [pool, setPool] = useState<PoolPhoto[]>(() => (mode === 'create' ? [...initialOpenPhotos] : []));
   const [manualSlots, setManualSlots] = useState<readonly (string | null)[]>(() => new Array<string | null>(13).fill(null));
+  const [initialEditSlots, setInitialEditSlots] = useState<readonly (string | null)[] | null>(null);
+  const [reframedKeys, setReframedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const [ownMonth, setOwnMonth] = useState(spec.startMonth);
@@ -109,6 +113,7 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
       const next = new Array<string | null>(13).fill(null);
       slots.forEach((s) => { if (s.pageIndex >= 0 && s.pageIndex < 13) next[s.pageIndex] = `ex-${s.pageIndex}`; });
       setManualSlots(next);
+      setInitialEditSlots(next);
     });
     return () => { ctrl.abort(); };
   }, [existing, mode]);
@@ -121,6 +126,29 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
   const layout = useMemo(() => computeCalendarPageLayout(spec, safeIdx), [safeIdx, spec]);
   const activePhoto = spec.design === 'poster' ? (orderMode === 'manual' ? slots[0] ?? null : slots[0] ?? slots.find((p): p is PoolPhoto => p !== null) ?? null) : (slots[safeIdx] ?? null);
   const datedCount = useMemo(() => pool.filter((p) => typeof p.capturedAt === 'number').length, [pool]);
+  const uniqueSlots = useMemo(() => [...new Map(slots.flatMap((p) => (p ? [[p.key, p] as const] : []))).values()], [slots]);
+  const diskPhotos = useMemo(() => uniqueSlots.filter((p) => Boolean(p.file)).length, [uniqueSlots]);
+  const initialSlotKeys = useMemo(() => {
+    if (mode === 'edit') return initialEditSlots;
+    return assignPhotosToCalendarSlots(initialOpenPhotos, spec.year, spec.startMonth, orderMode === 'chosen' ? 'chosen' : 'date-taken')
+      .map((p) => p?.key ?? null);
+  }, [initialEditSlots, initialOpenPhotos, mode, orderMode, spec.startMonth, spec.year]);
+  const slotsChanged = useMemo(
+    () => Boolean(initialSlotKeys && slots.some((p, i) => (p?.key ?? null) !== (initialSlotKeys[i] ?? null))),
+    [initialSlotKeys, slots],
+  );
+  const focusChanged = useMemo(() => uniqueSlots.some((p) => reframedKeys.has(p.key)), [reframedKeys, uniqueSlots]);
+  const specChanged = useMemo(() => Boolean(mode === 'edit' && existing && JSON.stringify(spec) !== JSON.stringify(existing.spec)), [existing, mode, spec]);
+
+  useEffect(() => {
+    const hasWork = diskPhotos > 0 || slotsChanged || focusChanged || (mode === 'create' ? spec.ownDays.length > 0 : specChanged);
+    if (!hasWork) { onLeaveBody(null); return; }
+    const parts: string[] = [];
+    if (diskPhotos > 0) parts.push(countNoun(diskPhotos, 'photo'));
+    const ownDayCount = mode === 'edit' && existing ? Math.max(0, spec.ownDays.length - existing.spec.ownDays.length) : spec.ownDays.length;
+    if (ownDayCount > 0) parts.push(countNoun(ownDayCount, 'own day'));
+    onLeaveBody(LEAVE_QUESTION_COPY.body(parts, 'calendar changes'));
+  }, [diskPhotos, existing, focusChanged, mode, onLeaveBody, slotsChanged, spec.ownDays.length, specChanged]);
 
   useEffect(() => {
     const pText = spec.design === 'poster' ? (activePhoto ? ' · 1 photo' : '') : pool.length > 0 ? ` · ${countNoun(pool.length, 'photo')}` : '';
@@ -200,7 +228,10 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
           layout={layout} maxHeight={totalPages === 1 ? POSTER_H : PREVIEW_H} maxWidth={PREVIEW_W}
           onChoosePhoto={() => fileRef.current?.click()}
           onDropFiles={(d) => addFiles(d, spec.design === 'poster' ? 0 : undefined)}
-          onFocusChange={activePhoto ? (focus) => setPool((p) => p.map((x) => (x.key === activePhoto.key ? { ...x, focus, manualFocus: true } : x))) : undefined}
+          onFocusChange={activePhoto ? (focus) => {
+            setReframedKeys((prev) => (prev.has(activePhoto.key) ? prev : new Set(prev).add(activePhoto.key)));
+            setPool((p) => p.map((x) => (x.key === activePhoto.key ? { ...x, focus, manualFocus: true } : x)));
+          } : undefined}
           onRemovePhoto={spec.design === 'poster' && activePhoto ? () => removeSlot(0) : undefined}
           photo={activePhoto}
         />
@@ -229,7 +260,7 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
         ) : null}
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <div className="flex min-w-0 items-center gap-2.5">
-            <button className={`btn focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded border px-2.5 text-[12px] font-medium ${BUTTON_FILL.secondary}`} data-calendar-choose-photos="true" onClick={() => fileRef.current?.click()} type="button">
+            <button className={`btn focus-ring mo-press inline-flex h-7 shrink-0 items-center rounded border px-2.5 text-[12px] font-medium ${BUTTON_FILL.secondary}`} data-calendar-choose-photos="true" onClick={() => fileRef.current?.click()} ref={choosePhotosRef} type="button">
               {spec.design === 'poster' ? (activePhoto ? 'Replace photo…' : 'Choose photo…') : mode === 'edit' && activePhoto ? 'Replace photo…' : pool.length > 0 ? 'Add photos…' : 'Choose photos…'}
             </button>
             <input accept="image/*,.avif,.heic,.heif,.hif,.tif,.tiff" aria-label="Choose photos" className="hidden" data-calendar-photo-input="true" multiple={spec.design !== 'poster'} onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} ref={fileRef} tabIndex={-1} type="file" />
@@ -280,7 +311,7 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
                 <span className="text-[12px] text-secondary">Year</span>
                 <div className="flex items-center gap-1.5">
                   <button aria-label="Previous year" className="focus-ring grid h-7 w-7 place-items-center rounded bg-control-fill text-primary hover:bg-control-fill-hover" onClick={() => setSpec((p) => ({ ...p, year: Math.max(1900, p.year - 1) }))} type="button"><ChevronLeft aria-hidden="true" size={14} /></button>
-                  <input aria-label="Year" className="numeric focus-ring h-7 w-20 rounded bg-control-fill px-2 text-center text-[13px] font-medium text-primary" data-calendar-year-input="true" inputMode="numeric" max={2199} min={1900} onBlur={() => setYearDraft(spec.year.toString())} onChange={(e) => { const raw = e.target.value; setYearDraft(raw); const v = Number.parseInt(raw, 10); if (Number.isFinite(v) && v >= 1900 && v <= 2199) setSpec((p) => ({ ...p, year: v })); }} type="number" value={yearDraft} />
+                  <input aria-label="Year" className="numeric focus-ring h-7 w-20 rounded bg-control-fill px-2 text-center text-[13px] font-medium text-primary" data-calendar-year-input="true" data-draft-active={yearDraft !== spec.year.toString() ? 'true' : undefined} inputMode="numeric" max={2199} min={1900} onBlur={() => setYearDraft(spec.year.toString())} onChange={(e) => { const raw = e.target.value; setYearDraft(raw); const v = Number.parseInt(raw, 10); if (Number.isFinite(v) && v >= 1900 && v <= 2199) setSpec((p) => ({ ...p, year: v })); }} onKeyDown={(e) => { if (e.key === 'Escape' && yearDraft !== spec.year.toString()) { e.preventDefault(); e.stopPropagation(); setYearDraft(spec.year.toString()); } }} type="number" value={yearDraft} />
                   <button aria-label="Next year" className="focus-ring grid h-7 w-7 place-items-center rounded bg-control-fill text-primary hover:bg-control-fill-hover" onClick={() => setSpec((p) => ({ ...p, year: Math.min(2199, p.year + 1) }))} type="button"><ChevronRight aria-hidden="true" size={14} /></button>
                 </div>
               </div>
@@ -367,41 +398,59 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
 
 export function CalendarDialog({ open, mode, editCalendarId, onOpenChange }: { readonly open: boolean; readonly mode: 'create' | 'edit'; readonly editCalendarId: string | null; readonly onOpenChange: (open: boolean) => void }) {
   const formId = useId(), visit = useDialogVisit(open);
+  const choosePhotosRef = useRef<HTMLButtonElement>(null), submitRef = useRef<HTMLButtonElement>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit so initial focus matches the opening state.
+  const initialOpenPhotos = useMemo(() => (mode === 'create' && open ? readOpenTabPhotos() : []), [mode, visit]);
   const [subtitle, setSubtitle] = useState('');
   const [primaryLabel, setPrimaryLabel] = useState(mode === 'edit' ? 'Apply to all pages' : 'Create calendar');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<CalendarBuildProgress | null>(null);
+  const [leaveState, setLeaveState] = useState<{ visit: unknown; body: string | null }>({ visit: null, body: null });
+  const leaveBody = leaveState.visit === visit ? leaveState.body : null;
+  const setLeaveBody = useCallback((body: string | null) => setLeaveState({ visit, body }), [visit]);
   const runRef = useRef<AbortController | null>(null);
   useEffect(() => () => { runRef.current?.abort(); }, []);
 
-  const close = (next: boolean) => { if (!next) { runRef.current?.abort(); runRef.current = null; setBusy(false); setProgress(null); } onOpenChange(next); };
+  const close = useCallback((next: boolean) => { if (!next) { runRef.current?.abort(); runRef.current = null; setBusy(false); setProgress(null); } onOpenChange(next); }, [onOpenChange]);
+  const leave = useLeaveQuestion({
+    open,
+    hasWork: !busy && leaveBody !== null,
+    title: mode === 'edit' ? LEAVE_QUESTION_COPY.saveTitle : LEAVE_QUESTION_COPY.createTitle,
+    body: leaveBody ?? '',
+    onLeave: () => close(false),
+  });
   const beginRun = useCallback(() => {
     const ctrl = new AbortController(); runRef.current = ctrl; setBusy(true);
     return { signal: ctrl.signal, isCurrent: () => runRef.current === ctrl, end: () => { if (runRef.current === ctrl) runRef.current = null; setBusy(false); } };
   }, []);
 
   return (
-    <Dialog
-      footer={(
-        <div className="flex w-full items-center justify-between gap-3">
-          <div aria-live="polite" className="min-w-0 flex-1 text-[11px] text-secondary">
-            {progress ? (
-              <div className="flex items-center gap-2.5">
-                <div className="h-1.5 w-32 overflow-hidden rounded-full bg-[var(--control-track)]"><div className="h-full rounded-full bg-[var(--door)] transition-[width] duration-[var(--motion-fast)]" style={{ width: `${Math.round((progress.completed / Math.max(1, progress.total)) * 100)}%` }} /></div>
-                <span className="truncate">{progress.label} ({progress.completed}/{progress.total})</span>
-              </div>
-            ) : null}
+    <>
+      <Dialog
+        footer={(
+          <div className="flex w-full items-center justify-between gap-3">
+            <div aria-live="polite" className="min-w-0 flex-1 text-[11px] text-secondary">
+              {progress ? (
+                <div className="flex items-center gap-2.5">
+                  <div className="h-1.5 w-32 overflow-hidden rounded-full bg-[var(--control-track)]"><div className="h-full rounded-full bg-[var(--door)] transition-[width] duration-[var(--motion-fast)]" style={{ width: `${Math.round((progress.completed / Math.max(1, progress.total)) * 100)}%` }} /></div>
+                  <span className="truncate">{progress.label} ({progress.completed}/{progress.total})</span>
+                </div>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => close(false)} type="button">Cancel</button>
+              <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-calendar-submit="true" form={formId} ref={submitRef} type="submit" {...busyRefusal(busy)}><SteadyLabel busy={busy} rest={primaryLabel} working="Building…" /></button>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => close(false)} type="button">Cancel</button>
-            <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-calendar-submit="true" form={formId} type="submit" {...busyRefusal(busy)}><SteadyLabel busy={busy} rest={primaryLabel} working="Building…" /></button>
-          </div>
-        </div>
-      )}
-      icon={Calendar} onOpenChange={close} open={open} subtitle={subtitle} surfaceWidthClass={DIALOG_WIDTH_XL}
-      title={mode === 'edit' ? 'Calendar Design' : 'New Calendar'} tone="tool"
-    >
-      <CalendarBody beginRun={beginRun} busy={busy} editCalendarId={editCalendarId} formId={formId} key={`${mode}-${editCalendarId ?? 'new'}-${visit}`} mode={mode} onDone={() => onOpenChange(false)} onPrimaryLabel={setPrimaryLabel} onProgress={setProgress} onSubtitle={setSubtitle} />
-    </Dialog>
+        )}
+        icon={Calendar} initialFocusRef={(mode === 'edit' || initialOpenPhotos.length > 0 ? submitRef : choosePhotosRef) as RefObject<HTMLElement>}
+        onOpenChange={(next) => { if (!next) { if (busy) close(false); else leave.ask(); } else close(true); }}
+        open={open} subtitle={subtitle} surfaceWidthClass={DIALOG_WIDTH_XL}
+        title={mode === 'edit' ? 'Calendar Design' : 'New Calendar'} tone="tool"
+      >
+        <CalendarBody beginRun={beginRun} busy={busy} choosePhotosRef={choosePhotosRef} editCalendarId={editCalendarId} formId={formId} initialOpenPhotos={initialOpenPhotos} key={`${mode}-${editCalendarId ?? 'new'}-${visit}`} mode={mode} onDone={() => onOpenChange(false)} onLeaveBody={setLeaveBody} onPrimaryLabel={setPrimaryLabel} onProgress={setProgress} onSubtitle={setSubtitle} />
+      </Dialog>
+      {leave.question}
+    </>
   );
 }

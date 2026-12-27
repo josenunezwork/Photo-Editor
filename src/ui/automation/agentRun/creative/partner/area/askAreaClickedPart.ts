@@ -1,3 +1,5 @@
+import type { Selection } from '@/model/Selection';
+import { getSelectionBlockSummary, SELECTION_BLOCK_INSIDE, SELECTION_BLOCK_OUTSIDE, SELECTION_BLOCK_SIZE } from '@/model/selectionBlockSummary';
 import type { AskAreaPoint } from './askAreaBrushRaster';
 
 /**
@@ -136,11 +138,45 @@ export function keepClickedAskAreaPart(mask: Float32Array, docWidth: number, doc
 const coverageByMask = new WeakMap<Float32Array, number>();
 
 /** Share of the photo a mark covers (pixels at one half or more). Remembered per mask, which is never edited in place. */
-export function askAreaMarkCoverage(mask: Float32Array): number {
+export function askAreaMarkCoverage(mask: Float32Array, selection?: Selection | null): number {
   const known = coverageByMask.get(mask);
   if (known !== undefined) return known;
+  const summary = selection && selection.data === mask ? getSelectionBlockSummary(selection) : null;
   let n = 0;
-  for (let i = 0; i < mask.length; i++) if (mask[i]! >= 0.5) n++;
+  if (
+    summary
+    && summary.width === selection!.width
+    && summary.height === selection!.height
+    && summary.width * summary.height === mask.length
+  ) {
+    const { width, height, cols, rows, states } = summary;
+    for (let by = 0; by < rows; by += 1) {
+      const y0 = by * SELECTION_BLOCK_SIZE;
+      const y1 = Math.min(height, y0 + SELECTION_BLOCK_SIZE);
+      const bh = y1 - y0;
+      const blockRow = by * cols;
+      for (let bx = 0; bx < cols; bx += 1) {
+        const state = states[blockRow + bx]!;
+        if (state === SELECTION_BLOCK_OUTSIDE) continue;
+        const x0 = bx * SELECTION_BLOCK_SIZE;
+        const x1 = Math.min(width, x0 + SELECTION_BLOCK_SIZE);
+        if (state === SELECTION_BLOCK_INSIDE) {
+          n += (x1 - x0) * bh;
+          continue;
+        }
+        for (let y = y0; y < y1; y += 1) {
+          const row = y * width;
+          for (let x = x0; x < x1; x += 1) {
+            if (mask[row + x]! >= 0.5) n += 1;
+          }
+        }
+      }
+    }
+  } else {
+    for (let i = 0; i < mask.length; i += 1) {
+      if (mask[i]! >= 0.5) n += 1;
+    }
+  }
   const share = mask.length ? n / mask.length : 0;
   coverageByMask.set(mask, share);
   return share;

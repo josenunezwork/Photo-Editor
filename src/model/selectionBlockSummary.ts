@@ -1,3 +1,4 @@
+import { clamp01 } from '@/lib/mathUtils';
 import type { Selection, SelectionBounds, SelectionCombineMode } from './Selection';
 
 export const SELECTION_BLOCK_SIZE = 8;
@@ -39,6 +40,19 @@ const EMPTY_PREVIEW_MASK = new Float32Array(0);
 const summaryCache = new WeakMap<Selection, SelectionBlockSummary>();
 const builderCache = new WeakMap<Selection, IncrementalSelectionBlockSummaryBuilder>();
 const reducedGridCache = new WeakMap<Selection, ReducedSelectionPreviewGrid>();
+const knownFullSelections = new WeakMap<object, Float32Array>();
+
+/** Records a full unfeathered selection so whole-canvas checks skip scanning every pixel. */
+export function markKnownFullSelection(selection: Pick<Selection, 'data'>): void {
+  knownFullSelections.set(selection, selection.data);
+}
+
+/** True only when `selection` was marked full and still holds the exact same backing array. */
+export function isKnownFullSelection(
+  selection: Pick<Selection, 'width' | 'height' | 'data' | 'bounds'> | null | undefined,
+): boolean {
+  return selection != null && knownFullSelections.get(selection) === selection.data;
+}
 
 export function attachSelectionBlockSummary(
   selection: Selection,
@@ -180,7 +194,7 @@ export function getReducedSelectionPreviewGrid(selection: Selection): ReducedSel
   return reducedGridCache.get(selection) ?? null;
 }
 
-function classifySingleBlock(
+export function classifySingleBlock(
   data: Float32Array,
   width: number,
   height: number,
@@ -465,4 +479,95 @@ export function attachCombinedSelectionBlockSummary(
   }
 
   attachSelectionBlockSummary(combined, { width, height, cols, rows, states });
+}
+
+/** Attaches the inverted block summary when exact inversion holds, or builds it lazily from pixels. */
+export function attachInvertedSelectionBlockSummary(
+  source: Selection,
+  inverted: Selection,
+  canInvertSummary: boolean,
+): void {
+  const prev = canInvertSummary ? getSelectionBlockSummary(source) : null;
+  if (prev && prev.width === inverted.width && prev.height === inverted.height) {
+    const states = new Uint8Array(prev.states.length);
+    for (let i = 0; i < states.length; i += 1) {
+      states[i] = 2 - prev.states[i]!;
+    }
+    attachSelectionBlockSummary(inverted, {
+      width: inverted.width,
+      height: inverted.height,
+      cols: prev.cols,
+      rows: prev.rows,
+      states,
+    });
+  } else {
+    ensureSelectionBlockSummary(inverted);
+  }
+}
+
+/**
+ * Inverts `src` into a fresh `Float32Array(total)` using `Float32Array.fill` on
+ * 0-spans and skipping 1-spans (already zeroed), matching `clamp01(1 - s)` bit-for-bit.
+ */
+export function invertSelectionMaskData(
+  src: Float32Array,
+  total: number,
+  sameSize: boolean,
+): { result: Float32Array; hadHalf: boolean; allZero: boolean; hadNaN: boolean } {
+  const result = new Float32Array(total);
+  let hadHalf = !sameSize;
+  let allZero = sameSize;
+  let hadNaN = false;
+  if (sameSize) {
+    for (let i = 0; i < total; ) {
+      const s = src[i]!;
+      if (s === 0) {
+        const start = i;
+        while (i < total && src[i] === 0) i += 1;
+        result.fill(1, start, i);
+      } else if (s === 1) {
+        allZero = false;
+        while (i < total && src[i] === 1) i += 1;
+      } else {
+        allZero = false;
+        if (s === 0.5) hadHalf = true;
+        if (Number.isNaN(s)) hadNaN = true;
+        result[i] = s < 0 ? 1 : s > 1 ? 0 : 1 - s;
+        i += 1;
+      }
+    }
+  } else {
+    for (let i = 0; i < total; i += 1) {
+      const value = clamp01(1 - (src[i] ?? 0));
+      if (Number.isNaN(value)) hadNaN = true;
+      result[i] = value;
+    }
+  }
+  return { result, hadHalf, allZero, hadNaN };
+}
+
+/** Strict `value > 0` bounds fallback for inverted masks containing NaN values. */
+export function positiveBoundsFromMask(
+  width: number,
+  height: number,
+  data: Float32Array,
+): SelectionBounds | null {
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (data[row + x]! > 0) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  return maxX >= minX && maxY >= minY
+    ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
+    : null;
 }

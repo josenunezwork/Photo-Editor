@@ -9,6 +9,7 @@ import {
 import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { FILL_MODEL_FILE } from '@/lib/segmentation/fillModel';
+import { LARGE_FILL_FILE } from '@/lib/segmentation/largeFillModel';
 import {
   AGENTIC_CONNECT_SOURCES,
   buildCspHeaderValue,
@@ -34,6 +35,7 @@ const MODEL_CONNECT_SOURCES = [
   'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder/resolve/8378b56235cbf6e4d74b487c1536e528b0d8c017/sam2_tiny_mask_decoder_v2_fp16.tflite',
   'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder/resolve/8378b56235cbf6e4d74b487c1536e528b0d8c017/prompt_encode_const.bin',
   'https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT/resolve/75d4375ae01baaf0451bd97a9034bd0c2ba1e6de/migan_fp16.tflite',
+  'https://huggingface.co/michaelgold/big-lama/resolve/98ab7cface89a594b381f32fc7a9f2cae3f91ccc/big-lama.safetensors',
   'https://us.aws.cdn.hf.co',
 ];
 
@@ -61,6 +63,7 @@ describe('CSP build modes', () => {
       PROMPT_OBJECT_MODEL.files.encoder.url, PROMPT_OBJECT_MODEL.files.decoder.url, PROMPT_OBJECT_MODEL.files.promptConst.url,
     ]);
     expect(MODEL_CONNECT_SOURCES[4]).toBe(FILL_MODEL_FILE.url);
+    expect(MODEL_CONNECT_SOURCES[5]).toBe(LARGE_FILL_FILE.url);
     expect(STANDALONE_CONNECT_SOURCES).toEqual(["'self'", ...MODEL_CONNECT_SOURCES]);
     expect(buildCspHeaderValue('standalone')).not.toContain('openai');
     expect(buildCspHeaderValue('standalone')).not.toContain('supabase');
@@ -101,7 +104,7 @@ describe('CSP build modes', () => {
     // stay an enumeration of exact origins.
     const connect = cspDirectives('agentic').find((directive) => directive.name === 'connect-src');
     expect(connect?.values).not.toContain('https:');
-    expect(connect?.values).toHaveLength(10);
+    expect(connect?.values).toHaveLength(11);
   });
 
   it('leaves the standalone and hosted policies byte-identical when agentic exists', () => {

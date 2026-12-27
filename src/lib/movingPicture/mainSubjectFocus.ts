@@ -171,3 +171,19 @@ export function detectMainSubjectFocus(sample: SampleRgba): FocalPoint {
     y: clamp(sumY / weightSum, 0.14, 0.86),
   };
 }
+
+/** Converts a subject's horizontal position `x` (0 to 1) in a photo to the covering-placement share (0 to 1) for a frame. */
+export function horizontalCoverShare(
+  x: number,
+  photoWidth: number,
+  photoHeight: number,
+  frameWidth: number,
+  frameHeight: number,
+): number {
+  if (!(photoWidth > 0 && photoHeight > 0 && frameWidth > 0 && frameHeight > 0) || !Number.isFinite(x)) return 0.5;
+  const scale = Math.max(frameWidth / photoWidth, frameHeight / photoHeight);
+  const long = photoWidth * scale;
+  const spare = long - frameWidth;
+  if (spare <= 0.5) return 0.5;
+  return clamp((x * long - frameWidth / 2) / spare, 0, 1);
+}

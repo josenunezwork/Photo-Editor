@@ -17,6 +17,7 @@ import { ASK_ENGINE_TURN_COPY } from './askEngineTurnCopy';
 import { ASK_CHIP_CLASS, ASK_QUIET_ACTION_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { AskStepTrack } from './AskStepTrack';
 import { AskStepStack, type AskStepHistory } from './AskStepRow';
+import { AskSetKeepAllUndoAction } from './AskSetKeepAllUndoAction';
 import { AskTurnAgain, AskTurnCopy, canCopyAskTurn } from './AskTurnActions';
 import { AskWaitingRow } from './AskWaitingRow';
 import { ASK_STEP_COPY } from './askStepCopy';
@@ -691,7 +692,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         (including that nothing changes until Keep) lives in Ask's More Options disclosure. */}
     {cleared ? <AskClearedRow line={cleared.line} focusUndo={clearPressed.current} onUndo={cleared.onUndo} /> : null}
     <AskStepStack turns={stackTurns} photoName={photoName} latestRef={latestInRecord ? latestRequestRef : undefined}
-      onClear={onClearEarlier ? ids => { clearPressed.current = true; onClearEarlier(ids); } : undefined} keeps={keepStanding} rowAction={rowAction} history={stepHistory} details={turnDetails} next={inProgress.find(message => message.role === 'user') ?? null}
+      onClear={onClearEarlier ? ids => { clearPressed.current = true; onClearEarlier(ids); } : undefined} keeps={keepStanding} rowAction={turn => rowAction?.(turn) ?? (turn.role === 'assistant' ? <AskSetKeepAllUndoAction messageId={turn.id} /> : null)} history={stepHistory} details={turnDetails} next={inProgress.find(message => message.role === 'user') ?? null}
       again={reuse ? { onAgain: reuse, review: onReviewRequestReplacement !== undefined, disabledReason: requestDraftDisabledReason, reasonId: requestDraftReasonId } : null} />
     {/* The turn in progress: the person's words, whole, then Ask's reply under them. The request's number stays the
         item's name for assistive technology and Latest Request. */}
@@ -707,7 +708,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       className={`${ordinal !== null ? 'group focus-ring grid min-w-0 justify-items-end gap-1 rounded' : 'focus-ring min-w-0 px-1 text-secondary'}${mountedRows.current?.has(message.id) ? '' : ' animate-slide-up-fade'}`}>
       {ordinal === null ? <p className="sr-only text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
       {/* A request picked from a chip is drawn as that chip; only typed words look typed. */}
-      {ordinal === null ? <p className="whitespace-pre-wrap break-words">{message.text}</p>
+      {ordinal === null ? <div className="flex min-w-0 items-baseline justify-between gap-2"><p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{message.text}</p><AskSetKeepAllUndoAction messageId={message.id} /></div>
         : message.via === 'picked' ? <p data-ask-turn-pill="true" className="ml-auto inline-flex min-h-6 w-fit min-w-0 max-w-[85%] items-center gap-1.5 rounded-full bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-5 text-primary">
           <AskGlyph name="spark" size={12} className="shrink-0" /><span className="min-w-0 break-words">{askTurnWords(message)}</span></p>
         : <p data-ask-turn-bubble="true" className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{message.text}</p>}

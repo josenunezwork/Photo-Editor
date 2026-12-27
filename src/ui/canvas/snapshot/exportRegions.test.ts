@@ -1,16 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor, ReadbackPixels, ReadbackPixels16 } from '@/engine/Compositor';
+import * as taskTurns from './taskTurn';
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
-import { createSelectionFromMask, type Selection } from '@/model/Selection';
+import { createSelectionFromMask, type RectShape, type Selection } from '@/model/Selection';
+import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
 
 import {
   scopedExportPixels,
   scopedExportPixelsAsync,
+  selectedCompositePixels,
+  selectedCompositePixelsAsync,
   selectedLayerPixelsToClipboardBuffer,
+  selectedLayerPixelsToClipboardBufferAsync,
 } from './exportRegions';
-import { scopedExportPixels16 } from './exportRegions16';
+import { clipboardCopyPixels, scopedExportPixels16 } from './exportRegions16';
 
 type Rgba = readonly [number, number, number, number];
 
@@ -573,4 +578,196 @@ describe('asynchronous export readback', () => {
     } } as unknown as Compositor;
     await expect(scopedExportPixelsAsync(compositor, document, 'document', () => current)).rejects.toThrow('photo changed');
   });
+});
+
+/** Original byte-by-byte loop kept as the parity yardstick for the word-copy and strip-yielding paths. */
+function referenceSelectedCompositePixels(composite: ReadbackPixels, selection: Selection, bounds: RectShape): ReadbackPixels {
+  const data = new Uint8Array(bounds.w * bounds.h * 4);
+  for (let y = 0; y < bounds.h; y += 1) {
+    for (let x = 0; x < bounds.w; x += 1) {
+      const documentX = bounds.x + x;
+      const documentY = bounds.y + y;
+      const sourceOffset = (documentY * composite.width + documentX) * 4;
+      const targetOffset = (y * bounds.w + x) * 4;
+      const coverage = selectionValue(selection, documentX, documentY);
+      const alpha = coverage > 0 ? Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage) : 0;
+      if (alpha === 0) continue;
+      data[targetOffset] = composite.data[sourceOffset] ?? 0;
+      data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
+      data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
+      data[targetOffset + 3] = alpha;
+    }
+  }
+  return { width: bounds.w, height: bounds.h, data };
+}
+
+/** Original row-copy loop kept as the parity yardstick for Cut's word-copy and strip-yielding paths. */
+function referenceSelectedLayerPixels(source: ReadbackPixels, selection: Selection, region: RectShape): ReadbackPixels {
+  const data = new Uint8Array(region.w * region.h * 4);
+  for (let y = 0; y < region.h; y += 1) {
+    const sourceOffset = ((region.y + y) * source.width + region.x) * 4;
+    const rowOffset = y * region.w * 4;
+    const selectionOffset = (region.y + y) * selection.width + region.x;
+    data.set(source.data.subarray(sourceOffset, sourceOffset + region.w * 4), rowOffset);
+    for (let x = 0; x < region.w; x += 1) {
+      const coverage = selection.data[selectionOffset + x] ?? 0;
+      if (coverage >= 1) continue;
+      const targetOffset = rowOffset + x * 4;
+      if (coverage <= 0) data.fill(0, targetOffset, targetOffset + 4);
+      else data[targetOffset + 3] = Math.round(data[targetOffset + 3]! * coverage);
+    }
+  }
+  return { width: region.w, height: region.h, data };
+}
+
+describe('selected composite word-copy and strip-yielding copy', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('matches the reference loops byte-for-byte across 200 randomized masks, plus unaligned and out-of-bounds fallbacks', async () => {
+    let seed = 5;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let n = 0; n < 200; n += 1) {
+      const w = 1 + Math.floor(rnd() * 60);
+      const h = 1 + Math.floor(rnd() * 40);
+      const px = Uint8Array.from({ length: w * h * 4 }, (_, i) => (
+        i % 4 === 3
+          ? [0, 255, 255, Math.floor(rnd() * 256)][Math.floor(rnd() * 4)]!
+          : Math.floor(rnd() * 256)
+      ));
+      const d = Float32Array.from({ length: w * h }, () => (
+        [0, 1, 1, rnd(), 0.5, 0.001, 1.2, -0.1, Number.NaN][Math.floor(rnd() * 9)]!
+      ));
+      const x = Math.floor(rnd() * w);
+      const y = Math.floor(rnd() * h);
+      const bounds: RectShape = { x, y, w: 1 + Math.floor(rnd() * (w - x)), h: 1 + Math.floor(rnd() * (h - y)) };
+      const selection: Selection = { id: `sel-${n}`, feather: 0, width: w, height: h, data: d, bounds };
+      const composite: ReadbackPixels = { width: w, height: h, data: px };
+
+      const expected = referenceSelectedCompositePixels(composite, selection, bounds);
+      expect(selectedCompositePixels(composite, selection, bounds).data).toEqual(expected.data);
+      if (n < 20) {
+        expect((await selectedCompositePixelsAsync(composite, selection, bounds)).data).toEqual(expected.data);
+      }
+      const layer = createRasterLayer({ id: `l-${n}`, name: 'L', width: w, height: h });
+      const expectedLayer = referenceSelectedLayerPixels(composite, selection, bounds);
+      expect(selectedLayerPixelsToClipboardBuffer(layer, composite, selection)?.data).toEqual(expectedLayer.data);
+      if (n < 20) {
+        expect((await selectedLayerPixelsToClipboardBufferAsync(layer, composite, selection))?.data).toEqual(expectedLayer.data);
+      }
+    }
+
+    // Unaligned byteOffset (not a multiple of 4) and bounds extending outside the selection/composite fall back cleanly.
+    const raw = new Uint8Array(2 * 2 * 4 + 1);
+    raw.set([10, 20, 30, 255, 40, 50, 60, 0, 70, 80, 90, 128, 100, 110, 120, 200], 1);
+    const unaligned: ReadbackPixels = { width: 2, height: 2, data: raw.subarray(1) };
+    const selection: Selection = { id: 'sel-unaligned', feather: 0, width: 2, height: 2, data: new Float32Array([1, 1, 0.5, 0]), bounds: { x: 0, y: 0, w: 2, h: 2 } };
+    expect(selectedCompositePixels(unaligned, selection, { x: 0, y: 0, w: 2, h: 2 }).data)
+      .toEqual(referenceSelectedCompositePixels(unaligned, selection, { x: 0, y: 0, w: 2, h: 2 }).data);
+    expect(selectedCompositePixels(unaligned, selection, { x: 1, y: 1, w: 2, h: 2 }).data)
+      .toEqual(referenceSelectedCompositePixels(unaligned, selection, { x: 1, y: 1, w: 2, h: 2 }).data);
+
+    const layer2 = createRasterLayer({ id: 'l-unaligned', name: 'L', width: 2, height: 2 });
+    const expectedUnalignedLayer = referenceSelectedLayerPixels(unaligned, selection, { x: 0, y: 0, w: 2, h: 2 });
+    expect(selectedLayerPixelsToClipboardBuffer(layer2, unaligned, selection)?.data).toEqual(expectedUnalignedLayer.data);
+    expect((await selectedLayerPixelsToClipboardBufferAsync(layer2, unaligned, selection))?.data).toEqual(expectedUnalignedLayer.data);
+
+    // Out-of-bounds selection mask (shorter than region) falls back cleanly for Cut as well.
+    const truncatedSel: Selection = { id: 'sel-short', feather: 0, width: 2, height: 1, data: new Float32Array([1, 0.5]), bounds: { x: 0, y: 0, w: 2, h: 2 } };
+    const expectedTruncated = referenceSelectedLayerPixels(unaligned, truncatedSel, { x: 0, y: 0, w: 2, h: 2 });
+    expect(selectedLayerPixelsToClipboardBuffer(layer2, unaligned, truncatedSel)?.data).toEqual(expectedTruncated.data);
+    expect((await selectedLayerPixelsToClipboardBufferAsync(layer2, unaligned, truncatedSel))?.data).toEqual(expectedTruncated.data);
+  });
+
+  it('keeps an edit between two copy strips from reaching the copied pixels', async () => {
+    const width = 1024;
+    const height = 512;
+    const total = width * height;
+    const compositeBytes = new Uint8Array(total * 4);
+    for (let i = 0; i < total; i += 1) {
+      compositeBytes[i * 4] = i & 255;
+      compositeBytes[i * 4 + 1] = (i >> 8) & 255;
+      compositeBytes[i * 4 + 2] = 99;
+      compositeBytes[i * 4 + 3] = 255;
+    }
+    const mask = new Float32Array(total);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        mask[y * width + x] = y < 256 ? 1 : 0.5;
+      }
+    }
+    const initialSelection = createSelectionFromMask(width, height, mask);
+    const document = {
+      ...createDocument({ name: 'Big copy', width, height, layers: [createRasterLayer({ id: 'bg', name: 'Bg', width, height })], activeLayerId: 'bg' }),
+      selection: initialSelection,
+    } as EditorDocument & { selection: Selection | null };
+
+    const compositor = {
+      readCompositePixelsSrgbAsync: async () => ({ width, height, data: compositeBytes.slice() }),
+    } as unknown as Compositor;
+
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => {
+      clock += 12;
+      return clock;
+    });
+    let pauses = 0;
+    vi.spyOn(taskTurns, 'taskTurn').mockImplementation(async () => {
+      pauses += 1;
+      // Simulate an edit/selection change happening while the copy is paused between strips.
+      document.selection = null;
+    });
+
+    const copied = await clipboardCopyPixels(compositor, document, 'selection');
+    expect(pauses).toBeGreaterThanOrEqual(2);
+    expect(copied).not.toBeNull();
+    expect(copied!.region).toEqual({ x: 0, y: 0, w: width, h: height });
+    expect(copied!.pixels.data).toEqual(
+      referenceSelectedCompositePixels({ width, height, data: compositeBytes }, initialSelection, { x: 0, y: 0, w: width, h: height }).data,
+    );
+  });
+
+  it('yields across multiple strips for Cut and stops early when shouldContinue turns false', async () => {
+    const width = 1024;
+    const height = 512;
+    const total = width * height;
+    const sourceBytes = new Uint8Array(total * 4);
+    for (let i = 0; i < total; i += 1) {
+      sourceBytes[i * 4] = i & 255;
+      sourceBytes[i * 4 + 1] = (i >> 8) & 255;
+      sourceBytes[i * 4 + 2] = 77;
+      sourceBytes[i * 4 + 3] = 200;
+    }
+    const mask = new Float32Array(total);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        mask[y * width + x] = y < 256 ? 1 : 0.5;
+      }
+    }
+    const selection = createSelectionFromMask(width, height, mask);
+    const layer = createRasterLayer({ id: 'bg', name: 'Bg', width, height });
+    const source: ReadbackPixels = { width, height, data: sourceBytes };
+
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => {
+      clock += 12;
+      return clock;
+    });
+    let pauses = 0;
+    vi.spyOn(taskTurns, 'taskTurn').mockImplementation(async () => {
+      pauses += 1;
+    });
+
+    const full = await selectedLayerPixelsToClipboardBufferAsync(layer, source, selection);
+    expect(pauses).toBeGreaterThanOrEqual(2);
+    expect(full?.data).toEqual(referenceSelectedLayerPixels(source, selection, { x: 0, y: 0, w: width, h: height }).data);
+
+    // Stop after the second pause (first strip) without running remaining strips.
+    pauses = 0;
+    const cancelled = await selectedLayerPixelsToClipboardBufferAsync(layer, source, selection, { x: 0, y: 0 }, () => pauses < 2);
+    expect(cancelled).toBeNull();
+    expect(pauses).toBe(2);
+  });
+
 });

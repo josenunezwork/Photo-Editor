@@ -2,7 +2,7 @@ import type { HandNatural } from '@/lib/hand/contract';
 import { rgbToOklab } from '@/lib/hand/naturalTint';
 import { LINEAR } from '@/lib/hand/patch';
 import type { HandPhoto } from '@/lib/hand/snapPath';
-import { findFading } from '@/lib/restoreOldPhoto/findFading';
+import { findFading, type Fading } from '@/lib/restoreOldPhoto/findFading';
 
 export interface MaterialSwatch {
   readonly name: string;
@@ -232,9 +232,9 @@ function hasOwnColor({ width, height, data }: HandPhoto): boolean {
  * for heavily toned or scratched monochrome prints. Also produces a clean luminance-matched neutral copy to color over.
  * Evening light on sand looks like that cast too, so with `hasColor` nothing may be taken away before the person says so.
  */
-export function inspectOldPaperTone(photo: HandPhoto): { readonly hasPaperTone: boolean; readonly hasColor: boolean; readonly neutral: HandPhoto } {
+export function inspectOldPaperTone(photo: HandPhoto): { readonly hasPaperTone: boolean; readonly hasColor: boolean; readonly neutral: HandPhoto; readonly fading: Fading } {
   const { width, height, data } = photo;
-  const fading = findFading({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, true);
+  const fading = findFading({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, false);
   let hasPaperTone = Boolean(fading.isMonochrome && fading.yellowing);
 
   if (!hasPaperTone) {
@@ -276,5 +276,5 @@ export function inspectOldPaperTone(photo: HandPhoto): { readonly hasPaperTone: 
     const v = Math.max(0, Math.min(255, srgb));
     neutralData[i] = v; neutralData[i + 1] = v; neutralData[i + 2] = v; neutralData[i + 3] = a;
   }
-  return { hasPaperTone, hasColor: hasOwnColor(photo), neutral: { width, height, data: neutralData } };
+  return { hasPaperTone, hasColor: hasOwnColor(photo), neutral: { width, height, data: neutralData }, fading };
 }

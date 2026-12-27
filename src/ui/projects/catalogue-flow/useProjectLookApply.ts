@@ -13,6 +13,7 @@ import { savedLookDeleted } from '@/ui/projects/project-methods-lazy/projectMeth
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { readSource, type ProjectLookSaved, type SizeScopeChoice } from './useProjectLookAuthoring';
 import { bindPersonStartedRun } from '@/ui/projects/useRememberedChoices';
+import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
 
 // Apply for one project: the saved Look a run is about to use, and the one function that starts that run. Lifted out
 // of ProjectLooksDialog unchanged so the project page can start the same run with no dialog mounted. The host
@@ -82,6 +83,7 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
    */
   const applyLook = async (target: ProjectLookRunTarget, ids: readonly string[], scope: ProjectLookApplyScope) => {
     if (!ids.length) return null;
+    if (isProjectShopReadyRunning(project.id)) { setMessage(SHOP_READY_RUNNING_REFUSAL); return null; }
     if (!coordinator) { setMessage(COPY.runFailed); return null; }
     try {
       await requireCurrentProjectLook(target.version);
@@ -110,6 +112,7 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
       return null;
     }
     if (!live.current) return null;
+    if (isProjectShopReadyRunning(project.id)) { setMessage(SHOP_READY_RUNNING_REFUSAL); return null; }
     const retryMessage = scope.retryMessage?.() ?? null;
     if (retryMessage) { setMessage(retryMessage); return null; }
     setMessage(null);

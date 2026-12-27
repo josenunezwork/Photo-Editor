@@ -108,6 +108,7 @@ import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from '.
 import { PROJECT_GRID_COPY, projectLookStateWord } from './projectGridCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { goThroughProjectShopReady } from './projectGoThrough';
+import { dismissProjectShopReady, isAnyProjectShopReadyRunning, isProjectShopReadyRunning, ProjectShopReadyLine, refuseIfShopReadyRunning, SHOP_READY_RUNNING_REFUSAL, useProjectShopReadyState } from './ProjectShopReadyLine';
 import { rememberProjectShownOrder } from './projectShownOrder';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
@@ -660,16 +661,17 @@ function AskSetGridBar({ set, results, shownIds, before, notice = null, noticeKe
   noticeKey?: number;
   onNoticeDone?: () => void;
 }) {
-  const keeping = set.keepingAll;
+  const keeping = set.keepingAll, undoing = Boolean(set.undoingAll), busy = keeping || undoing;
   const hiddenDrafts = useMemo(() => askSetHiddenDrafts(results, shownIds), [results, shownIds]);
   const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
+    : undoing && set.undoProgress ? ASK_SET_GRID_COPY.undoing(set.undoProgress.done, set.undoProgress.total)
     : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label, hiddenDrafts);
   // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
   const keep = askSetGridKeep(results);
-  const keepRefused = keeping || set.preparing || keep.count === 0;
+  const keepRefused = busy || set.preparing || keep.count === 0;
   const drafting = results.drafts > 0 || set.preparing;
   // Keep and Done share a seat: a late press on Done must not keep drafts that have just arrived. Done only closes.
-  const seatHeld = useHeldAfterSwap(drafting ? 'keep' : 'done');
+  const seatHeld = useHeldAfterSwap(drafting ? 'keep' : 'done'), undoHeld = useHeldAfterSwap(set.preparing || busy ? 'stop' : (set.undoAllCount ?? 0) > 0 ? 'undo' : null);
   const keepHeld = keepRefused || seatHeld !== false;
   const bar = useRef<HTMLElement | null>(null);
   // Drafts can arrive while the page is scrolled, which would leave their bar, with Keep and Discard, under the pinned
@@ -678,28 +680,29 @@ function AskSetGridBar({ set, results, shownIds, before, notice = null, noticeKe
   // Kept: the pressed button is gone, so the bar, which now says what was kept, takes its focus. The bar itself comes
   // and goes once per photo, so it waits until it has stayed.
   useEffect(() => {
-    if (keeping) return undefined;
+    if (busy) return undefined;
     const settle = window.setInterval(() => { if (payAskSetKeepFocus(set.projectId, bar.current)) window.clearInterval(settle); }, ASK_SET_KEEP_SETTLE_MS);
     return () => { window.clearInterval(settle); };
-  }, [keeping, set.projectId]);
+  }, [busy, set.projectId]);
   return <section ref={bar} aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
     className="focus-ring mt-2 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
     data-ask-set-grid-bar="true">
-    <AskMark size={14} live={{ working: set.preparing || keeping }} />
+    <AskMark size={14} live={{ working: set.preparing || busy }} />
     <ProgressStatus className="min-w-0 flex-1 truncate" title={line} text={line}
-      phase={set.preparing ? 'preparing' : keeping ? 'keeping' : null}
-      done={set.preparing ? set.preparedCount : set.keepProgress?.done} total={set.preparing ? set.tiles.length : set.keepProgress?.total} />
+      phase={set.preparing ? 'preparing' : undoing ? 'undoing' : keeping ? 'keeping' : null}
+      done={set.preparing ? set.preparedCount : undoing ? set.undoProgress?.done : set.keepProgress?.done} total={set.preparing ? set.tiles.length : undoing ? set.undoProgress?.total : set.keepProgress?.total} />
     <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} wide />
     <span className="flex shrink-0 items-center gap-1">
       {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
-      {set.preparing || keeping ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
+      {set.preparing || busy ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
+      {!busy && (set.undoAllCount ?? 0) > 0 && set.onUndoAll ? <button type="button" className={ASK_GRID_GHOST} title={ASK_SET_GRID_COPY.undoAllMeaning(set.undoAllCount!)} aria-disabled={undoHeld ? 'true' : undefined} data-swap-held={undoHeld ? 'true' : undefined} data-ask-set-grid-undo-all={set.undoAllCount} onClick={event => { if (undoHeld) { event.preventDefault(); return; } set.onUndoAll?.(); }}>{ASK_SET_GRID_COPY.undoAll}</button> : null}
       {drafting ? <>
-        <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
-          data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
+        <button type="button" className={ASK_GRID_GHOST} aria-disabled={busy || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
+          data-ask-set-grid-discard="true" onClick={() => { if (!busy) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
         <button type="button" className={ASK_GRID_PRIMARY} aria-disabled={keepHeld || undefined} data-swap-held={seatHeld && !keepRefused ? 'true' : undefined}
           title={keep.meaning} data-ask-set-grid-keep-all={keep.count}
           onClick={() => { if (keepHeld) return; for (const id of keep.tickFirst) set.onToggle(id, true); oweAskSetKeepFocus(set.projectId); set.onKeepAll(); }}>{keep.label}</button>
-      </> : keeping ? null : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
+      </> : busy ? null : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
     </span>
   </section>;
 }
@@ -755,10 +758,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [reviewReturn, setReviewReturn] = useState<ReviewExportReturn | null>(null);
   /** Ask is writing these photos behind the page: anything else that would write them says so and waits. */
   const waitsForKeep = useCallback((): boolean => {
+    if (refuseIfShopReadyRunning(project.id, actions?.showToast)) return true;
     if (!hubKeepRunning()) return false;
     actions?.showToast(PROJECT_BUSY_REFUSAL, 'info');
     return true;
-  }, [actions]);
+  }, [actions, project.id]);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null): boolean => {
     if (value && waitsForKeep()) return false;
     methodsFlowRevision.current++;
@@ -786,6 +790,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const lookProposalAvailable = lookProposalFound?.projectId === project.id ? lookProposalFound.available : null;
   const lookProposalPending = lookProposalFound?.projectId === project.id && lookProposalFound.available === null;
   const askForLookProposal = () => {
+    if (waitsForKeep()) return;
     lookProposalAsked.current = true;
     setLookProposalFound({ projectId: project.id, available: null });
     setLookProposalDismissed(project.id, false);
@@ -875,7 +880,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const duplicatesOpen = duplicateReview?.id === project.id;
   const [consistencyCheck, setConsistencyCheck] = useState<{ projectId: string; selectedIds: readonly string[] } | null>(null);
   const consistencyOpen = consistencyCheck?.projectId === project.id;
-  const [shopReady, setShopReady] = useState<{ projectId: string; refIds: readonly string[] } | null>(null);
+  const [shopReady, setShopReady] = useState<{ projectId: string; refIds: readonly string[]; start: boolean } | null>(null);
+  const { elsewhere: shopReadyElsewhere, refusal: shopReadyRefusal, running: shopReadyRunning, showing: shopReadyShowing } = useProjectShopReadyState(project.id);
   const [contextOpenFor, setContextOpenFor] = useState<string | null>(null);
   const [savedContextFor, setSavedContextFor] = useState<string | null>(null);
   const contextOpen = contextOpenFor === project.id;
@@ -1236,7 +1242,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const askResults = triageResult ? null : askSetGridResultsFor(project.id, askGridBridge);
   // Kept photos go after the drafts. During a Keep All they stay where they are, so no tile moves once per photo.
   const askOrderResults = useRef(askResults);
-  if (!askSet?.keepingAll || !askResults) askOrderResults.current = askResults;
+  if (!(askSet?.keepingAll || askSet?.undoingAll) || !askResults) askOrderResults.current = askResults;
   const askOrderFrom = askOrderResults.current;
   // The project whose look proposal is folded: Ask drafts on the grid fold it, until Show or until the drafts are
   // gone (kept or discarded), when it opens again by itself. It used to stay folded for good after a Discard.
@@ -1323,7 +1329,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     busy: () => documentWorkRef.current,
     families: familyUndoPort,
     // A Keep has its own Undo, never the page's: with nothing else to take back, say where it is.
-    undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length) : null,
+    undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length, askSet.undoAllCount) : null,
     noticeCard: () => noStatusRow.current ? actions?.showToast ?? null : null,
   });
   const archive = useProjectArchiveWorkflow(project.id, project.createdAt, {
@@ -1945,7 +1951,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
 
   const confirmDelete = async () => {
-    if (deleteBusy || hubKeepRunning()) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
+    if (deleteBusy || hubKeepRunning() || isProjectShopReadyRunning(project.id)) throw new ConfirmDialogRefusal(isProjectShopReadyRunning(project.id) ? SHOP_READY_RUNNING_REFUSAL : PROJECT_CHANGE_STILL_FINISHING);
     if (unreadableRefusal) throw new ConfirmDialogRefusal(unreadableRefusal);
     setDeleteBusy(true);
     try {
@@ -2537,14 +2543,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       refuse();
     }
   };
-  const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
+  const beginSelectedExportReview = () => { if (!refuseIfShopReadyRunning(project.id, actions?.showToast)) reviewSelectedExport(captureSelectedDocuments()); };
   /**
    * `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. Opened any other
    * way, the menu still offers them last, so sending only what changed is one choice away.
    */
   const beginProjectExportReview = (changed?: readonly LibraryDocumentRef[]) => {
     // With nothing exportable the dialog still opens and says so: a band button that did nothing gave no reason.
-    if (!actions || documentWorkRef.current) return;
+    if (refuseIfShopReadyRunning(project.id, actions?.showToast) || !actions || documentWorkRef.current) return;
     const changedIds = changed ? new Set(changed.map(ref => ref.id)) : null;
     const offeredChanged = changedIds ? [] : exportableProjectDocuments.filter(ref => changedDelivery.ids.has(ref.id));
     // Re-read against the live list so a photo removed since the bar rendered is not exported.
@@ -3030,10 +3036,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const hasPhotos = project.documents.length > 0;
   // One reason per export door, read by its tooltip, its accessible name and its click guard.
   // The header door renders only with photos, so an empty exportable list means every photo is a placeholder.
-  const exportPhotosRefusal = working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL
-    : exportableProjectDocuments.length === 0 ? PROJECT_PLACEHOLDER_REFUSAL : null;
-  const exportShownRefusal = working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL
-    : visibleDocuments.some(ref => ref.source.kind !== 'placeholder') ? null : PROJECT_PLACEHOLDER_REFUSAL;
+  const exportPhotosRefusal = shopReadyRefusal ?? (working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL
+    : exportableProjectDocuments.length === 0 ? PROJECT_PLACEHOLDER_REFUSAL : null);
+  const exportShownRefusal = shopReadyRefusal ?? (working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL
+    : visibleDocuments.some(ref => ref.source.kind !== 'placeholder') ? null : PROJECT_PLACEHOLDER_REFUSAL);
   const removeRejectsRefusal = working ? PROJECT_BUSY_REFUSAL : null;
   useLayoutEffect(() => registerProjectMethodImportGuard(project.id,
     () => !!ingestOwnerRef.current || cardIngest?.hasRequest(project.id) === true), [project.id, cardIngest]);
@@ -3257,8 +3263,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // After a Keep the band and Ask hold its last line until the photo states and the waiting items agree (no flash of a
   // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.
   const stageInputs = useKeepSettle(liveStageInputs, lastKeep?.ids.some(id => photoResolvedStates.get(id) === 'ready') ?? false);
+  const shopReadyInBand = shopReadyShowing && !(askSet && askResults) && !working && !ingestBusy;
   const stageModel = catalogueStage(stageInputs);
-  noStatusRow.current = !(askSet && askResults) && !projectStatusBandShown(stageModel);
+  noStatusRow.current = !(askSet && askResults) && !shopReadyInBand && !projectStatusBandShown(stageModel);
   const sampleHint = useSampleTourHint(project, stageModel.stage, stageModel.primary?.kind === 'stop');
   // Lines inside the band's panel, under its row, each only when it has something to say (an empty seat keeps today's band).
   const roomShown = room.full || (room.showFits && room.fits !== null);
@@ -3317,7 +3324,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, resultPinned.filter(ref => !setAside.ids.has(ref.id)).map(ref => ref.id));
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
-    && lookProposalAvailable !== false && !pageWorking;
+    && lookProposalAvailable !== false && !pageWorking && !shopReadyShowing;
   // A short count, unless the full line stands under the look or over the narrowed grid.
   const leftAloneCompact = leftAloneCount > 0 && !(lookProposalShown && !lookFolded) && !showingLeftAlone;
   // The left-alone line: what the selection would leave out of the look, or how many are left out, and the ways back.
@@ -3333,7 +3340,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onShowAll: () => photoQuery.change({ lookState: 'any' }),
     onUseOnThese: () => { void lookScope.useOnTheseToo([...leftAloneIds]); },
   };
-  const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy, keepingDrafts);
+  const recipeRefusal = shopReadyRefusal ?? recipeRefusalReason(project.documents.length, ingestBusy, keepingDrafts);
   // The band's Export is one click with the remembered settings; Change… opens the dialog the band opened before.
   const quickExportKind = stageModel.stage !== 'export-problem'
     && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
@@ -3369,7 +3376,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
   const runQuickExport = () => {
     const kind = quickExportKind;
-    if (!quickExportCode || !kind || !actions || documentWorkRef.current || batchExportReview.showing) return;
+    if (refuseIfShopReadyRunning(project.id, actions?.showToast) || !quickExportCode || !kind || !actions || documentWorkRef.current || batchExportReview.showing) return;
     const openDialog = () => kind === 'export-changed' ? beginProjectExportReview(quickExportDocuments) : beginProjectExportReview();
     const tabs = useDocumentTabsStore.getState();
     const editor = useEditorStore.getState();
@@ -3423,18 +3430,18 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const duplicatesRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_DETAIL_COPY.duplicatesNeedsPhotos : null;
   // One filled primary per page: the band's export (or Keep All Ready) or the suggested look takes it from the header's Looks…, and the
   // header's Export Photos… steps into the options menu while the band offers an export.
-  const bandOffersExport = projectStatusBandOffersExport(stageModel);
+  const bandOffersExport = !shopReadyInBand && projectStatusBandOffersExport(stageModel);
   // The suggested look's Use button is the page's next step while it is on show, so it takes the primary too. While the
   // suggestion is still finding out whether it applies (a fraction of a second after a folder lands) the header stays
   // plain rather than flashing filled and back; it takes the primary once the suggestion says it does not apply, which
   // ends `lookProposalShown`.
   const bandFillsPrimary = projectStatusBandFillsPrimary(stageModel) || (lookProposalShown && methodsOpen === null);
   // Looks… fills only while neither the band nor the suggested look has a step of its own to offer.
-  const looksRefusal = methodsRefusal ?? (keepingDrafts ? PROJECT_BUSY_REFUSAL : null);
-  const headerLooksFilled = !bandFillsPrimary && catalogueHeaderLooksFills(stageModel);
+  const looksRefusal = methodsRefusal ?? shopReadyRefusal ?? (keepingDrafts ? PROJECT_BUSY_REFUSAL : null);
+  const headerLooksFilled = !bandFillsPrimary && !shopReadyShowing && catalogueHeaderLooksFills(stageModel);
   // The header Looks… and the band's Looks… (before any look) both run this, so they open the same dialog the same way.
   const openLooksDialog = () => {
-    if (looksRefusal === null && !hubKeepRunning() && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
+    if (looksRefusal === null && !hubKeepRunning() && !isProjectShopReadyRunning(project.id) && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
       finishFirstRunHint();
       setMethodsTooltipOpen(false);
       if (reviewReturn) {
@@ -3491,9 +3498,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
     {
       key: 'shop-ready', label: PROJECT_DETAIL_COPY.shopReady, dataAttribute: 'data-project-shop-ready-open',
-      detail: working || ingestBusy ? PROJECT_BUSY_REFUSAL : hasPhotos ? PROJECT_DETAIL_COPY.shopReadyDetail : PROJECT_DETAIL_COPY.shopReadyNeedsPhotos,
-      refused: working || ingestBusy || !hasPhotos,
-      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setShopReady({ projectId: project.id, refIds: [] }); },
+      detail: shopReadyElsewhere ? SHOP_READY_RUNNING_REFUSAL : working || ingestBusy ? PROJECT_BUSY_REFUSAL : hasPhotos ? PROJECT_DETAIL_COPY.shopReadyDetail : PROJECT_DETAIL_COPY.shopReadyNeedsPhotos, refused: shopReadyElsewhere || working || ingestBusy || !hasPhotos,
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setShopReady({ projectId: project.id, refIds: [], start: !shopReadyRunning }); },
     },
     {
       key: 'check-consistency', label: PROJECT_DETAIL_COPY.checkConsistency, dataAttribute: 'data-project-check-consistency',
@@ -3547,10 +3553,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       key: 'save-template', label: PROJECT_CARD_COPY.saveAsTemplate, dataAttribute: 'data-project-save-template',
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setSetupDialog('template'); },
     },
-    {
-      key: 'duplicate-setup', label: PROJECT_CARD_COPY.duplicateSetup, dataAttribute: 'data-project-duplicate-setup',
-      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setSetupDialog('project'); },
-    },
+    { key: 'duplicate-setup', label: PROJECT_CARD_COPY.duplicateSetup, dataAttribute: 'data-project-duplicate-setup', detail: shopReadyRefusal ?? undefined, refused: shopReadyRunning, onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setSetupDialog('project'); } },
   ], [
     {
       key: 'command-line-copy', label: COMMAND_LINE_MENU_COPY.copy, detail: COMMAND_LINE_MENU_COPY.copyDetail, dataAttribute: 'data-project-command-line-copy',
@@ -3578,8 +3581,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     group.map((action, index) => (groupIndex > 0 && index === 0 ? { ...action, separatorBefore: true } : action)));
   const archiveAction: ProjectOptionsAction = {
     key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
-    detail: working || ingestBusy ? PROJECT_BUSY_REFUSAL : undefined, refused: working || ingestBusy,
-    onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(unreadableRefusal ?? PROJECT_LIFECYCLE_COPY.failure, 'error')); },
+    detail: shopReadyRefusal ?? (working || ingestBusy ? PROJECT_BUSY_REFUSAL : undefined), refused: shopReadyRunning || working || ingestBusy,
+    onSelect: () => { if (!isProjectShopReadyRunning(project.id)) void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(unreadableRefusal ?? PROJECT_LIFECYCLE_COPY.failure, 'error')); },
   };
   const addMenuItems: ProjectAddAction[] = [
     {
@@ -3735,7 +3738,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
         offerSetAside={!askResult && setAside.offered(ref.id)} offerRetry={askResult?.note === 'failed'}
         lookStateWord={askResult ? askSetTileWord(askResult, lookState === 'none' ? null : projectLookStateWord(lookState))
-          : lookState !== 'none' && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
+          : lookState !== 'none' && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined} lookStateDetail={askResult?.keepNote?.full}
         fixKind={askResult ? undefined : photoFixKinds.get(ref.id)}
         usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (
@@ -4121,7 +4124,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
       </Suspense> : null}
       {shopReady?.projectId === project.id ? <Suspense fallback={null}>
-        <ProjectShopReadyDialog project={project} refIds={shopReady.refIds} notify={actions?.showToast} onClose={() => setShopReady(null)} onGoThrough={(ref, all) => goThroughProjectShopReady(project, ref, all, handleOpenDocument).then(opened => { if (opened) setShopReady(null); return opened; })} />
+        <ProjectShopReadyDialog project={project} refIds={shopReady.refIds} startNew={shopReady.start} notify={actions?.showToast} onClose={() => setShopReady(null)} onGoThrough={(ref, all) => goThroughProjectShopReady(project, ref, all, handleOpenDocument).then(opened => { if (opened) { dismissProjectShopReady(project.id); setShopReady(null); } return opened; })} />
       </Suspense> : null}
       {consistencyOpen && consistencyCheck ? <Suspense fallback={null}>
         <ConsistencyDialog project={project} selectedIds={consistencyCheck.selectedIds} askAvailable={__AGENT_RUNS__}
@@ -4448,12 +4451,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
       {/* What an import skipped, and why, is read here without opening anything, until it is dismissed. */}
       {importSummaryOnPage ? <div className="mt-2 overflow-hidden rounded-panel" data-project-import-summary="true">{importNotice}</div> : null}
+      <ProjectShopReadyLine projectId={project.id} onShow={() => setShopReady({ projectId: project.id, refIds: [], start: false })} />
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
       {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} shownIds={shownPhotoIds} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
         notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)} />
-        : <ProjectStatusBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
+        : shopReadyInBand ? null : <ProjectStatusBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
           notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)}
-          primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
+          primaryDisabledReason={shopReadyRefusal ?? (working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null)} quickExport={quickExport}
         details={{
           'this-run': runDetails ? <Suspense fallback={<div className="min-h-7" />}><RunSummary input={runDetails} /></Suspense> : null,
           remembered: remembered.active.length ? <Suspense fallback={<div className="min-h-7" />}><RememberedList
@@ -4534,7 +4538,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onShowProposal: askForLookProposal,
           onOpenLooks: openLooksDialog,
         }} />}
-      {!(askSet && askResults) && !projectStatusBandShown(stageModel) && selection.markNotice ? (
+      {!(askSet && askResults) && (shopReadyInBand || !projectStatusBandShown(stageModel)) && selection.markNotice ? (
         <CatalogueInlineNotice notice={selection.markNotice} noticeKey={selection.markNoticeId}
           onDone={() => selection.clearMarkNotice(selection.markNoticeId)} srOnly />
       ) : null}
@@ -4563,11 +4567,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button className={SECONDARY}
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
-      {startKept && projectsHome ? <projectsHome.ProjectStartStrip key={project.id} canTry={project.documents.length > 0 && methodsRefusal === null} hasLook={Boolean(waitingInputs?.looks?.length)}
+      {startKept && projectsHome ? <projectsHome.ProjectStartStrip key={project.id} canTry={project.documents.length > 0 && looksRefusal === null} hasLook={Boolean(waitingInputs?.looks?.length)}
         onGone={forgetStart} onTry={(startLook, opener) => { rememberDialogOpener(opener); setMethodsOpen({ reviewJobId: null, startLook }); }} project={project} /> : null}
       <ProjectQualityChoiceLazy project={project} />
       {/* The look stays where it is while photos are selected, or the grid would move under the pointer at the first one. The selection bar then holds the one filled button. */}
-      {lookProposalShown ? <div {...(keepingDrafts ? { inert: '' } : {})} hidden={lookFolded || productsOpen}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null || productsOpen} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {lookProposalShown ? <div {...(keepingDrafts || shopReadyRunning ? { inert: '' } : {})} hidden={lookFolded || productsOpen}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null || productsOpen || shopReadyRunning} adopt={lookProposalAdopt} onTrying={setLookTrying}
         modelReady={modelAsk.ready} quiet={selection.ids.size > 0}
         modelQuestion={modelAsking ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} quiet={selection.ids.size > 0} /></Suspense> : null}
         onAvailability={available => {
@@ -4580,6 +4584,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onStarted={focusProjectStatusBand}
         onChange={lookProposal => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null, lookProposal }); }}
         onChangeWithAsk={lookProposal => {
+          if (waitsForKeep()) return;
           // Ask beside the project, composer first; where this build has no Ask, the Looks dialog takes the look as before.
           if (__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ && openHubAskEntry(__AGENT_RUNS__, project.id)) return;
           rememberDialogOpener(methodsTriggerRef.current);
@@ -4764,7 +4769,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             lookStates={photoResolvedStates}
             fixKinds={photoFixKinds}
             nameNumbers={nameNumbers}
-            methodsRefusal={methodsRefusal}
+            methodsRefusal={looksRefusal}
             onActivatePhoto={(ref, event, ordered) => {
               if (working) return;
               if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
@@ -4776,7 +4781,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onLayoutReady={grid.notifyGroupedReady}
             onLoadClose={() => grid.setGroupByProduct(false)}
             onMakeFamilyConsistent={(familyPhotos, opener) => {
-              if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
+              if (looksRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
               if (opener) rememberDialogOpener(opener);
               setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id), makeConsistent: true });
             }}
@@ -4886,10 +4891,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
         onClearProductDetails={() => selection.run({ kind: 'clear-product' }, captureSelectedDocuments())}
         onMakeConsistent={openMethods}
-        onShopReady={() => {
-          rememberDialogOpener(selectionTriggerRef.current);
-          setShopReady({ projectId: project.id, refIds: captureSelectedDocuments().map(ref => ref.id) });
-        }}
+        onShopReady={() => { if (isAnyProjectShopReadyRunning()) { actions?.showToast(SHOP_READY_RUNNING_REFUSAL, 'info'); return; } rememberDialogOpener(selectionTriggerRef.current); setShopReady({ projectId: project.id, refIds: captureSelectedDocuments().map(ref => ref.id), start: true }); }}
         onCheckConsistency={() => {
           rememberDialogOpener(selectionTriggerRef.current);
           setConsistencyCheck({ projectId: project.id, selectedIds: captureSelectedDocuments().map(ref => ref.id) });
@@ -4992,14 +4994,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
       {usableLooks.length > 0 ? (
         <div className="mt-5 overflow-hidden rounded bg-input" data-project-saved-looks="true">
-          <Tooltip content={methodsRefusal ?? usableLooks.join(', ')} side="top">
+          <Tooltip content={looksRefusal ?? usableLooks.join(', ')} side="top">
             <button
-              aria-disabled={methodsRefusal !== null || undefined}
+              aria-disabled={looksRefusal !== null || undefined}
               aria-haspopup="dialog"
-              aria-label={refusedProjectControlName(`${PROJECT_DETAIL_COPY.savedLooks(usableLooks.length)}: ${usableLooks.join(', ')}`, methodsRefusal)}
+              aria-label={refusedProjectControlName(`${PROJECT_DETAIL_COPY.savedLooks(usableLooks.length)}: ${usableLooks.join(', ')}`, looksRefusal)}
               className="focus-ring flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:opacity-dim"
               onClick={(event) => {
-                if (methodsRefusal !== null) return;
+                if (looksRefusal !== null) return;
                 rememberDialogOpener(event.currentTarget);
                 openLooksDialog();
               }}

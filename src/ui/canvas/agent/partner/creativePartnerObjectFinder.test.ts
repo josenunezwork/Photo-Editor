@@ -5,9 +5,11 @@ import { createHistoryState } from '@/state/history';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createSubjectBackgroundPreparation } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
+import { finishFoundSubject } from '@/lib/selection/subjectFinish';
 import { OBJECT_MODEL_ALLOWED_KEY, setObjectModelYesThisVisit } from '@/lib/segmentation/objectModelChoice';
 import type { CreativePartnerCandidateAdapterDependenciesV1, CreativePartnerCandidateAdapterV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
-import { computeAskSubjectCutout } from './creativePartnerObjectFinder';
+import { computeSubjectCutoutWithFinder } from '@/ui/canvas/cutout-finder/subjectObjectFinder';
+import { createCanvasSubjectSelection } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1, type CreativePartnerCanvasSessionWithProgressiveV1 } from './creativePartnerCanvasHost';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
 
@@ -52,7 +54,7 @@ describe('Ask cut-out object finder consent, warming, shadow and multi-product b
     const segmentObject = vi.fn();
     const quickAlpha = rectMask(64, 64, 16, 16, 48, 48);
 
-    const result = await computeAskSubjectCutout(
+    const result = await computeSubjectCutoutWithFinder(
       { identity: {}, width: 64, height: 64, revision: 1, sourceTier: 'S0' },
       new Uint8Array(64 * 64 * 4).fill(255),
       'doc-1',
@@ -83,7 +85,7 @@ describe('Ask cut-out object finder consent, warming, shadow and multi-product b
     const prep = createSubjectBackgroundPreparation({
       read: () => source,
       capture: () => rgba,
-      cutout: async (cutoutSource, pixels, signal, options) => computeAskSubjectCutout(cutoutSource, pixels, 'doc-warm', signal, {
+      cutout: async (cutoutSource, pixels, signal, options) => computeSubjectCutoutWithFinder(cutoutSource, pixels, 'doc-warm', signal, {
         computeQuick: async () => ({ alpha: quickAlpha, method: 'plain-background' }),
         segmentObject,
       }, options),
@@ -112,7 +114,7 @@ describe('Ask cut-out object finder consent, warming, shadow and multi-product b
       read: () => source,
       capture,
       canUpgradeQuickCutout: () => false,
-      cutout: async (cutoutSource, pixels, signal, options) => computeAskSubjectCutout(cutoutSource, pixels, 'doc-reuse', signal, { computeQuick }, options),
+      cutout: async (cutoutSource, pixels, signal, options) => computeSubjectCutoutWithFinder(cutoutSource, pixels, 'doc-reuse', signal, { computeQuick }, options),
     });
 
     expect(await prep.getWorking(new AbortController().signal, true)).not.toBeNull();
@@ -213,5 +215,99 @@ describe('Ask cut-out object finder consent, warming, shadow and multi-product b
     expect(mocked.segmentObject).toHaveBeenCalledOnce();
     expect(view.refusal).toBe('needs-target');
     expect(session.subjectBackground?.getFailure?.()).toBe(SUBJECT_BACKGROUND_REFUSAL_COPY['more-than-one-product']);
+  });
+
+  it('shares one cached cutout between Select Subject in the menu and Ask without recomputing', async () => {
+    setSavedModelYes(true);
+    const w = 128, h = 128;
+    const finderMask = rectMask(w, h, 30, 24, 98, 104);
+    const rgba = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i += 1) {
+      const c = finderMask[i] ? 55 : 225;
+      rgba[i * 4] = c; rgba[i * 4 + 1] = c; rgba[i * 4 + 2] = c; rgba[i * 4 + 3] = 255;
+    }
+
+    mocked.computeSubjectCutout.mockResolvedValue(null);
+    mocked.segmentObject.mockResolvedValue({ width: w, height: h, alpha: finderMask });
+
+    const doc = createBlankDocument(w, h);
+    useEditorStore.setState({ document: doc });
+    const sourceFixture = { ...creativeAssignmentSourceFixtureV1(), documentId: doc.id, revision: doc.revision, width: w, height: h };
+    const refusedAsync = async () => ({ code: 'refused' as const, reason: 'unsupported' as const });
+    mocked.createAdapter.mockImplementation(async (_deps: CreativePartnerCandidateAdapterDependenciesV1): Promise<CreativePartnerCandidateAdapterV1> => ({
+      inspectAcceptedRegion: vi.fn(), readOnlyKeptGraph: () => null, prepareManualDemonstration: vi.fn(refusedAsync), acceptManualDemonstration: vi.fn(refusedAsync),
+      admitDraftGraph: vi.fn(refusedAsync), captureProviderImage: vi.fn(refusedAsync), captureComparison: vi.fn(refusedAsync), getSource: () => sourceFixture,
+      getSubjectBackgroundCapability: () => ({ available: true, reasons: [] }),
+      adoptLocalSubjectBackground: vi.fn(refusedAsync),
+      isFrameCurrent: () => false, adoptRegion: vi.fn(refusedAsync), releaseRegion: vi.fn(), freezeProtection: vi.fn(refusedAsync), releaseProtection: vi.fn(() => false),
+      native: { prepare: vi.fn(refusedAsync), show: vi.fn(refusedAsync), dismissPreview: vi.fn(() => true), release: vi.fn(), isCurrent: () => false },
+      preparePublicationReview: vi.fn(() => ({ code: 'refused' as const, reason: 'stale-frame' as const })), keep: vi.fn(), dismissPreview: vi.fn(() => true),
+      recoveryRequired: () => false, dispose: vi.fn(), sourceIsCurrent: () => true, audition: vi.fn(),
+    } as unknown as CreativePartnerCandidateAdapterV1));
+
+    const renderer = {
+      invalidate: vi.fn(),
+      getSourceRevision: () => 1,
+      resources: { getTexture: () => true, getMaskGeneration: () => 0 },
+      deepColorReadbackSupported: () => false,
+      captureCreativeNativeSnapshot: vi.fn(() => null),
+      captureCompositeSample: vi.fn(() => ({ width: w, height: h, data: rgba })),
+      captureCompositeSampleAsync: vi.fn(async () => ({ width: w, height: h, data: rgba })),
+    } as unknown as Compositor;
+
+    // 1. Run Select > Subject from the menu: computes quick + object finder once and caches under shared key.
+    const menuService = createCanvasSubjectSelection(() => renderer, () => false, vi.fn(), vi.fn());
+    try {
+      await expect(menuService.select('subject', 'replace')).resolves.toEqual({ status: 'applied' });
+      expect(mocked.computeSubjectCutout).toHaveBeenCalledTimes(1);
+      expect(mocked.segmentObject).toHaveBeenCalledTimes(1);
+
+      // 2. Switch to Ask on the same photo: must reuse the cached cutout without running quick or finder again.
+      const environment = { document: useEditorStore.getState().document!, history: createHistoryState(), bridge: {} as LayerResourceBridge, renderer, documentEpoch: 0, contextGeneration: 1 };
+      const ports: CreativePartnerCanvasDependenciesV1 = {
+        readEnvironment: () => environment,
+        previewTransientDocument: vi.fn(() => ({ code: 'stale' as const })),
+        previewTransientResources: vi.fn(() => ({ code: 'unavailable' as const })),
+        awaitDisplayedTransientFrame: vi.fn(async () => null),
+        liveFrame: () => null,
+        markDirty: vi.fn(),
+        requestRegion: vi.fn(async () => null),
+        previewRegion: vi.fn(),
+        subscribeRuntimeInvalidation: () => () => undefined,
+      };
+      const session = createCreativePartnerCanvasSessionV1(ports);
+      sessions.push(session);
+      expect((await session.admitSource(environment.document)).code).toBe('admitted');
+      const status = await session.subjectBackground?.prepare();
+      expect(status).toBe('ready');
+      expect(mocked.computeSubjectCutout).toHaveBeenCalledTimes(1);
+      expect(mocked.segmentObject).toHaveBeenCalledTimes(1);
+    } finally {
+      menuService.dispose();
+    }
+  });
+
+  it('keeps clean object-finder masks from classical hue/outline overwrites and false doubt in finishFoundSubject', async () => {
+    const w = 360, h = 240;
+    const data = new Uint8Array(w * h * 4).fill(255);
+    // Faint box spanning wider than the finder mask (like a lamp base + subtle studio shadow box)
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const i = (y * w + x) * 4;
+        const inObject = x >= 150 && x < 210 && y >= 60 && y < 170;
+        const inShadowBox = x >= 130 && x < 230 && y >= 50 && y < 190;
+        const c = inObject ? [60, 70, 90] : inShadowBox ? [232, 232, 231] : [248, 248, 247];
+        data[i] = c[0]!; data[i + 1] = c[1]!; data[i + 2] = c[2]!;
+      }
+    }
+    const finderMask = rectMask(w, h, 150, 60, 210, 170);
+    const photo = { width: w, height: h, data };
+    const ports = { preview: async () => photo, full: async () => photo, refine: async (seed: Uint8Array) => seed };
+
+    const finished = await finishFoundSubject({ alpha: finderMask, unsure: false, fromObjectFinder: true }, w, h, ports);
+    expect(finished?.unsure).toBe(false);
+    // Must not overwrite with the wider shadow box.
+    expect(finished?.alpha[180 * w + 140]).toBe(0);
+    expect(finished?.alpha[115 * w + 180]).toBe(255);
   });
 });
