@@ -16,19 +16,15 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type Page } from '@playwright/test';
-import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
+import type { Page } from '@playwright/test';
 import { levelCases, type Case, type Fault, type PageCase } from './levelCases';
 import { fitThrough, layOver, standOf, wayOf, type Fit, type Picture, type Place, type Stand, type Way } from './levelMeasure';
+import { closePhoto, fileOf, idle, openPhoto, option, reportMarks, runInApp, sayToAsk, type Mark } from './runInApp';
 
-const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
-const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out');
-/** The same folder as `scripts/readme-film/photos.ts`, which would load half the app for this one line. */
-const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
+const only = option('--only'), half = option('--half'), out = option('--out');
 const EDGE = 768, DEGREE = Math.PI / 180;
-const fileOf = (photo: string) => [join(photos, `${photo}.jpg`), join(photos, 'skin', `${photo}.jpg`)].find(existsSync)!;
 
 /** From a place in the damaged photo to the place it shows in the straight one, before zooming in. */
 function faultWay({ turn = 0, pitch = 0, yaw = 0, bend = 0 }: Fault): Way {
@@ -142,7 +138,6 @@ async function damage(given: {
 type Read = Readonly<{ width: number; height: number; rgba: string }>;
 const picture = (read: Read): Picture => ({ width: read.width, height: read.height, data: new Uint8Array(Buffer.from(read.rgba, 'base64')) });
 const shapeOf = ({ width, height }: { width: number; height: number }): Place => [width / Math.max(width, height), height / Math.max(width, height)];
-const idle = (page: Page, quietMs = 200) => page.evaluate(quiet => window.__gimpshopDriver!.idle!({ quietMs: quiet, timeoutMs: 15_000 }).catch(() => null), quietMs);
 const steps = (page: Page) => page.evaluate(() => window.__gimpshopDriver!.openDocument!()!.undo.length);
 
 /** Each road answers null when something was kept, otherwise what the app said instead. */
@@ -175,24 +170,12 @@ async function cleanPage(page: Page): Promise<string | null> {
 }
 async function askFor(page: Page, words: string): Promise<string | null> {
   const before = await steps(page);
-  await page.locator('textarea[data-ask-composer="true"]').fill(words);
-  await page.locator('[data-testid="drive-ask-send"]').click();
   const keep = page.getByRole('button', { name: 'Keep', exact: true }).first();
-  let said = '';
-  for (const start = Date.now(), quiet = { at: 0 }; Date.now() - start < 15_000; await page.waitForTimeout(80)) {
-    if (await keep.isVisible()) {
-      await idle(page); await keep.click();
-      await page.waitForFunction(had => window.__gimpshopDriver!.openDocument!()!.undo.length > had, before, { timeout: 25_000 });
-      return null;
-    }
-    const now = await page.evaluate(sent => {
-      const spoken = [...document.querySelectorAll<HTMLElement>('main, aside, section, body')].map(part => part.innerText).filter(text => text.includes(sent)).sort((a, b) => a.length - b.length)[0] ?? '';
-      return spoken.slice(spoken.lastIndexOf(sent) + sent.length).split(/\nIdeas/u)[0]!.replace(/\s+/gu, ' ').trim();
-    }, words);
-    if (now !== said) { said = now; quiet.at = Date.now(); }
-    if (said && !/…/u.test(said) && Date.now() - quiet.at > 1800) break;
-  }
-  return said || 'no answer';
+  const answer = await sayToAsk(page, words, () => keep.isVisible());
+  if (answer !== null) return answer;
+  await idle(page); await keep.click();
+  await page.waitForFunction(had => window.__gimpshopDriver!.openDocument!()!.undo.length > had, before, { timeout: 25_000 });
+  return null;
 }
 
 interface Result { readonly case: Case; readonly index: number; readonly answer: string | null; readonly alike: number; readonly stand: Stand | null; readonly kept: number; readonly empty: boolean; readonly corner: number; readonly seconds: number }
@@ -225,21 +208,13 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
     mkdirSync(kept, { recursive: true }); writeFileSync(file, JSON.stringify(opened));
   }
   const begun = Date.now();
-  await page.evaluate(async ({ name, jpeg }) => {
-    await window.__gimpshopDriver!.seed!.openImage({ name, type: 'image/jpeg', bytes: jpeg });
-    await window.__gimpshopDriver!.goto!('editor', { ask: 'open', workspace: 'simple' });
-  }, { name: `${one.photo}.jpg`, jpeg: opened.jpeg });
-  await idle(page);
+  await openPhoto(page, one.photo, opened.jpeg);
   const answer = one.road === 'auto' ? await pressAuto(page) : one.road === 'page' ? await cleanPage(page) : await askFor(page, one.road.say);
   await idle(page);
   const seconds = (Date.now() - begun) / 1000;
   const now = answer === null ? await page.evaluate(edge => window.__gimpshopDriver!.photoPixels!(edge)!, EDGE) : null;
   if (out) await writePair(page, index, opened.damaged, now);
-  const closing = page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.file.close-document', confirmed: true }));
-  const unsaved = page.getByRole('button', { name: 'Close Without Saving' });
-  await Promise.race([closing, unsaved.waitFor({ timeout: 15_000 }).then(() => unsaved.click())]);
-  await closing;
-  await idle(page, 100);
+  await closePhoto(page);
   const nothing = { case: one, index, answer, alike: 0, stand: null, kept: 1, empty: false, corner: 0, seconds: 0 };
   if (!now) return { ...nothing, seconds };
 
@@ -314,38 +289,12 @@ function complaint({ case: one, alike, stand, kept, empty, corner }: Result): st
 async function main(): Promise<void> {
   const cases = levelCases().map((one, index) => ({ one, index })).filter(({ one }) => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(`${one.photo} ${one.kind}`)));
   if (out) mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
-  const results: Result[] = [];
-  try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' }), origin = new URL(url).origin;
-    await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
-    const waiting = [...cases];
-    const openPage = async () => {
-      const page = await context.newPage();
-      await page.goto(url, { waitUntil: 'commit' });
-      await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 90_000 });
-      await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 60_000 }));
-      return page;
-    };
-    // The first window fills the cache for the others.
-    const first = await openPage();
-    await Promise.all(Array.from({ length: Math.min(cases.length, Number(option('--pages') ?? 3)) }, async (_, i) => {
-      let page = i ? await openPage() : first;
-      for (let next = waiting.shift(); next; next = waiting.shift()) {
-        try { results.push(await runCase(page, next.one, next.index)); }
-        catch (error) {
-          console.error(`${next.index.toString()} ${next.one.photo}, ${next.one.kind}: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
-          await page.close(); page = await openPage();
-        }
-      }
-    }));
-  } finally { await browser.close(); }
+  const results = await runInApp(cases, ({ one, index }) => `${index.toString()} ${one.photo}, ${one.kind}`, (page, { one, index }) => runCase(page, one, index));
   results.sort((a, b) => a.index - b.index);
   if (out) writeFileSync(join(out, 'cases.json'), JSON.stringify(results, null, 1));
   report(results, cases.length);
 }
 
-type Mark = 'right' | 'wrong' | 'stopped';
 function report(results: readonly Result[], asked: number): void {
   const marked = results.map(r => { const why = complaint(r); return { ...r, why, mark: (r.stand === null ? r.case.kind === 'leave it' ? 'right' : 'stopped' : why ? 'wrong' : 'right') as Mark }; });
   const n = (value: number, digits = 2) => value.toFixed(digits).padStart(7);
@@ -354,15 +303,7 @@ function report(results: readonly Result[], asked: number): void {
     console.log(`${String(r.index).padStart(3)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(13)} ${r.case.photo.padEnd(17)}${fault.padEnd(12)} ${road.padEnd(36)}${r.stand
       ? `upright${n(r.stand.upright)} level${n(r.stand.level)} shape${n(r.stand.shape, 3)} bow${n(r.stand.bow * 100)}% kept${n(r.kept)} corner${n(r.corner * 100)}% alike${n(r.alike)} | ${r.why ?? ''}` : `| ${r.answer ?? ''}`} (${r.seconds.toFixed(1)} s)`);
   }
-  const count = (some: typeof marked, mark: Mark) => some.filter(r => r.mark === mark).length;
-  console.log(`\n${'kind'.padEnd(15)}${['cases', 'right', 'wrong', 'stopped'].map(head => head.padStart(8)).join('')}   work  count`);
-  for (const kind of [...new Set(marked.map(r => r.case.kind))]) {
-    const some = marked.filter(r => r.case.kind === kind), part = (which: string) => { const of = some.filter(r => r.case.half === which); return `${count(of, 'right').toString()}/${of.length.toString()}`.padStart(7); };
-    console.log(`${kind.padEnd(15)}${[some.length, count(some, 'right'), count(some, 'wrong'), count(some, 'stopped')].map(value => String(value).padStart(8)).join('')}${part('work')}${part('count')}`);
-  }
-  if (results.length < asked) console.log(`${(asked - results.length).toString()} cases did not run.`);
-  const line = (some: typeof marked) => ({ of: some.length, right: count(some, 'right'), wrong: count(some, 'wrong'), stopped: count(some, 'stopped') });
-  console.log(JSON.stringify({ area: 'straight', ...line(marked), ...Object.fromEntries((['work', 'count'] as const).map(which => [which, line(marked.filter(r => r.case.half === which))])) }));
+  reportMarks('straight', marked.map(r => ({ mark: r.mark, kind: r.case.kind, half: r.case.half })), asked);
 }
 await main();
 process.exit(0);
