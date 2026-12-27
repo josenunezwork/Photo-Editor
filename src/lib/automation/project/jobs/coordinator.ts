@@ -31,7 +31,7 @@ import {
   checkpointedProjectReportSummary,
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
-} from './projectBatchReport';
+} from './projectBatchFinishedReport';
 import { CREATIVE_SERIES_RUNTIME_COPY } from './creativeSeriesRuntimeCopy';
 import { CREATIVE_SERIES_JOB_KIND, PROJECT_LOOK_ROLLOUT_JOB_KIND } from './types';
 import type {
@@ -49,11 +49,8 @@ import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, type AutomationExecutionAlready
 // Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export {
-  projectBatchCancellationReportSummary,
-  projectBatchPartialReportSummary,
-  projectBatchReportSummary,
-} from './projectBatchReport';
+export { projectBatchCancellationReportSummary } from './projectBatchReport';
+export { projectBatchPartialReportSummary, projectBatchReportSummary } from './projectBatchFinishedReport';
 
 // ── 1. Coordinator Contracts ───────────────────────────────────────────────
 

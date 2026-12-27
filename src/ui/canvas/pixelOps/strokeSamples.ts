@@ -15,6 +15,7 @@ import type { BlendMode } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import {
   readStrokeCoverageRegion,
+  strokeCoverageMask,
   strokeCoverageSource,
   strokeDirtyRect,
   type BrushStroke,
@@ -317,10 +318,19 @@ export function cloneSourceRegion(
  * gesture-lifetime tile cache when the source is the backup, so neither the
  * photo's size nor the stroke's length enters a frame's cost.
  */
-export function convolveFramePixels(session: ConvolveSession, rect: StrokeDirtyRect, opacity = 1): Uint8Array {
+export function convolveFramePixels(
+  session: ConvolveSession,
+  rect: StrokeDirtyRect,
+  opacity = 1,
+  out?: Uint8Array,
+): Uint8Array {
   const pixelCount = rect.w * rect.h;
   if (!session.coverageBuffer || session.coverageBuffer.length < pixelCount) session.coverageBuffer = new Float32Array(pixelCount);
-  if (!session.frameBuffer || session.frameBuffer.length < pixelCount * 4) session.frameBuffer = new Uint8Array(pixelCount * 4);
+  const frameOut = out ?? (
+    !session.frameBuffer || session.frameBuffer.length < pixelCount * 4
+      ? (session.frameBuffer = new Uint8Array(pixelCount * 4))
+      : session.frameBuffer
+  );
   const coverage = readStrokeCoverageRegion(session.stroke, rect, session.coverageBuffer);
   let source: ConvolveSourceWindow;
   if (session.sourceSnapshot) {
@@ -332,7 +342,7 @@ export function convolveFramePixels(session: ConvolveSession, rect: StrokeDirtyR
   } else {
     source = { x: 0, y: 0, width: session.sourcePixels.width, height: session.sourcePixels.height, data: session.sourcePixels.data };
   }
-  return convolveRegion(source, session.width, session.height, coverage, rect, session.kernel, session.frameBuffer, opacity);
+  return convolveRegion(source, session.width, session.height, coverage, rect, session.kernel, frameOut, opacity, strokeCoverageMask(session.stroke));
 }
 
 /**
@@ -345,7 +355,7 @@ export function convolveWholeDrawablePixels(session: ConvolveSession, opacity = 
     ? session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.width, h: session.height })
     : session.sourcePixels;
   if (!source || source.width !== session.width || source.height !== session.height) return null;
-  return convolveStroke(source.data, session.width, session.height, strokeCoverageSource(session.stroke), strokeDirtyRect(session.stroke), session.kernel, opacity);
+  return convolveStroke(source.data, session.width, session.height, strokeCoverageSource(session.stroke), strokeDirtyRect(session.stroke), session.kernel, opacity, strokeCoverageMask(session.stroke));
 }
 /** What `sourceToDocumentPoint` answers for a point a perspective quad cannot project. */
 const UNPROJECTABLE_COORDINATE = -1e9;

@@ -197,7 +197,9 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
     if (hasInlineTextDraft(documentId)) throw new ExportRefusal(EXPORT_DELIVERY_COPY.activeTextEdit);
   };
 
-  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, ppi, reduceToFit, outcomeShown, takeFile, layerId }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
+  const LOWEST_FITTED_QUALITY = 10;
+
+  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, fitQualityToLimit, ppi, reduceToFit, outcomeShown, takeFile, layerId }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -315,7 +317,33 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
         const options = exportEncodeOptions({ aiMade: exportAiMark(written, scope), background, format, metadata, metadataPolicy, preset, quality, resize,
           scale: size.scale, squareSize: size.squareSize }, ppi ?? currentDocument.dpi);
-        const blob = await encodePixelsToBlob(pixels, options, true, signal);
+        const usesQuality = format === 'jpeg' || format === 'webp' || format === 'avif' || (format === 'pdf' && background !== 'transparent');
+        let blob: Blob;
+        let fittedQuality: number | undefined;
+        if (fitQualityToLimit && maxBytes !== undefined && usesQuality) {
+          const top = Math.max(1, Math.min(100, Math.round((options.quality ?? 0.92) * 100)));
+          const encodeAt = (percent: number) => encodePixelsToBlob(pixels, { ...options, quality: percent / 100 }, false, signal);
+          blob = await encodeAt(top);
+          if (!signal?.aborted && blob.size > maxBytes && top > LOWEST_FITTED_QUALITY) {
+            const lowest = await encodeAt(LOWEST_FITTED_QUALITY);
+            if (!signal?.aborted && lowest.size <= maxBytes) {
+              let low = LOWEST_FITTED_QUALITY, high = top;
+              blob = lowest;
+              while (high - low > 1 && !signal?.aborted) {
+                const mid = Math.floor((low + high) / 2);
+                const candidate = await encodeAt(mid);
+                if (signal?.aborted) break;
+                if (candidate.size <= maxBytes) { low = mid; blob = candidate; }
+                else high = mid;
+              }
+              fittedQuality = low / 100;
+            } else {
+              blob = lowest;
+            }
+          }
+        } else {
+          blob = await encodePixelsToBlob(pixels, options, true, signal);
+        }
         encodedBytes = blob.size;
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         assertExportByteLimit(blob.size, maxBytes);
@@ -335,7 +363,10 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         downloadBlob(blob, fileName);
         rememberExportedName(fileName, exportSizeTag(encoded.width, encoded.height));
         handoffCompleted = true;
-        if (delivery) delivery.current = { status: 'download-requested', fileName, byteSize: blob.size };
+        if (delivery) delivery.current = {
+          status: 'download-requested', fileName, byteSize: blob.size,
+          ...(fittedQuality !== undefined ? { fittedQuality } : {}),
+        };
         rememberRecentFile(fileName, 'export');
         if (isBrowserDisplayableExportFormat(format)) rememberExportThumbnail(fileName, blob, encoded.width, encoded.height);
         const smaller = Math.max(encoded.width, encoded.height) < Math.max(pixels.width, pixels.height);

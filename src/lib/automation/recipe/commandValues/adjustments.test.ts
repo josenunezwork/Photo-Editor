@@ -176,7 +176,7 @@ describe('adjustment command values', () => {
     };
     const refused = prepareEditorCommandExecution([source], { id: 'editor.image.exposure', parameters: { exposure: 99 } });
     expect(refused.refusals).toEqual(['params-out-of-bounds']);
-    expect(refused.errors[0]).toContain('default 0');
+    expect(refused.errors[0]).toContain('0 when left out');
     expect(refused.errors[0]).toContain('stops');
     expect(refused.errors[0]).not.toContain('stops; in stops');
   });

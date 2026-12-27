@@ -203,7 +203,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       } };
     },
     peekWorking: (reliableProductOnly = false) => (!disposed && ports.isLocal() ? cache.peekWorking(reliableProductOnly) : null),
-    prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
+    prepareWorking: (signal: AbortSignal, quickOnly = false) => (!disposed && ports.isLocal() ? cache.getWorking(signal, quickOnly) : Promise.resolve(null)),
     async prepareProductMatte(signal: AbortSignal) {
       if (disposed || !ports.isLocal() || !admitted()) return null;
       const working = await cache.getProductWorking(signal);
@@ -211,16 +211,20 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     },
     forKeepProduct: (signal: AbortSignal) => cache.getProductForKeep(signal),
     /** Checks the same working-resolution replacement gate execution uses, without allocating a full-size mask or setting `failure`. */
-    async canReplaceBackgroundDraft(signal: AbortSignal): Promise<boolean> {
+    async canReplaceBackgroundDraft(signal: AbortSignal, quickOnly = false): Promise<boolean> {
       if (disposed || !ports.isLocal() || signal.aborted) return false;
       if (cache.replacementNeedsSubjectConfirmation() || cache.getRefusalReason() === 'more-than-one-product') return false;
-      return (await cache.getReplacementBackgroundDraft(signal)) !== null;
+      return (await cache.getReplacementBackgroundDraft(signal, false, quickOnly)) !== null;
     },
     getStatus: () => cache.getStatus(),
     missingProductCause,
     getRefusalReason: () => cache.getRefusalReason(),
     hasFace: () => cache.hasFace(),
     isSubjectLowConfidence: () => cache.isSubjectLowConfidence(),
+    hasMultipleProducts: () => cache.hasMultipleProducts(),
+    wasFinderUnavailable: () => cache.wasFinderUnavailable(),
+    isDoubtfulForFinder: () => cache.isDoubtfulForFinder(),
+    setMultiProductFailure: () => { failure = SUBJECT_BACKGROUND_REFUSAL_COPY['more-than-one-product']; },
     subjectNeedsPick: () => cache.subjectNeedsPick(),
     replacementNeedsSubjectConfirmation: () => cache.replacementNeedsSubjectConfirmation(),
     isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),
@@ -228,7 +232,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     forKeep: (target: SubjectBackgroundTarget, signal: AbortSignal) => cache.forKeep(target, 'local', signal),
     clearFailure: () => { failure = null; },
     getFailure: () => failure,
-    invalidate() { failure = null; cache.invalidate(); },
+    invalidate(clearCachedVersion = false) { failure = null; cache.invalidate(clearCachedVersion); },
     dispose() { disposed = true; cache.dispose(); },
   };
 }

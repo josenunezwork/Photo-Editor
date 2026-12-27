@@ -1,5 +1,5 @@
 import { APP_SHORT_NAME } from '@/lib/brand';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
 
 const DOUBTS: Readonly<Record<CutoutDoubt['kind'], string>> = {
@@ -15,15 +15,19 @@ const DOUBTS: Readonly<Record<CutoutDoubt['kind'], string>> = {
 export const PROJECT_SHOP_READY_COPY = {
   title: 'Make Shop-Ready',
   step: 'Make Shop-Ready',
-  subtitle: (project: string, photos: number) => `${project} · ${countNoun(photos, 'photo')}`,
+  subtitle: (project: string, photos: number) => (photos > 0 ? `${project} · ${countNoun(photos, 'photo')}` : project),
   progress: (finished: number, total: number) => `${finished.toLocaleString()} of ${countNoun(total, 'photo')}`,
   about: 'Each product goes on white at the same size, with a soft shadow. Doubtful cut-outs stay as they are, and originals are never changed. Everything runs on this device.',
   cancel: 'Cancel',
   cancelling: 'Putting the photos back…',
   made: (count: number) => (count === 0 ? 'No photo was changed' : `${countNoun(count, 'photo')} made shop-ready`),
+  allAlreadyEdited: 'Every photo here is already edited',
+  alreadyEdited: (count: number) => (count === 1
+    ? '1 photo you have already edited was left out.'
+    : `${countNoun(count, 'photo')} you have already edited were left out.`),
   showingBefore: (count: number) => `Showing originals (${countNoun(count, 'photo')})`,
   held: (count: number) => `${countNoun(count, 'photo')} left as ${count === 1 ? 'it was' : 'they were'}`,
-  heldHint: 'Open one and use Image > Make Shop-Ready to mend its cut-out by hand.',
+  goThrough: (count: number) => (count === 1 ? 'Go Through This Photo' : `Go Through These ${countText(count)}`),
   before: 'Show Before',
   undo: 'Undo All',
   done: 'Done',
