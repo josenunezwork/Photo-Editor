@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { agentCommandParityDecisionV1 } from '@/lib/automation/agent/agentCommandParityDecisions';
 import { openCommandReader } from '@/lib/command/learned/commandReader';
-import { useCommandReader } from '@/lib/command/learned/learnedCommands';
+import { setCommandReader } from '@/lib/command/learned/learnedCommands';
 import { askOutcome, type Outcome, type Step, type Values } from './ask.testkit';
 import { readExamCommands } from './catalog.testkit';
 
@@ -73,7 +73,7 @@ const commands = await readExamCommands();
 console.error = quiet;
 if (!process.argv.includes('--tables-only')) {
   const weights = readFileSync(option('--reader') ?? new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url));
-  useCommandReader(openCommandReader(new Uint8Array(weights).buffer));
+  setCommandReader(openCommandReader(new Uint8Array(weights).buffer));
 }
 const descriptors = commands.map(editorCommandDescriptor);
 const byId = new Map(descriptors.map(entry => [entry.id, entry]));

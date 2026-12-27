@@ -588,3 +588,81 @@ keep it exactly as it is now
 it can stay like this
 do nothing
 leave everything
+# editor.layer.put-on-surface
+put it on a surface
+put this on the wall
+lay the logo on the table top
+make my text follow the side of the van
+stick this picture onto the billboard
+the sign should have my picture on it, in the right perspective
+fit this layer onto the screen of the laptop
+place the poster flat on the brick wall
+put my logo on the box
+wrap the label onto the front of the package
+i want the words to look painted on the road
+the logo looks pasted on, it should lie on the floor
+lay my design over the t-shirt so it looks printed
+put the lettering on the shop window
+my picture belongs in that empty frame on the wall
+can you make the text lie on the ground
+could you put this layer on the side of the truck, please
+hi, i would like my logo on the mug as if it was printed
+would you mind fitting this picture to the tv screen
+tilt the added picture so it matches the wall
+make the sticker sit on the lid
+make the added picture look like it hangs on that wall
+the text should lean back with the road
+map this onto the building
+glue the image to the book cover
+place on surface
+put on a surface
+on the wall
+onto the table
+put on surfase
+lay logo on teh wall
+stick it on the box pls
+i want put my picture on the wall of house
+how do i put my logo on a sign
+fit the artwork to the canvas on the easel
+print my name on the side of the boat
+let me click the corners of the sign and put my picture there
+the menu i added should lie on the counter
+project the logo onto the garage door
+set the number on the door like it was always there
+# none.picture
+remove the stairs
+take the scaffolding away
+take away the fence behind the house
+hide the antenna
+hide the satellite dish on the roof
+erase the tourists on the square
+get rid of the parked cars
+move the cup behind the vase
+move the chair over here
+shift the bench to the other side of the tree
+bring back the missing arm of the statue
+fix the broken window
+repair the torn sleeve
+put another one beside it
+add one more of those on the left
+add a layer of frost
+add a blanket of fog over the valley
+cover the ground with leaves
+paint the fence green
+make the door red
+make this one yellow
+make it look like evening
+take the lid off the pot
+remove the cord of the lamp
+clean up the messy desk
+# none.picture
+remove the steps in front of the house
+take the front steps out
+i don't want those steps by the door
+hide the solar panel on the roof
+make the car blue
+make the shirt blue
+make this thing red
+make her dress green
+turn the lamp off
+turn off the screen in the shop

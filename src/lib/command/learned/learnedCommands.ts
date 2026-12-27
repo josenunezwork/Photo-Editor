@@ -1,15 +1,15 @@
-import type { PaletteCommand } from '../commandPaletteCore';
-import { commandPhraseRank } from '../commandAliases';
+import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { commandPhraseRank } from '@/lib/command/commandAliases';
 import { guessCommands, type CommandGuess, type CommandReader } from './commandReader';
 
 let reader: CommandReader | null = null;
 /** Until this is called, and when the file cannot be read, Ask knows only the words of its tables. */
-export function useCommandReader(opened: CommandReader | null): void { reader = opened; known = new Map(); }
+export function setCommandReader(opened: CommandReader | null): void { reader = opened; known = new Map(); }
 
 /** Set on the held-back sentences (`scripts/command-reader`), so that few offers are wrong; the unseen list of `scripts/ask-exam` is the proof. */
 export const LIMITS = {
   /** One button: this share of the certainty, and this lead before the second. */
-  sure: 0.45, lead: 0.2,
+  sure: 0.55, lead: 0.2,
   /** Two or three buttons, when together they hold this much and each at least the second number. */
   together: 0.7, each: 0.2,
   /** More than this for "no command", and Ask stays quiet. */
@@ -19,7 +19,7 @@ export const LIMITS = {
   /** A clause that speaks for the whole sentence. */
   clause: 0.45,
   /** Likely enough to stand beside what the tables found. */
-  beside: 0.25,
+  beside: 0.3,
   /** So surely no wish at all that the tables' words were only mentioned. */
   surelyNone: 0.8,
   /** The same for words that tell or ask something: "the edges look jagged", but not "where are my photos saved". */
@@ -27,7 +27,7 @@ export const LIMITS = {
   /** For words that rather say what should stay: "keep it like this", but also "keep this selection for later". */
   kept: 0.9,
   /** So sure that a wish which reads like one for a new picture is a job of the app after all. */
-  noPicture: 0.55,
+  noPicture: 0.8,
 };
 
 /** Tools and presets carry no catalog id of their own; it is their id, spelled the catalog's way. */
