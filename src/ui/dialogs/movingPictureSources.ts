@@ -164,14 +164,14 @@ export function effectsBypassedDocument(document: Document): Document {
   };
 }
 
-function sampleToRgbaFrame(sample: ReadbackPixels): RgbaFrame {
+export function sampleToRgbaFrame(sample: ReadbackPixels): RgbaFrame {
   const data = sample.data instanceof Uint8ClampedArray
     ? sample.data
     : new Uint8ClampedArray(sample.data.buffer, sample.data.byteOffset, sample.data.byteLength);
   return { width: sample.width, height: sample.height, data };
 }
 
-async function readSample(
+export async function readSample(
   compositor: Compositor,
   document: Document,
   maxEdge: number,
@@ -284,7 +284,7 @@ async function renderPlacedPicture(
   }
 }
 
-async function captureBeforeFrame(
+export async function captureBeforeFrame(
   compositor: Compositor,
   doc: Document,
   undoStack: readonly Command[],

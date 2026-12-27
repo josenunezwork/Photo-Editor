@@ -12,7 +12,8 @@ website, a shop, a print or a friend. You usually do both.
 | A passport or visa photo | **File ▸ Make from Photos ▸ Passport or ID Photo…** Choose the country, drag the two lines to the chin and the top of the head, then save one photo or a sheet to print and cut |
 | The picture in another program right now | ⌘C, or drag that small photo out of the window |
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
-| A short looping MP4 or GIF of your photo | **File ▸ Make from Photos ▸ Moving Picture…** — Before and after, Slow zoom, or Built up from layers |
+| A short looping MP4 or GIF of your photo | **File ▸ Make from Photos ▸ Moving Picture…** — Before and after, Slow zoom, or Built up, layer by layer |
+| A before-and-after film, sliding line, or still | **File ▸ Export Before and After…** — step-by-step film, sliding line, or split/side-by-side still |
 | Many photos in another format, a smaller size or one PDF | **File ▸ Make from Photos ▸ Convert Photos…**, or on the start page drop them on **Drop here to convert or make smaller** (also under **⋯**) |
 
 ## Save

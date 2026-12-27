@@ -1365,6 +1365,12 @@ export function documentStandsAtCommandResult(document: Document, command: Comma
     || documentMatchesHistoryCheckpoint(document, witness.initialPublishedAfter));
 }
 
+/** Read-only document snapshots stored for a History command; never mutates editor state. */
+export function historyCommandDocumentSnapshots(command: Command): { readonly before: Document; readonly after: Document } | null {
+  const witness = completedDocumentCommandWitnesses.get(command);
+  return witness ? { before: witness.before, after: witness.after } : null;
+}
+
 interface CompletedResourceCommandWitness {
   predecessor: Document | null;
   initialPublishedAfter: Document | null;

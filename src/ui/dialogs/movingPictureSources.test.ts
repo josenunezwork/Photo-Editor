@@ -5,7 +5,13 @@ import { rectPathWithRadius } from '@/lib/vector/rectCorners';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, validateVectorContent } from '@/model/VectorContent';
+import type { Command } from '@/state/history';
 
+import {
+  beforeAfterSourcesSatisfy,
+  type CapturedBeforeAfterSources,
+} from './beforeAfterSources';
+import { keepsLayerPixels } from './historyStates';
 import { buildLayerStageDocuments, canCompareBeforeAfter, captureMovingPictureSources } from './movingPictureSources';
 
 describe('buildLayerStageDocuments', () => {
@@ -140,5 +146,49 @@ describe('captureMovingPictureSources', () => {
     const zoomed = await captureMovingPictureSources({ ...capture, maxEdge: 112, includeStages: false });
     const builtUp = await captureMovingPictureSources({ ...capture, maxEdge: 100, includeStages: true, existing: zoomed });
     expect(builtUp!.stages.map((stage) => stage.width)).toEqual([112, 112]);
+  });
+});
+
+describe('beforeAfterSources guards', () => {
+  it('rejects a step-less high-res Still cache when switching back to Film', () => {
+    const frame = { width: 2560, height: 1440, data: new Uint8ClampedArray(4) };
+    const stillCache: CapturedBeforeAfterSources = {
+      before: frame,
+      after: frame,
+      steps: [frame, frame],
+      stepDeltas: [0.2],
+      hasBeforeAfter: true,
+      hasSteps: false,
+      stepSource: 'none',
+      noStepsReason: null,
+      stepCount: 1,
+      joinedStepCount: 0,
+      stepPlan: { source: 'history', commandIndices: [0, 1], deltas: [0.1, 0.2, 0.1], joinedCount: 0 },
+      autoFocus: { x: 0.5, y: 0.5 },
+      sourceLongEdge: 2560,
+    };
+
+    expect(beforeAfterSourcesSatisfy(stillCache, 1920, false)).toBe(true);
+    expect(beforeAfterSourcesSatisfy(stillCache, 1920, true)).toBe(false);
+
+    const filmCache: CapturedBeforeAfterSources = {
+      ...stillCache,
+      hasSteps: true,
+      stepSource: 'history',
+    };
+    expect(beforeAfterSourcesSatisfy(filmCache, 1920, true)).toBe(true);
+  });
+
+  it('walks past a mask, but not past a merge or a flattened effect, whose old pixels are gone', () => {
+    const photo = createRasterLayer({ name: 'Photo', width: 1000, height: 800 });
+    const top = createRasterLayer({ name: 'Top', width: 1000, height: 800 });
+    const withLayers = (layers: typeof photo[]) => ({ ...createDocument({ name: 'steps', width: 1000, height: 800, layers }), id: 'steps' });
+    const step: Command = { label: 'Step', do: () => undefined, undo: () => undefined };
+
+    expect(keepsLayerPixels(step, withLayers([photo]), withLayers([{ ...photo, hasMask: true }, top]))).toBe(true);
+    expect(keepsLayerPixels(step, withLayers([{ ...photo, hasMask: true }]), withLayers([photo]))).toBe(false);
+    expect(keepsLayerPixels(step, withLayers([photo, top]), withLayers([photo]))).toBe(false);
+    const effect = { id: 'e', type: 'exposure', enabled: true, opacity: 1, params: {} } as never;
+    expect(keepsLayerPixels({ ...step, rasterizedAdjustments: [effect] }, withLayers([photo]), withLayers([photo]))).toBe(false);
   });
 });

@@ -27,6 +27,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'File/editor.file.save-project': Save,
   'File/editor.file.export-as': Download,
   'File/editor.file.export-moving-picture': Film,
+  'File/editor.file.export-before-and-after': Contrast,
   'File/editor.file.print': Printer,
   'File/editor.file.passport-photo': UserRound,
   'Edit/editor.edit.undo': Undo2,
