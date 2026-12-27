@@ -67,6 +67,10 @@ describe('movingPicturePlan', () => {
     const builtEnd = evaluateMotionPhase('built-up', 1 - 1 / 150, 4);
     expect(built0).toEqual({ kind: 'built-up', fromIndex: 0, toIndex: 0, blend: 0 });
     expect(builtEnd).toEqual({ kind: 'built-up', fromIndex: 0, toIndex: 0, blend: 0 });
+    // A collage of twenty photos also stands finished for about a second of its five.
+    const finished = Array.from({ length: 150 }, (_, i) => evaluateMotionPhase('built-up', i / 150, 21))
+      .filter((motion) => motion.kind === 'built-up' && motion.fromIndex === 20 && motion.toIndex === 20);
+    expect(finished.length).toBeGreaterThanOrEqual(29);
   });
 });
 

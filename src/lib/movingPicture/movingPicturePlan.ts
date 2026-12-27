@@ -204,15 +204,16 @@ export function evaluateMotionPhase(
   // tail both sit calmly on stage 0 with zero jump at repeat.
   const holdStep = 0.6;
   const fadeStep = 0.55;
-  const finalHold = 1.45;
   const loopBackFade = 0.85;
   const halfStart = holdStep * 0.5;
-  const totalWeight = halfStart
+  const building = halfStart
     + (count - 1) * fadeStep
     + Math.max(0, count - 2) * holdStep
-    + finalHold
     + loopBackFade
     + halfStart;
+  // The finished picture gets at least a fifth of the film, however many photos came before it.
+  const finalHold = Math.max(1.45, building / 4);
+  const totalWeight = building + finalHold;
 
   let cursor = u * totalWeight;
   if (cursor <= halfStart) {
