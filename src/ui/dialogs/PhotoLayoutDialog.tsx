@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import { Check, ImagePlus, LayoutGrid, RectangleHorizontal, RectangleVertical, X } from 'lucide-react';
 
-import { createCollageDecodeSession } from '@/lib/image/decodeWorkerClient';
+import { createCollageDecodeSession } from '@/lib/image/collageDecodeSession';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import {
   LAYOUT_MOST, layoutForPhotos, layoutFrameCount, layoutPhotoCount, layoutsForCount, mostRadius, mostSpacing, photoLayoutCells, photoLayoutIn, photoLayoutLine, startingSpacing,

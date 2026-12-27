@@ -167,7 +167,7 @@ export const DECODE_STALL_BASE_MS = 30_000;
 export const DECODE_STALL_PER_MEGAPIXEL_MS = 1_000;
 const DECODE_STALL_MAX_MS = 10 * 60_000;
 /** Without a readable header, a byte count stands in: 0.25 bytes per pixel over-reads every common photo format. */
-const ESTIMATED_BYTES_PER_PIXEL = 0.25;
+export const ESTIMATED_BYTES_PER_PIXEL = 0.25;
 
 export function decodeStallTimeoutMs(sourceMegapixels: number): number {
   return Math.min(DECODE_STALL_MAX_MS, DECODE_STALL_BASE_MS + Math.ceil(Math.max(0, sourceMegapixels)) * DECODE_STALL_PER_MEGAPIXEL_MS);
@@ -230,7 +230,7 @@ function startDecodeWorker() {
   };
 }
 
-function createDecodeExchange(): DecodeExchange {
+export function createDecodeExchange(): DecodeExchange {
   let decoder: ReturnType<typeof startDecodeWorker> | undefined;
   return {
     async post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest | CollageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined) {
@@ -288,7 +288,7 @@ function createDecodeExchange(): DecodeExchange {
   };
 }
 
-function hasSurface(data: object): data is DecodedImagePayload {
+export function hasSurface(data: object): data is DecodedImagePayload {
   return 'pixels' in data || 'deepPixels' in data || 'bitmap' in data;
 }
 
@@ -323,40 +323,6 @@ export async function decodeForeignImageInWorker(request: ForeignImageDecodeRequ
 function transferableBytes(bytes: Uint8Array | undefined): ArrayBuffer | null {
   if (!bytes || !(bytes.buffer instanceof ArrayBuffer)) return null;
   return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : null;
-}
-
-/** Reuses one decode worker for sequential collage decodes (thumbs, previews, and frame-sized photos). */
-export function createCollageDecodeSession(): {
-  decode: (request: CollageDecodeRequest) => Promise<CollageDecodedResult | null>;
-  thumb: (file: File, maxEdge?: number) => Promise<(CollageDecodeMeta & { readonly thumb: Blob | null }) | null>;
-  dispose: () => void;
-} {
-  const exchange = createDecodeExchange();
-  const megapixelsOf = async (file: File) => {
-    const probed = await probeImageDimensionsFast(file);
-    return probed ? (probed.width * probed.height) / 1e6 : file.size / ESTIMATED_BYTES_PER_PIXEL / 1e6;
-  };
-  return {
-    async decode(request) {
-      if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
-      return exchange.post(request, await megapixelsOf(request.file), (data) => {
-        if (!hasSurface(data) || !('originalWidth' in data) || !('originalHeight' in data) || !('width' in data) || !('height' in data)) return undefined;
-        const meta = data as unknown as CollageDecodeMeta;
-        return {
-          width: meta.width, height: meta.height,
-          originalWidth: meta.originalWidth, originalHeight: meta.originalHeight,
-          surface: unpackDecodedImageSurface(data),
-        };
-      });
-    },
-    async thumb(file, maxEdge) {
-      if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
-      return exchange.post({ collage: 'thumb', file, ...(maxEdge ? { maxEdge } : {}) }, await megapixelsOf(file), (data) => {
-        return 'thumb' in data && 'originalWidth' in data ? data as CollageDecodeMeta & { readonly thumb: Blob | null } : undefined;
-      });
-    },
-    dispose: exchange.dispose,
-  };
 }
 
 /** A worker owns decode and colour normalization; transferable pixels never visit a main-thread canvas. */

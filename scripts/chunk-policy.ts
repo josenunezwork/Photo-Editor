@@ -330,6 +330,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Runs in the decode worker, so it stays apart from the collage window, which would bring the whole editor into the worker.
   'menu-rare-collage-decode': ['src/lib/image/collageDecode.ts', 'src/lib/image/collagePhotoSize.ts'],
   'menu-rare-photo-layout': [
+    'src/lib/image/collageDecodeSession.ts',
     'src/lib/layer/photoLayouts.ts',
     'src/ui/canvas/collageLoad.ts',
     'src/ui/canvas/collagePhotoUpgrade.ts',

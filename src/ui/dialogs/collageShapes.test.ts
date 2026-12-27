@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
 import { collagePhotoSize } from '@/lib/image/collagePhotoSize';
-import * as decodeWorkerClient from '@/lib/image/decodeWorkerClient';
+import * as collageDecodeSession from '@/lib/image/collageDecodeSession';
+import type { CollageDecodeRequest } from '@/lib/image/decodeWorkerClient';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -107,14 +108,14 @@ describe('the size of a collage and of its photos', () => {
   });
 
   it('never overwrites a destructively edited collage photo on a later Image size', async () => {
-    const decodeSpy = vi.fn(async (req: decodeWorkerClient.CollageDecodeRequest) => {
+    const decodeSpy = vi.fn(async (req: CollageDecodeRequest) => {
       const size = req.exactSize ?? { w: 3000, h: 2000 };
       return {
         width: size.w, height: size.h, originalWidth: 6000, originalHeight: 4000,
         surface: { bitmap: {} as TexImageSource, pixels: { width: size.w, height: size.h, data: new Uint8Array(size.w * size.h * 4) } },
       };
     });
-    vi.spyOn(decodeWorkerClient, 'createCollageDecodeSession').mockReturnValue({
+    vi.spyOn(collageDecodeSession, 'createCollageDecodeSession').mockReturnValue({
       decode: decodeSpy,
       thumb: vi.fn(async () => null),
       dispose: vi.fn(),
@@ -151,14 +152,14 @@ describe('the size of a collage and of its photos', () => {
   });
 
   it('re-enables upgrades after undoing Image size restores the smaller texture', async () => {
-    const decodeSpy = vi.fn(async (req: decodeWorkerClient.CollageDecodeRequest) => {
+    const decodeSpy = vi.fn(async (req: CollageDecodeRequest) => {
       const size = req.exactSize ?? collagePhotoSize({ w: 6000, h: 4000 }, req.frame!, 8192);
       return {
         width: size.w, height: size.h, originalWidth: 6000, originalHeight: 4000,
         surface: { bitmap: {} as TexImageSource, pixels: { width: size.w, height: size.h, data: new Uint8Array(4) } },
       };
     });
-    vi.spyOn(decodeWorkerClient, 'createCollageDecodeSession').mockReturnValue({
+    vi.spyOn(collageDecodeSession, 'createCollageDecodeSession').mockReturnValue({
       decode: decodeSpy,
       thumb: vi.fn(async () => null),
       dispose: vi.fn(),
