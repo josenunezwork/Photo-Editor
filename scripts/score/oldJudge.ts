@@ -32,7 +32,7 @@ export interface Judged {
   /** All traces together, in thousandths of the photo. */
   readonly traces: number;
   readonly lost: number;
-  /** Pixels on the damage that catch the eye however short the trace is: a white fleck on a dark wall. */
+  /** Pixels on the damage that catch the eye however short the trace is: a white fleck on a dark wall. A hair that is gone does not. */
   readonly glare: number;
   /** Tones and colors beside the damage, in steps of CIELAB: the middle distance, light and darks (above 0 is lighter than it was), the color cast (of what was gray, where there is enough of it), and how colorful it is, where 1 is the same. */
   readonly tone: number;
@@ -98,13 +98,14 @@ export function judgeOld(was: Small, photo: Small, now: Small, cover: Uint8Array
   const spread = calm(Float32Array.from(cover, (v) => (v > 20 ? 1 : 0)), w, h, 5), sound = spread.map((v) => (v > 0 ? 0 : 1));
   // How lively the photo is around each pixel: in grass a trace of ten levels is lost, on a cheek it is not.
   const light = Float32Array.from({ length: n }, (_, i) => lum(was.data, i * 4)), mean = calm(light, w, h, 6), square = calm(light.map((v) => v * v), w, h, 6);
+  const lightNow = calm(Float32Array.from({ length: n }, (_, i) => lum(now.data, i * 4)), w, h, 1), beside = calm(lightNow, w, h, 6);
   const now3 = [0, 1, 2].map((c) => sharpDifference(now, was, sound, c)), before3 = [0, 1, 2].map((c) => sharpDifference(photo, was, sound, c));
   const size = (parts: readonly Float32Array[], i: number): number => (Math.abs(parts[0]![i]!) + 1.4 * Math.abs(parts[1]![i]!) + 0.6 * Math.abs(parts[2]![i]!)) / 3;
   const on = new Uint8Array(n), rim = new Uint8Array(n), away = new Uint8Array(n), glare = new Uint8Array(n);
   let left = 0, all = 0;
   for (let i = 0; i < n; i += 1) {
     const off = size(now3, i), was0 = size(before3, i), lively = Math.sqrt(Math.max(0, square[i]! - mean[i]! ** 2)), shows = off > 7 + 0.75 * lively;
-    if (cover[i]! > 20) { left += off; all += was0; glare[i] = Number(off > 20 + 1.5 * lively); }
+    if (cover[i]! > 20) { left += off; all += was0; glare[i] = Number(Math.min(off, Math.abs(lightNow[i]! - beside[i]!)) > 20 + 1.5 * lively); }
     if (!shows) continue;
     if (cover[i]! > 20) on[i] = 1;
     else if (spread[i]! > 0) rim[i] = 1;

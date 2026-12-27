@@ -8,7 +8,6 @@ import { faintEnd } from './faintEnd';
 import { SURROUND, fillPieces } from './fillPieces';
 import type { FoundLine } from './findLines';
 import { holeAlong } from './lineHole';
-import { SHOWS, reachOf, remainsAlong } from './lookAgain';
 import { cutOut, layPatches, patchesWhereChanged, type Patch } from './patches';
 import type { RestoreImage } from './restoreTypes';
 
@@ -28,9 +27,6 @@ const DARKEST = 0.55;
 const WIDE = 0.12;
 /** How far a chip of paper breaks out of the crack of a fold, as part of the ring. */
 const CHIP = 0.6;
-/** How much wider the strip is that is filled when the line still shows, and what part of the first trace a second try may leave to be the better one. */
-const WIDER = 1.3;
-const BETTER = 0.8;
 /** The length of one filled piece, in pixels. */
 const PIECE = 200;
 
@@ -57,19 +53,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     const beside = line.isFold ? radius * CHIP : reachBeside(before, points, own, radius);
     // The dark rim of a scratch belongs to it, a thing in the photo that lies along it does not.
     const isDeep = !line.isFold && beside > own && (line.halfWidth >= radius * WIDE || (beside <= radius * MOST_RIM && hasRim(before, points, own, beside, PLAIN_RIM, NEARLY_ALL)));
-    const isFold = Boolean(line.isFold), least = isFold ? own : 0, tried = (hasOwnRim: boolean, from: number) => {
-      const hole = holeAlong(ground, points, line.halfWidth, longEdge, { most: Math.max(from, isFold || hasOwnRim ? beside : own), hasRim: hasOwnRim || isFold, isFold, least: from }), reach = reachOf(hole, points), picture = fillAlong(ground, hole, points, native);
-      return { picture, reach, remains: remainsAlong(picture, points, Math.max(reach, own), longEdge) };
-    };
-    // Then it looks again: where the line still shows, a wider strip is filled, and after that one with the rim or without. The one that shows least stays.
-    let best = tried(isDeep, least);
-    const first = best;
-    for (const again of [() => tried(isDeep, first.reach * WIDER + 1), () => tried(!isDeep, least)]) {
-      if (best.remains <= SHOWS || !first.reach) break;
-      const next = again();
-      if (next.remains < BETTER * best.remains) best = next;
-    }
-    const mended = best.picture;
+    const mended = fillAlong(ground, holeAlong(ground, points, line.halfWidth, longEdge, { most: line.isFold || isDeep ? beside : own, hasRim: isDeep || Boolean(line.isFold), isFold: Boolean(line.isFold), least: line.isFold ? own : 0 }), points, native);
     const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
       .reduce((picture, end) => fillAlong(picture, holeAlong(before, end, line.halfWidth, longEdge, { most: own, hasRim: false, isFold: false, least: 0 }), end, native), mended);
     const patches = patchesWhereChanged(before, after, x, y);
