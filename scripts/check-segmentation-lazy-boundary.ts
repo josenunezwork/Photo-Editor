@@ -57,7 +57,6 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/thingAtClick.ts',
   'src/ui/canvas/segmentation-lazy/thingByFinder.ts',
   'src/ui/canvas/segmentation-lazy/thingInRing.ts',
-  'src/ui/canvas/segmentation-lazy/wholeThingAsked.ts',
   // The on-device object model for saved methods; its model file is fetched on first use and is not a build artifact.
   'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
