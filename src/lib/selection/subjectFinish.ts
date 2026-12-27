@@ -5,6 +5,7 @@ import { findSubjectByHue, productByHue } from './subjectByHue';
 import { findSubjectByOutline, joinOutlined, type SubjectByOutline } from './subjectByOutline';
 import { completePerson } from './subjectPerson';
 import type { ObjectOutline } from './objectMark';
+import { openToGround } from './openingsByGround';
 import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
 import { settleSubjectEdge, WHOLE } from './subjectEdge';
 import { outlinePaleOnPaper } from './paleOnPaper';
@@ -273,6 +274,7 @@ export async function joinLooks(own: ObjectOutline | null, marked: ObjectOutline
     const read = await ports.part?.(part) ?? await ports.full().then(photo => photo && partOf(photo, part));
     if (read?.width === part.w && read.height === part.h) {
       const photo: Photo = { ...read, long }, look: Photo = { ...partOf(small, near), long: Math.max(w, h) };
+      thing = openToGround(thing, photo, taken.on, small, near);
       const openings = findSubjectOpenings(taken.on.map(v => v * 255), small).map(({ box, cells, ...rest }) => ({ ...rest,
         box: { x0: box.x0 - near.x, x1: box.x1 - near.x, y0: box.y0 - near.y, y1: box.y1 - near.y }, cells: cells.map(i => (Math.floor(i / w) - near.y) * near.w + i % w - near.x) }));
       const open = openings.length ? clearSubjectOpenings(thing, photo, openings, near.w, near.h) : thing;
