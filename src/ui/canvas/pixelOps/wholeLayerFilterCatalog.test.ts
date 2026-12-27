@@ -6,7 +6,6 @@ import { WHOLE_LAYER_FILTER_CATALOG } from './wholeLayerFilterCatalog';
 import { CORE_NEWER_FILTERS, CORE_WHOLE_LAYER_FILTERS } from './wholeLayerFilterCoreRegistry';
 import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
 import { NEWER_KERNELS, PHOTO_LAYER_FILTER_METHODS } from './wholeLayerFilterWorkerProtocol';
-import { PHOTO_DEBLUR_METHOD } from '@/lib/photoBlurShape';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { historyIconForCommand } from '@/state/history';
 
