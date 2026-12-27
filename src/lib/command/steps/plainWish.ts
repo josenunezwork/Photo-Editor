@@ -91,6 +91,7 @@ const QUALITIES: readonly (readonly [RegExp, Quality, boolean | null])[] = [
   [wordsFor('as bright'), 'light', true],
 ];
 
+const SPEAKS_OF_LIGHT = /\blights?\b|\bdark|\bbright|\bshad(?:e|ow)|\bglar|\bglow|\bshin(?:e|y|ing)|\bblind|\bvisible\b|\b(?:white|whiter|black|pale|dim|muddy|murky|dull|gloom\w*|loud|harsh|strong|intense|washed|washing|blown|fades?|lost in|blasting|orange|green|yellow)\b|\bcan(?:'t|not| barely| hardly| not) (?:really |even )?(?:see|make out)\b|\b(?:barely|hardly) (?:see|make)/u;
 /** `isPlain`: it only says up or down, so it may go on from the wish before it. */
 function changeOf(part: string, complaints: string): (Change & Readonly<{ isPlain?: true }>) | null {
   // Shadows that are dropped or softened get lighter, and so does one that is lifted.
@@ -107,7 +108,7 @@ function changeOf(part: string, complaints: string): (Change & Readonly<{ isPlai
     return wrong && !(wrong[1] === 'light' && wrong[2]) ? { quality: wrong[1], up: wrong[2], isPlain: true } : { quality: 'light', up: false, isPlain: true };
   }
   // "Pull her dress up", "lift his chin" move something; up is brighter where dark or light is spoken of.
-  const isOfLight = !!wrong || /\blight\b|\bdark|\bshad(?:e|ow)|\bvisible\b|\b(?:muddy|murky|dull|gloom\w*)\b|\bcan(?:'t|not| barely| hardly| not) (?:really |even )?(?:see|make out)\b|\b(?:barely|hardly) (?:see|make)/u.test(`${part} ${complaints}`) || /^(?:it|that|this|crank|turn|push|bump|go)\b|\b(?:it|that|this|those|them)\b/u.test(part) && !/\b(?:him|her|his)\b/u.test(part);
+  const isOfLight = !!wrong || SPEAKS_OF_LIGHT.test(`${part} ${complaints}`) || /^(?:it|that|this|crank|turn|push|bump|go)\b|\b(?:it|that|this|those|them)\b/u.test(part) && !/\b(?:him|her|his)\b/u.test(part);
   if (isOfLight && /\b(?:lift|bring|bump|turn|light|crank|pull|push|boost)\b/u.test(part) && (/^(?:lift|boost|crank)\b/u.test(part) || UP.test(part))) return wrong && wrong[1] === 'warmth' ? { quality: 'warmth', up: wrong[2], isPlain: true } : { quality: 'light', up: true, isPlain: true };
   return null;
 }
@@ -319,8 +320,8 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
       return null;
     }
     const object = objectOf(wish);
-    // "Pull back a little" with nothing named and nothing wrong is about the view.
-    if (!goesOn && !before && change.isPlain && object === '' && remarks.length === 0 && !/\b(?:light|dim)\b/u.test(wish)) return null;
+    // "Pull back a little", "bring up the picker": nothing in it speaks of light or color.
+    if (!goesOn && !before && change.isPlain && !SPEAKS_OF_LIGHT.test(parts.join(' ')) && !COMPLAINTS.some(([pattern]) => pattern.test(parts.join(', ')))) return null;
     // The same wish in other words: "way bluer, like crank the blue up a lot", "warmer, turn it up a good bit".
     if (before && !before.say && object === null && change.isPlain && (before.change.quality !== 'light' || before.change.up === change.up)) { before.amount = joined(before.amount, amount); continue; }
     if (before && !before.say && (object === '' || object === '*') && (change.isPlain || change.quality === before.change.quality && change.up === before.change.up)) { before.amount = joined(before.amount, amount); continue; }
