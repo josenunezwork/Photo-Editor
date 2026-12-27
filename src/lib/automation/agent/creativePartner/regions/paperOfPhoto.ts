@@ -15,6 +15,8 @@ export interface PhotoPaper {
   readonly product: Uint8Array;
   /** The product with its openings filled: what a frame's edge cannot reach without crossing a sharp edge. */
   readonly silhouette: Uint8Array;
+  /** The silhouette with every hollow in it closed, the same in every photo of a product even where its edge is lost. */
+  readonly band: Uint8Array;
   /** `product`, and the sharp edges that belong to it where it is as pale as the paper: a white sole, a white cup. */
   readonly outline: Uint8Array;
 }
@@ -162,6 +164,18 @@ function isBarePaper(list: readonly number[], level: Float32Array, tint: Float32
   return light > 0.94 && light < 1.03 && off < list.length * 0.008 && squares / list.length - light * light < 0.045 ** 2;
 }
 
+/** `list` and what lies up to `steps` pixels round it, up to the next wall. */
+function regrown(list: readonly number[], steps: number, wall: Uint8Array, width: number): number[] {
+  const seen = new Set(list);
+  let rim = list;
+  for (let step = 0; step < steps; step += 1) {
+    const next: number[] = [];
+    for (const at of rim) { const x = at % width; for (const to of [x ? at - 1 : at, x < width - 1 ? at + 1 : at, at - width, at + width]) if (to >= 0 && to < wall.length && !wall[to] && !seen.has(to)) { seen.add(to); next.push(to); } }
+    rim = next;
+  }
+  return [...seen];
+}
+
 type Beside = ReturnType<typeof besidePaper>;
 function silhouetteOf({ level, tint, edge }: Beside, otherTint: number, width: number, height: number): Uint8Array {
   const count = width * height, sure = (i: number) => tint[i]! > SURE_TINT || level[i]! < SURE_DARKER || level[i]! > SURE_LIGHTER;
@@ -174,25 +188,58 @@ function silhouetteOf({ level, tint, edge }: Beside, otherTint: number, width: n
   // Beside the frame the way is narrow because the photo ends there.
   for (const at of frame) { const x = at % width, y = (at - x) / width; for (let k = 0; k <= GAP; k += 1) for (const to of [!x ? at + k : x === width - 1 ? at - k : -1, !y ? at + k * width : y === height - 1 ? at - k * width : -1]) if (to >= 0) thick[to] = wall[to]!; }
   const out = new Uint8Array(count).fill(1);
-  let rim: number[] = [];
-  for (const list of regions(i => !thick[i], frame, width, count)) for (const at of list) { out[at] = 0; rim.push(at); }
-  for (let step = 0; step < GAP; step += 1) {
-    const next: number[] = [];
-    for (const at of rim) { const x = at % width; for (const to of [x ? at - 1 : at, x < width - 1 ? at + 1 : at, Math.max(0, at - width) || at, Math.min(count - 1, at + width)]) if (out[to] && !wall[to]) { out[to] = 0; next.push(to); } }
-    rim = next;
-  }
+  for (const at of regrown(regions(i => !thick[i], frame, width, count).flat(), GAP, wall, width)) out[at] = 0;
   // What only that kept out is paper after all where it looks like nothing else: the space between two ear cups.
   const thin = widened(wall, 1, width, height), open = regions(i => !thin[i], frame, width, count).flat(), reached = new Uint8Array(count);
   for (const at of open) reached[at] = 1;
   for (const list of regions(i => out[i] === 1 && reached[i] === 1, open, width, count)) if (list.length >= count * 0.001 && isBarePaper(list, level, tint)) {
-    let around = list;
-    for (const at of list) out[at] = 0;
-    for (let step = 0; step < 2; step += 1) { const next: number[] = []; for (const at of around) for (const to of [at - 1, at + 1, at - width, at + width]) if (out[to] && !wall[to]) { out[to] = 0; next.push(to); } around = next; }
+    for (const at of regrown(list, 2, wall, width)) out[at] = 0;
   }
   // Where an outline is soft, the color still says what is product.
   for (let i = 0; i < count; i += 1) if (tint[i]! > otherTint || level[i]! < OTHER_DARKER) out[i] = 1;
   wholePieces(out, i => tint[i]! > otherTint || level[i]! < OTHER_DARKER, width, height);
   return out;
+}
+
+/**
+ * The product with every hollow in it closed, as if a band were laid round it. Where a product has the very color of its
+ * paper a part of it is taken for paper; its corners still show, so the band round them is the same in every photo.
+ */
+function withBand(mask: Uint8Array, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(mask.length), corners: (readonly [number, number])[] = [];
+  for (let y = 0; y < height; y += 1) {
+    const row = mask.subarray(y * width, (y + 1) * width), left = row.indexOf(1);
+    if (left >= 0) corners.push([left, y], [row.lastIndexOf(1), y]);
+  }
+  const side = (sign: 1 | -1) => {
+    const line: (readonly [number, number])[] = [];
+    for (const next of corners.filter((_, i) => i % 2 === (sign > 0 ? 0 : 1))) {
+      while (line.length > 1) { const [ax, ay] = line.at(-2)!, [bx, by] = line.at(-1)!; if (((bx - ax) * (next[1] - ay) - (next[0] - ax) * (by - ay)) * sign < 0) break; line.pop(); }
+      line.push(next);
+    }
+    return line;
+  };
+  const left = side(1), right = side(-1);
+  const at = (line: typeof left, y: number) => { let k = 0; while (k + 2 < line.length && line[k + 1]![1] < y) k += 1; const [ax, ay] = line[k]!, [bx, by] = line[k + 1] ?? line[k]!; return by === ay ? ax : ax + (bx - ax) * (y - ay) / (by - ay); };
+  for (const [, y] of corners.filter((_, i) => i % 2 === 0)) out.fill(1, y * width + Math.round(at(left, y)), y * width + Math.round(at(right, y)) + 1);
+  return out;
+}
+
+/** The middle of the values round each pixel, two to every side. */
+function smoothed(values: Float32Array, width: number, height: number): Float32Array {
+  const across = new Float32Array(values.length), out = new Float32Array(values.length);
+  for (let y = 0; y < height; y += 1) for (let x = 2; x < width - 2; x += 1) { const i = y * width + x; across[i] = (values[i - 2]! + values[i - 1]! + values[i]! + values[i + 1]! + values[i + 2]!) / 5; }
+  for (let i = width * 2; i < values.length - width * 2; i += 1) out[i] = (across[i - width * 2]! + across[i - width]! + across[i]! + across[i + width]! + across[i + width * 2]!) / 5;
+  return out;
+}
+
+/** Within the band paper is as smooth as paper is and has its color; a weave or a breath of color is the product. */
+const OWN_TINT = 0.028, OWN_WEAVE = 0.012;
+function takeBackBites(silhouette: Uint8Array, band: Uint8Array, { level, tint }: Beside, width: number, height: number): void {
+  const colors = smoothed(tint, width, height), means = smoothed(level, width, height), squares = smoothed(level.map(value => value * value), width, height), own = new Float32Array(level.length);
+  for (let i = 0; i < own.length; i += 1) if (band[i] && (silhouette[i] || colors[i]! > OWN_TINT || means[i]! > 0.6 && squares[i]! - means[i]! ** 2 > OWN_WEAVE ** 2)) own[i] = 1;
+  const most = smoothed(own, width, height);
+  for (let i = 0; i < own.length; i += 1) if (band[i] && most[i]! > 0.5) silhouette[i] = 1;
 }
 
 /** The paper of a photo already reduced to a few hundred pixels, or null where there is no one smooth, light paper. */
@@ -210,16 +257,30 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
   surface = fitBackdrop(width, height, data, silhouette);
   if (!surface) return null;
   beside = besidePaper(data, surface, width, height); silhouette = silhouetteOf(beside, otherTint, width, height);
+  const band = withBand(silhouette, width, height);
+  takeBackBites(silhouette, band, beside, width, height);
+  wholePieces(silhouette, () => true, width, height);
   const { level, tint, sharp, edge: edges } = beside, product = Uint8Array.from(silhouette), every = Array.from({ length: product.length }, (_, i) => i);
+  let inside = 0, colorful = 0;
+  for (let i = 0; i < product.length; i += 1) if (silhouette[i]) { inside += 1; if (tint[i]! > SURE_TINT || level[i]! < SURE_DARKER) colorful += 1; }
+  const strong = colorful > inside * 0.5;
+  const rim = widened(silhouette.map(on => on ? 0 : 1), GAP, width, height), thick = widened(edges, GAP, width, height);
   for (const list of regions(i => silhouette[i] === 1 && !sharp[i] && tint[i]! <= otherTint && level[i]! >= OTHER_DARKER, every, width, product.length)) {
     if (list.length < product.length * 0.001) continue;
-    let light = 0, off = 0;
-    for (const at of list) { light += level[at]! / list.length; off += tint[at]! / list.length; }
-    if (off < OPENING_TINT && light > OPENING_DARKER && light < OPENING_LIGHTER) for (const at of list) product[at] = 0;
+    let light = 0, off = 0, bare = 0, beside = 0;
+    for (const at of list) { light += level[at]! / list.length; off += tint[at]! / list.length; if (tint[at]! < 0.012 && level[at]! > 0.96 && level[at]! < 1.02) bare += 1; beside += rim[at]!; }
+    // Paper in a shadow looks like a pale product in its own; where the rest is strongly colored it can only be paper,
+    // unless it lies along the outline as a white sole does.
+    if (isBarePaper(list, level, tint) || strong && beside < list.length * 0.1 && off < OPENING_TINT && light > OPENING_DARKER && light < OPENING_LIGHTER) for (const at of list) product[at] = 0;
+    // Where the edge between them has gaps, most of an opening still lies apart from the product.
+    else if (bare > list.length * 0.5) {
+      const own = new Set(list);
+      for (const apart of regions(i => own.has(i) && !thick[i], list, width, product.length)) if (apart.length > list.length * 0.2 && isBarePaper(apart, level, tint)) for (const at of regrown(apart, GAP, edges, width)) product[at] = 0;
+    }
   }
   // The product as the paper's color tells it apart, with the pale edges that hang on it.
   const colored = product.map((on, i) => on && (tint[i]! > otherTint || level[i]! < OTHER_DARKER || level[i]! > 1.1 || level[i]! > PALE && !sharp[i]) ? 1 : 0);
-  return { width, height, surface, product, silhouette, outline: joined(colored, i => edges[i] === 1 && level[i]! > PALE, width, height) };
+  return { width, height, surface, product, silhouette, band, outline: joined(colored, i => edges[i] === 1 && level[i]! > PALE, width, height) };
 }
 
 /** `product` widened (+) or narrowed (-) by whole pixels, as shares of 0 to 1 that run over one pixel. */

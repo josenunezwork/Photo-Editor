@@ -172,7 +172,7 @@ function reportRoad(road: string, results: readonly Result[]): void {
   const n = (v: number, digits = 1) => v.toFixed(digits).padStart(5);
   for (const r of marked) {
     const u = r.mark === 'stopped' ? r.before : r.after;
-    console.log(`${String(r.index).padStart(2)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(18)} ${r.case.mixed ? 'mixed' : 'same '} ${String(r.went.presses).padStart(2)}p ${n(r.seconds)}s | light${n(u.light)} tint${n(u.tint)} back${n(u.backdrop)} slope${n(u.slope)} size${n(u.size, 2)} place${n(u.place, 3)} turn${n(u.turn)} tones${n(u.tones, 2)} color${n(u.color, 2)} | off tint${n(u.wrongTint)} light${n(u.wrongLight)} found${n(u.found, 2)} shreds${n(u.shreds, 3)} | ${r.why.join(', ')}`);
+    console.log(`${String(r.index).padStart(2)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(18)} ${r.case.mixed ? 'mixed' : 'same '} ${String(r.went.presses).padStart(2)}p ${n(r.seconds)}s | light${n(u.light)} tint${n(u.tint)} back${n(u.backdrop)} slope${n(u.slope)} size${n(u.size, 2)} place${n(u.place, 3)} turn${n(u.turn)} tones${n(u.tones, 2)} color${n(u.color, 2)} | off tint${n(u.wrongTint)} light${n(u.wrongLight)} found${n(u.found, 2)} shreds${n(u.shreds, 3)} patches${n(u.patches, 3)} | ${r.why.join(', ')}`);
   }
   const count = (some: typeof marked, mark: Mark) => some.filter(r => r.mark === mark).length;
   console.log(`\n${'harmed in'.padEnd(20)}${['sets', 'right', 'wrong', 'stopped'].map(head => head.padStart(8)).join('')}   work  count   pale`);
