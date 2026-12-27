@@ -1,10 +1,32 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import type { MeasuredWish } from './namedProblems';
-import { type PhotoStatistics } from './photoStatistics';
-import { linearToSrgbUnit, isStudioLightBackground, solveSafeContrast, autoCorrection } from './photoCorrection';
+import { linear, type PhotoStatistics } from './photoStatistics';
+import { linearToSrgbUnit, isStudioLightBackground, solveSafeContrast, autoCorrection, safePositiveExposureMilliEv } from './photoCorrection';
+
+const LIGHT_STEP = 350;
+/**
+ * "It's too dark": nearly every well lit photo, and every well lit face or thing in one, has something close to white, so the
+ * brightest things say how much light is missing. Where they are bright already only the rest is lifted.
+ */
+function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
+  const drafted = stats.draftExposureMilliEv ?? 0;
+  const missing = Math.round(Math.log2(0.92 / Math.max(0.01, linear(stats.highlightChannel))) * 1000) - drafted;
+  if (missing >= LIGHT_STEP) return [{ kind: 'exposure', exposureMilliEv: Math.min(4000, missing) }];
+  // The draft has given it already, and the person wants more.
+  if (drafted > 0) return [{ kind: 'exposure', exposureMilliEv: LIGHT_STEP }];
+  const exposure = safePositiveExposureMilliEv(stats.safeHighlightByte, LIGHT_STEP);
+  if (exposure >= LIGHT_STEP) return [{ kind: 'exposure', exposureMilliEv: exposure }];
+  const liftsShadows = (stats.gamutEdgeShadowFraction ?? 0) < 0.012;
+  return [
+    ...(exposure >= 60 ? [{ kind: 'exposure', exposureMilliEv: exposure } as const] : []),
+    { kind: 'brightness-contrast', brightnessPermille: liftsShadows ? 185 : 215, contrastPermille: 0 },
+    ...(liftsShadows ? [{ kind: 'shadows-highlights', shadowsPermille: 200, highlightsPermille: 0 } as const] : []),
+  ];
+}
 
 /** Tone and colour adapt independently, so a vivid night scene never gets a flat portrait's recipe. */
 export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish): readonly CreativeAssignmentOperationValueV1[] {
+  if (wish === 'light') return missingLight(stats);
   const studio = isStudioLightBackground(stats);
   const range = linearToSrgbUnit(stats.highLuminance) - linearToSrgbUnit(stats.lowLuminance);
   const dark = stats.medianLuminance < 0.09;

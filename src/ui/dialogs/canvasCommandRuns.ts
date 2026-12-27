@@ -69,8 +69,14 @@ const imageSize: Work = (values, document, actions) => {
   });
 };
 
+/** The color another value asked for. */
+function askedColor({ color }: EditorCommandParameters): string {
+  if (color === undefined) throw new Refusal('Give the color too, such as #ffffff.');
+  return color as string;
+}
+
 const canvasSize: Work = async (values, document, actions) => {
-  const size = newSize(values, document), anchor = values.anchor as CanvasAnchor, color = values.color as string;
+  const size = newSize(values, document), anchor = values.anchor as CanvasAnchor;
   const fills = (values.fill as typeof CANVAS_COMMAND_FILLS[number]) === 'color';
   const changes = frameSideChanges(document, size, anchor);
   if (fills && !FRAME_SIDES.some((side) => changes[side] > 0)) {
@@ -78,7 +84,7 @@ const canvasSize: Work = async (values, document, actions) => {
   }
   const asked = { height: { px: size.height }, width: { px: size.width } };
   if (fills) {
-    const { b, g, r } = hexToRgba(color), rgb = [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)] as const;
+    const { b, g, r } = hexToRgba(askedColor(values)), rgb = [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)] as const;
     await actions.resizeCanvasWithFill?.({ ...size, anchor, asked: { ...asked, fill: rgb }, color: rgb });
   } else await actions.resizeCanvas({ ...size, anchor, asked });
   // The window leaves the whole new canvas in view too.
@@ -125,8 +131,8 @@ const fill: Work = async (values, document, actions) => {
   if (refusesPixels(activeEditTarget, (message) => { blocked = message; })) {
     throw new Refusal(activeLayerOf(document)?.locked ? `${blocked} Run editor.layer.toggle-layer-lock first.` : blocked);
   }
-  const own = fillTarget(), choice = values.with as FillWith, blend = values.blend as FillBlend, opacity = values.opacity as number;
-  const { onNewLayer, preserveTransparency } = values;
+  const own = fillTarget(), choice = values.with as FillWith, blend = (values.blend ?? 'normal') as FillBlend, opacity = (values.opacity ?? 100) as number;
+  const { onNewLayer = false, preserveTransparency = false } = values;
   if (!own?.coverage) throw new Refusal(`${FILL_COPY.misses} Run editor.select.none, or select a part of the layer.`);
   if (choice === 'content-aware') {
     const refusal = contentAwareRefusal(own);
@@ -145,7 +151,7 @@ const fill: Work = async (values, document, actions) => {
     throw new Refusal('A fill goes on a new layer only when it would cover a whole picture. Set onNewLayer to false, or run editor.select.none.');
   }
   if (preserveTransparency && own.target.kind === 'mask') throw new Refusal('A mask has no transparency to keep. Set preserveTransparency to false.');
-  const color = { ...FIXED_FILLS, background: backgroundColor, color: values.color as string, foreground: foregroundColor }[choice];
+  const color = { ...FIXED_FILLS, background: backgroundColor, foreground: foregroundColor, color: '' }[choice] || askedColor(values);
   if (onNewLayer) { addFillLayer(color as `#${string}`, FILL_STEPS[choice], { blendMode: blend, opacity: opacity / 100 }); return; }
   const layer = activeLayerOf(document);
   const alpha = preserveTransparency && layer ? await readFillAlpha(layer, new AbortController().signal).catch(() => null) : null;

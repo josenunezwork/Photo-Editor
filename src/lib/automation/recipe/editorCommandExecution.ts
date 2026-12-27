@@ -1,3 +1,4 @@
+import { ADJUSTMENT_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/adjustments';
 import { LOOK_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/look';
 import { SELECTION_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/sel';
 import {
@@ -15,7 +16,7 @@ import {
   type PreparedEditorCommandExecution,
   slug,
 } from '@/lib/automation/recipe/editorCommands';
-import { OWN_PROPERTY, parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
+import { describeParameters, describeRefusedParameters, OWN_PROPERTY, parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
 import { LAYER_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/layer';
 import { CANVAS_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/canvas';
 import { isViewParameterReceipt, keywordPhraseBonus, withChooseLayerHint } from '@/lib/automation/recipe/chooseLayerHint';
@@ -132,20 +133,11 @@ function answerQuery(commands: readonly AutomationEditorCommand[], query: string
   return most === 0 ? [] : rated.filter(({ found }) => found === most).sort((a, b) => b.fit - a.fit).map(({ command }) => command);
 }
 
-/** The values a command takes, as a program must give them. */
-function describeParameters(specs: readonly EditorCommandParamSpec[]): string {
-  return specs.map((spec) => spec.name + ' (' + (
-    spec.kind === 'number' ? (spec.integer ? 'whole number ' : 'number ') + spec.min + ' to ' + spec.max
-      : spec.kind === 'enum' ? 'one of ' + spec.options.join(', ')
-        : spec.kind === 'color' ? 'color such as #1f3a5f, in small letters' : 'true or false'
-  ) + ')').join(', ');
-}
-
 export function listAutomationEditorCommands(
   sources: readonly EditorCommandSource[],
   request: AutomationEditorCommandListRequest = {}
 ): AutomationEditorCommandCatalog {
-  const descriptors = sources.map(editorCommandDescriptor);
+  const descriptors = sources.map((source) => descriptorForProgram(source, sources));
   const group = request.group?.trim().toLowerCase() ?? '';
   const query = request.query ?? '';
   const includeDisabled = request.includeDisabled ?? true;
@@ -173,7 +165,7 @@ export function findAutomationEditorCommand(
     const descriptor = editorCommandDescriptor(source);
 
     if (descriptor.id === normalizedId) {
-      return { descriptor, source };
+      return { descriptor: descriptorForProgram(source, sources), source };
     }
   }
 
@@ -189,6 +181,14 @@ function idsOfNamedCommands(reason: string, sources: readonly EditorCommandSourc
     return named ? [' ' + path.slice(0, path.length - rest!.length) + named.title + ' is ' + editorCommandDescriptor(named).id + '.'] : [];
   });
   return [...new Set(ids)].join('');
+}
+
+/** Finding and reading a command already tell a program the way on, not only a refused run: a careful one never runs what is off. */
+function descriptorForProgram(source: EditorCommandSource, sources: readonly EditorCommandSource[]): AutomationEditorCommand {
+  const descriptor = editorCommandDescriptor(source), reason = descriptor.disabledReason;
+  if (!reason) return descriptor;
+  const ids = idsOfNamedCommands(reason, sources);
+  return { ...descriptor, disabledReason: withChooseLayerHint((ids && !reason.endsWith('.') ? reason + '.' : reason) + ids) };
 }
 
 export function prepareEditorCommandExecution(
@@ -212,9 +212,7 @@ export function prepareEditorCommandExecution(
 
   // A command that takes input cannot be satisfied before that input is known.
   if (!found.descriptor.enabled && (!isSatisfied(found.source) || found.descriptor.requiresInput)) {
-    const reason = found.descriptor.disabledReason;
-    const ids = reason ? idsOfNamedCommands(reason, sources) : '';
-    errors.push(withChooseLayerHint(reason ? (ids && !reason.endsWith('.') ? reason + '.' : reason) + ids : found.descriptor.title + ' is unavailable in the current editor state.'));
+    errors.push(found.descriptor.disabledReason ?? found.descriptor.title + ' is unavailable in the current editor state.');
     refusals.push('command-disabled');
   }
 
@@ -235,9 +233,9 @@ export function prepareEditorCommandExecution(
       if (parsed.ok) {
         parameters = parsed.value;
       } else {
-        errors.push('Nothing was changed: a value is missing, unknown or outside its limits; none is corrected.'
+        errors.push('Nothing was changed. ' + describeRefusedParameters(specs, request.parameters)
           // A command with a window lists its values in the sentence below.
-          + (found.descriptor.requiresInput ? '' : ' ' + found.descriptor.title + ' needs all of these values: ' + describeParameters(specs) + '.'));
+          + (found.descriptor.requiresInput ? '' : ' ' + found.descriptor.title + ' takes these values: ' + describeParameters(specs) + '.'));
         refusals.push(parsed.code);
       }
     }
@@ -245,7 +243,7 @@ export function prepareEditorCommandExecution(
 
   if (found.descriptor.requiresInput && parameters === null && request.allowUi !== true) {
     errors.push(found.descriptor.parameters
-      ? found.descriptor.title + ' runs without a window when you give all of these values: ' + describeParameters(found.descriptor.parameters) + '.'
+      ? found.descriptor.title + ' runs without a window when you give these values: ' + describeParameters(found.descriptor.parameters) + '.'
       : found.descriptor.title + ' takes no values: it opens a window that only a person can fill in. Nothing was changed. Look for another command that does the same, or leave this step to the person (allowUi: true only when one sits there).');
     refusals.push('input-required');
   }
@@ -291,9 +289,9 @@ export const AUTOMATION_EDITOR_COMMAND_RUN_SCHEMA = {
   additionalProperties: false,
   properties: {
     id: { type: 'string', minLength: 1 },
-    allowUi: { type: 'boolean', default: false, description: 'Allow a command that opens a visible dialog for human completion. Not needed when the command declares parameters and every one of them is supplied.' },
+    allowUi: { type: 'boolean', default: false, description: 'Allow a command that opens a visible dialog for human completion. Not needed when the command declares parameters and every one without a default is supplied.' },
     confirmed: { type: 'boolean', default: false, description: 'Required for destructive or external side effects. Parameters never substitute for it.' },
-    parameters: { type: 'object', description: 'Scalar values for a command whose preview reports a parameters schema. Every declared parameter is required, and an out-of-range value is refused rather than clamped.' },
+    parameters: { type: 'object', description: 'Scalar values for a command whose preview reports a parameters schema. Every declared parameter without a default is required (any that is optional or has a default may be left out), and an out-of-range value is refused rather than clamped.' },
   },
 } as const;
 /**
@@ -328,6 +326,7 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   // needs `allowUi` and a human; with them, the Color Range contract applies unchanged — supply
   // every declared parameter, and an out-of-range value is refused rather than clamped.
   ...photoActionCommandParameters(),
+  ...ADJUSTMENT_COMMAND_VALUES,
   ...LOOK_COMMAND_VALUES,
   ...LAYER_COMMAND_VALUES,
   ...SELECTION_COMMAND_VALUES,

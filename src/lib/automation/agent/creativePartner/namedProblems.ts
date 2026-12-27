@@ -79,53 +79,60 @@ export interface ExistingWhiteBalance {
   readonly tintPermille?: number;
 }
 
+/** Temperature and tint, in permille, that bring a gray with these amounts of red and blue against green back to gray. */
+function balanceOf(red: number, blue: number): readonly [number, number] {
+  const r = 1 / red, b = 1 / blue, tint = (r + b - 2) / (0.12 * (1 + r + b));
+  return [(r - b) * (1 - 0.12 * tint) / 0.6 * 1000, tint * 1000];
+}
+
 /**
- * Neutral samples size the correction up to the exact balance that brings measured neutrals to neutral,
- * bounded by a moderate white-balance step (`CAST_MAX_TEMPERATURE` / `CAST_MAX_TINT`) and subtracting any
- * same-direction shift already present in the active draft so cool backgrounds never push skin yellow.
+ * The person has said which color is wrong; the photo says how much. A whole photo is judged by the color of its light and
+ * corrected in full. A part of a photo has only its near-gray pixels, so there the step stays moderate
+ * (`CAST_MAX_TEMPERATURE` / `CAST_MAX_TINT`). A shift already in the active draft is subtracted.
  */
 export function measuredColourCastCorrection(
   stats: PhotoStatistics,
   cast: ColourCast,
   existing?: ExistingWhiteBalance,
 ): CreativeAssignmentOperationValueV1 {
-  const [r, g, b] = stats.neutralMean;
-  const rb = (r + b) / 2;
-  const hasReference = stats.neutralCount >= 8;
-  const referenceWeight = stats.hasCleanNeutralReference === true ? 0.85 : 0.45;
-  const temperature = hasReference && r + b > 0 ? ((b - r) / (0.3 * (r + b))) * 1000 * referenceWeight : 0;
-  const tint = hasReference && g + rb > 0 ? ((g - rb) / (0.12 * g + 0.06 * rb)) * 1000 * referenceWeight : 0;
-  const curTemp = existing?.temperaturePermille ?? 0;
-  const curTint = existing?.tintPermille ?? 0;
-  const directed = (measured: number, current: number, sign: number, floor: number, cap: number) => {
-    const biasInDirection = Math.max(0, measured * sign);
-    const targetTotal = Math.min(cap, biasInDirection);
-    const alreadyApplied = Math.max(0, current * sign);
-    const remaining = Math.max(0, targetTotal - alreadyApplied);
-    return Math.round(sign * clamp(remaining, floor, cap));
-  };
+  const [r, g, b] = stats.neutralMean, light = stats.lightColor;
+  const weight = light ? 1 : stats.hasCleanNeutralReference === true ? 0.85 : 0.45;
+  const [temperature, tint] = (light ? balanceOf(...light) : stats.neutralCount >= 8 && r > 0 && g > 0 && b > 0 ? balanceOf(r / g, b / g) : [0, 0])
+    .map(value => value * weight) as [number, number];
+  const maxTemperature = light ? 1000 : CAST_MAX_TEMPERATURE, maxTint = light ? 1000 : CAST_MAX_TINT;
+  const curTemp = existing?.temperaturePermille ?? 0, curTint = existing?.tintPermille ?? 0;
+  const free = (measured: number, current: number, cap: number) => Math.round(clamp(measured, -cap, cap) - current);
+  const directed = (measured: number, current: number, sign: number, floor: number, cap: number) =>
+    Math.round(sign * Math.max(floor, clamp(measured * sign, 0, cap) - Math.max(0, current * sign)));
   let t = 0, ti = 0;
   if (cast === 'neutral') {
-    t = Math.round(clamp(temperature - curTemp, -CAST_MAX_TEMPERATURE, CAST_MAX_TEMPERATURE));
-    ti = Math.round(clamp(tint - curTint, -CAST_MAX_TINT, CAST_MAX_TINT));
+    t = free(temperature, curTemp, maxTemperature);
+    ti = free(tint, curTint, maxTint);
     // A direct white-balance request still offers a reversible small step when the neutral estimate is balanced.
     if (Math.hypot(t, ti) < CAST_SMALL_TEMPERATURE) { t = temperature < 0 ? -CAST_SMALL_TEMPERATURE : CAST_SMALL_TEMPERATURE; ti = 0; }
   } else {
-    if (cast === 'blue' || cast === 'yellow' || cast === 'orange' || cast === 'red') {
-      t = directed(temperature, curTemp, cast === 'blue' ? 1 : -1, CAST_SMALL_TEMPERATURE, CAST_MAX_TEMPERATURE);
+    const warmer = cast === 'blue' ? 1 : -1, pinker = cast === 'green' ? 1 : -1;
+    if (cast !== 'green' && cast !== 'magenta') {
+      t = directed(temperature, curTemp, warmer, CAST_SMALL_TEMPERATURE, maxTemperature);
+      // Lamps and shade are seldom purely yellow or blue: once the photo agrees with the person, the rest of the cast goes too,
+      // but never more of it than of the color the person named.
+      if (light && cast !== 'red' && temperature * warmer > 0) ti = free(tint, curTint, Math.min(maxTint, Math.abs(temperature)));
     }
     if (cast === 'green' || cast === 'magenta' || cast === 'red') {
-      ti = directed(tint, curTint, cast === 'green' ? 1 : -1, CAST_SMALL_TINT, CAST_MAX_TINT);
+      ti = directed(tint, curTint, pinker, CAST_SMALL_TINT, maxTint);
+      if (light && cast !== 'red' && tint * pinker > 0) t = free(temperature, curTemp, Math.min(maxTemperature, Math.abs(tint)));
     }
   }
   return { kind: 'temperature', temperaturePermille: t, tintPermille: ti };
 }
 
-export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality';
+export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light';
 export function readMeasuredWish(text: string): MeasuredWish | null {
   const words = wordsOf(text);
   const complaint = readPhotoComplaint(words);
   if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab)$/u.test(complaint)) return 'vitality';
+  // "A bit dark" and "still too dark" ask for one more small step, not for the whole way.
+  if (complaint && PHOTO_FAULTS[complaint] === 'too dark' && readPhotoStatement(words)!.degree !== 'small' && !/\bstill\b/u.test(words)) return 'light';
   if (/^(?:make it (?:look )?)?(?:pop|punchy|punchier)$/u.test(words)) return 'pop';
   if (/^make it (?:look )?professional$/u.test(words)) return 'professional';
   if (/^make it (?:look )?nicer$/u.test(words)) return 'nicer';

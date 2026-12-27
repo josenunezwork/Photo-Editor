@@ -140,6 +140,18 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       return true;
     }, () => disclosureRef.current);
   }, [expanded, onExpandedChange]);
+  const clearRef = useRef(onClear);
+  clearRef.current = onClear;
+  useEffect(() => {
+    if (!active) return;
+    return registerProjectDetailEscapeLayer(3, () => {
+      if (document.activeElement?.closest('[data-project-photo-active-filters], [data-project-photo-clear], [data-doc-filter-empty]')) {
+        disclosureRef.current?.focus();
+      }
+      clearRef.current();
+      return true;
+    });
+  }, [active]);
   const barRef = useRef<HTMLDivElement>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });

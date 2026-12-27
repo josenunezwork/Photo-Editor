@@ -69,6 +69,7 @@ async function subjectOf({ port, source }: Job): Promise<{ readonly subject: Sel
 }
 
 async function replaceBackground(job: Job): Promise<Made> {
+  if (job.values.background === 'color' && job.values.color === undefined) throw new Refusal('Give the color too, such as #ffffff.');
   const { renderer, source, values } = job, color = values.background === 'color' ? values.color as string : null;
   const { findCutOutPhoto, findPhotoMaskTarget, groundUnder } = await import('@/ui/canvas/photoMask');
   const refuse = (reason: string) => { throw new Refusal(reason); };
@@ -96,6 +97,7 @@ async function replaceBackground(job: Job): Promise<Made> {
 
 async function blurBackground(job: Job): Promise<Made> {
   const { actions, signal, source, values } = job;
+  if (values.ground === 'height' && values.groundHeight === undefined) throw new Refusal('Give groundHeight too, in percent of the photo above its lower edge.');
   const [{ openBlurOnPhoto }, { BACKGROUND_BLUR_COPY }, { sharpSelection }] = await Promise.all([
     import('@/ui/canvas/background-blur-lazy/blurOnPhoto'), import('@/ui/canvas/background-blur-lazy/backgroundBlurCopy'), import('@/ui/canvas/background-blur-lazy/whatStaysSharp'),
   ]);
@@ -109,7 +111,7 @@ async function blurBackground(job: Job): Promise<Made> {
     if (photo === BACKGROUND_BLUR_COPY.noBackground) throw new NothingFound(photo);
     throw refusal(photo);
   }
-  const height = values.groundHeight as number;
+  const height = (values.groundHeight ?? 0) as number;
   photo.draw({ amount: (values.blur as number) / 100, line: values.ground === 'found' ? photo.line : values.ground === 'height' && height > 0 ? 1 - height / 100 : null });
   await drawn;
   refuseWith(photo.keep(), BACKGROUND_BLUR_COPY);

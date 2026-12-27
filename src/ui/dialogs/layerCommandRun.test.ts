@@ -92,7 +92,7 @@ describe('the text value', () => {
   });
   it('takes new lines only where several lines are meant, and keeps the words as they are', () => {
     const words = ' Zwei\nZeilen 👩‍🍳 ';
-    const parsed = read('add-text-layer', { words, size: 40, color: '#ffffff', align: 'left', place: 'top', font: 'Serif' });
+    const parsed = read('add-text-layer', { words, color: '#ffffff', place: 'top' });
     expect(parsed).toMatchObject({ ok: true, value: { words } });
   });
 });

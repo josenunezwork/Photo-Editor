@@ -16,6 +16,9 @@ import type { ProjectLookLabel } from '@/lib/library/libraryDb';
 import { takeProjectMethodsRequest } from '@/ui/projects/projectMethodsRequest';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { AskProjectSave } from './AskProjectSave';
+import { isInProjectGoThrough } from '@/ui/automation/agentRun/creative/partner/host/projectGoThroughSteps';
+import { clearProjectGoThrough, rememberProjectGoThrough } from '@/ui/projects/projectGoThrough';
+import * as shopReadyState from '@/lib/shell/shopReadyState';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { AskNextWords } from '@/ui/automation/agentRun/creative/partner/AskNextWords';
 import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from '@/ui/automation/agentRun/creative/partner/askKeptStep';
@@ -50,7 +53,7 @@ beforeEach(() => {
   useLibraryStore.setState({ projects: [project] });
   rememberProjectDocumentLink(document.id, { projectId: project.id, refId: 'photo' });
 });
-afterEach(() => { cleanup(); clearProjectDocumentLinks(); useLibraryStore.setState({ projects: [] }); useEditorStore.setState({ document: null, dirty: false }); });
+afterEach(() => { cleanup(); clearProjectGoThrough(); clearProjectDocumentLinks(); useLibraryStore.setState({ projects: [] }); useEditorStore.setState({ document: null, dirty: false }); });
 
 it('stays hidden on a clean untouched project photo until edits are kept', () => {
   const cleanDocument = createBlankDocument(4000, 3000, 'Clean Photo');
@@ -472,4 +475,201 @@ it('under the kept row, Save is the filled step on the last photo and saves once
   useEditorStore.setState({ document, dirty: true, hubOpen: false });
   render(<AskProjectSave actions={actions} active />);
   expect(screen.getByRole('button', { name: COPY.saveToProject(project.name) }).closest('[data-ask-project-save-line]')).not.toBeNull();
+});
+
+it('steps through a Make Shop-Ready go-through list, requests Make Shop-Ready on the next photo, and ends on the last one', async () => {
+  const nextDoc = createBlankDocument(4000, 3000, 'Photo 3');
+  const multiProject: LibraryProject = {
+    ...project,
+    documents: [
+      { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
+      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 3, thumbnail: null, addedAt: -1, revisionAtAdd: 0,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
+      { id: 'photo-3', title: 'Photo 3', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-3', fidelity: 'editable' } },
+    ],
+  };
+  useLibraryStore.setState({ projects: [multiProject] });
+  rememberProjectGoThrough(multiProject, [multiProject.documents[0]!, multiProject.documents[2]!]);
+  const openLibrarySnapshotInTab = vi.fn(async () => {
+    useEditorStore.setState({ document: nextDoc, dirty: false });
+    return { opened: true as const, fidelity: 'editable' as const };
+  });
+  const touchSpy = vi.spyOn(useLibraryStore.getState(), 'touchProjectOpened').mockResolvedValue();
+  const requestSpy = vi.spyOn(shopReadyState, 'requestShopReady');
+  const nextActions = { openLibrarySnapshotInTab, switchDocumentTab: vi.fn() } as unknown as CanvasActions;
+
+  try {
+    const view = render(<AskProjectSave actions={nextActions} active />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+    await waitFor(() => expect(openLibrarySnapshotInTab).toHaveBeenCalledExactlyOnceWith('tile-3', 'Photo 3'));
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+
+    // On the last photo in the go-through list, only Save is offered, and saving ends the list.
+    act(() => useEditorStore.setState({ document: nextDoc, dirty: true }));
+    view.rerender(<AskProjectSave actions={nextActions} active />);
+    expect(screen.queryByRole('button', { name: COPY.saveAndNext })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(multiProject.name) }));
+    await screen.findByText(PROJECT_LINKED_COPY.saved);
+    expect(isInProjectGoThrough(multiProject, 'photo-3')).toBe(false);
+  } finally {
+    requestSpy.mockRestore();
+    touchSpy.mockRestore();
+  }
+});
+
+it('reclaims a prior project-saved tab with dirty=true when stepping past 24 open tabs', async () => {
+  const docs = Array.from({ length: 25 }, (_, i) => ({
+    id: `photo-${i}`,
+    title: `Photo ${i}`,
+    width: 1000,
+    height: 1000,
+    layerCount: 1,
+    thumbnail: null,
+    addedAt: -i,
+    revisionAtAdd: 0,
+    source: { kind: 'snapshot' as const, tileDocumentId: `tile-${i}`, fidelity: 'editable' as const },
+  }));
+  const bigProject: LibraryProject = { ...project, documents: docs };
+  const liveDocs = docs.slice(0, 24).map((ref) => createBlankDocument(1000, 1000, ref.title));
+  const tabs = liveDocs.map((doc, i) => {
+    rememberProjectDocumentLink(doc.id, projectDocumentLink(bigProject.id, docs[i]!, doc.revision, bigProject.createdAt));
+    // Project-saved tabs stay `dirty: true` with a matching ProjectCollectionSaveReceipt.
+    if (i < 23) {
+      recordProjectCollectionSave(doc, {
+        projectId: bigProject.id,
+        projectName: bigProject.name,
+        refId: docs[i]!.id,
+        tileDocumentId: docs[i]!.source.tileDocumentId,
+        fidelity: 'editable',
+        savedAt: 1,
+      });
+    }
+    return { ...createEmptyDocumentTab(`tab-${i}`), kind: 'document' as const, dirty: true, session: { document: doc } as never };
+  });
+  const doc24 = createBlankDocument(1000, 1000, 'Photo 24');
+  useLibraryStore.setState({ projects: [bigProject] });
+  useDocumentTabsStore.setState({ activeTabId: 'tab-23', tabs });
+  useEditorStore.setState({ document: liveDocs[23]!, dirty: true, hubOpen: false });
+  rememberProjectGoThrough(bigProject, [docs[23]!, docs[24]!]);
+  mocks.save.mockResolvedValue(docs[23]);
+
+  const closeDocumentTab = vi.fn(async (id: string) => {
+    useDocumentTabsStore.setState((state) => ({ tabs: state.tabs.filter((t) => t.id !== id) }));
+    return true;
+  });
+  const openLibrarySnapshotInTab = vi.fn(async () => {
+    useEditorStore.setState({ document: doc24, dirty: false });
+    return { opened: true as const, fidelity: 'editable' as const };
+  });
+  const touchSpy = vi.spyOn(useLibraryStore.getState(), 'touchProjectOpened').mockResolvedValue();
+  const requestSpy = vi.spyOn(shopReadyState, 'requestShopReady');
+  const capActions = { closeDocumentTab, openLibrarySnapshotInTab, switchDocumentTab: vi.fn() } as unknown as CanvasActions;
+
+  try {
+    render(<AskProjectSave actions={capActions} active />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+    await waitFor(() => expect(openLibrarySnapshotInTab).toHaveBeenCalledExactlyOnceWith('tile-24', 'Photo 24'));
+    expect(closeDocumentTab).toHaveBeenCalledExactlyOnceWith('tab-0');
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+  } finally {
+    requestSpy.mockRestore();
+    touchSpy.mockRestore();
+    useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+  }
+});
+
+it('skips auto-running Make Shop-Ready on an unsaved open tab, never points back to the saved photo, and handles refused tab switches', async () => {
+  const refB = { id: 'photo-b', title: 'Photo B', width: 1000, height: 1000, layerCount: 1, thumbnail: null, addedAt: 3, revisionAtAdd: 0,
+    source: { kind: 'snapshot' as const, tileDocumentId: 'tile-b', fidelity: 'editable' as const } };
+  const refA = { id: 'photo-a', title: 'Photo A', width: 1000, height: 1000, layerCount: 1, thumbnail: null, addedAt: 2, revisionAtAdd: 0,
+    source: { kind: 'snapshot' as const, tileDocumentId: 'tile-a', fidelity: 'editable' as const } };
+  const refC = { id: 'photo-c', title: 'Photo C', width: 1000, height: 1000, layerCount: 1, thumbnail: null, addedAt: 1, revisionAtAdd: 0,
+    source: { kind: 'snapshot' as const, tileDocumentId: 'tile-c', fidelity: 'editable' as const } };
+  const refDetour = { id: 'photo-x', title: 'Photo X', width: 1000, height: 1000, layerCount: 3, thumbnail: null, addedAt: 4, revisionAtAdd: 0,
+    source: { kind: 'snapshot' as const, tileDocumentId: 'tile-x', fidelity: 'editable' as const } };
+  const multiProject: LibraryProject = { ...project, documents: [refDetour, refB, refA, refC] };
+  const docA = createBlankDocument(1000, 1000, 'Photo A');
+  const docB = createBlankDocument(1000, 1000, 'Photo B');
+  const docC = createBlankDocument(1000, 1000, 'Photo C');
+  const docX = createBlankDocument(1000, 1000, 'Photo X');
+
+  useLibraryStore.setState({ projects: [multiProject] });
+  rememberProjectDocumentLink(docA.id, projectDocumentLink(multiProject.id, refA, docA.revision, multiProject.createdAt));
+  rememberProjectDocumentLink(docB.id, projectDocumentLink(multiProject.id, refB, docB.revision, multiProject.createdAt));
+  rememberProjectDocumentLink(docX.id, projectDocumentLink(multiProject.id, refDetour, docX.revision, multiProject.createdAt));
+  useDocumentTabsStore.setState({
+    activeTabId: 'tab-a',
+    tabs: [
+      { ...createEmptyDocumentTab('tab-b'), kind: 'document', dirty: true, session: { document: docB } as never },
+      { ...createEmptyDocumentTab('tab-a'), kind: 'document', dirty: true, session: { document: docA } as never },
+    ],
+  });
+  useEditorStore.setState({ document: docA, dirty: true, hubOpen: false });
+  // Held list is [B, A, C] and B is already open with unsaved edits.
+  rememberProjectGoThrough(multiProject, [refB, refA, refC]);
+  mocks.save.mockImplementation(async (_projectId: string, savedRef: LibraryProject['documents'][number], savedDoc: typeof docA) => {
+    if (savedRef.source.kind === 'snapshot') {
+      recordProjectCollectionSave(savedDoc, {
+        projectId: multiProject.id,
+        projectName: multiProject.name,
+        refId: savedRef.id,
+        tileDocumentId: savedRef.source.tileDocumentId,
+        fidelity: 'editable',
+        savedAt: 1,
+      });
+    }
+    return savedRef;
+  });
+
+  let allowSwitch = false;
+  const switchDocumentTab = vi.fn(async (tabId: string) => {
+    if (!allowSwitch) return;
+    const target = useDocumentTabsStore.getState().tabs.find((t) => t.id === tabId);
+    useDocumentTabsStore.setState({ activeTabId: tabId });
+    useEditorStore.setState({ document: target?.session?.document ?? null, dirty: Boolean(target?.dirty) });
+  });
+  const openLibrarySnapshotInTab = vi.fn(async () => {
+    useEditorStore.setState({ document: docC, dirty: false });
+    return { opened: true as const, fidelity: 'editable' as const };
+  });
+  const touchSpy = vi.spyOn(useLibraryStore.getState(), 'touchProjectOpened').mockResolvedValue();
+  const requestSpy = vi.spyOn(shopReadyState, 'requestShopReady');
+  const stepActions = { openLibrarySnapshotInTab, switchDocumentTab } as unknown as CanvasActions;
+
+  try {
+    render(<AskProjectSave actions={stepActions} active />);
+    // 1) Refused switch does not call requestShopReady and keeps A in goThrough for retry.
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+    await screen.findByText(COPY.nextNotOpened('Photo B'));
+    expect(requestSpy).not.toHaveBeenCalled();
+    expect(isInProjectGoThrough(multiProject, 'photo-a')).toBe(true);
+
+    // 2) Retrying when switch succeeds lands on unsaved B WITHOUT calling requestShopReady, and next is C (not A).
+    allowSwitch = true;
+    // Open an unsaved detour photo X outside [B, A, C] as well to verify detour preservation after B.
+    act(() => {
+      useDocumentTabsStore.setState((state) => ({
+        tabs: [...state.tabs, { ...createEmptyDocumentTab('tab-x'), kind: 'document', dirty: true, session: { document: docX } as never }],
+      }));
+    });
+    fireEvent.click(screen.getByRole('button', { name: COPY.openNext }));
+    await waitFor(() => expect(useEditorStore.getState().document).toBe(docB));
+    expect(requestSpy).not.toHaveBeenCalled();
+    expect(isInProjectGoThrough(multiProject, 'photo-a')).toBe(false);
+
+    // 3) Saving B detours to unsaved X outside [B, C] without wiping C or auto-running Make Shop-Ready; saving X resumes C with Make Shop-Ready.
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+    await waitFor(() => expect(useEditorStore.getState().document).toBe(docX));
+    expect(requestSpy).not.toHaveBeenCalled();
+    expect(isInProjectGoThrough(multiProject, 'photo-c')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+    await waitFor(() => expect(openLibrarySnapshotInTab).toHaveBeenCalledExactlyOnceWith('tile-c', 'Photo C'));
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+  } finally {
+    requestSpy.mockRestore();
+    touchSpy.mockRestore();
+    useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+  }
 });

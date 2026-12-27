@@ -68,5 +68,5 @@ export const SYSTEM_MENU_OMITS: ReadonlySet<string> = new Set(['editor.edit.pref
 /** Commands only a person has carry no word of whether they ask something first; these do, so their row ends in "…". */
 export const SYSTEM_MENU_ASKS: ReadonlySet<string> = new Set([
   'editor.person.file.new-project', 'editor.person.file.import-folder', 'editor.file.brand-kits', 'editor.file.document-info',
-  'editor.file.new-from-design', 'editor.file.new-from-photos', 'editor.file.new-photo-mosaic', 'editor.file.new-calendar', 'editor.layer.change-photo-layout', 'editor.file.review-recovery-checkpoints', 'editor.image.rotate-by-angle',
+  'editor.file.new-from-design', 'editor.file.new-from-photos', 'editor.file.new-photo-mosaic', 'editor.file.new-calendar', 'editor.layer.change-photo-layout', 'editor.file.review-recovery-checkpoints',
 ]);
