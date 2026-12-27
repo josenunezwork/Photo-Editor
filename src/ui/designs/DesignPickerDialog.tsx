@@ -2,9 +2,11 @@ import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent, type
 import { ImagePlus, RotateCcw } from 'lucide-react';
 import { DESIGN_CATALOG, DESIGN_GROUPS, designById, designSizePreset, layOutDesign, type DesignGroupId, type DesignSizeId, type DesignSpec } from '@/lib/design/designCatalog';
 import { CURATED_DESIGN_COLOR_SETS, curatedDesignColorSet, derivePhotoColorSet, type DesignColorSet, type DesignColorSetId } from '@/lib/design/designColorSets';
+import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { isPhotoFile, PHOTO_ACCEPT } from '@/ui/dialogs/multiPhotoDocument';
+import { isPhotoFile, PHOTO_ACCEPT, readOpenPhotoTabs } from '@/ui/dialogs/multiPhotoDocument';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
 import { NewFromDesign } from '@/ui/icons/glyphs/file';
 import { Dialog, Tooltip } from '@/ui/primitives';
@@ -21,7 +23,20 @@ import { DesignDrawing, type DesignFramePhotoOverride } from './DesignDrawing';
 import { designSamplePhotoUrl, readPhotoColorSet } from './designSamplePhotos';
 
 const PREVIEW_BOX = { w: 348, h: 256 };
-interface CustomFramePhoto { readonly url: string | null; readonly name: string; readonly file: File }
+const MAX_DESIGN_FRAMES = Math.max(0, ...DESIGN_CATALOG.map((d) => d.photos.length));
+const EMPTY_TABS: readonly DocumentTabSession[] = [];
+const EMPTY_OVERRIDES: Readonly<Record<number, DesignFramePhotoOverride>> = {};
+type CustomFramePhoto =
+  | { readonly url: string | null; readonly name: string; readonly file: File }
+  | { readonly url: string | null; readonly name: string; readonly tabId: string };
+
+/** Reads open photo tabs once per visit, front tab first, skipping blank canvases, layouts, calendar pages and designs. */
+export function readOpenDesignPhotos(): Readonly<Record<number, CustomFramePhoto>> {
+  return Object.fromEntries(readOpenPhotoTabs(MAX_DESIGN_FRAMES).map(({ name, tabId, url }, index) => [
+    index,
+    { name, tabId, url },
+  ]));
+}
 
 const DesignThumbnailTile = memo(function DesignThumbnailTile({ chosen, design, onPick }: { readonly chosen: boolean; readonly design: DesignSpec; readonly onPick: (d: DesignSpec) => void }) {
   const size = designSizePreset(design.sizes[0]), cs = curatedDesignColorSet(design.defaultColorSet);
@@ -39,10 +54,11 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
   const [group, setGroup] = useState<DesignGroupId | 'all'>('all'), [designId, setDesignId] = useState<string>(DESIGN_CATALOG[0]!.id);
   const design = useMemo(() => designById(designId), [designId]);
   const [sizeId, setSizeId] = useState<DesignSizeId>(design.sizes[0]), [colorSetId, setColorSetId] = useState<DesignColorSetId>(design.defaultColorSet);
-  const [customPhotos, setCustomPhotos] = useState<Readonly<Record<number, CustomFramePhoto>>>({}), [targetFrame, setTargetFrame] = useState(0), [fileOver, setFileOver] = useState(false);
+  const [customPhotos, setCustomPhotos] = useState<Readonly<Record<number, CustomFramePhoto>>>(() => (open ? readOpenDesignPhotos() : {})), [targetFrame, setTargetFrame] = useState(0), [fileOver, setFileOver] = useState(false);
+  const liveTabs = useDocumentTabsStore((s) => (open ? s.tabs : EMPTY_TABS));
   const [photoColorSet, setPhotoColorSet] = useState<DesignColorSet>(() => derivePhotoColorSet([]));
   const [busy, setBusy] = useState<{ readonly canceling: boolean; readonly show: boolean; readonly pct: number; readonly step: string } | null>(null);
-  const objectUrls = useRef(new Set<string>()), runRef = useRef<{ controller: AbortController; creating: boolean } | null>(null);
+  const objectUrls = useRef(new Set<string>()), runRef = useRef<{ controller: AbortController; waitOnCancel: boolean } | null>(null);
   const isBusy = busy !== null;
 
   useEffect(() => { const made = objectUrls.current; return () => { runRef.current?.controller.abort(); for (const url of made) URL.revokeObjectURL(url); }; }, []);
@@ -54,18 +70,29 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
 
   const visibleDesigns = useMemo(() => (group === 'all' ? DESIGN_CATALOG : DESIGN_CATALOG.filter((e) => e.group === group)), [group]);
   const hasPhotos = design.photos.length > 0, activeSize = designSizePreset(design.sizes.includes(sizeId) ? sizeId : design.sizes[0]);
+  const photoOverrides = useMemo<Readonly<Record<number, DesignFramePhotoOverride>>>(() => {
+    if (!open) return EMPTY_OVERRIDES;
+    const livePreview = new Map(liveTabs.map((t) => [t.id, t.preview ?? null]));
+    return Object.fromEntries(Object.entries(customPhotos).map(([k, v]) => [
+      Number(k),
+      { url: 'tabId' in v ? (livePreview.get(v.tabId) ?? v.url) : v.url, name: v.name },
+    ]));
+  }, [customPhotos, liveTabs, open]);
   const primaryPhotoUrl = useMemo(() => {
-    if (!hasPhotos) return null;
-    const custom = customPhotos[0] ?? (design.photos.length > 1 ? customPhotos[1] : undefined);
-    return custom ? custom.url : (design.photos[0] ? designSamplePhotoUrl(design.photos[0]) : null);
-  }, [customPhotos, design.photos, hasPhotos]);
+    if (!open || !hasPhotos) return null;
+    const customUrl = photoOverrides[0]?.url ?? (design.photos.length > 1 ? photoOverrides[1]?.url : null);
+    if (customUrl) return customUrl;
+    const hasCustom = Boolean(photoOverrides[0] || (design.photos.length > 1 && photoOverrides[1]));
+    return hasCustom ? null : (design.photos[0] ? designSamplePhotoUrl(design.photos[0]) : null);
+  }, [design.photos, hasPhotos, open, photoOverrides]);
 
   useEffect(() => {
+    if (!open) return undefined;
     let live = true;
     if (!primaryPhotoUrl) { setPhotoColorSet(derivePhotoColorSet([])); return undefined; }
     void readPhotoColorSet(primaryPhotoUrl).then((set) => { if (live) setPhotoColorSet(set); });
     return () => { live = false; };
-  }, [primaryPhotoUrl]);
+  }, [open, primaryPhotoUrl]);
 
   const allColorSets = useMemo<readonly DesignColorSet[]>(() => (hasPhotos ? [...CURATED_DESIGN_COLOR_SETS, photoColorSet] : CURATED_DESIGN_COLOR_SETS), [hasPhotos, photoColorSet]);
   const activeColorSet = useMemo(() => allColorSets.find((e) => e.id === colorSetId) ?? CURATED_DESIGN_COLOR_SETS[0]!, [allColorSets, colorSetId]);
@@ -79,7 +106,7 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
       const url = URL.createObjectURL(file), slot = (startIndex + offset) % design.photos.length;
       objectUrls.current.add(url);
       const probe = new Image();
-      probe.onerror = () => setCustomPhotos((c) => (c[slot]?.url === url ? { ...c, [slot]: { ...c[slot]!, url: null } } : c));
+      probe.onerror = () => setCustomPhotos((c) => (c[slot]?.url === url ? { ...c, [slot]: { file, name: file.name, url: null } } : c));
       probe.src = url;
       return [slot, { file, name: file.name, url }] as const;
     });
@@ -90,7 +117,7 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
   const handleOpenChange = (next: boolean) => {
     if (!next && runRef.current) {
       runRef.current.controller.abort();
-      if (runRef.current.creating) { setBusy((c) => (c ? { ...c, canceling: true } : c)); return; }
+      if (runRef.current.waitOnCancel) { setBusy((c) => (c ? { ...c, canceling: true } : c)); return; }
       runRef.current = null; setBusy(null);
     }
     onOpenChange(next);
@@ -98,23 +125,56 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
 
   const submit = async () => {
     if (runRef.current || !actions) return;
-    const controller = new AbortController(), run = { controller, creating: false };
+    const controller = new AbortController(), run = { controller, waitOnCancel: false };
     runRef.current = run; setBusy({ canceling: false, show: false, pct: 4, step: 'Preparing design…' });
     try {
+      const photos: Record<number, { readonly file: Blob; readonly name: string }> = {};
+      const openSlots: number[] = [];
+      for (let i = 0; i < design.photos.length; i += 1) {
+        const entry = customPhotos[i];
+        if (!entry) continue;
+        if ('file' in entry) photos[i] = { file: entry.file, name: entry.name };
+        else openSlots.push(i);
+      }
+      if (openSlots.length > 0) {
+        run.waitOnCancel = true;
+        for (let k = 0; k < openSlots.length; k += 1) {
+          const i = openSlots[k]!, entry = customPhotos[i]!;
+          if (!('tabId' in entry)) continue;
+          if (controller.signal.aborted) return;
+          const step = openSlots.length > 1 ? `Preparing photo ${(k + 1).toString()} of ${openSlots.length.toString()}…` : 'Preparing photo…';
+          setBusy((c) => (c ? { ...c, pct: 4 + Math.round((k / openSlots.length) * 32), step } : c));
+          const read = actions.photoLayouts ? await actions.photoLayouts.readPhotos([entry.tabId], controller.signal).catch(() => null) : null;
+          if (controller.signal.aborted) return;
+          if (!read || read.missed.length > 0 || !read.files[0]) {
+            actions.showToast('Could not read the open photo. Choose it as a file.', 'error');
+            return;
+          }
+          photos[i] = { file: read.files[0], name: entry.name };
+          setBusy((c) => (c ? { ...c, pct: 4 + Math.round(((k + 1) / openSlots.length) * 32) } : c));
+        }
+        run.waitOnCancel = false;
+      }
+      if (controller.signal.aborted) return;
+      const hasOpenReads = openSlots.length > 0;
       const created = await createDesignDocument({
         actions, design, size: activeSize, palette: activeColorSet.palette, syncPhotoColorSet: hasPhotos && activeColorSet.id === 'from-photo',
-        photos: Object.fromEntries(Object.entries(customPhotos).map(([k, v]) => [Number(k), { file: v.file, name: v.name }])),
-        signal: controller.signal, onBeforeCreateTab: () => { run.creating = true; },
-        onProgress: (f, step) => { if (runRef.current === run && !controller.signal.aborted) setBusy((c) => (c ? { ...c, pct: Math.max(4, Math.min(100, Math.round(f * 100))), step } : c)); },
+        photos,
+        signal: controller.signal, onBeforeCreateTab: () => { run.waitOnCancel = true; },
+        onProgress: (f, step) => {
+          if (runRef.current === run && !controller.signal.aborted) {
+            const scaled = hasOpenReads ? 0.36 + f * 0.64 : f;
+            setBusy((c) => (c ? { ...c, pct: Math.max(4, Math.min(100, Math.round(scaled * 100))), step } : c));
+          }
+        },
       });
       if (created && !controller.signal.aborted) onOpenChange(false);
     } catch (error) {
       if (!controller.signal.aborted) actions.showToast(error instanceof Error && error.message.includes('memory limit') ? error.message : 'Could not create the design. Try again.', 'error');
-    } finally { if (runRef.current === run) runRef.current = null; setBusy(null); if (run.creating && controller.signal.aborted) onOpenChange(false); }
+    } finally { if (runRef.current === run) runRef.current = null; setBusy(null); if (run.waitOnCancel && controller.signal.aborted) onOpenChange(false); }
   };
 
   const previewScale = Math.min(PREVIEW_BOX.w / activeSize.w, PREVIEW_BOX.h / activeSize.h), activeSlot = hasPhotos ? targetFrame % design.photos.length : 0;
-  const photoOverrides = useMemo<Readonly<Record<number, DesignFramePhotoOverride>>>(() => Object.fromEntries(Object.entries(customPhotos).map(([k, v]) => [Number(k), { url: v.url, name: v.name }])), [customPhotos]);
 
   return (
     <Dialog

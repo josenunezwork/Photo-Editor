@@ -25,6 +25,7 @@ import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 import { COLLAGE_SHAPES, collageCanvasSize, UNKNOWN_PHOTO_PIXELS, type CollageShape } from './collageShapes';
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
+import { isEligibleOpenPhotoTab } from './multiPhotoDocument';
 import { PHOTO_LAYOUT_COPY as COPY } from './photoLayoutCopy';
 import { useDialogVisit } from './useDialogVisit';
 
@@ -48,12 +49,16 @@ const NO_OPEN_PHOTOS: OpenPhotos = { all: [], ticked: [] };
 
 /** The photos that are open. They start in the layout, as many as the widest one holds; an empty canvas and another layout wait to be asked for. */
 function readOpenPhotos(): OpenPhotos {
-  const tabs = useDocumentTabsStore.getState().tabs.filter(({ session }) => session?.document);
-  const all = tabs.map(({ displayTitle, id, preview, session, title }): Picture => {
-    const { width, height } = session!.document!;
-    return { key: id, name: displayTitle ?? title, tabId: id, url: preview ?? null, pixels: width * height, size: { w: width, h: height } };
-  });
-  const ticked = all.filter((_, index) => tabs[index]!.origin !== undefined && !photoLayoutIn(tabs[index]!.session!.document!));
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  const activeDoc = useEditorStore.getState().document;
+  const ordered = activeTabId ? [...tabs.filter((t) => t.id === activeTabId), ...tabs.filter((t) => t.id !== activeTabId)] : tabs;
+  const withDoc = ordered
+    .map((tab) => ({ tab, doc: tab.id === activeTabId ? (activeDoc ?? tab.session?.document) : tab.session?.document }))
+    .filter((entry): entry is { tab: typeof ordered[number]; doc: NonNullable<typeof entry.doc> } => Boolean(entry.doc));
+  const all = withDoc.map(({ doc, tab: { displayTitle, id, preview, title } }): Picture => (
+    { key: id, name: displayTitle ?? title, tabId: id, url: preview ?? null, pixels: doc.width * doc.height, size: { w: doc.width, h: doc.height } }
+  ));
+  const ticked = all.filter((_, index) => isEligibleOpenPhotoTab(withDoc[index]!.tab, withDoc[index]!.doc));
   return { all, ticked: ticked.slice(0, LAYOUT_MOST) };
 }
 
