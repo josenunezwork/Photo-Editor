@@ -21,7 +21,7 @@ import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { fileInSize, lookAtPicture, pictureInSize, previewInSize, readSmall, readSourcePixelCache, type PictureInHand } from './anotherSize';
+import { fileInSize, lookAtPicture, pictureInSize, readPreviewPixels, readSourcePixelCache, type PictureInHand } from './anotherSize';
 import { ANOTHER_SIZE_COPY as COPY } from './copy';
 import { printsOf, readPrints } from './pixelPrints';
 
@@ -47,7 +47,7 @@ async function previewIn(compositor: Compositor, picture: PictureInHand, size: F
   const scale = PREVIEW_SHARP * Math.min(PREVIEW.width / size.width, PREVIEW.height / size.height);
   const small = { width: Math.max(8, Math.round(size.width * scale)), height: Math.max(8, Math.round(size.height * scale)) };
   const made = pictureInSize(picture, small, fit), { fill } = made;
-  const pixels = await readSmall(compositor, previewInSize(picture, made), Math.max(small.width, small.height), signal);
+  const pixels = await readPreviewPixels(compositor, picture, made, signal);
   if (!pixels || signal.aborted) return null;
   const canvas = globalThis.document.createElement('canvas');
   canvas.width = pixels.width; canvas.height = pixels.height;

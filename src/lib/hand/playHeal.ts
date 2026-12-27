@@ -240,7 +240,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   const felt = feelFor(photo, { hold: 'line', area: false, path, corners: stroke.corners }, scale), found = felt.sure >= LEAST_SURE;
   const way = found ? felt.line : stroke.corners ? path : curveThrough(path, false, 4);
   const patch = await healLine(task, way, found ? felt.wide / 2 + 4 * fine : Math.max(4, size > 0 ? size / 2 : RING * scale), found ? felt.wide : 0, felt.view);
-  if (patch) return { say: 'Healed the line under the path and left what lies beside it.', patch, path: way, lineFound: found, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
+  if (patch) return { say: found ? 'Healed the line under the path and left what lies beside it.' : 'No clear line lies there, so only the path as given was healed: look whether it is gone.', patch, path: way, lineFound: found, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
   if (!(size > 0)) return { say: 'No thin line lies along that path. Move the points onto it, or give "size" to heal the whole strip.', patch: null, path: way };
   const cover = coverAlong(way, size, 3, photo), strip = cover ? await fillUnder(task, cover) : null;
   if (strip === 'too-large') return { say: TOO_LARGE, patch: null, path: way };

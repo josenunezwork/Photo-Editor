@@ -39,6 +39,8 @@ const FAN = 0.3 * DEGREE;
 const SQUARE = 0.3 * DEGREE;
 /** Fainter than this share of the strongest line right across, a line is texture. */
 const TEXTURE = 0.5;
+/** A lone edge that is half hidden and slopes more than this is as likely a wall seen from the side. */
+const HALF_HIDDEN = 4 * DEGREE;
 const MIN_PIECE = 0.05, MIN_LINE = 0.1;
 
 function luminance({ width, height, data }: StraightenSample): Float32Array {
@@ -186,14 +188,33 @@ function agreeing(lines: readonly PhotoLine[]): PhotoLine[] {
 
 /** Lines at places of their own: the two edges of one pen are one witness. */
 function witnesses(lines: readonly PhotoLine[]): number[] {
-  const places = lines.map(line => line.place).sort((a, b) => a - b);
-  return places.filter((place, i) => i === 0 || place - places[i - 1]! > 0.05);
+  const kept: number[] = [];
+  // Each against the last one counted: against its neighbour, the close ribs of a vase would all be one.
+  for (const place of lines.map(line => line.place).sort((a, b) => a - b)) if (!kept.length || place - kept[kept.length - 1]! > 0.05) kept.push(place);
+  return kept;
 }
 
 /** Three or more lines side by side across the photo, and nearly all of its lines that way: shelves, boards, door frames. */
 function isRow(group: readonly PhotoLine[], all: readonly PhotoLine[]): boolean {
-  const places = witnesses(group);
-  return places.length >= 3 && places[places.length - 1]! - places[0]! > 0.25 && total(group) > 0.8 && total(group) > 0.65 * total(all);
+  // Short ones are texture: the laces of a shoe run side by side too.
+  const places = witnesses(group.filter(line => line.seen > 0.25));
+  const apart = (places[places.length - 1] ?? 0) - (places[0] ?? 0);
+  // The frame of one window or the ribs of one vase stand closer together, and make up for it in length.
+  return places.length >= 3 && (apart > 0.25 || (apart > 0.12 && total(group) > 2.5)) && total(group) > 0.8 && total(group) > 0.65 * total(all);
+}
+
+/**
+ * Long level lines that agree: a table's far and near edge, the lid of a box seen from the front. Seen from the side they
+ * would run together, so lines apart that lean alike are level in the room too.
+ */
+function longLevels(level: readonly PhotoLine[], upright: readonly PhotoLine[]): PhotoLine[] | null {
+  const far = level.filter(line => line.seen > 0.7), strongest = Math.max(0, ...far.map(line => line.contrast)) * TEXTURE;
+  const long = far.filter(line => line.contrast >= strongest), lean = long.length ? mean(long) : 0;
+  const places = witnesses(long);
+  if (total(long) < 2 || places.length < 2 || places[places.length - 1]! - places[0]! < 0.12) return null;
+  if (long.some(line => Math.abs(line.lean - lean) > SQUARE)) return null;
+  const sides = upright.filter(line => line.contrast >= strongest && line.seen > 0.3 && Math.abs(line.lean - lean) < 5 * DEGREE);
+  return total(sides) > 0.6 && Math.abs(mean(sides) - lean) > DEGREE ? null : long;
 }
 
 /**
@@ -246,8 +267,11 @@ export function proposeSureStraighten(sample: StraightenSample): { readonly angl
   const skewed = level.some(line => !both.includes(line) && line.seen > 0.65 * squareLongest && Math.abs(line.lean - mean(both)) < 5 * DEGREE);
   if (!fans && !skewed && total(bothLevel) > 0.25 && total(bothUpright) > 0.25 && Math.abs(mean(bothLevel) - mean(bothUpright)) < SQUARE
     && total(both) > 0.55 * total([...level, ...upright]) && crossing.every(line => both.includes(line))) return turn(both);
+  const long = longLevels(level, upright);
+  if (long) return turn(long);
   if (crossing.length > 0) {
     const lean = mean(crossing), same = near(level, lean), strongest = Math.max(...crossing.map(line => line.seen));
+    if (Math.abs(lean) > HALF_HIDDEN && total(same) < 0.6 * sample.width / Math.min(sample.width, sample.height)) return null;
     if (level.some(line => !same.includes(line) && line.contrast >= edge && (line.crosses || line.seen > 0.65 * strongest))) return null;
     // Uprights that lean another way: a table edge or a floor running away from the camera, not a crooked photo. The two
     // sides of a vase lean apart, and even out; a side whose twin would lean too far to be seen here proves nothing.

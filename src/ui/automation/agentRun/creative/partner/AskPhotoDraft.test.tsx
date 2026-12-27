@@ -382,6 +382,17 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(within(bar()!).getByTitle('Brighter · Warmer +18% · Cooler −12%')).not.toBeNull();
   });
 
+  it('does not say that there is nothing to undo above a button that undoes, also when the host answered at once', () => {
+    const undoCommand = { id: 'editor.edit.undo', title: 'Undo Add Gaussian Blur', group: 'Edit', enabled: true, run: vi.fn() };
+    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), {
+      messages: [{ id: 'u1', role: 'user', text: 'undo', requestOrdinal: 1, reply: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo, replyDrafted: false }],
+      editorCommands: [undoCommand],
+      getEditorCommands: () => [undoCommand],
+    })} />);
+    expect(screen.getByRole('button', { name: 'Undo Add Gaussian Blur' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo);
+  });
+
   it('answers a bare "undo" with Ask’s own hint even when Undo is in the command catalog and an engine is available', () => {
     const onOpenEngine = vi.fn();
     const undoCommand = { id: 'editor.edit.undo', title: 'Undo', group: 'Edit', enabled: false, disabledReason: 'Nothing to undo', run: vi.fn() };

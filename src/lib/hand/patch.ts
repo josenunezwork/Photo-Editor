@@ -4,6 +4,9 @@ import type { HandPhoto } from './snapPath';
 /** Pixels to lay over the photo: straight-alpha sRGB bytes, see-through where a stroke changed nothing. */
 export interface HandPatch { readonly rect: HandRect; readonly data: Uint8ClampedArray }
 
+export const OUTSIDE = 'The path lies outside the photo.';
+export const rounded = (value: number, digits = 2): number => Number(value.toFixed(digits));
+
 export const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 export const toByte = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round((v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) * 255));
 /** Linear-light 0..1 to sRGB byte lookup table (8192 steps, <0.5 level max error). */

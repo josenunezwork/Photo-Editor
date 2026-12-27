@@ -73,7 +73,7 @@ export async function measurePhoto<T>(ports: OtherPhotoPorts, document: Document
   return visitPhoto(ports, document, (renderer) => work(async (version, nodeId) => {
     const layer = version.layers.find(({ effects }) => effects.some(({ id }) => id === nodeId));
     const pixels = layer && await renderer.captureCurveInputAsync(version, layer.id, nodeId);
-    return pixels ? histogramFromPixels(pixels.data, 256) : null;
+    return pixels ? histogramFromPixels(pixels.data, 256, null, pixels.width) : null;
   }));
 }
 

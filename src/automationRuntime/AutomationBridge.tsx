@@ -78,6 +78,7 @@ import type {
   AutomationLibraryProjectSummary,
 } from '@/ui/automation/shared/librarySummaries';
 import { createAutomationBlankDocument } from '@/lib/shell/automationBlankDocument';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
@@ -91,6 +92,7 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCo
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/applyRecordedSteps/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
+import { readPictureSmall } from '@/automationRuntime/pictureChange';
 /**
  * The three doors onto the on-demand provider seat (`agent-provider-lazy/`,
  * north-star §11.38). This bridge is install-precached, so it may not statically
@@ -336,6 +338,7 @@ function findTaskPack(id: string): AutomationDesignerLoopTaskPack {
 function currentAutomationStatus(): AutomationEditorStatus {
   const state = useEditorStore.getState();
   const customRecipeCount = loadCustomAutomationRecipes().length;
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
 
   return automationEditorStatus({
     activeTool: state.activeTool,
@@ -350,6 +353,8 @@ function currentAutomationStatus(): AutomationEditorStatus {
     experienceMode: state.experienceMode,
     foregroundColor: state.foregroundColor,
     history: state.history,
+    openPhotos: tabs,
+    inFrontId: activeTabId,
     savedProjectName: state.savedProjectName,
     selectedLayerIds: state.selectedLayerIds,
     showGuides: state.showGuides,
@@ -550,6 +555,7 @@ function createAutomationBridgeInstance({
       return currentAutomationStatus();
     },
     publishReport: publishExecutorReport,
+    readPicture: readPictureSmall,
     runtime,
     runTaskPack: async (
       id,
