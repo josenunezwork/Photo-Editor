@@ -527,6 +527,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Ask's cut-out object finder page orchestration and one-time download line: loaded only when a cut-out runs.
   'menu-rare-ask-object-finder-ui': [
     'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx',
+    'src/ui/automation/agentRun/creative/partner/namedThing.ts',
     'src/ui/canvas/agent/partner/creativePartnerObjectFinder.ts',
   ],
 } as const;

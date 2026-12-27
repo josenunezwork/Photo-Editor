@@ -114,7 +114,6 @@ export const hasOwnVerb = (piece: string): boolean => OWN_VERB.test(piece);
 /** What a wish before it put on the photo, or changed there: "add a circle and fill it with yellow" is said of the circle. */
 const ON_THE_PHOTO = 'text|title|headline|caption|words|logo|circle|rectangle|square|shape|arrow|line|sticker|label|badge|speech bubble|heart|star|layer mask|mask|watermark';
 const NAMES_WHAT_IS_ON_IT = new RegExp(`(?:\\b(?:the|a|an|my|our|some|add|put|write|type) )(?:(?!photo|picture|image)\\p{L}+ )?(${ON_THE_PHOTO})\\b`, 'iu');
-const SAID_OF_A_THING = new RegExp(`\\b(?:${ON_THE_PHOTO}|write)\\b.*(?:,|\\b(?:and|then)\\b).*\\b(?:it|them)\\b`, 'iu');
 /** How a thing should be, never the photo: "add a title and make it brighter" still speaks of the photo. */
 const HOW_A_THING_IS = '(?:(?:a )?(?:bit|little|lot|much) )?(?:red|orange|yellow|green|blue|purple|pink|brown|black|white|gr[ae]y|gold|silver|bold|italic|bigger|smaller|larger|thicker|thinner|round|transparent)$';
 const ABOUT_IT = new RegExp(`^(?:(make|turn|color) (?:it|them)(?= ${HOW_A_THING_IS})|(fill|rotate|center|centre|move|outline|give|invert) (?:it|them)\\b)`, 'iu');
@@ -129,13 +128,13 @@ function sayWhatItIs(pieces: readonly string[]): string[] {
 
 /** Joined or said in a way only this file reads: "crop n brighten", "first crop it, finally save it", "cropping it and making it warmer". */
 const JOINED_OWN_WAY = new RegExp(`${TYPED_AND.source}|\\s&\\s|\\band (?:also|after that)\\b|(?:^|[,.;]\\s*|\\b(?:and|then) )(?:(?:first(?: of all)?|firstly|second(?:ly)?|third(?:ly)?|next|finally|lastly)\\b|(?:${Object.keys(ING).join('|')}|(?:brighten|darken|lighten|sharpen|straighten|blurr?|add|warm)ing)\\b|(?:have|get|want) (?:it|this|(?:the|my) \\p{L}+) (?:to be )?(?:${Object.keys(DONE).join('|')})\\b|(?:cropped|croped|resized|rotated|saved|exported) (?:to|as)\\b)|\\b(?:smaller|bigger|larger), (?:to )?\\d|\\bb ?[&/]? ?w\\b|\\bblack white\\b|\\bflatten (?:and|,)|\\b(?:and|then),? to \\p{L}|\\bno background\\b|\\b(?:do|make) (?:it )?more (?:sharp|bright|dark|warm|cool|light)\\b|\\bput (?:it|this|him|her|them) on (?:an? )?(?:plain |pure )?(?:white|black|gr[ae]y)\\b|\\b(?:can|could|would|will) u\\b|, ?\\d{3,5} ?(?:px|pixels?)(?=$|[,.]| and\\b)|\\b(?:white|black|gr[ae]y) (?:background|bg)(?: and| with|,)|, ?(?:shadow|vignette|grain)\\b|\\b(?:as well as|followed by|after that|afterwards)\\b|(?:^|[, ])resize(?: it)?(?: to)? \\d{3,5}(?:$|,| and\\b)|\\bfill (?:it|the background) with\\b|\\bmake (?:transparent\\b|the background (?:softer|blurrier))|(?:and|,) (?:a )?(?:\\p{L}+ )?(?:shadow|vignette|grain)$`, 'iu');
-const SHARES = /\b(?:and|&|,) (?:the|my|our) \p{L}+ (?:a (?:bit|little) )?\p{L}{2,}er\b|\b(?:make|turn|set|get) (?:the|my|our|his|her|their) [\p{L}-]+(?: [^,;]+)?(?:, (?:the|my|our|his|her|their) [\p{L}-]+)*,? (?:and|&) (?:the|my|our|his|her|their) [\p{L}-]+ .+$/iu;
 
 /** "Make the sky and the sea bluer" as two whole wishes; null when every wish is whole and plainly joined, so the words stay as they were typed. */
 export function sayEachWishInFull(message: string): string | null {
   const wishes = splitWishes(message), typed = message.toLowerCase();
   const isPlain = wishes.every(wish => typed.includes(wish.toLowerCase()));
-  if (isPlain && !SHARES.test(message.trim()) && !JOINED_OWN_WAY.test(message.trim()) && !SAID_OF_A_THING.test(message)) return null;
+  // "Keeping the handles silver" says how the wish before it is to be done, and stays with it.
+  if (isPlain && !JOINED_OWN_WAY.test(message.trim()) || /\b(?:keeping|leaving|but keep|but leave)\b/iu.test(message)) return null;
   return wishes.length > 1 && wishes.every(wish => hasOwnVerb(wish) || !/^(?:the|my|our|his|her|their|an?|it|them)\b/iu.test(wish)) ? wishes.join(' and ') : null;
 }
 
