@@ -128,12 +128,12 @@ void main() {
   float limit = light > 0.0 ? ${f(SMOOTH_SKIN_DARK_LIMIT)} : ${f(SMOOTH_SKIN_LIGHT_LIMIT)};
   float past = light / limit;
   light *= uAmount / (1.0 + past * past * past * past);
-${hasBlood ? '  float red = 0.0;' : `  // Only what is redder moves: a freckle is less red than the flush round it and stays brown.
+${hasBlood ? '  float red = 0.0;\n' : `  // Only what is redder moves: a freckle is less red than the flush round it and stays brown.
   float red = (1.0 - c.r) * min(c.b - redness, 0.0) * uAmount;
   // The lesser of the pixel's own excess and its surroundings': skin beside a lip is not drained for the lip's sake.
   float over = min(redness + red - c.a * (fine.x + light), c.b - c.a * even);
-  red -= uHasTone * uAmount * ${f(SMOOTH_SKIN_RED_SHARE)} * max(over, 0.0);`}
-  vec3 lms = sk_lms(base.rgb);
+  red -= uHasTone * uAmount * ${f(SMOOTH_SKIN_RED_SHARE)} * max(over, 0.0);
+`}  vec3 lms = sk_lms(base.rgb);
   // Taking shade away scales a colour, taking shine away takes white out of it. So neither turns skin gray.
   vec3 moved = lms * (max(light, 0.0) / max(sk_oklab(lms).x, 0.02)) + min(light, 0.0) + red * vec3(0.3963377774, -0.1055613458, -0.0894841775);
   // As a change to the pixel: a zero move gives it back bit for bit.
@@ -145,8 +145,8 @@ ${hasBlood ? '  float red = 0.0;' : `  // Only what is redder moves: a freckle i
 ${hasBlood ? `  // The lesser of the pixel's own excess and, somewhat more freely, its surroundings': the skin beside a lip stays.
   float excess = max(min(sk_blood(texture(uFine, vUv).rgb) - c.a, 0.12 + 1.4 * max(c.b - c.a, 0.0)), 0.0);
   excess *= uHasTone * (1.0 - c.r) * smoothstep(${f(BLOOD_STAYS)}, ${f(BLOOD_BLOTCH)}, excess) * (1.0 - pow(1.0 - uAmount, 1.8));
-  o.gb *= exp(excess * vec2(${f(BLOOD_GIVES_BACK[0])}, ${f(BLOOD_GIVES_BACK[1])}));` : ''}
-  outColor = vec4(clamp(o, min(base.rgb, vec3(0.0)), max(base.rgb, vec3(1.0))), base.a);
+  o.gb *= exp(excess * vec2(${f(BLOOD_GIVES_BACK[0])}, ${f(BLOOD_GIVES_BACK[1])}));
+` : ''}  outColor = vec4(clamp(o, min(base.rgb, vec3(0.0)), max(base.rgb, vec3(1.0))), base.a);
 }`;
 
 export const smoothSkinFragmentShader = smoothing(false);
