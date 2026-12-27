@@ -53,6 +53,8 @@ export interface AskSetCompiledIntent {
   readonly engineStepWords: string | null;
   /** True when deictic wording ("do this to all of them") defers to the current photo's reusable look. */
   readonly reuseCurrentLook?: boolean;
+  /** True when wording ("now the others too", "make the others brighter") excludes the already-open photo. */
+  readonly excludeCurrentPhoto?: boolean;
   /** Exact operations captured from the source photo, used when relative words hit a per-photo no-op guard. */
   readonly reusedOperations?: readonly CreativeAssignmentOperationValueV1[];
   /** Light and color measured for each project photo by Check Consistency, keyed by its project photo id. Never engine work. */
@@ -111,10 +113,23 @@ const MATCH_THIS_TO_OTHERS_RE =
 const DEICTIC_SET_TARGET_SOURCE =
   '(?:all of (?:them|these)|all (?:the )?(?:(?:open|selected) )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:(?:open|selected) )?(?:photo|image|picture|shot|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|(?:the )?whole (?:project|set|batch)|this (?:project|set)|selected (?:photos|images|items)|open (?:photos|tabs)|them(?: all)?|these(?: (?:photos|images|products|portraits|items))?)';
 
+const OTHER_PHOTOS_TARGET_SOURCE =
+  '(?:the\\s+others|(?:the\\s+)?other\\s+(?:photos|images|pictures|shots|products|portraits|items|ones)|the\\s+rest(?:\\s+of\\s+(?:them|the\\s+(?:set|project|photos|images)))?)';
+
 const DEICTIC_SET_REUSE_RE = new RegExp(
-  `^(?:(?:do|apply|try|use|repeat|copy)\\s+(?:this|that|it|the same(?:\\s+(?:edit|look|changes?|adjustments?|treatment))?)\\s+(?:to|on|for|across)\\s+${DEICTIC_SET_TARGET_SOURCE}|(?:the\\s+)?same\\s+(?:edit|look|changes?|treatment)\\s+(?:to|on|for|across)\\s+${DEICTIC_SET_TARGET_SOURCE})$`,
+  `^(?:(?:do|apply|try|use|repeat|copy)\\s+(?:this|that|it|the same(?:\\s+(?:edit|look|changes?|adjustments?|treatment))?)\\s+(?:to|on|for|across)\\s+${DEICTIC_SET_TARGET_SOURCE}|(?:the\\s+)?same\\s+(?:edit|look|changes?|treatment)\\s+(?:to|on|for|across)\\s+${DEICTIC_SET_TARGET_SOURCE}|(?:do|apply|try|use|repeat|copy)\\s+${OTHER_PHOTOS_TARGET_SOURCE})$`,
   'iu',
 );
+
+/** Explicit continuation wording checked before stripping "now" / "too", so bare nouns ("the whole set") never match. */
+const CONTINUATION_SET_REUSE_RE = new RegExp(
+  `^(?:(?:now|ok|okay|great|nice|good)[,\\s]+)?(?:(?:do|apply(?:\\s+(?:this|that|it))?\\s+(?:to|on|for))\\s+)?${OTHER_PHOTOS_TARGET_SOURCE}\\s+(?:too|as\\s+well|next)[.!?]?$|^now[,\\s]+${OTHER_PHOTOS_TARGET_SOURCE}(?:\\s+(?:too|as\\s+well))?[.!?]?$`,
+  'iu',
+);
+
+const BARE_SET_TARGET_RE = new RegExp(`^(?:${DEICTIC_SET_TARGET_SOURCE}|${OTHER_PHOTOS_TARGET_SOURCE})$`, 'iu');
+
+const EXCLUDE_CURRENT_PHOTO_RE = new RegExp(`\\b${OTHER_PHOTOS_TARGET_SOURCE}\\b`, 'iu');
 
 const SET_EXPOSURE_REQUEST_RE = new RegExp(
   `^(brighten|lighten|darken|dim)\\s+${DEICTIC_SET_TARGET_SOURCE}(\\s+(?:a little|a bit|slightly|a lot|much|overall))?$`,
@@ -131,7 +146,7 @@ export function isMatchPhotoToOthersRequest(rawText: string): boolean {
 function hasExplicitSetTarget(text: string): boolean {
   const namedTarget = /\b(?:all of (?:these|them)|all (?:the )?(?:open )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|picture|shot|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|(?:these|the) (?:photos|images|products|portraits|items)|(?:the )?whole (?:project|set|batch)|this (?:project|set)|selected (?:photos|images)|open photos|(?:make|put|match|bring) (?:them|these) all|(?:match|bring) all|across (?:the )?(?:set|project|photos))\b/iu;
   // Bare pronouns at the start can point to the photo set. Later they can refer to objects already named in the photo.
-  const openingTarget = /^(?:make|put|match|bring) (?:them|these)\b/iu;
+  const openingTarget = /^(?:(?:make|put|match|bring) (?:them|these)|(?:make|put|match|bring|brighten|lighten|darken|dim|warm|cool|sharpen|soften) (?:the others|the other (?:photos|images|pictures|shots|products|portraits|items|ones)))\b/iu;
   return namedTarget.test(text) || openingTarget.test(text);
 }
 
@@ -143,7 +158,7 @@ function detectScope(text: string): AskSetRequestedScope {
     return 'selection';
   }
   if (
-    /\b(?:whole project|this project|entire project|every photo in (?:the|this) project|across (?:the|this) project)\b/iu.test(text)
+    /\b(?:whole (?:project|set)|this (?:project|set)|entire (?:project|set)|every photo in (?:the|this) project|across (?:the|this) project)\b/iu.test(text)
     || /\b(?:all of them|all (?:the )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|picture|shot|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one))\b/iu.test(text)
   ) {
     return 'project';
@@ -265,7 +280,7 @@ function stripSetFramingWords(clause: string): string {
     .replace(/^(?:and|also|then|with|plus)\s+/iu, '')
     .replace(SET_EXPOSURE_REQUEST_RE, (_, verb: string, amount?: string) => `${verb} it${amount ?? ''}`)
     .replace(
-      /^(?:make|keep|turn|get|set|give|bring|put|place|center|centre|match|even out|balance|equalize|equalise|normalize|normalise)\s+(?:all of (?:these|them)|(?:all )?(?:the )?(?:open |selected )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|these(?: (?:photos|images|products|portraits|items))?|them(?:\s+all)?|(?:the )?whole (?:project|set)|this (?:project|set))\s+/iu,
+      /^(?:make|keep|turn|get|set|give|bring|put|place|center|centre|match|even out|balance|equalize|equalise|normalize|normalise)\s+(?:all of (?:these|them)|(?:all )?(?:the )?(?:open |selected )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|these(?: (?:photos|images|products|portraits|items))?|them(?:\s+all)?|the others|the other (?:photos|images|pictures|shots|products|portraits|items|ones)|(?:the )?whole (?:project|set)|this (?:project|set))\s+/iu,
       match => `${/^(?:put|place|set|center|centre|match|even out|balance|equalize|equalise|normalize|normalise)/iu.exec(match)?.[0] ?? 'make'} it `,
     )
     .replace(
@@ -427,7 +442,8 @@ function compileAskSetRequest(
   geometry = false,
 ): AskSetCompiledIntent | null {
   if (typeof rawText !== 'string' || !rawText.trim() || rawText.length > 2000) return null;
-  const repaired = stripConversationalEdgesV1(repairAskSpellingV1(rawText).text);
+  const spelled = repairAskSpellingV1(rawText).text.trim();
+  const repaired = stripConversationalEdgesV1(spelled);
   if (!repaired) return null;
 
   // Reuse phrases handled by single-look tab replay stay on their existing path unless no photo is open.
@@ -443,9 +459,10 @@ function compileAskSetRequest(
     return null;
   }
 
-  if (DEICTIC_SET_REUSE_RE.test(repaired)) {
+  if (DEICTIC_SET_REUSE_RE.test(repaired) || CONTINUATION_SET_REUSE_RE.test(spelled)) {
     const scope = detectScope(repaired);
     const subjectFilter = detectSubjectFilter(repaired);
+    const excludeCurrentPhoto = options.hasOpenDocument !== false && EXCLUDE_CURRENT_PHOTO_RE.test(repaired);
     const reusableWords = options.reusableAdjustmentWords?.trim();
     if (reusableWords) {
       const compiled = readAskSetRequest(reusableWords, {
@@ -458,9 +475,11 @@ function compileAskSetRequest(
           originalText: rawText.trim(),
           scope,
           subjectFilter,
+          ...(excludeCurrentPhoto ? { excludeCurrentPhoto: true } : {}),
         });
       }
     }
+    if (options.hasOpenDocument === false) return null;
     return Object.freeze({
       originalText: rawText.trim(),
       summaryLabel: 'same edit',
@@ -472,8 +491,12 @@ function compileAskSetRequest(
       directAdjustmentWords: null,
       engineStepWords: null,
       reuseCurrentLook: true,
+      ...(excludeCurrentPhoto ? { excludeCurrentPhoto: true } : {}),
     });
   }
+
+  // Bare scope nouns ("all of them", "the whole set", "the others") without an action or continuation word are not a request.
+  if (BARE_SET_TARGET_RE.test(repaired)) return null;
 
   // "All" chooses the open tabs. The review shows their live count before any Keep.
   const setWords = repaired.replace(OPEN_PHOTO_COUNT_RE, 'all $1');
@@ -554,7 +577,7 @@ function compileAskSetRequest(
     }
 
     const singlePhotoWords = geometry ? setGeometryAsOnePhoto(words) : words;
-    if (!singlePhotoWords || /^(?:make it|put|give|match)$/iu.test(singlePhotoWords)) continue;
+    if (!singlePhotoWords || /^(?:it|make it|put|give|match)$/iu.test(singlePhotoWords)) continue;
     if (localCompilerServesWords(singlePhotoWords, geometry)) {
       directParts.push(singlePhotoWords);
     } else {
@@ -630,6 +653,7 @@ function compileAskSetRequest(
     summaryBits.push(engineStepWords);
   }
 
+  const excludeCurrentPhoto = options.hasOpenDocument !== false && EXCLUDE_CURRENT_PHOTO_RE.test(repaired);
   return Object.freeze({
     originalText: rawText.trim(),
     summaryLabel: summaryBits.join(' · ') || rawText.trim(),
@@ -641,5 +665,6 @@ function compileAskSetRequest(
     referenceLook,
     directAdjustmentWords,
     engineStepWords,
+    ...(excludeCurrentPhoto ? { excludeCurrentPhoto: true } : {}),
   });
 }

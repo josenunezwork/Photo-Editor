@@ -16,6 +16,8 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
@@ -39,8 +41,9 @@ import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/a
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
 type EntryProps = Parameters<typeof Entry>[0];
-const effects = vi.hoisted(() => ({ createSession: vi.fn(), reads: [] as string[], clients: 0, entry: null as null | EntryProps, seat: null as null | GeneralImageThreadSeat,
+const effects = vi.hoisted(() => ({ createSession: vi.fn(), reads: [] as string[], dispatched: [] as string[], clients: 0, entry: null as null | EntryProps, seat: null as null | GeneralImageThreadSeat,
   sets: [] as { readonly open: boolean; readonly started: boolean; readonly projectId: string | null }[],
+  lastController: null as null | ReturnType<typeof import('@/ui/automation/agentRun/creative/partner/useAskSetController').useAskSetController>,
   thumbnailReads: [] as Promise<unknown>[],
   /** Set by `engineInFlight`: the paired engine, and how the set reads a photo for it. Null: no engine is reachable. */
   worker: null as unknown,
@@ -51,6 +54,7 @@ vi.mock('@/ui/automation/agentRun/creative/partner/useAskSetController', async i
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/creative/partner/useAskSetController')>();
   return { ...actual, useAskSetController: (options: Parameters<typeof actual.useAskSetController>[0]) => {
     const controller = actual.useAskSetController(options);
+    effects.lastController = controller;
     effects.sets.push({ open: controller.view.open, started: controller.view.intent !== null, projectId: controller.view.projectId });
     return controller;
   } };
@@ -142,7 +146,10 @@ async function quietSession() {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const view = { ...checked, currentDraft: null, displayedFrame: null, publicationReview: null, reply: null, presentation: 'live-document' as const };
   const client = { getView: () => view, subscribe: () => () => undefined, getReviewedRegions: () => null,
-    dispatch: vi.fn(() => ({ code: 'accepted' as const })) };
+    dispatch: vi.fn((input: { readonly type: string; readonly text?: string }) => {
+      if ((input.type === 'submit' || input.type === 'steer') && input.text) effects.dispatched.push(input.text);
+      return { code: 'accepted' as const };
+    }) };
   const recovery = { retirement: null, busy: false, failure: null, notice: null };
   const provider = { route: 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
   const protection = { held: null, pending: null, canProtect: false, canUpdate: false, unavailable: 'no-area', failure: null, working: false } as const;
@@ -180,10 +187,12 @@ beforeEach(async () => {
   resetAskApp();
   localStorage.clear();
   effects.reads.length = 0;
+  effects.dispatched.length = 0;
   effects.clients = 0;
   effects.entry = null;
   effects.seat = null;
   effects.sets.length = 0;
+  effects.lastController = null;
   effects.thumbnailReads.length = 0;
   effects.worker = null;
   effects.visit = null;
@@ -802,5 +811,166 @@ describe('asking for a change on many photos beside the project page', () => {
     expect(undo).not.toHaveBeenCalled();
     expect(screen.getByText(ASK_SET_REVIEW_COPY.nothingToRepeat)).toBeTruthy();
     expect(effects.clients).toBe(0);
+  });
+});
+
+describe('after Keep All, Undo All and Discard, one open photo stays about that photo', () => {
+  async function installKeepAndUndo() {
+    let saves = 0;
+    const saveMod = await import('@/ui/projects/saveProjectEdit');
+    vi.spyOn(saveMod, 'saveProjectEdit').mockImplementation(async (projectId, beforeRef) => {
+      saves += 1;
+      const previous = beforeRef.source.kind === 'snapshot' ? beforeRef.source.tileDocumentId : 'none';
+      const savedRef = {
+        ...beforeRef,
+        revisionAtAdd: saves,
+        source: { kind: 'snapshot' as const, tileDocumentId: `${previous}-kept-${saves}` },
+        versions: [...(beforeRef.versions ?? []), {
+          id: `ver-${beforeRef.id}-${saves}`, savedAt: 100 + saves, tileDocumentId: previous,
+          estimatedBytes: 1600, revisionAtSave: beforeRef.revisionAtAdd ?? 0, title: beforeRef.title,
+          width: beforeRef.width, height: beforeRef.height, layerCount: 1,
+        }],
+      };
+      useLibraryStore.setState(state => ({
+        projects: state.projects.map(item => item.id === projectId
+          ? { ...item, updatedAt: 10 + saves, documents: item.documents.map(ref => (ref.id === beforeRef.id ? savedRef : ref)) }
+          : item),
+      }));
+      return savedRef;
+    });
+    const libraryDb = await import('@/lib/library/libraryDb');
+    vi.spyOn(libraryDb, 'mutateProjectTileReferences').mockImplementation(async (projectId, transform, _r, _n, _a, _b, onCommit) => {
+      const current = useLibraryStore.getState().projects.find(item => item.id === projectId);
+      if (!current) return { status: 'missing' as const };
+      const next = await transform(current);
+      if (!next || next === current) return { status: 'no-op' as const, project: current };
+      useLibraryStore.setState(state => ({ projects: state.projects.map(item => (item.id === projectId ? next : item)) }));
+      onCommit?.(true);
+      return { status: 'changed' as const, project: next };
+    });
+    const actionsMod = await import('@/ui/canvas/CanvasActionsContext');
+    vi.mocked(actionsMod.useCanvasActions()!.applyAskSetFullSize!).mockImplementation(async () => createBlankDocument(20, 20, 'Kept'));
+    effects.visit = async (_source, visit) => visit({ documentId: 'transient', assertActive: () => {} });
+  }
+
+  it('after Keep All in a project, opening one photo and saying "make it brighter" edits only that photo', { timeout: 60_000 }, async () => {
+    await installKeepAndUndo();
+    const release = hostAskSetGrid(P.id);
+    try {
+      askApp.openPhoto('Earlier photo');
+      askApp.openAsk();
+      askApp.showProjectPage(P.id);
+      askApp.openHubAsk(P.id);
+      renderAskHost();
+      await askApp.send('make all of them warmer');
+      await waitFor(() => expect(askSetGridSnapshot().results?.drafts).toBe(REFS.length), { timeout: 10_000 });
+      await act(() => effects.lastController!.keepAll());
+      await waitFor(() => expect(effects.lastController!.view.settled).toBe(true));
+
+      // Opening one photo retires the finished set so the next wish goes to that photo, not the whole set.
+      askApp.openPhoto('Jar 1', P_PHOTO);
+      await waitFor(() => expect(effects.sets.at(-1)?.open).toBe(false));
+      expect(askSetReview()).toBeNull();
+      const readsBefore = effects.reads.length;
+      await askApp.send('make it brighter');
+      await waitFor(() => expect(effects.dispatched).toContain('make it brighter'));
+      expect(effects.reads.length).toBe(readsBefore);
+      expect(askSetReview()).toBeNull();
+      expect(effects.clients).toBe(0);
+    } finally { release(); }
+  });
+
+  it('after Keep All, Undo All and Discard in a project, the remembered scope resets so a new selection starts fresh', { timeout: 60_000 }, async () => {
+    await installKeepAndUndo();
+    const release = hostAskSetGrid(P.id);
+    try {
+      askApp.openPhoto('Earlier photo');
+      askApp.openAsk();
+      askApp.showProjectPage(P.id);
+      askApp.openHubAsk(P.id);
+      renderAskHost();
+
+      // 1. After Keep All: selecting 2 photos shows "These 2 photos" and "warmer" drafts only those 2.
+      await askApp.send('make all of them brighter');
+      await waitFor(() => expect(askSetGridSnapshot().results?.drafts).toBe(REFS.length), { timeout: 10_000 });
+      await act(() => effects.lastController!.keepAll());
+      await waitFor(() => expect(effects.lastController!.view.settled).toBe(true));
+      act(() => { selectProjectReviewPhotos(P.id, ['photo-1', 'photo-2']); });
+      const scopeAfterKeep = await screen.findByRole('button', { name: /^These 2 photos\./u }, { timeout: 10_000 });
+      expect(scopeAfterKeep.textContent).toBe('These 2 photos');
+      await askApp.send('warmer');
+      await waitFor(() => expect(askSetGridSnapshot().results?.drafts).toBe(2), { timeout: 10_000 });
+
+      // 2. After Keep All + Undo All: the set ends and the next wish starts fresh on the current selection.
+      await act(() => effects.lastController!.keepAll());
+      await act(() => effects.lastController!.undoAll());
+      await waitFor(() => expect(effects.lastController!.view.open).toBe(false));
+      act(() => { selectProjectReviewPhotos(P.id, ['photo-3', 'photo-4', 'photo-5']); });
+      const scopeAfterUndo = await screen.findByRole('button', { name: /^These 3 photos\./u }, { timeout: 10_000 });
+      expect(scopeAfterUndo.textContent).toBe('These 3 photos');
+
+      // 3. After Discard: explicit "all of them" scope is forgotten, so selecting 2 photos shows "These 2 photos".
+      await askApp.send('make all of them cooler');
+      await waitFor(() => expect(askSetGridSnapshot().results?.drafts).toBe(REFS.length), { timeout: 10_000 });
+      act(() => { effects.lastController!.close(); });
+      await waitFor(() => expect(effects.lastController!.view.open).toBe(false));
+      act(() => { selectProjectReviewPhotos(P.id, ['photo-1', 'photo-2']); });
+      const scopeAfterDiscard = await screen.findByRole('button', { name: /^These 2 photos\./u }, { timeout: 10_000 });
+      expect(scopeAfterDiscard.textContent).toBe('These 2 photos');
+    } finally {
+      act(() => { selectProjectReviewPhotos(P.id, []); });
+      release();
+    }
+  });
+
+  it('with one photo open, single-photo wishes stay on that photo and explicit set wording shows the scope line before Send', { timeout: 60_000 }, async () => {
+    besidePPhotoNoScope();
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    // Typing single-photo wishes shows no multi-photo scope line and sends to the open photo.
+    for (const single of ['make it brighter', 'make this warmer', 'brighten the photo', 'more contrast']) {
+      fireEvent.change(box, { target: { value: single } });
+      expect(document.querySelector('[data-ask-set-scope]')).toBeNull();
+      await askApp.send(single);
+      await waitFor(() => expect(effects.dispatched).toContain(single));
+    }
+    expect(askSetReview()).toBeNull();
+
+    // Typing explicit set wording shows the one-line scope indicator before anything changes.
+    for (const [multi, expected] of [
+      ['make all of them brighter', 'All 5 photos'],
+      ['make the whole set warmer', 'All 5 photos'],
+      ['now the others too', 'The other 4 photos'],
+    ] as const) {
+      fireEvent.change(box, { target: { value: multi } });
+      const line = await screen.findByRole('button', { name: new RegExp(`^${expected}\\.`, 'u') }, { timeout: 10_000 });
+      expect(line.textContent).toBe(expected);
+    }
+    expect(effects.clients).toBe(0);
+  });
+
+  it('keeps the review open for Undo All after Keep All beside a photo, excludes the open photo for "the others", and lets "undo it" reach the open photo over live drafts', { timeout: 60_000 }, async () => {
+    await installKeepAndUndo();
+    besidePPhotoNoScope();
+    await askApp.send('make the others warmer');
+    await waitFor(() => expect(askSetReview()).not.toBeNull(), { timeout: 10_000 });
+    await waitFor(() => expect(effects.lastController?.view.preparing).toBe(false), { timeout: 10_000 });
+    // "the others" excludes the open photo (Jar 1), drafting only the other 4 photos.
+    expect(effects.lastController!.view.tiles.map(tile => tile.projectRefId)).toEqual(['photo-2', 'photo-3', 'photo-4', 'photo-5']);
+
+    // Over live unkept drafts with one photo open, "undo it" is not hijacked by the set.
+    expect(effects.lastController!.takesWords('undo it', true)).toBe(false);
+    expect(effects.lastController!.takesWords('undo this photo', true)).toBe(false);
+
+    // Keep All beside that same open photo keeps the review open (Undo All stays reachable).
+    await act(() => effects.lastController!.keepAll());
+    await waitFor(() => expect(effects.lastController!.view.settled).toBe(true));
+    expect(effects.lastController!.view.open).toBe(true);
+    expect(effects.lastController!.view.undoAllCount).toBe(4);
+    expect(askSetReview()).not.toBeNull();
+
+    // Switching to another photo retires the settled set.
+    askApp.openPhoto('Jar 3', P_SIBLING);
+    await waitFor(() => expect(effects.lastController!.view.open).toBe(false));
+    expect(askSetReview()).toBeNull();
   });
 });

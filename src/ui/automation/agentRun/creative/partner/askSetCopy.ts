@@ -62,7 +62,9 @@ export { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 export const ASK_SET_SCOPE_COPY = {
   all: (count: number) => count === 1 ? 'The one photo in this project' : `All ${countNoun(count, 'photo')}`,
   these: (count: number) => count === 1 ? 'This photo' : `These ${countNoun(count, 'photo')}`,
+  otherPhotos: (count: number) => count === 1 ? 'The other photo' : `The other ${countNoun(count, 'photo')}`,
   openTabs: (count: number) => count === 1 ? 'The open photo' : `The ${countNoun(count, 'open photo')}`,
+  otherOpenTabs: (count: number) => count === 1 ? 'The other open photo' : `The other ${countNoun(count, 'open photo')}`,
   /** Words that name a subject leave out the photos without one; which those are is known only once each is read. */
   only: { product: 'products only', portrait: 'portraits only', dark: 'only the dark ones', bright: 'only the bright ones', blur: 'only the soft ones' },
   drafts: (count: number) => count === 1 ? 'This draft' : `These ${countNoun(count, 'draft')}`,
