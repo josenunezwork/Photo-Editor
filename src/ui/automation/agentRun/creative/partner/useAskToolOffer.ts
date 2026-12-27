@@ -1,7 +1,20 @@
 import { useRef } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { readLayerCommandId } from '@/lib/command/layerNames';
-import { askToolsFor, type AskToolOffer } from './askEnginePrompt';
+import type { PressedCommand } from '@/lib/command/commandFollowUp';
+import { ASK_COPY } from './askCopy';
+import { askToolsFor, readAskToolOffer, type AskToolOffer } from './askEnginePrompt';
+import type { AskExperienceProps } from './askPresentationTypes';
+
+/** Buttons that account for every part of the sentence answer it; only without them (null) does Ask ask back. */
+export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: string | null | undefined, commands: readonly PaletteCommand[], words: string, last: PressedCommand | null): AskToolOffer | null {
+  const asksBack = view.decision?.kind === 'clarification';
+  if (view.currentDraft || view.decision?.kind === 'constraint' || !(view.refusal !== null || asksBack || reply === ASK_COPY.photoEditsOnly)) return null;
+  const offer = readAskToolOffer(commands, [words], words, false, last);
+  // With nothing to undo, a gray Undo button says less than Ask's own hint.
+  if (view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' && !offer.commands.some(command => command.enabled)) return null;
+  return offer.commands.length > 0 && (offer.followsUp || offer.complete && (view.refusal === 'needs-clarification' || asksBack)) ? offer : null;
+}
 
 /**
  * The buttons under a message. Pressing the first of two changes the photo and Ask takes it up afresh, without its reply

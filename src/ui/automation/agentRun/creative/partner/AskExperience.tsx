@@ -95,7 +95,7 @@ import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
 import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, engineWaitsForAPress, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer } from './askEnginePrompt';
-import { useAskToolOffer } from './useAskToolOffer';
+import { offerThatAnswersAll, useAskToolOffer } from './useAskToolOffer';
 import { pressedCommandFor } from '@/lib/command/commandFollowUp';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -473,13 +473,8 @@ export function AskExperience(props: AskExperienceProps) {
     && (props.editorCommands ?? []).some(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled);
   const withoutAnEdit = engineRouted || view.refusal !== 'unsupported' ? null : answerWithoutAnEdit(latestWords, view.reply?.kind === 'hint' ? view.reply.text : null, props.editorCommands ?? []);
   const lastPressed = pressedCommandFor(latestMessage ? `${view.sessionId}:${latestMessage.id}` : null);
-  // Buttons that account for every part of the sentence answer it; only without them does Ask ask back.
-  const mayAnswerAll = !engineRouted && !setReviewOpen && !view.currentDraft && !currentLocalFailure && view.decision?.kind !== 'constraint' && (view.refusal !== null || view.decision?.kind === 'clarification' || latestMessage?.reply === ASK_COPY.photoEditsOnly);
-  const fullOffer = mayAnswerAll ? readAskToolOffer(props.editorCommands ?? [], [latestWords], latestWords, false, lastPressed) : null;
-  // With nothing to undo, a gray Undo button says less than Ask's own hint.
-  const nothingToUndo = view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' && !fullOffer?.commands.some(command => command.enabled);
-  const toolsAnswerAll = fullOffer !== null && fullOffer.commands.length > 0 && !nothingToUndo && (fullOffer.followsUp === true
-    || fullOffer.complete && (view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification'));
+  const fullOffer = engineRouted || setReviewOpen || currentLocalFailure ? null : offerThatAnswersAll(view, latestMessage?.reply, props.editorCommands ?? [], latestWords, lastPressed);
+  const toolsAnswerAll = fullOffer !== null;
   const offTopic = !engineRouted && !toolsAnswerAll && (withoutAnEdit === 'nothing' || isNonPhotoRequest(latestWords)) && props.projectRequest?.matches(latestWords) !== true;
   const [cableMissedKey, setCableMissedKey] = useState<string | null>(null);
   const cableRequestKey = cableRequestKeyFor(!engineRouted && !taskWorkspaceActive && !setReviewOpen && !view.currentDraft && !activeAskArea.hasArea && !!props.getEditorCommands && view.execution === 'idle', latestWords, latestMessage ? `${view.sessionId}:${latestMessage.id}` : undefined), nativeCableRequest = cableRequestKey !== undefined && cableMissedKey !== cableRequestKey;
