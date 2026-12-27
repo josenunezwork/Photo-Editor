@@ -5,8 +5,9 @@
  * Plain Richardson-Lucy turns grain into worms and gives flat walls a crust. Here each step is damped (White 1994): where
  * the blurred estimate already agrees with the photo to within the photo's own noise, nothing more is changed.
  */
-import { decodeNoiseProfile, KNOT_STEP, measurePhotoNoise, NOISE_KNOTS, type NoiseProfile } from '@/lib/photoNoise';
+import { decodeNoiseProfile, encodeNoiseProfile, isGrainyPhoto, KNOT_STEP, measurePhotoNoise, NOISE_KNOTS, type NoiseProfile } from '@/lib/photoNoise';
 import { photoBlurReach, type PhotoBlur } from '@/lib/photoBlurShape';
+import { photoDenoise } from './photoDenoise';
 import type { RgbaImage } from './rgbaImage';
 
 export interface PhotoDeblurOptions {
@@ -200,4 +201,31 @@ export function photoDeblur(image: RgbaImage, { blur, amount, noise, rims }: Pho
     for (let c = 0; c < 3; c += 1) out[i * 4 + c] = ENCODED[Math.min(ENCODED_STEPS, Math.round(LINEAR[data[i * 4 + c]!]! * gain * ENCODED_STEPS))]!;
   }
   return { width, height, data: out };
+}
+
+export interface PhotoMendOptions {
+  /** 1 takes out the noise that was measured, less keeps some of it, 0 all. */
+  readonly clean: number;
+  readonly blur: PhotoBlur | null;
+  readonly amount: number;
+  readonly noise?: string;
+}
+
+/**
+ * Takes the grain out first and then undoes the blur, both by the noise the photo had: what is left of the grain must not be
+ * sharpened with the rest. In strong grain a larger patch still tells weave from noise, and a wider search finds enough of its like.
+ */
+export function mendPhoto(image: RgbaImage, { clean, blur, amount, noise = encodeNoiseProfile(measurePhotoNoise(image)) }: PhotoMendOptions): RgbaImage {
+  const profile = decodeNoiseProfile(noise), window = profile && isGrainyPhoto(profile) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 };
+  const quiet = clean > 0 ? photoDenoise(image, { ...window, strength: clean, noise }) : image;
+  return blur && amount > 0 ? photoDeblur(quiet, { blur, amount, noise }) : quiet;
+}
+
+/** Parts of one photo without their grain, by the noise of all of them. */
+export function cleanGrain(parts: readonly RgbaImage[]): RgbaImage[] {
+  const width = parts[0]?.width ?? 0, height = parts.reduce((sum, part) => sum + part.height, 0), data = new Uint8ClampedArray(width * height * 4);
+  let at = 0;
+  for (const part of parts) { data.set(part.data, at); at += part.data.length; }
+  const noise = encodeNoiseProfile(measurePhotoNoise({ width, height, data }));
+  return parts.map((part) => mendPhoto(part, { clean: 1, blur: null, amount: 0, noise }));
 }

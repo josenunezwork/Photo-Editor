@@ -170,6 +170,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
   backToPhoto: 'Back to your photo.',
   blurUndone: (moved: boolean, strong: boolean, heldBack: boolean) => `${moved ? 'Took out the shake and brought detail back' : 'Brought back detail the soft focus had taken'}.${heldBack ? ' More would have drawn rims beside the edges, so I stopped there.' : strong ? ' The blur was strong, so some detail is gone for good.' : ''}`,
+  /** Ask took the grain out first though nobody spoke of it, because sharpening would have lifted it. */
+  grainFirst: (then: string) => `Quieted the grain first, then ${then.charAt(0).toLowerCase()}${then.slice(1)}`,
+  sharpenedALittle: 'Made the photo a little sharper.',
   sharpenedLostFocus: (change: string) => `${change}. Sharpening helps a little, but it cannot bring back lost focus.`,
   /** The draft now equals what the person already kept (a Keep in this session, or the kept look it opened on). */
   backToKept: 'Back to what you kept.',
@@ -519,9 +522,14 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     return reply(newLayer.cut === 1 ? copy.liftedToLayer : copy.duplicatedArea, false);
   }
   if (changes.length === 0) return reply(copy.noChange);
-  const undone = changes.length === 1 && changes[0]!.kind === 'sharpen' && changes[0]!.from === 0
-    ? after.operations.map(blurToUndo).find(blur => blur !== null) : undefined;
-  if (undone) return reply(copy.blurUndone(undone.blur.kind === 'smear', undone.blur.kind === 'smear' ? undone.blur.length > 7 : undone.blur.radius > 2.2, undone.heldBack));
+  const cleaned = changes.length === 2 && changes.some(change => change.kind === 'denoise' && change.from === 0);
+  const sharpened = changes.length === 1 || cleaned ? changes.find(change => change.kind === 'sharpen' && change.from === 0) : undefined;
+  const undone = sharpened ? after.operations.map(blurToUndo).find(blur => blur !== null) : undefined;
+  if (undone) {
+    const said = copy.blurUndone(undone.blur.kind === 'smear', undone.blur.kind === 'smear' ? undone.blur.length > 7 : undone.blur.radius > 2.2, undone.heldBack);
+    return reply(cleaned ? copy.grainFirst(said) : said);
+  }
+  if (sharpened && cleaned && !/nois|grain/iu.test(repairedInput.text)) return reply(copy.grainFirst(copy.sharpenedALittle));
   if (changes.length === 1 && changes[0]!.kind === 'sharpen' && changes[0]!.to > changes[0]!.from && complainsOfLostFocus(repairedInput.text)) {
     return reply(copy.sharpenedLostFocus(`${capitalise(listed[0]!.words)}, ${amount(changes[0]!)}`));
   }

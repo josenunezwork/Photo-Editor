@@ -2,7 +2,9 @@ import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
 import { loadFiltersWasm } from '@/lib/pixelOps/filtersWasm';
 import { loadFilters2Wasm } from '@/lib/pixelOps/filters2Wasm';
 import { photoWorkerFilterSpec } from './photoLayerFilterRegistry';
-import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
+import { PHOTO_MEND_METHOD } from '@/lib/photoBlurShape';
+import { readPhotoSoftness } from '@/lib/pixelOps/photoBlurTrial';
+import { PHOTO_NOISE_METHOD, type PhotoSoftnessRequest } from './wholeLayerFilterWorkerProtocol';
 import { installWholeLayerFilterWorker } from './wholeLayerFilterWorkerRuntime';
 
 /**
@@ -16,7 +18,7 @@ const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const WASM2_PRELOAD_METHODS: ReadonlySet<string> = new Set([
-  'dehazeImage', PHOTO_NOISE_METHOD,
+  'dehazeImage', PHOTO_NOISE_METHOD, PHOTO_MEND_METHOD,
 ]);
 
 let filtersLoadSettled = false;
@@ -40,4 +42,10 @@ installWholeLayerFilterWorker({
     }
     return null;
   },
+});
+
+// Ask's question before it sharpens (`photoSharpnessParts.ts`). It carries no job: the page asks once and ends the worker.
+addEventListener('message', ({ data }: MessageEvent<Partial<PhotoSoftnessRequest>>) => {
+  const { kind, strongest, spread } = data;
+  if (kind === 'read-softness' && strongest && spread) void loadFilters2Wasm().then(() => { postMessage(readPhotoSoftness(strongest, spread)); });
 });

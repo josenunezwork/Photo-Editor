@@ -1,57 +1,28 @@
-import type { BlurToUndo } from '@/lib/pixelOps/photoBlurTrial';
+import type { BlurToUndo, PhotoSoftness } from '@/lib/pixelOps/photoBlurTrial';
 import { complainsOfLostFocus } from './namedProblems';
+import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from './assignmentTypes';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 as Operation } from './assignmentTypes';
 
-type Pixels = Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
-
-/** A step between two pixels counts as an edge from here on, and a whole edge from there on, in steps of 255. */
-const LEAST_STEP = 6, LEAST_EDGE = 25;
-const LEAST_EDGES = 60;
 /** Up to here all of a photo is soft. Above it, one in which no blur was found is sharp, however few edges it has. */
 const SOFT = 0.48;
 /** Ask's step for a soft photo, and the one a sharp photo takes without rims, wiry hair and rough skin. */
 const SOFT_PERMILLE = 900, SHARP_PERMILLE = 150;
-
-/**
- * How sharp the sharpest things in the photo are: the share of a whole edge that its steepest pixel step makes, read from
- * parts of the photo at full size. A blurred background does not count against a photo, because only the best tenth of
- * the strong edges speaks. Null without edges to read.
- */
-export function readPhotoSharpness(parts: readonly Pixels[]): number | null {
-  const edges: { share: number; whole: number }[] = [];
-  for (const { width, height, data } of parts) {
-    const tone = Float32Array.from({ length: width * height }, (_, i) => 0.299 * data[i * 4]! + 0.587 * data[i * 4 + 1]! + 0.114 * data[i * 4 + 2]!);
-    for (const [step, line, lines, length] of [[1, width, height, width], [width, 1, width, height]] as const) {
-      for (let l = 1; l < lines - 1; l += 2) {
-        for (let t = 5; t < length - 5; t += 1) {
-          const i = l * line + t * step, at = (offset: number) => tone[i + offset * step]!;
-          const own = at(1) - at(0), size = Math.abs(own);
-          if (size < LEAST_STEP || size < Math.abs(at(0) - at(-1)) || size <= Math.abs(at(2) - at(1))) continue;
-          let from = 0, to = 1;
-          while (from > -4 && (at(from) - at(from - 1)) * own > 0) from -= 1;
-          while (to < 5 && (at(to + 1) - at(to)) * own > 0) to += 1;
-          const whole = Math.abs(at(to) - at(from));
-          if (whole > LEAST_EDGE) edges.push({ share: size / whole, whole });
-        }
-      }
-    }
-  }
-  if (edges.length < LEAST_EDGES) return null;
-  edges.sort((a, b) => b.whole - a.whole);
-  const strong = edges.slice(0, Math.max(LEAST_EDGES, Math.floor(edges.length * 0.4))).map(({ share }) => share).sort((a, b) => a - b);
-  return strong[Math.floor(strong.length * 0.9)]!;
-}
+/** The step for a soft, grainy photo whose blur cannot be read: what is left of the grain would take rims from a harder one. */
+const SOFT_GRAINY_PERMILLE = 450;
+/** As much as "remove the noise" takes out: what was measured in the photo. */
+const CLEAN_PERMILLE = 500;
+/** What cannot be drafted beside less noise, and less noise itself: the person said how much. */
+const KEEPS_ITS_GRAIN: ReadonlySet<Operation['kind']> = new Set(['denoise', 'crop', 'straighten', 'frame-subject', 'floor-shadow', 'mark-removal', 'layer-from-area']);
 
 /** Words that ask for a certain amount ("a bit sharper", "sharpen 40%") keep the amount they name. */
 const OWN_AMOUNT = /\d|\b(?:bit|little|touch|tad|slightly|subtl[ey]|gently|much|very|way|lot|really|extra|super|more|still|even|strong(?:ly)?)\b/iu;
 
-/** How sharp the photo is, and what softened it when all of it is soft in a way that can be undone. 'rims': undoing it, or undoing it again, would spoil the photo. */
-export type PhotoSoftness = Readonly<{ sharpness: number | null; blur: BlurToUndo | 'sharp' | 'rims' }>;
-
 /**
  * Ask's first sharpening of the whole photo, as the photo needs it. "Make it sharp" is one fixed step for every photo,
  * which gives a sharp one rims and rough skin, and draws the edges of a soft one harder without bringing detail back. The
- * brief names the same operation as the draft, or Keep could not prove it. Every other request, and a second sharpening,
+ * brief names the same operation as the draft, or Keep could not prove it. Grain would be sharpened with the rest, so it is
+ * taken out first, as a step of its own that the person sees and can drop. Every other request, and a second sharpening,
  * comes back as it is.
  */
 export async function withMeasuredSharpening<T extends Readonly<{ graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>>(
@@ -65,21 +36,31 @@ export async function withMeasuredSharpening<T extends Readonly<{ graph: Creativ
   if (OWN_AMOUNT.test(words) && !complains || !graph.operations.some((operation) => first(operation) && whole(operation)) || before.operations.some(({ kind }) => kind === 'sharpen')) return read;
   const softness = await softnessOf();
   if (!softness) return read;
-  const { sharpness, blur: found } = softness;
+  const { sharpness, grain, blur: found } = softness;
   let measured: Readonly<{ scalePermille: number; blurMilliPixels?: number; blurDegrees?: number; blurHeldBack?: 1 }>;
   if (typeof found === 'object') {
     const { blur, amount, heldBack } = found, scalePermille = Math.round(SOFT_PERMILLE * amount);
     measured = { scalePermille, blurMilliPixels: Math.round((blur.kind === 'disk' ? blur.radius : blur.length) * 1000),
       ...(blur.kind === 'smear' ? { blurDegrees: Math.round(blur.degrees) % 180 } : {}), ...(heldBack ? { blurHeldBack: 1 as const } : {}) };
   } else {
-    if (found !== 'rims' && (complains || sharpness === null || sharpness <= SOFT)) return read;
-    measured = { scalePermille: SHARP_PERMILLE };
+    const soft = found !== 'rims' && (complains || sharpness === null || sharpness <= SOFT);
+    if (soft && !grain) return read;
+    measured = { scalePermille: soft ? SOFT_GRAINY_PERMILLE : SHARP_PERMILLE };
   }
-  return {
-    ...read,
-    graph: { ...graph, operations: graph.operations.map((operation) => (first(operation) && whole(operation) ? { ...operation, ...measured } : operation)) },
-    brief: { ...brief, clauses: brief.clauses.map((clause) => (clause.operation && first(clause.operation) && whole(clause) ? { ...clause, operation: { ...clause.operation, ...measured } } : clause)) },
-  };
+  const cleans = grain && graph.operations.length < CREATIVE_ASSIGNMENT_LIMITS_V1.operations && brief.clauses.length < CREATIVE_ASSIGNMENT_LIMITS_V1.clauses
+    && graph.regions.length === 0 && graph.protection === null && graph.operations.every((operation) => whole(operation) && !KEEPS_ITS_GRAIN.has(operation.kind));
+  const clean = { kind: 'denoise', denoisePermille: CLEAN_PERMILLE } as const;
+  const operations = graph.operations.map((operation) => (first(operation) && whole(operation) ? { ...operation, ...measured } : operation));
+  const clauses = brief.clauses.map((clause) => (clause.operation && first(clause.operation) && whole(clause) ? { ...clause, operation: { ...clause.operation, ...measured } } : clause));
+  if (cleans) {
+    const sharpen = operations.findIndex((operation) => operation.kind === 'sharpen'), clause = clauses.find(({ operation }) => operation?.kind === 'sharpen');
+    // Copies: a graph or brief that holds one object twice is refused.
+    operations.splice(sharpen, 0, { ...clean, scope: { kind: 'whole-photo' }, instanceId: `${operations[sharpen]!.instanceId}-grain` });
+    // Grain goes before every look wherever the step stands; a graph that keeps no order of its own is valid in this one only.
+    if (graph.operationOrder !== 'request') operations.sort((one, other) => CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(one.kind) - CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(other.kind));
+    if (clause) clauses.unshift({ ...structuredClone(clause), clauseId: `${clause.clauseId}-grain`, operation: { ...clean } });
+  }
+  return { ...read, graph: { ...graph, operations }, brief: { ...brief, clauses } };
 }
 
 /** History steps that undid a blur. While one of them stands, what is left of the blur is not undone again: that draws rims. */
