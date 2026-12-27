@@ -404,7 +404,8 @@ export function readPlacedWish(sentence: string): PlainJob | null {
   const found = ON_A_PLACE.exec(sentence.trim());
   if (!found) return null;
   const place = (found[1] ?? found[4]!).replace(/ (?:slightly|just|really|even|somewhat|way|a (?:bit|touch|tad)|(?:by )?(?:a|one) (?:third|quarter|half))$/u, '');
-  return WHOLE.test(place) || /\b(?:mask|selection|layers?)\b/u.test(place) || /^(?:it|that|this|them)$/u.test(place) ? null : { say: found[2] ?? found[3]!, place };
+  // "Make it warmer and sharper" names no place: what stands before the last word is another change.
+  return /^it\b| (?:and|but|then|or|,)$/u.test(place) || WHOLE.test(place) || /\b(?:mask|selection|layers?)\b/u.test(place) || /^(?:it|that|this|them)$/u.test(place) ? null : { say: found[2] ?? found[3]!, place };
 }
 
 const SIDE_OF_PHOTO = /^(?:the )?(?:(?:very|far) )?(?:(?:top|bottom|upper|lower|left|right|middle|center)[- ]?(?:hand )?)+(?:half|third|quarter|side|corner|edge|part|area)?(?: (?:of|in) (?:the|this|my) (?:photo|picture|image))?$/u;

@@ -30,6 +30,13 @@ describe('sayPlainly', () => {
   });
 });
 
+describe('readPlacedWish', () => {
+  it('finds a place, and none in two changes', () => {
+    expect(readPlacedWish('make the napkin on the right warmer')).toEqual({ say: 'warmer', place: 'the napkin on the right' });
+    for (const words of ['make it warmer and sharper', 'make the napkin warmer and brighter', 'make it a bit warmer but darker']) expect(readPlacedWish(words)).toBeNull();
+  });
+});
+
 describe('what Ask\'s own readers hear', () => {
   it.each(['darken it but not the background', 'more contrast but keep the background as it is', 'make it warmer, but keep the label readable', 'undo the warmth and make it brighter', 'undo the warmth, now sepia', 'undo darkness, film grain, warmth', 'go back to the first one', 'the bag is the product, put it on white instead', 'brighter on the right and a bit warmer overall'])('leaves "%s" to them', words => {
     expect(sayPlainly(words)).toBeNull();
