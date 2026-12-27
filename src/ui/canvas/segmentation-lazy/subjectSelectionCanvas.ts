@@ -79,6 +79,8 @@ export const MEND_TINT = 'tint';
 /** Long side of the photo the object under a click is looked for in. */
 const PICK_EDGE = 1024;
 let pickSamples = 0;
+/** Nobody reads this: it ends a preparation. */
+const LOST = 'The photo changed while it was prepared.';
 
 export function createCanvasSubjectSelection(readRenderer: () => Compositor | null, editIsActive: () => boolean, notify: (message: string) => void, markDirty: () => void) {
   /** The photo is being prepared before anybody asked: what is read for it shows nothing, so the canvas is not drawn again. */
@@ -227,6 +229,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       // Loaded on first use; without it the outline is as the finder left it.
       const edge = await import('@/lib/selection/hardCutoutEdge').catch(() => null);
       const renderer = readRenderer(), document = photoIn(source);
+      if (warming && !document) throw new Error(LOST);
       if (!edge || !renderer || !document || !edge.hasHardOutline(subject, source.width, source.height)) return subject;
       const sample = renderer.captureCompositeSample(withoutSelection(document), Math.max(source.width, source.height));
       drewOver();
@@ -244,7 +247,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
           const { runSubjectFinishWorker } = await import('./subjectCutoutWorkerClient');
           const looked = await runSubjectFinishWorker(found, source.width, source.height, ports, signal);
           // A look that lost sight of the photo is not one to keep for a press.
-          if (warming && isLost) throw new Error('The photo changed while it was prepared.');
+          if (warming && isLost) throw new Error(LOST);
           return looked;
         } catch (error) {
           if (warming) throw error;
