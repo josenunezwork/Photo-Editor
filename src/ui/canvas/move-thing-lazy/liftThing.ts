@@ -85,7 +85,7 @@ function boxOf(width: number, height: number, holds: (at: number) => boolean): P
 /** The part `place` of the photo `before` with what stood behind `hole` (0 to 1 over all of `before`) drawn in. Null when that cannot be told, or when the photo is see-through there. */
 async function groundBehind(before: ReadbackPixels, hole: Float32Array, place: PixelBox, signal: AbortSignal): Promise<Uint8Array | null> {
   const { height, width } = before;
-  const prepared = prepareSelectionFill(createRasterLayer({ name: '', width, height }), before, createSelectionFromNormalizedMask(width, height, hole), 'texture');
+  const prepared = prepareSelectionFill(createRasterLayer({ name: '', width, height }), before, createSelectionFromNormalizedMask(width, height, hole), 'texture', undefined, undefined, { growSoftRim: false });
   if ('skip' in prepared) return null;
   const outcome = await runSelectionFillWorker(createSelectionFillWorker, prepared, { signal, idea: 'ask' });
   if (outcome.kind !== 'ok') return null;

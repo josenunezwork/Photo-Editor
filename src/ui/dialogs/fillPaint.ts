@@ -344,7 +344,7 @@ export async function previewContentAware(
   const { document } = useEditorStore.getState();
   const layer = activeLayerOf(document);
   if (!layer || !document?.selection) return null;
-  const { createSelectionFillWorker, prepareSelectionFill, runSelectionFillWorker } = await import('@/ui/canvas/pixelOps/selectionFillWorkerFactory');
+  const { createSelectionFillWorker, enlargedFillCoverage, prepareSelectionFill, runSelectionFillWorker } = await import('@/ui/canvas/pixelOps/selectionFillWorkerFactory');
   if (signal.aborted) return null;
   let sampled: ActiveLayerSample | null | undefined;
   try {
@@ -362,7 +362,8 @@ export async function previewContentAware(
   const standIn = openStandIn(actions.previewTransientDocument);
   if (!standIn) return null;
   const small = { height, pixels: outcome.pixels, region: prepared.region, width };
-  if (standIn.show((bridge, id, from) => paintEnlarged(bridge, id, from, standIn.target, standIn.coverage, small))) return standIn;
+  const coverage = enlargedFillCoverage(prepared, small, standIn.target, standIn.coverage);
+  if (standIn.show((bridge, id, from) => paintEnlarged(bridge, id, from, standIn.target, coverage, small))) return standIn;
   standIn.dispose();
   return null;
 }

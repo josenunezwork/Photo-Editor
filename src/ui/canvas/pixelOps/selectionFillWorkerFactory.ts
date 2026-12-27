@@ -23,5 +23,5 @@ export const prepareSelectionFill = (layer: Layer, source: SelectionFillSource, 
   return 'skip' in prepared || prepared.seen || !document || !bounds || !masksHideAll(document, layer.id, bounds, (x, y) => data[y * width + x]!)
     ? prepared : outsideActiveLayer(layer.name);
 };
-export { applySelectionFill } from './selectionFill';
+export { applySelectionFill, enlargedFillCoverage } from './selectionFill';
 export { runSelectionFillWorker } from './selectionFillWorkerHost';
