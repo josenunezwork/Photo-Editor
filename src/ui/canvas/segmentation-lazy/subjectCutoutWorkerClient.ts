@@ -25,7 +25,7 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'find-faces'; frame: { width: number; height: number; rgba: Uint8Array }; docWidth: number; docHeight: number }
   | { kind: 'smooth-skin'; photo: { width: number; height: number; data: Uint8Array }; document: { id: string; revision: number }; areaSize?: { width: number; height: number } }
   | { kind: 'finish'; width: number; height: number; preview: PointObjectSample; found: FoundSubject | null }
-  | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean }
+  | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean; ring?: Uint8Array }
   | { kind: 'edge'; job: CutoutEdgeJob }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
@@ -320,12 +320,12 @@ export function runCutoutEdgeWorker({ kept, photo, ...rest }: CutoutEdgeJob): Pr
   });
 }
 
-/** The thing under a click at `x`, `y` (0 to 1), and what it stands on (`cutThingUnderClick`), in the worker as well. */
-export async function runThingUnderClickWorker(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, signal: AbortSignal): Promise<ThingCutOut | null> {
+/** The thing under a click at `x`, `y` (0 to 1), and what it stands on (`cutThingUnderClick`), in the worker as well. With a `ring`, 1 inside at the preview's size, the thing it was drawn round instead (`cutThingInRing`). */
+export async function runThingUnderClickWorker(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, signal: AbortSignal, ring?: Uint8Array): Promise<ThingCutOut | null> {
   const small = await ports.preview();
   if (!small) return null;
   const preview = transferableSample(small);
-  return post<ThingCutOut | null>(pointLane, (id, wasmUrl) => ({ request: { id, wasmUrl, kind: 'thing', width, height, preview, x, y, withLarger }, transfer: [preview.data.buffer] }), signal, (data, resolve, reject) => {
+  return post<ThingCutOut | null>(pointLane, (id, wasmUrl) => ({ request: { id, wasmUrl, kind: 'thing', width, height, preview, x, y, withLarger, ...(ring ? { ring } : {}) }, transfer: [preview.data.buffer] }), signal, (data, resolve, reject) => {
     if (data.ok && 'kind' in data && data.kind === 'thing') resolve(data.thing);
     else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
   }, answerFrom(ports));

@@ -26,9 +26,15 @@ const PART_LINE = 0.7, PLAIN_EDGE = 10, LEAST_HELD = 5, MOST_PART = 0.6;
 /** Depth inside the coarse thing, as a share of its size, from which a cell is surely the thing's. */
 const SURE = 0.12;
 /** The closer look is taken when it keeps this share of the coarse thing, and is no more than this many times as large. */
+const KEEPS = 0.8, GROWS = 2.2;
 /** How much more room is taken where a part of the thing runs out of the window. */
 const WIDER = 3.5;
-const KEEPS = 0.8, GROWS = 2.2;
+/** In a ring: times both sides are described anew, the least share of the largest piece that a piece of the thing has, and the least share of a patch that lies in the ring. */
+const RING_LOOKS = 4, PIECE = 0.05, IN_RING = 0.9;
+/** How unlike the ground outside the ring a patch of the thing is at least. */
+const UNLIKE = 6;
+/** The thing falls short of its ring where this share of the ring is left free; a patch with at least this plain an edge fills it when it brings the thing this much nearer. */
+const SHORT = 0.1, CLEAR_EDGE = 15, NEARER = 0.05;
 
 /** Lightness and the two hues of a color, in steps that look alike. */
 function lab(r: number, g: number, b: number, out: Float32Array, at: number): void {
@@ -105,6 +111,20 @@ function joinedTo(starts: readonly number[], on: (i: number) => boolean, w: numb
   return out;
 }
 
+/** The pieces of `on` that are at least a small share of the largest. */
+function largeParts(on: (i: number) => boolean, w: number, h: number): Uint8Array {
+  const seen = new Uint8Array(w * h), parts: number[][] = [];
+  for (let i = 0; i < w * h; i += 1) if (!seen[i] && on(i)) {
+    const part: number[] = [];
+    joinedTo([i], j => !seen[j] && on(j), w, h).forEach((v, j) => { if (v) part.push(j); });
+    for (const j of part) seen[j] = 1;
+    parts.push(part);
+  }
+  const least = parts.reduce((most, part) => Math.max(most, part.length), 0) * PIECE, out = new Uint8Array(w * h);
+  for (const part of parts) if (part.length >= least) for (const i of part) out[i] = 1;
+  return out;
+}
+
 /** The even patches of the window: neighbors joined while they differ no more than each patch does inside, given its size. */
 function patchesOf(look: Float32Array, w: number, h: number): Int32Array {
   const n = w * h, root = Int32Array.from({ length: n }, (_, i) => i), size = new Int32Array(n).fill(1), inner = new Float32Array(n);
@@ -161,24 +181,63 @@ function withParts(now: Uint8Array, look: Float32Array, w: number, h: number, cl
   return { on: joinedTo([click], i => out[i]! > 0, w, h), cut };
 }
 
-/** The thing of `found` read again from close by, clicked at `x`, `y` (0 to 1), at `photo`'s size, or null where that tells nothing better. */
-export function lookCloser(photo: Photo, found: CoarseThing, x: number, y: number, wide = 1): Uint8Array | null {
-  let left = found.width, top = found.height, right = -1, bottom = -1;
-  found.seed.forEach((v, i) => { if (v) { const gx = i % found.width, gy = (i - gx) / found.width; left = Math.min(left, gx); right = Math.max(right, gx); top = Math.min(top, gy); bottom = gy; } });
-  if (right < 0) return null;
-  const sx = photo.width / found.width, sy = photo.height / found.height, room = wide * Math.max(ROOM * Math.max((right - left + 1) * sx, (bottom - top + 1) * sy), LEAST_ROOM * Math.max(photo.width, photo.height));
-  const x0 = Math.max(0, Math.floor(left * sx - room)), y0 = Math.max(0, Math.floor(top * sy - room)), x1 = Math.min(photo.width, Math.ceil((right + 1) * sx + room)), y1 = Math.min(photo.height, Math.ceil((bottom + 1) * sy + room));
-  const across = x1 - x0, down = y1 - y0, cell = Math.max(1, Math.max(across, down) / GRID), w = Math.max(8, Math.floor(across / cell)), h = Math.max(8, Math.floor(down / cell)), n = w * h;
-  const look = new Float32Array(n * 5), sum = new Float32Array(n * 4);
+/** `now` with the patches a plain edge parts from everything round them, as long as each brings it nearer to the ring's bounds: the handle a spoon lost. */
+function filling(now: Uint8Array, look: Float32Array, w: number, h: number, isRim: (i: number) => boolean): Uint8Array {
+  const n = w * h, patch = patchesOf(look, w, h), out = now.slice(), size = new Int32Array(n), step = new Float32Array(n), line = new Float32Array(n), held = new Int32Array(n);
+  const none = (): [number, number, number, number] => [w, h, -1, -1], bounds = new Map<number, [number, number, number, number]>(), grow = (box: [number, number, number, number], i: number): void => { const x = i % w, y = (i - x) / w; box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); };
+  const all = none(), mine = none();
+  for (let i = 0; i < n; i += 1) {
+    const at = patch[i]!, x = i % w;
+    size[at]! += 1; held[at]! += Number(!isRim(i));
+    if (now[i]) grow(mine, i);
+    if (!isRim(i)) grow(all, i);
+    let box = bounds.get(at); if (!box) { box = none(); bounds.set(at, box); } grow(box, i);
+    if (x >= 2 && x < w - 2 && i >= w * 2 && i < n - w * 2) for (const by of [1, -1, w, -w]) if (patch[i + by] !== at) {
+      const a = (i - by) * 5, b = (i + by * 2) * 5;
+      step[at]! += Math.hypot(look[a]! - look[b]!, look[a + 1]! - look[b + 1]!, look[a + 2]! - look[b + 2]!); line[at]! += 1;
+    }
+  }
+  const across = all[2] - all[0] + 1, down = all[3] - all[1] + 1;
+  for (let again = 0; again < 6; again += 1) {
+    let best = -1, most = NEARER;
+    for (const [at, box] of bounds) {
+      if (size[at]! < CRUMB || held[at]! < size[at]! * IN_RING || step[at]! < line[at]! * CLEAR_EDGE) continue;
+      const gain = [0, 1, 2, 3].reduce((sum, side) => { const whole = side % 2 ? down : across, gap = Math.abs(all[side]! - mine[side]!) / whole; return sum + (gap > SHORT ? Math.max(0, gap - Math.abs(all[side]! - box[side]!) / whole) : 0); }, 0);
+      if (gain > most) { most = gain; best = at; }
+    }
+    if (best < 0) break;
+    for (let i = 0; i < n; i += 1) if (patch[i] === best) { out[i] = 1; grow(mine, i); }
+  }
+  return out;
+}
+
+/** The window of the photo as cells: the lightness and hues of each with its place, five numbers a cell. */
+function gridOf(photo: Photo, x0: number, y0: number, across: number, down: number): { readonly w: number; readonly h: number; readonly look: Float32Array } {
+  const cell = Math.max(1, Math.max(across, down) / GRID), w = Math.max(8, Math.floor(across / cell)), h = Math.max(8, Math.floor(down / cell)), look = new Float32Array(w * h * 5), sum = new Float32Array(w * h * 4), scale = PLACE / Math.max(w, h);
   for (let v = 0; v < down; v += 1) for (let u = 0; u < across; u += 1) {
     const g = (Math.min(h - 1, Math.floor((v + 0.5) * h / down)) * w + Math.min(w - 1, Math.floor((u + 0.5) * w / across))) * 4, p = ((v + y0) * photo.width + u + x0) * 4;
     sum[g]! += photo.data[p]!; sum[g + 1]! += photo.data[p + 1]!; sum[g + 2]! += photo.data[p + 2]!; sum[g + 3]! += 1;
   }
-  const on = new Uint8Array(n), scale = PLACE / Math.max(w, h);
-  for (let i = 0; i < n; i += 1) {
-    const many = Math.max(1, sum[i * 4 + 3]!), gx = i % w, gy = (i - gx) / w;
+  for (let i = 0; i < w * h; i += 1) {
+    const many = Math.max(1, sum[i * 4 + 3]!), gx = i % w;
     lab(sum[i * 4]! / many, sum[i * 4 + 1]! / many, sum[i * 4 + 2]! / many, look, i * 5);
-    look[i * 5 + 3] = gx * scale; look[i * 5 + 4] = gy * scale;
+    look[i * 5 + 3] = gx * scale; look[i * 5 + 4] = (i - gx) / w * scale;
+  }
+  return { w, h, look };
+}
+
+/** The thing of `found` read again from close by, clicked at `x`, `y` (0 to 1), at `photo`'s size, or null where that tells nothing better. With a `ring` the whole photo is looked at, and only what lies in the ring can be the thing. */
+export function lookCloser(photo: Photo, found: CoarseThing, x: number, y: number, wide = 1, ring: Uint8Array | null = null): Uint8Array | null {
+  let left = found.width, top = found.height, right = -1, bottom = -1;
+  found.seed.forEach((v, i) => { if (v) { const gx = i % found.width, gy = (i - gx) / found.width; left = Math.min(left, gx); right = Math.max(right, gx); top = Math.min(top, gy); bottom = gy; } });
+  if (right < 0) return null;
+  const sx = photo.width / found.width, sy = photo.height / found.height, room = ring ? Infinity : wide * Math.max(ROOM * Math.max((right - left + 1) * sx, (bottom - top + 1) * sy), LEAST_ROOM * Math.max(photo.width, photo.height));
+  const x0 = Math.max(0, Math.floor(left * sx - room)), y0 = Math.max(0, Math.floor(top * sy - room)), x1 = Math.min(photo.width, Math.ceil((right + 1) * sx + room)), y1 = Math.min(photo.height, Math.ceil((bottom + 1) * sy + room));
+  const across = x1 - x0, down = y1 - y0, { h, look, w } = gridOf(photo, x0, y0, across, down), n = w * h;
+  const on = new Uint8Array(n), out = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const gx = i % w, gy = (i - gx) / w;
+    out[i] = Number(ring !== null && !ring[(y0 + Math.floor((gy + 0.5) * down / h)) * photo.width + x0 + Math.floor((gx + 0.5) * across / w)]);
     on[i] = Number(found.seed[Math.min(found.height - 1, Math.floor((y0 + (gy + 0.5) * down / h) / sy)) * found.width + Math.min(found.width - 1, Math.floor((x0 + (gx + 0.5) * across / w) / sx))]! > 0);
   }
   const click = Math.max(0, Math.min(h - 1, Math.floor((y * photo.height - y0) * h / down))) * w + Math.max(0, Math.min(w - 1, Math.floor((x * photo.width - x0) * w / across)));
@@ -188,27 +247,27 @@ export function lookCloser(photo: Photo, found: CoarseThing, x: number, y: numbe
   for (let i = 0; i < n - w; i += 1) usual += i % w < w - 1 ? apart(i, i + 1) + apart(i, i + w) : 0;
   const soft = 1 / Math.max(2, usual / n), side = new Float32Array(n), below = new Float32Array(n);
   for (let i = 0; i < n; i += 1) { side[i] = i % w < w - 1 ? Math.exp(-apart(i, i + 1) * soft) + 0.004 : 0; below[i] = i < n - w ? Math.exp(-apart(i, i + w) * soft) + 0.004 : 0; }
-  const size = on.reduce((all, v) => all + v, 0), deep = depthIn(on, w, h, 60000), off = depthIn(on.map(v => 1 - v), w, h, 60000), well = WELL * Math.sqrt(size), sure = Math.max(2, SURE * Math.sqrt(size)), rim = (i: number): boolean => { const gx = i % w; return (gx === 0 && x0 > 0) || (gx === w - 1 && x1 < photo.width) || (i < w && y0 > 0) || (i >= n - w && y1 < photo.height); };
+  const size = on.reduce((all, v) => all + v, 0), deep = depthIn(on, w, h, 60000), off = depthIn(on.map(v => 1 - v), w, h, 60000), well = WELL * Math.sqrt(size), sure = Math.max(2, SURE * Math.sqrt(size)), rim = (i: number): boolean => { const gx = i % w; return (gx === 0 && x0 > 0) || (gx === w - 1 && x1 < photo.width) || (i < w && y0 > 0) || (i >= n - w && y1 < photo.height) || out[i] === 1; };
   let now: Uint8Array = on;
   const share = Float32Array.from(on), told = new Float32Array(n);
-  for (let round = 0; round < LOOKS; round += 1) {
+  for (let round = 0; round < (ring ? RING_LOOKS : LOOKS); round += 1) {
     const mine: number[] = [], ground: number[] = [], near = depthIn(now.map(v => 1 - v), w, h, 4), inner = depthIn(now, w, h, 3);
     for (let i = 0; i < n; i += 1) if (inner[i]! >= 2) mine.push(i); else if (near[i]! >= 3) ground.push(i);
     if (mine.length < COLORS * 4 || ground.length < COLORS * 4) return null;
     const own = paletteOf(mine, look, 3), other = paletteOf(ground, look, 5);
-    for (let i = 0; i < n; i += 1) told[i] = deep[i]! >= sure || i === click ? 5 : rim(i) ? -5 : (Math.max(-MOST_TOLD, Math.min(MOST_TOLD, !on[i] && isShade(other, look, i) ? Math.min(-SHADE, unlike(other, look, i) - unlike(own, look, i)) : unlike(other, look, i) - unlike(own, look, i))) + BEFORE * (Math.min(1, deep[i]! / well) - Math.min(1, off[i]! / well))) * OWN_WORD;
+    for (let i = 0; i < n; i += 1) told[i] = (!ring && deep[i]! >= sure) || i === click ? 5 : rim(i) ? -5 : (Math.max(-MOST_TOLD, Math.min(MOST_TOLD, !on[i] && isShade(other, look, i) ? Math.min(-SHADE, unlike(other, look, i) - unlike(own, look, i)) : unlike(other, look, i) - unlike(own, look, i))) + (ring ? 0 : BEFORE) * (Math.min(1, deep[i]! / well) - Math.min(1, off[i]! / well))) * OWN_WORD;
     for (let pass = 0; pass < ROUNDS; pass += 1) for (let half = 0; half < 2; half += 1) for (let gy = 0; gy < h; gy += 1) for (let gx = (gy + half) & 1; gx < w; gx += 2) {
       const i = gy * w + gx, l = gx ? side[i - 1]! : 0, r = side[i]!, u = gy ? below[i - w]! : 0, d = below[i]!, word = Math.abs(told[i]!), all = l + r + u + d + word;
       if (all > 0) share[i] = share[i]! + 1.7 * (((l ? l * share[i - 1]! : 0) + (r ? r * share[i + 1]! : 0) + (u ? u * share[i - w]! : 0) + (d ? d * share[i + w]! : 0) + (told[i]! > 0 ? word : 0)) / all - share[i]!);
     }
-    now = joinedTo([click], i => share[i]! >= 0.5, w, h);
+    now = ring ? largeParts(i => share[i]! >= 0.5, w, h) : joinedTo([click], i => share[i]! >= 0.5, w, h);
   }
   const whole = withParts(now, look, w, h, click, rim);
-  if (whole.cut && wide === 1) { const wider = lookCloser(photo, found, x, y, WIDER); if (wider) return wider; }
-  now = whole.on;
+  if (whole.cut && wide === 1 && !ring) { const wider = lookCloser(photo, found, x, y, WIDER); if (wider) return wider; }
+  now = ring ? filling(whole.on, look, w, h, rim) : whole.on;
   let kept = 0, area = 0;
   for (let i = 0; i < n; i += 1) { area += now[i]!; kept += now[i]! & on[i]!; }
-  if (kept < size * KEEPS || area > size * GROWS) return null;
+  if (!ring && (kept < size * KEEPS || area > size * GROWS)) return null;
   // Between cells the line runs where the shares cross a half, so it needs no fitting to be even.
   for (let i = 0; i < n; i += 1) share[i] = now[i] ? (share[i]! >= 0.5 ? share[i]! : 1) : Math.min(share[i]!, 0.49);
   const mask = new Uint8Array(photo.width * photo.height);
@@ -218,4 +277,22 @@ export function lookCloser(photo: Photo, found: CoarseThing, x: number, y: numbe
     mask[(v + y0) * photo.width + u + x0] = Math.round(255 * Math.max(0, Math.min(1, (s - 0.5) * 3 + 0.5)));
   }
   return mask;
+}
+
+/**
+ * The thing a ring was drawn round, at `photo`'s size: what is unlike the ground outside the ring, or a patch that lies
+ * inside it. `ring` is 1 inside, at the photo's size.
+ */
+export function lookInRing(photo: Photo, ring: Uint8Array): Uint8Array | null {
+  const { h, look, w } = gridOf(photo, 0, 0, photo.width, photo.height), n = w * h, inside = new Uint8Array(n), ground: number[] = [];
+  for (let i = 0; i < n; i += 1) { inside[i] = ring[Math.floor((Math.floor(i / w) + 0.5) * photo.height / h) * photo.width + Math.floor((i % w + 0.5) * photo.width / w)]!; if (!inside[i]) ground.push(i); }
+  if (ground.length < COLORS * 4) return null;
+  const other = paletteOf(ground, look, 5), patch = patchesOf(look, w, h), size = new Float32Array(n), held = new Float32Array(n), far = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) { const at = patch[i]!; size[at]! += 1; held[at]! += inside[i]!; far[at]! += isShade(other, look, i) ? 0 : Math.min(20, unlike(other, look, i)); }
+  const seed = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) { const at = patch[i]!; seed[i] = Number(inside[i] && held[at]! >= size[at]! * IN_RING && far[at]! >= size[at]! * UNLIKE) * 255; }
+  const best = largeParts(i => seed[i]! > 0, w, h), most = best.reduce((all, v) => all + v, 0);
+  if (most < CRUMB) return null;
+  const deep = depthIn(best, w, h, 60000), at = deep.reduce((top, v, i) => v > deep[top]! ? i : top, 0);
+  return lookCloser(photo, { width: w, height: h, seed: best }, (at % w + 0.5) / w, (Math.floor(at / w) + 0.5) / h, 1, ring);
 }

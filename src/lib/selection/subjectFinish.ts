@@ -10,7 +10,7 @@ import { settlePersonEdge } from './personEdge';
 import { settleStrands } from './strandEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
-import { lookCloser } from './thingCloser';
+import { lookCloser, lookInRing } from './thingCloser';
 import { thingUnderClick } from './thingUnderClick';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
@@ -227,6 +227,14 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     larger: withLarger && found.larger ? await cut(found.larger) : null,
     holes: found.holes ? { width: found.width, height: found.height, data: found.holes } : null,
   };
+}
+
+/** The thing a ring was drawn round, at the photo's own size, its edge drawn as that of a clicked thing is. `ring` is 1 inside, at the size of the preview. */
+export async function cutThingInRing(ring: Uint8Array, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
+  const small = await ports.preview(), found = small && ring.length === small.width * small.height ? lookInRing(small, ring) : null;
+  if (!small || !found) return null;
+  const alpha = small.width === width && small.height === height ? found : await ports.refine(found, { width: small.width, height: small.height });
+  return alpha?.length === width * height ? { thing: (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha, larger: null } : null;
 }
 
 /** The place in `mask` that lies deepest inside it, from 0 to 1. */
