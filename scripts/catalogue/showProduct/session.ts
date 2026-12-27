@@ -57,7 +57,7 @@ export async function photosToShow(out: string): Promise<{ run: ReviewRun; photo
 }
 
 const readState = (dir: string) => readFile(join(dir, STATE), 'utf8').then(text => JSON.parse(text) as State, error => { if (missing(error)) return null; throw error; });
-const isPerson = 'The device sees a person in this photo, so it stays with a person.';
+const PERSON_SEEN = 'The device sees a person in this photo, so it stays with a person.';
 
 /** One held photo, its outline and the pictures to look at, in a folder outside the run. The run itself changes only with `keep` and `leave`. */
 export async function openShow(options: { readonly out: string; readonly source: string; readonly pictures: string; readonly find?: FindObject; readonly seesPerson?: (photo: ReviewPhoto) => Promise<boolean> }) {
@@ -87,7 +87,7 @@ export async function openShow(options: { readonly out: string; readonly source:
     if (!state) {
       const own = options.seesPerson ? null : personFinder(run);
       // The answer stands even if the finder does not end cleanly.
-      try { if (await (options.seesPerson ?? own!)(photo)) throw new Error(isPerson); } finally { await own?.close().catch(() => undefined); }
+      try { if (await (options.seesPerson ?? own!)(photo)) throw new Error(PERSON_SEEN); } finally { await own?.close().catch(() => undefined); }
       await mkdir(dir, { recursive: true });
       const boxes = await placesToName(copy, find);
       await writeFile(join(dir, 'numbered.jpg'), numberedPicture(copy, boxes.map((box, i) => ({ name: String(i + 1), box }))));

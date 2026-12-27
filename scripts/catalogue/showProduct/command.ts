@@ -11,8 +11,8 @@ export const SHOW_USAGE = `Show the product of a photo that a finished run holds
     … --back                                                   forgets the last act
     … --finish                                                 makes the picture with the run's look and checks; writes finished.jpg
     … --keep --missing "nothing" --left-over "nothing" --reviewer NAME (--owner-said "WORDS" | --person)
-  method show --out RUN --photo PATH --leave "WHY" --reviewer NAME   leaves the photo to a person, with one sentence why
-  method show --out RUN --photo PATH --undo --reviewer NAME          takes the last kept picture back
+  method show --out RUN --photo PATH --leave "WHY" --reviewer NAME [--person]   leaves the photo to a person, with one sentence why
+  method show --out RUN --photo PATH --undo --reviewer NAME [--person]          takes the last kept picture back
 Nothing is written into RUN before --keep or --leave. --missing and --left-over say what you see in finished.jpg: anything but
 "nothing" leaves the photo to a person. A kept photo is never Ready. An agent's is suggested by its name until a person accepts it.`;
 
@@ -58,7 +58,8 @@ export async function runShowCommand(args: readonly string[]): Promise<void> {
   const say = (value: object) => console.log(JSON.stringify({ type: 'show', ...value }));
   const out = need('--out'), acts = ACTS.filter(act => flags.has(act)), act = acts[0];
   if (acts.length > 1) throw new Error(`One act at a time: ${acts.join(', ')}.`);
-  if (act !== '--keep') for (const key of ['--missing', '--left-over', '--owner-said', '--person']) if (flags.has(key)) throw new Error(`${key} goes with --keep.`);
+  if (flags.has('--person') && !['--keep', '--leave', '--undo'].includes(act ?? '')) throw new Error('--person goes with --keep, --leave or --undo.');
+  if (act !== '--keep') for (const key of ['--missing', '--left-over', '--owner-said']) if (flags.has(key)) throw new Error(`${key} goes with --keep.`);
   const { leavePhoto, openShow, photosToShow, undoKept } = await import('./session');
   if (!flags.has('--photo')) {
     if (flags.size > 1) throw new Error(`Missing --photo.\n${SHOW_USAGE}`);
@@ -68,7 +69,8 @@ export async function runShowCommand(args: readonly string[]): Promise<void> {
   }
   const photo = need('--photo');
   if (act === '--leave' || act === '--undo') {
-    const reviewer = { name: need('--reviewer'), kind: 'agent' as const };
+    const reviewer = { name: need('--reviewer'), kind: flags.has('--person') ? 'person' as const : 'agent' as const };
+    if (reviewer.kind === 'person') await confirmPerson(reviewer.name);
     if (act === '--leave') { await leavePhoto(out, photo, need('--leave'), reviewer); say({ photo, leftToPerson: need('--leave') }); } else say({ photo, ...await undoKept(out, photo, reviewer) });
     return;
   }
