@@ -12,19 +12,19 @@ import type { CutThing, PhotoPixels, PixelBox } from '@/ui/dialogs/add-from-phot
  */
 
 /** Room round the thing that is looked at, as shares of its longer side: with other things close by only the nearer ground is even. And the cells along the longer side of that part. */
-const ROOMS = [1.5, 0.9, 0.5], CELLS = 220;
+const ROOMS = [1.5, 0.9, 0.5], NEAREST = 0.3, CELLS = 220;
 /** Terms of a surface of the third degree, and of a band across the picture at each of some heights, level or leaning: where a wall meets a floor. */
 const DEGREE3 = 10, HEIGHTS = 10, TERMS = DEGREE3 + 2 * HEIGHTS, NEAR = DEGREE3 + 4;
 /** The fit goes round so often, each time with the shade better known; and within one round. */
 const ROUNDS = 4, STEPS = 6;
-/** Ground is even where its light goes no further than this off its own surround (half and nine tenths of its cells), and off the surface no further than so many times that: another thing's soft shade may lie on it. */
-const EVEN_HALF = 0.02, EVEN_MOST = 0.05, EVEN_WIDE = 2.2;
+/** Ground is even where its light goes no further than this off its own surround (half and nine tenths of its cells), and off the surface no further than so many times that: another thing's soft shade may lie on it. On the whole it lies closer (half and nine tenths of its cells): light that falls in through a window has edges of its own. */
+const EVEN_HALF = 0.02, EVEN_MOST = 0.05, EVEN_WIDE = 2.2, OFF_HALF = 0.022, OFF_MOST = 0.058;
 /** Least share of the cells round the thing that has to be ground. */
 const LEAST_GROUND = 0.55;
 /** A view that misses no more than this needs no nearer one. What is neither ground nor shade in it counts as so much of a miss. */
 const CLEAN = 0.011, FOREIGN = 0.08;
-/** Darker than the surface by so much, or by so many times its own unrest, is shade; and where it runs out. */
-const DARK = 0.04, DARK_TIMES = 3, FAINT_SHADE = 0.018, FAINT_TIMES = 1.5;
+/** Darker than the surface by so much, or by so many times its own unrest, is shade; and where it runs out; that one if the ground has a fall of light of its own. */
+const DARK = 0.04, DARK_TIMES = 3, FAINT_SHADE = 0.018, FAINT_OWN = 0.06, FAINT_TIMES = 1.5;
 /** The shade of a thing that floats lies apart from it: so dark at its darkest, soft all round (the largest step from cell to cell), and no smaller than this share of the thing. */
 const APART_DARK = 0.08, APART_STEP = 0.14, APART_LEAST = 0.02;
 /** On its way out from the thing shade gets lighter: where it is darker again by this much, something else begins. And the share of the cells along the picture that its faint end may lie from what is darker than `CORE`. */
@@ -39,8 +39,8 @@ const MOST_SHADE = 1.7;
 const BRIGHT = 0.05, BRIGHT_TIMES = 5, NO_SHADE = 1.3;
 /** Such a rim that the mark left out lies no further off than this share of the thing's longer side; a whole piece that a guessed mark left out, than that one; no more of it than this share of the thing. */
 const RIM_NEAR = 0.04, PIECE_NEAR = 0.5, MOST_RIM = 1;
-/** Ground that the mark holds changes no more than this over four pixels of the small copy; least of it, as a share of the thing. */
-const HELD_STEP = 0.09, LEAST_HELD = 0.002;
+/** Ground that the mark holds changes no more than this over four pixels of the small copy; least of it, as a share of the thing; and how much darker than the ground it is at most, seen through a handle. */
+const HELD_STEP = 0.09, LEAST_HELD = 0.002, SEEN_THROUGH = 0.3;
 /** Over what share of its own reach a shade fades that the photo's edge cuts off. */
 const BEYOND = 0.5;
 /** The ground in that strip is colored for certain where it is twice so much off the surface, and not at all where it is less. */
@@ -157,13 +157,16 @@ export interface SplitReading { half: number; most: number; free: number; shade:
 
 /**
  * The ground and the shade in `part` of the small copy `look`, in cells. `thing` is 1 where the thing or its rim lies.
+ * What is dark where the mark was, `marked`, is the thing's own shade, even if it no longer touches it.
  * Null when the ground is not even enough to tell the two apart.
  */
-function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing: Uint8Array, reading: SplitReading): Surface | null {
+function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing: Uint8Array, reading: SplitReading, marked = thing, runsOut = FAINT_SHADE): Surface | null {
   const f = Math.max(1, Math.ceil(Math.max(part.w, part.h) / CELLS)), w = Math.ceil(part.w / f), h = Math.ceil(part.h / f), n = w * h;
-  const light = planes(n), free = new Float32Array(n);
-  for (let y = 0; y < part.h; y += 1) for (let x = 0; x < part.w; x += 1) if (!thing[y * part.w + x]) {
+  const light = planes(n), free = new Float32Array(n), was = new Uint8Array(n);
+  for (let y = 0; y < part.h; y += 1) for (let x = 0; x < part.w; x += 1) {
     const to = Math.floor(y / f) * w + Math.floor(x / f), at = ((y + part.y) * width + x + part.x) * 4;
+    if (marked[y * part.w + x]) was[to] = 1;
+    if (thing[y * part.w + x]) continue;
     free[to]! += 1;
     for (let c = 0; c < 3; c += 1) light[c]![to]! += LINEAR[data[at + c]!]!;
   }
@@ -171,7 +174,7 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
     for (let c = 0; c < 3; c += 1) light[c]![i] = Math.log(Math.max(0.0008, free[i]! > 0 ? light[c]![i]! / free[i]! : 1));
     free[i] = free[i]! >= f * f * 0.5 ? 1 : 0;
   }
-  const covered = free.map((on) => 1 - on), beside = dilate(Uint8Array.from(covered), w, h, 2), close = dilate(beside, w, h, 4);
+  const covered = free.map((on) => 1 - on), beside = dilate(Uint8Array.from(covered, (on, i) => on || was[i]!), w, h, 2), close = dilate(beside, w, h, 4);
   let shade: Uint8Array = new Uint8Array(n), shadeCells = 0, theirShade: number[] = [], weight = free.slice(), fit: Planes | null = null;
   const off = planes(n), dark = new Float32Array(n);
   const measure = () => {
@@ -193,12 +196,12 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
     const loose = unrest();
     // Ground as restless as this does not become even in the next rounds.
     if (loose > 1.48 * EVEN_WIDE * EVEN_HALF) { reading.why = 'restless'; return null; }
-    const calm = evened(dark, free, w, h, 1), least = Math.max(DARK, DARK_TIMES * loose);
+    const calm = evened(dark, free, w, h, 1), least = Math.max(DARK, runsOut, DARK_TIMES * loose);
     const tintOf = (i: number) => Math.max(off[0][i]!, off[1][i]!, off[2][i]!) - Math.min(off[0][i]!, off[1][i]!, off[2][i]!);
     const isShade = (i: number, from: number) => free[i]! > 0 && calm[i]! < -from && tintOf(i) <= TINT_FREE - TINT * calm[i]!;
     const next = new Uint8Array(n), queue: number[] = [];
     for (let i = 0; i < n; i += 1) if (beside[i] && isShade(i, least)) { next[i] = 1; queue.push(i); }
-    const faint = Math.max(FAINT_SHADE, FAINT_TIMES * loose), around = (i: number) => [i % w > 0 ? i - 1 : -1, i % w + 1 < w ? i + 1 : -1, i - w, i + w].filter((j) => j >= 0 && j < n);
+    const faint = Math.max(runsOut, FAINT_TIMES * loose), around = (i: number) => [i % w > 0 ? i - 1 : -1, i % w + 1 < w ? i + 1 : -1, i - w, i + w].filter((j) => j >= 0 && j < n);
     const lightest = calm.slice(), far = new Uint8Array(n), most = Math.min(250, Math.round(Math.max(w, h) * FAINT_REACH));
     const follow = (from: number[]) => {
       for (let head = 0; head < from.length; head += 1) {
@@ -211,16 +214,15 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
       }
       return from;
     };
-    if (follow(queue).length < covered.reduce((sum, on) => sum + on, 0) * APART_LEAST) {
-      const column = new Uint8Array(w);
-      for (let i = 0; i < n; i += 1) if (covered[i]) column[i % w] = 1;
-      const thingCells = covered.reduce((sum, on) => sum + on, 0);
-      for (let i = 0; i < n; i += 1) if (!next[i] && isShade(i, Math.max(APART_DARK, least))) {
-        next[i] = 1;
-        const piece = follow([i]);
-        const isSoft = piece.every((j) => around(j).every((k) => !free[k] || Math.abs(calm[k]! - calm[j]!) <= APART_STEP));
-        if (!isSoft || piece.length < thingCells * APART_LEAST || piece.filter((j) => column[j % w]).length < piece.length / 2) for (const j of piece) next[j] = 0;
-      }
+    follow(queue);
+    const column = new Uint8Array(w);
+    for (let i = 0; i < n; i += 1) if (covered[i]) column[i % w] = 1;
+    const thingCells = covered.reduce((sum, on) => sum + on, 0);
+    for (let i = 0; i < n; i += 1) if (!next[i] && isShade(i, Math.max(APART_DARK, least))) {
+      next[i] = 1;
+      const piece = follow([i]);
+      const isSoft = piece.every((j) => around(j).every((k) => !free[k] || Math.abs(calm[k]! - calm[j]!) <= APART_STEP));
+      if (!isSoft || piece.length < thingCells * APART_LEAST || piece.filter((j) => column[j % w]).length < piece.length / 2) for (const j of piece) next[j] = 0;
     }
     // What stands close by, in another color than the ground, has shade of its own: as far as it only gets lighter from there, it is that thing's.
     const theirs = next.map((_, i) => (free[i] && !close[i] && (calm[i]! > OTHER || (tintOf(i) > OTHER && !isShade(i, 0))) ? 1 : 0)), others: number[] = [];
@@ -246,14 +248,14 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
     if (!free[i]) { thingCells += 1; continue; }
     if (shade[i]) {
       const x = i % w, y = (i - x) / w;
-      wide += 1; isCut ||= dark[i]! < -DARK && ((open.l && x === 0) || (open.r && x === w - 1) || (open.t && y === 0) || (open.f && y === h - 1));
+      wide += 1; isCut ||= dark[i]! < -Math.max(DARK, runsOut) && ((open.l && x === 0) || (open.r && x === w - 1) || (open.t && y === 0) || (open.f && y === h - 1));
       continue;
     }
     if (Math.abs(dark[i]!) > EVEN_MOST * EVEN_WIDE) continue;
     ground += 1; miss.push(Math.abs(dark[i]!)); rough.push(Math.abs(dark[i]! - around3[i]!));
   }
   reading.half = quantile(miss, 0.5); reading.most = quantile(miss, 0.9); reading.rough = quantile(rough, 0.5); reading.rougher = quantile(rough, 0.9); reading.free = ground / Math.max(1, n - thingCells - wide); reading.shade = shadeCells / Math.max(1, thingCells);
-  const why = reading.rough > EVEN_HALF || reading.rougher > EVEN_MOST || reading.half > EVEN_HALF * EVEN_WIDE || reading.most > EVEN_MOST * EVEN_WIDE ? 'uneven' : reading.free < LEAST_GROUND ? 'no ground' : reading.shade > MOST_SHADE ? 'shade too large' : isCut ? 'shade goes on' : null;
+  const why = reading.rough > EVEN_HALF || reading.rougher > EVEN_MOST || reading.half > OFF_HALF || reading.most > OFF_MOST ? 'uneven' : reading.free < LEAST_GROUND ? 'no ground' : reading.shade > MOST_SHADE ? 'shade too large' : isCut ? 'shade goes on' : null;
   if (why) { reading.why = why; return null; }
 
   // What the surface misses beside the shade is carried on under it, so the two meet without a step.
@@ -273,20 +275,22 @@ export function splitPhoto(photo: PhotoPixels, look: PhotoPixels, cut: CutThing,
   const zoom = photo.width / look.width, { height, width } = look;
   const at = (v: number, most: number) => Math.max(0, Math.min(most, Math.round(v / zoom)));
   const box = { x: at(cut.at.x, width - 1), y: at(cut.at.y, height - 1), r: at(cut.at.x + cut.width, width), f: at(cut.at.y + cut.height, height) };
-  let best: { readonly part: PixelBox; readonly thing: Uint8Array; readonly surface: Surface; readonly miss: number } | null = null;
-  for (const share of ROOMS) {
+  let best: { readonly part: PixelBox; readonly thing: Uint8Array; readonly surface: Surface; readonly miss: number; readonly runsOut: number } | null = null;
+  // Where the light falls off by itself the faint dark is the ground's, and only what is darker is shade.
+  for (const [share, runsOut] of [...ROOMS.map((room) => [room, FAINT_SHADE] as const), ...[...ROOMS, NEAREST].map((room) => [room, FAINT_OWN] as const)]) {
+    if (best && runsOut === FAINT_OWN) break;
     const room = Math.ceil(Math.max(box.r - box.x, box.f - box.y) * share), x = Math.max(0, box.x - room), y = Math.max(0, box.y - room);
-    const part = { x, y, w: Math.min(width, box.r + room) - x, h: Math.min(height, box.f + room) - y }, thing = thingIn(part, cut, zoom), surface = readGround(look, part, thing, reading);
+    const part = { x, y, w: Math.min(width, box.r + room) - x, h: Math.min(height, box.f + room) - y }, thing = thingIn(part, cut, zoom), surface = readGround(look, part, thing, reading, thing, runsOut);
     const miss = reading.half + (1 - reading.free) * FOREIGN;
-    if (surface && (!best || miss < best.miss)) best = { part, thing, surface, miss };
+    if (surface && (!best || miss < best.miss)) best = { part, thing, surface, miss, runsOut };
     if (best && best.miss <= CLEAN) break;
   }
   if (!best) return null;
-  const { miss, part, thing: marked } = best, side = Math.max(box.r - box.x, box.f - box.y);
+  const { miss, part, runsOut, thing: marked } = best, side = Math.max(box.r - box.x, box.f - box.y);
   // Now that the ground is known it tells better than the colors did what is thing: the mark may hold ground in shade, and lack a rim.
   const first = against(look, part, best.surface, miss), held = groundHeld(first, marked, part), lacks = pieceLeftOut(first, marked, part, side * (guessed ? PIECE_NEAR : RIM_NEAR), side);
   const thing = held || lacks ? marked.map((on, i) => ((on && !held?.[i]) || lacks?.[i] ? 1 : 0)) : marked;
-  const surface = (thing === marked ? null : readGround(look, part, thing, reading)) ?? best.surface, now = against(look, part, surface, miss), readS = sampler(surface.shade, surface.w, surface.h, part.w, part.h);
+  const surface = (thing === marked ? null : readGround(look, part, thing, reading, marked, runsOut)) ?? best.surface, now = against(look, part, surface, miss), readS = sampler(surface.shade, surface.w, surface.h, part.w, part.h);
   // What is darker than the ground and yet no shade that reaches the thing from outside stays a part of it.
   const taken = held?.map((on, i) => Number(on && (now.dark[i]! > -DARK || readS(0, i % part.w, Math.floor(i / part.w)) > 0.5))) ?? null;
   if (taken) for (let i = 0; i < thing.length; i += 1) if (held![i] && !taken[i]) thing[i] = 1;
@@ -314,7 +318,10 @@ function groundHeld({ dark, other }: Against, marked: Uint8Array, { h, w }: Pixe
     const x = i % w, y = (i - x) / w;
     return Number(on && !other[i] && Math.abs(dark[y * w + Math.min(w - 1, x + 2)]! - dark[y * w + Math.max(0, x - 2)]!) <= HELD_STEP && Math.abs(dark[Math.min(h - 1, y + 2) * w + x]! - dark[Math.max(0, y - 2) * w + x]!) <= HELD_STEP);
   }), whole = dilate(erode(soft, w, h, 2), w, h, 2).map((on, i) => Number(on && soft[i])), { components, labels } = labelComponents(whole, w, h), size = marked.reduce((sum, on) => sum + on, 0);
-  const isGround = components.map(({ pixels }) => pixels >= Math.max(24, size * LEAST_HELD));
+  const outside = dilate(marked.map((on) => 1 - on), w, h, 4), seen = components.map(() => ({ dark: 0, isOpen: false }));
+  for (let i = 0; i < labels.length; i += 1) if (labels[i]) { const piece = seen[labels[i]! - 1]!; piece.dark += dark[i]!; piece.isOpen ||= outside[i] === 1; }
+  // Through a handle the ground is seen about as light as beside it.
+  const isGround = components.map(({ pixels }, k) => pixels >= Math.max(24, size * LEAST_HELD) && (seen[k]!.isOpen || seen[k]!.dark > -SEEN_THROUGH * pixels));
   const held = Uint8Array.from(labels, (label) => Number(label > 0 && isGround[label - 1]!));
   return held.some(Boolean) ? held : null;
 }
@@ -400,12 +407,15 @@ function shareOut(photo: PhotoPixels, cut: CutThing, zoom: number, part: PixelBo
     }
     return Math.min(1, Math.max(0, (most - COLORED) / COLORED));
   };
+  // A cable that runs out of the photo leaves no line in the shade beyond it.
+  const thin = Math.round(5 * zoom), middle = (a: number, b: number, c: number) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
+  const shadeAt = (c: number, u: number, v: number, isAside: boolean) => { const at = (d: number) => (isAside ? readS(c, u, Math.max(0, Math.min(whole.h - 1, v + d))) : readS(c, Math.max(0, Math.min(whole.w - 1, u + d)), v)); return middle(at(-thin), at(0), at(thin)); };
   const encode = (v: number) => Math.round(255 * linearToSrgb(Math.max(0, Math.min(1, v))));
   for (let Y = 0; Y < H; Y += 1) for (let X = 0; X < W; X += 1) {
     const x = Math.max(0, Math.min(wide - 1, X - over.l)), y = Math.max(0, Math.min(high - 1, Y - over.t)), u = x + l - left, v = y + t - top, to = (Y * W + X) * 4;
     const beyond = Math.max(Math.abs(X - over.l - x), Math.abs(Y - over.t - y)) / Math.max(1, reach), fades = beyond > 0 ? (1 - beyond) ** 2 * (1 + 2 * beyond) : 1;
     let through = 1;
-    for (let c = 0; c < 3; c += 1) { light[c] = Math.exp(readS(c, u, v) * fades); through = Math.min(through, light[c]!); }
+    for (let c = 0; c < 3; c += 1) { light[c] = Math.exp((beyond > 0 ? shadeAt(c, u, v, X - over.l !== x) : readS(c, u, v)) * fades); through = Math.min(through, light[c]!); }
     if (beyond > 0) {
       const alpha = Math.round((1 - through) * 255);
       if (alpha) { for (let c = 0; c < 3; c += 1) thing[to + c] = encode(((light[c]! - through) * readG(c, u, v)) / (1 - through)); thing[to + 3] = alpha; }
