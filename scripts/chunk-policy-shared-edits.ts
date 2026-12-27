@@ -5,6 +5,7 @@ export const SHARED_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/photoVersionPictures.ts',
     'src/ui/dialogs/PasteAdjustmentsDialog.tsx',
     'src/ui/dialogs/pasteAdjustments.ts',
+    'src/ui/dialogs/pasteAdjustmentsByNumber.ts',
     'src/ui/dialogs/pasteAdjustmentsCopy.ts',
   ],
   // Uses the paste group's code, so it is stored for offline use at the same time as that group.

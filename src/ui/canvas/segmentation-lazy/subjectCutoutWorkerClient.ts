@@ -300,10 +300,18 @@ export async function finishSubject(found: FoundSubject | null, width: number, h
 /**
  * What the finder found in the open photo by contrast alone, as the whole thing where the last look tells one by its edges.
  * Contrast lets go of a dog's face for the sand at its feet, and Ask would blur the face with the background.
+ * A pale product on pale paper gets the outline Select Subject gives it, so that both cut out the same thing.
  */
 export async function surelyWhole(found: SubjectCutoutResult, { height, width }: { readonly width: number; readonly height: number }, rgba: Uint8Array, signal: AbortSignal): Promise<SubjectBackgroundCutoutResult | null> {
-  if (found?.method !== 'contrast' || found.faceGrid || found.guidedByRegion) return found;
+  if (!found?.alpha || found.method === 'portrait' || found.faceGrid || found.guidedByRegion) return found;
   const photo = async () => ({ width, height, data: rgba.slice() });
+  if (found.method !== 'contrast') {
+    const onPaper = await finishSubject({ alpha: found.alpha, unsure: true, byContrast: false, onPaper: true }, width, height, { preview: photo, full: photo, refine: async () => null }, signal).catch(() => null);
+    if (!onPaper?.onPaper) return found;
+    // Ask shows no draft of an outline it cannot vouch for; the one it had is better than none.
+    const { leastProduct } = await import('@/lib/automation/agent/creativePartner/regions/backdropReach');
+    return leastProduct(width, height, rgba, onPaper.alpha) === 'unsure' ? found : { ...found, alpha: onPaper.alpha, seedAlpha: onPaper.alpha };
+  }
   const whole = await finishSubject({ alpha: found.alpha, unsure: true, byContrast: true }, width, height, { preview: photo, full: photo, refine: async () => null }, signal).catch(() => null);
   // Told in a second way, it is no longer by contrast alone.
   return whole?.byEdges && !whole.unsure ? { ...found, alpha: whole.alpha, seedAlpha: whole.alpha, method: 'plain-background', byEdges: true } : found;

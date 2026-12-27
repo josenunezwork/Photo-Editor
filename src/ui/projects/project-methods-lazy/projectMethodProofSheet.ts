@@ -58,6 +58,8 @@ export interface ProofSheetEntry {
   /** `left-out`: a kept or ready result whose photo was rejected or left out since. Only All prints it, marked so. */
   readonly bucket: 'kept' | 'ready' | 'needs-check' | 'left-out';
   readonly reason: string | null;
+  /** A person showed the outline of this finished photo. */
+  readonly outlineShown?: true;
 }
 
 export interface ProofSheetDataset {
@@ -194,11 +196,12 @@ function mapResultRowToEntry(
   const ref = refsById.get(row.documentRefId);
   const title = ref?.title ?? row.documentRefId;
   const thumbnail = ref?.thumbnail ?? null;
+  const shown = row.outlineShown ? { outlineShown: true as const } : {};
   if (row.state === 'kept') {
-    return { jobId, ordinal: row.ordinal, documentRefId: row.documentRefId, title, thumbnail, bucket: 'kept', reason: null };
+    return { jobId, ordinal: row.ordinal, documentRefId: row.documentRefId, title, thumbnail, bucket: 'kept', reason: null, ...shown };
   }
   if (row.state === 'changed') {
-    return { jobId, ordinal: row.ordinal, documentRefId: row.documentRefId, title, thumbnail, bucket: 'ready', reason: null };
+    return { jobId, ordinal: row.ordinal, documentRefId: row.documentRefId, title, thumbnail, bucket: 'ready', reason: null, ...shown };
   }
   const reason = row.missing
     ? PROJECT_METHODS_COPY.noResult
@@ -332,7 +335,7 @@ export function planProofSheetPages(
   const readyCount = pairs.filter((entry) => entry.bucket === 'ready').length;
   const leftOutCount = pairs.filter((entry) => entry.bucket === 'left-out').length;
   const checkCount = checks.length;
-  const countsLine = COPY.sheetCounts(keptCount, readyCount, checkCount, leftOutCount);
+  const countsLine = COPY.sheetCounts(keptCount, readyCount, checkCount, leftOutCount, pairs.filter((entry) => entry.outlineShown).length);
   const showReadyBadge = scope !== 'kept' && keptCount > 0 && readyCount > 0;
 
   const rawPages: Array<

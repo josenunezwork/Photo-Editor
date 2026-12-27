@@ -28,6 +28,8 @@ export interface FoundSubject {
   readonly person?: boolean;
   /** Told by an outline that lies on the photo's edges all round, not by colour alone. */
   readonly byEdges?: boolean;
+  /** Asked: only a pale product on pale paper is looked for, for Ask. Answered: that is how it was told. */
+  readonly onPaper?: boolean;
 }
 
 export interface SubjectFinishPorts {
@@ -108,7 +110,7 @@ function compare(mask: Uint8Array, width: number, height: number, seed: Uint8Arr
 /**
  * The last look at a found subject before a person sees it, for Select Subject and Replace Background: the engine and the
  * batch take the finder's answer as it is, and theirs must not move; Ask takes this one only for a thing found by contrast
- * alone (`surelyWhole`). Where the finder went by contrast alone or gave up (`found` null), a product in front of a wall and
+ * alone, and the outline of a pale product on pale paper (`surelyWhole`). Where the finder went by contrast alone or gave up (`found` null), a product in front of a wall and
  * a table is looked for whole; then openings still filled with the old backdrop are cleared. Null when there is still no
  * subject.
  */
@@ -129,6 +131,7 @@ export async function finishFoundSubject(
     const alpha = await atFullSize(pale.seed, pale.width, pale.height, FAINT_EDGE);
     if (alpha?.length === width * height) result = { alpha, unsure: found?.unsure ?? true };
   }
+  if (found?.onPaper) return result === found ? null : { ...result!, onPaper: true };
   // First of all, so that what was taken for a person is seen to be headphones, and fur is not taken along with a jar.
   const hue = result === found ? findSubjectByHue(small) : null, told = hue && (found ? productByHue(hue, found.alpha, width, height, found.person === true) : hue.seed);
   if (hue && told) {

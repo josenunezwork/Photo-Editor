@@ -32,10 +32,9 @@ async function defaultComputeQuick(
   const outcome = await mod.computeSubjectCutout({ ...source, rgba, documentId }, signal, undefined, {
     retainRuntime: true, litBackdrop: true, onRefusalReason: reason => { refusalReason = reason; },
   });
-  if (outcome?.method === 'contrast') {
+  if (outcome) {
     return (await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')).surelyWhole(outcome, source, rgba, signal);
   }
-  if (outcome) return outcome;
   return refusalReason ? { alpha: null, refusalReason } : null;
 }
 

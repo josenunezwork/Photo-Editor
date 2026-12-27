@@ -46,6 +46,8 @@ function sameValue(name: string, wanted: string | number, got: string | number |
   }
   if (typeof wanted === 'number') return Math.abs(Number(got) - wanted) <= (name === 'ratio' ? 0.01 : Math.max(0.1, Math.abs(wanted) * 0.02));
   const plain = (value: string | number) => String(value).toLowerCase().replace(/^#/u, '').trim();
+  // One place has two names: "upper left" is "top left", "the middle" the center.
+  if (name === 'area') { const one = (value: string | number) => plain(value).replace(/\bupper\b/gu, 'top').replace(/\blower\b/gu, 'bottom').replace(/\bmiddle\b/gu, 'center'); return one(got) === one(wanted); }
   if (name !== 'color') return plain(got) === plain(wanted);
   const pale = COLORS[plain(wanted)] ? undefined : namedColor(plain(wanted));
   const hex = COLORS[plain(wanted)] ?? pale ?? plain(wanted), found = COLORS[plain(got)] ?? plain(got);

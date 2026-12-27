@@ -27,6 +27,7 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-library', holds: 'saved projects: names, notes, photo records, small previews, links to files', label: 'saved projects', kept: PROJECTS_KEPT },
   { kind: 'indexeddb', name: 'gimpshop-library-tiles', holds: 'pixels of the photos, edits and saved versions in saved projects', label: 'saved projects', kept: PROJECTS_KEPT },
   { kind: 'indexeddb', name: 'gimpshop-project-films', holds: 'the film made in a saved project: its title, order and sound; deleted with the project', label: 'saved projects', kept: PROJECTS_KEPT },
+  { kind: 'indexeddb', name: 'gimpshop-shown-outlines', holds: 'outlines a person showed for photos in a saved project; deleted with the photo or the project', label: 'saved projects', kept: PROJECTS_KEPT },
   { kind: 'indexeddb', name: 'gimpshop-recovery', holds: 'crash-recovery records of open photos', label: 'crash recovery copies' },
   { kind: 'indexeddb', name: 'gimpshop-tile-checkpoints', holds: 'pixels of crash-recovery copies', label: 'crash recovery copies' },
   { kind: 'indexeddb', name: 'gimpshop-undo-spill', holds: 'pixels Undo needs, moved out of memory', label: 'undo history' },

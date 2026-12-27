@@ -3,7 +3,10 @@ import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { forgetPressedCommands, lastCommand } from '@/lib/command/commandFollowUp';
+import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { useEditorStore } from '@/state/editorStore';
+import { runSelectRectangle } from '@/ui/layout/menuBar/selectRectangleCommand';
 import { AskEditorTools } from './AskEditorTools';
 import { ASK_COPY } from './askCopy';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
@@ -13,7 +16,7 @@ import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/eng
 beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
 const store = () => useEditorStore.getState();
-afterEach(() => { cleanup(); store().setDocument(null); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); forgetPressedCommands(); store().setDocument(null); vi.restoreAllMocks(); });
 const command = (overrides: Partial<PaletteCommand> = {}): PaletteCommand => ({
   id: 'rotate', title: 'Rotate Layer 90° CCW', group: 'Layer', enabled: true, run: vi.fn(), ...overrides,
 });
@@ -34,6 +37,25 @@ describe('Ask tool handoff', () => {
     fireEvent.click(screen.getByRole('button', { name: tool.title }));
     expect(screen.getByRole('button', { name: ASK_COPY.undoKeep })).toBeTruthy();
     act(() => store().addEffectToActiveLayer('exposure'));
+    expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
+  });
+
+  it('says that the selection beside an edit needs an Undo of its own, and offers it next', () => {
+    store().newDocument(40, 30, 'white'); store().clearHistory();
+    const automation = (id: string) => ({ id, requiresInput: true, requiresConfirmation: false, sideEffect: 'reversible-edit', sideEffectSource: 'declared' }) as const;
+    const select = command({ id: 'editor.select.rectangle', automation: automation('editor.select.rectangle'), title: 'Select Rectangle', group: 'Select', run: ((values: EditorCommandParameters) => runSelectRectangle(values)) as PaletteCommand['run'] });
+    const blur = command({ id: 'editor.filter.gaussian-blur', automation: automation('editor.filter.gaussian-blur'), title: 'Gaussian Blur', group: 'Filter', run: () => store().addEffectToActiveLayer('exposure') });
+    const composerRef = createRef<HTMLTextAreaElement>(), wish = 'blur the top third by 4 px';
+    render(<><textarea ref={composerRef} /><AskEditorTools commands={[blur]} commandWords={new Map([[blur.id, wish]])} getCommands={() => [select, blur]} composerRef={composerRef} alternative={false} /></>);
+    fireEvent.click(screen.getByRole('button', { name: /^Select the top third/u }));
+    expect(lastCommand()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Gaussian Blur/u }));
+    expect(store().history.undoStack).toHaveLength(2);
+    expect(screen.getByText(ASK_COPY.selectionNeedsOneMoreUndo, { exact: false })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
+    expect(store().document?.selection?.bounds).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
+    expect(store().history.undoStack).toHaveLength(0);
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
   });
 });

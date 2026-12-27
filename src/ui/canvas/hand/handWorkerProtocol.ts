@@ -1,4 +1,4 @@
-import type { HandPlan } from '@/lib/hand/contract';
+import type { HandPlan, HandStroke } from '@/lib/hand/contract';
 import type { ExactAsk } from '@/lib/hand/exactRun';
 import type { HandLook } from '@/lib/hand/look';
 import type { NaturalTintOptions } from '@/lib/hand/naturalTint';
@@ -18,6 +18,7 @@ export type HandWorkerAsk =
   | { readonly kind: 'haired'; readonly id: number; readonly mask: Float32Array | null }
   | { readonly kind: 'folded'; readonly id: number; readonly fold: FoundFold | null }
   | { readonly kind: 'exacted'; readonly id: number; readonly done: HandAnswer | null }
+  | { readonly kind: 'pushed'; readonly id: number; readonly done: HandAnswer | null }
   | { readonly kind: 'judged'; readonly id: number; readonly shows: number | null };
 
 export type HandWorkerAnswer =
@@ -28,9 +29,14 @@ export type HandWorkerAnswer =
   | { readonly kind: 'hair'; readonly id: number; readonly req: number; readonly mask: Float32Array; readonly width: number; readonly height: number; readonly photo: HandPhoto; readonly strokes: readonly HairStroke[] }
   | { readonly kind: 'fold'; readonly id: number; readonly req: number; readonly pixels: Uint8Array; readonly width: number; readonly height: number; readonly way: readonly HandPoint[]; readonly radius: number }
   | { readonly kind: 'exact'; readonly id: number; readonly req: number; readonly ask: ExactAsk }
+  | { readonly kind: 'push'; readonly id: number; readonly req: number; readonly photo: HandPhoto; readonly stroke: HandStroke; readonly scale: number }
   | { readonly kind: 'judge'; readonly id: number; readonly req: number; readonly photo: HandPhoto; readonly patch: HandPatch }
   | { readonly kind: 'failed'; readonly req: number };
 
 /** What `handLook.worker` is asked, and what it answers; neither field when it failed. */
 export type HandLookAsk = { readonly id: number; readonly photo: HandPhoto } & ({ readonly kind: 'look' } | { readonly kind: 'traces'; readonly patch: HandPatch });
 export interface HandLookAnswer { readonly id: number; readonly look?: HandLook; readonly shows?: number }
+
+/** What `handPush.worker` is asked, and what it answers; null when it failed. */
+export interface HandPushAsk { readonly photo: HandPhoto; readonly stroke: HandStroke; readonly scale: number }
+export interface HandPushAnswer { readonly done: HandAnswer | null }

@@ -2,8 +2,10 @@ import { expect, it } from 'vitest';
 
 import { applyHomography, homographyFromUnitSquare } from '@/lib/homography';
 
+import { findFading } from './findFading';
 import { findStains } from './findStains';
 import { liftStainsInPlace } from './measureStain';
+import { mendLines } from './mendLines';
 import { readOldPhoto } from './readOldPhoto';
 import { restoreLayers } from './restoreLayers';
 import { isRepaired, usualSettings, type OldPhoto, type RestoreImage } from './restoreTypes';
@@ -32,6 +34,29 @@ it('brings a yellowed black and white print back to gray, and warms it only when
   expect(old.faded).toBeNull();
   expect(isRepaired(settings, 'yellowing')).toBe(true);
   expect(old.faults.find(({ id }) => id === 'toning')?.isSure).toBe(false);
+});
+
+it('takes the tint out of a gray print that yellowed more on one side, and leaves a photo of beige things its colors', () => {
+  const pale = (gray: number) => 52 + gray * 0.74;
+  const uneven = photo((gray, x) => { const share = 0.5 + 0.5 * (x / WIDTH); return [pale(gray), pale(gray) * (1 - 0.03 * share), pale(gray) * (1 - 0.11 * share)]; });
+  expect(findFading(uneven).isMonochrome).toBe(true);
+  expect(findFading(uneven).yellowing?.monochrome).toBe(true);
+  expect(findFading(uneven).contrast).not.toBeNull();
+  const beige = photo((gray, x) => { const share = (x >> 5) % 3; return [pale(gray), pale(gray) * (1 - 0.03 * share), pale(gray) * (1 - 0.05 * share)]; });
+  expect(findFading(beige).isMonochrome).toBe(false);
+});
+
+it('mends a deep scratch with its dark rim, so that no scar stays beside it', () => {
+  const width = 300, height = 240, data = new Uint8Array(width * height * 4), clean = (x: number, y: number) => 130 + ((x * 7919 + y * 104729) % 7) - 3;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const far = Math.abs(x - 150), wide = 3 + 0.7 * Math.sin(y / 9), value = far < wide ? 236 : clean(x, y) - (far < wide * 1.8 ? 34 : 0);
+    data.set([value, value, value, 255], (y * width + x) * 4);
+  }
+  const image = { width, height, data };
+  mendLines(image, [{ points: [{ x: 150, y: 20 }, { x: 150, y: 120 }, { x: 150, y: 220 }], halfWidth: 2, certainty: 1 }], null);
+  let worst = 0;
+  for (let x = 135; x < 166; x += 1) { let sum = 0; for (let y = 60; y < 180; y += 1) sum += image.data[(y * width + x) * 4]!; worst = Math.max(worst, Math.abs(sum / 120 - 130)); }
+  expect(worst).toBeLessThan(4);
 });
 
 it('lays the repairs on a print where it lies, also when it is not laid straight', () => {
