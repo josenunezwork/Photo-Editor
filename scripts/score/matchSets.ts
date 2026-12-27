@@ -2,13 +2,13 @@
  * The sets of `match.ts`: which six photos, what each was harmed by. The first photo of a set is never harmed, so it can
  * be named as the pattern. Photos are named, never kept in git.
  */
-import type { Harm, Rgb, Scene, Shot } from './matchScene';
+import type { Cast, Harm, Rgb, Scene, Shot } from './matchScene';
 
 /**
- * `pale`: more sets for work, of products as pale as their paper. `count` was counted four times and is work since; `new` is
- * to be counted, not looked at: other products, other light, other papers, and a hard shadow to one side in half of them.
+ * `pale`: more sets for work, of products as pale as their paper. `count` was counted four times and `new` once: both are work
+ * since. `sealed` is to be counted, not looked at: other colorings, other light, and in a quarter of them papers of several colors.
  */
-export type Half = 'work' | 'count' | 'pale' | 'new';
+export type Half = 'work' | 'count' | 'pale' | 'new' | 'sealed';
 export const KINDS = ['light', 'tint', 'contrast and color', 'size and place', 'backdrop', 'a bit of all', 'a stranger'] as const;
 export type Kind = (typeof KINDS)[number];
 export interface Case { readonly half: Half; readonly kind: Kind; readonly scene: Scene; readonly mixed: boolean }
@@ -142,6 +142,47 @@ function newCases(): Case[] {
   }));
 }
 
+const SEALED_SAME: Readonly<Record<string, Look>> = {
+  bowl: { photo: 'cat-bowl', glaze: [150, 176, 160] }, vase: { photo: 'cat-vase' }, shoe: { photo: 'coral-shoe', hue: 140 }, candle: { photo: 'cat-candle', glaze: [236, 206, 196] }, mug: { photo: 'cat-mug', glaze: [120, 128, 134] },
+  bottle: { photo: 'steel-bottle', glaze: [190, 120, 96] }, sneaker: { photo: 'cat-sneaker' }, lamp: { photo: 'linen-lamp', glaze: [220, 226, 232] },
+};
+const SEALED_MIXED: Readonly<Record<string, readonly Look[]>> = {
+  kitchen: [{ photo: 'cat-mug' }, { photo: 'cat-bowl', glaze: [208, 96, 70] }, { photo: 'steel-bottle' }, { photo: 'ribbed-vase' }, { photo: 'green-mug', hue: 210 }, { photo: 'clay-mug' }],
+  neutral: [{ photo: 'knit-sneaker', glaze: [120, 122, 124] }, { photo: 'cat-vase' }, { photo: 'steel-bottle', glaze: [96, 96, 98] }, { photo: 'cream-headphones' }, { photo: 'cat-candle' }, { photo: 'cat-mug' }],
+  shelf: [{ photo: 'blue-candle' }, { photo: 'cat-lamp' }, { photo: 'navy-backpack' }, { photo: 'cat-vase', glaze: [90, 92, 96] }, { photo: 'bath-bottle', glaze: [170, 196, 150] }, { photo: 'cat-sneaker' }],
+};
+const SHINE: Cast = { dark: 0.6, reach: 2.6 };
+const paper = (...all: readonly (Rgb | number)[]): Harm[] => all.map(one => typeof one === 'number' ? { slope: one } : { paper: one });
+/** Kind, which product or mix, the backdrop, the frame, what each photo but the first is harmed by, and a hard light from one side. The first five stand on papers of several colors. */
+const SEALED: readonly (readonly [Kind, string, Rgb, readonly [number, number], readonly Harm[], Cast?])[] = [
+  ['backdrop', 'neutral', [246, 246, 246], [1500, 1200], paper([214, 230, 216], [216, 217, 218], 0.34, [238, 222, 212], [232, 232, 232])],
+  ['backdrop', 'kitchen', [224, 233, 226], [1500, 1500], paper([238, 238, 237], 0.3, [214, 214, 215], [226, 226, 225], [212, 224, 240]), SHINE],
+  ['backdrop', 'shelf', [240, 230, 214], [1650, 1100], paper([239, 229, 214], [226, 226, 227], [241, 231, 216], [212, 224, 238], [238, 229, 213])],
+  ['backdrop', 'neutral', [236, 220, 222], [1200, 1500], paper([214, 226, 214], [208, 222, 238], [228, 228, 228], [244, 234, 212], 0.38)],
+  ['a bit of all', 'kitchen', [244, 244, 243], [1600, 1600], [{ paper: [218, 230, 220], size: 0.8 }, { paper: [222, 222, 223], right: 0.07 }, { slope: 0.3 }, { paper: [236, 224, 206], down: 0.05 }, { stops: -0.5 }]],
+  ['light', 'bowl', [238, 238, 240], [1500, 1125], [{ stops: -0.9 }, { stops: 0.16 }, { stops: -0.35 }, { stops: -1.2 }, { stops: -0.6 }], SHINE],
+  ['light', 'shelf', [230, 230, 229], [1400, 1750], [{ stops: 0.2 }, { stops: -0.55 }, { stops: -1.05 }, { stops: -0.3 }, { stops: 0.1 }]],
+  ['tint', 'vase', [241, 240, 238], [1600, 1600], [{ tint: warm(-0.9) }, { tint: warm(0.8) }, { tint: green(1) }, { tint: warm(0.4) }, { tint: green(-0.8) }], SHINE],
+  ['tint', 'neutral', [245, 245, 244], [1500, 1500], [{ tint: warm(1) }, { tint: green(0.9) }, { tint: warm(-0.6) }, { tint: warm(0.5) }, { tint: warm(-1) }]],
+  ['tint', 'shoe', [228, 229, 231], [6000, 4000], [{ tint: green(-0.9) }, { tint: warm(0.9) }, { tint: warm(-0.5) }, { tint: warm(1.1) }, { tint: warm(-1) }]],
+  ['contrast and color', 'bottle', [234, 234, 232], [1200, 1500], [{ contrast: 0.8 }, { color: 1.3 }, { contrast: 1.18 }, { color: 0.7 }, { contrast: 0.88, color: 1.2 }], SHINE],
+  ['contrast and color', 'candle', [243, 240, 235], [1500, 1125], [{ color: 0.65 }, { contrast: 1.2 }, { contrast: 0.84 }, { color: 1.3 }, { contrast: 1.1, color: 0.8 }]],
+  ['size and place', 'sneaker', [235, 236, 238], [1650, 1100], [{ size: 0.78, down: 0.06 }, { right: 0.08 }, { size: 1.12 }, { down: -0.07, size: 0.9 }, { turn: 2.5 }]],
+  ['size and place', 'kitchen', [247, 247, 246], [6000, 4000], [{ size: 0.75 }, { right: -0.09, down: 0.04 }, { size: 1.14 }, { down: 0.08 }, { size: 0.86, right: 0.06 }], SHINE],
+  ['a bit of all', 'mug', [240, 236, 230], [1500, 1500], [{ stops: -0.6, size: 0.82 }, { tint: warm(0.8), right: 0.06 }, { paper: [220, 221, 222] }, { tint: warm(-0.8), down: -0.06 }, { contrast: 0.87, stops: -0.3 }], SHINE],
+  ['a bit of all', 'lamp', [226, 227, 226], [1400, 1750], [{ tint: green(0.9), size: 1.1 }, { stops: -0.95 }, { slope: 0.32, right: -0.06 }, { tint: warm(0.6), stops: -0.4 }, { size: 0.76, down: 0.05 }]],
+  ['backdrop', 'candle', [238, 238, 236], [1600, 1600], paper([218, 228, 240], 0.36, [212, 212, 211], [240, 230, 218], [228, 228, 230]), SHINE],
+  ['a stranger', 'bowl', [246, 245, 243], [1500, 1200], [{ stops: -0.7 }, { tint: warm(0.7) }, {}, { size: 0.8 }, { tint: green(0.8), stops: -0.3 }]],
+  ['a stranger', 'neutral', [237, 237, 238], [1650, 1100], [{ tint: warm(-0.8) }, { stops: -0.8 }, {}, { size: 1.12, down: 0.04 }, { stops: 0.14, right: 0.06 }]],
+  ['a stranger', 'shoe', [233, 230, 226], [1200, 1500], [{ size: 0.84, stops: -0.4 }, { tint: warm(0.7) }, {}, { down: -0.07 }, { stops: -0.9 }], SHINE],
+];
+const sealedCases = (): Case[] => SEALED.map(([kind, what, backdrop, [width, height], harms, cast], next): Case => {
+  const one = SEALED_SAME[what], looks = one ? same(one.photo).map(look => ({ ...one, ...look })) : SEALED_MIXED[what]!;
+  const shots = looks.map((look, i): Shot => kind === 'a stranger' && i === 3
+    ? { photo: ['watch-desk', 'desk-lamp3', 'brunch'][next % 3]!, name: 'Photo 4', harm: {}, stranger: true } : { ...look, name: `Photo ${(i + 1).toString()}`, harm: i ? harms[i - 1]! : {} });
+  return { half: 'sealed', kind, mixed: !one, scene: { backdrop, width, height, fill: [0.74, 0.64, 0.7][next % 3]!, shots, ...(cast ? { cast } : {}) } };
+});
+
 export function matchCases(): Case[] {
   const cases: Case[] = [];
   for (const half of ['work', 'count'] as const) {
@@ -162,5 +203,5 @@ export function matchCases(): Case[] {
     const looks = typeof what === 'string' ? same(what) : PALE_MIX[what]!, [width, height] = next === 5 ? [6000, 4000] : FRAMES[next % FRAMES.length]!;
     cases.push({ half: 'pale', kind, mixed: typeof what === 'number', scene: { backdrop, width, height, fill: next % 3 === 0 ? 0.8 : 0.66, shots: looks.map((look, i): Shot => ({ ...look, name: `Photo ${(i + 1).toString()}`, harm: i ? HARMS[kind][harm]![i - 1]! : {} })) } });
   });
-  return [...cases, ...newCases()];
+  return [...cases, ...newCases(), ...sealedCases()];
 }

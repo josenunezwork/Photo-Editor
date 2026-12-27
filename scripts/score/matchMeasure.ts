@@ -158,6 +158,14 @@ const range = (values: readonly number[]) => Math.max(...values) - Math.min(...v
 const farthest = (points: readonly (readonly number[])[]) => Math.max(0, ...points.flatMap((p, i) => points.slice(i + 1).map(o => Math.hypot(...p.map((v, c) => v - o[c]!)))));
 export interface Unlike { readonly light: number; readonly tint: number; readonly backdrop: number; readonly slope: number; readonly size: number; readonly place: number; readonly turn: number; readonly tones: number; readonly color: number; readonly shape: number; readonly wrongTint: number; readonly wrongLight: number; readonly found: number; readonly shreds: number; readonly patches: number }
 
+/** How much further each product's color, and its light, is from the true one than before the mending; below 0 it came nearer. */
+export const awayBy = (before: readonly (Apart | null)[], after: readonly (Apart | null)[]): { color: number; light: number; photo: number } => {
+  const each = after.flatMap((now, i) => { const was = before[i]; return now && was ? [{ color: Math.hypot(now.a, now.b) - Math.hypot(was.a, was.b), light: Math.abs(now.light) - Math.abs(was.light), photo: i + 1 }] : []; });
+  return { color: Math.max(...each.map(one => one.color)), light: Math.max(...each.map(one => one.light)), photo: each.reduce((worst, one) => one.color > worst.color ? one : worst).photo };
+};
+/** Past this a person sees that a product was given a color it does not have. */
+export const AWAY = 2;
+
 /** Alike in size and place: as they were before the harm, or all equally large, or all in the same place. */
 const sizeRange = (set: readonly Apart[]) => Math.min(range(set.map(p => Math.log(p.size))), range(set.map(p => Math.log(p.fill))));
 const placeRange = (set: readonly Apart[]) => Math.min(Math.max(range(set.map(p => p.right)), range(set.map(p => p.down))), Math.max(range(set.map(p => p.x)), range(set.map(p => p.y))));
