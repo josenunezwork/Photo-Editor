@@ -64,6 +64,7 @@ import { closingStroke, isStyleBeyondRim, RimPainter } from './rimPainter';
 import { DrawArea } from './drawArea';
 import { changedPhotoPart, clippingRunPart, entryReach, finishedRun, type DrawnEntries } from './entryPhotoPart';
 import type { StylePart } from './layerPhotoPart';
+import { LayerExchange, type KnownPixelBounds } from './layerExchange';
 import { goesByColour } from './ops/opSpatialClass';
 import { onPart, partPicture } from './stylePartOnPhoto';
 import { effectReach, maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
@@ -454,7 +455,8 @@ export class Compositor {
   private lastDrawnEntries = null as DrawnEntries | null;
   private readonly sourceRevisions = new Map<string, number>();
   private readonly coveragePatches = new CoveragePatches((texture, size, rect, mask) => this.readback.readTextureRegionSrgb(texture, size.w, size.h, rect, mask));
-  private readonly pixelBounds = new Map<string, { texture: Texture; revision: number; generation: number; box: RegionRect | null }>();
+  private layerExchangeRoute: LayerExchange | undefined;
+  private readonly pixelBounds = new Map<string, KnownPixelBounds>();
   private readonly textureIdentityIds = new WeakMap<object, number>();
   private nextTextureIdentityId = 1;
   private readonly layerResourceWitnesses = new WeakMap<object, Readonly<{
@@ -773,14 +775,10 @@ export class Compositor {
 
   /**
    * Stages a whole-layer RGBA8 output buffer directly into `finalId`'s native
-   * linear RGBA16F texture across short async row bands, verifies its
-   * `linear_to_srgb` round-trip asynchronously via PBO + fenceSync, and
-   * pre-allocates `backupId` before the synchronous publication fence so the
-   * atomic commit turn performs zero VRAM allocations and no redundant final
-   * texture copy on 24–50 MP layers.
+   * linear RGBA16F texture across short async row bands and verifies its
+   * `linear_to_srgb` round-trip asynchronously via PBO + fenceSync.
    */
-  async prepareWholeLayerPixelsAsync(
-    backupId: string,
+  private async prepareWholeLayerPixelsAsync(
     finalId: string,
     width: number,
     height: number,
@@ -821,6 +819,9 @@ export class Compositor {
         return false;
       }
 
+      // The card is still taking the pixels in; every question from here on would hold the page until it has them.
+      await this.whenGpuIdle(signal);
+      if (signal?.aborted || this.disposed || this.isContextLost()) return false;
       const finalTexture = this.resources.ensureLayerTexture(finalId, width, height);
       this.convertRgba8UploadInto(upload, finalTexture, true);
       this.bumpLayerSourceRevision(finalId);
@@ -832,17 +833,6 @@ export class Compositor {
         return false;
       }
 
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      if (signal?.aborted || this.disposed || this.isContextLost()) {
-        return false;
-      }
-      this.resources.ensureLayerTexture(backupId, width, height);
-      this.gl.flush();
-
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      if (signal?.aborted || this.disposed || this.isContextLost()) {
-        return false;
-      }
       succeeded = true;
       return true;
     } catch {
@@ -851,42 +841,52 @@ export class Compositor {
       upload?.destroy();
       if (!succeeded) {
         this.disposeLayerResource(finalId);
-        this.disposeLayerResource(backupId);
       }
       this.activeTransientGpuOps = Math.max(0, (this.activeTransientGpuOps ?? 1) - 1);
     }
   }
 
   /**
-   * Installs a pre-converted, already round-trip-verified `finalId` snapshot
-   * from {@link prepareWholeLayerPixelsAsync} into `layerId` via a checked
-   * GPU-to-GPU copy inside the synchronous publication fence.
+   * Makes a whole-layer edit ready beside the layer, which stays as it is: afterwards `finalId` holds `pixels`, checked
+   * against them, and `backupId` holds the same, checked bit for bit against `finalId`, both behind a fence.
+   * {@link exchangeLayerPixels} then lets the edit in without a wait and leaves the photo's own storage under `backupId`.
+   * `visible` is the box of the pixels with any opacity. The answer tells whether all three are still as they were
+   * checked; null when there was no room or the edit was stopped, and then nothing is left behind.
    */
-  installPreparedWholeLayerPixelsChecked(
-    layerId: string,
-    finalId: string,
-    width: number,
-    height: number,
-  ): boolean {
-    if (this.disposed || this.isContextLost()) {
-      return false;
-    }
-    const preparedTexture = this.resources.getTexture(finalId);
-    if (!preparedTexture || preparedTexture.width !== width || preparedTexture.height !== height) {
-      return false;
-    }
-    this.materializeLazyBackupsForSource(layerId);
-    this.previewTargetSizes.delete(layerId);
-    const destination = this.resources.ensureLayerTexture(layerId, width, height);
-    if (!this.copyTextureChecked(preparedTexture, destination, true)) {
-      return false;
-    }
-    this.bumpLayerSourceRevision(layerId);
-    const installed = this.resources.getTexture(layerId);
-    return !this.gl.isContextLost()
-      && installed === destination
-      && installed.width === width
-      && installed.height === height;
+  async prepareLayerExchangeAsync(
+    layerId: string, backupId: string, finalId: string, width: number, height: number, pixels: Uint8Array,
+    visible: RegionRect | null, signal?: AbortSignal,
+  ): Promise<(() => boolean) | null> {
+    const witness = (id: string) => this.captureLayerResourceWitness(id, width, height);
+    const layer = witness(layerId);
+    if (!layer || !(await this.prepareWholeLayerPixelsAsync(finalId, width, height, pixels, signal))) return null;
+    const copied = await this.layerExchange.readyCopy(finalId, backupId, visible, signal);
+    const witnesses = [layer, witness(finalId), witness(backupId)];
+    const unchanged = () => !this.disposed && witnesses.every(seen => seen !== null && this.layerResourceWitnessMatches(seen));
+    if (copied && unchanged()) return unchanged;
+    if (!this.disposed) for (const id of [finalId, backupId]) this.disposeLayerResource(id);
+    return null;
+  }
+
+  /** A layer and one of its History copies exchange their pixels, and what is known of where those are visible. */
+  exchangeLayerPixels(layerId: string, copyId: string): boolean { return this.layerExchange.exchange(layerId, copyId); }
+
+  private get layerExchange(): LayerExchange {
+    return this.layerExchangeRoute ??= new LayerExchange({
+      gl: this.gl, resources: this.resources, readback: this.readback, pixelBounds: this.pixelBounds,
+      gone: () => this.disposed || this.isContextLost(), copyTexture: (source, destination) => { this.copyTexture(source, destination); },
+      whenIdle: () => this.whenGpuIdle(), filledBy: id => { const lazy = this.lazyLayerBackups?.get(id); return lazy ? lazy.held ? 'step' : 'stroke' : null; },
+      fillOnDemand: (id, layerId) => {
+        const { width, height } = this.resources.getTexture(id)!;
+        this.lazyLayerBackups.set(id, { ...createLazyBackupEntry(layerId, 'layer', width, height), held: true });
+      },
+      completeCopies: (layerId, copyId) => {
+        this.materializeLazyBackup(copyId);
+        this.materializeLazyBackupsForSource(layerId); this.previewTargetSizes.delete(layerId);
+      },
+      sourceRevision: id => this.getSourceRevision(id), bumpSourceRevision: id => { this.bumpLayerSourceRevision(id); },
+      dispose: id => { this.disposeLayerResource(id); },
+    });
   }
 
   /**
@@ -894,10 +894,10 @@ export class Compositor {
    */
   verifyLayerMatchesBackupBitExact(layerId: string, backupId: string): boolean {
     if (this.disposed || this.isContextLost()) return false;
-    const layer = this.resources.getTexture(layerId);
-    const backup = this.resources.getTexture(backupId);
-    if (!layer || !backup) return false;
-    return this.textureStorageMatches(layer, backup);
+    this.materializeLazyBackup(backupId);
+    discardStaleGlErrors(this.gl); // One left waiting, as by a full card, says nothing about these bits.
+    const layer = this.resources.getTexture(layerId), backup = this.resources.getTexture(backupId);
+    return !!layer && !!backup && this.textureStorageMatches(layer, backup);
   }
 
   private ensureLiquifyTexture(width: number, height: number): Texture {
@@ -4848,6 +4848,8 @@ export class Compositor {
    * room for; the copy itself needs none, and `sourceId` stays, so it is then made without that safety.
    */
   restoreLayerForUndo(sourceId: string, targetId: string): boolean {
+    const taken = this.layerExchange.takeKept(sourceId, targetId);
+    if (taken !== null) return taken;
     if (this.restoreLayerTexture(sourceId, targetId)) return true;
     const source = this.resources.getTexture(sourceId);
     const destination = this.resources.getTexture(targetId);
@@ -8413,7 +8415,10 @@ export class Compositor {
     const backup = this.resources.getTexture(backupId);
     if (!source || !backup) return;
     if (!lazy.copiedTiles.includes(0)) return;
-    this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.copiedTiles, 0);
+    const fill = () => this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.copiedTiles, 0);
+    // History holds this one: a copy the card will not make is let go, and what it holds counts as the same picture as before.
+    if (lazy.held) { if (!glWorkAccepted(this.gl, fill)) this.disposeLayerResource(backupId); return; }
+    fill();
     lazy.copiedTiles.fill(1);
     this.sourceRevisions?.set(backupId, (this.sourceRevisions.get(backupId) ?? 0) + 1);
   }

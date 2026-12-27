@@ -88,6 +88,10 @@ function loadAgentDocumentGeometryResourceCodecFactory(): Promise<AgentDocumentG
   return pendingAgentDocumentGeometryResourceCodecFactory;
 }
 
+export function sameStorage(a: Texture, b: Texture): boolean {
+  return a.width === b.width && a.height === b.height && a.internalFormat === b.internalFormat && a.format === b.format && a.type === b.type;
+}
+
 export interface LayerResources {
   texture: Texture;
   mask?: Texture;
@@ -439,6 +443,23 @@ export class ResourceManager {
     next.delete(stageId);
     this.resources = next;
     try { target.texture.destroy(); } catch { /* the live map already holds the staged replacement */ }
+    return true;
+  }
+
+  /**
+   * Two ids exchange their pixels without a copy; each keeps its own mask. What `heldId` holds stays the same picture for
+   * History, whose proof follows it onto the other texture. The caller sees to it that the texture gets those pixels.
+   */
+  exchangeLayerTextures(firstId: string, secondId: string, heldId?: string): boolean {
+    const first = this.resources.get(firstId), second = this.resources.get(secondId);
+    if (!first || !second || firstId === secondId || !sameStorage(first.texture, second.texture)) return false;
+    const held = heldId === undefined ? undefined : this.resources.get(heldId);
+    const token = held && this.currentContent(heldId!, held)?.token;
+    const next = new Map(this.resources);
+    next.set(firstId, { ...first, texture: second.texture });
+    next.set(secondId, { ...second, texture: first.texture });
+    this.resources = next;
+    if (token) this.residentContent.set(next.get(heldId!)!, this.contentIdentity(heldId!, next.get(heldId!)!, token));
     return true;
   }
 

@@ -14,6 +14,8 @@ const TILE_SIZE = 256;
 export interface LazyBackupEntry {
   readonly sourceId: string;
   readonly kind: DrawableKind;
+  /** Set for a copy History already holds, made again after an Undo or Redo (`layerExchange.ts`). */
+  readonly held?: true;
   readonly width: number;
   readonly height: number;
   readonly tilesX: number;

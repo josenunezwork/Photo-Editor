@@ -703,6 +703,7 @@ describe('Compositor demand-paged backups and whole-drawable writers', () => {
       lazyLayerBackups: new Map(),
       maskBackupOrigins: new Map(),
       previewTargetSizes: new Map(),
+      pixelBounds: new Map(),
       recycledBackupTexture: null,
       recycledMaskBackupTexture: null,
       sourceRevisions: new Map(),
@@ -729,6 +730,7 @@ describe('Compositor demand-paged backups and whole-drawable writers', () => {
         restoreLayerResourceSnapshotChecked: (snapshot: { id: string }) => { write(snapshot.id); return snapshot.id; },
         restoreAgentDocumentGeometryResourcesChecked: () => { write('photo'); return ['photo']; },
         replaceLayerSourceFromStage: (id: string) => { write(id); return true; },
+        exchangeLayerTextures: (id: string) => { write(id); return true; },
       },
     });
     return { compositor, tileStore };
@@ -736,7 +738,7 @@ describe('Compositor demand-paged backups and whole-drawable writers', () => {
 
   const snapshot = { id: 'photo', source: null, mask: null } as never;
   const writers: readonly (readonly [string, (compositor: Compositor) => unknown])[] = [
-    ['installPreparedWholeLayerPixelsChecked', c => c.installPreparedWholeLayerPixelsChecked('photo', 'prepared', 512, 256)],
+    ['exchangeLayerPixels', c => c.exchangeLayerPixels('photo', 'prepared')],
     ['restoreLayerResourceSnapshot', c => c.restoreLayerResourceSnapshot(snapshot, 1024)],
     ['restoreLayerResourceSnapshotChecked', c => c.restoreLayerResourceSnapshotChecked(snapshot, 1024)],
     ['restoreAgentDocumentGeometryResourcesChecked', c => c.restoreAgentDocumentGeometryResourcesChecked([{ layerId: 'photo' }] as never, {} as never, 1024)],

@@ -237,6 +237,13 @@ void main() {
 }
 `;
 
+function everyByteIsFull(reduced: Uint8Array): boolean {
+  for (let i = 0; i < reduced.length; i += 4) {
+    if (reduced[i] !== 255) return false;
+  }
+  return true;
+}
+
 export interface PendingPboRead {
   pbo: WebGLBuffer;
   sync: WebGLSync;
@@ -666,6 +673,33 @@ export class CompositorReadback {
    */
   verifyTexturesMatchBitExact(source: Texture, destination: Texture): boolean {
     const gl = this.gl;
+    return this.compareBitExact(source, destination, (width, height) => {
+      const reduced = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, reduced);
+      return !gl.isContextLost() && glBatchClean(gl) && everyByteIsFull(reduced);
+    }) ?? false;
+  }
+
+  /** The programs of the check, made ready without holding the page while the card builds them. */
+  async bitExactCheckReady(signal?: AbortSignal): Promise<void> {
+    if (this.disposed || this.gl.isContextLost()) return;
+    this.nativeBitExactMatchProgram ??= new Program(this.gl, fullscreenVertexShader, nativeBitExactMatchFragmentShader, 'compositor', true);
+    this.matchReduceProgram ??= new Program(this.gl, fullscreenVertexShader, matchReduceFragmentShader, 'compositor', true);
+    while (!signal?.aborted && !this.disposed && [this.nativeBitExactMatchProgram, this.matchReduceProgram].some(program => program?.poll() === 'issued')) {
+      await new Promise<void>(resolve => { setTimeout(resolve, 4); });
+    }
+  }
+
+  /** The same check of the same pixels, as they are at this call, with the answer behind a fence. */
+  async texturesMatchBitExactAsync(source: Texture, destination: Texture): Promise<boolean> {
+    const pending = this.compareBitExact(source, destination, (width, height) => this.submitBoundFramebufferPboRead(width, height));
+    const reduced = pending && await this.finishPboReadRgba8Async(pending);
+    return !!reduced && everyByteIsFull(reduced);
+  }
+
+  /** Draws the comparison of two textures down to a small target of full bytes, one differing bit empties one, and has `read` read it. */
+  private compareBitExact<T>(source: Texture, destination: Texture, read: (width: number, height: number) => T): T | null {
+    const gl = this.gl;
     if (gl.isContextLost()
       || source.width !== destination.width
       || source.height !== destination.height
@@ -674,11 +708,11 @@ export class CompositorReadback {
       || source.type !== destination.type
       || source.width <= 0
       || source.height <= 0) {
-      return false;
+      return null;
     }
     try {
       return this.withGlState(() => {
-        if (!glCallClean(gl)) return false;
+        if (!glCallClean(gl)) return null;
         gl.disable(gl.SCISSOR_TEST);
         gl.activeTexture(gl.TEXTURE1);
         const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
@@ -730,21 +764,13 @@ export class CompositorReadback {
             curH = nextH;
           }
 
-          const reduced = new Uint8Array(curW * curH * 4);
           current.bind();
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
           gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
           gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
           gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
           gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
-          gl.readPixels(0, 0, curW, curH, gl.RGBA, gl.UNSIGNED_BYTE, reduced);
-          if (gl.isContextLost() || !glBatchClean(gl)) {
-            return false;
-          }
-          for (let i = 0; i < reduced.length; i += 4) {
-            if (reduced[i] !== 255) return false;
-          }
-          return true;
+          return read(curW, curH);
         } finally {
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
           gl.pixelStorei(gl.PACK_ALIGNMENT, prevPackAlign);
@@ -757,7 +783,7 @@ export class CompositorReadback {
         }
       });
     } catch {
-      return false;
+      return null;
     }
   }
 
