@@ -28,6 +28,8 @@ export interface PhotoStatistics {
   readonly draftExposureMilliEv?: number;
   /** The open draft already takes haze or too much light away with a curve: the same words then ask for one step more, not all of it again. */
   readonly draftBendsTones?: boolean;
+  /** The open draft already lights the side that lay in shade. */
+  readonly draftLightsSide?: boolean;
   /** A large white ground runs out of the frame, and no drawing is left in it: it is meant to be white. Only for whole photos. */
   readonly standsOnWhite?: boolean;
   readonly nearWhiteNeutralFraction?: number;
@@ -44,7 +46,17 @@ export interface PhotoStatistics {
   readonly safeVibrancePermille?: number;
   readonly safeVibranceFloorPermille?: number;
   readonly gamutEdgeShadowFraction?: number;
+  /** Only the photo open in Ask carries this (`withExposureEvidence`); a batch's numbers never do. */
+  readonly exposureEvidence?: ExposureEvidence;
 }
+export type ExposureEvidence = Readonly<{
+  /** The backdrop may be white paper photographed dark. A lit grey wall measures the same, so nothing here says which it is. */
+  maybeWhitePaper: boolean;
+  /** White or maybe-white paper with real darks or a vivid colour on it, so no haze: a contrast stretch would only darken those. */
+  clear: boolean;
+  /** The outermost edge of the photo is light: a light backdrop, not a white product that fills the frame. */
+  lightEdge: boolean;
+}>;
 export type AutoCorrectionKind = 'all' | 'light' | 'colour';
 export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
 

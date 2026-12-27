@@ -36,7 +36,7 @@ const GESTURES: Record<ToolId, (context: ToolGestureContext) => readonly ToolGes
   },
   magneticLasso: () => [row('Click', 'Start, or pin the path to an edge'), row('Backspace', 'Remove the last anchor'), row('Enter', 'Close the shape'), CANCEL],
   wand: ({ hasSelection }) => [row('Click', 'Select similar pixels'), row('Hover', 'Preview the selection'), ...(hasSelection ? COMBINE_CLICK : [])],
-  quickSelect: ({ hasSelection }) => [row('Drag', 'Select up to the edges'), ...(hasSelection ? [row('Alt+drag', 'Take away from it'), row(SHORTCUTS.selectNone, 'Deselect')] : []), SIZE, CANCEL],
+  quickSelect: ({ hasSelection }) => [...(hasSelection ? [] : [row('Click', 'Select the whole thing')]), row('Drag', 'Select up to the edges'), ...(hasSelection ? [row('Shift+click', 'Add the whole thing'), row('Alt+drag', 'Take away from it'), row(SHORTCUTS.selectNone, 'Deselect')] : []), SIZE, CANCEL],
   crop: () => [row('Drag', 'Draw a new box, or pull a handle'), row('Arrows', 'Nudge by 1 px'), row('Enter', 'Apply'), row('Esc', 'Start over')],
   brush: ({ steady }) => [...paint('Paint'), ...(steady ? [row('Hold still', 'Turn into a smooth line, arc or circle')] : []), row('Alt+click', 'Pick a color from the photo'), row(SHORTCUTS.swapColors, 'Swap the two colors')],
   pencil: () => [...paint('Draw with a hard edge'), row('Alt+click', 'Pick a color from the photo'), row(SHORTCUTS.swapColors, 'Swap the two colors')],

@@ -7,6 +7,9 @@ import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair'
 import { COLOR_RANGES, readColorTreatment, type ColorRange } from './colorTreatments';
 import { describeColorFillLabelV1, describeRequestedFillV1, findSubjectBackdropV1, sizedProductFrameOnWhiteV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
+import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
+import { readLookShareV1 } from '@/lib/automation/agent/creativePartner/spokenAmount';
+import { readWhyQuestionV1, type WhyQualityV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
@@ -39,7 +42,7 @@ import {
  * surface that shows a draft must say the same thing about it. Copy lives in this table only.
  */
 const TARGET_LABEL: Readonly<Record<DraftScopeRegionTargetV1, string>> = Object.freeze({
-  subject: 'the subject', background: 'the background', face: 'the face', hair: 'the hair', sky: 'the sky', 'non-sky': 'everything except the sky',
+  subject: 'the subject', background: 'the background', face: 'the face', hair: 'the hair', sky: 'the sky', 'non-sky': 'everything except the sky', 'non-face': 'everything except the face',
   left: 'the left side', right: 'the right side', top: 'the top half', bottom: 'the bottom half',
 });
 
@@ -707,7 +710,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     if (split) descriptions.push(copy.splitTone(split.to < 0, percentText(Math.abs(split.to) / 1000)));
     return reply(descriptions.join('; '), colourTarget === undefined);
   }
-  if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
+  const share = readLookShareV1(repairedInput.text)?.share, atShare = share === undefined ? '' : `, ${percentText(share)}`;
+  if (named?.kind === 'look' && named.look.operations) return reply(`${copy.look(named.look.label)}${atShare}`);
   if (named?.kind === 'recipe' && recipeMade) {
     const forward = recipeSpec ? recipeSpec.steps.some(([, field, step]) => changes.some(item => item.field === field
       && Math.sign(item.to - item.from) === Math.sign(step))) : true;
@@ -715,7 +719,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     // Only words that ask for less may be answered with the opposite label ("less pop" → "Less pop"); "make it pop" never is.
     const asksForLess = /\b(?:less|reduce|lower|tone(?:d)?\s+(?:it\s+)?down|weaker|undo|too\s+(?:much|strong|far|harsh|heavy))\b/iu.test(repairedInput.text);
     const said = forward ? named.label : asksForLess ? REVERSED_RECIPES[named.label] ?? named.label : copy.recipeEased(named.label);
-    return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
+    return reply(film && forward ? `${said}${atShare}. ${copy.filmInLooks(film.label)}` : `${said}${atShare}`);
   }
   if (singleIntentListed.length === 0) return reply(copy.noChange);
   if (!follow && target === 'background' && input.backgroundAlreadySoft === true
@@ -743,11 +747,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
 }
 
 const PLATFORM_NAMES: Readonly<Record<string, string>> = { ebay: 'eBay', tiktok: 'TikTok' };
-const WHY_PHOTO_WISH: Readonly<Record<string, string>> = {
-  gray: 'more vivid', grey: 'more vivid', dull: 'more vivid', flat: 'more vivid',
-  dark: 'brighter', bright: 'darker',
-  yellow: 'cooler', orange: 'cooler', blue: 'warmer',
-  blurry: 'sharper',
+const WHY_PHOTO_WISH: Readonly<Record<WhyQualityV1, string>> = {
+  gray: 'more vivid', dark: 'brighter', bright: 'darker', yellow: 'cooler', blue: 'warmer', green: 'less green overall', pink: 'less magenta overall', blurry: 'sharper',
 };
 
 /** What to say to plain questions about Ask, saving, why the photo looks off, platforms or likeness. Null for any other words. */
@@ -762,8 +763,9 @@ export function describeAskQuestionV1(wording: string): string | null {
   if (/^(?:how|where) (?:do|can) i (?:save|export|download|share)(?: (?:it|this|a copy|(?:the|this|my) (?:photo|image|picture|work|file)))?(?: as (?:an? )?(?:jpe?g|png|webp|pdf|heic|tiff?|file|image|photo|picture))?(?: (?:to|on) (?:my |this )?(?:computer|device|mac|pc|desktop|downloads?|disk|drive|folder))?$/u.test(spoken)) {
     return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.askHowToSave;
   }
-  const whyLook = /^(?:why(?:'s| is| does) (?:it|this|(?:the|this|my) (?:photo|image|picture)))(?: look(?:ing)?)?(?: (?:so|too|very|really|a bit|a little|kind of|kinda))? (gr[ae]y|dull|flat|dark|bright|yellow|orange|blue|blurry)$/u.exec(spoken)?.[1];
-  if (whyLook) return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.askWhyPhotoLooks(WHY_PHOTO_WISH[whyLook]!);
+  // The photo's host answers from what it measured (`answerWhyV1`); this stands where nothing could be measured.
+  const why = readWhyQuestionV1(wording);
+  if (why) return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.askWhyPhotoLooks(WHY_PHOTO_WISH[why.quality]);
   return null;
 }
 
@@ -783,6 +785,8 @@ export function isNearestToolReplyV1(text: string): boolean {
  */
 function nearestCapabilityCopy(wording: string, inArea = false): string | null {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  // The Restore Old Photo button says it.
+  if (isOldPhotoRequest(stripConversationalEdgesV1(wording))) return null;
   const engineFallback = describeImageEngineFallback(wording);
   if (engineFallback) return engineFallback;
   if (isCompositeIntegrationRequestV1(wording)) return copy.nearestCompositeEngine;

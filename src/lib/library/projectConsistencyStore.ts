@@ -11,7 +11,7 @@ import {
 } from './projectConsistencyDatabase';
 
 /** Bump when a measurement means something new: older rows are then measured again. */
-export const CONSISTENCY_RULE = 1;
+export const CONSISTENCY_RULE = 2;
 /** About 12 MB of rows. Past this the oldest measurements go; they are only a cache. */
 export const MAX_CONSISTENCY_PHOTO_ROWS = 40_000;
 export const MAX_LEFT_ALONE_PER_KIND = 5_000;
