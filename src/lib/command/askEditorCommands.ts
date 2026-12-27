@@ -46,12 +46,22 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   return withoutOppositeSwitch(matchedCommands(commands, words, wholeSentence, page), words);
 }
 
-/** "Hide the rulers" with no rulers in view: the row now reads Show Rulers, which would do the opposite. */
+/**
+ * "Hide the rulers" with no rulers in view: the row now reads Show Rulers, which would do the opposite. The button then
+ * stands gray under the name that was asked for and says why, as it does right after a press.
+ */
 export function withoutOppositeSwitch(found: PaletteCommand[], words: string): PaletteCommand[] {
   const wanted = turnsOnOrOff(stripConversationalEdgesV1(words));
   const isOpposite = (command: PaletteCommand) => wanted !== null && (turnsOnOrOff(command.title.toLowerCase()) ?? wanted) !== wanted;
-  return found[0] && isOpposite(found[0]) ? [] : found.filter(command => !isOpposite(command));
+  return found[0] && isOpposite(found[0]) ? [doneAlready(found[0])] : found.filter(command => !isOpposite(command));
 }
+
+const OTHER_SWITCH: Readonly<Record<string, string>> = { show: 'Hide', hide: 'Show', unhide: 'Hide', enable: 'Disable', disable: 'Enable', on: 'Off', off: 'On' };
+const doneAlready = (command: PaletteCommand): PaletteCommand => {
+  const title = command.title.replace(/^(?:(?:turn|switch) )?(show|hide|unhide|enable|disable|on|off)\b/iu, (all, word: string) => all.slice(0, -word.length) + OTHER_SWITCH[word.toLowerCase()]!);
+  const state = /^(?:show|hide)\b/iu.exec(title)?.[0].toLowerCase();
+  return { ...command, title, enabled: false, alreadySatisfied: true, disabledReason: `It is ${state === 'show' ? 'shown' : state === 'hide' ? 'hidden' : turnsOnOrOff(title.toLowerCase())} already.` };
+};
 
 /** What the words do to a thing that is on or off: "hide the rulers", "turn the guides off", "Show Rulers". */
 const turnsOnOrOff = (words: string): 'on' | 'off' | null => (/^(?:hide|disable|(?:turn|switch) (?:off\b|.+ off$))/u.test(words) ? 'off'
