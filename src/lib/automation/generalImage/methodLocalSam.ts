@@ -2,6 +2,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
+import { isWordsAndPictures } from '@/lib/marketplace/wordsAndPictures';
 import { quickOutlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { notCloser } from './methodLocalCloserOutline';
@@ -17,7 +18,7 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
   admittedMatteConfidence, analyzeLocalMethodPhotoMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte,
-  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, setsAsideCornerMarks, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
+  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localMethodWorkingSource, setsAsideCornerMarks, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, type CapabilityExclusionMaskOutcome, type LocalMethodPhotoAnalysis, type PreparedClassicalReader, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import { SCENE_MODEL_LIMITS } from './sceneModelTypes';
@@ -332,6 +333,13 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     : null;
   const effectiveOverlayText = exclusionComposed ? exclusionComposed.overlayText : marginTextOutcome.overlayText;
   const effectiveOverlayPlacement = exclusionComposed ? exclusionComposed.overlayTextPlacement : marginTextOutcome.overlayTextPlacement;
+  // A person who says where the product is has answered this.
+  if (!subjectOverride && isWordsAndPictures(options.photoAnalysis?.working(source, bound.pixelDigest, null) ?? localMethodWorkingSource(source))) {
+    return {
+      evidence: { ...bound, refusalReason: 'words-and-pictures', route: 'words-and-pictures' },
+      record: { route: 'words-and-pictures', classicalReason: null, attempts: [] },
+    };
+  }
   if (effectiveOverlayText === 'high') {
     return {
       evidence: { ...bound, refusalReason: effectiveOverlayPlacement === 'beside' ? 'margin-text' : 'overlay-text', route: 'mark-evidence' },

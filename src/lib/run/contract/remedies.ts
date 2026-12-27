@@ -47,6 +47,7 @@ export const RUN_REMEDIES: Readonly<Record<RunReasonCode, RunRemedy>> = {
   'not-cut-out': person('Supply a mask of the product, or mark it in the app.'),
   'outline-uncertain': person('Look at the edge of the product. If it is wrong, supply a mask or mark the product.'),
   'more-than-one-product': person('Choose the product to keep, or use a photo of it on its own.'),
+  'words-and-pictures': person('Leave it out, or use a photo of the product.'),
   'person-in-photo': person('Decide whether this photo belongs in the set.'),
   'scene-photo': person('Use a photo on a plain backdrop, or keep this one as it is.'),
   'backdrop-not-plain': sends('Ask the image engine for a plain backdrop. You approve before the photo is sent.'),

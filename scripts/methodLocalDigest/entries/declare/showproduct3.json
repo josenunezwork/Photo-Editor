@@ -1,0 +1,10 @@
+{
+  "lane": "showproduct3",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/automation/generalImage/methodLocalSam.ts",
+    "src/lib/automation/generalImage/methodLocalSubject.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A picture of many rows of words on its own ground is held as words and pictures, not a product photo; an outline a person showed may hold a set of separate things."
+}
