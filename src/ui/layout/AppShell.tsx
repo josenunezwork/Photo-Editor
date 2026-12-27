@@ -15,7 +15,9 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
 import { usePhotoPressFocus } from './usePhotoPressFocus';
-import { loadAskAtIdle, preloadAskOnProjectSelection, warmAskOnStart } from '@/lib/shell/askPhotoOpen';
+import { loadAskAtIdle } from '@/lib/shell/askPhotoOpen';
+import { AskPanelFrameSeat } from './AskPanelFrameSeat';
+import { useAskWarmup } from './useAskWarmup';
 import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
 import {
   Suspense,
@@ -197,7 +199,6 @@ const warmEditorChrome = (): void => {
     DocumentTabStrip.preload(),
     StatusBar.preload(),
     PanelDock.preload(),
-    AskPanelFrame.preload(),
   ]);
 };
 
@@ -255,11 +256,7 @@ function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
 // `@/lib/shell/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
 // AppShell can know whether the workspace is open without reaching the graph.
 const importAskWorkspace = () => import('@/ui/automation/agentRun/workspace/AskPanel');
-// Ask on a project selection also shows its set starting points, which load as their own small chunk.
-const importAskForSelection = () => Promise.all([
-  importAskWorkspace(),
-  import('@/ui/automation/agentRun/creative/partner/AskSetStartingPoints'),
-]);
+const importAskSetStarts = () => import('@/ui/automation/agentRun/creative/partner/AskSetStartingPoints');
 const AskPanel = __AGENT_RUNS__
   ? retryableLazy(async () => ({
       default: (
@@ -269,9 +266,6 @@ const AskPanel = __AGENT_RUNS__
   : null;
 /** Rejects when Ask's code cannot be had; once it resolves, Ask draws in the same frame instead of its loading surface. */
 const loadAskPanel = () => importAskWorkspace().then(() => AskPanel?.preload());
-const AskPanelFrame = retryableSurface(async () => ({
-  default: (await importEditorChrome()).AskPanelFrame,
-}), 'Ask', 'corner', false, { group: editingTools });
 const CreativeStudioRoot = retryableSurface(async () => ({
   default: (await import('@/ui/creativeStudio/CreativeStudioRoot')).CreativeStudioRoot,
 }), 'Creative Studio', 'dialog', false);
@@ -661,8 +655,7 @@ export function AppShell() {
     const rect = document.getElementById('canvas-workspace')?.getBoundingClientRect();
     if (rect) useEditorStore.getState().setCanvasSize({ width: rect.width, height: rect.height, dpr: window.devicePixelRatio || 1 });
   }, [photoReserved, hubOpen, photoDocumentId, pendingPhotoId]);
-  useEffect(() => (__AGENT_RUNS__ ? preloadAskOnProjectSelection(importAskForSelection) : undefined), []);
-  useEffect(() => (__AGENT_RUNS__ && hubOpen ? warmAskOnStart(loadAskPanel, editorWarmupShouldSkip) : undefined), [hubOpen]);
+  useAskWarmup(loadAskPanel, importAskSetStarts, hubOpen, editorWarmupShouldSkip);
   useEffect(() => {
     if (!pendingPhotoId) return;
     const state = useAgentWorkspaceStore.getState();
@@ -1456,9 +1449,7 @@ export function AppShell() {
                     data-agent-workspace-modal-layer="backdrop"
                   />
                 ) : null}
-                {photoReserved && !agentWorkspaceOpen && !effectiveHubOpen ? (
-                  <Suspense fallback={<div aria-hidden="true" style={{ gridColumn: 4 }} />}><AskPanelFrame onClose={closeAgentWorkspace} /></Suspense>
-                ) : null}
+                {photoReserved && !agentWorkspaceOpen && !effectiveHubOpen ? <AskPanelFrameSeat onClose={closeAgentWorkspace} /> : null}
                 {agentWorkspaceMounted && AskPanel ? (
                   // Keep the run component mounted while Hub or Zen temporarily
                   // owns the stage. Unmounting would discard the in-memory run,
