@@ -11,6 +11,7 @@ export const RESTORE_NAMES: Readonly<Record<RestoreFaultId, string>> = {
   angle: 'Print at an angle',
   dust: 'Dust and specks',
   lines: 'Scratches and folds',
+  faintLines: 'Faint lines',
   stains: 'Stains',
   contrast: 'Low contrast',
   faded: 'Faded colors',
@@ -89,6 +90,7 @@ export interface SmallPictures {
   /** Opaque where the repair changed the page. */
   readonly dust: RestoreImage | null;
   readonly lines: RestoreImage | null;
+  readonly faintLines: RestoreImage | null;
 }
 
 /**
@@ -104,6 +106,8 @@ export interface OldPhoto {
   readonly faults: readonly RestoreFault[];
   readonly dust: readonly Patch[];
   readonly lines: readonly Patch[];
+  /** Lines of a damaged print that may as well belong to the photo, mended over the others. */
+  readonly faintLines: readonly Patch[];
   readonly stains: readonly Stain[];
   readonly contrast: ContrastParams | null;
   readonly faded: FadedColorParams | null;
