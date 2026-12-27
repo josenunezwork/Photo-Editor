@@ -57,7 +57,7 @@ const photoForFinder = (compositor: Compositor, photo: Document, readAt: PhotoFo
 /** Gets the photo ready for the first click where the object finder is on this device. */
 export async function prepareThingAtClick(compositor: Compositor, document: Document, onDrawn: () => void): Promise<void> {
   const photo: Document = { ...document, selection: null };
-  await readPhotoForFinder(photoForFinder(compositor, photo, async (edge) => { const read = await compositor.captureCompositeSampleAsync(photo, edge); onDrawn(); return read; }));
+  await readPhotoForFinder(photoForFinder(compositor, photo, async (edge) => { const read = await compositor.captureCompositeSampleAsync(photo, edge, undefined, undefined, true); onDrawn(); return read; }));
 }
 
 /**
@@ -70,9 +70,10 @@ export async function findThingAtClick(compositor: Compositor, document: Documen
   const { height, width } = document, photo: Document = { ...document, selection: null };
   if (x < 0 || y < 0 || x >= width || y >= height) return;
   drawn = onDrawn;
-  const sample = async (edge: number) => {
+  /** `averaged`: every pixel counts in the smaller photo. The finder tells less in a jagged one. */
+  const sample = async (edge: number, averaged = false) => {
     if (signal.aborted) return null;
-    const read = await compositor.captureCompositeSampleAsync(photo, edge, signal);
+    const read = await compositor.captureCompositeSampleAsync(photo, edge, signal, undefined, averaged);
     onDrawn();
     return signal.aborted ? null : read;
   };
@@ -88,7 +89,7 @@ export async function findThingAtClick(compositor: Compositor, document: Documen
     const own = thing && !signal.aborted ? subjectAlphaSelection(width, height, thing) : null;
     return own?.bounds ? own : null;
   };
-  const byFinder = outlineByFinder(photoForFinder(compositor, photo, sample), { x, y }, signal).catch(() => null);
+  const byFinder = outlineByFinder(photoForFinder(compositor, photo, edge => sample(edge, true)), { x, y }, signal).catch(() => null);
   let outline = await Promise.race([byFinder, new Promise<'late'>(resolve => { setTimeout(() => { resolve('late'); }, FINDER_WAIT); })]);
   let thing: Selection | null = null;
   if (outline === 'late' || !outline) {

@@ -7,8 +7,10 @@ interface Photo { readonly width: number; readonly height: number; readonly data
 
 /** Places that differ and are smaller than this share of the photo go to the outline that is the sharper one where both run side by side, this many pixels apart at most. */
 const LEAST = 1e-4, BESIDE = 8;
-/** The finder leaves out what ends outside in a line so weak beside the thing's whole outline, where its own line is so much sharper: the shade on the table at the foot of a cup. */
-const WEAK = 0.7, SHARPER = 1.15;
+/** Where both share less of the thing than this, color and edge have gone astray, and only fill holes in the finder's answer. */
+const AGREED = 0.96;
+/** Where they agree, the finder leaves out what ends outside in a line this weak beside the thing's whole outline, and weaker than its own: the shade on the table at the foot of a cup. */
+const WEAK = 0.7;
 /** How much sharper the finder's outline must be on the whole to be taken where both run side by side. */
 const CLEARER = 1.03;
 /** A gap in the thing shows the ground, perhaps in the thing's shade: its light as a share of that beside the thing, how far its hue may drift, in levels, and the step round it against the whole outline's. */
@@ -22,10 +24,12 @@ const SHARP = 0, OWN = 1, MARKED = 2, GAP = 3;
 /** Both outlines are 0 to 255 at the photo's own size, `width` by `height`; `small` is the photo made smaller, where they are held against each other. */
 export function thingFromTwoLooks(own: Uint8Array, marked: Uint8Array, width: number, height: number, small: Photo): Uint8Array {
   const { data, height: h, width: w } = small, n = w * h, least = n * LEAST, sides = [-1, 1, -w, w], mine = new Uint8Array(n), found = new Uint8Array(n);
+  let both = 0, either = 0;
   // The outermost cells are left out, so that every other one has a neighbor on each side.
   for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
     const from = Math.floor((y + 0.5) * height / h) * width + Math.floor((x + 0.5) * width / w);
     mine[y * w + x] = Number(own[from]! >= 128); found[y * w + x] = Number(marked[from]! >= 128);
+    both += mine[y * w + x]! & found[y * w + x]!; either += mine[y * w + x]! | found[y * w + x]!;
   }
   const isRim = (i: number): boolean => i < w || i >= n - w || i % w === 0 || i % w === w - 1;
   /** The step in color across the line between a cell and the next one on that side, read a little way off it. */
@@ -43,7 +47,7 @@ export function thingFromTwoLooks(own: Uint8Array, marked: Uint8Array, width: nu
     }
     return [steps / Math.max(1, line), sharedSteps / Math.max(1, shared)];
   };
-  const [mean, markedBeside] = sharpness(found, mine), sharper = markedBeside > CLEARER * sharpness(mine, found)[1] ? marked : own;
+  const [mean, markedBeside] = sharpness(found, mine), agreed = both >= either * AGREED, sharper = !agreed || markedBeside > CLEARER * sharpness(mine, found)[1] ? marked : own;
   const tw = Math.ceil(w / TILE), th = Math.ceil(h / TILE), sums = new Float64Array(tw * th * 4);
   for (let i = 0; i < n; i += 1) if (!found[i] && !mine[i]) {
     const t = (Math.floor(i / w / TILE) * tw + Math.floor(i % w / TILE)) * 4;
@@ -90,7 +94,7 @@ export function thingFromTwoLooks(own: Uint8Array, marked: Uint8Array, width: nu
       if (found[i + side]) { left += 1; leftSteps += step(i, side); } else if (!mine[i + side]) { kept += 1; keptSteps += step(i, side); }
     }
     // Without a line of its own on the outside it is a hole in the finder's answer.
-    const who = left && kept && keptSteps / kept < mean * WEAK && leftSteps / left > SHARPER * keptSteps / kept ? MARKED : OWN;
+    const who = kept && (!agreed || (left && keptSteps / kept < mean * WEAK && leftSteps / left > keptSteps / kept)) ? MARKED : OWN;
     for (const i of place) says[i] = who;
   }
   // A place reaches one cell further than it was seen to: its rim lies between the cells.
