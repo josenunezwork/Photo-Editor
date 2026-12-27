@@ -37,6 +37,7 @@ describe('Export with values', () => {
   });
 });
 
-it('takes the names of the open photos out of a status that goes to a provider', () => {
+it('takes the names of the open photos and of the last steps out of a status that goes to a provider', () => {
+  expect(JSON.stringify(stripLocalOnlyStatusForProvider({ hasDocument: true, history: { latestSteps: ['Rename to My passport'], undoCount: 1 } }))).not.toContain('passport');
   expect(JSON.stringify(stripLocalOnlyStatusForProvider({ hasDocument: true, openPhotos: [{ inFront: true, name: 'My passport', number: 1 }] }))).not.toContain('passport');
 });

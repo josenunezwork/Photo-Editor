@@ -140,8 +140,8 @@ describe('opacity, blend mode, place and turn commands', () => {
     expect(state().document!.layers).toEqual(before.layers);
   });
 
-  it('places a layer keeping size for width 0, scales proportionally for positive width, and turns from upright', async () => {
-    await run('placeLayer', 'place-layer', { x: 50, y: 75, width: 0 });
+  it('places a layer keeping its size without a width, scales proportionally for positive width, and turns from upright', async () => {
+    await run('placeLayer', 'place-layer', { x: 50, y: 75 });
     const moved = state().document!.layers.find(({ id }) => id === 'art')!;
     expect(layerContentPosition(moved)).toEqual({ x: 50, y: 75 });
     expect(layerContentSize(moved)).toEqual({ w: 400, h: 200 });

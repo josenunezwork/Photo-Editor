@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T06:36:11.700Z",
+  "generatedAt": "2026-12-27T07:04:20.644Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -12124,7 +12124,7 @@
         ],
         "editor.image.brightness-contrast": [
           {
-            "about": "0.25 is 25 percent",
+            "about": "0.1 goes 5 percent of the way to white, -0.1 to black; pale areas get lighter only with larger values",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -14545,6 +14545,19 @@
             "name": "landLight"
           }
         ],
+        "editor.select.sky": [
+          {
+            "default": "replace",
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "replace",
+              "add",
+              "subtract",
+              "intersect"
+            ]
+          }
+        ],
         "editor.image.add-light": [
           {
             "kind": "number",
@@ -15154,6 +15167,8 @@
             "name": "y"
           },
           {
+            "about": "0 keeps the size",
+            "default": 0,
             "integer": false,
             "kind": "number",
             "max": 100000,
@@ -15208,19 +15223,6 @@
               "subtract",
               "intersect"
             ]
-          }
-        ],
-        "editor.select.sky": [
-          {
-            "kind": "enum",
-            "name": "mode",
-            "options": [
-              "replace",
-              "add",
-              "subtract",
-              "intersect"
-            ],
-            "default": "replace"
           }
         ],
         "editor.select.feather": [

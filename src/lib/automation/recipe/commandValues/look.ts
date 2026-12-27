@@ -31,7 +31,7 @@ export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommand
   'editor.filter.background-blur': [percent('blur', 1), choice('ground', ['found', 'none', 'height']), { ...percent('groundHeight'), optional: true }],
   'editor.image.sky': [choice('mood', SKY_MOOD_OPTIONS.map(({ id }) => id)), percent('strength'), percent('landLight')],
   // Finds the sky and selects it; nothing is changed when the photo has none.
-  'editor.select.sky': [{ ...choice('mode', COLOR_RANGE_MODE_OPTIONS.map(({ value }) => value)), default: 'replace' }],
+  'editor.select.sky': [{ default: 'replace', kind: 'enum', name: 'mode', options: COLOR_RANGE_MODE_OPTIONS.map(({ value }) => value) }],
   // `light` is the light's number: one that is there is changed, the next free number adds one. `x` and `y` go from 0 to 1.
   'editor.image.add-light': [whole('light', 1, MAX_ADDED_LAMPS), share('x'), share('y'), lightValue('strength'), lightValue('size'), lightValue('warmth'), lightValue('softness')],
   // `reference` is the place of an open photo in the row of tabs, from the left.
