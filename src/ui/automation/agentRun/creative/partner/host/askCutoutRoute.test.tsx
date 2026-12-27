@@ -151,6 +151,7 @@ describe('CreativePartnerWorkspaceHost cutout routing', () => {
     'remove the background',
     'white background',
     'white background, square, 10 % margin',
+    '800 x 800 on light gray',
   ])('keeps "%s" in Ask with zero engine hand-off or engine words in the thread', async (wish) => {
     const doc = createBlankDocument(64, 64, 'Mug');
     useEditorStore.setState({ document: doc });
