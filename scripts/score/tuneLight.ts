@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import jpeg from 'jpeg-js';
 import { bakeCurve, curveParam } from '@/engine/ops/curveMath';
 import type { CreativeAssignmentOperationValueV1 as Operation } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { creativeAssignmentFieldRangesV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { besideOtherFaults, inMendingOrder } from '@/lib/automation/agent/creativePartner/faultsTogether';
 import { measuredEnhancement } from '@/lib/automation/agent/creativePartner/measuredEnhancement';
 import { colourCastOperations, readColourCastRequest, readMeasuredWish } from '@/lib/automation/agent/creativePartner/namedProblems';
@@ -86,9 +87,9 @@ const unnamed = ([kind, , damage]: Fault): Fault => [`unnamed: ${kind}`, 'fix th
 const GOOD: Fault = ['nothing wrong', 'fix this photo', () => ({})];
 /** Taken in turn, so that every part has the same share of each. */
 const FAULTS: readonly Fault[] = [
-  DARK, YELLOW, GOOD, HAZY, BLUE, unnamed(DARK), BRIGHT, GREEN,
+  DARK, YELLOW, GOOD, HAZY, BLUE, unnamed(DARK), BRIGHT, GREEN, GOOD,
   ['two: dark, yellow', 'it’s too dark and it looks yellow', next => { const [r, b] = lamp(next); return lit(r, b, between(next, 0.25, 0.55)); }], unnamed(YELLOW),
-  DARK, GOOD, YELLOW, BRIGHT, unnamed(HAZY), BLUE,
+  DARK, GOOD, YELLOW, BRIGHT, unnamed(HAZY), BLUE, GOOD,
   ['two: dark, blue', 'it’s too dark and it looks blue', next => { const [r, b] = shade(next); return lit(r, b, between(next, 0.25, 0.5)); }], HAZY, unnamed(BLUE), GREEN,
   GOOD, ['two: dark, green', 'it’s too dark and it looks green', next => { const [r, g, b] = tubes(next), light = between(next, 0.28, 0.5); return lit(r, b, light, g); }],
   ['two: bright, yellow', 'it’s too bright and it looks yellow', next => { const [r, b] = lamp(next); return lit(r, b, between(next, 1.4, 1.8)); }], unnamed(BRIGHT),
@@ -123,6 +124,11 @@ export function stepsFor(stats: PhotoStatistics, words: string): readonly Operat
   }
   return inOrder(all);
 }
+/** As `clampField` does it: what is asked beyond the slider's end is its end. */
+const withinSliders = (step: Operation): Operation => Object.fromEntries(Object.entries(step).map(([field, value]) => {
+  const range = creativeAssignmentFieldRangesV1('local')[step.kind]?.find(([name]) => name === field);
+  return [field, range && typeof value === 'number' ? Math.min(range[2], Math.max(range[1], Math.round(value))) || 0 : value];
+})) as unknown as Operation;
 const inOrder = (steps: readonly Operation[]) => [...steps].sort((a, b) => CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(a.kind) - CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(b.kind));
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
@@ -130,7 +136,7 @@ const clamp = (v: number) => Math.max(0, Math.min(1, v));
 export function withSteps({ width, height, data }: Picture, steps: readonly Operation[]): Picture {
   const rgb = Float32Array.from({ length: width * height * 3 }, (_, i) => data[Math.floor(i / 3) * 4 + i % 3]! / 255);
   for (const step of steps) {
-    const node = mapCreativeAssignmentTreatmentV1(step, 'step');
+    const node = mapCreativeAssignmentTreatmentV1(withinSliders(step), 'step');
     if (!node) throw new Error(`${step.kind} is not a step the app takes.`);
     const value = (name: string) => node.params[name] as number;
     if (step.kind === 'exposure') { const gain = 2 ** value('exposure'); for (let i = 0; i < rgb.length; i += 1) rgb[i] = encoded(clamp(linear(rgb[i]!) * gain)); }
@@ -175,7 +181,7 @@ const KNOBS: readonly Knob[] = [
   ]),
   ...knobsIn('colorOfLight.ts', [
     ['lamp.most', 'const YELLOWEST_LAMP = #', 0.25, 0.9], ['lamp.share', 'const yellow = # * Math.min', 0.7, 1.15], ['lamp.redLeast', 'LAMP_RED = [#, 0.45]', 0, 0.42], ['lamp.redMost', 'LAMP_RED = [0.3, #]', 0.3, 0.8],
-    ['light.lightest', 'const LIGHTEST_HEARD = #', 0.2, 1],
+    ['light.lightest', 'const LIGHTEST_HEARD = #', 0.2, 1], ['light.lightestGreen', 'LIGHTEST_HEARD_GREEN = #', 0, 1],
     ['find.grayLeft', 'const GRAY_LEFT = #', 0.005, 0.12, 'tens'], ['find.grayShade', 'GRAY_IN_SHADE = #', 0.03, 0.4, 'tens'], ['find.grayTubes', 'GRAY_UNDER_TUBES = #', 0.001, 0.05, 'tens'],
     ['find.blue', 'const blueish = colder > # &&', 0, 0.3], ['find.blueEdges', 'edgesColder > # &&', -0.05, 0.25], ['find.blueGreen', 'edgesLessGreen > #;', -0.3, 0], ['find.blueGray', "blueish && both > # ? 'blue' : null;\n  // Skin", 0.15, 0.8], ['find.blueBoth', "return blueish && both > # ? 'blue' : null;\n}", 0.1, 0.6],
     ['find.yellow', 'colder < # &&', -0.35, 0], ['find.yellowBoth', 'both < # && redder', -0.8, -0.15], ['find.yellowRed', 'redder < # ||', 0.3, 0.9], ['find.yellowSure', '|| both < #)', -1.4, -0.5],
