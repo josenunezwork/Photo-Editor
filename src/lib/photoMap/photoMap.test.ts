@@ -37,7 +37,8 @@ describe('the numbered map of a photo', () => {
     expect(measured(`the left half of (${red} + ${blue})`).box).toEqual([20, 10, 20, 40]);
     // Light is read a little spread out, so the edge of the darker part is not as exact.
     expect(Math.abs(measured(`the darker 9% of (${red} + ${blue})`).area - 144)).toBeLessThan(15);
-    expect(measured(`the rim of ${ground}, 8 wide`).box).toEqual([0, 0, 90, 60]);
+    // The frame of the photo is no rim: the ground's rim runs round the square on it.
+    expect(measured(`the rim of ${ground}, 8 wide`).box).toEqual([18, 8, 44, 44]);
     expect(measured(`${blue}, grow 8`).box).toEqual([33, 22, 16, 16]);
     expect(select(`${red} & ${blue}`)).toBeNull();
     // What a program may have forgotten to name, the longest shared edge first.

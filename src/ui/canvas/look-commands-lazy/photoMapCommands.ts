@@ -4,8 +4,8 @@
  */
 import type { Compositor } from '@/engine/Compositor';
 import { readPartExpression } from '@/lib/photoMap/partExpression';
-import { MOST_PARTS } from '@/lib/photoMap/mapLimits';
-import { PART_MAP_EDGE, type MapPicture, type PartMap } from '@/lib/photoMap/partsOfPhoto';
+import { MOST_PARTS, PART_MAP_EDGE } from '@/lib/photoMap/mapLimits';
+import type { MapPicture, PartMap } from '@/lib/photoMap/partsOfPhoto';
 import { makePhotoMap, selectByMap } from '@/lib/photoMap/photoMapWork';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
 import type { Document } from '@/model/Document';
@@ -51,7 +51,7 @@ function asJpeg(pixels: Uint8ClampedArray<ArrayBuffer>, width: number, height: n
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
-async function sample(bare: Document, renderer: Reader, edge: number, signal: AbortSignal): Promise<MapPicture | null> {
+async function sample(bare: Document, renderer: Pick<Reader, 'captureCompositeSampleAsync'>, edge: number, signal: AbortSignal): Promise<MapPicture | null> {
   const read = await renderer.captureCompositeSampleAsync(bare, edge, signal, undefined, true);
   return read && { width: read.width, height: read.height, data: new Uint8Array(read.data) };
 }
@@ -72,7 +72,7 @@ export async function readPhotoMap(source: Document, renderer: Reader, { picture
 }
 
 /** What a sum over the numbers selects; with `picture` also the photo with the rest dark, and the numbers. */
-export async function selectPartsBySum(source: Document, renderer: Reader, sum: string, picture: boolean, signal: AbortSignal): Promise<{ readonly wrong: string } | { readonly selection: Selection; readonly note: string; readonly picture?: string }> {
+export async function selectPartsBySum(source: Document, renderer: Pick<Reader, 'captureCompositeSampleAsync' | 'readCompositeRegionPixelsSrgbAsync'>, sum: string, picture: boolean, signal: AbortSignal): Promise<{ readonly wrong: string } | { readonly selection: Selection; readonly note: string; readonly picture?: string }> {
   const known = kept.get(source.id);
   if (!known) return { wrong: COPY.noMap };
   if (known.width !== source.width || known.height !== source.height) return { wrong: COPY.newSize };

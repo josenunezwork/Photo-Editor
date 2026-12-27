@@ -60,7 +60,8 @@ await editor.runEditorCommand({ id: 'editor.select.parts', parameters: { parts: 
 ```
 
 One thing in light and shadow often has several numbers. The answer to `editor.select.parts` names the numbers beside what it selected, and
-with `{ picture: true }` it holds a picture of it with the rest dark: look at it before you edit.
+with `{ picture: true }` it holds a picture of it with the rest dark: look at it before you edit. A shadow, a glow or a patch of light has no sharp
+edge: end the sum with `grow 10, soft 20`.
 
 A sum may also say `the darker half of 7`, `the left third of (9 + 10)`, `the lighter 20% of 5`, `the rim of 5, 8 wide`, `all - 6`, and after a
 comma `shrink`, `smooth` or `fill`. The numbers stay with their places while the photo is edited.

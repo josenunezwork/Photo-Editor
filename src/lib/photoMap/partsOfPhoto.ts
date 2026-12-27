@@ -20,9 +20,6 @@ export interface PartMap {
   readonly things: readonly (readonly number[])[];
 }
 
-/** The longer side of the picture in which parts are looked for. */
-export const PART_MAP_EDGE = 768;
-
 /** Distance of the grid's cells; the smallest part, as a share of the photo; the difference below which two neighbors are one; and the width in pixels of the map below which a piece is only the blur of an edge. */
 const CELL = 7, LEAST_SHARE = 0.0006, SAME = 2.6, SLIVER = 2;
 /** Color says more of what a part is than its light does. */

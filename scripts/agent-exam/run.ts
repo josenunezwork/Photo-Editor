@@ -39,7 +39,7 @@ const SYSTEM = 'You operate a photo editor for a person, with the tools of the s
   + 'Find a command, read what it wants, run it, and check the result before you go on. Nobody can answer questions or click anything. If something cannot be done, leave the photo as it was and say so in `done`.'
   // The line about the map in the guide that every program gets (agentPlaybook.ts).
   + (hidden ? '' : ' To change one place of a photo, run editor.select.photo-map with picture true: it numbers the parts. One thing in light and shadow often has several numbers: name them all. '
-    + 'Then run editor.select.parts with a sum such as 12 + 13 - 4 and picture true, look at what is selected, and run the edit itself. Never guess pixel coordinates.');
+    + 'Then run editor.select.parts with a sum such as 12 + 13 - 4 and picture true, look at what is selected, and run the edit itself. A shadow, a glow or a patch of light has no sharp edge: end the sum with grow 10, soft 20. Never guess pixel coordinates.');
 
 const open = (bench: Bench, task: Task) => bench.open(typeof task.photo === 'string' ? join(photos, task.photo) : task.photo, task.start ?? [], { folder: photos, ...(hidden ? { hidden } : {}), ...task.desk });
 
