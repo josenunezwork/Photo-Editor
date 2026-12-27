@@ -24,15 +24,26 @@ export function waitGpuFenceAsync(
   });
 }
 
-/** Resolves once the card has done everything it was sent so far; the page goes on until then. A stopped wait resolves at once. */
+/** A fence that comes back this soon had nothing before it. */
+const CAUGHT_UP_MS = 12;
+
+/**
+ * Resolves once the card has done everything it was sent; the page goes on until then. A frame drawn during the wait is
+ * behind the fence, so it is asked again until a fence comes straight back, but not for ever on a page that keeps drawing.
+ * A stopped wait resolves at once.
+ */
 export async function whenGpuCaughtUp(gl: WebGL2RenderingContext, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted || gl.isContextLost() || typeof gl.fenceSync !== 'function') return;
-  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-  if (!sync) return;
-  gl.flush();
-  try {
-    await waitGpuFenceAsync(gl, sync, signal);
-  } finally {
-    gl.deleteSync(sync);
+  for (let round = 0; round < 4; round += 1) {
+    if (signal?.aborted || gl.isContextLost() || typeof gl.fenceSync !== 'function') return;
+    const sentAt = performance.now();
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return;
+    gl.flush();
+    try {
+      if (!await waitGpuFenceAsync(gl, sync, signal)) return;
+    } finally {
+      gl.deleteSync(sync);
+    }
+    if (performance.now() - sentAt < CAUGHT_UP_MS) return;
   }
 }

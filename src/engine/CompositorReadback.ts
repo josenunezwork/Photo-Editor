@@ -1,4 +1,4 @@
-import { waitGpuFenceAsync } from './gl/waitGpuFence';
+import { waitGpuFenceAsync, whenGpuCaughtUp } from './gl/waitGpuFence';
 import type { AsyncReadbackPorts } from './asyncTextureReadback';
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
@@ -252,7 +252,8 @@ export function encodeThumbnailDataUrl(pixels: Uint8ClampedArray, width: number,
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext('2d');
+  // Kept in the page's memory: from the graphics card the encoder would have to wait for it.
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) return null;
   // The copy gives ImageData the plain ArrayBuffer it requires; PBO reads may be views.
   context.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
@@ -369,6 +370,8 @@ export class CompositorReadback {
     signal?: AbortSignal,
   ): Promise<ReadbackPixels | null> {
     const readback = await import('./asyncTextureReadback').catch(() => null);
+    // The first question a read puts to the card would hold the page until everything drawn before it is done.
+    await whenGpuCaughtUp(this.gl, signal);
     if (!readback || this.disposed || signal?.aborted) return null;
     // Resolve pooled textures after the import so they cannot be recycled before submission.
     const texture = resolveSource();
@@ -399,6 +402,7 @@ export class CompositorReadback {
     signal?: AbortSignal,
   ): Promise<ReadbackPixels | null> {
     const readback = await import('./asyncTextureReadback').catch(() => null);
+    await whenGpuCaughtUp(this.gl, signal);
     if (!readback || this.disposed || signal?.aborted) return null;
     const source = resolveSource();
     if (!source) return null;
@@ -934,6 +938,7 @@ export class CompositorReadback {
     signal?: AbortSignal,
   ): Promise<string | null> {
     const readback = asyncTextureReadback ?? await loadAsyncTextureReadback();
+    if (typeof source === 'function') await whenGpuCaughtUp(this.gl, signal);
     if (!readback || this.disposed || signal?.aborted || this.gl?.isContextLost?.()) return null;
     const texture = typeof source === 'function' ? source() : source;
     return texture

@@ -4534,6 +4534,9 @@ export class Compositor {
           throw new Error('conversion-aborted');
         }
 
+        await this.whenGpuIdle(signal);
+        if (signal?.aborted || this.disposed || this.gl.isContextLost()
+          || this.resources.getTexture(layer.id) !== destination) throw new Error('conversion-aborted');
         this.convertRgba8UploadInto(upload, destination, true);
         options?.onProgress?.(0.8);
 
@@ -7156,10 +7159,10 @@ export class Compositor {
     }
 
     return this.trackTransientGpuOp(async () => {
+      await this.whenGpuIdle(signal);
+      if (signal?.aborted || this.disposed || this.resources.isLayerResourcePaged(layer.id)) return null;
       const source = this.resources.getTexture(layer.id);
-      if (!source) {
-        return null;
-      }
+      if (!source) return null;
 
       const { width, height } = this.layerSampleSize(source, maxSampleEdge);
       const pending = this.withLayerEffectSample(layer, source, maxSampleEdge,

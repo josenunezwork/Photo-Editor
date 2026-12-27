@@ -1,5 +1,5 @@
 import type { Texture } from './texture';
-import { glPerCallErrorChecksEnabled, throwOnGlBatchError, throwOnGlCallError } from './glErrorPolicy';
+import { glErrorsSeen, glPerCallErrorChecksEnabled, throwOnGlBatchError, throwOnGlCallError } from './glErrorPolicy';
 import {
   acquireHalfPackStrip,
   MAX_HALF_PACK_STRIP_BYTES,
@@ -7,7 +7,7 @@ import {
   withHalfPackStripPass,
 } from './halfPacker';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './rawTextureLimits';
-import { waitGpuFenceAsync } from './waitGpuFence';
+import { waitGpuFenceAsync, whenGpuCaughtUp } from './waitGpuFence';
 import { rememberedParameter } from './rememberedGlState';
 
 export { MAX_RAW_TEXTURE_SNAPSHOT_BYTES };
@@ -1253,7 +1253,8 @@ async function readRawTextureRectAsync(
             texture.handle,
             0,
           );
-          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+          // The same texture every time, so the first answer holds for all strips.
+          if (stripY === 0 && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
             throw new Error('Texture is not framebuffer-complete for raw recovery capture.');
           }
           gl.viewport(0, 0, texture.width, texture.height);
@@ -1360,6 +1361,11 @@ async function readRawTextureRectAsync(
       }
     }
 
+    const errorsBefore = glErrorsSeen(gl);
+    await whenGpuCaughtUp(gl, signal);
+    if (signal?.aborted || gl.isContextLost() || glErrorsSeen(gl) !== errorsBefore) {
+      throw new Error('Raw texture capture invalidated after strip readback.');
+    }
     throwOnGlBatchError(gl, 'Raw texture async readback');
 
     return data;
