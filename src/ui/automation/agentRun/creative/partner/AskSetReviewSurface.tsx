@@ -267,7 +267,7 @@ const UNDO_REFUSED_PREFIX = 'Not undone:';
  */
 function isCompactSetRow(tile: AskSetTileView): boolean {
   if (tile.engineDraft || tile.skipped || tile.isReferenceSource || tile.noChange || tile.smallerVersionAvailable) return false;
-  if (COMPACT_ROW_FAILURE_NOTES.has(tile.note) || tile.note.startsWith(UNDO_REFUSED_PREFIX)) return false;
+  if ((tile.keepNote && tile.keepNote === tile.note) || COMPACT_ROW_FAILURE_NOTES.has(tile.note) || tile.note.startsWith(UNDO_REFUSED_PREFIX)) return false;
   if (tile.engineQuestion || tile.engineWholePhotoQuestion || !tile.afterUrl) return false;
   if (tile.status === 'kept') return true;
   return tile.status === 'ready' && !needsSetProductChoice(tile) && subjectReviewLabel(tile) === null;

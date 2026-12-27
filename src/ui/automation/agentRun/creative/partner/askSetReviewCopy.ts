@@ -3,6 +3,7 @@ import type { AskSetCloseReason } from './scope/askSetScope';
 import { LAYERS_LEFT_OUT_MESSAGE } from '@/lib/project/layersLeftOut';
 import { arrowText, countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
+import { photoNameList } from '@/ui/projects/consistency/setMatchCopy';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { ASK_SET_COPY, ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
 
@@ -299,7 +300,35 @@ export const ASK_SET_REVIEW_COPY = {
     : `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and ${total} are open. Close photos until ${limit} or fewer are open.`,
   openProjectLookAction: 'Looks…',
   replyPreparationStopped: 'Draft preparation stopped.',
-  replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}.`,
+  replyKeptSet: (kept: number, total: number, leftOut?: readonly { readonly name: string; readonly ordinal?: number; readonly note: string }[]) => {
+    const summary = `Kept ${kept} of ${countNoun(total, 'photo')}.`;
+    if (kept >= total || !leftOut?.length) return summary;
+    const nameCounts = new Map<string, number>();
+    for (const photo of leftOut) nameCounts.set(photo.name, (nameCounts.get(photo.name) ?? 0) + 1);
+    const byNote = new Map<string, string[]>();
+    for (const photo of leftOut) {
+      const note = photo.note.trim();
+      const label = photo.ordinal !== undefined && (nameCounts.get(photo.name) ?? 0) > 1
+        ? `${photo.name} (#${photo.ordinal})` : photo.name;
+      const group = byNote.get(note);
+      if (group) group.push(label);
+      else byNote.set(note, [label]);
+    }
+    const MAX_REASONS = 3;
+    const reasons: string[] = [];
+    let hiddenPhotos = 0;
+    for (const [note, titles] of byNote) {
+      if (reasons.length >= MAX_REASONS) { hiddenPhotos += titles.length; continue; }
+      const who = photoNameList(titles);
+      const verb = titles.length === 1 ? 'was' : 'were';
+      const detail = note ? (/[.?!]$/u.test(note) ? note : `${note}.`) : '';
+      reasons.push(detail ? `${who} ${verb} not kept: ${detail}` : `${who} ${verb} not kept.`);
+    }
+    if (hiddenPhotos > 0) {
+      reasons.push(`${countNoun(hiddenPhotos, 'more photo')} ${hiddenPhotos === 1 ? 'was' : 'were'} not kept.`);
+    }
+    return `${summary} ${reasons.join(' ')}`;
+  },
   /** The request's answer once its set closed with drafts nobody kept. */
   replyDiscardedSet: (kept: number, unconfirmed = 0, engineUsed = false) => [
     kept > 0 ? `Kept ${countNoun(kept, 'photo')}. The other drafts were discarded.` : unconfirmed > 0 ? 'Drafts discarded.' : 'Drafts discarded. No photo changed.',

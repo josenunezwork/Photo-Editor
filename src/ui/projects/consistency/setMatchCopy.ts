@@ -5,8 +5,11 @@ const WHY: Partial<Record<ConsistencyKind, (many: boolean) => string>> = {
   scene: many => `${many ? 'have' : 'has'} a busy background`,
   cropped: many => `${many ? 'are' : 'is'} cut off by the edge, so the size stays`,
 };
-const names = (titles: readonly string[]) => titles.length > 3 ? `${titles.slice(0, 2).join(', ')} and ${countNoun(titles.length - 2, 'more photo')}`
-  : titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)!}` : titles[0]!;
+/** Short photo-name list ("A, B and C", or "A, B and 3 more photos" above three). */
+export function photoNameList(titles: readonly string[]): string {
+  return titles.length > 3 ? `${titles.slice(0, 2).join(', ')} and ${countNoun(titles.length - 2, 'more photo')}`
+    : titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)!}` : titles[0]!;
+}
 
 export const SET_MATCH_COPY = {
   /** The drafts' name on the grid and in History. */
@@ -15,8 +18,8 @@ export const SET_MATCH_COPY = {
   /** Which photos were not matched, and why; empty when none was left out. */
   leftOut: (photos: readonly { readonly title: string; readonly kind: ConsistencyKind }[]) => [...new Set(photos.map(photo => WHY[photo.kind] ? photo.kind : null))].map(kind => {
     const titles = photos.filter(photo => (WHY[photo.kind] ? photo.kind : null) === kind).map(photo => photo.title), many = titles.length > 1;
-    return kind === 'cropped' ? `${names(titles)} ${WHY.cropped!(many)}.`
-      : `${names(titles)} ${many ? 'were' : 'was'} left alone: ${many ? 'they' : 'it'} ${kind ? WHY[kind]!(many) : `${many ? 'are' : 'is'} too far off to match safely`}.`;
+    return kind === 'cropped' ? `${photoNameList(titles)} ${WHY.cropped!(many)}.`
+      : `${photoNameList(titles)} ${many ? 'were' : 'was'} left alone: ${many ? 'they' : 'it'} ${kind ? WHY[kind]!(many) : `${many ? 'are' : 'is'} too far off to match safely`}.`;
   }).join(' '),
   later: (count: number) => count > 0 ? `Ask again for the other ${countNoun(count, 'photo')}.` : '',
   /** Photos that could not be opened or measured. */

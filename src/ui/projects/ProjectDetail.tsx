@@ -3735,7 +3735,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
         offerSetAside={!askResult && setAside.offered(ref.id)} offerRetry={askResult?.note === 'failed'}
         lookStateWord={askResult ? askSetTileWord(askResult, lookState === 'none' ? null : projectLookStateWord(lookState))
-          : lookState !== 'none' && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
+          : lookState !== 'none' && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined} lookStateDetail={askResult?.keepNote?.full}
         fixKind={askResult ? undefined : photoFixKinds.get(ref.id)}
         usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (

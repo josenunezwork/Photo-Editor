@@ -119,6 +119,8 @@ export interface AskSetTileView {
   readonly brightnessScore: number;
   readonly colorRangeFractions?: readonly number[];
   readonly note: string;
+  /** Why Keep left this photo unkept; shown on the grid tile and in Keep's reply. */
+  readonly keepNote?: string;
   readonly busyAction: 'keeping' | 'undoing' | 'fixing' | null;
   readonly canUndo: boolean;
   readonly smallerVersionAvailable?: boolean;
