@@ -8,6 +8,7 @@
  *   … --say "<words>"           these words for every case instead of its first way
  *   … --out <folder>            writes a part of each case (was, damaged, now) and `cases.json`
  *   … --read <folder>           the table of an earlier run, without a browser
+ *   … --patience 5              waits five times as long before a case counts as stopped, for a machine that is busy
  *   … --pages 4                 windows side by side; with 1 the times are those of a person who does one thing
  * Needs a development server (`detailPage.ts` runs in the page) and the demo photos (`GIMPSHOP_FILM_PHOTOS`).
  * Large cases are 24 megapixels: the photo is laid out again and again, mirrored, so each pixel stays as sharp as a camera's.
@@ -26,10 +27,12 @@ declare global { interface Window { detailScore: typeof InPage } }
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out'), say = option('--say');
+/** How many times longer than usual every wait may take, for a machine that is busy with other work. */
+const patience = Number(option('--patience') ?? 1);
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 const began = Date.now();
 
-const idle = (page: Page, quietMs = 150) => page.evaluate((quiet) => window.__gimpshopDriver!.idle!({ quietMs: quiet, timeoutMs: 20_000 }).catch(() => null), quietMs);
+const idle = (page: Page, quietMs = 150) => page.evaluate(([quiet, limit]) => window.__gimpshopDriver!.idle!({ quietMs: quiet, timeoutMs: limit }).catch(() => null), [quietMs, 20_000 * patience] as const);
 
 /** Says the words and keeps what Ask drafts. Null when it was kept; otherwise what Ask said instead. */
 async function askFor(page: Page, words: string): Promise<string | null> {
@@ -37,22 +40,24 @@ async function askFor(page: Page, words: string): Promise<string | null> {
   await page.locator('[data-testid="drive-ask-send"]').click();
   const keep = page.getByRole('button', { name: 'Keep', exact: true }).first();
   let said = '';
-  for (const start = Date.now(), quiet = { at: Date.now() }; Date.now() - start < 40_000; await page.waitForTimeout(60)) {
+  for (const start = Date.now(), quiet = { at: Date.now() }; Date.now() - start < 40_000 * patience; await page.waitForTimeout(60)) {
     if (await keep.isVisible() && await keep.isEnabled()) {
       const steps = await page.evaluate(() => window.__gimpshopDriver!.openDocument!()!.undo.length);
       await keep.click();
-      await page.waitForFunction((had) => window.__gimpshopDriver!.openDocument!()!.undo.length > had, steps, { timeout: 60_000 });
+      await page.waitForFunction((had) => window.__gimpshopDriver!.openDocument!()!.undo.length > had, steps, { timeout: 60_000 * patience });
       return null;
     }
     const now = (await page.locator('[data-ask-reply="true"], [data-ask-question="true"]').allInnerTexts()).join(' / ').replace(/\s+/gu, ' ');
     const answered = await page.getByRole('button', { name: 'Ask Again', exact: true }).count();
     if (now !== said) { said = now; quiet.at = Date.now(); }
-    if ((said || answered) && Date.now() - quiet.at > 1500) break;
+    if ((said || answered) && Date.now() - quiet.at > 1500 * patience) break;
   }
   return said || 'no answer';
 }
 
 interface Result { readonly index: number; readonly case: Case; readonly road: Road; readonly answer: string | null; readonly before: Reading; readonly after: Reading | null; readonly seconds: number; readonly still: number }
+
+const NOT_READ: Reading = { edges: 0, texture: 0, invented: 0, grain: 0, blotches: 0, specks: 0, halo: 0, color: 0, apart: 0 };
 
 async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   const road: Road = say ? { say } : FIRST_ROAD[one.kind];
@@ -74,7 +79,7 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   // The photo is closed again: a hundred large ones do not fit into one window.
   const closing = page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.file.close-document', confirmed: true }));
   const unsaved = page.getByRole('button', { name: 'Close Without Saving' });
-  await Promise.race([closing, unsaved.waitFor({ timeout: 15_000 }).then(() => unsaved.click()).catch(() => null)]);
+  await Promise.race([closing, unsaved.waitFor({ timeout: 15_000 * patience }).then(() => unsaved.click()).catch(() => null)]);
   await closing;
   return { index, case: one, road, answer, before: opened.before, after, seconds, still };
 }
@@ -88,13 +93,14 @@ async function main(): Promise<void> {
   const results: Result[] = [];
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
+    context.setDefaultTimeout(30_000 * patience);
     const origin = new URL(url).origin;
     await context.route((address) => address.protocol.startsWith('http') && address.origin !== origin, (route) => route.abort());
     const openPage = async () => {
       const page = await context.newPage();
       await page.goto(url, { waitUntil: 'commit' });
-      await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 90_000 });
-      await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 60_000 }));
+      await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 90_000 * patience });
+      await page.evaluate((limit) => window.__gimpshopDriver!.ready!({ timeoutMs: limit }), 60_000 * patience);
       // As text, because vite-node would rewrite the import for itself.
       await page.evaluate(`import('/scripts/score/detailPage.ts').then((all) => { window.detailScore = all; })`);
       return page;
@@ -105,14 +111,17 @@ async function main(): Promise<void> {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
         try { results.push(await runCase(page, next.one, next.index)); }
         catch (error) {
-          console.error(`${String(next.index)} ${next.one.photo}, ${next.one.kind}: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
+          // A case the app did not finish counts as stopped, not as a case less.
+          const answer = `not finished: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`;
+          console.error(`${String(next.index)} ${next.one.photo}, ${next.one.kind}: ${answer}`);
+          results.push({ index: next.index, case: next.one, road: say ? { say } : FIRST_ROAD[next.one.kind], answer, before: NOT_READ, after: null, seconds: 0, still: 0 });
           await page.close(); page = await openPage();
         }
+        if (out) writeFileSync(join(out, 'cases.json'), JSON.stringify(results, null, 1));
       }
     }));
   } finally { await browser.close(); }
   results.sort((a, b) => a.index - b.index);
-  if (out) writeFileSync(join(out, 'cases.json'), JSON.stringify(results, null, 1));
   report(results);
   console.error(`done after ${((Date.now() - began) / 1000).toFixed(0)} s`);
 }
