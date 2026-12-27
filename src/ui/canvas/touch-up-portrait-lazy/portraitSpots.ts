@@ -37,8 +37,12 @@ const SMALLEST = 0.006, LARGEST = 0.025, USUAL = 0.014;
 const APART = 0.018;
 /** Added to a lightness that is divided by, so that dark skin counts the same as light skin. */
 const DARKEST = 0.14;
-/** A spot is at least this much redder than the ring of skin round it, and by this many times what that ring differs in itself. */
-const REDDER = 0.014, TIMES_UNEVEN = 2.2;
+/**
+ * A spot is at least this much redder per unit of `(light + DARKEST)` than the ring of skin round it (scaling with
+ * lightness just as `darker` does, because Oklab chroma scales with lightness on dark skin), and by this many times
+ * what that ring differs in itself.
+ */
+const REDDER_PER_LIGHT = 0.019, TIMES_UNEVEN = 2.2;
 /** Longer for its width than this, on skin less even or darker than these, it is a fold, a shadow or a nostril. */
 const LONGEST = 2.5, UNEVEN = 0.08, DARK = 0.21;
 
@@ -57,7 +61,7 @@ export function readMarks(look: SkinLook): SkinMarks {
   const [lightRound, redRound] = skinMean(look, [lightness, redness], weight, Math.max(6, face * ROUND_IT)) as [Float32Array, Float32Array];
   return {
     look, light, red,
-    redder: red.map((value, i) => weight[i] ? value - redRound[i]! : 0),
+    redder: red.map((value, i) => weight[i] ? (value - redRound[i]!) / (lightRound[i]! + DARKEST) : 0),
     darker: light.map((value, i) => weight[i] ? (lightRound[i]! - value) / (lightRound[i]! + DARKEST) : 0),
   };
 }
@@ -78,19 +82,37 @@ function shapeOf(plane: Float32Array, { face, height, width }: LookPlace, { x, y
   return { radius: Math.sqrt(count / Math.PI) * 1.35, length: Math.sqrt(long / short) };
 }
 
-/** The ring of skin round a mark: how much of it is skin, its lightness and redness, and how much both differ in it. */
+/** The ring of skin round a mark: its skin coverage overall and per quadrant, its lightness and redness, and each quadrant's redness. */
 function ringRound({ light, look: { height, skin, width }, red }: SkinMarks, { x, y }: Point, radius: number) {
-  const inner = Math.max(radius + 2, radius * 1.45), outer = Math.max(inner + 3, radius * 2.6), reach = Math.ceil(outer);
-  let count = 0, onSkin = 0, l = 0, ll = 0, r = 0, rr = 0;
+  const inner = Math.max(radius + 2, radius * 1.4), outer = Math.max(inner + 3, radius * 2.2), reach = Math.ceil(outer);
+  let count = 0, onSkin = 0, collar = 0, collarSkin = 0, l = 0, ll = 0, r = 0, rr = 0;
+  const qRed = [0, 0, 0, 0], qCount = [0, 0, 0, 0], qSkin = [0, 0, 0, 0], qAll = [0, 0, 0, 0];
   for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
     const far = dx * dx + dy * dy, u = x + dx, v = y + dy, i = v * width + u;
-    if (far < inner * inner || far > outer * outer) continue;
+    if (far > outer * outer) continue;
+    const sk = u < 0 || v < 0 || u >= width || v >= height ? 0 : skin[i]!;
+    const q = (dx >= 0 ? 1 : 0) + (dy >= 0 ? 2 : 0);
+    if (far >= radius * radius) {
+      qSkin[q]! += sk; qAll[q]! += 1;
+      if (far < inner * inner) { collar += 1; if (sk >= 0.65) collarSkin += 1; }
+    }
+    if (far < inner * inner) continue;
     count += 1;
-    if (u < 0 || v < 0 || u >= width || v >= height || skin[i]! < 0.55) continue;
+    if (sk < 0.55) continue;
     onSkin += 1; l += light[i]!; ll += light[i]! ** 2; r += red[i]!; rr += red[i]! ** 2;
+    qRed[q]! += red[i]!; qCount[q]! += 1;
   }
   const n = Math.max(1, onSkin);
-  return { skin: onSkin / count, light: l / n, red: r / n, uneven: Math.sqrt(Math.max(0, ll / n - (l / n) ** 2)), unevenRed: Math.sqrt(Math.max(0, rr / n - (r / n) ** 2)) };
+  let maxQuadRed = r / n, minQuadSkin = 1;
+  for (let q = 0; q < 4; q += 1) {
+    if (qCount[q]! > 0) maxQuadRed = Math.max(maxQuadRed, qRed[q]! / qCount[q]!);
+    if (qAll[q]! > 0) minQuadSkin = Math.min(minQuadSkin, qSkin[q]! / qAll[q]!);
+  }
+  return {
+    skin: onSkin / Math.max(1, count), minQuadSkin, collarSkin: collarSkin / Math.max(1, collar),
+    light: l / n, red: r / n, maxQuadRed,
+    uneven: Math.sqrt(Math.max(0, ll / n - (l / n) ** 2)), unevenRed: Math.sqrt(Math.max(0, rr / n - (r / n) ** 2)),
+  };
 }
 
 const onPhoto = ({ step, x, y }: LookPlace, at: Point): Point => ({ x: x + (at.x + 0.5) * step, y: y + (at.y + 0.5) * step });
@@ -102,14 +124,18 @@ export function findSpots(marks: SkinMarks): Spot[] {
   for (let y = apart; y < height - apart; y += 1) for (let x = apart; x < width - apart; x += 1) {
     const i = y * width + x, own = redder[i]!;
     // Beside an eye, a lip or the hair everything differs from the skin round it.
-    if (own < REDDER / 2 || skin[i]! < 0.9) continue;
+    if (own < REDDER_PER_LIGHT / 2 || skin[i]! < 0.72) continue;
     let isMost = true;
     for (let v = -apart; v <= apart && isMost; v += 1) for (let u = -apart; u <= apart; u += 1) if (redder[i + v * width + u]! > own) { isMost = false; break; }
     const shape = isMost ? shapeOf(redder, look, { x, y }) : null;
     if (!shape || shape.length > LONGEST || shape.radius < face * SMALLEST * 0.7 || shape.radius > face * LARGEST) continue;
-    const ring = ringRound(marks, { x, y }, shape.radius), by = red[i]! - ring.red;
-    const isEven = ring.skin > 0.85 && ring.uneven / (ring.light + DARKEST) < UNEVEN && (ring.light - light[i]!) / (ring.light + DARKEST) < DARK;
-    if (isEven && by > Math.max(REDDER, ring.unevenRed * TIMES_UNEVEN)) spots.push({ ...onPhoto(look, { x, y }), by, id: `${x}-${y}`, radius: Math.max(face * SMALLEST, shape.radius) * 1.15 * step });
+    const ring = ringRound(marks, { x, y }, shape.radius), scale = ring.light + DARKEST;
+    const by = (red[i]! - ring.red) / scale, allSides = (red[i]! - ring.maxQuadRed) / scale > REDDER_PER_LIGHT * 0.4;
+    // Reject contiguous non-skin edges (nostrils, lips, hairlines) via per-quadrant coverage without letting a single stray pore/hair pixel reject a real spot.
+    const isEven = ring.skin > 0.92 && ring.minQuadSkin >= 0.84 && ring.collarSkin >= 0.90 && ring.uneven / scale < UNEVEN && (ring.light - light[i]!) / scale < DARK;
+    if (isEven && allSides && by > Math.max(REDDER_PER_LIGHT, (ring.unevenRed / scale) * TIMES_UNEVEN)) {
+      spots.push({ ...onPhoto(look, { x, y }), by, id: `${x}-${y}`, radius: Math.min(face * LARGEST * 1.35, Math.max(face * SMALLEST, shape.radius) * 1.30) * step });
+    }
   }
   const chosen: Spot[] = [];
   for (const { by: _, ...spot } of spots.sort((a, b) => b.by - a.by)) {
@@ -124,10 +150,10 @@ export function spotAt({ darker, look, redder }: SpotMarks, point: Point): Spot 
   const x = Math.round((point.x - look.x) / step - 0.5), y = Math.round((point.y - look.y) / step - 0.5);
   let most = 0.06, at: Point | null = null;
   for (let v = Math.max(0, y - reach); v <= Math.min(height - 1, y + reach); v += 1) for (let u = Math.max(0, x - reach); u <= Math.min(width - 1, x + reach); u += 1) {
-    const i = v * width + u, own = Math.max(redder[i]! * 10, darker[i]! * 2.2) * (1 - Math.hypot(u - x, v - y) / reach / 2);
+    const i = v * width + u, own = Math.max(redder[i]! * 8.5, darker[i]! * 2.2) * (1 - Math.hypot(u - x, v - y) / reach / 2);
     if (own > most) { most = own; at = { x: u, y: v }; }
   }
-  const i = at ? at.y * width + at.x : 0, shape = at && shapeOf(redder[i]! * 10 > darker[i]! * 2.2 ? redder : darker, look, at);
+  const i = at ? at.y * width + at.x : 0, shape = at && shapeOf(redder[i]! * 8.5 > darker[i]! * 2.2 ? redder : darker, look, at);
   if (!at || !shape) return { id, radius: Math.max(3, face * USUAL * step), x: point.x, y: point.y };
   return { ...onPhoto(look, at), id, radius: Math.max(face * SMALLEST, Math.min(face * LARGEST, shape.radius)) * 1.25 * step };
 }

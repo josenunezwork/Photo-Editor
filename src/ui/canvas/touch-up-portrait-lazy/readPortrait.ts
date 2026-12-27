@@ -40,7 +40,7 @@ async function lookAside(photo: SeenPhoto, pixels: PhotoPixels & { readonly data
     worker.postMessage(request, transfer);
   });
   let last: Promise<unknown> = Promise.resolve();
-  const read = await ask({ kind: 'read', pixels, skin }, [pixels.data.buffer, skin.coverage.buffer]);
+  const read = await ask({ kind: 'read', pixels, skin }, [pixels.data.buffer, skin.coverage.buffer, ...(skin.selected ? [skin.selected.buffer] : [])]);
   if (read.kind !== 'read') { worker.terminate(); return null; }
   const { marks, pixels: given, shine, spots } = read;
   return {
@@ -61,13 +61,19 @@ async function look(compositor: Compositor, photo: SeenPhoto, signal: AbortSigna
   if (!small || signal.aborted) return null;
   const { height, width } = small, selection = document.selection?.bounds ? document.selection : null;
   const skin = await findSkin({ width, height, data: new Uint8Array(small.data) }, document);
-  if (skin && selection) for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
-    skin.coverage[i]! *= selectionValue(selection, (x + 0.5) * document.width / width, (y + 0.5) * document.height / height);
+  let selected: Float32Array | undefined;
+  if (skin && selection) {
+    selected = new Float32Array(width * height);
+    for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
+      const value = selectionValue(selection, (x + 0.5) * document.width / width, (y + 0.5) * document.height / height);
+      selected[i] = value;
+      skin.coverage[i]! *= value;
+    }
   }
   const whole = skin && !signal.aborted ? await readWhole(compositor, photo, signal) : null;
   if (signal.aborted) return null;
   if (!whole || !skin) return whole || !skin ? COPY.noSkin(selection !== null) : COPY.unread;
-  return await lookAside(photo, { width: whole.width, height: whole.height, data: new Uint8Array(whole.data) }, { ...skin, width, height }, signal) ?? COPY.noSkin(selection !== null);
+  return await lookAside(photo, { width: whole.width, height: whole.height, data: new Uint8Array(whole.data) }, { ...skin, width, height, ...(selected ? { selected } : {}) }, signal) ?? COPY.noSkin(selection !== null);
 }
 
 export const readPortrait = (signal: AbortSignal): Promise<Portrait | string> =>
