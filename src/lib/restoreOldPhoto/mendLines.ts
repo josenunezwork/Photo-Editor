@@ -15,6 +15,8 @@ const RING = 0.0105;
 const LEAST_RING = 14;
 /** A rim is darker than the ground by more levels than this. */
 const RIM = 1.5;
+/** From this share of the ring up a scratch is so wide that it has pushed up a rim. A hair-thin one has none, and what lies beside it belongs to the photo. */
+const WIDE = 0.12;
 /** The length of one filled piece, and how much of the photo around it the fill may copy from, in pixels. */
 const PIECE = 200;
 const SURROUND = 60;
@@ -35,7 +37,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     // The brush takes in what lies beside the line as well: right for the dark rim of a scratch, wrong for a thing in the photo.
     const fold = found && (found.evened ?? hasRim(before, points, own, areaOf(found.line) / lengthOf(points) / 2)) ? found : null;
     const ground = fold?.evened ? { ...before, data: flatAtEnds(before, fold.evened.data, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) } : before;
-    const reach = fold?.evened ? own : reachBeside(before, points, own, radius), along = coverAlong(points, reach, rect.width, rect.height);
+    const reach = fold?.evened || line.halfWidth < radius * WIDE ? own : reachBeside(before, points, own, radius), along = coverAlong(points, reach, rect.width, rect.height);
     const mended = fillAlong(ground, fold ? withLine(withEdge(fold.line, Math.max(1, Math.round(radius / LEAST_RING / 2)), rect), reach > own ? along : null) : along, points, native);
     const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
       .reduce((picture, end) => fillAlong(picture, coverAlong(end, own, rect.width, rect.height), end, native), mended);
