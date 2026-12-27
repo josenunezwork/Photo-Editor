@@ -38,7 +38,6 @@ import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/a
 import { isAskHoldWhyQuestion } from '@/ui/automation/agentRun/creative/partner/askProjectHoldWhy';
 import { readAskHoldWhyAnswer } from '@/ui/automation/agentRun/creative/partner/useAskProjectEarlierChoices';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
-import { sayThreadInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -2486,10 +2485,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     };
     const canvas = actions?.generalImage;
     const perspective = input.type === 'submit' ? readPerspectiveStraightenRequest(input.text) : null;
-    // "Twice that" after a size goes the way of a size.
-    const inFull = input.type === 'submit' ? sayThreadInFull(messages.filter(({ role }) => role === 'user').slice(-6).map(({ text }) => text), input.text) : null;
-    const goesOnFromSize = inFull !== null && readLocalResizeRequest(inFull) !== null;
-    const resize = input.type === 'submit' ? readLocalResizeRequest(goesOnFromSize ? inFull : input.text) : null;
+    const resize = input.type === 'submit' ? readLocalResizeRequest(input.text) : null;
     const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
     if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || askFrameGoesToCard(input.text))
       && !resolveActiveAskArea(upscaleSource).hasArea) {
@@ -2520,8 +2516,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             retireInitialRequest();
             setInstantUnserved(null);
             setFailure(null);
-            if (goesOnFromSize) recordMessage(input.text, undefined, 'device');
-            handOffToEngine({ sink: 'review', goal: goesOnFromSize ? inFull : input.text, localFrameCapture: capture }, 'automatic', goesOnFromSize ? 'recorded' : 'new');
+            handOffToEngine({ sink: 'review', goal: input.text, localFrameCapture: capture }, 'automatic', 'new');
             changeDraft({ text: '', context: null });
             return;
           }

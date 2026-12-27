@@ -25,8 +25,9 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
  */
 export function useAskToolOffer(read: AskToolOffer | null, messageId: string | undefined, takenUp: boolean, commands: readonly PaletteCommand[]): Readonly<{ offer: AskToolOffer | null; held: boolean }> {
   useEffect(() => {
-    const [first] = read?.commands ?? [], command = first && commands.find(({ id }) => id === readLayerCommandId(first.id).commandId);
-    if (messageId !== undefined) rememberOfferedCommand(`${useEditorStore.getState().document?.id ?? ''}:${messageId}`, command ?? null, (first && read?.words.get(first.id)) ?? '');
+    // While Ask still reads a message, the buttons of an earlier one stand under it.
+    const [first] = read?.answersMessage ? read.commands : [], command = first && commands.find(({ id }) => id === readLayerCommandId(first.id).commandId);
+    if (messageId !== undefined && command) rememberOfferedCommand(`${useEditorStore.getState().document?.id ?? ''}:${messageId}`, command, read?.words.get(first!.id) ?? command.title);
   }, [read, messageId, commands]);
   const shown = useRef<{ messageId: string | undefined; offer: AskToolOffer } | null>(null);
   if (read && read.commands.length > 0) shown.current = { messageId, offer: read };

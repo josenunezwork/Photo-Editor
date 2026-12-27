@@ -152,6 +152,8 @@ export interface AskToolOffer {
   readonly numbered: boolean;
   /** Pieces no command answers, in the person's words. */
   readonly missed: readonly string[];
+  /** The words are of this message, not of an earlier one that is still open. */
+  readonly answersMessage: boolean;
   /** The button to press two times, by its title: "rotate it left, then again". */
   readonly twice?: string;
   /** The buttons and `missed` account for the whole message, so there is nothing to ask back. */
@@ -170,10 +172,10 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const read = (words: string) => askToolsFor(commands, words, message);
   // The reader of layer names takes a sentence only when it understands all of it.
   const knowsAll = (command: PaletteCommand, words: string) => isForNamedLayer(command) || commandKnowsEveryWord(commands, command, words);
-  const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
-    commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed });
   const full = !drafted && last ? sayFollowUpInFull(message, last.words) : null;
   const ofMessage = !drafted && message.length > 0 && [message, full ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);
+  const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
+    commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed, answersMessage: drafted || ofMessage });
   if (full && last && full === stripConversationalEdgesV1(last.words)) return { ...offer(commands.filter(({ id }) => id === last.id).map(command => [command, full]), true), followsUp: true };
   // The menu names Undo after the step it takes back ("Undo Crop"), so it is found by its id.
   if (full === 'undo that') return { ...offer(commands.filter(({ id }) => id === 'editor.edit.undo').map(command => [command, full]), true), followsUp: true };

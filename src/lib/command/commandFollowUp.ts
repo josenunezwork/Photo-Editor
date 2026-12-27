@@ -47,9 +47,8 @@ export function rememberPressedCommand(command: PaletteCommand, words: string): 
   });
 }
 
-/** A button that stands under a message counts as well: "rotate it 3 degrees left", then "no, to the right". While Ask still reads, an earlier button may stand there, so what a message ends with counts: another button, or none (null). */
-export function rememberOfferedCommand(messageKey: string, command: PaletteCommand | null, words: string): void {
-  if (!command) { pressed = pressed.filter(entry => entry.offeredUnder !== messageKey); return; }
+/** A button that stands under a message counts as well: "rotate it 3 degrees left", then "no, to the right". The last button shown for a message counts. */
+export function rememberOfferedCommand(messageKey: string, command: PaletteCommand, words: string): void {
   const at = pressed.findIndex(entry => entry.offeredUnder === messageKey), known = pressed[at];
   if (/^editor\.edit\.(?:undo|redo|step-)/u.test(command.id) || known?.id === command.id && known.words === words) return;
   const entry: Pressed = { id: command.id, title: command.title, group: command.group, words, documentId: useEditorStore.getState().document?.id ?? null, before: undefined, undone: false, offeredUnder: messageKey };
