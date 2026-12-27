@@ -10,15 +10,14 @@ import {
   calendarPaletteColors, computeCalendarPageLayout, createDefaultCalendarSpec, deriveCalendarColors, formatPaperSizeCaption,
   type CalendarDesignId, type CalendarOrientation, type CalendarPaperId, type CalendarSpec, type CalendarTypographyId,
 } from '@/lib/document/calendar/calendarLayout';
-import { photoLayoutIn } from '@/lib/layer/photoLayouts';
 import { readCaptureMetadata } from '@/lib/library/captureMetadata';
 import { findCalendarPageIdentity } from '@/lib/shell/calendarState';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { createId } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { readOpenPhotoTabs } from '@/ui/dialogs/multiPhotoDocument';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
 import { ColorSwatch, Dialog, Select, Switch, TextField, ToggleGroup } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
@@ -35,13 +34,9 @@ interface PoolPhoto { readonly key: string; readonly name: string; readonly url:
 const PREVIEW_W = 492, PREVIEW_H = 368, POSTER_H = PREVIEW_H + 108;
 
 function readOpenTabPhotos(): PoolPhoto[] {
-  const { activeTabId, tabs } = useDocumentTabsStore.getState();
-  const activeDoc = useEditorStore.getState().document;
-  return tabs
-    .map((tab) => ({ tab, doc: tab.id === activeTabId ? (activeDoc ?? tab.session?.document) : tab.session?.document }))
-    .filter(({ doc, tab }) => doc && tab.origin !== undefined && !findCalendarPageIdentity(doc) && !photoLayoutIn(doc))
-    .slice(0, 13)
-    .map(({ doc, tab: { displayTitle, id, preview, title } }) => ({ key: `tab-${id}`, name: displayTitle ?? title, url: preview ?? null, tabId: id, size: { w: doc!.width, h: doc!.height }, focus: CENTER_FOCUS }));
+  return readOpenPhotoTabs(13).map(({ name, size, tabId, url }) => ({
+    key: `tab-${tabId}`, name, url, tabId, size, focus: CENTER_FOCUS,
+  }));
 }
 
 function DesignGlyph({ id, chosen }: { readonly id: CalendarDesignId; readonly chosen: boolean }) {
@@ -49,7 +44,7 @@ function DesignGlyph({ id, chosen }: { readonly id: CalendarDesignId; readonly c
   return (
     <svg aria-hidden="true" className="h-11 w-9 shrink-0" viewBox="0 0 36 44">
       <rect fill="none" height="42" rx="2.5" stroke={s} strokeWidth="1.2" width="34" x="1" y="1" />
-      {id === 'strip' && <><rect fill={f} height="27" rx="1" width="28" x="4" y="4" /><line stroke={m} strokeWidth="0.9" x1="4" x2="32" y1="34" y2="34" /><line stroke={s} strokeDasharray="1.5 1.8" strokeWidth="1.4" x1="4" x2="32" y1="38" y2="38" /><circle cx="14" cy="40.5" fill="var(--door)" r="1.1" /></>}
+      {id === 'strip' && <><rect fill={f} height="27" rx="1" width="28" x="4" y="4" /><line stroke={m} strokeWidth="0.9" x1="4" x2="32" y1="34" y2="34" /><line stroke={s} strokeDasharray="1.5 1.8" strokeWidth="1.4" x1="4" x2="32" y1="37" y2="37" /><line stroke={s} strokeDasharray="1.5 1.8" strokeWidth="1.4" x1="4" x2="32" y1="40.5" y2="40.5" /><circle cx="14" cy="40.5" fill="var(--door)" r="1.1" /></>}
       {id === 'grid' && <><rect fill={f} height="17" rx="1" width="28" x="4" y="4" />{[25, 29.5, 34, 38.5].map((y) => <line key={y} stroke={m} strokeWidth="0.7" x1="4" x2="32" y1={y} y2={y} />)}<circle cx="10" cy="31.5" fill="var(--door)" r="1.1" /></>}
       {id === 'poster' && <><rect fill={f} height="16" rx="1" width="14" x="11" y="14" />{[4, 11.5, 19, 26.5].map((x) => <g key={x}><rect fill={m} height="5" opacity="0.55" rx="0.6" width="5.5" x={x} y="6" /><rect fill={m} height="5" opacity="0.55" rx="0.6" width="5.5" x={x} y="33" /></g>)}{[14, 22.5].map((y) => <g key={y}><rect fill={m} height="7" opacity="0.55" rx="0.6" width="5.5" x="4" y={y} /><rect fill={m} height="7" opacity="0.55" rx="0.6" width="5.5" x="26.5" y={y} /></g>)}</>}
       {id === 'desk' && <><line stroke={m} strokeWidth="0.7" x1="10" x2="26" y1="12" y2="12" /><line stroke="var(--door)" strokeDasharray="2.2 1.8" strokeWidth="1" x1="3" x2="33" y1="22" y2="22" /><rect fill={f} height="14" rx="1" width="13" x="4" y="25.5" />{[29, 33, 37].map((y) => <line key={y} stroke={m} strokeWidth="0.7" x1="19.5" x2="32" y1={y} y2={y} />)}</>}

@@ -18,8 +18,8 @@ const lightValue = (name: 'size' | 'softness' | 'strength' | 'warmth') => whole(
 
 /** What the commands that change a photo's look and background take instead of opening their window. `lookCommands.ts` runs them. */
 export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = {
-  // `color` counts only for the background `color`.
-  'editor.select.replace-background': [choice('background', ['color', 'transparent']), { kind: 'color', name: 'color' }],
+  // `color` counts only for the background `color`, and has to be there then.
+  'editor.select.replace-background': [choice('background', ['color', 'transparent']), { kind: 'color', name: 'color', optional: true }],
   // The box around one line of old words, from 0 to 1 across and down the photo. Font, size, color and capitals come from the old words.
   'editor.edit.change-words-in-photo': [
     { kind: 'text', maxLength: LONGEST_LINE, minLength: 1, multiline: false, name: 'words' },
@@ -27,7 +27,7 @@ export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommand
   ],
   // `ground`: `found` is where the thing stands by the app's own look, `none` is everything equally soft, `height` takes
   // `groundHeight`, in percent of the photo's height above its lower edge.
-  'editor.filter.background-blur': [percent('blur', 1), choice('ground', ['found', 'none', 'height']), percent('groundHeight')],
+  'editor.filter.background-blur': [percent('blur', 1), choice('ground', ['found', 'none', 'height']), { ...percent('groundHeight'), optional: true }],
   'editor.image.sky': [choice('mood', SKY_MOOD_OPTIONS.map(({ id }) => id)), percent('strength'), percent('landLight')],
   // `light` is the light's number: one that is there is changed, the next free number adds one. `x` and `y` go from 0 to 1.
   'editor.image.add-light': [whole('light', 1, MAX_ADDED_LAMPS), share('x'), share('y'), lightValue('strength'), lightValue('size'), lightValue('warmth'), lightValue('softness')],

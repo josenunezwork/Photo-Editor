@@ -1,0 +1,3476 @@
+# editor.edit.change-words-in-photo
+the street sign behind him has a typo on it and i want it fixed
+that banner in the background says tuesday instead of friday
+the price tag on the bottle shows the old amount
+the cafe board in my shot has the wrong opening hours
+can we make the jersey number read fourteen instead of nine
+the storefront awning still has the previous tenants name
+the birthday cake frosting has a misspelled greeting
+the date printed on the ticket stub needs to say october
+i want the chalkboard menu to list soup instead of pasta
+the poster on the brick wall should say sold out now
+the highway exit board needs a different town on it
+my book cover mockup has a flat raster title that needs updating
+the neon lettering in the window should read open late
+the label on the jar in this snapshot has an outdated weight
+the certificate scan has a wrong year printed across the middle
+the newspaper headline in her hands should read something funnier
+the license plate digits on the truck need to read something else
+the mug she is holding has a slogan i want rewritten
+the whiteboard behind the speaker has old quarterly numbers
+the welcome mat in the entryway shot says the wrong family name
+inpaint new lettering over the printed copy
+retouch the baked in typography inside the image
+magic text swap on the picture
+edit text directly inside the flattened jpeg
+smart text replacement tool on the photograph
+swap rasterized signage copy
+overwrite scanned lettering while matching the surface
+replace embedded graphic copy
+live text rewrite over a camera shot
+retype lettering on a photographed sign
+swap sign lettering
+fix photo typo
+rewrite baked text
+change image lettering
+update sign copy
+edit picture writing
+retype sign
+replace photo caption
+fix banner wording
+alter printed letters
+so i took this great shot outside the bakery and only noticed at home that the specials board says closed today so could we rewrite what is printed on that board without making it look pasted on
+wait i am not trying to add a brand new text box on top i actually want to swap out the letters that are already part of the snapshot on the storefront window
+uh is there a way to fix a spelling error inside a flat picture because the poster behind my friend has a glaring mistake and i do not have the original file
+well i thought about painting over the mug first and typing something fresh but honestly it would be cleaner if we just edit the baked in lettering on the mug directly
+i tried selecting the headline with the text cursor and nothing happened because it is a camera image so please open whatever lets me rewrite the words printed inside it
+hey can you help me swap the number on the mailbox in this street photo i know it is not a real text layer it is just pixels from my phone camera
+actually before we export the menu shot the chalkboard still shows last weeks drink special so let us change the lettering that is photographed on that board
+i am not sure if this works on angled surfaces but the banner above the stage has the wrong city printed on it and i want to replace those letters in the picture
+chagne the wrods on the sign in the pic
+repalce txet inside the foto
+edit writting on the banner in the shot
+fix speling on the chalkboard in my pictre
+swapout the leters on the botle label
+rewirte the printed wrods in this image
+changetextinphoto pls
+change the red sign on the left to say park
+rewrite the gold lettering at the top of the arch
+replace the black digits on the white jersey with twenty two
+update the blue storefront heading on the right side
+swap the white words on the green highway board
+
+# editor.edit.clear-history
+start a fresh trail of edits from right here
+wipe out the record of everything i tried so far
+i do not need all those earlier steps hanging around in memory anymore
+drop the old checkpoints so this state becomes the new starting point
+forget every step i took before this moment
+this long list of past actions is eating up ram
+throw away the breadcrumb trail of previous tweaks
+flush the edit log while keeping how the picture looks right now
+make the current canvas my zero point with nothing behind it
+discard all stored backsteps from this session
+i am happy with where things stand so let go of the earlier snapshots
+get rid of the saved sequence of past moves
+empty the stack of previous states so i cannot step back further
+clean out the session audit trail
+prune every earlier revision from this open document
+free the memory held by old edit states
+reset the timeline of changes to just this frame
+dump the backlog of recorded strokes and adjustments
+collapse the edit trail so nothing precedes this point
+strip away the stored undoable actions for this file
+purge undo buffer
+flush undo stack
+wipe edit log
+clear step queue
+drop backstep cache
+reset undo memory
+purge state stack
+empty revision buffer
+clear action cache
+free undo ram
+drop undo stack
+wipe past steps
+empty edit trail
+purge backsteps
+reset undo log
+clear past states
+flush step list
+zero out edits
+drop edit log
+i have been painting for two hours and my laptop fan is screaming so i think it is time to dump all the saved previous states and keep only what is on screen right now
+wait if i wipe the trail of past edits will it keep my layers intact because i just want to throw away the ability to step backwards and free up some memory
+uh before i hand this laptop over can we erase the whole list of earlier steps in the session so nobody sees the fifty messy attempts i made
+actually i do not want to undo anything i like the picture as it is i just want to flush the entire backlog of recorded actions from memory
+my machine is getting sluggish after a hundred brush strokes so let us empty the stack of older states and start fresh from this exact look
+hey is there a button to forget all the earlier checkpoints in this file i am done experimenting and do not need to roll back anymore
+hold on do not revert the photo just discard the stored undo trail so this version becomes the base state
+i think the session log has way too many snapshots piled up so go ahead and purge every earlier step while leaving the artwork untouched
+clera the undo histroy
+wipeout all past edti steps
+emty the undo stakc
+purg the eidt log
+delete histry states pls
+clerahistory right now
+fush the undo bufer
+discard all forty previous steps from this session
+drop the last twenty five checkpoints from the log
+flush every recorded stroke from the left panel stack
+wipe the thirty saved states eating memory right now
+clear all twelve earlier snapshots from this document
+
+# editor.edit.clear-recent-colors
+wipe out the row of shades i just sampled
+that strip of previously used tints is cluttered with mud from the last job
+start my swatch tray of used hues over from blank
+i want to empty the little strip of tones i picked earlier
+forget all the hues i dipped into during this session
+throw away the temporary paint dab list
+those last dozen tints do not belong with this new project
+clean the tray of colors i touched recently
+drop every hue from the used shades bar
+flush the quick history of sampled pigments
+get rid of the old tones sitting in my recently picked row
+i finished the sunset photo and do not want those oranges lingering in my quick row
+reset the recently dipped swatches back to empty
+purge the short list of hues i just worked with
+remove all the temporary swatches from the last few minutes
+make the used tints strip completely blank again
+clear out the palette of freshly picked shades without touching my saved ones
+dump the transient color trail from the sidebar
+erase the recent pigment picks so only new ones show up
+scrub the recently sampled tones from the picker
+reset recent swatches
+flush swatch history
+wipe sampled color strip
+empty eyedropper history
+purge used hue bar
+clear paint history
+reset picked tint tray
+wipe last used swatches
+empty quick swatch list
+flush color picker history
+empty recent swatches
+wipe used hues
+drop picked tones
+blank recent strip
+purge used tints
+flush color trail
+reset recent shades
+dump sampled bar
+scrub recent tones
+clear used palette
+i just switched from a bright neon poster to a quiet portrait and the row of shades i used a minute ago is distracting so please empty that recently picked strip
+wait do not touch my permanent saved palette i only want to wipe out the little bar of hues i happened to sample earlier in this session
+uh my eyedropper strip is packed with weird greens from the previous document can we flush those recently used tints back to nothing
+actually before i start coloring this illustration let us throw away the temporary row of recently touched shades so i start with a clean strip
+i keep accidentally clicking tones from the old graphic in that recently used row so go ahead and dump all of them
+hey is there a quick way to blank out the twelve hues i sampled earlier without erasing the swatches i saved on purpose
+hold on i only want to reset the temporary history of picked tones not the whole color panel
+that little history strip of pigments is full of test shades i hated so please clear out just the recently used ones
+clera reecnt colros
+wipeout recnt swathes
+emty the last used clors
+purg recent hues pls
+clearrecentcolors now
+dump the recetn color bar
+fush recent pigmnts
+wipe all twelve shades from the recent row
+empty the last eight sampled hues from the sidebar tray
+remove the orange and green tones clogging my recent strip
+clear the six muddy browns out of the recently used bar
+flush every temporary blue from the recent swatch strip
+
+# editor.edit.combine-group-photos
+everyone blinked in a different frame of our family shot
+pick the best face for each person from three burst shots
+my friend is looking away in the first picture and smiling in the second
+stitch the smiling faces from several takes of the same pose
+none of the four wedding party shots has everyones eyes open at once
+take the kids grin from shot two and put it onto shot one
+merge a burst of family portraits so everybody looks awake
+blend multiple takes of the same gathering into one good picture
+my nephew blinked in the only shot where grandma smiled
+build one clean team photo out of five nearly identical frames
+swap heads across a stack of similar portrait shots
+make one keeper portrait from a few consecutive camera frames
+pull the best expression for each guest from a set of takes
+align several shots of the same crew and keep everyones nicest look
+fix the closed eyes by borrowing from the next photo in the burst
+assemble a single flawless portrait from three group attempts
+every shot of our dinner table has one person chewing
+line up our reunion takes so i can click the good faces
+graft the better smiles from alternate shots of the same lineup
+turn a handful of flawed burst portraits into one great frame
+best take face swapper
+smart group shot blender
+photomerge faces from burst
+composite best expressions
+multi frame portrait fixer
+align and mask best faces
+burst portrait assembler
+face picker from stack
+stack and swap portrait expressions
+auto align group takes
+merge family takes
+pick best smiles
+blend burst faces
+combine party shots
+swap group faces
+best face merge
+align team shots
+fix group blinks
+merge portrait takes
+so we took four pictures on the porch and in every single one somebody either blinked or turned their head so can we line them up and pick each persons best face
+wait i have three almost identical frames of the whole office and i want to borrow the boss smiling from the second shot and paste it cleanly onto the first one
+uh is there a tool where you load a few shots of the same bunch of people and just click whoever looks better in another take
+actually none of our holiday snaps turned out right on its own because the toddler kept looking down so let us blend the best parts of three frames into one
+i shot a burst of five photos of my cousins at the beach and everyone looks great in at least one frame so please help me assemble one keeper out of them
+hey can you merge two or three takes of our dinner party so nobody has their eyes shut in the final image
+hold on i do not want a side by side collage i want to stack matching shots of the same people and swap in the good expressions
+i thought about manually masking heads with layers but is there a built in feature that lines up several takes of a crowd and lets me choose each face
+combien gropu phtos
+mrege famly burst shots
+fix bliking in gruop pic
+blned best fcaes from takes
+combinegroupphotos pls
+swpa smiles across burst shots
+stich gruop portratis together
+merge these four family takes into one keeper
+blend the three wedding lineup shots so nobody blinks
+combine five burst frames of the soccer team
+align two graduation photos and swap the closed eyes on the left
+pick the best expressions across three dinner table shots
+
+# editor.edit.command-palette
+bring up the search box for actions and tools
+let me type what i want to do instead of hunting through menus
+i cannot remember which dropdown holds that filter so let me search by name
+open the quick launcher to find any feature
+pop up the bar where i can type a tool name and hit enter
+i want to search every menu item from the keyboard
+give me the quick finder for editor actions
+open the fuzzy search prompt for all operations
+i hate clicking through five submenus just let me type the action
+summon the universal action finder
+let me jump to any feature by typing a couple letters
+bring up the keyboard launcher for commands
+show the searchable list of everything this app can do
+open the fast lookup bar for tools and filters
+i forgot where that setting lives let me look it up right here
+pull up the omni search box for editor functions
+start a quick text search across all menu entries
+open the prompt where i can find and trigger any item
+give me the spotlight style menu searcher
+launch the keyboard driven action picker
+open quick open bar
+show action switcher
+launch omnibar
+open spotlight menu
+summon quick search
+trigger fuzzy finder
+open keyboard launcher
+show universal search
+pop action finder
+open menu lookup
+search actions
+find a feature
+action launcher
+menu search
+quick finder
+lookup tool
+type a command
+fuzzy search
+search tools
+i know there is a way to straighten a horizon somewhere in those top menus but i cannot find it so can you pop up the search box where i can just type a word
+wait what is the shortcut to bring up that little floating box where you search for any tool or filter by typing its name
+uh instead of digging through Image and Filter and Layer can we open the quick keyboard finder so i can look up what i need
+actually i am faster typing than mousing around menus so please open that search bar that lists all the editor features
+i forgot which submenu has the vignette thing so just summon the quick lookup prompt where i can search across everything
+hey can you pull up that launcher bar at the top where you type a few letters and press enter to run a menu item
+hold on i do not want the chat assistant i just want the plain search box that finds menu items and tools
+my hands are already on the keyboard so open the quick action finder so i can jump straight to the tool i want
+opne comand palete
+shwo quick serach bar
+luanch actoin finder
+serach all mneuu items
+commandpalette pls
+opne the fuzzy serach box
+brign up menu lookup
+open the search box like pressing cmd k
+bring up the quick finder to search all menus
+show the floating search bar at the top center
+launch the keyboard lookup box for every tool
+pop up the action finder so i can type blur 12
+
+# editor.edit.content-aware-fill
+erase the trash can inside my selection and rebuild the grass behind it
+fill this selected hole by matching the surrounding bricks
+make the stray power line inside the marquee vanish seamlessly
+patch over the marked tourist using nearby pavement textures
+heal the selected gap so it blends into the sky around it
+remove what is inside the dotted outline and synthesize matching background
+cover up the selected sign by inventing believable foliage behind it
+replace the highlighted blemish area with matching wall texture
+take out the photobomber i circled and recreate the beach behind them
+fill the selected region intelligently from the pixels around its edges
+delete the object inside my lasso and paint in matching scenery
+make the selected stain disappear by sampling the surrounding fabric
+reconstruct the background inside this selection automatically
+patch the selected area with surrounding water ripples
+get rid of the microphone inside the selection and extend the curtain
+seamlessly cover the marked pole using the neighboring clouds
+fill my selection with smart generated texture instead of a flat color
+blend the selected spot away using nearby pixels
+wipe out the selected clutter and match the wooden floor pattern
+have the app guess what belongs behind the selected object
+smart object removal fill
+generative patch fill
+context aware inpaint
+heal selection from surroundings
+intelligent area patch
+auto texture fill selection
+magic eraser on selection
+smart background reconstruction
+inpaint selected region
+aware patch replace
+smart fill selection
+inpaint marquee
+heal selected area
+patch with surroundings
+auto remove selection
+blend away marquee
+smart erase area
+reconstruct selection
+fill from edges
+vanish selected spot
+so i drew a lasso around that orange cone in the driveway and now i want the app to erase it and magically rebuild the asphalt from the pixels around it
+wait i do not want to flood the selection with solid white or gray i want the smart fill that looks at the grass nearby and paints over the gap
+uh i circled the stranger standing behind us on the boardwalk can you remove them and fill that space with matching ocean and railings
+actually now that the power pole is selected let us patch right over it using the surrounding sky instead of cloning it by hand
+i tried hitting delete and it just left a transparent hole so please use the smart texture fill that seamlessly replaces the selected area
+hey can we wipe out whatever is inside my marquee by letting the editor invent matching brickwork from the neighboring wall
+hold on before i switch to the healing brush let me try filling this selection automatically from the surrounding pixels first
+i selected the exit sign on the wall and want it completely gone with believable plaster painted in its place
+contnet awrae fil
+smrat fill selecton
+inpaitn the selcted area
+remvoe object in marqee and fill
+contentawarefill pls
+pathc selction from suroundings
+heal the slected hole
+fill the selected cone on the left with matching asphalt
+patch the marked pole on the right using the blue sky around it
+erase the red trash bin inside my selection and rebuild the grass
+reconstruct the wooden floor inside the lasso on the bottom
+remove the selected bird near the top corner and match the clouds
+
+# editor.edit.copy-active-layer-status
+grab the details of the layer i am working on to my clipboard
+put the current layers name opacity and blend info onto the clipboard
+i want to paste a quick readout of the selected layer into a bug report
+copy the metadata summary for just the layer highlighted right now
+get a text snapshot of this layers size visibility and mode
+put the specs of the active layer into my paste buffer
+i need the exact status line of the layer i have picked for a note
+copy the current layers properties as plain text
+grab a text readout of the selected layers dimensions and state
+put the active layers diagnostic info on the clipboard
+copy the summary text describing only this highlighted layer
+i want to share the blend mode opacity and bounds of my current layer in chat
+export the selected layers live stats to the clipboard
+copy a quick text report of what is set on the active layer
+pull the active layers status details so i can paste them into a ticket
+get the plain text breakdown of the layer currently targeted
+copy the current layers state summary not the whole document
+put this one layers info onto my clipboard
+snag the status text for whichever layer is selected right now
+copy the active layers attributes as text for pasting
+clipboard active layer specs
+yank current layer info
+copy selected layer readout
+grab layer inspector text
+copy layer properties summary
+clipboard layer metadata
+export active layer stats text
+yank highlighted layer status
+copy current layer details
+grab selected layer report
+layer status text
+copy layer info
+grab layer stats
+active layer readout
+copy layer specs
+yank layer details
+layer state clipboard
+selected layer text
+copy layer summary
+layer info paste
+i am writing up a note for my teammate about why this glow looks weird so can you copy the status readout of just the layer i have selected right now
+wait i do not want the whole documents info or the whole layer stack i only want the clipboard text for the single active layer
+uh is there a quick way to grab the current layers name blend mode opacity and bounds as text so i can paste it into my tracker
+actually before i flatten this let me copy the active layers status details to my clipboard so i remember its settings
+my coworker asked what opacity and dimensions my top layer has so please put the selected layers status summary on my clipboard
+hey can you copy a text snapshot of the layer i am currently on i need to paste its specs into a message
+hold on i do not want to copy the pixels of the layer i want to copy its text status summary
+can we grab the diagnostic readout for whichever layer is highlighted right now so i can paste it in my log
+cpoy atcive layre stauts
+grab curent layer stats to clipbaord
+copy selcted layr info text
+yank active layre sumary
+copyactivelayerstatus
+get layer staus readout
+coyp layer propertis text
+copy the status summary for the highlighted layer right now
+grab the blend and opacity readout for layer three to clipboard
+put the active text layers status details on my clipboard
+copy the current adjustment layers status text for my bug note
+get the plain text status of the selected top layer
+
+# editor.edit.copy-automation-recipe-pack
+put the bundle of batch workflows onto my clipboard as json
+grab the full collection of built in and custom recipes so i can paste it
+i want to paste all my automation recipes and tool schemas into an editor
+copy the whole set of scriptable workflows as text
+put the json package of every workflow recipe onto the clipboard
+grab the complete batch recipe bundle without downloading a file
+i need to paste the full recipe catalog and manifest into a chat window
+copy all saved and built in workflow recipes to the clipboard
+export the entire automation bundle straight to my paste buffer
+put the serialized pack of recipes and tool definitions onto the clipboard
+grab the json text for every workflow recipe in the app
+copy the full collection of batchable step lists for sharing
+i want to paste the complete recipe library into another tool
+pull the entire automation recipe bundle into the clipboard
+copy the master json of all recipes and automation tools
+put every built in and custom recipe together on my clipboard
+grab the full recipe pack text so i can inspect it in a scratchpad
+copy the whole automation catalog as clipboard json
+snag the complete recipe bundle without saving to disk
+copy all workflow definitions and the tool manifest as one pasteable block
+yank recipe bundle json
+clipboard full workflow pack
+copy batch recipes json
+grab automation catalog text
+copy all macros pack
+clipboard recipe library
+export recipe json to clipboard
+yank automation schema pack
+copy workflow bundle text
+grab full recipe manifest
+yank recipe json
+clipboard all recipes
+grab workflow pack
+copy batch pack
+recipe bundle text
+copy all recipes
+automation pack clipboard
+yank workflow bundle
+copy recipe catalog
+i want to look over all the built in and custom batch recipes in my code editor so can you copy the whole recipe pack json to my clipboard
+wait do not download a file to my disk i just want the complete bundle of automation recipes copied to my clipboard so i can paste it
+uh i am setting up a script and need the full json package of every recipe plus the tool manifest put straight into my paste buffer
+actually instead of copying just the ai instructions let me grab the entire automation recipe pack as json on my clipboard
+my teammate wants all of our saved batch workflows and built in ones in one go so please copy the full recipe bundle as text
+hey can you put the serialized collection of every workflow recipe onto my clipboard i want to paste it into a scratch file
+hold on i do not want a file download right now just copy the whole recipe pack text to the clipboard
+is there a way to yank the entire json bundle of automation recipes and tool definitions straight into my clipboard
+cpoy automatoin recpie pakc
+grab al recpies to clipbaord
+copy bathc workflow bundle json
+yank automtion recpe pack
+copyautomationrecipepack
+put recpie pack on clipbord
+coyp full recpie catalog
+copy the json pack of all five built in recipes and my custom ones
+put the complete automation recipe bundle on my clipboard as json
+grab every workflow recipe plus the tool manifest to my clipboard
+copy the entire json recipe library without saving a file
+put the full set of batch recipes into my paste buffer right now
+
+# editor.edit.copy-background-css-token
+put the secondary swatch as a stylesheet variable on my clipboard
+grab the back color square formatted as a css custom property
+i want to paste just the background swatch as a css variable into my code
+copy the css declaration for the back color only
+give me the custom property line for the bottom color chip
+i need the css variable snippet for the secondary fill color
+put only the background color token onto my clipboard
+copy the stylesheet variable for the back swatch not the front one
+grab the css token representing the secondary color square
+i want to paste the back swatch variable into my root stylesheet
+export the background color chip as a single css custom property
+copy the css property for whichever shade is in the back box
+put the secondary color token into my paste buffer for web dev
+grab just the background swatch variable for my stylesheet
+copy the single css token for the secondary paint color
+i only need the css variable for the back color square right now
+pull the background color as a css custom property onto the clipboard
+copy the stylesheet token for the lower color swatch
+get the css variable string for the current back color
+put the back swatchs css token onto my clipboard
+yank bg css var
+clipboard secondary color css variable
+copy back swatch custom property
+grab bg color css token
+clipboard back color stylesheet var
+copy secondary swatch css line
+yank background custom property
+grab css var for back swatch
+copy bg variable declaration
+clipboard secondary css token
+bg css variable
+copy bg token
+back color css
+secondary css var
+grab bg var
+yank back token
+bg custom property
+back swatch css
+copy secondary var
+bg stylesheet token
+i am styling a card in my stylesheet and only need the css variable for the secondary back swatch not the front one so can you copy that token
+wait do not copy both colors together i just want the css custom property for the background color square on my clipboard
+uh is there a way to grab the back swatch as a ready to paste css variable so i can drop it into my theme file
+actually i already pasted the foreground variable earlier now i just need the css token for the background color chip
+my web stylesheet needs the secondary swatch as a custom property so please put just the back color css token onto my clipboard
+hey can you copy the css variable line for the bottom right color square so i can paste it straight into my styles
+hold on i do not want the saved palette tokens or the front color just the css token for the background swatch
+can we yank the stylesheet custom property for the back color square onto my clipboard right now
+cpoy bakcground css toekn
+grab bg css varable to clipbaord
+copy back swtach css tokn
+yank secondry color css var
+copybackgroundcsstoken
+put bg css toekn on clipbord
+coyp backgroud custom proprty
+copy the css variable for the bottom right background swatch
+grab the navy blue back swatch as a css custom property
+put the secondary white color square onto my clipboard as a css token
+copy only the back swatchs css variable for my stylesheet
+yank the single css custom property for the background chip
+
+# editor.edit.copy-color-css-tokens
+put both the front and back swatches onto my clipboard as stylesheet variables
+grab the foreground and background color chips together as css custom properties
+i want to paste both current color squares as css variables into my theme file
+copy the pair of css variable declarations for the active colors
+give me the css tokens for both the primary and secondary swatches at once
+i need the front and back color squares formatted as stylesheet custom properties
+copy both current paint colors as css variables together
+export the active foreground and background pair as css tokens
+put the two main color swatches onto my clipboard as css properties
+grab the stylesheet variable snippet for both current color boxes
+i want to paste my front and back swatch variables into root css
+copy the css custom properties for the active color pair
+pull both the primary and secondary swatches as css tokens into my paste buffer
+get the css variable lines for the two current toolbar colors
+copy the pair of active color tokens for my web stylesheet
+put the foreground and background css variables on my clipboard in one go
+grab both toolbar color chips as ready to paste css custom properties
+copy the current two color swatches formatted as stylesheet variables
+snag both the front and back color tokens for my css file
+export the active two color squares as css custom property declarations
+yank fg and bg css vars
+clipboard active color css variables
+copy front back css tokens
+grab toolbar colors css vars
+clipboard primary secondary css props
+copy active swatch pair css
+yank both color custom properties
+grab fg bg stylesheet variables
+copy pair of css color vars
+clipboard two swatch css tokens
+both color css
+copy color vars
+fg bg tokens
+active css vars
+copy swatch vars
+two color tokens
+toolbar css vars
+pair css tokens
+yank color vars
+grab swatch css
+i want to drop both my current front color and back color into my stylesheet at the same time so can you copy both of them as css variables
+wait i do not want the saved palette or the recent colors list i just want the css custom properties for the two active foreground and background swatches
+uh instead of copying the front variable and then the back variable separately can we put both active color css tokens on my clipboard together
+actually for this web mockup i need the pair of css custom properties for the foreground and background chips right now
+my developer asked for both the primary and secondary toolbar colors as css variables so please copy those two tokens to my clipboard
+hey can you grab the stylesheet custom properties for both the front and back color squares in one shot
+hold on not just the foreground alone and not the whole saved palette copy the css tokens for the two current color boxes
+let us put both active toolbar swatches onto my clipboard as css variable lines so i can paste them into my root block
+cpoy clor css toekns
+grab fg and bg css varables
+copy both swtach css tokns
+yank active colrs css vars
+copycolorcsstokens
+put clor css toekns on clipbord
+coyp forground backgroud css vars
+copy both the black foreground and white background swatches as css tokens
+grab the two active toolbar colors as css custom properties
+put the pair of front and back color variables on my clipboard
+copy the two current swatch chips as css variables for my stylesheet
+yank both primary and secondary color css tokens together
+
+# editor.edit.copy-composite
+put what i selected on this layer onto my clipboard
+duplicate the highlighted region into my paste buffer without removing it
+grab the pixels inside my marquee so i can paste them somewhere else
+take a copy of the selected cutout from the current layer
+i want to lift the marked area onto my clipboard while leaving the original intact
+clone the selected piece of this layer into the clipboard
+put the active layers selected pixels into memory for pasting
+grab the contents of my selection so i can drop them into another document
+take the highlighted bit from this layer onto my clipboard
+make a clipboard duplicate of whatever is inside the dotted outline
+lift the selected part of the current layer to paste elsewhere
+keep the original pixels here and put a copy on the clipboard
+grab the marked region from the active layer into my paste buffer
+put the selected area onto the clipboard so i can reuse it
+take a snapshot of the selected pixels on this layer for pasting
+copy the highlighted section of the picture without cutting it out
+store the active selection pixels on my clipboard
+grab the selected chunk of this layer so i can paste it into a new file
+put a duplicate of the marked area into the system clipboard
+lift the selected pixels into memory without leaving a hole
+yank selection to clipboard
+clipboard selected pixels
+duplicate marquee to buffer
+grab selection pixels
+yank active layer selection
+store selection in clipboard
+clone selection to buffer
+copy marquee contents
+yank marked region
+clipboard current selection
+grab pixels
+yank marquee
+copy area
+clipboard selection
+copy cutout
+grab marked area
+copy this part
+yank pixels
+copy layer part
+i drew a box around the coffee cup on this layer and now i want to put a duplicate of it on my clipboard so i can paste it onto my other canvas
+wait do not cut it out and leave a hole behind i just want to put the selected pixels on my clipboard while keeping this layer untouched
+uh i do not need all the other layers merged together just put the selected area from my current layer onto the clipboard
+actually before i switch to the second tab let me grab a copy of this highlighted region into my paste buffer
+i want to reuse the logo i selected here in another document so please put those pixels onto my clipboard
+hey can you copy what is inside my marquee right now i am going to paste it into a fresh file in a second
+hold on keep it at full original size do not shrink it just put the selected area on my clipboard normally
+let us grab the marked section of this layer into the clipboard so i can drop it into another window
+cpoy the selcted area
+grab marqee pixles to clipbaord
+copy selction now pls
+yank slected bit to clipbord
+copycomposite pls
+coyp this selcted part
+put selction on clipbaord
+copy the selected square on the left side to my clipboard
+grab the highlighted flower inside the marquee at full size
+put the selected portion of layer two onto my clipboard
+copy the selected red mug without flattening the rest of the stack
+grab the pixels inside my box on the right so i can paste them
+
+# editor.edit.copy-composite-at-25-percent
+put a quarter size flattened version of the whole image onto my clipboard
+copy all visible layers merged together shrunk down to one fourth resolution
+i want to paste a tiny twenty five percent composite into a chat message
+grab a flattened copy of the canvas scaled down to a quarter of its size
+copy the combined visible picture at one quarter dimensions
+make a small twenty five percent merged snapshot for my clipboard
+i need a lightweight flattened clipboard copy at a fourth of the original width and height
+put the entire visible composition onto my clipboard scaled to twenty five percent
+grab a quarter scale composite of everything on screen so it pastes small
+copy the merged canvas at one fourth size for a quick thumbnail preview
+put a flattened twenty five percent version into my paste buffer
+take a merged snapshot of all visible layers reduced to a quarter size
+copy the combined picture shrunk to twenty five percent so it fits in an email
+grab a one fourth scale flattened image onto my clipboard
+put a quarter resolution merged copy into the clipboard without changing the file
+copy everything visible as one flat image at twenty five percent scale
+make a tiny merged clipboard image at one fourth the original dimensions
+grab a twenty five percent downscaled composite for pasting into notes
+copy the whole visible stack flattened and shrunk to a quarter
+put a compact quarter size merged picture onto my clipboard
+yank merged at quarter scale
+clipboard flattened 25 percent
+copy composite quarter size
+grab merged thumbnail 25%
+copy flat image one fourth scale
+yank composite at 25%
+clipboard merged downscaled 25%
+copy visible layers 25 percent
+grab quarter res composite
+copy flattened 25%
+quarter size copy
+flat copy 25%
+merged 25 percent
+copy quarter res
+yank merged 25%
+tiny flat copy
+composite 25%
+merged one fourth
+25% merged copy
+my photo is huge and pasting the full thing freezes my chat app so can you copy the whole flattened picture at twenty five percent size
+wait i do not want to resize my actual document i just want a merged copy on my clipboard scaled down to a quarter of its size
+uh can we grab all visible layers combined into one flat clipboard image at twenty five percent resolution so it is nice and small
+actually half size is still too big for this ticket so let us copy the merged composition at one fourth scale instead
+i need to paste a compact thumbnail of the entire edited photo into a slide deck so please copy merged at twenty five percent
+hey put a quarter scale flattened snapshot of everything visible onto my clipboard without touching my layers
+hold on do not copy only one layer and do not cut anything just copy the merged view at twenty five percent
+let us yank a flattened copy of the whole picture shrunk down to a quarter so i can drop it straight into a message
+cpoy mrege at 25 precent
+copy flatted iamge 25%
+grab quarter szie merged cpoy
+yank compostie at 25%
+copycomposite25 pls
+coyp merged at 1/4 size
+clipboard flatted 25 precent
+copy all visible layers flattened at 25 percent scale
+grab a 25% merged copy of the whole canvas for my chat
+put a 1/4 size composite of the full picture on my clipboard
+copy the merged image downscaled to 25 percent width and height
+yank a flattened 25% resolution version to my paste buffer
+
+# editor.edit.copy-composite-at-50-percent
+put a half size flattened version of the whole image onto my clipboard
+copy all visible layers merged together shrunk down to half resolution
+i want to paste a fifty percent composite into a document or message
+grab a flattened copy of the canvas scaled down to half its dimensions
+copy the combined visible picture at fifty percent size
+make a medium half scale merged snapshot for my clipboard
+i need a flattened clipboard copy at half the original width and height
+put the entire visible composition onto my clipboard scaled to fifty percent
+grab a half size composite of everything on screen without resizing my file
+copy the merged canvas at fifty percent for a quick client proof
+put a flattened half resolution version into my paste buffer
+take a merged snapshot of all visible layers reduced by half
+copy the combined picture shrunk to fifty percent so it pastes faster
+grab a half scale flattened image onto my clipboard
+put a fifty percent merged copy into the clipboard while leaving the project untouched
+copy everything visible as one flat image at half scale
+make a half sized merged clipboard image of the entire canvas
+grab a fifty percent downscaled composite for pasting into a presentation
+copy the whole visible stack flattened and cut in half dimensionally
+put a fifty percent merged picture onto my clipboard
+yank merged at half scale
+clipboard flattened 50 percent
+copy composite half size
+grab merged proof 50%
+copy flat image half scale
+yank composite at 50%
+clipboard merged downscaled 50%
+copy visible layers 50 percent
+grab half res composite
+copy flattened 50%
+half size copy
+flat copy 50%
+merged 50 percent
+copy half res
+yank merged 50%
+half scale flat
+composite 50%
+merged half size
+50% merged copy
+this canvas is twice as big as i need for my slide so can you copy the whole flattened picture at fifty percent size onto my clipboard
+wait do not shrink my actual project just put a merged copy of all visible layers at half resolution into my paste buffer
+uh twenty five percent is too blurry and full size is too heavy so let us copy the merged composition at fifty percent
+actually i want to paste a medium proof of everything visible into an email so please copy merged at half size
+my coworker just needs a half resolution flat snapshot of the edited photo so put a fifty percent composite on my clipboard
+hey can you grab all visible layers combined into one image scaled down to fifty percent so i can paste it right away
+hold on do not cut anything out of the canvas just copy the merged picture at half its dimensions
+let us yank a flattened copy of the whole photo shrunk to fifty percent so i can drop it into my notes
+cpoy mrege at 50 precent
+copy flatted iamge 50%
+grab half szie merged cpoy
+yank compostie at 50%
+copycomposite50 pls
+coyp merged at 1/2 size
+clipboard flatted 50 precent
+copy all visible layers flattened at 50 percent scale
+grab a 50% merged copy of the whole canvas for my slides
+put a half size composite of the full picture on my clipboard
+copy the merged image downscaled to 50 percent width and height
+yank a flattened 50% resolution version to my paste buffer
+
+# editor.edit.copy-composite-at-75-percent
+put a three quarter size flattened version of the whole image onto my clipboard
+copy all visible layers merged together scaled down to seventy five percent
+i want to paste a seventy five percent composite into a review doc
+grab a flattened copy of the canvas at three quarters of its original dimensions
+copy the combined visible picture at seventy five percent resolution
+make a slightly downscaled seventy five percent merged snapshot for my clipboard
+i need a flattened clipboard copy at three fourths the original width and height
+put the entire visible composition onto my clipboard scaled to seventy five percent
+grab a three quarter scale composite of everything visible without resizing my document
+copy the merged canvas at seventy five percent for a crisp review paste
+put a flattened seventy five percent version into my paste buffer
+take a merged snapshot of all visible layers reduced to three quarters size
+copy the combined picture shrunk slightly to seventy five percent
+grab a three fourths scale flattened image onto my clipboard
+put a seventy five percent merged copy into the clipboard while keeping the file full res
+copy everything visible as one flat image at three quarter scale
+make a seventy five percent merged clipboard image of the whole canvas
+grab a three quarter downscaled composite for pasting into a layout
+copy the whole visible stack flattened and scaled to seventy five percent
+put a seventy five percent merged picture onto my clipboard
+yank merged at 75 percent
+clipboard flattened 75%
+copy composite three quarter size
+grab merged image 75%
+copy flat image 75 percent
+yank composite at 75%
+clipboard merged downscaled 75%
+copy visible layers 75 percent
+grab three quarter res composite
+copy flattened 75%
+three quarter copy
+flat copy 75%
+merged 75 percent
+copy 75% res
+yank merged 75%
+composite 75%
+merged three quarters
+75% merged copy
+half size loses a bit too much detail for my review so can you copy the whole flattened picture at seventy five percent size onto my clipboard
+wait do not resize the actual canvas i just want a merged copy of all visible layers at three quarters resolution in my paste buffer
+uh full resolution is a little too hefty to paste into this doc so let us copy the merged composition at seventy five percent
+actually let us go slightly bigger than half scale and put a seventy five percent flattened snapshot on my clipboard
+my editor wants a crisp but slightly trimmed flat version of everything visible so please copy merged at seventy five percent
+hey can you grab all visible layers combined into one image scaled down to three quarters so i can paste it right away
+hold on do not cut pixels out just copy the merged picture at seventy five percent of its dimensions
+let us yank a flattened copy of the whole photo scaled to seventy five percent so i can drop it into my report
+cpoy mrege at 75 precent
+copy flatted iamge 75%
+grab three quarter szie merged cpoy
+yank compostie at 75%
+copycomposite75 pls
+coyp merged at 3/4 size
+clipboard flatted 75 precent
+copy all visible layers flattened at 75 percent scale
+grab a 75% merged copy of the whole canvas for review
+put a 3/4 size composite of the full picture on my clipboard
+copy the merged image downscaled to 75 percent width and height
+yank a flattened 75% resolution version to my paste buffer
+
+# editor.edit.copy-contrast-summary
+put the readability score between my front and back colors onto my clipboard
+grab the accessibility ratio and grade for the current color pair as text
+i want to paste the contrast check result into a design review note
+copy the text report saying whether my foreground reads well on my background
+get the wcag ratio and pass fail summary for the two active colors
+put the contrast ratio breakdown onto my clipboard so i can share it
+copy the legibility summary comparing the front swatch against the back swatch
+grab the plain text readout of our color pair readability score
+i need to paste the aa or aaa contrast evaluation into a ticket
+copy the text summary of how well the primary color stands out on the secondary color
+export the current foreground background contrast report to my paste buffer
+put the contrast check details onto my clipboard for our accessibility audit
+grab the readability grade and ratio text for the active swatches
+copy the accessibility contrast readout without saving the swatches
+get a pasteable summary of the current color pair contrast ratio
+copy the text report showing the contrast number between front and back colors
+put the legibility check readout into my clipboard right now
+grab the contrast audit line for the two toolbar swatches
+copy the foreground on background readability summary as plain text
+snag the contrast grade and ratio text for pasting into chat
+yank contrast ratio text
+clipboard wcag summary
+copy readability report
+grab a11y contrast readout
+copy color pair ratio text
+clipboard legibility grade
+yank aa aaa contrast text
+grab contrast check report
+copy fg bg contrast stats
+clipboard contrast audit
+copy readability score
+yank wcag ratio
+grab contrast stats
+copy legibility text
+contrast ratio clipboard
+copy a11y grade
+readability summary
+yank contrast grade
+copy contrast readout
+i am writing an accessibility note for our brand team and need to paste the exact readability ratio and aa grade of my front and back colors so please copy that summary
+wait do not save the colors to my palette i just want the text summary of their contrast ratio put onto my clipboard
+uh my client asked if this yellow text on navy passes readability checks so can you copy the contrast summary report so i can paste it into my email
+actually before i tweak the foreground shade let me grab the current contrast readout to my clipboard for comparison
+is there a way to copy the wcag contrast ratio and pass grade between the two active color squares as plain text
+hey can you put the legibility evaluation of my front and back colors onto my clipboard i want to drop it into a comment
+hold on i do not want css variables i want the text report that states the contrast ratio and accessibility grade
+let us copy the contrast summary for our two active swatches so i can record the score in our audit sheet
+cpoy contrsat sumary
+grab wcag rato text to clipbaord
+copy readabilty grdae report
+yank contrst readout
+copycontrastsummary
+put contrsat ratio on clipbord
+coyp a11y contrst text
+copy the contrast ratio summary for this foreground and background pair
+grab the aa and aaa legibility readout to my clipboard
+put the wcag score text comparing the dark blue and cream swatches on my clipboard
+copy the contrast evaluation report for the two active colors
+yank the plain text contrast ratio readout for our accessibility log
+
+# editor.edit.copy-document-status
+put the open files dimensions layer count and state onto my clipboard as text
+grab a text readout of the whole current document for my bug report
+i want to paste the overall project stats like width height and zoom into a note
+copy the diagnostic summary for the entire open canvas
+get a plain text snapshot of the documents specs and current state
+put the file name pixel size and status details onto my clipboard
+i need the full document readout not just one layers info
+copy the overall photo status summary as text for pasting
+grab the open canvases metadata and live state onto the clipboard
+put the documents summary report into my paste buffer
+copy the plain text status line describing the whole open file
+i want to share the current documents dimensions and status in a ticket
+export the open files live stats to my clipboard as text
+copy a quick text overview of the document i have open right now
+pull the entire documents status details so i can paste them into chat
+get the text breakdown of the open canvas properties
+copy the whole files status readout rather than a single layer
+put this documents general info onto my clipboard
+snag the status text for the active document right now
+copy the current files summary metadata as plain text
+clipboard document specs
+yank open file stats
+copy canvas status readout
+grab file metadata text
+copy project info summary
+clipboard doc properties
+export document stats text
+yank file status report
+copy open canvas details
+grab document summary text
+document status text
+copy file info
+grab doc stats
+canvas readout
+copy doc specs
+yank file details
+doc state clipboard
+open file text
+copy doc summary
+file info paste
+i am filing a support ticket and they asked for my open files dimensions and state so can you copy the whole document status readout to my clipboard
+wait i do not want just the active layers info or the selection bounds i want the status summary for the entire open document
+uh is there a quick way to grab the current files name pixel dimensions and status as plain text so i can paste it into my notes
+actually before i close this tab let me copy the open documents status summary to my clipboard for my log
+my teammate asked what size and state my open canvas is in so please put the document status readout onto my clipboard
+hey can you copy a text snapshot of the whole open file i need to paste its specs into a message
+hold on i do not want to copy pixels of the image i want to copy the plain text status summary of the document
+can we grab the overall diagnostic readout for the open document right now so i can paste it in my tracker
+cpoy documnet stauts
+grab opne file stats to clipbaord
+copy documnt info text
+yank canavs staus sumary
+get doc staus readout
+coyp file propertis text
+copy the full document status summary for this open file
+grab the open canvas dimensions and state text to my clipboard
+put the current files overall status readout onto my clipboard
+copy the whole documents metadata summary for my bug note
+get the plain text status of the entire open project
+
+# editor.edit.copy-editor-handoff-pack
+bundle every diagnostic detail about this session into one clipboard report
+put the complete handoff package covering document layers and workspace onto my clipboard
+i want to paste a full editor snapshot into a bug report or team handoff note
+copy the all in one status bundle for passing this session to another person
+grab the comprehensive editor report with canvas workspace and state together
+put the full developer handoff bundle into my paste buffer
+i need one big text report combining my open file setup and editor state
+copy the entire session handoff pack so support can reproduce everything
+export the full editor diagnostic package straight to my clipboard
+put the complete multi section handoff summary onto my clipboard
+grab the whole editor state bundle for sharing with an engineer
+copy the all inclusive handoff report instead of copying each panel one by one
+i want a full text dump of the editor context for a handoff ticket
+pull the complete workspace and document handoff pack into my clipboard
+copy the comprehensive session bundle for passing off this work
+put the full editor report onto my clipboard right now
+grab the complete handoff text pack describing my whole open session
+copy every editor status section bundled together into one pasteable pack
+snag the all in one handoff diagnostic bundle for my notes
+copy the full editor handoff snapshot as plain text
+yank full editor report
+clipboard complete handoff bundle
+copy full session diagnostics
+grab all in one status pack
+clipboard full editor dump
+copy comprehensive handoff text
+yank complete workspace report
+grab full debug bundle
+copy session handoff snapshot
+clipboard full state report
+full editor report
+yank handoff bundle
+session debug dump
+copy full bundle
+handoff report text
+grab editor pack
+complete state pack
+copy debug pack
+full handoff text
+i am handing this whole project state over to an engineer to inspect so can you copy the complete editor handoff pack to my clipboard
+wait instead of copying just the document status or just one layers info i want the entire all in one editor handoff report in my paste buffer
+uh support asked for a full diagnostic bundle of my workspace document and settings so please put the editor handoff pack onto my clipboard
+actually before i file this detailed bug report let us grab the complete editor handoff package as text so i can paste everything at once
+my teammate wants the full context of what i have open and how the app is configured so copy the whole editor handoff pack
+hey can you put the comprehensive session handoff report onto my clipboard i want to drop the entire thing into a ticket
+hold on i do not want the automation recipe json i want the editor handoff report covering my open session and workspace
+let us copy the full editor handoff bundle right now so i can paste the whole multi part report into my message
+cpoy editro handof pakc
+grab ful edtiro report to clipbaord
+copy handoff bundel text
+yank editr handof pack
+copyeditorhandoffpack
+put handof pakc on clipbord
+coyp full sesion handoff
+copy the complete editor handoff pack to my clipboard for this bug ticket
+grab the all in one editor report covering layers document and workspace
+put the full session handoff package into my paste buffer right now
+copy the comprehensive editor handoff bundle for engineering review
+yank the entire multi section editor report to my clipboard
+
+# editor.edit.copy-foreground-css-token
+put the primary swatch as a stylesheet variable on my clipboard
+grab the front color square formatted as a css custom property
+i want to paste just the foreground swatch as a css variable into my code
+copy the css declaration for the front color only
+give me the custom property line for the top color chip
+i need the css variable snippet for the main brush color
+put only the foreground color token onto my clipboard
+copy the stylesheet variable for the front swatch not the back one
+grab the css token representing the primary color square
+i want to paste the front swatch variable into my root stylesheet
+export the foreground color chip as a single css custom property
+copy the css property for whichever shade is in the front box
+put the primary color token into my paste buffer for web dev
+grab just the foreground swatch variable for my stylesheet
+copy the single css token for the main paint color
+i only need the css variable for the front color square right now
+pull the foreground color as a css custom property onto the clipboard
+copy the stylesheet token for the upper color swatch
+get the css variable string for the current front color
+put the front swatchs css token onto my clipboard
+yank fg css var
+clipboard primary color css variable
+copy front swatch custom property
+grab fg color css token
+clipboard front color stylesheet var
+copy primary swatch css line
+yank foreground custom property
+grab css var for front swatch
+copy fg variable declaration
+clipboard primary css token
+fg css variable
+copy fg token
+front color css
+primary css var
+grab fg var
+yank front token
+fg custom property
+front swatch css
+copy primary var
+fg stylesheet token
+i am styling a headline in my stylesheet and only need the css variable for the front primary swatch not the back one so can you copy that token
+wait do not copy both colors together i just want the css custom property for the foreground color square on my clipboard
+uh is there a way to grab the front swatch as a ready to paste css variable so i can drop it into my css file
+actually i already have the background variable in my code now i just need the css token for the foreground color chip
+my web stylesheet needs the primary brush swatch as a custom property so please put just the front color css token onto my clipboard
+hey can you copy the css variable line for the top left color square so i can paste it straight into my theme
+hold on i do not want the saved palette tokens or the back color just the css token for the foreground swatch
+can we yank the stylesheet custom property for the front color square onto my clipboard right now
+cpoy forground css toekn
+grab fg css varable to clipbaord
+copy front swtach css tokn
+yank primry color css var
+copyforegroundcsstoken
+put fg css toekn on clipbord
+coyp foregroud custom proprty
+copy the css variable for the top left foreground swatch
+grab the coral red front swatch as a css custom property
+put the primary charcoal color square onto my clipboard as a css token
+copy only the front swatchs css variable for my stylesheet
+yank the single css custom property for the foreground chip
+
+# editor.edit.copy-history-summary
+put the list of edits i have made so far onto my clipboard as text
+grab a text readout of my undo stack for a workflow note
+i want to paste the sequence of steps in this session into a message
+copy the summary of my recorded edit trail to the clipboard
+get a plain text breakdown of how many undo and redo steps are stored
+put the edit log overview into my paste buffer
+i need a text snapshot of the history timeline without clearing it
+copy the list of recent actions taken on this photo as text
+grab the undo stack summary so i can document my retouching steps
+put a readable digest of my session history onto the clipboard
+copy the plain text summary of my edit history right now
+i want to share the sequence of adjustments and strokes i ran in a ticket
+export the current undo redo trail summary to my clipboard
+copy a quick text report of what is sitting in the history stack
+pull the recorded edit steps overview so i can paste it into a log
+get the text recap of all steps in the current sessions undo queue
+copy the history trail readout without changing any steps
+put this documents edit history overview onto my clipboard
+snag the plain text recap of my past actions for pasting
+copy the undo stack status and step summary as text
+yank undo log text
+clipboard edit history readout
+copy step stack summary
+grab action trail text
+copy revision log summary
+clipboard undo queue stats
+export edit trail text
+yank history stack report
+copy recorded steps summary
+grab undo redo overview
+history summary text
+copy edit log
+grab undo stats
+step trail text
+copy action list
+yank history log
+undo stack text
+edit recap clipboard
+copy step summary
+history readout text
+i want to show my coworker the exact order of edits sitting in my undo stack so can you copy a text summary of the history to my clipboard
+wait do not clear or erase my history i just want to copy the summary readout of the undo stack so i can paste it into my notes
+uh is there a way to grab a plain text overview of the steps recorded in this session so i can attach it to a bug report
+actually before i flatten everything let me copy the history summary to my clipboard so i have a record of what i did
+my lead asked what sequence of edits led to this state so please put the history stack summary onto my clipboard
+hey can you copy a text digest of my undo and redo steps i need to paste it into a review comment
+hold on i do not want the document specs or layer status i specifically want the summary of the edit history trail
+can we grab the text recap of the history panel onto my clipboard right now
+cpoy histroy sumary
+grab undo stakc text to clipbaord
+copy edti histry readout
+yank histoy log sumary
+get histry staus text
+coyp undo trail sumary
+copy the text summary of all twelve steps in my history stack
+grab the undo and redo trail overview for this session to clipboard
+put a plain text recap of my edit history onto my clipboard
+copy the current history stack summary for my retouching log
+yank the undo history readout without clearing any states
+
+# editor.edit.copy-last-picked-color
+put the exact shade i just sampled with the eyedropper onto my clipboard
+grab the single hue i clicked on the photo a moment ago so i can paste it
+i want to paste the hex code of the most recent color i probed
+copy the one color i last picked from the canvas without saving it to my palette
+get the value of the latest eyedropper sample onto my clipboard
+put that single tint i just sampled into my paste buffer
+i need the hex string of whichever pixel shade i probed last
+copy just the newest sampled hue not the whole recent list
+grab the code for the exact tone i picked with the dropper
+put the last sampled color value on my clipboard for pasting elsewhere
+copy the single most recent eyedropper reading as text
+i want to paste that one shade i just tapped on the jacket into another app
+export only the latest picked pigment code to my clipboard
+copy the hex value of the last color i sampled off the image
+pull the most recently eyedroppered color straight into my paste buffer
+get the exact color code from my very last sample click
+copy the single hue i just measured with the picker tool
+put the newest sampled tone onto my clipboard right now
+snag the hex of the last color i pulled from the canvas
+copy only the latest picked color value as plain text
+yank last sampled hex
+clipboard latest eyedropper color
+copy newest picked shade
+grab last dropper value
+copy single sampled color
+clipboard latest probe hex
+yank last picked tint
+grab newest dropper swatch
+copy latest sampled code
+clipboard last probed hue
+copy last shade
+yank sampled hex
+last picked hex
+grab dropper color
+copy newest tint
+latest sample code
+yank last color
+eyedropper hex copy
+copy probed shade
+last sample clipboard
+i just clicked her lipstick with the eyedropper and want to paste that exact hex code into an email so can you copy the last picked color
+wait do not save it into my permanent palette and do not copy all twelve recent colors just put the single shade i last sampled onto my clipboard
+uh i probed the exact blue of the sky a second ago can you grab that last picked color onto my clipboard so i can paste it into my notes
+actually i only need the one hex value from my latest eyedropper click right now
+my teammate wants the exact shade i just sampled from the logo so please copy the last picked color to my clipboard
+hey can you put the code of whichever pixel i just sampled with the dropper into my paste buffer
+hold on i do not want a css custom property line i just want to copy the single last picked color value
+let us grab the hex of the most recently sampled tone onto my clipboard so i can drop it into another window
+cpoy lsat pikced clor
+grab latest eyedroper hex
+copy last smapled shdae
+yank newest pikced color
+put lsat picked hex on clipbord
+coyp latest dropper clor
+copy the single hex value of the blue pixel i just sampled
+grab the last eyedropper color from the left cheek onto my clipboard
+put the newest picked green tone into my paste buffer
+copy just the one color i sampled last from the canvas
+yank the latest dropper shade to my clipboard right now
+
+# editor.edit.copy-llm-automation-prompt
+put the ready made instructions for an ai assistant to write batch recipes onto my clipboard
+grab the system prompt and tool schema so i can paste it into a language model
+i want to teach an external chat model how to write valid workflow recipes for this app
+copy the prompt template and automation tool manifest for an ai coder
+give me the clipboard text that explains this editors automation steps to a language model
+i need the ai instructions for generating custom batch recipe json
+copy the automation prompt designed to be pasted into a chatbot
+export the language model guide and tool spec straight to my paste buffer
+put the prompt that tells an ai how to build valid recipes onto my clipboard
+grab the ready to paste agent prompt for writing editor automations
+copy the llm instructions and tool definitions without downloading a file
+i want to paste the automation assistant prompt into a chat window to draft a recipe
+pull the language model prompt pack for this editors batch commands onto my clipboard
+get the prompt text that teaches an ai model our recipe format and tools
+copy the automation authoring prompt for external ai models
+put the llm recipe writing guide onto my clipboard right now
+grab the system prompt for generating batch workflows with an ai assistant
+copy the model prompt and manifest so an ai can build a workflow for me
+snag the pasteable instructions for asking an llm to author a recipe
+copy the ai automation prompt text to my paste buffer
+yank llm recipe prompt
+clipboard ai automation instructions
+copy agent tool prompt
+grab chatbot recipe guide
+copy model prompt manifest
+clipboard ai workflow prompt
+yank automation system prompt
+grab llm tool spec prompt
+copy ai recipe authoring prompt
+clipboard chatbot automation prompt
+copy ai prompt
+llm recipe prompt
+yank model prompt
+automation ai guide
+copy agent prompt
+chatbot recipe text
+grab llm prompt
+ai workflow prompt
+copy tool prompt
+llm manifest prompt
+i want to ask an external chat model to write a custom batch workflow for my product shots so can you copy the llm automation prompt to my clipboard
+wait i do not want the raw json bundle of existing recipes i want the prompt text and tool manifest meant to instruct a language model
+uh is there a button that puts the ready made ai system prompt for writing valid automation recipes straight onto my clipboard
+actually before i open a chat with my coding assistant let me copy the llm automation prompt so it knows the exact recipe schema
+i want an ai to generate a multi step export recipe for me without guessing field names so please copy the llm automation prompt
+hey can you grab the instructions and tool spec for pasting into a language model so it can author a recipe for this editor
+hold on not the editor handoff report i want the automation prompt specifically written for an llm
+let us copy the llm automation prompt right now so i can paste it into a chat session and generate a workflow
+cpoy llm automatoin prmopt
+grab ai recpie prompt to clipbaord
+copy langauge modle automation guide
+yank llm tool promtp
+copyllmautomationprompt
+put ai automtion prompt on clipbord
+coyp llm recpie instructions
+copy the llm automation prompt and tool manifest to my clipboard
+grab the ai authoring prompt for building custom batch recipes
+put the language model prompt for this editors automation tools on my clipboard
+copy the system instructions an ai needs to write valid recipes
+yank the pasteable llm automation prompt right now
+
+# editor.edit.copy-merged
+put all visible layers flattened together onto my clipboard at full size
+grab a composite copy of everything i see on the canvas right now
+i want to paste the combined look of every visible layer into another file
+copy the full resolution flattened view of the stack without merging my layers
+take a snapshot of all visible layers combined into one image on my clipboard
+put the entire visible picture as a single flat layer into my paste buffer
+i need a full size copy of what the final image looks like across all layers
+copy the combined pixels from every turned on layer at full resolution
+grab the merged appearance of the selected area across the whole layer stack
+put a flattened copy of the visible composition onto my clipboard without altering the stack
+copy everything visible stacked together into one clipboard image at full scale
+i want to paste the finished composite look including all adjustments into another tab
+export a full size flattened copy of the canvas to my clipboard
+copy all visible layers together as one flat picture at 100 percent size
+pull the merged result of the whole stack into my paste buffer
+take a flat clipboard copy of the complete visible artwork at native resolution
+copy the combined rendering of every visible layer and effect onto the clipboard
+put the composite of all active visible layers onto my clipboard at full quality
+snag a flattened copy of the entire visible photo without flattening the document
+copy the whole layered look combined into one image at full dimensions
+copy flattened full size
+yank visible composite
+copy all visible layers
+clipboard merged full res
+copy stamped view to buffer
+yank full size composite
+copy combined stack
+clipboard flat visible image
+copy merged 100 percent
+yank flattened canvas
+copy flattened
+yank composite
+copy all layers
+flat full copy
+merged full size
+copy visible stack
+clipboard composite
+yank flat view
+copy combined
+i have five adjustment layers and a text layer on top and i want to paste the whole combined look into another document at full size without flattening my project
+wait do not copy just the one active layer and do not shrink it to half size i want all visible layers merged together on my clipboard at full resolution
+uh when i hit regular copy it only grabs the empty top layer so can you copy the merged view of every visible layer instead
+actually i want to keep my layers editable here and just put a full resolution flattened copy of everything visible onto my clipboard
+my client asked me to paste the finished version into a deck so please copy merged across all visible layers at full size
+hey can you grab the composite of every visible layer and adjustment as one flat image on my clipboard
+hold on do not downscale it to 25 or 50 or 75 percent i need the full resolution merged copy
+let us copy all visible layers flattened together onto the clipboard so i can paste the complete look into a new tab
+cpoy mregeed
+copy flatted full szie
+grab al visble layres to clipbaord
+yank merged full res
+copymerged pls
+coyp combiend layers
+clipboard mregeed view
+copy all visible layers flattened at 100 percent full size
+grab the merged composite of all six visible layers to my clipboard
+put a full resolution flattened copy of the canvas into my paste buffer
+copy the combined visible stack at native dimensions
+yank the merged image of every visible layer without scaling down
+
+# editor.edit.copy-recent-colors
+put the list of shades i just used onto my clipboard
+grab all the hues from my recently picked strip as plain color values
+i want to paste the last dozen tones i sampled into a document
+copy every color sitting in my recent swatches bar to the clipboard
+get the hex list of the pigments i touched during this session
+put my recently used colors onto the clipboard without formatting them as css variables
+i need a copy of the temporary swatch history from the sidebar
+copy all the tones in my recent colors tray so i can share them
+export the strip of freshly picked shades to my paste buffer
+put the list of recently sampled hues onto my clipboard
+grab the palette of colors i dipped into lately as copyable values
+copy my recent swatch strip not my permanent saved palette
+i want to paste the hues i just worked with into another project
+pull all the recently used color codes into my clipboard
+copy the short history of sampled tones as a plain palette list
+put the whole row of recently touched shades onto my clipboard
+grab every hex value from the recent colors row
+copy the temporary trail of colors i picked earlier
+snag my recent swatch values so i can paste them in chat
+copy the recently sampled colors list as plain palette text
+yank recent swatches
+clipboard used hue list
+copy recent hex codes
+grab recent color strip
+copy eyedropper history list
+clipboard recently picked tones
+yank used pigment values
+grab recent swatch codes
+copy last used colors
+clipboard recent hues
+copy recent shades
+yank used colors
+grab recent tray
+copy used tints
+recent swatches copy
+yank recent tones
+copy sampled list
+recent colors text
+grab used palette
+i sampled a bunch of warm tones from this sunset and want to paste all of those recently used hex codes into my notes so please copy my recent colors
+wait i do not want css custom property declarations and i do not want my permanent saved palette i just want the plain list of recently used colors on my clipboard
+uh is there a way to grab every shade in that recent colors bar at once so i can paste them into another app
+actually before i clear my recent swatch strip let me copy all of those recently picked colors to my clipboard
+my designer asked for the handful of hues i just sampled from the photo so please copy the recent colors list
+hey can you put all the tones from my recently used row onto my clipboard as plain values
+hold on not just the single last picked color i want the whole list of recently used colors copied together
+let us yank the entire strip of recently sampled shades onto my clipboard right now
+cpoy recnet colros
+grab recnt swathes to clipbaord
+copy last used hex list
+yank recetn hues
+put recnt colros on clipbord
+coyp recently pikced colors
+copy all twelve hues from the recent colors row to my clipboard
+grab the plain hex list of my recently used shades
+put the six tones in my recent swatch strip onto my clipboard
+copy the entire recently sampled color bar without css formatting
+yank all recently used colors into my paste buffer
+
+# editor.edit.copy-recent-colors-css-tokens
+put my recently used shades onto my clipboard as stylesheet variables
+grab the strip of freshly picked hues formatted as css custom properties
+i want to paste the colors i just sampled into my stylesheet as css variables
+copy the recent colors bar as ready to paste css custom property declarations
+give me css tokens for every tone in my recently used swatch row
+i need my recent eyedropper picks formatted as stylesheet variables
+copy the temporary history of sampled colors as css tokens
+export the recent swatch strip straight to my clipboard as css custom properties
+put all recently touched hues onto my clipboard as css variable lines
+grab the recent colors tray formatted for a web theme stylesheet
+i want to paste my recently used shades into root css as custom properties
+copy the css token block for the colors in my recent strip not my saved palette
+pull every recently picked pigment as a css variable into my paste buffer
+get the stylesheet variable declarations for my recent colors row
+copy the recent swatch history formatted as css custom properties
+put the last few tones i used onto my clipboard as css tokens
+grab the css variable snippet generated from my recently sampled colors
+copy the recent color picks as web stylesheet tokens
+snag all recently used swatches as css custom properties
+export the recent colors row as a block of css variables
+yank recent colors css vars
+clipboard recent swatch custom properties
+copy used hues css tokens
+grab recent strip css variables
+clipboard recent tones stylesheet vars
+copy eyedropper history css tokens
+yank recent shades css lines
+grab recent palette css props
+copy last used css tokens
+clipboard recent hues css vars
+recent colors css
+copy recent vars
+used hues css
+grab recent css
+yank recent vars
+recent custom props
+used tones css
+copy recent tokens
+recent stylesheet vars
+i just sampled five nice autumn colors from this photo and want to drop them straight into my stylesheet so please copy my recent colors as css tokens
+wait i have not saved them to my permanent palette yet i want the css custom properties for the recently used colors strip
+uh do not give me plain hex codes i want my recent colors formatted as css variable declarations on my clipboard
+actually instead of copying just the front and back swatches let me grab all the recently used colors as css tokens
+my web project needs the hues sitting in my recent swatch row as stylesheet variables so please copy those css tokens
+hey can you turn my recent colors bar into a block of css custom properties on my clipboard
+hold on not the saved palette css tokens i want the css tokens built from my recent colors history
+let us copy the recently sampled colors formatted as css variables so i can paste them straight into my theme file
+cpoy recnet colros css toekns
+grab recnt swathes css varables
+copy used hues css tokns
+yank recetn colors css vars
+copyrecentcolorscsstokens
+put recnt css toekns on clipbord
+coyp recently pikced css vars
+copy all eight recently used colors as css custom properties
+grab the recent swatch strip formatted as css variables
+put the tones from my recent colors bar on my clipboard as css tokens
+copy the recently sampled hues as stylesheet custom property lines
+yank the recent colors css token block to my paste buffer
+
+# editor.edit.copy-saved-palette
+put the permanent color set i stored onto my clipboard as plain values
+grab all the swatches i saved so i can paste them somewhere else
+i want to share the hex list of my kept brand swatches with a coworker
+copy my stored swatch collection to the clipboard without css formatting
+get the color codes from my saved palette onto my paste buffer
+put every shade in my permanent palette onto the clipboard
+i need a plain list of the colors i curated and saved in the color panel
+copy the swatches i explicitly kept not the temporary recent ones
+export my stored color palette as plain values to the clipboard
+put my saved swatch set onto my clipboard so i can back it up in a note
+grab all the hex values from my saved color collection
+copy my curated palette list as plain text for sharing
+i want to paste my kept swatches into another document or message
+pull my entire saved color library into the paste buffer
+copy the permanent palette i built without turning it into css variables
+put all of my stored swatches onto the clipboard right now
+grab the color values i saved in my palette tray
+copy my kept color set as a plain pasteable list
+snag the hex codes of my saved palette for pasting into chat
+copy the stored swatches from my palette panel as plain text
+yank saved swatches
+clipboard kept color set
+copy saved hex list
+grab stored palette values
+copy permanent swatches
+clipboard curated color list
+yank saved swatch codes
+grab kept palette hexes
+copy stored color set
+clipboard saved hues
+copy saved swatches
+yank kept palette
+saved hex list
+grab stored colors
+copy curated palette
+saved swatches copy
+yank stored hues
+copy kept colors
+saved palette text
+grab kept swatches
+i built a twelve color brand set in my saved palette and want to paste the plain hex codes into a doc so please copy my saved palette
+wait do not copy my temporary recent colors and do not format them as css variables i just want the plain color list of my saved palette
+uh is there a quick way to grab all the swatches i saved permanently onto my clipboard so i can paste them into a message
+actually before i rearrange my swatches let me copy my saved palette to the clipboard as a backup
+my client asked for the hex values of the palette i saved in the color panel so please copy the saved palette
+hey can you put every shade from my permanent saved swatch collection onto my clipboard
+hold on i do not want css custom properties right now just copy the saved palette as plain color values
+let us yank my entire kept palette onto the clipboard so i can share it with the print shop
+cpoy svade palete
+grab svade swathes to clipbaord
+copy kept hex list
+yank svade colros
+put svade palete on clipbord
+coyp stored swathes
+copy all ten colors from my saved palette to my clipboard
+grab the plain hex list of my stored brand palette
+put the curated swatches in my saved palette onto my clipboard
+copy my permanent saved color set without css syntax
+yank my entire saved palette into my paste buffer
+
+# editor.edit.copy-saved-palette-css-tokens
+put my permanent saved swatches onto my clipboard as stylesheet variables
+grab my kept color collection formatted as css custom properties
+i want to paste my saved palette into my stylesheet as css variables
+copy my stored color set as ready to paste css custom property declarations
+give me css tokens for every shade in my saved palette
+i need my curated brand swatches formatted as stylesheet variables
+copy my permanent palette as css tokens not my temporary recent ones
+export my saved swatch set straight to my clipboard as css custom properties
+put all of my kept colors onto my clipboard as css variable lines
+grab my saved palette formatted for a web theme stylesheet
+i want to paste my stored swatches into root css as custom properties
+copy the css token block for my saved palette
+pull every swatch in my permanent palette as a css variable into my paste buffer
+get the stylesheet variable declarations for my saved color library
+copy my kept palette formatted as css custom properties
+put my saved brand colors onto my clipboard as css tokens
+grab the css variable snippet generated from my stored swatches
+copy my permanent palette swatches as web stylesheet tokens
+snag all saved swatches as css custom properties
+export my curated palette as a block of css variables
+yank saved palette css vars
+clipboard kept swatches custom properties
+copy stored palette css tokens
+grab saved colors css variables
+clipboard curated palette stylesheet vars
+copy permanent swatches css tokens
+yank saved shades css lines
+grab kept palette css props
+copy stored swatches css tokens
+clipboard saved hues css vars
+saved palette css
+copy saved vars
+kept swatches css
+saved css tokens
+grab saved css
+yank saved vars
+saved custom props
+stored palette css
+copy kept tokens
+saved stylesheet vars
+i finished curating my brand colors in the saved palette and want to drop them straight into my theme stylesheet so please copy my saved palette as css tokens
+wait i do not want my temporary recent colors and i do not want plain hex values i want my saved palette formatted as css custom properties
+uh instead of typing css variables by hand for each swatch i saved can you put my saved palette css tokens onto my clipboard
+actually my developer needs the stored palette exported as stylesheet custom properties so please copy saved palette css tokens
+i saved eight shades for our website theme and now i need them as css variable lines on my clipboard
+hey can you turn my permanent saved palette into a block of css custom properties ready to paste
+hold on not the recent colors css tokens and not just the front and back colors copy the css tokens for my saved palette
+let us copy my stored palette formatted as css variables so i can paste them straight into my root block
+cpoy svade palete css toekns
+grab svade swathes css varables
+copy kept palete css tokns
+yank stored colros css vars
+copysavedpalettecsstokens
+put svade css toekns on clipbord
+coyp permanent palete css vars
+copy all twelve colors in my saved palette as css custom properties
+grab my stored brand palette formatted as css variables
+put my saved palette onto my clipboard as css custom property lines
+copy the kept swatches as stylesheet variable declarations
+yank my saved palette css token block to my paste buffer
+
+# editor.edit.copy-selection-status
+put the size and coordinates of my marquee onto my clipboard as text
+grab a text readout of the current selection bounds for a note
+i want to paste the width height and position of what i selected into a ticket
+copy the status summary of my active dotted outline as plain text
+get the exact pixel bounds and details of my current selection onto the clipboard
+put the marquee dimensions and status readout into my paste buffer
+i need the text specs of the region i selected not the whole document
+copy the active selections measurement summary to my clipboard
+grab a plain text report describing my current selection area
+put the selection geometry and status line onto my clipboard
+copy the summary text for whatever region is currently selected
+i want to share the exact coordinates of my marquee box in a bug report
+export the active selections live stats to my clipboard as text
+copy a quick text overview of my current selection bounds
+pull the selection status details so i can paste them into chat
+get the plain text breakdown of the highlighted area dimensions
+copy only the selections status readout rather than the whole canvas or layer
+put my current marquees coordinates and size onto my clipboard
+snag the status text for the active selection right now
+copy the selections bounds and info as plain text
+yank selection bounds text
+clipboard marquee specs
+copy selection dimensions readout
+grab active selection metadata
+copy marquee coordinates text
+clipboard selection stats
+export selection readout text
+yank selection geometry report
+copy marquee status summary
+grab selected region stats
+selection status text
+copy marquee info
+grab selection bounds
+marquee readout
+copy selection specs
+yank marquee details
+selection state clipboard
+selection size text
+copy marquee summary
+selection coords paste
+i drew a precise box around the header and need to paste its exact coordinates and dimensions into a spec sheet so can you copy the selection status
+wait i do not want to copy the pixels inside the selection i want the plain text status readout of the selection bounds on my clipboard
+uh is there a quick way to grab the current marquees width height and position as text so i can paste it into my notes
+actually before i deselect this area let me copy the selection status summary to my clipboard so i remember the exact numbers
+my engineer asked for the bounding box readout of the region i selected so please put the selection status on my clipboard
+hey can you copy a text snapshot of my active selection bounds i do not want the document status or layer status
+hold on do not copy the image inside the marquee copy the text status summary of the selection itself
+can we grab the measurement readout for my current selection onto my clipboard right now
+cpoy selction stauts
+grab marqee bounsd text to clipbaord
+copy selcted region stats
+yank marqee staus sumary
+copyselectionstatus
+get selction staus readout
+coyp selction coordintes text
+copy the status summary and bounds for my current rectangular selection
+grab the width and height readout of the active marquee to my clipboard
+put the selection coordinates on the left side into my paste buffer as text
+copy the active selections status text for my layout note
+get the plain text status of the highlighted marquee right now
+
+# editor.edit.cut-pixels
+lift the selected part out of this layer and put it on my clipboard
+remove what is inside my marquee from the canvas and keep it ready to paste
+snip the highlighted region off this layer into my paste buffer
+take the selected pixels away from here so i can paste them elsewhere
+extract the marked piece onto my clipboard leaving a blank spot behind
+pull the selected area off the active layer and hold it in the clipboard
+carve out the pixels inside the dotted outline onto my clipboard at full size
+clear the selected region from this layer while copying it to memory
+lift this highlighted cutout away so i can drop it into another document
+detach the selected chunk of the layer into my paste buffer
+remove the marked section and put it on the clipboard
+snip out what i selected at native resolution so i can move it elsewhere
+yank the selected pixels out of this layer leaving transparency behind
+take the highlighted bit off the canvas and store it on the clipboard
+pull the marked area out of the current layer into my clipboard at full scale
+excise the selected region onto the clipboard for pasting
+remove the pixels inside my lasso and hold them in the paste buffer
+lift the selected object right out of this layer onto my clipboard
+snip the highlighted area off the photo without shrinking it
+extract the selected pixels onto my clipboard at full resolution
+snip selection to clipboard
+excise marquee pixels
+lift pixels to buffer
+cut selected region
+pull cutout to clipboard
+yank and remove selection
+carve out marquee
+detach selection pixels
+cut active selection
+remove to clipboard
+snip marquee
+lift pixels
+cut cutout
+remove to buffer
+cut area
+snip this part
+lift marked area
+cut selected
+yank and clear
+i traced around the lamp on this layer and want to pull it completely off this layer onto my clipboard so i can paste it onto a different layer
+wait do not leave a copy behind on this layer i want to cut the selected pixels out and hold them on my clipboard at full size
+uh i want to remove the highlighted sticker from here and move it into another tab so please cut the selected pixels
+actually instead of just deleting it let me cut what is inside my marquee to the clipboard in case i want to paste it elsewhere
+i selected the logo on the corner and want to snip it right off this layer into my paste buffer
+hey can you lift the selected pixels out of the active layer onto my clipboard without scaling them down
+hold on keep it at full 100 percent resolution do not shrink it to 50 or 75 percent just cut the pixels normally
+let us pull the marked section off this layer and put it on my clipboard right now
+ctu the selcted pixles
+snip marqee out to clipbaord
+cut selction now pls
+lfit slected bit off layre
+cutpixels pls
+ctu this selcted part
+remvoe selction to clipbaord
+cut the selected mug on the left off this layer onto my clipboard
+snip the highlighted badge inside my marquee at full size
+lift the selected portion of layer two out into my paste buffer
+cut the selected red sticker off the canvas without scaling it
+remove the pixels inside my box on the right and put them on my clipboard
+
+# editor.edit.cut-pixels-at-25-percent
+remove the selected pixels from this layer and put a quarter size version on my clipboard
+cut out the highlighted region while scaling the clipboard copy down to twenty five percent
+lift the marked area off the canvas and shrink what goes to my paste buffer to one fourth
+snip the selected pixels out of this layer at twenty five percent resolution
+take the selected cutout off this layer and store it on the clipboard at quarter scale
+pull the marked region away and put a tiny twenty five percent copy into memory
+excise the highlighted part from the active layer and downscale the cut to one fourth
+clear the selected area from this layer while copying it at twenty five percent size
+cut out what is inside my marquee and place a quarter scale version on my clipboard
+detach the selected pixels and shrink the clipboard result to twenty five percent
+remove the marked section from here and keep a one fourth size version ready to paste
+snip the selected chunk off this layer scaled down to a quarter for pasting small
+lift the highlighted pixels out of the layer and put a compact 25 percent cut on the clipboard
+carve out the selection and downscale the cut pixels to one fourth dimensions
+cut the active selection away and place a quarter resolution copy in my paste buffer
+pull the selected cutout off the canvas at twenty five percent width and height
+remove the selected piece from this layer and hold a quarter scale copy on the clipboard
+snip out the marked region leaving a hole and scaling the clipboard image to 25 percent
+excise the selected pixels onto my clipboard shrunk to one quarter size
+cut the highlighted bit off this layer at twenty five percent scale
+cut selection quarter scale
+snip pixels at 25 percent
+excise marquee 25%
+cut cutout one fourth size
+lift pixels scaled 25%
+cut selection 1/4 res
+snip and shrink 25%
+cut active region 25 percent
+remove and copy 25%
+cut downscaled 25%
+cut pixels 25%
+snip at 25%
+cut 25 percent
+cut one fourth
+lift at 25%
+tiny cut 25%
+cut quarter res
+25% pixel cut
+cut 1/4 scale
+i want to pull this huge selected icon off the layer and paste a much smaller version elsewhere so cut the pixels at twenty five percent size
+wait do not leave the original pixels on this layer i want them cut out and put onto my clipboard scaled down to a quarter
+uh instead of copying merged i want to actually cut the selected pixels off this layer and shrink the cut copy to twenty five percent
+actually half size is still too big for where i am pasting it so please cut the selected pixels at one fourth resolution
+i selected this giant sticker on layer one and want to lift it out and put a quarter scale cut on my clipboard
+hey can you snip the highlighted area off this layer and place a twenty five percent version into my paste buffer
+hold on make sure it removes the pixels from the layer and scales the clipboard cut down to twenty five percent
+let us cut what is inside my marquee out of this layer at quarter size right now
+ctu pixles at 25 precent
+snip selction at quarter szie
+cut marqee 25% pls
+lfit pixles at 1/4 scale
+cutpixels25 pls
+ctu and shrnk to 25%
+remvoe selction at 25 precent
+cut the selected badge out of this layer at 25 percent scale
+snip the highlighted region off the left side at 25% resolution
+lift the selected cutout onto my clipboard at 1/4 size
+cut the pixels inside my marquee and scale them to 25 percent
+remove the marked area from layer two and put a 25% copy on my clipboard
+
+# editor.edit.cut-pixels-at-50-percent
+remove the selected pixels from this layer and put a half size version on my clipboard
+cut out the highlighted region while scaling the clipboard copy down to fifty percent
+lift the marked area off the canvas and shrink what goes to my paste buffer by half
+snip the selected pixels out of this layer at fifty percent resolution
+take the selected cutout off this layer and store it on the clipboard at half scale
+pull the marked region away and put a medium fifty percent copy into memory
+excise the highlighted part from the active layer and downscale the cut to half dimensions
+clear the selected area from this layer while copying it at fifty percent size
+cut out what is inside my marquee and place a half scale version on my clipboard
+detach the selected pixels and shrink the clipboard result to fifty percent
+remove the marked section from here and keep a half size version ready to paste
+snip the selected chunk off this layer scaled down by half for pasting into a smaller file
+lift the highlighted pixels out of the layer and put a 50 percent cut on the clipboard
+carve out the selection and downscale the cut pixels to half width and height
+cut the active selection away and place a half resolution copy in my paste buffer
+pull the selected cutout off the canvas at fifty percent dimensions
+remove the selected piece from this layer and hold a half scale copy on the clipboard
+snip out the marked region leaving a hole and scaling the clipboard image to 50 percent
+excise the selected pixels onto my clipboard shrunk to half size
+cut the highlighted bit off this layer at fifty percent scale
+cut selection half scale
+snip pixels at 50 percent
+excise marquee 50%
+cut cutout half size
+lift pixels scaled 50%
+cut selection 1/2 res
+snip and shrink 50%
+cut active region 50 percent
+remove and copy 50%
+cut downscaled 50%
+cut pixels 50%
+snip at 50%
+cut 50 percent
+cut half scale
+lift at 50%
+medium cut 50%
+cut half res
+50% pixel cut
+cut 1/2 scale
+i want to pull this oversized selected graphic off the layer and paste it at half size in another tab so cut the pixels at fifty percent
+wait do not keep the original pixels on this layer i want them cut out and put onto my clipboard scaled down by half
+uh twenty five percent is too tiny and full size is too huge so let us cut the selected pixels at fifty percent resolution
+actually instead of just copying merged i want to cut what is inside my marquee off this layer at half scale
+i selected the illustration on layer two and want to lift it out and put a fifty percent cut on my clipboard
+hey can you snip the highlighted area off this layer and place a half size version into my paste buffer
+hold on make sure it removes the pixels from the layer and scales the clipboard cut down to fifty percent
+let us cut what is inside my marquee out of this layer at half size right now
+ctu pixles at 50 precent
+snip selction at half szie
+cut marqee 50% pls
+lfit pixles at 1/2 scale
+cutpixels50 pls
+ctu and shrnk to 50%
+remvoe selction at 50 precent
+cut the selected poster element out of this layer at 50 percent scale
+snip the highlighted region off the right side at 50% resolution
+lift the selected cutout onto my clipboard at 1/2 size
+cut the pixels inside my marquee and scale them to 50 percent
+remove the marked area from layer three and put a 50% copy on my clipboard
+
+# editor.edit.cut-pixels-at-75-percent
+remove the selected pixels from this layer and put a three quarter size version on my clipboard
+cut out the highlighted region while scaling the clipboard copy down to seventy five percent
+lift the marked area off the canvas and shrink what goes to my paste buffer to three fourths
+snip the selected pixels out of this layer at seventy five percent resolution
+take the selected cutout off this layer and store it on the clipboard at three quarter scale
+pull the marked region away and put a slightly trimmed seventy five percent copy into memory
+excise the highlighted part from the active layer and downscale the cut to three quarters
+clear the selected area from this layer while copying it at seventy five percent size
+cut out what is inside my marquee and place a three quarter scale version on my clipboard
+detach the selected pixels and shrink the clipboard result to seventy five percent
+remove the marked section from here and keep a three fourths size version ready to paste
+snip the selected chunk off this layer scaled down to seventy five percent
+lift the highlighted pixels out of the layer and put a 75 percent cut on the clipboard
+carve out the selection and downscale the cut pixels to three quarter dimensions
+cut the active selection away and place a three quarter resolution copy in my paste buffer
+pull the selected cutout off the canvas at seventy five percent width and height
+remove the selected piece from this layer and hold a three quarter scale copy on the clipboard
+snip out the marked region leaving a hole and scaling the clipboard image to 75 percent
+excise the selected pixels onto my clipboard shrunk to three quarters size
+cut the highlighted bit off this layer at seventy five percent scale
+cut selection 75 percent
+snip pixels at 75%
+excise marquee three quarters
+cut cutout 75% size
+lift pixels scaled 75%
+cut selection 3/4 res
+snip and shrink 75%
+cut active region 75 percent
+remove and copy 75%
+cut downscaled 75%
+cut pixels 75%
+three quarter cut
+snip at 75%
+cut 75 percent
+cut 3/4 scale
+lift at 75%
+trimmed cut 75%
+cut 75% res
+75% pixel cut
+cut three quarters
+i want to pull this selected subject off the layer and paste it just a bit smaller elsewhere so cut the pixels at seventy five percent
+wait do not leave the original pixels on this layer i want them cut out and put onto my clipboard scaled down to three quarters
+uh half size loses too much crispness so let us cut the selected pixels at seventy five percent resolution instead
+actually instead of copying merged i want to cut what is inside my marquee off this layer at three quarter scale
+i selected the portrait cutout on layer one and want to lift it out and put a seventy five percent cut on my clipboard
+hey can you snip the highlighted area off this layer and place a three fourths size version into my paste buffer
+hold on make sure it removes the pixels from the layer and scales the clipboard cut down to seventy five percent
+let us cut what is inside my marquee out of this layer at three quarter size right now
+ctu pixles at 75 precent
+snip selction at 3/4 szie
+cut marqee 75% pls
+lfit pixles at 75% scale
+cutpixels75 pls
+ctu and shrnk to 75%
+remvoe selction at 75 precent
+cut the selected flower out of this layer at 75 percent scale
+snip the highlighted region off the top left at 75% resolution
+lift the selected cutout onto my clipboard at 3/4 size
+cut the pixels inside my marquee and scale them to 75 percent
+remove the marked area from layer one and put a 75% copy on my clipboard
+
+# editor.edit.download-automation-recipe-pack
+save the bundle of all batch workflows to my computer as a json file
+export every built in and custom recipe together as a downloadable file
+i want a json file on my disk containing my entire automation recipe library
+download the full collection of workflow recipes and tool schemas to my downloads folder
+save the complete batch recipe pack to my machine so i can back it up
+write out the whole automation recipe catalog as a file on disk
+i need an offline json file of all my automation recipes not just clipboard text
+download the serialized package of recipes and automation tools
+save a local file holding every built in and custom batch workflow
+export the complete automation bundle straight to my downloads directory
+pull down the master json file of all workflow recipes in the app
+download all saved and built in recipes as one json file for sharing
+i want to archive my entire automation recipe collection as a file on my laptop
+save the full recipe pack json to disk so i can commit it to my repo
+download the whole set of scriptable workflows as a standalone file
+export the recipe catalog and tool manifest to a local json file
+get a file download of every workflow recipe bundled together
+save the complete automation recipe package to my computer
+download the json bundle of all batch recipes right now
+export all workflow definitions as a downloadable file on my drive
+save recipe pack json
+export workflow bundle file
+download batch recipes json
+save automation catalog file
+export all macros json
+download recipe library file
+save recipe json to disk
+export automation schema file
+download workflow pack file
+save full recipe manifest
+save recipe json
+export all recipes
+download workflow pack
+save batch pack
+recipe pack file
+export recipe bundle
+download recipe catalog
+save automation pack
+export recipe file
+i want to keep a backup copy of all my built in and custom batch workflows on my hard drive so can you download the automation recipe pack as a file
+wait do not just copy the text to my clipboard i actually want to download the automation recipe pack json file to my computer
+uh i am moving to another machine and need to export every workflow recipe and tool manifest as a saved file in my downloads folder
+actually instead of pasting json into a blank file by hand let us just download the entire automation recipe pack directly to disk
+my teammate asked me to send over our whole recipe library as an attachment so please download the automation recipe pack file
+hey can you save the complete bundle of automation recipes to my downloads directory as a json file
+hold on i do not want the clipboard copy right now i want an actual file download of the recipe pack
+let us download the full automation recipe pack json to my laptop so i have a local copy
+dwonload automatoin recpie pakc
+save al recpies to dsik
+export bathc workflow bundle file
+donwload automtion recpe pack
+downloadautomationrecipepack
+save recpie pack json file
+exprot full recpie catalog
+download the json file containing all five built in recipes and my custom ones
+save the complete automation recipe pack to my downloads folder
+export every workflow recipe plus the tool manifest as a local json file
+download the entire recipe library to disk right now
+save the full set of batch recipes as a json file on my computer
+
+# editor.edit.fill
+flood this selected box with a solid flat color
+pour paint into the whole layer using the front or back swatch
+cover the inside of my marquee with a uniform shade and chosen opacity
+pack the selected shape with solid black white or mid gray
+coat the entire active layer with a single even color
+i want to drench this blank backdrop in a solid color of my choice
+paint the whole selection uniformly without brushing by hand
+flood the highlighted area with a flat hue or pattern
+fill in the transparent canvas with solid white or gray
+lay down an even coat of color across my current selection
+i need a quick dialog to pick what solid color fills this area
+saturate the selected rectangle with fifty percent gray
+pour the background color across the entire selected region
+cover this empty layer completely in a flat shade
+flood the marquee with a chosen color and blend mode
+coat the inside of my outline with solid paint at partial opacity
+put a flat uniform wash of color inside my current selection
+blanket the highlighted box in one solid tone
+drench the active layer with my foreground swatch at once
+fill the selected region with a solid color rather than smart healing
+bucket flood dialog
+color fill prompt
+solid flood selection
+fill layer with swatch
+pour color into marquee
+paint bucket fill menu
+flood with 50% gray
+solid color flood
+fill selection dialog
+coat marquee with color
+fill with gray
+fill layer
+fill marquee
+fill box
+i drew a rectangle for a banner background and want to flood the inside of it with a solid flat color at eighty percent opacity
+wait i do not want smart content aware healing i just want the regular fill dialog where i can pick foreground background white black or gray
+uh how do i pour solid fifty percent gray across this whole blank layer so i can dodge and burn on it
+actually instead of dragging a giant brush across this selection let us just flood the entire marquee with one uniform color
+i want to coat this selected shape in my front swatch color with a quick fill option
+hey can you open the fill dialog so i can choose whether to fill the selection with white black or my foreground color
+hold on do not try to reconstruct background texture just flood the highlighted box with plain solid paint
+let us fill the inside of this marquee with a flat solid color right now
+fll the selction with clor
+flod the layre with solid whtie
+open flil daialog pls
+puor color into marqee
+fillselection now
+flil with 50% grya
+coat marqee with flta color
+fill the selected box on the left with 50 percent gray
+flood the entire background layer with solid white
+fill my rectangular marquee with the foreground color at 70 percent opacity
+coat the selected banner at the top with flat black
+pour my background blue swatch into the highlighted area
+
+# editor.edit.find-specks
+spot all the tiny dust bits scattered across this old scan
+hunt down sensor spots and film flecks across the whole photograph
+my scanned negative is covered in white lint and little pinholes
+circle every tiny piece of dirt on this vintage print automatically
+detect all the small dust dots and minor scratches on the photo
+this camera shot has annoying lens dust speckles in the sky
+scan the picture for tiny white flecks so i can clean them together
+locate every stray crumb of dust across the scanned photograph
+find all the small blemishes and sensor blotches in one sweep
+my grandpa slide scan is peppered with dust spots everywhere
+highlight all the tiny white specks across the dark areas
+search the image for film grain pinholes and small dirt marks
+detect scattered sensor dust marks across the entire frame
+ring every tiny fleck of lint on this digitized print
+pick out all the little white dots ruining my old family scan
+this negative scan has dozens of tiny white specks all over it
+run an automatic sweep to mark dust and tiny scratches
+flag all the small dust spots across the sky and shadows
+identify scattered speckles on this restored print so i can zap them
+find every pinhead sized dust mark in the photograph at once
+auto dust spotter
+sensor dust detector
+film speckle finder
+scan for dust dots
+detect print lint
+dust and scratch finder
+spot scanner cleanup
+mark sensor spots
+find film pinholes
+locate dust flecks
+spot specks
+detect lint
+sensor spots
+film dust
+scan specks
+dust finder
+locate flecks
+mark dust
+clean specks
+i just scanned a pile of thirty year old slides and this one is covered in tiny white dust flecks so can you automatically find and circle all the specks
+wait i do not want to hunt for every single dust dot with the healing brush one by one is there a tool that scans the whole photo and rings all the tiny specks for me
+uh my camera sensor was dirty during our beach trip and there are little gray spots all over the blue sky can we detect all of those specks at once
+actually before i start retouching the big tears on this old print let us run the automatic speck finder to catch all the small dust and scratches
+there are dozens of tiny white lint dots across her black dress in this scan so please locate every speck automatically
+hey can you scan this picture for film dust and sensor spots so i can clear them out in one go
+hold on i am not trying to remove a whole person or red eyes i just want to find all the tiny dust specks scattered across the image
+let us run the dust detector across this vintage print so it highlights every little white fleck
+fnid spceks on this scan
+dtect dsut dots in foto
+scan for lmint and spceks
+find senosr spots pls
+findspecks right now
+loacte film dsut flekcs
+fnd all tiny whtie dots
+find all the tiny white dust specks across the dark sky
+detect sensor spots scattered along the upper right edge
+locate every small white fleck on this scanned black and white print
+mark all forty tiny dust dots on the vintage portrait
+scan the whole negative for lint and tiny scratches
+
+# editor.edit.free-transform
+put resize and rotate handles around this layer so i can drag it by hand
+let me stretch tilt and scale this cutout directly on the canvas
+show the bounding box with corner grips so i can tweak size and angle
+i want to grab the corners of this graphic and shrink or spin it freely
+turn on the interactive transform cage for the active layer
+let me drag the edges to resize rotate or skew this element
+put the draggable box around the sticker so i can fit it into place
+i need to scale down and slightly tilt this layer by eye on screen
+open the on canvas handles to reshape and reposition this piece
+let me freely resize and angle the current layer with my mouse
+bring up the transform box so i can stretch or spin this object
+i want to visually scale and rotate this pasted image until it fits
+activate the corner handles for resizing rotating and skewing
+let me grab a corner of this layer and make it smaller and tilted
+show the transform frame around the active artwork
+put interactive sizing and rotation controls around this layer
+i want to tweak the width height and rotation of this cutout live
+let me adjust the angle and scale of this element right on the canvas
+give me the draggable bounding box to resize and turn this layer
+open free scaling and rotation handles on the selected layer
+transform bounding box
+show scale handles
+interactive resize rotate
+activate transform cage
+open layer transform box
+free scale and spin
+show corner grips
+enable transform handles
+draggable resize box
+on canvas transform
+transform layer
+resize handles
+rotate box
+scale handles
+transform box
+free scale
+corner grips
+resize freely
+skew handles
+i just pasted a logo onto the shirt and it is way too big and crooked so can you put the transform handles around it so i can shrink and tilt it by hand
+wait i do not want to resize the entire document canvas i just want the draggable corner box on this one layer so i can scale and rotate it freely
+uh my browser stole cmd t and opened a new tab instead so please activate the free transform box on this layer for me
+actually let me visually stretch and angle this sticker until it matches the perspective of the notebook
+i want to grab the corners of this pasted cutout and rotate it a few degrees to the left right on the canvas
+hey can you turn on the interactive bounding box with corner handles so i can resize and spin this layer
+hold on i do not want to move an object inside a flat background photo i want the standard transform handles around the active layer
+let us bring up the transform cage on this layer so i can drag it to the right size and angle
+fere trasnform this layre
+shwo reszie handls pls
+opne tranform box now
+sclae and rotte layer freely
+brign up corenr grips
+trasnform active layre
+put transform handles around layer three so i can rotate it 15 degrees
+show the bounding box on the right sticker so i can scale it down
+open free transform on the pasted logo to tilt and shrink it
+bring up corner grips to stretch the top banner slightly wider
+activate interactive scale and rotate handles on this cutout
+
+# editor.edit.hide-private-details
+blur out the license plates and strangers faces before i post this online
+cover up the home address on the envelope so nobody can read it
+redact the sensitive personal info in this screenshot permanently
+black out the credit card digits and strip them out of the file
+mask the kids faces in the background so their privacy is protected
+find and cover every car plate and street sign number in this photo
+censor the email address and phone number showing on the monitor
+wipe out personal identifiers in this shot so no saved copy keeps them
+obscure bystanders faces and name badges before sharing publicly
+automatically look for faces and number plates and hide them securely
+cover the medical chart text on the desk so it cannot be recovered
+redact the mailing label on the package before i upload it
+blot out the car registration plate and apartment number in this pic
+strip sensitive writing and faces out of the photo for privacy
+hide the strangers in the background and the house number on the porch
+pixelate or block out confidential text in this document photo
+protect privacy by detecting and redacting plates faces and writing
+censor personal details so they are permanently removed from the export
+cover up the badge numbers and phone screen in this workplace photo
+automatically spot and redact private info before i publish the image
+privacy redaction tool
+auto blur faces and plates
+censor sensitive info
+redact pii in photo
+anonymize bystanders and plates
+mask personal identifiers
+auto censor license plates
+scrub private text from photo
+privacy blur and redact
+hide confidential details
+redact photo
+blur plates
+censor faces
+hide address
+scrub privacy
+anonymize shot
+block info
+privacy mask
+hide plates
+censor details
+before i upload this street photo to my blog i need to cover up the license plates and the faces of strangers walking by so nothing private stays in the file
+wait i do not just want to draw a flimsy box on a separate layer i want the privacy tool that finds faces plates and writing and cuts them out permanently
+uh i snapped a picture of my desk setup and my credit card statement is sitting in the corner can we detect and hide private details before i share it
+actually there are two kids in the background and a house number on the mailbox so let us open the tool that hides personal info safely
+i need to post this delivery box photo in a review without leaking my street address or barcode so please redact the private details
+hey can you run the privacy tool that spots faces number plates and sensitive writing and covers them up
+hold on i am not trying to rewrite text on a sign i want to permanently censor and remove private details from the photograph
+let us open the private details redactor so i can blur out the car plate and the bystanders before exporting
+hdie privtae detials
+blru licnese pltaes and faces
+cnesor personal ifno pls
+redcat sensetive text in foto
+hideprivatedetails
+anomynize faces and pltaes
+cvoer up adress on box
+hide the license plate on the blue car on the left
+censor the three strangers faces in the background
+redact the street address printed on the white envelope
+cover the phone number visible on the top right whiteboard
+blur out the two name badges and car plate before exporting
+
+# editor.edit.move-a-thing
+pick up that coffee mug in the flat photo and slide it closer to the plate
+lift the dog out of the left side of the shot and set him further right
+relocate the vase on the table while automatically patching where it used to sit
+drag that stray chair in the flat picture over to the other corner
+shift the sailboat further into the frame and fill in the empty ocean behind it
+pick up the person in this single layer photo and move them slightly closer to the group
+nudge the lamp on the flat snapshot a few inches left and heal the old spot
+take that bird out of the edge of the sky and reposition it nearer the center
+move the bicycle in this flattened shot over to the right without leaving a hole
+lift the red apple off the cutting board and place it beside the bowl with its shadow
+reposition an object inside a flat camera shot and rebuild the background behind it
+slide the potted plant on the porch over a bit and let the app patch the gap
+pick up the hiker on the ridge and set them further along the trail
+move the gift box closer to the tree in this one layer photograph
+shift the balloon higher in the sky and automatically fill where it was
+lift the stray shoe off the carpet and put it neatly next to the other one
+relocate the sign in this flat image while blending its shadow into the new spot
+pull the seagull down into the upper third and heal its original place
+move the perfume bottle closer to the center of the flat product shot
+pick up an item inside a flat picture and drop it somewhere else cleanly
+content aware object move
+smart subject reposition
+magic move object in photo
+lift and shift object with shadow
+reposition item and heal gap
+inpaint move object
+smart drag item in flat photo
+move subject auto fill hole
+reposition object seamlessly
+intelligent object shift
+shift subject
+drag object
+reposition thing
+move item
+lift and move
+smart move
+reposition subject
+so this product shot is just one flat jpeg and the candle is sitting way too far to the left so can we pick it up with its shadow and slide it closer to the center while healing the old spot
+wait i am not moving a separate layer with the move tool this is a single flat photograph and i want to lift the dog out of the grass and place him closer to the kids
+uh is there a tool where i can just tap an object in a flat photo drag it to a better spot and have the editor fill in the background it left behind
+actually instead of erasing the mug and trying to repaint it somewhere else let us just pick up the mug and reposition it on the table
+the two hikers are standing awkwardly far apart in this flat snapshot so can we move the person on the right closer to the left
+hey can you open the tool that lifts a thing out of a photograph along with its shadow so i can drop it in a better spot
+hold on i do not want to erase it completely with content aware fill i want to keep the object and move it somewhere else in the photo
+let us reposition the red balloon higher up in the sky and let the app patch where it used to be
+mvoe a thign in the foto
+shfit the mgu to the rgiht
+repositoin objcet in flat pic
+lfit and mvoe the dog pls
+moveathing right now
+relcoate the vase and fll gap
+mvoe objcet with shdaow
+move the red coffee mug two inches to the right on the table
+reposition the white sailboat closer to the left third of the frame
+shift the black dog from the bottom corner nearer to the porch
+lift the yellow balloon higher into the blue sky and heal the old spot
+move the glass bottle on the left closer to the center of the photo
+
+# editor.edit.paste-into
+drop my clipboard image neatly inside the shape i selected
+place what i copied so it only shows through my current marquee outline
+mask the pasted picture inside my dotted selection automatically
+put the photo on my clipboard inside this selected window frame
+insert my copied image clipped to the boundaries of my selection
+paste the clipboard picture right inside the silhouette i traced
+fit the copied texture strictly inside my active selection mask
+drop the copied sky inside the sky area i just selected
+paste from the clipboard while using my marquee as a clipping mask
+put the image in my paste buffer inside the circular selection only
+fill my selected doorway with the photo waiting on my clipboard
+insert the copied artwork confined to the region i highlighted
+paste the clipboard graphic so nothing spills outside my selection
+place my copied portrait inside the oval marquee i drew
+drop the clipboard photo into the masked area of my active selection
+put what i copied inside this phone screen selection automatically
+paste the image from memory clipped directly into the current selection
+embed my clipboard picture inside the outlined shape on this layer
+insert the copied landscape strictly within my selected rectangle
+paste my copied texture into the highlighted region with a mask
+paste clipped to selection
+paste inside marquee
+insert clipboard into mask
+paste masked to selection
+drop into active marquee
+paste constrained to selection
+clipboard paste inside outline
+paste into shape mask
+insert into selected region
+paste with selection mask
+paste inside
+paste into mask
+drop in marquee
+paste into shape
+insert in selection
+paste clipped
+paste in outline
+paste masked
+drop inside box
+paste in region
+i selected the empty screen of the laptop in this mockup and copied my website screenshot so now i want to paste it right inside that selection
+wait do not just drop the clipboard image as a regular unmasked layer on top i want it pasted inside my current selection so the edges stay neatly clipped
+uh i traced around the circular picture frame on the wall and want to insert the portrait from my clipboard directly inside that circle
+actually instead of pasting normally and making a mask by hand let us paste the copied clouds straight into my sky selection
+i have a gold foil texture on my clipboard and a text selection active so please paste it directly into the selection
+hey can you drop whatever is on my clipboard right inside my marquee outline so it stays masked to that shape
+hold on make sure it pastes into the active selection as a masked layer rather than pasting a full loose photo on top
+let us paste the copied beach photo straight into the selected window frame right now
+psate itno selction
+drop clipbaord inside marqee
+paste clipped into shpae
+insert copied pic into selction
+pasteinto pls
+psate masked into outlien
+drop inside my selction
+paste the clipboard sky strictly inside my top selection
+drop the copied portrait inside the circular marquee on the left
+paste the copied screenshot into the rectangular phone screen selection
+insert my clipboard texture inside the selected letter shapes
+paste the copied photo masked inside the oval frame selection
+
+# editor.edit.paste-place-image
+drop the picture on my clipboard onto this canvas as a new layer
+bring in the image i just copied from another tab or app
+place the screenshot waiting in my paste buffer onto this document
+put whatever photo is on my clipboard onto the canvas right now
+insert the copied image from my clipboard as its own layer
+add the graphic sitting in my paste buffer onto this open file
+pull the picture from my clipboard straight into this workspace
+stick the copied photo onto the canvas without clipping it to a selection
+bring the image i copied earlier onto this document as a layer
+drop my clipboard artwork right into the open composition
+place the copied cutout from my clipboard onto this canvas
+insert the picture waiting in memory into this project
+put the graphic i just copied onto the top of my layer stack
+bring in the image from my system clipboard right now
+drop the copied photograph onto this open document
+place what is in my paste buffer as a new picture layer
+add the screenshot from my clipboard straight onto the canvas
+insert my copied image here as a normal full layer
+put the copied photo onto the canvas so i can position it
+bring the clipboard picture into this document right away
+clipboard paste image
+insert copied photo
+drop clipboard layer
+paste from buffer
+place clipboard graphic
+paste copied picture
+add clipboard image
+paste as new layer
+bring in clipboard pic
+paste image layer
+paste image
+drop picture
+paste layer
+paste clipboard
+place copied pic
+insert photo
+paste screenshot
+drop graphic
+paste pic
+i just took a screenshot of a chart in my browser and want to drop it straight onto this canvas as a new layer so please paste the photo
+wait i am not pasting a color palette and i do not have a selection mask to paste into i just want to paste the image from my clipboard onto the canvas
+uh i copied a cutout from my other open tab a second ago can you paste that photo onto this document now
+actually let us bring the logo waiting on my clipboard straight into this file as a new layer
+i copied a reference image from my notes and want to place it right onto this canvas
+hey can you paste the picture sitting in my clipboard onto this open document
+hold on just paste the clipboard image normally as a new layer on top
+let us drop the image from my paste buffer onto this canvas right now
+psate phto from clipbaord
+drop coped iamge on canvas
+paste picutre as new layre
+insert clipbaord foto pls
+pasteplaceimage
+psate screnshot here
+plcae copied pic on canavs
+paste the screenshot from my clipboard onto the canvas right now
+drop the copied product photo onto this document as a new layer
+place the clipboard image on top of layer two
+insert the copied transparent logo from my paste buffer
+paste the photo waiting on my clipboard into this open file
+
+# editor.edit.paste-saved-palette
+import the list of hex codes on my clipboard into my permanent swatch tray
+load the brand colors i copied from an email straight into my saved palette
+add the css color tokens sitting in my paste buffer to my kept swatches
+bring in the palette text from my clipboard and save those shades
+turn the hex values on my clipboard into swatches in my saved palette
+i copied six color codes from a style guide and want them added to my stored palette
+pull the color list from my clipboard into the permanent palette panel
+populate my saved swatches from the hex list waiting in my paste buffer
+drop the copied color scheme text right into my saved palette
+parse the hex or css colors on my clipboard and store them in my palette
+load my kept color set from the codes i just copied
+append the palette values on my clipboard to my saved swatches
+i have a list of brand hex codes copied and want to paste them into my palette
+import copied swatches from my clipboard into the saved colors tray
+add every color code from my paste buffer into my permanent palette
+read the hex palette sitting on my clipboard and keep those shades
+bring a copied css color block straight into my saved swatches
+load the swatches waiting in my clipboard into my saved color collection
+paste the text list of hex codes directly into my saved palette
+add the copied color palette from my clipboard to my stored swatches
+import clipboard swatches
+paste hex palette
+load copied color codes
+paste css palette tokens
+add clipboard colors to palette
+import hex list from buffer
+paste swatch collection
+load palette from clipboard
+insert clipboard hexes
+paste color scheme
+paste swatches
+import palette
+load clipboard colors
+paste color codes
+add copied swatches
+paste brand colors
+import hex codes
+load hex palette
+paste swatch list
+i copied a list of eight hex codes from our brand guidelines pdf and want to bring all of them straight into my saved palette
+wait i am not pasting a picture onto the canvas i have hex color codes on my clipboard and want to add them to my saved palette
+uh my teammate sent me a block of css color variables in chat and i copied it so can you paste those into my saved palette
+actually instead of typing each hex code into the color picker one by one let us paste the whole saved palette from my clipboard
+i have four brand shades copied as text in my paste buffer so please load them into my saved swatches
+hey can you read the hex or css color list on my clipboard and add those colors to my saved palette
+hold on do not copy my current palette out i want to paste the color list from my clipboard into my saved palette
+let us import the hex palette sitting on my clipboard straight into my saved colors right now
+psate svade palete
+improt hex clors from clipbaord
+paste swathes into palete
+laod copied hex list pls
+pastesavedpalette
+psate css colros to palete
+add clipbaord hexes to svade
+paste the six brand hex codes on my clipboard into my saved palette
+import the copied css color list into my permanent swatches
+load the five hex values from my paste buffer into my saved palette
+paste the copied color scheme text into my saved swatch tray
+add the hex codes on my clipboard to my stored palette right now
+
+# editor.edit.preferences
+open the window where i can change how this app behaves overall
+let me adjust global settings like units theme and performance options
+i want to configure default app options and privacy choices
+bring up the main configuration panel for the editor
+show me where to change general program settings and defaults
+open the app options dialog so i can tweak cache and interface choices
+i need to check my general editor settings and account or ai toggles
+pull up the global settings screen for this application
+let me customize app wide behavior like appearance and measurement units
+open the control panel for overall editor configuration
+where do i change the default settings for the whole program
+bring up the system options window for this photo editor
+show the general configuration dialog for app wide toggles
+i want to adjust interface preferences and default behavior
+open the main settings sheet for the application
+let me inspect and edit my overall app configuration
+pop open the global options window right now
+show the editors master settings dialog
+i need to tweak my general software options and defaults
+open application settings so i can change global behavior
+app settings dialog
+open global options
+show editor config
+general settings window
+open program options
+app wide settings
+configuration dialog
+editor options menu
+system preferences window
+open main settings
+open settings
+app options
+general settings
+editor config
+global options
+program settings
+show options
+config window
+app defaults
+settings panel
+i want to switch the interface theme and check my default measurement units so can you open the main app preferences window
+wait i am not looking for export settings for this one photo i want the global preferences dialog for the whole application
+uh where do i turn off or configure the optional online ai features and general editor defaults please open preferences
+actually before i start editing let me check my overall app settings and performance options
+i think the default ruler units or interface density is off so can you pull up the preferences window
+hey can you open the general settings dialog like pressing cmd comma so i can adjust how the app works
+hold on i do not want the command search bar i want the full preferences window for global app settings
+let us open the editors preferences screen so i can review my general options right now
+opne prefrences window
+shwo app setings pls
+open glboal optoins
+edti general prefrences
+preferences pls
+opne editor cofnig
+brign up sttings dialog
+open the main preferences window like pressing cmd comma
+show the global app settings dialog for theme and units
+open preferences so i can check my privacy and performance toggles
+pull up the general application settings window right now
+open the editors global configuration dialog
+
+# editor.edit.redo
+put back the edit i just took away a second ago
+i hit undo one too many times so bring that last step back
+reapply the action i just rolled back
+step forward one move in my edit history
+restore the brush stroke i accidentally undid
+bring back the adjustment i just reversed
+move forward again to the state before my last undo
+cancel my last undo and reapply that change
+i actually liked it better before i undid so put that step back
+re run the exact step i just stepped back from
+go forward one state in the history stack
+bring back what i just undid without redoing it by hand
+put that last change back onto the canvas
+step one edit forward in the undo trail
+restore the most recently undone action right now
+i undid twice by mistake so bring the last edit back
+reapply the step i just reverted a moment ago
+advance one step forward in my session history
+undo my undo so that change returns
+bring back the last rolled back modification
+step forward history
+reapply undone action
+restore undone step
+cancel last undo
+advance undo stack
+roll forward one edit
+un undo last step
+reapply previous state
+forward one step
+restore last change
+put it back
+un undo
+bring back step
+reapply last
+forward history
+cancel undo
+restore edit
+oops i pressed cmd z twice instead of once and lost my crop so can you step forward and put that last change back
+wait actually the photo looked way better with that adjustment i just undid please bring that step back
+uh i accidentally rolled back my last brush stroke can you reapply the edit i just undid
+actually never mind taking that away i changed my mind so let us step forward one action in history
+i hit undo too fast and wiped out the text move i liked so please restore the step i just undid
+hey can you cancel my last undo and bring that change right back onto the photo
+hold on do not clear my history just step forward one edit to reapply what i just undid
+let us roll forward one step in the undo stack so my last tweak comes back
+rdeo last stpe
+step forwrad in histroy
+un undo pls
+brign bakc what i undid
+redoaction now
+reaply lsat edti
+cnacel my last undo
+step forward 1 edit in my history stack
+redo the last brush stroke i just undid by mistake
+reapply the adjustment i rolled back a second ago
+bring back the single undone step on layer two
+advance one state forward in the undo trail
+
+# editor.edit.remove-red-eye
+fix the glowing crimson pupils caused by my camera flash
+her eyes turned bright scarlet from the flash in this party snapshot
+get rid of the creepy red reflection inside the kids pupils
+tone down the flash glare making everyones eyes look ruby red
+my flash ruined this indoor portrait by turning both pupils bright red
+clean up the vampire eye effect in this nighttime snapshot
+turn the glowing red dots in their eyes back to natural dark pupils
+fix the camera flash reflection in his eyes on this holiday photo
+eliminate the scarlet flash bounce inside the subjects pupils
+this indoor portrait has harsh red glare right in the center of both eyes
+neutralize the bright red pupil glow from the direct flash
+take away the red flash spots in her eyes without changing her iris color
+repair the flash induced red pupils in this family picture
+darken the red camera flash glare inside their eyes back to normal
+remove the ruby flash reflection ruining this close up portrait
+fix the red demon eyes from shooting with the flash straight on
+clear out the crimson pupil bounce from this birthday snap
+restore natural dark pupils where the camera flash reflected red
+correct the bright red flash spots in everyone eyes in this photo
+get rid of the harsh red pupil reflection from my pop up flash
+flash eye fixer
+pupil red correction
+fix flash pupils
+retouch red pupils
+portrait eye flash cleanup
+correct ruby pupils
+eliminate flash glare eyes
+darken flash red pupils
+desaturate red pupil spot
+fix vampire eyes
+clean flash eyes
+fix pupils
+ruby eyes fix
+remove flash glare
+portrait red pupils
+darken red pupils
+fix scarlet eyes
+clear flash eyes
+correct red pupils
+we took this birthday picture in a dim restaurant with the flash on and now everyone has glowing scarlet pupils so can you fix that
+wait i do not want to repaint her whole eye color i just want the tool that takes out the bright red camera flash glare in the pupils
+uh my dogs and kids both have weird ruby red flash reflections in their eyes from the camera flash can we clean those up
+actually the photo is great except for the creepy glowing red dots right in the middle of his eyes so let us fix those flash pupils
+whenever i shoot indoors with the pop up flash her pupils turn bright crimson so please correct the red eye glare
+hey can you remove the red camera flash reflection from the subjects pupils in this portrait
+hold on i am not looking for dust specks on a scan i want the portrait tool that fixes red flash glare in peoples eyes
+let us clean up those glowing red flash pupils so her eyes look natural again
+remvoe rde eye
+fix glownig red puplis
+clena up flsah eyes pls
+corrcet red eye galre
+removeredeye now
+fix vamprie eeys in foto
+tkae out red flsah spots
+fix the glowing red flash pupils on the two kids in front
+remove the scarlet camera flash glare from her left and right eyes
+darken the bright ruby pupils on the person standing on the left
+correct the red eye reflection in all three faces from the flash
+clean up the red pupil spots in this indoor birthday portrait
+
+# editor.edit.save-contrast-pair
+keep both my current front and back colors together in my saved palette
+store the active foreground and background swatch pair in my kept colors
+save these two high contrast toolbar shades into my permanent palette at once
+add both the front color and back color to my saved swatches right now
+preserve this readable color combination in my stored palette
+put the active primary and secondary swatches into my saved palette together
+i like how this text color looks on this backdrop color so save the pair
+record both current color boxes into my permanent swatch collection
+keep this foreground on background pair in my saved colors for later
+save the two toolbar color squares together into my palette tray
+store both the front swatch and the back swatch in my kept palette in one click
+add this tested color duo to my permanent saved swatches
+lock in my current foreground and background shades into the saved palette
+keep both colors i just checked for readability in my stored palette
+save the active two color pairing into my saved swatches
+put my front and back color chips into the permanent palette together
+store this accessible foreground background combo in my saved palette
+archive both current toolbar colors into my saved swatch list
+add the active primary and secondary pair to my saved color collection
+save the two current swatches together so i do not lose this contrast combo
+store fg bg pair
+keep active color duo
+save toolbar color pair
+add front back to palette
+store readable color pair
+save primary secondary swatches
+keep fg and bg together
+add contrast duo to palette
+save active swatch pair
+preserve color pair
+save color pair
+keep fg bg
+store swatch duo
+save both colors
+keep contrast duo
+save front back
+store color combo
+add both swatches
+save readable pair
+keep both swatches
+this cream text on forest green hits aaa readability and i do not want to lose the combo so please save both the front and back colors to my palette
+wait do not copy a text summary to my clipboard i want to actually save both the foreground and background swatches into my permanent palette
+uh instead of saving the front color and then swapping to save the back color can we save the active contrast pair to my palette in one go
+actually i finally dialed in a great foreground and background pairing for our headings so let us store that contrast pair in my saved swatches
+i want to keep both the primary and secondary toolbar color chips in my saved palette for the rest of this project
+hey can you add my current foreground and background color duo straight into my saved palette
+hold on not just the single last picked color save both the front and back colors together as a pair into my saved palette
+let us store this tested contrast pair in my permanent palette before i pick new colors
+svae contrsat piar
+keep fg and bg in palete
+save both swtaches pls
+stoe front bakc color duo
+add contrsat pair to svade
+svae active clor pair
+save both the dark navy foreground and warm yellow background to my palette
+store this aa passing front and back swatch pair in my saved colors
+keep both active toolbar colors together in my saved palette
+add the current white and charcoal contrast pair to my stored swatches
+save the active foreground and background duo into my palette right now
+
+# editor.edit.save-last-picked-color
+keep the exact shade i just sampled with the eyedropper in my saved palette
+store the single hue i clicked on the photo a moment ago into my permanent swatches
+add the most recent color i probed from the canvas to my saved palette
+preserve that one tint i just picked with the dropper in my kept colors
+save only the latest sampled pixel shade into my stored palette
+put that single tone i just eyedroppered into my permanent swatch tray
+i love the exact green i just clicked on the leaf so save it to my palette
+record the newest sampled color into my saved swatch collection
+keep that last probed pigment in my saved palette so i can reuse it later
+store the one shade i just lifted off the image into my kept swatches
+add my latest eyedropper reading straight into my saved color library
+lock in the single color i just sampled from the photo into my palette
+save the most recently picked color without copying it to the clipboard
+put that last dropper sample into my permanent palette right now
+keep just the newest color i sampled in my saved swatches
+store the exact hue from my very last eyedropper click in my palette
+add the single shade i just pulled from the canvas into my saved colors
+archive my latest picked color in the permanent swatch tray
+save that one tone i just measured on the photo into my palette
+keep the last picked hue permanently in my saved palette
+store last sampled shade
+keep newest dropper color
+add latest probe to palette
+save single eyedropper swatch
+keep last picked hue
+store latest sampled pigment
+add newest tint to saved
+save probed color to palette
+keep last dropper reading
+store newest picked tone
+save last color
+keep sampled shade
+store picked hue
+add dropper color
+keep newest tint
+save probed shade
+store last sample
+keep latest hue
+add picked swatch
+save dropper tone
+i just clicked the exact terracotta shade on the ceramic vase with the eyedropper and want to keep it permanently so save the last picked color to my palette
+wait do not copy it to my clipboard and do not save both foreground and background colors just save the single color i last picked into my palette
+uh i probed a really nice skin tone highlight a second ago can you store that last picked color in my saved palette before i lose it
+actually before i click somewhere else with the eyedropper let us save the last picked color straight into my permanent swatches
+i want to add the single hue i just sampled off the jacket into my saved palette for later use
+hey can you put the most recent eyedropper sample into my saved swatches right now
+hold on i only want to save the one newest sampled shade not the whole recent colors list
+let us lock that last picked pigment into my saved palette so it stays there permanently
+svae lsat pikced clor
+keep latest eyedroper shdae
+save last smapled hue pls
+stoe newest pikced color
+savelastpickedcolor
+add lsat picked to svade
+svae latest dropper swtach
+save the coral pink pixel i just sampled into my saved palette
+store the single green shade from my last eyedropper click in my palette
+keep the last picked gold tone from the left frame in my saved swatches
+add the newest sampled sky blue straight into my permanent palette
+save just the one color i probed last into my saved palette right now
+
+# editor.edit.save-recent-colors-to-palette
+i do not want to lose the tones i just mixed while working on this poster
+keep the shades i have been painting with so i can grab them tomorrow
+those last few tints turned out great and i need them stored permanently
+hang onto the hues i tried out today before they get pushed off the strip
+lock in the pigments from this session for the rest of the series
+dont let my latest picks disappear when i close this file
+i finally nailed the scheme for the flyer and want to preserve the whole row
+hold onto every tone i tapped in the last ten minutes
+make sure the shades i just used stay available in my permanent collection
+turn my session history of tones into a lasting set
+i want to reuse the exact mix from this morning on the next banner
+archive the handful of pigments i reached for earlier
+promote my latest color picks into the permanent tray
+capture the tones from my brush history before they roll away
+preserve the shades sitting in my recently touched row
+keep all the tints i worked with here so the brand stays matching
+store the current strip of used tones for future drawings
+collect the shades from my last few strokes into my kept list
+transfer the session tones into my permanent box
+remember all the hues i just sampled for the other pages
+add recent swatches to library
+stash my color history into presets
+commit latest swatches to custom set
+pin used colors to swatch book
+copy history chips to permanent tray
+save color strip to custom swatches
+move recent chips into my saved bank
+export recent tones to my palette list
+import session swatches into stored deck
+bank my latest color picks
+keep recent shades
+store latest tones
+save used tints
+bank recent hues
+lock recent chips
+stash last colors
+keep session swatches
+preserve used tones
+save recent picks
+keep color history
+oh wait before i start another file i really loved the shades i was using earlier so could you please store all those recent colors into my permanent set so i dont have to sample them again
+i was messing around with some warm tones for the header and i think theyre still in my recent strip can we actually keep all of them in my saved box just in case
+hold on i dont want to lose this mix when i switch documents so maybe grab the colors i used lately and tuck them into my saved collection
+uh i spent twenty minutes finding those exact greens and oranges so can you move my recent tones over to the permanent tray before they vanish
+wait a second are those last few shades going to disappear after i close this tab because if so please put my recent picks into the saved group right now
+i finally got the mood right on this cover and honestly i just want to keep all the recent colors in my saved deck for the matching brochure
+you know the little row of tones i just used for the jacket well i need those copied into my saved set so i can match the back page
+actually never mind picking them one by one just take the whole recent row and store it in my saved list for me
+saverecent colors to pallete
+keep recnet shades in my palete
+stor the colors i jsut used into saved set
+put reecent tones in my palett
+sae recent swatches to my list
+move recnt colors to savd tray
+grab the last few colrs and keep em in palet
+take the last 12 tones i used and store them permanently
+keep the five teal and ochre shades from my recent row
+save my recent warm reds and creams into the 24 slot box
+store the last eight pigments i mixed for the logo into my kept set
+grab all six recent pastel chips and file them into my permanent tray
+
+# editor.edit.send-last-pick-to-opposite-swatch
+i eyedropped that shade by mistake into the front box and need it in the back one instead
+put the tint i just sampled into the secondary square
+i meant to load my latest sample onto the other chip
+move the tone i just clicked to the alternate slot
+that hue i just grabbed belongs in the reverse box not where it landed
+flip my last eyedropper tap over to the companion well
+i sampled the wall color for the back fill not the brush so push it across
+shift the most recent sample into the opposing square
+drop my latest picked shade into the paired chip instead
+the shade i just pulled from the photo should sit in the other color box
+i wanted that sampled tone in the secondary well rather than the primary one
+redirect my last color tap to the opposite square
+transfer the hue i just lifted from the canvas to the alternate box
+that last eyedropper reading went into the wrong box so send it across
+put the pigment i just grabbed from her coat into the other well
+i clicked with the dropper for the fill slot not the stroke slot so move it over
+bump my latest picked tone to the partner chip
+pass the shade i just touched on the image to the reverse box
+i sampled that tint for the companion square not the active one
+relocate my latest sample to the opposite color well
+assign last eyedropper pick to secondary slot
+route latest sample to alternate chip
+push last sampled color to back well
+send dropper reading to other color box
+load last sample into opposite chip
+apply latest eyedropper color to secondary swatch
+put last picked tint on alternate well
+move recent dropper pick to paired box
+place last color grab into reverse slot
+copy last sample to other color square
+last pick opposite
+move pick across
+sample to other
+swap pick slot
+dropper to opposite
+push pick over
+last sample opposite
+send pick across
+other swatch pick
+shift last sample
+oops i forgot to hold the modifier key when i tapped the sky so can you just push that last picked color over to the opposite box for me
+wait i sampled the beige from the paper thinking it would fill the back square but it went to the front so send that last pick to the other chip
+uh i grabbed that shade from the shadow with the dropper and it landed in the wrong well could you put my last pick in the opposite square
+actually i meant to sample the trim color for my secondary box not the active one so move the last tone i picked over to the other slot
+hold on i dont want to swap both colors i only want the shade i just picked to go into the opposite swatch while leaving the rest alone
+i just clicked the wall with the eyedropper and realized i had the front box selected instead of the back so toss that last pick across
+wait a minute that blue i just sampled was meant for the secondary square can we send my latest pick over to the opposite chip
+you know the shade i just lifted off the sleeve well it went to the wrong square so shift just that last sample into the other well
+sendlast pick to oposite swatch
+put the colr i just pikced in the other box
+move last smple to opposit square
+push my last eyedorpper pick to oposite chip
+snd last pick to othr swatch
+shift last pikced shade to oposite well
+last sampled tone to oposit slot
+put the navy blue i just picked from the left sleeve into the opposite square
+send that last green sample from the background grass to the back chip
+move the warm tan i just eyedropped off the table into the other well
+push my last crimson pick over to the alternate box
+route the pale gray i just grabbed from the corner into the opposite swatch
+
+# editor.edit.set-readable-background
+my letters disappear against the fill behind them so pick a backdrop tone that makes them pop
+the card behind my ink is too close in brightness to read comfortably
+give me a ground shade that lets my active ink stand out clearly
+nobody can make out the headline because the backing square has no contrast with the front color
+adjust the backing well so my current brush hue is legible on top of it
+fix the base tone behind my text so it passes legibility checks
+the secondary square clashes with my front color and makes small print hard to decipher
+choose a clean light or dark backing shade that pairs with my front pigment
+make the box behind my lettering high contrast without touching my front color
+i need a safer backing color so people with tired eyes can read my front ink
+pick a contrasting fill behind my current front swatch
+the current back chip washes out my title so replace it with a clear one
+set the rear square to black or white so my active hue stays crisp
+my label is unreadable on this back color so switch the back chip to a strong contrast
+tune the secondary color box to make the primary shade easy to see
+give the backdrop square enough separation from my front tone
+the ground chip is too muddy for my active ink so swap it for a stark one
+remedy the low contrast by changing the backing swatch only
+pick a high visibility base color beneath my current front shade
+make sure the back well contrasts sharply against what i am drawing with
+auto contrast background swatch
+pick accessible fill color behind foreground
+fix wcag background chip
+set high contrast backdrop color
+make secondary swatch legible for foreground
+choose aa contrast back color
+auto pick contrasting canvas fill swatch
+set accessible rear color chip
+fix contrast on background box
+match readable backing to front color
+readable back color
+fix background contrast
+legible back chip
+contrasting rear swatch
+clear backdrop color
+readable secondary well
+high contrast back
+accessible back tone
+clear rear chip
+uh my caption looks totally washed out and i really like the teal i picked for the letters so can you just pick a readable background color that makes it easy to read
+wait the contrast meter says low and i dont want to change my brand ink so could you set the back color square to something that actually reads well behind it
+i am putting together a flyer and the small print is way too faint against this shade so keep my front color and give me a legible background swatch instead
+hold on before i fill the banner box i noticed my active color barely shows up on the back chip so fix the background swatch for good readability
+actually i want to keep this bright yellow for my headline so just swap the backing swatch to black or white whichever gives better contrast
+you know how the little badge says hard to read well leave my brush color alone and adjust the back square so they separate properly
+i tried typing over this fill and my eyes hurt trying to read it so please set the secondary color to a clean contrasting backdrop
+wait a second dont touch my front color just make the back color readable against it so the poster passes accessibility
+set readble bakground color
+fix bakground swatch so i can read it
+make the bck color contrast with front
+pik readable bakground chip
+set readable bckgrnd well
+chang back swatch for contrast
+readable bakgrond pls
+give my bright orange front swatch a readable black or white backing chip
+set the back square so my pale mint ink meets aaa legibility
+fix the backing tone behind my dark plum lettering
+pick a stark background swatch that makes my gold title legible
+choose a clean backdrop chip behind my deep navy front color
+
+# editor.edit.set-readable-foreground
+my ink blends right into the backing color so give me a front shade that stands out
+nobody can read the words on this card because the active lettering tone is too faint
+switch the primary square to a crisp light or dark shade that pops off the back chip
+fix my brush hue so it is legible against the current backing color
+keep the backdrop tone as it is and pick a high contrast front pigment
+the lettering color gets lost on this ground so replace it with a clear one
+i need my active color to pass contrast checks on top of the current back square
+change the front box to black or white so the type is effortless to read
+my front pigment has weak separation from the rear swatch so fix the front one
+make the primary swatch stand out boldly against the backing fill
+pick a sharp ink shade that reads cleanly over my current background box
+the title ink is too close in tone to the back chip so swap the front swatch
+adjust my active drawing color for clear legibility over the rear square
+keep my card color untouched and set a legible front tone on top
+give the primary well enough contrast to read easily against the back color
+my front color fails accessibility on this backdrop so replace it with a stark shade
+tune the active ink chip so small words stay sharp over the backing box
+choose a high visibility front shade to pair with the current rear color
+remedy the low contrast by updating the front swatch only
+set the main color square to whichever stark shade reads best on the back chip
+auto contrast foreground swatch
+pick accessible ink color over background
+fix wcag foreground chip
+set high contrast text color swatch
+make primary swatch legible over back
+choose aa contrast front color
+auto pick contrasting brush swatch
+set accessible front color chip
+fix contrast on foreground box
+match readable ink to back color
+readable front color
+fix foreground contrast
+legible front chip
+contrasting ink swatch
+clear primary color
+readable active well
+high contrast front
+accessible ink tone
+clear main chip
+uh i love this warm coral for the banner background but my letters are totally unreadable so can you set the front color to something crisp that pops off it
+wait the contrast check says low and i have to keep the backdrop shade as it is so please change my foreground swatch to black or white whichever reads better
+i am about to type a price tag on this dark card and my active color barely shows up so give me a readable front swatch right now
+hold on dont touch the back square i picked that for the poster just fix the primary color so the text is easy on the eyes
+actually my headline ink is way too muddy against this fill so pick a stark accessible foreground tone that works over the current back chip
+you know how the little legibility warning came on well leave the rear swatch alone and adjust my front color so it passes cleanly
+i tried drawing a label on this tinted background and you can barely see it so please set the front well to a high contrast ink
+wait a second keep the backing color i chose and just give me a readable foreground color to write on top of it
+set readble forground color
+fix forground swatch so text shows up
+make the frnt color contrast with back
+pik readable forground chip
+set readable foregrnd well
+chang front swatch for contrast
+readable forgrond pls
+give me a readable black or white front swatch on top of this dark teal back chip
+set the primary square so my small 12pt text meets aaa legibility on this yellow card
+fix the front ink tone over my soft lavender backing color
+pick a stark foreground swatch that pops off my charcoal background box
+choose a clean front chip to write over my pale peach rear swatch
+
+# editor.edit.smooth-fill-poisson
+blend away this spot on the plain blue sky without copying noisy chunks
+erase the mark on the studio backdrop by gently interpolating from the rim
+take out this speck on the even painted wall so the gradient flows cleanly
+melt the selected blemish into the surrounding smooth surface
+heal this patch on the seamless paper roll with a soft seamless gradient
+clear the distraction inside my selection by flowing the border tones inward
+remove the stray dust mark on the flat ceiling with a soft continuous blend
+bridge the colors across this selected hole on the smooth painted door
+let the neighboring tones wash smoothly across the selected area
+wipe out that scuff on the clean backdrop so there is no texture seam
+dissolve the small sensor spot inside the selection into the plain sky
+iron out the selected patch on the even wall by matching its edge glow
+replace the selected bit with a silky gradual transition from its edges
+vanish that stray pin inside the selection on the soft studio sweep
+blend the selected gap seamlessly across the smooth gradient behind it
+fade out the unwanted smudge inside the marquee on this uniform surface
+fill the selected cutout gently from the boundary colors alone
+cover this tiny flaw on the smooth plaster using a seamless color gradient
+even out the selected area on the plain background so it matches the light falloff
+clear the marked spot on the flat sky without pulling in rough patches
+poisson fill selection
+seamless gradient inpaint
+harmonic fill inside marquee
+smooth inpaint selection
+blend fill from boundary
+seamless edge interpolation fill
+gradient heal selected area
+soft boundary fill
+poisson blend removal
+smooth patchless fill
+poisson fill
+blend hole away
+seamless fill
+soft gradient fill
+smoothly erase selection
+gentle boundary fill
+smooth patchless heal
+fill smoothly
+even out selection
+uh i selected this little bird in the middle of a totally plain sky and regular patch fill looks blotchy so can you just use that smooth gradient fill instead
+wait theres a smudge on the white studio sweep right inside my lasso and i dont want it copying random grain just blend it smoothly from the edges
+i circled a sensor dust dot on the even sunset gradient and i need it melted away cleanly without any textured stamps
+hold on before i try cloning this wall by hand is there a smooth fill that just interpolates the color right across my selection
+actually content aware pulled a weird chunk of lamp into my plain ceiling so let me undo and run the smooth seamless fill on this selection instead
+you know that mark on the smooth backdrop paper well i put a selection around it and i just want the surrounding light to flow right over it
+i have a tiny sticker selected on a flat painted cabinet and i want to fill it smoothly from the border so the light falloff stays natural
+wait a second the surface is totally even here so dont copy textures just smoothly bridge the edge colors across the selected patch
+smoth fill the selection
+posson fill this spot
+smothly blend away the selcted area
+smooth fil inside marque
+blend the selction smothly from edges
+poissin fill on sky
+smoothe fill pls
+smoothly fill the selected blemish on the left side of the pale blue sky
+blend away the grey scuff inside the selection on the white studio wall
+melt the tiny black dot inside my marquee into the smooth peach sunset
+remove the selected pin mark on the upper corner of the flat cream backdrop
+fill the small square selection cleanly across the even green chalkboard
+
+# editor.edit.sort-saved-palette-by-hue
+my kept colors are a total jumble so line them up in rainbow order
+arrange my stored swatches so reds sit together and blues sit together
+tidy up the saved color bank by grouping similar shades side by side
+put my kept pigment box in color wheel sequence
+organize the custom swatch tray from red through orange yellow green to violet
+my saved collection looks messy and random so order it around the spectrum
+line up the tones i stored so i can actually find the shade i want
+bring some order to my permanent swatches by grouping them by tint family
+rearrange my kept chips into a smooth rainbow progression
+clean up my saved swatch list by putting neighboring hues next to each other
+i cannot tell which green is which in my saved box so group them spectrally
+sequence my stored color chips smoothly around the wheel
+put all the warm tones together and cool tones together in my saved tray
+reorder my permanent color set along the spectrum
+organize my saved swatches from warm to cool around the hue circle
+my custom chips are all scrambled so sort them into a rainbow
+straighten out my saved color deck by grouping matching color families
+lay out my stored pigments in spectral order
+turn my chaotic saved swatch row into an ordered color wheel
+group my permanent palette chips cleanly by their hue angle
+order swatches by spectrum
+arrange custom palette in rainbow order
+sort saved chips by color wheel
+organize palette swatches by tint
+group saved colors spectrally
+order stored swatches by hue angle
+rainbow sort custom swatches
+arrange saved color bank by hue
+sequence palette chips spectrally
+tidy palette in rainbow sequence
+sort palette hue
+rainbow sort palette
+order saved swatches
+spectrum sort chips
+group palette hues
+tidy saved colors
+hue order palette
+rainbow my swatches
+arrange saved hues
+spectral sort palette
+uh my saved color tray has like twenty shades thrown in completely at random so can you line them up in rainbow order for me
+wait i keep adding brand tones to my saved box and now reds and blues are all mixed together could you organize my saved palette by hue
+i cant find the exact teal i saved yesterday because the chips are in no order at all so please sort my stored swatches around the color wheel
+hold on dont delete any of my saved colors just rearrange them so all the similar shades sit right next to each other
+actually before i pick colors for the next page let me tidy up my permanent swatch set by putting it in spectral order
+you know that custom palette at the bottom of the color panel well it is a mess so sort those saved chips from red to violet
+i saved a bunch of tones from three different photos and now they are scattered everywhere can we group my saved palette by hue
+wait a second i only want to reorder the colors in my saved set so they flow like a rainbow not change the photo
+sort savd pallete by hue
+order my palete in rainbw order
+sort saved swatches by heu
+arange my saved palet by spectrum
+tidy savd color chips by hue
+sort palett by colr wheel
+rainbw sort my saved palete
+put all 24 chips in my saved palette into rainbow order
+arrange my saved reds oranges and blues neatly around the hue wheel
+group the green and teal swatches in my saved tray next to each other
+order my twelve kept brand colors by their position on the spectrum
+line up my saved pastel pinks yellows and purples in spectral sequence
+
+# editor.edit.step-backward
+walk back one entry in my history list
+go to the previous state in the edit timeline
+move one notch earlier in the history stack
+roll back one more state in my editing log
+back up to the prior snapshot in the timeline
+return to the moment right before this one in the edit list
+shift one record earlier in my history trail
+drop back a single entry in the revision list
+rewind one frame in my edit timeline
+move the active marker up one row in the history panel
+take me one step earlier along the history chain
+go back to the preceding recorded state
+slide one slot earlier in the edit sequence
+jump to the previous checkpoint in the history log
+pull back one state in the document timeline
+walk one notch up the history trail
+revisit the state right ahead of this one in the log
+move backward through my saved edit states
+backtrack one recorded action in the timeline
+head one entry earlier in the history stack
+history step back
+previous history state
+rewind one edit step
+walk back history
+go back one state
+earlier history entry
+move back in timeline
+prev edit snapshot
+step back in log
+retreat one history node
+back one state
+previous state
+earlier history
+rewind one step
+history back
+one state back
+walk back one
+prior state
+uh i already went back once and i want to keep walking further up my history list so move one state earlier for me
+wait let me see how the photo looked one checkpoint earlier in the history panel without clearing anything
+i am comparing a few stages in my edit log and i want to step backward one more entry to check the tones before the curve
+hold on dont clear the timeline just move the highlight one row earlier in my history stack
+actually i think two edits ago looked better so let me step backward through the history list to get there
+you know the history panel on the right well jump up to the previous snapshot in that list
+i want to walk backward through my recent states one by one so take me to the prior entry right now
+wait a second let me go back one more notch in the edit timeline so i can compare the lighting
+step bakward in history
+go bak one stat in histry
+step backwrd one entry
+move bakward in edit log
+previos history state pls
+step bakwards in timline
+bak one history step
+move back 1 step in the history list
+walk 1 state earlier in my edit timeline
+rewind 1 entry up the history stack
+go back 1 checkpoint in the revision log
+drop 1 notch earlier in the history panel
+
+# editor.edit.step-forward
+walk forward one entry in my history list
+go to the next state in the edit timeline
+move one notch later in the history stack
+advance one state forward in my editing log
+bring back the next snapshot in the timeline
+return to the moment right after this one in the edit list
+shift one record later in my history trail
+move ahead a single entry in the revision list
+fast forward one frame in my edit timeline
+move the active marker down one row in the history panel
+take me one step later along the history chain
+go ahead to the following recorded state
+slide one slot later in the edit sequence
+jump to the next checkpoint in the history log
+push forward one state in the document timeline
+walk one notch down the history trail
+revisit the state right after this one in the log
+move forward through my faded edit states
+advance one recorded action in the timeline
+head one entry later in the history stack
+history step forward
+next history state
+advance one edit step
+walk forward history
+go forward one state
+later history entry
+move forward in timeline
+next edit snapshot
+step forward in log
+advance one history node
+forward one state
+next state
+later history
+advance one step
+history forward
+one state forward
+walk forward one
+following state
+step ahead
+uh i walked too far back in my history list so can you move me one state forward again
+wait that earlier version was too dark let me step forward one entry in the history panel to bring back the brightness
+i am clicking down through my faded steps in the edit log so advance one checkpoint forward for me
+hold on i went back three states to check something and now i want to walk forward one notch along the timeline
+actually i liked that adjustment after all so move one record later in the history stack
+you know those faded rows below my current spot in history well step forward into the next one
+i backed up one step too many so jump ahead to the following snapshot in the edit list
+wait a second bring me one state further down the history trail so i can see the crop again
+step forwrd in history
+go forwrd one stat in histry
+step foward one entry
+move foward in edit log
+nxt history state pls
+step forwrds in timline
+forwrd one history step
+move forward 1 step in the history list
+walk 1 state later in my edit timeline
+advance 1 entry down the history stack
+go ahead 1 checkpoint in the revision log
+push 1 notch later in the history panel
+
+# editor.edit.transform-again
+do that exact same shift and tilt to this layer one more time
+apply my last resize and turn again right where this piece sits
+give this layer another round of the motion i just committed
+nudge and rotate it by the identical amount again without making a new layer
+run the previous scale and slant on this item once more
+i want this sticker pushed the same distance further along
+reapply my most recent warp or angle change to the current layer
+keep moving this element by the exact increment i just used
+carry out the same stretch on this object a second time
+put the identical rotation on this layer again in place
+i nudged that icon over and want to move it that exact amount again
+give this layer the same shrink and twist i just finished
+repeat my last free move on the active piece without cloning it
+apply the same skew one more time to the layer i am on
+push this graphic further by the exact angle i just turned it
+do the previous resize over again on this same item
+continue the last shift on this layer by one more increment
+reapply the identical tilt to the current cutout right here
+make this layer undergo the exact same repositioning again
+run that last geometric tweak on the active layer once more
+repeat last transform in place
+reapply previous transform
+redo last free transform
+repeat move rotate scale
+run last transform again
+apply same transform to layer
+repeat previous distortion
+reapply last bounding box edit
+repeat geometry change
+redo transform without copying
+same shift again
+tilt again
+redo last move
+reapply transform
+do transform again
+same resize again
+repeat last turn
+again in place
+uh i just rotated this badge a tiny bit and i want to turn it that exact same angle one more time without making a duplicate
+wait i scaled that second icon to match and now i want to apply the exact same transform again on this layer right here
+i nudged this photo layer to the right by a hair and honestly it needs the exact same shift repeated once more
+hold on dont copy the layer just run my last transform again on the one i have selected right now
+actually i need this label tilted another notch by the identical amount i just used so repeat the last transform on it
+you know that stretch and move i just finished well do that exact same transform again on this active layer
+i moved the banner down a little and want to repeat that exact displacement one more time in place
+wait a second let me apply my previous rotation and resize again on this same layer without duplicating anything
+trasform again
+repat last transform
+do the last trasnform agin
+reaply last transform on layer
+transfrm again pls
+repeat last trnsform in place
+trasform agian no copy
+apply my last 15 degree turn one more time to this same layer
+repeat the exact 20 pixel shift to the right on this badge
+do the previous 10 percent shrink again on the red star layer
+reapply that last slight left tilt to this single photo
+run my previous corner skew again on the blue ribbon without copying it
+
+# editor.edit.transform-again-on-copy
+make a duplicate and shift it by the exact same step so i can build a row
+clone this shape and apply the last tilt again to fan them out
+create a fresh copy of this layer with my previous move already applied
+keep stamping out evenly spaced copies along the path i just moved
+build a spiral by duplicating this piece and turning it the same angle again
+i want a neat line of identical icons spaced just like the last jump
+lay down another copy rotated and scaled by the exact amount i just did
+spawn a new version of this layer and repeat my last resize on it
+keep stepping copies across the banner with the same offset
+make a second card right next to the first using the identical shift
+stamp out a fanned deck by copying this layer and twisting it again
+generate the next tile in the row by duplicating and moving the same distance
+give me a clone that carries the exact same shrink and slide i just made
+continue this radial burst by copying the petal and turning it again
+produce an evenly spaced series by duplicating and repeating the last move
+add another copy shifted over by the exact jump from my previous edit
+keep building this staircase of shapes with each new copy stepped equally
+make a duplicate layer and run the previous slant on the fresh one
+spin out another copy at the exact same angular increment
+extend this repeating pattern by cloning and shifting once more
+step and repeat on copy
+power duplicate layer
+clone with last transform
+repeat transform on duplicate
+stamp copy with same offset
+array copy last transform
+duplicate and reapply transform
+step repeat clone
+copy and repeat transform
+transform on copy
+duplicate and repeat
+step and repeat
+copy transform again
+clone and shift
+power duplicate
+repeat on copy
+stamp next copy
+copy same move
+fan out copy
+uh i am trying to make a neat row of five evenly spaced dots so can you duplicate this one and repeat the exact shift i just did
+wait i rotated the first petal around the center and now i want to make a copy and turn it that exact same angle again
+i want a staircase of instant prints going down the page so please copy this layer and apply my last move and tilt to the new one
+hold on dont just move the original one i need a fresh duplicate with the same transform repeated on it
+actually i am building a sunburst ring so keep cloning this spoke and repeating the previous rotation on each new copy
+you know how you can stamp out evenly spaced tiles by duplicating and repeating the last transform well do that right now
+i moved that stripe over by one gap and now i want another copy pushed over by that exact same gap
+wait a second make a clone of this leaf and run my last scale and turn on the copy so they form a swirl
+trasform again on copy
+repat transform on a cpy
+duplcate and transform agin
+step and repat on copy
+transfrm again on new copy
+clone and reaply last trnsform
+trasform on cpy pls
+duplicate this petal and repeat the last 30 degree rotation around the ring
+make a copy of the gold star and shift it 40 pixels right like the last one
+clone the blue stripe and apply that same 5 percent shrink to the new layer
+stamp out a second black bar using the exact downward offset i just did
+create a copy of this left arrow and repeat the previous tilt on it
+
+# editor.edit.undo
+oops i did not mean to paint over her eye take that back
+scratch what i just did that looked awful
+put it back the way it was a second ago
+my hand slipped and ruined the edge please reverse that
+whoa that was way too strong take away my last edit
+never mind i hate how that turned out revert my last move
+cancel the stroke i just made on the photo
+go back to before i touched that slider
+erase that blunder i just committed
+whoops wrong button pull that last action back
+that did not look how i pictured it take it off
+revert the very last thing i did to the picture
+i accidentally dragged the wrong piece put it back
+forget that last change i preferred it before
+roll back the mistake i just made
+undo my slip of the mouse right now
+take back that last brushstroke before i forget
+i changed my mind on that edit reverse it immediately
+whoopsie get rid of what i just did
+back out of my last action on the canvas
+revert last edit
+cancel last action
+take back last change
+reverse previous edit
+roll back last command
+undo last stroke
+back out last edit
+revert last operation
+unapply last change
+cancel previous edit
+oops undo
+revert that
+cancel last
+scratch that
+undo pls
+back it up
+oh shoot my wrist bumped the trackpad and smeared paint right across the sky so please take that back right away
+wait no that looked terrible i totally misjudged how dark that would get can you just undo what i just did
+uh i accidentally deleted the wrong thing or moved the whole layer i cant even tell just reverse my last action
+hold on i thought that would look nice on the jacket but it ruined the shadow so take back that last edit please
+actually forget what i just tried i liked it way better a moment ago so put the photo back how it was
+whoops i hit the wrong key and something weird happened to the frame can we undo that immediately
+i just made a messy stroke along her shoulder and i want to cancel that last move completely
+wait a second dont touch anything else just take back the very last thing i did to this picture
+undoo last thing
+take tht back pls
+oosp undo that
+revet my last edit
+undo my lst stroke
+undop
+undo that red brush mark i just drew across the top left
+take back the dark vignette i just slapped onto the edges
+reverse that accidental crop i just made on the bottom half
+undo the 90 degree spin i just did by mistake
+cancel the bright yellow fill i just dumped onto the background
+
+# editor.edit.undo-saved-palette-change
+i accidentally knocked my favorite teal out of my kept color tray bring it back
+put my stored swatch list back how it was before i messed it up
+oops i cleared a shade from my saved color box and need it restored
+that new color pushed an old one off my 24 slot saved row so reverse that
+take back the last edit i made to my custom swatch set
+i sorted my saved color bank by mistake and want the old order back
+bring back the shade i just deleted from my permanent color deck
+revert the change i just made to my saved swatches without touching the photo
+whoops i overwrote a chip in my kept color collection put the old one back
+restore my permanent swatch tray to how it looked a second ago
+i dropped the wrong tone into my saved list and bumped out my brand color
+cancel my last tweak to the stored palette chips
+get back the previous version of my saved color set
+reverse the accidental removal from my permanent swatch row
+i messed up my custom color tray just now so roll the tray back
+take back that last addition to my kept swatches
+put back the shade that just got bumped out of my saved deck
+undo what i just changed in my custom color bank only
+restore the swatch i mistakenly erased from my saved list
+roll back my saved palette to its previous state
+revert custom palette edit
+restore previous swatch set
+undo swatch tray change
+roll back saved color bank
+cancel last palette edit
+recover bumped palette swatch
+revert saved swatch list
+undo custom swatch removal
+restore last saved palette state
+reverse palette tray change
+restore saved palette
+revert swatch change
+bring back swatch
+undo saved palette
+revert color tray
+recover lost swatch
+undo palette edit
+restore swatch list
+palette undo
+uh i just added a new shade to my saved color tray and it pushed out the green at the end so can you undo that saved palette change
+wait i clicked sort on my saved swatches by accident and now i cant find anything can you put my saved palette back the way it was
+i accidentally removed one of my brand chips from the permanent color box without meaning to so please revert that palette change
+hold on dont undo my photo edit i only want to take back the change i just made to my saved swatch list
+actually i pasted the wrong hex list into my kept palette and wiped out my colors so restore my saved palette right now
+you know that saved color deck at the bottom well i just messed it up so undo my last change to the saved palette
+oops i deleted the warm beige from my custom swatch tray by mistake can you bring back the previous saved palette state
+wait a second leave the canvas alone and just reverse the last change i made to my saved palette
+undo savd pallete change
+revrt my saved palete
+brng back the swatch i lost from palet
+undo palett chnge
+revet saved swatch tray
+undo last palet edit
+unod saved palette
+bring back the 24th swatch that just got pushed off my saved palette
+restore the dark navy chip i accidentally deleted from my saved color tray
+undo the sort i just ran on my twelve kept brand colors
+revert the palette change that bumped my warm coral out of the saved box
+put back the old gold shade i just lost from my permanent swatch deck

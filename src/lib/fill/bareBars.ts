@@ -74,9 +74,9 @@ function bareBars({ width, height, data }: TextureFillImage, state: Uint8Array, 
   };
   return outlinesOf(small).flatMap((walk) => {
     const rays = raysAt(reader, walk);
-    return carriedThrough(reader, walk, rays).flatMap(({ from, to, by }): Bar[] => {
-      // Seen from the other end, its sides change places.
-      const across = !to || by ? 0 : acrossBar(reader, rays, from) || -acrossBar(reader, rays, to);
+    return carriedThrough(reader, walk, rays).flatMap(({ from, to, by, leaves }): Bar[] => {
+      // Healing bar removal masks surround pixels in straight rectangles, so leave curved rims untouched.
+      const across = !to || by || leaves || from.curve !== 0 || to.curve !== 0 ? 0 : acrossBar(reader, rays, from) || -acrossBar(reader, rays, to);
       if (!to || across === 0) return [];
       const at = placeOn(stripBetween({ width, height, data, state }, { p: full(from.p), d: from.d, reach: from.reach * f }, { p: full(to.p), d: to.d, reach: to.reach * f }, f));
       const outside = ACROSS.map((share) => [besideEdge(reader, from, share * across, share * across, 12), besideEdge(reader, to, -share * across, -share * across, 12)]);

@@ -44,6 +44,9 @@ moods.
 
 Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker". You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
 
+On busy backgrounds, Ask may offer a one-time 176 MB download, so that background removal cuts cleanly on your computer
+without sending your photo.
+
 ## Change one thing in the photo
 
 1. **Click it** on the photo. An outline shows what Ask has found, and the box says **This Area**. If too much is

@@ -3,12 +3,15 @@
  * and transactional new-document installation shared by Combine Group Photos and Join into a Panorama.
  */
 
+import { isDesignDocument } from '@/lib/design/designLayerRoles';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { decodeImageInWorker } from '@/lib/image/decodeWorkerClient';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { hasForeignImageExtension, toBrowserDecodableImageFile } from '@/lib/image/foreignImageFormat';
 import { isRasterImageFileName, isTiffSignature } from '@/lib/image/openableImageFile';
+import { photoFramesInOrder } from '@/lib/layer/photoFrame';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { findCalendarPageIdentity } from '@/lib/shell/calendarState';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -40,6 +43,46 @@ export interface PreparedPhotoFile {
 export function shortName(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot > 0 ? name.slice(0, dot) : name;
+}
+
+export interface OpenPhotoTab {
+  readonly tabId: string;
+  readonly name: string;
+  readonly url: string | null;
+  readonly size: { readonly w: number; readonly h: number };
+}
+
+/** True when an open tab holds a photo of its own, not a blank canvas, calendar page, photo collage or design. */
+export function isEligibleOpenPhotoTab(
+  tab: { readonly origin?: unknown },
+  document: EditorDocument | null | undefined,
+): document is EditorDocument {
+  return Boolean(
+    document
+    && tab.origin !== undefined
+    && !findCalendarPageIdentity(document)
+    && photoFramesInOrder(document).length < 2
+    && !isDesignDocument(document),
+  );
+}
+
+/** Open photo tabs, front tab first, reading the active tab from `editorStore` and skipping blank canvases, calendars, collages and designs. */
+export function readOpenPhotoTabs(limit?: number): readonly OpenPhotoTab[] {
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  const activeDoc = useEditorStore.getState().document;
+  const ordered = activeTabId
+    ? [...tabs.filter((t) => t.id === activeTabId), ...tabs.filter((t) => t.id !== activeTabId)]
+    : tabs;
+  const eligible = ordered
+    .map((tab) => ({ tab, doc: tab.id === activeTabId ? (activeDoc ?? tab.session?.document) : tab.session?.document }))
+    .filter((entry): entry is { tab: typeof ordered[number]; doc: EditorDocument } => isEligibleOpenPhotoTab(entry.tab, entry.doc));
+  const picked = limit === undefined ? eligible : eligible.slice(0, limit);
+  return picked.map(({ doc, tab: { displayTitle, id, preview, title } }) => ({
+    tabId: id,
+    name: displayTitle ?? title,
+    url: preview ?? null,
+    size: { w: doc.width, h: doc.height },
+  }));
 }
 
 export function readOpenTabPhotos(): readonly ChosenPhoto[] {
