@@ -39,6 +39,8 @@ export function AskEditorTools({
   const layerId = useEditorStore(state => state.activeLayerId);
   const undo = useInspectorEffectUndo({ active: true, documentId, layerId, rootRef });
   const [applied, setApplied] = useState<string | null>(null);
+  /** What the command did not take, still to be done by hand after it ran. */
+  const [appliedNote, setAppliedNote] = useState<string | null>(null);
   /** An edit that took its time, so its Undo cannot be watched for at the press. */
   const [appliedLater, setAppliedLater] = useState<Command | null>(null);
   const [failed, setFailed] = useState(false);
@@ -95,6 +97,7 @@ export function AskEditorTools({
     if (!command?.enabled) return;
     setFailed(false);
     setAppliedLater(null);
+    setAppliedNote(values?.note ?? null);
     persistRecentCommands(recentCommandsWith(loadRecentCommands(), id));
     try {
       let invoked = false;
@@ -192,7 +195,7 @@ export function AskEditorTools({
       })}>{ASK_COPY.undoKeep}</button>
     </p> : null}
     {applied ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary" data-ask-tool-receipt="true">
-      {ASK_COPY.editorToolApplied(applied)}
+      {ASK_COPY.editorToolApplied(applied)}{appliedNote ? ` ${appliedNote}` : ''}
       {undo.offerLabel !== null ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { if (openTextEditRefusesUndo()) return; undo.undo(); setApplied(null); composerRef.current?.focus({ preventScroll: true }); }}>{ASK_COPY.undoKeep}</button>
         : appliedLater && newestCommand === appliedLater ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
           if (openTextEditRefusesUndo()) return;

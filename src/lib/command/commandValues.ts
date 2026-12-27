@@ -159,7 +159,7 @@ function canvasSize(text: string, photo: PhotoSize): CommandValues | null {
     const margin = pixels(around, Math.max(photo.width, photo.height), photo.dpi);
     return result(null, margin, around.unit, { width: photo.width + 2 * margin, height: photo.height + 2 * margin }, `${said(around)} on every side`);
   }
-  if (white) return { said: { color: 'white' }, label: 'white', window: { window: 'canvas-size', size: null, margin: 0, unit: 'px', white } };
+  if (white) return { said: { color: 'white' }, label: 'white', note: 'Set how wide it is there.', window: { window: 'canvas-size', size: null, margin: 0, unit: 'px', white } };
   return color ? whole : null;
 }
 
