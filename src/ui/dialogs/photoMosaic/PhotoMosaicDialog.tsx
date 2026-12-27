@@ -377,7 +377,7 @@ function PhotoMosaicBody({ chooseFolderRef, chooseTargetRef, onBusyChange, onDon
           </div>
           <div className="grid grid-cols-3 gap-1.5">
             <button className={BUTTON_SECONDARY + ' !px-2 !text-[11px]'} data-mosaic-choose-folder="" onClick={() => { setProjectsOpen(false); void pickFolderFiles().then((p) => (p ? sourcesFromFiles(p.files).then(({ entries, duplicates }) => ingest(entries, p.folderName, false, duplicates)) : (typeof (window as { showDirectoryPicker?: unknown }).showDirectoryPicker !== 'function' ? folderInputRef.current?.click() : undefined))).catch((err) => { if (!isAbort(err)) setNotice(err instanceof Error ? err.message : 'Could not open that folder.'); }); }} ref={chooseFolderRef} type="button"><FolderOpen aria-hidden size={13} />Folder…</button>
-            <button className={BUTTON_SECONDARY + ' !px-2 !text-[11px]'} data-mosaic-choose-files="" onClick={() => filesInputRef.current?.click()} type="button"><ImagePlus aria-hidden size={13} />{analyzed.length > 0 ? 'Add…' : 'Photos…'}</button>
+            <button className={BUTTON_SECONDARY + ' !px-2 !text-[11px]'} data-mosaic-choose-files="" onClick={() => filesInputRef.current?.click()} type="button"><ImagePlus aria-hidden size={13} />{analyzed.length > 0 ? 'Add…' : 'Choose…'}</button>
             <button aria-expanded={projectsOpen} className={BUTTON_SECONDARY + ' !px-2 !text-[11px]'} data-mosaic-use-project="" disabled={projects.length === 0} onClick={() => setProjectsOpen((v) => !v)} type="button"><Library aria-hidden size={13} />Project</button>
           </div>
           {projectsOpen && projects.length > 0 ? (

@@ -16,7 +16,7 @@ const LAYER_ADJUSTMENT_TYPES: readonly AdjustmentOpType[] = [
 const LAYER_ADJUSTMENT_COPY = {
   label: 'New adjustment layer',
   invite: 'Work above your photo, never on it.',
-  addPhoto: 'Add photo…',
+  addPhoto: 'Add Photo…',
 } as const;
 const INVITE_BUTTON_CLASS = 'btn focus-ring mo-press inline-flex min-h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ';
 /** One box, on the usual next step; the other choices are ink alone. */
@@ -58,7 +58,7 @@ export function FirstLayerInvite({ onAddAdjustment, onAddLayer, onAddPhoto }: {
       <div className="mt-2 flex flex-wrap gap-1">
         <button className={INVITE_MAIN_CLASS} onClick={onAddLayer} type="button">
           <NewLayer aria-hidden="true" className="h-4 w-4" />
-          New layer
+          New Layer
         </button>
         <Dropdown
           align="start"

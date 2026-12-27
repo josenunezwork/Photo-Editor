@@ -5,7 +5,7 @@ export const ASK_SET_COPY = {
   description: 'Preview this edit on each photo. Keep changes only the selected photos, one Undo each. Everything stays on this device.',
   same: 'Same settings', sameMeaning: 'Every photo gets the same edits.',
   match: 'Match this photo', matchMeaning: 'Adjust each photo’s tone and color balance toward this one; creative effects stay.',
-  add: 'Add photos…', stop: 'Stop', close: 'Done',
+  add: 'Add Photos…', stop: 'Stop', close: 'Done',
   empty: 'Open or add another photo to try this edit.', unavailable: 'Keep an on-device, whole-photo edit first.',
   unsupported: 'This edit uses a selected area. Keep a whole-photo edit to use it on a set.',
   changed: 'The photo changed after its preview. Open this sheet again to review it.',

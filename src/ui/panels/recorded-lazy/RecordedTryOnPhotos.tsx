@@ -166,7 +166,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
           {busy ? RECORDED_REPLAY_DRAFT_COPY.trying : RECORDED_REPLAY_DRAFT_COPY.pick}
           <input
             accept="image/*"
-            aria-label={RECORDED_REPLAY_DRAFT_COPY.pick}
+            aria-label="Choose photos…"
             className="sr-only"
             disabled={busy || automation.steps.length === 0}
             multiple
