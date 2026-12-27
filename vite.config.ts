@@ -2144,6 +2144,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSamProtocol.ts' },
   // The object fallback reads saved-method matte checks. Warming selection must not load that graph.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/localObjectSubject.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/paperSubject.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleProof.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/core/methodSampleWitness.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleSelection.ts' },

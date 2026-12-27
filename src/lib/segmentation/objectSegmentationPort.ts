@@ -4,10 +4,10 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 type Frame = Parameters<LocalObjectModelPorts['segmentPeople']>[0];
 type ModelWork =
   | { readonly kind: 'object'; readonly input: Float32Array }
-  | { readonly kind: 'people'; readonly frame: Frame };
+  | { readonly kind: 'people' | 'body-share'; readonly frame: Frame };
 
 export type ObjectSegmentationRequest = ModelWork & { readonly id: number };
-type ModelValue = SalientObjectProbability | Uint8Array | null;
+type ModelValue = SalientObjectProbability | Uint8Array | number | null;
 export type ObjectSegmentationReply =
   | { readonly id: number; readonly value: ModelValue }
   | { readonly id: number; readonly error: string };
@@ -55,18 +55,26 @@ export class ObjectSegmentationPort {
   }
 
   model(signal?: AbortSignal): LocalObjectModelPorts {
+    const askAboutPeople = (kind: 'people' | 'body-share', working: Frame) => {
+      const rgba = working.rgba.slice();
+      return this.request({ kind, frame: { ...working, rgba } }, [rgba.buffer], signal);
+    };
     return {
       segmentObject: async source => {
         signal?.throwIfAborted();
         const input = preprocessForSalientObject(source.rgba, source.width, source.height);
         const result = await this.request({ kind: 'object', input }, [input.buffer], signal);
-        if (!result || !('alpha' in result)) throw new Error('Local object segmentation returned an invalid response.');
+        if (!result || typeof result !== 'object' || !('alpha' in result)) throw new Error('Local object segmentation returned an invalid response.');
         return result;
       },
       segmentPeople: async working => {
-        const rgba = working.rgba.slice();
-        const result = await this.request({ kind: 'people', frame: { ...working, rgba } }, [rgba.buffer], signal);
+        const result = await askAboutPeople('people', working);
         if (result !== null && !(result instanceof Uint8Array)) throw new Error('Local person segmentation returned an invalid response.');
+        return result;
+      },
+      readBodyShare: async working => {
+        const result = await askAboutPeople('body-share', working);
+        if (typeof result !== 'number') throw new Error('Local person segmentation returned an invalid response.');
         return result;
       },
     };

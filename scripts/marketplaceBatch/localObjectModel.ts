@@ -12,7 +12,8 @@ import { dirname, isAbsolute, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
-import { LOCAL_SEGMENTATION_MODEL, createLocalSegmentationSelectionCandidate, preprocessRgba8ForLocalSegmentation, readLocalSegmentationSelectionCandidateAlpha8, softmaxSix } from '@/lib/automation/spatial/localSegmentation';
+import { bodyShareOf } from '@/lib/segmentation/thingOrPerson';
+import { LOCAL_SEGMENTATION_MODEL, createLocalSegmentationSelectionCandidate, preprocessRgba8ForLocalSegmentation, readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import { SALIENT_OBJECT_MODEL, preprocessForSalientObject, salientObjectProbability } from '@/lib/segmentation/salientObjectModel';
 import {
   isNativeObjectModelEnabled, liteRtNodeThreads, loadLiteRtInNode, localModelCacheDirectory,
@@ -591,19 +592,6 @@ export interface LocalObjectModelOptions extends LocalModelRunnerOptions {
    * outputs (the probability plane, the person mask) happen here either way.
    */
   readonly runModel?: LocalModelRun;
-}
-
-/** The person model's own least confidence, and that of hair and skin together: lower, so a doubtful face or hand counts too. */
-const PERSON = 0.55, BODY = 0.3;
-/** Hair and bare skin as a share of the person the model found, from its raw answer: about none of a bag taken for clothes. */
-function bodyShareOf(logits: Float32Array): number {
-  let person = 0, body = 0;
-  for (let offset = 0; offset < logits.length; offset += 6) {
-    const [background, hair, bodySkin, faceSkin] = softmaxSix(logits, offset) as [number, number, number, number];
-    if (1 - background >= PERSON) person += 1;
-    if (hair + bodySkin + faceSkin >= BODY) body += 1;
-  }
-  return body / Math.max(1, person);
 }
 
 /**

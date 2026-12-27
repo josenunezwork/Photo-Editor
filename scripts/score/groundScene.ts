@@ -6,8 +6,8 @@ import { randomFrom } from './removeScene';
 
 export interface Raster { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
 type Shadow = 'soft' | 'hard' | 'double';
-/** Worked on; only counted; and two products more, first counted when the work was done. */
-export const HALVES = ['work', 'count', 'fresh'] as const;
+/** Worked on; only counted; two products more, first counted when the first round of work was done; and five more on paper of other colors after the second. */
+export const HALVES = ['work', 'count', 'fresh', 'last'] as const;
 type Half = (typeof HALVES)[number];
 export interface GroundCase {
   readonly half: Half;
@@ -28,18 +28,23 @@ const GROUNDS: readonly (readonly [readonly string[], true?])[] = [
   [['#e6dccb']], [['#e9dfd0', '#c9bca9']], [['#cfe8dc']], [['#c4ddd0', '#e2f0e9'], true], [['#f0d6a0']],
   [['#e8c9bd', '#d8b3a5']], [['#c3d3e4']], [['#bcbfc3']], [['#d5d8dc', '#a2a6ac']], [['#74777b']],
 ];
+const LAST_GROUNDS: typeof GROUNDS = [
+  [['#dfe3c8']], [['#c9bcd8', '#b3a3c6']], [['#f3d3c4']], [['#9db3ab', '#7f978e'], true], [['#c98f6b']],
+  [['#a9b7c6', '#8d9bab']], [['#f2e6a8']], [['#8c8279']], [['#b8d4dc', '#dcebee']], [['#cfcac2']],
+];
 const SHADOWS: readonly Shadow[] = ['soft', 'hard', 'double'];
 /** The halves share no product: handles, straps, white soles, white and shiny things and glass are in both or in the counted one. */
 const PRODUCTS = {
   work: ['clay-mug', 'coral-shoe', 'navy-backpack', 'blue-candle', 'ribbed-vase', 'candle-amber', 'cream-headphones'],
   count: ['green-mug', 'new-sneaker', 'floor-backpack', 'steel-bottle', 'linen-lamp', 'desk-lamp3', 'bath-bottle', 'knit-sneaker'],
   fresh: ['steel-bottle', 'knit-sneaker'],
+  last: ['desk-lamp', 'sage-mug', 'potted-plant', 'desk-lamp2', 'brush-cup'],
 } as const;
 const SIZES = [[2000, 1500], [1600, 1600], [6000, 4000], [1500, 2000], [2400, 1600], [4000, 6000]] as const;
 
-export const CASES: readonly GroundCase[] = HALVES.flatMap((half, h) => GROUNDS.flatMap(([ground, side], g) => SHADOWS.slice(0, half === 'fresh' ? 2 : 3).map((shadow, s): GroundCase => {
-  const n = g * 3 + s, products = PRODUCTS[half], random = randomFrom(h * 100 + n + 7);
-  return { half, product: products[(n + g) % products.length]!, ground, ...(side ? { side } : {}), shadow, size: SIZES[(n + h) % SIZES.length]!,
+export const CASES: readonly GroundCase[] = HALVES.flatMap((half, h) => (half === 'last' ? LAST_GROUNDS : GROUNDS).flatMap(([ground, side], g) => SHADOWS.slice(0, h < 2 ? 3 : 2).map((shadow, s): GroundCase => {
+  const n = half === 'last' ? g * 2 + s : g * 3 + s, products = PRODUCTS[half], random = randomFrom(h * 100 + n + 7);
+  return { half, product: products[(half === 'last' ? n : n + g) % products.length]!, ground, ...(side ? { side } : {}), shadow, size: SIZES[(n + h) % SIZES.length]!,
     fill: 0.5 + 0.28 * random(), at: [0.44 + 0.12 * random(), 0.44 + 0.1 * random()], look: (n + h) % 2 ? 'remove' : 'keep' };
 })));
 
