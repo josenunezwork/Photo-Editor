@@ -638,8 +638,6 @@ hide the satellite dish on the roof
 erase the tourists on the square
 get rid of the parked cars
 move the cup behind the vase
-move the chair over here
-shift the bench to the other side of the tree
 bring back the missing arm of the statue
 fix the broken window
 repair the torn sleeve
@@ -791,3 +789,38 @@ stretch the headline from edge to edge
 draw a blue arrow
 a red arrow pointing at the door
 draw a thick black arrow
+
+# editor.edit.move-a-thing
+move the chair over here
+shift the bench to the other side of the tree
+move the vase in the hallway to the right
+move the plant in the corner a bit to the left
+slide the car on the street further to the right
+the lamp should stand more to the left
+move the dog closer to the door
+put the chair in the kitchen more to the right
+move the picture on the wall up a little
+
+# editor.image.dehaze
+get rid of the haze
+get rid of the mist in the valley
+get rid of that foggy look
+the fog should go
+take the mist away
+clear the fog out of the picture
+lose the haze over the mountains
+
+# editor.image.sepia
+give it a sepia tone like the pictures in grandma's album
+sepia, so it matches the old family photos
+tint it sepia like photos from long ago
+
+# editor.view.toggle-theme
+turn on dark mode, the light hurts
+switch the app to dark
+dark mode please, it is late
+
+# editor.edit.undo
+undoo
+unod
+uundo that
