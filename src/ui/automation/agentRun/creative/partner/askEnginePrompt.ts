@@ -42,7 +42,9 @@ export type AskEnginePromptDecision =
 const NON_GENERATION_NOUNS = /^(?:contrast|brightness|exposure|warmth|temperature|tint|saturation|vibrance|clarity|sharpness|grain|vignette|highlights|shadows|light|color|colour|tone|mood)\b/i;
 
 const DOCUMENT_OR_DATA = /\b(?:spreadsheet|workbook|csv|database|customer list|mailing list|contact list|to-do list|grocery list|invoice|budget|presentation|email|e-mail|calendar|appointment|meeting|account|sales figures|sales data|report|program|essay|poem|memo|joke)s?\b/u;
+const IN_DOCUMENT = /\b(?:in|on|onto|into) (?:the|this|that|my|an?) (?:spreadsheet|workbook|database|invoice|budget|presentation|email|e-mail|report|essay|poem|memo)s?\b/u;
 const PHOTO_CONTENT = /\b(?:in|on|onto|into|over|from|off) (?:the |this |that |my )?(?:photos?|images?|pictures?|canvas|frames?|background|foreground|scene|desk|table|wall|door|sign)\b/u;
+const PHOTO_MAKE_EDIT = /^(?:make (?:it|this|(?:the|this|my) (?:photo|image|picture)) (?:look )?(?:a (?:little )?(?:bit )?|much |slightly )?(?:more (?:vivid|colorful|colourful|bright|dark|warm|cool|sharp|soft|clear|clean|rich)|smaller|bigger|larger|brighter|darker|lighter|warmer|cooler|sharper|softer|clearer|cleaner|richer|deeper|vivid|colorful|colourful|square|black and white)|(?:save|export|download) (?:it|this|(?:the|this|my) (?:photo|image|picture)) (?:a (?:little )?(?:bit )?)?(?:smaller|as a small(?:er)? file))\b/u;
 const NON_PHOTO_ACTION = /^(?:export|import|download|save|write|draft|compose|email|send|book|schedule|calculate|summari[sz]e|translate|list|update|sort|organize|add|delete|remove|replace|find|look up|show me|tell me|open|create|make|give me|generate)\b/u;
 const PHOTO_QUESTION = /\b(?:photos?|images?|pictures?|draft|edit|changed?|colour|color|contrast|exposure|lighting|background|foreground|crop|layer|selection|mask|canvas|undo)\b/u;
 const INFORMATION_REQUEST = /^(?:(?:what|who|where|when|why|how|is|are)\b|(?:do|does) (?:i|you|we|they|it)\b|tell me (?:about|the)\b|explain\b|calculate\b)/u;
@@ -64,9 +66,10 @@ export function isNonPhotoRequest(text: string): boolean {
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
   if (/^(?:hello|hi|hey|good morning|good evening)$/u.test(words)) return true;
   if (INFORMATION_REQUEST.test(words) && !PHOTO_QUESTION.test(words)
-    && !isCreativeAssignmentInspectionQuestionV1(words)) return true;
+    && !isCreativeAssignmentInspectionQuestionV1(words)
+    && describeAskQuestionV1(words) === null) return true;
   if (!NON_PHOTO_ACTION.test(words) || !DOCUMENT_OR_DATA.test(words)) return false;
-  return !PHOTO_CONTENT.test(words);
+  return !PHOTO_CONTENT.test(words) && !(PHOTO_MAKE_EDIT.test(words) && !IN_DOCUMENT.test(words));
 }
 
 /**

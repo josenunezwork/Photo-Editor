@@ -114,6 +114,9 @@ export function stripConversationalEdgesV1(raw: string, options?: Conversational
 
 const NEGATED_COMMAND_RE = /^(?:(?:no|nope),?\s+)?(?:don'?t|do not|never|not|i (?:don'?t|do not) want)\b/u;
 const PHOTO_REF = '(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|pic|shot))';
+const PURPOSE_TAIL = '(?:so (?:that )?(?:i|we) can |to |for (?:an? |the |my )?)(?:email|e-mail|mail|send|share|upload|post|attach|print(?:ing)?|web(?: ?(?:page|site))?|presentation|report|blog|shop|store|social|message|text)(?: .*)?';
+const SAVE_SMALLER_RE = new RegExp(`^(?:save|export|download) ${PHOTO_REF} (?:a (?:little )?(?:bit )?)?smaller(?: ${PURPOSE_TAIL})?$`, 'u');
+const MAKE_RESIZE_FOR_PURPOSE_RE = new RegExp(`^make ${PHOTO_REF} (?:a (?:little )?(?:bit )?|much |slightly )?(?:smaller|bigger|larger) ${PURPOSE_TAIL}$`, 'u');
 
 /**
  * Everyday phrasing for editor commands Ask offers as buttons: demonstratives on layer actions
@@ -135,5 +138,7 @@ export function normalizeEverydayCommandWordsV1(spoken: string): string {
   if (new RegExp(`^(?:(?:save|export|download)(?: ${PHOTO_REF})? as |make ${PHOTO_REF} )?(?:a )?small(?:er)? file$`, 'u').test(text)) {
     return 'smaller file';
   }
+  if (SAVE_SMALLER_RE.test(text)) return 'smaller file';
+  if (MAKE_RESIZE_FOR_PURPOSE_RE.test(text)) return 'image size';
   return text;
 }
