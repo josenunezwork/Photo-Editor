@@ -183,6 +183,8 @@ browser take none.
 - **One list declares every command:** `src/lib/automation/recipe/commandManifest.ts`. The page's functions, the events, the
   box, the endpoint and the agent kit all come from it. A new menu command reaches programs by itself, and
   `npm run agent:parity:check` asks for a decision about it.
+- **How well a program manages:** `scripts/agent-exam/run.ts` gives sixty wishes to an AI program that has only these commands, and
+  looks at the photo afterwards. It is run by hand; how, stands at its top.
 - **Do not edit what is generated:** `docs/generated/` and `automation-agent-kit/`. Run `npm run automation:manifest` and
   `npm run automation:agent-kit`; `npm run automation:artifacts:check` compares.
 - **Why it is built this way:** [the endpoint for other programs](adr/0015-mcp-companion-endpoint.md),
