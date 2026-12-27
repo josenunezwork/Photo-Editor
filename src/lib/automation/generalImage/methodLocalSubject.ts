@@ -520,8 +520,6 @@ export const SUBJECT_MATTE_ADMISSION = Object.freeze({
   minimumBoxScore: 0.95, minimumTextScore: 0.8,
   /** The object model's decisiveness over its own matte (see `objectModelDecisiveness`). */
   minimumObjectScore: 0.9,
-  /** The same where plain paper is a second witness of the outline: a thin lamp is mostly edge, and scored 0.83 to 0.9. */
-  minimumObjectScoreOnPaper: 0.8,
   /** A second shoe can be partly occluded. The higher-scoring instance and classical silhouette must corroborate it. */
   minimumPairedTextScore: 0.7,
   /** Intersection over union also catches a plausible contour that leaves part of the product behind. */
@@ -789,7 +787,7 @@ export function subjectMaskOverlap(mask: Uint8Array, other: Uint8Array) {
  * Admission checks the contour against the photo and, when available, the non-busy classical silhouette. Only a
  * pair supported by distinct detections can have two pieces.
  */
-export function assessSubjectMatte(working: { width: number; height: number; data: Uint8Array }, alpha: Uint8Array, options: { pieces: number; pair?: boolean; anchorClipped?: boolean; classical?: Uint8Array | null; excluded?: readonly Uint8Array[]; modelScore?: { kind: 'box' | 'text' | 'object'; value: number; onPaper?: boolean } }): { measures: SubjectMatteMeasures; reason: string | null } {
+export function assessSubjectMatte(working: { width: number; height: number; data: Uint8Array }, alpha: Uint8Array, options: { pieces: number; pair?: boolean; anchorClipped?: boolean; classical?: Uint8Array | null; excluded?: readonly Uint8Array[]; modelScore?: { kind: 'box' | 'text' | 'object'; value: number } }): { measures: SubjectMatteMeasures; reason: string | null } {
   const { width, height } = working, n = width * height;
   const on = Uint8Array.from(alpha, v => (v >= 128 ? 1 : 0));
   let area = 0;
@@ -807,7 +805,7 @@ export function assessSubjectMatte(working: { width: number; height: number; dat
   const clippedSides = options.anchorClipped && options.excluded && model
     ? Object.values(measureSourceEdgeContacts(alpha, working)).filter(contact => contact > METHOD_CLIPPED_CONTACT).length : 0;
   const canAnchor = clippedSides >= 1 && clippedSides <= 2 && excludedOverlap === 0;
-  const minimumScore = objectModel ? model?.onPaper ? limits.minimumObjectScoreOnPaper : limits.minimumObjectScore : model?.kind === 'box' ? limits.minimumBoxScore
+  const minimumScore = objectModel ? limits.minimumObjectScore : model?.kind === 'box' ? limits.minimumBoxScore
     : options.pair ? limits.minimumPairedTextScore : limits.minimumTextScore;
   const minimumOverlap = objectModel ? limits.minimumObjectClassicalOverlap : limits.minimumClassicalOverlap;
   const reason = model && model.value < minimumScore ? 'model-unsure'

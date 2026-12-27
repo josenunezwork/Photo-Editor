@@ -658,7 +658,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     };
     // The paper is the better second witness than a quick outline that holds its shadow.
     const object = ports && await model[1].resolveLocalObjectSubject(cleanSource, { ...classical, workingAlpha: null }, ports, runSignal, {
-      onPaper: true, closer: (mask, people) => people && subjectMaskOverlap(mask, people).inside > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap ? 'person-or-animal' : isCleanOnPaper(paper, mask) ? null : 'edge-disagreement',
+      closer: (mask, people) => people && subjectMaskOverlap(mask, people).inside > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap ? 'person-or-animal' : isCleanOnPaper(paper, mask) ? null : 'edge-disagreement',
     });
     runSignal?.throwIfAborted();
     // Refused here, the outline goes on to the routes for any ground, which say why in their own words.

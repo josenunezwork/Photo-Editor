@@ -38,9 +38,8 @@ function faultsOf(n: number, one: GroundCase, file: string, { scale, translateX,
     }
     share[at] = sum / count; for (let c = 0; c < 3; c += 1) wanted[at * 3 + c]! /= count;
   }
-  // Means of five by five points, at the place itself or one beside it: a mesh or a bright line that lies a point aside is no change.
-  const apart = (x: number, y: number, dx: number, dy: number) => { let most = 0; for (let c = 0; c < 3; c += 1) { let sum = 0; for (let v = -2; v <= 2; v += 1) for (let u = -2; u <= 2; u += 1) sum += (result.data[((y + v) * w + x + u) * 4 + c] ?? 0) - (wanted[((y + v + dy) * w + x + u + dx) * 3 + c] ?? 0); most = Math.max(most, Math.abs(sum) / 25); } return most; };
-  const change = (x: number, y: number) => { let least = apart(x, y, 0, 0); for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1 && least > 22; dx += 1) least = Math.min(least, apart(x, y, dx, dy)); return least; };
+  // Means of five by five points: a mesh or a grain that lies half a point aside is no change.
+  const change = (x: number, y: number) => { let most = 0; for (let c = 0; c < 3; c += 1) { let sum = 0; for (let v = -2; v <= 2; v += 1) for (let u = -2; u <= 2; u += 1) { const at = (y + v) * w + x + u; sum += (result.data[at * 4 + c] ?? 0) - (wanted[at * 3 + c] ?? 0); } most = Math.max(most, Math.abs(sum) / 25); } return most; };
   const near = (x: number, y: number, is: (a: number) => boolean, rim = 3) => { for (let v = -rim; v <= rim; v += 1) for (let u = -rim; u <= rim; u += 1) if (x + u >= 0 && y + v >= 0 && x + u < w && y + v < h && is(share[(y + v) * w + x + u]!)) return true; return false; };
   const fault = new Uint8Array(w * h); let area = 0, stray = 0, missing = 0;
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
