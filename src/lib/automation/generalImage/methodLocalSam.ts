@@ -16,7 +16,7 @@ import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } fro
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import type { SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
-import { isThingAlone } from '@/lib/segmentation/thingOrPerson';
+import { isAliveAlone, isThingAlone } from '@/lib/segmentation/thingOrPerson';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
   admittedMatteConfidence, analyzeLocalMethodPhotoMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte,
@@ -671,17 +671,25 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     runSignal?.throwIfAborted();
     const model = await Promise.all([Promise.resolve().then(getObjectModel!), import('./methodLocalPaperSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
-    // The person model takes shoes, bags and their shadows for clothes. It is read again for hair and skin, and where that settles
-    // nothing SAM 3.1 may overrule it, wherever its mask lies: on clean paper everything that is no paper is the product.
+    // The person model takes shoes, bags and their shadows for clothes, and hardly sees an animal at all. So SAM 3.1 has the last
+    // word where it is at hand, wherever its mask lies: on clean paper everything that is no paper is the product. Without it the
+    // photo is read again for hair and skin: about none of either is a thing, and what is mostly that is alive.
     const frame: ObjectFrame = { width: working.width, height: working.height, rgba: working.data };
+    let isAlive = false;
     const peopleOn = async (outline: Uint8Array, soft: Uint8Array) => {
       const people = await model![0].segmentPeople(frame), { readBodyShare } = model![0];
-      if (!people || subjectMaskOverlap(outline, people).inside <= SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap) return false;
-      return !(readBodyShare && await isThingAlone(frame, soft, readBodyShare)) && await samExclusions() !== false;
+      const seen = await samExclusions();
+      if (seen !== null) return isAlive = seen;
+      if (!people || subjectMaskOverlap(outline, people).inside <= SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap) {
+        return isAlive = !!readBodyShare && await isAliveAlone(frame, soft, model![0].segmentPeople, readBodyShare);
+      }
+      return !(readBodyShare && await isThingAlone(frame, soft, readBodyShare));
     };
     const object = await model?.[1].resolvePaperSubject(cleanSource, working, paper, model[0].segmentObject, peopleOn, runSignal).catch(() => null);
     runSignal?.throwIfAborted();
-    // Refused here, the outline goes on to the routes for any ground, which say why in their own words.
+    // The routes for any ground look for people only, and would finish an animal with a good outline.
+    if (isAlive) return refuse(LOCAL_OBJECT_ROUTE, 'person-or-animal');
+    // Refused here for anything else, the outline goes on to those routes, which say why in their own words.
     if (object?.status !== 'admitted' || isPrintOnly(object.alpha)) return null;
     const { confidence, areAgreed } = object, solid = upsampleAlpha8Bilinear(sureProduct(paper, onWorkingGrid(object.alpha)), working.width, working.height, source.width, source.height);
     const alpha = object.alpha.map((value, i) => Math.max(value, solid[i]!));
