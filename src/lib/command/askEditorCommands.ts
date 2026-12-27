@@ -7,6 +7,8 @@ import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from './r
 import { imageEngineFallbackKind } from './imageEngineFallbackKind';
 import { recentToolIdForAsk } from './recentToolWords';
 import { readCommandSentence } from './commandSentence';
+import { namedLayerCommands, type LayerPage } from './layerNames';
+import { useEditorStore } from '@/state/editorStore';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
 const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -40,10 +42,15 @@ const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|eras
  * ("now", "please", "can you"…) come off once, through the shared normaliser, before either reading.
  * `wholeSentence` also looks for a command in the middle of a sentence; `askToolsFor` says when that is allowed.
  */
-export function askEditorCommands(commands: readonly PaletteCommand[], words: string, wholeSentence = false): PaletteCommand[] {
+export function askEditorCommands(commands: readonly PaletteCommand[], words: string, wholeSentence = false, page: LayerPage | null = useEditorStore.getState().document): PaletteCommand[] {
   const spoken = normalizeEverydayCommandWordsV1(stripConversationalEdgesV1(words));
   // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
   if (!spoken || ASK_OWNED_WHOLE_REQUEST_RE.test(spoken)) return [];
+  // A layer the person calls by its name comes before a thing in the photo, and before placing another file.
+  if (page && !SECOND_JOB_RE.test(spoken)) {
+    const named = namedLayerCommands(commands, page, words, sentence => askEditorCommands(commands, sentence, true, null));
+    if (named.length > 0) return named;
+  }
   // Extending the canvas preserves the photo; a square crop would remove the content the person wants to keep.
   const engineFallback = imageEngineFallbackKind(spoken);
   if (engineFallback === 'extension') return matchAskEditorCommands(commands, 'canvas size');
