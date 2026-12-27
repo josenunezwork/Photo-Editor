@@ -243,7 +243,7 @@ function takeBackBites(silhouette: Uint8Array, band: Uint8Array, { level, tint }
 }
 
 /** So close to the color of the paper's own shadow, and the rest of the product so far from it, that the two cannot be mixed up. */
-const SHADOW_NEAR = 0.022, SHADOW_FAR = 0.05, SHADOW_LEVEL = 0.965, SHADOW_SOFT = 0.6, SHADOW_DARK = 0.8;
+const SHADOW_NEAR = 0.022, SHADOW_FAR = 0.05, SHADOW_LEVEL = 0.965, SHADOW_SOFT = 0.6, SHADOW_DARK = 0.8, SHADOW_LEAST = 0.006;
 /**
  * The shadow a product throws to one side, where the outline took it along: it hangs on the foot, has the one color this
  * paper has with less light, and runs out softly, where a pale sole or cup ends sharply. Left in, it puts the product
@@ -262,16 +262,29 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
   if (rest.length < 50 || middle(rest) < SHADOW_FAR) return out;
   // It lies about the foot: the pale side of a candle higher up can have the very color of a faint shadow.
   const low = (Math.floor(silhouette.indexOf(1) / width) + Math.floor(silhouette.lastIndexOf(1) / width)) / 2 * width, every = Array.from({ length: silhouette.length }, (_, i) => i);
-  for (const list of regions(i => i > low && like(i) && !sharp[i], every, width, silhouette.length)) {
-    let rim = 0, soft = 0, dark = 0;
-    for (const at of list) if (level[at]! < SHADOW_DARK) dark += 1;
-    if (dark < list.length * 0.1) continue;
-    for (const at of list) { const x = at % width; for (const to of [x ? at - 1 : at, x < width - 1 ? at + 1 : at, at - width, at + width]) if (to >= 0 && to < silhouette.length && !silhouette[to]) { rim += 1; if (!sharp[to]) soft += 1; break; } }
-    if (rim >= 4 && rim * rim > list.length * 0.3 && soft > rim * SHADOW_SOFT) for (const at of list) out[at] = 1;
+  const whole = silhouette.reduce((sum, on) => sum + on, 0);
+  // Its steep parts cut it into pieces: first the dark ones, then what runs out as softly right beside them.
+  for (let pass = 0; pass < 3; pass += 1) {
+    const beside = widened(out, 3, width, height), found: number[][] = [];
+    for (const list of regions(i => i > low && !out[i] && like(i) && !sharp[i], every, width, silhouette.length)) {
+      let rim = 0, soft = 0, dark = 0, touching = 0;
+      for (const at of list) {
+        if (level[at]! < SHADOW_DARK) dark += 1;
+        if (beside[at]) touching += 1;
+        const x = at % width;
+        for (const by of [x > 3 ? -1 : 0, x < width - 4 ? 1 : 0, -width, width]) if (by && (silhouette[at + by] !== 1 || out[at + by])) {
+          rim += 1; if (!sharp[at + by]) soft += 1;
+          break;
+        }
+      }
+      if ((dark >= list.length * 0.1 && list.length > whole * SHADOW_LEAST || touching) && (rim >= 4 || touching) && rim * rim > list.length * 0.3 && soft > rim * SHADOW_SOFT) found.push(list);
+    }
+    for (const list of found) for (const at of list) out[at] = 1;
   }
-  // Its own slivers: where it is darkest at the foot, and where it has all but run out.
-  const near = widened(out, 3, width, height);
-  for (let i = 0; i < out.length; i += 1) if (near[i] && i > low && silhouette[i] && level[i]! < 1.03 && off[i]! < SHADOW_NEAR * 1.5) out[i] = 1;
+  // Its own slivers: what lies close beside it, and farther off what is too thin to be a part of the product.
+  const close = widened(out, 3, width, height), about = widened(out, 14, width, height), left = silhouette.map((on, i) => on && !out[i] ? 1 : 0);
+  const solid = widened(widened(left.map(on => on ? 0 : 1), 3, width, height).map(on => on ? 0 : 1), 3, width, height);
+  for (let i = 0; i < out.length; i += 1) if ((close[i] || about[i] && !solid[i]) && i > low && silhouette[i] && level[i]! < 1.03 && off[i]! < SHADOW_NEAR * 1.5) out[i] = 1;
   return out;
 }
 
@@ -335,11 +348,11 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
   const colorful = shareOf(silhouette, beside, SURE_TINT, SURE_DARKER) > 0.5, strong = shareOf(silhouette, beside, 0.6, 0.15) > 0.58;
   if (strong) { beside.edge = beside.sharp; silhouette = silhouetteOf(beside, otherTint, width, height, 1); }
   const shadow = castShadow(silhouette, beside, width, height);
-  for (let i = 0; i < shadow.length; i += 1) if (shadow[i]) silhouette[i] = 0;
-  wholePieces(silhouette, () => true, width, height);
+  const unshadowed = () => { for (let i = 0; i < shadow.length; i += 1) if (shadow[i]) silhouette[i] = 0; };
+  if (shadow.includes(1)) { unshadowed(); wholePieces(silhouette, () => true, width, height); }
   const band = withBand(silhouette, width, height);
   if (!strong) takeBackBites(silhouette, band, beside, width, height);
-  for (let i = 0; i < shadow.length; i += 1) if (shadow[i]) silhouette[i] = 0;
+  unshadowed();
   wholePieces(silhouette, () => true, width, height);
   const { level, tint, sharp, edge: edges } = beside, product = Uint8Array.from(silhouette), every = Array.from({ length: product.length }, (_, i) => i);
   const rim = widened(silhouette.map(on => on ? 0 : 1), GAP, width, height), thick = widened(edges, GAP, width, height);

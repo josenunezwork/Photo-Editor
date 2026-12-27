@@ -158,15 +158,20 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
   const newBackdrop: AskSetBackgroundFillIntent = {
     rgb: backdrop.map(Math.round) as [number, number, number], hex: hex(backdrop), label: 'Matching', transparent: false, frameSubject: false, margin: 0.1, shadow: 'keep',
   };
-  // A product turned round sits as far to one side of the middle as its other view sits to the other.
-  const aside = target.kind === 'photo' ? Math.abs((normals.center?.x ?? 0.5) - 0.5) : middle(plain.flatMap(({ measurement: { framing: own } }) => own ? [Math.abs(own.x - 0.5)] : []));
-  const placeFor = (x: number) => ({ x: x < 0.5 ? 0.5 - aside : 0.5 + aside, y: normals.center?.y ?? 0.5 });
-  const misplaced = ({ framing: own }: ConsistencyMeasurement) => own !== null && normals.fill !== null
-    && (Math.abs(Math.log(own.fill / normals.fill)) > SEEN_FILL || Math.max(Math.abs(own.x - placeFor(own.x).x), Math.abs(own.y - placeFor(own.x).y)) > SEEN_PLACE);
+  // A product turned round sits as far to one side of the middle as its other view sits to the other: which side is said by
+  // the way it faces, never by where it stands now, as that is what may be wrong.
+  const wayOf = (refId: string) => one?.fits.get(refId)?.mirrored ? -1 : 1;
+  const asides = plain.flatMap(({ refId, measurement: { framing: own } }) => own && (!one || one.fits.has(refId)) ? [(own.x - 0.5) * wayOf(refId)] : []);
+  const usual = middle(asides), strayed = (from: number) => middle(asides.map(x => Math.abs(x - from)));
+  // A round vase faces no way: what little sets it aside then is the reading's own error, and the middle fits as well.
+  const aside = target.kind === 'photo' ? (normals.center?.x ?? 0.5) - 0.5 : strayed(usual) + 0.006 < strayed(0) ? usual : 0;
+  const placeFor = (refId: string) => ({ x: 0.5 + aside * wayOf(refId), y: normals.center?.y ?? 0.5 });
+  const misplaced = (refId: string, { framing: own }: ConsistencyMeasurement) => own !== null && normals.fill !== null
+    && (Math.abs(Math.log(own.fill / normals.fill)) > SEEN_FILL || Math.max(Math.abs(own.x - placeFor(refId).x), Math.abs(own.y - placeFor(refId).y)) > SEEN_PLACE);
   const reshaped = (photo: ConsistencyMeasurement) => normals.aspect !== null && Math.abs(Math.log(photo.width / photo.height / normals.aspect)) > 0.01;
 
   const changeFor = (refId: string, photo: ConsistencyMeasurement): Change => {
-    const own = photo.backdrop, moves = wants.has('size') && !photo.cropped && (misplaced(photo) || reshaped(photo));
+    const own = photo.backdrop, moves = wants.has('size') && !photo.cropped && (misplaced(refId, photo) || reshaped(photo));
     let operations: readonly CreativeAssignmentOperationValueV1[] = [], paper: { readonly to: Rgb; readonly wholePhoto: boolean } | null = null, replace = photo.kind === 'cutout', unable: ConsistencyKind | null = null;
     if (own && photo.kind === 'plain') {
       const found = backdropFinding(photo, normals, bands, false), sloped = photo.uneven !== null && photo.uneven > slope;
@@ -205,7 +210,7 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
     if (replace) return { operations: [], fill: { ...newBackdrop, ...(newFrame ? { ...newFrame, preserveBackground: false, rgb: newBackdrop.rgb, hex: newBackdrop.hex, label: newBackdrop.label } : {}) }, unable: null };
     const fits = wants.has('size') ? one?.fits.get(refId) : undefined, leaning = fits && one ? fits.turn - (fits.mirrored ? -one.turn : one.turn) : 0;
     const turn = fits && fits.apart <= SURE_TURN && turnShown(fits) && Math.abs(leaning) >= SEEN_TURN && Math.abs(leaning) <= MOST_TURN && photo.framing ? -leaning : 0;
-    const moved = moves && photo.framing ? frameLike(photo, normals, placeFor(photo.framing.x)) : null;
+    const moved = moves && photo.framing ? frameLike(photo, normals, placeFor(refId)) : null;
     if (!moved && !paper && !turn) return { operations, fill: null, unable };
     const frame: SetCropOperation = {
       ...moved ?? { kind: 'crop', leftPixels: 0, topPixels: 0, rightPixels: 0, bottomPixels: 0, aspectWidth: 0, aspectHeight: 0 },
