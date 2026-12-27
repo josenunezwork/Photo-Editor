@@ -16,8 +16,8 @@ import {
 import type { PointObjectJobInput, PointObjectJobResult, PointObjectSample } from './pointObjectWorkerJob';
 type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
 
-/** What is known of a thing before it is looked for: the `ring` drawn round it, 1 inside at the preview's size; its `outline` by the object finder, of which only the edge is drawn; or that same thing as drawn, `marked`, to be held against what the click tells. */
-export type ToldThing = { readonly ring: Uint8Array } | { readonly outline: ObjectOutline } | { readonly marked: Uint8Array };
+/** What is known of a thing before it is looked for: the `ring` drawn round it, 1 inside at the preview's size; its `outline` by the object finder, of which only the edge is drawn; or that same thing as drawn, `marked`, to be held against what the click tells, or against `own` where that is known too. */
+export type ToldThing = { readonly ring: Uint8Array } | { readonly outline: ObjectOutline } | { readonly marked: Uint8Array; readonly own?: Uint8Array };
 
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'warm' }
