@@ -36,6 +36,7 @@ describe('what a model may answer while Ask works by hand', () => {
   it('may name one of the exact tools, which stands on the card under its own name', () => {
     const answer = read({ action: 'strokes', strokes: [{ tool: 'exact', use: 'specks', box: [0, 0, 512, 384] }, stroke], lines: [{ say: 'Cleaned the wall', strokes: [1, 2] }] });
     expect(answer).toMatchObject({ answer: { plan: { strokes: [{ exact: { use: 'specks', box: { x: 0, y: 0, w: 2000, h: 1500 } } }, {}] }, lines: [{ say: 'Specks', strokes: [0] }, { say: 'Cleaned the wall', strokes: [1] }] } });
+    expect(read({ action: 'strokes', strokes: [{ tool: 'level', area: true, soft: 24, path: [[100, 100], [300, 100], [300, 260], [100, 260]] }] })).toMatchObject({ answer: { plan: { strokes: [{ tool: 'level', amount: 0.6 }] } } });
   });
 
   it('has no other words for the card than a few plain ones', () => {

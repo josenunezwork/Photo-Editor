@@ -38,6 +38,7 @@ heal (cable)  {"tool":"heal","path":[[20,410],[260,390],[520,405]]}
 heal (area)   {"tool":"heal","area":true,"hold":"edge","soft":4,"path":[[100,120],[180,115],[175,200],[95,195]]}
 lighten       {"tool":"lighten","area":true,"even":true,"soft":28,"path":[[220,180],[340,175],[330,290],[210,280]]}
 darken        {"tool":"darken","area":true,"amount":0.45,"soft":32,"path":[[300,90],[420,95],[410,190],[295,185]]}
+level         {"tool":"level","area":true,"soft":30,"amount":0.6,"path":[[220,180],[340,175],[330,290],[210,280]]}
 tint          {"tool":"tint","area":true,"hold":"edge","soft":2,"color":"#1a3560","amount":0.85,"path":[[140,260],[260,240],[380,290],[360,360],[130,350]]}
 paint (write) {"tool":"paint","write":"mine","hand":"friendly","pen":"brush","color":"#ffffff","size":44,"path":[[420,180],[560,175]]}
 paint (sign)  {"tool":"paint","sign":"arrow","pen":"brush","color":"#ffffff","path":[[570,185],[640,220]]}
