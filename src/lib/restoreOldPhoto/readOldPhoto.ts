@@ -3,6 +3,7 @@ import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { findSpecks, type SpeckFind } from '@/lib/specks/findSpecks';
 import { USUAL_SPECK_AMOUNT, leastSpeckScore } from '@/lib/specks/speckAmount';
 
+import { findDust } from './findDust';
 import { findFading } from './findFading';
 import { findHairs } from './findHairs';
 import { findLines, isDoubtful, lengthOf, LINE, showsScratches, type FoundLine } from './findLines';
@@ -27,7 +28,7 @@ const DRAWN = 0.8;
 
 /** What tells dust from the odd speck: this many plain ones. A dusty desk has fifteen of its own. */
 const PLAIN_SPECK = 0.6;
-const DUSTY = { alone: 20, besideDamage: 8, perhaps: 12 } as const;
+const DUSTY = { alone: 20, besideDamage: 8, onScratched: 10, perhaps: 12 } as const;
 /** Lashes and threads look much like hairs on the print, so only the plainest hairs are cleaned, and more of the light ones from a print that is both dusty and scratched. */
 const PLAIN_HAIR = { usual: 0.75, onScratched: 0.6 } as const;
 
@@ -74,11 +75,22 @@ function isOpaque({ data }: RestoreImage): boolean {
   return true;
 }
 
-const isOnLine = (find: SpeckFind, line: FoundLine): boolean => line.points.some((p, i) => {
-  const q = line.points[i + 1] ?? p, long = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
-  const along = long ? Math.max(0, Math.min(1, ((find.x - p.x) * (q.x - p.x) + (find.y - p.y) * (q.y - p.y)) / long)) : 0;
-  return Math.hypot(p.x + (q.x - p.x) * along - find.x, p.y + (q.y - p.y) * along - find.y) <= line.halfWidth * 2 + find.halfWidth;
-});
+/** Whether most of a mark lies on a line and goes with it. One that only touches the line stays when the line is mended, and is cleaned by itself. */
+const isOnLine = (find: SpeckFind, line: FoundLine): boolean => {
+  const farOf = (x: number, y: number): number => Math.min(...line.points.map((p, i) => {
+    const q = line.points[i + 1] ?? p, long = (q.x - p.x) ** 2 + (q.y - p.y) ** 2, along = long ? Math.max(0, Math.min(1, ((x - p.x) * (q.x - p.x) + (y - p.y) * (q.y - p.y)) / long)) : 0;
+    return Math.hypot(p.x + (q.x - p.x) * along - x, p.y + (q.y - p.y) * along - y);
+  }));
+  if (farOf(find.x, find.y) > line.halfWidth * 2 + find.halfWidth) return false;
+  let on = 0, all = 0;
+  // Every few pixels of a large mark are enough.
+  const step = Math.max(1, Math.floor(Math.sqrt(find.mask.length) / 12));
+  for (let y = 0; y < find.height; y += step) for (let x = 0; x < find.width; x += step) if (find.mask[y * find.width + x]) { all += 1; if (farOf(find.left + x, find.top + y) <= line.halfWidth * 1.5) on += 1; }
+  return on >= all / 2;
+};
+
+/** Whether the middle of a mark is one of the pixels cleaned for another. */
+const covers = (other: SpeckFind, { x, y }: SpeckFind): boolean => { const u = Math.floor(x) - other.left, v = Math.floor(y) - other.top; return u >= 0 && v >= 0 && u < other.width && v < other.height && other.mask[v * other.width + u] === 1; };
 
 /** Whether a mark is lighter than what lies right around it: a scratch goes down to the paper, and a thin dark line on a scratched print is as often the joint of a floor. */
 function isLight({ width, data }: RestoreImage, { left, top, width: w, height: h, mask }: SpeckFind): boolean {
@@ -128,12 +140,13 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
 
   // A warm patch without a rim is as often the light of a lamp: it is lifted only from a print that is damaged as well.
   const hasRing = stains.some(({ extra }) => (extra?.length ?? 0) > 1 && extra!.every(({ gains }) => gains[2] < RIM_BLUE)), others = [print !== null, hasFaded, hasRing].some(Boolean);
-  const isDusty = plain >= DUSTY.alone || (plain >= DUSTY.besideDamage && (others || speaks));
+  const isPlainlyDusty = plain >= DUSTY.alone || (plain >= DUSTY.besideDamage && (others || speaks));
   const isPair = all.filter(({ certainty, among, isFold, points }) => !isFold && certainty >= PAIR.certainty && among >= PAIR.among && lengthOf(points) >= PAIR.long * Math.max(look.width, look.height)).length >= PAIR.lines;
-  const isScratched = speaks || ((seen.length > 0 || isPair) && (others || isDusty));
-  const isDamaged = others || isDusty || isScratched;
+  const isScratched = speaks || ((seen.length > 0 || isPair) && (others || isPlainlyDusty));
   // A fold says nothing about hairs: beside it the joint of a floor stays what it is.
-  const hasScratch = (speaks && all.some(({ isFold, isPlain, certainty, among, weighed }) => !isFold && (certainty >= LINE.besideDamage || isPlain || among >= MANY.among || weighed >= LINE.weighed))) || ((others || isDusty) && isPair);
+  const hasScratch = (speaks && all.some(({ isFold, isPlain, certainty, among, weighed }) => !isFold && (certainty >= LINE.besideDamage || isPlain || among >= MANY.among || weighed >= LINE.weighed))) || ((others || isPlainlyDusty) && isPair);
+  // On lively ground and in grain the usual look for specks is shy: a scratched print has a look of its own at them.
+  const ownDust = hasScratch ? findDust(look, up) : [], isDusty = isPlainlyDusty || ownDust.length >= DUSTY.onScratched, isDamaged = others || isDusty || isScratched;
   const onPage = (line: FoundLine): FoundLine => ({ ...line, halfWidth: line.halfWidth * up, points: line.points.map(({ x, y }) => ({ x: (x + 0.5) * up, y: (y + 0.5) * up })) });
   // Where nothing speaks for damage they are shown and offered, not mended. On a damaged print that goes for the unsure ones.
   // One that is known to have scratches has fainter ones as well, and a line that looks unlike them is a cable.
@@ -145,6 +158,8 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const faint = isScratched ? all.filter((line) => !taken.includes(line)).sort((a, b) => Math.max(b.certainty, b.among) - Math.max(a.certainty, a.among)).slice(0, MOST_FAINT).map(onPage) : [];
   const cleaned = isDusty || plain >= DUSTY.perhaps
     ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? (isDusty && hasScratch && isLight(page, find) ? PLAIN_HAIR.onScratched : PLAIN_HAIR.usual) : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];
+  // What the usual look leaves alone on lively ground is dust as well where the print is known to have it.
+  if (isDusty) cleaned.push(...ownDust.filter((find) => !cleaned.some((other) => covers(other, find)) && !found.some((line) => isOnLine(find, line))));
   // Where nothing but the damage speaks for it, colors just off the usual are offered, not changed.
   const colors = hasFaded || !isDamaged ? faded : findFading(look, true);
 
