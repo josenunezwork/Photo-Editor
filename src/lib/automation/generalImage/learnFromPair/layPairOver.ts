@@ -72,8 +72,9 @@ const smooth = (from: number, to: number, value: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-/** An edit of light and color keeps the drawing in every small square; a thing taken away or put there does not. `agrees`: the share of what is drawn that is drawn the same. */
-function readSameDrawing(before: RgbaImage, after: RgbaImage): { readonly same: Float32Array; readonly agrees: number } {
+/** An edit of light and color keeps the drawing in every small square; a thing taken away or put there does not. `agrees`: the share of what is drawn that is drawn the same.
+ * `isSamePhoto`: also where a busy background gave way to a plain one, and only the thing before it is left to tell. */
+function readSameDrawing(before: RgbaImage, after: RgbaImage): { readonly same: Float32Array; readonly agrees: number; readonly isSamePhoto: boolean } {
   const { width, height } = before, a = lumaOf(before), b = lumaOf(after), size = a.length;
   const seen = Float32Array.from({ length: size }, (_, i) => (after.data[i * 4 + 3] ? 1 : 0));
   const spreads = (reach: number) => {
@@ -83,7 +84,7 @@ function readSameDrawing(before: RgbaImage, after: RgbaImage): { readonly same: 
     return { sums, n, sa, sb, was: (i: number) => spread(saa, sa, i), is: (i: number) => spread(sbb, sb, i) };
   };
   const near = spreads(REACH), wide = spreads(WIDE), sab = near.sums(i => a[i]! * b[i]!);
-  let good = 0, all = 0;
+  let good = 0, all = 0, kept = 0, shown = 0;
   const paint: number[] = [];
   const same = Float32Array.from({ length: size }, (_, i) => {
     const count = near.n[i]!;
@@ -94,6 +95,8 @@ function readSameDrawing(before: RgbaImage, after: RgbaImage): { readonly same: 
     if (drawn < 0.3 && b[i]! < 250 && b[i]! > 5 && wide.is(i) < 0.3 && wide.was(i) > 0.8) { paint.push(i); return 0; }
     const alike = smooth(0.35, 0.8, like);
     good += drawn * alike; all += drawn;
+    const inAfter = smooth(1.5, 5, Math.sqrt(is));
+    kept += inAfter * alike; shown += inAfter;
     return 0.5 + drawn * (alike - 0.5);
   });
   // The paint reaches up to the thing, where the wide square sees the thing too.
@@ -102,11 +105,11 @@ function readSameDrawing(before: RgbaImage, after: RgbaImage): { readonly same: 
     const apart = Math.max(...[0, 1, 2].map(c => Math.abs(after.data[next * 4 + c]! - after.data[from! * 4 + c]!)));
     if (apart <= 1) { same[next] = 0; paint.push(next); }
   }
-  const agrees = all > 0 ? good / all : 0;
-  if (agrees > PARTS_REPLACED) return { same, agrees };
+  const agrees = all > 0 ? good / all : 0, isSamePhoto = agrees > 0.3 || kept > size * 0.03 && kept > shown * 0.6;
+  if (agrees > PARTS_REPLACED) return { same, agrees, isSamePhoto };
   // Along the rim of a thing a square still sees the thing, though its middle lies on another ground.
   const other = squareSums(same.map((share, i) => (seen[i] && share < 0.15 ? 1 : 0)), width, height, REACH + 1);
-  return { same: same.map((share, i) => (other[i]! > 0 ? 0 : share)), agrees };
+  return { same: same.map((share, i) => (other[i]! > 0 ? 0 : share)), agrees, isSamePhoto };
 }
 
 /**
@@ -119,8 +122,8 @@ export function layPairOver(before: RgbaImage, after: RgbaImage): PairLaidOver |
   const small = shrinkTo(before, width, height);
   const lay = (way: Homography | null) => {
     const laid = way ? shrinkTo(warpRgbaHomography(after, before.width, before.height, way), width, height) : shrinkTo(after, width, height);
-    const { same: sameDrawing, agrees } = readSameDrawing(small, laid);
-    return { laid, sameDrawing, agrees };
+    const { same: sameDrawing, ...read } = readSameDrawing(small, laid);
+    return { laid, sameDrawing, ...read };
   };
   const shapes = (after.width / after.height) / (before.width / before.height);
   const plain = Math.abs(shapes - 1) < 0.02 ? lay(null) : null;
@@ -129,7 +132,7 @@ export function layPairOver(before: RgbaImage, after: RgbaImage): PairLaidOver |
   if (plain && plain.agrees > 0.93) return { ...whole, after: plain.laid, sameDrawing: plain.sameDrawing, partsReplaced: partsReplaced(plain.agrees) };
   const found = alignPreparedPair(prepareAlignPhoto(before, 500, 500), prepareAlignPhoto(after, 500, 500), { minOverlap: 0.3 });
   const turned = found.aligned ? lay(found.backwardH) : null;
-  if (turned && turned.agrees > 0.3 && turned.agrees > (plain?.agrees ?? 0) + 0.02) {
+  if (turned?.isSamePhoto && turned.agrees > (plain?.agrees ?? 0) + 0.02) {
     const [a, , , c] = found.backwardH;
     const stretched: Homography = [before.width / after.width, 0, 0, 0, before.height / after.height, 0, 0, 0, 1];
     const moved = maxCornerDisplacement(found.isIdentity ? IDENTITY_HOMOGRAPHY : multiplyHomography(stretched, found.backwardH), before.width, before.height);
@@ -138,5 +141,5 @@ export function layPairOver(before: RgbaImage, after: RgbaImage): PairLaidOver |
       cropped: moved > Math.max(before.width, before.height) * 0.01, turnedDegrees: Math.round(Math.atan2(c, a) * 180 / Math.PI * 10) / 10,
     };
   }
-  return plain && plain.agrees > 0.3 ? { ...whole, after: plain.laid, sameDrawing: plain.sameDrawing, partsReplaced: partsReplaced(plain.agrees) } : null;
+  return plain?.isSamePhoto ? { ...whole, after: plain.laid, sameDrawing: plain.sameDrawing, partsReplaced: partsReplaced(plain.agrees) } : null;
 }
