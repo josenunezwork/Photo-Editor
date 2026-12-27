@@ -49,6 +49,7 @@ import type {
   AgentWorkspaceSheetModeRequest,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { MenuBar } from '@/ui/layout/MenuBar';
+import { loadPhotoMenus } from '@/ui/layout/menuBar/lazyPhotoMenus';
 import { TWO_UP_LEFT_WIDTH_VARIABLE, TWO_UP_WIDTH_VARIABLE, useTwoUpStore } from '@/state/twoUpStore';
 import { TwoUpSeat, TwoUpStage } from '@/ui/layout/TwoUpSeat';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
@@ -154,12 +155,11 @@ const AutomationWorkspaceHost = retryableSurface(async () => ({
 // `src/lib/automation` graph (recipes, jobs database, agent + responses
 // protocols, AI-treatment planner) into the entry chunk for every cold boot,
 // including boots that never touch automation. They mount on every visit, right
-// after the first screen is drawn (`useAfterFirstScreen`), so
-// `window.gimpshopAutomation` still appears and queued jobs still resume
+// after the first screen is drawn, with the menus whose commands the bridge describes. So `window.gimpshopAutomation` still appears and queued jobs still resume
 // without user interaction, and evaluating them never holds up the Hub. Browser automation clients wait for the global before using it.
 // A defect here still reaches the application boundary: this root owns document isolation, and an editor left
 // isolated with nothing to end the isolation offers no way out but the reload that screen gives.
-const AutomationRoot = retryableSurface(async () => (await import('@/automationRuntime/AutomationRoot')).loadAutomationRoot(),
+const AutomationRoot = retryableSurface(async () => (await Promise.all([import('@/automationRuntime/AutomationRoot'), loadPhotoMenus()]))[0].loadAutomationRoot(),
   'Automation', 'corner', false, { catches: 'loads', quietOffline: true });
 
 // All five lazy seats share the lazyEditorChrome barrel with the photo's own controls (`lazyPhotoControls.tsx`). Hub actions that open the
