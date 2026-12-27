@@ -2,6 +2,7 @@ import { instantiateOpPresetNodes, type LookPhotoAdaptation, type OpPreset } fro
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { updateLayer, type Document } from '@/model/Document';
 
+import { FORMER_LOOKS } from './formerLooks';
 import { lookOnLayer, rememberLook } from './lookOnLayer';
 
 /** All a Look decides but strength. A grain's seed is drawn anew at every use and is nobody's choice. */
@@ -21,7 +22,7 @@ export function recogniseLook(
 ): boolean {
   const effects = document.layers.find(({ id }) => id === layerId)?.effects ?? [];
   for (let at = 0; at < effects.length; at += 1) {
-    const like = presets.filter(({ nodes }) => nodes.length > 1 && nodes.every(({ type }, index) => {
+    const like = [...presets, ...FORMER_LOOKS].filter(({ nodes }) => nodes.length > 1 && nodes.every(({ type }, index) => {
       const held = effects[at + index]?.type;
       return held === type || (type === 'brightness-contrast' && held === 'curves');
     }));
@@ -29,7 +30,7 @@ export function recogniseLook(
     const photo = measure({ ...updateLayer(document, layerId, (layer) => ({ ...layer, effects: effects.slice(0, at) })), revision: revision -= 1 });
     for (const preset of like) {
       const nodes = effects.slice(at, at + preset.nodes.length);
-      const made = instantiateOpPresetNodes(preset, '', photo);
+      const made = instantiateOpPresetNodes(preset, '', photo, 1, FORMER_LOOKS.includes(preset) || undefined);
       if (made.some((node, index) => written(node) !== written(nodes[index]!)) || new Set(nodes.map(({ area }) => JSON.stringify(area))).size > 1) continue;
       rememberLook({ preset, strength: 1, photo, nodes: made.map((node, index) => ({ ...nodes[index]!, enabled: node.enabled, opacity: node.opacity })) });
       if (lookOnLayer(effects)) return true;
