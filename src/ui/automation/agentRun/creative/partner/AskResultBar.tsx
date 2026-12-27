@@ -225,6 +225,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
   const visibleNameRef = useRef<HTMLElement | null>(null);
   const fullNameRef = useRef<HTMLSpanElement | null>(null);
   const [nameOverflow, setNameOverflow] = useState(false);
+  const nameOverflowRef = useRef(false);
   const isSettled = settled !== null && settled !== undefined && settled !== false;
   useEffect(() => {
     if (collapsedMiddle.length === 0 || isSettled) setMorePartsOpen(false);
@@ -239,21 +240,23 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [morePartsOpen]);
+  const hasParts = activeParts !== null;
   useLayoutEffect(() => {
     const full = fullNameRef.current;
     const visible = visibleNameRef.current;
-    if (!full || !visible || activeParts !== null) {
-      setNameOverflow(false);
+    const setOverflow = (next: boolean) => { if (next !== nameOverflowRef.current) { nameOverflowRef.current = next; setNameOverflow(next); } };
+    if (!full || !visible || hasParts) {
+      setOverflow(false);
       return undefined;
     }
     // One line: the full name, unwrapped, against the room the visible name has.
-    const measure = () => setNameOverflow(visible.clientWidth > 0 && full.scrollWidth > visible.clientWidth);
+    const measure = () => setOverflow(visible.clientWidth > 0 && full.scrollWidth > visible.clientWidth);
     measure();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(visible);
     observer?.observe(full);
     return () => observer?.disconnect();
-  }, [section, shownName, activeParts, layout.stacked, layout.slider, isSettled]);
+  }, [section, shownName, hasParts, layout.stacked, layout.slider, isSettled]);
   // The loupe's glyph or a wide amount can leave a one-row bar no room for the name, which then read as a single
   // letter. The room is worked out from the fixed-size parts, which do not change when the bar stacks (the stacked
   // controls keep their own width), so the layouts cannot chase each other.

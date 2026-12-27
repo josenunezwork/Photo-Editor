@@ -1,5 +1,7 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import type { PhotoStatistics } from './photoStatistics';
+import { boundedEditDistanceV1, repairAskSpellingV1 } from './spellingRepair';
+import { readVagueAsk } from './vagueAskReading';
 
 export type ColourCast = 'blue' | 'yellow' | 'green' | 'magenta' | 'orange' | 'red' | 'neutral';
 const wordsOf = (text: string) => text.toLowerCase().replace(/[’‘]/gu, "'").trim().replace(/[.!?]+$/u, '')
@@ -12,7 +14,7 @@ const wordsOf = (text: string) => text.toLowerCase().replace(/[’‘]/gu, "'").
 const PHOTO_FAULTS: Readonly<Record<string, string>> = Object.freeze({
   flat: 'more contrast', dull: 'more contrast', 'washed out': 'more contrast', lifeless: 'more contrast',
   grey: 'more contrast', gray: 'more contrast', drab: 'more contrast',
-  hazy: 'more clarity', muddy: 'more clarity',
+  hazy: 'more clarity', foggy: 'more clarity', faded: 'more colorful', muddy: 'more clarity',
   soft: 'sharper', blurry: 'sharper', blurred: 'sharper', fuzzy: 'sharper', unfocused: 'sharper', unsharp: 'sharper', 'out of focus': 'sharper',
   harsh: 'softer', noisy: 'too noisy', grainy: 'too grainy',
   underexposed: 'too dark', dark: 'too dark', dim: 'too dark', gloomy: 'too dark',
@@ -57,7 +59,7 @@ export function readPhotoComplaint(text: string): string | null {
 
 /** Whole requests only: named casts are white balance, while plural colour ranges keep their meaning. */
 export function readColourCastRequest(text: string): ColourCast | null {
-  const words = wordsOf(text);
+  const words = wordsOf(repairAskSpellingV1(text).text);
   if (/^(?:(?:fix|correct|balance) (?:the )?white balance|neutrali[sz]e (?:the )?colou?rs)$/u.test(words)) return 'neutral';
   const removed = /^(?:remove|fix|correct|reduce) (?:the |a |an )?(blue|yellow|green|magenta|orange|red) (?:colou?r )?cast$/u.exec(words);
   if (removed) return removed[1] as ColourCast;
@@ -80,9 +82,21 @@ export interface ExistingWhiteBalance {
 }
 
 /** Temperature and tint, in permille, that bring a gray with these amounts of red and blue against green back to gray. */
-function balanceOf(red: number, blue: number): readonly [number, number] {
+export function whiteBalanceOf(red: number, blue: number): readonly [number, number] {
   const r = 1 / red, b = 1 / blue, tint = (r + b - 2) / (0.12 * (1 + r + b));
   return [(r - b) * (1 - 0.12 * tint) / 0.6 * 1000, tint * 1000];
+}
+
+/** What a lamp takes from the blue of a white thing, and how much of that it adds to the red, as logarithms of the encoded color. */
+const YELLOWEST_LAMP = 0.34, LAMP_RED = [0.3, 0.45] as const;
+/**
+ * The light of a lamp, from the brightest things in the photo: edges show too little of it. Where these are yellower than any
+ * lamp they are a painted wall or skin, and the correction steps back so that the skin does not turn blue.
+ */
+function lampLight([red, blue]: readonly [number, number]): readonly [number, number] {
+  const seen = Math.max(0, -Math.log(blue));
+  const yellow = 0.95 * (seen <= YELLOWEST_LAMP ? seen : Math.max(0.25, 2 * YELLOWEST_LAMP - seen));
+  return [Math.exp(clamp(0.95 * Math.log(red), LAMP_RED[0] * yellow, LAMP_RED[1] * yellow)), Math.exp(-yellow)];
 }
 
 /**
@@ -95,9 +109,10 @@ export function measuredColourCastCorrection(
   cast: ColourCast,
   existing?: ExistingWhiteBalance,
 ): CreativeAssignmentOperationValueV1 {
-  const [r, g, b] = stats.neutralMean, light = stats.lightColor;
+  const [r, g, b] = stats.neutralMean, bright = stats.brightColor;
+  const light = bright && (cast === 'yellow' || cast === 'orange') ? lampLight(bright) : stats.lightColor;
   const weight = light ? 1 : stats.hasCleanNeutralReference === true ? 0.85 : 0.45;
-  const [temperature, tint] = (light ? balanceOf(...light) : stats.neutralCount >= 8 && r > 0 && g > 0 && b > 0 ? balanceOf(r / g, b / g) : [0, 0])
+  const [temperature, tint] = (light ? whiteBalanceOf(...light) : stats.neutralCount >= 8 && r > 0 && g > 0 && b > 0 ? whiteBalanceOf(r / g, b / g) : [0, 0])
     .map(value => value * weight) as [number, number];
   const maxTemperature = light ? 1000 : CAST_MAX_TEMPERATURE, maxTint = light ? 1000 : CAST_MAX_TINT;
   const curTemp = existing?.temperaturePermille ?? 0, curTint = existing?.tintPermille ?? 0;
@@ -126,17 +141,32 @@ export function measuredColourCastCorrection(
   return { kind: 'temperature', temperaturePermille: t, tintPermille: ti };
 }
 
-export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light';
-export function readMeasuredWish(text: string): MeasuredWish | null {
-  const words = wordsOf(text);
+export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light' | 'dim' | 'faded' | 'even';
+const FADED_RE = /^(?:(?:bring|get|give me) (?:back )?(?:the |its |my )?(?:original |old |lost )?colou?rs?(?: back)?|restore (?:the |its )?(?:original |old |lost |faded )?colou?rs?|(?:fix|repair) the (?:faded colou?rs?|fading)|(?:the |its )?colou?rs? (?:(?:has|have) faded|(?:is|are|looks?) (?:so |too |all |very )?faded)|(?:it|this|the (?:photo|picture|print)) has lost (?:its |the |all )?(?:the )?colou?rs?)$/u;
+const HAZE_RE = /^(?:(?:remove|clear|take away|get rid of|reduce) (?:the |this |that )?(?:haze|fog)|dehaze(?: (?:it|this|the photo))?|(?:make it )?less (?:hazy|foggy|washed out))$/u;
+/** Light that is missing on a side of the photo; "her face is too dark" names a thing and still wants its click. */
+const UNEVEN_RE = /^(?:(?:one|the (?:left|right|other)|the (?:left|right)[- ]hand) (?:side|half)(?: (?:of|in) (?:it|the (?:photo|image|picture)))?|half(?: of)? (?:it|the (?:photo|image|picture))|(?:a )?part of (?:it|the (?:photo|image|picture))) (?:is|looks|seems) (?:(?:too|very|so|much too|way too|a bit too|a bit) )?(?:dark|in (?:the )?shade|in (?:the )?shadow)$|^(?:the )?light(?:ing)? is (?:too |very |so )?uneven$|^even out the light(?:ing)?$/u;
+/** The words of the sentences about light on one side and about lost color. Typed wrong they are read as these, but only in such a sentence. */
+const SENTENCE_WORDS = 'side half part left right hand photo image picture dark shade shadow light lighting uneven bring back original color colors restore faded fading'.split(' ');
+const mended = (words: string) => words.replace(/[a-z]{4,}/gu, word => SENTENCE_WORDS.includes(word) ? word
+  : SENTENCE_WORDS.find(known => boundedEditDistanceV1(word, known, 1) === 1) ?? word);
+/** `statistics` admits the wishes only a photo open in Ask serves ("make it look expensive"); see `measuredCorrectionKind`. */
+export function readMeasuredWish(text: string, statistics?: PhotoStatistics | null): MeasuredWish | null {
+  const said = wordsOf(repairAskSpellingV1(text).text), guess = mended(said);
+  const words = UNEVEN_RE.test(guess) || FADED_RE.test(guess) ? guess : said;
+  if (UNEVEN_RE.test(words)) return 'even';
   const complaint = readPhotoComplaint(words);
-  if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab)$/u.test(complaint)) return 'vitality';
+  if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab|hazy|foggy)$/u.test(complaint) || HAZE_RE.test(words)) return 'vitality';
+  if (FADED_RE.test(words)) return 'faded';
   // "A bit dark" and "still too dark" ask for one more small step, not for the whole way.
-  if (complaint && PHOTO_FAULTS[complaint] === 'too dark' && readPhotoStatement(words)!.degree !== 'small' && !/\bstill\b/u.test(words)) return 'light';
+  if (complaint && readPhotoStatement(words)!.degree !== 'small' && !/\bstill\b/u.test(words)) {
+    if (PHOTO_FAULTS[complaint] === 'too dark') return 'light';
+    if (PHOTO_FAULTS[complaint] === 'too bright') return 'dim';
+  }
   if (/^(?:make it (?:look )?)?(?:pop|punchy|punchier)$/u.test(words)) return 'pop';
   if (/^make it (?:look )?professional$/u.test(words)) return 'professional';
   if (/^make it (?:look )?nicer$/u.test(words)) return 'nicer';
-  return null;
+  return statistics?.exposureEvidence && readVagueAsk(words) === 'polish' ? 'professional' : null;
 }
 
 /** A small highlight pre-pull makes room for the chosen colour step instead of clipping a channel. */

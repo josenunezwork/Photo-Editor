@@ -2234,7 +2234,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             notSentTileIds={notSentTileIds}
             canRetry={Boolean(onRetryTile && !view.engineRunning && !view.preparing)}
             canSendToEngine={Boolean(onSendTileToEngine && engineCost && !view.engineRunning)}
-            canPointFixAction={Boolean(view.intent?.backgroundFill && onFixTileAtPoint)}
+            canPointFixAction={Boolean((view.intent?.backgroundFill || view.intent?.photoFills) && onFixTileAtPoint)}
             canAuthorizeEngineWholePhoto={Boolean(onAuthorizeEngineWholePhoto)}
             canAnswerEngineQuestion={Boolean(onAnswerEngineQuestion)}
             canReportEnginePreview={Boolean(onEnginePreviewPresented)}
@@ -2260,7 +2260,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           tiles={view.tiles}
           onInspect={onInspectTile100}
           onKeepTile={onKeepTile}
-          onPointFix={view.intent.backgroundFill ? onFixTileAtPoint : undefined}
+          onPointFix={view.intent.backgroundFill || view.intent.photoFills ? onFixTileAtPoint : undefined}
           onClose={onCloseInspection}
         />
       ) : null}

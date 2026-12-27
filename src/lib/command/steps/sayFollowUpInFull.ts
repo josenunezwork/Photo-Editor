@@ -10,6 +10,7 @@ const REMARK = /^(?:oh |hm+ |sorry |well )*(?:it|that|this|is|i|they|thank|thank
 const AGAIN = /^(?:(?:do|run|apply|use|try) )?(?:(?:it|that|this|the same|the same thing) )?(?:again|agian|agin|once more|one more time|another time|a second time)$|^(?:the )?same again$|^again the same$|^(?:do )?(?:another|one more)(?: one)?$|^(?:the )?same(?: thing)?$|^repeat(?: (?:it|that|this))?$/u;
 const IT = '(?:it|that|this|them|those|everything)';
 const TAKE_BACK = new RegExp(`^(?:(?:flip|turn|put|change|set|bring|move|rotate|switch|get) ${IT} back(?: again)?|(?:(?:put|get|bring|change|set|turn) (?:${IT} )?|go )?back to (?:how|what|the way) ${IT} (?:was|were|looked)(?: before)?|(?:take|get) ${IT} (?:away|off|out|back)(?: again)?|(?:nvm|nevermind|never mind)[\\s,]*(?:undo(?: ${IT})?)?|undo(?: ${IT})? again|remove ${IT} again|(?:the |my )?\\p{L}+ back(?: again)?|(?:it (?:was|looked) )?better before|(?:like|as) (?:it was )?before)$`, 'u');
+const LEAVE_IT = /^(?:(?:no|oh|ok|okay|well|then)[\s,]+)*(?:nvm|nevermind|never mind)(?:[\s,]+(?:it|that|this|then|thanks|thank you))*$/u;
 const SWITCHED = /^(hide|show|lock|unlock|turn on|turn off) ((?:the|my|this|all) .+)$/u;
 const SWITCH_BACK: Readonly<Record<string, string>> = { hide: 'show', show: 'hide', lock: 'unlock', unlock: 'lock', 'turn on': 'turn off', 'turn off': 'turn on' };
 const SWITCH_IT = new RegExp(`^(hide|show|lock|unlock) ${IT}(?: again)?$|^(turn) ${IT} (on|off)(?: again)?$`, 'u');
@@ -22,6 +23,8 @@ const SMALL_STEP = '(?:(?:just |only )?(?:a )?(?:tiny |little )?(?:bit|little|to
 const LARGE_STEP = '(?:(?:way|much|a lot|far) )';
 const STEP = new RegExp(`^(?:make (?:it|that) )?(?:(${SMALL_STEP})|(${LARGE_STEP})|even |still )?(more|less|les|bigger|larger|wider|higher|stronger|smaller|narrower|lower|weaker|thinner|thicker)(?: than (?:this|that))?$`, 'u');
 const GOES_DOWN = /^(?:less|les|smaller|narrower|lower|weaker|thinner)$/u;
+/** "It is too yellow", said once more, asks for less yellow again, not for less of the correction. */
+const WISHES_LESS = /\b(?:too|so|is|looks?|less|not|remove|reduce|fix|correct)\b|'s\b/u;
 const TOO_MUCH = /^(?:(?:it|that|this|now it)(?:'s| is| looks)? |is |it's )?(?:a (?:bit|little) |far |way |much )?(?:too|not (?:so|that|as)) (\p{L}+)(?: now)?$/u;
 const LARGE_WORDS = /^(?:much|strong|big|large|high|heavy|wide|many)$/u;
 const SMALL_WORDS = /^(?:weak|small|low|little|narrow|thin|short)$/u;
@@ -112,7 +115,7 @@ function readClause(said: string, wish: string): string | null {
   if (more) return withFigures(wish, value => value + Number(more[1]) * (GOES_DOWN.test(more[2]!) ? -1 : 1) * (value < 0 ? -1 : 1));
   const step = STEP.exec(said);
   const complaint = step ? null : TOO_MUCH.exec(said)?.[1];
-  const named = complaint !== null && complaint !== undefined && complaint.length > 3 && wish.includes(complaint.slice(0, 4));
+  const named = complaint !== null && complaint !== undefined && complaint.length > 3 && wish.includes(complaint.slice(0, 4)) && !WISHES_LESS.test(wish);
   if (step || complaint && (named || LARGE_WORDS.test(complaint) || SMALL_WORDS.test(complaint))) {
     const down = step ? GOES_DOWN.test(step[3]!) : named || LARGE_WORDS.test(complaint!);
     const factor = step?.[2] ? 2 : step?.[1] || !step ? 1.25 : 1.5;
@@ -146,6 +149,9 @@ export function sayFollowUpInFull(sentence: string, wish: string): string | null
   }
   return null;
 }
+
+/** "Never mind" and no word of undoing: after a button nobody pressed there is nothing to take back but the button. */
+export const leavesItBe = (sentence: string): boolean => LEAVE_IT.test(stripConversationalEdgesV1(sentence).replace(/[.!]+$/u, ''));
 
 /** Points at something said before and nothing else, so without it there is nothing to do. */
 export function onlyGoesOn(sentence: string): boolean {

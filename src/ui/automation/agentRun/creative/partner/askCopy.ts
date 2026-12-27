@@ -231,7 +231,6 @@ export const ASK_COPY = Object.freeze({
   useCurrentDraft: 'Use on Current Draft',
   // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
   draftSteps: 'Draft Steps',
-  protectBeforeDraft: (request: string) => `I need to know how to protect this part before drafting: “${request}”.`,
   compoundEngineReason: (edits: number) => `${edits === 1 ? 'This edit needs' : 'These edits need'} the image engine. Review what to send before starting.`,
   compoundKeepFirst: 'Keep the draft to include these changes in the photo you send.',
   compoundUpscale: 'Open On-Device Upscale…',

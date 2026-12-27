@@ -395,6 +395,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   largerCanvasPadding: 'The background fills the extra space.',
   productEnlarged: (factor: string) => `Product enlarged ${factor}`,
   keptOriginalSize: 'Kept at its own size',
+  outlineShown: 'Outline shown by you',
   marginTextLeftOut: 'Text beside the product was left out',
   logoKept: 'Logo kept',
   logoRemoved: 'Logo removed',
@@ -743,8 +744,9 @@ export function formatMethodResultCardMarks(notes: {
   readonly markNotFound?: boolean;
   readonly markNotCheckedReason?: 'too-few-photos' | null;
   readonly appliedCapabilities?: readonly LocalMethodAppliedCapability[];
+  readonly outlineShown?: boolean;
 }): MethodResultCardMarks {
-  const marks: string[] = [];
+  const marks: string[] = notes.outlineShown ? [PROJECT_METHODS_COPY.outlineShown] : [];
   const details: string[] = [];
   if (notes.markAction === 'kept') marks.push(PROJECT_METHODS_COPY.logoKept);
   else if (notes.markAction === 'removed') marks.push(PROJECT_METHODS_COPY.logoRemoved);

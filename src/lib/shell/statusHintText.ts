@@ -89,7 +89,7 @@ function selectionStatusHint(tool: SelectionToolId, context: StatusHintContext, 
     const sizes = SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
     return context.hasSelection
       ? 'Paint to add up to the edges, ' + alt + ' subtracts; ' + sizes + selectionClearHint(context)
-      : 'Paint over something to select it up to its edges, Esc cancels; ' + sizes;
+      : 'Click a thing to select it, or paint over it, Esc cancels; ' + sizes;
   }
 
   if (tool === 'magneticLasso') {

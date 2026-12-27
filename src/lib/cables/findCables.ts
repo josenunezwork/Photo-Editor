@@ -2,6 +2,7 @@
  * Finds long thin cables, power lines, cords and hanging strings (1.5-24 px wide, >= 1/20 of photo)
  * and snaps hand-drawn strokes, reusing `snapPath` and `mark` helpers.
  */
+import { shrunk } from '@/lib/hand/patch';
 import { snapToLine } from '@/lib/hand/snapLine';
 import { evenPoints, type HandPhoto, type HandPoint } from '@/lib/hand/snapPath';
 import { ramp } from '@/lib/specks/mark';
@@ -660,16 +661,28 @@ export function findCables(image: CableImage): CableSearch {
 
 export function snapManualCableChunks(chunks: readonly ManualCableChunkInput[], size: { readonly width: number; readonly height: number }, roughFallback: readonly CablePoint[], id: string, reachPx = 14): CableFind | null {
   const rawLen = polyLen(roughFallback); if (rawLen < 8) return null;
+  const scale = Math.max(1, Math.min(4, Math.max(size.width, size.height) / 1024));
   const reach = Math.max(6, Math.min(28, Math.round(reachPx))), stitched: CablePoint[] = [], widths: number[] = [];
   for (const c of chunks) {
     if (c.points.length < 2 || c.rect.w < 4 || c.rect.h < 4) continue;
     const local = c.points.map((p) => ({ x: p.x - c.rect.x, y: p.y - c.rect.y })); if (polyLen(local) < 4) continue;
-    const sn = snapToLine({ width: c.rect.w, height: c.rect.h, data: c.data }, local, { reach, widest: 24 }), use = sn.sure >= 0.28 && sn.points.length >= 2;
+    const crop = { width: c.rect.w, height: c.rect.h, data: c.data };
+    let line = local, widest = 24, r2 = reach, close = false, every: number | undefined;
+    if (scale > 1.6) {
+      const small = shrunk(crop, { x: 0, y: 0, w: c.rect.w, h: c.rect.h }, scale), kx = c.rect.w / small.width, ky = c.rect.h / small.height;
+      const first = snapToLine(small, local.map((p) => ({ x: p.x / kx, y: p.y / ky })), { reach: Math.max(4, Math.round(reach / scale)), widest: 24 });
+      if (first.sure >= 0.28 && first.points.length >= 2) {
+        line = first.points.map((p) => ({ x: p.x * kx, y: p.y * ky }));
+        widest = Math.ceil(Math.min(24, 1.5 * Math.max(...first.widths) + 2) * scale);
+        r2 = Math.ceil(scale * 1.5) + 2; every = Math.max(2, Math.round(scale)); close = true;
+      }
+    }
+    const sn = snapToLine(crop, line, { reach: r2, widest, every, close }), use = sn.sure >= 0.28 && sn.points.length >= 2;
     (use ? sn.points : local).forEach((p, i) => { stitched.push({ x: p.x + c.rect.x, y: p.y + c.rect.y }); if (use && i < sn.widths.length) widths.push(sn.widths[i]!); });
   }
   const outPts = calmLine(evenPoints((stitched.length >= 2 ? stitched : roughFallback).map((p) => ({ x: Math.max(0, Math.min(size.width - 1, p.x)), y: Math.max(0, Math.min(size.height - 1, p.y)) })), Math.max(5, Math.min(20, rawLen / 80)), false), false, 2);
   if (outPts.length < 2) return null;
-  const width = Math.round(Math.max(2, Math.min(24, widths.length > 0 ? medianOf(widths) : 5)) * 10) / 10;
+  const width = Math.round(Math.max(2, Math.min(Math.ceil(24 * scale), widths.length > 0 ? medianOf(widths) : 5)) * 10) / 10;
   return { id, points: outPts, widths: outPts.map(() => width), width, length: Math.round(polyLen(outPts)), score: 1, manual: true };
 }
 

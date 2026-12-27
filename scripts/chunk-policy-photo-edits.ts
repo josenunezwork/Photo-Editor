@@ -5,16 +5,21 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/agent/creativePartner/hand/handAgreement.ts',
     'src/lib/automation/agent/creativePartner/hand/handAnswer.ts',
     'src/lib/automation/agent/creativePartner/hand/handColors.ts',
+    'src/lib/automation/agent/creativePartner/hand/handOffer.ts',
     'src/lib/automation/agent/creativePartner/hand/handPlaces.ts',
     'src/lib/automation/agent/creativePartner/hand/handPrompt.ts',
     'src/lib/automation/agent/creativePartner/hand/handRows.ts',
     'src/lib/automation/agent/creativePartner/hand/handWish.ts',
+    'src/lib/hand/drawPlaces.ts',
+    'src/lib/hand/likePlace.ts',
+    'src/lib/hand/pickPlace.ts',
     'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx',
     'src/ui/canvas/agent/askHandSession.ts',
   ],
   // The hand itself, apart from Ask, so that whoever else asks for it does not load Ask. What only its worker reads needs
   // no line; a new file that the page reads does.
   'agent-hand': [
+    'src/lib/fill/darkIdea.ts',
     'src/lib/hand/contract.ts',
     'src/lib/hand/exactUses.ts',
     'src/lib/hand/guide.ts',
@@ -241,6 +246,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/paintByNumbers/paintByNumbersLines.ts',
     'src/lib/paintByNumbers/paintByNumbersPdf.ts',
     'src/lib/paintByNumbers/paintByNumbersRegions.ts',
+    'src/lib/paintByNumbers/paintByNumbersStraight.ts',
     'src/lib/paintByNumbers/paintByNumbersTypes.ts',
     'src/lib/paintByNumbers/paintByNumbersVector.ts',
     'src/lib/paintByNumbers/paintByNumbersWorkerClient.ts',
@@ -463,7 +469,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/quiet-thing-lazy/quietThingRules.ts',
   ],
   // The windows above, run by a program that brings the values along (`commandValues/look.ts`). Each loads its own part.
-  'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts'],
+  'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts', 'src/ui/canvas/look-commands-lazy/subjectInBox.ts', 'src/lib/selection/boxCutout.ts', 'src/lib/vector/traceColor.ts'],
   // Crop to Shape, Crop to Box and Rotate Image by Angle when a program gives their values (`commandValues/canvas.ts`).
   'menu-rare-crop-commands': ['src/ui/dialogs/cropGeometryCommands.ts'],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.

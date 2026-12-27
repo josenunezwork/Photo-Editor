@@ -78,7 +78,7 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
         opensDialog: true,
         disabled: !hasDocument,
         disabledReason: noDocumentReason,
-        onSelect: () => actions?.openLocalSegmentationSelection('sky-estimate'),
+        onSelect: lookCommand('select-sky', actions, () => actions?.openLocalSegmentationSelection('sky-estimate')),
       },
       ...(__AGENTIC_PROVIDERS__ ? [{
         // The id predates SAM 3.1 and stays: recipes, shortcuts and pins store it (ADR 0098).

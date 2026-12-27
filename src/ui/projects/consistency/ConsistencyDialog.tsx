@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, ScanSearch, TriangleAlert } from 'lucide-react';
 
+import type { SetMatchTrait } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import { loadBrandKitColors, type BrandKitColor } from '@/lib/library/brandKitColors';
 import {
   DEFAULT_CONSISTENCY_SETTINGS, readConsistencySettings, writeConsistencySettings, type ConsistencySettings,
 } from '@/lib/library/projectConsistencyStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
-import { cancelAskSetFix, requestAskSetFix } from '@/lib/shell/askSetFixRequest';
+import { cancelAskSetFix, requestAskSetFix, type AskSetFixRequest } from '@/lib/shell/askSetFixRequest';
 import { Dialog, Select, ToggleGroup } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
@@ -18,9 +19,13 @@ import { GHOST, TINTED } from '@/ui/projects/projectButtonStyles';
 import { CONSISTENCY_COPY as COPY } from './consistencyCopy';
 import { consistencyReport, type ConsistencyGroup, type ConsistencyKind, type ConsistencyNormals, type ConsistencyPhoto } from './consistencyFindings';
 import { consistencyFix } from './consistencyFixes';
+import { matchSet } from './consistencyMatch';
+import { matchNote } from './matchProject';
+import { SET_MATCH_COPY } from './setMatchCopy';
 import { consistencyCheckState, startConsistencyCheck, stopConsistencyCheck, subscribeConsistencyCheck } from './consistencySession';
 
 const THUMBS = 9;
+const EVERY_TRAIT: ReadonlySet<SetMatchTrait> = new Set(['light', 'background', 'size']);
 /** The whole project's match before the last fix pressed here, so the next look can say what it did. This session only. */
 const scoreBeforeFix = new Map<string, number>();
 
@@ -120,8 +125,14 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
   };
   const fixFor = (group: ConsistencyGroup) => askAvailable ? consistencyFix(group.kind,
     group.refIds.flatMap((id): ConsistencyPhoto[] => { const photo = measured.get(id); return photo ? [photo] : []; }), report.normals, COPY.words(group.kind)) : null;
-  const startFix = (group: ConsistencyGroup) => {
-    const fix = fixFor(group);
+  /** Every fix the set needs, as one draft; photos the person said are fine stay as they are. */
+  const everything = useMemo(() => {
+    if (running || !askAvailable || !openGroups.length) return null;
+    const fine = new Set([...current.leftAlone.values()].flatMap(ids => [...ids]));
+    const match = matchSet(check.photos.filter(photo => !fine.has(photo.refId) || (target.kind === 'photo' && target.refId === photo.refId)), target, EVERY_TRAIT, SET_MATCH_COPY.label, SET_MATCH_COPY.label);
+    return 'none' in match ? null : match;
+  }, [running, askAvailable, openGroups.length, current.leftAlone, check.photos, target]);
+  const startFix = (fix: Pick<AskSetFixRequest, 'refIds' | 'intent'> | null) => {
     if (!fix || fixBlocked) return;
     if (!requestAskSetFix({ projectId, refIds: fix.refIds, intent: fix.intent }) || !openHubAskEntry(askAvailable, projectId)) {
       cancelAskSetFix();
@@ -145,8 +156,12 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
     onOpenChange={open => { if (!open) onClose(); }} initialFocusRef={top}
     surfaceWidthClass="w-[min(920px,calc(100vw-2rem))]" surfaceClassName="max-h-[min(800px,calc(100vh-64px))]"
     footer={<div className="flex w-full items-center justify-between gap-4">
-      <p className="text-[12px] text-secondary">{openGroups.length && !choosing ? blocked ?? COPY.fixNote : ''}</p>
-      <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose}>{COPY.close}</button>
+      <p className="min-w-0 text-[12px] text-secondary">{openGroups.length && !choosing ? blocked ?? [everything ? SET_MATCH_COPY.changes(EVERY_TRAIT) : '', COPY.fixNote, everything ? matchNote(project, everything) : ''].filter(Boolean).join(' ') : ''}</p>
+      <div className="flex shrink-0 items-center gap-2">
+        <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose}>{COPY.close}</button>
+        {everything && !choosing ? <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={blocked !== null} title={blocked ?? undefined}
+          data-consistency-match="true" onClick={() => startFix(everything)}>{SET_MATCH_COPY.button(everything.refIds.length)}</button> : null}
+      </div>
     </div>}>
     <div className="grid gap-4 outline-none" ref={top} tabIndex={-1} data-consistency-check={check.phase}>
       <div className="flex items-start justify-between gap-6">
@@ -217,7 +232,7 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
                 {running ? null : <div className="flex shrink-0 items-center gap-1.5">
                   <button type="button" className={GHOST} aria-label={COPY.leaveName(title)} onClick={() => leave(kind, refIds, true)}>{COPY.leave}</button>
                   <button type="button" className={fix ? GHOST : TINTED} onClick={() => onShow(refIds)}>{COPY.show}</button>
-                  {fix ? <button type="button" className={TINTED} disabled={blocked !== null} title={blocked ?? undefined} data-consistency-fix={kind} onClick={() => startFix(group)}>{COPY.fix(fix.refIds.length)}</button> : null}
+                  {fix ? <button type="button" className={TINTED} disabled={blocked !== null} title={blocked ?? undefined} data-consistency-fix={kind} onClick={() => startFix(fix)}>{COPY.fix(fix.refIds.length)}</button> : null}
                 </div>}
               </div>
               <div className="flex gap-2">

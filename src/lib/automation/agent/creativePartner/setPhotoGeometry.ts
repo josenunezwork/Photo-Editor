@@ -17,6 +17,12 @@ export const hasSetGeometry = (operations: readonly Operation[]): boolean => ope
 export const withoutSetGeometry = (operations: readonly Operation[]): readonly Operation[] =>
   hasSetGeometry(operations) ? operations.filter(op => !isGeometry(op)) : operations;
 
+/**
+ * A frame that reaches past the photo: an edge below 0, where the photo's own plain backdrop is carried on. Only a set
+ * match, which measured that backdrop, writes one; no words and no model can.
+ */
+export const reachesPastPhoto = (op: SetCropOperation): boolean => Math.min(op.leftPixels, op.topPixels, op.rightPixels, op.bottomPixels) < 0;
+
 export function setGeometryOf(operations: readonly Operation[]): { readonly crop: SetCropOperation | null; readonly straighten: SetStraightenOperation | null } {
   let crop: SetCropOperation | null = null, straighten: SetStraightenOperation | null = null;
   for (const op of operations) {
@@ -32,7 +38,7 @@ export function withoutIdleSetGeometry(operations: readonly Operation[], size: S
     if (op.kind === 'straighten') return op.angleMillidegrees === 0;
     if (op.kind !== 'crop') return false;
     const square = op.outputSquarePixels ?? 0;
-    return op.leftPixels + op.topPixels + op.rightPixels + op.bottomPixels === 0
+    return ![op.leftPixels, op.topPixels, op.rightPixels, op.bottomPixels].some(Boolean)
       && (square === 0 || square === size.width && square === size.height);
   };
   return operations.some(idle) ? operations.filter(op => !idle(op)) : operations;

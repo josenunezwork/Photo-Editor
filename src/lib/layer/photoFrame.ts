@@ -25,6 +25,9 @@ const hasShapeId = (layer: Layer, prefix: string): boolean =>
   layer.vector?.shapes.length === 1 && layer.vector.shapes[0]!.id.startsWith(prefix + '-');
 
 export const isPhotoFrame = (layer: Layer | null | undefined): layer is Layer => Boolean(layer) && hasShapeId(layer!, FRAME_SHAPE);
+/** Its size is written into its path; one with a mask, a turn or a bend keeps those, and is sized as any shape is. */
+export const isPlainPhotoFrame = (layer: Layer | null | undefined): layer is Layer =>
+  isPhotoFrame(layer) && !layer.hasMask && !layer.quad && Math.abs(layer.rotation) <= 1e-9;
 export const isLayoutPart = (layer: Layer, part: PhotoLayoutPart): boolean => hasShapeId(layer, LAYOUT_PARTS[part]);
 
 /** The frame's box on the canvas. */
@@ -133,7 +136,7 @@ export function coveringPlacement(image: Size, box: RectShape, focus: Point = { 
 const isUpright = (layer: Layer): boolean => !layer.quad && Math.abs(layer.rotation) <= 1e-9;
 
 /** Where a frame's photo goes when its frame goes from one box to another: the same part of it in the middle, as close as it was. */
-function refitMap(photo: Layer, from: RectShape, to: RectShape): LayerSetMap {
+export function refitMap(photo: Layer, from: RectShape, to: RectShape): LayerSetMap {
   const upright = isUpright(photo);
   const { size, offset } = photo;
   const covering = (box: RectShape) => Math.max(box.w / size.w, box.h / size.h);

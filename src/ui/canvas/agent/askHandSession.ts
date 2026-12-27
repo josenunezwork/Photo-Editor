@@ -180,7 +180,7 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
           if (shares.some((share) => share !== 1)) void strengths(shares);
         },
         ports: {
-          photo, agreement, pictures: handPictures,
+          photo, agreement, pictures: handPictures, offer: handCanvasPorts.offer,
           look: (box, strokes, signal) => canvas.look(box ?? undefined, signal, strokes),
           play: (strokes, signal) => draw(async () => {
             if (!open || showing !== runEpoch || signal.aborted || !samePhoto()) return { wrong: 'stopped' };

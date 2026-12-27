@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
@@ -24,6 +25,18 @@ import '@/test/askLateModules';
 const effects = vi.hoisted(() => ({
   createSession: vi.fn(),
   connection: null as null | { phase: 'absent' | 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; needsReconnect: boolean },
+  handProviders: null as null | Promise<readonly CreativePartnerProviderV1[]>,
+  handProviderSettled: 0,
+}));
+
+vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', () => ({
+  agentBrowserProviderTurnAvailable: () => effects.handProviders !== null,
+}));
+vi.mock('@/lib/automation/provider/creativePartnerBrowserTurn', () => ({
+  creativePartnerKeyedProvidersV1: () => (effects.handProviders ?? Promise.resolve([])).then(providers => {
+    effects.handProviderSettled += 1;
+    return providers;
+  }),
 }));
 
 const status: GeneralImageWorkerStatus = {
@@ -68,11 +81,10 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => {
 });
 vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
 
-function idleSession() {
-  const fixture = creativeAssignmentViewFixtureV1({ brief: null });
-  const view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: false } } } as typeof fixture;
+function sessionFor(view: ReturnType<typeof creativeAssignmentViewFixtureV1>) {
   const listeners = new Set<() => void>();
   const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+  const keep = vi.fn(async (review: { reviewId: string }) => ({ code: 'refused' as const, reviewId: review.reviewId, reason: 'publication-refused' as const }));
   const client = {
     getView: () => view,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -105,11 +117,16 @@ function idleSession() {
       acceptUpdate: async () => false, cancelUpdate: vi.fn(), release: () => false,
     },
     admitSource: async () => ({ code: 'admitted' }),
-    keep: async review => ({ code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' }),
+    keep,
     createRegionReview: () => null, markRegion: async () => false, cancelRegionReview: vi.fn(), cancelRegionMark: () => false,
     dispose: vi.fn(),
   };
-  return { session, dispatch };
+  return { session, dispatch, keep };
+}
+
+function idleSession() {
+  const fixture = creativeAssignmentViewFixtureV1({ brief: null });
+  return sessionFor({ ...fixture, actions: { ...fixture.actions, steer: { enabled: false, reason: 'invalid-input' } } });
 }
 
 const token = 'a'.repeat(64);
@@ -118,8 +135,8 @@ const setup = (paid: boolean) => ({
   pace: 'until-accepted', allowImageServices: paid, maxImageCostMicros: paid ? 250_000 : 0, imageServiceName: paid ? 'gemini / image-model' : null,
 } as const);
 
-async function renderAskHost() {
-  const { session, dispatch } = idleSession();
+async function renderAskHost(custom?: ReturnType<typeof sessionFor>) {
+  const { session, dispatch, keep } = custom ?? idleSession();
   effects.createSession.mockResolvedValue(session);
   useEditorStore.setState({ document: createBlankDocument(100, 100, 'Product') });
   renderStrict(
@@ -129,15 +146,20 @@ async function renderAskHost() {
       </TooltipProvider>
     </EditorCommandRegistryProvider>,
   );
-  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
-  return { composer, dispatch };
+  const composer = await screen.findByRole('textbox');
+  await act(async () => {
+    await vi.dynamicImportSettled();
+    await new Promise(resolve => setTimeout(resolve, 50));
+  });
+  return { composer, dispatch, keep };
 }
 
 beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
 afterEach(() => {
   cleanup();
   effects.connection = null;
+  effects.handProviders = null;
+  effects.handProviderSettled = 0;
   generalImageSessionSetup.clear();
   resetAskAreaState();
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
@@ -210,5 +232,64 @@ describe('Ask explicit image-engine send', () => {
     const { composer: disconnectedComposer } = await renderAskHost();
     fireEvent.change(disconnectedComposer, { target: { value: request } });
     expect(document.querySelector('[data-ask-route-line]')).toBeNull();
+  });
+
+  it('routes "the wall is blotchy" to the brush card even after a kept local edit', async () => {
+    effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+    effects.handProviders = Promise.resolve(['openai']);
+    generalImageSessionSetup.set(setup(true));
+    const keptView = creativeAssignmentViewFixtureV1({ publication: 'committed' });
+    const { composer, dispatch } = await renderAskHost(sessionFor(keptView));
+
+    const readsBefore = effects.handProviderSettled;
+    fireEvent.change(composer, { target: { value: 'the wall is blotchy' } });
+    await waitFor(() => expect(effects.handProviderSettled).toBeGreaterThan(readsBefore));
+    await act(async () => { await Promise.resolve(); });
+    expect(document.querySelector('[data-ask-route-line]')).toBeNull();
+    fireEvent.keyDown(composer, { key: 'Enter' });
+
+    await waitFor(() => expect(document.querySelector('[data-ask-hand-card="true"]')).not.toBeNull(), { timeout: 10_000 });
+    expect(document.querySelector('[data-general-image-send-card="true"]')).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('opens the brush card with the waiting-draft guard for "iron the shirt" without auto-keeping an unkept draft', async () => {
+    effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+    effects.handProviders = Promise.resolve(['openai']);
+    generalImageSessionSetup.set(setup(true));
+    const waitingView = await creativeAssignmentCheckedViewFixtureV1();
+    const { composer, dispatch, keep } = await renderAskHost(sessionFor(waitingView));
+
+    const readsBefore = effects.handProviderSettled;
+    fireEvent.change(composer, { target: { value: 'iron the shirt' } });
+    await waitFor(() => expect(effects.handProviderSettled).toBeGreaterThan(readsBefore));
+    await act(async () => { await Promise.resolve(); });
+    expect(document.querySelector('[data-ask-route-line]')).toBeNull();
+    fireEvent.keyDown(composer, { key: 'Enter' });
+
+    await waitFor(() => expect(document.querySelector('[data-ask-hand-card="true"]')).not.toBeNull(), { timeout: 10_000 });
+    expect(document.querySelector('[data-ask-hand-send="true"]')).toBeNull();
+    expect(keep).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('recomputes the route line and send button once the brush provider key finishes loading asynchronously', async () => {
+    let resolveKeys!: (providers: readonly CreativePartnerProviderV1[]) => void;
+    effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+    effects.handProviders = new Promise(resolve => { resolveKeys = resolve; });
+    generalImageSessionSetup.set(setup(true));
+    const { composer, dispatch } = await renderAskHost();
+
+    fireEvent.change(composer, { target: { value: 'iron the shirt' } });
+    expect(document.querySelector('[data-ask-route-line]')).not.toBeNull();
+    expect(screen.getByTestId('drive-ask-send').getAttribute('data-ask-send-kind')).toBe('engine');
+
+    await act(async () => { resolveKeys(['openai']); await Promise.resolve(); });
+    await waitFor(() => expect(document.querySelector('[data-ask-route-line]')).toBeNull(), { timeout: 5_000 });
+    expect(screen.getByTestId('drive-ask-send').getAttribute('data-ask-send-kind')).not.toBe('engine');
+
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(document.querySelector('[data-ask-hand-card="true"]')).not.toBeNull(), { timeout: 10_000 });
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });

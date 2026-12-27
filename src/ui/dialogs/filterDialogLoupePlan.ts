@@ -39,7 +39,8 @@ const whole = (params: EditorCommandParameters, name: string): number => Math.ma
  */
 export const LOUPE_FILTERS: Readonly<Record<string, LoupeFilterSpec>> = Object.freeze({
   anisotropicSmooth: { margin: (p) => whole(p, 'iterations'), workingEdge: 2048 },
-  denoiseImage: { margin: (p) => whole(p, 'patchRadius') + whole(p, 'searchRadius'), needsPhotoNoise: true },
+  // Twice the window, because color is cleaned in two passes (photoDenoise.ts).
+  denoiseImage: { margin: (p) => 2 * (whole(p, 'patchRadius') + whole(p, 'searchRadius')), needsPhotoNoise: true },
   generateNormalMap: { margin: () => 1 },
   inkSketch: { margin: (p) => Math.max(1, Math.ceil(Number(p.sigma) * Number(p.k) * 3)) },
   medianDenoise: { margin: (p) => whole(p, 'radius') },

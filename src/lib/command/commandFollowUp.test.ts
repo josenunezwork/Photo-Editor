@@ -3,7 +3,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { pushCommand } from '@/state/history';
 import type { PaletteCommand } from './commandPaletteCore';
-import { forgetPressedCommands, pressedCommandFor, readCommandFollowUp, rememberOfferedCommand, rememberPressedCommand } from './commandFollowUp';
+import { forgetOfferedCommand, forgetPressedCommands, pressedCommandFor, readCommandFollowUp, rememberOfferedCommand, rememberPressedCommand } from './commandFollowUp';
 
 const command = (group: string, title: string): PaletteCommand => ({ id: title, group, title, enabled: true, run: () => undefined });
 const left = command('Image', 'Rotate 90° CCW'), right = command('Image', 'Rotate 90° CW'), flip = command('Image', 'Flip Horizontal');
@@ -40,6 +40,9 @@ it('goes on from a button nobody pressed yet, and only for the photo it was show
   rememberOfferedCommand('one', left, 'rotate it left');
   rememberOfferedCommand('one', right, 'rotate it right');
   expect(pressedCommandFor('next')).toMatchObject({ id: right.id, words: 'rotate it right' });
+  // "Never mind" takes that button away, and the one that was pressed is the last again.
+  forgetOfferedCommand(pressedCommandFor('next')!);
+  expect(pressedCommandFor('after never mind')?.id).toBe(flip.id);
   useEditorStore.getState().setDocument(createBlankDocument(10, 10, 'Other'));
   expect(pressedCommandFor('elsewhere')).toBeNull();
 });

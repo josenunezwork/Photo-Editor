@@ -127,4 +127,15 @@ describe('which wishes the hand takes', () => {
       expect([words, readHandWork(words)]).toEqual([words, { first: true }]);
     }
   });
+  it('measures the light at "like" in the picture it was read from, and keeps plain numbers', () => {
+    const pixels = new Uint8ClampedArray(200 * 100 * 4).fill(255), seen: HandSeen = { box: [0, 0, 6000, 3000], size: [200, 100] };
+    for (let i = 0; i < 200 * 100; i += 1) if (i % 200 < 100) pixels.set([137, 137, 137], i * 4); else pixels.set([188, 188, 188], i * 4);
+    const ask = (like: unknown, looks = [{ seen, pixels }]) => readHandAnswer({ action: 'strokes', strokes: [{ tool: 'lighten', area: true, soft: 30, like, path: [[10, 10], [80, 10], [80, 90], [10, 90]] }] }, 'look', { photo: { width: 6000, height: 3000 }, shown: [seen], looks, wish: 'lighter' });
+    const got = ask([150, 50]);
+    if ('wrong' in got || got.answer.action !== 'strokes') throw new Error('refused');
+    expect(got.answer.input.strokes[0]).not.toHaveProperty('like');
+    expect(got.answer.plan.strokes[0]!.amount).toBeCloseTo(1, 1);
+    expect(got.answer.plan.strokes[0]!.path[1]).toMatchObject({ x: 2400, y: 300 });
+    expect(['wrong' in ask([900, 50]), 'wrong' in ask('neck'), 'wrong' in ask([150, 50], [])]).toEqual([true, true, true]);
+  });
 });

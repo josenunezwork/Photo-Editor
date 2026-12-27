@@ -26,6 +26,7 @@ import { projectAskPhotoStorageKey } from '@/ui/projects/projectAskPhotoMemory';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import { photoMeasurementFileKey, photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
+import { intentForPhoto } from '@/lib/automation/agent/creativePartner/setPhotoIntent';
 import { measuredCorrectionHeldBack } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { peekReusablePhotoLook } from './host/askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
@@ -336,7 +337,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       mode: 'set' | 'retry' | 'measure',
       chosen: InternalTileData['chosenPoint'],
     ) => {
-      const { compiled, project } = ctx;
+      const { project } = ctx, compiled = intentForPhoto(ctx.compiled, entry.projectRefId);
       const { segmentationMod, toneMatchMod, unchangedReferenceTileId } = inputs;
       // A Retry reads only the photo the library holds now, never the run's snapshot. A photo the library
       // replaced or removed is never drafted from the old snapshot: its draft could not be kept. While the
@@ -475,7 +476,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       signal: AbortSignal,
       mode: 'set' | 'retry',
     ): Promise<AskSetPrepOutcome> => {
-      const { compiled, toneBounds, collectedToneSamples, provisionalAdjustments, patchTile, noteFirstPreview } = ctx;
+      const { toneBounds, collectedToneSamples, provisionalAdjustments, patchTile, noteFirstPreview } = ctx, compiled = intentForPhoto(ctx.compiled, entry.projectRefId);
       const { toneMatchMod, referenceProfile } = inputs;
       const internal = internalMapRef.current.get(entry.id);
       if (!internal) return 'dropped';
@@ -991,7 +992,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       // What the run loads before its first photo. The run calls it once; a Retry that comes before the run got
       // that far (Stop during the warm-up) calls it again under its own signal.
       const loadInputs = async (signal: AbortSignal): Promise<AskSetPrepInputs | null> => {
-        const needsSegmentation = Boolean(activeCompiled.backgroundFill) || activeCompiled.subjectFilter !== 'all';
+        const needsSegmentation = Boolean(activeCompiled.backgroundFill) || Object.keys(activeCompiled.photoFills ?? {}).length > 0 || activeCompiled.subjectFilter !== 'all';
         const segmentationMod = needsSegmentation ? await import('@/ui/projects/marketplace-batch-lazy/subjectCutout') : null;
         if (signal.aborted) return null;
         if (segmentationMod) {

@@ -5,14 +5,16 @@ import { aboutTheThing, saysSizeOfPhoto } from './steps/thingBefore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 /** A command the person pressed in Ask, with the words that led to it. Held in memory only: a reload starts without it. */
-export interface PressedCommand { readonly id: string; readonly title: string; readonly group: string; readonly words: string }
+export interface PressedCommand {
+  readonly id: string; readonly title: string; readonly group: string; readonly words: string;
+  /** Only shown as a button so far, under this message. */
+  readonly offeredUnder?: string;
+}
 
 interface Pressed extends PressedCommand {
   readonly documentId: string | null;
   /** The newest History step at the press; the step after it is the one this command made. */
   readonly before: Command | undefined;
-  /** Only shown as a button so far, under this message. */
-  readonly offeredUnder?: string;
   made?: Command;
   undone: boolean;
 }
@@ -54,6 +56,9 @@ export function rememberOfferedCommand(messageKey: string, command: PaletteComma
   const entry: Pressed = { id: command.id, title: command.title, group: command.group, words, documentId: useEditorStore.getState().document?.id ?? null, before: undefined, undone: false, offeredUnder: messageKey };
   pressed = at < 0 ? [...pressed, entry].slice(-KEPT) : pressed.map((one, index) => (index === at ? entry : one));
 }
+
+/** "Never mind": the button nobody pressed is nothing to go on from any more. */
+export function forgetOfferedCommand(offered: PressedCommand): void { pressed = pressed.filter(entry => entry !== offered); }
 
 const newestFor = (documentId: string | null): Pressed | null => pressed.filter(entry => entry.documentId === documentId && !entry.undone).at(-1) ?? null;
 /** The last command offered or pressed for the open photo: "twice that" goes on from it, unless Ask has drafted something since. */

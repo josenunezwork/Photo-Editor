@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksBesidesHand, readHandWork } from './handWords';
+import { asksBesidesHand, readHandRepair, readHandWork } from './handWords';
 
 describe('readHandWork reads the wish apart from limits, reasons, places and second wishes', () => {
   it('accepts hand wishes across kinds with limits, reasons, places, polite frames, quotes and second hand wishes', () => {
@@ -60,5 +60,142 @@ describe('readHandWork reads the wish apart from limits, reasons, places and sec
       expect([words, readHandWork(words)]).toEqual([words, null]);
     }
     expect(asksBesidesHand('Make the deep red in the photo warmer.')).toBe(true);
+  });
+});
+
+describe('readHandRepair catches paid local-repair orders and complaints without over-matching', () => {
+  it('accepts 25 local repair orders and complaints plus natural phrasings', () => {
+    const repairs = [
+      'the shadow beside the vase is too hard',
+      'her forehead is too shiny',
+      'there is a reflection in his glasses',
+      'even out her skin tone',
+      'reduce the redness on her cheek',
+      'even out the wall',
+      'the wall is blotchy',
+      'remove the crease in the shirt',
+      'iron the shirt',
+      'the shirt is wrinkled',
+      'smooth the wrinkles in the tablecloth',
+      'there is a cable on the floor',
+      'there is a hair on the lens',
+      'get rid of the scratch on the table',
+      'fix the scratch on the table',
+      'remove the stain on the carpet',
+      'clean the shoe',
+      'the shoe is dirty',
+      'make the sole white again',
+      'fix the chipped corner of the mug',
+      'fix the chip on the plate',
+      'the lid sits crooked',
+      'Please smooth out the dress.',
+      'Can you straighten the crooked frame?',
+      "there's a scuff on the leather",
+    ];
+    expect(repairs).toHaveLength(25);
+    const natural = [
+      'straighten the picture frame',
+      'the picture frame is crooked',
+      'straighten the photo frame',
+      'the photo frame is crooked',
+      'his nose is too shiny',
+      'her face is too shiny',
+      'her chin is too shiny',
+      'her face is blotchy',
+      'her forehead is shiny',
+      'the mug has a chip',
+      'the plate has a chip on the rim',
+      'the table has a scratch',
+      'the shirt has a crease',
+      'his glasses have a reflection',
+      'fix the chipped mug',
+      'repair the chipped plate',
+      'fix the crooked lid',
+      'the lid is on crooked',
+      'the sole of the shoe is dirty',
+      'even out the wall behind her',
+      'Please, can you iron the shirt?',
+      'Hey, can you iron the shirt?',
+      'Is there any way to fix the scratch on the table?',
+      'Would you mind ironing the shirt?',
+      'remove the stain on the back of the shirt',
+      'even out the floor',
+    ];
+    for (const words of [...repairs, ...natural]) {
+      expect([words, readHandRepair(words)]).toEqual([words, true]);
+    }
+  });
+
+  it('rejects 25 non-repair, whole-photo, declutter, architectural, food, body-shape, praise and question sentences', () => {
+    const rejected = [
+      'brighten her eyes',
+      'whiten her teeth',
+      'there is a dark patch on the wall',
+      'make the sole coral',
+      'remove the logo on the shirt',
+      'remove the candle',
+      'take the papers off the table',
+      'add a dog',
+      'make her smile',
+      'replace the sky',
+      'make him look younger',
+      'turn it into a painting',
+      'her skin looks great',
+      'the shirt is nice',
+      'is the wall blotchy?',
+      'the wall is blotchy?',
+      'fix his nose',
+      'smooth her jawline',
+      'make her face thinner',
+      'straighten her hair',
+      'clean up the background',
+      'clean the photo',
+      'reduce the shadows',
+      'the shadows are too dark',
+      'iron the shirt and add a dog',
+    ];
+    expect(rejected).toHaveLength(25);
+    const guardCases = [
+      'clean up the desk',
+      'clean up the kitchen',
+      'clean up the counter',
+      'clean up the shelf',
+      'clean the bedroom',
+      'clean up the yard',
+      'clean up the street',
+      'clean up the desk in the background',
+      'clean up the person in the background',
+      'clean up the writing on the wall',
+      'clean the table',
+      'clean up the scanned page',
+      'reduce the redness in the photo',
+      'remove the dust in the whole photo',
+      'smooth the wrinkles around her eyes',
+      'even out the skin on her face',
+      'fix the dent in his nose',
+      'straighten his back',
+      'straighten her bangs',
+      'straighten her curls',
+      'straighten the person',
+      'remove the chips on the plate',
+      'there are chips on the table',
+      'the wall is crooked',
+      'the walls are crooked',
+      'the window is crooked',
+      'the doorway is crooked',
+      'the tower is crooked',
+      'the pillar is crooked',
+      'the vertical lines are crooked',
+      'the light is uneven',
+      'the tone is uneven',
+      'fix his chipped tooth',
+      'his tooth is crooked',
+      'his back is crooked',
+      'the floor is crooked',
+      'the ceiling is crooked',
+    ];
+    for (const words of [...rejected, ...guardCases]) {
+      expect([words, readHandRepair(words)]).toEqual([words, false]);
+    }
   });
 });

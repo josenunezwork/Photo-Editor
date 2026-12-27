@@ -64,11 +64,7 @@ export async function readSeenSampleAsync(
   } catch { return null; }
 }
 
-/**
- * The picture as it is up to and including one layer. What lies above is left out: an adjustment up there is applied to
- * whatever is put on this layer, so reading through it would apply it twice.
- */
-export function readSeenUpTo(document: Document, layerId: string, rect: RectShape): ReadbackPixels | null {
+function documentUpToLayer(document: Document, layerId: string): Document | null {
   const above = new Set<string>();
   const visited = new Set<string>();
   for (let id: string | null = layerId; id !== null && !visited.has(id);) {
@@ -79,8 +75,30 @@ export function readSeenUpTo(document: Document, layerId: string, rect: RectShap
     for (const layer of document.layers.slice(at + 1)) if (layer.parentId === own.parentId) above.add(layer.id);
     id = own.parentId;
   }
+  if (above.size === 0) return document;
   const layers = document.layers.map((layer) => (above.has(layer.id) ? { ...layer, visible: false } : layer));
+  return { ...document, layers, revision: nextTransientRenderRevision(0) };
+}
+
+/**
+ * The picture as it is up to and including one layer. What lies above is left out: an adjustment up there is applied to
+ * whatever is put on this layer, so reading through it would apply it twice.
+ */
+export function readSeenUpTo(document: Document, layerId: string, rect: RectShape): ReadbackPixels | null {
+  const target = documentUpToLayer(document, layerId);
+  if (!target) return null;
   try {
-    return reader?.(above.size === 0 ? document : { ...document, layers, revision: nextTransientRenderRevision(0) }, rect) ?? null;
+    return reader?.(target, rect) ?? null;
   } catch { return null; } // An adjustment the graphics card has no room for: read as nothing, like any other failed read.
+}
+
+/** Async sister of {@link readSeenUpTo}: uses the lent PBO composite reader when available. */
+export async function readSeenUpToAsync(
+  document: Document,
+  layerId: string,
+  rect: RectShape,
+  signal?: AbortSignal,
+): Promise<ReadbackPixels | null> {
+  const target = documentUpToLayer(document, layerId);
+  return target ? readSeenDocumentAsync(target, rect, signal) : null;
 }
