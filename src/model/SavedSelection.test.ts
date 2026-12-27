@@ -753,6 +753,9 @@ describe('selection fast paths match reference loops across 200 selections', () 
     }
     const oddData = Float32Array.from([-0.5, -0, 0, 0.001, 0.5, 0.999, 1, 1.5, Number.NaN, 1, 1, 0, 0, 0.5, 1]);
     cases.push(['odd-unclamped 5x3', createSelectionFromNormalizedMask(5, 3, oddData, 0, { x: 0, y: 0, w: 5, h: 3 })]);
+    const nanBlock = createSelectionFromNormalizedMask(8, 8, new Float32Array(64).fill(Number.NaN), 0, null);
+    ensureSelectionBlockSummary(nanBlock);
+    cases.push(['all-nan-with-summary 8x8', nanBlock]);
     const longRun = new Float32Array(29 * 23);
     longRun.fill(1, 0, 520);
     longRun[520] = 0.999; // quantizes to 255, must merge into the 1.0 run

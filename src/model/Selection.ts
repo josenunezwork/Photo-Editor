@@ -577,7 +577,7 @@ export function invertSelection(selection: Selection | null, width: number, heig
   }
   const bounds = hadNaN ? positiveBoundsFromMask(width, height, result) : boundsFromMask(width, height, result);
   const inverted = createSelectionFromNormalizedMask(width, height, result, selection.feather, bounds);
-  attachInvertedSelectionBlockSummary(selection, inverted, sameSize && !hadHalf);
+  attachInvertedSelectionBlockSummary(selection, inverted, sameSize && !hadHalf && !hadNaN);
   return inverted;
 }
 
