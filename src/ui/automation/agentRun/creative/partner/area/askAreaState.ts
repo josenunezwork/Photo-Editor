@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
 import type { CanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
 import type { Document } from '@/model/Document';
-import type { Selection } from '@/model/Selection';
+import { isKnownFullSelection, type Selection } from '@/model/Selection';
 
 export type AskAreaToolMode = 'idle' | 'point' | 'brush';
 
@@ -461,6 +461,7 @@ function selectionMarksPartOfPhoto(selection: Selection, width: number, height: 
   ) {
     return false;
   }
+  if (isKnownFullSelection(selection)) return false;
   const cached = partialSelectionCache.get(selection);
   if (cached !== undefined) return cached;
   const data = selection.data;

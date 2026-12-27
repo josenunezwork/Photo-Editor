@@ -96,7 +96,7 @@ import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
-import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, engineWaitsForAPress, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer } from './askEnginePrompt';
+import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, engineWaitsForAPress, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer, replyWithoutAnEdit } from './askEnginePrompt';
 import { hasNothingOfAsksToUndo, offerThatAnswersAll, useAskToolOffer } from './useAskToolOffer';
 import { pressedCommandFor } from '@/lib/command/commandFollowUp';
 import { onlyGoesOn } from '@/lib/command/steps/sayFollowUpInFull';
@@ -1143,7 +1143,7 @@ export function AskExperience(props: AskExperienceProps) {
   const vague = engineRouted || !replySettled ? null : peekAskVagueReadings(openDocument, latestWords);
   // A removal (or "this") the quick edits did not understand is answered in Ask's own words, naming the tool that can.
   const removalHint = withoutAnEdit === null && (removalTarget !== null || pointRequest) && !activeAskArea.hasArea && !currentRequestDrafted && view.reply?.kind === 'hint' && view.reply.reason === 'not-understood';
-  const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : vague?.answer ? vague.answer : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest || nativeCableRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
+  const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : vague?.answer ? vague.answer : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest || nativeCableRequest ? null : offTopic ? replyWithoutAnEdit(latestWords) : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null && subjectBackgroundFailure === null && !heldOffer && !toolsAnswerAll ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : layerLine ?? retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
     ?? (currentFailure && hasTools && !noStraightenLineHint && !toolAnswers ? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure : null)
@@ -1439,7 +1439,7 @@ export function AskExperience(props: AskExperienceProps) {
     : nextWordsRow;
   // The discarded turn keeps a quiet Bring Back until the next request, a photo change or End Ask (the host holds the
   // draft in memory and releases it then); it restores the same draft, unkept, and writes nothing to History.
-  const bringBack = discardedTurn && props.discardedDraft ? <div className="flex shrink-0 px-1" data-ask-bring-back-row="true">
+  const bringBack = (discardedTurn || offTopic && !setReviewOpen && !taskWorkspaceActive && view.currentDraft === null && viewSettled) && props.discardedDraft ? <div className="flex shrink-0 px-1" data-ask-bring-back-row="true">
     <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
       // The button leaves with the discarded turn; focus goes on to the box, never to the page.
       const owned = document.activeElement === event.currentTarget;
@@ -1464,7 +1464,7 @@ export function AskExperience(props: AskExperienceProps) {
   // reopened on an old Keep shows no pill; it leaves on its own clock and is not shown again for the same turn.
   const pillSeat = !setReviewOpen && !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current';
   const settledKind = !pillSeat || draftOnPhoto || !latestMessage ? null
-    : (kept && keptUndo?.available || undone) && keptUndo ? 'kept' as const : discardedTurn && props.discardedDraft ? 'discarded' as const : null;
+    : (kept && keptUndo?.available || undone) && keptUndo ? 'kept' as const : bringBack ? 'discarded' as const : null;
   const settledCandidate = settledKind && latestMessage ? `${latestMessage.id}:${settledKind}` : null;
   if (draftOnPhoto) settleArm.current = { bar: true, key: null };
   else if (settleArm.current.bar && settledCandidate) settleArm.current = { bar: false, key: settledCandidate };
@@ -1607,7 +1607,7 @@ export function AskExperience(props: AskExperienceProps) {
   // The live region's one sentence (CP1 §12), first match wins.
   const status = (text: string | null | undefined, key?: string) => text ? { text, key } : null;
   const statusMessage: { text: string; key?: string | undefined } | null = nativeSpotRequest || nativeCableRequest ? null : setReviewOpen ? status(requestReply)
-    : question && !explicitQuestion ? status(question, questionKey) : needsAnswer ? null : offTopic ? status(ASK_COPY.photoEditsOnly, replyRequestKey)
+    : question && !explicitQuestion ? status(question, questionKey) : needsAnswer ? null : offTopic ? status(replyWithoutAnEdit(latestWords), replyRequestKey)
     : layerLine ? status(layerLine, `layer-${replyRequestKey}`) : retouchReply ? status(retouchReply, `retouch-${replyRequestKey}`) : subjectBackgroundFailure && !unservedReply ? status(subjectBackgroundFailure)
     : keptActionFailure ? status(keptActionFailure.message) : unservedReply || currentFailure && hasTools ? status(unservedReply ?? causeLine ?? (toolAnswers ? editorToolsLine : null) ?? engineFallbackReply ?? nearestReply ?? currentFailure, `unserved-${replyRequestKey}`)
     : kept ? status(ASK_ANNOUNCEMENT_COPY.committed, `kept-${replyRequestKey}`) : enginePrompt.kind === 'full' ? status(enginePrompt.message, `engine-disconnected-${replyRequestKey}`)

@@ -36,6 +36,7 @@ import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/pro
 import { ProjectMethodSourceError, type ProjectMethodReadPermission } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
+import { hasOwnEdit } from '@/ui/projects/overview/projectOverview';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { objectModelRefusals, wasAnsweredWithoutModel } from '@/lib/segmentation/objectModelChoice';
@@ -107,6 +108,8 @@ export interface ProjectSampleOption extends MethodSampleOption, ProjectSampleSu
   readonly hasPreview: boolean;
   /** Set only for a photo flagged as a reject in the cull, so Looks does not suggest it. */
   readonly rejected?: true;
+  /** Set only for a photo that already has saved edits, so Looks prefers untouched ones. */
+  readonly edited?: true;
 }
 
 /** Try still reads and binds its own witness. Neither the thumbnail nor this assessment is proof. */
@@ -116,17 +119,38 @@ export async function projectSampleOption(ref: LibraryDocumentRef, thumbnail: st
   return { sample: { id: ref.id, sourceIdentity: ref.id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
     width: Math.max(1, ref.width), height: Math.max(1, ref.height), decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null },
   ...projectSampleFeatures(pixels, anchorClipped), hasPreview: pixels !== null,
-  ...((ref as LibraryDocumentRef & { readonly flag?: unknown }).flag === 'reject' ? { rejected: true as const } : {}) };
+  ...((ref as LibraryDocumentRef & { readonly flag?: unknown }).flag === 'reject' ? { rejected: true as const } : {}),
+  ...(hasOwnEdit(ref) ? { edited: true as const } : {}) };
 }
 
-/** The fewest photos a look is tried on; rejects are left out only while at least this many others remain. */
+/** The fewest photos a look is tried on; rejects and edited photos are left out only while at least this many others remain. */
 const MIN_SUGGESTED_SAMPLES = 3;
 
-export function suggestProjectSamples(options: readonly (MethodSampleOption & { readonly rejected?: true })[], total: number): readonly string[] {
-  // A culled reject is not what the look should be built from. When the cull left too few others, suggest as before.
-  const kept = options.filter(option => option.rejected !== true);
-  const pool = kept.length >= MIN_SUGGESTED_SAMPLES ? kept : options;
-  return suggestMethodSamples(pool, Math.min(5, 3 + Math.floor(total / 8))).selected.map(o => o.sample.id);
+export function suggestProjectSamples(options: readonly (MethodSampleOption & { readonly rejected?: true; readonly edited?: true })[], total: number): readonly string[] {
+  // Culled rejects and already-edited photos are not what a new look should be built from. Leave out both while
+  // enough others remain; with 1–2 untouched photos, keep them and fill the rest from non-rejected ones; with too few
+  // non-rejected, suggest from all as before.
+  const count = Math.min(5, 3 + Math.floor(total / 8));
+  const distinctCount = (items: readonly MethodSampleOption[]) => new Set(items.map(o => o.sample.originalByteDigest)).size;
+  const notRejected = options.filter(option => option.rejected !== true);
+  const unedited = notRejected.filter(option => option.edited !== true);
+  if (distinctCount(unedited) >= MIN_SUGGESTED_SAMPLES) return suggestMethodSamples(unedited, count).selected.map(o => o.sample.id);
+  if (distinctCount(notRejected) >= MIN_SUGGESTED_SAMPLES) {
+    const selected = suggestMethodSamples(notRejected, count).selected;
+    if (!unedited.length || !selected.length) return selected.map(o => o.sample.id);
+    const picked: MethodSampleOption[] = [], digests = new Set<string>();
+    const add = (option: MethodSampleOption) => {
+      if (picked.length >= selected.length || digests.has(option.sample.originalByteDigest)) return;
+      digests.add(option.sample.originalByteDigest);
+      picked.push(option);
+    };
+    const selectedIds = new Set(selected.map(o => o.sample.id));
+    const rank = (o: MethodSampleOption) => (selectedIds.has(o.sample.id) ? 2 : 0) + ((o.subjectConfidence ?? 0) > 0 ? 1 : 0);
+    for (const option of [...unedited].sort((a, b) => rank(b) - rank(a) || (a.sample.id < b.sample.id ? -1 : a.sample.id > b.sample.id ? 1 : 0))) add(option);
+    for (const option of [...selected, ...notRejected]) add(option);
+    return picked.map(o => o.sample.id);
+  }
+  return suggestMethodSamples(options, count).selected.map(o => o.sample.id);
 }
 
 // ── Proof ───────────────────────────────────────────────────────────────────

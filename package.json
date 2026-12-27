@@ -14,6 +14,7 @@
     "catalogue:consistency": "vite-node scripts/catalogue/consistencyCli.ts",
     "catalogue:fix": "vite-node scripts/catalogue/consistencyCli.ts",
     "catalogue:one-shape": "vite-node scripts/catalogue/oneShapeCli.ts",
+    "catalogue:unmark": "vite-node scripts/catalogue/unmarkCli.ts",
     "method": "vite-node scripts/method.ts",
     "hand": "vite-node scripts/hand/cli.ts",
     "automation:run": "vite-node scripts/automation/recordedRun.ts",

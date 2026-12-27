@@ -23,7 +23,7 @@ export { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadable
 export { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects, regionTileRects } from '@/ui/canvas/pixelOps/regionTileHistory';
 export { applySelectionEdit } from '@/ui/canvas/pixelOps/selectionEdit';
 export { coverageEffectForTool, coverageFlushFingerprint, spotHealLayerIsEligible } from '@/ui/canvas/pixelOps/strokeSamples';
-export { scopedExportPixels, scopedExportPixelsAsync, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from '@/ui/canvas/snapshot/exportRegions';
+export { scopedExportPixels, scopedExportPixelsAsync, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBufferAsync } from '@/ui/canvas/snapshot/exportRegions';
 export { SteadyStrokeHost } from '@/ui/canvas/hand/steadyStrokeHost';
 export { layerCarriedTo, transformSnapScene, transformStep } from '@/ui/canvas/hooks/transformDrag';
 export { runPlaceDocumentCompositeCopy } from '@/ui/canvas/runPlaceDocumentCompositeCopy';

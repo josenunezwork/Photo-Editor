@@ -229,6 +229,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-multi-photo-shared': [
     'src/ui/dialogs/MultiPhotoPickStage.tsx',
     'src/ui/dialogs/multiPhotoDocument.ts',
+    'src/ui/dialogs/useLeaveQuestion.tsx',
   ],
   // File ▸ Join into a Panorama: its window, and the host of its worker.
   'menu-rare-panorama': [

@@ -1,0 +1,6 @@
+{
+  "lane": "neon122",
+  "files": ["src/model/Selection.ts", "src/model/selectionBlockSummary.ts"],
+  "kind": "equivalent",
+  "reason": "Tracks full selections by backing array in a WeakMap via isKnownFullSelection, adds translated/inverted block-summary helpers, and optimizes invertSelection; 200-case equivalence tests verify bit-identical inverted masks, bounds, and block summaries."
+}

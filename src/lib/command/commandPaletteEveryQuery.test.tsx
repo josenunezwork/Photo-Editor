@@ -8,8 +8,9 @@ import { MenuBar } from '@/ui/layout/MenuBar';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { PaletteCommand } from './commandPaletteCore';
 import { commandPaletteDisplayTitle, commandPaletteRowPlace } from './commandPaletteCopy';
-import { commandPaletteGroupFilterItems } from './commandPalette';
+import { commandPaletteAgentOfferCandidateGoal, commandPaletteGroupFilterItems } from './commandPalette';
 import { commandPaletteHomeSection, searchPaletteCommands } from './commandPaletteSearch';
+import { askToolsFor, readAskToolOffer } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { searchPhraseKey } from './searchWishes';
 import { SEARCH_ONLY_PHRASES } from './searchWords';
 
@@ -217,5 +218,73 @@ describe('sixty things a person types into Search Commands', () => {
     expect(first('select the sky', ['editor.image.sky'])).toBe('Select > Sky');
     expect(first('replace the sky', ['editor.select.sky'])).toBe('Image > Sky');
     expect(rows('mask the sky').map((match) => named(match.command))).toContain('Layer > Add Mask');
+  });
+
+  it('finds everyday wishes and offers Ask for an unmatched single word of three or more letters', () => {
+    const everyday: ReadonlyArray<readonly [query: string, first: string]> = [
+      ['sort out bad photos', 'Window > Project Hub'],
+      ['delete blurry photos', 'Window > Project Hub'],
+      ['pick the best photos', 'Window > Project Hub'],
+      ['find duplicates', 'Window > Project Hub'],
+      ['photo album', 'File > New Collage from Photos'],
+      ['photo book', 'File > New Collage from Photos'],
+      ['wallpaper for phone', 'Image > Same in Another Size'],
+      ['look younger', 'Filter > Smooth Skin'],
+      ['take someone out', 'Tools > Healing Brush'],
+      ['fix flash', 'Image > Shadows-Highlights'],
+      ['glare on glasses', 'Tools > Healing Brush'],
+      ['where is my photo', 'File > Open Recent'],
+      ['get deleted photo back', 'File > Open Recent'],
+      ['get my photo back', 'File > Open Recent'],
+      ['find a photo', 'File > Open Recent'],
+      ['too many megabytes', 'File > Export Image'],
+      ['photo for job application', 'File > Passport or ID Photo'],
+      ['cv photo', 'File > Passport or ID Photo'],
+      ['photo for resume', 'File > Passport or ID Photo'],
+      ['linkedin photo', 'Image > Same in Another Size'],
+      ['turn the photo round', 'Image > Rotate 90° CW'],
+      ['turn picture around', 'Image > Rotate 90° CW'],
+      ['scan a letter', 'Image > Clean Up a Page'],
+      ['christmas letter', 'File > New from a Design'],
+      ['certificate', 'File > New from a Design'],
+      ['save to desktop', 'File > Export Image'],
+      ['make a copy', 'File > Duplicate Document'],
+      ['combine into one pdf', 'File > Convert Photos'],
+      ['sun behind us', 'Image > Shadows-Highlights'],
+      ['put two photos together', 'File > New Collage from Photos'],
+      ['smile', 'Edit > Combine Group Photos'],
+    ];
+    expect(everyday.map(([query]) => [query, rows(query)[0] ? named(rows(query)[0]!.command) : null])).toEqual(everyday);
+    expect(searchPaletteCommands(commands, 'find duplicates', [], commandPaletteDisplayTitle).note).toContain('project');
+    expect(searchPaletteCommands(commands, 'photo book', [], commandPaletteDisplayTitle).note).toContain('photo books');
+    // Unrelated searches stay on their commands: no hijacking from new phrases or NO_COMMAND_FOR entries.
+    const unchanged: ReadonlyArray<readonly [query: string, first: string]> = [
+      ['where is the brush', 'Tools > Brush'],
+      ['where is layers', 'Window > Go to Layers Panel'],
+      ['get back my layers', 'Window > Go to Layers Panel'],
+      ['album cover', 'Layer > Words on Photo'],
+      ['remove glare', 'Image > Shadows-Highlights'],
+      ['backlit', 'Image > Add Light'],
+      ['improve bad photos', 'Image > Auto Contrast'],
+      ['brighten bad photos', 'Image > Brightness-Contrast'],
+      ['link', 'Image > Update Sizes'],
+      ['deleted', 'Layer > Delete Layer'],
+      ['make a copy of this layer', 'Layer > Duplicate Layer'],
+    ];
+    expect(unchanged.map(([query]) => [query, rows(query)[0] ? named(rows(query)[0]!.command) : null])).toEqual(unchanged);
+    // Ask does not route Search-only wishes ("smile", "look younger", "glare on glasses", "certificate") or alter "photo book" / "make a copy".
+    for (const phrase of ['smile', 'look younger', 'glare on glasses', 'certificate']) {
+      expect(askToolsFor(commands, phrase, phrase), phrase).toEqual([]);
+      expect(readAskToolOffer(commands, [phrase], phrase, false, null).commands, phrase).toEqual([]);
+    }
+    expect(askToolsFor(commands, 'photo book', 'photo book').map(named)).not.toContain('File > New Collage from Photos');
+    expect(askToolsFor(commands, 'make a copy', 'make a copy').map(named)).not.toContain('File > Duplicate Document');
+    for (const word of ['zoom', 'blur', 'export', 'smile', 'certificate']) {
+      expect(commandPaletteAgentOfferCandidateGoal(word, rows(word)), word).toBeNull();
+    }
+    expect(commandPaletteAgentOfferCandidateGoal('xqz', rows('xqz'))).toBe('xqz');
+    for (const noise of ['xz', '...', '---', '???', '123']) {
+      expect(commandPaletteAgentOfferCandidateGoal(noise, rows(noise)), noise).toBeNull();
+    }
   });
 });

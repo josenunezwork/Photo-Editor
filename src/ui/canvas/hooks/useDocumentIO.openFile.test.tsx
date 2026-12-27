@@ -21,6 +21,7 @@ import { fitViewport } from '@/state/slices/viewportSlice';
 import { captureDocumentCopy } from './duplicateDocument';
 import { PhotoDisplayRefusal } from './fileOpenRefusal';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
+import { OPEN_BATCH_NOTICE_POLICY } from './openImportCopy';
 import { recordSavedRevertFile } from './savedRevertSource';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 
@@ -28,10 +29,10 @@ const PHOTO = { width: 100, height: 70 };
 const PROJECTS_BOX = { width: 1440, height: 860, dpr: 1 };
 const EDITOR_BOX = { width: 1096, height: 762, dpr: 1 };
 
-async function archive(viewport: SavedViewport): Promise<Uint8Array> {
+async function archive(viewport: SavedViewport, name = 'Poster'): Promise<Uint8Array> {
   const layer = createRasterLayer({ id: 'a', name: 'Layer', ...PHOTO });
   return createGimpshopArchive({
-    document: createDocument({ id: 'doc', name: 'Poster', ...PHOTO, layers: [layer] }),
+    document: createDocument({ id: 'doc', name, ...PHOTO, layers: [layer] }),
     viewport,
     readLayerPixels: () => ({ ...PHOTO, data: new Uint8Array(PHOTO.width * PHOTO.height * 4).fill(200) }),
     readMaskPixels: () => null,
@@ -95,7 +96,7 @@ function editor(ensureRendererReady?: DocumentLifecyclePorts['ensureRendererRead
     });
     return { ...io, closeDocumentTab: lifecycle.closeDocumentTab, saveProject: lifecycle.saveProject, switchDocumentTab: lifecycle.switchDocumentTab };
   });
-  return { compositor, result, showToast, askToClose: ports.setCloseDocumentRequest, latest: ports.latestRecentCaptureTokensRef.current };
+  return { compositor, result, showToast, askToClose: ports.setCloseDocumentRequest, latest: ports.latestRecentCaptureTokensRef.current, tabOperationBusyRef: ports.tabOperationBusyRef };
 }
 
 const tabs = () => useDocumentTabsStore.getState().tabs;
@@ -162,7 +163,10 @@ it.each([true, false])('blames no file when the photo display does not start, an
   await result.current.openFileByMode(read(disk, 'a.gimpshop'), 'open');
   await result.current.openFileList([read(disk, 'a.gimpshop'), read(disk, 'b.gimpshop'), read(disk, 'c.gimpshop')]);
   expect(start).toHaveBeenCalledTimes(2);
-  expect(showToast.mock.calls).toEqual(told ? [] : [['why', 'error'], ['why', 'error']]);
+  expect(showToast.mock.calls).toEqual(told ? [] : [
+    ['why', 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY],
+    ['why', 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY],
+  ]);
   expect(tabs().map((tab) => tab.kind)).toEqual(['empty']);
 });
 
@@ -402,5 +406,131 @@ describe('opening a file that is already open', () => {
     await expect(find(undefined, undefined, true)).resolves.toBeNull();
     const broken = Object.assign(handleOn(disk, 'photo.png'), { isSameEntry: async () => { throw new Error('unavailable'); } });
     await expect(find(undefined, broken)).resolves.toBeNull();
+  });
+});
+
+describe('opening several photos quickly', () => {
+  const slowFile = async (name: string, delayMs: number, corrupt = false) => {
+    const bytes = corrupt
+      ? new Uint8Array([1, 2, 3, 4])
+      : await archive({ zoom: 1, panX: 0, panY: 0, fit: true }, name);
+    const file = read({ bytes, lastModified: 1 }, `${name.toLowerCase()}.gimpshop`);
+    const raw = await file.arrayBuffer();
+    vi.spyOn(file, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => {
+      setTimeout(() => { resolve(raw); }, delayMs);
+    }));
+    return file;
+  };
+
+  it('opens four slow photos asked 50 ms apart into four tabs in order, with the last one in front', async () => {
+    await import('./documentTabPaging');
+    const { result, showToast } = editor();
+    const files = await Promise.all(['First', 'Second', 'Third', 'Fourth'].map((name) => slowFile(name, 250)));
+    vi.useFakeTimers();
+    try {
+      const openings: Array<ReturnType<typeof result.current.openFileByMode>> = [];
+      for (const file of files) {
+        openings.push(result.current.openFileByMode(file, 'open'));
+        await vi.advanceTimersByTimeAsync(50);
+      }
+      await vi.advanceTimersByTimeAsync(2000);
+      const outcomes = await Promise.all(openings);
+      expect(outcomes.map((outcome) => outcome.opened)).toEqual([true, true, true, true]);
+      expect(tabs().map((tab) => tab.title)).toEqual(['First', 'Second', 'Third', 'Fourth']);
+      expect(useDocumentTabsStore.getState().activeTabId).toBe(tabs()[3]!.id);
+      expect(useEditorStore.getState().document?.name).toBe('Fourth');
+      expect(showToast).not.toHaveBeenCalledWith(expect.anything(), 'error');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a fast photo behind a slow one in asked order and names a damaged file without stopping later opens', async () => {
+    await import('./documentTabPaging');
+    const { result, showToast } = editor();
+    const [large, damaged, small] = await Promise.all([
+      slowFile('Large', 300),
+      slowFile('Damaged', 100, true),
+      slowFile('Small', 10),
+    ]);
+    vi.useFakeTimers();
+    try {
+      const first = result.current.openFileByMode(large, 'open');
+      await vi.advanceTimersByTimeAsync(50);
+      const second = result.current.openFileByMode(damaged, 'open');
+      await vi.advanceTimersByTimeAsync(50);
+      const third = result.current.openFileByMode(small, 'open');
+      await vi.advanceTimersByTimeAsync(2000);
+      const outcomes = await Promise.all([first, second, third]);
+      expect(outcomes.map((outcome) => outcome.opened)).toEqual([true, false, true]);
+      expect(tabs().map((tab) => tab.title)).toEqual(['Large', 'Small']);
+      expect(useEditorStore.getState().document?.name).toBe('Small');
+      expect(showToast).toHaveBeenCalledWith(expect.stringContaining('damaged.gimpshop'), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps non-Alt multi-file drops and subsequent opens in drop order on an open canvas', async () => {
+    await import('./documentTabPaging');
+    const { result } = editor();
+    const [first, second, third, fourth] = await Promise.all(['First', 'Second', 'Third', 'Fourth'].map((name) => slowFile(name, 120)));
+    vi.useFakeTimers();
+    try {
+      await vi.runAllTimersAsync();
+      const openFirst = result.current.openFileByMode(first, 'open');
+      await vi.advanceTimersByTimeAsync(200);
+      await openFirst;
+      // Now a photo is open and hub is closed. Start loading a slow photo, then drop 2 files without Alt and open a 4th.
+      const openSecond = result.current.openFileByMode(second, 'open');
+      await vi.advanceTimersByTimeAsync(20);
+      const dropThirdAndFourth = result.current.handleCanvasDrop([third, fourth], [Promise.resolve(null), Promise.resolve(null)], false);
+      const openFifth = result.current.openFileByMode(await slowFile('Fifth', 20), 'open');
+      await vi.advanceTimersByTimeAsync(1000);
+      await Promise.all([openSecond, dropThirdAndFourth, openFifth]);
+      expect(tabs().map((tab) => tab.title)).toEqual(['First', 'Second', 'Third', 'Fourth', 'Fifth']);
+      expect(useEditorStore.getState().document?.name).toBe('Fifth');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits if another tab action grabs busy during async pre-work before runAsNewDocumentTab', async () => {
+    await import('./documentTabPaging');
+    const { result, showToast, tabOperationBusyRef } = editor();
+    const file = await slowFile('AfterBusy', 20);
+    vi.useFakeTimers();
+    try {
+      // Simulate a concurrent tab switch/close holding busy while handleCanvasDrop awaits its handle promise.
+      const deferredHandle = new Promise<FileSystemFileHandle | null>((resolve) => {
+        setTimeout(() => {
+          tabOperationBusyRef.current = true;
+          useDocumentTabsStore.setState({ busy: true });
+          setTimeout(() => {
+            tabOperationBusyRef.current = false;
+            useDocumentTabsStore.setState({ busy: false });
+          }, 80);
+          resolve(null);
+        }, 20);
+      });
+      const opening = result.current.handleCanvasDrop([file], [deferredHandle], true);
+      await vi.advanceTimersByTimeAsync(300);
+      await opening;
+      expect(tabs().map((tab) => tab.title)).toEqual(['AfterBusy']);
+      expect(showToast).not.toHaveBeenCalledWith('Another photo is still opening.', 'info');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('files a damaged-file error as an application notice even when the next open arrives later', async () => {
+    await import('./documentTabPaging');
+    const { result, showToast } = editor();
+    const damaged = await slowFile('SoloDamaged', 5, true);
+    const next = await slowFile('NextGood', 5);
+    await expect(result.current.openFileByMode(damaged, 'open')).resolves.toEqual({ opened: false });
+    await expect(result.current.openFileByMode(next, 'open')).resolves.toEqual({ opened: true });
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('solodamaged.gimpshop'), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+    expect(tabs().map((tab) => tab.title)).toEqual(['NextGood']);
   });
 });
