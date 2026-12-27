@@ -96,14 +96,14 @@ export function askNextWords({
   /** Thread history (kept, draft, discarded, refused) used to drop repeated or turned-down steps. */
   stack?: AskSuggestionStack | null;
   /** What else a vague request may have meant on this photo (`peekAskVagueReadings`). */
-  readings?: readonly VagueReading[];
+  readings?: readonly (VagueReading | AskNextWord)[];
   limit?: number;
 }>): readonly AskNextWord[] {
   if (!kept) {
     const words = discardedWords?.trim();
     // Only a reading turned down in its own words is dropped: "fix the exposure" is no refusal of a brighter photo.
     const turnedDown = new Set([...stack?.discarded ?? [], ...stack?.refused ?? []].map(readingWords));
-    const offered = readings.map(reading => READING_STEPS[reading]).filter(({ text }) => !turnedDown.has(readingWords(text)))
+    const offered = readings.map((reading): AskNextWord => typeof reading === 'string' ? READING_STEPS[reading] : reading).filter(({ text }) => !turnedDown.has(readingWords(text)))
       .slice(0, Math.max(0, limit)).map(({ id, label, text, glyph }) => ({ id, label, text, glyph }));
     if (words) {
       const retry: readonly AskNextWord[] = [

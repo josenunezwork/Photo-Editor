@@ -1,8 +1,10 @@
 import type { VagueReading } from '@/lib/automation/agent/creativePartner/vagueAskReading';
+import type { AskNextWord } from './askNextWordsChoice';
 
 /** What Ask saw where a vague request changed nothing: too little white, a lean, or nothing it can fix. */
 export type AskVagueSeen = 'dim' | 'leans' | 'settled';
-type VagueAnswer = Readonly<{ readings: readonly VagueReading[]; seen: AskVagueSeen | null }>;
+/** `answer`: what was measured, said to somebody who asked why the photo looks as it does; its one reading mends that. */
+type VagueAnswer = Readonly<{ readings: readonly (VagueReading | AskNextWord)[]; seen: AskVagueSeen | null; answer?: string }>;
 type NotedAnswer = VagueAnswer & Readonly<{ documentId: string; revision: number; text: string }>;
 
 const NOTHING_NOTED: VagueAnswer = Object.freeze({ readings: Object.freeze([]), seen: null });
@@ -24,5 +26,5 @@ export function noteAskVagueReadings(next: NotedAnswer | null): void {
  */
 export function peekAskVagueReadings(document: Readonly<{ id: string; revision: number }> | null | undefined, text: string): VagueAnswer {
   if (!noted || noted.documentId !== document?.id || noted.text.trim() !== text.trim()) return NOTHING_NOTED;
-  return noted.revision === document.revision ? noted : { ...NOTHING_NOTED, seen: noted.seen };
+  return noted.revision === document.revision ? noted : { ...NOTHING_NOTED, seen: noted.seen, ...(noted.answer === undefined ? {} : { answer: noted.answer }) };
 }

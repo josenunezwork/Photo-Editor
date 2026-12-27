@@ -4,6 +4,7 @@ import { isStraightenRequestV1 } from '@/lib/automation/agent/creativePartner/ge
 import { autoCorrectionKind, namedCorrectionKind, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readColourCastRequest, readMeasuredWish } from '@/lib/automation/agent/creativePartner/namedProblems';
 import { isVagueBackdropAskV1, vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
+import { readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
@@ -87,7 +88,8 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   if (!words || input.markedArea === true || readMarkRemovalRequest(words) || !singleOpaqueRasterCandidate(input.document)) {
     return { kind: 'admit-first' };
   }
-  if (isUndressingWish(words)) return { kind: 'admit-first' };
+  // Only the session has the numbers that say why the photo is gray or dark.
+  if (isUndressingWish(words) || readWhyQuestionV1(words)) return { kind: 'admit-first' };
   const { document, photoStatistics } = input;
   if (readSubjectCorrectionV1(words)?.replacement || readBackgroundFrameCompoundV1(words)) return { kind: 'admit-first' };
   const compound = readCreativeAssignmentCompoundStepsV1(words, document);

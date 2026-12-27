@@ -53,6 +53,7 @@ import { withDraftExposure, createCreativePartnerPhotoStatistics } from './creat
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import { autoCorrectionKind, readVagueMessageV1, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { isVagueBackdropAskV1, otherVagueReadingsV1, vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
+import { answerWhyV1, readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
 import { noteAskVagueReadings } from '@/ui/automation/agentRun/creative/partner/askNextWordsChoiceReadings';
 import { CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentContextualFollowUpV1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentChangeToUndoV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentLayerFromAreaV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
@@ -831,7 +832,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   };
   /** What else “fix this” may have meant, and what Ask saw where it changed nothing. Noted before the answer they go with. */
   const noteOtherReadings = async (request: PhotoStepRequest, graph: CreativeAssignmentGraphV1 | null, signal: AbortSignal): Promise<void> => {
-    const { text, attempt: { origin, source } } = request, kind = graph && origin === 'local' && request.scope.kind === 'whole-photo' ? autoCorrectionKind(text) : null;
+    const { text, attempt: { origin, source } } = request, why = origin === 'local' && request.scope.kind === 'whole-photo' ? readWhyQuestionV1(text) : null;
+    if (why) {
+      const measured = await photoStatistics.get(signal), stats = measured && lookStatistics(measured), said = stats && answerWhyV1(why, stats);
+      return noteAskVagueReadings(said ? { documentId: source.documentId, revision: source.revision, text, seen: null, answer: said.answer, readings: [{ id: 'mend', ...said.mend, glyph: 'tone' }] } : null);
+    }
+    const kind = graph && origin === 'local' && request.scope.kind === 'whole-photo' ? autoCorrectionKind(text) : null;
     const sample = kind === 'all' || kind === 'light' ? await photoStatistics.get(signal) : null;
     if (!graph || !sample || sample.source.document.selection) return noteAskVagueReadings(null);
     const readings = otherVagueReadingsV1(lookStatistics(sample), graph.operations, kind === 'all' && !graph.operations.some(op => op.kind === 'straighten') ? measureLean() : null);
@@ -1200,29 +1206,31 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if (!region) {
             subjectBackgroundRegions.delete(draftScope);
             if (protection) protectedScopeRegions.add(draftScope); else protectedScopeRegions.delete(draftScope);
-            if (draftScope === 'face') {
+            if (draftScope === 'face' || draftScope === 'non-face') {
+              // Left out of a look, the face is the hole in the mask: everything around it takes the look.
+              const placed = (face: Uint8Array | null) => face && draftScope === 'non-face' ? regionComplementMaskV1(face) : face;
               const preparation = await loadSubjectBackground();
               const rawFace = draggedFace ?? await preparation.resolve('face', signal);
               if (!rawFace) {
                 if (signal.aborted) return refused('cancelled');
                 return preparation.getFailure() ? refused('unsupported') : needsAreaInterpretation();
               }
-              const alpha8 = withinProtection(rawFace, request.attempt.source.width, request.attempt.source.height);
+              const alpha8 = withinProtection(placed(rawFace), request.attempt.source.width, request.attempt.source.height);
               if (!alpha8) return refused('unsupported');
               if (native !== adapter || !environmentCurrent()) return refused('stale-source');
               const admitted = await adapter.adoptLocalSubjectBackground({
                 attempt: request.attempt,
-                target: 'face',
+                target: draftScope,
                 alpha8,
                 forKeep: draggedFace
                   ? async () => bound ? withinProtection(draggedFace, bound.document.width, bound.document.height) : null
                   : async keepSignal => {
                       const full = await preparation.forKeep('face', keepSignal);
-                      return bound ? withinProtection(full, bound.document.width, bound.document.height) : full;
+                      return bound ? withinProtection(placed(full), bound.document.width, bound.document.height) : placed(full);
                     },
               }, signal);
               if (admitted.code !== 'accepted') return admitted;
-              region = admitted.region; subjectBackgroundRegions.set('face', region);
+              region = admitted.region; subjectBackgroundRegions.set(draftScope, region);
             } else if (draftScope === 'hair') {
               const admitted = await admitHair(withinProtection);
               if (admitted.code !== 'accepted') return admitted;
@@ -1724,7 +1732,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           : interpretCreativeAssignmentLocallyV1({ ...unmasked, graph, scope: interpretScope,
             subjectBackgroundCapability: adapter?.getSubjectBackgroundCapability() ?? unmasked.subjectBackgroundCapability,
             text: wholeFrame.text, conversation,
-            photoStatistics: statisticsForAskV1(message, withDraftExposure(sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, graph)),
+            photoStatistics: statisticsForAskV1(message, withDraftExposure(sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, graph, placeOfRegion)),
             regionPhotoStatistics: statisticsForAskV1(message, regionStatistics), measuredOnce: true,
             hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection),
             requireRegionalAdjustment: selection !== null && markedAreaRegion !== null,

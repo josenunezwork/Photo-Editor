@@ -22,6 +22,9 @@ import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest
 import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind, measuredCorrectionKind, namedCorrectionKind } from './autoCorrectionRequest';
 import { asksWhatToWhitenV1 } from './vagueAskReading';
+import { joinSpokenAmountsV1, readLookShareV1, withoutAmountHedgesV1, withoutPraiseV1 } from './spokenAmount';
+import { readWhyQuestionV1 } from './whyQuestion';
+import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { isSizedProductFrameV1, productCropRectV1, readProductCropIntentV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
 import { asksToRemoveShadowV1, isContactShadowV1, readContactShadowIntentV1, SHADOW_SOFTNESS_STEP_V1, stepContactShadowV1 } from './regions/contactShadowIntent';
@@ -587,7 +590,7 @@ const CLEAN_UP_TARGET_RE = /\b(?:clean (?:(?:it|this|that|(?:the|this|that|my) (
 const FOR_SHOP_SUFFIX_RE = / for (?:(?:my|the|our|a|an) )?(?:(?:online|web|product|e-?commerce) )?(?:shop|store|listings?|website|site|catalog(?:ue)?)\b/gu;
 
 function read(wording: string): Reading {
-  const repaired = repairAskSpellingV1(wording).text;
+  const repaired = withoutAmountHedgesV1(repairAskSpellingV1(wording).text);
   let cleaned = stripClauseEdges(repaired.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim());
   if (/\bclean\b.*\bup\b/u.test(cleaned)) {
     cleaned = cleaned.replace(CLEAN_UP_TARGET_RE, 'clean it up').replace(FOR_SHOP_SUFFIX_RE, '');
@@ -1789,6 +1792,31 @@ export function areaPixelateBlockPixelsV1(source: Readonly<{ width: number; heig
   return Math.max(2, Math.min(96, Number.isFinite(block) ? block : 2));
 }
 
+/** Looks and recipes of several steps: a figure said with one is a share of the whole, never the amount of its first step. */
+function hasNoAmountOfItsOwn(words: string): boolean {
+  const named = creativeAssignmentNamedTreatmentV1(words);
+  if (named?.kind === 'look') return true;
+  const properties = [...scanTokens(read(words).tokens).properties.keys()];
+  const spec = properties.length === 1 ? CREATIVE_ASSIGNMENT_STEPS_V1[properties[0]!] : null;
+  return spec !== null && (spec.numbers === 'none' || spec.steps.length > 1);
+}
+/** The same step, only that far from what the draft holds. */
+function atShareOf(item: ParsedItem, share: number, request: ProgramInput): ParsedItem {
+  if (!item.operation || item.operation.kind === 'invert') return item;
+  const { kind } = item.operation, to = valuesOf(item.operation)!, from = valuesOf(findOperation(request.program, kind, item.scope)) ?? NEUTRAL[kind];
+  const values = { ...to };
+  for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[kind]) values[field] = Math.round((from[field] ?? 0) + ((to[field] ?? 0) - (from[field] ?? 0)) * share);
+  const operation = operationOf(request.attempt.origin, kind, values);
+  return operation ? { ...item, operation } : item;
+}
+/** The ends of the Noir curve lean on its contrast, so at a smaller share they are fitted to it again. */
+function heldNoirCurve(items: readonly ParsedItem[]): readonly ParsedItem[] {
+  const contrast = items.find(item => item.operation?.kind === 'brightness-contrast')?.operation;
+  const gray = items.some(({ operation }) => operation?.kind === 'vibrance' && operation.saturationPermille < 0);
+  return gray && contrast?.kind === 'brightness-contrast' ? items.map(item => item.operation?.kind === 'curves'
+    ? { ...item, operation: { ...item.operation, ...noirCurveEndpoints(contrast.brightnessPermille, contrast.contrastPermille) } } : item) : items;
+}
+
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
 function parseClause(wording: string, request: ProgramInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
   if (request.attempt.origin === 'local') {
@@ -1843,6 +1871,10 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   }
   // Problem statements and everyday wishes use the same measured, additive native slots as other drafts.
   if (request.attempt.origin === 'local') {
+    // A question changes nothing; the photo's host answers it from what it measured and offers the change.
+    if (readWhyQuestionV1(wording)) return failure('unsupported');
+    // Age is mended by Restore Old Photo, which Ask then offers; a marked part keeps its small correction.
+    if (scope.kind === 'whole-photo' && isOldPhotoRequest(stripConversationalEdgesV1(repairAskSpellingV1(wording).text))) return failure('unsupported');
     const cast = readColourCastRequest(wording);
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
     const wish = readMeasuredWish(wording, statistics);
@@ -2039,6 +2071,11 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     return followUp(follow.kind, follow.small, request, targetScope);
   }
 
+  const share = request.attempt.origin === 'local' ? readLookShareV1(text) : null;
+  if (share && hasNoAmountOfItsOwn(share.look)) {
+    return heldNoirCurve(parseClause(share.look, request, singleClause, siblingAddsGrain).map(item => atShareOf(item, share.share, request)));
+  }
+
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   // A multi-word look name ("matte fade", "cool cinematic") is read against the registry as a whole first.
   const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
@@ -2199,7 +2236,9 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
   const named = core.length > 1 ? creativeAssignmentLookV1(core.join(' ')) : null;
-  if (named) return { kind: 'look', look: named };
+  // "It is faded" says what is wrong, and is answered with the opposite of the faded look.
+  const complains = readPhotoComplaint(wording) !== null;
+  if (named && !complains) return { kind: 'look', look: named };
   const scanned = scanTokens(reading.tokens);
   if (scanned.properties.size === 1 && !scanned.unknown && !scanned.film && scanned.looks.size === 0) {
     const [property] = [...scanned.properties.keys()];
@@ -2211,7 +2250,7 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
     // As in the grammar, a property word is never read as a look ("vivid" is vibrance, not the Vivid look).
     if (known) { const label = CREATIVE_ASSIGNMENT_STEPS_V1[known[0]].label; if (label) return { kind: 'recipe', label }; continue; }
     const entry = creativeAssignmentLookV1(vocabulary.lookAliases[token] ?? token);
-    if (entry) return { kind: 'look', look: entry };
+    if (entry && !complains) return { kind: 'look', look: entry };
   }
   return null;
 }
@@ -2260,7 +2299,7 @@ export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContex
   // MAGIC1 L2: a piece that is nothing but edge filler ("ok", "thanks", the "please" of "warmer, please")
   // is not a clause; it would otherwise stand as an unmet request of its own.
   // A submission that is nothing but filler ("ok", "thanks") stays one clause: it is still unmet, and answered.
-  const pieces = held.split(SPLIT).map(piece => piece.split(HELD).join(' ').trim()).filter(Boolean);
+  const pieces = withoutPraiseV1(joinSpokenAmountsV1(held.split(SPLIT).map(piece => piece.split(HELD).join(' ').trim()).filter(Boolean)));
   const meaningful = pieces.filter(piece => stripClauseEdges(piece.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ')).length > 0);
   if (hasDraftContext && meaningful.length >= 2) {
     const lead = stripClauseEdges(meaningful[0]!.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' '));
