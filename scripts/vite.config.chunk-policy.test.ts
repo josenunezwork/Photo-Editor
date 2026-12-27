@@ -1568,6 +1568,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/removalTargetWords.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/repairInputProtocol.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/repairInputTypes.ts': ['project-method-contracts', 'agent-image-core'],
+  'src/lib/automation/generalImage/replyAtFullSize.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/residueMatte.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/reviewContract.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/roleProgram.ts': ['project-method-contracts', 'agent-image-core'],
