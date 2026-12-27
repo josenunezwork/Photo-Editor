@@ -51,10 +51,10 @@ const verbOf = (piece: string): string => /^((?:[\p{L}'-]+ ){1,2}?)(?:the|a|an|m
  * Ask did not draft itself. Reading only: every job becomes a button.
  */
 export function readAskJobs(message: string, read: (words: string) => readonly PaletteCommand[], knows: (command: PaletteCommand, words: string) => boolean, open: readonly string[] | null = null): AskJobs | null {
-  const pieces = stripConversationalEdgesV1(message).replace(ONE_LOOK, look => look.replaceAll(' ', '\u0001')).split(JOB_JOINERS)
-    .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' '))).filter(piece => piece.length > 0 && !FILLER.test(piece))
-    .reduce<string[]>((all, piece) => (all.length > 0 && isPartOfWishBefore(all.at(-1)!, piece) ? [...all.slice(0, -1), `${all.at(-1)!}, ${piece}`] : [...all, piece]), []);
-  if (pieces.length < 2 || pieces.length > MAX_PARTS || pieces.some(piece => CONDITION.test(piece))) return null;
+  const split = stripConversationalEdgesV1(message).replace(ONE_LOOK, look => look.replaceAll(' ', '\u0001')).split(JOB_JOINERS)
+    .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' '))).filter(piece => piece.length > 0 && !FILLER.test(piece));
+  const pieces = split.reduce<string[]>((all, piece) => (all.length > 0 && isPartOfWishBefore(all.at(-1)!, piece) ? [...all.slice(0, -1), `${all.at(-1)!}, ${piece}`] : [...all, piece]), []);
+  if (split.length < 2 || pieces.length > MAX_PARTS || pieces.some(piece => CONDITION.test(piece))) return null;
   const jobs: AskJob[] = [], missed: string[] = [];
   let verb: string | null = null, thing: string | null = null;
   for (const piece of pieces) {
@@ -65,8 +65,10 @@ export function readAskJobs(message: string, read: (words: string) => readonly P
       // A verb taken over must fit: "zoom in and dance" is no second zoom.
       return found !== undefined && (!withVerb.includes(said) || STARTS_WITH_A_THING.test(piece) || knows(found, piece));
     });
+    // The amount said after a comma goes on the button of the wish before it, though that wish alone names the command.
+    const wish = piece.split(', ')[0]!;
     // "Fill it with black" opens Fill, where the color is chosen.
-    const command: PaletteCommand | undefined = words === undefined ? read(piece.replace(/ with .+$/u, '')).find(found => found.automation?.requiresInput) : read(words)[0];
+    const command: PaletteCommand | undefined = words === undefined ? read(piece.replace(/ with .+$/u, '')).find(found => found.automation?.requiresInput) ?? (wish === piece ? undefined : read(wish)[0]) : read(words)[0];
     const spoken: string = words ?? piece;
     if (command) thing = thingAfter(command, spoken) ?? thing;
     if (!STARTS_WITH_A_THING.test(spoken)) verb = verbOf(spoken);

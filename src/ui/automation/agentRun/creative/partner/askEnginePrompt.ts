@@ -172,7 +172,7 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], open: read
   const jobs = several?.jobs.map(job => [job.command, job.words] as const) ?? [];
   if (several && jobs.length > 1 && several.missed.length === 0) return offer(jobs, true, several.ordered);
   // An amount or a place that settles the command was read with every word around it.
-  const byAmount = ofMessage && last === null ? commandForFigures(commands, message) : null;
+  const byAmount = ofMessage && last === null && jobs.length === 0 ? commandForFigures(commands, message) : null;
   if (byAmount) return offer([[byAmount, message]], true);
   const whole = ofMessage ? read(message).slice(0, 3) : [];
   if (whole[0] && knowsAll(whole[0], message)) return offer(whole.map(command => [command, message]), true);
