@@ -11,6 +11,8 @@ export const picture = (read: Read): Picture => ({ width: read.width, height: re
 /** What a photo differs in from its own answer. Light and color in CIELAB steps; size, place in parts of the frame. */
 export interface Apart {
   readonly light: number; readonly a: number; readonly b: number;
+  /** The same change of color with the light as it was: less light takes color away as well, and that is no tint. */
+  readonly tintA?: number; readonly tintB?: number;
   /** The spread of the product's tones, and how colorful it is, as shares of what they were. */
   readonly tones: number; readonly color: number;
   readonly backdrop: Lab; readonly wasBackdrop: Lab; readonly slope: number; readonly wasSlope: number;
@@ -116,12 +118,12 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
     if ([i, i - margin, i + margin, i - margin * width, i + margin * width].every(j => product[j * 4]! > 250)) inside.push(i);
   }
   const cos = Math.cos(best.turn * Math.PI / 180) * best.scale, sin = Math.sin(best.turn * Math.PI / 180) * best.scale;
-  const field: number[] = [], light: number[] = [], a: number[] = [], b: number[] = [], had: number[] = [], has: number[] = [], hadColor: number[] = [], hasColor: number[] = [];
+  const field: number[] = [], light: number[] = [], a: number[] = [], b: number[] = [], tintA: number[] = [], tintB: number[] = [], had: number[] = [], has: number[] = [], hadColor: number[] = [], hasColor: number[] = [];
   for (const i of inside) {
     const px = i % width, py = (i - px) / width, x = Math.round(best.x + (px - midX) * cos - (py - midY) * sin), y = Math.round(best.y + (px - midX) * sin + (py - midY) * cos);
     if (x < 0 || y < 0 || x >= now.width || y >= now.height) continue;
     const p = (y * now.width + x) * 4, before = lab(was.data[i * 4]!, was.data[i * 4 + 1]!, was.data[i * 4 + 2]!), after = lab(now.data[p]!, now.data[p + 1]!, now.data[p + 2]!);
-    field.push(Math.floor(px / 10) * 1000 + Math.floor(py / 10)); light.push(after[0] - before[0]); a.push(after[1] - before[1]); b.push(after[2] - before[2]); had.push(before[0]); has.push(after[0]); hadColor.push(Math.hypot(before[1], before[2])); hasColor.push(Math.hypot(after[1], after[2]));
+    field.push(Math.floor(px / 10) * 1000 + Math.floor(py / 10)); light.push(after[0] - before[0]); a.push(after[1] - before[1]); b.push(after[2] - before[2]); const lit = (before[0] + 16) / (after[0] + 16); tintA.push(after[1] * lit - before[1]); tintB.push(after[2] * lit - before[2]); had.push(before[0]); has.push(after[0]); hadColor.push(Math.hypot(before[1], before[2])); hasColor.push(Math.hypot(after[1], after[2]));
   }
   // Over fields of ten pixels, so that a weave which lies half a pixel aside is no patch; the more a field shows, the more that moves its middle. Light, tint and contrast change
   // fields that were equally light by the same amount; a field that changed otherwise was taken for paper.
@@ -144,7 +146,7 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
   const mean = (values: readonly number[]) => values.reduce((x, y) => x + y, 0) / Math.max(1, values.length);
   const frame = (one: { width: number; height: number }) => Math.max((x1 - x0) / one.width, (y1 - y0) / one.height);
   return {
-    light: middle(light), a: middle(a), b: middle(b), tones: spread(has) / Math.max(1, spread(had)), color: 1 + (mean(hasColor) - mean(hadColor)) / Math.max(COLORED, mean(hadColor) + 4),
+    light: middle(light), a: middle(a), b: middle(b), tintA: middle(tintA), tintB: middle(tintB), tones: spread(has) / Math.max(1, spread(had)), color: 1 + (mean(hasColor) - mean(hadColor)) / Math.max(COLORED, mean(hadColor) + 4),
     backdrop: back.color, wasBackdrop: before.color, slope: back.slope, wasSlope: before.slope,
     size: frame(now) * best.scale / frame(was), right: best.x / now.width - midX / width, down: best.y / now.height - midY / height, turn: best.turn,
     shape: now.width / now.height, fill: long * best.scale / Math.min(now.width, now.height), x: best.x / now.width, y: best.y / now.height, found: top, shreds: shreds / Math.max(1, beside), patches,
@@ -160,7 +162,7 @@ export interface Unlike { readonly light: number; readonly tint: number; readonl
 
 /** How much further each product's color, and its light, is from the true one than before the mending; below 0 it came nearer. */
 export const awayBy = (before: readonly (Apart | null)[], after: readonly (Apart | null)[]): { color: number; light: number; photo: number } => {
-  const each = after.flatMap((now, i) => { const was = before[i]; return now && was ? [{ color: Math.hypot(now.a, now.b) - Math.hypot(was.a, was.b), light: Math.abs(now.light) - Math.abs(was.light), photo: i + 1 }] : []; });
+  const each = after.flatMap((now, i) => { const was = before[i]; return now && was ? [{ color: Math.hypot(now.tintA ?? now.a, now.tintB ?? now.b) - Math.hypot(was.tintA ?? was.a, was.tintB ?? was.b), light: Math.abs(now.light) - Math.abs(was.light), photo: i + 1 }] : []; });
   return { color: Math.max(...each.map(one => one.color)), light: Math.max(...each.map(one => one.light)), photo: each.reduce((worst, one) => one.color > worst.color ? one : worst).photo };
 };
 /** Past this a person sees that a product was given a color it does not have. */

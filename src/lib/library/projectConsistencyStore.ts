@@ -29,6 +29,8 @@ export interface ConsistencyProduct {
   readonly spots: Uint8Array;
   /** How far it reaches from its own middle in 120 directions, clockwise from the right, 255 being the farthest. */
   readonly outline: Uint8Array;
+  /** The color of its brightest places: what shines there is the light itself. */
+  readonly glint: readonly [number, number, number];
   /** That farthest reach as a share of the photo's longer side, and where the middle is, as shares of the frame. */
   readonly reach: number;
   readonly x: number;
@@ -85,6 +87,7 @@ const text = (value: unknown, max: number): value is string => typeof value === 
 
 const bytes = (value: unknown, length: number): value is Uint8Array => value instanceof Uint8Array && value.length === length;
 const isProduct = (value: unknown): value is ConsistencyProduct => isRecord(value) && bytes(value.spots, 360) && bytes(value.outline, 120)
+  && Array.isArray(value.glint) && value.glint.length === 3 && value.glint.every(channel => number(channel, 0, 255))
   && number(value.reach, 0, 2) && number(value.x, 0, 1) && number(value.y, 0, 1);
 
 function decodeMeasurement(value: unknown): ConsistencyMeasurement | null {

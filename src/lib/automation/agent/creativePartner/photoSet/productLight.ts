@@ -165,24 +165,17 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
   return best.beyond || best.paper || Math.hypot(...after.map((value, c) => value - paper.wanted[c]!)) <= SEEN_PAPER ? best : { ...best, paper: true };
 }
 
+/** A glint with less color than this is white to the eye; and so much of its color must go for the one reading to beat the other. */
+const WHITE = 4, CLEARER = 0.55;
 /**
- * Whether a strongly tinted paper stood in tinted light, as far as a product seen in no other photo can say: then the
- * product shows at least the same tint. On a paper that only has another color a product keeps its own.
+ * Whether a tinted paper is a colored paper or a white one in tinted light, as its product tells: what shines on a product
+ * is the light itself. Null where nothing on the product is white either way, as on a red mug.
  */
-export function isTintedAlike(tones: readonly Rgb[], paper: Rgb, wanted: Rgb): boolean {
-  const labs = tones.map(labOf), own = labOf(paper), goal = labOf(wanted), a = own[1] - goal[1], b = own[2] - goal[2], far = Math.hypot(a, b);
-  return labs.length > 0 && far > 0 && labs.reduce((sum, lab) => sum + (lab[1] * a + lab[2] * b) / far, 0) / labs.length >= far;
+export function tintIsLight(glint: Rgb, paper: Rgb, untinted: Rgb): boolean | null {
+  const color = (rgb: Rgb) => { const [, a, b] = labOf(rgb); return Math.hypot(a, b); }, level = (rgb: Rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  const gain = level(paper) / level(untinted), asItIs = color(glint), without = color(glint.map((value, c) => Math.min(255, value * untinted[c]! / Math.max(1, paper[c]!) * gain)) as Triple);
+  return without < WHITE && without < asItIs * CLEARER ? true : asItIs < WHITE && asItIs < without * CLEARER ? false : null;
 }
-
-/**
- * Whether a product seen in no other photo stood in good light on a paper of another color: it looks white as it is, and
- * the change that its paper asks for would tint it. A white product in tinted light shows that tint instead.
- */
-export function isWhiteAsItIs(tones: readonly Rgb[], byPaper: readonly CreativeAssignmentOperationValueV1[]): boolean {
-  const color = (all: readonly Rgb[]) => all.reduce((sum, tone) => { const [, a, b] = labOf(tone); return sum + Math.hypot(a, b); }, 0) / Math.max(1, all.length);
-  return tones.length > 0 && color(tones) < WHITE && color(relitTones(tones, byPaper)) > color(tones) + SEEN_TINTING;
-}
-const WHITE = 3, SEEN_TINTING = 2;
 
 /** The tones after `operations`, as the editor would show them. */
 export const relitTones = (tones: readonly Rgb[], operations: readonly CreativeAssignmentOperationValueV1[]): Rgb[] => { const knobs = knobsOf(operations); return tones.map(tone => relit(tone, knobs)); };

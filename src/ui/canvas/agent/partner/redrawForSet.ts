@@ -24,7 +24,7 @@ export function redrawForSet(rgba: Uint8Array, size: Size, { x, y, width, height
     const paper = paperOfPhoto(small, edgeColor(small));
     // The measurement found one smooth paper in these very pixels, so this holds for a photo that changed since only.
     if (!paper) throw new Error('The backdrop of this photo could not be read again.');
-    photo = relightPaper(rgba, size, paper, redraw.paper, redraw.wholePhoto);
+    photo = relightPaper(rgba, size, paper, redraw.paper);
   }
   if (!redraw?.turnMillidegrees) return carryBackdropOn(photo, size, { x, y, width, height });
   const angle = redraw.turnMillidegrees * Math.PI / 180_000, cos = Math.cos(angle), sin = Math.sin(angle), midX = redraw.aboutX * size.width, midY = redraw.aboutY * size.height;

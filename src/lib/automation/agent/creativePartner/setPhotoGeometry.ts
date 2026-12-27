@@ -15,8 +15,6 @@ type Size = Readonly<{ width: number; height: number }>;
 export interface SetMatchRedraw {
   /** The color the photo's paper is lit to, or null to leave it. */
   readonly paper: readonly [number, number, number] | null;
-  /** The light differs over the whole photo and not on the paper alone. */
-  readonly wholePhoto: boolean;
   /** Clockwise, about this place, given as shares of the photo. */
   readonly turnMillidegrees: number;
   readonly aboutX: number;

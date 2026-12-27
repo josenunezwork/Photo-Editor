@@ -14,7 +14,7 @@ import { MAX_FIX_PHOTOS } from '@/lib/shell/askSetFixRequest';
 import { backdropFinding, consistencyNormals, MIN_SET_PHOTOS, tintDistance, type ConsistencyKind, type ConsistencyNormals, type ConsistencyPhoto } from './consistencyFindings';
 import { castFor, exposureFor, framing, hex, shapeFrame } from './consistencyFixes';
 import { luma, tintOf } from './consistencyMeasurement';
-import { agreedTones, beforeOperations, isSameColor, isTintedAlike, isWhiteAsItIs, productLight, relitTones, tonesInCommon, type Rgb } from './productLight';
+import { agreedTones, beforeOperations, isSameColor, productLight, relitTones, tintIsLight, tonesInCommon, type Rgb } from './productLight';
 import { fitOutline, spotsLike, type OutlineFit } from './productOutline';
 
 /** Side by side these are the smallest differences a person sees; the check's own bands are wider, as it only warns. */
@@ -27,6 +27,8 @@ const SAME_OUTLINE = 0.06, SURE_TURN = 0.035, TURN_EXPLAINS = 1.4;
 const SEEN_TURN = 1.5, MOST_TURN = 5;
 /** So many of a product's spots may be taken for paper in one photo alone: past it a part of the product is missing there. */
 const MISSED_SPOTS = 5;
+/** So many products must show tinted light before it is believed of one that shows nothing. */
+const CHANGING_LIGHT = 3;
 
 export interface SetMatch {
   readonly refIds: readonly string[];
@@ -39,18 +41,52 @@ export interface SetMatch {
 /** `mixed`: the photos share no plain backdrop, so nothing here says what alike would be. `alike`: nothing to change. */
 export type SetMatchAnswer = SetMatch | { readonly none: 'mixed' | 'few' | 'alike'; readonly leftOut: SetMatch['leftOut'] };
 
+/** Paper with less tint than this is called white or gray. Green shows twice as soon as warmth does. */
+const NEUTRAL = 0.036, SAME_PAPER = 0.03;
+/** Two papers as near to the middle as this are both the middle, and the lighter one is taken. */
+const TIE = 0.05;
+const WHITE_PAPER: Rgb = [235, 235, 235];
+const tintSeen = (rgb: Rgb) => { const { warm, green } = tintOf(rgb); return Math.hypot(warm, green * 2); };
+
 /**
- * The backdrop most of the photos nearly have, or else the one closest to all of them: always one that a photo really has,
- * as a middle taken channel by channel can be a color that none of them shows.
+ * `own` with its tint gone as far toward `goal`'s as that takes tint away: light is only ever made neutral, so a product on
+ * gray paper keeps its color whatever paper the set gets. As light as `goal`.
+ */
+function towardNeutral(own: Rgb, goal: Rgb): Rgb {
+  const same = own.map(channel => channel * luma(...goal) / Math.max(0.01, luma(...own))) as unknown as Rgb;
+  let best = same;
+  for (let share = 0.05; share <= 1.001; share += 0.05) {
+    const next = same.map((channel, c) => channel + (goal[c]! - channel) * share) as unknown as Rgb;
+    if (tintSeen(next) >= tintSeen(best)) break;
+    best = next;
+  }
+  return best;
+}
+
+/**
+ * The backdrop of the kind most photos share, neutral or one color: always one that a photo really has, as a middle taken
+ * channel by channel can be a color that none of them shows. Of that kind it is the one most photos nearly have, or else
+ * the one closest to all of them, and the lightest where that says nothing.
  */
 function agreedBackdrop(photos: readonly ConsistencyPhoto[]): ConsistencyNormals['backdrop'] {
-  const plain = photos.flatMap(({ measurement: { kind, backdrop, uneven } }) => kind === 'plain' && backdrop ? [{ backdrop, uneven: uneven ?? 0 }] : []);
+  const plain = photos.flatMap(({ measurement: { kind, backdrop, uneven, product } }) => kind === 'plain' && backdrop ? [{ backdrop, uneven: uneven ?? 0, product }] : []);
+  const neutral = plain.filter(({ backdrop }) => tintSeen(backdrop) <= NEUTRAL);
+  const isTintedLight = ({ product, backdrop }: typeof plain[number]) => product !== null && tintIsLight(product.glint, backdrop, WHITE_PAPER) === true;
+  // Two white papers can stand in much the same warm light: only where half the photos share such a tint is it their paper's own.
+  const largest = plain.map(({ backdrop }) => plain.filter(other => tintDistance(tintOf(backdrop), tintOf(other.backdrop)) <= SAME_PAPER))
+    .filter(group => group.length >= plain.length / 2 || group.filter(isTintedLight).length < group.length / 2).reduce((best, group) => group.length > best.length ? group : best, []);
+  const kind = Math.max(neutral.length, largest.length) < 2 ? plain : neutral.length >= largest.length ? neutral : largest;
   // Light that falls off over a backdrop leaves no one color to read there, so an even one speaks for the set.
-  const even = middle(plain.map(({ uneven }) => uneven)) + 0.05, colors = plain.flatMap(({ backdrop, uneven }) => uneven <= even ? [backdrop] : []);
-  const apart = colors.map(color => colors.map(other => Math.abs(luma(...color) - luma(...other)) + tintDistance(tintOf(color), tintOf(other))));
-  const alike = apart.map(row => row.filter(gap => gap < 0.025).length), most = Math.max(0, ...alike);
-  const rank = (i: number) => (most > 1 ? alike[i]! * 1000 : 0) - apart[i]!.reduce((sum, gap) => sum + gap, 0);
-  return colors[colors.reduce((best, _, i) => rank(i) > rank(best) ? i : best, 0)] ?? null;
+  const even = middle(kind.map(({ uneven }) => uneven)) + 0.05, evenOnes = (of: typeof plain) => of.flatMap(({ backdrop, uneven }) => uneven <= even ? [backdrop] : []), colors = evenOnes(kind);
+  // How light the set's paper is, white paper in tinted light says as well.
+  const levels = kind === neutral ? evenOnes(plain.filter(photo => neutral.includes(photo) || isTintedLight(photo))) : colors;
+  const gap = (one: Rgb, other: Rgb) => Math.abs(luma(...one) - luma(...other)) + tintDistance(tintOf(one), tintOf(other));
+  const each = colors.map(color => ({
+    color, alike: colors.filter(other => gap(color, other) < 0.025).length,
+    far: levels.reduce((sum, other) => sum + Math.abs(luma(...color) - luma(...other)), 0) + colors.reduce((sum, other) => sum + tintDistance(tintOf(color), tintOf(other)), 0),
+  }));
+  const most = Math.max(0, ...each.map(({ alike }) => alike)), leading = each.filter(({ alike }) => most < 2 || alike === most), least = Math.min(...leading.map(({ far }) => far));
+  return leading.filter(({ far }) => far <= least + TIE).reduce<typeof each[number] | null>((best, one) => best && luma(...best.color) >= luma(...one.color) ? best : one, null)?.color ?? null;
 }
 
 /** The size most of the photos nearly have: a middle that none of them has would leave some as they are and bring the others elsewhere. */
@@ -132,8 +168,6 @@ function steadied(photos: readonly ConsistencyPhoto[], { fits }: OneProduct): re
   });
 }
 
-const ownTones = (product: NonNullable<ConsistencyMeasurement['product']>) => spotsLike(product, { mirrored: false }).flatMap(rgb => rgb ? [rgb] : []);
-
 interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: ConsistencyKind | null }
 
 /** `folder`: a folder at the command line, to be brought to one light. There a backdrop far from the others is that photo's light, and no draft limits how many change. */
@@ -143,12 +177,12 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
   const backdrop = target.kind === 'set' ? agreedBackdrop(measured) : first.backdrop;
   if (first.backdropKind !== 'plain' || !backdrop) return { none: 'mixed', leftOut: [] };
   const light: ConsistencyNormals = { ...first, backdrop, tint: tintOf(backdrop) };
-  /** The light and color change that brings a photo's paper to the set's, where it is the same paper in another light. */
-  const byPaper = (photo: ConsistencyMeasurement) => {
-    const own = photo.backdrop!, apart = tintDistance(tintOf(own), tintOf(backdrop));
-    if (apart <= SEEN_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= SEEN_LIGHT) return [];
+  /** The light and color change that brings a photo's paper to the set's, or to `to`, where it is the same paper in another light. */
+  const byPaper = (photo: ConsistencyMeasurement, to: Rgb = backdrop) => {
+    const own = photo.backdrop!, apart = tintDistance(tintOf(own), tintOf(to)), goal = to === backdrop ? light : { ...light, backdrop: to, tint: tintOf(to) };
+    if (apart <= SEEN_TINT && Math.abs(luma(...own) - luma(...to)) <= SEEN_LIGHT) return [];
     // A tint past the reach of a correction would only be made brighter or darker by one of light alone.
-    const cast = castFor(photo, light), only = cast.length || apart > NEAR_TINT ? null : exposureFor(photo, light);
+    const cast = castFor(photo, goal), only = cast.length || apart > NEAR_TINT ? null : exposureFor(photo, goal);
     return only ? [only] : cast;
   };
   const one = oneProductOf(measured.filter(photo => photo.measurement.kind === 'plain'), byPaper, target.kind === 'photo' ? target.refId : null);
@@ -172,28 +206,38 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
     && (Math.abs(Math.log(own.fill / normals.fill)) > SEEN_FILL || Math.max(Math.abs(own.x - placeFor(refId).x), Math.abs(own.y - placeFor(refId).y)) > SEEN_PLACE);
   const reshaped = (photo: ConsistencyMeasurement) => normals.aspect !== null && Math.abs(Math.log(photo.width / photo.height / normals.aspect)) > 0.01;
 
+  const tintLeft = (own: Rgb) => { const to = towardNeutral(own, backdrop); return { to, tinted: tintDistance(tintOf(own), tintOf(to)) > SEEN_TINT * 2 }; };
+  const shown = photos.flatMap(({ measurement: { kind, backdrop: own, product } }) => {
+    if (kind !== 'plain' || !own || !product) return [];
+    const { to, tinted } = tintLeft(own);
+    return tinted ? [tintIsLight(product.glint, own, to)] : [];
+  });
+  const tintedLights = shown.filter(says => says === true).length, coloredPapers = shown.filter(says => says === false).length;
+  /**
+   * The light a photo with a product of its own stood in, read from its paper: only what lies on the product as well. A paper
+   * that no light brings to the set's color is another paper, and says nothing about how light the photo is either. Where
+   * the product does not say it keeps its color, unless the set was plainly shot in changing light: a wrong color would be sold.
+   */
+  const lightOf = (photo: ConsistencyMeasurement, near: boolean) => {
+    const { to, tinted } = tintLeft(photo.backdrop!), says = tinted && photo.product ? tintIsLight(photo.product.glint, photo.backdrop!, to) : null;
+    const another = !folder && tintDistance(tintOf(to), tintOf(backdrop)) > SAME_PAPER;
+    const isLight = tinted ? says ?? (folder || !another && near && tintedLights >= CHANGING_LIGHT && tintedLights > shown.length / 2 && coloredPapers === 0) : near && !another && coloredPapers <= tintedLights;
+    return isLight ? byPaper(photo, to) : [];
+  };
+
   const changeFor = (refId: string, photo: ConsistencyMeasurement): Change => {
     const own = photo.backdrop, moves = wants.has('size') && !photo.cropped && (misplaced(refId, photo) || reshaped(photo));
-    let operations: readonly CreativeAssignmentOperationValueV1[] = [], paper: { readonly to: Rgb; readonly wholePhoto: boolean } | null = null, replace = photo.kind === 'cutout', unable: ConsistencyKind | null = null;
+    let operations: readonly CreativeAssignmentOperationValueV1[] = [], paper: Rgb | null = null, replace = photo.kind === 'cutout', unable: ConsistencyKind | null = null;
     if (own && photo.kind === 'plain') {
       const found = backdropFinding(photo, normals, bands, false), sloped = photo.uneven !== null && photo.uneven > slope;
-      const differs = tintDistance(tintOf(own), tintOf(backdrop)) > SEEN_TINT || Math.abs(luma(...own) - luma(...backdrop)) > SEEN_LIGHT;
-      const near = folder || tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
+      const differsBy = (rgb: Rgb, seen = SEEN_TINT) => tintDistance(tintOf(rgb), tintOf(backdrop)) > seen || Math.abs(luma(...rgb) - luma(...backdrop)) > SEEN_LIGHT, differs = differsBy(own);
       const read = one?.fits.has(refId) && wants.has('light') ? productLight({ tones: one.tones.get(refId)!, paper: own }, { tones: one.wanted, paper: backdrop }, byPaper(photo), differs) : null;
-      const other = found === 'background' && !near && !(byPaper(photo).length && photo.product && isTintedAlike(ownTones(photo.product), own, backdrop));
       // A photo whose light is out of reach is left whole: its paper alone would make it look right and be wrong.
       if (read?.beyond) return { operations: [], fill: null, unable: found ?? 'flat' };
-      if (read) {
-        operations = read.operations;
-        if (read.paper || sloped) paper = { to: beforeOperations(backdrop, operations), wholePhoto: false };
-      } else if (!read && photo.product && photo.smooth && !sloped && isWhiteAsItIs(ownTones(photo.product), byPaper(photo))) paper = { to: backdrop, wholePhoto: false };
-      else if (sloped || (other && photo.smooth)) paper = { to: backdrop, wholePhoto: !other };
-      else if (other) replace = true;
-      else if (differs && wants.has('light')) {
-        operations = byPaper(photo);
-        if (!operations.length && found) unable = found;
-      } else if (differs && wants.has('background')) paper = { to: backdrop, wholePhoto: false };
-      if (paper && !paper.wholePhoto && one?.unsure.has(refId)) {
+      const near = folder || found !== 'background' || tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
+      if (read) operations = read.operations; else if (differs && !sloped && wants.has('light')) operations = lightOf(photo, near);
+      if (sloped || (read ? read.paper : differs && (!operations.length || differsBy(relitTones([own], operations)[0]!, SEEN_TINT * 2)))) paper = beforeOperations(backdrop, operations);
+      if (paper && one?.unsure.has(refId)) {
         // Without a sure outline its paper cannot be lit by itself, and the light that suits the product alone would leave that paper tinted.
         if (!operations.length || read?.paper) return { operations: [], fill: null, unable: found ?? 'background' };
         paper = null;
@@ -203,10 +247,9 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
       // the set's light, or stays as it is and is named. Asked for the background alone, a person looks at the cut itself.
       if (replace && wants.has('light')) {
         replace = false;
-        if (!read && !other) operations = byPaper(photo);
         if (!operations.length) return { operations, fill: null, unable: found ?? 'background' };
       } else if (replace) operations = [];
-      if ((paper || replace) && !wants.has('background')) { paper = null; replace = false; if (found) unable = found; }
+      if ((paper || replace) && !wants.has('background')) { paper = null; replace = false; if (found && (read?.paper || !operations.length)) unable = found; }
     }
     // The new backdrop is drawn in the set's own color, so nothing may be laid over it afterwards.
     // Cutting a photo out centers it, so that is done to its frame only where the frame is off as well.
@@ -218,7 +261,7 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
     if (!moved && !paper && !turn) return { operations, fill: null, unable };
     const frame: SetCropOperation = {
       ...moved ?? { kind: 'crop', leftPixels: 0, topPixels: 0, rightPixels: 0, bottomPixels: 0, aspectWidth: 0, aspectHeight: 0 },
-      ...(paper || turn ? { redraw: { paper: paper && paper.to.map(Math.round) as [number, number, number], wholePhoto: paper?.wholePhoto ?? false, turnMillidegrees: Math.round(turn * 1000) || 0, aboutX: photo.framing?.x ?? 0.5, aboutY: photo.framing?.y ?? 0.5 } } : {}),
+      ...(paper || turn ? { redraw: { paper: paper && paper.map(Math.round) as [number, number, number], turnMillidegrees: Math.round(turn * 1000) || 0, aboutX: photo.framing?.x ?? 0.5, aboutY: photo.framing?.y ?? 0.5 } } : {}),
     };
     return { operations: [frame, ...operations], fill: null, unable };
   };

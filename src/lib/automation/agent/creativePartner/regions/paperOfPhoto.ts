@@ -435,13 +435,12 @@ const BYTE = Uint8Array.from({ length: 4097 }, (_, i) => Math.round(linearToSrgb
 const ramp = (value: number, from: number, to: number) => { const t = Math.max(0, Math.min(1, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
 
 /**
- * Lights the photo so that its paper has the one color `to` everywhere, shadows and all. `whole`: the light fell on the
- * product too, so the product gets it as well; otherwise only the paper changes, and the rim of the product follows by how
- * much paper each of its pixels shows. `small` is the photo's paper at a few hundred pixels.
+ * Lights the paper of a photo so that it has the one color `to` everywhere, shadows and all. The product keeps its light and
+ * color, and its rim follows by how much paper each of its pixels shows. `small` is the photo's paper at a few hundred pixels.
  */
-export function relightPaper(rgba: Uint8Array, { width, height }: { readonly width: number; readonly height: number }, small: PhotoPaper, to: Rgb, whole: boolean): Uint8Array {
+export function relightPaper(rgba: Uint8Array, { width, height }: { readonly width: number; readonly height: number }, small: PhotoPaper, to: Rgb): Uint8Array {
   const out = new Uint8Array(rgba.length), target = to.map(channel => LINEAR[Math.round(channel)]!) as [number, number, number], { surface } = small;
-  const outer = whole ? null : grown(small, 2), inner = whole ? null : grown(small, -1), core = whole ? null : grown(small, -RIM), kx = small.width / width, ky = small.height / height;
+  const outer = grown(small, 2), inner = grown(small, -1), core = grown(small, -RIM), kx = small.width / width, ky = small.height / height;
   // Where each column reads the small picture, and between which two of its pixels.
   const at = new Int32Array(width), next = new Int32Array(width), between = new Float32Array(width);
   for (let x = 0; x < width; x += 1) { const u = Math.max(0, Math.min(small.width - 1, (x + 0.5) * kx - 0.5)); at[x] = Math.floor(u); next[x] = Math.min(small.width - 1, at[x]! + 1); between[x] = u - at[x]!; }
@@ -451,8 +450,8 @@ export function relightPaper(rgba: Uint8Array, { width, height }: { readonly wid
     const v = Math.max(0, Math.min(small.height - 1, (y + 0.5) * ky - 0.5)), y0 = Math.floor(v) * small.width, y1 = Math.min(small.height - 1, Math.floor(v) + 1) * small.width, fy = v - Math.floor(v);
     for (let x = 0; x < small.width; x += 1) {
       for (let c = 0; c < 3; c += 1) { paper[x * 3 + c] = surface.at(x, v, c); gain[x * 3 + c] = target[c]! / paper[x * 3 + c]!; }
-      if (core) deep[x] = core[y0 + x]! * (1 - fy) + core[y1 + x]! * fy;
-      if (outer && inner) { wide[x] = outer[y0 + x]! * (1 - fy) + outer[y1 + x]! * fy; tight[x] = inner[y0 + x]! * (1 - fy) + inner[y1 + x]! * fy; }
+      deep[x] = core[y0 + x]! * (1 - fy) + core[y1 + x]! * fy;
+      wide[x] = outer[y0 + x]! * (1 - fy) + outer[y1 + x]! * fy; tight[x] = inner[y0 + x]! * (1 - fy) + inner[y1 + x]! * fy;
     }
     for (let x = 0; x < width; x += 1, p += 4) {
       const i = at[x]!, j = next[x]!, f = between[x]!, near = wide[i]! * (1 - f) + wide[j]! * f, within = tight[i]! * (1 - f) + tight[j]! * f, middle = deep[i]! * (1 - f) + deep[j]! * f;
