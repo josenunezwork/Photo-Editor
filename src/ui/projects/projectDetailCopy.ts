@@ -267,7 +267,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   checkbox: (title: string) => `Select “${title}”`,
   backToOriginal: 'Back to Original',
   cull: 'Cull Selected',
-  joinPanorama: 'Join into a Panorama…',
+  joinPanorama: 'Panorama…',
   joinPanoramaRange: 'Choose two to eight photos',
   makeFilm: 'Make a Film…',
   openFilm: 'Open Film…',

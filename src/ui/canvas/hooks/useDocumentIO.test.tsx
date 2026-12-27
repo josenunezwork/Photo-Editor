@@ -27,6 +27,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { provideTwoUpArrival } from '@/state/twoUpStore';
 import { DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
@@ -1239,23 +1240,28 @@ describe('useDocumentLifecycle close ordering', () => {
     } finally { load.mockRestore(); }
   });
 
-  it.each([false, true])('pages ordinary opens but retains a temporary lease source (retained busy: %s)', async retainBusyOnSuccess => {
-    const source = createBlankDocument(8, 8, 'Source');
-    const opened = createBlankDocument(8, 8, 'Opened');
-    useEditorStore.getState().setDocument(source, { dirty: false });
-    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
-    const pageLayerResource = vi.fn().mockResolvedValue(undefined);
-    const ports = lifecyclePorts(source);
-    ports.compositorRef.current = {
-      resources: { pageLayerResource, hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false },
-      getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
-    } as never;
-    const { result } = renderHook(() => useDocumentLifecycle(ports));
-    await result.current.prepareAskSetPaging();
-    await expect(result.current.runAsNewDocumentTab('Opened', async token => {
-      useEditorStore.getState().setDocument(opened, { transitionToken: token });
-    }, { retainBusyOnSuccess })).resolves.toBe(true);
-    expect(pageLayerResource).toHaveBeenCalledTimes(retainBusyOnSuccess ? 0 : source.layers.length * 2);
+  it.each([false, true])('pages ordinary opens after rest but retains a temporary lease source (retained busy: %s)', async retainBusyOnSuccess => {
+    vi.useFakeTimers();
+    try {
+      const source = createBlankDocument(8, 8, 'Source');
+      const opened = createBlankDocument(8, 8, 'Opened');
+      useEditorStore.getState().setDocument(source, { dirty: false });
+      useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+      const pageLayerResource = vi.fn().mockResolvedValue(true);
+      const ports = lifecyclePorts(source);
+      ports.compositorRef.current = {
+        resources: { pageLayerResource, hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false },
+        getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
+      } as never;
+      const { result } = renderHook(() => useDocumentLifecycle(ports));
+      await result.current.prepareAskSetPaging();
+      await expect(result.current.runAsNewDocumentTab('Opened', async token => {
+        useEditorStore.getState().setDocument(opened, { transitionToken: token });
+      }, { retainBusyOnSuccess })).resolves.toBe(true);
+      expect(pageLayerResource).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(documentPaging.DEFERRED_PAGING_DELAY_MS);
+      expect(pageLayerResource).toHaveBeenCalledTimes(retainBusyOnSuccess ? 0 : source.layers.length);
+    } finally { vi.useRealTimers(); }
   });
 
   it('opens beyond the old 512 MB cap and restores the exact edited session and History on return', async () => {
@@ -1342,6 +1348,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
     useEditorStore.getState().setDocument(source, { dirty: true });
+    useEditorStore.setState({ history: { ...createHistoryState(), estimatedMemoryBytes: 616 * 1024 * 1024 } });
     const session = useEditorStore.getState().captureDocumentSession();
     useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
     const captured: { current: CloseDocumentRequest | null } = { current: null };
@@ -1363,6 +1370,180 @@ describe('useDocumentLifecycle close ordering', () => {
     await expect(result.current.runAsNewDocumentTab('Opened', operation)).resolves.toBe(true);
     expect(ports.showToast).not.toHaveBeenCalledWith(expect.any(String), 'error');
     expect(captured.current).toBeNull();
+  });
+
+  it('keeps the left photo loaded if deferred paging fails on full storage, and opens the storage window on the next open even when photo 2 fits', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = createBlankDocument(6000, 4000, 'First');
+      const second = createBlankDocument(8, 8, 'Second');
+      const third = createBlankDocument(8, 8, 'Third');
+      useEditorStore.getState().setDocument(first, { dirty: true });
+      useDocumentTabsStore.getState().publish([sessionTab('first', useEditorStore.getState().captureDocumentSession())], 'first');
+      const captured: { current: CloseDocumentRequest | null } = { current: null };
+      const ports = lifecyclePorts(first, vi.fn(), request => { captured.current = request; });
+      const cold = new Set<string>();
+      const page = vi.fn(async (id: string) => {
+        if (id === first.layers[0]!.id) throw new DOMException('full', 'QuotaExceededError');
+        cold.add(id);
+        return true;
+      });
+      ports.compositorRef.current = {
+        resources: { pageLayerResource: page, hydrateLayerResource: vi.fn(async (id: string) => { cold.delete(id); }), isLayerResourcePaged: (id: string) => cold.has(id) },
+        invalidate: vi.fn(),
+      } as never;
+      const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+      // First new-tab open keeps `first` resident and schedules the deferred write.
+      await expect(result.current.runAsNewDocumentTab('Second', async token => {
+        useEditorStore.getState().setDocument(second, { transitionToken: token });
+      })).resolves.toBe(true);
+      expect(page).not.toHaveBeenCalled();
+
+      // Deferred write hits full storage on `first`: `first` stays loaded and no dialog interrupts the open photo.
+      await vi.advanceTimersByTimeAsync(documentPaging.DEFERRED_PAGING_DELAY_MS);
+      expect(page).toHaveBeenCalledWith(first.layers[0]!.id, expect.any(Function), 0);
+      expect(cold.size).toBe(0);
+      expect(captured.current).toBeNull();
+
+      // Next open retries `first` even though small `second` would fit, fails cleanly, and opens the storage window.
+      const secondSession = useEditorStore.getState().captureDocumentSession();
+      const openThird = vi.fn(async token => useEditorStore.getState().setDocument(third, { transitionToken: token }));
+      await expect(result.current.runAsNewDocumentTab('Third', openThird)).resolves.toBe(false);
+      expect(openThird).not.toHaveBeenCalled();
+      expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), secondSession)).toBe(true);
+      expect(cold.has(second.layers[0]!.id)).toBe(false);
+      expect(captured.current?.storagePressure).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('pages synchronously for automation, copies, restore/repair, non-final batch files, and over-budget pairs', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const [label, opts] of [
+        ['automation', { executionGateAlreadyOwned: true }],
+        ['copy', { beforePending: () => {} }],
+        ['restore/repair', { onPermanentPublication: () => {} }],
+        ['non-final batch', { canDeferPaging: false }],
+      ] as const) {
+        resetTabAndEditorStores();
+        const source = createBlankDocument(8, 8, `Source ${label}`);
+        const opened = createBlankDocument(8, 8, `Opened ${label}`);
+        useEditorStore.getState().setDocument(source, { dirty: false });
+        useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+        const cold = new Set<string>();
+        const ports = lifecyclePorts(source);
+        ports.compositorRef.current = {
+          resources: {
+            pageLayerResource: vi.fn(async (id: string) => { cold.add(id); return true; }),
+            hydrateLayerResource: vi.fn(async (id: string) => { cold.delete(id); }),
+            isLayerResourcePaged: (id: string) => cold.has(id),
+          },
+          invalidate: vi.fn(),
+        } as never;
+        const { result } = renderHook(() => useDocumentLifecycle(ports));
+        await expect(result.current.runAsNewDocumentTab(label, async token => {
+          expect(cold.has(source.layers[0]!.id), label).toBe(true);
+          useEditorStore.getState().setDocument(opened, { transitionToken: token });
+        }, opts)).resolves.toBe(true);
+      }
+
+      // Leaving photo fits <= 512 MiB, but incoming photo pushes the pair past MAX_DOCUMENT_TABS_SESSION_BYTES: pages immediately on publish.
+      resetTabAndEditorStores();
+      const leaving = createBlankDocument(8000, 6000, 'Leaving 48MP');
+      const incoming = createBlankDocument(10000, 9000, 'Incoming 90MP');
+      useEditorStore.getState().setDocument(leaving, { dirty: false });
+      useDocumentTabsStore.getState().publish([sessionTab('leaving', useEditorStore.getState().captureDocumentSession())], 'leaving');
+      const cold = new Set<string>();
+      const ports = lifecyclePorts(leaving);
+      ports.compositorRef.current = {
+        resources: {
+          pageLayerResource: vi.fn(async (id: string) => { cold.add(id); return true; }),
+          hydrateLayerResource: vi.fn(async (id: string) => { cold.delete(id); }),
+          isLayerResourcePaged: (id: string) => cold.has(id),
+        },
+        invalidate: vi.fn(),
+      } as never;
+      const { result } = renderHook(() => useDocumentLifecycle(ports));
+      await expect(result.current.runAsNewDocumentTab('Incoming', async token => {
+        expect(cold.has(leaving.layers[0]!.id)).toBe(false);
+        useEditorStore.getState().setDocument(incoming, { transitionToken: token });
+      })).resolves.toBe(true);
+      expect(cold.has(leaving.layers[0]!.id)).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('cancels stale deferred paging on Two Up switch and hover preload, and re-arms after a failed open', async () => {
+    vi.useFakeTimers();
+    let stopTwoUp: (() => void) | undefined;
+    try {
+      // 1. Two Up switch within 1.5 s cancels the stale timer so the companion photo stays loaded.
+      const first = createBlankDocument(8, 8, 'First');
+      const second = createBlankDocument(8, 8, 'Second');
+      useEditorStore.getState().setDocument(first, { dirty: false });
+      useDocumentTabsStore.getState().publish([sessionTab('first', useEditorStore.getState().captureDocumentSession())], 'first');
+      const cold = new Set<string>();
+      const ports = lifecyclePorts(first);
+      ports.compositorRef.current = {
+        resources: {
+          pageLayerResource: vi.fn(async (id: string) => { cold.add(id); return true; }),
+          hydrateLayerResource: vi.fn(async (id: string) => { cold.delete(id); }),
+          isLayerResourcePaged: (id: string) => cold.has(id),
+        },
+        invalidate: vi.fn(),
+      } as never;
+      const { result } = renderHook(() => useDocumentLifecycle(ports));
+      await expect(result.current.runAsNewDocumentTab('Second', async token => {
+        useEditorStore.getState().setDocument(second, { transitionToken: token });
+      })).resolves.toBe(true);
+      stopTwoUp = provideTwoUpArrival(tabId => (tabId === 'first' ? { kind: 'fit' } : null));
+      await result.current.switchDocumentTab('first');
+      expect(cold.has(second.layers[0]!.id)).toBe(false);
+      await vi.advanceTimersByTimeAsync(documentPaging.DEFERRED_PAGING_DELAY_MS + 500);
+      expect(cold.has(second.layers[0]!.id)).toBe(false);
+      stopTwoUp();
+      stopTwoUp = undefined;
+
+      // 2. Hover preload cancels the stale deferred timer so the preloaded tab is not cut short at 1.5 s.
+      resetTabAndEditorStores();
+      cold.clear();
+      const p1 = createBlankDocument(8, 8, 'P1');
+      const p2 = createBlankDocument(8, 8, 'P2');
+      useEditorStore.getState().setDocument(p1, { dirty: false });
+      useDocumentTabsStore.getState().publish([sessionTab('p1', useEditorStore.getState().captureDocumentSession())], 'p1');
+      const hoverPorts = lifecyclePorts(p1);
+      hoverPorts.compositorRef.current = ports.compositorRef.current;
+      const hoverHook = renderHook(() => useDocumentLifecycle(hoverPorts));
+      await expect(hoverHook.result.current.runAsNewDocumentTab('P2', async token => {
+        useEditorStore.getState().setDocument(p2, { transitionToken: token });
+      })).resolves.toBe(true);
+      await hoverHook.result.current.loadDocumentTabAhead('p1');
+      await vi.advanceTimersByTimeAsync(documentPaging.DEFERRED_PAGING_DELAY_MS + 500);
+      expect(cold.has(p1.layers[0]!.id)).toBe(false);
+
+      // 3. A failed open within 1.5 s rolls back and re-arms deferred paging so the earlier deferred photo is not stranded.
+      resetTabAndEditorStores();
+      cold.clear();
+      const a = createBlankDocument(8, 8, 'A');
+      const b = createBlankDocument(8, 8, 'B');
+      useEditorStore.getState().setDocument(a, { dirty: false });
+      useDocumentTabsStore.getState().publish([sessionTab('a', useEditorStore.getState().captureDocumentSession())], 'a');
+      const failPorts = lifecyclePorts(a);
+      failPorts.compositorRef.current = ports.compositorRef.current;
+      const failHook = renderHook(() => useDocumentLifecycle(failPorts));
+      await expect(failHook.result.current.runAsNewDocumentTab('B', async token => {
+        useEditorStore.getState().setDocument(b, { transitionToken: token });
+      })).resolves.toBe(true);
+      await expect(failHook.result.current.runAsNewDocumentTab('C', async () => {
+        throw new Error('unreadable');
+      })).resolves.toBe(false);
+      expect(cold.has(a.layers[0]!.id)).toBe(false);
+      await vi.advanceTimersByTimeAsync(documentPaging.DEFERRED_PAGING_DELAY_MS + 100);
+      expect(cold.has(a.layers[0]!.id)).toBe(true);
+    } finally {
+      stopTwoUp?.();
+      vi.useRealTimers();
+    }
   });
 
   it('refuses queued set preparation after a temporary open retains its transition fence', async () => {

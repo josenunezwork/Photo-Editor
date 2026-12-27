@@ -347,4 +347,20 @@ describe('showing or hiding a layer is not a History step', () => {
     state().undo();
     expect([visible('base'), nameOf('base')]).toEqual([false, 'Base']);
   });
+
+  it('documentStandsAtCommandResult tracks resource-only commands across Undo, Redo and layer toggles', () => {
+    state().commitCompletedResourceCommand('Spot', () => {}, () => {});
+    const command = state().history.undoStack.at(-1)!;
+    expect(documentStandsAtCommandResult(state().document!, command)).toBe(true);
+    hide('base');
+    expect(documentStandsAtCommandResult(state().document!, command)).toBe(true);
+    state().undo();
+    expect(documentStandsAtCommandResult(state().document!, command)).toBe(false);
+    state().redo();
+    expect(documentStandsAtCommandResult(state().document!, command)).toBe(true);
+    show('base');
+    expect(documentStandsAtCommandResult(state().document!, command)).toBe(true);
+    state().setLayerName('base', 'After');
+    expect(documentStandsAtCommandResult(state().document!, command)).toBe(false);
+  });
 });

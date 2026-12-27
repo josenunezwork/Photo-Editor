@@ -203,4 +203,19 @@ describe('sixty things a person types into Search Commands', () => {
     const targets = Object.values(SEARCH_ONLY_PHRASES).flat().map((target) => searchPhraseKey(...target.split(' > ') as [string, string]));
     expect(targets.filter((target) => !known.has(target))).toEqual([]);
   });
+
+  it('distinguishes selecting the sky from replacing it while keeping bare sky unchanged', () => {
+    const first = (query: string, recent: readonly string[] = []) => named(
+      searchPaletteCommands(commands, query, recent, commandPaletteDisplayTitle).matches[0]!.command,
+    );
+    for (const query of ['select the sky', 'select sky', 'mask the sky', 'sky selection']) {
+      expect(first(query), query).toBe('Select > Sky');
+    }
+    for (const query of ['replace the sky', 'replace sky', 'change the sky', 'new sky', 'sky', 'blue sky']) {
+      expect(first(query), query).toBe('Image > Sky');
+    }
+    expect(first('select the sky', ['editor.image.sky'])).toBe('Select > Sky');
+    expect(first('replace the sky', ['editor.select.sky'])).toBe('Image > Sky');
+    expect(rows('mask the sky').map((match) => named(match.command))).toContain('Layer > Add Mask');
+  });
 });

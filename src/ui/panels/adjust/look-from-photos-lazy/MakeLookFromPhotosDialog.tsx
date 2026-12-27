@@ -11,7 +11,7 @@ import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { PHOTO_SHEET_OVERLAY_CLASS } from '@/ui/dialogs/photoSheet';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { LOOK_WRITE_REASON_COPY } from '@/ui/panels/adjust/saveLookCopy';
 import { Dialog, DraftNumberInput, Slider } from '@/ui/primitives';
@@ -50,9 +50,12 @@ export function MakeLookFromPhotosDialog({
   onClose,
 }: MakeLookFromPhotosDialogProps) {
   usePhotoSheetPreviewHold();
+  const surfaceStyle = usePhotoSheetOverPanels(open);
   const fieldId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chooseButtonRef = useRef<HTMLButtonElement>(null);
+  const nameSelectedRef = useRef(false);
+  if (!open) nameSelectedRef.current = false;
   const abortRef = useRef<AbortController | null>(null);
   const progressTimerRef = useRef<number | null>(null);
   const urlsRef = useRef<Set<string>>(new Set());
@@ -368,8 +371,9 @@ export function MakeLookFromPhotosDialog({
       subtitle={samples.length === 0 ? COPY.emptySubtitle : COPY.subtitle(usedIds.size, samples.length)}
       initialFocusRef={chooseButtonRef}
       overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
+      scrollHint
       surfaceWidthClass="w-[min(448px,calc(100vw-24px))]"
-      surfaceStyle={{ left: 'max(50%, calc(100% - 240px))' }}
+      surfaceStyle={surfaceStyle}
       footer={
         <>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={handleClose} type="button">
@@ -587,6 +591,11 @@ export function MakeLookFromPhotosDialog({
                 className={TEXT_FIELD_CLASS.dialog}
                 data-look-from-photos-name="true"
                 id={`${fieldId}-name`}
+                onFocus={(event) => {
+                  if (nameSelectedRef.current) return;
+                  nameSelectedRef.current = true;
+                  event.currentTarget.select();
+                }}
                 onChange={(event) => {
                   setName(event.currentTarget.value);
                   setSaveError('');

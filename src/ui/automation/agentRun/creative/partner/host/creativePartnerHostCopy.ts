@@ -22,7 +22,7 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   originalImage: 'Original photo',
   referenceImage: 'Reviewed reference',
   derivedImage: 'Current edit',
-  keyFailed: 'The provider key could not be updated.',
+  keyFailed: 'The provider key could not be updated. Enter it again.',
   keyUnreadable: 'Your stored provider keys could not be read on this device, so what is shown here may be incomplete.',
   openPilot: 'Try Ask',
   pilotUnavailable: 'Finish or stop the current run before opening Ask',

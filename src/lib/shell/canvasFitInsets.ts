@@ -1,6 +1,6 @@
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 
-export interface CanvasFitInsets { top: number; bottom: number }
+export interface CanvasFitInsets { top: number; bottom: number; left?: number }
 export type InsetCanvasSize = CanvasSize & {
   fitInsets?: CanvasFitInsets;
   /** A short-lived overlay contributes to an explicit Fit without moving an existing fitted view. */
@@ -104,7 +104,9 @@ export function seatsTouch(a: CanvasSeatRect, b: CanvasSeatRect): boolean {
 }
 
 export function sameCanvasInsets(left: CanvasFitInsets | undefined, right: CanvasFitInsets | undefined): boolean {
-  return (left?.top ?? 0) === (right?.top ?? 0) && (left?.bottom ?? 0) === (right?.bottom ?? 0);
+  return (left?.top ?? 0) === (right?.top ?? 0)
+    && (left?.bottom ?? 0) === (right?.bottom ?? 0)
+    && (left?.left ?? 0) === (right?.left ?? 0);
 }
 
 /** Keep the normal fit margin unless measured controls need more space on that edge. */

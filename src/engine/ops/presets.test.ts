@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { bakeCurve, evaluateNormalizedCurve, normalizedPoints } from './curveMath';
 import {
   OP_PRESETS,
   instantiateOpPresetNodes,
@@ -388,6 +389,36 @@ it('keeps Portra shadows above the source black point and moderates noisy film l
   for (const id of ['vintage', 'bw-film']) {
     const nodes = instantiateOpPresetNodes(OP_PRESETS.find(preset => preset.id === id)!, id);
     expect(nodes.find(node => node.type === 'noise-rgb')).toMatchObject({ opacity: .25, params: { red: .012, green: .012, blue: .012 } });
+  }
+});
+
+it('keeps pure white at 1 with smooth rising highlight curves on Pencil Sketch and Retro Dither', () => {
+  for (const id of ['pencil-sketch', 'retro-dither']) {
+    const preset = OP_PRESETS.find((candidate) => candidate.id === id)!;
+    const curvesNode = instantiateOpPresetNodes(preset, id).find((node) => node.type === 'curves')!;
+    const curves = curvesNode.params.curves;
+    expect(isCurveMap(curves)).toBe(true);
+    if (!isCurveMap(curves)) continue;
+    const valuePoints = normalizedPoints(curves.value);
+    for (const channel of ['value', 'red', 'green', 'blue'] as const) {
+      const lut = bakeCurve(curves[channel]);
+      expect(lut[255]).toBe(1);
+      for (let i = 1; i < 256; i += 1) {
+        expect(lut[i]!).toBeGreaterThanOrEqual(lut[i - 1]!);
+        if (i / 255 >= 0.8) {
+          expect((lut[i]! - lut[i - 1]!) * 255).toBeLessThanOrEqual(3);
+        }
+      }
+      if (channel === 'value') continue;
+      const composed = Array.from(lut, (value) => evaluateNormalizedCurve(valuePoints, value));
+      expect(composed[255]).toBe(1);
+      for (let i = 1; i < 256; i += 1) {
+        expect(composed[i]!).toBeGreaterThanOrEqual(composed[i - 1]!);
+        if (i / 255 >= 0.8) {
+          expect((composed[i]! - composed[i - 1]!) * 255).toBeLessThanOrEqual(3);
+        }
+      }
+    }
   }
 });
 

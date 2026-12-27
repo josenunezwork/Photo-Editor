@@ -175,7 +175,7 @@ export function effectPresetSaveMeta(
     return {
       ariaLabel: 'No effects on this layer can be saved as a look',
       disabled: true,
-      tooltip: '3D LUTs, Smooth Skin and unsupported effects cannot be saved in a reusable look',
+      tooltip: 'LUT files, Smooth Skin and unsupported effects cannot be saved in a reusable look',
     };
   }
 

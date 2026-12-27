@@ -477,28 +477,30 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, no
       <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} type="button">{RECORDED_SHEET_COPY.discard}</button>
     </>
   ) : (
-    <>
-      {blockedReason ? (
-        <div className="mr-auto flex min-w-0 items-center gap-1 self-center text-[11px] text-secondary">
-          <Ban aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />
-          <p aria-hidden="true" title={blockedReason}>{recordedSaveBlockedShortV1(steps.filter((step) => held.has(step.id)))}</p>
-          <p className="sr-only" data-testid="recorded-save-reason">{blockedReason}</p>
-        </div>
-      ) : null}
-      {!blockedReason && (message || runRefused) ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">
+    <div className="flex w-full flex-col gap-2">
+      {!blockedReason && (message || runRefused) ? <p className="text-[11px] text-secondary" role="status">
         {message ? <span className="block text-primary">{message}</span> : null}
         {/* Where to run it later; beside "Run on this project" that would only repeat the button. */}
         {runRefused !== null ? <span className="block" data-recorded-run-refused="">{runRefused}</span>
           : savedLine?.where && !canRun ? <span className="block">{savedLine.where}</span> : null}
       </p> : null}
-      <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
-      {/* One primary: Save until this draft is saved, then running it. Editing the draft brings Save back. */}
-      {canRun ? (
-        <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} data-recorded-run-on-project="" onClick={runFromSave} title={RECORDED_RUN_FROM_SAVE_COPY.hint} type="button">{RECORDED_RUN_FROM_SAVE_COPY.action}</button>
-      ) : (
-        <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>
-      )}
-    </>
+      <div className="flex items-center justify-end gap-2">
+        {blockedReason ? (
+          <div className="mr-auto flex min-w-0 items-center gap-1 self-center text-[11px] text-secondary">
+            <Ban aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />
+            <p aria-hidden="true" title={blockedReason}>{recordedSaveBlockedShortV1(steps.filter((step) => held.has(step.id)))}</p>
+            <p className="sr-only" data-testid="recorded-save-reason">{blockedReason}</p>
+          </div>
+        ) : null}
+        <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
+        {/* One primary: Save until this draft is saved, then running it. Editing the draft brings Save back. */}
+        {canRun ? (
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} data-recorded-run-on-project="" onClick={runFromSave} title={RECORDED_RUN_FROM_SAVE_COPY.hint} type="button">{RECORDED_RUN_FROM_SAVE_COPY.action}</button>
+        ) : (
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>
+        )}
+      </div>
+    </div>
   );
 
   const rail = recordedSheetRailV1({

@@ -61,7 +61,7 @@ export interface SampleWeightReport {
 }
 
 export interface BuiltLookFromSamples {
-  /** At most five ordinary adjustments: curves, hue-saturation, color-balance, vignette, film-grain. */
+  /** At most five ordinary adjustments: curves, vibrance or hue-saturation, color-balance, vignette, film-grain. */
   readonly nodes: readonly OpPresetNode[];
   readonly sampleReports: readonly SampleWeightReport[];
   /** True when the samples that count disagree strongly with one another, which makes the Look gentle. */

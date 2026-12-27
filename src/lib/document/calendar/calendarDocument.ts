@@ -1,11 +1,11 @@
 /**
  * Calendar focal-point & EXIF slot assignment, bounded photo decode (via
  * `createImageBitmap` + `openImageFile` + `resizeExportPixels`), live-layer
- * `Document` builder, and multi-page print-shop PDF assembly (`encodePdfPages`).
+ * `Document` builder, and multi-page print-shop PDF assembly (`encodePhotoPdf` / `encodePdfPages`).
  */
 
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
-import { encodePdfPages, type PdfImage } from '@/lib/export/pdf';
+import { encodePdfPages, encodePhotoPdf, type PdfImage, type PdfPhotoPage } from '@/lib/export/pdf';
 import { pdfProductionGeometryV1 } from '@/lib/export/pdfProductionGeometry';
 import { MM_PER_INCH } from '@/lib/export/printLayout';
 import { resizeExportPixels } from '@/lib/export/resize';
@@ -253,35 +253,73 @@ export function addBleedToPixelBuffer(page: PixelBuffer, bleedPx: number): Pixel
   return { width: dw, height: dh, data: out };
 }
 
-export async function buildCalendarPrintPdfBytes(params: {
-  readonly pages: readonly { readonly dpi: number; readonly pixels: PixelBuffer; readonly foldLineY?: number }[];
+export function isWholeArrayBuffer(pixels: PixelBuffer): boolean {
+  return pixels.data.buffer instanceof ArrayBuffer && pixels.data.byteOffset === 0 && pixels.data.byteLength === pixels.data.buffer.byteLength;
+}
+
+/** Detaches a freshly owned scratch buffer as soon as its pixels have been copied so V8 does not retain pages until GC. */
+export function releaseOwnedPixels(pixels: PixelBuffer): void {
+  if (!isWholeArrayBuffer(pixels)) return;
+  (pixels.data.buffer as ArrayBuffer & { transfer?: (newByteLength?: number) => ArrayBuffer }).transfer?.(0);
+}
+
+const abortError = () => new DOMException('Cancelled', 'AbortError');
+
+export async function buildCalendarPrintPdf(params: {
+  readonly pages: readonly { readonly foldLineY?: number }[];
+  readonly load: (index: number) => Promise<{ readonly dpi: number; readonly pixels: PixelBuffer }>;
   readonly options: { readonly bleedMm: number; readonly cropMarks: boolean; readonly targetWidth?: number; readonly targetHeight?: number; readonly paperColor?: string };
   readonly onProgress?: (p: { readonly completed: number; readonly total: number; readonly label: string }) => void; readonly signal?: AbortSignal;
-}): Promise<Uint8Array> {
-  const { pages, options, onProgress, signal } = params;
+  readonly ownedPixels?: boolean;
+}): Promise<Blob> {
+  const { pages, load, options, onProgress, signal, ownedPixels } = params;
   if (!pages.length) throw new Error('Calendar has no pages to export.');
-  const dpi = pages[0]!.dpi, trimW = options.targetWidth ?? pages[0]!.pixels.width, trimH = options.targetHeight ?? pages[0]!.pixels.height;
-  const bleedPx = options.bleedMm > 0 ? Math.round((options.bleedMm / MM_PER_INCH) * dpi) : 0;
   const foldLineY = pages.every((p) => p.foldLineY !== undefined && p.foldLineY === pages[0]!.foldLineY) ? pages[0]!.foldLineY : undefined;
-  const production = pdfProductionGeometryV1({ mediaWidthPx: trimW + bleedPx * 2, mediaHeightPx: trimH + bleedPx * 2, bleedPx, dpi, cropMarks: options.cropMarks, ...(foldLineY && foldLineY > 0 && foldLineY < trimH ? { foldLineY } : {}) });
   const canJpeg = typeof OffscreenCanvas === 'function' || (typeof document !== 'undefined' && Boolean(document.createElement('canvas').getContext('2d')));
-  const images: PdfImage[] = [];
+  const jpegPages: PdfPhotoPage[] = [], rgbaPages: PdfImage[] = [];
+  let dpi = 0, trimW = 0, trimH = 0, bleedPx = 0, production: ReturnType<typeof pdfProductionGeometryV1> | null = null;
   for (let i = 0; i < pages.length; i += 1) {
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    if (signal?.aborted) throw abortError();
     onProgress?.({ completed: i, total: pages.length, label: `Preparing page ${i + 1} of ${pages.length}` });
-    let buf = pages[i]!.pixels;
-    if (buf.width !== trimW || buf.height !== trimH) {
-      const s = Math.min(trimW / Math.max(1, buf.width), trimH / Math.max(1, buf.height));
-      const res = resizeExportPixels(buf, Math.max(1, Math.round(buf.width * s)), Math.max(1, Math.round(buf.height * s)));
-      const pad = fillPaper(trimW, trimH, options.paperColor ?? '#ffffff'), ox = Math.floor((trimW - res.width) / 2), oy = Math.floor((trimH - res.height) / 2);
-      for (let y = 0; y < res.height; y += 1) pad.data.set(res.data.subarray(y * res.width * 4, (y + 1) * res.width * 4), ((oy + y) * trimW + ox) * 4);
-      buf = pad;
+    let width = 0, height = 0, transfer = false;
+    let buf: PixelBuffer | null;
+    {
+      const loaded = await load(i);
+      if (signal?.aborted) { if (ownedPixels) releaseOwnedPixels(loaded.pixels); throw abortError(); }
+      if (i === 0) {
+        dpi = loaded.dpi; trimW = options.targetWidth ?? loaded.pixels.width; trimH = options.targetHeight ?? loaded.pixels.height;
+        bleedPx = options.bleedMm > 0 ? Math.round((options.bleedMm / MM_PER_INCH) * dpi) : 0;
+        production = pdfProductionGeometryV1({ mediaWidthPx: trimW + bleedPx * 2, mediaHeightPx: trimH + bleedPx * 2, bleedPx, dpi, cropMarks: options.cropMarks, ...(foldLineY && foldLineY > 0 && foldLineY < trimH ? { foldLineY } : {}) });
+      }
+      buf = loaded.pixels;
+      let own = Boolean(ownedPixels);
+      if (buf.width !== trimW || buf.height !== trimH) {
+        const s = Math.min(trimW / Math.max(1, buf.width), trimH / Math.max(1, buf.height));
+        const res = resizeExportPixels(buf, Math.max(1, Math.round(buf.width * s)), Math.max(1, Math.round(buf.height * s)));
+        if (own && res !== buf) releaseOwnedPixels(buf);
+        const pad = fillPaper(trimW, trimH, options.paperColor ?? '#ffffff'), ox = Math.floor((trimW - res.width) / 2), oy = Math.floor((trimH - res.height) / 2);
+        for (let y = 0; y < res.height; y += 1) pad.data.set(res.data.subarray(y * res.width * 4, (y + 1) * res.width * 4), ((oy + y) * trimW + ox) * 4);
+        if (res !== buf || own) releaseOwnedPixels(res);
+        buf = pad; own = true;
+      }
+      if (bleedPx > 0) {
+        const withBleed = addBleedToPixelBuffer(buf, bleedPx);
+        if (own && withBleed !== buf) releaseOwnedPixels(buf);
+        buf = withBleed; own = true;
+      }
+      width = buf.width; height = buf.height;
+      transfer = own && isWholeArrayBuffer(buf);
     }
-    const withBleed = addBleedToPixelBuffer(buf, bleedPx);
-    if (!canJpeg) { images.push({ kind: 'rgba', pixels: withBleed }); continue; }
-    const blob = await encodePixelsToBlob(withBleed, { format: 'jpeg', quality: 0.94, resolution: dpi }, false, signal);
-    images.push({ kind: 'jpeg', data: new Uint8Array(await blob.arrayBuffer()), width: withBleed.width, height: withBleed.height });
+    if (!canJpeg) { rgbaPages.push({ kind: 'rgba', pixels: buf }); continue; }
+    const encodePromise = encodePixelsToBlob(buf, { format: 'jpeg', quality: 0.94, resolution: dpi }, transfer, signal);
+    buf = null;
+    const blob = await encodePromise.catch((e) => { if (signal?.aborted) throw abortError(); throw e; });
+    jpegPages.push({ kind: 'jpeg', data: blob, width, height });
   }
+  if (signal?.aborted) throw abortError();
   onProgress?.({ completed: pages.length, total: pages.length, label: 'Writing PDF' });
-  return encodePdfPages(images, { colorProfile: srgbIccProfile(), production });
+  const pdfOptions = { colorProfile: srgbIccProfile(), production: production! };
+  const pdfBlob = canJpeg ? await encodePhotoPdf(jpegPages, pdfOptions) : new Blob([new Uint8Array(await encodePdfPages(rgbaPages, pdfOptions))], { type: 'application/pdf' });
+  if (signal?.aborted) throw abortError();
+  return pdfBlob;
 }

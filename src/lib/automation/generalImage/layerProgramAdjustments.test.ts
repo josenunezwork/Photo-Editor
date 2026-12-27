@@ -4,6 +4,8 @@ import { AdjustmentUnavailableOnDeviceError, isCpuAdjustmentOp } from './cpuAdju
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
 import { createAdjustmentNode, defaultCurveMap, OP_DEFINITIONS } from '@/engine/ops/registry';
+import { colorFromChannels } from '@/lib/color/hsl';
+import { hsvToRgb } from '@/lib/color/color';
 
 function makeGradientRaster(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
@@ -370,4 +372,36 @@ it('reads the three-sigma tail across the write boundary without writing to the 
   expect(error).toBe(0);
   expect(exterior).toBe(0);
   console.info(`Spatial adjustment reached=1 triggered=1 adversarialRejected=1 seamMae=${error} outsideAuthorizedMaxDelta=${exterior}`);
+});
+
+it('blends Hue-Saturation saturation and lightness smoothly across color borders when smoothRanges is set', () => {
+  const width = 3600;
+  const data = new Uint8Array(width * 4);
+  for (let x = 0; x < width; x++) {
+    const hsv = colorFromChannels([(x * 360) / width, 60, 50], 'hsl', { h: 0, s: 0, v: 0 });
+    const { r, g, b } = hsvToRgb(hsv.h, hsv.s, hsv.v);
+    data[x * 4] = Math.round(r * 255);
+    data[x * 4 + 1] = Math.round(g * 255);
+    data[x * 4 + 2] = Math.round(b * 255);
+    data[x * 4 + 3] = 255;
+  }
+  const source: Raster = { width, height: 1, data };
+  const roi: PixelRect = { x: 0, y: 0, width, height: 1 };
+  const maxStep = (out: Uint8Array) => {
+    let worst = 0;
+    for (let x = 0; x < width; x++) {
+      const nx = (x + 1) % width;
+      for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(out[nx * 4 + c]! - out[x * 4 + c]!));
+    }
+    return worst;
+  };
+  const cases: ReadonlyArray<Record<string, number[]>> = [
+    { saturation: [0, -1, 0, 0, 0, 0, 0] },
+    { saturation: [0, 0, 0, 0.6, 0, 0, 0] },
+    { lightness: [0, 0, 0, 0, 0, -0.4, 0] },
+  ];
+  for (const params of cases) {
+    expect(maxStep(applyAdjustmentNodeToRaster(source, roi, null, { type: 'hue-saturation', params: { ...params, smoothRanges: 1 } }).data)).toBeLessThanOrEqual(3);
+    expect(maxStep(applyAdjustmentNodeToRaster(source, roi, null, { type: 'hue-saturation', params }).data)).toBeGreaterThan(20);
+  }
 });

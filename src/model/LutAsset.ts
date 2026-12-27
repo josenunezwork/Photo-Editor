@@ -1,4 +1,5 @@
 import type { CubeLut3D } from '@/lib/pixelOps/lutCube';
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { Document } from './Document';
 
 /** The GPU and archive contract deliberately cap local 3D color cubes at 32³. */
@@ -54,8 +55,8 @@ export function assertLutAssetAdmission(assets: DocumentLutAssets, next: LutAsse
   if (sameDigest && sameDigest.id !== next.id) return;
   const count = Object.keys(assets).length + (existing ? 0 : 1);
   const bytes = documentLutAssetBytes(assets) - (existing ? lutAssetByteLength(existing) : 0) + lutAssetByteLength(next);
-  if (count > DOCUMENT_LUT_MAX_ASSETS) throw new Error(`A document can retain at most ${DOCUMENT_LUT_MAX_ASSETS} local 3D LUT assets.`);
-  if (!Number.isSafeInteger(bytes) || bytes > DOCUMENT_LUT_MAX_BYTES) throw new Error('Local 3D LUT assets exceed this document’s 8 MiB safety limit.');
+  if (count > DOCUMENT_LUT_MAX_ASSETS) throw new Error(`A document can retain at most ${countNoun(DOCUMENT_LUT_MAX_ASSETS, 'local LUT file')}.`);
+  if (!Number.isSafeInteger(bytes) || bytes > DOCUMENT_LUT_MAX_BYTES) throw new Error('Local LUT files exceed this document’s 8 MiB safety limit.');
 }
 
 export function isLutDigest(value: unknown): value is string {
@@ -71,7 +72,7 @@ export async function createLutAsset(id: string, cube: CubeLut3D): Promise<LutAs
   const domainMin = [...cube.domainMin] as [number, number, number];
   const domainMax = [...cube.domainMax] as [number, number, number];
   const data = cube.data.slice();
-  if (size > DOCUMENT_LUT_MAX_SIZE) throw new Error(`3D LUTs larger than ${DOCUMENT_LUT_MAX_SIZE} are not supported.`);
+  if (size > DOCUMENT_LUT_MAX_SIZE) throw new Error(`LUT files larger than ${DOCUMENT_LUT_MAX_SIZE} are not supported.`);
   const expected = size ** 3 * 3;
   if (data.length !== expected) throw new Error('LUT data length does not match its declared cube size.');
   const digest = await lutPayloadDigest(size, domainMin, domainMax, data);

@@ -183,8 +183,8 @@ const ADJUSTMENT_SEARCH_METADATA = {
     keywords: ['duotone', 'color grade', 'tone map', 'gradient', 'tint'],
   },
   '3d-lut': {
-    description: 'Apply a saved 3D LUT color look from a file.',
-    keywords: ['cube', 'lut', 'grade', 'color grade', 'lookup table', 'film look'],
+    description: 'Use the colors of a LUT file (.cube).',
+    keywords: ['cube', 'lut', '3d lut', 'grade', 'color grade', 'lookup table', 'film look'],
   },
   tritone: {
     description: 'Map shadows, midtones, and highlights through three ink colors for a tritone print look.',

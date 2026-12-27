@@ -508,4 +508,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-contact-shadow': ['src/lib/layer/contactShadow.ts'],
   // The separate pieces of a mask: contact shadows, cutouts and the checks of a project ask for them.
   'menu-rare-mask-pieces': ['src/lib/pixelOps/connectedComponents.ts'],
+  // Checks whether an opened OpenRaster file matches its saved finished picture.
+  'menu-rare-openraster-check': [
+    'src/ui/canvas/hooks/openRasterLooksDifferent.ts',
+    'src/ui/canvas/hooks/openRasterPixelDiff.ts',
+    'src/ui/canvas/hooks/openRasterLooksDifferent.worker.ts',
+  ],
 } as const;

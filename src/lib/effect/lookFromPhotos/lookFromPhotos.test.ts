@@ -12,7 +12,7 @@ import { measureLookSample } from './lookSampleMeasure';
 import { buildLookFromSamples } from './lookSampleSynthesize';
 import { buildLookPresetCandidate, type LookSampleRaster, type MeasuredLookSample } from './lookSampleTypes';
 
-const ALLOWED_TYPES = new Set(['curves', 'hue-saturation', 'color-balance', 'vignette', 'film-grain']);
+const ALLOWED_TYPES = new Set(['curves', 'vibrance', 'hue-saturation', 'color-balance', 'vignette', 'film-grain']);
 
 function makeRaster(
   width: number,
@@ -334,6 +334,110 @@ describe('Look from Photos measurement and synthesis', () => {
       expect(minted.recipe?.steps).toEqual([{ type: 'apply-look-preset', presetId: saved.preset.id }]);
 
       // One Undo removes the entire Look cleanly.
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document!.layers[0]!.effects).toHaveLength(0);
+    } finally {
+      useEditorStore.getState().deleteCustomPreset(saved.preset.id);
+      useEditorStore.getState().setDocument(null);
+    }
+  });
+
+  it('uses Vibrance for vivid sets, keeps contrast/curve interaction and B&W prints exact, honors the 10% deadband, and undoes a saved vivid Look in one step', () => {
+    const profileWith = (digest: string, strongColor: number, spread = 0.165, stray = 12): MeasuredLookSample => ({
+      id: digest,
+      name: `${digest}.jpg`,
+      profile: {
+        digest,
+        width: 256,
+        height: 171,
+        black: 0.02,
+        middle: 0.58,
+        white: 0.97,
+        spread,
+        casts: [
+          { warm: 0.026, green: 0.001, vote: 0.8 },
+          { warm: 0.028, green: 0.003, vote: 0.8 },
+          { warm: 0.016, green: 0.002, vote: 0.8 },
+        ],
+        warmth: 0.042,
+        strongColor,
+        someColor: strongColor > 1 ? 10 : 0,
+        stray,
+        vignetteAmount: 0,
+        grainIntensity: 0,
+        grainSize: 1,
+        grainMonochrome: true,
+      },
+    });
+    const curveSlopeOf = (built: ReturnType<typeof buildLookFromSamples>) => {
+      const pts = (built.nodes.find((n) => n.type === 'curves')?.params?.curves as { value: { y: number }[] } | undefined)?.value;
+      return pts ? 2 * (pts[3]!.y - pts[1]!.y) : 1;
+    };
+    const vibOf = (built: ReturnType<typeof buildLookFromSamples>) =>
+      Number(built.nodes.find((n) => n.type === 'vibrance')?.params?.vibrance ?? 0);
+
+    // Vivid samples emit Vibrance (never Hue/Saturation), capped at 1/3 for 1 sample, 2/3 for 3, full for 5+.
+    const vivid = (count: number) => Array.from({ length: count }, (_, i) => profileWith(`vivid-${i}`, 68));
+    const v1 = buildLookFromSamples(vivid(1));
+    const v3 = buildLookFromSamples(vivid(3));
+    const v5 = buildLookFromSamples(vivid(5));
+    for (const built of [v1, v3, v5]) {
+      expect(built.nodes.length).toBeLessThanOrEqual(5);
+      expect(built.nodes.some((n) => n.type === 'vibrance')).toBe(true);
+      expect(built.nodes.some((n) => n.type === 'hue-saturation')).toBe(false);
+    }
+    expect(vibOf(v1)).toBeCloseTo(0.183, 2);
+    expect(vibOf(v3)).toBeCloseTo(0.366, 2);
+    expect(vibOf(v5)).toBeCloseTo(0.549, 2);
+
+    // Order and names do not change the vivid Look to the byte.
+    const v5Rev = buildLookFromSamples(vivid(5).reverse().map((s, i) => ({ ...s, id: `r-${i}`, name: `alt-${i}.png` })));
+    expect(JSON.stringify(v5Rev.nodes)).toBe(JSON.stringify(v5.nodes));
+
+    // Contrast uses 0.95 of excess beyond ordinary for color sets, while high-contrast B&W prints keep 0.7 unchanged.
+    const highContrastColor = Array.from({ length: 6 }, (_, i) => profileWith(`hc-c-${i}`, 15, 0.23));
+    const highContrastColorBuilt = buildLookFromSamples(highContrastColor);
+    expect(curveSlopeOf(highContrastColorBuilt)).toBeCloseTo(1.273, 2);
+    // High-contrast slightly muted samples must NEVER be pushed into negative Hue/Saturation by the tone curve.
+    expect(highContrastColorBuilt.nodes.some((n) => n.type === 'hue-saturation' || n.type === 'vibrance')).toBe(false);
+
+    const highContrastBw = Array.from({ length: 6 }, (_, i) => profileWith(`hc-bw-${i}`, 0, 0.23, 0));
+    const highContrastBwBuilt = buildLookFromSamples(highContrastBw);
+    expect(curveSlopeOf(highContrastBwBuilt)).toBeCloseTo(1.201, 2);
+    expect(highContrastBwBuilt.nodes.find((n) => n.type === 'hue-saturation')?.params?.saturation).toEqual([-1, 0, 0, 0, 0, 0, 0]);
+    expect(highContrastBwBuilt.nodes.some((n) => n.type === 'vibrance')).toBe(false);
+
+    // A single steep-contrast vivid sample still emits Vibrance (curve compensation never wipes it out).
+    const singleSteepVivid = buildLookFromSamples([profileWith('steep-1', 42, 0.28)]);
+    expect(curveSlopeOf(singleSteepVivid)).toBeGreaterThan(1.1);
+    expect(vibOf(singleSteepVivid)).toBeGreaterThan(0.05);
+
+    // 10% deadband boundary on both sides: just below emits no color node; just above emits Vibrance or Hue/Saturation.
+    const belowPos = Array.from({ length: 8 }, (_, i) => profileWith(`bp-${i}`, 24));
+    const abovePos = Array.from({ length: 8 }, (_, i) => profileWith(`ap-${i}`, 29));
+    expect(buildLookFromSamples(belowPos).nodes.some((n) => n.type === 'vibrance' || n.type === 'hue-saturation')).toBe(false);
+    expect(vibOf(buildLookFromSamples(abovePos))).toBeGreaterThan(0.01);
+
+    const belowNeg = Array.from({ length: 8 }, (_, i) => profileWith(`bn-${i}`, 12.5));
+    const aboveNeg = Array.from({ length: 8 }, (_, i) => profileWith(`an-${i}`, 10.5));
+    expect(buildLookFromSamples(belowNeg).nodes.some((n) => n.type === 'vibrance' || n.type === 'hue-saturation')).toBe(false);
+    expect(buildLookFromSamples(aboveNeg).nodes.some((n) => n.type === 'hue-saturation')).toBe(true);
+    expect(buildLookFromSamples(aboveNeg).nodes.some((n) => n.type === 'vibrance')).toBe(false);
+
+    // Saving, applying, and undoing a Vibrance Look is one clean History step.
+    const candidate = buildLookPresetCandidate('preset-vivid-from-photos-test', 'Vivid Test Look', v5.nodes, 1);
+    const layer = createRasterLayer({ name: 'Photo', width: 64, height: 64 });
+    const doc = createDocument({ name: 'Test', width: 64, height: 64, layers: [layer] });
+    useEditorStore.getState().setDocument(doc);
+    const saved = useEditorStore.getState().saveLookPreset(candidate);
+    expect(saved.code).toBe('stored');
+    if (saved.code !== 'stored') return;
+    try {
+      const undoBefore = useEditorStore.getState().history.undoStack.length;
+      expect(putLookOn(saved.preset, 1, 'Apply ' + saved.preset.label, undefined, lookStepWitness)).toBe('');
+      const after = useEditorStore.getState();
+      expect(after.history.undoStack).toHaveLength(undoBefore + 1);
+      expect(after.document!.layers[0]!.effects.some((n) => n.type === 'vibrance')).toBe(true);
       useEditorStore.getState().undo();
       expect(useEditorStore.getState().document!.layers[0]!.effects).toHaveLength(0);
     } finally {

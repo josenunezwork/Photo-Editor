@@ -5,7 +5,7 @@ export const LAYER_SELECTION_WORKSPACE_COPY = {
   noMatches: 'No layers match these filters. The selection was not changed.',
   list: 'Selected layers',
   closeList: 'Close selected layers',
-  empty: 'No layers are selected.',
+  empty: 'No layers are selected. Click one in Layers.',
   active: 'Active',
   outside: 'Outside filters',
   group: 'Group',

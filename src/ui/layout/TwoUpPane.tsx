@@ -298,9 +298,13 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, ti
   }, []);
 
   const measured = box !== null && box.width > 0 && box.height > 0;
+  // TwoUpPane has no vertical ruler of its own, so drop only the main canvas's left ruler inset.
+  const paneCanvasSize = box
+    ? { ...canvasSize, ...box, fitInsets: canvasSize.fitInsets ? { top: canvasSize.fitInsets.top, bottom: canvasSize.fitInsets.bottom } : undefined }
+    : null;
   const view = !linked ? restingView(tabId, own) : canvasLooks && { zoom: canvasLooks.zoom, x: canvasLooks.x + apart.x, y: canvasLooks.y + apart.y };
-  const viewport = !measured ? null : view ? viewportFromView(view, photo, box)
-    : fitToWindowViewport({ canvasSize: { ...canvasSize, ...box }, document: photo });
+  const viewport = !measured || !paneCanvasSize ? null : view ? viewportFromView(view, photo, box)
+    : fitToWindowViewport({ canvasSize: paneCanvasSize, document: photo });
 
   const arrivalRef = useRef(view);
   arrivalRef.current = view;
@@ -327,8 +331,8 @@ function TwoUpPicture({ letGo, loadAhead, onActivate, onDrawn, second, tabId, ti
   const step = (direction: ZoomStepDirection) => { if (viewport) zoomTo(nextZoomPercent(viewport.zoom, direction) / 100); };
   const fit = () => {
     if (linked) useEditorStore.getState().fitToWindow();
-    else if (box) {
-      const fitted = fitToWindowViewport({ canvasSize: { ...canvasSize, ...box }, document: photo });
+    else if (box && paneCanvasSize) {
+      const fitted = fitToWindowViewport({ canvasSize: paneCanvasSize, document: photo });
       useTwoUpStore.getState().setView(tabId, viewFromViewport(fitted, photo, box));
     }
   };
