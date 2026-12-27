@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { normalizeTextRuns, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 
 import { resolveTextEditingLayout } from './textEditing';
-import { renderTextToPixels } from './text';
+import { textWrappedAtEdge } from './textBoxGrowth';
+import { canvasTextAlign, paintText, paragraphRunsRightToLeft, renderTextToPixels } from './text';
 
 it('renders with the default canvas width without assigning invalid percentage stretch', () => {
   const assignments = vi.fn();
@@ -227,5 +228,96 @@ describe('run-aware layout', () => {
     expect(wrapTextLines(context, 'abcdefgh xy', 30, 0)).toEqual(['abc', 'def', 'gh', ' xy']);
     expect(resolveTextEditingLayout(text, context).editingLines.map((line) => line.text)).toEqual(['abc', 'def', 'gh', 'xy']);
     expect(resolveTextEditingLayout(text, context).editingLines.slice(1).every((line) => !line.text.startsWith(' '))).toBe(true);
+  });
+});
+
+describe('right-to-left paragraphs', () => {
+  const measure = { measureText: (value: string) => ({ width: Array.from(value).length * 10 } as TextMetrics) };
+  const base: TextContent = { content: '', fontFamily: 'Inter', fontSize: 10, color: '#fff', align: 'left', bold: false, italic: false, letterSpacing: 0, lineHeight: 1, x: 0, y: 0 };
+
+  it('derives paragraph direction from the first strong letter, ignoring digits and signs', () => {
+    expect(paragraphRunsRightToLeft('שלום, עולם!')).toBe(true);
+    expect(paragraphRunsRightToLeft('20% הנחה (היום בלבד).')).toBe(true);
+    expect(paragraphRunsRightToLeft('مرحبا، 3 عروض!')).toBe(true);
+    expect(paragraphRunsRightToLeft('Hello שלום!')).toBe(false);
+    expect(paragraphRunsRightToLeft('12345!')).toBe(false);
+    expect(paragraphRunsRightToLeft('')).toBe(false);
+  });
+
+  it('mirrors fragment and caret-stop x after justification on right-to-left lines only', () => {
+    const rtl = resolveTextEditingLayout({ ...base, content: 'שלום עולם', runs: [{ start: 5, end: 9, style: { bold: true } }] }, measure).editingLines[0]!;
+    expect(rtl.rightToLeft).toBe(true);
+    expect(rtl.fragments.map((fragment) => [fragment.text, fragment.x, fragment.width])).toEqual([['שלום ', 40, 50], ['עולם', 0, 40]]);
+    expect(rtl.caretStops[0]).toMatchObject({ offset: 0, x: 90 });
+    expect(rtl.caretStops[rtl.caretStops.length - 1]).toMatchObject({ offset: 9, x: 0 });
+
+    const justified = resolveTextEditingLayout({ ...base, align: 'justify', boxWidth: 100, content: 'אב גד הו זח ט' }, measure).editingLines;
+    expect(justified[0]!.justified).toBe(true);
+    expect(justified[0]!.fragments.map((fragment) => [fragment.text, fragment.x, fragment.width])).toEqual([['אב ', 70, 30], ['גד ', 30, 30], ['הו', 0, 20]]);
+    expect(justified[0]!.caretStops.find((stop) => stop.offset === 0)?.x).toBe(100);
+    expect(justified[0]!.caretStops.find((stop) => stop.offset === 3)?.x).toBe(60);
+    expect(justified[0]!.caretStops.find((stop) => stop.offset === 8)?.x).toBe(0);
+    // Unstretched last line of a justified RTL paragraph anchors flush right in the box.
+    expect(justified[1]!.justified).toBe(false);
+    expect(justified[1]!.left).toBe(60);
+    expect(justified[1]!.anchorX).toBe(100);
+    expect(canvasTextAlign('justify', true)).toBe('right');
+    expect(canvasTextAlign('justify', false)).toBe('left');
+
+    const mixedParagraphs = resolveTextEditingLayout({ ...base, content: 'Hello\nשלום' }, measure).editingLines;
+    expect(mixedParagraphs.map((line) => line.rightToLeft)).toEqual([false, true]);
+    expect(mixedParagraphs[0]!.caretStops[0]!.x).toBe(0);
+    expect(mixedParagraphs[1]!.caretStops[0]!.x).toBe(40);
+  });
+
+  it('sets canvas direction per line in both paint paths and restores ltr afterward', () => {
+    const painted: Array<{ value: string; direction: string; align: string }> = [];
+    const context = {
+      font: '', fillStyle: '', textBaseline: 'top', textAlign: 'left', direction: 'ltr',
+      measureText: measure.measureText,
+      fillText(value: string) { painted.push({ value, direction: context.direction, align: context.textAlign }); },
+      fillRect: vi.fn(),
+    };
+    const canvasCtx = context as unknown as CanvasRenderingContext2D;
+    paintText(canvasCtx, { ...base, content: 'Hello\nשלום!', align: 'right' });
+    expect(painted).toEqual([
+      { value: 'Hello', direction: 'ltr', align: 'right' },
+      { value: 'שלום!', direction: 'rtl', align: 'right' },
+    ]);
+    expect(context.direction).toBe('ltr');
+
+    painted.length = 0;
+    paintText(canvasCtx, { ...base, content: 'שלום עולם', runs: [{ start: 5, end: 9, style: { bold: true } }] });
+    expect(painted).toEqual([
+      { value: 'שלום ', direction: 'rtl', align: 'left' },
+      { value: 'עולם', direction: 'rtl', align: 'left' },
+    ]);
+    expect(context.direction).toBe('ltr');
+
+    // Without native `ctx.letterSpacing`, RTL lines and fragments paint whole instead of reversing code points.
+    painted.length = 0;
+    paintText(canvasCtx, { ...base, content: 'שלום, עולם!', letterSpacing: 4, align: 'justify', boxWidth: 200 });
+    expect(painted).toEqual([{ value: 'שלום, עולם!', direction: 'rtl', align: 'right' }]);
+
+    painted.length = 0;
+    paintText(canvasCtx, { ...base, content: 'שלום עולם', letterSpacing: 4, runs: [{ start: 5, end: 9, style: { bold: true } }] });
+    expect(painted).toEqual([
+      { value: 'שלום ', direction: 'rtl', align: 'left' },
+      { value: 'עולם', direction: 'rtl', align: 'left' },
+    ]);
+  });
+
+  it('wraps justified right-to-left point text leftward from its click anchor instead of jumping right', () => {
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
+    try {
+      const wrapped = textWrappedAtEdge(
+        { ...base, content: 'מבצע 20% הנחה (היום בלבד). שלום, עולם!', align: 'justify', fontSize: 20, x: 300, y: 40 },
+        { left: 20, top: 20, right: 580, bottom: 400 },
+      );
+      expect(wrapped.boxWidth).toBe(280);
+      expect(wrapped.x).toBe(20);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

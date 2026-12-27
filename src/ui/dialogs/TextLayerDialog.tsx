@@ -251,6 +251,7 @@ export function TextLayerDialog({
           <span
             className={hasText ? 'block w-full truncate whitespace-nowrap' : 'block w-full truncate whitespace-nowrap opacity-65'}
             data-text-layer-preview-sample=""
+            dir="auto"
             style={{
               color,
               fontFamily,
@@ -268,6 +269,7 @@ export function TextLayerDialog({
 
         <div className="space-y-2.5">
           <TextField
+            dir="auto"
             id="text-layer-name"
             label="Name"
             labelWidth={84}
@@ -278,6 +280,7 @@ export function TextLayerDialog({
             <span className="pt-2 text-[12px] text-secondary">Text</span>
             <textarea
               className={TEXT_AREA_CLASS}
+              dir="auto"
               onChange={(event) => onContentChange(event.currentTarget.value)}
               onKeyDown={(event) => {
                 // Plain Enter is a newline here; Cmd/Ctrl+Enter is the same

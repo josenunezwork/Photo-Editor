@@ -10,7 +10,7 @@ import {
   type ResolvedRunStyle,
   type TextContent,
 } from '@/model/Layer';
-import { resolveTextEditingLayout, type TextEditingLayout, type TextFragment } from './text';
+import { paragraphRunsRightToLeft, resolveTextEditingLayout, type TextEditingLayout, type TextFragment } from './text';
 
 const DEFAULT_CSS_COLOR = '#ffffff';
 const DEFAULT_CSS_FONT_FAMILY = 'Inter, system-ui, sans-serif';
@@ -68,10 +68,11 @@ type HandoffLine = { readonly source: string; readonly line?: TextEditingLayout[
  * because only those carry fragments to style.
  */
 function handoffLines(text: TextContent, layout: TextEditingLayout): HandoffLine[] {
-  // Paragraph typography joins runs as a reason to take the painted lines: the
-  // source wrapper's plain strings carry no paragraph ordinal, and without one
-  // there is nothing to group a `<p>` around.
-  if ((!text.runs || text.runs.length === 0) && !textCarriesParagraphTypography(text)) {
+  // Paragraph typography and right-to-left paragraphs join runs as reasons to
+  // take the painted lines: the source wrapper's plain strings carry neither
+  // paragraph ordinal nor direction. Pure LTR text without runs/paragraph
+  // typography stays on `layout.lines` so its output is byte-identical.
+  if ((!text.runs || text.runs.length === 0) && !textCarriesParagraphTypography(text) && !layout.editingLines.some((line) => line.rightToLeft)) {
     return layout.lines.slice(0, layout.maxLines).map((source) => ({ source }));
   }
 
@@ -92,8 +93,12 @@ function paragraphStyleDeclarations(text: TextContent, ordinal: number): string 
 
   const baseAlign = parseTextAlign(base.align) ?? 'left';
   const styleAlign = parseTextAlign(style.align) ?? 'left';
+  const paragraphs = text.content.split('\n');
+  const baseRtl = paragraphRunsRightToLeft(paragraphs[0] ?? '');
+  const styleRtl = paragraphRunsRightToLeft(paragraphs[ordinal] ?? '');
 
   if (styleAlign !== baseAlign) declarations.push('text-align: ' + styleAlign + ';');
+  if (styleRtl !== baseRtl) declarations.push('direction: ' + (styleRtl ? 'rtl' : 'ltr') + ';');
   if (style.spaceBefore !== 0) declarations.push('margin-top: ' + cssNumber(style.spaceBefore) + 'px;');
   if (style.spaceAfter !== 0) declarations.push('margin-bottom: ' + cssNumber(style.spaceAfter) + 'px;');
   if (style.firstLineIndent !== 0) declarations.push('text-indent: ' + cssNumber(style.firstLineIndent) + 'px;');
@@ -192,7 +197,11 @@ export function textLayerHtml(text: TextContent, layerName: string): string {
       return overrides ? '<span style="' + escapeHtmlAttribute(overrides) + '">' + escapeHtmlText(fragmentSource(text, fragment)) + '</span>' : escapeHtmlText(fragmentSource(text, fragment));
     }).join('') + escapeHtmlText(text.content.slice(line.paintEnd, line.end)));
 
-  if (!textCarriesParagraphTypography(text)) {
+  const firstRightToLeft = layout.editingLines[0]?.rightToLeft ?? false;
+  const hasMixedDirections = layout.editingLines.slice(0, layout.maxLines)
+    .some((line) => line.text.length > 0 && line.rightToLeft !== firstRightToLeft);
+
+  if (!textCarriesParagraphTypography(text) && !hasMixedDirections) {
     return '<div class="' + textLayerCssClassName(layerName) + '">' + lines.map(renderLine).join('\n') + '</div>';
   }
 
@@ -263,41 +272,64 @@ function svgFragmentAttributes(overrides: Array<[string, string]>): string {
   return attributes.join('');
 }
 
-function svgTextAnchor(align: TextContent['align']): 'start' | 'middle' | 'end' {
-  return align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
+function svgTextAnchor(align: TextContent['align'], rightToLeft = false): 'start' | 'middle' | 'end' {
+  if (align === 'center') return 'middle';
+  if (rightToLeft) return align === 'left' ? 'end' : 'start';
+  return align === 'right' ? 'end' : 'start';
 }
 
 export function textLayerSvg(text: TextContent, layerName: string, width: number, height: number): string {
   const className = textLayerCssClassName(layerName);
   // SVG 1.1 has no justification: there is no `text-anchor` value that spreads
   // word space, and no renderer obligation to. A justified paragraph is
-  // therefore emitted `start`-anchored — ragged right, honestly flat — rather
-  // than labelled with a value that would silently do nothing.
-  const textAnchor = svgTextAnchor(text.align);
+  // therefore emitted anchored to its reading-start edge (`start`) — honestly
+  // flat — rather than labelled with a value that would silently do nothing.
   const layout = handoffTextLayout(text);
+  const firstRightToLeft = layout.editingLines[0]?.rightToLeft ?? false;
+  const hasRtl = layout.editingLines.some((line) => line.rightToLeft);
+  const textAnchor = svgTextAnchor(text.align, firstRightToLeft);
+  const textAnchorX = firstRightToLeft && text.align === 'justify' && layout.editingLines[0]
+    ? layout.editingLines[0].anchorX
+    : layout.anchorX;
   const paragraphed = textCarriesParagraphTypography(text);
   // A uniform line keeps its single flat tspan; only a mixed line nests
   // per-fragment tspans, which inherit everything they do not override.
   const handoff = handoffLines(text, layout);
-  const tspans = handoff.map(({ source, line }, index) => {
+  let previousTop = 0;
+  const tspans = handoff.flatMap(({ source, line }, index) => {
+    const lineRightToLeft = line?.rightToLeft ?? firstRightToLeft;
+    const lineAlign = paragraphed && line ? line.align : text.align;
+    const anchor = (paragraphed || (lineRightToLeft && lineAlign === 'justify')) && line ? line.anchorX : layout.anchorX;
+    const lineAnchor = svgTextAnchor(lineAlign, lineRightToLeft);
+    // Drop the trailing wrap separator on RTL lines: under `xml:space="preserve"`
+    // and `direction="rtl"`, that space sits at the left edge and shifts left/center lines right.
+    const uniformContent = line?.rightToLeft ? text.content.slice(line.start, line.paintEnd) : source;
+    // Under `hasRtl` without inter-tspan whitespace, an empty `<tspan>` ignores its
+    // `dy` and collapses blank lines; omit it and accumulate `dy` into the next line.
+    if (hasRtl && (!line || line.uniform) && uniformContent === '') return [];
     // With paragraph spacing the stack no longer advances by a constant, so the
     // vertical step is read off the measured layout instead of assumed — and
     // the x anchor comes from the line, which is where a first-line indent is.
     // Runs alone also break the constant: a line holding a larger run is taller,
     // so any painted line after the first steps by its measured top too.
-    const step = line && (paragraphed || index > 0)
-      ? cssNumber(line.top - (index === 0 ? 0 : handoff[index - 1]?.line?.top ?? 0)) + 'px'
+    const step = line && (paragraphed || index > 0 || (hasRtl && line.top > 0))
+      ? cssNumber(line.top - (index === 0 ? 0 : previousTop)) + 'px'
       : index === 0 ? '0' : cssNumber(layout.lineHeight) + 'px';
-    const anchor = paragraphed && line ? line.anchorX : layout.anchorX;
-    const lineAnchor = paragraphed && line ? svgTextAnchor(line.align) : textAnchor;
+    if (line) previousTop = line.top;
+    // An inline `<tspan>` whose direction differs from `<text>` needs
+    // `unicode-bidi="isolate"` so SVG/Blink starts a new bidi direction for it.
+    const directionAttribute = lineRightToLeft !== firstRightToLeft
+      ? ' direction="' + (lineRightToLeft ? 'rtl' : 'ltr') + '" unicode-bidi="isolate"'
+      : '';
     const anchorAttribute = lineAnchor !== textAnchor ? ' text-anchor="' + lineAnchor + '"' : '';
-    const open = '    <tspan x="' + cssNumber(anchor) + '" dy="' + step + '"' + anchorAttribute + '>';
-    if (!line || line.uniform) return open + escapeHtmlText(source) + '</tspan>';
+    const open = (hasRtl ? '' : '    ') + '<tspan x="' + cssNumber(anchor) + '" dy="' + step + '"' + directionAttribute + anchorAttribute + '>';
+    if (!line || line.uniform) return [open + escapeHtmlText(uniformContent) + '</tspan>'];
     const body = line.fragments.map((fragment) => {
       const overrides = svgFragmentAttributes(fragmentStyleOverrides(text, fragment));
       return overrides ? '<tspan' + overrides + '>' + escapeHtmlText(fragmentSource(text, fragment)) + '</tspan>' : escapeHtmlText(fragmentSource(text, fragment));
     }).join('');
-    return open + body + escapeHtmlText(text.content.slice(line.paintEnd, line.end)) + '</tspan>';
+    const tail = line.rightToLeft ? '' : text.content.slice(line.paintEnd, line.end);
+    return [open + body + escapeHtmlText(tail) + '</tspan>'];
   });
   const fontWeight = typeof text.fontWeight === 'number' ? Math.round(text.fontWeight).toString() : text.bold ? '700' : '400';
   const fontStretch = typeof text.fontStretch === 'number' ? cssNumber(text.fontStretch) + '%' : '100%';
@@ -313,13 +345,14 @@ export function textLayerSvg(text: TextContent, layerName: string, width: number
     : characterDefaults.caps === 'small'
       ? ' font-variant="small-caps"'
       : '';
+  const textOpen = '  <text class="' + escapeHtmlAttribute(className) + '" x="' + cssNumber(textAnchorX) + '" y="' + cssNumber(layout.anchorY) + '" dominant-baseline="text-before-edge"' + (layout.clipped ? ' clip-path="url(#' + escapeHtmlAttribute(className) + '-clip)"' : '') + ' fill="' + escapeHtmlAttribute(sanitizeCssColor(text.color) ?? DEFAULT_CSS_COLOR) + '" font-family="' + escapeHtmlAttribute(text.fontFamily) + '" font-size="' + cssNumber(layout.effectiveFontSize) + '" font-weight="' + fontWeight + '" font-stretch="' + fontStretch + '" font-style="' + (text.italic ? 'italic' : 'normal') + '" letter-spacing="' + cssNumber(text.letterSpacing) + '"' + textDecoration + capsAttribute + (firstRightToLeft ? ' direction="rtl"' : '') + ' text-anchor="' + textAnchor + '" xml:space="preserve">';
 
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" width="' + cssNumber(width) + '" height="' + cssNumber(height) + '" viewBox="0 0 ' + cssNumber(width) + ' ' + cssNumber(height) + '">',
     ...(layout.clipped && text.boxWidth && text.boxHeight ? ['  <clipPath id="' + escapeHtmlAttribute(className) + '-clip"><rect x="' + cssNumber(text.x) + '" y="' + cssNumber(text.y) + '" width="' + cssNumber(text.boxWidth) + '" height="' + cssNumber(text.boxHeight) + '" /></clipPath>'] : []),
-    '  <text class="' + escapeHtmlAttribute(className) + '" x="' + cssNumber(layout.anchorX) + '" y="' + cssNumber(layout.anchorY) + '" dominant-baseline="text-before-edge"' + (layout.clipped ? ' clip-path="url(#' + escapeHtmlAttribute(className) + '-clip)"' : '') + ' fill="' + escapeHtmlAttribute(sanitizeCssColor(text.color) ?? DEFAULT_CSS_COLOR) + '" font-family="' + escapeHtmlAttribute(text.fontFamily) + '" font-size="' + cssNumber(layout.effectiveFontSize) + '" font-weight="' + fontWeight + '" font-stretch="' + fontStretch + '" font-style="' + (text.italic ? 'italic' : 'normal') + '" letter-spacing="' + cssNumber(text.letterSpacing) + '"' + textDecoration + capsAttribute + ' text-anchor="' + textAnchor + '" xml:space="preserve">',
-    ...tspans,
-    '  </text>',
+    // With `xml:space="preserve"`, indentation between `<text>` and `<tspan>`
+    // becomes live trailing/leading spaces that shift right-to-left lines.
+    ...(hasRtl ? [textOpen + tspans.join('') + '</text>'] : [textOpen, ...tspans, '  </text>']),
     '</svg>',
   ].join('\n');
 }
@@ -385,6 +418,7 @@ export function textLayerCss(text: TextContent, selector = `.${APP_SLUG}-text`):
   // paragraphs. The indent does belong here — it is inherited and applies to
   // the first line of the block in the CSS-only handoff too.
   const paragraphDefaults = resolveParagraphStyle(text, undefined);
+  const firstRightToLeft = layout.editingLines[0]?.rightToLeft ?? false;
 
   return [
     cleanSelector + ' {',
@@ -400,6 +434,7 @@ export function textLayerCss(text: TextContent, selector = `.${APP_SLUG}-text`):
     '  font-stretch: ' + fontStretch + ';',
     '  font-style: ' + fontStyle + ';',
     '  text-align: ' + safeAlign + ';',
+    ...(firstRightToLeft ? ['  direction: rtl;'] : []),
     // DT6a layer defaults, emitted only when stated so every pre-DT6a layer's
     // rule stays byte-identical.
     ...(paragraphDefaults.firstLineIndent !== 0 ? ['  text-indent: ' + cssNumber(paragraphDefaults.firstLineIndent) + 'px;'] : []),
