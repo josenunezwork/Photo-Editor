@@ -2,8 +2,9 @@
   "lane": "showproduct4",
   "files": [
     "src/lib/automation/generalImage/methodLocalContactShadow.ts",
-    "src/lib/automation/generalImage/methodLocalRunner.ts"
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/marketplace/outlineFromPhoto.ts"
   ],
   "kind": "identity-change",
-  "reason": "The shadow drawn under a product a person showed no longer ends in straight lines at small feet; every other picture keeps its shadow."
+  "reason": "The shadow drawn under a product a person showed no longer ends in straight lines at small feet, and the mend of the outline they showed no longer cuts a stick or a strap in two; every other picture stays as it was."
 }
