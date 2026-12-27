@@ -2,7 +2,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { sayEachWishInFull } from '@/lib/command/steps/splitWishes';
-import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
+import { onlyWishOfStoryV1, readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { creativeAssignmentFollowUpV1 } from './intentCompiler';
 import { sentencesOfMessage } from './messageSentences';
 import { readDraftScopeFollowUpV1 } from './regions/draftScopeFollowUp';
@@ -103,13 +103,9 @@ export function resolveAskBackReferenceV1(
   earlier: readonly string[],
   options?: Readonly<{ unkeptCount?: number }>,
 ): string {
-  const isSeveralSentences = sentencesOfMessage(text).length > 1;
-  if (isSeveralSentences) {
-    // A story around one wish: the wish alone, so that whoever reads the message as a whole finds it.
-    const { steps, unboundProtection, exclusion } = readCreativeAssignmentCompoundStepsV1(text);
-    if (steps.length === 1 && !unboundProtection && !exclusion) return steps[0]!;
-  }
-  const each = isSeveralSentences ? null : sayEachWishInFull(text);
+  const only = onlyWishOfStoryV1(text);
+  if (only) return only;
+  const each = sentencesOfMessage(text).length > 1 ? null : sayEachWishInFull(text);
   if (each) return each;
   const repaired = repairAskSpellingV1(text).text;
   const words = stripConversationalEdgesV1(repaired, { keepAdditiveTail: true });

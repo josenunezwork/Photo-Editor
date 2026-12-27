@@ -18,6 +18,9 @@ export function sentencesOfMessage(text: string): readonly string[] {
   return [...sentences, text.slice(from).trim()].filter(sentence => /[\p{L}\p{N}]/u.test(sentence) && stripConversationalEdgesV1(sentence) !== '');
 }
 
+/** A piece that orders, compares or repeats. "My go-to airport shoe" and "I need it for Friday" do none of it. */
+export const asksForSomething = (piece: string): boolean => hasOwnVerb(piece) || /\b(?:again|twice|once more|undo|\p{L}+er)\b/iu.test(piece);
+
 const CHAT_BEFORE = /^(?:(?:ok|okay|so|also|and|but|then|hey|hi|oh|well|like|maybe|perhaps|honestly|basically|actually|just|kinda|kind of|sort of|if (?:u|you) can|if possible|(?:can|could|would|will) (?:u|you)(?: (?:also|maybe|please|pls|just))*|please|pls)[\s,]+)+(?=\S)/iu;
 const CHAT_AFTER = /[\s,]+(?:lol|haha+|tho|though|tbh|ngl|please|pls|too|as well|a bit too|if (?:u|you) can|if possible|or something|if that(?:'s| is) ok(?:ay)?|sweetheart|dear|coach|mate|(?:that )?would be (?:great|nice|lovely|amazing)[^,]*)[\s,.!?]*$/iu;
 /** Why, for what and like what. It is cut off where the words before it are a wish Ask can do. */
@@ -121,11 +124,13 @@ export function wishesOfMessage(text: string, split: (sentence: string) => reado
     }
   }
   const doses = wishes.map(wish => ALL_OF_IT.test(wish) ? /\bwarm/iu.test(wish) ? 'warm' : /\b(?:bright|light(?:er|en))/iu.test(wish) ? 'bright' : null : null);
-  const isOnlyWhy = (wish: string): boolean => {
+  // "A bit brighter, it looks dull": the reason is no second dose. "A lot brighter, it is so dark" measures how dark it is, once.
+  const isOnlyWhy = (wish: string, at: number): boolean => {
     const ofAll = FAULT.test(wish);
     return (ofAll || FAULT_OF_A_PART.test(wish)) && MENDED_BY.some(([fault, cure]) => fault.test(wish)
-      && wishes.some(other => !FAULT.test(other) && !FAULT_OF_A_PART.test(other) && cure.test(other) && (ofAll || ALL_OF_IT.test(other) || /\bthem\b/iu.test(other))));
+      && (wishes.some(other => !FAULT.test(other) && !FAULT_OF_A_PART.test(other) && cure.test(other) && (ofAll ? /\b(?:bit|little|slightly|touch|tad)\b/iu.test(other) : ALL_OF_IT.test(other) || /\bthem\b/iu.test(other)))
+        || ofAll && wishes.slice(0, at).some(other => FAULT.test(other) && fault.test(other))));
   };
-  const asked = wishes.filter((wish, at) => (doses[at] === null || doses.indexOf(doses[at]!) === at) && !isOnlyWhy(wish));
+  const asked = wishes.filter((wish, at) => (doses[at] === null || doses.indexOf(doses[at]!) === at) && !isOnlyWhy(wish, at));
   return asked.some(wish => !LEAVES_AS_IT_IS.test(wish)) ? [...new Set([...asked, ...limitsSaidFirst])] : null;
 }

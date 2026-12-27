@@ -1,4 +1,5 @@
 import { parseGeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
+import { onlyWishOfStoryV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { splitCreativeAssignmentSubmissionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_COPY } from './askCopy';
@@ -206,7 +207,8 @@ export interface AskToolOffer {
  * The buttons that answer a message. `open` holds the wordings Ask did not draft; `drafted` says that it drafted others.
  * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
  */
-export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], message: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
+export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
+  const message = onlyWishOfStoryV1(typed) ?? typed;
   // Beside a draft, "please fix it" and "but keep the head in" are no jobs of their own.
   const open = drafted ? left.filter(words => !onlyAsksForTheRest(words) && !/^(?:but )?(?:keep|leave|without)\b/iu.test(words)) : left;
   const read = (words: string) => askToolsFor(commands, words, message);
@@ -330,7 +332,9 @@ export function askCompoundHandoffs(
   if (steps.length < 2) return null;
   const sameText = (left: string, right: string) => stripConversationalEdgesV1(left) === stripConversationalEdgesV1(right);
   const unmet = clauses.filter(clause => clause.support === 'unsupported' || clause.support === 'guided');
-  const isUnmet = (wording: string) => unmet.some(clause => sameText(wording, clause.wording));
+  // Of several sentences the clause holds the wish alone, without the chat around it, or two things said with one verb.
+  const holds = (long: string, short: string) => short.includes(' ') && long.toLowerCase().includes(short.toLowerCase());
+  const isUnmet = (wording: string) => unmet.some(clause => sameText(wording, clause.wording) || holds(wording, clause.wording) || holds(clause.wording, wording));
   const groups: { lead: string; wording: string; parts: string[] }[] = [];
   let end = 0;
   for (const step of steps) {

@@ -49,6 +49,13 @@ export function readPlacedStepsV1(steps: readonly string[], size?: Pick<Creative
   return read.some(step => step.placed) ? read : null;
 }
 
+/** The one wish in a story of several sentences, so that whoever reads the message as a whole finds it. */
+export function onlyWishOfStoryV1(text: string): string | null {
+  if (sentencesOfMessage(text).length < 2) return null;
+  const { steps, unboundProtection, exclusion } = readCreativeAssignmentCompoundStepsV1(text);
+  return steps.length === 1 && !unboundProtection && !exclusion ? steps[0]! : null;
+}
+
 /** Keep qualifications bound to the edit they constrain; apply no edit whose protection cannot be expressed. */
 export function readCreativeAssignmentCompoundStepsV1(
   text: string,
