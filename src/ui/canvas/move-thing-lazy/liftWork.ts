@@ -6,6 +6,7 @@ import { SOLID_ALPHA, selectionFillMargin } from '@/ui/canvas/pixelOps/selection
 import { LINEAR } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 import type { CutThing, PhotoPixels, PixelBox } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
+import { isTorn } from './completeMark';
 import { splitPhoto } from './groundAndShade';
 import { darkBeside, FAINT, shadePlace, shadowIn, type Cells } from './thingShadow';
 
@@ -120,6 +121,14 @@ function shrunk(photo: PhotoPixels, hole: Float32Array, place: PixelBox, factor:
   return { photo: { width, height, data }, hole: most, place: small };
 }
 
+/** 1 where `cut` lies in a small copy of the photo. */
+function inSmall({ height, width }: PhotoPixels, cut: CutThing, zoom: number): Uint8Array {
+  return new Uint8Array(width * height).map((_, i) => {
+    const column = i % width, x = Math.floor((column + 0.5) * zoom) - cut.at.x, y = Math.floor(((i - column) / width + 0.5) * zoom) - cut.at.y;
+    return Number(x >= 0 && y >= 0 && x < cut.width && y < cut.height && cut.mask[y * cut.width + x]! >= 0.5);
+  });
+}
+
 /** The thing over its own shadow, which goes with it: black, and as strong as `shadow` tells (0 to 1). */
 function thingWithShadow({ h, w, x: left, y: top }: PixelBox, whole: PhotoPixels, cut: CutThing, shadow: Float32Array | undefined): Uint8Array {
   const out = new Uint8Array(w * h * 4), own = new Int32Array(w * h).fill(-1);
@@ -152,6 +161,8 @@ export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, 
   // On even ground nothing has to be drawn: the photo is taken apart.
   const split = splitPhoto(photo, look, cut, guessed);
   if (split) return { ground: closelyCut(split.ground.data, split.ground.box, SEEN_APART), thing: closelyCut(split.thing.data, split.thing.box, SEEN_APART), hardPlace: false };
+  // On other ground nothing tells what a guess left out, and a piece torn off is worse than none.
+  if (guessed && isTorn(inSmall(look, cut, photo.width / look.width), look)) return null;
   const { height, width } = photo, beside = darkBeside(look, cut, width), rim = Math.max(2, Math.round(Math.max(width, height) * RIM));
   const zoom = beside?.zoom ?? 1, found = beside && boxOf(beside.width, beside.height, (i) => beside.mask[i]! > 0);
   const left = Math.min(cut.at.x, found ? Math.floor(found.x * zoom) : Infinity), top = Math.min(cut.at.y, found ? Math.floor(found.y * zoom) : Infinity);
@@ -186,7 +197,7 @@ export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, 
   const seen = boxOf(cut.width, cut.height, (i) => cut.mask[i]! >= 0.5)!, x = seen.x + cut.at.x, y = seen.y + cut.at.y;
   const taken = own.reduce((sum, share) => sum + share, 0);
   return {
-    ground: closelyCut(ground, place), thing: closelyCut(thingWithShadow(place, photo, cut, shadow ? enlargeMask(shadow.strength, columns, rows, w, h) : undefined), place),
+    ground: closelyCut(ground, place), thing: closelyCut(thingWithShadow(place, photo, cut, shadow?.whole ? enlargeMask(shadow.strength, columns, rows, w, h) : undefined), place),
     hardPlace: x === 0 || y === 0 || x + seen.w === width || y + seen.h === height || taken > width * height * LARGE_PLACE,
   };
 }

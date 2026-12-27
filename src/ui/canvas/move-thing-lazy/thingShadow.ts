@@ -22,6 +22,8 @@ const LEFT = 0.92, MEAN = 0.8, TINT = 0.2;
 const LIT = 0.97, DARKER = 0.85;
 /** The ground under a shadow is even: its darkest fifth has at least this share of the light of its lightest. On a rock or a towel dark places are no shadow. */
 const EVEN = 0.6;
+/** Where a shadow ends it takes no more light than this, on all but this share of its outline; a sharper end is a cut one. It is as strong at one place as close by, but for this much on the mean. */
+const ENDS = 0.14, CUT = 0.12, BLOTCHY = 0.02;
 
 const lightAt = (data: Uint8Array | Uint8ClampedArray, i: number) => linearLuma709(LINEAR[data[i * 4]!]!, LINEAR[data[i * 4 + 1]!]!, LINEAR[data[i * 4 + 2]!]!);
 
@@ -70,9 +72,10 @@ export function shadePlace(mask: Uint8Array, { columns, h, rows, w }: Cells): Fl
 /**
  * The shadow in `dark`: where the photo is the ground that was drawn there, only darker; a dark sofa behind the thing is
  * drawn as dark as it is. `dark`, `thing`, `mask` and `strength` are in cells. `strength` is the share of the light that is
- * taken, and `all` tells whether `dark` was all shadow. Null when there is none.
+ * taken, and `all` tells whether `dark` was all shadow. `whole` is false for one that is cut off or blotchy: torn it must not
+ * go along. Null when there is none.
  */
-export function shadowIn(dark: Uint8Array, thing: Uint8Array, before: Uint8Array, drawn: Uint8Array, cells: Cells): { mask: Uint8Array; strength: Float32Array; all: boolean } | null {
+export function shadowIn(dark: Uint8Array, thing: Uint8Array, before: Uint8Array, drawn: Uint8Array, cells: Cells): { mask: Uint8Array; strength: Float32Array; all: boolean; whole: boolean } | null {
   const { columns, rows } = cells, photo = lightOf(before, cells), ground = lightOf(drawn, cells);
   const smooth = (plane: Float32Array) => ensureFeatheredAreaMask(plane, columns, rows, { featherRadiusPx: SOFT });
   // Read beside the thing, and so carried on under its edge from there.
@@ -95,5 +98,21 @@ export function shadowIn(dark: Uint8Array, thing: Uint8Array, before: Uint8Array
   });
   if (!sure.some(Boolean)) return null;
   const whole = Uint8Array.from(labels, (label) => Number(label > 0 && sure[label - 1]!)), mask = dark.includes(ON) ? dilate(whole, columns, rows, FAINT) : whole, edge = smooth(Float32Array.from(mask));
-  return { mask, strength: left.map((share, i) => Math.max(0, 1 - share) * edge[i]!), all: dark.every((on, i) => !on || mask[i]! > 0) };
+  return { mask, strength: left.map((share, i) => Math.max(0, 1 - share) * edge[i]!), all: dark.every((on, i) => !on || mask[i]! > 0), whole: isWhole(left, mask, thing, columns, rows) };
+}
+
+/** Whether the shadow runs out by itself all round, and is no patchwork of what was darker there before. */
+function isWhole(left: Float32Array, mask: Uint8Array, thing: Uint8Array, columns: number, rows: number): boolean {
+  let ends = 0, cut = 0, changes = 0, cells = 0;
+  for (let i = 0; i < mask.length; i += 1) if (mask[i] && !thing[i]) {
+    const x = i % columns, y = (i - x) / columns, taken = 1 - left[i]!;
+    // The photo's edge cuts it off too, but there it fades.
+    if (x === 0 || y === 0 || x === columns - 1 || y === rows - 1) continue;
+    if ([i - 1, i + 1, i - columns, i + columns].some((j) => !mask[j] && !thing[j])) { ends += 1; if (Math.abs(taken) > ENDS) cut += 1; }
+    if (x >= SOFT && !thing[i - SOFT] && mask[i - SOFT] && y >= SOFT && !thing[i - SOFT * columns] && mask[i - SOFT * columns]) {
+      const near = Math.min(x, columns - 1 - x, SOFT), up = Math.min(y, rows - 1 - y, SOFT);
+      changes += Math.abs(left[i]! - (left[i - near]! + left[i + near]!) / 2) + Math.abs(left[i]! - (left[i - up * columns]! + left[i + up * columns]!) / 2); cells += 2;
+    }
+  }
+  return cut <= ends * CUT && changes <= cells * BLOTCHY;
 }
