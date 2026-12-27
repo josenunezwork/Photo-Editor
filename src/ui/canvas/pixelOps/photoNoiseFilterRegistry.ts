@@ -1,3 +1,4 @@
+import { photoNoiseWindow } from '@/lib/photoNoise';
 import { photoDenoise } from '@/lib/pixelOps/photoDenoise';
 import {
   blitRgba,
@@ -37,9 +38,9 @@ export const PHOTO_NOISE_FILTER: WholeLayerFilterSpec = {
     // In Ask's JPEG-artifact repair mode, lightly saved photos (strength < 0.95) skip post-deblock
     // whole-photo noise reduction so pixels outside the squares change by at most two levels.
     if (jpegMode && (!plan || plan.strength < 0.95)) return source;
-    const patchRadius = numberParam(p, 'patchRadius');
-    const searchRadius = numberParam(p, 'searchRadius');
     const noise = typeof p.noise === 'string' ? p.noise : undefined;
+    const { patchRadius, searchRadius } = p.grainWindow === 1 && noise ? photoNoiseWindow(noise)
+      : { patchRadius: numberParam(p, 'patchRadius'), searchRadius: numberParam(p, 'searchRadius') };
     if (jpegMode && plan?.regions) {
       const rois = plan.regions.filter(r => r.strength >= 0.95);
       const halo = 2 * (Math.max(1, Math.floor(patchRadius)) + Math.max(1, Math.floor(searchRadius)));

@@ -1,4 +1,3 @@
-import { photoNoiseWindow } from '@/lib/photoNoise';
 import { PHOTO_MEND_METHOD, photoMendParams } from '@/lib/photoBlurShape';
 import { graphicsCaughtUp } from '@/ui/canvas/hooks/graphicsCaughtUp';
 import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
@@ -319,9 +318,9 @@ export function createSessionDenoiseRunnerV1(
     return copy;
   };
 
-  /** The menu's own filter; how wide it looks around goes by the grain that was measured. */
+  /** The menu's own filter with the widest window; `grainWindow` lets the worker narrow it by the grain that was measured. */
   const cleanParams = (h: number, noise: string, jpegRepair: string): Record<string, number | string> => ({
-    ...photoNoiseWindow(noise), h, noise, jpegRepair, ...(jpegRepairMode ? { jpegMode: 1 } : {}),
+    patchRadius: 4, searchRadius: 7, grainWindow: 1, h, noise, jpegRepair, ...(jpegRepairMode ? { jpegMode: 1 } : {}),
   });
 
   const measureWithHost = async (

@@ -28,7 +28,7 @@ describe('Ask noise reduction', () => {
     const kept = await computeFullSizeDenoiseV1(source, 500, signal, runner.run);
     runner.dispose();
 
-    const filter = { method: 'denoiseImage', params: { patchRadius: 2, searchRadius: 5, h: 32, noise: '', jpegRepair: '' } };
+    const filter = { method: 'denoiseImage', params: { patchRadius: 4, searchRadius: 7, grainWindow: 1, h: 32, noise: '', jpegRepair: '' } };
     expect(filterRuns).toEqual([{ ...filter, width: 1792, height: 2 }, { ...filter, width: 4000, height: 3 }]);
     expect(kept).toEqual(source.data);
   });
