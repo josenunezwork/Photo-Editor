@@ -382,7 +382,7 @@ function rendered(boundaries: readonly Boundary[], rows: readonly { stations: re
     for (let c = 0; c + 1 < cuts.length; c += 2) for (let x = Math.max(0, Math.floor(cuts[c]!)); x < Math.min(pw, cuts[c + 1]!); x += 1) hard[(line / FINE | 0) * pw + x] += Math.max(0, Math.min(x + 1, cuts[c + 1]!) - Math.max(x, cuts[c]!)) / FINE;
   }
   // 2-pass Danielsson nearest-station propagation (O(w*h) with exact subpixel station distances).
-  const stX: number[] = [], stY: number[] = [], stSoft: number[] = [], stFar2: number[] = [];
+  const stX: number[] = [], stY: number[] = [], stSoft: number[] = [];
   const owner = new Int32Array(w * h).fill(-1), near = new Float32Array(w * h).fill(Infinity);
   const setOwn = (i: number, x: number, y: number, s: number) => {
     if (s < 0) return;
@@ -391,7 +391,7 @@ function rendered(boundaries: readonly Boundary[], rows: readonly { stations: re
   };
   for (const loop of moved) for (const p of loop) {
     const px = p.x + room.left, py = p.y + room.top, id = stSoft.length;
-    stX.push(px); stY.push(py); stSoft.push(p.soft); stFar2.push(Math.ceil(p.soft * 3.2 + 2) ** 2);
+    stX.push(px); stY.push(py); stSoft.push(p.soft);
     const cx = Math.min(w - 1, Math.max(0, px | 0)), cy = Math.min(h - 1, Math.max(0, py | 0));
     setOwn(cy * w + cx, cx, cy, id);
   }
@@ -400,7 +400,9 @@ function rendered(boundaries: readonly Boundary[], rows: readonly { stations: re
     if (x - d >= 0 && x - d < w) setOwn(i, x, y, owner[i - d]!);
     if (y - d >= 0 && y - d < h) for (let dx = -1; dx <= 1; dx += 1) if (x + dx >= 0 && x + dx < w) setOwn(i, x, y, owner[i - d * w + dx]!);
   }
-  for (let i = 0; i < w * h; i += 1) { const s = owner[i]!; if (s >= 0 && near[i]! <= stFar2[s]!) soft[i] = stSoft[s]!; }
+  // Smoothed: a softness that jumps between two stations showed as a box.
+  const smoothSoft = gauss(Float32Array.from(owner, (s) => (s >= 0 ? Math.log2(stSoft[s]!) : 0)), w, h, 2);
+  for (let i = 0; i < w * h; i += 1) if (owner[i]! >= 0) soft[i] = 2 ** smoothSoft[i]!;
   const stack: Float32Array[] = [], blur = (a: number) => stack[a] ??= gauss(hard, pw, ph, SOFT[a]!);
   const shape = new Float32Array(w * h);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {

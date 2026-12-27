@@ -50,6 +50,15 @@ const BURNT = 250;
 /** Where so much of a place is burnt out, darkening it leaves a flat patch; less than that is only said, down to the second share. */
 const LOST = 0.25, WORTH_SAYING = 0.02;
 
+/** Up to here lightened values rise as asked; above it they lean towards white and never reach it. */
+const KNEE = 0.75;
+/** `v` (linear) lightened `k` times, its brightest parts rolled off: wool, wax and skin in the light keep their threads and pores. */
+function lifted(v: number, k: number): number {
+  if (k <= 1 || v * k <= KNEE || v >= 1) return Math.min(1, v * k);
+  const head = 1 - KNEE, over = v < KNEE ? (v * k - KNEE) / head : (v - KNEE) / (1 - v) + v * (k - 1) / head;
+  return KNEE + head * over / (1 + over);
+}
+
 export async function playLight(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke, scale } = task, { tool, area, soft, amount } = stroke, up = tool === 'lighten';
   if (stroke.even) {
@@ -93,7 +102,10 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
   const data = new Uint8ClampedArray(rw * rh * 4), most = up ? amount : -amount, all = 2 ** most;
   const fullLut = Uint8Array.from({ length: 256 }, (_, b) => toByte(LINEAR[b]! * all));
   const expLut = Float32Array.from({ length: 1025 }, (_, i) => 2 ** (most * (i / 1024)));
-  const rimChange = hasRim ? (own: readonly [number, number, number]) => [own[0] * all, own[1] * all, own[2] * all] as const : null;
+  // One factor for all three colors, from the brightest of them, so that no color shifts.
+  const factor = (peak: number, k: number) => (up && peak > 0 ? lifted(peak, k) / peak : k);
+  const fullBy = Float32Array.from(LINEAR, (v) => factor(v, all));
+  const rimChange = hasRim ? (own: readonly [number, number, number]) => { const by = factor(Math.max(own[0], own[1], own[2]), all); return [own[0] * by, own[1] * by, own[2] * by] as const; } : null;
   let any = false;
   for (let y = 0; y < rh; y += 1) {
     let i = y * rw, o = i * 4, p = ((y + ry) * pw + rx) * 4;
@@ -104,12 +116,14 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
       if (shared) { data[o] = shared[0]; data[o + 1] = shared[1]; data[o + 2] = shared[2]; data[o + 3] = 255; any = true; continue; }
       const alpha = srcA === 255 ? 255 : (v * srcA + 0.5) | 0;
       if (alpha === 0) continue;
-      if (srcA < 255 || v >= 0.999) { data[o] = fullLut[src[p]!]!; data[o + 1] = fullLut[src[p + 1]!]!; data[o + 2] = fullLut[src[p + 2]!]!; }
-      else { const k = expLut[(v * 1024 + 0.5) | 0]!; data[o] = toByteFast(LINEAR[src[p]!]! * k); data[o + 1] = toByteFast(LINEAR[src[p + 1]!]! * k); data[o + 2] = toByteFast(LINEAR[src[p + 2]!]! * k); }
+      const peak = Math.max(src[p]!, src[p + 1]!, src[p + 2]!);
+      if ((srcA < 255 || v >= 0.999) && (!up || LINEAR[peak]! * all <= KNEE)) { data[o] = fullLut[src[p]!]!; data[o + 1] = fullLut[src[p + 1]!]!; data[o + 2] = fullLut[src[p + 2]!]!; }
+      else { const k = srcA < 255 || v >= 0.999 ? fullBy[peak]! : factor(LINEAR[peak]!, expLut[(v * 1024 + 0.5) | 0]!); data[o] = toByteFast(LINEAR[src[p]!]! * k); data[o + 1] = toByteFast(LINEAR[src[p + 1]!]! * k); data[o + 2] = toByteFast(LINEAR[src[p + 2]!]! * k); }
       data[o + 3] = alpha; any = true;
     }
   }
   if (!any) return { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
-  numbers.lighterAfter = rounded(numbers.lighterBefore + most);
-  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${note}`, patch: { rect, data }, path: line, numbers };
+  const patch = { rect, data };
+  numbers.lighterAfter = rounded(up ? lighterThanAround(photo, cover, patch) : numbers.lighterBefore + most);
+  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${note}`, patch, path: line, numbers };
 }

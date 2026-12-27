@@ -109,6 +109,23 @@ describe('the hand plays strokes', () => {
     expect(Math.max(...left)).toBeLessThan(7);
   });
 
+  it('takes a long drop away whole, and leaves the dark thing beside it as it is', async () => {
+    const drop = (x: number, y: number) => Math.hypot((x - 160) / 13, (y - 100) / 8) < 1, thing = (x: number) => x > 186;
+    const photo = picture((x, y) => (drop(x, y) ? [50, 45, 42] : thing(x) ? [40, 40, 60] : null));
+    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', path: [[158, 101]] }]), ports);
+    let left = 0, touched = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (drop(x + 0.5, y + 0.5) && after.data[i]! < 100) left += 1; if (x > 187 && after.data[i] !== photo.data[i]) touched += 1; }
+    expect(left).toBe(0);
+    expect(touched).toBe(0);
+  });
+  it('lightens bright wool without losing its threads in white', async () => {
+    const photo = picture((x) => (x % 8 < 4 ? [242, 240, 234] : [222, 219, 210]));
+    const { photo: after } = await playHand(photo, plan([{ tool: 'lighten', area: true, amount: 0.5, path: [[60, 40], [260, 40], [260, 160], [60, 160]] }]), ports);
+    const at = (x: number) => after.data[(100 * W + x) * 4]!;
+    expect(at(161)).toBeLessThan(255);
+    expect(at(161)).toBeGreaterThan(243);
+    expect(at(161) - at(165)).toBeGreaterThan(3);
+  });
   it('marks no pixel that it would not change: a fill takes every marked one for unknown', () => {
     const { data } = coverInside([{ x: 20, y: 20 }, { x: 150, y: 24 }, { x: 24, y: 150 }], 9, { width: 200, height: 200 })!;
     expect(data.filter((share) => share > 0 && Math.round(share * 2 * 255) === 0)).toHaveLength(0);
