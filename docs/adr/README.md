@@ -466,3 +466,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2144 | [Draft ADR: a program may save a file with its own settings, go to another open photo, and select the sky](2144-draft-adr-a-program-may-save-a-file-with-its-own-settings-go.md) |
 | 2145 | [Draft: a person shows the product of a held photo](2145-draft-a-person-shows-the-product-of-a-held-photo.md) |
 | 2146 | [Ask Mends Haze, Faded Color, Lamp Light, Cut-off Light, and Shade by Measuring Them](2146-ask-mends-haze-faded-color-lamp-light-cut-off-light-and.md) |
+| 2147 | [Draft ADR (`brushpick`): The app finds the places, the model picks one by its number](2147-draft-adr-brushpick-the-app-finds-the-places-the-model-picks.md) |
+| 2148 | [ADR draft (pw-vaguewords): a vague request never darkens the photo open in Ask](2148-adr-draft-pw-vaguewords-a-vague-request-never-darkens-the.md) |
