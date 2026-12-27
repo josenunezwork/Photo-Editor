@@ -47,12 +47,14 @@ done.outcome; // 'completed'
 await editor.runEditorCommand({ id: 'editor.edit.undo' });
 ```
 
+A search puts the best named command first. When no command has all the words, you get those that have most of them.
+
 Find, read, run: this works for every command of the menus. What you read in the second step:
 
 | Field | Means |
 | --- | --- |
 | `enabled`, `disabledReason` | Whether it can run now and, if not, why |
-| `parameters` | The values it takes without opening a window, with their limits. Give all of them. A value outside the limits is refused, not corrected |
+| `parameters` | The values it takes without opening a window, with their limits. Give all of them. A value outside the limits is refused, not corrected. `text` is shown as it is and never opened or run; `layer` counts from the top of the Layers panel, 0 is the chosen one |
 | `requiresInput` | Without `parameters`, it opens a window for a person. Add `allowUi: true` only when somebody sits there |
 | `requiresConfirmation` | It deletes something, or it reaches outside the editor (files, downloads, the clipboard). Add `confirmed: true` only when the person has said yes |
 
@@ -63,10 +65,19 @@ What you get back in `outcome`:
 | `completed` | The change is there |
 | `invoked` | It started and something changed, but the editor cannot say whether it has finished |
 | `opened-ui` | A window is open and waits for a person |
-| `unverified` | It ran, and the editor saw no change. Look before you go on |
+| `unverified` | It ran, and the editor saw no change. `reason` says why, when the editor knows. With `found: 0` in `receipt` it looked for something in the photo, such as a sky, and there is none. Look before you go on |
 
 A refused command throws an error. Its message says why, and its `code` is one of a fixed list, such as `params-invalid`,
 `input-required` or `command-disabled`.
+
+Some commands look for something first and then repair it: Find Specks, Find Cables and Wires, Hide Private Details, Touch Up
+Portrait, Clean Up a Page and Restore Old Photo. With values they do both in one step. Their `receipt` says how many they
+`found` and where: each place is `x`, `y`, `width` and `height` in pixels of the photo as it is afterwards, at most 100 of them.
+When there was nothing to do, the outcome is `unverified` and `receipt.reason` says why.
+
+Hide Private Details covers only what it is sure of. Everything else it saw is in `stillVisible`, with `why`: `unsure` or
+`not asked for`. Look at those places, and at the whole picture: it can miss some. What it hid cannot be brought back from an
+exported picture.
 
 ### More functions
 
@@ -181,6 +192,8 @@ browser take none.
 - **One list declares every command:** `src/lib/automation/recipe/commandManifest.ts`. The page's functions, the events, the
   box, the endpoint and the agent kit all come from it. A new menu command reaches programs by itself, and
   `npm run agent:parity:check` asks for a decision about it.
+- **How well a program manages:** `scripts/agent-exam/run.ts` gives sixty wishes to an AI program that has only these commands, and
+  looks at the photo afterwards. It is run by hand; how, stands at its top.
 - **Do not edit what is generated:** `docs/generated/` and `automation-agent-kit/`. Run `npm run automation:manifest` and
   `npm run automation:agent-kit`; `npm run automation:artifacts:check` compares.
 - **Why it is built this way:** [the endpoint for other programs](adr/0015-mcp-companion-endpoint.md),

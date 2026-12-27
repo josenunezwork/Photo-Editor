@@ -1,9 +1,8 @@
 import type { FrameSize, FrameSide } from './canvasFrame';
+import type { TrimBasis } from './canvasWindowChoices';
 
 /** The pure half of Trim: how far each row and column is from the border, and the frame a tolerance leaves. */
 
-export type TrimBasis = 'bottom-right' | 'top-left' | 'transparent';
-export const TRIM_BASES: readonly TrimBasis[] = ['transparent', 'top-left', 'bottom-right'];
 
 export type Rgba = readonly [number, number, number, number];
 export interface TrimRect { readonly height: number; readonly width: number; readonly x: number; readonly y: number }

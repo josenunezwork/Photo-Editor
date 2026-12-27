@@ -1,14 +1,11 @@
 import type { PdfSheet } from '@/lib/export/pdf';
 import type { CleanPageMode } from '@/lib/pixelOps/pageClean';
 import type { PageMatchedShape } from '@/lib/pixelOps/pageGeometry';
+import { CLEAN_PAGE_MODES } from '@/lib/repairChoices';
 
 const SHAPE_NAMES: Record<Exclude<PageMatchedShape, null>, string> = { a4: 'A4', letter: 'Letter', card: 'Card' };
-const MODES: readonly { readonly value: CleanPageMode; readonly label: string }[] = [
-  { value: 'color', label: 'Color' },
-  { value: 'gray', label: 'Gray' },
-  { value: 'bw', label: 'Black on White' },
-  { value: 'photo', label: 'Photo' },
-];
+const MODE_NAMES: Record<CleanPageMode, string> = { color: 'Color', gray: 'Gray', bw: 'Black on White', photo: 'Photo' };
+const MODES = CLEAN_PAGE_MODES.map((value) => ({ value, label: MODE_NAMES[value] }));
 const PAPERS: readonly { readonly value: PdfSheet; readonly label: string }[] = [
   { value: 'a4', label: 'A4' },
   { value: 'letter', label: 'Letter' },

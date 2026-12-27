@@ -5,6 +5,7 @@ import { Sparkles } from '@/ui/icons/startupIcons';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { MIN_IMAGE_DPI } from '@/lib/export/resolution';
 import type { FrameSize } from '@/lib/document/canvasFrame';
+import { DEFAULT_DETAIL_CRISPNESS, RESAMPLE_ITEMS, type ResampleMethod } from '@/lib/document/canvasWindowChoices';
 import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -18,8 +19,8 @@ import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet
 import { SizeFacts } from './SizeFacts';
 import { useCarvedSample } from './useCarvedSample';
 import {
-  DEFAULT_DETAIL_CRISPNESS, displayInUnit, isEnlarging, isPrintUnit, MAX_SIZE_DPI, pixelsPerUnit, readSizeEntry, RESAMPLE_ITEMS, resampleSentence, resolutionForPrint, scaleText,
-  SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, sizeWithSide, withResolution, type PrintedSize, type ResampleMethod, type SizeUnit,
+  displayInUnit, isEnlarging, isPrintUnit, MAX_SIZE_DPI, pixelsPerUnit, readSizeEntry, resampleSentence, resolutionForPrint, scaleText,
+  SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, sizeWithSide, withResolution, type PrintedSize, type SizeUnit,
 } from './sizeDialogModel';
 import { useDialogVisit } from './useDialogVisit';
 
