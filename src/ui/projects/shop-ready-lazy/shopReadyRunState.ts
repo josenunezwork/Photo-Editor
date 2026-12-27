@@ -1,22 +1,17 @@
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { newestProjectChange, projectChangeUndone, recordedWrite, subscribeProjectChangeRetired } from '@/state/projectUndoStack';
 import { peekPublishedCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { clearProjectGoThrough } from '@/ui/projects/projectGoThrough';
 
-import type { ProjectShopReadyOutcome, ProjectShopReadyProgress, runProjectShopReady } from './projectShopReadyRun';
+import type { ProjectShopReadyOutcome, ProjectShopReadyProgress } from './projectShopReadyRun';
 
 export const SHOP_READY_RUNNING_REFUSAL = 'Make Shop-Ready is still running.';
 export const SHOP_READY_CANCELLING = 'Putting the photos back…';
-export const SHOP_READY_UNDO_FAILED = 'The photos could not be put back. Try again.';
-export const SHOP_READY_FAILED = 'It could not be made shop-ready.';
 export const SHOP_READY_NONE_CHANGED = 'No photo was changed';
 export const shopReadyMadeCount = (count: number) => (count === 0 ? SHOP_READY_NONE_CHANGED : `${countNoun(count, 'photo')} made shop-ready`);
 export const shopReadyHeldCount = (count: number) => `${countNoun(count, 'photo')} left as ${count === 1 ? 'it was' : 'they were'}`;
-const NOTHING_YET: ProjectShopReadyProgress = { finished: 0, made: [], held: [] };
 
 export type ShopReadyNotify = (message: string, tone: 'error' | 'success' | 'info') => void;
 
@@ -32,15 +27,8 @@ export interface ProjectShopReadyRun {
   readonly controller: AbortController;
 }
 
-export interface BeginProjectShopReadyOptions {
-  readonly skipped?: number;
-  readonly notify?: ShopReadyNotify;
-  readonly runner?: typeof runProjectShopReady;
-}
-
 const runs = new Map<string, ProjectShopReadyRun>();
 const listeners = new Set<() => void>();
-const openDialogs = new Set<string>();
 const restoredUndo = new WeakSet<ProjectChange>();
 
 const publish = () => {
@@ -75,16 +63,9 @@ useLibraryStore.subscribe((next, previous) => {
   if (changed) publish();
 });
 
-function notifyWith(notify: ShopReadyNotify | undefined, message: string, tone: 'error' | 'success' | 'info'): void {
+export function notifyWith(notify: ShopReadyNotify | undefined, message: string, tone: 'error' | 'success' | 'info'): void {
   const show = peekPublishedCanvasActions()?.showToast ?? notify;
   show?.(message, tone);
-}
-
-function isWatchingProject(projectId: string): boolean {
-  if (openDialogs.has(projectId)) return true;
-  const { hubOpen } = useEditorStore.getState();
-  const { hubSection, hubProjectId } = useLibraryStore.getState();
-  return hubOpen && hubSection === 'projects' && hubProjectId === projectId;
 }
 
 /** One-line summary of a finished run, shared by the project page line and the away toast. */
@@ -132,83 +113,11 @@ export function refuseIfShopReadyRunning(projectId: string, notify?: ShopReadyNo
   return true;
 }
 
-/** Marks whether the Make Shop-Ready window is open for this project, so ending while it is open never toasts. */
-export function markProjectShopReadyDialogOpen(projectId: string, open: boolean): void {
-  if (open) openDialogs.add(projectId);
-  else openDialogs.delete(projectId);
-}
-
-/**
- * Starts a Make Shop-Ready run outside the dialog so closing the window lets it keep going.
- * Only one run may be active in the whole app; returns false when a run is already in progress or `refs` is empty.
- */
-export function beginProjectShopReady(
-  project: LibraryProject,
-  refs: readonly LibraryDocumentRef[],
-  options: BeginProjectShopReadyOptions = {},
-): boolean {
-  if (!refs.length || isAnyProjectShopReadyRunning()) return false;
-  clearProjectGoThrough();
-  const controller = new AbortController();
-  const initial: ProjectShopReadyRun = {
-    project,
-    refs,
-    skipped: options.skipped ?? 0,
-    progress: NOTHING_YET,
-    outcome: null,
-    endedAway: false,
-    stopping: false,
-    controller,
-  };
-  runs.set(project.id, initial);
+/** Puts a run's newest record, or null when it is gone. Only `startProjectShopReady` calls it. */
+export function writeProjectShopReady(projectId: string, run: ProjectShopReadyRun | null): void {
+  if (run) runs.set(projectId, run);
+  else runs.delete(projectId);
   publish();
-
-  const finishRun = (current: ProjectShopReadyRun, outcome: ProjectShopReadyOutcome) => {
-    const away = !isWatchingProject(project.id);
-    const finished: ProjectShopReadyRun = { ...current, outcome, endedAway: away, stopping: false };
-    runs.set(project.id, finished);
-    publish();
-    if (!away) return;
-    const { made, held } = finished.progress;
-    notifyWith(
-      options.notify,
-      shopReadyEndedSummary(made.length, held.length, outcome.stopped),
-      outcome.stopped ? 'error' : made.length > 0 ? 'success' : 'info',
-    );
-  };
-
-  void (async () => {
-    try {
-      const execute = options.runner ?? (await import('./projectShopReadyRun')).runProjectShopReady;
-      const ended = await execute(project, refs, controller.signal, (progress) => {
-        const current = runs.get(project.id);
-        if (!current || current.controller !== controller) return;
-        runs.set(project.id, { ...current, progress });
-        publish();
-      });
-      const current = runs.get(project.id);
-      if (!current || current.controller !== controller) return;
-      if (controller.signal.aborted) {
-        runs.delete(project.id);
-        publish();
-        if (ended.stopped) notifyWith(options.notify, ended.stopped, 'error');
-        return;
-      }
-      finishRun(current, ended);
-    } catch {
-      const current = runs.get(project.id);
-      if (!current || current.controller !== controller) return;
-      if (controller.signal.aborted) {
-        runs.delete(project.id);
-        publish();
-        notifyWith(options.notify, SHOP_READY_UNDO_FAILED, 'error');
-        return;
-      }
-      finishRun(current, { change: null, stopped: SHOP_READY_FAILED });
-    }
-  })();
-
-  return true;
 }
 
 /** Stops the running pass and puts back every photo it changed (except any saved again since). */

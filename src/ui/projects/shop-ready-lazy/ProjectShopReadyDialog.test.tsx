@@ -20,7 +20,6 @@ import { ProjectShopReadyDialog, splitShopReadyPhotos } from './ProjectShopReady
 import { PROJECT_SHOP_READY_COPY as COPY } from './projectShopReadyCopy';
 import {
   activeProjectShopReadyId,
-  beginProjectShopReady,
   dismissProjectShopReady,
   ensureShopReadyUndoStep,
   readProjectShopReady,
@@ -29,6 +28,7 @@ import {
   stopProjectShopReady,
   subscribeProjectShopReady,
 } from './shopReadyRunState';
+import { beginProjectShopReady } from './startProjectShopReady';
 
 const runMock = vi.hoisted(() => ({ runProjectShopReady: vi.fn(), makeShopReady: vi.fn() }));
 vi.mock('./projectShopReadyRun', () => ({ runProjectShopReady: runMock.runProjectShopReady }));

@@ -2,13 +2,7 @@ import { APP_SHORT_NAME } from '@/lib/brand';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
 
-import {
-  SHOP_READY_CANCELLING,
-  SHOP_READY_FAILED,
-  SHOP_READY_UNDO_FAILED,
-  shopReadyHeldCount,
-  shopReadyMadeCount,
-} from './shopReadyRunState';
+import { SHOP_READY_CANCELLING, shopReadyHeldCount, shopReadyMadeCount } from './shopReadyRunState';
 
 const DOUBTS: Readonly<Record<CutoutDoubt['kind'], string>> = {
   parts: 'Several separate parts were found.',
@@ -41,7 +35,7 @@ export const PROJECT_SHOP_READY_COPY = {
   undo: 'Undo All',
   done: 'Done',
   notAllBack: (count: number) => `${countNoun(count, 'photo')} stayed shop-ready: the original changed or could not be read.`,
-  undoFailed: SHOP_READY_UNDO_FAILED,
+  undoFailed: 'The photos could not be put back. Try again.',
   unreadable: `This project has photos from a newer version of ${APP_SHORT_NAME}. Update the app first.`,
   photo: (title: string, before: boolean) => `${title}, ${before ? 'before' : 'shop-ready'}`,
   reasons: {
@@ -56,7 +50,7 @@ export const PROJECT_SHOP_READY_COPY = {
     blend: 'Parts of the product look just like the background.',
     ground: 'The product is not on a plain background.',
     shade: 'The cut-out may still hold the photo’s own shadow.',
-    failed: SHOP_READY_FAILED,
+    failed: 'It could not be made shop-ready.',
   },
   doubt: ({ kind }: CutoutDoubt) => DOUBTS[kind],
 } as const;

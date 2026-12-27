@@ -3,7 +3,7 @@ import type { AskSetCloseReason } from './scope/askSetScope';
 import { LAYERS_LEFT_OUT_MESSAGE } from '@/lib/project/layersLeftOut';
 import { arrowText, countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
-import { photoNameList } from '@/ui/projects/consistency/setMatchCopy';
+import { photoNameList } from '@/ui/projects/photoNameList';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { ASK_SET_COPY, ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
 

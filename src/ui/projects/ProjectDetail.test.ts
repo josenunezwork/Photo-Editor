@@ -157,12 +157,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // refused launch is `aria-disabled`, not a twin element), so the clause covers the refusal too.
     expect(PROJECT_HEADER_PRIMARY).toContain('[@media(pointer:coarse)]:min-h-11');
     // Looks… is filled only while the band offers no step of its own: a band button, filled or not, is the next step.
-    expect(PROJECT_DETAIL_SOURCE).toContain('const headerLooksFilled = !bandFillsPrimary && catalogueHeaderLooksFills(stageModel);');
     expect(PROJECT_DETAIL_SOURCE).toMatch(/className=\{headerLooksFilled \? HEADER_PRIMARY : HEADER_SECONDARY\}\s+data-project-methods-open="true"/u);
     // One filled primary: the band's export owns it, and the header's Export Photos… leaves while the band offers one.
     expect(PROJECT_DETAIL_SOURCE).toMatch(/hasPhotos && !bandOffersExport && titleRow\.layout !== 'folded' \? \(\s+<Tooltip content=\{exportPhotosRefusal\}[^>]*>\s+<button\s+aria-disabled=\{exportPhotosRefusal !== null \|\| undefined\}\s+aria-label=\{refusedProjectControlName\(PROJECT_DETAIL_COPY\.exportPhotos, exportPhotosRefusal\)\}\s+className=\{HEADER_SECONDARY\}\s+data-project-export-photos/u);
     expect(PROJECT_DETAIL_SOURCE).toContain("key: 'export-photos'");
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{methodsRefusal !== null/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
   });
 

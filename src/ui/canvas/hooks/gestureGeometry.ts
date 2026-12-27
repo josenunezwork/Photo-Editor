@@ -33,7 +33,7 @@ import type { Guide, GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
 import { shapeWithWords } from '@/model/shapeWithWords';
 import { createSelectionFromNormalizedMask, type PointShape, type RectShape, type Selection } from '@/model/Selection';
-import { attachTranslatedSelectionBlockSummary } from '@/model/selectionBlockSummary';
+import { attachTranslatedSelectionBlockSummary } from '@/model/translatedSelectionBlockSummary';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { textSourceInkBounds } from '@/ui/canvas/inlineTextDraftBounds';
 import { selectionValue } from '@/ui/canvas/pixelOps/coverage';

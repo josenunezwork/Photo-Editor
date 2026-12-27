@@ -1,16 +1,12 @@
 import type { SetMatchTrait } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { photoNameList } from '@/ui/projects/photoNameList';
 import type { ConsistencyKind } from './consistencyFindings';
 
 const WHY: Partial<Record<ConsistencyKind, (many: boolean) => string>> = {
   scene: many => `${many ? 'have' : 'has'} a busy background`,
   cropped: many => `${many ? 'are' : 'is'} cut off by the edge, so the size stays`,
 };
-/** Short photo-name list ("A, B and C", or "A, B and 3 more photos" above three). */
-export function photoNameList(titles: readonly string[]): string {
-  return titles.length > 3 ? `${titles.slice(0, 2).join(', ')} and ${countNoun(titles.length - 2, 'more photo')}`
-    : titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)!}` : titles[0]!;
-}
 
 export const SET_MATCH_COPY = {
   /** The drafts' name on the grid and in History. */

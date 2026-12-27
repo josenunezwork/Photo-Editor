@@ -145,6 +145,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/projects/shop-ready-lazy/offscreenShopReady.ts',
     'src/ui/projects/shop-ready-lazy/projectShopReadyCopy.ts',
     'src/ui/projects/shop-ready-lazy/projectShopReadyRun.ts',
+    'src/ui/projects/shop-ready-lazy/startProjectShopReady.ts',
   ],
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],

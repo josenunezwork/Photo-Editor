@@ -17,14 +17,13 @@ import { clearProjectGoThrough } from '@/ui/projects/projectGoThrough';
 import { PROJECT_SHOP_READY_COPY as COPY } from './projectShopReadyCopy';
 import type { ProjectShopReadyOutcome, ProjectShopReadyProgress } from './projectShopReadyRun';
 import {
-  beginProjectShopReady,
   dismissProjectShopReady,
-  markProjectShopReadyDialogOpen,
   readProjectShopReady,
   SHOP_READY_RUNNING_REFUSAL,
   stopProjectShopReady,
   subscribeProjectShopReady,
 } from './shopReadyRunState';
+import { beginProjectShopReady, markProjectShopReadyDialogOpen } from './startProjectShopReady';
 
 /** Focus goes to the dialog's primary action when the run ends; a function made anew at each render would pull it back every time. */
 const focusOnce = (button: HTMLButtonElement | null) => button?.focus({ preventScroll: true });
