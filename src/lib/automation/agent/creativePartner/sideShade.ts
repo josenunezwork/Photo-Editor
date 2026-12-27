@@ -24,7 +24,7 @@ const SMALL = 256;
 /** So much of the passage has to look as a shade's edge does. */
 const LEAST_AGREED = 0.38;
 /** The light ends this many columns early, for a trace of shade is natural and a streak of light is not, and earlier still in a part whose ground would show a crest. */
-const EARLY = [0.5, 0.75, 1, 1.35, 1.9] as const, CREST_STOPS = 0.025, PARTS = 8;
+const EARLY = [0.5, 0.75, 1, 1.35, 1.9, 2.6] as const, CREST_STOPS = 0.025, PARTS = 8;
 
 /** The middle line of a shade's edge in columns, how soft it is, and how deep the shade is in stops (below 0: the right side lies in shade). */
 type Edge = Readonly<{ at: number; lean: number; bow: number; soft: number; fan: number; stops: number }>;
@@ -167,31 +167,36 @@ function agreement(steps: Float32Array, width: number, height: number, edge: Edg
   return agreed / seen;
 }
 
-/** For each part of the edge from top to bottom, how many columns early the light has to end so that the mended ground shows no crest. */
-function earlyEnds({ stops: light, width, height }: Light, edge: Edge): readonly number[] {
-  const profile = profileOf(edge.stops), toShade = Math.sign(edge.stops);
-  return Array.from({ length: PARTS }, (_, part) => {
-    const from = Math.floor(part * height / PARTS), to = Math.floor((part + 1) * height / PARTS), one = new Float32Array(to - from);
-    const soft = softAt(edge, (part + 0.5) / PARTS), far = Math.ceil(2.5 * soft) + 4;
-    const crest = (early: number): number => {
-      // The middle row of this part at each distance from the edge, as it would be after the mending.
-      const mended = Array.from({ length: 2 * far + 1 }, (_, d) => {
-        let seen = 0;
-        for (let y = from; y < to; y++) {
-          const v = (y + 0.5) / height, line = lineAt(edge, v), x = Math.round(line) + d - far;
-          if (x >= 0 && x < width) one[seen++] = light[y * width + x]! - read(profile, (x - line + early * toShade) / softAt(edge, v));
-        }
-        return seen ? one.subarray(0, seen).sort()[seen >> 1]! : NaN;
-      });
-      const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-      const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
-      const before = mean(mended.slice(0, 4)), after = mean(mended.slice(-4));
-      // Only even ground can tell: beside a thing its own colors would pass for a crest.
-      return Math.abs(before - after) < 0.2 && spread(mended.slice(0, 4)) < 0.12 && spread(mended.slice(-4)) < 0.12 ? Math.max(...mended.slice(4, -4).map((value, i) => (value + mended[i + 3]! + mended[i + 5]!) / 3)) - Math.max(before, after) : 0;
-    };
-    return EARLY.find(early => !(crest(early) > CREST_STOPS)) ?? EARLY[EARLY.length - 1]!;
+/** One part of the edge as it would be after the mending: the ground before and behind it, and how far the passage stands out over both. Null where the ground is not even. */
+function mendedPart({ stops: light, width, height }: Light, edge: Edge, part: number, early: number): Readonly<{ before: number; after: number; crest: number }> | null {
+  const profile = profileOf(edge.stops), from = Math.floor(part * height / PARTS), to = Math.floor((part + 1) * height / PARTS), one = new Float32Array(to - from);
+  const far = Math.ceil(2.5 * softAt(edge, (part + 0.5) / PARTS)) + 4;
+  const mended = Array.from({ length: 2 * far + 1 }, (_, d) => {
+    let seen = 0;
+    for (let y = from; y < to; y++) {
+      const v = (y + 0.5) / height, line = lineAt(edge, v), x = Math.round(line) + d - far;
+      if (x >= 0 && x < width) one[seen++] = light[y * width + x]! - read(profile, (x - line + early * Math.sign(edge.stops)) / softAt(edge, v));
+    }
+    return seen ? one.subarray(0, seen).sort()[seen >> 1]! : NaN;
   });
+  const sides = [mended.slice(0, 4), mended.slice(-4)] as const;
+  // Beside a thing its own colors would pass for a crest.
+  if (!sides.every(side => Math.max(...side) - Math.min(...side) < 0.12)) return null;
+  const [before, after] = sides.map(side => side.reduce((sum, value) => sum + value, 0) / side.length) as [number, number];
+  if (Math.abs(before - after) > 0.6) return null;
+  return { before, after, crest: Math.max(...mended.slice(4, -4).map((value, i) => (value + mended[i + 3]! + mended[i + 5]!) / 3)) - Math.max(before, after) };
 }
+
+/** The even ground on both sides of the edge has the last word on how much light is missing, where most of its parts say the same. */
+function evenedOut(light: Light, edge: Edge): Edge {
+  const left = Array.from({ length: PARTS }, (_, part) => mendedPart(light, edge, part, 0)).flatMap(seen => seen ? [(seen.after - seen.before) * Math.sign(edge.stops)] : []).sort((a, b) => a - b);
+  const middle = left[left.length >> 1]!;
+  return left.length >= 3 && left.filter(value => Math.abs(value - middle) < 0.12).length > left.length / 2 ? { ...edge, stops: edge.stops + middle * Math.sign(edge.stops) } : edge;
+}
+
+/** For each part of the edge from top to bottom, how many columns early the light has to end so that the mended ground shows no crest. */
+const earlyEnds = (light: Light, edge: Edge): readonly number[] => Array.from({ length: PARTS }, (_, part) =>
+  EARLY.find(early => !((mendedPart(light, edge, part, early)?.crest ?? 0) > CREST_STOPS)) ?? EARLY[EARLY.length - 1]!);
 
 /** How many stops brighter the part in full shade can get before more than its glints turn plain white. */
 function stopsToWhite({ data, width, height }: Photo, edge: Edge): number {
@@ -225,8 +230,8 @@ export function sideInShade(photo: Photo): SideShade | null {
   if (!fits.length) return null;
   const errors = fits.map(fit => misfit(rough, small.width, small.height, fit, 0.06, 2)), found = enlarged(fits[errors.indexOf(Math.min(...errors))]!, by);
   const light = by > 1 ? lightOf(photo, 1) : small, { width, height } = light;
-  const edge = by > 1 ? fitted(changes(light), width, height, found, [[0.05, 0.1, 6]]) : found, stops = Math.abs(edge.stops);
-  const given = Math.min(MOST_STOPS, stops), profile = profileOf(edge.stops), early = earlyEnds(light, edge);
+  const edge = evenedOut(light, by > 1 ? fitted(changes(light), width, height, found, [[0.05, 0.4, 7]]) : found), stops = Math.abs(edge.stops);
+  const given = Math.min(MOST_STOPS, stops, stopsToWhite(photo, edge) + SPARE_STOPS), profile = profileOf(edge.stops), early = earlyEnds(light, edge);
   return {
     side: edge.stops > 0 ? 'left' : 'right', stops: given,
     mask(w, h, full) {
