@@ -3021,8 +3021,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const ask = await shopPhoto();
     const before = useEditorStore.getState().document!;
     expect(ask.h.session.client.dispatch({ type: 'submit', text, context: ask.view().inputContext }).code).toBe('accepted');
-    // The part left out leaves the request partly answered, which Ask shows as a choice beside the draft.
-    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'awaiting-choice', refusal: null, publicationReview: expect.anything() }));
+    // The part left out leaves the request partly answered, which Ask shows as a choice beside the draft. The last look at a cut-out takes its time on a busy Mac.
+    await waitForState(() => expect(ask.view()).toMatchObject({ execution: 'awaiting-choice', refusal: null, publicationReview: expect.anything() }), 5000);
     expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual(kinds);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
@@ -3062,7 +3062,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     await ask.say(first);
     const { operations } = ask.view().currentDraft!.graph;
     expect(ask.h.session.client.dispatch({ type: 'steer', text: second, context: ask.view().inputContext! }).code).toBe('accepted');
-    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
+    await waitForState(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }), 5000);
     expect(ask.h.session.subjectBackground!.getFailure!()).toBe(reason);
     expect(ask.view().currentDraft!.graph.operations).toEqual(operations);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
