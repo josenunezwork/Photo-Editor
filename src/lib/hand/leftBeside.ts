@@ -218,6 +218,8 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
     const own: number[] = [], follow = (nb: number, cur: number) => { if (!coreWithRem[nb] && coreAway[nb]! <= remReach && isChromaRim(nb) && apart(raw, nb, cur) < 0.5 * rawOff(nb)) { coreWithRem[nb] = 1; own.push(nb); } };
     for (let i = 0; i < n; i += 1) if (core[i]) nbrs(i, w, n, (nb) => follow(nb, i));
     for (let at = 0; at < own.length; at += 1) nbrs(own[at]!, w, n, (nb) => follow(nb, own[at]!));
+    // So much of it is no rim: the ground close by is another one than further out.
+    if (own.length > coreCells * 0.3) for (const c of own) coreWithRem[c] = 0;
   }
   const hasRem = coreWithRem.some((v, i) => v !== core[i]), away = hasRem ? distanceFrom(coreWithRem, w, h) : coreAway;
   if (hasRem) sm = blurMasked(coreWithRem, 2.1);
