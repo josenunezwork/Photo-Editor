@@ -12,7 +12,7 @@ import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/ag
 import { asksForNewPicture, continuesRequest } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
-import { meansOneCommand, surelyMeansACommand } from '@/lib/command/learned/learnedCommands';
+import { meansOneCommand, settleOffer, surelyMeansACommand } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { isAskEditStep } from './askEditStep';
 
@@ -86,9 +86,9 @@ export function answerWithoutAnEdit(words: string, hint: string | null, commands
  */
 export function askToolsFor(commands: readonly PaletteCommand[], part: string, message: string): PaletteCommand[] {
   const picture = [part, message].some(said => asksForNewPicture(said) || continuesRequest(said));
-  if (!meansOneCommand(message)) return askEditorCommands(commands, part, !picture);
+  if (!meansOneCommand(message)) return settleOffer(commands, part, askEditorCommands(commands, part, !picture));
   const offered = askEditorCommands(commands, message, !picture || surelyMeansACommand(message));
-  return offered.length > 0 ? offered : askEditorCommands(commands, part, !picture);
+  return settleOffer(commands, message, offered.length > 0 ? offered : askEditorCommands(commands, part, !picture));
 }
 
 /**

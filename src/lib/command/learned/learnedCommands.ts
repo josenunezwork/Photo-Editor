@@ -60,6 +60,15 @@ export const meansOneCommand = (sentence: string): boolean => commandCertainty(s
 /** Beyond doubt a job of the app, though it may read like a wish for a new picture ("get rid of the fog"). */
 export const surelyMeansACommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.noPicture;
 
+/**
+ * A second look at what the search for command names found: "put the logo in the middle" holds the words of another command.
+ * A command called by its own name stays.
+ */
+export function settleOffer(commands: readonly PaletteCommand[], sentence: string, offered: PaletteCommand[]): PaletteCommand[] {
+  const said = sentence.trim().toLowerCase().replace(/[.!?]+$/u, '');
+  return !reader || offered.length === 0 || offered.some(command => command.title.toLowerCase() === said) ? offered : offerWithLearned(commands, sentence, sentence, offered);
+}
+
 /** What the tables found and what the learned reader makes of the sentence, in one answer. `plain`: the same words without greeting and reason. */
 export function offerWithLearned(commands: readonly PaletteCommand[], sentence: string, plain: string, named: PaletteCommand[]): PaletteCommand[] {
   if (!reader) return named;
