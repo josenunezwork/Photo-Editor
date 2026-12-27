@@ -7,7 +7,15 @@ import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 
-import { applySelectionFill, prepareSelectionFill, type PreparedSelectionFill } from './selectionFill';
+import {
+  applySelectionFill,
+  applySelectionFillAsync,
+  prepareSelectionFill,
+  prepareSelectionFillAsync,
+  runInteractiveSelectionFill,
+  settleSelectionFillHistory,
+  type PreparedSelectionFill,
+} from './selectionFill';
 import { runSelectionFillWorker } from './selectionFillWorkerHost';
 import type { SelectionFillWorkerResponse } from './selectionFillWorkerProtocol';
 
@@ -303,5 +311,177 @@ describe('selection fill worker host', () => {
     broken.worker.onerror?.({} as ErrorEvent);
     expect((await second).kind).toBe('failed');
     expect((await runSelectionFillWorker(() => { throw new Error('no worker'); }, rig().job, { signal })).kind).toBe('failed');
+  });
+});
+
+describe('async selection fill, row slicing and fences', () => {
+  it('asks the async reader and matches sync preparation and blend byte for byte, including tall row-sliced regions and markAsync(1)', async () => {
+    const tallW = 32, tallH = 160;
+    const tallLayer = createRasterLayer({ name: 'Tall', width: tallW, height: tallH });
+    const tallSelData = new Float32Array(tallW * tallH);
+    for (let y = 16; y < 144; y += 1) for (let x = 6; x < 26; x += 1) tallSelData[y * tallW + x] = y < 24 ? 0.4 : 1;
+    const tallSel = createSelectionFromMask(tallW, tallH, tallSelData);
+    const makeTall = (alpha: number): ReadbackPixels => {
+      const data = new Uint8Array(tallW * tallH * 4);
+      for (let i = 0; i < tallW * tallH; i += 1) data.set([i & 255, (i >> 2) & 255, 100, alpha], i * 4);
+      return { data, width: tallW, height: tallH };
+    };
+    const opaqueSource = makeTall(255);
+    const syncPrepared = prepared(prepareSelectionFill(tallLayer, opaqueSource, tallSel, 'texture'));
+    const reads: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const asyncReader = vi.fn(async (rect: { x: number; y: number; w: number; h: number }): Promise<ReadbackPixels> => {
+      reads.push(rect);
+      const data = new Uint8Array(rect.w * rect.h * 4);
+      for (let y = 0; y < rect.h; y += 1) data.set(opaqueSource.data.subarray(((rect.y + y) * tallW + rect.x) * 4, ((rect.y + y) * tallW + rect.x + rect.w) * 4), y * rect.w * 4);
+      return { data, width: rect.w, height: rect.h };
+    });
+    // Advance the clock by 20 ms per check so every 64-row boundary exercises yielding without real waiting.
+    let now = 0;
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => (now += 20));
+    try {
+      const asyncPrepared = prepared(await prepareSelectionFillAsync(tallLayer, asyncReader, tallSel, 'texture'));
+      expect(asyncReader).toHaveBeenCalledOnce();
+      expect(reads).toEqual([syncPrepared.region]);
+      expect([asyncPrepared.region, asyncPrepared.changed]).toEqual([syncPrepared.region, syncPrepared.changed]);
+      expect([...asyncPrepared.pixels]).toEqual([...syncPrepared.pixels]);
+      expect([...asyncPrepared.state]).toEqual([...syncPrepared.state]);
+      expect([...asyncPrepared.coverage]).toEqual([...syncPrepared.coverage]);
+
+      const filled = flat(asyncPrepared);
+      const syncOut = applySelectionFill(syncPrepared, filled);
+      const asyncOut = await applySelectionFillAsync(asyncPrepared, filled);
+      expect(asyncOut).toEqual(syncOut);
+
+      // Semi-transparent tall layer exercises the markAsync(1) fallback across row slices.
+      const semi = prepared(await prepareSelectionFillAsync(tallLayer, async () => makeTall(120), tallSel, 'texture'));
+      expect(semi.state.includes(FILL_KNOWN)).toBe(true);
+
+      // Mid-scan edit skips the GPU readback altogether.
+      let live = true;
+      const neverRead = vi.fn(async () => opaqueSource);
+      const skipped = await prepareSelectionFillAsync(tallLayer, neverRead, tallSel, 'texture', undefined, undefined, undefined, () => {
+        if (now > 15) live = false;
+        return live;
+      });
+      expect(skipped).toHaveProperty('skip');
+      expect(neverRead).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('ends without touching the layer when a stroke starts while the async read is in flight', async () => {
+    const chosen = selection((x, y) => Number(box(x, y, 80, 60, 120, 100)));
+    const source = photo();
+    let resolveRead!: (value: ReadbackPixels) => void;
+    const readPending = new Promise<ReadbackPixels>((resolve) => { resolveRead = resolve; });
+    let live = true;
+    const runWorker = vi.fn();
+    const stageBackup = vi.fn(() => 'fill-backup-1');
+
+    const run = runInteractiveSelectionFill({
+      label: 'Content-aware fill',
+      signal: new AbortController().signal,
+      assertActive: () => undefined,
+      isLive: () => live,
+      prepare: () => prepareSelectionFillAsync(layer, () => readPending, chosen, 'texture', undefined, undefined, undefined, () => live),
+      runWorker,
+      stageBackup,
+      waitGpu: vi.fn(async () => undefined),
+      disposeBackup: vi.fn(),
+    });
+    // A paint stroke starts while the GPU readback is on its way.
+    await Promise.resolve();
+    live = false;
+    resolveRead(source);
+
+    expect(await run).toEqual({ ok: false, message: 'Content-aware fill was canceled.', tone: 'info' });
+    expect(runWorker).not.toHaveBeenCalled();
+    expect(stageBackup).not.toHaveBeenCalled();
+  });
+
+  it('disposes the backup on post-stage cancel (info) and on unexpected GPU wait errors (error)', async () => {
+    const chosen = selection((x, y) => Number(box(x, y, 80, 60, 120, 100)));
+    const source = photo();
+    const controller = new AbortController();
+    let releaseWait!: () => void;
+    let waitStarted!: () => void;
+    const waitPending = new Promise<void>((resolve) => { releaseWait = resolve; });
+    const onWaitStarted = new Promise<void>((resolve) => { waitStarted = resolve; });
+    const disposeBackup = vi.fn();
+
+    const run = runInteractiveSelectionFill({
+      label: 'Content-aware fill',
+      signal: controller.signal,
+      assertActive: () => undefined,
+      isLive: () => true,
+      prepare: () => prepareSelectionFillAsync(layer, async () => source, chosen, 'texture', undefined, undefined, controller.signal),
+      runWorker: async (job) => ({ kind: 'ok', pixels: new Uint8ClampedArray(job.region.w * job.region.h * 4).fill(200) }),
+      stageBackup: () => 'fill-backup-42',
+      waitGpu: () => { waitStarted(); return waitPending; },
+      disposeBackup,
+    });
+
+    await onWaitStarted;
+    controller.abort();
+    releaseWait();
+
+    expect(await run).toEqual({ ok: false, message: 'Content-aware fill was canceled.', tone: 'info' });
+    expect(disposeBackup).toHaveBeenCalledWith('fill-backup-42');
+
+    // A non-abort GPU wait failure disposes the backup and reports an error, not a user cancel.
+    const disposeOnThrow = vi.fn();
+    const threw = await runInteractiveSelectionFill({
+      label: 'Smooth fill',
+      signal: new AbortController().signal,
+      assertActive: () => undefined,
+      isLive: () => true,
+      prepare: () => prepareSelectionFillAsync(layer, async () => source, chosen, 'smooth'),
+      runWorker: async (job) => ({ kind: 'ok', pixels: new Uint8ClampedArray(job.region.w * job.region.h * 4).fill(200) }),
+      stageBackup: () => 'fill-backup-99',
+      waitGpu: async () => { throw new Error('gpu wait failed'); },
+      disposeBackup: disposeOnThrow,
+    });
+    expect(threw).toEqual({ ok: false, message: PIXEL_EDIT_FAILURE_COPY.unreadable, tone: 'error' });
+    expect(disposeOnThrow).toHaveBeenCalledWith('fill-backup-99');
+  });
+
+  it('settles tile history asynchronously via beginCaptureDrawableTilePairAsync and flushes synchronously when forced', async () => {
+    let flushFn: (() => void) | null = null;
+    const unregistered = vi.fn();
+    const tileBefore = { role: 'resource-color' as const, storage: 'rgba16f-half' as const, x: 80, y: 60, width: 40, height: 40, glY: 60, data: new Uint16Array(40 * 40 * 4).fill(1) };
+    const tileAfter = { ...tileBefore, data: new Uint16Array(40 * 40 * 4).fill(2) };
+    const finishSync = vi.fn(() => ({ before: [tileBefore], after: [tileAfter] }));
+    const beginCapture = vi.fn(() => ({ pollReady: () => false, finishSync, cancel: vi.fn() }));
+    const publish = vi.fn();
+
+    const settled = settleSelectionFillHistory({
+      layerId: layer.id,
+      backupId: 'backup-1',
+      rect: { x: 80, y: 60, w: 40, h: 40 },
+      width: W,
+      height: H,
+      bridge: {
+        beginCaptureDrawableTilePairAsync: beginCapture,
+        captureDrawableTiles: vi.fn(() => []),
+        disposeBackup: vi.fn(),
+        restoreDrawableTilesChecked: vi.fn(),
+      },
+      isCurrent: () => true,
+      registerPendingCommit: (flush) => { flushFn = flush; return unregistered; },
+      fallbackSyncPlan: vi.fn(() => ({ status: 'unavailable' as const })),
+      publish,
+    });
+
+    expect(beginCapture).toHaveBeenCalledOnce();
+    expect(flushFn).not.toBeNull();
+    expect(publish).not.toHaveBeenCalled();
+
+    // Simulate Undo or another mutation flushing the pending commit before the poll completes.
+    flushFn!();
+    await settled;
+    expect(finishSync).toHaveBeenCalledOnce();
+    expect(unregistered).toHaveBeenCalledOnce();
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ status: 'tiles' }));
   });
 });

@@ -8,6 +8,7 @@ import { playHeal } from './playHeal';
 import { playLight } from './playLight';
 import { playPen } from './playPen';
 import { playSelect } from './playSelect';
+import type { MatchedLight, MatchLightOptions, RoughStroke } from './matchLight';
 import type { NaturalTintOptions } from './naturalTint';
 import { layPatch, OUTSIDE, rounded, type HandPatch } from './patch';
 import { outsideStroke, rectsOverlap, strokeReadRect } from './readPlaces';
@@ -47,6 +48,8 @@ export interface HandPorts {
   readonly fold?: (photo: { readonly width: number; readonly height: number; readonly data: Uint8Array }, way: readonly HandPoint[], radius: number, signal: AbortSignal) => Promise<FoundFold | null>;
   /** Moves an edge to where it belongs (`playPush`); optional so `hand.worker` delegates to `handPush.worker`. */
   readonly push?: (photo: HandPhoto, stroke: HandStroke, scale: number, signal: AbortSignal) => Promise<HandAnswer | null>;
+  /** Finds the shape of a shadow, a stain or a glare under rough strokes and what light it takes (`matchLight`). Null where there is none. */
+  readonly match: (photo: HandPhoto, strokes: readonly RoughStroke[], options: MatchLightOptions, signal: AbortSignal) => Promise<MatchedLight | null>;
   /** Colors what lies under `cover` as its material would be (`renderNaturalTintPatch`). Null where nothing opaque lies there. */
   readonly natural: (photo: HandPhoto, cover: HandCover, options: NaturalTintOptions, signal: AbortSignal) => Promise<HandPatch | null>;
   /** Runs one of the app's own tools where it lives, in a worker of its own, and says what came of it. */

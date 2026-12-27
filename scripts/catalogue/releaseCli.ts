@@ -38,6 +38,7 @@ else {
           const result = await review.release(options.out, await runCatalogueRelease({ ...options, recursive: false }), 'report.json');
           console.log(JSON.stringify(result));
           console.error(releaseSummaryText(result, join(options.out, 'report.json')));
+          if (result.held) console.error((await import('./heldWords')).heldPhotosText(result.rows));
           if (options.quality?.sending && result.paidOutline) for (const line of quality!.releaseQualityLines(result.paidOutline, result.rows, result.quality)) console.error(line);
           process.exitCode = result.exitCode;
         }

@@ -8,6 +8,9 @@ export interface PixelBox { readonly x: number; readonly y: number; readonly wid
 
 /** The long side of the picture it works at: enough for a handle, and a round takes a moment and no more. */
 export const BOX_EDGE = 144;
+/** The long side for the second look along the outline, and how many points of the small picture it may move it. */
+export const OUTLINE_EDGE = 576;
+const REACH = 2;
 const ROUNDS = 4, KINDS_OF_COLOR = 5;
 /** How much a cut through an even area costs; from the paper. */
 const SMOOTH = 50;
@@ -97,22 +100,32 @@ function cut(width: number, height: number, pull: Float64Array, arcs: Float64Arr
   }
 }
 
-/** 1 where the thing is. Null when the box holds nothing that differs from the ground around it, or leaves no ground to compare with. */
-export async function cutOutInBox({ data, height, width }: SmallPicture, box: PixelBox): Promise<Uint8Array | null> {
-  const n = width * height, inside = new Uint8Array(n);
-  for (let y = Math.max(0, box.y); y < Math.min(height, box.y + box.height); y += 1) for (let x = Math.max(0, box.x); x < Math.min(width, box.x + box.width); x += 1) inside[y * width + x] = 1;
-  const held = inside.reduce((sum, value) => sum + value, 0);
-  if (held < 64 || n - held < 64) return null;
-  const arcs = new Float64Array(n * 8), between = (a: number, b: number) => (data[a * 4]! - data[b * 4]!) ** 2 + (data[a * 4 + 1]! - data[b * 4 + 1]!) ** 2 + (data[a * 4 + 2]! - data[b * 4 + 2]!) ** 2;
+/** How strongly neighbors hold together, little where the picture has an edge; made anew for each cut, which uses it up. With `has` only pairs that touch such a point. */
+function tie({ data, height, width }: SmallPicture, has?: (at: number) => boolean): () => Float64Array {
+  const between = (a: number, b: number) => (data[a * 4]! - data[b * 4]!) ** 2 + (data[a * 4 + 1]! - data[b * 4 + 1]!) ** 2 + (data[a * 4 + 2]! - data[b * 4 + 2]!) ** 2;
   const eachPair = (visit: (at: number, to: number, d: number) => void) => {
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) for (let d = 0; d < 4; d += 1) {
-      const tx = x + DX[d]!, ty = y + DY[d]!;
-      if (tx >= 0 && tx < width && ty < height) visit(y * width + x, ty * width + tx, d);
+      const tx = x + DX[d]!, ty = y + DY[d]!, at = y * width + x, to = ty * width + tx;
+      if (tx >= 0 && tx < width && ty < height && (!has || has(at) || has(to))) visit(at, to, d);
     }
   };
   let sum = 0, pairs = 0;
   eachPair((at, to) => { sum += between(at, to); pairs += 1; });
-  const sharpness = 1 / Math.max(1e-6, (2 * sum) / pairs);
+  const sharpness = 1 / Math.max(1e-6, (2 * sum) / Math.max(1, pairs));
+  return () => {
+    const arcs = new Float64Array(width * height * 8);
+    eachPair((at, to, d) => { const strength = (SMOOTH * Math.exp(-sharpness * between(at, to))) / Math.hypot(DX[d]!, DY[d]!); arcs[at * 8 + d] = strength; arcs[to * 8 + 7 - d] = strength; });
+    return arcs;
+  };
+}
+
+/** 1 where the thing is. Null when the box holds nothing that differs from the ground around it, or leaves no ground to compare with. */
+export async function cutOutInBox(picture: SmallPicture, box: PixelBox): Promise<Uint8Array | null> {
+  const { data, height, width } = picture, n = width * height, inside = new Uint8Array(n);
+  for (let y = Math.max(0, box.y); y < Math.min(height, box.y + box.height); y += 1) for (let x = Math.max(0, box.x); x < Math.min(width, box.x + box.width); x += 1) inside[y * width + x] = 1;
+  const held = inside.reduce((sum, value) => sum + value, 0);
+  if (held < 64 || n - held < 64) return null;
+  const arcs = tie(picture);
   let thing: Uint8Array = inside;
   for (let round = 0; round < ROUNDS; round += 1) {
     const points: [number[], number[]] = [[], []];
@@ -120,8 +133,7 @@ export async function cutOutInBox({ data, height, width }: SmallPicture, box: Pi
     if (points[1].length < 32) return null;
     const ground = learnColors(data, points[0]), own = learnColors(data, points[1]), pull = new Float64Array(n);
     for (let at = 0; at < n; at += 1) pull[at] = inside[at] ? misfit(data, at, ground) - misfit(data, at, own) : -1e6;
-    eachPair((at, to, d) => { const strength = (SMOOTH * Math.exp(-sharpness * between(at, to))) / Math.hypot(DX[d]!, DY[d]!); arcs[at * 8 + d] = strength; arcs[to * 8 + 7 - d] = strength; });
-    const after = cut(width, height, pull, arcs), isSame = after.every((value, at) => value === thing[at]);
+    const after = cut(width, height, pull, arcs()), isSame = after.every((value, at) => value === thing[at]);
     thing = after;
     // The window may draw between two rounds.
     await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
@@ -129,4 +141,28 @@ export async function cutOutInBox({ data, height, width }: SmallPicture, box: Pi
   }
   const found = thing.reduce((total, value) => total + value, 0);
   return found < held * 0.03 ? null : thing;
+}
+
+/** The same cut on a larger picture of the same view, made anew only along the outline: the steps of the small one go. */
+export function sharpenCut(picture: SmallPicture, small: Uint8Array, smallWidth: number, smallHeight: number): Uint8Array {
+  const { data, height, width } = picture, n = width * height, open = new Uint8Array(n), before = new Uint8Array(n), points: [number[], number[]] = [[], []];
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const at = y * width + x, sx = Math.min(smallWidth - 1, Math.floor(((x + 0.5) * smallWidth) / width)), sy = Math.min(smallHeight - 1, Math.floor(((y + 0.5) * smallHeight) / height)), own = small[sy * smallWidth + sx]!;
+    before[at] = own;
+    for (let dy = -REACH; dy <= REACH && !open[at]; dy += 1) for (let dx = -REACH; dx <= REACH; dx += 1) {
+      const nx = sx + dx, ny = sy + dy;
+      if (nx >= 0 && nx < smallWidth && ny >= 0 && ny < smallHeight && small[ny * smallWidth + nx] !== own) { open[at] = 1; break; }
+    }
+    if (at % 3 === 0) points[own ? 1 : 0].push(at);
+  }
+  if (points[0].length < 32 || points[1].length < 32) return before;
+  const ground = learnColors(data, points[0]), own = learnColors(data, points[1]), pull = new Float64Array(n);
+  // What is certain only holds the ends of the outline: points without an open neighbor take no part.
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const at = y * width + x;
+    if (open[at]) pull[at] = misfit(data, at, ground) - misfit(data, at, own);
+    else if (DX.some((dx, d) => { const tx = x + dx, ty = y + DY[d]!; return tx >= 0 && tx < width && ty >= 0 && ty < height && open[ty * width + tx]; })) pull[at] = before[at] ? 1e6 : -1e6;
+  }
+  const after = cut(width, height, pull, tie(picture, (at) => open[at] === 1)());
+  return before.map((value, at) => (open[at] ? after[at]! : value));
 }

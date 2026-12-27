@@ -67,24 +67,27 @@ describe('selection fill in CanvasView', () => {
     expect(postYield, 'the fence inside the callback must re-check it').toBeGreaterThan(defer);
   });
 
-  it('reads the layer pixels only after the post-yield fence, never before the yield', () => {
-    // Two things break when the readback sits above `deferHeavyWork`: the synchronous GPU→CPU
-    // stall lands on the frame the busy overlay needs in order to paint, and the snapshot is up
-    // to ~250 ms old by the time `prepareSelectionFill` consumes it (`deferHeavyWork`'s timeout
-    // fallback on a backgrounded tab). The second is the data-loss half.
+  it('reads the layer pixels asynchronously only after the post-yield fence, waits after staging backup, and writes without yielding', () => {
     const body = runSelectionFillBody();
     expect(body.match(/const sourcePixels = /g) ?? []).toHaveLength(1);
 
     const defer = body.indexOf('await deferHeavyWork(');
     const fence = body.indexOf('if (live.document !== currentDocument');
-    const readback = body.indexOf('const sourcePixels = (rect: RectShape) => compositor.readLayerRegionPixelsSrgb(liveLayer, rect)');
+    const readback = body.indexOf('readLayerRegionPixelsSrgbAsync(liveLayer, rect)');
     expect(fence, 'the identity fence must be inside the deferred callback').toBeGreaterThan(defer);
-    expect(readback, 'the readback must follow the identity fence').toBeGreaterThan(fence);
-    // Every read of the layer, region or whole, comes after the fence.
-    for (const read of body.matchAll(/readLayer(?:Region)?PixelsSrgb\(/g)) expect(read.index).toBeGreaterThan(fence);
-    // The fill consumes the layer the fence just proved live, so a retained pre-yield capture
-    // cannot be smuggled back in by re-pointing the readback at it.
-    expect(body).toContain('prepareSelectionFill(liveLayer, sourcePixels, selection, kind)');
+    expect(readback, 'the async readback must follow the identity fence').toBeGreaterThan(fence);
+    // The fill asks the async region reader (never sync readLayerRegionPixelsSrgb).
+    expect(body).not.toContain('readLayerRegionPixelsSrgb(');
+    for (const read of body.matchAll(/readLayer(?:Region)?PixelsSrgb(?:Async)?\(/g)) expect(read.index).toBeGreaterThan(fence);
+    expect(body).toContain('prepareSelectionFillAsync(liveLayer, sourcePixels, selection, kind, signal, isLive)');
+    expect(body).toContain('stageSelectionFillBackup(resourceBridge, layer.id)');
+    expect(body).toContain('graphicsCaughtUp(compositor, signal)');
+    expect(body).toContain('disposeBackup: (id) => resourceBridge.disposeBackup(id)');
+    const writeStart = body.indexOf('const { result, backupId } = ready;');
+    const historyCall = body.indexOf('await engine.settleSelectionFillHistory(', writeStart);
+    expect(writeStart, 'post-fence write block must exist').toBeGreaterThan(fence);
+    expect(historyCall, 'async history settlement must follow the synchronous layer write').toBeGreaterThan(writeStart);
+    expect(body.slice(writeStart, historyCall)).not.toMatch(/\bawait\b/);
   });
 });
 

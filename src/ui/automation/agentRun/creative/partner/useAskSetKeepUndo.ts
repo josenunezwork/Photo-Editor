@@ -3,6 +3,7 @@ import { acquireHubAskTransientLease, beginHubKeep } from '@/lib/shell/agentWork
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { useCallback } from 'react';
 import { reserveSetFollowUpSeq } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
+import { intentForPhoto } from '@/lib/automation/agent/creativePartner/setPhotoIntent';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import {
   MAX_DOCUMENT_VERSIONS,
@@ -101,7 +102,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
   const keepSingleTileInternal = useCallback(
     async (
       tileId: string,
-      activeIntent: AskSetCompiledIntent,
+      setIntent: AskSetCompiledIntent,
       currentFidelity: SnapshotFidelity,
       allowSmallerVersion = false,
       expected?: {
@@ -114,6 +115,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       const targetReviewRevision = expected?.reviewRevision ?? reviewRevisionRef.current;
       const liveInternal = internalMapRef.current.get(tileId);
       const internal = expected?.internal ?? liveInternal;
+      const activeIntent = intentForPhoto(setIntent, internal?.projectRefId);
       const tileView = tilesRef.current.find(t => t.id === tileId);
       // Refused while preparing or when the review or tile draft moved since this Keep was requested.
       if (
@@ -860,7 +862,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         const project = useLibraryStore.getState().projects.find(item => item.id === tile.projectId);
         return {
           ref: project?.documents.find(item => item.id === tile.projectRefId) ?? null,
-          backgroundFill: Boolean(batchIntent.backgroundFill),
+          backgroundFill: Boolean(intentForPhoto(batchIntent, tile.projectRefId).backgroundFill),
           hasOperations: Boolean(internal.operations.length),
         };
       });

@@ -389,6 +389,15 @@ describe('Find Cables and Wires', () => {
     );
     expect(chunked).not.toBeNull();
     expect(Math.abs(chunked!.points[chunked!.points.length >> 1]!.y - 100)).toBeLessThan(2.5);
+
+    // On a high-res photo with a thick gray cable matching the tan ground in lightness beside its darker shadow,
+    // manual snapping measures the full cable width instead of locking onto the narrow contact-shadow seam.
+    const bw = 640, bh = 220;
+    const cordPhoto = makeImage(bw, bh, (_x, y) => (y >= 90 && y <= 112 ? [156, 156, 156] : y > 112 && y <= 119 ? [105, 88, 70] : [178, 152, 122]));
+    const roughBig = [{ x: 20, y: 103 }, { x: 320, y: 98 }, { x: 620, y: 102 }];
+    const thick = snapManualCableChunks([{ rect: { x: 0, y: 0, w: bw, h: bh }, data: new Uint8Array(cordPhoto.data), points: roughBig }], { width: 2048, height: 2048 }, roughBig, 'manual-thick', 22);
+    expect(thick).not.toBeNull();
+    expect(thick!.width).toBeGreaterThanOrEqual(16);
   });
 
   it('keeps Find Specks and Find Cables mutually exclusive without resurrecting Find Cables on close', () => {

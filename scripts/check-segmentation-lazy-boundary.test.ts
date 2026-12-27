@@ -55,6 +55,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx',
   '../../src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts',
   '../../src/ui/canvas/segmentation-lazy/circleItCopy.ts',
+  '../../src/ui/canvas/segmentation-lazy/thingAtClick.ts',
   '../../src/ui/canvas/segmentation-lazy/thingInRing.ts',
   '../../src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   '../../src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',

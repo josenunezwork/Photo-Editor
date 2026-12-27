@@ -3,15 +3,17 @@ import type { Compositor } from '@/engine/Compositor';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { askStarterModelKey } from './askStarterThumbnails';
 
 /** So that the same words said twice do not add the missing light, or take haze and too much light away, twice. */
-export function withDraftExposure(stats: PhotoStatistics | null, draft: CreativeAssignmentGraphV1): PhotoStatistics | null {
+export function withDraftExposure(stats: PhotoStatistics | null, draft: CreativeAssignmentGraphV1, placeOf: (regionId: string) => string | null = () => null): PhotoStatistics | null {
   if (!stats) return stats;
   const whole = draft.operations.filter(operation => operation.scope.kind === 'whole-photo');
   const drafted = whole.find(operation => operation.kind === 'exposure');
-  return { ...stats, ...(drafted?.kind === 'exposure' ? { draftExposureMilliEv: drafted.exposureMilliEv } : {}),
+  const lightsSide = draft.operations.some(({ kind, scope }) => kind === 'exposure' && scope.kind === 'region' && /^(?:left|right)$/u.test(placeOf(scope.regionId) ?? ''));
+  return { ...stats, ...(lightsSide ? { draftLightsSide: true } : {}), ...(drafted?.kind === 'exposure' ? { draftExposureMilliEv: drafted.exposureMilliEv } : {}),
     ...(whole.some(operation => operation.kind === 'curves' && (operation.blackPermille < 0 || operation.whitePermille < 0 || operation.midPermille < 0)) ? { draftBendsTones: true } : {}) };
 }
 
@@ -164,6 +166,8 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
                   whole = analysePhotoStatistics(sample.data, undefined, { width: sample.width, height: sample.height });
                   selected = coverage ? analysePhotoStatistics(sample.data, coverage) : null;
                 }
+                whole = withExposureEvidence(whole, sample.data, undefined, { width: sample.width, height: sample.height });
+                selected = withExposureEvidence(selected, sample.data, coverage);
                 const after = read();
                 if (token === generation && after && after.renderer === live.renderer
                   && photoStatisticsDocumentVersionKey(after.document, after.renderer) === key) {
@@ -214,7 +218,7 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
           const my = Math.min(mask.height - 1, Math.floor((y + 0.5) * mask.height / sample.sample.height));
           coverage[y * sample.sample.width + x] = mask.alpha8[my * mask.width + mx]!;
         }
-        result = analysePhotoStatistics(sample.sample.data, coverage);
+        result = withExposureEvidence(analysePhotoStatistics(sample.sample.data, coverage), sample.sample.data, coverage);
       }
       cached.set(key, result); regions.set(sample, cached);
       return result;

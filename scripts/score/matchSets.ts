@@ -1,0 +1,89 @@
+/**
+ * The sets of `match.ts`: which six photos, what each was harmed by. The first photo of a set is never harmed, so it can
+ * be named as the pattern. Photos are named, never kept in git.
+ */
+import type { Harm, Rgb, Scene, Shot } from './matchScene';
+
+export type Half = 'work' | 'count';
+export const KINDS = ['light', 'tint', 'contrast and color', 'size and place', 'backdrop', 'a bit of all', 'a stranger'] as const;
+export type Kind = (typeof KINDS)[number];
+export interface Case { readonly half: Half; readonly kind: Kind; readonly scene: Scene; readonly mixed: boolean }
+
+type Look = Pick<Shot, 'photo' | 'hue' | 'glaze' | 'mirrored'>;
+/** One product six times, as the sides of one thing would be: some of them the other way round. */
+const same = (photo: string): Look[] => [{ photo }, { photo, mirrored: true }, { photo }, { photo, mirrored: true }, { photo }, { photo, mirrored: true }];
+
+/** Both halves show other products. */
+const SAME: Readonly<Record<Half, readonly string[]>> = { work: ['coral-shoe', 'navy-backpack', 'clay-mug'], count: ['cat-mug', 'ribbed-vase', 'knit-sneaker'] };
+const MIXED: Readonly<Record<Half, readonly (readonly Look[])[]>> = {
+  work: [
+    [{ photo: 'clay-mug' }, { photo: 'clay-mug', hue: 100 }, { photo: 'coral-shoe' }, { photo: 'navy-backpack' }, { photo: 'clay-mug', hue: 200 }, { photo: 'coral-shoe', hue: 210 }],
+    [{ photo: 'navy-backpack' }, { photo: 'coral-shoe', hue: 60 }, { photo: 'clay-mug' }, { photo: 'navy-backpack', hue: 120 }, { photo: 'coral-shoe' }, { photo: 'clay-mug', hue: 280 }],
+  ],
+  count: [
+    [{ photo: 'cat-mug' }, { photo: 'ribbed-vase', glaze: [214, 92, 74] }, { photo: 'knit-sneaker' }, { photo: 'cat-mug', glaze: [96, 140, 104] }, { photo: 'ribbed-vase' }, { photo: 'cat-mug', glaze: [70, 90, 150] }],
+    [{ photo: 'ribbed-vase', glaze: [70, 110, 120] }, { photo: 'cat-mug', glaze: [225, 150, 60] }, { photo: 'ribbed-vase' }, { photo: 'knit-sneaker', glaze: [150, 190, 220] }, { photo: 'cat-mug', glaze: [200, 70, 70] }, { photo: 'cat-mug' }],
+  ],
+};
+const STRANGERS: Readonly<Record<Half, readonly string[]>> = { work: ['green-sofa', 'brunch', 'cat-cushion'], count: ['city-rain', 'watch-desk', 'cat-basket'] };
+
+const warm = (by: number): Rgb => [1 + 0.16 * by, 1, 1 - 0.2 * by];
+const green = (by: number): Rgb => [1 - 0.06 * by, 1 + 0.05 * by, 1 - 0.06 * by];
+/** Five harms, one for every photo but the first; about as much one way as the other. */
+const HARMS: Readonly<Record<Kind, readonly (readonly Harm[])[]>> = {
+  light: [
+    [{ stops: -0.7 }, { stops: 0.15 }, { stops: -1.3 }, { stops: -0.35 }, { stops: 0.25 }],
+    [{ stops: -0.45 }, { stops: -1 }, { stops: 0.2 }, { stops: 0.1 }, { stops: -0.6 }],
+    [{ stops: 0.3 }, { stops: -0.8 }, { stops: -0.25 }, { stops: -1.2 }, { stops: 0.1 }],
+  ],
+  tint: [
+    [{ tint: warm(1) }, { tint: warm(-1) }, { tint: green(1) }, { tint: warm(0.5) }, { tint: green(-1) }],
+    [{ tint: warm(-0.7) }, { tint: warm(1.2) }, { tint: warm(0.4) }, { tint: green(1.2) }, { tint: warm(-0.4) }],
+    [{ tint: green(-1) }, { tint: warm(0.8) }, { tint: warm(-1.1) }, { tint: warm(-0.3) }, { tint: green(0.7) }],
+  ],
+  'contrast and color': [
+    [{ contrast: 0.78 }, { contrast: 1.25 }, { color: 0.6 }, { color: 1.35 }, { contrast: 0.88, color: 0.8 }],
+    [{ color: 1.3 }, { contrast: 0.8 }, { contrast: 1.2, color: 0.8 }, { color: 0.65 }, { contrast: 1.15 }],
+  ],
+  'size and place': [
+    [{ size: 0.72, down: 0.06 }, { size: 1.15 }, { right: 0.09 }, { down: -0.08, turn: 2 }, { size: 0.85, right: -0.06 }],
+    [{ size: 1.18, turn: -2 }, { size: 0.78 }, { down: 0.09 }, { right: -0.1, size: 0.9 }, { size: 0.68, down: -0.05 }],
+    [{ right: 0.1 }, { size: 0.8, down: 0.08 }, { size: 1.12, turn: 3 }, { size: 0.7 }, { down: -0.07, right: 0.05 }],
+  ],
+  backdrop: [
+    [{ paper: [208, 208, 208] }, { paper: [222, 231, 243] }, { slope: 0.4 }, { paper: [226, 226, 226] }, { paper: [240, 232, 216] }],
+    [{ slope: 0.3 }, { paper: [214, 214, 216] }, { paper: [242, 234, 222] }, { paper: [226, 233, 242] }, { slope: 0.45 }],
+    [{ paper: [224, 224, 222] }, { slope: 0.35 }, { paper: [205, 206, 208] }, { paper: [219, 229, 241] }, { paper: [232, 232, 232] }],
+  ],
+  'a bit of all': [
+    [{ stops: -0.7, size: 0.8 }, { tint: warm(0.9), right: 0.08 }, { paper: [214, 216, 220] }, { stops: -0.35, tint: warm(-0.7), size: 1.12 }, { contrast: 0.85, down: 0.07 }],
+    [{ tint: warm(-0.9), size: 0.75 }, { stops: -1, turn: 2 }, { tint: warm(0.6), stops: 0.1 }, { slope: 0.35, down: -0.07 }, { stops: -0.4, tint: green(0.8), right: -0.08 }],
+    [{ stops: -0.9, tint: warm(0.7) }, { size: 1.15, tint: warm(-0.5) }, { stops: -0.4, down: 0.08 }, { size: 0.72 }, { paper: [226, 232, 241], right: 0.06 }],
+  ],
+  'a stranger': [
+    [{ stops: -0.6 }, { tint: warm(0.8) }, {}, { size: 0.8 }, { tint: warm(-0.7), stops: -0.3 }],
+    [{ tint: warm(-0.8) }, { stops: -0.9 }, {}, { size: 1.14, stops: 0.1 }, { right: 0.09 }],
+    [{ size: 0.78, down: 0.05 }, { stops: -0.5, tint: warm(0.5) }, {}, { tint: green(0.9) }, { stops: -0.8 }],
+  ],
+};
+const BACKDROPS: readonly Rgb[] = [[240, 240, 239], [248, 248, 248], [226, 226, 228], [236, 230, 220]];
+const FRAMES: readonly (readonly [number, number])[] = [[1500, 1500], [1500, 1125], [1200, 1500]];
+
+export function matchCases(): Case[] {
+  const cases: Case[] = [];
+  for (const half of ['work', 'count'] as const) {
+    let next = half === 'work' ? 0 : 1, sameNext = 0, mixedNext = 0;
+    for (const kind of KINDS) for (const harms of HARMS[kind]) {
+      const mixed = next % 3 === 1;
+      const looks = mixed ? MIXED[half][mixedNext++ % MIXED[half].length]! : same(SAME[half][sameNext++ % SAME[half].length]!);
+      // The other half gets the same amounts in another order.
+      const order = half === 'work' || kind === 'a stranger' ? harms : [...harms.slice(2), ...harms.slice(0, 2)];
+      const [width, height] = next % 10 === 4 ? [6000, 4000] : FRAMES[next % FRAMES.length]!;
+      const shots = looks.map((look, i): Shot => kind === 'a stranger' && i === 3
+        ? { photo: STRANGERS[half][next % 3]!, name: 'Photo 4', harm: {}, stranger: true } : { ...look, name: `Photo ${(i + 1).toString()}`, harm: i ? order[i - 1]! : {} });
+      cases.push({ half, kind, mixed, scene: { backdrop: BACKDROPS[next % BACKDROPS.length]!, width, height, fill: next % 3 === 0 ? 0.8 : 0.66, shots } });
+      next += 1;
+    }
+  }
+  return cases;
+}

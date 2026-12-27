@@ -92,6 +92,7 @@ export const ASK_SET_SCOPE_COPY = {
 
 /** The set words Ask's own thread and host say (scope hints, the saved-photos row); the review's words live in askSetReviewCopy. */
 export const ASK_SET_REVIEW_THREAD_COPY = {
+  matchLabel: 'Match the set',
   projectScopeHint: (projectName: string, count: number) => `Ready for “${projectName}” (${countNoun(count, 'photo')}). Ask for an edit across the set.`,
   selectionScopeHint: (projectName: string, count: number) => `Ready for ${countNoun(count, 'selected photo')} in “${projectName}”. Ask for an edit across the selection.`,
   openTabsScopeHint: (count: number) => `Ready for ${countNoun(count, 'open photo')}.`,
