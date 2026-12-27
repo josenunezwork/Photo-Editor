@@ -58,8 +58,7 @@ export async function bundleArea(file: string, knobs: readonly Knob[]): Promise<
     entryPoints: [file], bundle: true, write: false, format: 'iife', globalName: 'AREA', platform: 'node', target: 'node22', logLevel: 'error',
     tsconfig: join(ROOT, 'tsconfig.json'), alias: { '@': join(ROOT, 'src') }, define: { 'import.meta.env': '{}' }, external: ['esbuild'],
     plugins: [{ name: 'knobs', setup({ onLoad }) {
-      // Read by Go, which knows no `u`.
-      // eslint-disable-next-line require-unicode-regexp
+      // eslint-disable-next-line require-unicode-regexp -- esbuild hands the filter to Go, which does not know the flag
       onLoad({ filter: /\.tsx?$/ }, ({ path }) => {
         let source = readFileSync(path, 'utf8');
         const here = knobs.filter(knob => join(ROOT, knob.file) === path).map(knob => ({ knob, ...find(source, knob) })).sort((a, b) => b.start - a.start);
