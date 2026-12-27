@@ -2,7 +2,7 @@ import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { opFindsItsArea } from '@/engine/ops/registry';
 import { hexToRgba, srgbToLinearChannel } from '@/lib/color/color';
 import {
-  isLayoutPart, isPhotoFrame, layersInPhotoFrame, newLayoutPartShapeId, newPhotoFrameShapeId, photoFrameBox, photoFrameHolding, photoFramesInOrder,
+  isLayoutPart, isPlainPhotoFrame, layersInPhotoFrame, newLayoutPartShapeId, newPhotoFrameShapeId, photoFrameBox, photoFrameHolding, photoFramesInOrder,
   photoInFrame, refittedToFrame, type PhotoLayoutPart,
 } from '@/lib/layer/photoFrame';
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
@@ -75,9 +75,7 @@ const FRAME_FILL = '#ffffff';
 const LINE_FILL = '#ffffff';
 const PART_NAMES: Readonly<Record<PhotoLayoutPart, string>> = { background: 'Background Color', line: 'Divider' };
 
-/** Its size is written into its path; one with a mask, a turn or a bend keeps those, and is sized as any shape is. */
-export const isPlainPhotoFrame = (layer: Layer | null | undefined): layer is Layer => isPhotoFrame(layer) && !layer.hasMask && !layer.quad
-  && Math.abs(layer.rotation) <= 1e-9;
+export { isPlainPhotoFrame };
 
 export function createPhotoFrameSlice<State extends PhotoFrameSliceState>(ports: PhotoFrameSlicePorts<State>): PhotoFrameSlice {
   const { get, settlePendingStroke, runDocumentCommand, renderVectorLayerPixels, admitDocumentGrowthOrWarn } = ports;

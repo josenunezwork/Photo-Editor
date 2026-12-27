@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { fitCalmCurve } from '@/lib/paintByNumbers/paintByNumbersCurves';
+import { ptKey, straightenLine, straightenTrackedLines } from '@/lib/paintByNumbers/paintByNumbersStraight';
 import { buildPaintByNumbers } from '@/lib/paintByNumbers/paintByNumbersVector';
 import {
   buildPaintByNumbersGroupPlan,
@@ -374,5 +376,131 @@ describe('Paint by Numbers', () => {
     expect(plan).not.toBeNull();
     expect(plan!.group.parentId).toBeNull();
     expect(plan!.after.layers[2]!.id).toBe(plan!.group.id);
+  });
+
+  it('straightens wobbling straight lines into two points with sharp corners while keeping quarter circles curved', () => {
+    const long = 768;
+    // Wobbling horizontal line (200 px long, ±2 px oscillation) -> becomes exactly two points.
+    const wobble = Array.from({ length: 201 }, (_, i) => ({ x: 100 + i, y: 200 + Math.sin(i * 0.14) * 2 }));
+    const straight = straightenLine(wobble, false, long);
+    const straightSub = fitCalmCurve(straight.points, false, { minBendPx: 4, fitTolPx: 1.2, corners: straight.corners });
+    expect(straightSub).not.toBeNull();
+    expect(straightSub!.anchors).toHaveLength(2);
+    expect(straightSub!.anchors[0]!.hOut).toBeUndefined();
+    expect(straightSub!.anchors[1]!.hIn).toBeUndefined();
+
+    // Two straight stretches meeting across a 5 px bevel -> sharp intersected corner with 3 anchors.
+    const cornerPts = [
+      ...Array.from({ length: 110 }, (_, i) => ({ x: 100 + i, y: 100 + Math.sin(i * 0.2) * 1.2 })),
+      { x: 212, y: 102 }, { x: 214, y: 104 },
+      ...Array.from({ length: 110 }, (_, i) => ({ x: 215 + Math.sin(i * 0.2) * 1.2, y: 106 + i })),
+    ];
+    const sharp = straightenLine(cornerPts, false, long);
+    const sharpSub = fitCalmCurve(sharp.points, false, { minBendPx: 4, fitTolPx: 1.2, corners: sharp.corners });
+    expect(sharpSub!.anchors).toHaveLength(3);
+    expect(sharpSub!.anchors[1]!.x).toBeCloseTo(215, 0);
+    expect(sharpSub!.anchors[1]!.y).toBeCloseTo(100, 0);
+
+    // Quarter circle (radius 180) bends one way all along -> untouched (no straight stretch).
+    const arc = Array.from({ length: 160 }, (_, i) => {
+      const a = (i / 159) * (Math.PI / 2);
+      return { x: 200 + Math.cos(a) * 180, y: 200 + Math.sin(a) * 180 };
+    });
+    const kept = straightenLine(arc, false, long);
+    expect(kept.corners).toHaveLength(0);
+    expect(kept.points).toHaveLength(arc.length);
+
+    // Long polyline (n = 1801, coarse step > CORNER_GAP) refines to 1-vertex precision and intersects all corners.
+    const longSq = [
+      ...Array.from({ length: 450 }, (_, i) => ({ x: 50 + i, y: 50 + Math.sin(i * 0.08) })),
+      ...Array.from({ length: 450 }, (_, i) => ({ x: 500 + Math.sin(i * 0.08), y: 50 + i })),
+      ...Array.from({ length: 450 }, (_, i) => ({ x: 500 - i, y: 500 + Math.sin(i * 0.08) })),
+      ...Array.from({ length: 451 }, (_, i) => ({ x: 50 + Math.sin(i * 0.08), y: 500 - i })),
+    ];
+    const sqRes = straightenLine(longSq, false, 600, () => 1, { width: 600, height: 600 });
+    expect(sqRes.points).toHaveLength(5);
+    expect(sqRes.corners).toHaveLength(5);
+
+    // Off-edge open endpoint is not pinned to tilt the drawn segment off the photo edge; keepOut protects placed numbers.
+    const offEnd = Array.from({ length: 201 }, (_, i) => ({ x: 100 + i, y: i === 0 ? 108 : 100 }));
+    const offRes = straightenLine(offEnd, false, long, (p) => Math.exp(-((p.y - 100) ** 2) / 2), { width: 400, height: 400 });
+    expect(offRes.points[0]).toEqual({ x: 100, y: 108 });
+    expect(offRes.points[1]!.y).toBeCloseTo(100, 1);
+    const shortWobble = wobble.slice(0, 101);
+    const blocked = straightenLine(shortWobble, false, long, () => 1, { width: 400, height: 400 }, undefined, [{ x: 150, y: 200, r: 5 }]);
+    expect(blocked.corners).toHaveLength(0);
+  });
+
+  it('keeps closed wrap-around corners and chained T-junctions water-tight without gaps', () => {
+    // Closed-loop wrap-around corner must record pts[0] in `moved` so T-junctions meeting pts[0] snap to the corner.
+    const loop = [
+      { x: 103, y: 103 },
+      ...Array.from({ length: 96 }, (_, i) => ({ x: 105 + i, y: 100 + Math.sin(i * 0.2) * 0.8 })),
+      ...Array.from({ length: 97 }, (_, i) => ({ x: 200 + Math.sin(i * 0.2) * 0.8, y: 104 + i })),
+      ...Array.from({ length: 97 }, (_, i) => ({ x: 196 - i, y: 200 + Math.sin(i * 0.2) * 0.8 })),
+      ...Array.from({ length: 92 }, (_, i) => ({ x: 100 + Math.sin(i * 0.2) * 0.8, y: 196 - i })),
+    ];
+    const moved = new Map<string, { x: number; y: number }>();
+    const loopRes = straightenLine(loop, true, 300, () => 1, { width: 300, height: 300 }, moved);
+    const snappedCorner = moved.get(ptKey({ x: 103, y: 103 }));
+    expect(loopRes.points).toHaveLength(4);
+    expect(snappedCorner).toBeDefined();
+    expect(snappedCorner!.x).toBeCloseTo(100, 0);
+    expect(snappedCorner!.y).toBeCloseTo(100, 0);
+
+    // Chained 3-line T-junction: L1 shifts P -> P', L2 tilts to P', L3 snaps onto L2's tilted segment.
+    const l1 = Array.from({ length: 120 }, (_, i) => ({ x: 100 + Math.sin(i * 0.1) * 1.8, y: 40 + i }));
+    const p = l1[60]!;
+    const l2 = Array.from({ length: 100 }, (_, i) => ({ x: p.x + i, y: p.y + Math.sin(i * 0.15) * 0.5 }));
+    const q = l2[30]!;
+    const l3 = Array.from({ length: 50 }, (_, i) => ({ x: q.x, y: q.y + i }));
+    const chained = straightenTrackedLines(
+      [
+        { points: l1, closed: false, spans: [{ strong: true, from: 0, to: l1.length - 1 }], originals: [{ points: l1, closed: false, strong: true }] },
+        { points: l2, closed: false, spans: [{ strong: true, from: 0, to: l2.length - 1 }], originals: [{ points: l2, closed: false, strong: true }] },
+        { points: l3, closed: false, spans: [{ strong: false, from: 0, to: l3.length - 1 }], originals: [{ points: l3, closed: false, strong: false }] },
+      ],
+      400,
+      () => 1,
+      { width: 400, height: 400 },
+    );
+    const segA = chained[1]!.points[0]!;
+    const segB = chained[1]!.points[1]!;
+    const end3 = chained[2]!.points[0]!;
+    const dx = segB.x - segA.x; const dy = segB.y - segA.y;
+    const u = Math.max(0, Math.min(1, ((end3.x - segA.x) * dx + (end3.y - segA.y) * dy) / (dx * dx + dy * dy)));
+    expect(Math.hypot(end3.x - (segA.x + dx * u), end3.y - (segA.y + dy * u))).toBeLessThan(0.05);
+  });
+
+  it('keeps two areas sharing a straight line joined without a gap at their crossing', () => {
+    const w = 240; const h = 180; const rgba = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      // Three flat fields meeting along a slightly wobbling horizontal boundary with a vertical T-junction.
+      const splitY = 90 + Math.round(Math.sin(x * 0.12) * 1.6);
+      const col = y < splitY ? [210, 224, 236, 255] : x < 120 ? [184, 104, 72, 255] : [82, 134, 96, 255];
+      rgba.set(col, (y * w + x) * 4);
+    }
+    const res = buildPaintByNumbers(rgba, w, h, { ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS, detail: 50 });
+    expect(res.quality.regionCount).toBe(3);
+    const subs = [...res.outerLines.shapes, ...res.innerLines.shapes].flatMap((s) => s.path.subpaths);
+    // Every open interior endpoint must land on another line (water-tight T-junction).
+    for (let i = 0; i < subs.length; i += 1) {
+      const s = subs[i]!; if (s.closed || s.anchors.length < 2) continue;
+      for (const end of [s.anchors[0]!, s.anchors[s.anchors.length - 1]!]) {
+        const toFrame = Math.min(end.x, res.width - end.x, end.y, res.height - end.y);
+        let best = toFrame;
+        for (let j = 0; j < subs.length; j += 1) {
+          if (j === i) continue;
+          const a = subs[j]!.anchors;
+          for (let k = 0; k < (subs[j]!.closed ? a.length : a.length - 1); k += 1) {
+            const p = a[k]!; const q = a[(k + 1) % a.length]!;
+            const dx = q.x - p.x; const dy = q.y - p.y; const l2 = dx * dx + dy * dy;
+            const u = l2 > 1e-8 ? Math.max(0, Math.min(1, ((end.x - p.x) * dx + (end.y - p.y) * dy) / l2)) : 0;
+            best = Math.min(best, Math.hypot(end.x - (p.x + dx * u), end.y - (p.y + dy * u)));
+          }
+        }
+        expect(best).toBeLessThan(1.5);
+      }
+    }
   });
 });

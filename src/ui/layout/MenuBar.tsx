@@ -206,7 +206,7 @@ import { useCombineGroupPhotosDialog } from '@/ui/layout/menuBar/useCombineGroup
 import { useHidePrivateDetailsDialog } from '@/ui/layout/menuBar/useHidePrivateDetailsDialog';
 import { usePanoramaDialog } from '@/ui/layout/menuBar/usePanoramaDialog';
 import { layerCommandBlocks } from '@/ui/layout/menuBar/layerCommandBlocks';
-import { changeWordsCommand } from '@/ui/layout/menuBar/lookCommand';
+import { changeWordsCommand, pasteToOthersCommand, subjectCommand } from '@/ui/layout/menuBar/lookCommand';
 import { usePrintDialog } from '@/ui/layout/menuBar/usePrintDialog';
 import { usePassportPhotoDialog } from '@/ui/layout/menuBar/usePassportPhotoDialog';
 import { useMovingPictureDialog } from '@/ui/layout/menuBar/useMovingPictureDialog';
@@ -1775,7 +1775,7 @@ export function MenuBar() {
               { commandId: 'editor.edit.paste-adjustments', humanOnly: true, label: ADJUSTMENT_CLIPBOARD_COPY.paste, opensDialog: true, shortcut: SHORTCUTS.pasteAdjustments,
                 disabled: !hasDocument || !copiedAdjustments, disabledReason: !hasDocument ? noDocumentReason : ADJUSTMENT_CLIPBOARD_COPY.nothingCopied,
                 onSelect: () => requestPasteAdjustments({ into: 'this', layerId: null }) },
-              { commandId: 'editor.edit.paste-adjustments-to-other-photos', commandTitle: 'Paste Adjustments to Other Photos', humanOnly: true, opensDialog: true,
+              { commandId: 'editor.edit.paste-adjustments-to-other-photos', commandTitle: 'Paste Adjustments to Other Photos', sideEffect: 'reversible-edit', opensDialog: true,
                 label: pasteToOthersLabel(copiedAdjustments ? otherPhotoCount : 0), disabled: !copiedAdjustments || otherPhotoCount === 0,
                 disabledReason: !copiedAdjustments ? ADJUSTMENT_CLIPBOARD_COPY.nothingCopied : ADJUSTMENT_CLIPBOARD_COPY.noOthers,
                 onSelect: () => requestPasteAdjustments({ into: 'others' }) },
@@ -2188,10 +2188,12 @@ export function MenuBar() {
         run: () => { if (!openTextEditRefusesUndo()) redo('press'); },
       };
       // Automation awaits the whole selection in one call; only manual entry points offer a choice.
-      if (command.id === 'editor.select.subject') return { ...command, run: () => actions?.openLocalSegmentationSelection('subject', undefined, false) };
+      // A program says from which photo to which, so nothing has to be copied first.
+      if (command.id === 'editor.edit.paste-adjustments-to-other-photos') return { ...command, enabled: hasDocument, disabledReason: hasDocument ? undefined : command.disabledReason, run: pasteToOthersCommand(actions) };
+      if (command.id === 'editor.select.subject') return { ...command, run: subjectCommand(actions) };
       return command;
     }),
-    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hubScopedPaletteCommands, redo, undo],
+    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hasDocument, hubScopedPaletteCommands, redo, undo],
   );
 
   // MAGIC2 N1 — the newest change, read off History (the top entry, only while

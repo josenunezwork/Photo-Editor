@@ -198,7 +198,7 @@ export function ProofSheetSummary({ dataset }: Readonly<{ dataset: ProofSheetDat
         <div className="min-w-0 text-[12px] leading-5">
           <p className="font-medium text-primary">{`${String(passed)} of ${String(total)} passed`}</p>
           <p className="text-secondary tabular-nums" data-proof-sheet-legend="true">
-            {COPY.sheetCounts(dataset.keptTotal, dataset.readyTotal, dataset.checksTotal, dataset.leftOutTotal)}
+            {COPY.sheetCounts(dataset.keptTotal, dataset.readyTotal, dataset.checksTotal, dataset.leftOutTotal, dataset.entries.filter((entry) => entry.outlineShown).length)}
           </p>
         </div>
       </div>

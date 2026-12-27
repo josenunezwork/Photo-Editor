@@ -18,13 +18,14 @@ import {
 } from '@/model/Selection';
 
 /** The semantic candidates the model can propose, plus the always-available ring. */
-export type CircleItCandidateKindV1 = 'subject' | 'background' | 'skin' | 'sky-estimate' | 'ring';
+export type CircleItCandidateKindV1 = 'thing' | 'subject' | 'background' | 'skin' | 'sky-estimate' | 'ring';
 
 /**
  * The fixed tie-break order from cr7 § 3.4. `ring` is last because it is the
  * fallback, never a winner of the automatic suggestion.
  */
 export const CIRCLE_IT_CANDIDATE_ORDER_V1: readonly CircleItCandidateKindV1[] = Object.freeze([
+  'thing',
   'subject',
   'background',
   'skin',
@@ -196,6 +197,9 @@ export function rankCircleItCandidatesV1(
       }
       return orderIndex(left.kind) - orderIndex(right.kind);
     });
+  // A person in the ring is told best by the people model. Anything else is "background" to it, however well that fits the ring.
+  const thing = ordered.find((score) => score.kind === 'thing' && score.intersection > 0);
+  if (thing && eligible[0]?.kind !== 'subject') return Object.freeze({ ordered: Object.freeze(ordered), suggested: 'thing' });
   const best = eligible[0] ?? null;
   const runnerUp = eligible[1] ?? null;
   const tied =

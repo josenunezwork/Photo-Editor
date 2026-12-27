@@ -29,7 +29,7 @@ describe('the figures of a sentence', () => {
   });
 
   it('set a layer’s opacity, angle and blend mode', () => {
-    const layer = (id: string, words: string, parameters: Parameters<typeof readCommandValues>[4]) => readCommandValues(command(id, 'Layer'), words, photo, all, parameters);
+    const layer = (id: string, words: string, specs: NonNullable<Parameters<typeof readCommandValues>[4]>['specs']) => readCommandValues(command(id, 'Layer'), words, photo, all, { specs });
     const opacity = (words: string) => layer('editor.layer.set-opacity', words, [{ kind: 'number', name: 'percent' }])?.parameters?.percent;
     expect(['opacity 40', 'make this layer 60% transparent', 'let it be half see-through'].map(opacity)).toEqual([40, 40, 50]);
     expect(opacity('opacity 400')).toBeUndefined();
@@ -37,6 +37,20 @@ describe('the figures of a sentence', () => {
     expect(turn('tilt the logo 12 degrees to the left')).toMatchObject({ parameters: { degrees: -12 }, label: 'to 12° left' });
     const mode = (words: string) => layer('editor.layer.set-blend-mode', words, [{ kind: 'enum', name: 'mode', options: ['light', 'soft-light', 'color', 'color-burn'] }])?.parameters?.mode;
     expect(['put it on soft light', 'color burn please', 'blend it better'].map(mode)).toEqual(['soft-light', 'color-burn', undefined]);
+  });
+
+  it('go into the values a command declares, within their limits, and what is left out is said', () => {
+    const rectangle = command('editor.select.rectangle', 'Rectangle');
+    const blur = (words: string) => readCommandValues(command('editor.filter.gaussian-blur', 'Gaussian Blur'), words, photo, [...all, rectangle],
+      { specs: [{ kind: 'number', name: 'stdDevX', unit: 'px', min: 0, max: 300, default: 5 }, { kind: 'number', name: 'stdDevY', unit: 'px', min: 0, max: 300, default: 5 }], staysInSelection: true });
+    expect(blur('gaussian blur, twelve and a half pixels')?.parameters).toEqual({ stdDevX: 12.5, stdDevY: 12.5 });
+    for (const words of ['gaussian blur 900 px', 'gaussian blur 40%']) {
+      expect(blur(words)?.parameters).toBeUndefined();
+      expect(blur(words)?.note).toBeTruthy();
+    }
+    expect(blur('blur the top third by 40 px')).toMatchObject({ parameters: { stdDevX: 40 }, besideValues: { parameters: { x: 0, y: 0, width: 4000, height: 1000 } } });
+    const turned = read(command('tool-options:crop:straighten', 'Straighten'), 'rotate it three and a half degrees, only the sky');
+    expect(turned).toMatchObject({ turn: 3.5, note: 'Left out: only the sky.' });
   });
 
   it('choose the command: ratios Crop, sizes Image Size, space around it Canvas Size', () => {

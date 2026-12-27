@@ -70,9 +70,10 @@ interface AddTextValues {
   readonly align?: TextAlign;
   readonly place: CanvasAnchor;
   readonly font?: string;
+  readonly edge?: number;
 }
 
-function addText({ height, width }: Document, { align, color, font, place, size: given, words }: AddTextValues): Refusal {
+function addText({ height, width }: Document, { align, color, edge: wanted, font, place, size: given, words }: AddTextValues): Refusal {
   const { addTextLayer, textFontSizeAutomatic, toolOptions } = useEditorStore.getState();
   const size = given ?? (textFontSizeAutomatic ? startingTextFontSize(width, height) : toolOptions.textFontSize);
   // What has no value here starts as it does in the window.
@@ -88,7 +89,8 @@ function addText({ height, width }: Document, { align, color, font, place, size:
     const fits = Math.floor(size * Math.min(width / ink.w, height / ink.h));
     return `The words would be ${ink.w.toString()} × ${ink.h.toString()} px and the photo is ${width.toString()} × ${height.toString()}: give a size of about ${fits.toString()}, or break the words into lines.`;
   }
-  const edge = Math.min(width, height) * EDGE_SHARE, { x: across, y: down } = CANVAS_ANCHOR_FACTORS[place];
+  if (wanted !== undefined && wanted > Math.min(width, height) / 2) return `The edge can be at most ${Math.floor(Math.min(width, height) / 2).toString()} on this photo: half its shorter side.`;
+  const edge = wanted ?? Math.min(width, height) * EDGE_SHARE, { x: across, y: down } = CANVAS_ANCHOR_FACTORS[place];
   const at = (room: number, ink: number, factor: number) => { const margin = Math.min(edge, (room - ink) / 2); return margin + (room - ink - 2 * margin) * factor; };
   addTextLayer({ ...style, name: textLayerNameFromContent(words), position: { x: at(width, ink.w, across) - ink.x, y: at(height, ink.h, down) - ink.y } });
   return null;
@@ -261,6 +263,17 @@ const RUNS = {
 
 export type LayerCommandName = keyof typeof RUNS;
 
+const SAYS_WHERE = new Set<LayerCommandName>(['addText', 'changeText', 'placeLayer']);
+
+/** Where the chosen layer's own picture or letters stand on the photo, for a program that did not place them by eye. */
+function standsAt(document: Document): { readonly at?: object; readonly offPhoto?: true } {
+  const layer = findLayerById(document.layers, document.activeLayerId);
+  if (!layer || layer.quad || Math.abs(layer.rotation) > 1e-12) return {};
+  const { x, y } = layerContentPosition(layer), { h, w } = layerContentSize(layer);
+  const isOff = x < -0.5 || y < -0.5 || x + w > document.width + 0.5 || y + h > document.height + 0.5;
+  return { at: { x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) }, ...(isOff ? { offPhoto: true } : {}) };
+}
+
 const ADD_COMMANDS = new Set<LayerCommandName>(['addBadge', 'addCode', 'addGroup', 'addLayer', 'addText', 'addWords']);
 const refused = (code: EditorCommandRefusalCodeV1, reason: string) => ({ code, reason, status: 'no-op' } as const);
 
@@ -285,5 +298,5 @@ export async function runLayerCommand(
         : 'Nothing on the layer changed.',
     );
   }
-  return { documentRevisionAfter: after.revision, documentRevisionBefore: asked.revision, sideEffect: 'document', status: 'applied' } as const;
+  return { documentRevisionAfter: after.revision, documentRevisionBefore: asked.revision, sideEffect: 'document', status: 'applied', ...(SAYS_WHERE.has(name) ? standsAt(after) : {}) } as const;
 }
