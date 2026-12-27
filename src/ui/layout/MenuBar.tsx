@@ -2400,7 +2400,7 @@ export function MenuBar() {
         </OpenDocumentsLoadBoundary>
       ) : null}
       {openDocumentsLoadFailed ? <OpenDocumentsLoadFailureNotice onDismiss={dismissOpenDocumentsLoadFailure} /> : null}
-      {commandPaletteOpen && (photoMenus || photoMenusFailed) ? (
+      {commandPaletteOpen ? (
           <Suspense fallback={null}>
             <CommandPalette
               beforeRun={admitPaletteCommand}

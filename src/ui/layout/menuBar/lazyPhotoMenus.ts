@@ -17,6 +17,7 @@ interface PhotoMenusState {
 
 let state: PhotoMenusState = { menus: null, failed: false };
 let loading: Promise<void> | null = null;
+let failure: unknown = null;
 const listeners = new Set<() => void>();
 
 function publish(next: PhotoMenusState): void {
@@ -28,11 +29,18 @@ function publish(next: PhotoMenusState): void {
 export function loadPhotoMenus(): Promise<void> {
   return loading ??= import('./photoMenus').then(
     (menus) => publish({ menus, failed: false }),
-    () => {
+    (error: unknown) => {
       loading = null;
+      failure = error;
       publish({ menus: null, failed: true });
     },
   );
+}
+
+/** For what cannot show without them: rejects when they could not be fetched, so the surface says so and offers Retry. */
+export async function requirePhotoMenus(): Promise<void> {
+  await loadPhotoMenus();
+  if (!state.menus) throw failure;
 }
 
 /** For a chosen row. The menus are here before a photo shows, so null means they could not be fetched: it says so and asks again. */

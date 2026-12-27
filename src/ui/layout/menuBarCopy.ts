@@ -5,7 +5,7 @@ export const MENU_BAR_COPY = {
   nothingToArrange: 'There is no other layer to move past',
   manageSavedSelections: 'Manage Saved Selections…',
   /** Image, Layer, Select or Filter when its code could not be fetched; opening the menu asks again. */
-  menuDidNotLoad: 'This menu did not load. Open it again to retry.',
+  menuDidNotLoad: 'Did not load. Open it again.',
   commandDidNotLoad: 'This command did not load. Try again.',
 } as const;
 
