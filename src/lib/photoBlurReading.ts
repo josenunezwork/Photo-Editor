@@ -5,6 +5,7 @@
  * and narrow across it is a smear. A soft background does not count, as long as something in the photo is sharp.
  */
 import type { PhotoBlur } from './photoBlurShape';
+import { readSpectrum, spectrumMiss } from './photoBlurSpectrum';
 
 type Pixels = Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
 
@@ -31,7 +32,7 @@ export function edgeWidths(parts: readonly Pixels[]): (number | null)[] {
       const i = y * width + x, u = i - width, d = i + width;
       across[i] = (tone[u + 1]! + 2 * tone[i + 1]! + tone[d + 1]! - tone[u - 1]! - 2 * tone[i - 1]! - tone[d - 1]!) / 8;
       down[i] = (tone[d - 1]! + 2 * tone[d]! + tone[d + 1]! - tone[u - 1]! - 2 * tone[u]! - tone[u + 1]!) / 8;
-      steep[i] = Math.hypot(across[i]!, down[i]!);
+      steep[i] = Math.sqrt(across[i]! ** 2 + down[i]! ** 2);
     }
     const edge = REACH + 3;
     for (let y = edge; y < height - edge; y += 1) for (let x = edge; x < width - edge; x += 1) {
@@ -70,42 +71,56 @@ const DISK_WIDTH = 1.37, SMEAR_WIDTH = 0.77;
 const TOO_NARROW = 3, TOO_WIDE_MOST = 0.5;
 /** A smear has a direction to fit with, so it must fit better by this much than a disk does. */
 const SMEAR_COST = 0.12;
-/** Less than this a lens and a hand always do: none of twenty sharp photos read above a radius of 0.7. */
-const LEAST_RADIUS = 0.8, LEAST_LENGTH = 3;
+/** Less than this a lens and a hand always do: none of twenty sharp photos read above a radius of 0.9. */
+const LEAST_RADIUS = 1.05, LEAST_LENGTH = 3;
 /** A stronger blur is undone this far and no farther: a reading that is a little too large draws rims, and grows less sure with size. */
 const MOST_RADIUS = 3, MOST_LENGTH = 10;
 /** Where even this disk fits best, no edge in the photo is sharp by nature, and its softness says nothing about a blur. */
 const WIDEST = 5;
 
-/** What softened the photo, or null when it is sharp enough or has too few edges to tell. */
-export function fitBlur(widths: readonly (number | null)[]): PhotoBlur | null {
+/** So many parts are read for their frequencies; weaker ones only blunt the mark. It counts this much against the edges. */
+const SPECTRUM_PARTS = 8, SPECTRUM_COUNTS = 1.75;
+/** From here on the frequencies alone say that the photo is blurred: no sharp photo of twenty came above 0.31, no blurred one with texture fell below 0.5. */
+const SURELY_BLURRED = 0.4;
+
+/**
+ * What softened the photo, or null when it is sharp enough or cannot be told. `parts` are the ones with the strongest edges,
+ * strongest first; `sharpness` is the steepest step in them, as a share of a whole edge. A good photo of candles and soft
+ * cloth has few edges, and wide ones: unless its frequencies say otherwise, one crisp rim is proof that nothing blurred it.
+ */
+export function readBlur(parts: readonly Pixels[], sharpness: number | null): PhotoBlur | null {
+  const seen = readSpectrum(parts.slice(0, SPECTRUM_PARTS)), spectrum = seen && spectrumMiss(seen), blur = fitBlur(edgeWidths(parts), spectrum);
+  if (blur?.kind !== 'disk' || spectrum && spectrum(null) - spectrum(blur) > SURELY_BLURRED) return blur;
+  return sharpness !== null && sharpness * Math.hypot(OWN_WIDTH, DISK_WIDTH * blur.radius) < 1.2 ? blur : null;
+}
+
+/** Edges alone are misled by texture, which reads narrower than the blur, and frequencies by a photo without any. Together they are right far more often than either. */
+export function fitBlur(widths: readonly (number | null)[], spectrum: ((blur: PhotoBlur | null) => number) | null = null): PhotoBlur | null {
   const known = widths.flatMap((width, i) => (width === null ? [] : [{ width, angle: i * Math.PI / DIRECTIONS }]));
   if (known.length < DIRECTIONS / 2) return null;
   // An edge can be wider than the blur made it, because the thing itself is soft there; narrower it cannot be.
-  const miss = (made: (angle: number) => number) => known.reduce((sum, { width, angle }) => {
-    const off = Math.log(width / Math.hypot(OWN_WIDTH, made(angle)));
+  const miss = (blur: PhotoBlur | null) => known.reduce((sum, { width, angle }) => {
+    const made = blur === null ? 0 : blur.kind === 'disk' ? DISK_WIDTH * blur.radius : SMEAR_WIDTH * blur.length * Math.cos(angle - blur.degrees * Math.PI / 180);
+    const off = Math.log(width / Math.hypot(OWN_WIDTH, made));
     return sum + (off < 0 ? -TOO_NARROW * off : Math.min(TOO_WIDE_MOST, off));
-  }, 0) / known.length;
-  let best: { blur: PhotoBlur; miss: number } = { blur: { kind: 'disk', radius: 0 }, miss: miss(() => 0) };
-  for (let radius = 0.5; radius <= WIDEST; radius += 0.1) {
-    const off = miss(() => DISK_WIDTH * radius);
-    if (off < best.miss) best = { blur: { kind: 'disk', radius }, miss: off };
-  }
-  for (let degrees = 0; degrees < 180; degrees += 5) {
-    const turn = degrees * Math.PI / 180;
-    for (let length = 2; length <= 16; length += 0.5) {
-      const off = miss((angle) => SMEAR_WIDTH * length * Math.cos(angle - turn)) + SMEAR_COST;
-      if (off < best.miss) best = { blur: { kind: 'smear', length, degrees }, miss: off };
+  }, 0) / known.length + (blur?.kind === 'smear' ? SMEAR_COST : 0);
+  let best: { blur: PhotoBlur | null; miss: number } = { blur: null, miss: Infinity };
+  const consider = (blurs: readonly (PhotoBlur | null)[]) => {
+    // The frequencies can only add to what the edges say, so the best by edges come first and most of the others need no look.
+    for (const { blur, edges } of blurs.map((blur) => ({ blur, edges: miss(blur) })).sort((a, b) => a.edges - b.edges)) {
+      if (edges >= best.miss) break;
+      const all = edges + (spectrum ? SPECTRUM_COUNTS * spectrum(blur) : 0);
+      if (all < best.miss) best = { blur, miss: all };
     }
-  }
+  };
+  const disk = (radius: number): PhotoBlur => ({ kind: 'disk', radius }), smear = (length: number, degrees: number): PhotoBlur => ({ kind: 'smear', length, degrees: (degrees + 180) % 180 });
+  consider([null, ...Array.from({ length: 23 }, (_, i) => disk(0.6 + i / 5)), ...Array.from({ length: 15 * 18 }, (_, i) => smear(2 + Math.floor(i / 18), i % 18 * 10))]);
+  // Finer around the best.
+  const near = best.blur;
+  if (near?.kind === 'disk') consider([-0.1, 0.1].map((by) => disk(near.radius + by)));
+  if (near?.kind === 'smear') consider([-0.5, 0, 0.5].flatMap((longer) => [-5, 0, 5].map((turn) => smear(near.length + longer, near.degrees + turn))));
   const { blur } = best;
+  if (blur === null) return null;
   if (blur.kind === 'disk') return blur.radius >= LEAST_RADIUS && blur.radius < WIDEST - 0.15 ? { ...blur, radius: Math.min(MOST_RADIUS, blur.radius) } : null;
   return blur.length >= LEAST_LENGTH ? { ...blur, length: Math.min(MOST_LENGTH, blur.length) } : null;
 }
-
-/**
- * Whether the steepest step in the photo is as low as this disk would leave it (`sharpness`, its share of a whole edge). A
- * good photo of candles and soft cloth has few edges, and wide ones; its one crisp rim says that nothing blurred it.
- */
-export const blurFitsSharpness = (blur: PhotoBlur, sharpness: number | null): boolean => blur.kind === 'smear'
-  || sharpness !== null && sharpness * Math.hypot(OWN_WIDTH, DISK_WIDTH * blur.radius) < 1.2;

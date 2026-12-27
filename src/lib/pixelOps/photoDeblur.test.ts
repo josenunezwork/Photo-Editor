@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blurFitsSharpness, edgeWidths, fitBlur } from '@/lib/photoBlurReading';
+import { readBlur } from '@/lib/photoBlurReading';
 import { photoDeblurHalo, type PhotoBlur } from '@/lib/photoBlurShape';
 import { photoDeblur } from './photoDeblur';
 import type { RgbaImage } from './rgbaImage';
@@ -36,8 +36,8 @@ describe('undoing a blur', () => {
   const blurs: readonly PhotoBlur[] = [{ kind: 'disk', radius: 2 }, { kind: 'smear', length: 8, degrees: 30 }];
 
   it.each(blurs)('reads $kind from the photo and brings its detail back', (blur) => {
-    const sharp = shapes(null), soft = shapes(blur), read = fitBlur(edgeWidths([soft]));
-    expect(fitBlur(edgeWidths([sharp]))).toBeNull();
+    const sharp = shapes(null), soft = shapes(blur), read = readBlur([soft], 0.3);
+    expect(readBlur([sharp], 0.7)).toBeNull();
     expect(read?.kind).toBe(blur.kind);
     if (read?.kind === 'smear' && blur.kind === 'smear') expect(Math.abs(read.degrees - blur.degrees)).toBeLessThanOrEqual(10);
     expect(distance(photoDeblur(soft, { blur: read!, amount: 1, noise: NOISE }), sharp)).toBeLessThan(0.75 * distance(soft, sharp));
@@ -54,8 +54,7 @@ describe('undoing a blur', () => {
   });
 
   it('does not believe in a blur that one crisp edge contradicts', () => {
-    expect(blurFitsSharpness({ kind: 'disk', radius: 2.2 }, 0.52)).toBe(false);
-    expect(blurFitsSharpness({ kind: 'disk', radius: 1.5 }, 0.38)).toBe(true);
+    expect(readBlur([shapes(blurs[0]!)], 0.6)).toBeNull();
   });
 
   it('leaves hidden pixels and transparency as they were', () => {
