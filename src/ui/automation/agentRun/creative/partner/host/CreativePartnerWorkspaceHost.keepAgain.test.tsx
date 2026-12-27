@@ -5,6 +5,8 @@ import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/c
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
@@ -104,7 +106,7 @@ async function liveSession(drafted = true, commit: () => ReturnType<typeof commi
   const client = { getView: () => view, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getReviewedRegions: () => null, dispatch };
   const admitSource = vi.fn<CreativePartnerCanvasSessionV1['admitSource']>(async () => {
-    publish({ ...view, sourceStatus: 'current', publication: 'none', currentDraft: null, displayedFrame: null, publicationReview: null, reply: null,
+    publish({ ...view, source: view.source ?? checked.source, sourceStatus: 'current', publication: 'none', currentDraft: null, displayedFrame: null, publicationReview: null, reply: null,
       refusal: null, brief: view.brief ? { ...view.brief, clauses: [] } : null, announcement: { id: `admitted-${view.viewRevision}`, code: 'idle' } });
     return { code: 'admitted' };
   });
@@ -312,7 +314,8 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
       const box = await screen.findByRole('textbox');
       fireEvent.change(box, { target: { value: words } });
       await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
-      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep })); });
+      const [keepButton] = await screen.findAllByRole('button', { name: ASK_COPY.keep });
+      await act(async () => { fireEvent.click(keepButton!); });
     };
     await askAndKeep('warmer');
     await askAndKeep('brighter');
@@ -335,25 +338,67 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
     await expectPhotoChangedWithContinue();
   });
 
-  it('external Redo still reads as Ask\'s own change after switching to another photo tab and back', async () => {
-    const live = await liveSession();
+  it('external Redo still reads as Ask\'s own change after switching to another photo tab and back (even on a fresh unadmitted session)', async () => {
+    const live = await liveSession(false);
     const photoA = createBlankDocument(20, 10, 'Photo A');
     const photoB = createBlankDocument(20, 10, 'Photo B');
-    await mount(photoA);
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep })); });
-    const keep = useEditorStore.getState().history.undoStack.at(-1);
-    await act(async () => { useEditorStore.getState().undo(); });
-    await waitFor(() => expect(live.admitSource).toHaveBeenCalledTimes(1));
-    const savedA = useEditorStore.getState().captureDocumentSession();
-    // Switch to Photo B (unmounts Photo A's host), then return to Photo A (remounts from AskDocumentConversations).
-    await act(async () => { useEditorStore.setState({ document: photoB }); });
-    await act(async () => { useEditorStore.getState().restoreDocumentSession(savedA); });
-    await waitFor(() => expect(effects.createSession).toHaveBeenCalledTimes(3));
-    await act(async () => { useEditorStore.getState().redo(); });
-    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(keep);
-    expect(screen.queryAllByText(ASK_COPY.sourceChanged)).toHaveLength(0);
-    expect(screen.getByText(ASK_COPY.keptReceipt)).toBeTruthy();
-    expect(screen.getByRole('button', { name: ASK_COPY.undoKeep })).toBeTruthy();
+    useDocumentTabsStore.setState({
+      activeTabId: photoA.id,
+      tabs: [photoA, photoB].map(doc => ({ ...createEmptyDocumentTab(doc.id), kind: 'document', session: { ...useEditorStore.getState().captureDocumentSession(), document: doc } })),
+    });
+    try {
+      await mount(photoA);
+      const box = await screen.findByRole('textbox');
+      fireEvent.change(box, { target: { value: 'make it warmer' } });
+      await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep })); });
+      const keep = useEditorStore.getState().history.undoStack.at(-1);
+      await act(async () => { useEditorStore.getState().undo(); });
+      await waitFor(() => expect(live.admitSource).toHaveBeenCalledTimes(1));
+      const savedA = useEditorStore.getState().captureDocumentSession();
+      // Switch to Photo B (unmounts Photo A's host), then return to Photo A (remounts with a fresh session whose source is null).
+      await act(async () => { useEditorStore.setState({ document: photoB }); });
+      const freshAfterTabReturn = await liveSession(false);
+      freshAfterTabReturn.publish({ ...freshAfterTabReturn.view(), source: null, sourceStatus: 'unavailable', brief: null, inputContext: null });
+      await act(async () => { useEditorStore.getState().restoreDocumentSession(savedA); });
+      await waitFor(() => expect(effects.createSession).toHaveBeenCalledTimes(3));
+      await act(async () => { useEditorStore.getState().redo(); });
+      expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(keep);
+      expect(screen.queryAllByText(ASK_COPY.sourceChanged)).toHaveLength(0);
+      await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+      await waitFor(() => expect(freshAfterTabReturn.admitSource).toHaveBeenCalledTimes(1));
+    } finally {
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+    }
+  });
+
+  it('external Redo after discarding Undo\'s restored draft clears Discarded on the Keep\'s turn and offers Kept + Undo', async () => {
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.appendChild(workspace);
+    try {
+      const live = await liveSession(false);
+      live.restores.on = true;
+      await mount();
+      const box = await screen.findByRole('textbox');
+      fireEvent.change(box, { target: { value: 'make it warmer' } });
+      await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+      const [keepButton] = await screen.findAllByRole('button', { name: ASK_COPY.keep });
+      await act(async () => { fireEvent.click(keepButton!); });
+      const keep = useEditorStore.getState().history.undoStack.at(-1);
+      await act(async () => { useEditorStore.getState().undo(); });
+      await waitFor(() => expect(live.admitSource).toHaveBeenCalledTimes(1));
+      const discardButton = await screen.findByRole('button', { name: ASK_COPY.discard });
+      await act(async () => { fireEvent.click(discardButton); });
+      expect((await screen.findAllByRole('button', { name: ASK_KEPT_PILL_COPY.bringBack })).length).toBeGreaterThan(0);
+      await act(async () => { useEditorStore.getState().redo(); });
+      expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(keep);
+      expect(screen.queryAllByRole('button', { name: ASK_KEPT_PILL_COPY.bringBack })).toHaveLength(0);
+      expect(screen.queryByText(ASK_COPY.discarded)).toBeNull();
+      expect(screen.getAllByRole('button', { name: ASK_COPY.undoKeep }).length).toBeGreaterThan(0);
+    } finally {
+      workspace.remove();
+    }
   });
 
   it('the editor\'s own Redo of a non-Ask edit still reads as an outside change with Continue', async () => {

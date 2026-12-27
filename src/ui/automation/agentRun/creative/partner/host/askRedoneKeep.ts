@@ -8,7 +8,7 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { askKeepReceipt, isAskKeepCommand, type AskDocumentConversation, type AskKeptUndoReceipt } from './askDocumentConversations';
 import { UNDO_ADMISSION_DELAY_MS } from './useAskTakesUpPhoto';
 
-export type RedoableAskKeep = Readonly<{ command: Command; documentId: string }>;
+export type RedoableAskKeep = Readonly<{ command: Command; documentId: string; commands?: readonly Command[] }>;
 
 export interface AskHeldRedoneDraft {
   readonly requests: readonly string[];
@@ -63,7 +63,7 @@ export function reconcileExternalRedoneAskKeep(input: Readonly<{
   const { active, session, currentDocumentId, currentDocumentRevision, undoHistory, conversation, messages,
     settledUndoCursor, redoAdmissionTracker, setRedoAdmission, mounted, sessionRef, settle } = input;
   const after = useEditorStore.getState();
-  const hasLiveSession = Boolean(active && session && mounted.current && sessionRef.current === session && session.client.getView().source);
+  const hasLiveSession = Boolean(active && session && mounted.current && sessionRef.current === session);
   const target = hasLiveSession && currentDocumentId && currentDocumentRevision && after.document === currentDocumentRevision && after.history === undoHistory
     ? findExternalRedoneAskKeep({ active, hasSession: true, document: after.document, history: after.history, settledUndoCursor: settledUndoCursor.current, redoable: conversation.redoableKeep, store: after })
     : null;
@@ -71,7 +71,7 @@ export function reconcileExternalRedoneAskKeep(input: Readonly<{
     if (redoAdmissionTracker.current.document && redoAdmissionTracker.current.document !== after.document) {
       cancelAskRedoAdmission(redoAdmissionTracker.current, setRedoAdmission, mounted);
     }
-    if (conversation.redoableKeep && after.document?.id === conversation.redoableKeep.documentId
+    if (hasLiveSession && conversation.redoableKeep && after.document?.id === conversation.redoableKeep.documentId
       && after.history.redoStack.at(-1) !== conversation.redoableKeep.command) {
       conversation.redoableKeep = null;
     }
@@ -113,9 +113,10 @@ export function findExternalRedoneAskKeep(input: Readonly<{
     && settledUndoCursor.undoStack.every((command, index) => history.undoStack[index] === command)
     ? settledUndoCursor.undoStack.length
     : redoableIndex;
-  if (!history.undoStack.slice(steppedStart).every(command => isAskKeepCommand(command))) return null;
+  const steppedCommands = history.undoStack.slice(steppedStart);
+  if (!steppedCommands.every(command => isAskKeepCommand(command))) return null;
   if (!documentStandsAtCommandResult(document, undoTop)) return null;
-  return { command: undoTop, documentId: document.id };
+  return { command: undoTop, documentId: document.id, commands: steppedCommands };
 }
 
 /**
@@ -201,12 +202,20 @@ export function settleAskRedoneKeep(
   setUndone(false);
   const receipt = askKeepReceipt(target.command);
   admitKeptUndo(target.command, redoneDocument.activeLayerId, receipt ? { restorable: receipt.restorable, requests: receipt.requests } : undefined, true);
-  // Only the Keep's own turns read Kept again; a draft held across the Redo stays a draft, and an unheld non-Keep draft drops cleanly.
+  // Only the Keep's own turns read Kept again (even if their restored draft was discarded after Undo);
+  // a draft held across the Redo stays a draft, and an unheld non-Keep draft drops cleanly.
   const heldTurns = new Set(held?.turns ?? []);
-  const keepTurns = held === null && receipt?.turns?.length ? new Set(receipt.turns) : null;
+  const redoneKeepTurns = new Set<string>();
+  for (const command of target.commands ?? [target.command]) {
+    for (const turn of askKeepReceipt(command)?.turns ?? []) redoneKeepTurns.add(turn);
+  }
+  const keepTurns = held === null && redoneKeepTurns.size > 0 ? redoneKeepTurns : null;
   setMessages(current => current.map(message => {
-    if (!message.unkept || heldTurns.has(message.id)) return message;
-    return keepTurns && !keepTurns.has(askTurnKey(message)) ? { ...message, unkept: false, discarded: true } : { ...message, unkept: false };
+    if (heldTurns.has(message.id)) return message;
+    const key = askTurnKey(message);
+    if (message.discarded && redoneKeepTurns.has(key)) return { ...message, unkept: false, discarded: undefined };
+    if (!message.unkept) return message;
+    return keepTurns && !keepTurns.has(key) ? { ...message, unkept: false, discarded: true } : { ...message, unkept: false };
   }));
   setRedoneKeep({ command: target.command, requestSeq });
   // The Redo changed the photo under the session as Undo did, so Ask reads the photo again itself, as after Undo.

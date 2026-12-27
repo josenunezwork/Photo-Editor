@@ -1690,7 +1690,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   useEffect(() => {
     const initialUndoneKeep = currentDocumentRevision ? verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory) : null;
     if (!active || !session || !currentDocumentId || !currentDocumentRevision || settledUndoCursor.current === undoHistory
-      || !session.client.getView().source
       || !isAskKeepCommand(initialUndoneKeep)) return;
     if (initialUndoneKeep) conversation.redoableKeep = { command: initialUndoneKeep, documentId: currentDocumentRevision.id };
     const timer = window.setTimeout(() => {
@@ -1832,7 +1831,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const earlierKeepUndoable = !askKeptUndoAvailable && !engineKeepAdmitted && undoTop !== null && isAskKeepCommand(undoTop)
     && currentDocumentRevision !== null && currentDocumentRevision !== undefined && newestCommandForDocument(currentDocumentRevision) === undoTop;
   // An external Redo of an undone Ask Keep stands as Ask's own change from the first render, before the layout effect settles it.
-  const externalRedoneKeep = findExternalRedoneAskKeep({ active, hasSession: Boolean(session?.client.getView().source), document: currentDocumentRevision, history: undoHistory, settledUndoCursor: settledUndoCursor.current, redoable: conversation.redoableKeep });
+  const externalRedoneKeep = findExternalRedoneAskKeep({ active, hasSession: Boolean(session), document: currentDocumentRevision, history: undoHistory, settledUndoCursor: settledUndoCursor.current, redoable: conversation.redoableKeep });
   // Keep again stays offered while its Keep waits on top of Redo, past the next request (which clears `undone`).
   const keepRedoable = redoTop !== null && conversation.redoableKeep?.command === redoTop && conversation.redoableKeep.documentId === currentDocumentId;
   // The Keep a Redo put back stays "redone" while it is the top of History and no request followed.
