@@ -1,8 +1,8 @@
 /**
  * The numbers `tune.ts` may turn. A knob is a place in the app's own code, so the app carries nothing for the tuner: while an
- * area is loaded for a trial, the number at that place is replaced by the one to try, and the best one is written there by hand.
+ * area is loaded for a trial, the number at that place is replaced by the one to try, and `--write` puts the best one there.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
@@ -44,6 +44,13 @@ function find(source: string, { name, at, file }: Knob): { value: number; start:
 }
 /** The numbers as they stand in the code now. */
 export const numbersNow = (knobs: readonly Knob[]): number[] => knobs.map(knob => find(readFileSync(join(ROOT, knob.file), 'utf8'), knob).value);
+/** Puts other numbers there. What the comments beside them say is still to be read by a person. */
+export function writeNumbers(knobs: readonly Knob[], numbers: Readonly<Record<string, number>>): void {
+  for (const knob of knobs) {
+    const value = numbers[knob.name], path = join(ROOT, knob.file), source = readFileSync(path, 'utf8'), { value: now, start, end } = find(source, knob);
+    if (value !== undefined && value !== now) { writeFileSync(path, source.slice(0, start) + String(value) + source.slice(end)); console.log(`${knob.name}: ${String(now)} → ${String(value)}`); }
+  }
+}
 
 /** The area with everything it uses, as the text of a function of `TURNED` (a number per knob name), `KEPT` and `require` that gives back the area. */
 export async function bundleArea(file: string, knobs: readonly Knob[]): Promise<string> {

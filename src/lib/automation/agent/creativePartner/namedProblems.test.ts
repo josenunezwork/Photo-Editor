@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { castNobodyNamed } from './colorOfLight';
 import { besideOtherFaults, inMendingOrder } from './faultsTogether';
 import { measuredEnhancement } from './measuredEnhancement';
 import { colourCastOperations, readMeasuredWish } from './namedProblems';
@@ -43,6 +44,13 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(fix([0.7, 0.7, 0.7], 0.15)[0]).toMatchObject({ kind: 'curves' });
     expect(fix([1, 1, 1])).toEqual([]);
     expect(fix([1.05, 1, 0.85])).toEqual([]);
+  });
+
+  it('takes yellow in the brightest things alone for their own, and yellow in the edges too for a lamp', () => {
+    // A black jar in a hand: skin and wood are the lightest things, and the edges have all their blue.
+    const jar = { ...room([1, 1, 1]), brightColor: [0.98, 0.77], lightestColor: [0.91, 0.67], faultEvidence: { grayShare: 0.017, upperLight: 0.64, cutOffShare: 0.002 } } as const;
+    expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.883] })).toBeNull();
+    expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.8] })).toBe('yellow');
   });
 
   it('gives a dark photo the light it lacks, and a second request only one more step', () => {

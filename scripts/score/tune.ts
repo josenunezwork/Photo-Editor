@@ -5,6 +5,8 @@
  *   … --workers 8              helpers side by side; they stand back for other work, and wait while the Mac's load is above --load 90
  *   … --seed 1                 another seed is another search
  *   … --only <pattern>         turns only the knobs whose names match
+ *   … --from <best.json>       also starts from the numbers an earlier search found; those of knobs left out by --only stay as the code has them
+ *   … --write <best.json>      puts the numbers of a finished search into the code; a commit of their own, and the closed cases, come after it
  *   … --check                  scores today's numbers and names the wrong cases, without a search
  *   … --closed                 with --check: also the closed cases, which must not be looked at before the numbers are chosen
  * The folder keeps every score, so the same command goes on where it was stopped; it starts anew once the code or the cases change.
@@ -16,7 +18,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
-import { bundleArea, numbersNow, type Area, type Knob, type Outcome, type Part } from './tuneKnobs';
+import { bundleArea, numbersNow, writeNumbers, type Area, type Knob, type Outcome, type Part } from './tuneKnobs';
 import { chance, climb, type Place } from './tuneSearch';
 import type { Answer, Order } from './tuneWorker';
 
@@ -82,6 +84,8 @@ async function main(): Promise<void> {
   const file = join(import.meta.dirname, `tune${name[0]!.toUpperCase()}${name.slice(1)}.ts`);
   const { default: area } = await import(/* @vite-ignore */ file) as { default: Area };
   const knobs = area.knobs.filter(knob => new RegExp(option('--only') ?? '', 'u').test(knob.name)), today: Setting = numbersNow(knobs);
+  const chosenNumbers = option('--write');
+  if (chosenNumbers) { writeNumbers(knobs, (JSON.parse(readFileSync(chosenNumbers, 'utf8')) as { numbers: Record<string, number> }).numbers); return; }
   const code = await bundleArea(file, knobs), began = Date.now(), left = () => minutes * 60_000 - (Date.now() - began);
   const helpers = await hire(code, Number(option('--workers') ?? 8), folder);
   const named = (setting: Setting) => Object.fromEntries(knobs.map((knob, i) => [knob.name, setting[i]!]));
@@ -127,18 +131,19 @@ async function main(): Promise<void> {
   const better = ranked(first, await scoresOf('search', few, first.map(settingAt))).slice(0, 100).map(({ item }) => item);
   const second = ranked(better, await scoresOf('search', some, better.map(settingAt)));
   const [todayScore] = await scoresOf('search', all, [today]);
-  const starts = [home, ...second.slice(0, 8).map(({ item }) => item)], start = ranked(starts, await scoresOf('search', all, starts.map(settingAt)))[0]!;
-  console.error(`Today ${todayScore!.toFixed(4)}; the best by chance ${start.score.toFixed(4)}, after ${((Date.now() - began) / 60_000).toFixed(1)} minutes.`);
+  const earlier = option('--from'), before = earlier ? (JSON.parse(readFileSync(earlier, 'utf8')) as { numbers: Record<string, number> }).numbers : null;
+  const starts = [home, ...(before ? [knobs.map((knob, i) => placeOf(knob, before[knob.name] ?? today[i]!))] : []), ...second.slice(0, 8).map(({ item }) => item)], start = ranked(starts, await scoresOf('search', all, starts.map(settingAt)))[0]!;
+  console.error(`Today ${todayScore!.toFixed(4)}; the best to start from ${start.score.toFixed(4)}, after ${((Date.now() - began) / 60_000).toFixed(1)} minutes.`);
   const seen: { item: Setting; score: number }[] = [{ item: today, score: todayScore! }];
   let generation = 0;
-  // The last fifth of the time is for choosing and for the table.
+  // The last three tenths of the time are for choosing and for the table.
   await climb(start.item, 0.12, seed + 1, async places => {
     const settings = places.map(settingAt), scores = await scoresOf('search', all, settings);
     settings.forEach((item, i) => { seen.push({ item, score: scores[i]! }); });
     generation += 1;
     if (generation % 10 === 0) console.error(`Generation ${String(generation)}: best ${Math.max(...seen.map(({ score }) => score)).toFixed(4)}, this one ${mean(scores).toFixed(4)}`);
     return scores.map((score, i) => score - PULL * mean(places[i]!.map((at, k) => (at - home[k]!) ** 2)));
-  }, () => left() > minutes * 12_000);
+  }, () => left() > minutes * 18_000);
 
   // Ten that differ: the best of each fifth of the way, and points between today and the very best. The last ten of a climb are one and the same.
   const top = (some: typeof seen) => some.reduce((a, b) => (b.score > a.score ? b : a)).item, very = top(seen);
@@ -153,7 +158,6 @@ async function main(): Promise<void> {
   const back = (setting: Setting, i: number) => setting.map((value, j) => (j === i ? today[i]! : value));
   let moved = range(knobs.length).filter(i => best[i] !== today[i]);
   for (const { item: i } of ranked(moved, await both(moved.map(at => back(best, at))))) {
-    if (left() < 0) break;
     const [score] = await both([back(best, i)]);
     if (score! >= bestScore - 0.0005) { best = back(best, i); bestScore = score!; }
   }

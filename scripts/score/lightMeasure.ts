@@ -21,8 +21,9 @@ export interface Distance {
 }
 
 const STEP = 4;
+export type Patches = Readonly<{ across: number; down: number; labs: readonly CieLab[] }>;
 /** Means of 4 by 4 pixels, so that one edge or grain says nothing. */
-function patches(picture: Picture): { across: number; down: number; labs: CieLab[] } {
+export function patches(picture: Picture): Patches {
   const across = Math.floor(picture.width / STEP), down = Math.floor(picture.height / STEP), labs: CieLab[] = [];
   for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) {
     let r = 0, g = 0, b = 0;
@@ -50,9 +51,10 @@ function nearOutline(outline: readonly Point[], [x, y]: Point): boolean {
   });
 }
 
-export function distance(one: Case, was: Picture, now: Picture): Distance {
+/** `known` are the patches of `was`, for a caller that compares many results with one photo. */
+export function distance(one: Case, was: Picture, now: Picture, known: Patches = patches(was)): Distance {
   if (was.width !== now.width || was.height !== now.height) throw new Error(`${one.photo}: ${was.width}x${was.height} against ${now.width}x${now.height}`);
-  const { across, down, labs: truth } = patches(was), { labs } = patches(now);
+  const { across, down, labs: truth } = known, { labs } = patches(now);
   const apart: number[] = [], light: number[] = [], tones: [number[], number[], number[]] = [[], [], []];
   const grayA: number[] = [], grayB: number[] = [], tintA: number[] = [], tintB: number[] = [], skinA: number[] = [], skinB: number[] = [], skinLight: number[] = [];
   let color = 0, colorWas = 0;

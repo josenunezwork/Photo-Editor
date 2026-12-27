@@ -105,7 +105,7 @@ export function measuredColourCastCorrection(
   existing?: ExistingWhiteBalance,
 ): CreativeAssignmentOperationValueV1 {
   const [r, g, b] = stats.neutralMean;
-  const light = (cast === 'yellow' || cast === 'orange' ? colorOfLight(stats, 'yellow') : cast === 'blue' ? colorOfLight(stats, 'blue') : null) ?? stats.lightColor;
+  const light = (cast === 'yellow' || cast === 'orange' ? colorOfLight(stats, 'yellow') : cast === 'blue' || cast === 'green' ? colorOfLight(stats, cast) : null) ?? stats.lightColor;
   const weight = light ? 1 : stats.hasCleanNeutralReference === true ? 0.85 : 0.45;
   const [temperature, tint] = (light ? whiteBalanceOf(...light) : stats.neutralCount >= 8 && r > 0 && g > 0 && b > 0 ? whiteBalanceOf(r / g, b / g) : [0, 0])
     .map(value => value * weight) as [number, number];

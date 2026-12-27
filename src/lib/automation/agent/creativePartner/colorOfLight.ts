@@ -15,7 +15,7 @@ function witnessesOf({ lightColor, brightColor, lightestColor: lightest }: Photo
 /** No lamp takes more than this from the blue of a white thing; a yellower one is painted, or skin. How much of it a lamp adds to the red. */
 const YELLOWEST_LAMP = 0.4, LAMP_RED = [0.3, 0.45] as const;
 /** The lightest things say what color the light has, for they are seldom painted; the edges are heard where those may be. */
-const LIGHTEST_HEARD = 0.75;
+const LIGHTEST_HEARD = 0.75, LIGHTEST_HEARD_GREEN = 0.5;
 
 /** The color of the light that made a photo look yellow, blue or green; 1 is neutral. Null for a part of a photo. */
 export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly [red: number, blue: number] | null {
@@ -32,7 +32,7 @@ export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly 
     const half = ((blue ?? -red!) - (red ?? -blue!)) / 2;
     [red, blue] = [-half, half];
   } else { red ??= seen.bright[0]; blue ??= seen.bright[1]; }
-  const mean = (lightest: number, edges: number) => Math.exp(lightest * LIGHTEST_HEARD + edges * (1 - LIGHTEST_HEARD));
+  const heard = cast === 'green' ? LIGHTEST_HEARD_GREEN : LIGHTEST_HEARD, mean = (lightest: number, edges: number) => Math.exp(lightest * heard + edges * (1 - heard));
   return [mean(red, seen.edges[0]), mean(blue, seen.edges[1])];
 }
 
@@ -53,7 +53,8 @@ export function castNobodyNamed(stats: PhotoStatistics): LightCast | null {
   if (stats.faultEvidence.grayShare >= GRAY_LEFT) return blueish && both > 0.4 ? 'blue' : null;
   // Skin, wood and an evening sky are redder for their yellow than any lamp, unless a lamp shines on them too.
   const redder = seen.bright[0] / Math.max(0.01, -seen.bright[1]);
-  if (colder < -0.12 && (both < -0.38 && redder < 0.53 || both < -0.9)) return 'yellow';
+  // A lamp takes blue from the edges too. Where they have all of theirs, only the brightest things are yellow: a hand, wood, paper.
+  if (seen.edges[1] < 0 && colder < -0.12 && (both < -0.38 && redder < 0.53 || both < -0.9)) return 'yellow';
   if (stats.faultEvidence.grayShare < GRAY_UNDER_TUBES && lessGreen < -0.125 && edgesLessGreen < -0.07 && both < 0.4) return 'green';
   return blueish && both > 0.25 ? 'blue' : null;
 }

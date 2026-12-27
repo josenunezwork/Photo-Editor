@@ -19,17 +19,18 @@ import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/pho
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { enhancePhoto } from '@/lib/automation/agent/creativePartner/unnamedFaults';
 import type { Case, Damage } from './lightCases';
-import { complaint, distance, strain, type Picture } from './lightMeasure';
+import { complaint, distance, patches, strain, type Patches, type Picture } from './lightMeasure';
 import { type Area, type Knob, type Part, ROOT } from './tuneKnobs';
 import { chance } from './tuneSearch';
 
 declare const KEPT: Map<string, unknown>;
 const FILM = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 const FOLDERS = [FILM, join(FILM, 'skin'), join(ROOT, 'src/ui/hub/samples'), join(ROOT, 'src/lib/image'), join(ROOT, 'src/ui/canvas/segmentation-lazy/__fixtures__/generated-products')];
-/** Other photos in each part. The first and the last are the two halves of `light.ts`; the middle ones are pictures the app brings along. */
+/** Other photos in each part. The last are the counted half of `light.ts`; the others are its work half and pictures the app brings along, both kinds in both parts. */
 const PHOTOS: Readonly<Record<Part, readonly string[]>> = {
-  search: ['alpine-lake', 'bath-bottle', 'brunch', 'cat-bowl', 'cat-cushion', 'clay-mug', 'coral-shoe', 'green-sofa', 'cat-sneaker', 'desk-lamp', 'portrait-curls', 'mug-spoon', 'linen-lamp', 'ribbed-vase', 'cat-vase', 'desk-lamp2', 'desk-lamp3', 'green-mug', 'portrait-day', 'dark-headphones'],
-  choose: ['sample-lake', 'sample-photo-dog', 'sample-product-backpack', 'sample-product-bowl', 'sample-product-lamp', 'sample-product-mug', 'sample-product-shoe', 'sample-product-vase', 'w03-sneaker', 'w05-bottle', 'w06-backpack', 'w07-lamp', 'w08-person-tote', 'w09-person-headphones', 'w10-two-bottles'],
+  search: ['alpine-lake', 'bath-bottle', 'cat-bowl', 'cat-cushion', 'coral-shoe', 'green-sofa', 'cat-sneaker', 'desk-lamp', 'desk-lamp2', 'desk-lamp3', 'portrait-curls', 'mug-spoon', 'clay-mug', 'ribbed-vase', 'dark-headphones',
+    'sample-photo-dog', 'sample-product-backpack', 'sample-product-lamp', 'sample-product-shoe', 'sample-product-vase', 'w03-sneaker', 'w05-bottle', 'w08-person-tote', 'w10-two-bottles'],
+  choose: ['brunch', 'linen-lamp', 'cat-vase', 'green-mug', 'portrait-day', 'sample-lake', 'sample-product-bowl', 'sample-product-mug', 'w06-backpack', 'w07-lamp', 'w09-person-headphones'],
   closed: ['beach-dog', 'box-sneakers', 'candle-fur', 'cat-basket', 'cat-candle', 'cat-lamp', 'cat-mug', 'city-rain', 'floor-backpack', 'knit-sneaker', 'navy-backpack', 'steel-bottle', 'candle-amber', 'sneaker', 'watch-desk', 'cream-headphones', 'blue-candle'],
 };
 const EDGE = 256;
@@ -96,7 +97,7 @@ const FAULTS: readonly Fault[] = [
   ['two: dark, foggy', 'it’s dark and it looks washed out', next => haze(next, between(next, 0.35, 0.6))],
 ];
 
-interface Ready { readonly kind: string; readonly words: string; readonly one: Case; readonly was: Picture; readonly damaged: Picture; readonly stats: PhotoStatistics }
+interface Ready { readonly kind: string; readonly words: string; readonly one: Case; readonly was: Picture; readonly truth: Patches; readonly damaged: Picture; readonly stats: PhotoStatistics }
 function prepare(part: Part, index: number): Ready {
   const next = chance(index * 7919 + { search: 1, choose: 500_009, closed: 900_001 }[part]);
   next();
@@ -106,7 +107,7 @@ function prepare(part: Part, index: number): Ready {
   const seen = smaller(whole, Math.floor(next() * (whole.width - w)), Math.floor(next() * (whole.height - h)), w, h, EDGE);
   const damage = damageOf(next), was = pictureOf(seen, {}), damaged = pictureOf(seen, damage), size = { width: was.width, height: was.height };
   const stats = withExposureEvidence(analysePhotoStatistics(damaged.data, undefined, size), damaged.data, undefined, size)!;
-  return { kind, words, was, damaged, stats, one: { photo: name, half: 'work', kind: kind === 'nothing wrong' ? 'nothing wrong' : 'two faults', damage, large: false } };
+  return { kind, words, was, truth: patches(was), damaged, stats, one: { photo: name, half: 'work', kind: kind === 'nothing wrong' ? 'nothing wrong' : 'two faults', damage, large: false } };
 }
 
 /** The steps Ask would take, in the order in which the app works them out (`parseClause` and its caller in `intentCompiler.ts`). */
@@ -132,40 +133,47 @@ const withinSliders = (step: Operation): Operation => Object.fromEntries(Object.
 const inOrder = (steps: readonly Operation[]) => [...steps].sort((a, b) => CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(a.kind) - CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(b.kind));
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
-/** `src/engine/shaders/ops`: exposure in linear light, everything else on encoded values. */
+/**
+ * `src/engine/shaders/ops`: exposure in linear light, everything else on encoded values. All but Vibrance, which comes last,
+ * look at one channel of one pixel, so each channel's 256 bytes go through the steps once instead of every pixel.
+ */
 export function withSteps({ width, height, data }: Picture, steps: readonly Operation[]): Picture {
-  const rgb = Float32Array.from({ length: width * height * 3 }, (_, i) => data[Math.floor(i / 3) * 4 + i % 3]! / 255);
+  const lines = [0, 1, 2].map(() => Float64Array.from({ length: 256 }, (_, i) => i / 255));
+  const change = (own: (v: number, c: number) => number) => { lines.forEach((line, c) => { line.forEach((v, i) => { line[i] = clamp(own(v, c)); }); }); };
+  let vibrance = 0, saturation = 0;
   for (const step of steps) {
     const node = mapCreativeAssignmentTreatmentV1(withinSliders(step), 'step');
-    if (!node) throw new Error(`${step.kind} is not a step the app takes.`);
+    if (!node || vibrance || saturation) throw new Error(`${step.kind} is not a step the app takes here.`);
     const value = (name: string) => node.params[name] as number;
-    if (step.kind === 'exposure') { const gain = 2 ** value('exposure'); for (let i = 0; i < rgb.length; i += 1) rgb[i] = encoded(clamp(linear(rgb[i]!) * gain)); }
+    if (step.kind === 'exposure') { const gain = 2 ** value('exposure'); change(v => encoded(clamp(linear(v) * gain))); }
     else if (step.kind === 'curves') {
       const line = bakeCurve(curveParam(node.params.curves).value);
-      for (let i = 0; i < rgb.length; i += 1) { const x = rgb[i]! * 255, at = Math.min(254, Math.floor(x)); rgb[i] = clamp(line[at]! + (line[at + 1]! - line[at]!) * (x - at)); }
+      change(v => { const at = Math.min(254, Math.floor(v * 255)); return line[at]! + (line[at + 1]! - line[at]!) * (v * 255 - at); });
     } else if (step.kind === 'brightness-contrast') {
       const b = value('brightness') * 0.5, slant = Math.tan(Math.min((value('contrast') + 1) * Math.PI / 4, 1.5707));
-      for (let i = 0; i < rgb.length; i += 1) { const v = rgb[i]!; rgb[i] = clamp(((b >= 0 ? v + (1 - v) * b : v * (1 + b)) - 0.5) * slant + 0.5); }
+      change(v => ((b >= 0 ? v + (1 - v) * b : v * (1 + b)) - 0.5) * slant + 0.5);
     } else if (step.kind === 'temperature') {
       const t = value('temperature'), tint = value('tint'), gains = [1 + 0.3 * t + 0.06 * tint, 1 - 0.12 * tint, 1 - 0.3 * t + 0.06 * tint];
-      for (let i = 0; i < rgb.length; i += 1) rgb[i] = clamp(rgb[i]! * gains[i % 3]!);
-    } else if (step.kind === 'vibrance') {
-      for (let i = 0; i < rgb.length; i += 3) {
-        const [r, g, b] = [rgb[i]!, rgb[i + 1]!, rgb[i + 2]!], luma = 0.2126 * r + 0.7152 * g + 0.0722 * b, grow = Math.max(0, 1 + value('saturation') + value('vibrance') * (1 - Math.max(r, g, b) + Math.min(r, g, b)));
-        for (let c = 0; c < 3; c += 1) rgb[i + c] = clamp(luma + (rgb[i + c]! - luma) * grow);
-      }
-    }
+      change((v, c) => v * gains[c]!);
+    } else if (step.kind === 'vibrance') { vibrance = value('vibrance'); saturation = value('saturation'); }
   }
-  const out = new Uint8Array(data);
-  for (let i = 0; i < rgb.length; i += 1) out[Math.floor(i / 3) * 4 + i % 3] = Math.round(rgb[i]! * 255);
+  const out = new Uint8Array(data), [reds, greens, blues] = lines as [Float64Array, Float64Array, Float64Array];
+  for (let at = 0; at < out.length; at += 4) {
+    let r = reds[data[at]!]!, g = greens[data[at + 1]!]!, b = blues[data[at + 2]!]!;
+    if (vibrance || saturation) {
+      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b, grow = Math.max(0, 1 + saturation + vibrance * (1 - Math.max(r, g, b) + Math.min(r, g, b)));
+      r = clamp(luma + (r - luma) * grow); g = clamp(luma + (g - luma) * grow); b = clamp(luma + (b - luma) * grow);
+    }
+    out[at] = Math.round(r * 255); out[at + 1] = Math.round(g * 255); out[at + 2] = Math.round(b * 255);
+  }
   return { width, height, data: out };
 }
 
 /** A case of `light.ts` worked out here, to see that both agree. */
 export function photoCase(one: Case, words: string) {
   const whole = photo(one.photo), seen = smaller(whole, 0, 0, whole.width, whole.height, EDGE), was = pictureOf(seen, {}), damaged = pictureOf(seen, one.damage), size = { width: was.width, height: was.height };
-  const steps = stepsFor(withExposureEvidence(analysePhotoStatistics(damaged.data, undefined, size), damaged.data, undefined, size)!, words === 'enhance' ? 'fix this photo' : words);
-  return { steps, after: distance(one, was, withSteps(damaged, steps)) };
+  const stats = withExposureEvidence(analysePhotoStatistics(damaged.data, undefined, size), damaged.data, undefined, size)!, steps = stepsFor(stats, words === 'enhance' ? 'fix this photo' : words);
+  return { stats, steps, after: distance(one, was, withSteps(damaged, steps)) };
 }
 
 const HERE = 'src/lib/automation/agent/creativePartner/';
@@ -197,9 +205,9 @@ const KNOBS: readonly Knob[] = [
 ];
 
 const area: Area<Ready> = {
-  name: 'light and color', knobs: KNOBS, counts: { search: 200, choose: 100, closed: 200 }, prepare,
-  score({ kind, words, one, was, damaged, stats }) {
-    const apart = distance(one, was, withSteps(damaged, stepsFor(stats, words))), near = strain(one, apart);
+  name: 'light and color', knobs: KNOBS, counts: { search: 297, choose: 135, closed: 270 }, prepare,
+  score({ kind, words, one, was, truth, damaged, stats }) {
+    const apart = distance(one, was, withSteps(damaged, stepsFor(stats, words)), truth), near = strain(one, apart);
     return { kind, why: complaint(one, apart), score: 0.75 / (1 + Math.exp((near - 1) / 0.15)) + 0.25 / (1 + near * near) };
   },
 };
