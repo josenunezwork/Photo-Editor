@@ -2,12 +2,14 @@ import { thingAfter } from '@/lib/command/commandFollowUp';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { meansOneCommand } from '@/lib/command/learned/learnedCommands';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { splitWishes } from '@/lib/command/steps/splitWishes';
+import { inWorkingOrder } from '@/lib/command/steps/wishOrder';
 
 /** Pairs that name one look, not two changes. */
 const ONE_LOOK = /\b(?:black (?:and|&) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal)\b/giu;
 const JOINERS = /\s*(?:[,;]|\s(?:with|and|plus|then|also)\s)\s*/u;
 const FILLER = /^(?:a|an|the|some|it|this|that|too|also|please|make it|add|give it)$/u;
-const MAX_PARTS = 4;
+const MAX_PARTS = 4, MAX_JOBS = 6;
 
 /**
  * Splits one sentence that asks for several changes ("warm golden hour glow with a soft vignette") into the changes it
@@ -28,8 +30,9 @@ export function askRequestParts(words: string): readonly string[] | null {
   return parts.length < 2 ? null : parts;
 }
 
-const JOB_JOINERS = /\s*(?:[,;]\s+|[.!?]\s+|\s(?:and|then|plus|also|after that)\s)(?:(?:and|then|also|plus|after that)\s+)*/iu;
 const OBJECT = /\b(?:it|them|the copy)\b/u;
+/** Said of the whole photo, whatever the job before was about. */
+const WHOLE_PHOTO = /^(?:save|export|download|print|share|resize|crop)\b/u;
 const STARTS_WITH_A_THING = /^(?:the|a|an|my|our|its|some|all)\b/u;
 /** "And keep the edges" says how, not what else. */
 const CONDITION = /^(?:no|not|without|keep|leave|don't|do not|only|never)\b/u;
@@ -43,18 +46,17 @@ export interface AskJobs { readonly jobs: readonly AskJob[]; /** The order said 
 const verbOf = (piece: string): string => /^((?:[\p{L}'-]+ ){1,2}?)(?:the|a|an|my|our|this|that|all)\b/u.exec(piece)?.[1]?.trim() ?? piece.split(' ')[0]!;
 
 /**
- * One command for each job a sentence names, in the order said. Null when it names one job only. `open` keeps the jobs
+ * One command for each job a sentence names, in the order to do them. Null when it names one job only. `open` keeps the jobs
  * Ask did not draft itself. Reading only: every job becomes a button.
  */
 export function readAskJobs(message: string, read: (words: string) => readonly PaletteCommand[], knows: (command: PaletteCommand, words: string) => boolean, open: readonly string[] | null = null): AskJobs | null {
-  const pieces = stripConversationalEdgesV1(message).replace(ONE_LOOK, look => look.replaceAll(' ', '\u0001')).split(JOB_JOINERS)
-    .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' '))).filter(piece => piece.length > 0 && !FILLER.test(piece));
-  if (pieces.length < 2 || pieces.length > MAX_PARTS || pieces.some(piece => CONDITION.test(piece))) return null;
+  const pieces = splitWishes(message);
+  if (pieces.length < 2 || pieces.length > MAX_JOBS || pieces.some(piece => CONDITION.test(piece))) return null;
   const jobs: AskJob[] = [], missed: string[] = [];
   let verb: string | null = null, thing: string | null = null;
   for (const piece of pieces) {
     const withVerb: string[] = verb ? [`${verb} ${piece}`] : [];
-    const tries: readonly string[] = [...thing && OBJECT.test(piece) ? [piece.replace(OBJECT, `the ${thing}`)] : [], ...STARTS_WITH_A_THING.test(piece) ? [...withVerb, piece] : [piece, ...withVerb]];
+    const tries: readonly string[] = [...thing && OBJECT.test(piece) && !WHOLE_PHOTO.test(piece) ? [piece.replace(OBJECT, `the ${thing}`)] : [], ...STARTS_WITH_A_THING.test(piece) ? [...withVerb, piece] : [piece, ...withVerb]];
     const words: string | undefined = tries.find(said => {
       const found = read(said)[0];
       // A verb taken over must fit: "zoom in and dance" is no second zoom.
@@ -69,7 +71,7 @@ export function readAskJobs(message: string, read: (words: string) => readonly P
     if (!command) missed.push(piece);
     else if (!jobs.some(job => job.command.id === command.id)) jobs.push({ command, words: spoken });
   }
-  return { jobs, missed, ordered: jobs.filter(job => !ON_SCREEN_ONLY.has(job.command.group)).length > 1 };
+  return { jobs: inWorkingOrder(jobs), missed, ordered: jobs.filter(job => !ON_SCREEN_ONLY.has(job.command.group)).length > 1 };
 }
 
 const plainWords = (words: string): string => ` ${words.toLowerCase().replace(/[’‘]/gu, "'").replace(/[^\p{L}\p{N}']+/gu, ' ').trim()} `;

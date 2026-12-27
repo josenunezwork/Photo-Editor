@@ -1,4 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { creativeAssignmentFollowUpV1 } from './intentCompiler';
 import { readDraftScopeFollowUpV1 } from './regions/draftScopeFollowUp';
@@ -126,7 +127,7 @@ export function resolveAskBackReferenceV1(
     return matched.length === 1 ? `undo that and ${matched[0]!}` : text;
   }
   const other = OTHER_SIDE_RE.exec(words);
-  if (!other) return text;
+  if (!other) return sayFollowUpInFull(text, earlier[0] ?? '') ?? text;
   let currentSide: string | null = null;
   for (const rawItem of earlier) {
     const { any, side } = readSingleSide(rawItem);

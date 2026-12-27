@@ -3,6 +3,7 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
+import { resolveAskBackReferenceV1 } from '@/lib/automation/agent/creativePartner/backReference';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
@@ -122,6 +123,8 @@ function readDevice(text: string, before: Interpretation | null, first: string |
 
 export function askOutcome(commands: readonly PaletteCommand[], text: string, after?: string): Outcome {
   if (isNonPhotoRequest(text)) return { steps: [], offers: [], offered: [], asks: false };
+  // The runtime says out in full what only points back at the sentence before.
+  if (after !== undefined && readDevice(after, null, null)?.steps.length) text = resolveAskBackReferenceV1(text, [after]);
   const before = after === undefined ? null : interpret(after, null, null);
   const device = readDevice(text, before, after ?? null) ?? { steps: [], unmet: [text], asks: true };
   const menuCommand = (id: string) => commands.find(command => command.id === readLayerCommandId(id).commandId)!;
