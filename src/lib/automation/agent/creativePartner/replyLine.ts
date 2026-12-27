@@ -319,6 +319,7 @@ function scopedSentence(target: DraftScopeRegionTargetV1, description: string): 
   if (words === 'Inversion removed') return `Removed the color inversion on ${area}.`;
   if (words.startsWith('Pixelated')) return `Pixelated ${area}${words.slice('Pixelated'.length).replace(/^, (.+)$/u, ' ($1)')}.`;
   if (words.startsWith('Blurred')) return `Blurred ${area}${words.slice('Blurred'.length).replace(/^, (.+)$/u, ' ($1)')}.`;
+  if (/^(?:A little )?less blur\b/iu.test(words)) return `${words.replace(/, .+$/u, '')} on ${area}${words.includes(', ') ? ` (${words.slice(words.indexOf(', ') + 2)})` : ''}.`;
   if (/^(?:More|Less) contrast\b/u.test(words)) return `${words.startsWith('More') ? 'Added' : 'Reduced'} contrast on ${area}${words.slice(words.indexOf('contrast') + 'contrast'.length)}.`;
   if (/^(?:Lifted|Recovered|Compressed|Softened|Balanced|Applied|Brought out)\b/u.test(words)) return `${words} on ${area}.`;
   if (/^(?:Brighter|Darker|Warmer|Cooler|Greener|Sharper|Softer|Cleaner|Black and white|More vivid|Less vivid|More saturated|Less saturated|A little less|Less (?:warm|cool|bright|dark|sharp|soft|golden))\b/u.test(words)) return `Made ${area} ${lower(words)}.`;
@@ -441,25 +442,26 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const listed = phrases(changes, follow ? follow.small : /\b(?:bit|little|slightly|touch|tad)\b/iu.test(repairedInput.text));
   // Subordinate highlight/shadow headroom helpers keep single-intent replies focused on the quality asked for.
   const singleIntentListed = (() => {
-    if (follow || listed.length <= 1 || /\b(?:and|then|also)\b|,|;/iu.test(wording)) return listed;
-    if (changes.some(c => c.kind === 'temperature') && !/\b(?:bright|dark|light|dim|exposure|shadow|highlight)/iu.test(wording)) {
+    const intentWording = wording.replace(/^undo (?:that|this|it) and\s+/iu, '');
+    if (follow || listed.length <= 1 || /\b(?:and|then|also)\b|,|;/iu.test(intentWording)) return listed;
+    if (changes.some(c => c.kind === 'temperature') && !/\b(?:bright|dark|light|dim|exposure|shadow|highlight)/iu.test(intentWording)) {
       const primary = listed.filter(item => item.change.kind === 'temperature');
       if (primary.length > 0) return primary;
     }
-    if (/\b(?:contrast|contrastier|contrasty|flat|flatter)\b/iu.test(wording) && !/\b(?:bright|dark|light|dim|exposure)/iu.test(wording)) {
+    if (/\b(?:contrast|contrastier|contrasty|flat|flatter)\b/iu.test(intentWording) && !/\b(?:bright|dark|light|dim|exposure)/iu.test(intentWording)) {
       const primary = listed.filter(item =>
         (item.change.field === 'contrastPermille' && item.change.to > 0)
         || item.change.kind === 'curves'
         || item.change.kind === 'clarity');
       if (primary.length > 0) return primary;
     }
-    if (/\b(?:bright|brighter|brighten|light|lighter|lighten|dark|darker|darken)\b/iu.test(wording) && !/\b(?:contrast|flat)\b/iu.test(wording)) {
+    if (/\b(?:bright|brighter|brighten|light|lighter|lighten|dark|darker|darken)\b/iu.test(intentWording) && !/\b(?:contrast|flat)\b/iu.test(intentWording)) {
       const primary = listed.filter(item => !(item.change.field === 'contrastPermille' && Math.abs(item.change.to) <= 15));
       if (primary.length > 0) return primary;
     }
     if (changes.some(c => c.kind === 'vibrance')
       && changes.every(c => c.kind === 'vibrance' || (c.kind === 'brightness-contrast' && c.field === 'brightnessPermille'))
-      && !/\b(?:bright|dark|light|dim|exposure)\b/iu.test(wording)) {
+      && !/\b(?:bright|dark|light|dim|exposure)\b/iu.test(intentWording)) {
       const primary = listed.filter(item => item.change.kind === 'vibrance');
       if (primary.length > 0) return primary;
     }
@@ -731,7 +733,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const groups = [...new Set(places)].map(place => `${joinWords(singleIntentListed.filter((_, index) => places[index] === place).map(item => item.words), 'and')}${place}`);
     return reply(capitalise(joinWords(groups, 'and')), false);
   }
-  if (singleIntentListed.length === 1 && !singleIntentListed[0]!.reduction) return reply(`${capitalise(singleIntentListed[0]!.words)}, ${amount(singleIntentListed[0]!.change)}`);
+  if (singleIntentListed.length === 1 && (!singleIntentListed[0]!.reduction || (singleIntentListed[0]!.change.kind === 'gaussian-blur' && singleIntentListed[0]!.change.to > 0))) return reply(`${capitalise(singleIntentListed[0]!.words)}, ${amount(singleIntentListed[0]!.change)}`);
   return reply(capitalise(joinWords(singleIntentListed.map(item => item.words), 'and')));
 }
 

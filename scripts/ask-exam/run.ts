@@ -5,6 +5,9 @@
  *   … --first-button-only                             counts a second button as half an answer
  *   … --tables-only                                       without the learned reader, as before its file is there
  *   … --json <path>                                       also writes every result, to compare two runs
+ * Values in a list: width, height, percent, ratio (1.5 or "5:7"), color, format, layer, area, text or name, count, stops, mode, unit, dpi, kilobytes (or size: "800 KB"),
+ * pixels or radius, degrees (clockwise is positive). "+60" for a width or height is so much more than the photo has. A step may be an `any`, and one of its answers may be `steps` again.
+ * A layer a list names is on the page for that sentence.
  * Development only: nothing in the app imports this folder. No browser, no network, no photo.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -12,8 +15,9 @@ import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandEx
 import { agentCommandParityDecisionV1 } from '@/lib/automation/agent/agentCommandParityDecisions';
 import { openCommandReader } from '@/lib/command/learned/commandReader';
 import { setCommandReader } from '@/lib/command/learned/learnedCommands';
+import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import { askOutcome, type Outcome, type Step, type Values } from './ask.testkit';
-import { readExamCommands } from './catalog.testkit';
+import { EXAM_PHOTO, openExamPage, readExamCommands } from './catalog.testkit';
 
 type Want = Readonly<{ command?: string; values?: Values; steps?: readonly Want[]; any?: readonly Want[]; asks?: true; nothing?: true }>;
 type Sentence = Readonly<{ say: string; kind: string; want: Want; after?: string }>;
@@ -27,26 +31,57 @@ const numbersOnly = process.argv.includes('--numbers-only');
 const firstButtonOnly = process.argv.includes('--first-button-only');
 
 const COLORS: Readonly<Record<string, string>> = { white: 'ffffff', black: '000000', red: 'ff0000', blue: '0000ff', green: '00ff00', gray: '808080', orange: 'ffa500', yellow: 'ffff00' };
+/** Other names for the same value, looked for when Ask's button has none by the first. */
+const ALSO: Readonly<Record<string, readonly string[]>> = { pixels: ['radius'], radius: ['pixels'], name: ['text'], text: ['name'] };
+const KILOBYTES = /^(\d+(?:\.\d+)?) ?([km])b$/iu;
+/** The app's own table, for the color names COLORS has not got. Pale ones lie close to white, so they have to be met closely. */
+const namedColor = (name: string): string | undefined => resolveBackgroundColourName(name)?.rgb.map(byte => byte.toString(16).padStart(2, '0')).join('');
+
 function sameValue(name: string, wanted: string | number, got: string | number | undefined): boolean {
   if (got === undefined) return false;
+  if (typeof wanted === 'string') {
+    const ratio = name === 'ratio' ? /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/u.exec(wanted) : null;
+    if (ratio) return sameValue(name, Number(ratio[1]) / Number(ratio[2]), got);
+    if ((name === 'width' || name === 'height') && /^\+\d+$/u.test(wanted)) return sameValue(name, EXAM_PHOTO[name] + Number(wanted), got);
+  }
   if (typeof wanted === 'number') return Math.abs(Number(got) - wanted) <= (name === 'ratio' ? 0.01 : Math.max(0.1, Math.abs(wanted) * 0.02));
   const plain = (value: string | number) => String(value).toLowerCase().replace(/^#/u, '').trim();
   if (name !== 'color') return plain(got) === plain(wanted);
-  const hex = COLORS[plain(wanted)] ?? plain(wanted), found = COLORS[plain(got)] ?? plain(got);
+  const pale = COLORS[plain(wanted)] ? undefined : namedColor(plain(wanted));
+  const hex = COLORS[plain(wanted)] ?? pale ?? plain(wanted), found = COLORS[plain(got)] ?? plain(got);
   const bytes = (value: string) => [0, 2, 4].map(at => Number.parseInt(value.slice(at, at + 2), 16));
-  return /^[0-9a-f]{6}$/u.test(hex) && /^[0-9a-f]{6}$/u.test(found) ? bytes(hex).every((byte, at) => Math.abs(byte - bytes(found)[at]!) <= 100) : hex === found;
+  return /^[0-9a-f]{6}$/u.test(hex) && /^[0-9a-f]{6}$/u.test(found) ? bytes(hex).every((byte, at) => Math.abs(byte - bytes(found)[at]!) <= (pale ? 20 : 100)) : hex === found;
 }
-const sameValues = (want: Want, step: Step): boolean => Object.entries(want.values ?? {}).every(([name, value]) => sameValue(name, value, step.values[name]));
+function sameValues(want: Want, { values }: Step): boolean {
+  return Object.entries(want.values ?? {}).every(([name, value]) => {
+    const size = name === 'size' ? KILOBYTES.exec(String(value)) : null;
+    if (size) return sameValue('kilobytes', Number(size[1]) * (/k/iu.test(size[2]!) ? 1 : 1000), values.kilobytes);
+    // The photo is the lowest layer, and "background" is what people call it.
+    if (name === 'layer' && value === 'background' && values.layer === 'photo') return true;
+    return sameValue(name, value, values[[name, ...(ALSO[name] ?? [])].find(one => values[one] !== undefined) ?? name]);
+  });
+}
 const choices = (want: Want): readonly Want[] => want.any?.flatMap(choices) ?? [want];
+/** The rows of steps that are right, each step with its choices. An answer to one step that is several steps itself makes a row of its own. */
+function rowsOf(want: Want): readonly (readonly (readonly Want[])[])[] {
+  return (want.steps ?? [want]).reduce<(readonly (readonly Want[])[])[]>((rows, one) => {
+    const single = choices(one).filter(choice => !choice.steps);
+    const ways = [...(single.length > 0 ? [[single]] : []), ...choices(one).filter(choice => choice.steps).flatMap(rowsOf)];
+    return rows.flatMap(row => ways.map(way => [...row, ...way]));
+  }, [[]]);
+}
+const best = (marks: readonly Mark[]): Mark => [...marks].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))[0]!;
 
 function mark(want: Want, outcome: Outcome): Mark {
-  if (want.any) return want.any.map(one => mark(one, outcome)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))[0]!;
-  const { steps, offers, offered: carried } = outcome;
+  if (want.any) return best(want.any.map(one => mark(one, outcome)));
+  const { steps, offers } = outcome;
   const idle = steps.length === 0 && offers.length === 0;
   if (want.nothing) return idle ? 'right' : 'wrong';
   if (want.asks) return steps.length > 0 ? 'wrong' : outcome.asks || idle ? 'right' : 'part';
-  if (idle) return 'none';
-  const wanted = (want.steps ?? [want]).map(choices);
+  return idle ? 'none' : best(rowsOf(want).map(row => markRow(row, outcome)));
+}
+
+function markRow(wanted: readonly (readonly Want[])[], { steps, offers, offered: carried }: Outcome): Mark {
   const left = new Set(steps);
   let full = 0, some = 0, buttons = 0;
   for (const oneOf of wanted) {
@@ -98,6 +133,7 @@ const unknown = [...new Set(sentences.flatMap(sentence => leaves(sentence.want))
 if (unknown.length > 0) console.log(numbersOnly ? `${unknown.length} commands in this list are not in the catalog.` : `Not in the catalog: ${unknown.join(', ')}`);
 
 const results = sentences.map(sentence => {
+  openExamPage(leaves(sentence.want).flatMap(({ values }) => typeof values?.layer === 'string' ? [values.layer] : []));
   const outcome = askOutcome(commands, sentence.say, sentence.after);
   const id = leaves(sentence.want)[0]?.command;
   return { sentence, outcome, mark: mark(sentence.want, outcome), menu: id ? byId.get(id)?.group ?? 'Layer' : '(nothing may start)' };

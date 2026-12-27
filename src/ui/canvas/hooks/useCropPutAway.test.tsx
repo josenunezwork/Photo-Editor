@@ -12,7 +12,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import type { CanvasInteraction } from './interactionTypes';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { CropActionStripSeat } from '@/ui/canvas/overlay/CropActionStripSeat';
-import { useCropPreviewEntry } from './useCropPreviewEntry';
+import { cropFrameAtRest, useCropPreviewEntry } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
 
 const rect = { h: 40, w: 60, x: 10, y: 20 };
@@ -92,14 +92,14 @@ function openEntry() {
   const showToast = vi.fn();
   const focusGeometry = vi.fn(() => true);
   // In the order CanvasView calls them.
-  const view = renderHook(({ tool }: { tool: EditorState['activeTool'] }) => {
+  const view = renderHook(({ doc, tool }: { doc: Document | null; tool: EditorState['activeTool'] }) => {
     const entry = useCropPreviewEntry({
       canvasRef: { current: canvas }, completionRef: { current: { focusGeometry } as never }, compositorRef: { current: { isContextLost: () => false } as never },
-      containerRef: { current: section }, document, otherWorkIsActive: () => false, showToast, state: { ...state, interaction: interactionRef.current } as never,
+      containerRef: { current: section }, document: doc, otherWorkIsActive: () => false, showToast, state: { ...state, interaction: interactionRef.current } as never,
     });
-    useCropPutAway({ activeTool: tool, containerRef: { current: section }, document, interactionRef, setInteraction });
+    useCropPutAway({ activeTool: tool, containerRef: { current: section }, document: doc, interactionRef, setInteraction });
     return entry;
-  }, { initialProps: { tool: 'crop' as EditorState['activeTool'] } });
+  }, { initialProps: { doc: document, tool: 'crop' as EditorState['activeTool'] } });
   return { focusGeometry, interactionRef, showToast, view };
 }
 
@@ -113,7 +113,7 @@ it('lets Tab go on to the second custom figure', () => {
   fireEvent.change(width, { target: { value: '18' } });
   // A browser takes the focus away and lets the app draw before it gives the focus to the next field.
   act(() => width.blur());
-  view.rerender({ tool: 'crop' });
+  view.rerender({ doc: useEditorStore.getState().document, tool: 'crop' });
   expect(focusGeometry).not.toHaveBeenCalled();
 });
 
@@ -121,10 +121,27 @@ it('keeps a box begun by choosing a ratio, which the entry must not end first', 
   const { interactionRef, showToast, view } = openEntry();
   expect(view.result.current.start('canvas')).toBe(true);
   interactionRef.current = crop;
-  view.rerender({ tool: 'crop' });
-  for (const tool of ['move', 'crop'] as const) act(() => { useEditorStore.setState({ activeTool: tool }); view.rerender({ tool }); });
+  view.rerender({ doc: useEditorStore.getState().document, tool: 'crop' });
+  for (const tool of ['move', 'crop'] as const) act(() => { useEditorStore.setState({ activeTool: tool }); view.rerender({ doc: useEditorStore.getState().document, tool }); });
   expect(showToast).not.toHaveBeenCalled();
   expect(interactionRef.current).toMatchObject({ angle: 0.1, rect, type: 'crop' });
+});
+
+it('still starts from a captured start callback after an edit and Undo replace the document', () => {
+  const { showToast, view } = openEntry();
+  const capturedStart = view.result.current.start;
+  useEditorStore.getState().selectAll();
+  const edited = useEditorStore.getState();
+  useDocumentTabsStore.setState({ activeTabId: 'tab', tabs: [{ id: 'tab', session: { document: edited.document, history: edited.history } }] as never });
+  view.rerender({ doc: edited.document, tool: 'crop' });
+  expect(capturedStart('canvas', undefined, true)).toBe(true);
+
+  useEditorStore.getState().undo();
+  const undone = useEditorStore.getState();
+  useDocumentTabsStore.setState({ activeTabId: 'tab', tabs: [{ id: 'tab', session: { document: undone.document, history: undone.history } }] as never });
+  view.rerender({ doc: undone.document, tool: 'crop' });
+  expect(capturedStart('canvas', undefined, true)).toBe(true);
+  expect(showToast).not.toHaveBeenCalled();
 });
 
 it('exits Crop to Move when Cancel is pressed on an at-rest crop frame, but keeps Crop when modified', async () => {
@@ -159,6 +176,16 @@ it('exits Crop to Move when Cancel is pressed on an at-rest crop frame, but keep
   expect(interactionRef.current).toBeNull();
   expect(useEditorStore.getState().activeTool).toBe('move');
 
+  // Armed Draw Horizon on an untouched frame stays at rest (never blocking Save/Rotate), while Cancel keeps Crop active.
+  useEditorStore.setState({ activeTool: 'crop' });
+  const armedHorizon: CanvasInteraction = { ...atRest, drawHorizon: true };
+  expect(cropFrameAtRest(armedHorizon, photo)).toBe(true);
+  interactionRef.current = armedHorizon;
+  rerender(<CanvasActionsProvider><TooltipProvider><CropActionStripSeat {...props} cropPreview={armedHorizon} /></TooltipProvider></CanvasActionsProvider>);
+  fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+  expect(interactionRef.current).toBeNull();
+  expect(useEditorStore.getState().activeTool).toBe('crop');
+
   // Modified frame: Cancel clears the interaction while staying in Crop.
   useEditorStore.setState({ activeTool: 'crop' });
   interactionRef.current = crop;
@@ -166,4 +193,17 @@ it('exits Crop to Move when Cancel is pressed on an at-rest crop frame, but keep
   fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
   expect(interactionRef.current).toBeNull();
   expect(useEditorStore.getState().activeTool).toBe('crop');
+});
+
+it('preserves drawHorizon when Straighten starts while switching from Move to Crop', () => {
+  const { interactionRef, view } = openEntry();
+  useEditorStore.setState({ activeTool: 'move' });
+  view.rerender({ doc: useEditorStore.getState().document, tool: 'move' });
+  interactionRef.current = null;
+  useEditorStore.setState({ activeTool: 'crop' });
+  expect(view.result.current.start('canvas', undefined, true, true)).toBe(true);
+  // Simulate the first tool-switch render where React interaction state is still null before setInteraction commits.
+  interactionRef.current = null;
+  view.rerender({ doc: useEditorStore.getState().document, tool: 'crop' });
+  expect(interactionRef.current).toMatchObject({ type: 'crop', drawHorizon: true });
 });

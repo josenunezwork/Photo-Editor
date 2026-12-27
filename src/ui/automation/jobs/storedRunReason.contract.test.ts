@@ -5,7 +5,8 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { CREATIVE_SERIES_RUNTIME_COPY } from '@/lib/automation/project/jobs/creativeSeriesRuntimeCopy';
-import { projectBatchCancellationReportSummary, projectBatchPartialReportSummary, projectBatchReportSummary } from '@/lib/automation/project/jobs/projectBatchReport';
+import { projectBatchPartialReportSummary, projectBatchReportSummary } from '@/lib/automation/project/jobs/projectBatchFinishedReport';
+import { projectBatchCancellationReportSummary } from '@/lib/automation/project/jobs/projectBatchReport';
 import { PROJECT_METHOD_COPY, PROJECT_METHOD_LEGACY_REASONS } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { imageSizeLimitCopy } from '@/lib/platform/imageSizeLimitCopy';
 import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
@@ -19,7 +20,7 @@ const JOBS = 'src/lib/automation/project/jobs';
 /** Every file whose sentences can end up in a run's outcome, attempt, step, skip reason or event. */
 const WRITERS = [
   ...['coordinator', 'projectBatchExecutor', 'projectMethodExecutor', 'database', 'projectBatchPlan', 'projectBatchRetention',
-    'projectBatchReport', 'projectLookRolloutPlan', 'projectMethodPlan', 'projectMethodRunCommit', 'projectMethodRunDriver',
+    'projectBatchReport', 'projectBatchFinishedReport', 'projectLookRolloutPlan', 'projectMethodPlan', 'projectMethodRunCommit', 'projectMethodRunDriver',
     'projectMethodApplyParallel', 'projectMethodStorage', 'projectMethodPhotoPrepare', 'projectMethodPrepareItem',
     'projectMethodSourceReader', 'projectMethodBatchPool', 'projectMethodCandidateCodec', 'adaptiveResolver', 'goalEnvelope',
     'creativeSeriesJobPort', 'creativeSeriesRuntimeCopy'].map(name => `${JOBS}/${name}.ts`),
