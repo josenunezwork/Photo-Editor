@@ -22,4 +22,6 @@ export async function createAutomationBlankDocument(payload: AutomationCreateBla
     savedProjectName: null,
     startContext: 'blank-canvas',
   });
+  // As after opening a photo: with the Start screen in front, every command on the new page would be refused.
+  state.setHubOpen(false);
 }

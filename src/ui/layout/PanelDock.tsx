@@ -593,6 +593,24 @@ export function PanelDock({
           return true;
         }
         const dock = target?.closest('#editor-panel-dock');
+        if (destination.kind === 'layer-control') {
+          const layers = dock?.querySelector<HTMLElement>('[data-testid="drive-layers-panel"]');
+          if (!layers) return false;
+          const control = layers.querySelector<HTMLElement>(
+            destination.control === 'opacity'
+              ? '[data-layer-opacity-control="true"] [role="slider"]'
+              : '[data-layer-blend-mode-control="true"] button',
+          );
+          const focusTarget = control && canFocusPanelDockTarget(control) && !control.matches(':disabled, [aria-disabled="true"]')
+            ? control : target;
+          if (!canFocusPanelDockTarget(focusTarget)) return false;
+          focusTarget.focus({ preventScroll: true });
+          if (document.activeElement !== focusTarget) return false;
+          const section = focusTarget.closest<HTMLElement>('[data-dock-panel]');
+          if (section?.parentElement) revealProPanelDockTarget(section.parentElement, section, 0);
+          state.acknowledgePanelDockFocus(requestGeneration);
+          return true;
+        }
         const viewport = dock?.querySelector<HTMLElement>(
           state.experienceMode === 'essentials' ? '[data-essential-panel-scroll="properties"]' : ADJUST_BODY,
         );
@@ -609,8 +627,13 @@ export function PanelDock({
           const disclosure = viewport.querySelector<HTMLElement>(`[data-inspector-section="${destination.id}"]`);
           const button = disclosure?.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="true"]');
           if (!disclosure || !canFocusPanelDockTarget(button)) return false;
-          button.focus({ preventScroll: true });
-          if (document.activeElement !== button) return false;
+          const field = destination.field
+            ? disclosure.querySelector<HTMLInputElement>(`input[data-transform-field="${destination.field}"]:not(:disabled)`)
+            : null;
+          const focusTarget = field && canFocusPanelDockTarget(field) ? field : button;
+          focusTarget.focus({ preventScroll: true });
+          if (document.activeElement !== focusTarget) return false;
+          if (focusTarget === field) field.select();
           revealProPanelDockTarget(viewport, disclosure, state.experienceMode === 'essentials' ? 0 : undefined);
         }
         state.acknowledgePanelDockFocus(requestGeneration);

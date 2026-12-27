@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { executeProjectBatchTarget, prepareProjectBatchExecution } from '@/lib/automation/project/jobs/projectBatchExecutor';
 import { buildProjectBatchSubmission } from '@/lib/automation/project/jobs/projectBatchPlan';
-import { parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { runAutomationRecipe, type AutomationRuntime } from '@/lib/automation/recipe/runtime';
 import type { LibraryProject } from '@/lib/library/types';

@@ -6,9 +6,10 @@ import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { closeTurnIntoShapes, useTurnIntoShapesDialog } from '@/lib/shell/turnIntoShapesState';
 import { createShapesTracer, type ShapesTracer } from '@/lib/vector/shapesTracer';
 import { svgPathData } from '@/lib/vector/svgPathData';
+import { TRACE_MAX_COLORS, TRACE_MIN_COLORS, TRACE_PRESETS, TRACE_PRINT_MIN_COLORS, type TracePreset } from '@/lib/vector/traceChoices';
 import {
-  defaultOptionsForPreset, TRACE_MAX_COLORS, TRACE_MIN_COLORS, TRACE_PRINT_MIN_COLORS, TRACE_QUICK_PIXELS, TraceCancelledError,
-  type TraceOptions, type TracePictureAnalysis, type TracePreset, type TraceResult,
+  defaultOptionsForPreset, TRACE_QUICK_PIXELS, TraceCancelledError,
+  type TraceOptions, type TracePictureAnalysis, type TraceResult,
 } from '@/lib/vector/traceTypes';
 import type { Size } from '@/model/types';
 import { hasPendingRasterCommit } from '@/state/editorStore';
@@ -28,7 +29,6 @@ import { TURN_INTO_SHAPES_COPY as COPY } from './turnIntoShapesCopy';
 /** The most room the picture takes in the window. */
 const STAGE = { width: 636, height: 476 } as const;
 const GONE_MS = 600;
-const KINDS = ['logo', 'line-art', 'print'] as const satisfies readonly TracePreset[];
 /** Of the time it takes to keep the shapes, the part in which they are drawn once more in full. */
 const DRAWING = 0.6;
 
@@ -178,7 +178,7 @@ function TurnIntoShapesWindow({ open }: Readonly<{ open: boolean }>) {
         {isUnread ? <p className="text-[13px] leading-5 text-primary" role="alert">{COPY.unread}</p> : null}
         {options && picture && start ? <>
           <div className="grid">
-            <ToggleGroup items={KINDS.map((kind) => ({ disabled: isBusy, label: COPY.kinds[kind], value: kind }))} label={COPY.kind} value={options.preset}
+            <ToggleGroup items={TRACE_PRESETS.map((kind) => ({ disabled: isBusy, label: COPY.kinds[kind], value: kind }))} label={COPY.kind} value={options.preset}
               onValueChange={(kind) => { setNotice(null); change(defaultOptionsForPreset(kind as TracePreset, picture.seen)); }} />
           </div>
           {options.preset === 'line-art' ? null : <ValueRow {...row} label={COPY.colors} max={TRACE_MAX_COLORS} min={options.preset === 'print' ? TRACE_PRINT_MIN_COLORS : TRACE_MIN_COLORS}

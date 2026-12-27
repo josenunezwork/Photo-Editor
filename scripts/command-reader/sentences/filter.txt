@@ -1,0 +1,1722 @@
+# editor.filter.background-blur
+blur the background
+soften whats behind the person
+make background out of focus
+keep the dog sharp, blur the rest
+blur everything behind the car
+background blur please
+defocus the backdrop
+the room behind me is distracting, make it soft
+i want that portrait mode effect where only she is sharp
+the trees behind him compete with his face
+make the flowers stand out from the messy garden behind
+people behind us should be fuzzy, not us
+it looks flat, i want depth behind the subject
+the shelves behind the vase are too busy and crisp
+only the cat should be in focus, whatever is behind it melts
+my desk in the back is a mess, can it go hazy
+make it look like it was shot with a wide open lens behind the bride
+the crowd behind my daughter should not be readable
+Hi, could you soften the background so my son stands out more?
+Would you mind blurring what is behind the cake, the kitchen is untidy
+I took this for my profile and would love the office behind me to be out of focus
+Hello, please keep the flower sharp and gently blur all that lies behind it
+This is for a listing, so could the garage behind the bike be blurred?
+can you make the street behind grandma soft, she is what matters
+blur teh background
+bakcground blur pls
+blurbackground
+make the bacground fuzy
+backgroud out of focus plz
+please make blurry the back of photo
+i want background not sharp, only person sharp
+do the blur behind of the man
+the fond must be blur, not the woman
+background blur
+blurry backdrop
+soft behind subject
+blur the park behind the two kids
+make the white wall of books behind him hazy
+leave the red bicycle crisp and blur the alley
+
+# editor.filter.box-blur
+box blur
+apply a box blur
+run the box filter blur
+use box averaging blur
+blur with a square kernel
+do a plain box average
+add box style blurring
+i want a flat even average of neighbouring pixels
+smear each pixel into an equal square around it
+a crude blocky kind of softness, not the bell curve one
+blur it with every neighbour counted the same
+average the pixels in a little square all over
+that fast simple blur with slightly squarish highlights
+i want bright dots to smear out into little squares
+the uniform averaging one, not the smooth gaussian kind
+soften it with a mean filter
+replace each pixel by the mean of the square around it
+a quick rough blur where lights turn boxy
+Could you please use the box blur on this layer, I want to compare it
+Hello, I need the simple box blur for a texture I am making
+For my class I have to show what a box blur does to a photo, can you apply it
+Would you be so kind as to run a mean filter over the picture
+I prefer the boxy blur to the soft one here, please apply it
+could you do a box blur with a small radius, just to take the edge off
+boxblur
+box blurr
+bos blur pls
+aply box blur
+box bluer on picture
+please make box blur to the image
+i need blur of type box
+apply me the average blur of square
+use the filter of mean blur
+box filter
+mean blur
+square average blur
+box blur with radius 5
+box blur radius 20 on the whole layer
+a box blur of 3 pixels please
+
+# editor.filter.chromatic-aberration
+add chromatic aberration
+split the color channels at the edges
+give it color fringes
+add rgb edge fringing
+fake a cheap lens color split
+put some color bleed on edges
+add lens fringe effect
+i want red and cyan ghosts around the outlines
+make the edges shimmer with offset colors like an old 3d picture
+it should look like the colors are slightly misaligned
+give the corners those rainbow rims a bad lens makes
+separate the red from the blue a little toward the sides
+a subtle colored halo on one side of everything, on purpose
+make it feel like a vintage camera where colors dont line up
+i want that trippy double edge in different colors
+the letters should have a red shadow on one side and blue on the other
+it looks too clean and digital, smear the colors apart at the rim
+outlines with offset red green blue please
+Could you add a touch of chromatic aberration so it feels more like real glass?
+Hello, I would like a gentle color split toward the corners for a music cover
+For a retro poster, please pull the color channels apart a bit
+Would you mind giving the photo some deliberate color fringing?
+I am after a stylish lens flaw, colored edges, nothing too strong
+can you make the red and blue drift away from each other near the borders
+chromatic abberation
+cromatic aberation pls
+addcolorfringes
+rgb splt effect
+chromatik abberration on it
+make the colors separate on the border please
+i want effect of colors moved, red and blue on edges
+put the aberration chromatic on this picture
+do edges with color double
+color fringing effect
+rgb split edges
+lens color fringe
+add 4 pixels of red blue offset
+purple and green fringes around the building
+split the colors around the neon sign
+
+# editor.filter.clouds
+render clouds
+generate a cloud texture
+fill the layer with clouds
+make a clouds pattern
+draw random soft clouds
+create cloudy noise
+add the clouds filter
+i need a smoky puffy texture made from scratch
+fill this blank layer with something like fog blotches
+make a soft random mottled gray pattern
+give me a billowy texture i can blend over my photo
+i want a procedural sky puff pattern, not a real sky
+cover the empty layer in wispy random shapes
+something like drifting smoke generated by the computer
+a soft blotchy noise i can use as a mist overlay
+i need random light and dark puffs as a base texture
+make a plasma like haze to paint a background from
+produce a fresh random mist pattern on this layer
+Hello, could you fill this new layer with a generated cloud texture?
+I am making a mask for fog and would like a random cloudy pattern, please
+Would you render some clouds on the empty layer so I can blend them in?
+For a game background I need a soft generated cloud pattern, thank you
+Could you please create that random puffy noise for me to use as a texture
+I want to try the clouds render on this layer and see how it looks
+rendr clouds
+cloud textur
+genrate clouds pls
+makeclouds
+clouds filtr on layer
+please make the clouds drawing on this layer
+i want create texture of cloud
+put generated cloud in the layer empty
+fill with the noise like clouds
+cloud noise
+paint in some generated clouds on a blank layer
+smoke texture fill
+white and blue random clouds on this layer
+clouds with a bigger scale, like 200
+generate a gray cloud pattern for a fog mask
+
+# editor.filter.comic
+comic filter
+apply the comic effect
+cartoon filter with ink edges
+turn on the comic filter
+use the comic effect with adjustable edges
+filter it into comic art
+add the comic filter as an adjustment
+i want the comic filter where i can set how many color steps
+flat color bands and black outlines that i can tune
+make the outlines inky and the shading stepped, with sliders
+comic style filter, i want to control edge strength myself
+just the comic effect, no extra color boost
+posterized cel shading with dark lines as a live filter
+cel shade it with 4 tones and outlines
+i need the toon shader thing on this layer
+give it hard shading steps and drawn contours i can adjust later
+the comic one from the filter menu, not the look
+ink the edges and flatten the tones, keeping the colors as they are
+Could you apply the comic filter so I can fine tune the levels afterwards?
+Hello, I would like the comic effect from the filters on my holiday snap
+Please run the comic filter, I want to adjust the outline thickness myself
+For a school project could you use the comic filter on this portrait?
+Would you mind adding the comic filter without changing how saturated it is
+I want the cartoon filter itself, as I will grade the colors separately
+comic filtr
+commic effect filter
+cartoonfilter
+comik filter pls
+toon filter plz
+please apply filter comic on my image
+i want the filter of bande dessinee
+make with the filter comics
+use effect of comic drawing with lines
+comic effect
+cel shading
+toon outline filter
+comic filter with 6 color levels
+comic filter on the dog, strong edges
+cel shade the motorbike with 3 tones
+
+# editor.filter.dither
+dither filter
+apply ordered dithering
+add the dither effect
+dither it to few levels
+use a dither pattern
+reduce tones with dot patterns
+put the dither adjustment on
+i want that grid of tiny dots that fakes in between shades
+make the gradients into a regular checkered speckle
+it should shade with a repeating pixel pattern instead of smooth tones
+like an old computer screen that could only show a few shades, with patterned dots
+fake the missing colors with a fine crosshatched pixel weave
+the sky should break into an orderly stipple of pixels
+i want visible patterned pixels where tones change
+cut it down to 2 levels and mix them with a pattern
+a tidy matrix of dots to shade the whole thing
+the bayer style thing on my photo
+keep the colors but make shading pixel patterned, only that
+Could you add the dither filter so I can choose the number of levels?
+Hello, please apply an ordered dither to this layer for my pixel project
+I would like to try dithering on the portrait, just the filter itself
+For an e-ink style test, would you mind dithering the photo?
+Please use the plain dither filter, I will handle the colors afterwards
+Can you dither this to four tones, I want to see the pattern clearly
+dithr
+ditehr effect pls
+ditherfilter
+dithring on the pic
+aply dither
+please do the dithering to image
+i want the filter dither with levels
+make picture with dot pattern of few tones
+put tramage effect dither
+ordered dither
+dither pattern
+bayer dithering
+dither with 3 levels
+dither the lighthouse to 2 levels
+dithering on the black and white cat, 6 levels
+
+# editor.filter.edge-detect
+edge detect
+find the edges
+show only the outlines
+detect edges in the photo
+extract the contours
+run edge detection
+keep just the edge lines
+i want black picture with glowing lines where things meet
+throw away the fills and leave the borders of shapes
+show me where the brightness changes sharply
+it should look like an x ray of only the shapes
+make everything dark except the boundaries between objects
+i need to see the outlines of the building and nothing else
+flat areas should go black, edges light up
+like a sobel filter
+i want to check which edges are crisp by seeing them alone
+turn the photo into a map of its borders
+trace every contour and drop the colors of the surfaces
+Could you run edge detection so I can see the structure of this scene?
+Hello, I need an outline map of this machine part, please detect the edges
+For a tracing exercise, would you extract the edges from my photo?
+Please apply the edge detect filter, I am studying the composition
+Would you mind showing only the lines where one object ends and another begins?
+I want the edge finder on this layer to use it later as a mask
+edge detct
+egde detection
+findedges
+detet edges pls
+show the outlins only
+please detect the borders of image
+i want only the lines of the objects
+make appear the contours in the photo
+do the detection of edge
+find edges
+contour detection
+outlines only
+bright edges on black for the bridge
+detect edges of the 3 bottles
+edge map of the leaf
+
+# editor.filter.emboss
+emboss the photo
+apply the emboss filter
+make a gray relief
+emboss filter please
+turn it into a relief
+use embossing on the picture
+press it into gray metal
+i want it to look carved in stone, all gray with raised edges
+like the image was stamped into a sheet of tin
+flat gray with little highlights and shadows along the outlines
+make the picture look like a shallow sculpture
+it should feel like you could run a finger over the bumps
+an engraved coin kind of effect for the whole photo
+like a plaster cast of my picture
+raised ridges where the edges are, everything else plain gray
+make the face look chiselled out of a wall
+give the photo itself a 3d relief, lit from one side
+turn my drawing into something like an embossed seal in gray
+Could you emboss this photo so it looks like a carved plaque?
+Hello, I would like the emboss filter on the texture layer, please
+For a certificate background, would you make this picture into a relief?
+Please try the emboss effect, I want to overlay it for more texture
+Would you mind turning the image into that gray raised look?
+I want to see my logo sketch as a relief, can the emboss filter do that
+embos
+emboss filtr
+embosed effect on photo
+makeitrelief
+emobss pls
+please make the relief effect on picture
+i want image like sculpted gray
+do the emboss to the photo
+put the photo in bas relief
+relief effect
+gray embossing
+carved stone look
+emboss it with light from 135 degrees
+emboss the tree bark photo
+a gray relief of the old clock
+
+# editor.filter.film-grain
+add film grain
+put some grain on it
+give it analog grain
+sprinkle fine grain
+film grain effect
+add grain like old film
+make it grainy
+it looks too smooth and digital, rough it up like real film
+i miss that sandy texture old photographs have
+the skin looks like plastic, add some organic texture
+a fine flickery texture like a movie from the seventies
+i want those tiny specks you see in high speed film shots
+the sky is too clean, dust it with a natural film texture
+make it feel shot on 35mm, only the texture
+add that soft gritty surface without changing the colors
+it should have the tooth of a darkroom print
+the gradients are banding, hide it with a little film texture
+rough and moody like a concert shot on fast film
+Could you add a gentle film grain, it feels a bit sterile at the moment
+Hello, I would like some analog grain on my wedding photo, not too heavy
+To match my other pictures, please give this one the same kind of grain
+Would you mind adding film grain so the two layers blend better together?
+I love old cinema, so could you make the surface of this shot grainy
+Please put a tasteful amount of grain over the portrait
+add grian
+film grane pls
+addfilmgrain
+grainy efect
+flim grain on it
+please add the grain of cinema
+i want texture of old film with small points
+put grain in my photograph
+make the picture with granulation of film
+film grain
+analog grain
+more grainy
+grain at size 2 and fairly strong
+black and white grain over the beach shot
+a little grain on the night street, about 15 percent
+
+# editor.filter.find-cables-and-wires
+remove the power lines
+find the wires
+get rid of cables
+erase the overhead lines
+clean up the wires
+detect cables in the photo
+take out the telephone lines
+there are black lines across the sky, make them go away
+the view is ruined by those strings between the poles
+my sunset has thin lines cutting right through it
+something is crisscrossing above the roof, i want a clean sky
+the tram lines over the old town spoil the postcard feel
+those droopy black threads between the houses should vanish
+the mountain would look perfect without the lines in front
+there are leads trailing across my living room floor, spot them
+behind the church there are electricity lines everywhere
+the ski lift rope crosses my whole shot
+a tangle of wiring hangs over the street, sort it out
+Could you find the power lines in this picture so I can remove them?
+Hello, the wires spoil my photo of the cathedral, would you mind finding them
+I am selling the house and the overhead cables look ugly, can they be removed
+Please look for all the cables in the sky and let me check them first
+Would you be able to pick out the telephone wires for me to erase?
+My balcony view is full of lines, could you track them down and clear them
+remove wiers
+powerlines gone pls
+findcables
+get rid of the cabels
+wirs in the sky delete
+please take off the electric wires from the photo
+i want to erase the cords of electricity in the sky
+can you search the cables and remove
+the lines of current must to disappear
+remove wires
+power line cleanup
+cables begone
+erase the 3 wires above the red house
+find the cables over the harbour
+clear the lines around the clock tower
+
+# editor.filter.gaussian-blur
+gaussian blur
+blur the whole photo
+make it all soft
+add a smooth blur
+apply a blur to this layer
+soften everything evenly
+run gaussian
+make the entire picture out of focus
+i want it dreamy smeared all over so text on top is readable
+turn the photo into a soft wash of color
+it should look like seen without my glasses
+everything fuzzy, same amount everywhere
+smooth it until no details can be made out
+i need a soft backdrop from this whole image for a slide
+the standard bell curve blur, please
+make the layer hazy so the icons over it stand out
+unreadable please, blur the full thing gently and evenly
+take away all the fine detail with a nice smooth blur
+Could you blur this entire layer, I want to use it as a wallpaper behind text
+Hello, would you please soften the whole image with a gaussian blur?
+The picture is too sharp for a backdrop, could you make it all smooth and soft
+Please apply a gentle all over blur, I will lower it later if needed
+Would you mind blurring everything so private details cannot be read
+I want the normal smooth blur on this duplicate layer, thank you
+gausian blur
+gaussian blurr pls
+blurit
+gauss blur
+blrr the whole pic
+please make all the image blurry
+i want to do fuzzy the complete photo
+apply the flou gaussien
+put blur soft in all picture
+blur everything
+gaussian
+soft blur
+gaussian blur radius 8
+blur the screenshot by 25 pixels, all of it
+a light 2 pixel gaussian on the scan
+
+# editor.filter.glitch
+add a glitch effect
+glitch the photo
+make it glitchy
+digital glitch please
+corrupt the image on purpose
+apply the glitch filter
+datamosh it
+make it look like a broken video signal
+chunks of the picture should be shoved sideways
+i want it to seem like the file got damaged
+torn horizontal slices with colors jumping out
+like a hacked screen in a thriller
+it should stutter and break into shifted blocks
+my album art needs that malfunctioning computer vibe
+like the download failed halfway and scrambled rows
+give it a cyber error feel with displaced strips
+as if the transmission is breaking up
+make parts of the face jump out of place digitally
+Could you add a glitch effect for my electronic music flyer?
+Hello, I would love the photo to look like a corrupted file, please
+For a tech themed post, would you mind glitching this picture a bit?
+Please break up the image with digital errors, but keep it recognisable
+Would you make it look like a faulty stream, with shifted blocks?
+I am doing a horror thumbnail, can you give it a creepy digital glitch
+glich
+glitch efect pls
+addglitch
+gltich the pic
+glitchy look plz
+please do effect of broken digital image
+i want like the screen is in error
+make bug visual on my photo
+put the glitch in this picture
+glitch it
+corrupted signal
+digital breakup
+heavy glitch over the city at night
+glitch the skateboard shot with 12 slices
+a red and cyan glitch on the robot toy
+
+# editor.filter.glow
+add the glow filter
+glow filter on photo
+make the lights bloom
+add bloom to highlights
+make bright parts glow
+apply a glow adjustment
+give the highlights a halo
+the candles should spill a soft light around them
+i want the street lamps to shine with a haze round each one
+bright spots need that radiant bleed, colors stay as they are
+make the fairy lights look like they are really lit
+the window light should flare softly into the room
+let the white dress radiate a little, only the glow
+the sun on the water should sparkle with soft halos
+it needs some shine spreading out from the light areas
+i want to set how strong the bloom is and where it starts
+make the neon sign in my photo actually look lit
+a luminous fuzz around everything bright
+Could you add a glow to the lamps, the evening photo feels a bit dull
+Hello, would you please let the highlights bloom gently in this portrait?
+I want the glow filter itself with sliders, not a ready made look, please
+For the holiday card, can the lights on the tree glow a bit more
+Would you mind adding some bloom so the fireworks feel brighter?
+Please make the bright areas of this concert shot bleed light softly
+add glo
+glow effct pls
+addbloom
+glowing lihgts
+glwo filter
+please make shine the lights of photo
+i want halo around the bright things
+put luminous effect on highlight
+do the lights more radiating
+glow filter
+bloom effect
+highlight halo
+glow with radius 30
+bloom on the lanterns, strength about half
+make only the brightest moon pixels glow, high threshold
+
+# editor.filter.halftone
+halftone effect
+apply a halftone screen
+make it printed dots
+turn into black dots
+halftone filter please
+add a halftone pattern
+screen it like newsprint
+i want it to look like a photo in an old newspaper, in ink dots
+big dots in dark areas and tiny dots in light ones
+like when you zoom into a cheap print and see round spots
+the picture should be built from a grid of circles of varying size
+give it that pop art dot shading, single screen
+make my face out of dots like on a printed flyer
+i need it for screen printing a shirt with one ink
+it should look photocopied from a paper with a dot screen
+the classic printing dot pattern, not the four color one
+break the tones into round blobs on a regular grid
+a punk zine style with visible print dots
+Could you turn this portrait into a halftone for my gig poster?
+Hello, I would like the newspaper dot effect on this picture, please
+For a one color print job, would you mind making a halftone of it
+Please apply a halftone screen with fairly large dots so it reads from afar
+Would you make this look like it was printed in yesterdays paper
+I am designing a sticker and want the plain halftone dots on the photo
+halfton
+half tone efect
+halftonedots
+haltone pls
+newpaper dots
+please make the photo in points like journal
+i want the effect of printing with dots
+put the trame of dots in image
+do halftone on my picture
+halftone screen
+newsprint dots
+dot screen
+halftone with dot size 12
+halftone the rooster at a 45 degree angle
+big halftone dots on the vintage car
+
+# editor.filter.high-pass
+high pass
+apply high pass filter
+run a high pass
+make a high pass layer
+filter with high pass
+add the highpass
+extract fine detail only
+turn it flat gray with just the edges showing through
+i want the layer i use for overlay sharpening
+remove the soft tones and keep the texture on neutral gray
+a gray image where only the crisp details remain visible
+keep the fine stuff, throw out the big patches of light and color
+i need to isolate pores and lines onto gray for retouching
+prepare the duplicate so i can blend it to crisp up the original
+strip the lighting and leave the detail on a mid gray base
+it should look almost blank gray with faint outlines
+separate the small detail from the broad shading
+get me the frequency layer with only the sharp bits
+Could you run a high pass on the copy, I will set it to overlay myself
+Hello, I want to sharpen the old way, please give me a high pass layer
+For retouching, would you mind leaving only the texture on gray?
+Please apply high pass with a small radius to this duplicated layer
+Would you be kind enough to make the gray detail version of this layer
+I follow a tutorial that says to use high pass, can you do that step
+hi pass
+highpas filter
+highpass pls
+hig pass on layer
+high pas
+please apply the pass high to the image
+i want the filter passe haut
+make layer gray with only details
+do high pass for sharpening after
+the high pass thing for retouching
+detail on gray
+gray texture layer
+high pass with radius 3
+high pass the copy at 10 pixels
+a 1.5 pixel high pass of the fur
+
+# editor.filter.hsv-noise
+add hsv noise
+hsv noise filter
+randomize hue and saturation per pixel
+jitter the hue randomly
+noise in hue saturation value
+apply hsv grain
+scatter random tone and shade variation
+i want each pixel to wander a little in shade of color
+speckle it by changing hue, not by adding red green blue dots
+random color tints pixel by pixel that stay near the original hue
+give flat paint some mottled variation in saturation
+noise that only touches brightness and color strength, i can choose which
+make the plain fill vary like real paint with slight hue drift
+i need noise based on hue with separate sliders for saturation and value
+break up the flat color with tiny shifts of tint
+disturb the saturation randomly across the picture
+a confetti effect where hues jump around
+noise with a hue distance setting
+Could you add some HSV noise so this flat green looks more natural?
+Hello, please vary the hue of the pixels at random, just slightly
+For a fabric texture, would you mind adding noise in hue and value only
+Please apply the HSV version of noise, not the RGB one
+Would you jitter the saturation a bit so the fill is less uniform
+I am experimenting and would like random hue shifts over the layer, thanks
+hsv nois
+hvs noise pls
+hsvnoise
+add hsv noize
+noise hsv filtr
+please put noise of hue and saturation
+i want random change of the tint in pixels
+apply bruit hsv
+make noise by hue value
+hsv noise
+hue jitter
+saturation noise
+hsv noise with hue 10
+value noise of 0.2 on the blue backdrop
+random hue speckle on the gray wall layer
+
+# editor.filter.kaleidoscope
+kaleidoscope
+apply kaleidoscope effect
+mirror it into a mandala
+make a kaleidoscope pattern
+repeat it in mirrored wedges
+kaleidoscope filter please
+fold it into symmetry
+i want my flower photo to become a round repeating ornament
+slices of the picture reflected around the center
+like looking through that toy tube with mirrors
+make a snowflake like pattern out of this image
+everything should radiate in matching mirrored segments
+turn the leaves into a symmetrical star design
+a psychedelic mirrored wheel from my photo
+i need a pattern where one piece repeats around a circle
+make stained glass style symmetry from the sunset
+it should look like a rose window built of the picture
+copy one triangle of the scene all the way round
+Could you make a kaleidoscope out of my garden picture for a puzzle?
+Hello, I would love a mirrored mandala made from this shot, please
+For a meditation poster, would you mind turning the photo into symmetry
+Please apply the kaleidoscope with many segments so it looks intricate
+Would you show me what these candies look like through a kaleidoscope?
+My kids would enjoy seeing the dog as a kaleidoscope, can you do it
+kaleidscope
+kaliedoscope pls
+makemandala
+kalaidoscope effct
+kaleido scope on pic
+please do the effect caleidoscope
+i want my photo repeated as mirror circle
+make symmetry round with the image
+put kaleidoscopio on this
+kaleidoscope it
+mirror mandala
+radial mirroring
+kaleidoscope with 8 segments
+a 6 slice kaleidoscope of the peacock
+rotate the mirrored wedges by 30 degrees
+
+# editor.filter.lens-correction
+lens correction
+fix lens distortion and vignetting
+correct the lens problems
+fix barrel distortion
+remove the purple fringing
+straighten curved walls
+undo what my lens did
+the door frames bow outward, make them straight
+my wide angle shot has a bulging horizon, flatten it
+the corners came out darker than the middle because of the camera
+there is a violet outline around the branches that shouldnt be there
+buildings look rounded at the sides, i want true lines
+the tiles curve like a barrel, set them right
+a green rim shows along high contrast edges, clean it
+the room looks pinched in the middle, repair that
+my action camera bends everything, make it look normal
+brighten the dim corners and unbend the edges in one go
+the shelf is straight in real life but curved in my picture
+Could you correct the lens flaws, the windows of the house look bent
+Hello, would you please remove the color fringes my old lens left behind?
+This is an architecture photo, so could the curved lines be fixed
+Please fix the dark corners and curvature caused by the lens
+Would you mind correcting the distortion before I send it to the client
+I shot this very wide and the walls lean into curves, can you help
+lens corection
+fix lense
+lenscorrection
+purpel fringe remove
+fix teh barrel thing
+please correct the deformation of objective
+i want straight the lines that camera made curve
+remove the defaults of the lens
+the camera did the walls round, repair please
+lens fix
+defringe
+correct barrel pincushion
+fix pincushion on the 24mm interior shot
+remove purple edges around the white gull
+brighten lens corners by about 20 percent
+
+# editor.filter.lens-distortion
+add lens distortion
+apply barrel distortion
+add a fisheye curve
+bend it like a wide lens
+pincushion the picture
+warp with lens curvature
+add or remove lens curve
+i want the photo to bulge like seen through a peephole
+make straight lines bow outward on purpose
+give my dog that funny big nose wide angle look across the frame
+pull the corners outward so it curves like a dome
+squeeze the middle so the edges bend inward
+it should look like a skate video shot from very close
+curve the whole frame as if through a door viewer
+i only want to change the curve, no color or corner fixes
+round off the horizon like a tiny fisheye camera
+make the grid look like it wraps a ball
+exaggerate the wide angle feeling of the street
+Could you add a fisheye style curve for a playful pet portrait?
+Hello, I would like some barrel distortion to imitate a cheap security camera
+For a music video still, would you mind bending the frame like a wide lens
+Please apply lens distortion only, I want to play with the curvature
+Would you give this room a slight pincushion warp to see how it looks?
+I want the edges to curve as if the camera had a very wide lens
+lens distorsion
+fisheye efect pls
+addfisheye
+barel distortion
+lens distrotion
+please make the photo curved like fish eye
+i want deform as big angle objective
+put the effect of lens round
+do distortion of lens
+fisheye
+barrel warp
+wide lens curve
+fisheye the skyline at strength 0.4
+negative distortion on the chessboard
+a strong bulge lens effect on the cat portrait frame
+
+# editor.filter.lens-flare
+add a lens flare
+put a flare in
+lens flare filter
+add sun glare
+drop a flare on it
+render a lens flare
+add a bright flare spot
+i want rings of light as if the sun hit the camera
+put a shining sun burst with little circles in the corner
+it needs that movie moment where light strikes the glass
+make it look like i shot into the sun
+a star of light with ghost discs trailing across
+give the headlight a sparkling burst with reflections
+add a dazzling point of light above the mountain
+those round reflections you get from bright lamps, add them
+a glint coming from the top right of the sky
+the space scene needs a blazing light with rings
+i want to place a sunburst and choose where it sits
+Could you add a lens flare near the horizon to make it more dramatic?
+Hello, would you put a soft sun flare in the upper left, please
+For my travel cover, I would like the glare of the sun added
+Please add only a flare, no color grading or anything else
+Would you mind placing a little flare on the knights sword
+The sky feels empty, could you render a flare up there
+lense flare
+lens flair pls
+addflare
+sun flar on photo
+lens falre
+please add the light reflect of lens
+i want the sun shine effect with circles
+put a eclat of sun on picture
+make the reflection of objective with light
+lens flare
+sun glare
+flare burst
+a warm orange flare at the top right
+blue flare behind the drummer
+lens flare of size 2 over the lighthouse
+
+# editor.filter.light-leak
+add a light leak
+light leak effect
+leak some light in
+put an orange leak on it
+apply the light leak filter
+add film light bleed
+wash one side with leaked light
+like the back of the old camera was opened and light got in
+a warm red orange smear creeping from the edge
+i want that accidental glow burning across a corner of the film
+one side of the picture should be flooded with a hazy color streak
+it needs the fogged edge of a toy camera shot
+a soft band of amber spilling over from the left
+make it feel like a mistake on an old roll of film
+a diagonal colored haze across the frame
+tint just one edge with a hot light wash
+the summer photo could use a sunny stain from the side
+give me those burnt orange patches at the border
+Could you add a light leak so it feels like an old holiday snapshot?
+Hello, would you mind spilling a warm leak over the right side?
+For a nostalgic slideshow, please add the light leak effect alone
+Please put a subtle leak on the corner, without the rest of a vintage look
+Would you let some pink light bleed into the frame from above
+I would like that film burn feeling on the picnic shot, thank you
+light leek
+lite leak pls
+lightleak
+ligth leak efect
+film burn on the pic
+please add the leak of light in photo
+i want color light entering from the side like old film
+put fuite de lumiere on it
+make the photo with light escaped
+light leak
+film burn
+edge light bleed
+a red leak from the left at 45 degrees
+pink leak covering 30 percent of the frame
+yellow light leak across the bicycle
+
+# editor.filter.motion-blur
+motion blur
+add motion blur
+blur in one direction
+make a speed blur
+streak it sideways
+apply directional blur
+add movement blur
+i want the car to look like it is racing
+smear the picture along a straight line
+the runner should feel fast, not frozen
+like the camera moved while the shutter was open
+horizontal speed streaks across the whole layer
+make it look like shot from a moving train
+drag everything diagonally as if in a rush
+it feels static, add a sense of movement in one direction
+the falling rain should stretch into vertical lines
+a whoosh effect behind the cyclist layer
+smudge it all along the angle i choose
+Could you add motion blur to the background layer so the bike seems to speed?
+Hello, please give this duplicated layer a horizontal motion blur
+For an energetic sports poster, would you mind streaking the photo sideways
+Please blur it as though everything is rushing from right to left
+Would you make the waves copy smear a little in the direction of travel
+I want a directional blur on the taxi layer to suggest speed, thanks
+motion blurr
+moton blur pls
+motionblur
+speed blure
+mtion blur layer
+please make the blur of movement
+i want the picture like fast moving in one side
+put blur of speed horizontal
+do the flou de mouvement
+speed streaks
+directional blur
+moving blur
+motion blur at 45 degrees
+30 pixel motion blur, straight across
+vertical motion blur on the waterfall layer
+
+# editor.filter.oil-paint
+oil paint filter
+apply oil paint effect
+make brush daubs with the filter
+use the oil paint adjustment
+add an oil paint texture
+run oil paint on layer
+oil paint with adjustable radius
+i want the oil paint filter alone, no extra color or contrast
+melt the details into thick dabs and leave the colors as they are
+little blobs of paint where the fine texture was, with a size slider
+i want to set how chunky the paint strokes are
+smear the pixels into buttery patches as a filter
+just the daubing effect, i will grade it myself
+flatten texture into wet paint clumps
+the filter that makes fur and leaves turn into dabs
+make details gloopy like thick pigment, i will tune the radius
+give the layer a smeary impasto filter
+only the oil filter from the menu please
+Could you apply the oil paint filter with a small brush size?
+Hello, I would like to adjust the oil effect myself, please add the filter
+For a layered artwork, would you mind running only the oil paint filter
+Please use the oil paint filter so I can change the radius later
+Would you add the filter version of oil paint to the background layer
+I need the oil effect without any of the color boost, thank you
+oil pant filter
+oilpaint
+oil paint efect pls
+oil piant
+oil filtr on it
+please apply filter of oil paint
+i want the filter peinture huile
+put the effect oil with radius
+make filter of oil painting only
+just the oil filter with its size knob
+oil daubs
+oil effect slider
+oil paint with radius 4
+chunky oil paint, radius 10, on the meadow
+oil filter on the old fishing boat layer
+
+# editor.filter.pinch-bulge
+pinch or bulge
+bulge the middle
+pinch the center
+apply pinch bulge
+make it swell outward
+suck it into the middle
+spherical bulge please
+make his nose look huge like in a funny mirror
+the middle of the picture should balloon toward me
+squeeze everything toward one point
+puff out the belly of the teapot for a joke
+make the cats face look like it is pressed against glass
+pull the pixels inward like a drain
+i want a round spot to swell like a bubble
+shrink the center as if it is being swallowed
+a funhouse effect where one circle area inflates
+give the eyes a cartoonish pop by swelling a round area
+collapse the middle of the pattern into itself
+Could you bulge the center a little, it is for a birthday joke
+Hello, would you mind pinching the middle of this swirl of sand
+For a silly card, please make the dogs snout look enormous with a bulge
+Please apply the pinch effect with a wide radius so it is gentle
+Would you make the clock face swell out of the picture
+I am after a warped bubble in the middle of the photo, thanks
+pinch buldge
+buldge efect
+pinchbulge
+bulg the face pls
+pich the center
+please make the image inflate in middle
+i want to squeeze the center of photo
+do the swelling round effect
+make big ball deformation in the picture
+pinch
+bulge effect
+punch outward
+pinch strength minus 0.5
+bulge radius 300 in the middle of the pumpkin
+pinch toward the red button
+
+# editor.filter.pixelize
+pixelate it
+pixelize the photo
+make big square blocks
+mosaic the pixels
+censor with pixels
+apply pixelize
+blocky pixel effect
+turn the picture into chunky little squares
+the face should be unrecognisable behind tiles of color
+make it look low resolution on purpose
+i want it like a very old video game, just bigger pixels
+the number plate should become blocks
+break everything into a grid of flat colored squares
+like the censoring they do on the news
+fewer, fatter pixels please
+make the screenshot text unreadable with squares
+a retro 8 bit feeling by enlarging the pixels
+each patch should be one solid square of its average color
+Could you pixelate the selected face so the person stays anonymous?
+Hello, would you please turn this address into blocks before I share it
+For a guess the picture game, could you make it very blocky
+Please apply pixelize with large squares over the whole layer
+Would you mind giving my portrait that chunky digital tile look
+I want to hide what is on the screen by pixelating it, thank you
+pixelat
+pixlate pls
+pixelise
+piksel the face
+make pixles big
+please do the pixels very big in photo
+i want the image in small squares
+put mosaic on the face of the man
+pixeliser this part
+pixelate
+big blocks
+censor squares
+pixel size 20
+pixelate the license plate with 12 pixel blocks
+pixelize the parrot into 40 px squares
+
+# editor.filter.polar-coordinates
+polar coordinates
+apply polar coordinates
+wrap the image into a circle
+unwrap a circle into a strip
+make a tiny planet
+convert to polar
+bend the panorama round
+i want my panorama rolled up into a little globe
+curl the horizon until both ends meet in a ring
+the skyline should circle around like a world seen from space
+take this round dial and lay it out flat as a straight band
+map the rectangle onto a disc
+make the stripes turn into concentric circles
+turn the picture inside out around its center point
+spin the city into a sphere of buildings standing outward
+open up the circular pattern into a long ribbon
+coil the whole photo like a tunnel seen from inside
+rectangle to round coordinate warp please
+Could you turn my beach panorama into one of those little planets?
+Hello, I would like to unroll this round mosaic into a flat strip, please
+For a travel album cover, would you mind wrapping the skyline into a circle
+Please run polar coordinates on the layer, I want to see the result
+Would you make a tiny world out of the wide field photo?
+I saw those circular planet pictures, can you do that with mine
+polar coordinats
+polar cordinates pls
+tinyplanet
+tiny planet efect
+polr coords
+please make my panorama like small planet
+i want to roll the photo in circle
+convert the image in coordinates polar
+make round world from picture
+tiny planet
+polar warp
+unwrap the circle
+tiny planet from the 360 style harbour shot
+unroll the clock face into a line
+wrap the striped fabric into rings, polar style
+
+# editor.filter.radial-blur
+radial blur
+spin blur it
+add zoom blur
+blur in circles
+blur outward from the center
+apply radial blur
+rotational blur please
+make it feel like i am rushing straight into the scene
+streaks should fly out from the middle
+the wheel should look like it is spinning
+like zooming the lens while taking the shot
+everything around the center smeared in rings
+a dizzy twirling softness without bending the shapes into a swirl
+i want a burst of speed lines toward the viewer
+keep the middle calm and let the edges whirl
+it should feel like a merry go round in motion
+pull the eye to the center with rays of blur
+hyperspace jump kind of smear
+Could you add a zoom style blur centered on the skier?
+Hello, would you please give the carousel a spinning blur
+For a party flyer, can the lights streak outward from the middle
+Please apply radial blur around the point where the ball is
+Would you mind making the forest path feel like we are rushing down it
+I want the ceiling fan to seem in motion with a circular blur
+radial blurr
+zoom bluer
+radialblur
+spin blur pls
+radail blur
+please make blur turning around center
+i want the effect of zoom with blur
+do the flou radial
+blur like rotation on picture
+spin blur
+zoom burst
+circular blur
+zoom blur of amount 30
+spin blur centered on the bike wheel
+radial smear from the top left, on the stage lights
+
+# editor.filter.repeat-last-filter
+repeat the last filter
+do that filter again
+run the previous filter once more
+apply the same filter again
+redo my last filter
+filter again, same settings
+same effect one more time
+whatever filter i just used, put it on this layer too
+i liked what that did, do another round of it
+one more pass of the thing i just did from the filter menu
+give this layer the treatment i gave the other one a moment ago
+a bit more of that, run it a second time
+hit it again with the same settings as before
+it was not strong enough, stack the same filter once more
+i switched layers, now do the last effect here as well
+no new settings, just what i chose last time
+apply my previous filtering to this one
+twice please, the filter from just now
+Could you run the last filter again on this other layer?
+Hello, would you mind repeating the filter I used a minute ago
+That worked nicely, so please apply it once more with identical settings
+I do not remember its name, but please do the last filter again
+Would you be so kind as to reapply the previous filter to the selection
+Please repeat what the filter menu did last, I want it stronger
+repeat last filtr
+do filter agian
+lastfilter again
+repet the filter pls
+same fiter again
+please do again the last filter
+i want the same effect another time
+make one more the filter of before
+apply again what i did with filter
+filter again
+repeat filter
+last effect again
+run the last filter 1 more time
+the previous filter on the sky layer too
+repeat that filter on the second photo layer
+
+# editor.filter.rgb-noise
+add rgb noise
+add color noise
+rgb noise filter
+speckle it with color dots
+add random static
+apply noise to channels
+put noise on the image
+i want tiny red green and blue specks all over
+it should look like a high iso shot with colored speckles
+like the static on a tv with no signal, mixed over my picture
+add digital sensor noise to make it look like a night phone shot
+random dots in every channel with their own sliders
+make the clean render look noisy like a real camera sensor
+sprinkle colorful grit, not the soft film kind
+i need more noise in the blue channel than the others
+dirty it with electronic fuzz
+the pasted object is too clean compared with the noisy photo, match it
+gaussian noise per channel please
+Could you add some RGB noise so my composite looks less artificial?
+Hello, please put colored static over this layer, fairly subtle
+For testing a denoiser, would you mind adding digital noise to the photo
+Please apply the RGB kind of noise, I want separate control of each color
+Would you make this flat gray layer full of random color specks
+I want the look of a noisy old webcam, can you add noise like that
+rgb niose
+add noice
+rgbnoise
+colour nois pls
+ad noise
+please add the noise of colors
+i want random points red green blue
+put bruit in the picture
+make static on photo with colors
+rgb noise
+color static
+sensor noise
+rgb noise with 0.1 in red only
+a bit of noise, around 5 percent, on the night sky
+monochrome digital noise on the smooth backdrop
+
+# editor.filter.ripple
+ripple effect
+apply ripple
+make it wavy in one direction
+add the ripple filter
+wobble the lines
+sine ripple distortion
+ripple the picture sideways
+i want straight edges to zigzag gently like a flag
+it should look like a reflection in slightly moving water, in even rows
+make every row shift back and forth in a regular pattern
+the buildings should shimmy left and right like a heat mirage
+a wiggly distortion running straight across, not in rings
+like looking through ribbed bathroom glass
+make the fence posts snake
+give it that dizzy wobble from a dream sequence in parallel bands
+shake the outlines into smooth squiggles
+the text should undulate like it is printed on cloth in the wind
+bend everything in a repeating s shape
+Could you add a ripple so the mirrored mountains look like lake water?
+Hello, would you please make the lines wobble a little, side to side
+For a summer design, I would like a wavy heat haze distortion, thanks
+Please use ripple and not the circular waves, straight bands only
+Would you mind rippling the reflection layer to make it believable
+I want the stripes in this picture to become squiggly
+riple
+ripple efect pls
+addripple
+rippel filter
+wobbly linez
+please make the image in zigzag soft
+i want the photo move like wavy water in lines
+put ondulation on the picture
+do the ripple in vertical
+ripple
+wavy distortion
+wobble it
+ripple with amplitude 15
+vertical ripple with a wavelength of 40
+ripple the pool tiles gently
+
+# editor.filter.scanlines-crt
+add scanlines
+crt screen effect
+make it an old monitor
+scanline filter please
+add tv lines
+apply crt scanlines
+retro screen lines
+i want thin dark stripes like on an old tube television
+it should look like a photo taken of an arcade cabinet screen
+horizontal lines across everything like a 90s monitor
+make my game screenshot feel like it runs on a chunky old tv
+like watching it on grandpas television set
+the image needs that striped glow of a tube display
+give it the feel of a security monitor from long ago
+dim every other row
+a vintage computer terminal display look with stripes
+like footage from an old video tape shown on a tube
+rows of fine black lines over the portrait
+Could you make this look like it is showing on an old tube monitor?
+Hello, I would love some scanlines over my pixel art, please
+For an arcade night flyer, would you mind adding the screen stripes
+Please apply the CRT effect so it feels like an eighties broadcast
+Would you put subtle horizontal lines on it, like an analog display
+My channel art needs a retro television touch with lines
+scan lines pls
+crt efect
+addscanlines
+scanlins
+old tv lnes
+please make lines of old television on image
+i want effect screen cathodic
+put horizontal stripes like monitor old
+make the photo as in ancient tv
+scanlines
+crt effect
+tube tv look
+scanlines every 4 pixels
+green terminal stripes over the menu screenshot
+strong scanlines on the space invader drawing
+
+# editor.filter.sharpen
+sharpen it
+sharpen the photo
+make it crisper
+add some sharpness
+quick sharpen please
+apply sharpen
+crisp up the details
+the picture is a little soft, tighten it up
+i want the eyelashes to stand out more clearly
+it looks slightly mushy, can it be snappier
+the lettering on the sign needs to read cleaner
+it went blurry after i shrank it, bring the bite back
+the fur on the dog looks smeared, define it
+just one simple sharpening, no dials to fuss with
+my scan lost its edge, firm up the lines
+make the feathers pop with a bit more definition
+everything feels a tiny bit hazy in the fine detail
+the texture of the bread should look more defined
+Could you sharpen this a touch before I print it?
+Hello, my photo of the baby is a bit soft, would you please sharpen it
+I resized it for the web and would like the plain sharpen applied, thanks
+Please give the image a little more crispness, nothing fancy
+Would you mind making the details of the watch clearer?
+It is for a catalogue, so could you make the stitching look sharp
+sharpn
+sharpen pls
+sharpenit
+shrapen the pic
+make it sharper plz
+please do the photo more sharp
+i want more clear the details
+put sharpness to my image
+make not blurry the small things
+sharpen
+crisper details
+more sharpness
+sharpen by about 30 percent
+sharpen the bee on the sunflower
+a mild sharpen on the 2 faces
+
+# editor.filter.sketch
+sketch filter
+apply the sketch effect
+turn into line drawing with filter
+use the sketch adjustment
+add sketch filter to layer
+sketch effect with strength slider
+filter it into a sketch
+i want the sketch filter alone so i can tune how strong it is
+pale paper with drawn lines, adjustable, without extra contrast
+let me control the strength of the drawn effect
+just the raw sketch effect on this layer, i will adjust tones later
+graphite style lines as a filter i can change afterwards
+the filter version of the drawing effect, not the ready look
+wash out the surfaces and leave penciled outlines, with a dial
+make the lines of the drawing fainter or stronger as i like
+a sketched filter i can lower to half
+i need the sketch op on top of my adjustments
+only the sketching filter from the menu please
+Could you add the sketch filter so I can set the strength myself?
+Hello, I would like the sketch effect from the filter menu on this house
+For an architect handout, would you mind applying the sketch filter only
+Please put the sketch filter on the copy, I will blend it over the original
+Would you apply the sketch filter with a gentle strength to begin with
+I want to experiment with the sketch filter settings on my portrait
+sketch filtr
+skech effect filter
+sketchfilter
+scetch filter pls
+sketsh it with filter
+please apply the filter of sketch
+i want filter croquis on photo
+use the effect sketch with force
+put the filter drawing sketch
+sketch adjustment pls
+sketch effect
+sketch strength slider
+sketch filter at strength 3
+sketch filter on the old church layer
+a faint sketch filter, strength 1
+
+# editor.filter.smooth-skin
+smooth the skin
+soften skin
+apply smooth skin
+make skin look even
+skin smoothing please
+clean up her complexion
+gentle skin retouch, smoothing only
+his face looks blotchy, even it out but keep the pores
+the cheeks look rough, make them rested
+i look tired and grainy in the face, calm the skin down
+make my complexion look like i slept well
+the skin texture is too harsh in this light
+soften the face without touching eyes, lips or hair
+i dont want it to look like plastic, just less uneven skin
+her forehead looks bumpy, tone that down
+the camera made my skin look worse than it is
+take the harshness off the arms and neck
+baby rash makes the cheeks patchy, ease it a little
+Could you smooth my skin a bit, the flash was not kind
+Hello, would you please make the brides complexion look softer yet natural
+This is for my profile picture, can the skin look a little more even
+Please reduce the rough patches on his face while keeping it believable
+Would you mind gently smoothing the skin in our family photo
+I would love my grandmother to look fresh, just soften the skin slightly
+smoth skin
+smooth sking pls
+softenskin
+skin smoting
+make skin smoot
+please make the skin more soft
+i want the face without roughness
+do smooth the peau of the woman
+clean the skin of my face to be uniform
+smooth skin
+softer complexion
+even skin tone texture
+skin smoothing at 40 percent
+smooth the skin of the 2 girls
+soften the skin on the mans face a little
+
+# editor.filter.spread
+spread filter
+apply spread
+scatter the pixels
+jitter pixels around
+diffuse the pixels randomly
+use the spread effect
+shuffle neighbouring pixels
+i want the edges to crumble into random grains of the picture
+like the image was sprayed on with a rough airbrush
+pixels should jump a few steps from where they belong
+make the outlines ragged and sandy without adding new colors
+it should look like seen through heavily frosted shower grit
+a powdery dispersed effect using only the existing colors
+fray every border as if the paint spattered
+break the smooth lines into a speckled mess of nearby dots
+shake each pixel a little out of place
+a pointy crumbly texture like chalk on rough paper
+toss the pixels about horizontally and vertically
+Could you spread the pixels a little so the edges look rough?
+Hello, I would like to scatter the pixels of this shadow layer, please
+For a sandy texture, would you mind jittering the pixels around
+Please apply the spread filter with a small distance
+Would you make the lettering look like it is dissolving into grains
+I want that random displacement of pixels, the spread one
+spred
+spread efect pls
+scaterpixels
+sprea filter
+jiter the pixels
+please move the pixels random around
+i want the points of image dispersed
+do the effect of spread on layer
+make pixels go out of their place a bit
+spread pixels
+pixel scatter
+random jitter
+spread by 8 pixels
+spread amount 20 on the tree silhouette
+scatter the edges of the red heart 5 pixels
+
+# editor.filter.tilt-shift
+tilt shift
+apply tilt shift filter
+blur top and bottom
+keep a sharp band in middle
+add tilt shift blur
+tilt shift adjustment
+blur outside a horizontal strip
+only a stripe across the picture should be in focus
+the top and the bottom should fade soft, center stays crisp
+i want to choose where the sharp band sits and how wide
+fake a shallow focus by blurring above and below
+a vertical strip in focus and the sides blurry
+focus just the row of people, soften sky and foreground
+toy town depth of field without boosting the colors
+just the band blur, leave the saturation alone
+let the street in the middle stay clear and the rest drift out
+a selective focus line through the bridge
+gradual blur away from one sharp line
+Could you add a tilt shift so only the road across the middle is sharp?
+Hello, I would like the plain tilt shift filter, no color changes please
+For my model railway picture, would you mind blurring above and below
+Please apply tilt-shift where I can move the sharp area myself
+Would you keep a narrow band crisp around the boats and blur the rest
+I want the focus band vertical for this photo of the tower
+tilt shft
+tiltshift filtr
+tilt shit blur pls
+tild shift
+tilt-shfit
+please make blur up and down and center clear
+i want the effect tilt shift with line of focus
+do sharp only in horizontal middle
+blur the top part and bottom part of image
+tilt shift filter
+focus band blur
+strip in focus
+tilt shift with blur 24
+a narrow sharp band over the stadium seats
+tilt shift with the focus one third from the bottom
+
+# editor.filter.touch-up-portrait
+touch up the portrait
+retouch this face
+remove the pimples
+fix spots and shine
+lighten the under eye shadows
+open portrait touch up
+clean up blemishes on the face
+i have a big zit on my chin, make it disappear
+his forehead is shiny like a mirror, mattify it
+the dark circles make me look exhausted
+there are red spots on her cheeks on picture day
+my eyes look tired, can you help that
+the nose is glossy from the flash
+a breakout ruined my graduation photo, take the spots away
+lighten the bags below dads eyes
+remove that mole on my cheek by clicking it
+make me presentable for a job application headshot
+spots, greasy glare and tired eyes, sort all of it
+Could you retouch my portrait, I had a few pimples that day
+Hello, would you please take the shine off his face and tidy the spots
+My passport style headshot has dark eye circles, can they be lightened
+Please touch up the face but keep my freckles where they are
+Would you mind fixing the acne on my teenagers school picture
+I want to tidy up this headshot, blemishes and tired eyes especially
+touch up portait
+remove pimpels pls
+touchup face
+acne remov
+dark circels under eyes fix
+please correct the buttons on the face
+i want to delete the spots and the brightness of skin
+retouch the portrait of my mother
+take away the shadows under the eyes of me
+portrait retouch
+remove acne
+fix under eyes
+remove the 2 red spots on the nose
+touch up the man in the gray suit
+de-shine the bald head in the portrait
+
+# editor.filter.twirl
+twirl it
+add a twirl effect
+swirl the middle
+apply twirl filter
+make a whirlpool
+twist the image
+spiral distortion please
+i want the center to rotate like water going down a sink
+wind the picture into a spiral
+the sky should curl like in a dreamy painting of a starry night
+make it look like someone stirred the photo with a spoon
+twist the middle more than the edges
+turn the flower petals into a vortex
+a hypnotic swirl in the center of the frame
+like a lollipop, coil the colors round
+bend the lines into a tornado shape
+it should look like a portal opening in the wall
+rotate only the inner part so shapes smear into curls
+Could you twirl the center of this latte art photo?
+Hello, I would like the clouds swirled into a spiral, please
+For a fantasy poster, would you mind making a vortex in the middle
+Please apply twirl with a gentle angle so faces stay readable
+Would you stir the colors of this paint picture into a swirl
+I want that twisting warp effect on the background layer
+twril
+swirl efect pls
+twirlit
+tiwrl
+spriral effect
+please make the photo turn in spiral
+i want the effect of tourbillon
+do the twist in center of image
+make like a swirl of water
+twirl
+whirlpool warp
+vortex
+twirl by 90 degrees
+twirl the sunflower 180 degrees
+a wide swirl of radius 500 on the sand
+
+# editor.filter.unsharp-mask
+unsharp mask
+apply unsharp mask
+sharpen with radius and threshold
+usm please
+open unsharp mask
+controlled sharpening with sliders
+sharpen using amount and radius
+i want to sharpen but decide how wide the halo is
+crisp the edges but leave the smooth sky alone with a threshold
+a sharpen where i can dial amount, radius and threshold
+sharpen properly for print with full control
+boost edge detail without making the skin noise worse
+i need finer control than the one click sharpening
+make it sharp and let me set how strong and how big
+the darkroom style sharpening with a blurred copy
+local contrast along edges with a small radius that i can tune
+only sharpen where there is a real edge, ignore faint grain
+the professional sharpening one please
+Could you use unsharp mask so I can set the radius to about one?
+Hello, I am preparing a print and would like unsharp mask, please
+I want the sharpening with a threshold so the noise is not boosted, thank you
+Please apply an unsharp mask, moderate amount, small radius
+Would you mind sharpening this landscape with the advanced method
+My lab asked for USM before sending, can you add it
+unshrp mask
+unsharpmask
+usm pls
+un sharp mask filter
+unsharp msak
+please apply the mask unsharp to image
+i want sharpen with parameters of radius
+use the accentuation by unsharp mask
+do usm on my photo
+mask unsharp dialog
+USM sharpening
+radius amount threshold
+unsharp mask amount 120 radius 1
+usm with threshold 4 on the portrait
+unsharp mask the city skyline at radius 2
+
+# editor.filter.vignette
+add a vignette
+darken the corners
+vignette filter
+make the edges darker
+apply a vignette adjustment
+shade around the border
+lighten the corners with vignette
+i want the eye drawn to the middle by dimming the outside
+a soft dark frame fading in from the sides
+the corners should fall off into shadow, nothing else changes
+like old lenses where the outer part is dim
+make a gentle oval of light with darkness round it
+white fade at the edges, like an old wedding portrait
+the background corners are too bright and steal attention
+put the spotlight feeling on the centre by shading the rim
+i want to control how round the dark edge is
+just a subtle burn around the outside
+feathered shading from the frame inward
+Could you add a vignette so the baby stands out in the middle?
+Hello, would you please darken the corners just a little
+The photo feels wide open, could you close it in with shaded edges
+Please apply only a vignette, the colors are already perfect
+Would you mind softly dimming the borders of this still life
+I would like a bright faded edge around the couple, via vignette
+vignet
+vingette pls
+addvignette
+vignett efect
+darken corner plz
+please make the borders more dark
+i want shadow in the four corners
+put vignetting on photograph
+make obscure the contour of picture
+vignette
+dark corners
+edge shading
+vignette amount minus 0.6
+white vignette around the little girl
+a feathered vignette on the espresso cup shot
+
+# editor.filter.waves
+waves effect
+apply the waves filter
+ripple rings from center
+add concentric waves
+pond ripple effect
+make rings like water drop
+circular wave distortion
+it should look like a pebble was dropped into the photo
+rings spreading outward from the middle bending everything
+i want the moon to look seen in a pond after a stone hit it
+concentric wobbles around the duck
+like a raindrop hit the surface of the picture
+circles of distortion radiating from one point
+make the face warp in round rings as if under water
+a sonar pulse bending the image
+shock wave circles going out from the drum
+i want round undulations, not straight bands
+like the screen is vibrating outward from the center
+Could you add water rings spreading from the middle of this reflection?
+Hello, I would like a pond ripple on the sky in my photo, please
+For a calm spa banner, would you mind adding circular waves
+Please use waves, the round kind, around the lily
+Would you make it look as though someone touched the water right here
+I want rings of distortion centered on the fish
+wavs
+waves efect pls
+circlewaves
+water rings effct
+wave filtr
+please do the circles of water on image
+i want effect like stone in the lake
+put the waves round from the middle
+make concentric deformation
+waves
+water rings
+drop ripples
+waves with amplitude 25
+rings every 60 pixels from the center of the pond
+waves centred on the golden coin
+
+# editor.filter.paint-by-numbers
+make a paint by numbers from this photo
+turn my dog into a paint by numbers picture
+i want a sheet to color in with numbers on it
+number the areas so my kids can paint them
+give me a painting template with numbered fields
+coloring page with numbers and a color list
+make a numbered coloring sheet
+i want to paint this photo on canvas, field by field
+split the picture into numbered shapes to paint
+painting by numbers
+print something the children can fill in with their pencils
+outline the areas and write a number in each
+a template with a palette for acrylic paint
+convert the photo to a color by number page
+color by number please
+make this a craft project for painting
+i would like to paint our house myself, make me the template
+lines and numbers instead of the photo
+create a paint kit from this picture
+turn the portrait into a paint by number canvas
+show which paint goes where
+give each patch of color a number
+make a diy painting out of it
+fields with numbers and a legend below
+something like those numbered painting sets from the store
+make a coloring picture for grandma with numbers
+draw the outlines and number the colors
+i need a painting guide with twenty colors
+can you make one of these number paintings
+numbered paint template from the photo
+make a sheet where 1 is blue and 2 is green and so on
+prepare the photo for painting with numbers
+simplify the photo into areas i can paint
+create the outlines for a number painting
+a painting pattern with a key
+produce a paint-by-number of our cat
+malen nach zahlen style picture with numbers
+let me color this photo by hand with a number for each color
+break it into paintable areas with numbers
+paint by number version of this

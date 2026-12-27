@@ -143,6 +143,8 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = mergeAliases({
   'match color to reference': 'color match consistent color match look sample color',
 
   // Layer workflows
+  'choose layer': 'select layer active layer activate layer switch layer pick layer focus layer',
+  'choose layers': 'select layers select multiple layers choose multiple layers layer range pick layers',
   'new layer': 'create add raster pixel blank transparent layer',
   'new group': 'create folder group layers organize',
   'add text layer': 'create type font caption label text add headline title overlay words watermark',
@@ -177,6 +179,10 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = mergeAliases({
   'reset layer transform': 'reset layer position rotation offset zero restore default clear transform',
   'rotate layer 90° ccw': 'rotate layer counterclockwise anticlockwise left negative ninety 90 90° degrees transform',
   'rotate layer 90° cw': 'rotate layer clockwise right positive ninety 90 90° degrees transform',
+  'set layer opacity': 'opacity transparency alpha fade translucent percent layer',
+  'set layer blend mode': 'blend mode blending multiply screen overlay soft light hard light darken lighten layer',
+  'place layer': 'place move position coordinates pixels width resize scale size transform layer',
+  'turn layer': 'turn rotate angle degrees clockwise tilt spin transform layer',
   'flip layer horizontal': 'mirror layer horizontal reflect left right flip pixels transform',
   'flip layer vertical': 'mirror layer vertical reflect top bottom flip pixels transform',
   'align layer left': 'align layer position canvas left edge',

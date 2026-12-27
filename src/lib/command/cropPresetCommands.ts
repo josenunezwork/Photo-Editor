@@ -26,7 +26,8 @@ export function selectStraightenTool(start: StartPreview | undefined, opener?: H
   useCropSession.setState({ custom: false, flipped: false, constrain: true });
   state.updateToolOptions({ cropAspectRatio: 'original' });
   state.setActiveTool('crop');
-  return start('canvas', opener, true, true);
+  // An angle that was said leaves no horizon to draw.
+  return start('canvas', opener, true, useCropSession.getState().turnTo === null);
 }
 
 export function cropPresetCommands(

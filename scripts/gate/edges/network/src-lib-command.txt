@@ -1,0 +1,1 @@
+src/lib/command/learned/loadCommandReader.ts | fetch | own-files | Loads this app's learned command words; the request carries nothing a person typed.

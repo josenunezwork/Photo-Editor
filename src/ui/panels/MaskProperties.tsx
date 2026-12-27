@@ -2,6 +2,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
 import { CopyMask, InvertMask, Mask, MaskLinked, MaskOff, MaskUnlinked, ViewMaskOverlay, ViewPhoto } from '@/ui/icons/glyphs/mask';
 import { useEffect, useId, useRef, useState } from 'react';
+import { flattenAllLayersTopDown } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { STEP_KEY_RUN_HANDLERS } from '@/lib/history/stepKeyRun';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
@@ -258,6 +259,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   const document = useEditorStore(state => state.document);
   const [copyTarget, setCopyTarget] = useState('');
   const [copyResult, setCopyResult] = useState<string | null>(null);
+  const allRows = document ? flattenAllLayersTopDown(document) : [];
   const destinations = document ? maskCopyDestinations(document, layer.id) : [];
   const destinationId = destinations.some(candidate => candidate.id === copyTarget) ? copyTarget : destinations[0]?.id ?? '';
   const actionButton = 'btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
@@ -345,7 +347,10 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
           {destinations.length > 0 ? <DialogDetails summary={COPY.copyOpen}>
             <div className="flex items-center gap-1.5">
               <Select className="min-w-0 flex-1" label={COPY.copyTo} value={destinationId} onChange={value => { setCopyTarget(value); setCopyResult(null); }}
-                options={destinations.map((candidate, index) => ({ value: candidate.id, label: `${index + 1}. ${shortenName(candidate.name)}`, title: candidate.name }))} />
+                options={destinations.map((candidate) => {
+                  const ordinal = allRows.indexOf(candidate) + 1;
+                  return { value: candidate.id, label: `${ordinal}. ${shortenName(candidate.name)}`, title: candidate.name };
+                })} />
               <TooltipIconButton label={COPY.copy} onClick={copyMask} side="bottom" size="sm" tooltip={COPY.copy}>
                 <CopyMask aria-hidden="true" className="h-4 w-4" />
               </TooltipIconButton>

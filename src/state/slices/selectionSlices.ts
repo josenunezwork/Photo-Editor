@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import {
+  combineSelections,
   invertSelection as invertSelectionMask,
   type Selection,
   type SelectionCombineMode,
@@ -40,7 +41,7 @@ export interface SavedSelectionSliceState {
 }
 
 export type SavedSelectionMetadataResult = 'committed' | 'refused' | 'stale' | 'too-large' | 'unconfirmed';
-export type SaveSelectionResult = 'saved' | 'no-document' | 'no-selection' | 'full' | Exclude<SavedSelectionMetadataResult, 'committed'>;
+export type SaveSelectionResult = 'saved' | 'no-document' | 'no-selection' | 'empty' | 'full' | Exclude<SavedSelectionMetadataResult, 'committed'>;
 export type LoadSavedSelectionResult = 'loaded' | 'no-document' | 'not-found' | 'empty' | 'stale';
 export type DeleteSavedSelectionResult = 'deleted' | 'no-document' | 'not-found' | Exclude<SavedSelectionMetadataResult, 'committed'>;
 export type RenameSavedSelectionResult = 'renamed' | 'unchanged' | 'empty-name' | 'name-collision' | 'no-document' | 'not-found' | Exclude<SavedSelectionMetadataResult, 'committed'>;
@@ -57,7 +58,8 @@ export interface SavedSelectionSlice {
   savedSelectionDialog: SavedSelectionDialogMode | null;
   savedSelectionDialogRequest: SavedSelectionDialogRequest | null;
   openSavedSelectionDialog(mode: SavedSelectionDialogMode | null, expectedRequest?: SavedSelectionDialogRequest): void;
-  saveActiveSelection(name?: string, request?: SavedSelectionDialogRequest): SaveSelectionResult;
+  /** Saving under a name in use replaces that entry; another `mode` joins the active selection to what it holds. */
+  saveActiveSelection(name?: string, request?: SavedSelectionDialogRequest, mode?: SelectionCombineMode): SaveSelectionResult;
   loadSavedSelection(id: string, options?: LoadSavedSelectionOptions): LoadSavedSelectionResult;
   deleteSavedSelection(id: string, request?: SavedSelectionDialogRequest): DeleteSavedSelectionResult;
   renameSavedSelection(id: string, name: string, request?: SavedSelectionDialogRequest): RenameSavedSelectionResult;
@@ -112,7 +114,7 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
         document: new WeakRef(document), entries: new WeakRef(entriesFor(document.id)) }) : null;
       ports.set({ savedSelectionDialog: request?.mode ?? null, savedSelectionDialogRequest: request });
     },
-    saveActiveSelection: (name, request) => {
+    saveActiveSelection: (name, request, mode = 'replace') => {
       const state = ports.get();
       const document = state.document;
 
@@ -141,10 +143,19 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
         return 'full';
       }
 
+      let kept: Selection | null = selection;
+      if (replacedIndex >= 0 && mode !== 'replace') {
+        const stored = savedSelectionToSelection(existing[replacedIndex]!, document.width, document.height);
+        // Null: what was stored lies outside the canvas by now, so only adding to it leaves anything.
+        if (!stored && mode !== 'add') return 'empty';
+        kept = combineSelections(stored, selection, mode, document.width, document.height);
+      }
+      if (!kept?.bounds) return 'empty';
+
       const record = createSavedSelection({
         id: ports.createId('saved-selection'),
         name: requestedName,
-        selection,
+        selection: kept,
       });
 
       if (!record) {

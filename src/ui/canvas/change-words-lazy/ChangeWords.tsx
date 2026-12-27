@@ -15,7 +15,6 @@ import { CaseUpper } from 'lucide-react';
 import { homographyFromRect, isRenderableQuad } from '@/lib/homography';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import type { ShowNotification } from '@/lib/platform/notifications';
-import { fontOptions } from '@/lib/text/changeWords/fontOptions';
 import {
   planReplacementText,
   previewScaleForPlan,
@@ -23,7 +22,6 @@ import {
   quadMetrics,
   renderReplacementPreviewCanvas,
 } from '@/lib/text/changeWords/layoutText';
-import { cropAround } from '@/lib/text/changeWords/strokeMask';
 import type { FontMatchCandidate, Quad4, WordStyleReading } from '@/lib/text/changeWords/types';
 import { textCssMatrix3d } from '@/lib/text/textGeometry';
 import type { Document } from '@/model/Document';
@@ -45,14 +43,9 @@ import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 
 import { CHANGE_WORDS_COPY as COPY } from './changeWordsCopy';
-import {
-  analyzeWordsInWorker,
-  fillOldWordStrokes,
-  findTextLineInDocument,
-  rankFontsInWorker,
-  type FilledStrokePatch,
-} from './changeWordsWorkerHost';
+import { findTextLineInDocument, type FilledStrokePatch } from './changeWordsWorkerHost';
 import { commitChangedWords } from './commitChangedWords';
+import { isMostlyClear, readOldWords } from './readOldWords';
 
 const HANDLE_HIT_PX = 14;
 const CLICK_DRAG_LIMIT_PX = 6;
@@ -98,13 +91,6 @@ function edgeMidpoints(quad: Quad4): readonly [Point, Point, Point, Point] {
     { x: (quad[2].x + quad[3].x) * 0.5, y: (quad[2].y + quad[3].y) * 0.5 },
     { x: (quad[3].x + quad[0].x) * 0.5, y: (quad[3].y + quad[0].y) * 0.5 },
   ];
-}
-
-/** Whether much of these pixels is see-through, as around the letters of a logo: there is no ground to mend then. */
-function isMostlyClear(rgba: Uint8Array): boolean {
-  let clear = 0;
-  for (let at = 3; at < rgba.length; at += 4) if (rgba[at]! < 128) clear += 1;
-  return clear * 10 > rgba.length;
 }
 
 /** A tenth of the photo each way around a click. */
@@ -466,44 +452,21 @@ function ChangeWordsOverlay({ showToast, sourceDoc }: { readonly showToast: Show
     setFillPatch(null);
     setPhase({ kind: 'analyzing', fraction: 0.08 });
 
-    const cropRect = cropAround(targetQuad, { x: 0, y: 0, w: sourceDoc.width, h: sourceDoc.height });
-    const cropPixels = await readSeenDocumentAsync(sourceDoc, cropRect, controller.signal);
-    if (controller.signal.aborted) return;
-    if (!cropPixels) {
-      setNotice(COPY.unreadable);
+    const read = await readOldWords(sourceDoc, targetQuad, drawnByHand, controller.signal, {
+      onBox: (box) => {
+        setQuad(box);
+        setPhase({ kind: 'analyzing', fraction: 0.25 });
+      },
+      onProgress: (fraction) => setPhase({ kind: 'analyzing', fraction: 0.25 + fraction * 0.75 }),
+    });
+    if (read === null) return;
+    if (typeof read === 'string') {
+      setNotice(read);
       setQuad(null);
       setPhase({ kind: 'pick' });
       return;
     }
-
-    const analysis = await analyzeWordsInWorker(cropPixels.data, cropRect, targetQuad, drawnByHand, controller.signal);
-    if (controller.signal.aborted) return;
-    if (!analysis?.style) {
-      setNotice(isMostlyClear(cropPixels.data) ? COPY.noGround : COPY.noLetters);
-      setQuad(null);
-      setPhase({ kind: 'pick' });
-      return;
-    }
-
-    setQuad(analysis.style.tightQuad);
-    setPhase({ kind: 'analyzing', fraction: 0.25 });
-
-    const [matches, patch] = await Promise.all([
-      rankFontsInWorker(analysis.style, fontOptions(), controller.signal),
-      fillOldWordStrokes(
-        sourceDoc,
-        analysis.stroke,
-        controller.signal,
-        (fraction) => setPhase({ kind: 'analyzing', fraction: 0.25 + fraction * 0.75 }),
-      ),
-    ]);
-    if (controller.signal.aborted) return;
-    if (!patch || !matches) {
-      setNotice(COPY.fillFailed);
-      setQuad(null);
-      setPhase({ kind: 'pick' });
-      return;
-    }
+    const { matches, patch } = read;
     setStyle(matches.style);
     setQuad(matches.style.tightQuad);
     setColor(matches.style.inkHex);

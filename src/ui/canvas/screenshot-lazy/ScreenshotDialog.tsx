@@ -4,6 +4,7 @@ import { Copy, Eye, Image as ImageIcon } from 'lucide-react';
 
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { SCREENSHOT_MAX_CORNERS, SCREENSHOT_MAX_SPACE, SCREENSHOT_SIZES } from '@/lib/shell/screenshotChoices';
 import { closeScreenshotStudio, useScreenshotStudio } from '@/lib/shell/screenshotState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
@@ -177,7 +178,7 @@ function ScreenshotSheet() {
       <div className="flex flex-col gap-2.5" data-screenshot-dialog="true">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <ToggleGroup items={(['auto', 'post', 'slide', 'page'] as const).map((p) => ({ label: p[0]!.toUpperCase() + p.slice(1), tooltip: SIZE_PRESETS[p]?.label ?? 'Fits screenshot', value: p }))} label="Size" onValueChange={(v) => updateLook({ sizePreset: v as SizePreset })} value={look.sizePreset} />
+            <ToggleGroup items={SCREENSHOT_SIZES.map((p) => ({ label: p[0]!.toUpperCase() + p.slice(1), tooltip: SIZE_PRESETS[p]?.label ?? 'Fits screenshot', value: p }))} label="Size" onValueChange={(v) => updateLook({ sizePreset: v as SizePreset })} value={look.sizePreset} />
           </div>
           <Tooltip content={comparingBefore ? BEFORE_COPY.backTip : BEFORE_COPY.tip} side="top">
             <button aria-disabled={!prepared || keeping || undefined} aria-pressed={comparingBefore} className={clsx('focus-ring mo-press inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium aria-disabled:opacity-dim', comparingBefore ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill')} data-screenshot-compare={comparingBefore ? 'before' : 'after'} type="button" {...(prepared && !keeping ? beforePress : {})}><Eye aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />{BEFORE_COPY.before}</button>
@@ -223,8 +224,8 @@ function ScreenshotSheet() {
 
         <section className="space-y-1.5 border-t border-hairline pt-2">
           {prepared?.analysis.hasEmptyRim ? <div className="flex items-center justify-between gap-2"><span className="text-[12px] text-primary">Trim empty rim</span><Switch aria-label="Trim empty rim" checked={look.trimEmptyRim} label="" onChange={(e) => updateLook({ trimEmptyRim: e.currentTarget.checked })} /></div> : null}
-          <SliderRow defaultValue={DEFAULT_LOOK.padding} label="Space" max={160} onChange={(padding) => updateLook({ padding })} value={look.padding} />
-          <SliderRow defaultValue={DEFAULT_LOOK.cornerRadius} label="Corners" max={40} onChange={(cornerRadius) => updateLook({ cornerRadius })} value={look.cornerRadius} />
+          <SliderRow defaultValue={DEFAULT_LOOK.padding} label="Space" max={SCREENSHOT_MAX_SPACE} onChange={(padding) => updateLook({ padding })} value={look.padding} />
+          <SliderRow defaultValue={DEFAULT_LOOK.cornerRadius} label="Corners" max={SCREENSHOT_MAX_CORNERS} onChange={(cornerRadius) => updateLook({ cornerRadius })} value={look.cornerRadius} />
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12px] text-secondary">Shadow</span>
             <ToggleGroup items={[{ label: 'Off', value: 'none' }, { label: 'Soft', value: 'soft' }, { label: 'Deep', value: 'deep' }]} label="Shadow" onValueChange={(v) => updateLook({ shadow: v as ShadowMode })} value={look.shadow} />

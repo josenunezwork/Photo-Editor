@@ -35,6 +35,7 @@ import { sliderKindOfParam } from '@/ui/primitives/sliderArt';
 import { LOUPE_FILTERS } from './filterDialogLoupePlan';
 import { filterDialogPresets } from './filterDialogPresets';
 import { beginFilterApply, rememberFilterDialogValues, rememberedFilterDialogValues } from './filterDialogSessionMemory';
+import { ownFilterValues } from './ownFilterValues';
 import { FilterDialogValuesContext } from './filterDialogSharedState';
 import { filterStartValues, markGrowth } from './filterPatternSize';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
@@ -494,7 +495,7 @@ export function FilterDialog({
         onSubmit={(event) => {
           event.preventDefault();
           if (selectionMissesLayer) return;
-          rememberFilterDialogValues(method, values, growth);
+          rememberFilterDialogValues(method, ownFilterValues(method, values), growth);
           beginFilterApply();
           onSubmit();
         }}

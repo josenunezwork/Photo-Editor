@@ -1,4 +1,5 @@
 /** The touch-ups as layers in a group of their own, right over the photo. */
+import { TOUCH_UPS } from '@/lib/repairChoices';
 import { planSpeckPatches } from '@/lib/specks/speckPatches';
 import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
@@ -13,8 +14,6 @@ import { maskOfSpot, type Spot } from './portraitSpots';
 import type { PhotoPixels, TonePicture } from './portraitTones';
 import { TOUCH_UP_PORTRAIT_COPY as COPY } from './touchUpPortraitCopy';
 
-/** As the window lists them, and from the lowest layer to the top one. */
-export const TOUCH_UPS = ['spots', 'shine', 'eyes'] as const;
 export type TouchUpId = (typeof TOUCH_UPS)[number];
 /** 0 to 100, as the sliders have them: how opaque each layer is. */
 export type Amounts = Readonly<Record<TouchUpId, number>>;

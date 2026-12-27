@@ -1,6 +1,7 @@
 /** What Ask would do with a sentence on the device, through its own readers in its own order: `AskExperience.tsx`, its host and the runtime. */
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { readLayerCommandId } from '@/lib/command/layerNames';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -10,15 +11,16 @@ import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
-import { answerWithoutAnEdit, askToolsFor, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { answerWithoutAnEdit, isNonPhotoRequest, readAskToolOffer, type AskToolOffer } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askRequestParts } from '@/ui/automation/agentRun/creative/partner/askRequestParts';
+import { readToolValues } from '@/ui/automation/agentRun/creative/partner/askToolValues';
 import { EXAM_PHOTO } from './catalog.testkit';
 
 export type Values = Readonly<Record<string, string | number>>;
 /** One change Ask would draft: the commands that make the same change, and the values it would carry. */
 export type Step = Readonly<{ does: readonly string[]; values: Values }>;
 /** `offers`: the commands Ask would show as buttons, by their catalog ids; none of them runs before the person presses it. */
-export type Outcome = Readonly<{ steps: readonly Step[]; offers: readonly string[]; asks: boolean }>;
+export type Outcome = Readonly<{ steps: readonly Step[]; offers: readonly string[]; /** The values on each button, in the same order. */ offered: readonly Values[]; asks: boolean }>;
 
 type Interpretation = Extract<ReturnType<typeof interpretCreativeAssignmentLocallyV1>, { code: 'interpreted' }>;
 type Conversation = NonNullable<Parameters<typeof interpretCreativeAssignmentLocallyV1>[0]['conversation']>;
@@ -110,12 +112,25 @@ function readDevice(text: string, before: Interpretation | null, first: string |
 }
 
 export function askOutcome(commands: readonly PaletteCommand[], text: string, after?: string): Outcome {
-  if (isNonPhotoRequest(text)) return { steps: [], offers: [], asks: false };
+  if (isNonPhotoRequest(text)) return { steps: [], offers: [], offered: [], asks: false };
   const before = after === undefined ? null : interpret(after, null, null);
   const device = readDevice(text, before, after ?? null) ?? { steps: [], unmet: [text], asks: true };
-  if (device.steps.length === 0 && answerWithoutAnEdit(text, null, commands) === 'nothing') return { steps: [], offers: [], asks: false };
+  const menuCommand = (id: string) => commands.find(command => command.id === readLayerCommandId(id).commandId)!;
+  const answer = (offer: AskToolOffer, asks: boolean): Outcome => {
+    const offered = new Map(offer.commands.map(command => [editorCommandDescriptor(menuCommand(command.id)).id, readToolValues(command, offer.words.get(command.id) ?? text, { ...EXAM_PHOTO, dpi: 72 }, commands)?.said ?? {}] as const));
+    return { steps: device.steps, offers: [...offered.keys()], offered: [...offered.values()], asks };
+  };
+  const nothing: Outcome = { steps: [], offers: [], offered: [], asks: false };
+  // The sentence before was answered with a button: the person pressed the first one.
+  const first = after === undefined || before && readDevice(after, null, null)?.steps.length ? null : readAskToolOffer(commands, [after], after, false, null);
+  const pressed = first?.commands[0], ran = pressed && menuCommand(pressed.id);
+  const last = pressed && ran ? { id: ran.id, title: ran.title, group: ran.group, words: first!.words.get(pressed.id)! } : null;
+  const followUp = last && device.steps.length === 0 ? readAskToolOffer(commands, [text], text, false, last) : null;
+  if (followUp?.followsUp) return answer(followUp, false);
+  if (device.steps.length === 0 && answerWithoutAnEdit(text, null, commands) === 'nothing') return nothing;
+  const drafted = device.steps.length > 0;
+  const wordings = device.unmet.length > 0 && imageEngineFallbackKind(text) && !drafted ? [text] : device.unmet;
+  const offer = readAskToolOffer(commands, wordings, text, drafted, last);
   const parts = device.asks && askRequestParts(stripConversationalEdgesV1(text));
-  const wordings = device.unmet.length === 0 || parts ? [] : imageEngineFallbackKind(text) && device.steps.length === 0 ? [text] : device.unmet;
-  const offers = wordings.flatMap(words => askToolsFor(commands, words, text)).slice(0, 3).map(command => editorCommandDescriptor(command).id);
-  return { steps: device.steps, offers: [...new Set(offers)], asks: device.asks };
+  return parts && !offer.complete ? { ...nothing, steps: device.steps, asks: device.asks } : answer(offer, device.asks);
 }

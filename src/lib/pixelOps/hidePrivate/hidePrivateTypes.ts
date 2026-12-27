@@ -1,6 +1,8 @@
 /** Shared types and constants for Edit ▸ Hide Private Details…. */
 
-export type HidePrivateStyle = 'blocks' | 'blur' | 'solid';
+import type { HIDE_PRIVATE_STYLES } from '@/lib/repairChoices';
+
+export type HidePrivateStyle = (typeof HIDE_PRIVATE_STYLES)[number];
 
 export type HidePrivateKind = 'face' | 'plate' | 'text' | 'object' | 'box';
 
