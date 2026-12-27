@@ -1,27 +1,33 @@
 /**
  * How well the app picks out what a person means. A photo is opened in the running app, the thing is pointed at the way a
- * person would, and the selection is held against an outline fitted to the photo's edges and checked by eye.
+ * person would, and the selection is held against its line in `pickLines.json`, drawn by eye on the enlarged photo.
  *   npx vite-node scripts/score/pick.ts -- --url http://127.0.0.1:5173/     every case, first the table, last one line of JSON
- *   … --half work | count | 'work 2' | 'count 2', --only <pattern>, --out <folder>, --pages 3        as in `level.ts`
+ *   … --half work | count | 'work 2' | 'count 2' | 'count 3', --only <pattern>, --out <folder>, --pages 3        as in `level.ts`
  *   … --times 3        every case so often, one after the other; right is then only what is right every time
+ * The photos of `count 3` lie in no shared folder; GIMPSHOP_FILM_PHOTOS=<folder> names theirs. A case without its photo is left out.
  * The models a person has to download are not there, as on the first day; with --finder <folder>, Ask's object finder is.
  *
  * Right, written down before the first run, on the photo at 2000 pixels: nothing missing or added that is larger than a
  * fingertip (450 square pixels further than 2 pixels from the true edge), at least 90 % of the edge within 2 pixels, and
  * every hole open. Where the outline is marked unsure (hair, a shadow in the same tone) 10 pixels round it are not counted.
+ *
+ * The lines themselves: every thing of `work 2`, `count 2` and `count 3` was drawn without having seen any selection of the
+ * app; the others are older. Twelve things drawn twice lie 0.7 pixels apart on average (the worst one 1.4) and share 99 % of
+ * their area, but 8 % of the edge lies further than 2 pixels apart (the worst one 24 %). So a case with only its edge off, by
+ * less than a quarter of it, may be the line's fault; a part missing or too much is not.
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { pickCases, type Case } from './pickCases';
-import { closePhoto, idle, openPhoto, option, readPhoto, reportMarks, runInApp, sayToAsk, type Mark } from './runInApp';
+import { closePhoto, hasPhoto, idle, openPhoto, option, readPhoto, reportMarks, runInApp, sayToAsk, type Mark } from './runInApp';
 
 const only = option('--only'), half = option('--half'), out = option('--out'), times = Number(option('--times') ?? 1);
 interface Outline { readonly photo: string; readonly size: readonly [number, number]; readonly loops: readonly (readonly (readonly [number, number, boolean])[])[] }
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 /** Each corner as its step from the one before, two letters a number; `~` marks an unsure one. */
-const outlines = Object.fromEntries(Object.entries(JSON.parse(readFileSync(new URL('./pickOutlines.json', import.meta.url), 'utf8')) as Record<string, { photo: string; size: [number, number]; loops: string[] }>)
+const outlines = Object.fromEntries(Object.entries(JSON.parse(readFileSync(new URL('./pickLines.json', import.meta.url), 'utf8')) as Record<string, { photo: string; size: [number, number]; loops: string[] }>)
   .map(([name, { photo, size, loops }]): [string, Outline] => [name, { photo, size, loops: loops.map(text => {
     let x = 0, y = 0;
     const step = (letters: string) => LETTERS.indexOf(letters[0]!) * 64 + LETTERS.indexOf(letters[1]!) - 2048;
@@ -201,7 +207,9 @@ async function writePicture(page: Page, index: number, outline: Outline, bits: s
 }
 
 async function main(): Promise<void> {
-  const cases = pickCases().map((one, index) => ({ one, index })).filter(({ one }) => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(`${one.kind} ${one.thing}`))).flatMap(one => Array.from({ length: times }, () => one));
+  const wanted = pickCases().map((one, index) => ({ one, index })).filter(({ one }) => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(`${one.kind} ${one.thing}`)));
+  const there = wanted.filter(({ one }) => hasPhoto(outlines[one.thing]!.photo)), cases = there.flatMap(one => Array.from({ length: times }, () => one));
+  if (there.length < wanted.length) console.error(`${(wanted.length - there.length).toString()} cases left out: their photos are not in the folder.`);
   if (out) mkdirSync(out, { recursive: true });
   const results = (await runInApp(cases, ({ one, index }) => `${index.toString()} ${one.kind} ${one.thing}`, (page, { one, index }) => runCase(page, one, index))).sort((a, b) => a.index - b.index);
   if (out) writeFileSync(join(out, 'cases.json'), JSON.stringify(results, null, 1));

@@ -8,8 +8,10 @@ import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 export const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 /** The same folder as `scripts/readme-film/photos.ts`, which would load half the app for this one line. */
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
+const find = (photo: string) => [join(photos, `${photo}.jpg`), join(photos, 'skin', `${photo}.jpg`)].find(existsSync);
+export const hasPhoto = (photo: string): boolean => find(photo) !== undefined;
 export const fileOf = (photo: string): string => {
-  const found = [join(photos, `${photo}.jpg`), join(photos, 'skin', `${photo}.jpg`)].find(existsSync);
+  const found = find(photo);
   if (!found) throw new Error(`No demo photo ${photo}.`);
   return found;
 };
