@@ -62,8 +62,8 @@ draft that Ask makes on this device is refused when it breaks one. Other lines a
 
 ## Give every photo the same look
 
-With three photos or more, the page suggests a look, such as *White · Square · Medium framing*, and shows it on three of
-your photos.
+With three photos or more, the page suggests a look, such as *White · Square · Medium framing*, and shows it on three
+untouched photos. When every photo is already edited, the strip stays out of the way and **Looks…** remains in the header.
 
 1. Change it with **Adjust** (size, background, room around the product, shadow), or say what you want in **Ask**.
 2. Press **Use This Look on All**. The results are drafts: your photos do not change yet.
@@ -78,6 +78,9 @@ MB, once). It works on this device, and no photo is sent.
 When a photo is held because the product was not found, open **Review Results** and choose **Show the Product…** in its
 **Fix This Photo…** menu. Press **This Is All of It**, drag a box around the product, or click a part to add it or take it
 away. The look runs again with your outline, the next held photo opens, and the result says **Outline shown by you**.
+A set is a product too: drag the box around all its things, or click each one. A thing in the box that was left out is
+drawn in coral; click it to add it. A poster or an advertisement is held as **Words and pictures, not a product photo**;
+choose **Leave It Out** in the same menu, or show the product in it.
 Where the photo does not show the edge clearly, that stretch of the outline is coral: press **N** to see each such place up
 close, at most three. If the look would still hold the photo, the window says why before you go on.
 
@@ -88,8 +91,9 @@ again in this or another project. A look can also be saved to a file and
 ### Make a whole project shop-ready
 
 **Project options ▸ Make Shop-Ready** puts every product on a white square at the same size, with a soft shadow. It
-starts at once, leaves out photos you have already edited, and shows each photo as it is done. **Undo All** puts
-everything back. A photo with a doubtful cut-out stays as it was and is listed; press **Go Through These** or any
+starts at once, leaves out photos you have already edited, and shows each photo as it is done. Press **Keep Working**
+(or close the window) to rate, rename, search, or open photos while it finishes on one line above the grid. **Undo All**
+puts everything back. A photo with a doubtful cut-out stays as it was and is listed; press **Go Through These** or any
 listed photo to open it ready to mend and step through the rest with **Save & Next Photo**.
 
 ![Eight products in a project, each on a white square at the same size](../screenshots/shop-ready.webp)

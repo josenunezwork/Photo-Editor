@@ -156,6 +156,27 @@ describe('the look proposal fetches the object model before sample choosing reso
       rereadSaved: async () => ({ methods: [] }), onLookSaved: vi.fn() }));
     await tick(); await tick();
 
+    // Every non-rejected photo already edited (even with a placeholder present and no saved looks):
+    // reports onAvailability(false), hides the suggestion, and fetches nothing.
+    mocks.saved.mockResolvedValue({ methods: [] });
+    const allEditedAvailability = vi.fn();
+    const allEdited = {
+      ...projectOf(6),
+      documents: [
+        ...projectOf(6).documents.map(doc => ({
+          ...doc, layerCount: 3,
+          versions: [{ id: 'v1', tileDocumentId: `old-${doc.id}`, savedAt: 2, estimatedBytes: 1, revisionAtSave: 1, title: doc.title, width: doc.width, height: doc.height, layerCount: 1 }],
+        })),
+        { id: 'placeholder-1', title: 'Missing', width: 4, height: 4, source: { kind: 'placeholder' } },
+      ],
+    } as unknown as LibraryProject;
+    const { result } = renderHook(() => useCatalogueLookProposal({ project: allEdited, onStarted: vi.fn(), onAvailability: allEditedAvailability }));
+    await waitFor(() => expect(allEditedAvailability).toHaveBeenCalledWith(false));
+    await tick(); await tick();
+    expect(allEditedAvailability).not.toHaveBeenCalledWith(true);
+    expect(result.current.availability).toBe('unavailable');
+    cleanup();
+
     expect(mocks.earlyCalls).toBe(0);
     expect(net.fetch).not.toHaveBeenCalled();
   });

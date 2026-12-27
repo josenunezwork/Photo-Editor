@@ -12,6 +12,8 @@ export interface ProjectTileSpokenState {
   readonly lookState?: ProjectPhotoResolvedLookState;
   /** The state word the caption shows in place of the plain one. */
   readonly lookStateWord?: string;
+  /** Full refusal sentence when the caption is shortened. */
+  readonly lookStateDetail?: string;
   readonly fixKind?: ProjectMethodFixKind;
   readonly holdReason?: ProjectGridHoldReason | null;
   readonly edited?: boolean;
@@ -20,8 +22,9 @@ export interface ProjectTileSpokenState {
 const SPOKEN = PROJECT_GRID_COPY.spoken;
 const lowerFirst = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
 
-function stateWords({ runState = 'none', lookState = 'none', lookStateWord, fixKind, holdReason }: ProjectTileSpokenState): string | null {
+function stateWords({ runState = 'none', lookState = 'none', lookStateWord, lookStateDetail, fixKind, holdReason }: ProjectTileSpokenState): string | null {
   if (runState !== 'none' && runState !== 'settled') return PROJECT_GRID_COPY.runStates[runState];
+  if (lookStateDetail) return lookStateWord ? `${lookStateWord}: ${lookStateDetail}` : lookStateDetail;
   if (lookStateWord) return lookStateWord;
   if (lookState === 'none') return null;
   if (lookState === 'ready') return SPOKEN.ready;

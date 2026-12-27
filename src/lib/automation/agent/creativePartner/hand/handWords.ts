@@ -94,6 +94,9 @@ export function readHandWork(words: string): { readonly first: boolean } | null 
   return first === null ? null : { first: first || pen && other };
 }
 
+/** Said when a person wants the hand itself, and not the device's own way. */
+export const saysByHand = (words: string): boolean => BY_HAND.test(strip(words));
+
 /** Said while strokes are on the photo, but about the photo as a whole. */
 export const asksBesidesHand = (words: string): boolean => {
   const s = strip(words);

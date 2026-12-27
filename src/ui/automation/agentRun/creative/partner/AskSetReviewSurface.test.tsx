@@ -357,6 +357,33 @@ describe('AskSetReviewSurface', () => {
     fireEvent.click(screen.getByRole('button', { name: /Undo #1/u }));
     expect(onUndoTile).toHaveBeenCalledWith('t-1');
   });
+
+  it('shows Undo All beside kept photos, shows progress and Stop while undoing, and keeps single Undo', () => {
+    const onUndoAll = vi.fn();
+    const onStop = vi.fn();
+    const keptTiles = [1, 2, 3].map(n => makeTile({
+      id: `t-${n}`, ordinal: n, name: `shoe-0${n}.jpg`, status: 'kept', checked: false, canUndo: true, note: 'Kept as a new version',
+    }));
+    const mounted = render(<AskSetReviewSurface {...surfaceProps(makeView({ tiles: keptTiles, undoAllCount: 3 }))} onUndoAll={onUndoAll} onStop={onStop} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo All' }));
+    expect(onUndoAll).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Undo #1/u })).toBeTruthy();
+
+    mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({
+      tiles: keptTiles, undoAllCount: 3, undoingAll: true, undoProgress: { done: 1, total: 3 },
+    }))} onUndoAll={onUndoAll} onStop={onStop} />);
+    expect(screen.getByRole('status').textContent).toBe('Undoing 1 of 3…');
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.stopPreparing }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+
+    // Returning from Stop to Undo All holds the seat briefly so a late click on Stop cannot trigger Undo All.
+    onUndoAll.mockClear();
+    mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({
+      tiles: keptTiles, undoAllCount: 3, undoingAll: false, undoProgress: null,
+    }))} onUndoAll={onUndoAll} onStop={onStop} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo All' }));
+    expect(onUndoAll).not.toHaveBeenCalled();
+  });
 });
 
 

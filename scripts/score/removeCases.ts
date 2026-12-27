@@ -110,4 +110,22 @@ export const CASES: readonly RemoveCase[] = [
   candle('table', 'words', 0.5, 0.9, { words: 'SALE 20', share: 0.05, large: true }),
   sea('pavement', 'words', 0.85, 0.94, { words: '9 6 68', share: 0.035, ask: 'remove the text' }),
   green('wood', 'words', 0.84, 0.93, { words: '26 12 98', share: 0.035 }),
+
+  // Marked carelessly. Right is a clean place where it was marked: what was left out may stay, but not grow into it.
+  ...[
+    brunch('wood', 'mug', 0.2, 0.45, { share: 0.03, shadow: true, leaves: 'shadow' }),
+    garage('concrete', 'shoe', 0.72, 0.75, { share: 0.03, shadow: true, large: true, leaves: 'shadow' }),
+    bowl('table', 'mug', 0.4, 0.86, { share: 0.03, shadow: true, leaves: 'side' }),
+    bath('marble', 'mug', 0.3, 0.8, { share: 0.02, shadow: true, leaves: 'rim' }),
+    basket('floor boards', 'shoe', 0.5, 0.88, { share: 0.03, shadow: true, large: true, leaves: 'rim' }),
+    portrait('wall', 'mug', 0.17, 0.4, { share: 0.05, leaves: 'side' }),
+  ].map((one): RemoveCase => ({ ...one, half: 'careless-work' })),
+  ...[
+    green('wood', 'cup', 0.82, 0.55, { share: 0.02, shadow: true, leaves: 'shadow' }),
+    beach('sand', 'bag', 0.86, 0.8, { share: 0.03, shadow: true, large: true, leaves: 'shadow' }),
+    flask('floor line', 'cup', 0.16, 0.54, { share: 0.03, shadow: true, leaves: 'side' }),
+    candle('table', 'bag', 0.5, 0.88, { share: 0.03, shadow: true, leaves: 'shadow' }),
+    watch('dark wood', 'vase', 0.18, 0.75, { share: 0.03, shadow: true, leaves: 'rim' }),
+    spoon('wood', 'cup', 0.2, 0.7, { share: 0.05, shadow: true, large: true, leaves: 'side' }),
+  ].map((one): RemoveCase => ({ ...one, half: 'careless-count' })),
 ];

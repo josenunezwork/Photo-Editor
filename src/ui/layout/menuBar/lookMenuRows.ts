@@ -24,7 +24,6 @@ import { openFindCables } from '@/ui/canvas/findSpecksState';
 import type { WholeLayerFilterMethod } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { adjustmentValueCommand } from '@/ui/layout/menuBar/adjustmentValueCommand';
-import { hasPhotoColors } from '@/ui/layout/menuBar/hasPhotoColors';
 import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
 import { menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
 import { menuFilterCommand } from '@/ui/layout/menuFilterCommand';
@@ -269,8 +268,8 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           commandId: 'editor.image.restore-old-photo',
           opensDialog: true,
           sideEffect: 'reversible-edit',
-          disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
-          disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
+          disabled: !hasPhoto,
+          disabledReason: !hasDocument ? noDocumentReason : NO_PHOTO_LAYER_REASON,
           onSelect: menuRepairCommand(actions, 'restore', openRestoreOldPhoto),
         }),
         fromImage({
@@ -278,8 +277,8 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           commandId: 'editor.image.color-old-photo',
           opensDialog: true,
           sideEffect: 'reversible-edit',
-          disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
-          disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
+          disabled: !hasPhoto,
+          disabledReason: !hasDocument ? noDocumentReason : NO_PHOTO_LAYER_REASON,
           onSelect: openColorOldPhoto,
         }),
         fromImage({

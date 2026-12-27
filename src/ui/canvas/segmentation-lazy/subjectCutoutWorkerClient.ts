@@ -9,6 +9,10 @@ import type { CutoutEdgeJob, CutoutEdgeTile } from '@/lib/selection/cutoutEdgeCo
 import type { ObjectOutline } from '@/lib/selection/objectMark';
 import type { FoundSubject, SubjectFinishPorts, ThingCutOut } from '@/lib/selection/subjectFinish';
 import type { PhotoPart } from '@/lib/selection/thingFromCloseLook';
+import type {
+  SubjectObjectCutoutResolveInput,
+  SubjectObjectCutoutResolveResult,
+} from '@/ui/canvas/cutout-finder/subjectObjectCutoutChoice';
 import {
   type SubjectCutoutRefusalReason,
   type SubjectCutoutSource,
@@ -37,6 +41,7 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'finish'; width: number; height: number; preview: PointObjectSample; found: FoundSubject | null }
   | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean; told?: ToldThing }
   | { kind: 'edge'; job: CutoutEdgeJob }
+  | { kind: 'resolve-object-cutout'; payload: SubjectObjectCutoutResolveInput }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; faceUnchecked?: true; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence; personMatte?: Uint8Array | null }
@@ -50,6 +55,7 @@ export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; kind: 'finish'; found: FoundSubject | null }
   | { ok: true; kind: 'thing'; thing: ThingCutOut | null }
   | { ok: true; kind: 'edge'; tiles: CutoutEdgeTile[] }
+  | { ok: true; kind: 'resolve-object-cutout'; result: SubjectObjectCutoutResolveResult }
   | ({ ok: true; kind: 'finish-ask' } & SubjectFinishAsk)
   | { ok: false; error: string }
 );
@@ -321,6 +327,37 @@ export async function surelyWhole(found: SubjectCutoutResult, { height, width }:
   const whole = await finishSubject({ alpha: found.alpha, unsure: true, byContrast: true }, width, height, { preview: photo, full: photo, refine: async () => null }, signal).catch(() => null);
   // Told in a second way, it is no longer by contrast alone.
   return whole?.byEdges && !whole.unsure ? { ...found, alpha: whole.alpha, seedAlpha: whole.alpha, method: 'plain-background', byEdges: true } : found;
+}
+
+/**
+ * Strips distant finder leftovers, chooses between quick and object-finder masks, and cleans trapped ring backdrops
+ * off the page thread inside the already-warm subject-cutout worker. Falls back in-process when Worker is absent.
+ */
+export async function runResolveObjectCutoutWorker(
+  payload: SubjectObjectCutoutResolveInput,
+  signal: AbortSignal,
+): Promise<SubjectObjectCutoutResolveResult | null> {
+  signal.throwIfAborted();
+  if (typeof Worker !== 'undefined') {
+    const canTransfer = payload.finderAlpha.buffer instanceof ArrayBuffer
+      && payload.finderAlpha.byteOffset === 0
+      && payload.finderAlpha.byteLength === payload.finderAlpha.buffer.byteLength;
+    return post<SubjectObjectCutoutResolveResult>(
+      cutoutLane,
+      (id, wasmUrl) => ({
+        request: { id, wasmUrl, kind: 'resolve-object-cutout', payload },
+        ...(canTransfer ? { transfer: [payload.finderAlpha.buffer] } : {}),
+      }),
+      signal,
+      (data, resolve, reject) => {
+        if (data.ok && 'kind' in data && data.kind === 'resolve-object-cutout') resolve(data.result);
+        else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
+      },
+    );
+  }
+  if (payload.finderAlpha.length === 0) return null;
+  const { resolveSubjectObjectCutout } = await import('@/ui/canvas/cutout-finder/subjectObjectCutoutChoice');
+  return signal.aborted ? null : resolveSubjectObjectCutout(payload);
 }
 
 /**

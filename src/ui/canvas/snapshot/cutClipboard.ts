@@ -14,7 +14,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { selectionSourceRect } from '@/ui/canvas/pixelOps/coverage';
 
-import { selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from '@/ui/canvas/lazyCanvasEditing';
+import { selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBufferAsync } from '@/ui/canvas/lazyCanvasEditing';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 
 export type CutClipboardResult =
@@ -56,7 +56,13 @@ export async function copyLayerPixelsForCut({ compositor, document, layer, reque
         : compositor.readLayerPixelsSrgbAsync(layer));
       if (!stillCurrent()) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.changedBefore);
       if (!sourcePixels) throw new ImageCopyRefusal(pixelFailureReason(CLIPBOARD_CUT_COPY.notCopied));
-      const pixels = selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y });
+      let stopped = false;
+      const pixels = await selectedLayerPixelsToClipboardBufferAsync(layer, sourcePixels, selection, { x, y }, () => {
+        if (stillCurrent()) return true;
+        stopped = true;
+        return false;
+      });
+      if (stopped) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.changedBefore);
       if (!pixels || !hasVisiblePixels(pixels.data)) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.empty);
 
       const { scale } = checkedClipboardImageTargetDimensions(pixels.width, pixels.height, requestedScale);

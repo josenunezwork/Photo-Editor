@@ -42,6 +42,7 @@ import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
 import { AskSetEnginePhotoChoice, type AskSetEnginePhoto } from './AskSetEnginePhotoChoice';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
+import { ASK_SET_UNDO_ALL_COPY as UNDO_ALL_COPY } from './askSetKeepAllBatch';
 import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetReviewCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
@@ -96,6 +97,7 @@ export interface AskSetReviewSurfaceProps {
   readonly onToggleChecked: (tileId: string, checked: boolean) => void;
   readonly onKeepTile: (tileId: string) => void;
   readonly onKeepAll: () => void;
+  readonly onUndoAll?: () => void;
   readonly onToggleSkipTile: (tileId: string) => void;
   /** Sends a photo the engine stopped on back to the engine queue. */
   readonly onRetryTile?: (tileId: string) => void;
@@ -153,7 +155,7 @@ export function askSetStoppedGroupStatus(
   return stoppedGroupStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds).line;
 }
 
-type StatusView = Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress' | 'engineRunning' | 'engineStarted' | 'tiles'>;
+type StatusView = Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress' | 'undoingAll' | 'undoProgress' | 'engineRunning' | 'engineStarted' | 'tiles'>;
 
 /**
  * The review header's line: the counts form shortened to its three most urgent parts, with the full line kept as
@@ -176,7 +178,7 @@ function stoppedGroupStatus(
   const counts = countAskSetOutcomes(view.tiles);
   const delegated = () => ({ line: askSetProgress(view, modelDownload), withEngine: counts.withEngine, stopped: 0, notSent: 0 });
   const hasStoppedOrNotSent = Boolean(stoppedWithEngineTileIds?.size || notSentTileIds?.size);
-  if (!hasStoppedOrNotSent || view.preparing || view.keepingAll || view.engineRunning) {
+  if (!hasStoppedOrNotSent || view.preparing || view.keepingAll || view.undoingAll || view.engineRunning) {
     return delegated();
   }
   if (counts.drafts === 0) return delegated();
@@ -267,7 +269,7 @@ const UNDO_REFUSED_PREFIX = 'Not undone:';
  */
 function isCompactSetRow(tile: AskSetTileView): boolean {
   if (tile.engineDraft || tile.skipped || tile.isReferenceSource || tile.noChange || tile.smallerVersionAvailable) return false;
-  if (COMPACT_ROW_FAILURE_NOTES.has(tile.note) || tile.note.startsWith(UNDO_REFUSED_PREFIX)) return false;
+  if ((tile.keepNote && tile.keepNote === tile.note) || COMPACT_ROW_FAILURE_NOTES.has(tile.note) || tile.note.startsWith(UNDO_REFUSED_PREFIX)) return false;
   if (tile.engineQuestion || tile.engineWholePhotoQuestion || !tile.afterUrl) return false;
   if (tile.status === 'kept') return true;
   return tile.status === 'ready' && !needsSetProductChoice(tile) && subjectReviewLabel(tile) === null;
@@ -1584,7 +1586,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     inline = false,
     onToggleChecked,
     onKeepTile,
-    onKeepAll,
+    onKeepAll, onUndoAll,
     onToggleSkipTile,
     onRetryTile,
     onSendTileToEngine,
@@ -1774,7 +1776,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const awaitingEngineDrafts = Boolean(counts && counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped));
   const showScopeSelect = scopeChoices >= 2;
   const showFidelitySelect = !awaitingEngineDrafts && view.scope !== 'tabs';
-  const showProjectLook = Boolean(view.projectLook && !view.preparing && !view.keepingAll);
+  const busy = view.keepingAll || Boolean(view.undoingAll);
+  const showProjectLook = Boolean(view.projectLook && !view.preparing && !busy);
   const hasReviewOptions = showScopeSelect || showFidelitySelect;
   // In Ask's column the header is one row: Save as Look… moves to the Options popover's last row, so the popover
   // exists whenever that button does, even with no select to show.
@@ -1792,14 +1795,16 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   // (ticked or not, image engine results included), or Done would read as finished over photos still to keep.
   const allKept = counts !== null && keepAllCount === 0 && counts.drafts === 0 && counts.kept > 0 && counts.waitingOnAnswer + counts.edgeChecks
     + counts.subjectChoices + counts.scenes + counts.unavailable + counts.withEngine === 0;
-  const stopShown = view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen);
+  const stopShown = view.preparing || busy || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen);
   // Stop, Done and Keep N share the header's last seat: a late press on Stop or Done must not keep.
   const headerHeld = useHeldAfterSwap(!counts ? null : stopShown ? 'stop' : allKept ? 'done' : 'keep');
+  const undoAllHeld = useHeldAfterSwap(!counts ? null : stopShown ? 'stop' : (view.undoAllCount ?? 0) > 0 ? 'undo' : null);
   if (!shown || !view.intent || !counts) return null;
 
   const headerStatus = askSetHeaderStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
-  const progressShare = view.keepingAll
-    ? view.keepProgress && view.keepProgress.total > 0 ? view.keepProgress.done / view.keepProgress.total : null
+  const progressShare = view.undoingAll
+    ? view.undoProgress && view.undoProgress.total > 0 ? view.undoProgress.done / view.undoProgress.total : null
+    : view.keepingAll ? view.keepProgress && view.keepProgress.total > 0 ? view.keepProgress.done / view.keepProgress.total : null
     : view.preparing && view.tiles.length > 0 ? view.preparedCount / view.tiles.length : null;
   // The strip under the header opens with what these photos need and how, so the header only speaks the same line.
   const engineStripSays = headerStatus.full === COPY.waitingForEngine(counts.withEngine) && !groupCard && Boolean(engineWords) && !view.engineStarted;
@@ -1839,7 +1844,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   );
   const engineWorkAtRisk = engineSending || unkeptEngineDraftCount > 0;
   const requestClose = () => {
-    if (view.keepingAll) return;
+    if (busy) return;
     if (engineWorkAtRisk) setConfirmClose(true);
     else leave();
   };
@@ -1871,7 +1876,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     .filter(t => !t.skipped && (!engineQueueUsed || t.status === 'needs-engine' && !t.engineDraft && !t.engineTaskOpen))
     .flatMap(t => t.projectRefId ? [{ refId: t.projectRefId, name: t.name, ordinal: t.ordinal }] : []);
   const choosingShown = choosingPhoto && !groupCard && Boolean(engineWords) && !view.engineStarted && !nothingToRun
-    && canReviewEngine && !hasRunEngineAbove && !view.preparing && !view.keepingAll && enginePhotos.length > 0;
+    && canReviewEngine && !hasRunEngineAbove && !view.preparing && !busy && enginePhotos.length > 0;
   const openEngineFor = (words: string, photoId?: string) => { setChoosingPhoto(false); if (photoId === undefined) engineCost?.onOpenEngine(words); else engineCost?.onOpenEngine(words, photoId); };
   const pressOpenEngine = (words: string) => {
     if (choosingShown || !engineCost?.needsPhotoChoice?.() || enginePhotos.length === 0) openEngineFor(words);
@@ -1885,7 +1890,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
   // Esc backs out of an open send confirmation or photo choice first; it never closes the review from under it.
   const escapeReview = () => {
-    if (view.inspection || confirmClose || optionsOpen || view.keepingAll) return;
+    if (view.inspection || confirmClose || optionsOpen || busy) return;
     // The key may still be down when focus lands on the opener, where its repeats would clear or stop something else.
     ignoreHeldKeyUntilRelease();
     if (confirmShown) cancelConfirmEngine();
@@ -1916,7 +1921,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           }
           return;
         }
-        if (view.keepingAll) return;
+        if (busy) return;
         if (action === 'keep' && event.target instanceof Element) {
           const keep = event.target.closest<HTMLButtonElement>('[data-ask-set-keep-all]')
             ?? event.target.closest('[data-ask-set-tile]')?.querySelector<HTMLButtonElement>('[data-ask-set-keep]');
@@ -2030,7 +2035,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                         contentClassName="!z-over-dialog"
                         label={ASK_SET_COPY.targets}
                         value={view.scope}
-                        disabled={view.preparing || view.keepingAll}
+                        disabled={view.preparing || busy}
                         onChange={value => onChangeScope(value as AskSetResolvedScope)}
                         options={[
                           { value: 'project', label: ASK_SET_COPY.project, disabled: !view.hasProject },
@@ -2050,7 +2055,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                         label={ASK_SET_COPY.fidelity}
                         describedBy={`${headingId}-fidelity`}
                         value={view.fidelity}
-                        disabled={view.keepingAll}
+                        disabled={busy}
                         onChange={value => onChangeFidelity(value as SnapshotFidelity)}
                         options={[{ value: 'editable', label: ASK_SET_COPY.editable }, { value: 'flattened', label: ASK_SET_COPY.rendered }]}
                       />
@@ -2075,15 +2080,10 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </Popover.Root>
           ) : null}
 
-          {stopShown ? (
-            <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
-              {COPY.stopPreparing}
-            </button>
-          ) : allKept ? (
-            <button type="button" onClick={requestClose} className={ASK_PRIMARY_CLASS}>
-              {COPY.done}
-            </button>
-          ) : (
+          {!stopShown && (view.undoAllCount ?? 0) > 0 && onUndoAll ? <button type="button" data-ask-set-undo-all="true" title={UNDO_ALL_COPY.undoAllMeaning(view.undoAllCount!)} {...busyRefusal(undoAllHeld, onUndoAll)} className={BUTTON_GHOST}>{UNDO_ALL_COPY.undoAll}</button> : null}
+          {stopShown ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>{COPY.stopPreparing}</button>
+            : allKept ? <button type="button" onClick={requestClose} className={ASK_PRIMARY_CLASS}>{COPY.done}</button>
+            : (
             <AskTip content={ASK_SET_GRID_COPY.keepAllMeaning(keepAllCount)}>
               {/* The span carries the tip: a disabled button gets no pointer events, so its reason never showed. */}
               <span className="inline-flex">
@@ -2108,7 +2108,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               type="button"
               data-ask-set-close="true"
               aria-label={COPY.closeSurface}
-              disabled={view.keepingAll}
+              disabled={busy}
               onClick={requestClose}
               className={ASK_HEADER_ICON_CLASS}
             >
@@ -2161,14 +2161,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </> : null}
           </div> : null}
           {hasRunEngineAbove ? (
-            <button ref={runEngineButton} type="button" aria-expanded={confirmShown} className={ASK_CONTROL_CLASS} disabled={view.engineRunning || view.keepingAll || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
+            <button ref={runEngineButton} type="button" aria-expanded={confirmShown} className={ASK_CONTROL_CLASS} disabled={view.engineRunning || busy || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
           ) : groupCard || !engineWords || view.engineStarted || nothingToRun || blockGoverns ? null : engineCost && canReviewEngine ? (
             <button
               ref={reviewEngineButton}
               type="button"
               data-ask-set-open-engine="true"
               className={ASK_CONTROL_CLASS}
-              disabled={view.keepingAll || view.preparing}
+              disabled={busy || view.preparing}
               aria-expanded={choosingShown ? true : undefined}
               onClick={() => { if (choosingShown) cancelChoosingPhoto(); else pressOpenEngine(engineWords); }}
             >
@@ -2184,7 +2184,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           {choosingShown && engineWords ? <div ref={scrollStripToEnd} className="w-full"><AskSetEnginePhotoChoice photos={enginePhotos}
             onChoose={refId => openEngineFor(engineWords, refId)} onCancel={cancelChoosingPhoto} /></div> : null}
           {engineBlock ? <AskSetEngineBlocked block={engineBlock} photos={canContinueEngine ? waitingEnginePhotos : null} open={confirmShown} buttonRef={runEngineButton}
-            disabled={Boolean(view.engineRunning) || view.keepingAll || view.preparing} onContinue={() => setConfirmEngine(true)} /> : null}
+            disabled={Boolean(view.engineRunning) || busy || view.preparing} onContinue={() => setConfirmEngine(true)} /> : null}
           {!groupCard && confirmEngine && engineCost?.recipients && engineLimitMicros !== null && (!blockGoverns || continueShown) ? <div ref={scrollStripToEnd} className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
             <p>{COPY.engineRecipient(engineProviderNames(engineCost.recipients))}</p>
             <p>{engineCost.sharePreviews ? COPY.enginePreviewSharing : COPY.engineNoPreviewSharing}</p>
@@ -2215,7 +2215,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           <div data-ask-set-empty="true" className="grid h-full place-content-center"><DialogEmptyState message={ASK_SET_COPY.empty} spot="photoSet" /></div>
         ) : !inline && mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
-            <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={handleInspectTile100} />
+            <AskSetCompareView tiles={view.tiles} disabled={busy} onInspect={handleInspectTile100} />
           </Suspense>
         ) : (
           <AskSetTileGrid
@@ -2224,7 +2224,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             tiles={view.tiles}
             inline={inline}
             inspectedTileId={view.inspection?.tileId ?? null}
-            disabled={view.keepingAll}
+            disabled={busy}
             keepLocked={view.preparing}
             queueLocked={Boolean(view.engineRunning)}
             groupLocked={groupLocked}
@@ -2256,7 +2256,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       {view.inspection ? (
         <InspectionOverlay
           inspection={view.inspection}
-          disabled={view.keepingAll || view.preparing}
+          disabled={busy || view.preparing}
           tiles={view.tiles}
           onInspect={onInspectTile100}
           onKeepTile={onKeepTile}

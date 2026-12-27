@@ -31,6 +31,10 @@ export type ColorOldPhotoWorkerRequest =
     }
   | {
       readonly id: number;
+      readonly kind: 'prepare-finder';
+    }
+  | {
+      readonly id: number;
       readonly kind: 'update-priors';
       readonly person: PersonClassMaps | null;
       readonly sky: { readonly width: number; readonly height: number; readonly alpha8: Uint8Array } | null;
@@ -81,13 +85,16 @@ export type ColorOldPhotoWorkerRequest =
     };
 
 export type ColorOldPhotoWorkerResponse =
-  | { readonly id: number; readonly kind: 'inited'; readonly hasPaperTone: boolean; readonly hasColor: boolean }
+  | { readonly id: number; readonly kind: 'inited'; readonly hasPaperTone: boolean; readonly hasColor: boolean; readonly hasSureFading?: boolean }
+  | { readonly id: number; readonly kind: 'prepared-finder'; readonly pixels: ArrayBuffer | null }
   | {
       readonly id: number;
       readonly kind: 'segmented';
       readonly matchedExistingId: string | null;
       readonly isSure: boolean;
       readonly cover: HandCover | null;
+      /** True when a click inside the active cover expanded it rather than opening a distinct thing on top. */
+      readonly expanded?: boolean;
       readonly guess: HandNatural;
       readonly suggestions: readonly HandNatural[];
       readonly swatchIndex: number;

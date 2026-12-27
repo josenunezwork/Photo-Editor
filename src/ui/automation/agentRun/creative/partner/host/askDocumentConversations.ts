@@ -1,3 +1,4 @@
+import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { readAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { askAdjustmentPrint, readAskPhotoEditMemory, type StoredAskKeep, type StoredAskKeptEffect } from '@/lib/library/askPhotoEditMemory';
 import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
@@ -498,7 +499,7 @@ const MEMORY_EFFECT_LIMIT = 24;
 
 /** Pixel-writing Keeps start a new memory visit so later Keeps carry only editable adjustments. */
 export function askKeepBakesPixels(graph: CreativeAssignmentGraphV1): boolean {
-  return graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise');
+  return graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise' || blurToUndo(operation) !== null);
 }
 
 function documentEffects(document: Document): ReadonlyMap<string, AdjustmentNode> {
@@ -522,7 +523,7 @@ export function askPhotoKeepMemory(input: Readonly<{
   storageKey: string;
 }>): StoredAskKeep | null {
   const operations = input.graph.operations.flatMap(operation => {
-    if (operation.scope.kind !== 'whole-photo' || UNREMEMBERED_KINDS.has(operation.kind)) return [];
+    if (operation.scope.kind !== 'whole-photo' || UNREMEMBERED_KINDS.has(operation.kind) || blurToUndo(operation) !== null) return [];
     const { kind, instanceId: _instance, scope: _scope, ...values } = operation;
     return [{ kind, values: values as Readonly<Record<string, number>> }];
   });

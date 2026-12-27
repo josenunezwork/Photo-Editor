@@ -118,11 +118,14 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.controller.client).not.toHaveProperty('notify');
   });
 
-  it('rebases after a mark removal Keep and leaves Undo to the exact History command', async () => {
+  it.each([
+    ['a mark removal', { kind: 'mark-removal', retouchPermille: 800 }, false],
+    ['an undone blur', { kind: 'sharpen', stdDevMilliPixels: 1000, scalePermille: 900, thresholdPermille: 0, blurMilliPixels: 1500 }, true],
+  ] as const)('rebases after a Keep of %s and leaves Undo to the exact History command', async (_name, operation, draftComesBack) => {
     const f = fixture();
     f.stages.interpret.mockImplementationOnce(async request => ({
       code: 'interpreted', brief: request.brief, graph: { ...request.graph, operations: [
-        { instanceId: 'mark', scope: { kind: 'whole-photo' }, kind: 'mark-removal', retouchPermille: 800 },
+        { instanceId: 'mark', scope: { kind: 'whole-photo' }, ...operation },
       ] },
     }));
     expect(f.send('Remove the logo').code).toBe('accepted');
@@ -131,7 +134,7 @@ describe('Creative Partner W1 local lifecycle', () => {
     f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
     expect(f.controller.client.getView()).toMatchObject({ currentDraft: null, retainedDrafts: [], publication: 'committed',
       source: { sourceDigest: 'b'.repeat(64) } });
-    expect(f.controller.host.peekRestorableKeep?.()).toBeNull();
+    expect(f.controller.host.peekRestorableKeep?.() !== null).toBe(draftComesBack);
     expect(f.controller.host.refersToKeep?.('undo that')).toBe(true);
   });
 

@@ -90,6 +90,9 @@ describe('Ask edit memory for a saved photo', () => {
     const crop = [{ instanceId: 'owned-1-0', kind: 'crop', scope: { kind: 'whole-photo' } }] as unknown as CreativeAssignmentGraphV1['operations'];
     expect(askKeepBakesPixels({ ...graph(0), operations: crop })).toBe(true);
     expect(askKeepBakesPixels(graph(480))).toBe(false);
+    const sharpen = { instanceId: 'owned-1-0', kind: 'sharpen', stdDevMilliPixels: 1000, scalePermille: 900, thresholdPermille: 0, scope: { kind: 'whole-photo' } } as const;
+    expect(askKeepBakesPixels({ ...graph(0), operations: [sharpen] })).toBe(false);
+    expect(askKeepBakesPixels({ ...graph(0), operations: [{ ...sharpen, blurMilliPixels: 1500 }] })).toBe(true);
   });
 
   it('takes an earlier Keep off only for undo words that fit it, and only when History holds no Ask Keep', () => {

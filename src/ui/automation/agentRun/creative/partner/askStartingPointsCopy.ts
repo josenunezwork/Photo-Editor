@@ -19,6 +19,7 @@ export function askHeldPhotoAnswer(kind: ProjectMethodNeedCheckGroupKind): AskHe
     case 'outline-uncertain': return { reason: 'product outline wasn’t clear', line: POINT_AND_SAY };
     case 'no-product-found': return { reason: 'no single product found', line: POINT_AND_SAY };
     case 'multiple-products': return { reason: 'more than one product in the photo', line: 'Click the one product to keep on the photo.' };
+    case 'words-and-pictures': return { reason: 'words and pictures, not a product photo' };
     // Text and marks are answered by Clean up text, which uses the removal route (paid, with its own consent).
     case 'overlay-text': return { reason: 'text over the product', starterId: CLEAN_UP_TEXT_ID };
     case 'possible-overlay-text': return { reason: 'possible text over the product', starterId: CLEAN_UP_TEXT_ID };
