@@ -151,6 +151,18 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
  * Returns the command id (or tool id, checked against both `tool:` and `tool.`), or null.
  */
 const RECENT_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^crop(?: (?:it|this|that|(?:the|this|my) (?:photo|picture|image)))?$/u, 'tool:crop'],
+  [/^(?:merge|flatten|combine) (?:all )?(?:(?:the|my|these|all) )*layers(?: together)?$/u, 'editor.image.flatten-image'],
+  [/^make (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:clear|clearer)$/u, 'editor.image.clarity'],
+  [/^(?:colou?r|colou?ri[sz]e) (?:it|this|(?:the|this|my) (?:old |black and white )?(?:photo|picture|image))(?: in)?$/u, 'editor.image.color-old-photo'],
+  [/^cut (?:me|him|her|them|us|(?:the|this|my) (?:person|man|woman|girl|boy|child|dog|cat)) out(?: of (?:it|this|(?:the|this) (?:photo|picture|background)))?$/u, 'editor.select.subject'],
+  [/^(?:add|put|write|place|stamp) (?:the |a |an |my |our |today's )?(?:date|year|name|caption|title|copyright|words)\b.*\b(?:corner|top|bottom|middle)$/u, 'editor.layer.words-on-photo'],
+  [/^add (?:the |a |an |my |our |today's )?(?:date|year|name|caption|copyright)$/u, 'editor.layer.words-on-photo'],
+  [/^(?:add|make|create) (?:a )?(?:black and white|black & white) (?:adjustment )?layer$/u, 'editor.image.black-white'],
+  [/^make (?:the |my |this )?(?:text|words|lettering|writing|title|headline|caption) (?:(?:a )?(?:bit|little|lot) )?(?:red|orange|yellow|green|blue|purple|pink|brown|black|white|gr[ae]y|gold|bold|italic)$/u, 'tool:text'],
+  // A flat thing seen from the side; the photo itself is straightened by turning it.
+  [/^(?:make|get|turn|lay|have|show|see|view) (?:me )?(?:the|this|that|my|our|a) (?:\p{L}+ )?(?:page|poster|screen|sign|receipt|document|letter|whiteboard) .*(?:flat|straight|square|from the front|head[- ]on)$/u, 'editor.image.clean-up-page'],
+  [/^(?:straighten|square)(?: out| up)? (?:the|this|that|my|our|a) (?:\p{L}+ )?(?:page|poster|screen|sign|receipt|document|letter|whiteboard)$/u, 'editor.image.clean-up-page'],
   [/^(?:blur|soften) (?:the )?(?:back|background)\b/u, 'editor.filter.background-blur'],
   [/^(?:move|rearrange|reposition) (?:the |a |an |this |that |my )?(?!the\b|a\b|an\b|my\b|layer\b|layers\b|canvas\b|selection\b|tool\b|guide\b|guides\b|mask\b|crop\b|text\b|hue\b|colors?\b|tone\b|exposure\b|shadows?\b|up\b|down\b|forward\b|backward\b|around\b|to\b|it\b|this\b|that\b)[\p{L}-]+/u, 'editor.edit.move-a-thing'],
   [/^put (?:it|this|that|(?:the|a|an|this|that|my) [\p{L}-]+) (?:elsewhere|somewhere else)\b/u, 'editor.edit.move-a-thing'],

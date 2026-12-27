@@ -67,6 +67,7 @@ import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSe
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { useAskDiscardedDraft, type AskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
+import { carryOutInPlace, namesALayer } from '@/ui/automation/agentRun/creative/partner/askInPlace';
 import { useAskHand } from '@/ui/automation/agentRun/creative/partner/useAskHand';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -111,6 +112,7 @@ import { hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/as
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { commandPublishedForDocument, documentCommandHasUndoPreimage, newestCommandForDocument, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
+import { readInPlaceWish } from '@/lib/command/inPlaceWishes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
@@ -2454,6 +2456,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return { code: 'accepted' as const };
       }
       if (hand.takes(input.text)) { hand.start(input.text); return { code: 'accepted' as const }; }
+      // A selection changes nothing of the photo, and Clean Up a Page shows its result first, so both happen on Send.
+      const inPlace = currentDocumentId && !projectScopeId && !generalImageOpen ? readInPlaceWish(input.text) : null;
+      if (inPlace && !(view?.currentDraft && view.publication !== 'committed') && !(inPlace.kind === 'select' && namesALayer(inPlace.noun))) {
+        const answer = recordSetSubmission(input.text);
+        void carryOutInPlace(inPlace, actions, line => answer(line, false));
+        return { code: 'accepted' as const };
+      }
     }
     const upscaleSource = generalImageTasksAvailable && !generalImageOpen ? useEditorStore.getState().document : null;
     if (input.type === 'submit' && upscaleSource && upscaleSource.id === currentDocumentId
