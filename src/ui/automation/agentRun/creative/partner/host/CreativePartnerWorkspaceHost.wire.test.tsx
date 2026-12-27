@@ -315,6 +315,44 @@ describe('Undo of a Keep has its Redo twin, Keep again', () => {
     expect(history.undoStack.at(-1)).toBe(other);
     expect(history.undoStack).not.toContain(held.command);
   });
+
+  it('external Redo of undone Ask Keeps reads as Ask\'s own change from the first render, for one or two Keeps in turn', async () => {
+    const { held, checked, stub } = await kept();
+    const first = held.command!;
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'brighter', context: checked.inputContext }); });
+    act(() => { effects.props!.onReply?.('Brighter.', true); });
+    await waitFor(() => expect(messages().at(-1)?.unkept).toBe(true));
+    await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
+    const second = held.command!;
+    // Undo both Keeps through the editor (as Cmd+Z / History does), then Redo both in turn.
+    await act(async () => { useEditorStore.getState().undo(); });
+    await act(async () => { useEditorStore.getState().undo(); });
+    effects.renders.length = 0;
+    await act(async () => {
+      stub.setView({ ...checked, viewRevision: checked.viewRevision + 10, sourceStatus: 'changed', currentDraft: null, publication: 'none', publicationReview: null });
+      useEditorStore.getState().redo();
+    });
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(first);
+    // From the very first render after Redo, Ask marks the photo change as its own so "The photo changed" never flashes.
+    const changedRenders1 = effects.renders.filter(renderProps => renderProps.view.sourceStatus === 'changed');
+    expect(changedRenders1.length).toBeGreaterThan(0);
+    for (const renderProps of changedRenders1) {
+      expect(renderProps.keptUndo).toMatchObject({ redone: true, readingOwnChange: true });
+    }
+    expect(binding()?.available).toBe(true);
+    effects.renders.length = 0;
+    await act(async () => {
+      stub.setView({ ...checked, viewRevision: checked.viewRevision + 11, sourceStatus: 'changed', currentDraft: null, publication: 'none', publicationReview: null });
+      useEditorStore.getState().redo();
+    });
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(second);
+    const changedRenders2 = effects.renders.filter(renderProps => renderProps.view.sourceStatus === 'changed');
+    expect(changedRenders2.length).toBeGreaterThan(0);
+    for (const renderProps of changedRenders2) {
+      expect(renderProps.keptUndo).toMatchObject({ redone: true, readingOwnChange: true });
+    }
+    expect(binding()?.available).toBe(true);
+  });
 });
 
 describe('while a set paints on the project grid', () => {

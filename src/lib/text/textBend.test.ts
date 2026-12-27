@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseTextContent } from '@/lib/project/gimpshop';
 import type { VectorPath } from '@/model/VectorContent';
-import { curvedDecorationSpan, placeTextOnBend, placeTextOnPath, textPathNearestStart, textPathStartHandle, type TextBendLine } from './textBend';
+import { resolveTextEditingLayout } from './text';
+import { curvedDecorationSpan, paintTextOnBend, placeTextBendStops, placeTextOnBend, placeTextOnPath, textPathNearestStart, textPathStartHandle, type TextBendLine } from './textBend';
 import { buildTextPathBend } from './textOnPath';
 
 const line = (count: number, width: number, drop = 0): TextBendLine => ({
@@ -196,5 +197,64 @@ describe('text bend', () => {
         expect(Math.abs(gap - width)).toBeLessThan(0.4);
       }
     }
+  });
+
+  it('places right-to-left curved caret stops once (starting on the right) and keeps mixed LTR lines mirrored as before', () => {
+    const measure = { measureText: (value: string) => ({ width: Array.from(value).length * 20 } as TextMetrics) };
+    const bend = { style: 'arc' as const, amount: 50 };
+    const base = { align: 'center' as const, bold: false, color: '#fff', fontFamily: 'Arial', fontSize: 32, italic: false, letterSpacing: 0, lineHeight: 1.2, x: 200, y: 100, bend };
+
+    const hebrew = { ...base, content: 'שלום, עולם!' };
+    const hebrewLayout = resolveTextEditingLayout(hebrew, measure);
+    const [hebrewStops] = placeTextBendStops(bend, hebrewLayout, hebrew);
+    // Offset 0 stands on the right end of the arc and the final offset on the left end.
+    expect(hebrewStops![0]!.x).toBeGreaterThan(hebrewStops!.at(-1)!.x);
+    expect(Math.abs((hebrewStops![0]!.x + hebrewStops!.at(-1)!.x) / 2 - 200)).toBeLessThan(1);
+
+    const mixedLtr = { ...base, content: 'Hello שלום!' };
+    const mixedLayout = resolveTextEditingLayout(mixedLtr, measure);
+    expect(mixedLayout.editingLines[0]!.rightToLeft).toBe(false);
+    const [mixedStops] = placeTextBendStops(bend, mixedLayout, mixedLtr);
+    expect(mixedStops![0]!.x).toBeGreaterThan(mixedStops!.at(-1)!.x);
+  });
+
+  it('paints non-RTL runs on an RTL curve with ltr direction and RTL edge spacing', () => {
+    const measure = { measureText: (value: string) => ({ width: Array.from(value).length * 20 } as TextMetrics) };
+    const bend = { style: 'arc' as const, amount: 35 };
+    const base = { align: 'center' as const, bold: false, color: '#fff', fontFamily: 'Arial', fontSize: 32, italic: false, letterSpacing: 0, lineHeight: 1.2, x: 200, y: 100, bend };
+    const record = (text: typeof base & { content: string; runs: { start: number; end: number; style: { bold: boolean } }[] }) => {
+      const draws: Array<{ value: string; direction: string; x: number }> = [];
+      let tx = 0;
+      const ctx = {
+        direction: 'ltr', fillStyle: '', textAlign: 'left', textBaseline: 'alphabetic',
+        measureText: measure.measureText,
+        save() { /* noop */ },
+        restore() { tx = 0; },
+        translate(x: number) { tx = x; },
+        rotate() { /* noop */ },
+        fillText(value: string) { draws.push({ value, direction: ctx.direction, x: tx }); },
+      };
+      const layout = resolveTextEditingLayout(text, measure);
+      paintTextOnBend(ctx as unknown as CanvasRenderingContext2D, bend, layout, text, () => { /* noop */ }, () => { /* noop */ });
+      return draws;
+    };
+
+    // Bold '(20%)' stays LTR so '(' and ')' do not mirror inside-out into ')20%('.
+    const parens = record({ ...base, content: 'מבצע (20%) הנחה!', runs: [{ start: 5, end: 10, style: { bold: true } }] });
+    expect(parens.map(({ value, direction }) => [value, direction])).toEqual([
+      ['הנחה!', 'rtl'], ['(', 'ltr'], ['2', 'ltr'], ['0', 'ltr'], ['%', 'ltr'], [')', 'ltr'], ['מבצע', 'rtl'],
+    ]);
+
+    // Bold '20% ' puts its trailing space on the left (next to 'הנחה!') instead of doubling the gap next to 'מבצע'.
+    const spaced = record({ ...base, content: 'מבצע 20% הנחה!', runs: [{ start: 5, end: 9, style: { bold: true } }] });
+    const hebrewLeft = spaced.find((d) => d.value === 'הנחה!')!;
+    const two = spaced.find((d) => d.value === '2')!;
+    const pct = spaced.find((d) => d.value === '%')!;
+    const hebrewRight = spaced.find((d) => d.value === 'מבצע')!;
+    // Gap from 'הנחה!' right edge to '2' left edge matches gap from '%' right edge to 'מבצע' left edge (one space each).
+    const leftGap = (two.x - 10) - (hebrewLeft.x + 50);
+    const rightGap = (hebrewRight.x - 40) - (pct.x + 10);
+    expect(leftGap).toBeGreaterThan(10);
+    expect(Math.abs(leftGap - rightGap)).toBeLessThan(3);
   });
 });

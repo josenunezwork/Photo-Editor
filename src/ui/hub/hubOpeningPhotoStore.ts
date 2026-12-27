@@ -5,6 +5,7 @@ import {
   getHubOpenTransitionFrame,
   setHubOpenTransitionFrame,
 } from '@/lib/shell/hubOpenTransition';
+import { sideFitMargin } from '@/state/slices/viewportSlice';
 
 /**
  * The one photo being opened from the Hub, shown at once while the real open runs (`HubOpeningPhoto`).
@@ -44,7 +45,7 @@ export interface HubOpeningPhotoBox {
  */
 export const DEFAULT_EDITOR_CANVAS_EDGES: EditorCanvasEdges = Object.freeze({ left: 52, top: 113, right: 416, bottom: 27 });
 
-/** The editor's initial fit keeps this margin inside the canvas box (`fitViewport` in viewportSlice). */
+/** The editor's initial fit keeps this top/bottom margin (and side margin from 800 px up) inside the canvas box (`fitViewport` in viewportSlice). */
 export const EDITOR_FIT_MARGIN = 56;
 
 /** Formats every desktop browser can draw in an <img>; HEIC, TIFF, PSD and RAW keep the plain status line. */
@@ -138,12 +139,13 @@ export function useHubOpeningPhoto(): HubOpeningPhotoState | null {
  * contain in this box lands on the same pixels as the editor's first fitted frame, without knowing the photo's size.
  */
 export function hubOpeningPhotoBox(windowWidth: number, windowHeight: number, edges: EditorCanvasEdges = getEditorCanvasEdges()): HubOpeningPhotoBox {
-  const left = edges.left + EDITOR_FIT_MARGIN;
+  const sideMargin = sideFitMargin(windowWidth - edges.left - edges.right);
+  const left = edges.left + sideMargin;
   const top = edges.top + EDITOR_FIT_MARGIN;
   return {
     left,
     top,
-    width: Math.max(1, windowWidth - edges.right - EDITOR_FIT_MARGIN - left),
+    width: Math.max(1, windowWidth - edges.right - sideMargin - left),
     height: Math.max(1, windowHeight - edges.bottom - EDITOR_FIT_MARGIN - top),
   };
 }

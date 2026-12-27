@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
+const { encodePixelsToBlobMock } = vi.hoisted(() => ({
+  encodePixelsToBlobMock: vi.fn(),
+}));
+
+vi.mock('@/lib/export/exportFormats', async (orig) => {
+  const actual = await orig<typeof import('@/lib/export/exportFormats')>();
+  encodePixelsToBlobMock.mockImplementation(actual.encodePixelsToBlob);
+  return { ...actual, encodePixelsToBlob: encodePixelsToBlobMock };
+});
+
 import { encodeTiff } from '@/lib/export/tiff';
 import { isPhotoFrame } from '@/lib/layer/photoFrame';
 import { findCalendarPageIdentity } from '@/lib/shell/calendarState';
@@ -8,7 +18,7 @@ import {
   addBleedToPixelBuffer,
   assignPhotosToCalendarSlots,
   buildCalendarPageDocument,
-  buildCalendarPrintPdfBytes,
+  buildCalendarPrintPdf,
   CALENDAR_PHOTO_MIN_LONG_EDGE,
   calendarPhotoTargetDimensions,
   decodeFittedCalendarPhoto,
@@ -168,10 +178,12 @@ describe('calendar live-layer documents and print-shop PDF export', () => {
       pixels: idx === 2 ? cropped : sample,
       foldLineY: 80,
     }));
-    const pdfBytes = await buildCalendarPrintPdfBytes({
-      pages,
+    const pdfBlob = await buildCalendarPrintPdf({
+      pages: pages.map(({ foldLineY }) => ({ foldLineY })),
+      load: async (i) => pages[i]!,
       options: { bleedMm: 3, cropMarks: true, targetWidth: pageW, targetHeight: pageH },
     });
+    const pdfBytes = new Uint8Array(await pdfBlob.arrayBuffer());
 
     const text = new TextDecoder('latin1').decode(pdfBytes);
     expect(text.startsWith('%PDF-1.7')).toBe(true);
@@ -188,11 +200,133 @@ describe('calendar live-layer documents and print-shop PDF export', () => {
     // Cancellation rethrows AbortError instead of falling back to RGBA.
     const aborted = new AbortController();
     aborted.abort();
-    await expect(buildCalendarPrintPdfBytes({
-      pages: [pages[0]!],
+    await expect(buildCalendarPrintPdf({
+      pages: [{ foldLineY: pages[0]!.foldLineY }],
+      load: async () => pages[0]!,
       options: { bleedMm: 3, cropMarks: true },
       signal: aborted.signal,
     })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('loads page n + 1 only after page n has been encoded into the print PDF', async () => {
+    const sample = { width: 32, height: 48, data: new Uint8Array(32 * 48 * 4).fill(230) };
+    const minimalJpeg = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' });
+    const events: string[] = [];
+    const resolvers: (() => void)[] = [];
+
+    const origImpl = encodePixelsToBlobMock.getMockImplementation();
+    vi.stubGlobal('OffscreenCanvas', function OffscreenCanvasStub() {});
+    encodePixelsToBlobMock.mockImplementation(() => new Promise<Blob>((resolve) => {
+      const idx = resolvers.length;
+      events.push(`encode-start:${idx}`);
+      resolvers.push(() => {
+        events.push(`encode-done:${idx}`);
+        resolve(minimalJpeg);
+      });
+    }));
+
+    try {
+      const load = vi.fn(async (index: number) => {
+        events.push(`load:${index}`);
+        return { dpi: 72, pixels: sample };
+      });
+      const pdfPromise = buildCalendarPrintPdf({
+        pages: [{}, {}, {}],
+        load,
+        options: { bleedMm: 0, cropMarks: false },
+      });
+
+      const flush = async () => {
+        for (let k = 0; k < 5; k += 1) await Promise.resolve();
+      };
+
+      await flush();
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(load).toHaveBeenLastCalledWith(0);
+      expect(resolvers).toHaveLength(1);
+
+      resolvers[0]!();
+      await flush();
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(load).toHaveBeenLastCalledWith(1);
+      expect(resolvers).toHaveLength(2);
+
+      resolvers[1]!();
+      await flush();
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(load).toHaveBeenLastCalledWith(2);
+      expect(resolvers).toHaveLength(3);
+
+      resolvers[2]!();
+      const blob = await pdfPromise;
+      expect(events).toEqual([
+        'load:0', 'encode-start:0', 'encode-done:0',
+        'load:1', 'encode-start:1', 'encode-done:1',
+        'load:2', 'encode-start:2', 'encode-done:2',
+      ]);
+      const text = new TextDecoder('latin1').decode(new Uint8Array(await blob.arrayBuffer()));
+      expect(text.startsWith('%PDF-1.7')).toBe(true);
+      expect(text).toContain('/Count 3');
+      expect(text).toContain('/Filter /DCTDecode');
+      expect(encodePixelsToBlobMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), false, undefined);
+
+      // Owned buffers (ownedPixels or bleed copy) are transferred so main-thread pages detach immediately.
+      encodePixelsToBlobMock.mockClear();
+      encodePixelsToBlobMock.mockResolvedValue(minimalJpeg);
+      await buildCalendarPrintPdf({
+        pages: [{}],
+        load: async () => ({ dpi: 72, pixels: { width: 32, height: 48, data: new Uint8Array(32 * 48 * 4).fill(230) } }),
+        ownedPixels: true,
+        options: { bleedMm: 0, cropMarks: false },
+      });
+      expect(encodePixelsToBlobMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), true, undefined);
+    } finally {
+      vi.unstubAllGlobals();
+      if (origImpl) encodePixelsToBlobMock.mockImplementation(origImpl);
+    }
+  });
+
+  it('normalizes mid-encode abort errors and cancels during Writing PDF', async () => {
+    const sample = { width: 16, height: 16, data: new Uint8Array(16 * 16 * 4).fill(210) };
+    const minimalJpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const origImpl = encodePixelsToBlobMock.getMockImplementation();
+    vi.stubGlobal('OffscreenCanvas', function OffscreenCanvasStub() {});
+
+    try {
+      // Mid-encode abort: worker pool rejects with plain Error('Export canceled.'), which must become AbortError.
+      const encodeCtrl = new AbortController();
+      encodePixelsToBlobMock.mockImplementation((_px, _opts, _transfer, sig?: AbortSignal) => new Promise<Blob>((_resolve, reject) => {
+        sig?.addEventListener('abort', () => reject(new Error('Export canceled.')), { once: true });
+      }));
+      const pendingEncode = buildCalendarPrintPdf({
+        pages: [{}],
+        load: async () => ({ dpi: 72, pixels: sample }),
+        options: { bleedMm: 0, cropMarks: false },
+        signal: encodeCtrl.signal,
+      });
+      await Promise.resolve();
+      encodeCtrl.abort();
+      await expect(pendingEncode).rejects.toSatisfy((e: unknown) => e instanceof DOMException && e.name === 'AbortError');
+
+      // Writing PDF abort: cancelling after pages finish encoding while encodePhotoPdf reads JPEG blobs.
+      const writeCtrl = new AbortController();
+      const abortingJpeg = new Blob([minimalJpegBytes], { type: 'image/jpeg' });
+      const origSlice = abortingJpeg.slice.bind(abortingJpeg);
+      abortingJpeg.slice = (...args) => {
+        writeCtrl.abort();
+        return origSlice(...args);
+      };
+      encodePixelsToBlobMock.mockResolvedValue(abortingJpeg);
+      await expect(buildCalendarPrintPdf({
+        pages: [{}],
+        load: async () => ({ dpi: 72, pixels: sample }),
+        options: { bleedMm: 0, cropMarks: false },
+        signal: writeCtrl.signal,
+      })).rejects.toSatisfy((e: unknown) => e instanceof DOMException && e.name === 'AbortError');
+    } finally {
+      vi.unstubAllGlobals();
+      if (origImpl) encodePixelsToBlobMock.mockImplementation(origImpl);
+    }
   });
 
   it('uses paper color under photos, groups desk fold guides, extracts live focus, detects custom edits, and uses real compositor for adjustments', async () => {

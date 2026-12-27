@@ -236,6 +236,7 @@ function LayerRenameField({ handlers, layer }: { handlers: LayerRowHandlers; lay
       aria-label={'Rename ' + layer.name}
       autoFocus
       className="focus-ring h-5 w-full rounded bg-control-fill ring-1 ring-inset ring-accent px-1.5 text-[12px] text-primary"
+      dir="auto"
       onBlur={() => handlers.onRenameCommit(layer.id)}
       onChange={(event) => {
         const next = event.currentTarget.value;

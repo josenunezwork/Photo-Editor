@@ -17,7 +17,7 @@ export const LAYER_MOVE_COPY = {
   inside: 'Inside Group',
   cancel: 'Cancel',
   submit: 'Move',
-  noResults: 'No destinations match this search.',
+  noResults: 'No destinations match this search. Try fewer letters.',
   movingDestination: 'This layer is part of the move',
   groupRequired: 'Choose a group for Inside Group',
   chooseDestination: 'Choose a destination before moving.',

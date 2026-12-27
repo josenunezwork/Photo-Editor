@@ -18,7 +18,7 @@ import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStyl
 import { createColorSamplerSlice, type ColorSamplerSliceState } from './colorSamplerSlice';
 import { createRecentFilesSlice, type RecentFilesSliceState } from './recentFilesSlice';
 import { createGuideSlice, type GuideSliceState } from './guideSlice';
-import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSliceState } from './viewportSlice';
+import { createViewportSlice, fitToWindowViewport, fitViewport, hasMeasuredCanvas, type ViewportSliceState } from './viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnailSliceState } from './layerThumbnailSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 
@@ -510,6 +510,55 @@ describe('viewport slice', () => {
 
     expect(get().viewport).toEqual(fitViewport(document, { width: 375, height: 812, dpr: 1 }));
     expect(get().pendingInitialFit).toBe(false);
+  });
+
+  it('narrows only the side margin on narrow stages, keeps left clearance for rulers, and honors an explicit padding', () => {
+    const wide = { width: 6000, height: 4000 };
+    const tall = { width: 1024, height: 1536 };
+
+    for (const [stageWidth, expectedMargin] of [[400, 32], [560, 32], [680, 44], [800, 56], [972, 56]] as const) {
+      const fitted = fitViewport(wide, { width: stageWidth, height: 800, dpr: 1 });
+      const expectedZoom = (stageWidth - expectedMargin * 2) / wide.width;
+      expect(fitted.zoom).toBeCloseTo(expectedZoom, 10);
+      expect(fitted.panX).toBe(expectedMargin);
+    }
+
+    // With rulers visible (fitInsets.left = 28), a narrow stage keeps 56 px on the left so
+    // Free Transform rotate handles stay clear of the 28 px vertical ruler, while wide stages stay identical.
+    const narrowWithRulers = fitViewport(wide, { width: 572, height: 582, dpr: 1, fitInsets: { top: 0, bottom: 0, left: 28 } });
+    expect(narrowWithRulers.zoom).toBeCloseTo((572 - 56 - 33) / wide.width, 10);
+    expect(narrowWithRulers.panX).toBe(56);
+    expect(fitToWindowViewport({ document: wide, canvasSize: { width: 572, height: 582, dpr: 1, fitInsets: { top: 0, bottom: 0, left: 28 } } })).toEqual(narrowWithRulers);
+
+    const wideWithRulers = fitViewport(wide, { width: 812, height: 582, dpr: 1, fitInsets: { top: 0, bottom: 0, left: 28 } });
+    expect(wideWithRulers).toEqual(fitViewport(wide, { width: 812, height: 582, dpr: 1 }));
+
+    // Toggling rulers refits a following view and leaves a hand-zoomed view alone.
+    const doc = createBlankDocument(6000, 4000, 'Rulers');
+    const { get, slice } = viewportHarness(doc);
+    slice.setCanvasSize({ width: 572, height: 582, dpr: 1, fitInsets: { top: 0, bottom: 0 } });
+    slice.fitToWindow();
+    expect(get().viewport.panX).toBe(33);
+    slice.setCanvasSize({ width: 572, height: 582, dpr: 1, fitInsets: { top: 0, bottom: 0, left: 28 } });
+    expect(get().viewport.panX).toBe(56);
+    slice.zoomTo(0.25);
+    const held = get().viewport;
+    slice.setCanvasSize({ width: 572, height: 582, dpr: 1, fitInsets: { top: 0, bottom: 0 } });
+    expect(get().viewport).toBe(held);
+
+    // Tall photos stay bounded by the 56 px vertical margin even on a narrow stage.
+    const tallFit = fitViewport(tall, { width: 560, height: 582, dpr: 1 });
+    expect(tallFit.zoom).toBeCloseTo((582 - 112) / tall.height, 10);
+    expect(tallFit.panY).toBe(56);
+
+    // A caller that passes its own margin keeps that margin on all sides at any width.
+    const compact = fitViewport(wide, { width: 560, height: 582, dpr: 1 }, 16);
+    expect(compact.zoom).toBeCloseTo((560 - 32) / wide.width, 10);
+    expect(compact.panX).toBe(16);
+
+    const explicitDefault = fitViewport(wide, { width: 560, height: 582, dpr: 1 }, 56);
+    expect(explicitDefault.zoom).toBeCloseTo((560 - 112) / wide.width, 10);
+    expect(explicitDefault.panX).toBe(56);
   });
 });
 

@@ -114,7 +114,7 @@ import {
   withoutProjectFileExtension,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type CanvasActions, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, announceOpenRasterOpened, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { LayeredExportPreflightRefusal } from './layeredExportRefusal';
 import { inOpeningTurn, startScreenShows } from './openingTurn';
@@ -175,9 +175,7 @@ import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { loadPhotoAskedForLast, photoOwner, publishedPhotoOutcome, showPhotosOnTheirWay } from './photoAskedForLast';
-import { pixelBoundsAreKept } from '@/ui/canvas/keptPixelBounds';
-import { graphicsCaughtUp } from './graphicsCaughtUp';
-import { useLoadTabAhead } from './useLoadTabAhead';
+import { useDocumentTabPaging } from './useDocumentTabPaging';
 import { returningTabView } from './returningTabView';
 import { countAsWork, saveIsWaiting } from './saveAfterWork';
 import { twoUpArrival, type TwoUpArrival } from '@/state/twoUpStore';
@@ -1032,7 +1030,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const openOpenRaster = useCallback(
-    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken) => {
+    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken, openFinishedPicture?: (pngFile: File) => void) => {
       const compositor = compositorRef.current;
 
       if (!compositor) {
@@ -1112,10 +1110,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'project');
             captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
           }
-          showInstalledDocumentToast(
-            warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
-            warningSummary ? 'info' : 'success',
-          );
+          announceOpenRasterOpened({
+            documentId: runtimeProject.document.id, revision: runtimeProject.document.revision, fileName: file.name, warningSummary,
+            mergedBytes: project.files['mergedimage.png'], options, showToast: showInstalledDocumentToast, compositor: compositorRef.current, openFinishedPicture,
+          });
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -1350,64 +1348,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   }, [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, noteOpened, tabTransitionRef]);
 
   const storageCloseRef = useRef<(tabId: string) => void>(() => {});
-  const refreshPagedTabBytes = useCallback(async () => {
-    const renderer = compositorRef.current;
-    if (!renderer) return;
-    const { residentTabBytes } = await import('./documentTabPaging');
-    commitDocumentTabState(documentTabsRef.current.map(tab => ({ ...tab, memoryBytes: residentTabBytes(renderer, tab) })));
-  }, [commitDocumentTabState, compositorRef, documentTabsRef]);
-  const prepareAskSetPaging = useCallback(async (resourceVisitOwned = false, keepLoadedId?: string) => {
-    const renderer = compositorRef.current;
-    if (!renderer) return;
-    const { pageOtherDocuments, acquireDocumentResourceVisit } = await import('./documentTabPaging');
-    const release = resourceVisitOwned ? undefined : await acquireDocumentResourceVisit(renderer);
-    try {
-      if (!resourceVisitOwned && (tabTransitionRef.current || useEditorStore.getState().automationDocumentIsolationActive)) throw new Error('Photo paging waits for the document change.');
-      await pageOtherDocuments(renderer, documentTabsRef.current, keepLoadedId);
-      await refreshPagedTabBytes();
-    } finally { release?.(); }
-  }, [compositorRef, documentTabsRef, refreshPagedTabBytes, tabTransitionRef]);
-
-  const loadDocumentTabAhead = useLoadTabAhead({ activeDocumentTabIdRef, compositorRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, tabTransitionRef });
-
-  const hydratePagedDocument = useCallback(async (document: EditorDocument) => {
-    const renderer = compositorRef.current;
-    if (!renderer) return;
-    try {
-      const unloaded = await (await import('./documentTabPaging')).hydrateDocumentResources(renderer, document);
-      // The options bar asks for this layer's box as soon as the photo is in front.
-      const active = document.layers.find(({ id }) => id === document.activeLayerId);
-      if (active?.type === 'raster' && !pixelBoundsAreKept(renderer, active.id)) await graphicsCaughtUp(renderer);
-      const notice = unloaded?.length ? (await import('./documentHistoryCopies')).historyCopiesNotice(renderer, unloaded) : null;
-      // Bound to this photo: it is not the open one yet, and a notice for the outgoing tab would close with it.
-      if (notice) showToast(notice, 'error', undefined, undefined, { subject: { kind: 'document', documentId: document.id }, ending: { kind: 'dismissed' } });
-    }
-    finally { await refreshPagedTabBytes(); }
-  }, [compositorRef, refreshPagedTabBytes, showToast]);
-
-  const pageSourceForTransition = useCallback(async (tab: DocumentTabSession, keepLoaded = false) => {
-    const renderer = compositorRef.current;
-    const session = tab.session;
-    if (!renderer || !session?.document) return;
-    const source = session.document;
-    await awaitPendingFullResolutionUpgrade(source.id);
-    await graphicsCaughtUp(renderer);
-    const { pageTransitionDocument, captureDocumentTabPreview, keepLeftDocumentLoaded } = await import('./documentTabPaging');
-    let preview = tab.preview;
-    let previewRevision = tab.previewRevision;
-    try {
-      preview = await captureDocumentTabPreview(renderer, source);
-      previewRevision = source.revision;
-    } catch { /* Display-only encoding cannot block preserving the full-size photo. */ }
-    commitDocumentTabState(documentTabsRef.current.map(candidate => candidate.id === tab.id ? { ...candidate, preview, ...(previewRevision !== undefined ? { previewRevision } : {}) } : candidate));
-    if (keepLoaded) {
-      keepLeftDocumentLoaded(renderer, source);
-      return;
-    }
-    await pageTransitionDocument(renderer, source, session.history, () => tabTransitionRef.current
-      && useEditorStore.getState().document === source);
-    await refreshPagedTabBytes();
-  }, [commitDocumentTabState, compositorRef, documentTabsRef, refreshPagedTabBytes, tabTransitionRef]);
+  const {
+    armDeferredPaging, cancelDeferredPaging, hydratePagedDocument, loadDocumentTabAhead,
+    pageSourceForTransition, prepareAskSetPaging, refreshPagedTabBytes,
+  } = useDocumentTabPaging({
+    activeDocumentTabIdRef, commitDocumentTabState, compositorRef, deferHeavyWorkRef,
+    documentTabsRef, showToast, sourceDocumentEditIsActive, tabOperationBusyRef, tabTransitionRef,
+  });
 
   const syncLiveDocumentTab = useCallback((tabId: string) => {
     const session = useEditorStore.getState().captureDocumentSession();
@@ -1547,6 +1494,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       preserveFailedPublication?: () => boolean;
       afterPublished?: () => void;
       onPermanentPublication?: (owner: DocumentTabTransitionOwner) => void;
+      canDeferPaging?: boolean;
     } = {},
   ): Promise<boolean> => {
     if (options.preserveFailedPublication && !options.transitionToken) return false;
@@ -1606,7 +1554,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       let addedTab = false;
       let operationSucceeded = false;
       let releaseResourceVisit: (() => void) | undefined;
+      let paging: typeof import('./documentTabPaging') | null = null;
+      let capturedSource: DocumentTabSession | null = null;
+      let cancelledDeferred: ReturnType<typeof cancelDeferredPaging> = null;
+      let keepLoadedId: string | undefined;
       let storageFailure = false;
+      const willPageSource = !options.retainBusyOnSuccess && !options.transitionToken;
 
       try {
       await options.beforePending?.(transitionToken, Object.freeze({ document: documentBefore, tabId: previousTabId }));
@@ -1615,17 +1568,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       // Acquire inside the unwind boundary: a throwing Zustand subscriber must
       // still release the transition token and every partially projected flag.
+      cancelledDeferred = cancelDeferredPaging();
       acquireTabBusy();
       const rendererReady = ensureRendererReady?.();
       await (rendererReady && opening ? opening.race(Promise.resolve(rendererReady)) : rendererReady);
-      if (compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
-      if (documentBefore) await hydratePagedDocument(documentBefore);
-      const capacityOptions = options.allowSessionByteCeiling
-        ? { maxTabBytes: MAX_DOCUMENT_TABS_SESSION_BYTES }
-        : undefined;
+      paging = compositorRef.current ? await import('./documentTabPaging') : null;
+      if (compositorRef.current && paging) releaseResourceVisit = await paging.acquireDocumentResourceVisit(compositorRef.current);
+      if (documentBefore) await hydratePagedDocument(documentBefore, willPageSource);
+      const capacityOptions = options.allowSessionByteCeiling ? { maxTabBytes: MAX_DOCUMENT_TABS_SESSION_BYTES } : undefined;
       if (documentBefore) {
-        const captured = captureLiveDocumentTab(previousTabId, capacityOptions);
-        if (!options.retainBusyOnSuccess && !options.transitionToken) await pageSourceForTransition(captured);
+        capturedSource = captureLiveDocumentTab(previousTabId, capacityOptions);
+        if (willPageSource) {
+          keepLoadedId = opening !== null && options.canDeferPaging !== false && compositorRef.current
+            && paging?.canKeepLeavingPhotoLoaded(compositorRef.current, capturedSource, documentTabsRef.current) ? documentBefore.id : undefined;
+          await pageSourceForTransition(capturedSource, keepLoadedId !== undefined);
+        }
       }
 
       if (reuseEmptyTab) {
@@ -1652,10 +1609,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw new Error('The new document was not created or opened.');
       }
 
-      captureLiveDocumentTab(nextTabId, capacityOptions);
+      const nextTab = captureLiveDocumentTab(nextTabId, capacityOptions);
       if (options.origin) commitDocumentTabState(documentTabsRef.current.map(tab => tab.id === nextTabId
         ? { ...tab, origin: options.origin } : tab));
-      if (!options.retainBusyOnSuccess && !options.transitionToken) await prepareAskSetPaging(true);
+      if (keepLoadedId && capturedSource && paging && !paging.photosFitTogether(capturedSource, nextTab)) keepLoadedId = undefined;
+      if (willPageSource) await prepareAskSetPaging(true, keepLoadedId);
       try { options.onPermanentPublication?.(Object.freeze({ tabId: nextTabId, document: new WeakRef(documentAfter), epoch: useEditorStore.getState().documentReplacementEpoch })); } catch { /* Observer cannot change publication. */ }
       // Library callers can own a revocable presentation claim independently
       // of this completed native Open. Other entry points still reveal the canvas.
@@ -1690,7 +1648,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         );
 
         if (previousLiveTab) {
-          if (documentBefore) await hydratePagedDocument(documentBefore);
+          if (documentBefore) await hydratePagedDocument(documentBefore, true);
           const restoredPreviousTab = capturedLosses.tab(previousLiveTab);
           restoreLiveDocumentTab(restoredPreviousTab, transitionToken);
           if (capturedLosses.lostSince(previousTabId)) {
@@ -1711,7 +1669,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         );
       }
 
-      if (documentBefore) await hydratePagedDocument(documentBefore);
+      if (documentBefore) await hydratePagedDocument(documentBefore, true);
       if (options.executionGateAlreadyOwned && (error instanceof TextureLimitError || error instanceof PhotoLeftAloneError)) throw error;
       // Without the display there may be no connection either, so nothing more is loaded to say so.
       const noDisplay = error instanceof PhotoDisplayRefusal ? error : null;
@@ -1741,6 +1699,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (!operationSucceeded || !options.retainBusyOnSuccess) {
           releaseTabBusy();
         }
+        if (operationSucceeded && keepLoadedId && paging) armDeferredPaging(paging);
+        else if (!operationSucceeded && !storageFailure) cancelledDeferred?.rearm();
         if (storageFailure) storageCloseRef.current(previousTabId);
         // The source tab is now inactive and no rollback can restore it: park its selection (memory only).
         if (operationSucceeded && addedTab && documentBefore && options.transitionToken === undefined) {
@@ -1776,7 +1736,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
     }
     return opened;
-  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, tabOperationBusyRef]);
+  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, armDeferredPaging, cancelDeferredPaging, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -1851,6 +1811,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         preserveHubOnOpen: options.preserveHubOnOpen,
         transitionToken,
         onPermanentPublication: options.onRepairPublication,
+        canDeferPaging: options.canDeferPaging,
         afterPublished: () => flushOpenPublicationEffects(publicationEffects),
       },
     );
@@ -2231,6 +2192,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       takesFailure: (error) => !options.executionGateAlreadyOwned && (refused.size = sizeRefusal(error)) !== null,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
+      canDeferPaging: options.canDeferPaging,
     });
     if (!opened) return refused.size ? openWhatFits(file, 'project', refused.size) : false;
 
@@ -2252,17 +2214,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const publicationEffects: OpenPublicationEffect[] = [];
     const refused: { size: SizeRefusal | null } = { size: null };
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
-      await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
+      await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken, (pngFile) => { void openImageInDocumentTab(pngFile, 'open', { recordRecent: false }); });
     }, {
       origin: { kind: 'opened-file', name: file.name },
       onFailure: options.onOpenFailure,
       takesFailure: (error) => !options.executionGateAlreadyOwned && (refused.size = sizeRefusal(error)) !== null,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
+      canDeferPaging: options.canDeferPaging,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
     return refused.size ? openWhatFits(file, 'openraster', refused.size) : opened;
-  }, [openOpenRaster, openWhatFits, runAsNewDocumentTab]);
+  }, [openImageInDocumentTab, openOpenRaster, openWhatFits, runAsNewDocumentTab]);
 
   const openPhotoshopInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
@@ -2274,6 +2237,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       onFailure: options.onOpenFailure,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
+      canDeferPaging: options.canDeferPaging,
       failureAction: (error) => error instanceof PhotoshopSupportUnavailableError
         ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, options, layeredTiff); } }
         : undefined,
@@ -2346,9 +2310,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return null;
       }
 
+      const cancelledDeferred = cancelDeferredPaging();
       let releaseResourceVisit: (() => void) | undefined;
       let transitionToken: DocumentTransitionToken | undefined;
       let parkTabId = null as string | null;
+      let storageFailure = false;
       let stopShowing: (() => void) | undefined;
       const tabInFrontNow = () => useDocumentTabsStore.getState().arrivingTabId ?? targetTabId;
       const openTab = (tabId: string) => documentTabsRef.current.find((tab) => tab.id === tabId);
@@ -2399,7 +2365,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         commitDocumentTabState(capturedLosses.tabs(documentTabsRef.current), currentTabId);
 
         if (currentTab) {
-          if (currentTab.session?.document) await hydratePagedDocument(currentTab.session.document);
+          if (currentTab.session?.document) await hydratePagedDocument(currentTab.session.document, true);
           const restoredCurrentTab = capturedLosses.tab(currentTab);
           restoreLiveDocumentTab(restoredCurrentTab, transitionToken);
           if (capturedLosses.lostSince(currentTabId)) {
@@ -2411,7 +2377,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         outcome = { disposition: 'refused', code: 'failure' };
-        if (error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError) {
+        storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
+        if (storageFailure) {
           queueMicrotask(() => storageCloseRef.current(currentTabId));
         } else showToast(reason, 'error');
       } finally {
@@ -2420,6 +2387,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         try {
           if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
         } finally { releaseObservedTabBusy(); }
+        if (parkTabId === null && !storageFailure) cancelledDeferred?.rearm();
       }
       // Memory only: a refused park leaves the tab exactly as captured.
       if (parkTabId !== null) try { parkInactiveDocumentTab(parkTabId); } catch { /* The switch is already published. */ }
@@ -2429,7 +2397,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, dirtyRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, cancelDeferredPaging, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, dirtyRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const switchDocumentTab = useCallback(async (targetTabId: string, observer?: DocumentTabTransitionObserver) => {
     let next = await changePhoto(targetTabId, observer);
@@ -2622,6 +2590,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ? useEditorStore.getState().history : closingTab.session?.history ?? null;
       let transitionToken: DocumentTransitionToken | null = null;
       let busyHeld = false;
+      let cancelledDeferred: ReturnType<typeof cancelDeferredPaging> = null;
       let releaseResourceVisit: (() => void) | undefined;
       let retainedCloseFence = false;
       let releaseCorrespondence = () => true;
@@ -2800,6 +2769,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         };
         busyHeld = true;
         acquireTabBusy();
+        cancelledDeferred = cancelDeferredPaging();
         let releaseClosedRenderer = () => {};
         if (compositorRef.current) {
           const paging = await import('./documentTabPaging');
@@ -2941,7 +2911,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // Asked before the closing photo loads again: a refusal by the graphics card is known only for a moment.
           const reason = pixelFailureReason(IO_COPY.closeTab, 'other');
           if (putAway && !pairedTarget && source.document) {
-            try { await hydratePagedDocument(source.document); } catch { /* It stays stored, and loads at the next change of photos. */ }
+            try { await hydratePagedDocument(source.document, true); } catch { /* It stays stored, and loads at the next change of photos. */ }
           }
           if (!pairedTarget && !useEditorStore.getState().effectDraft) {
             try {
@@ -2991,7 +2961,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         showToast(IO_COPY.closeTab, 'error');
       } finally {
         releaseResourceVisit?.();
-        finishCloseTransition();
+        try { finishCloseTransition(); }
+        finally { if (!retainedCloseFence) cancelledDeferred?.rearm(); }
       }
     } finally {
       observeDocumentTabTransition(observer, () => ({ phase: 'settled', outcome: {
@@ -3002,7 +2973,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks, waitForSavesOf]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, cancelDeferredPaging, captureFileLossState, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks, waitForSavesOf]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
@@ -4165,12 +4136,17 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     let cancelled = false;
     let noDisplay = false;
 
-    for (const { file, handle } of openable) {
+    const lastTabOpenIndex = openable.reduce((last, entry, index) => (isProjectArchiveFileCandidate(entry.file) ? last : index), -1);
+
+    for (let index = 0; index < openable.length; index += 1) {
+      const { file, handle } = openable[index]!;
       // One Cancel ends the batch; the tabs already open stay.
       if (cancelled) break;
       const batchOptions: BatchOpenFileOptions = {
         ...options,
+        checkOpenRasterAppearance: false,
         goToOpenTab: true,
+        canDeferPaging: index === lastTabOpenIndex ? undefined : false,
         onOpenFailure: (error) => {
           if (error instanceof PhotoDisplayRefusal) {
             noDisplay = true;

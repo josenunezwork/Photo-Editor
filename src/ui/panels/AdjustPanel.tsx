@@ -2743,7 +2743,7 @@ function TextEditorSection({
       <textarea
         aria-label={textPlacementCopy.layerContent}
         className={TEXT_AREA_CLASS.panel + ' h-14 resize-none [@media(pointer:coarse)]:h-14 [@media(max-height:600px)]:h-10'}
-        disabled={locked}
+        dir="auto" disabled={locked}
         id={contentId}
         readOnly={locked}
         onBlur={() => {
@@ -2798,7 +2798,7 @@ function TextEditorSection({
           <p className="shrink-0 text-[12px] font-semibold text-primary">
             {typeStyle.partial ? SELECTED_TEXT_FORMAT_COPY.selectedTitle : letters ? SELECTED_TEXT_FORMAT_COPY.wholeTitle : SELECTED_TEXT_FORMAT_COPY.defaultsTitle}
           </p>
-          {typeStyle.phrase ? <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">{SELECTED_TEXT_FORMAT_COPY.phrase(typeStyle.phrase)}</span> : null}
+          {typeStyle.phrase ? <span className="min-w-0 flex-1 truncate text-[11px] text-secondary"><bdi dir="auto">{SELECTED_TEXT_FORMAT_COPY.phrase(typeStyle.phrase)}</bdi></span> : null}
           {typeStyle.canStyleWholeText ? <button className={BUTTON_CHIP_GHOST + ' ml-auto shrink-0'}
             onClick={typeStyle.styleWholeText} type="button">{SELECTED_TEXT_FORMAT_COPY.styleWhole}</button> : null}
           <span className="sr-only" id={textMetricHintId(metricEntry.statusId)}>{TEXT_METRIC_ENTRY_COPY.hint}</span>

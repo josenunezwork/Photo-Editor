@@ -46,7 +46,7 @@ export const PASTE_REFUSAL_TEXT: Record<PasteRefusal, string> = {
   'no-picture': 'Has no picture layer to adjust',
   group: 'A group cannot hold adjustments',
   already: 'Already has these adjustments',
-  lut: 'Has no room for another 3D LUT',
+  lut: 'Has no room for another LUT file',
   unfinished: 'Has a change that is not finished',
   opening: 'Is still opening at full size',
   memory: 'Needs more memory than this photo may use',

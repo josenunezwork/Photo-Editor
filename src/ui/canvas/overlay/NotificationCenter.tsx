@@ -539,47 +539,21 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                 </span>
               </p>
               <div className="min-h-0 overflow-y-auto px-2 pb-2">
-                {rows.map(({ actionOffered, count, key, needsYou, notification, unread }, index) => (
-                  <Fragment key={key}>
-                    {rows[0]!.needsYou && (index === 0 || rows[index - 1]!.needsYou !== needsYou) ? (
-                      <p className="px-2 pb-0.5 pt-1 text-[11px] font-medium leading-4 text-secondary">
-                        {needsYou ? NOTIFICATION_CENTER_COPY.needsYou : NOTIFICATION_CENTER_COPY.earlier}
-                      </p>
-                    ) : null}
-                    <div className="flex items-start gap-2 px-2" data-notification-row={needsYou ? 'needs-you' : unread ? 'new' : 'read'}>
-                      <span className="grid h-7 shrink-0 place-items-center">{toneIcon(notification.tone)}</span>
-                      <div className="min-w-0 flex-1 py-1.5 text-[12px] leading-4 text-primary">
-                        {unread ? <span className="sr-only">{NOTIFICATION_CENTER_COPY.unread}</span> : null}
-                        <span className={'break-words' + (unread && marksUnread ? ' font-semibold' : '')}>{withFullStop(notification.message)}</span>
-                        <RepeatCount className="ml-1.5 text-secondary" count={count} />
-                        {notification.details?.length ? (
-                          <div className="mt-1" data-notification-details={notification.id}>
-                            <DialogDetails summary={NOTIFICATION_CENTER_COPY.details}>
-                              <ul className="space-y-1 text-[12px] leading-4">
-                                {notification.details.map((detail, detailIndex) => (
-                                  <li className="break-words [overflow-wrap:anywhere]" key={detailIndex}>
-                                    {detail.layerName ? <span>“{detail.layerName}” — </span> : null}{detail.message}
-                                  </li>
-                                ))}
-                              </ul>
-                            </DialogDetails>
-                          </div>
-                        ) : null}
-                      </div>
-                      {actionOffered && notification.action ? (
-                        <button
-                          className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
-                          onClick={() => {
-                            // Its card, if still up, offers the same thing; a standing condition keeps its card until it ends.
-                            if (notification.ending.kind !== 'condition') onDismiss(notification.id);
-                            notification.action?.run();
-                          }}
-                          type="button"
-                        >
-                          {notification.action.label}
-                        </button>
-                      ) : null}
-                      {actionOffered && notification.action?.second ? (
+                {rows.map(({ actionOffered, count, key, needsYou, notification, unread }, index) => {
+                  const rowActions = actionOffered && notification.action ? (
+                    <>
+                      <button
+                        className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                        onClick={() => {
+                          // Its card, if still up, offers the same thing; a standing condition keeps its card until it ends.
+                          if (notification.ending.kind !== 'condition') onDismiss(notification.id);
+                          notification.action?.run();
+                        }}
+                        type="button"
+                      >
+                        {notification.action.label}
+                      </button>
+                      {notification.action.second ? (
                         <button
                           className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                           onClick={() => {
@@ -591,10 +565,44 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                           {notification.action.second.label}
                         </button>
                       ) : null}
-                      <span className="shrink-0 whitespace-nowrap py-1.5 text-[11px] leading-4 tabular-nums text-secondary" title={exactTimeTitle(notification.createdAt)}>{notificationAgeLabel(notification.createdAt)}</span>
-                    </div>
-                  </Fragment>
-                ))}
+                    </>
+                  ) : null;
+                  const stackRowActions = Boolean(rowActions && (notification.action?.second
+                    || notification.message.length + (notification.action?.label.length ?? 0) > 52));
+                  return (
+                    <Fragment key={key}>
+                      {rows[0]!.needsYou && (index === 0 || rows[index - 1]!.needsYou !== needsYou) ? (
+                        <p className="px-2 pb-0.5 pt-1 text-[11px] font-medium leading-4 text-secondary">
+                          {needsYou ? NOTIFICATION_CENTER_COPY.needsYou : NOTIFICATION_CENTER_COPY.earlier}
+                        </p>
+                      ) : null}
+                      <div className="flex items-start gap-2 px-2" data-notification-row={needsYou ? 'needs-you' : unread ? 'new' : 'read'}>
+                        <span className="grid h-7 shrink-0 place-items-center">{toneIcon(notification.tone)}</span>
+                        <div className="min-w-0 flex-1 py-1.5 text-[12px] leading-4 text-primary">
+                          {unread ? <span className="sr-only">{NOTIFICATION_CENTER_COPY.unread}</span> : null}
+                          <span className={'break-words' + (unread && marksUnread ? ' font-semibold' : '')}>{withFullStop(notification.message)}</span>
+                          <RepeatCount className="ml-1.5 text-secondary" count={count} />
+                          {notification.details?.length ? (
+                            <div className="mt-1" data-notification-details={notification.id}>
+                              <DialogDetails summary={NOTIFICATION_CENTER_COPY.details}>
+                                <ul className="space-y-1 text-[12px] leading-4">
+                                  {notification.details.map((detail, detailIndex) => (
+                                    <li className="break-words [overflow-wrap:anywhere]" key={detailIndex}>
+                                      {detail.layerName ? <span>“{detail.layerName}” — </span> : null}{detail.message}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </DialogDetails>
+                            </div>
+                          ) : null}
+                          {stackRowActions ? <div className="mt-1.5 flex flex-wrap gap-1.5">{rowActions}</div> : null}
+                        </div>
+                        {stackRowActions ? null : rowActions}
+                        <span className="shrink-0 whitespace-nowrap py-1.5 text-[11px] leading-4 tabular-nums text-secondary" title={exactTimeTitle(notification.createdAt)}>{notificationAgeLabel(notification.createdAt)}</span>
+                      </div>
+                    </Fragment>
+                  );
+                })}
               </div>
             </div>
           ) : null}
@@ -654,6 +662,18 @@ function NotificationToast({
   }, [notification.id]);
   const detailCount = notification.details?.length ?? 0;
   const second = notification.action?.second;
+  const detailsButton = detailCount > 0 && onShowDetails ? (
+    <button
+      aria-label={NOTIFICATION_CENTER_COPY.showDetailsLabel(detailCount)}
+      className="btn btn-quiet focus-ring mo-press pointer-events-auto min-h-8 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+      onClick={() => onShowDetails(notification.id)}
+      type="button"
+    >
+      {NOTIFICATION_CENTER_COPY.details}
+    </button>
+  ) : null;
+  const actionChars = (notification.action?.label.length ?? 0) + (detailsButton ? NOTIFICATION_CENTER_COPY.details.length : 0);
+  const stackActions = Boolean(second || (actionChars > 0 && notification.message.length + actionChars > 96));
   const actions = (
     <>
       {notification.action ? (
@@ -685,25 +705,16 @@ function NotificationToast({
   return (
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_MARK_CLASS[NOTICE_KINDS[notification.tone].mark]} ref={cardRef} style={ARRIVES[arrives]}>
       {toneIcon(notification.tone, true)}
-      {second ? (
-        // Two buttons beside the sentence would squeeze it into a scrolling column, so they sit under it.
+      {stackActions ? (
+        // Two buttons, or a long message beside an action button, would squeeze text into a scrolling column, so actions sit under it.
         <div className="grid min-w-0 gap-1.5 py-1.5">
           <span className={EDITOR_NOTICE_MESSAGE_CLASS} id={messageId}>{withFullStop(notification.message)}</span>
-          <div className="flex flex-wrap gap-1.5">{actions}</div>
+          <div className="flex flex-wrap gap-1.5">{detailsButton}{actions}</div>
         </div>
       ) : <span className={EDITOR_NOTICE_MESSAGE_CLASS} id={messageId}>{withFullStop(notification.message)}</span>}
       {notification.tone !== 'success' ? <RepeatCount className="shrink-0" count={notification.count ?? 1} /> : null}
-      {detailCount > 0 && onShowDetails ? (
-        <button
-          aria-label={NOTIFICATION_CENTER_COPY.showDetailsLabel(detailCount)}
-          className="btn btn-quiet focus-ring mo-press pointer-events-auto min-h-8 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
-          onClick={() => onShowDetails(notification.id)}
-          type="button"
-        >
-          {NOTIFICATION_CENTER_COPY.details}
-        </button>
-      ) : null}
-      {second ? null : actions}
+      {stackActions ? null : detailsButton}
+      {stackActions ? null : actions}
       <Tooltip content="Dismiss">
         <IconButton
           className="pointer-events-auto [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
