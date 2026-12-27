@@ -1,4 +1,4 @@
-import { isGrainyPhoto, measurePhotoNoise } from '@/lib/photoNoise';
+import { encodeNoiseProfile, isGrainyPhoto, measurePhotoNoise } from '@/lib/photoNoise';
 import { PHOTO_DEBLUR_METHOD, photoDeblurParams } from '@/lib/photoBlurShape';
 import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
@@ -221,12 +221,16 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
       }
       let data = new Uint8ClampedArray(pixels.length);
       data.set(pixels);
+      const noise = h > 0 ? measurePhotoNoise({ width, height, data }) : null;
       const steps = [
         // The menu's own filter and window. The draft's reduced picture is measured and cleaned the same way, which is
-        // the closest a smaller picture comes to the kept one.
-        // In strong grain a larger patch still tells weave from noise, and a wider search finds enough of its like.
-        ...(h > 0 ? [{ method: 'denoiseImage', params: { ...(isGrainyPhoto(measurePhotoNoise({ width, height, data })) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 }), h } }] : []),
-        ...(deblur ? [{ method: PHOTO_DEBLUR_METHOD, params: photoDeblurParams(deblur.blur, deblur.amount) }] : []),
+        // the closest a smaller picture comes to the kept one. In strong grain a larger patch still tells weave from
+        // noise, and a wider search finds enough of its like.
+        ...(noise ? [{ method: 'denoiseImage', params: { ...(isGrainyPhoto(noise) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 }), h } }] : []),
+        // What is left of the grain must not be sharpened with the rest: the photo still counts as noisy as it was.
+        ...(deblur ? [{ method: PHOTO_DEBLUR_METHOD, params: noise
+          ? { ...photoDeblurParams(deblur.blur, deblur.amount * 0.8), noise: encodeNoiseProfile(noise) }
+          : photoDeblurParams(deblur.blur, deblur.amount) }] : []),
       ];
       for (const step of steps) {
         const outcome = await host.run({ identity: host.nextIdentity('ask-denoise', 'base', 0), ...step, width, height, pixels: data }, signal);

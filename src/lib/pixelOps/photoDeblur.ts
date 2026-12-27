@@ -26,8 +26,8 @@ const LINEAR = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255;
 const ENCODED_STEPS = 16384;
 const ENCODED = Uint8ClampedArray.from({ length: ENCODED_STEPS + 1 }, (_, i) => { const v = i / ENCODED_STEPS; return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055); });
 
-/** A wider blur needs more rounds; more than these bring grain and no detail. */
-const roundsFor = (blur: PhotoBlur): number => Math.round(Math.min(24, blur.kind === 'disk' ? 7 * blur.radius : 4 + 1.4 * blur.length));
+/** A wide disk needs far more rounds than a narrow one. In a smear more rounds bring rims, and no detail. */
+const roundsFor = (blur: PhotoBlur): number => Math.round(blur.kind === 'disk' ? Math.min(32, 4 + 2.9 * blur.radius ** 2) : Math.min(24, 4 + 1.4 * blur.length));
 
 type Spread = readonly Readonly<{ dx: number; dy: number; share: number }>[];
 /** What a point became, as weights per pixel, by how much of each pixel it covers. */

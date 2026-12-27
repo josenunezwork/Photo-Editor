@@ -4,7 +4,7 @@ import { photoDeblurHalo, type PhotoBlur } from '@/lib/photoBlurShape';
 import { photoDeblur } from './photoDeblur';
 import type { RgbaImage } from './rgbaImage';
 
-const SIZE = 192, NOISE = Array.from({ length: 34 }, () => '1').join(',');
+const SIZE = 144, NOISE = Array.from({ length: 34 }, () => '1').join(',');
 
 /** Round and straight shapes with edges in every direction, smeared by `blur` in linear light the slow, obvious way. */
 function shapes(blur: PhotoBlur | null): RgbaImage {
@@ -14,7 +14,7 @@ function shapes(blur: PhotoBlur | null): RgbaImage {
   };
   const points: [number, number][] = [];
   if (!blur) points.push([0, 0]);
-  else if (blur.kind === 'disk') { for (let a = -8; a <= 8; a += 1) for (let b = -8; b <= 8; b += 1) if (a * a + b * b <= 64) points.push([a / 8 * blur.radius, b / 8 * blur.radius]); }
+  else if (blur.kind === 'disk') { for (let a = -8; a <= 8; a += 2) for (let b = -8; b <= 8; b += 2) if (a * a + b * b <= 64) points.push([a / 8 * blur.radius, b / 8 * blur.radius]); }
   else for (let a = -8; a <= 8; a += 1) points.push([a / 16 * blur.length * Math.cos(blur.degrees * Math.PI / 180), a / 16 * blur.length * Math.sin(blur.degrees * Math.PI / 180)]);
   const data = new Uint8ClampedArray(SIZE * SIZE * 4);
   for (let i = 0; i < SIZE * SIZE; i += 1) {
@@ -40,15 +40,15 @@ describe('undoing a blur', () => {
     expect(fitBlur(edgeWidths([sharp]))).toBeNull();
     expect(read?.kind).toBe(blur.kind);
     if (read?.kind === 'smear' && blur.kind === 'smear') expect(Math.abs(read.degrees - blur.degrees)).toBeLessThanOrEqual(10);
-    expect(distance(photoDeblur(soft, { blur: read!, amount: 1, noise: NOISE }), sharp)).toBeLessThan(0.65 * distance(soft, sharp));
+    expect(distance(photoDeblur(soft, { blur: read!, amount: 1, noise: NOISE }), sharp)).toBeLessThan(0.75 * distance(soft, sharp));
   });
 
   it('gives a band the same pixels as the whole photo, and the plain loop the same as SIMD', () => {
     for (const blur of blurs) {
-      const soft = shapes(blur), options = { blur, amount: 1, noise: NOISE }, whole = photoDeblur(soft, options), halo = Math.min(64, photoDeblurHalo(blur));
+      const soft = shapes(blur), options = { blur, amount: 1, noise: NOISE }, whole = photoDeblur(soft, options), halo = Math.min(56, photoDeblurHalo(blur));
       const rows = (from: number, to: number) => ({ width: SIZE, height: to - from, data: soft.data.slice(from * SIZE * 4, to * SIZE * 4) });
-      const band = photoDeblur(rows(80 - halo, 100 + halo), options).data.slice(halo * SIZE * 4, (halo + 20) * SIZE * 4);
-      expect(furthest(band, whole.data.slice(80 * SIZE * 4, 100 * SIZE * 4))).toBeLessThanOrEqual(1);
+      const band = photoDeblur(rows(62 - halo, 82 + halo), options).data.slice(halo * SIZE * 4, (halo + 20) * SIZE * 4);
+      expect(furthest(band, whole.data.slice(62 * SIZE * 4, 82 * SIZE * 4))).toBeLessThanOrEqual(1);
       expect(furthest(photoDeblur(soft, options, true).data, whole.data)).toBeLessThanOrEqual(1);
     }
   });

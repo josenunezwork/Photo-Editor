@@ -70,8 +70,10 @@ const DISK_WIDTH = 1.37, SMEAR_WIDTH = 0.77;
 const TOO_NARROW = 3, TOO_WIDE_MOST = 0.5;
 /** A smear has a direction to fit with, so it must fit better by this much than a disk does. */
 const SMEAR_COST = 0.12;
-/** Less than this a lens and a hand always do. */
-const LEAST_RADIUS = 1, LEAST_LENGTH = 3;
+/** Less than this a lens and a hand always do: none of twenty sharp photos read above a radius of 0.7. */
+const LEAST_RADIUS = 0.8, LEAST_LENGTH = 3;
+/** A stronger blur is undone this far and no farther: a reading that is a little too large draws rims, and grows less sure with size. */
+const MOST_RADIUS = 3, MOST_LENGTH = 10;
 
 /** What softened the photo, or null when it is sharp enough or has too few edges to tell. */
 export function fitBlur(widths: readonly (number | null)[]): PhotoBlur | null {
@@ -95,5 +97,6 @@ export function fitBlur(widths: readonly (number | null)[]): PhotoBlur | null {
     }
   }
   const { blur } = best;
-  return blur.kind === 'disk' ? blur.radius >= LEAST_RADIUS ? blur : null : blur.length >= LEAST_LENGTH ? blur : null;
+  if (blur.kind === 'disk') return blur.radius >= LEAST_RADIUS ? { ...blur, radius: Math.min(MOST_RADIUS, blur.radius) } : null;
+  return blur.length >= LEAST_LENGTH ? { ...blur, length: Math.min(MOST_LENGTH, blur.length) } : null;
 }
