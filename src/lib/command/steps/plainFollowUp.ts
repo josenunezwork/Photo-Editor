@@ -1,5 +1,5 @@
 import { readPlace } from '@/lib/command/values/places';
-import { amountOf, isWrapped, plainWords, readPlainWish, sayJob } from './plainWish';
+import { amountOf, isWrapped, plainWords, readPlainWish, sayJob, sayPlainly } from './plainWish';
 
 /**
  * What people type when the last thing is not quite right: "that's too much, now her dress looks orange, bring it back a
@@ -58,6 +58,8 @@ function newFigure(text: string, old: string): string | null {
 export function sayNextPlainly(message: string, last: string): string | null {
   const text = plainWords(message), before = plainWords(last);
   if (!before || !isWrapped(message) && text.split(' ').length < 5 || text.length > 400) return null;
+  // "Undo that but keep the crop" keeps one step of several, which Ask reads by its steps.
+  if (/\bundo\b.*\b(?:but|and) (?:keep|leave)\b/u.test(text)) return null;
   const isTurn = /\b(?:rotate|turn|tilt)\b.*\d/u.test(before), degrees = /(\d+(?:\.\d+)?) ?(?:degrees?|°)/u, turned = degrees.exec(before)?.[1];
   // Flipped twice is as it was.
   if (/\b(?:flip|mirror)\b/u.test(before) && (OTHER_WAY.test(text) || PUT_BACK.test(text))) return 'undo that';
@@ -80,7 +82,7 @@ export function sayNextPlainly(message: string, last: string): string | null {
   const isLook = /\b(?:cinematic|vintage|black and white|sepia|posterize|pixelate)\b/u.test(before);
   const notThat = /\bnot ([a-z]+)\b/u.exec(text)?.[1], isRefused = !!notThat && notThat.length > 3 && before.includes(notThat) && !/\bbackground\b/u.test(before) || isLook && /\b(?:don't|dont|didn't) want it\b/u.test(text);
   const named = NAMED_AWAY.exec(text)?.[1];
-  const isUndo = isRefused || PUT_BACK.test(text) || named !== undefined && before.includes(named) || /\b(?:remove|delete|cut out)\b/u.test(before) && GONE_TOO.test(text) || /^hide\b/u.test(before) && /\bi (?:need|want) (?:it|that|the)\b|\bback\b|\bnot hide\b/u.test(text);
+  const isUndo = isRefused || PUT_BACK.test(text) || named !== undefined && before.includes(named) || /\bremove the background\b/u.test(before) && GONE_TOO.test(text) && /^(?:no|nope|nah|wait|oh|oops|why|ugh)\b/u.test(text) || /^hide\b/u.test(before) && /\bi (?:need|want) (?:it|that|the)\b|\bback\b|\bnot hide\b/u.test(text);
   const jobs = readPlainWish(isUndo ? text.replace(new RegExp(PUT_BACK, 'gu'), ', ').replace(/\bundo (?:it|that|this)\b(?: whole thing)?(?: and)?/gu, ', ') : text, true);
   if (isUndo) {
     const next = jobs?.filter(({ place }) => place === null);
@@ -118,6 +120,7 @@ export function sayNextPlainly(message: string, last: string): string | null {
   if (copied && /\b(?:put|move|place)\b.*\b(?:copy|one|it)\b/u.test(text) && !/\b(?:under|behind|below|on top)\b/u.test(text)) return `move ${copied}`;
   if (moved && !corner && /\b(?:nudge|move|shift|bring)\b/u.test(text) || moved && /\b(?:nudge|(?:down|up|left|right|in|over) a (?:bit|little|touch)|(?:a bit|a little) (?:down|up|left|right|in))\b/u.test(text)) return `move ${moved}`;
   if (number && /\bpx wide\b/u.test(before) && /\btoo (?:big|wide|large)\b/u.test(text) && !/\bfile\b/u.test(text)) return last.replace(number, String(Math.round(Number(number) * 2 / 3)));
+  if (number && /\bpx wide\b/u.test(before) && /\b(?:wider|bigger|larger)\b/u.test(text) && !/\bagain\b/u.test(text)) return last.replace(number, String(Math.round(Number(number) * 1.5)));
   if (/\bpx wide\b/u.test(before) && /\btoo (?:small|tiny|little)\b/u.test(text)) return 'undo that';
   if (/\bhalf (?:the|its) size\b/u.test(before) && /\b(?:smaller|too big)\b/u.test(text) && !part) return 'resize it to 50%';
   if (/\bhalf (?:the|its) size\b/u.test(before) && (/\b(?:bigger|larger|too small)\b/u.test(text) && !part || /\bhalfway\b/u.test(text))) return 'resize it to 75%';
@@ -147,7 +150,7 @@ export function sayNextPlainly(message: string, last: string): string | null {
   if (!jobs && praise.test(text)) return text.replace(praise, '').replace(/^but /u, '');
   const kind = KINDS.find(({ step }) => step.test(before));
   // A wish about something else, or at a place, is a step of its own; "sharper" after a blur is less of the blur.
-  const isOther = jobs?.some(({ place, quality }) => place !== null && !before.includes(place.split(' ').at(-1)!) || !quality || !kind?.own.includes(quality)) ?? false;
+  const isOther = jobs?.some(({ place, quality }) => place !== null && !before.includes(place.split(' ').at(-1)!) && !(/\bvignette\b/u.test(before) && /\b(?:corners|edges)$/u.test(place)) || !quality || !kind?.own.includes(quality)) ?? false;
   // "Too dark now, lighten it a little" already says the step.
   if (kind && !isOther && !(jobs && kind.isPlainStep)) {
     const isOver = /\btoo much\b|\bnot (?:that|so) much\b|\bless(?=$|[.,!?;]| please)/u.test(text);
@@ -155,7 +158,7 @@ export function sayNextPlainly(message: string, last: string): string | null {
     if (isLess) return kind.sayLess ?? (part === 50 || /\bhalf(?:way)?\b/u.test(text) ? 'half as much' : amount.size === 'large' ? 'much less' : 'a little less');
     if (isMore || !jobs && MORE.test(text)) return kind.sayMore ?? (amount.size === 'small' ? 'a little more' : amount.size === 'large' ? 'much more' : 'more');
   }
-  if (jobs) return jobs.map(sayJob).join(', ');
+  if (jobs) return isWrapped(message) ? jobs.map(sayJob).join(', ') : sayPlainly(message, true);
   if (/^(?:no|nah|nope)\b/u.test(text) && /\b(?:just|only) the\b|\bnot like that\b/u.test(text)) return 'undo that';
   if (SIZE_BEFORE.test(before) && MORE.test(text)) return last;
   if (/\bstraight/u.test(before) && /\b(?:tilted|crooked|slanted)\b/u.test(text)) return last;
