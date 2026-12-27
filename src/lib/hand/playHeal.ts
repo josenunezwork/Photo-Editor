@@ -2,11 +2,9 @@ import { healLineAlong } from '@/tools/paint/healAlong';
 import { findStain } from '@/tools/paint/healStain';
 import { coverOfCable } from './cableCover';
 import { feelFor, LEAST_SURE, REACH } from './feel';
-import { applyLight, boxBlur, grow, lightFromRim, logGrid } from './matchLight';
 import { changedPatch, cutOut, shrunk, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
-import { shadowRim } from './shadowRim';
-import { coverAlong, coverInside, curveThrough, rectAround, type HandCover } from './shape';
+import { coverAlong, coverInside, curveThrough, rectAround, type HandCover, type HandRect } from './shape';
 import { snapToSpot, type HandPhoto, type HandPoint } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
 import { widened } from './thing';
@@ -21,8 +19,11 @@ const LEAST_RIM = 8;
 const LARGEST_READ = 8_500_000, LARGEST_FILL = 8_000_000;
 const HOLE = 1, IGNORED = 2;
 
-/** Fills what `cover` marks from its surroundings. With `shadow`, lifts an attached cast shadow first beside the page. */
-async function fillUnder({ photo, ports, signal, scale }: HandTask, cover: HandCover, { allowIdea = true, shadow = false }: { readonly allowIdea?: boolean; readonly shadow?: boolean } = {}): Promise<HandPatch | null | 'too-large'> {
+/** Shorter than this, at the size the program saw, a place is a speck and has no shadow of its own. */
+const LEAST_THING = 32;
+
+/** Fills what `cover` marks from its surroundings. A `thing` takes its shadow along: the fill finds it and fades out around it. */
+async function fillUnder({ photo, ports, signal, scale }: HandTask, cover: HandCover, isThing = false): Promise<HandPatch | null | 'too-large'> {
   const { rect } = cover;
   if (rect.w * rect.h > LARGEST_FILL) return 'too-large';
   const fit = Math.floor((Math.hypot(rect.w - rect.h, 2 * Math.sqrt(LARGEST_READ)) - rect.w - rect.h) / 4);
@@ -37,12 +38,10 @@ async function fillUnder({ photo, ports, signal, scale }: HandTask, cover: HandC
     if (pixels[p * 4 + 3]! > 0) { state[p] = HOLE; hasHole = true; }
   }
   if (!hasHole || !state.includes(0)) return null;
-  const lifted = shadow ? await import('./thingShadow')
-    .then(({ liftThingShadow }) => liftThingShadow(pixels, state, around.w, around.h, scale, { applyLight, boxBlur, grow, lightFromRim, logGrid, shadowRim, rectAround }))
-    .catch(() => false) : false;
-  const filled = await ports.fill(pixels, state, around.w, around.h, signal, allowIdea ? { wide: true } : undefined);
+  const thing = isThing && Math.min(rect.w, rect.h) >= LEAST_THING * Math.max(1, scale);
+  const filled = await ports.fill(pixels, state, around.w, around.h, signal, thing ? Math.max(1, scale) : undefined);
   if (!filled) return null;
-  if (lifted) return changedPatch(photo, around, filled);
+  if (thing) return tight(photo, around, filled);
   const data = new Uint8ClampedArray(rect.w * rect.h * 4);
   let any = false;
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
@@ -54,6 +53,18 @@ async function fillUnder({ photo, ports, signal, scale }: HandTask, cover: HandC
     data[i + 3] = a; any = true;
   }
   return any ? { rect, data } : null;
+}
+
+/** `pixels` of `rect` as a patch no larger than what they change. */
+function tight(photo: HandPhoto, rect: HandRect, pixels: Uint8ClampedArray): HandPatch | null {
+  let x0 = rect.w, x1 = -1, y0 = -1, y1 = -1;
+  for (let y = 0, i = 0; y < rect.h; y += 1) for (let x = 0, p = ((y + rect.y) * photo.width + rect.x) * 4; x < rect.w; x += 1, i += 4, p += 4) {
+    if (pixels[i] === photo.data[p] && pixels[i + 1] === photo.data[p + 1] && pixels[i + 2] === photo.data[p + 2]) continue;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); if (y0 < 0) y0 = y; y1 = y;
+  }
+  if (x1 < 0) return null;
+  const inner = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  return changedPatch(photo, { ...inner, x: rect.x + x0, y: rect.y + y0 }, cutOut({ width: rect.w, height: rect.h, data: pixels }, inner), true);
 }
 
 /** A place where the light has burnt out, filled together with the soft rim around it. */
@@ -144,14 +155,14 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   if (stroke.area) {
     const { line, cover: found, note, numbers } = strokeCover(task), cover = task.thing ? found && widened(found, scale) : coverInside(line, stroke.soft, photo);
     if (!cover) return { say: OUTSIDE, patch: null, path: line };
-    const patch = await fillUnder(task, cover, { shadow: true });
+    const patch = await fillUnder(task, cover, true);
     if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: line, numbers };
     return { say: patch ? `Filled the area from its surroundings.${note}` : NOTHING, patch, path: line, numbers };
   }
   if (path.length === 1) {
     const at = path[0]!, found = snapToSpot(photo, at, { reach: Math.round(REACH * Math.max(1, scale)), largest: Math.max(6, Math.round(Math.max(size * 0.7, 14 * scale))) });
     if (!found && !(size > 0)) return { say: 'There is no small spot near that point. Give "size" to heal the place anyway.', patch: null, path };
-    const fine = Math.max(1, scale), center = found ?? at, cover = found ? coverOfSpot(photo, found, fine) : coverAlong([center], size, 2 * fine, photo), patch = cover ? await fillUnder(task, cover, { allowIdea: !found }) : null;
+    const fine = Math.max(1, scale), center = found ?? at, cover = found ? coverOfSpot(photo, found, fine) : coverAlong([center], size, 2 * fine, photo), patch = cover ? await fillUnder(task, cover) : null;
     if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: [center] };
     return { say: patch ? 'Healed the spot.' : NOTHING, patch, path: [center], spotFound: Boolean(found), numbers: { moved: rounded(Math.hypot(center.x - at.x, center.y - at.y) / scale, 1), width: rounded((cover?.rect.w ?? 0) / scale, 1) } };
   }

@@ -20,13 +20,12 @@ export interface HandCanvasPorts {
 /** A close-up from so few pixels is made faster than a worker starts. */
 const LOOK_HERE = 1_500_000;
 
-/** The fill, in the worker that fills selections. Wide holes use the on-device fill model if it is already here. */
-async function fill({ pixels, state, width, height, options }: Extract<HandWorkerAnswer, { kind: 'fill' }>, signal: AbortSignal, onModelMissing?: () => void): Promise<Uint8ClampedArray | null> {
-  const wide = options?.wide === true;
+/** The fill, in the worker that fills selections. Where a whole thing stood, the model for that helps if it is on this device. */
+async function fill({ pixels, state, width, height, thing }: Extract<HandWorkerAnswer, { kind: 'fill' }>, signal: AbortSignal, onModelMissing?: () => void): Promise<Uint8ClampedArray | null> {
   const result = await runSelectionFillWorker(createSelectionFillWorker, {
-    kind: wide ? 'wide' : 'texture', region: { x: 0, y: 0, w: width, h: height },
+    kind: thing ? 'thing' : 'texture', region: { x: 0, y: 0, w: width, h: height },
     pixels: pixels as Uint8ClampedArray<ArrayBuffer>, state: state as Uint8Array<ArrayBuffer>,
-  }, { signal, ...(wide ? { idea: 'if-here' as const } : {}) });
+  }, { signal, ...(thing ? { idea: 'if-here' as const, fine: thing } : {}) });
   if (result.kind === 'ok' && result.modelMissing) onModelMissing?.();
   return result.kind === 'ok' ? result.pixels : null;
 }

@@ -40,13 +40,13 @@ function wantsDownload(stage: ModelQuestion['stage'], signal: AbortSignal): Prom
 /**
  * What a small model makes of a hole whose surround alone cannot say what stood there, or null: the fill then does what it
  * can by itself, which is today's result. Null wherever the model cannot run or may not be used, after a no, and where
- * somebody stands at the hole.
+ * somebody stands at the hole. `onMissing`: it would have helped, but is not on this device, and nobody was asked.
  */
 export async function fillIdea(view: Uint8Array<ArrayBuffer>, use: FillIdeaUse, signal: AbortSignal, onMissing?: () => void): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
   const mayAsk = use === 'ask';
   if (isTooMuch || !('gpu' in navigator)) return null;
   for (let hasPressed = false; ; hasPressed = true) {
-    if (!fillModelYes.allowed() && (!mayAsk || isPutOff())) { if (!mayAsk) onMissing?.(); return null; }
+    if (mayAsk && !fillModelYes.allowed() && isPutOff()) return null;
     const run = new AbortController(), stop = (): void => { run.abort(); };
     signal.addEventListener('abort', stop, { once: true });
     let downloads = false;

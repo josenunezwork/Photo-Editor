@@ -1,6 +1,6 @@
 import type { HandPlan } from '@/lib/hand/contract';
 import type { HandLook } from '@/lib/hand/look';
-import type { HandFillOptions, HandWork } from '@/lib/hand/play';
+import type { HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import type { HandThing } from '@/lib/hand/thing';
 
@@ -14,5 +14,5 @@ export type HandWorkerAnswer =
   | { readonly kind: 'looked'; readonly look: HandLook }
   | { readonly kind: 'stroke'; readonly index: number }
   | { readonly kind: 'played'; readonly works: readonly HandWork[] }
-  | { readonly kind: 'fill'; readonly id: number; readonly pixels: Uint8ClampedArray; readonly state: Uint8Array; readonly width: number; readonly height: number; readonly options?: HandFillOptions }
+  | { readonly kind: 'fill'; readonly id: number; readonly pixels: Uint8ClampedArray; readonly state: Uint8Array; readonly width: number; readonly height: number; readonly thing?: number }
   | { readonly kind: 'failed' };

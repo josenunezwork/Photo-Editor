@@ -12,6 +12,8 @@ export interface SelectionFillRunOptions {
   readonly onProgress?: (fraction: number) => void;
   /** Whether a small model may help with a hole the surround alone cannot explain (fillIdea.ts); left out, it never does. */
   readonly idea?: FillIdeaUse;
+  /** For a `thing`: pixels here to one that a program saw. */
+  readonly fine?: number;
 }
 
 /**
@@ -20,7 +22,7 @@ export interface SelectionFillRunOptions {
  * call `pixels` and `state` are empty.
  */
 export function runSelectionFillWorker(
-  createWorker: () => Worker, prepared: Pick<PreparedSelectionFill, 'kind' | 'region' | 'pixels' | 'state'>, { signal, onProgress, idea }: SelectionFillRunOptions,
+  createWorker: () => Worker, prepared: Pick<PreparedSelectionFill, 'kind' | 'region' | 'pixels' | 'state'>, { signal, onProgress, idea, fine }: SelectionFillRunOptions,
 ): Promise<SelectionFillOutcome> {
   if (signal.aborted) return Promise.resolve({ kind: 'cancelled' });
   const failed: SelectionFillOutcome = { kind: 'failed', reason: 'The fill could not finish. Try a smaller selection.' };
@@ -54,7 +56,7 @@ export function runSelectionFillWorker(
       else settle(failed);
     };
     const request: SelectionFillWorkerRequest = {
-      kind: prepared.kind, width, height, pixels: prepared.pixels.buffer, state: prepared.state.buffer, takesIdea: idea !== undefined,
+      kind: prepared.kind, width, height, pixels: prepared.pixels.buffer, state: prepared.state.buffer, takesIdea: idea !== undefined, ...(fine === undefined ? {} : { fine }),
     };
     try { worker.postMessage(request, [request.pixels, request.state]); } catch { settle(failed); }
   });

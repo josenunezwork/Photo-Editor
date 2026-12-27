@@ -32,15 +32,10 @@ export interface HandReport {
 
 export interface HandWork { readonly patch: HandPatch | null; readonly report: HandReport }
 
-export interface HandFillOptions {
-  /** Wider than the hand's own fill does well: use the on-device fill model when present. */
-  readonly wide?: boolean;
-}
-
 /** What the hand borrows from the healing brush and the fill; both may work elsewhere, in a worker. */
 export interface HandPorts {
-  /** Fills the pixels marked 1 in `state` from the others; those marked 2 are neither filled nor copied from. */
-  readonly fill: (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal, options?: HandFillOptions) => Promise<Uint8ClampedArray | null>;
+  /** Fills the pixels marked 1 in `state` from the others; those marked 2 are neither filled nor copied from. `thing`, the scale of the photo, says that a whole thing stood there: its shadow and its rim go along. */
+  readonly fill: (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal, thing?: number) => Promise<Uint8ClampedArray | null>;
 }
 
 /** `thing`: what a stroke without a path works on. */

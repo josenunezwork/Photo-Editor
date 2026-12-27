@@ -1,4 +1,3 @@
-import { LINEAR, toByte } from './patch';
 import { missing, shadowRim, type Room } from './shadowRim';
 import type { HandPhoto, HandPoint } from './snapPath';
 
@@ -38,6 +37,7 @@ export interface MatchedLight {
   readonly step: readonly [number, number, number];
 }
 
+const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 /** How far off the marked rim the true one is looked for, in cells of the coarse grid; one cell is about a 190th of the place. */
 const FARTHEST = 14;
 /** How much of the photo beside the strokes is read, as a share of their longer side. */
@@ -46,7 +46,7 @@ const BESIDE = 0.08;
 const FARTHEST_OUT = 60;
 
 /** Mean over a square, any radius at the same cost. */
-export function boxBlur(source: Float32Array, w: number, h: number, radius: number, rounds = 3): Float32Array {
+function boxBlur(source: Float32Array, w: number, h: number, radius: number, rounds = 3): Float32Array {
   let from: Float32Array = source, to: Float32Array = new Float32Array(source.length);
   const turn = (length: number, lines: number, at: (line: number, i: number) => number) => {
     for (let line = 0; line < lines; line++) {
@@ -64,45 +64,9 @@ export function boxBlur(source: Float32Array, w: number, h: number, radius: numb
 }
 
 /** Everything within `radius` of a marked cell, or, with `inside`, only what is that far from an unmarked one. */
-export function grow(mask: Uint8Array, w: number, h: number, radius: number, inside = false): Uint8Array {
+function grow(mask: Uint8Array, w: number, h: number, radius: number, inside = false): Uint8Array {
   const spread = boxBlur(Float32Array.from(mask, v => (v ? 1 : 0)), w, h, radius, 1), least = 0.5 / (2 * radius + 1) ** 2;
   return Uint8Array.from(spread, v => ((inside ? v > 1 - least : v > least) ? 1 : 0));
-}
-
-/** Mean linear color of every cell in `rect` as blurred log2 planes, plus per-cell opaque sample counts. */
-export function logGrid(
-  photo: { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray },
-  rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number },
-  w: number, h: number, sign = 1, fillGaps = false,
-): { readonly logs: Float32Array[]; readonly cells: Float32Array } {
-  const size = w * h, kx = rect.w / w, ky = rect.h / h, each = Math.max(1, Math.floor(Math.max(kx, ky) / 4));
-  const light = [new Float32Array(size), new Float32Array(size), new Float32Array(size)], cells = new Float32Array(size);
-  for (let y = 0; y < rect.h; y += each) for (let x = 0; x < rect.w; x += each) {
-    const g = Math.min(h - 1, (y / ky) | 0) * w + Math.min(w - 1, (x / kx) | 0), p = ((y + rect.y) * photo.width + x + rect.x) * 4;
-    if (photo.data[p + 3]! === 0) continue;
-    for (let c = 0; c < 3; c++) light[c]![g] += LINEAR[photo.data[p + c]!]!;
-    cells[g] += 1;
-  }
-  const raw = light.map(plane => plane.map((v, i) => (cells[i]! > 0 ? sign * Math.log2(Math.max(0.002, v / cells[i]!)) : 0)));
-  const filled = fillGaps && cells.some(n => n === 0) ? spreadKnown(raw, Float32Array.from(cells, n => (n > 0 ? 1 : 0)), w, h) : raw;
-  return { logs: filled.map(plane => boxBlur(plane, w, h, 1, 1)), cells };
-}
-
-/** Turns a `shadowRim` shape and step into a `MatchedLight` ready for `applyLight`. */
-export function lightFromRim(
-  bounds: { readonly width: number; readonly height: number },
-  rect: { readonly x: number; readonly y: number },
-  w: number, h: number, kx: number, ky: number,
-  around: Room, shape: Float32Array, step: readonly [number, number, number], sign = 1,
-): MatchedLight {
-  const from = { x: rect.x - around.left * kx, y: rect.y - around.top * ky }, gridWidth = w + around.left + around.right, gridHeight = h + around.top + around.bottom;
-  const left = Math.max(0, Math.floor(from.x)), top = Math.max(0, Math.floor(from.y));
-  return {
-    rect: { x: left, y: top, w: Math.min(bounds.width, Math.ceil(from.x + gridWidth * kx)) - left, h: Math.min(bounds.height, Math.ceil(from.y + gridHeight * ky)) - top },
-    from, cell: { x: kx, y: ky }, gridWidth, gridHeight, sign,
-    gain: step.map(s => shape.map(v => (v < 0.003 ? 0 : missing(v, s)))) as unknown as [Float32Array, Float32Array, Float32Array],
-    step: [step[0] * sign, step[1] * sign, step[2] * sign],
-  };
 }
 
 /** Known values spread smoothly over the cells that have none, from coarse to fine. */
@@ -152,7 +116,20 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
   if (rect.w < 8 || rect.h < 8) return null;
   const cell = Math.max(1, Math.max(rect.w, rect.h) / (options.grid ?? 384)), w = Math.max(4, Math.round(rect.w / cell)), h = Math.max(4, Math.round(rect.h / cell)), size = w * h;
   const kx = rect.w / w, ky = rect.h / h;
-  const { logs } = logGrid(photo, rect, w, h, sign, true);
+
+  // Mean linear color of every grid cell: the grain of cloth or skin averages out.
+  const light = [new Float32Array(size), new Float32Array(size), new Float32Array(size)];
+  const cells = new Float32Array(size), each = Math.max(1, Math.floor(cell / 4));
+  for (let y = 0; y < rect.h; y += each) for (let x = 0; x < rect.w; x += each) {
+    const g = Math.min(h - 1, (y / ky) | 0) * w + Math.min(w - 1, (x / kx) | 0), p = ((y + rect.y) * photo.width + x + rect.x) * 4;
+    if (photo.data[p + 3]! === 0) continue;
+    for (let c = 0; c < 3; c++) light[c]![g] += LINEAR[photo.data[p + c]!]!;
+    cells[g] += 1;
+  }
+  const hasGap = cells.some((n) => n === 0);
+  const rawLogs = light.map(plane => plane.map((v, i) => (cells[i]! > 0 ? sign * Math.log2(Math.max(0.002, v / cells[i]!)) : 0)));
+  const filledLogs = hasGap ? spreadKnown(rawLogs, Float32Array.from(cells, (n) => (n > 0 ? 1 : 0)), w, h) : rawLogs;
+  const logs = filledLogs.map(plane => boxBlur(plane, w, h, 1, 1));
 
   // The strokes on the grid: 1 in their middle, soft towards the rim.
   const cover = new Float32Array(size);
@@ -186,12 +163,18 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
   };
   const drawn = (around: Room) => { const across = w + around.left + around.right; return Float32Array.from({ length: across * (h + around.top + around.bottom) }, (_, i) => between(i % across - around.left, (i / across | 0) - around.top)); };
   const close = wide.soft > 5 ? null : shadowRim({ w, h, planes: logs }, Uint8Array.from(drawn({ left: 0, top: 0, right: 0, bottom: 0 }), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(6, Math.round(deep * 0.35))), twice, wide.told);
-  return lightFromRim(photo, rect, w, h, kx, ky, close?.room ?? twice, close?.shape ?? drawn(twice), wide.step, sign);
+  const around = close?.room ?? twice, shape = close?.shape ?? drawn(twice), from = { x: rect.x - around.left * kx, y: rect.y - around.top * ky }, gridWidth = w + around.left + around.right, gridHeight = h + around.top + around.bottom;
+  const left = Math.max(0, Math.floor(from.x)), top = Math.max(0, Math.floor(from.y));
+  return {
+    rect: { x: left, y: top, w: Math.min(photo.width, Math.ceil(from.x + gridWidth * kx)) - left, h: Math.min(photo.height, Math.ceil(from.y + gridHeight * ky)) - top }, from, cell: { x: kx, y: ky }, gridWidth, gridHeight, sign,
+    gain: wide.step.map(s => shape.map(v => (v < 0.003 ? 0 : missing(v, s)))) as unknown as [Float32Array, Float32Array, Float32Array], step: [wide.step[0] * sign, wide.step[1] * sign, wide.step[2] * sign],
+  };
 }
 
 /** Gives the light back, in place, on straight-alpha sRGB bytes. `amount` 1 is all of it. */
 export function applyLight(photo: { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }, light: MatchedLight, amount = 1): void {
   const { rect, from, cell, gridWidth: w, gridHeight: h, gain, sign } = light, times = Float32Array.from({ length: 4097 }, (_, v) => 2 ** ((v - 2048) / 512));
+  const encode = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) * 255;
   for (let y = 0; y < rect.h; y++) {
     const fy = Math.min(h - 1, Math.max(0, (y + rect.y + 0.5 - from.y) / cell.y - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
     for (let x = 0; x < rect.w; x++) {
@@ -200,7 +183,7 @@ export function applyLight(photo: { readonly width: number; readonly height: num
       for (let c = 0; c < 3; c++) {
         const plane = gain[c]!, a = (plane[y0 * w + x0]! * (1 - tx) + plane[y0 * w + x1]! * tx) * (1 - ty) + (plane[y1 * w + x0]! * (1 - tx) + plane[y1 * w + x1]! * tx) * ty;
         if (Math.abs(a) < 0.004) continue;
-        photo.data[p + c] = toByte(LINEAR[photo.data[p + c]!]! * times[Math.min(4096, Math.max(0, Math.round(a * sign * amount * 512 + 2048)))]!);
+        photo.data[p + c] = Math.round(Math.min(255, encode(Math.min(1, LINEAR[photo.data[p + c]!]! * times[Math.min(4096, Math.max(0, Math.round(a * sign * amount * 512 + 2048)))]!))));
       }
     }
   }
