@@ -19,6 +19,16 @@ export const isClosed = (what: HandFault): boolean => what !== 'missing shadow' 
 const THING = 0.05;
 /** The rim of a thing is measured a little inside it, as a share of the photo's longer side. */
 const OUTWARD = 0.004;
+/** A line fades out at its ends and is found a little short: it is healed this much farther, in pixels of the picture it was found in. */
+const PAST = 22;
+function pastEnds(path: readonly (readonly [number, number])[], by: number): readonly (readonly [number, number])[] {
+  const beyond = (end: readonly [number, number], from: readonly [number, number]): readonly [number, number] => {
+    const long = Math.hypot(end[0] - from[0], end[1] - from[1]) || 1;
+    return [end[0] + (end[0] - from[0]) / long * by, end[1] + (end[1] - from[1]) / long * by];
+  };
+  const step = Math.min(4, path.length - 1);
+  return path.length < 2 ? path : [beyond(path[0]!, path[step]!), ...path, beyond(path.at(-1)!, path.at(-1 - step)!)];
+}
 /** Longer side of the picture that places are looked for in. */
 export const LOOKED = 1000;
 const GROWS = { larger: 1.15, smaller: 0.87 } as const;
@@ -47,7 +57,7 @@ export function strokePicked(places: readonly OfferedPlace[], raw: Raw, { width,
       ? { stroke: { seen, tool: 'tint', area: true, even: true, corners: true, path }, told: `Place ${raw.pick}: its color comes from all around it, its light stays.` }
       : { stroke: { seen, tool: 'tint', area: true, keep: 'light', corners: true, hold: 'none', soft: 0, color: raw.color, path }, told: `Place ${raw.pick}: this color comes back wherever it is gone there, the light stays.` };
     // A line is as exact as the picture it was found in, and is felt for once more from there.
-    case 'thin line': { const k = Math.max(1, Math.max(width, height) / LOOKED); return { stroke: { seen: { box: seen.box, size: [Math.round(width / k), Math.round(height / k)] }, tool: 'heal', path: path.map(([x, y]) => [Math.round(x / k * 10) / 10, Math.round(y / k * 10) / 10]) }, told: `Place ${raw.pick}: the line is taken out along its whole way, as wide as it is.` }; }
+    case 'thin line': { const k = Math.max(1, Math.max(width, height) / LOOKED); return { stroke: { seen: { box: seen.box, size: [Math.round(width / k), Math.round(height / k)] }, tool: 'heal', path: pastEnds(path, PAST * k).map(([x, y]) => [Math.round(x / k * 10) / 10, Math.round(y / k * 10) / 10]) }, told: `Place ${raw.pick}: the line is taken out along its whole way, as wide as it is.` }; }
     case 'dark face': return { stroke: { seen, tool: 'lighten', area: true, hold: 'none', amount: stops, soft, path }, told: `Place ${raw.pick}: ${stops} stops of light were missing, measured across its rim.` };
   }
 }
