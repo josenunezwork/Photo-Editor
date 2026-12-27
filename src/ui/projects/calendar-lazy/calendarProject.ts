@@ -139,6 +139,10 @@ const TAB_SETTLE_WAIT_MS = 15_000;
 const CLOSE_RETRY_WINDOW_MS = 5_000;
 const CLOSE_RETRY_PAUSE_MS = 100;
 
+function checkAbort(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+}
+
 async function waitTabsSettled(atMostMs: number, signal?: AbortSignal): Promise<boolean> {
   if (signal?.aborted) return false;
   const settled = tabsSettled(atMostMs);
@@ -158,9 +162,28 @@ async function waitCloseRetry(deadline: number): Promise<void> {
   if (pause > 0) await new Promise<void>((resolve) => { globalThis.setTimeout(resolve, pause); });
 }
 
+async function ensureProjects(projectId: string): Promise<readonly LibraryProject[]> {
+  let projects = useLibraryStore.getState().projects;
+  if (!projects.some((p) => p.id === projectId)) {
+    const resolved = await resolveProject(projectId);
+    if (resolved) projects = useLibraryStore.getState().projects;
+  }
+  return projects;
+}
+
 function isLinkedCalendarDoc(doc: Document | null | undefined, record: CalendarProjectRecord): doc is Document {
   return Boolean(doc && findCalendarPageIdentity(doc)?.calendarId === record.calendarId
     && getProjectDocumentLink(doc.id)?.projectId === record.projectId);
+}
+
+/** Only a linked project page (or an unsaved crash-recovered tab) belongs to the calendar; duplicates and file copies do not. */
+function isDetachedCalendarCopy(
+  doc: Document | null | undefined,
+  tab: { readonly origin?: { readonly kind: string }; readonly session?: { readonly savedProjectName?: string | null } | null } | undefined,
+  savedProjectName?: string | null,
+): boolean {
+  if (!doc || getProjectDocumentLink(doc.id)) return false;
+  return !(tab?.origin?.kind === 'recovered' && !savedProjectName && !tab.session?.savedProjectName);
 }
 
 function calendarPageNeedsSave(
@@ -188,17 +211,10 @@ async function saveActivePageIfDirty(
   if (options?.requireLinked && link?.projectId !== record.projectId) return true;
   if (link && link.projectId !== record.projectId) return true;
   const tabsState = useDocumentTabsStore.getState();
-  if (!link) {
-    // A duplicated or opened .gimpshop copy is detached from the calendar project; never overwrite the real page.
-    const activeTab = tabsState.tabs.find((t) => t.id === tabsState.activeTabId);
-    if (editor.savedProjectName || activeTab?.origin?.kind === 'opened-file' || activeTab?.session?.savedProjectName) return true;
-  }
+  const activeTab = tabsState.tabs.find((t) => t.id === tabsState.activeTabId);
+  if (!link && isDetachedCalendarCopy(doc, activeTab, editor.savedProjectName)) return true;
   const savedToFile = tabsState.activeTabId !== null && tabsState.savedDocumentByTabId.has(tabsState.activeTabId);
-  let projects = useLibraryStore.getState().projects;
-  if (!projects.some((p) => p.id === record.projectId)) {
-    const resolved = await resolveProject(record.projectId);
-    if (resolved) projects = useLibraryStore.getState().projects;
-  }
+  const projects = await ensureProjects(record.projectId);
   if (link && !calendarPageNeedsSave(doc, editor.dirty, savedToFile, projects)) return true;
   const project = await resolveProject(record.projectId);
   // Never the photo that happens to stand at this place: it would be saved over.
@@ -231,16 +247,11 @@ async function saveOpenPages(
 ): Promise<SaveOpenPagesResult> {
   const savedTabs = new Map<string, SavedOtherTab>();
   if (!actions) return { ok: true, savedTabs };
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  checkAbort(signal);
   if (!await saveActivePageIfDirty(record, actions)) return { ok: false };
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-
-  let projects = useLibraryStore.getState().projects;
-  if (!projects.some((p) => p.id === record.projectId)) {
-    const resolved = await resolveProject(record.projectId);
-    if (resolved) projects = useLibraryStore.getState().projects;
-  }
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  checkAbort(signal);
+  const projects = await ensureProjects(record.projectId);
+  checkAbort(signal);
 
   const { tabs, activeTabId: startTabId, savedDocumentByTabId } = useDocumentTabsStore.getState();
   const activeDoc = useEditorStore.getState().document;
@@ -252,8 +263,7 @@ async function saveOpenPages(
     if (tab.id === startTabId || (startTabId === null && tab.session?.document === activeDoc)) continue;
     const doc = tab.session?.document;
     if (!isLinkedCalendarDoc(doc, record)) continue;
-    const tabDirty = Boolean(tab.dirty || tab.session?.dirty);
-    if (!calendarPageNeedsSave(doc, tabDirty, savedDocumentByTabId.has(tab.id), projects)) {
+    if (!calendarPageNeedsSave(doc, Boolean(tab.dirty || tab.session?.dirty), savedDocumentByTabId.has(tab.id), projects)) {
       savedTabs.set(tab.id, { document: doc, revision: doc.revision });
     } else {
       dirtyOthers.push({ id: tab.id, name: (tab.displayTitle ?? tab.title).trim() });
@@ -265,17 +275,17 @@ async function saveOpenPages(
   try {
     for (let i = 0; i < dirtyOthers.length; i += 1) {
       const tab = dirtyOthers[i]!;
-      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+      checkAbort(signal);
       onProgress?.({ completed: i, total: dirtyOthers.length, label: `Saving ${tab.name || 'calendar page'}…` });
       if (!(await waitTabsSettled(TAB_SETTLE_WAIT_MS, signal))) {
-        if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+        checkAbort(signal);
         return { ok: false, failedOtherTabName: tab.name };
       }
-      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+      checkAbort(signal);
       try { await actions.switchDocumentTab(tab.id); }
       catch { return { ok: false, failedOtherTabName: tab.name }; }
       if (useDocumentTabsStore.getState().activeTabId === tab.id) lastShownTabId = tab.id;
-      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+      checkAbort(signal);
       if (useDocumentTabsStore.getState().activeTabId !== tab.id) return { ok: false, failedOtherTabName: tab.name };
       if (!await saveActivePageIfDirty(record, actions, { silent: true, requireLinked: true })) {
         return { ok: false, failedOtherTabName: tab.name };
@@ -290,9 +300,7 @@ async function saveOpenPages(
   } finally {
     // Return to where the person was, unless they moved to another tab themselves.
     if (
-      startTabId
-      && lastShownTabId !== null
-      && lastShownTabId !== startTabId
+      startTabId && lastShownTabId !== null && lastShownTabId !== startTabId
       && useDocumentTabsStore.getState().activeTabId === lastShownTabId
       && useDocumentTabsStore.getState().tabs.some((t) => t.id === startTabId)
     ) {
@@ -304,62 +312,63 @@ async function saveOpenPages(
   }
 }
 
+function setTabDirtyFlag(tabId: string, dirty: boolean, sessionDirty: boolean): void {
+  const tabsState = useDocumentTabsStore.getState();
+  if (typeof tabsState.publish !== 'function') return;
+  tabsState.publish(tabsState.tabs.map((t) => (t.id === tabId
+    ? { ...t, dirty, session: t.session ? { ...t.session, dirty: sessionDirty } : null }
+    : t)));
+}
+
+function isCloseableSavedTab(
+  tab: ReturnType<typeof useDocumentTabsStore.getState>['tabs'][number] | undefined,
+  activeTabId: string | null,
+  record: CalendarProjectRecord,
+  savedTabs: ReadonlyMap<string, SavedOtherTab>,
+): boolean {
+  if (!tab || tab.id === activeTabId) return false;
+  const doc = tab.session?.document, saved = savedTabs.get(tab.id);
+  return Boolean(doc && saved && saved.document === doc && saved.revision === doc.revision
+    && isLinkedCalendarDoc(doc, record));
+}
+
 async function closeSavedOtherCalendarTabs(
   record: CalendarProjectRecord,
   savedTabs: ReadonlyMap<string, SavedOtherTab>,
   actions: CanvasActions,
 ): Promise<void> {
   if (savedTabs.size === 0) return;
-  const activeTabId = useDocumentTabsStore.getState().activeTabId;
-  const candidateIds = useDocumentTabsStore.getState().tabs
-    .filter((tab) => {
-      if (tab.id === activeTabId) return false;
-      const doc = tab.session?.document;
-      const saved = savedTabs.get(tab.id);
-      return Boolean(doc && saved && saved.document === doc && saved.revision === doc.revision
-        && isLinkedCalendarDoc(doc, record));
-    })
+  const initial = useDocumentTabsStore.getState();
+  const candidateIds = initial.tabs
+    .filter((tab) => isCloseableSavedTab(tab, initial.activeTabId, record, savedTabs))
     .map((tab) => tab.id);
   const deadline = Date.now() + CLOSE_RETRY_WINDOW_MS;
   for (const tabId of candidateIds) {
     for (;;) {
       const tabsState = useDocumentTabsStore.getState();
-      if (tabId === tabsState.activeTabId) break;
       const tab = tabsState.tabs.find((t) => t.id === tabId);
-      const doc = tab?.session?.document;
-      const saved = savedTabs.get(tabId);
-      if (!tab || !doc || !saved || saved.document !== doc || saved.revision !== doc.revision
-        || !isLinkedCalendarDoc(doc, record)) break;
+      if (!isCloseableSavedTab(tab, tabsState.activeTabId, record, savedTabs)) break;
       if (tabsState.busy || tabsState.transitioning) {
         if (Date.now() >= deadline) break;
         await waitCloseRetry(deadline);
         continue;
       }
+      const doc = tab!.session!.document!;
       const priorLink = getProjectDocumentLink(doc.id);
-      const wasDirty = tab.dirty;
-      const wasSessionDirty = tab.session?.dirty ?? false;
+      const wasDirty = tab!.dirty, wasSessionDirty = tab!.session?.dirty ?? false;
       // The page was saved above and its project head now holds the new design, so close without prompting.
       forgetProjectDocumentLink(doc.id);
-      if ((wasDirty || wasSessionDirty) && typeof tabsState.publish === 'function') {
-        tabsState.publish(tabsState.tabs.map((t) => (t.id === tabId
-          ? { ...t, dirty: false, session: t.session ? { ...t.session, dirty: false } : null }
-          : t)));
-      }
-      let refusedBusy = false as boolean;
+      if (wasDirty || wasSessionDirty) setTabDirtyFlag(tabId, false, false);
+      let refusedBusy = false;
       try {
         await actions.closeDocumentTab(tabId, (observation) => {
           if (observation.phase === 'settled' && observation.outcome.disposition === 'refused'
             && observation.outcome.code === 'busy') refusedBusy = true;
         });
       } catch { /* Refusal leaves the tab open below. */ }
-      const after = useDocumentTabsStore.getState();
-      if (after.tabs.some((t) => t.id === tabId)) {
+      if (useDocumentTabsStore.getState().tabs.some((t) => t.id === tabId)) {
         if (priorLink) rememberProjectDocumentLink(doc.id, priorLink, false);
-        if ((wasDirty || wasSessionDirty) && typeof after.publish === 'function') {
-          after.publish(after.tabs.map((t) => (t.id === tabId
-            ? { ...t, dirty: wasDirty, session: t.session ? { ...t.session, dirty: wasSessionDirty } : null }
-            : t)));
-        }
+        if (wasDirty || wasSessionDirty) setTabDirtyFlag(tabId, wasDirty, wasSessionDirty);
         if (refusedBusy && Date.now() < deadline) {
           await waitCloseRetry(deadline);
           continue;
@@ -497,8 +506,12 @@ export async function applyCalendarDesignToAllPages(params: {
     },
   });
 
-  const activeDoc = useEditorStore.getState().document, activeId = findCalendarPageIdentity(activeDoc);
-  const replaceActive = Boolean(actions && activeDoc && activeId?.calendarId === record.calendarId);
+  const editor = useEditorStore.getState();
+  const activeDoc = editor.document, activeId = findCalendarPageIdentity(activeDoc);
+  const activeTabsState = useDocumentTabsStore.getState();
+  const activeTab = activeTabsState.tabs.find((t) => t.id === activeTabsState.activeTabId);
+  const replaceActive = Boolean(actions && activeDoc && activeId?.calendarId === record.calendarId
+    && !isDetachedCalendarCopy(activeDoc, activeTab, editor.savedProjectName));
   const priorLink = replaceActive && activeDoc ? getProjectDocumentLink(activeDoc.id) : undefined;
   if (replaceActive && activeDoc) forgetProjectDocumentLink(activeDoc.id);
   let committed = false, prevDesign: CalendarProjectRecord['previousDesign'];
@@ -547,8 +560,12 @@ export async function undoCalendarDesignChange(record: CalendarProjectRecord, ac
     const comp = await loadProjectDocumentComposite(r.tileDocumentId);
     return [r.tileDocumentId, comp ? pixelsToLibraryThumbnail(comp) : null] as const;
   })));
-  const activeDoc = useEditorStore.getState().document, activeId = findCalendarPageIdentity(activeDoc);
-  const replaceActive = Boolean(actions && activeDoc && activeId?.calendarId === record.calendarId);
+  const editor = useEditorStore.getState();
+  const activeDoc = editor.document, activeId = findCalendarPageIdentity(activeDoc);
+  const activeTabsState = useDocumentTabsStore.getState();
+  const activeTab = activeTabsState.tabs.find((t) => t.id === activeTabsState.activeTabId);
+  const replaceActive = Boolean(actions && activeDoc && activeId?.calendarId === record.calendarId
+    && !isDetachedCalendarCopy(activeDoc, activeTab, editor.savedProjectName));
   const priorLink = replaceActive && activeDoc ? getProjectDocumentLink(activeDoc.id) : undefined;
   if (replaceActive && activeDoc) forgetProjectDocumentLink(activeDoc.id);
   try {
@@ -577,9 +594,17 @@ export async function undoCalendarDesignChange(record: CalendarProjectRecord, ac
 
 export async function openCalendarPage(record: CalendarProjectRecord, pageIndex: number, actions: CanvasActions | null): Promise<boolean> {
   if (!actions) return false;
-  const activeId = findCalendarPageIdentity(useEditorStore.getState().document);
+  const editor = useEditorStore.getState();
+  const tabsState = useDocumentTabsStore.getState();
+  const activeTab = tabsState.tabs.find((t) => t.id === tabsState.activeTabId);
+  const activeDetached = isDetachedCalendarCopy(editor.document, activeTab, editor.savedProjectName);
+  const activeId = activeDetached ? null : findCalendarPageIdentity(editor.document);
   if (activeId?.calendarId === record.calendarId && activeId.pageIndex === pageIndex) return true;
-  const tab = useDocumentTabsStore.getState().tabs.find((t) => { const id = findCalendarPageIdentity(t.session?.document); return id?.calendarId === record.calendarId && id.pageIndex === pageIndex; });
+  const tab = tabsState.tabs.find((t) => {
+    const doc = t.session?.document;
+    const id = findCalendarPageIdentity(doc);
+    return id?.calendarId === record.calendarId && id.pageIndex === pageIndex && isLinkedCalendarDoc(doc, record);
+  });
   if (tab) { await actions.switchDocumentTab(tab.id); return true; }
   if (!await saveActivePageIfDirty(record, actions)) return false;
   const project = await resolveProject(record.projectId);
@@ -652,8 +677,10 @@ export async function loadCalendarProjectPreviewSlots(record: CalendarProjectRec
   const entries = record.pages.map((l) => ({ pageIndex: l.pageIndex, title: l.title, focus: l.focus, tileId: project.documents.find((d) => d.id === l.refId)?.source }));
   const headers = await loadProjectDocumentSnapshotHeaders(entries.map((e) => (e.tileId?.kind === 'snapshot' ? e.tileId.tileDocumentId : '')).filter(Boolean));
   if (options?.signal?.aborted) return [];
-  const activeDoc = useEditorStore.getState().document, activeId = findCalendarPageIdentity(activeDoc);
+  const editor = useEditorStore.getState();
+  const activeDoc = editor.document, activeId = findCalendarPageIdentity(activeDoc);
   const { tabs, activeTabId } = useDocumentTabsStore.getState();
+  const activeTab = tabs.find((t) => t.id === activeTabId);
   const liveByPage = new Map<number, Document>();
   for (const tab of tabs) {
     if (tab.id === activeTabId) continue;
@@ -661,7 +688,7 @@ export async function loadCalendarProjectPreviewSlots(record: CalendarProjectRec
     const id = findCalendarPageIdentity(doc);
     if (doc && id && isLinkedCalendarDoc(doc, record)) liveByPage.set(id.pageIndex, doc);
   }
-  if (activeDoc && activeId?.calendarId === record.calendarId) {
+  if (activeDoc && activeId?.calendarId === record.calendarId && !isDetachedCalendarCopy(activeDoc, activeTab, editor.savedProjectName)) {
     const activeLink = getProjectDocumentLink(activeDoc.id);
     if (!activeLink || activeLink.projectId === record.projectId) liveByPage.set(activeId.pageIndex, activeDoc);
   }

@@ -97,7 +97,7 @@ vi.mock('@/state/editorStore', () => ({
   },
 }));
 
-import { applyCalendarDesignToAllPages, exportCalendarPictures, loadCalendarProjectPreviewSlots, undoCalendarDesignChange } from './calendarProject';
+import { applyCalendarDesignToAllPages, exportCalendarPictures, loadCalendarProjectPreviewSlots, openCalendarPage, undoCalendarDesignChange } from './calendarProject';
 
 function memoryFolder(initial: readonly (readonly [string, string])[]) {
   const entries = new Map<string, string>(initial);
@@ -599,5 +599,45 @@ describe('calendarProject', () => {
     expect(aprAfter?.session?.dirty).toBe(true);
     expect(getProjectDocumentLink(aprDoc.id)).toBeDefined();
     expect(getProjectDocumentLink(marDoc.id)).toBeDefined();
+  });
+
+  it('never overwrites, switches to, or closes an unlinked duplicated tab', async () => {
+    const spec: CalendarSpec = { ...createDefaultCalendarSpec('en-US'), year: 2027, startMonth: 1, design: 'strip' };
+    const { record } = makeMultiPageFixture(spec);
+    const dupDoc = makePageDoc('cal-1', 1, 'doc-jan-dup', 'January 2027 copy', 4);
+    useDocumentTabsStore.setState({
+      activeTabId: 'tab-jan-dup',
+      tabs: [
+        { id: 'tab-jan-dup', title: 'January 2027 copy', kind: 'document', dirty: true, memoryBytes: 0, session: { document: dupDoc, dirty: true, savedProjectName: null } as never },
+      ],
+    });
+    state.activeDocument = dupDoc;
+    state.dirty = true;
+
+    const actions = {
+      showToast: vi.fn(),
+      switchDocumentTab: vi.fn(),
+      closeDocumentTab: vi.fn(),
+      openLibrarySnapshotInTab: vi.fn(async (tileId: string, title: string) => {
+        const nextDoc = makePageDoc('cal-1', 1, `doc-open-${tileId}`, title, 1);
+        const nextTab = { id: `tab-open-${tileId}`, title, kind: 'document' as const, dirty: false, memoryBytes: 0, session: { document: nextDoc, dirty: false } as never };
+        useDocumentTabsStore.setState((s) => ({ tabs: [...s.tabs, nextTab], activeTabId: nextTab.id }));
+        state.activeDocument = nextDoc;
+        state.dirty = false;
+        return { opened: true as const, fidelity: 'editable' as const };
+      }),
+    } as unknown as CanvasActions;
+
+    const updated = await applyCalendarDesignToAllPages({ record, nextSpec: { ...spec, year: 2028 }, actions });
+    expect(saveProjectEdit).not.toHaveBeenCalled();
+    expect(actions.closeDocumentTab).not.toHaveBeenCalled();
+    expect(getProjectDocumentLink(dupDoc.id)).toBeUndefined();
+    expect(useDocumentTabsStore.getState().tabs.map((t) => t.id)).toEqual(['tab-jan-dup']);
+
+    // Clicking January in the calendar bar opens the real page instead of switching to the duplicate.
+    await openCalendarPage(updated, 1, actions);
+    expect(actions.switchDocumentTab).not.toHaveBeenCalled();
+    expect(actions.openLibrarySnapshotInTab).toHaveBeenCalled();
+    expect(useDocumentTabsStore.getState().tabs.map((t) => t.id)).toContain('tab-jan-dup');
   });
 });
