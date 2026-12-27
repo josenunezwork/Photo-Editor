@@ -90,7 +90,7 @@ function mark(want: Want, outcome: Outcome): Mark {
 function markRow(wanted: readonly (readonly Want[])[], { steps, draws: brushed, ...shown }: Outcome): Mark {
   // Where the app lets the person brush, it shows no button. Lists without `draw` are still counted by the button, as they always were.
   const isPlaced = wanted.some(all => all.some(one => one.draw)), draws = isPlaced ? brushed : [];
-  const { offers, offered: carried } = draws.length > 0 ? { offers: [], offered: [] } : shown;
+  const { offers, offered: carried }: Pick<Outcome, 'offers' | 'offered'> = draws.length > 0 ? { offers: [], offered: [] } : shown;
   const left = new Set(steps), toDraw = new Set(draws);
   let full = 0, some = 0, buttons = 0;
   for (const all of wanted) {
