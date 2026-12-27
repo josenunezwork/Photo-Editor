@@ -23,8 +23,7 @@ way back, and the draft's turn read "Undone. Keep again" though it was never kep
   command by the photo it first published, which the photo a Redo publishes never is, so the kept Undo offer used to
   retire for good on Redo ("a Redo never brings it back"). Now only the caller's own Redo of that command, verified as
   the top of History right after it ran, offers it again; the Undo it offers is the editor's ordinary Undo of that top
-  command, refused if anything (a pending stroke) lands on top first. Cmd+Shift+Z or the History panel's Redo still
-  offers nothing new.
+  command, refused if anything (a pending stroke) lands on top first.
 - **A draft survives a step row's Undo or Redo.** The draft on the photo is held, and once Ask has read the new photo
   its requests draft again there, as Bring back does: no History, no engine, nothing spent. If Ask cannot read the new
   photo, or cannot draft there, the turn reads as discarded and Ask says so; when the read failed, the draft's words go
@@ -40,3 +39,5 @@ way back, and the draft's turn read "Undone. Keep again" though it was never kep
   the editor's Redo of it. Nothing new is stored, sent or spent.
 - Still open: Edit ▸ Undo (Cmd+Z) of a Keep while a draft is up does not hold the draft the way a step row's Undo
   does; the external path clears it as before.
+
+Amended 2026-12-26: Redo of an Ask Keep by Cmd+Shift+Z, the Edit menu or the History panel is read as Ask's own change too, and offers Undo again.
