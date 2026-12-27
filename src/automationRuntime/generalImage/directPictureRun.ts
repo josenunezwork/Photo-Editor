@@ -6,7 +6,7 @@ import { DIRECT_PICTURE_VERSION, directPicturePlace, type DirectPictureRequest }
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
-import { bindNativePreviewOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { bindNativePreviewOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { GeneralImageMaskedPatchStep, GeneralImageRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, measureGeneralImageCandidateFromBytes } from '@/lib/automation/generalImage/pixels';
@@ -100,7 +100,7 @@ export function directPictureFailure(error: unknown): Readonly<{ said: string; n
 export function createDirectPictureRun<RequestToken>(ports: DirectPictureRunPorts<RequestToken>) {
   type Made = Readonly<{ candidate: GeneralImageCandidate; frame: GeneralImageRetainedFrame }> | Readonly<{ unchanged: string }>;
   /** `sent`: how much of the whole photo went, 1 or less. */
-  const deliver = (service: GeneralImageServiceResult, source: GeneralImageAsset, photo: RgbaImage, sent: number): Made => {
+  const deliver = async (service: GeneralImageServiceResult, source: GeneralImageAsset, photo: RgbaImage, sent: number, signal: AbortSignal): Promise<Made> => {
     const { measurements } = service;
     const place = directPicturePlace(service, source), part = place && decodeGeneralImagePixels(service.pixels);
     const step = part && directPictureStep(photo, { width: service.pixels.width, height: service.pixels.height, data: part }, place, measurements?.laidInBehind === 1);
@@ -108,7 +108,7 @@ export function createDirectPictureRun<RequestToken>(ports: DirectPictureRunPort
     if (!step) return { unchanged: `${measurements?.laidInCut === 1 ? COPY.elsewhere : COPY.unchanged}${cost}` };
     const programSteps = Object.freeze([Object.freeze({ kind: 'masked-patch' as const, patch: step })]);
     // Drawn the way Keep draws it, so the draft is what Keep gives.
-    const raster = renderLayerProgramPublication(photo, programSteps).after;
+    const raster = (await renderNativeLayerProgramPublication(photo, programSteps, signal)).after;
     const pixels = encodeGeneralImagePixels(source.width, source.height, raster.data);
     const transform = parseGeneralImageFrameTransform({
       source: { width: source.width, height: source.height }, output: { width: source.width, height: source.height },
@@ -168,10 +168,12 @@ export function createDirectPictureRun<RequestToken>(ports: DirectPictureRunPort
           ? { assignmentModelAllowanceMicros: input.assignmentModelAllowanceMicros ?? input.maxModelCostMicros, assignmentTotalAllowanceMicros: input.assignmentTotalAllowanceMicros } : {}),
         words, share: turn.share, source, mark: turn.mark, markPoints: turn.mark !== null && turn.markPoints, maxCostMicros: hold, imageService: service,
       };
-      const made = await ports.dispatch(request, {
+      const picture = await ports.dispatch(request, {
         signal, live: current, begin: held => { asked = true; return ports.beginRequest(held); }, end: ports.endRequest,
-        onDelivered: result => deliver(result, source, photo, turn.part ? turn.part.box.width * turn.part.box.height / (turn.part.photo.width * turn.part.photo.height) : 1),
+        onDelivered: result => result,
       });
+      if (!current()) return;
+      const made = await deliver(picture, source, photo, turn.part ? turn.part.box.width * turn.part.box.height / (turn.part.photo.width * turn.part.photo.height) : 1, signal);
       if (!current()) return;
       if (!('candidate' in made)) { end(made.unchanged, { unsent: false, blocked: false }); return; }
       const { candidate, frame } = made;

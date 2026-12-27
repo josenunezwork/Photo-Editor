@@ -39,7 +39,7 @@ const CARRY = Object.freeze({
    * Levels of light between rule and reply from which a pixel is not the photo's after all, so nothing taken away shines
    * through: few where one of the two is plain, more where both are full of detail, which a model never repeats exactly.
    */
-  missed: 2.5,
+  missed: 1.2,
   missedMost: 14,
   missedPerDetail: 1.2,
   /** What is new was painted small: this much of its finest detail is added before it is enlarged. */
@@ -297,11 +297,12 @@ function readReply({ before, after }: Pick<OwnDetailJob, 'before' | 'after'>): C
       ownSide[i] = ramp(on, 0.35, 0.65);
     }
   }
+  // Detail is what is finer than the shading: the soft border of a shadow earns no patience.
   const detail = [own, planes.slice(3)].map(three => {
-    const plane = light(three), level = smooth(plane, w, h, 2), square = smooth(plane.map(value => value * value), w, h, 2);
-    return square.map((value, i) => value - level[i]! ** 2);
+    const plane = light(three), level = smooth(plane, w, h, 2);
+    return smooth(plane.map((value, i) => (value - level[i]!) ** 2), w, h, 2);
   }) as [Field, Field];
-  const allowed = detail[0].map((value, i) => within(CARRY.missed + CARRY.missedPerDetail * Math.sqrt(Math.max(0, Math.min(value, detail[1][i]!))), CARRY.missed, CARRY.missedMost));
+  const allowed = detail[0].map((value, i) => within(CARRY.missed + CARRY.missedPerDetail * Math.sqrt(Math.min(value, detail[1][i]!)), CARRY.missed, CARRY.missedMost));
   /** What the rules make of the photo, and which of its pixels they get right enough to stay. */
   const readRules = (): Field => {
     for (let y = 0, i = 0; y < h; y += 1) {
