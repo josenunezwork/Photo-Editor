@@ -375,6 +375,8 @@ const changeOf = (values: readonly number[], near: number, apart: number): numbe
 };
 /** The least fraying of a scratch: a drawn or a stretched line has half of it. */
 const FRAYED = 0.25;
+/** The fraying of a wire from edge to edge, which is no fold whatever lies above and below it. */
+const SMOOTH_EDGE = 0.18;
 /** The stretch of the way over which the shade of a fold is averaged: hair and stripes hide it from place to place. */
 const STRETCH = 20;
 /** The part of its places that may be fainter than what counts as the faintest of a line. */
@@ -401,7 +403,7 @@ function lookOf(places: readonly Place[], halfWidth: number, longEdge: number, s
     flicker: changeOf(places.map(({ most }) => most), 1, 6), fray,
     rim: ramp(Math.min(middleOf(places.map(({ rimLeft }) => rimLeft)), middleOf(places.map(({ rimRight }) => rimRight))), 0, 8),
     // Paper folds in a straight line.
-    fold: isAllAlong * ramp(chord / lengthOf(places), 0.9, 0.97) * ramp(bend, 0.1, 0.25) * (isTorn ? 1 - ramp(bend, 1.05, 1.25) : 1 - ramp(bend, 0.55, 0.75)) * ramp(length, 0.12, 0.35) * (1 - (isTorn ? ramp(Math.abs(middleOf(far)), 0.7, 1) : ramp(Math.abs(middleOf(far)), 0.12 + 0.15 * isThrough, 0.35 + 0.15 * isThrough))) * ramp(white, 0.6, 0.75),
+    fold: isAllAlong * ramp(fray, SMOOTH_EDGE, FRAYED) * ramp(chord / lengthOf(places), 0.9, 0.97) * ramp(bend, 0.1, 0.25) * (isTorn ? 1 - ramp(bend, 1.05, 1.25) : 1 - ramp(bend, 0.55, 0.75)) * ramp(length, 0.12, 0.35) * (1 - (isTorn ? ramp(Math.abs(middleOf(far)), 0.7, 1) : ramp(Math.abs(middleOf(far)), 0.12 + 0.15 * isThrough, 0.35 + 0.15 * isThrough))) * ramp(white, 0.6, 0.75),
   };
 }
 
