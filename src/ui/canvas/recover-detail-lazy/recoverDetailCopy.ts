@@ -6,6 +6,7 @@ export const RECOVER_DETAIL_COPY = {
   applying: 'Applying…',
   foundFocus: 'Undoing focus blur.',
   foundShake: 'Undoing camera shake.',
+  foundGrain: 'The grain is quieted first.',
   unchanged: 'Original photo.',
   noBlur: 'This photo has no even blur to undo.',
   trySharpen: 'Use Sharpen Instead',

@@ -336,19 +336,12 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
 
   const sliderOff = session === null || selectionMissesLayer || isApplying;
   const showsSpinner = isReading || (isApplying && saysWorking) || (isUpdating && saysWorking);
-  const shownNote = isReading
-    ? COPY.reading
-    : isApplying && saysWorking
-      ? COPY.applying
-      : isUpdating && saysWorking
-        ? COPY.working
-        : session
-          ? strength === 0
-            ? COPY.unchanged
-            : session.found.blur.kind === 'smear'
-              ? COPY.foundShake
-              : COPY.foundFocus
-          : '';
+  const foundNote = session ? (session.found.blur.kind === 'smear' ? COPY.foundShake : COPY.foundFocus) + (session.found.grain ? ` ${COPY.foundGrain}` : '') : '';
+  const shownNote = isReading ? COPY.reading
+    : isApplying && saysWorking ? COPY.applying
+      : isUpdating && saysWorking ? COPY.working
+        : trouble === COPY.failed ? ''
+          : session && strength === 0 ? COPY.unchanged : foundNote;
 
   const footer = phase.kind === 'no-blur' ? (
     <>
