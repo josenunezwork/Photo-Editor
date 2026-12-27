@@ -20,7 +20,7 @@ Other numbers: look PHOTO --find stain | "dark face" | "missing shadow" | "lost 
 A close-up, only for what is too small to place: look PHOTO --box x,y,w,h (photo pixels) [--out-dir FOLDER]. --at x,y ... (up to 12) measures color and light in stops.
 Change one stroke: adjust RESULT --stroke N --strength 0.6 | --off | --redo '{"path": [...]}' ; for a number '{"what": "stain", "pick": 3, "resize": "larger"}' (or "smaller").
 More strokes: play on RESULT, --out RESULT. The untouched photo stays.
-"check" says what still stands out: mend that once, or --off if it is worse than before. Light that burns a place out is taken back by itself: then leave it. Two rounds at most.
+"check" says what still stands out: mend that once, or --off if it is worse than before. A stroke that spoils its place is taken back by itself and says so: then outline it better once, or leave it and say what can do it. Two rounds at most.
 
 Plan and fields
 {"seen": {"box": [x, y, w, h], "size": [w, h]}, "strokes": [...]} — at most ${HAND_LIMITS.strokes} strokes, ${HAND_LIMITS.points} points each.
