@@ -145,7 +145,7 @@ import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
-import { sortingIsNext, type ProjectStageSet } from './overview/projectOverview';
+import { partitionChangedDelivery, sortingIsNext, type ProjectStageSet } from './overview/projectOverview';
 import { useProjectOverview } from './overview/useProjectOverview';
 import { type CardIngestPhase, type CardIngestProgress } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
@@ -1018,11 +1018,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     [project.documents, docSort],
   );
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoDecisions);
-  const changedPhotoIds = useMemo(() => new Set((delivery?.changed ?? []).map(ref => ref.id)), [delivery?.changed]);
+  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent);
+  const changedDelivery = useMemo(() => partitionChangedDelivery(delivery?.changed, overview), [delivery?.changed, overview]);
   const [destinationsOpen, setDestinationsOpen] = useState(false);
   const [destinationShownIds, setDestinationShownIds] = useState<ReadonlySet<string> | null>(null);
-  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, destinationShownIds ?? usualShownIds ?? leftAloneIds, changedPhotoIds, overview.ids);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, destinationShownIds ?? usualShownIds ?? leftAloneIds, changedDelivery.ids, overview.ids);
   const showingDestination = photoQuery.query.lookState === 'destination';
   useEffect(() => {
     // Both end together: the filter without its set, or the set after another look filter was chosen.
@@ -1035,8 +1035,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [shownStage, overview.ids, photoQuery]);
   const showingChanged = photoQuery.query.lookState === 'changed-since-export';
   useEffect(() => {
-    if (showingChanged && changedPhotoIds.size === 0) photoQuery.change({ lookState: 'any' });
-  }, [showingChanged, changedPhotoIds.size, photoQuery]);
+    if (showingChanged && changedDelivery.ids.size === 0) photoQuery.change({ lookState: 'any' });
+  }, [showingChanged, changedDelivery.ids.size, photoQuery]);
   const showingUsualChoice = photoQuery.query.lookState === 'usual-choice';
   useEffect(() => {
     // The narrowed grid ends with its set: nothing left to show, or the person chose another look filter.
@@ -1724,7 +1724,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds, changedPhotoIds, overview.ids)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds, changedDelivery.ids, overview.ids)) {
       scrollToHit();
       return undefined;
     }
@@ -2545,7 +2545,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // With nothing exportable the dialog still opens and says so: a band button that did nothing gave no reason.
     if (!actions || documentWorkRef.current) return;
     const changedIds = changed ? new Set(changed.map(ref => ref.id)) : null;
-    const offeredChanged = changedIds ? [] : exportableProjectDocuments.filter(ref => changedPhotoIds.has(ref.id));
+    const offeredChanged = changedIds ? [] : exportableProjectDocuments.filter(ref => changedDelivery.ids.has(ref.id));
     // Re-read against the live list so a photo removed since the bar rendered is not exported.
     const changedExportable = changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
     if (changedIds && changedExportable.length === 0) return;
@@ -3048,7 +3048,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     rememberDialogOpener(opener);
     setMethodsOpen(projectWaitingMethodsFlow(destination));
   };
-  /** An overview number: exactly its photos, so every other filter and a triage list end. */
+  const overviewShown = triageResult ? null : !photoQuery.active ? 'added' : projectPhotoQueryActive({ ...photoQuery.query, lookState: 'any' }) ? null : shownStage;
   const showStage = (set: ProjectStageSet | 'added') => {
     tileCull.cancelFocus();
     if (triageResult) clearProjectTriage();
@@ -3234,6 +3234,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
       changed: delivery.changed?.length ?? null,
       originalsToSend: delivery.originalsToSend,
+      ...(changedDelivery.untouched ? { untouched: changedDelivery.untouched } : {}),
     } : null,
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
@@ -3306,7 +3307,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
     onChangeLook: () => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null }); },
     onExport: () => beginProjectExportReview(),
-    onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
+    onExportChanged: () => { if (changedDelivery.ready.length) beginProjectExportReview(changedDelivery.ready); },
+    onShowTodo: () => showStage('todo'),
     onOpenWaiting: target => { if (methodsTriggerRef.current) openWaitingDestination(target.destination, methodsTriggerRef.current); },
     onStopImport: stopIngest,
     onStopExport: batchExport.stop,
@@ -3336,11 +3338,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
   const quickExportCode = useCatalogueQuickExport(quickExportKind !== null);
   const quickExportRejects = quickExportKind === 'export' ? deliverableExport : null;
-  const quickExportDocuments = useMemo(() => {
-    if (quickExportRejects) return quickExportRejects.documents;
-    const changedIds = quickExportKind === 'export-changed' && delivery?.changed ? new Set(delivery.changed.map(ref => ref.id)) : null;
-    return changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
-  }, [delivery?.changed, exportableProjectDocuments, quickExportKind, quickExportRejects]);
+  const quickExportDocuments = useMemo(() => quickExportRejects ? quickExportRejects.documents
+    : quickExportKind === 'export-changed' && changedDelivery.ready.length ? exportableProjectDocuments.filter(ref => changedDelivery.ids.has(ref.id)) : [],
+  [changedDelivery, exportableProjectDocuments, quickExportKind, quickExportRejects]);
   // What one click would leave behind, said beside the button and again on the receipt.
   const quickExportLeftOut = useMemo(() => quickExportCode && quickExportKind && photoLookSnapshot.status === 'ready'
     ? quickExportCode.catalogueExportLeftOut({
@@ -4440,10 +4440,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
       {project.unreadablePhotos?.length ? <Suspense fallback={null}><UnreadablePhotosNotice key={project.id} photos={project.unreadablePhotos} readable={project.documents.length} /></Suspense> : null}
       {hasPhotos ? <Suspense fallback={<div className="mt-2 h-9" />}><ProjectOverviewStrip project={project} overview={overview} receipt={overviewReceipt}
-        jobs={waitingInputs?.jobs ?? NO_JOBS} storage={storage} away={away}
-        shown={triageResult ? null : !photoQuery.active ? 'added' : projectPhotoQueryActive({ ...photoQuery.query, lookState: 'any' }) ? null : shownStage}
+        jobs={waitingInputs?.jobs ?? NO_JOBS} storage={storage} away={away} shown={overviewShown}
         onShow={showStage} exportRefusal={exportPhotosRefusal}
-        onExportPending={() => beginProjectExportReview(delivery?.changed?.length ? delivery.changed : undefined)}
+        onExportPending={() => beginProjectExportReview(changedDelivery.ready.length ? changedDelivery.ready : undefined)}
         onOpenRun={(jobId, opener) => openFullReview({ kind: 'review', jobId, section: 'stopped' }, methodsTriggerRef.current ?? opener)} /></Suspense> : null}
 
       {/* What an import skipped, and why, is read here without opening anything, until it is dismissed. */}
@@ -4494,14 +4493,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           delivery: delivery ? <div className="space-y-1 text-[11px] text-secondary" data-project-delivery-receipt="true">
             <p className="text-primary" title={exactTimeTitle(delivery.receipt.at)}>{PROJECT_STATUS_BAND_COPY.lastExport(formatRecentRelativeTime(delivery.receipt.at),
               projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status))}</p>
-            {delivery.changed ? <p>{delivery.changed.length > 0 ? PROJECT_DELIVERY_LEDGER_COPY.changedSince(delivery.changed.length)
-              : PROJECT_DELIVERY_LEDGER_COPY.noneChanged}</p> : null}
+            {delivery.changed ? <p>{changedDelivery.ready.length > 0 ? PROJECT_DELIVERY_LEDGER_COPY.changedSince(changedDelivery.ready.length)
+              : changedDelivery.untouched ? PROJECT_STATUS_BAND_COPY.stillToDoPhotos(changedDelivery.untouched) : PROJECT_DELIVERY_LEDGER_COPY.noneChanged}</p> : null}
             <p>{PROJECT_DELIVERY_LEDGER_COPY.meaning}</p>
           </div> : null,
         }}
         below={bandBelow}
-        exportFiles={exportFiles}
-        showChanged={changedPhotoIds.size > 0 ? {
+        exportFiles={exportFiles} showingTodo={overviewShown === 'todo'}
+        showChanged={changedDelivery.ids.size > 0 ? {
           active: showingChanged,
           onToggle: () => photoQuery.change({ lookState: showingChanged ? 'any' : 'changed-since-export' }),
         } : null}
@@ -4511,7 +4510,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onStopImport: stopIngest,
           onStopExport: batchExport.stop,
           onExport: () => beginProjectExportReview(),
-          onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
+          onExportChanged: () => { if (changedDelivery.ready.length) beginProjectExportReview(changedDelivery.ready); },
+          onShowTodo: () => showStage(overviewShown === 'todo' ? 'added' : 'todo'),
           onRetryExport: retryRemainingExport,
           // Keep beside Look Through the Rest keeps the count its own label names.
           onKeepReady: (jobId, _opener, count) => keepReadyFromBand(jobId, count),
