@@ -10,3 +10,13 @@ export function layerValueCommand(name: LayerCommandName, open: () => void): (pa
     return import('@/ui/dialogs/layerCommandRun').then(({ runLayerCommand }) => runLayerCommand(name, document, parameters));
   };
 }
+
+/** Chooses one layer or a top-down range for a program; a person who runs it from Search Commands lands in the Layers panel. */
+export function chooseLayerValueCommand(kind: 'chooseLayer' | 'chooseLayers'): (parameters?: unknown) => unknown {
+  return (parameters) => {
+    const state = useEditorStore.getState();
+    if (!isEditorCommandParameters(parameters)) { state.focusPanel('layers'); return undefined; }
+    const { document } = state;
+    return import('@/ui/dialogs/chooseLayerCommand').then(({ runChooseLayerCommand }) => runChooseLayerCommand(kind, document, parameters));
+  };
+}

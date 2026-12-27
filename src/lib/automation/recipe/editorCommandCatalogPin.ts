@@ -267,6 +267,8 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Layer', id: 'editor.layer.center-text-horizontally', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Center Text Horizontally' },
   { group: 'Layer', id: 'editor.layer.center-text-in-canvas', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Center Text in Canvas' },
   { group: 'Layer', id: 'editor.layer.center-text-vertically', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Center Text Vertically' },
+  { group: 'Layer', id: 'editor.layer.choose-layer', requiresConfirmation: false, requiresInput: true, sideEffect: 'view', title: 'Choose Layer' },
+  { group: 'Layer', id: 'editor.layer.choose-layers', requiresConfirmation: false, requiresInput: true, sideEffect: 'view', title: 'Choose Layers' },
   { group: 'Layer', id: 'editor.layer.collapse-all-groups', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Collapse All Groups' },
   { group: 'Layer', id: 'editor.layer.commit-contents', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Commit Contents' },
   { group: 'Layer', id: 'editor.layer.convert-to-smart-object', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Convert to Smart Object' },

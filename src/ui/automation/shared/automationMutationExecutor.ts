@@ -12,6 +12,7 @@ import type {
   EditorCommandSource,
 } from '@/lib/automation/recipe/editorCommands';
 import { withSynchronouslyOwnedEditorExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { isViewParameterReceipt } from '@/lib/automation/recipe/chooseLayerHint';
 import {
   EditorCommandRefusalError,
   executePreparedEditorCommand,
@@ -174,7 +175,7 @@ export class AutomationMutationExecutor {
       || status.document?.revision !== statusBefore.document?.revision;
     const receipt = execution.result;
     const nothingDone = isNothingDone(receipt) && !documentChanged;
-    if (prepared.parameters !== null && !nothingDone && (!documentChanged
+    if (prepared.parameters !== null && !nothingDone && !isViewParameterReceipt(prepared.descriptor.sideEffect, receipt) && (!documentChanged
       || !isRecord(receipt)
       || receipt.documentRevisionBefore !== statusBefore.document?.revision
       || receipt.documentRevisionAfter !== status.document?.revision

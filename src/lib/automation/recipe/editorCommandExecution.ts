@@ -19,6 +19,7 @@ import {
 } from '@/lib/automation/recipe/editorCommands';
 import { LAYER_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/layer';
 import { CANVAS_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/canvas';
+import { isViewParameterReceipt, keywordPhraseBonus, withChooseLayerHint } from '@/lib/automation/recipe/chooseLayerHint';
 import { REPAIR_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/repair';
 import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/color/colorRange';
 import { isRecord } from '@/lib/guards';
@@ -66,13 +67,15 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
   if (explicitNoOp || unchangedDocument) {
     throw new EditorCommandRefusalError(
       explicitNoOp ? runRefusalCode(result) : 'run-empty-result',
-      isRecord(result) && typeof result.reason === 'string' && result.reason.trim().length > 0
-        ? result.reason
-        : prepared.descriptor.title + ' did not change the editor.'
+      withChooseLayerHint(
+        isRecord(result) && typeof result.reason === 'string' && result.reason.trim().length > 0
+          ? result.reason
+          : prepared.descriptor.title + ' did not change the editor.'
+      )
     );
   }
 
-  if (prepared.parameters !== null && (!isRecord(result)
+  if (prepared.parameters !== null && !isViewParameterReceipt(prepared.descriptor.sideEffect, result) && (!isRecord(result)
     || result.sideEffect !== 'document'
     || typeof result.documentRevisionBefore !== 'number'
     || typeof result.documentRevisionAfter !== 'number'
@@ -112,7 +115,7 @@ export function editorCommandDescriptor(source: EditorCommandSource): Automation
 function queryFit(command: AutomationEditorCommand, tokens: readonly string[]): { readonly found: number; readonly fit: number } {
   const title = command.title.toLowerCase(), names = title.split(/[^a-z0-9]+/);
   const rest = [command.id, command.group, command.keywords ?? ''].join(' ').toLowerCase();
-  let found = 0, fit = title === tokens.join(' ') ? 1 : 0;
+  let found = 0, fit = keywordPhraseBonus(command, tokens);
   for (const token of tokens) {
     const worth = names.includes(token) ? 3 : title.includes(token) ? 2 : rest.includes(token) ? 1 : 0;
     found += worth > 0 ? 1 : 0;
@@ -199,7 +202,7 @@ export function prepareEditorCommandExecution(
 
   // A command that takes input cannot be satisfied before that input is known.
   if (!found.descriptor.enabled && (!isSatisfied(found.source) || found.descriptor.requiresInput)) {
-    errors.push(found.descriptor.disabledReason ?? (found.descriptor.title + ' is unavailable in the current editor state.'));
+    errors.push(withChooseLayerHint(found.descriptor.disabledReason ?? (found.descriptor.title + ' is unavailable in the current editor state.')));
     refusals.push('command-disabled');
   }
 

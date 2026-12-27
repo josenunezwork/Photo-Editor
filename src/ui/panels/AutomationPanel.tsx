@@ -585,6 +585,7 @@ export function AutomationPanel() {
       foregroundColor: state.foregroundColor,
       history: state.history,
       savedProjectName: state.savedProjectName,
+      selectedLayerIds: state.selectedLayerIds,
       showGuides: state.showGuides,
       snapToGuides: state.snapToGuides,
       viewport: state.viewport,
