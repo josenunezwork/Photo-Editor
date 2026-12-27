@@ -250,6 +250,7 @@ function ColorOldPhotoSheet() {
       baseCover: combine !== 'replace' ? active?.cover ?? null : null,
       combine,
       wantsMore,
+      material: combine !== 'replace' || wantsMore ? active?.material ?? null : null,
       existingCovers: things.map((t) => ({ id: t.id, cover: t.cover })),
       signal: stop.signal,
     }), () => touchAgain.current(at, mode), stop.signal, questionSeat.current ?? undefined).then(async (res) => {

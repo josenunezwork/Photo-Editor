@@ -44,6 +44,8 @@ export type ColorOldPhotoWorkerRequest =
       readonly baseCover: HandCover | null;
       readonly combine: 'replace' | 'add' | 'subtract';
       readonly existingCovers: readonly { readonly id: string; readonly cover: HandCover }[];
+      /** What the thing is said to be, when this click only takes more or less of it. */
+      readonly material: HandNatural | null;
     }
   | {
       readonly id: number;

@@ -172,6 +172,8 @@ export interface ColorOldPhotoSession {
       readonly existingCovers: readonly { readonly id: string; readonly cover: HandCover }[];
       /** The same thing was clicked again: take all it belongs to. */
       readonly wantsMore: boolean;
+      /** What it is said to be, when this click only takes more or less of it: the colors offered stay of that. */
+      readonly material: HandNatural | null;
       /** Without the object finder: take what light and texture suggest. */
       readonly guess: boolean;
       readonly onDownload: (progress: FinderDownload) => void;
@@ -308,7 +310,7 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
     hasPaperTone: initReply.hasPaperTone,
     hasColor: initReply.hasColor,
 
-    async segmentAt(docPoint, { baseCover, combine, existingCovers, wantsMore, guess, onDownload, signal: segSignal }) {
+    async segmentAt(docPoint, { baseCover, combine, existingCovers, wantsMore, material, guess, onDownload, signal: segSignal }) {
       await priorsReady;
       if (segSignal.aborted) throw new Error('aborted');
       const point = toWork(docPoint);
@@ -327,7 +329,7 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
       };
       const part = await outline('part'), whole = await outline('click');
       const reply = await ask({
-        id: nextId++, kind: 'segment', point, found: part || whole ? { part, whole } : null, wantsMore, baseCover, combine, existingCovers,
+        id: nextId++, kind: 'segment', point, found: part || whole ? { part, whole } : null, wantsMore, baseCover, combine, existingCovers, material,
       }, [], segSignal);
       if (reply.kind !== 'segmented') throw new Error(COPY.failed);
       return { ...reply, finder, found: guess || finder === 'used' || finder === 'cannot-run' || reply.isSure };

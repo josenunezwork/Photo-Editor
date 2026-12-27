@@ -98,7 +98,7 @@ scope.onmessage = ({ data: req }) => {
       const cover = req.baseCover && req.combine !== 'replace'
         ? combineCovers(req.baseCover, seg.cover, req.combine)
         : seg.cover;
-      const previews = cover ? renderThingPreviews(workNeutral ?? photo, cover, seg.guess) : [];
+      const previews = cover ? renderThingPreviews(workNeutral ?? photo, cover, req.material ?? seg.guess) : [];
       const transfers: Transferable[] = [];
       if (cover) transfers.push(cover.data.buffer as ArrayBuffer);
       for (const tile of previews) transfers.push(tile.data.buffer as ArrayBuffer);
