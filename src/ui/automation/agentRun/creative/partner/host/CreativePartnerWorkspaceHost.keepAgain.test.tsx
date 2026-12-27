@@ -397,6 +397,9 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
     await screen.findByRole('button', { name: ASK_COPY.undoKeep });
     live.dispatch.mockClear();
     await act(async () => { useEditorStore.getState().undo(); });
+    // Ask's own Undo renewal is already in flight: never flash "The photo changed" or "Continue From This Photo".
+    expect(screen.queryAllByText(ASK_COPY.sourceChanged)).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: ASK_COPY.reconcile })).toBeNull();
     const box = screen.getByRole('textbox') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'More contrast' } });
     fireEvent.keyDown(box, { key: 'Enter' });

@@ -334,8 +334,8 @@ export function AskExperience(props: AskExperienceProps) {
     && (availability.enabled || availability.reason === 'needs-source');
   const inputContextMatches = inputContextsMatch(draft.context, view.inputContext);
   const sourceMismatch = !setReviewOpen && draft.text.trim().length > 0 && !inputContextMatches;
-  // Ask's own Keep again changed the photo and the host's read of that photo is in flight: never "The photo changed".
-  const ownPhotoChange = keptUndo?.redone === true && keptUndo.readingOwnChange === true && view.sourceStatus === 'changed';
+  // Ask's own Undo or Keep again changed the photo and the host's read of it is in flight: never "The photo changed".
+  const ownPhotoChange = (keptUndo?.restoring === true || keptUndo?.redone === true && keptUndo.readingOwnChange === true) && view.sourceStatus === 'changed';
   const unsafe = !setReviewOpen && ((!unboundAdmission && view.sourceStatus !== 'current') || view.publication === 'uncertain' || sourceMismatch || (!taskWorkspaceActive && keptUndo?.restoring === true));
   const projectReview = props.canReviewProject && parsePhotoTriageRequest(draft.text) !== null;
   // Project questions route before project exports, so a triage question never becomes an export plan.
@@ -507,7 +507,7 @@ export function AskExperience(props: AskExperienceProps) {
     ? layerFromAreaRefusalForV1(openDocument) : null;
   const currentFailure = offTopic || questionSetAside || nativeSpotRequest || nativeCableRequest ? null
     : subjectBackgroundFailure ?? followUpHint ?? (layerFromAreaRefusal ? ASK_LAYER_FROM_AREA_REFUSAL_COPY[layerFromAreaRefusal]
-      : view.refusal ? engineRouted ? null : toolsAnswerAll ? ASK_REFUSAL_COPY.unsupported : askRefusalLine(view, view.refusal) : currentLocalFailure?.message ?? null);
+      : view.refusal ? engineRouted || ownPhotoChange && view.refusal === 'stale-source' ? null : toolsAnswerAll ? ASK_REFUSAL_COPY.unsupported : askRefusalLine(view, view.refusal) : currentLocalFailure?.message ?? null);
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
   const refusedUnsupported = !engineRouted && (currentFailure === ASK_REFUSAL_COPY.unsupported || view.refusal === 'mark-removal-not-isolated');
@@ -1618,7 +1618,7 @@ export function AskExperience(props: AskExperienceProps) {
     : replacementNotice ? status(replacementNotice) : requestReply ? status(requestReply, `reply-${replyRequestKey}`)
     : hasTools ? status(onSendToEngine && !engineHeld ? ASK_COPY.engineReply : editorToolsLine) : showProgressive ? status(ASK_COPY.progressiveShown, progressive.displayId)
     // The view still holds "draft ready" for a draft just discarded; the discard says its own word.
-    : view.announcement && !(latestMessage?.discarded && view.announcement.code === 'draft-ready')
+    : view.announcement && !(latestMessage?.discarded && view.announcement.code === 'draft-ready') && !(ownPhotoChange && view.announcement.code === 'source-changed')
       ? status(ASK_ANNOUNCEMENT_COPY[view.announcement.code], view.announcement.id) : null;
   // ASKTOUR2: a request that ended without a draft (a failure or refusal, even before the photo was admitted, or Stopped)
   // is answered under its words, where the working line stood; the band keeps it for assistive tech and the composer's reason.

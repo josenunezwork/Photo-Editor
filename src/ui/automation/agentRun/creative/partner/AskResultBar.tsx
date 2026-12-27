@@ -225,6 +225,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
   const visibleNameRef = useRef<HTMLElement | null>(null);
   const fullNameRef = useRef<HTMLSpanElement | null>(null);
   const [nameOverflow, setNameOverflow] = useState(false);
+  const nameOverflowRef = useRef(false);
   const isSettled = settled !== null && settled !== undefined && settled !== false;
   useEffect(() => {
     if (collapsedMiddle.length === 0 || isSettled) setMorePartsOpen(false);
@@ -243,12 +244,13 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
   useLayoutEffect(() => {
     const full = fullNameRef.current;
     const visible = visibleNameRef.current;
+    const setOverflow = (next: boolean) => { if (next !== nameOverflowRef.current) { nameOverflowRef.current = next; setNameOverflow(next); } };
     if (!full || !visible || hasParts) {
-      setNameOverflow(current => current ? false : current);
+      setOverflow(false);
       return undefined;
     }
     // One line: the full name, unwrapped, against the room the visible name has.
-    const measure = () => setNameOverflow(visible.clientWidth > 0 && full.scrollWidth > visible.clientWidth);
+    const measure = () => setOverflow(visible.clientWidth > 0 && full.scrollWidth > visible.clientWidth);
     measure();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(visible);

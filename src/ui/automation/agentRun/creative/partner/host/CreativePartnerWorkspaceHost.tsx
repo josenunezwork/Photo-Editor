@@ -778,7 +778,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!projectThreadVisible) conversation.messages = messages;
     conversation.text = draft.text;
   }, [conversation, messages, draft.text, projectThreadVisible]);
-  const [photoStorageFailed, setPhotoStorageFailed] = useState(false);
+  const [photoStorageFailed, setPhotoStorageFailed] = useState(false), photoStorageFailedRef = useRef(false);
   const previousStorageKey = useRef(documentWorkspace.storageKey);
   useLayoutEffect(() => {
     const key = documentWorkspace.storageKey;
@@ -788,7 +788,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const restored = restoreAskPhotoMessages(key);
       if (restored.length) { setDocumentMessages(restored); return; }
     }
-    if (!projectThreadVisible) setPhotoStorageFailed(key ? !writeAskPhotoConversation(key, messages) : false);
+    if (!projectThreadVisible) {
+      const failed = key ? !writeAskPhotoConversation(key, messages) : false;
+      if (failed !== photoStorageFailedRef.current) { photoStorageFailedRef.current = failed; setPhotoStorageFailed(failed); }
+    }
   }, [messages, documentWorkspace.storageKey, projectThreadVisible]);
   const retainReply = useCallback((reply: string, drafted: boolean) => {
     if (restoringRef.current) return;
@@ -1580,11 +1583,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     settledUndoCursor.current = useEditorStore.getState().history;
     const receipt = settled.payload;
     const stopsBefore = stopCount.current;
+    const endUndo = beginUndoRenewal(preimage);
     // Wait for the restored photo to render: admitting in the same task as Undo reads the photo mid-change and refuses.
     window.setTimeout(() => {
       if (!mounted.current) return;
-      if (useEditorStore.getState().document !== preimage) { if (held) giveBackHeldDraft(live, held); return; }
-      const endUndo = beginUndoRenewal(preimage);
+      if (useEditorStore.getState().document !== preimage) { endUndo(); if (held) giveBackHeldDraft(live, held); return; }
       void admitSource(followUpText ?? undefined, preimage, true).then(admitted => {
         if (!admitted || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== preimage) {
           endUndo(); if (held) giveBackHeldDraft(live, held);
@@ -1681,22 +1684,21 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!active || !session || !currentDocumentId || !currentDocumentRevision || settledUndoCursor.current === undoHistory
       || !session.client.getView().source
       || !isAskKeepCommand(verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory))) return;
+    let started = false;
+    const endUndo = beginUndoRenewal(currentDocumentRevision);
     const timer = window.setTimeout(() => {
+      started = true;
       const undoneKeep = verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory);
       if (!mounted.current || sessionRef.current !== session || settledUndoCursor.current === undoHistory
-        || !isAskKeepCommand(undoneKeep)) return;
+        || !isAskKeepCommand(undoneKeep)) { endUndo(); return; }
       settledUndoCursor.current = undoHistory;
       if (undoneKeep) redoableKeep.current = { command: undoneKeep, documentId: currentDocumentRevision.id };
       conversation.generation++;
-      conversation.pending = [];
-      conversation.candidate = [];
-      conversation.sequence = [];
-      conversation.strength = null;
-      conversation.draftLook = null;
+      conversation.pending = []; conversation.candidate = []; conversation.sequence = [];
+      conversation.strength = null; conversation.draftLook = null;
       setUndone(true);
       // Cmd+Z and the History panel undo a Keep exactly as Ask's own Undo does, draft and all.
       const receipt = askKeepReceipt(undoneKeep);
-      const endUndo = beginUndoRenewal(currentDocumentRevision);
       void admitAfterExternalUndo.current(undefined, currentDocumentRevision, true).then(admitted => {
         const { document, history } = useEditorStore.getState();
         if (admitted && mounted.current && sessionRef.current === session && document === currentDocumentRevision
@@ -1704,7 +1706,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         else endUndo();
       });
     }, UNDO_ADMISSION_DELAY_MS);
-    return () => window.clearTimeout(timer);
+    return () => { window.clearTimeout(timer); if (!started) endUndo(); };
   }, [active, beginUndoRenewal, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
   /** The Keep an Undo (Ask's own, Cmd+Z or the History panel) moved to Redo: what Keep again puts back. */
   const redoableKeep = useRef<Readonly<{ command: Command; documentId: string }> | null>(null);

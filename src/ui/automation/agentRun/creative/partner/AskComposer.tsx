@@ -173,12 +173,16 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const heldSend = useRef<{ text: string; at: number; afterRead: boolean; active: boolean; settling: boolean } | null>(null);
   // What the Send button shows of the hold above. It is read from the hold and never written back to it.
   const [held, setHeld] = useState<AskSendHeld | null>(null);
+  const heldMirrored = useRef<AskSendHeld | null>(null);
   const [settleCheck, setSettleCheck] = useState(0);
   const mirrorHeld = () => {
     const hold = heldSend.current && !heldSend.current.settling ? heldSend.current : null;
     const forMs = hold?.active && !hold.afterRead ? 0 : ASK_HELD_SEND_MS;
-    setHeld(shown => hold === null ? null : shown !== null && shown.sinceMs === hold.at && shown.forImage === hold.afterRead && shown.forMs === forMs ? shown
-      : { sinceMs: hold.at, forMs, forImage: hold.afterRead });
+    const shown = heldMirrored.current;
+    // Skip dispatching when unchanged: React 18 cannot eagerly bail out a no-op setState while another lane is pending.
+    if (hold === null ? shown === null : shown !== null && shown.sinceMs === hold.at && shown.forImage === hold.afterRead && shown.forMs === forMs) return;
+    heldMirrored.current = hold === null ? null : { sinceMs: hold.at, forMs, forImage: hold.afterRead };
+    setHeld(heldMirrored.current);
   };
   const [nudge, setNudge] = useState(0);
   const stopReading = () => { reading.current = null; setReadPending(false); };

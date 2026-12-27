@@ -34,7 +34,7 @@ export function useAskWordsFollowRun({ running, renewing = false, stale, view, d
     if (!stale) return;
     if (!allowDigestChange && draft.context !== null && draft.context.sourceDigest !== view.inputContext?.sourceDigest) return;
     onDraftChange({ text: draft.text, context: view.inputContext });
-  }, [running, renewing, stale, view.sessionId, view.sourceStatus, view.inputContext, draft, onDraftChange, reloading]);
+  }, [reloading, stale, view.sessionId, view.sourceStatus, view.inputContext, draft, onDraftChange]);
   return text => {
     if (draft.text.length === 0 || text.length === 0) {
       follows.current = text.length > 0 && reloading;
