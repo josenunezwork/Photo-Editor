@@ -128,5 +128,5 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
   if (!any) return { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
   const patch = { rect, data };
   numbers.lighterAfter = rounded(up || white ? lighterThanAround(photo, cover, patch) : numbers.lighterBefore + most);
-  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${note}`, patch, path: line, numbers };
+  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${white ? ' What was pure white stays white, as it should: do not darken it again.' : ''}${note}`, patch, path: line, numbers };
 }

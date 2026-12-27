@@ -16,7 +16,7 @@ How to work
    The untouched photo and strokes stay in RESULT.hand.json: play on RESULT adds strokes without re-encoding, and --out may name RESULT again. Each stroke prints what was measured; --sheet writes 100% before-beside-after close-ups (RESULT.sheet.jpg). look RESULT --compare (or --draft) shows another box.
 3. Change one stroke without redoing the rest:
    npm --silent run hand -- adjust RESULT --stroke N --strength 0.6 | --off | --redo PART.json
-4. Stop as soon as the close-ups look clean. Three rounds max. If one made it worse, revert with adjust.
+4. Stop as soon as the close-ups look clean. Three rounds max. Worse? Revert with adjust.
 
 Plan and fields
 {"seen": {"box": [x, y, w, h], "size": [w, h]}, "strokes": [...]} — at most ${HAND_LIMITS.strokes} strokes, ${HAND_LIMITS.points} points each.
@@ -51,8 +51,8 @@ smudge        {"tool":"smudge","size":18,"soft":6,"amount":0.5,"path":[[300,300]
 select        {"tool":"select","area":true,"hold":"edge","path":[[100,100],[260,100],[260,260],[100,260]]}
 
 Which stroke for what
-Face or thing too dark: lighten, area, "like" on the same stuff in good light (neck, lit ear or hand). Outline all that is dark, a face from hairline to chin and ear to ear. Then look: too little or too much, redo with your own "amount".
-Window, mirror or corner washed out by light: darken, area, "corners": true, "keep": "white", "amount": 1.8 (white stays white). Outline all of the pale part, not only the panes: also frame, curtain and wall that look too pale. At the photo's border put the points a fifth of the picture outside. "soft": a sixteenth of the picture's longer side.
+Face or thing too dark: lighten, area, "like" on the same stuff in good light (neck, lit ear or hand). Outline all that is dark, a face up to hairline, chin and ears. The amount is measured: keep it unless it is plainly wrong.
+Window, mirror or corner washed out by light: darken, area, "corners": true, "keep": "white", "amount": 1.8 (white stays white). Follow the pale part, not only the panes: also pale frame, curtain and wall. It narrows away from the light: no box, stop where colors look full. One stroke. At the photo's border put the points a fifth of the picture outside. "soft": a sixteenth of the picture's longer side.
 Shadow or stain on one surface: always lighten, area, "even": true, never "like", "amount" or tint: it measures light and color across the rim. In a close-up put a point on the rim at every bend, 16 to 28; "soft" as wide as the rim (3 for a sharp stain).
 Color gone in one place: tint, area, "like" beside it on the same surface, outline just outside the place, "amount": 1.
 Whole thing needs a color: tint, area, "hold": "edge", 12 or more points around it ("corners": true for straight sides).

@@ -124,7 +124,7 @@ function shadow(fp: Float32Array, fr: Float32Array, ft: Float32Array, hurt: Floa
   }
   const touch = share(contact, 0.4), away = share(far, 0.5);
   const deep = seen / Math.max(1, there), astray = mass ? wrongPlace / mass : 1, hard = wild / Math.max(1, there), numbers = { deep: Number(deep.toFixed(2)), wanted: Number((want / Math.max(1, there)).toFixed(2)), astray: Number(astray.toFixed(2)), hard: Number(hard.toFixed(2)), touch: Number(touch.toFixed(2)), away: Number(away.toFixed(2)), brighter };
-  const why = deep < 0.18 ? 'hardly a shadow where one belongs' : deep > 1.6 ? 'too black' : astray > 0.35 ? 'much of it lies where no shadow can be' : hard > 0.12 ? 'a hard rim' : touch < 0.4 ? 'no dark line where the thing rests' : touch < 1.3 * away ? 'as dark far off as at the foot' : brighter > 200 ? 'something got brighter' : '';
+  const why = deep < 0.3 ? 'hardly a shadow where one belongs' : deep > 1.6 ? 'too black' : astray > 0.35 ? 'much of it lies where no shadow can be' : hard > 0.12 ? 'a hard rim' : touch < 0.4 ? 'no dark line where the thing rests' : touch < 1.3 * away ? 'as dark far off as at the foot' : brighter > 200 ? 'something got brighter' : '';
   return { verdict: why ? 'wrong' : 'right', why, numbers, box };
 }
 

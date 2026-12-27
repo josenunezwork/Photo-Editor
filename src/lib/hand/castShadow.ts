@@ -20,13 +20,17 @@ const FALLS: Readonly<Record<'left' | 'right' | 'above' | 'behind', HandPoint>> 
 const AROUND = 0.5, AWAY = 0.95;
 /** How unlike the ground beside it a place may look and still be ground. */
 const LIKE = 0.05, UNLIKE = 0.11, NEXT = 0.03;
+/** Rows the edge of the ground may climb from one column to the next and still be the foot, not the thing's side. */
+const STEEP = 4;
+/** How far back the corners of a foot lie at most, as a share of its width: what climbs higher is a handle or a side. */
+const DEEPEST = 0.23;
 
 export async function castShadow({ photo, stroke, scale }: HandTask): Promise<HandAnswer> {
   const felt = feelFor(photo, stroke, scale), line = felt.sure >= LEAST_SURE ? felt.line : stroke.path, xs = line.map((p) => p.x), wide = Math.max(...xs) - Math.min(...xs), note = felt.sure < LEAST_SURE && stroke.hold !== 'none' ? ' No clear edge lies there, so the path was used as given.' : '';
   const nothing = (say: string): HandAnswer => ({ say, patch: null, path: line }), rect = rectAround(line, wide * 1.05, photo);
   if (!rect || wide < 8 * scale) return nothing('"path" runs along the foot of the thing, from its left end to its right end.');
   const k = Math.max(1, Math.max(rect.w, rect.h) / GRID), small = shrunk(photo, rect, k), { width: w, height: h } = small, kx = rect.w / w, ky = rect.h / h, long = wide / kx;
-  const foot = (line[0]!.x <= line.at(-1)!.x ? [...line] : [...line].reverse()).map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky, press: 1 })), a = foot[0]!, b = foot.at(-1)!;
+  const foot = (line[0]!.x <= line.at(-1)!.x ? [...line] : [...line].reverse()).map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky, press: 1 }));
   // For each column the height of the foot; beside the thing there is none.
   const footAt = new Float32Array(w).fill(-1);
   for (let i = 0; i + 1 < foot.length; i += 1) { const p = foot[i]!, q = foot[i + 1]!, [l, r] = p.x <= q.x ? [p, q] : [q, p]; for (let x = Math.max(0, Math.floor(l.x)); x <= Math.min(w - 1, r.x); x += 1) footAt[x] = Math.max(footAt[x]!, l.y + (q.x === p.x ? 0 : (r.y - l.y) * Math.min(1, Math.max(0, (x + 0.5 - l.x) / (r.x - l.x))))); }
@@ -45,6 +49,22 @@ export async function castShadow({ photo, stroke, scale }: HandTask): Promise<Ha
     const x = i % w;
     for (const next of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (next >= 0 && next < w * h && !ground[next] && !above(next) && apart(next, eye, i * 3) < NEXT && apart(next, mean, 0) < 2 * UNLIKE) { ground[next] = 1; list.push(next); }
   }
+  // A line that stops short of the thing's round corners would leave the shadow hidden behind it: go on along the edge of the ground.
+  const lowest = Math.max(...foot.map((p) => p.y)), onward = (step: 1 | -1): void => {
+    const end = step > 0 ? foot.at(-1)! : foot[0]!;
+    let x = Math.floor(end.x), y = end.y;
+    for (let n = 1; n < long * 0.25; n += 1) {
+      x += step;
+      let top = Math.round(y + off);
+      if (x < 0 || x >= w || top >= h || !ground[top * w + x]) return;
+      for (let gap = 1; gap <= 3 && top - gap >= 0; gap += 1) if (ground[(top - gap) * w + x]) { top -= gap; gap = 0; }
+      if (top > y + 2 || top < y - STEEP || top < lowest - long * DEEPEST) return;
+      y = top; footAt[x] = y;
+      foot[step > 0 ? 'push' : 'unshift']({ x: x + 0.5, y, press: 1 });
+    }
+  };
+  onward(1); onward(-1);
+  const a = foot[0]!, b = foot.at(-1)!;
   // What the ground looks like at each place, from the ground around it: the thing's edge is told from it pixel by pixel.
   const near = Math.max(2, long * 0.03), spread = gauss(ground, w, h, near), looks = [0, 1, 2].map((c) => gauss(ground.map((v, i) => v * eye[i * 3 + c]!), w, h, near));
 
