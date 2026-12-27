@@ -1,8 +1,7 @@
 import type { CableFind, CableImage, CablePoint } from './findCables';
 
-/** Farther out than half the widest cable, and close enough to be the same ground. */
-const FAR = [16, 19, 22, 25] as const;
-const OUT = 14;
+/** Reach past an off-center wide cable (up to 24 px, line near one rim) while keeping thin wires on [16..25]. */
+const MIN_OUT = 14;
 
 const medianOf = (list: number[]): number => { list.sort((a, b) => a - b); return list[list.length >> 1] ?? 0; };
 
@@ -13,6 +12,8 @@ const medianOf = (list: number[]): number => { list.sort((a, b) => a - b); retur
  */
 export function withWholeSides(image: CableImage, find: CableFind): CableFind {
   const { points } = find, { width, height, data } = image, inGap = gapTest(find);
+  const out = Math.max(MIN_OUT, Math.min(28, Math.ceil(find.width) + 4));
+  const far = [out + 2, out + 5, out + 8, out + 11] as const;
   /** How far each point across the line is from the wall on its own side; one row a point of the line, none where it is hidden or at the border. */
   const rows = points.map((p, i): Float32Array | null => {
     const a = points[Math.max(0, i - 1)]!, b = points[Math.min(points.length - 1, i + 1)]!, l = Math.hypot(b.x - a.x, b.y - a.y) || 1, tx = (b.x - a.x) / l, ty = (b.y - a.y) / l;
@@ -26,20 +27,20 @@ export function withWholeSides(image: CableImage, find: CableFind): CableFind {
       }
       return sum;
     };
-    const row = new Float32Array(2 * OUT + 1);
+    const row = new Float32Array(2 * out + 1);
     for (let c = 0; c < 3; c += 1) {
-      const left = medianOf(FAR.map((d) => at(-d, c))), right = medianOf(FAR.map((d) => at(d, c)));
-      for (let d = -OUT; d <= OUT; d += 1) { const t = Math.min(1, Math.max(0, 0.5 + d / OUT)); row[d + OUT] = row[d + OUT]! + Math.abs(at(d, c) - left * (1 - t) - right * t) / 3; }
+      const left = medianOf(far.map((d) => at(-d, c))), right = medianOf(far.map((d) => at(d, c)));
+      for (let d = -out; d <= out; d += 1) { const t = Math.min(1, Math.max(0, 0.5 + d / out)); row[d + out] = row[d + out]! + Math.abs(at(d, c) - left * (1 - t) - right * t) / 3; }
     }
     return row.every(Number.isFinite) ? row : null;
   });
   const seen = rows.filter((row) => row !== null);
   if (seen.length < 6) return find;
   // Together the points tell cable from wall: a mark on the wall is at one of them, the cable's side at most.
-  const usual = Float32Array.from({ length: 2 * OUT + 1 }, (_, k) => medianOf(seen.map((row) => row[k]!))), whole = sidesOf(usual);
+  const usual = Float32Array.from({ length: 2 * out + 1 }, (_, k) => medianOf(seen.map((row) => row[k]!))), whole = sidesOf(usual, out);
   if (!whole) return find;
   const wide = whole[1] - whole[0], middle = (whole[0] + whole[1]) / 2;
-  const beside = rows.map((row) => { const here = row && sidesOf(row); return here && Math.abs(here[1] - here[0] - wide) < Math.max(2, 0.25 * wide) ? (here[0] + here[1]) / 2 : null; });
+  const beside = rows.map((row) => { const here = row && sidesOf(row, out); return here && Math.abs(here[1] - here[0] - wide) < Math.max(2, 0.25 * wide) ? (here[0] + here[1]) / 2 : null; });
   const moved = points.map((p, i): CablePoint => {
     const near = beside.slice(Math.max(0, i - 2), i + 3).filter((v) => v !== null), by = near.length > 1 ? medianOf(near) : middle;
     const a = points[Math.max(0, i - 1)]!, b = points[Math.min(points.length - 1, i + 1)]!, l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
@@ -50,11 +51,11 @@ export function withWholeSides(image: CableImage, find: CableFind): CableFind {
 }
 
 /** Where the cable ends on both sides, between pixels. Null when that is not before the place where the wall is measured. */
-function sidesOf(row: Float32Array): readonly [number, number] | null {
-  const top = Math.max(...row), bar = Math.max(5, 0.4 * top), last = 2 * OUT;
+function sidesOf(row: Float32Array, out: number): readonly [number, number] | null {
+  const top = Math.max(...row), bar = Math.max(5, 0.4 * top), last = 2 * out;
   if (top < 10) return null;
-  let lo = OUT, hi = OUT;
-  if (row[OUT]! >= bar) {
+  let lo = out, hi = out;
+  if (row[out]! >= bar) {
     // The line is on the cable, and only what is joined to it is that cable: a second wire may hang close by.
     while (lo > 0 && row[lo]! >= bar) lo -= 1;
     while (hi < last && row[hi]! >= bar) hi += 1;
@@ -66,7 +67,7 @@ function sidesOf(row: Float32Array): readonly [number, number] | null {
     while (row[lo + 1]! < bar) lo += 1;
     while (row[hi - 1]! < bar) hi -= 1;
   }
-  return [lo + (bar - row[lo]!) / (row[lo + 1]! - row[lo]!) - OUT, hi - (bar - row[hi]!) / (row[hi - 1]! - row[hi]!) - OUT];
+  return [lo + (bar - row[lo]!) / (row[lo + 1]! - row[lo]!) - out, hi - (bar - row[hi]!) / (row[hi - 1]! - row[hi]!) - out];
 }
 
 function gapTest({ points, gaps }: CableFind): (index: number) => boolean {

@@ -1,7 +1,8 @@
-import { assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, resampleAlphaArea } from './methodLocalSubject';
+import { assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, consolidateCapabilitySubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, resampleAlphaArea } from './methodLocalSubject';
 import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
-import { hangingPieces, withoutScraps } from './shownOutlineTidy';
+import { withFourSides } from './fourSides';
+import { hangingPieces, partByNeck, withoutFalseHoles, withoutScraps } from './shownOutlineTidy';
 import { thingUnderClick } from '@/lib/selection/thingUnderClick';
 
 /**
@@ -38,7 +39,7 @@ interface Frame { readonly x0: number; readonly y0: number; readonly x1: number;
 
 const clamp = (value: number, most: number): number => Math.max(0, Math.min(most, Math.round(value)));
 
-function frameOf({ width, height }: ShownPhoto, box: ShownBox, air: number): Frame {
+export function frameOf({ width, height }: ShownPhoto, box: ShownBox, air: number): Frame {
   const by = air * Math.max((box.right - box.left) * width, (box.bottom - box.top) * height);
   return { x0: clamp(box.left * width - by, width), y0: clamp(box.top * height - by, height), x1: clamp(box.right * width + by, width), y1: clamp(box.bottom * height + by, height) };
 }
@@ -49,13 +50,24 @@ function cropped(photo: ShownPhoto, { x0, y0, x1, y1 }: Frame): ShownPhoto {
   return { width, height, rgba };
 }
 
+/** The finder's last answers for a photo: the outline, what it lacks and a second box ask for the same pieces. */
+const known = new WeakMap<ShownPhoto, Map<string, Uint8Array>>();
+const KEPT = 6, keyOf = ({ x0, y0, x1, y1 }: Frame): string => `${x0} ${y0} ${x1} ${y1}`;
+/** Those of them for this box, without asking again. */
+export const answersFor = (photo: ShownPhoto, box: ShownBox): Uint8Array[] => AIR.flatMap(air => known.get(photo)?.get(keyOf(frameOf(photo, box, air))) ?? []);
+
 /** The finder's answer for a piece of the photo, laid on the whole photo. */
-async function foundIn(photo: ShownPhoto, frame: Frame, find: FindObject): Promise<Uint8Array> {
+export async function foundIn(photo: ShownPhoto, frame: Frame, find: FindObject): Promise<Uint8Array> {
+  const before = known.get(photo) ?? new Map<string, Uint8Array>(), had = before.get(keyOf(frame));
+  if (had) return had;
   const piece = cropped(photo, frame), out = new Uint8Array(photo.width * photo.height);
   if (piece.width < 8 || piece.height < 8) return out;
   const { width, height, alpha } = await find(piece), w = Math.min(width, piece.width), h = Math.min(height, piece.height);
   const fitted = upsampleAlpha8Bilinear(resampleAlphaArea(alpha, width, height, w, h), w, h, piece.width, piece.height);
   for (let y = 0; y < piece.height; y += 1) out.set(fitted.subarray(y * piece.width, (y + 1) * piece.width), (y + frame.y0) * photo.width + frame.x0);
+  before.set(keyOf(frame), out);
+  if (before.size > KEPT) before.delete(before.keys().next().value!);
+  known.set(photo, before);
   return out;
 }
 
@@ -130,12 +142,26 @@ function settledByColor(photo: ShownPhoto, frame: Frame, hint: Uint8Array): Uint
   return upsampleAlpha8Bilinear(settled, w, h, photo.width, photo.height);
 }
 
-/** At most two pieces, their pinholes closed; the box may hold a box and its bottle. */
-const wholePieces = (mask: Uint8Array, { width, height }: ShownPhoto): Uint8Array => consolidateSubjectMatte(mask, width, height, true).mask;
+/** Of three or more pieces, those at least this share of the largest are a set even where nobody pointed at it. */
+const OF_A_SET = 0.25;
+/** The main thing of a photo nobody pointed at, in one or two pieces, or a set of things about as large; pinholes closed. */
+function wholePieces(mask: Uint8Array, { width, height }: ShownPhoto): Uint8Array {
+  const { labels, components } = labelComponents(mask.map(v => Number(v >= 128)), width, height, 8), most = Math.max(0, ...components.map(c => c.pixels));
+  const set = new Set(components.filter(c => c.pixels >= most * OF_A_SET).map(c => c.id));
+  return set.size > 2 && set.size <= CAPABILITY_MAX_PRODUCT_SET_PIECES ? consolidateCapabilitySubjectMatte(mask.map((v, i) => set.has(labels[i]!) ? v : 0), width, height).mask : consolidateSubjectMatte(mask, width, height, true).mask;
+}
+/** Every thing in a box a person drew: three bowls are three pieces. */
+const everyPiece = (mask: Uint8Array, photo: ShownPhoto): Uint8Array => {
+  const { mask: all, pieces } = consolidateCapabilitySubjectMatte(mask, photo.width, photo.height);
+  return pieces > 0 && all.some(v => v > 0) ? all : wholePieces(mask, photo);
+};
 
-function clippedTo(mask: Uint8Array, { width }: ShownPhoto, { x0, y0, x1, y1 }: Frame): Uint8Array {
+export function clippedTo(mask: Uint8Array, { width }: ShownPhoto, { x0, y0, x1, y1 }: Frame): Uint8Array {
   return mask.map((v, i) => { const x = i % width, y = (i - x) / width; return x >= x0 && x < x1 && y >= y0 && y < y1 ? v : 0; });
 }
+
+/** The box with the little that a hand draws it too tight. */
+export const handFrame = (photo: ShownPhoto, box: ShownBox): Frame => frameOf(photo, { left: box.left - HAND, top: box.top - HAND, right: box.right + HAND, bottom: box.bottom + HAND }, 0);
 
 /** The share of an outline that lies on edges of the photo. */
 function onEdges(photo: ShownPhoto, mask: Uint8Array): number {
@@ -143,12 +169,26 @@ function onEdges(photo: ShownPhoto, mask: Uint8Array): number {
   return assessSubjectMatte(small, resampleAlphaArea(mask, photo.width, photo.height, small.width, small.height), { pieces: 1 }).measures.edgeAgreement;
 }
 
+/** An outline with a flat thing's four sides in `region` whole and with no hole where the product goes on. */
+const whole = (photo: ShownPhoto, mask: Uint8Array, region: Frame, wide?: Uint8Array): Uint8Array => withoutFalseHoles(photo, withFourSides(photo, region, mask) ?? mask, wide);
+
+/** Air round an outline in which its four sides are looked for, as a share of its box. */
+const ROUND_FLAT = 0.12;
+/** An outline with the flat thing it is a part of whole, where that holds the place `at` too. */
+function withFlat(photo: ShownPhoto, mask: Uint8Array, box: ShownBox | null, at: number): Uint8Array {
+  const { width, height } = photo, boxes = labelComponents(mask.map(v => Number(v >= 128)), width, height, 8).components.map(c => c.box);
+  const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y)), right = Math.max(...boxes.map(b => b.x + b.width)), bottom = Math.max(...boxes.map(b => b.y + b.height));
+  const flat = withFourSides(photo, box ? handFrame(photo, box) : frameOf(photo, { left: left / width, top: top / height, right: right / width, bottom: bottom / height }, ROUND_FLAT), mask);
+  return flat?.[at] ? withoutFalseHoles(photo, flat) : mask;
+}
+
 /** The product in the box, 0 or 255 at the photo's size; null where nothing stands out in it. */
 export async function outlineInBox(photo: ShownPhoto, box: ShownBox, find: Finder, signal?: AbortSignal): Promise<Uint8Array | null> {
-  const hand = frameOf(photo, { left: box.left - HAND, top: box.top - HAND, right: box.right + HAND, bottom: box.bottom + HAND }, 0);
+  const hand = handFrame(photo, box);
   const tries: { mask: Uint8Array; fit: number; good: number }[] = [];
-  const add = (found: Uint8Array): boolean => {
-    const mask = withoutScraps(photo, wholePieces(clippedTo(found, photo, hand), photo)), fit = Math.min(boxFit(found, photo, hand), boxFit(mask, photo, hand)), edges = onEdges(photo, mask);
+  // A small thing that stands apart counts where the finder saw it; by its colors alone it may be a stain of the ground.
+  const add = (found: Uint8Array, seen: boolean): boolean => {
+    const mask = withoutScraps(photo, everyPiece(clippedTo(found, photo, hand), photo), seen), fit = Math.min(boxFit(found, photo, hand), boxFit(mask, photo, hand)), edges = onEdges(photo, mask);
     tries.push({ mask, fit, good: fit + EDGES_COUNT * edges });
     return fit >= FILLS && edges >= ON_EDGES;
   };
@@ -157,13 +197,19 @@ export async function outlineInBox(photo: ShownPhoto, box: ShownBox, find: Finde
     const found = await foundIn(photo, frameOf(photo, box, air), find!);
     signal?.throwIfAborted();
     answers.push(found);
-    if (add(found)) break;
+    if (add(found, true)) break;
   }
   // Where the answers differ, what most of them hold is one more.
-  if (answers.length === AIR.length) add(answers[0]!.map((_, i) => answers.reduce((sum, one) => sum + one[i]!, 0) / answers.length));
-  if (tries.every(one => one.fit < FILLS)) add(settledByColor(photo, hand, answers[0] ?? new Uint8Array(photo.width * photo.height)));
+  if (answers.length === AIR.length) add(answers[0]!.map((_, i) => answers.reduce((sum, one) => sum + one[i]!, 0) / answers.length), true);
+  if (tries.every(one => one.fit < FILLS)) add(settledByColor(photo, hand, answers[0] ?? new Uint8Array(photo.width * photo.height)), false);
   const best = tries.reduce((a, b) => b.good > a.good + 0.02 ? b : a);
-  return best.mask.some(v => v > 0) ? best.mask : null;
+  return best.mask.some(v => v > 0) ? whole(photo, best.mask, hand, answers[2]) : null;
+}
+
+/** `mask` with the left-out thing under a click, or null where the click is beside them all. */
+export function withThingAt(photo: ShownPhoto, mask: Uint8Array, leftOut: Uint8Array, x: number, y: number): Uint8Array | null {
+  const { width, height } = photo, thing = pieceAt(leftOut, photo, Math.min(width - 1, Math.floor(x * width)), Math.min(height - 1, Math.floor(y * height)));
+  return thing && mask.map((v, i) => thing[i] ? 255 : v);
 }
 
 /** What is joined to a place in `mask`, or null where the place lies beside it. */
@@ -211,8 +257,8 @@ export async function outlineOfPhoto(photo: ShownPhoto, find: FindObject): Promi
   return mask.some(v => v > 0) ? mask : null;
 }
 
-/** The most of an outline that one touch takes away; a touch on the product itself takes nothing. */
-const MOST_AWAY = 0.6;
+/** The most of an outline that one touch takes away where no neck parts it: more is the product itself, not a scrap on it. */
+const MOST_AWAY = 0.35;
 
 /**
  * The outline after a touch: a part beside it is added, a part of it goes. What lies mostly
@@ -229,6 +275,9 @@ export async function outlineAfterTouch(photo: ShownPhoto, mask: Uint8Array, x: 
     // So does a small part that hangs on by a narrow place.
     const hangs = hangingPieces(photo, mask).pieces.find(({ pixels }) => pixels.includes(py * width + px));
     if (hangs) { const next = mask.slice(); for (const i of hangs.pixels) next[i] = 0; return next; }
+    // A larger one that touches the product, a neighbor or its shadow, is parted from it at the narrowest place.
+    const parted = partByNeck(photo, piece, py * width + px);
+    if (parted) return mask.map((v, i) => parted[i] ? 0 : v);
   }
   let part = await partUnderTouch(photo, x, y, find, away ? MOST_AWAY * size / (width * height) : MOST_OF_PHOTO, signal);
   if (!part) return null;
@@ -236,6 +285,8 @@ export async function outlineAfterTouch(photo: ShownPhoto, mask: Uint8Array, x: 
     const within = clippedTo(part, photo, frameOf(photo, box, HAND)), count = (alpha: Uint8Array) => alpha.reduce((sum, v) => sum + Number(v >= 128), 0);
     if (count(within) * 2 < count(part)) part = within;
   }
-  const next = mask.map((v, i) => part[i]! >= 128 ? away ? 0 : 255 : v);
+  let next: Uint8Array = mask.map((v, i) => part[i]! >= 128 ? away ? 0 : 255 : v);
+  // A click on a corner or side that a flat thing lacks gives all of it.
+  if (!away) next = withFlat(photo, next, box, py * width + px);
   return next.some((v, i) => v !== mask[i]) ? next : null;
 }

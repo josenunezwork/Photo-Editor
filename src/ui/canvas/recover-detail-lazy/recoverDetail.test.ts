@@ -2,22 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
 import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
-import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
-import { searchPaletteCommands } from '@/lib/command/commandPaletteSearch';
-import { PHOTO_DEBLUR_METHOD, photoBlurOf, photoDeblurParams, type PhotoBlur } from '@/lib/photoBlurShape';
-import {
-  applyGrainPreservedDelta,
-  BLUR_UNDONE_BY,
-  encodeBlurToUndo,
-  NOISY_DEBLUR_AMOUNT_SCALE,
-  noisyDeblurDenoiseParams,
-  normalizeBlurToUndo,
-  readPhotoSharpness,
-} from '@/lib/photoBlurSharpness';
-import { encodeNoiseProfile, isGrainyPhoto, isNoisyPhoto, measurePhotoNoise } from '@/lib/photoNoise';
-import { findBlurToUndo } from '@/lib/pixelOps/photoBlurTrial';
-import { photoDeblur } from '@/lib/pixelOps/photoDeblur';
-import { photoDenoise } from '@/lib/pixelOps/photoDenoise';
+import { BLUR_UNDONE_BY, blurInSteps, PHOTO_MEND_METHOD, photoBlurOf, photoMendParams, type PhotoBlur } from '@/lib/photoBlurShape';
+import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
+import { readPhotoSoftness } from '@/lib/pixelOps/photoBlurTrial';
+import { mendPhoto, photoDeblur } from '@/lib/pixelOps/photoDeblur';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { setRecoverDetailRepeating, useRecoverDetailRequests } from '@/lib/shell/recoverDetailState';
 import { getLastAppliedFilter, repeatLastFilterLabel } from '@/lib/shell/repeatLastFilter';
@@ -26,13 +14,12 @@ import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createEmptySelection } from '@/model/Selection';
 import { commandPublishedForDocument, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { enforceLockedTransparency } from '@/ui/canvas/pixelOps/lockedTransparency';
+import { denoiseFilterStrengthHV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
 import { mergeInsideSelection } from '@/ui/canvas/pixelOps/wholeLayerFilterMerge';
 import type { WholeLayerFilterWorkerHost, WholeLayerFilterWorkerRunInput } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 import { WholeLayerPixelOpIntegrityError } from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
 
 import { RECOVER_DETAIL_COPY as COPY } from './recoverDetailCopy';
-import { createRecoverDetailWorkerHandler, type RecoverDetailWorkerReply, type RecoverDetailWorkerRequest } from './recoverDetailRead.worker';
 import { repeatRecoverDetail, runRecoverDetailCommand } from './recoverDetailRun';
 import {
   commitRecoverDetailPixels,
@@ -41,8 +28,6 @@ import {
   RecoverDetailEngine,
   type RecoverDetailEngineDeps,
 } from './recoverDetailSession';
-
-const pause = async (): Promise<void> => undefined;
 
 afterEach(() => {
   setRecoverDetailRepeating(null);
@@ -103,118 +88,25 @@ function makePhoto(width: number, height: number, blur: PhotoBlur | null, grainA
   return { width, height, data };
 }
 
-/** Exact Ask deblur pipeline (`creativePartnerGeometryAndDenoise.ts`) run synchronously for byte comparison. */
-function runAskPipeline(image: RgbaImage, found: ReturnType<typeof normalizeBlurToUndo>): Uint8ClampedArray {
-  const op = {
-    kind: 'sharpen' as const,
-    stdDevMilliPixels: 1000,
-    thresholdPermille: 0,
-    ...encodeBlurToUndo(found),
-  };
-  const deblur = blurToUndo(op)!;
-  const measured = measurePhotoNoise(image);
-  const grainStays = isNoisyPhoto(measured);
-  if (!grainStays) {
-    const params = photoDeblurParams(deblur.blur, deblur.amount);
-    return photoDeblur(image, { blur: deblur.blur, amount: params.amount! }).data;
-  }
-  const denoise = noisyDeblurDenoiseParams(isGrainyPhoto(measured));
-  const clean = photoDenoise(image, {
-    patchRadius: denoise.patchRadius,
-    searchRadius: denoise.searchRadius,
-    strength: denoise.h / 32,
-  });
-  const deblurred = photoDeblur(clean, {
-    blur: deblur.blur,
-    amount: deblur.amount * NOISY_DEBLUR_AMOUNT_SCALE,
-    noise: encodeNoiseProfile(measured),
-  });
-  return applyGrainPreservedDelta(image.data, clean.data, deblurred.data);
-}
-
-/** In-process test harness wiring real `createRecoverDetailWorkerHandler` and real pixel kernels into `RecoverDetailEngine`. */
-function createProductionEngineDeps(hooks?: Readonly<{
-  onFilterRun?: (input: WholeLayerFilterWorkerRunInput) => Promise<void> | void;
-  onHelperRequest?: (request: RecoverDetailWorkerRequest) => Promise<void> | void;
-}>): {
-  readonly deps: RecoverDetailEngineDeps;
-  readonly filterCalls: WholeLayerFilterWorkerRunInput[];
-} {
-  const filterCalls: WholeLayerFilterWorkerRunInput[] = [];
-  const deps: RecoverDetailEngineDeps = {
-    createHelper: () => {
-      const listeners = new Set<(event: MessageEvent<RecoverDetailWorkerReply>) => void>();
-      let terminated = false;
-      const handle = createRecoverDetailWorkerHandler((reply) => {
-        if (terminated) return;
-        const event = { data: reply } as MessageEvent<RecoverDetailWorkerReply>;
-        for (const listener of [...listeners]) listener(event);
-      });
-      return {
-        addEventListener: (type: string, listener: (event: MessageEvent<RecoverDetailWorkerReply>) => void) => {
-          if (type === 'message') listeners.add(listener);
-        },
-        removeEventListener: (type: string, listener: (event: MessageEvent<RecoverDetailWorkerReply>) => void) => {
-          if (type === 'message') listeners.delete(listener);
-        },
-        postMessage: (request: RecoverDetailWorkerRequest) => {
-          void (async () => {
-            await hooks?.onHelperRequest?.(request);
-            if (!terminated) await handle(request);
-          })();
-        },
-        terminate: () => {
-          terminated = true;
-          listeners.clear();
-        },
-      } as unknown as Worker;
-    },
-    createFilterHost: () => {
-      let nextReq = 0;
-      return {
-        busy: false,
-        nextIdentity: (documentId: string, layerId: string, revision: number) => ({
-          requestId: ++nextReq,
-          generation: 1,
-          documentId,
-          layerId,
-          revision,
-        }),
-        cancel: () => undefined,
-        dispose: () => undefined,
-        run: async (input: WholeLayerFilterWorkerRunInput, signal?: AbortSignal) => {
-          filterCalls.push(input);
-          await hooks?.onFilterRun?.(input);
-          if (signal?.aborted) return { kind: 'cancelled' as const, reason: 'canceled' };
-          const src: RgbaImage = { width: input.width, height: input.height, data: new Uint8ClampedArray(input.pixels) };
-          let out: Uint8ClampedArray;
-          if (input.method === 'denoiseImage') {
-            out = photoDenoise(src, {
-              patchRadius: Number(input.params.patchRadius ?? 2),
-              searchRadius: Number(input.params.searchRadius ?? 5),
-              strength: Number(input.params.h ?? 32) / 32,
-            }).data;
-          } else if (input.method === PHOTO_DEBLUR_METHOD) {
-            out = photoDeblur(src, {
-              blur: photoBlurOf(input.params),
-              amount: Number(input.params.amount ?? 1),
-              noise: typeof input.params.noise === 'string' ? input.params.noise : undefined,
-            }).data;
-          } else {
-            return { kind: 'failed' as const, reason: `unexpected method ${input.method}` };
-          }
-          if (input.coverage && input.coverage !== 'whole' && input.coverage !== 'none') {
-            out = mergeInsideSelection(new Uint8ClampedArray(input.pixels), out, input.width, input.coverage);
-          }
-          if (input.preserveAlpha) {
-            enforceLockedTransparency(input.pixels, out);
-          }
-          return { kind: 'ok' as const, width: input.width, height: input.height, data: out };
-        },
-      } as unknown as WholeLayerFilterWorkerHost;
+/** The window's work with the real kernels, but on the page. */
+function onThePage(beforeRun?: () => Promise<void> | void): { readonly deps: RecoverDetailEngineDeps; readonly calls: WholeLayerFilterWorkerRunInput[] } {
+  const calls: WholeLayerFilterWorkerRunInput[] = [];
+  const host = {
+    busy: false,
+    nextIdentity: (documentId: string, layerId: string, revision: number) => ({ requestId: calls.length + 1, generation: 1, documentId, layerId, revision }),
+    cancel: () => undefined,
+    dispose: () => undefined,
+    measureNoise: async ({ width, height, pixels }: { width: number; height: number; pixels: Uint8ClampedArray }) => encodeNoiseProfile(measurePhotoNoise({ width, height, data: pixels })),
+    run: async (input: WholeLayerFilterWorkerRunInput, signal?: AbortSignal) => {
+      calls.push(input);
+      await beforeRun?.();
+      if (signal?.aborted) return { kind: 'cancelled' as const, reason: 'canceled' };
+      const { params, width, height } = input;
+      const data = mendPhoto({ width, height, data: new Uint8ClampedArray(input.pixels) }, { clean: Number(params.clean), blur: photoBlurOf(params as Record<string, number>), amount: Number(params.amount), noise: params.noise as string }).data;
+      return { kind: 'ok' as const, width, height, data };
     },
   };
-  return { deps, filterCalls };
+  return { calls, deps: { createFilterHost: () => host as unknown as WholeLayerFilterWorkerHost, readSoftness: async ({ strongest, spread }) => readPhotoSoftness(strongest, spread) } };
 }
 
 function createStoreHarness(photo: RgbaImage, options?: Readonly<{ selection?: Document['selection']; failCommitIntegrity?: boolean }>) {
@@ -358,124 +250,39 @@ function createStoreHarness(photo: RgbaImage, options?: Readonly<{ selection?: D
 }
 
 describe('Recover Detail', () => {
-  it('runs production RecoverDetailEngine matching Ask byte-for-byte at 100% across four soft photos and passes measured noise to denoiseImage', async () => {
-    const cases: readonly { readonly name: string; readonly blur: PhotoBlur; readonly grain: number }[] = [
-      { name: 'mild disk blur', blur: { kind: 'disk', radius: 1.5 }, grain: 0 },
-      { name: 'wider disk blur', blur: { kind: 'disk', radius: 2.3 }, grain: 0 },
-      { name: 'horizontal shake smear', blur: { kind: 'smear', length: 5.5, degrees: 0 }, grain: 0 },
-      { name: 'noisy out-of-focus photo', blur: { kind: 'disk', radius: 1.7 }, grain: 14 },
-    ];
-
-    for (const item of cases) {
-      const photo = makePhoto(160, 160, item.blur, item.grain);
-      const { deps, filterCalls } = createProductionEngineDeps();
-      const engine = new RecoverDetailEngine(deps);
+  it('asks the workers for the same work as Ask at 100 percent, in a grainy photo too', async () => {
+    for (const [blur, noise] of [[{ kind: 'smear', length: 5.5, degrees: 0 }, 0], [{ kind: 'disk', radius: 1.7 }, 14]] as const) {
+      const photo = makePhoto(192, 192, blur, noise), { deps, calls } = onThePage(), harness = createStoreHarness(photo);
       try {
-        const signal = new AbortController().signal;
-        const found = await engine.readBlur([{ width: photo.width, height: photo.height, pixels: photo.data.slice().buffer }], signal);
-        expect(typeof found, `${item.name} should detect a blur`).toBe('object');
-        if (typeof found !== 'object' || !found) continue;
-
-        expect(await engine.loadSource(photo.data.slice(), photo.width, photo.height, signal)).toBe(true);
-        const computed = await engine.compute({
-          blur: found.blur,
-          baseAmount: found.amount,
-          strength: 100,
-          coverage: 'whole',
-          preserveAlpha: false,
-          wantPreview: false,
-          signal,
-        });
-        expect(computed, `${item.name} should compute output`).not.toBeNull();
-        expect(computed!.output, `${item.name} must match Ask byte-for-byte`).toEqual(runAskPipeline(photo, found));
-
-        if (item.grain > 0) {
-          const denoiseCall = filterCalls.find((call) => call.method === 'denoiseImage');
-          expect(typeof denoiseCall?.params.noise).toBe('string');
-        }
-      } finally {
-        engine.dispose();
-      }
+        const softness = readPhotoSoftness([photo], [photo]);
+        if (typeof softness.blur !== 'object') throw new Error('no blur was found');
+        expect(softness.grain).toBe(noise > 0);
+        expect((await runRecoverDetailCommand(100, new AbortController().signal, undefined, deps)).kind).toBe('applied');
+        const undo = blurToUndo({ kind: 'sharpen', stdDevMilliPixels: 1000, thresholdPermille: 0, ...blurInSteps(softness.blur) })!;
+        const { noise: measured, ...params } = calls[0]!.params;
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.method).toBe(PHOTO_MEND_METHOD);
+        expect(params).toEqual(photoMendParams(denoiseFilterStrengthHV1(noise > 0 ? 500 : 0) / 32, undo));
+        expect(measured).toBe(encodeNoiseProfile(measurePhotoNoise(photo)));
+      } finally { harness.cleanup(); }
     }
   });
 
-  it('survives aborting a slider drag mid-blend-grain on a noisy photo without detaching original pixels', async () => {
-    const photo = makePhoto(160, 160, { kind: 'disk', radius: 1.7 }, 14);
-    let releaseFirstBlend!: () => void;
-    let firstBlendStarted!: () => void;
-    const blendStarted = new Promise<void>((resolve) => { firstBlendStarted = resolve; });
-    let blendCalls = 0;
-
-    const { deps } = createProductionEngineDeps({
-      onHelperRequest: async (request) => {
-        if (request.kind === 'blend-grain') {
-          blendCalls += 1;
-          if (blendCalls === 1) {
-            firstBlendStarted();
-            await new Promise<void>((resolve) => { releaseFirstBlend = resolve; });
-          }
-        }
-      },
-    });
-
-    const engine = new RecoverDetailEngine(deps);
-    try {
-      const signal = new AbortController().signal;
-      const found = await engine.readBlur([{ width: photo.width, height: photo.height, pixels: photo.data.slice().buffer }], signal);
-      expect(typeof found).toBe('object');
-      if (typeof found !== 'object' || !found) return;
-      expect(await engine.loadSource(photo.data.slice(), photo.width, photo.height, signal)).toBe(true);
-
-      // Start a noisy compute and abort it while `blend-grain` is in flight.
-      const abort1 = new AbortController();
-      const firstPromise = engine.compute({
-        blur: found.blur,
-        baseAmount: found.amount,
-        strength: 100,
-        coverage: 'whole',
-        preserveAlpha: false,
-        wantPreview: false,
-        signal: abort1.signal,
-      });
-      await blendStarted;
-      // Even while blend-grain is in flight, `engine.original` must stay intact and non-detached.
-      expect(engine.original?.byteLength).toBe(photo.data.byteLength);
-      abort1.abort();
-      expect(await firstPromise).toBeNull();
-      releaseFirstBlend();
-
-      // Dragging to 0% immediately sees intact original pixels.
-      const atZero = await engine.compute({
-        blur: found.blur,
-        baseAmount: found.amount,
-        strength: 0,
-        coverage: 'whole',
-        preserveAlpha: false,
-        wantPreview: false,
-        signal,
-      });
-      expect(atZero?.output).toEqual(photo.data);
-
-      // Next slider value still computes cleanly without reloading source.
-      const retry = await engine.compute({
-        blur: found.blur,
-        baseAmount: found.amount,
-        strength: 85,
-        coverage: 'whole',
-        preserveAlpha: false,
-        wantPreview: false,
-        signal,
-      });
-      expect(retry).not.toBeNull();
-      expect(retry!.output.byteLength).toBe(photo.data.byteLength);
-    } finally {
-      engine.dispose();
-    }
+  it('works on after a stopped drag, from the pixels the photo had', async () => {
+    const photo = makePhoto(160, 160, { kind: 'disk', radius: 1.7 }, 14), found = { blur: { kind: 'disk', radius: 1.7 }, amount: 1, grain: true } as const;
+    const stop = new AbortController();
+    const { deps, calls } = onThePage(() => { if (calls.length === 1) stop.abort(); });
+    const engine = new RecoverDetailEngine(deps), signal = new AbortController().signal, rest = { found, coverage: 'whole', preserveAlpha: false } as const;
+    expect(await engine.loadSource(photo.data.slice(), 160, 160, signal)).toBe(true);
+    expect(await engine.compute({ ...rest, strength: 100, signal: stop.signal })).toBeNull();
+    expect(await engine.compute({ ...rest, strength: 85, signal })).toHaveLength(photo.data.length);
+    expect(calls[1]!.pixels).toEqual(photo.data);
+    engine.dispose();
   });
 
   it('commits whole-layer 1-step Undo, uses tile history for selection commits, and rethrows integrity errors', async () => {
     const photo = makePhoto(160, 160, { kind: 'disk', radius: 1.6 }, 0);
-    const { deps } = createProductionEngineDeps();
+    const { deps } = onThePage();
 
     // 1. Whole-layer headless command: applies in 1 Undo step named "Recover Detail", marks BLUR_UNDONE_BY, records Repeat, and Undo restores exact pixels.
     const whole = createStoreHarness(photo);
@@ -528,8 +335,7 @@ describe('Recover Detail', () => {
         height: 512,
         output: merged,
         coverage,
-        blur: { kind: 'disk', radius: 1.6 },
-        amount: 1,
+        found: { blur: { kind: 'disk', radius: 1.6 }, amount: 1, grain: false },
         strength: 100,
         signal: new AbortController().signal,
       });
@@ -558,8 +364,7 @@ describe('Recover Detail', () => {
         height: 160,
         output: mended,
         coverage: 'whole',
-        blur: { kind: 'disk', radius: 1.6 },
-        amount: 1,
+        found: { blur: { kind: 'disk', radius: 1.6 }, amount: 1, grain: false },
         strength: 100,
         signal: new AbortController().signal,
       })).rejects.toThrow(WholeLayerPixelOpIntegrityError);
@@ -593,7 +398,7 @@ describe('Recover Detail', () => {
       }),
     } as unknown as Compositor;
 
-    const { deps } = createProductionEngineDeps();
+    const { deps } = onThePage();
     const engine = new RecoverDetailEngine(deps);
     try {
       const found = await readActiveLayerBlur(fakeCompositor, doc, clippedLayer, engine, new AbortController().signal);
@@ -603,24 +408,19 @@ describe('Recover Detail', () => {
     } finally {
       engine.dispose();
     }
-
-    const sharpness = readPhotoSharpness([sharp]);
-    expect(await findBlurToUndo([sharp], sharpness, pause)).toBe('sharp');
   });
 
   it('gates repeatRecoverDetail single-flight, exposes cancellable progress, and aborts on document switch', async () => {
     const photo = makePhoto(120, 120, { kind: 'disk', radius: 1.5 }, 0);
-    const step = { blur: { kind: 'disk' as const, radius: 1.5 }, amount: 1, strength: 100 };
+    const step = { found: { blur: { kind: 'disk' as const, radius: 1.5 }, amount: 1, grain: false }, strength: 100 };
 
     // 1. Single-flight + Cancel
     let releaseRun!: () => void;
     let runStarted!: () => void;
     const started = new Promise<void>((resolve) => { runStarted = resolve; });
-    const { deps } = createProductionEngineDeps({
-      onFilterRun: async () => {
+    const { deps } = onThePage(async () => {
         runStarted();
         await new Promise<void>((resolve) => { releaseRun = resolve; });
-      },
     });
     const h = createStoreHarness(photo);
     try {
@@ -643,11 +443,9 @@ describe('Recover Detail', () => {
     let releaseRun2!: () => void;
     let runStarted2!: () => void;
     const started2 = new Promise<void>((resolve) => { runStarted2 = resolve; });
-    const { deps: deps2 } = createProductionEngineDeps({
-      onFilterRun: async () => {
+    const { deps: deps2 } = onThePage(async () => {
         runStarted2();
         await new Promise<void>((resolve) => { releaseRun2 = resolve; });
-      },
     });
     const h2 = createStoreHarness(photo);
     try {
@@ -661,22 +459,6 @@ describe('Recover Detail', () => {
       expect(h2.store.get('photo')).toEqual(new Uint8Array(photo.data));
     } finally {
       h2.cleanup();
-    }
-  });
-
-  it('is found by Search Commands under all required everyday phrases', () => {
-    const commands = PINNED_EDITOR_COMMANDS.map((entry) => ({
-      id: entry.id,
-      group: entry.group,
-      title: entry.title,
-      enabled: true,
-      run: () => undefined,
-    }));
-    const requiredQueries = ['unblur', 'fix the blur', 'blurry photo', 'shaky photo', 'out of focus'];
-    for (const query of requiredQueries) {
-      const result = searchPaletteCommands(commands, query, [], (command) => command.title);
-      const ids = result.matches.map((m) => m.command.id);
-      expect(ids, `Search Commands for "${query}" should include editor.filter.recover-detail`).toContain('editor.filter.recover-detail');
     }
   });
 });

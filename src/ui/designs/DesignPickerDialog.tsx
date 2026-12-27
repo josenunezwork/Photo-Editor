@@ -3,11 +3,12 @@ import { ImagePlus, RotateCcw } from 'lucide-react';
 import { DESIGN_CATALOG, DESIGN_GROUPS, designById, designSizePreset, layOutDesign, type DesignGroupId, type DesignSizeId, type DesignSpec } from '@/lib/design/designCatalog';
 import { CURATED_DESIGN_COLOR_SETS, curatedDesignColorSet, derivePhotoColorSet, type DesignColorSet, type DesignColorSetId } from '@/lib/design/designColorSets';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { isPhotoFile, PHOTO_ACCEPT, readOpenPhotoTabs } from '@/ui/dialogs/multiPhotoDocument';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
+import { LEAVE_QUESTION_COPY, useLeaveQuestion } from '@/ui/dialogs/useLeaveQuestion';
 import { NewFromDesign } from '@/ui/icons/glyphs/file';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -114,13 +115,31 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
     setTargetFrame((startIndex + images.length) % design.photos.length);
   };
 
-  const handleOpenChange = (next: boolean) => {
-    if (!next && runRef.current) {
+  const chosenPhotos = design.photos.filter((_, i) => Boolean(customPhotos[i] && 'file' in customPhotos[i])).length;
+
+  const closeNow = () => {
+    if (runRef.current) {
       runRef.current.controller.abort();
       if (runRef.current.waitOnCancel) { setBusy((c) => (c ? { ...c, canceling: true } : c)); return; }
       runRef.current = null; setBusy(null);
     }
-    onOpenChange(next);
+    onOpenChange(false);
+  };
+
+  const leave = useLeaveQuestion({
+    open,
+    hasWork: !isBusy && chosenPhotos > 0,
+    body: LEAVE_QUESTION_COPY.body([countNoun(chosenPhotos, 'photo')]),
+    onLeave: closeNow,
+  });
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      if (runRef.current) { closeNow(); return; }
+      leave.ask();
+      return;
+    }
+    onOpenChange(true);
   };
 
   const submit = async () => {
@@ -177,14 +196,15 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
   const previewScale = Math.min(PREVIEW_BOX.w / activeSize.w, PREVIEW_BOX.h / activeSize.h), activeSlot = hasPhotos ? targetFrame % design.photos.length : 0;
 
   return (
-    <Dialog
-      footer={(
-        <>
-          {busy?.show ? <div aria-label={busy.step} aria-valuemax={100} aria-valuemin={0} aria-valuenow={busy.pct} className="mr-auto flex min-w-0 max-w-[320px] flex-1 items-center gap-2.5" data-design-progress="" role="progressbar"><span className="truncate text-[11px] text-secondary">{busy.step}</span><span className="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-control-fill"><ProgressFill percent={busy.pct} /></span><span className="numeric shrink-0 text-[11px] text-secondary">{busy.pct}%</span></div> : null}
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} type="button" {...busyRefusal(Boolean(busy?.canceling), () => handleOpenChange(false))}><SteadyLabel busy={Boolean(busy?.canceling)} rest="Cancel" working="Canceling…" /></button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} type="submit" {...busyRefusal(isBusy)}><SteadyLabel busy={isBusy} rest="Create" working="Creating…" /></button>
-        </>
-      )}
+    <>
+      <Dialog
+        footer={(
+          <>
+            {busy?.show ? <div aria-label={busy.step} aria-valuemax={100} aria-valuemin={0} aria-valuenow={busy.pct} className="mr-auto flex min-w-0 max-w-[320px] flex-1 items-center gap-2.5" data-design-progress="" role="progressbar"><span className="truncate text-[11px] text-secondary">{busy.step}</span><span className="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-control-fill"><ProgressFill percent={busy.pct} /></span><span className="numeric shrink-0 text-[11px] text-secondary">{busy.pct}%</span></div> : null}
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} type="button" {...busyRefusal(Boolean(busy?.canceling), closeNow)}><SteadyLabel busy={Boolean(busy?.canceling)} rest="Cancel" working="Canceling…" /></button>
+            <button className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} type="submit" {...busyRefusal(isBusy)}><SteadyLabel busy={isBusy} rest="Create" working="Creating…" /></button>
+          </>
+        )}
       icon={NewFromDesign} initialFocusRef={firstRef as RefObject<HTMLElement>} onOpenChange={handleOpenChange} open={open}
       subtitle={`${design.name} · ${activeSize.label} · ${dimensionText(activeSize.w, activeSize.h)}`} surfaceWidthClass="w-[min(1060px,calc(100vw-24px))]" title="New from a Design" tone="tool"
     >
@@ -240,7 +260,9 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
           <p className="mt-auto text-[11px] leading-4 text-secondary">{hasPhotos ? 'Opens as live layers. Double-click words to edit, or drop photos here.' : 'Opens as live layers. Double-click any text to edit.'}</p>
         </div>
       </form>
-    </Dialog>
+      </Dialog>
+      {leave.question}
+    </>
   );
 }
 

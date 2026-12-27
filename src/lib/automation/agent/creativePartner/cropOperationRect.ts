@@ -88,6 +88,24 @@ export function cropOperationFromRectV1(
   });
 }
 
+/** `crop` as a photo of this size: the frame stays, its pixels are drawn again. */
+export function sizedCropV1(crop: CropOperationValueV1, size: Readonly<{ width: number; height: number }>): CropOperationValueV1 {
+  return { ...crop, outputSquarePixels: size.width, outputHeightPixels: size.height };
+}
+
+/** The output size of the crop before, for a new frame: a width stays, and the height follows the new shape. */
+export function cropOutputForV1(
+  frame: Readonly<{ w: number; h: number }>,
+  before: Pick<CropOperationValueV1, 'outputSquarePixels' | 'outputHeightPixels'> | null | undefined,
+): Pick<CropOperationValueV1, 'outputSquarePixels' | 'outputHeightPixels'> {
+  const width = before?.outputSquarePixels ?? 0, height = before?.outputHeightPixels ?? 0;
+  if (width === 0) return {};
+  if (height === 0) return { outputSquarePixels: width };
+  // One pixel of rounding is the height that was asked for.
+  const follows = Math.max(1, Math.round(width * frame.h / frame.w));
+  return { outputSquarePixels: width, outputHeightPixels: Math.abs(width * frame.h - height * frame.w) <= Math.max(frame.w, frame.h) ? height : follows };
+}
+
 export interface CreativeAssignmentSubjectBoundsV1 {
   readonly x: number;
   readonly y: number;

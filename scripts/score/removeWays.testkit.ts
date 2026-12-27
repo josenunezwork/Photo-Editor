@@ -10,6 +10,7 @@ import { findCables, snapManualCable } from '@/lib/cables/findCables';
 import { removeCables } from '@/lib/cables/removeCables';
 import { viewForIdea } from '@/lib/fill/contentAwareFill';
 import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
+import { fillsLarge } from '@/lib/segmentation/largeFillChoice';
 import { cutOut, layPatch } from '@/lib/hand/patch';
 import { evenPoints, type HandPhoto } from '@/lib/hand/snapPath';
 import { createRasterLayer } from '@/model/Layer';
@@ -38,9 +39,10 @@ const letGo = runInNewContext('gc') as () => void;
 let turn: Promise<unknown> = Promise.resolve();
 function fillWorker(): Worker {
   const worker = { onmessage: null as ((event: { data: unknown }) => void) | null, onerror: null, onmessageerror: null, terminate: () => undefined, postMessage: (data: unknown) => {
+    if ((data as { kind: string }).kind === 'idea') { page.onmessage?.({ data }); return; }
     turn = turn.then(() => new Promise<void>((resolve) => {
       letGo();
-      page.postMessage = (answer) => { worker.onmessage?.({ data: answer }); if ((answer as { kind: string }).kind !== 'progress') resolve(); };
+      page.postMessage = (answer) => { worker.onmessage?.({ data: answer }); if (!['progress', 'view'].includes((answer as { kind: string }).kind)) resolve(); };
       page.onmessage?.({ data });
     }));
   } };
@@ -57,11 +59,11 @@ async function byFill({ damaged }: Scene, hole: Uint8Array): Promise<Done> {
   const prepared = prepareSelectionFill(createRasterLayer({ name: '', width, height }), { width, height, data: bytes(damaged) }, selection, 'texture');
   if ('skip' in prepared) return { photo: null, how: prepared.skip.message };
   const wants = viewForIdea({ ...prepared.region, width: prepared.region.w, height: prepared.region.h, data: prepared.pixels }, prepared.state) !== null;
-  const outcome = await runSelectionFillWorker(fillWorker, prepared, { signal });
+  const outcome = await runSelectionFillWorker(fillWorker, prepared, { signal, ...(fillsLarge() ? { idea: 'if-here' } : {}) });
   if (outcome.kind !== 'ok') return { photo: null, how: outcome.kind === 'failed' ? outcome.reason : outcome.kind };
   const { output, rect } = applySelectionFill(prepared, outcome.pixels), photo = { ...damaged, data: damaged.data.slice() };
   layPatch(photo, { rect, data: new Uint8ClampedArray(output.buffer) });
-  return { photo, how: wants ? 'fill, would ask for its model' : 'fill' };
+  return { photo, how: fillsLarge() ? 'large fill' : wants ? 'fill, would ask for its model' : 'fill' };
 }
 
 /** Brush in Ask, then words. */

@@ -19,7 +19,7 @@ import { timesAsked } from './everyday';
 import { packCommandReader } from './packCommandReader';
 import { readSentences, sameAction, type Said } from './sentences';
 
-const PARTS = 2, PLACES = 16_384, WIDTH = 64, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, OTHER_WORD = 0.2, SWAP = 0.5, DROP = 0.4, WRAP = 0.2, QUIET = 3;
+const PARTS = 2, PLACES = 16_384, WIDTH = 64, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, OTHER_WORD = 0.2, SWAP = 0.5, DROP = 0.4, WRAP = 0.2, QUIET = 3, SETTLED = 5;
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] ?? ''; };
 const part = option('--part'), fold = option('--check');
@@ -100,11 +100,13 @@ const numberOf = new Map(ids.map((id, at) => [id, at]));
 function train(salt: number): ReaderPart {
   const examples = [...taught, ...names], own = new Set(names);
   // How often each sentence is seen in one round; what is no command counts more, since a wrong offer is worse than none.
-  const times = examples.map(one => own.has(one) ? 1 : one.id.startsWith('none.') ? QUIET : timesAsked(one.id));
+  const times = examples.map(one => own.has(one) || one.or ? 1 : one.id.startsWith('none.') ? QUIET : timesAsked(one.id));
   const vectors = Float32Array.from({ length: PLACES * WIDTH }, () => (chance() - 0.5) * 0.6), pull = new Float32Array(PLACES);
   const answers = new Float32Array(ids.length * WIDTH), bias = new Float32Array(ids.length);
   // Adagrad: every number has its own step, which shrinks as it learns.
   const vectorsMoved = new Float32Array(vectors.length).fill(0.01), pullMoved = new Float32Array(PLACES).fill(0.01), answersMoved = new Float32Array(answers.length).fill(0.01), biasMoved = new Float32Array(ids.length).fill(0.01);
+  // The middle of the last rounds is kept: where a single round ends is partly chance.
+  const learned = [pull, vectors, answers, bias], middle = learned.map(table => new Float32Array(table.length));
   const mean = new Float32Array(WIDTH), back = new Float32Array(WIDTH), scores = new Float32Array(ids.length);
   for (let round = 0; round < ROUNDS; round += 1) {
     const rate = RATE * (1 - round / ROUNDS * 0.85);
@@ -112,8 +114,8 @@ function train(salt: number): ReaderPart {
     for (let at = order.length - 1; at > 0; at -= 1) { const other = Math.floor(chance() * (at + 1)); [order[at], order[other]] = [order[other]!, order[at]!]; }
     let loss = 0;
     for (const one of order) {
-      const { text, id } = examples[one]!;
-      const want = numberOf.get(id)!;
+      const { text, id, or } = examples[one]!;
+      const want = numberOf.get(id)!, other = or === undefined ? -1 : numberOf.get(or)!;
       // Some places are left out each time, so that no answer hangs on one word alone.
       const found = readerPlaces(readerWords(chance() < CHANGED ? changed(text) : text), PLACES, salt).filter(() => chance() >= DROP);
       if (found.length === 0) continue;
@@ -133,9 +135,9 @@ function train(salt: number): ReaderPart {
       }
       let sum = 0;
       for (let c = 0; c < ids.length; c += 1) { scores[c] = Math.exp(scores[c]! - top); sum += scores[c]!; }
-      loss -= Math.log(scores[want]! / sum + 1e-9);
+      loss -= Math.log((scores[want]! + (other < 0 ? 0 : scores[other]!)) / sum + 1e-9);
       for (let c = 0; c < ids.length; c += 1) {
-        const error = scores[c]! / sum - (c === want ? 1 : 0);
+        const error = scores[c]! / sum - (c === want ? other < 0 ? 1 : 0.5 : c === other ? 0.5 : 0);
         // Too small to matter, and most of the work. This holds only while the whole certainty goes to the right answer: when a part of
         // it was spread over all answers, far-off commands were never pushed down, and more sentences made the reader worse.
         if (Math.abs(error) < 2e-4) continue;
@@ -159,9 +161,11 @@ function train(salt: number): ReaderPart {
         pullMoved[place]! += slope * slope; pull[place]! -= rate * 0.5 * slope / Math.sqrt(pullMoved[place]!);
       });
     }
+    if (round >= ROUNDS - SETTLED) middle.forEach((table, k) => { const now = learned[k]!; for (let i = 0; i < table.length; i += 1) table[i]! += now[i]! / SETTLED; });
     console.log(`part ${salt + 1}, round ${round + 1}: ${(loss / order.length).toFixed(3)}`);
   }
-  return { places: PLACES, width: WIDTH, pull, vectors, answers, bias };
+  const [meanPull, meanVectors, meanAnswers, meanBias] = middle as [Float32Array, Float32Array, Float32Array, Float32Array];
+  return { places: PLACES, width: WIDTH, pull: meanPull, vectors: meanVectors, answers: meanAnswers, bias: meanBias };
 }
 
 function report(reader: CommandReader): void {

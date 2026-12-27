@@ -16,6 +16,8 @@ import type { HandPoint } from './snapPath';
 const GRID = 640;
 /** How far a shadow falls, as shares of the foot's width: away from the light, and up the picture, where the ground goes back. */
 const FALLS: Readonly<Record<'left' | 'right' | 'above' | 'behind', HandPoint>> = { left: { x: 1.1, y: -0.24 }, right: { x: -1.1, y: -0.24 }, above: { x: 0, y: 0 }, behind: { x: 0, y: 0.3 } };
+/** So far, in the same measure, a shadow to the side may be seen at all, its soft end included. */
+const REACH = 1.7;
 /** Shares of the strength that the line at the foot has: all around the thing, and away from the light. */
 const AROUND = 0.65, AWAY = 0.95;
 /** How unlike the ground beside it a place may look and still be ground. */
@@ -42,7 +44,7 @@ function grainUnder(photo: HandTask['photo'], line: readonly HandPoint[], wide: 
 
 export async function castShadow({ photo, stroke, scale }: HandTask): Promise<HandAnswer> {
   const felt = feelFor(photo, stroke, scale), line = felt.sure >= LEAST_SURE ? felt.line : stroke.path, xs = line.map((p) => p.x), wide = Math.max(...xs) - Math.min(...xs), note = felt.sure < LEAST_SURE && stroke.hold !== 'none' ? ' No clear edge lies there, so the path was used as given.' : '';
-  const nothing = (say: string): HandAnswer => ({ say, patch: null, path: line }), rect = rectAround(line, wide * 1.05, photo);
+  const nothing = (say: string): HandAnswer => ({ say, patch: null, path: line }), rect = rectAround(line, wide * (stroke.lightFrom === 'left' || stroke.lightFrom === 'right' ? REACH : 1.05), photo);
   if (!rect || wide < 8 * scale) return nothing('"path" runs along the foot of the thing, from its left end to its right end.');
   const k = Math.max(1, Math.max(rect.w, rect.h) / GRID), small = shrunk(photo, rect, k), { width: w, height: h } = small, kx = rect.w / w, ky = rect.h / h, long = wide / kx;
   const foot = (line[0]!.x <= line.at(-1)!.x ? [...line] : [...line].reverse()).map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky, press: 1 }));
@@ -100,20 +102,42 @@ export async function castShadow({ photo, stroke, scale }: HandTask): Promise<Ha
   const data = cutOut(photo, rect), own = new Float32Array(3), between = (plane: Float32Array, u: number, v: number) => { const x0 = Math.min(w - 1, u | 0), y0 = Math.min(h - 1, v | 0), x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1), s = u - x0, t = v - y0; return (plane[y0 * w + x0]! * (1 - s) + plane[y0 * w + x1]! * s) * (1 - t) + (plane[y1 * w + x0]! * (1 - s) + plane[y1 * w + x1]! * s) * t; };
   // How much of the shadow a place beside the foot may have, by how steeply it lies above the foot's end.
   const flat = (u: number, v: number): number => { const [out, up] = u > b.x ? [u - b.x, b.y - v] : u < a.x ? [a.x - u, a.y - v] : [1, 0]; return up <= 0 ? 1 : Math.min(1, Math.max(0, (STEEPEST - up / (out + long * 0.02)) / (STEEPEST - FLAT))); };
-  let any = false;
+  // The foot runs on between two columns, and the shadow starts a cell above it: in steps it would leave a bright seam along the thing, whose own color keeps it clear.
+  const rimAt = (u: number): number => { const x = Math.min(w - 1, u | 0), p = footAt[x]!, q = footAt[Math.min(w - 1, x + 1)]!; return p < 0 || q < 0 ? Math.max(p, q) : p + (q - p) * (u - x); };
+  const shares = new Float32Array(rect.w * rect.h), darks = new Float32Array(rect.w * rect.h);
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
     const at = (y * rect.w + x) * 4, u = Math.max(0, (x + 0.5) / kx - 0.5), v = Math.max(0, (y + 0.5) / ky - 0.5), dark = data[at + 3] ? between(deep, u, v) * flat((x + 0.5) / kx, (y + 0.5) / ky) : 0;
     let share = 0;
     if (dark > 0.004) {
-      const rim = footAt[Math.min(w - 1, (x + 0.5) / kx | 0)]!, sum = between(spread, u, v), below = rim < 0 ? 1 : Math.min(1, Math.max(0, y + 1 - rim * ky));
+      const rim = rimAt(u), sum = between(spread, u, v), below = rim < 0 ? 1 : Math.min(1, Math.max(0, y + 1 - rim * ky + Math.max(1, ky)));
       if (below > 0 && sum > 0.02) {
         eyeColor(photo, x + rect.x + 0.5, y + rect.y + 0.5, own, 0);
         const unlike = Math.hypot(...looks.map((plane, c) => between(plane, u, v) / sum - own[c]!));
         share = below * Math.min(1, Math.max(0, (UNLIKE + 3 * grain - unlike) / (UNLIKE - LIKE)));
       }
     }
-    if (share <= 0) { data[at + 3] = 0; continue; }
-    const by = 2 ** (-stroke.amount * dark * share);
+    shares[at >> 2] = share; darks[at >> 2] = dark;
+  }
+  // A pixel that is part thing and part ground looks like neither and would stay as a light hair between them: it gets as much of the shadow as there is ground in it.
+  const seen = (x: number, y: number, c: number): number => LINEAR[photo.data[((y + rect.y) * photo.width + x + rect.x) * 4 + c]!]!;
+  const mixed = (i: number): number => {
+    const x = i % rect.w, y = i / rect.w | 0;
+    let most = 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      if (Math.min(x, y) < 2 || x + 2 >= rect.w || y + 2 >= rect.h) continue;
+      const beside = shares[i + dy * rect.w + dx]!;
+      if (beside <= Math.max(most, shares[i]!)) continue;
+      let up = 0, all = 0;
+      for (let c = 0; c < 3; c += 1) { const thing = seen(x - 2 * dx, y - 2 * dy, c), way = seen(x + 2 * dx, y + 2 * dy, c) - thing; up += (seen(x, y, c) - thing) * way; all += way * way; }
+      most = Math.max(most, beside * Math.min(1, Math.max(0, up / (all || 1))));
+    }
+    return most;
+  };
+  let any = false;
+  for (let i = 0; i < shares.length; i += 1) {
+    const at = i * 4, share = Math.max(shares[i]!, darks[i] ? mixed(i) : 0);
+    if (share <= 0 || !darks[i]) { data[at + 3] = 0; continue; }
+    const by = 2 ** (-stroke.amount * darks[i]! * share);
     for (let c = 0; c < 3; c += 1) data[at + c] = toByteFast(LINEAR[data[at + c]!]! * by);
     any = true;
   }

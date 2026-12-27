@@ -4,7 +4,7 @@ import type { HandTry } from './handWish';
 
 const OWN_WORDS: Readonly<Record<HandTool, readonly [one: string, several: string]>> = {
   heal: ['Took a mark away', 'Took the marks away'], clone: ['Covered a place', 'Covered some places'],
-  lighten: ['Lightened a place', 'Lightened some places'], darken: ['Darkened a place', 'Darkened some places'],
+  lighten: ['Lightened a place', 'Lightened some places'], darken: ['Darkened a place', 'Darkened some places'], level: ['Evened out', 'Evened out'],
   tint: ['Colored a place', 'Colored some places'], paint: ['Drew a stroke', 'Drew the strokes'],
   push: ['Moved an edge', 'Moved some edges'], blur: ['Softened a place', 'Softened some places'], sharpen: ['Sharpened a place', 'Sharpened some places'], smudge: ['Smoothed a place', 'Smoothed some places'], select: ['Selected a place', 'Selected some places'], exact: ['Mended a place', 'Mended some places'],
 };

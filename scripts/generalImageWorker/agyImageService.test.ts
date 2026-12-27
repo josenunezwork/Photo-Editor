@@ -3,7 +3,8 @@ import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile 
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { waitForUnderLoad } from '@/test/waitForUnderLoad';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { PICTURE_LIMIT_REST_MS, PICTURE_NO_ROOM_REST_MS } from '@/lib/shell/pictureRest';
 import { sentPhotoShare } from '@/lib/automation/generalImage/sentPhotoShare';
@@ -263,9 +264,10 @@ describe('agy image service', () => {
     expect(isImageQuotaRefusal(broken)).toBe(false);
     const unseen = await fakeAgy(`fs.writeFileSync(path.join(folder, 'edit_1.jpg'), 'a picture'); reply('done');`, true, false);
     expect(await failureOf(unseen.service.imageEdit({ ...request, imageService }, never()))).toMatchObject({ kind: 'invalid', dispatch: 'sent', reason: 'unchecked-send', receipt: { chargedMicros: 0 } });
-    const stop = new AbortController(), stopped = await edit('setInterval(() => {}, 1000);', stop.signal);
-    let calls: string[] = [];
-    while (calls.length === 0) { calls = await stopped.agy.calls(); await new Promise(resolve => setTimeout(resolve, 5)); }
+    const stop = new AbortController(), stopped = await edit(`fs.writeFileSync(path.join(root, 'sent-ready'), ''); setInterval(() => {}, 1000);`, stop.signal);
+    // Wait until fakeAgy enters body (after PreInvocation + edits()), not just `calls` written at startup.
+    await waitForUnderLoad(() => access(join(stopped.agy.root, 'sent-ready')));
+    const calls = await stopped.agy.calls();
     stop.abort();
     expect(await stopped.failure).toMatchObject({ dispatch: 'sent', receipt: { chargedMicros: 0 } });
     await expect(access(calls[0]!)).rejects.toThrow();
@@ -296,30 +298,59 @@ describe('agy image service', () => {
     }
   });
 
-  it('gives the real reason at every size of a marked area around what a crop can hold', async () => {
-    const crop = { cropOnly: true as const, quality: 'low' as const, patchKind: 'remove' as const }, agy = await fakeAgy(`reply('no');`), imageService = await agy.service.status(never());
-    const outcome = async (w: number, h: number, width = 1600, height = 1600, x = 100, y = 100) => {
-      const failure = await failureOf(agy.service.imageEdit({ ...plain(width, height, 'the red mark', { x, y, w, h }, crop), imageService }, never()));
-      return failure.dispatch === 'sent' ? 'sent' : failure.reason;
-    };
-    const squares: [number, unknown][] = [], wide: [number, unknown][] = [];
-    for (const side of [800, 850, 870, 890, 900, 950, 1000, 1020, 1024, 1025, 1030, 1100, 1300]) squares.push([side, await outcome(side, side)]);
-    for (const side of [1100, 1200, 1280, 1300, 1340, 1344, 1350, 1500]) wide.push([side, await outcome(side, 300, 2000, 1500)]);
-    // Once an area is too large, every larger one is too, and nothing else is ever said.
-    for (const outcomes of [squares, wide]) {
-      const words = outcomes.map(([, said]) => said), from = words.indexOf('agy-too-soft');
-      expect({ outcomes, ok: from > 0 && words.every((said, at) => said === (at < from ? 'sent' : 'agy-too-soft')) }).toEqual({ outcomes, ok: true });
-    }
-    expect(new Map(squares).get(850)).toBe('sent');
-    expect(new Map(squares).get(900)).toBe('agy-too-soft');
+  describe('gives the real reason at every size of a marked area around what a crop can hold', () => {
+    const crop = { cropOnly: true as const, quality: 'low' as const, patchKind: 'remove' as const };
+    let sharedRoot: string | null = null;
+    let outcome!: (w: number, h: number, width?: number, height?: number, x?: number, y?: number) => Promise<string | undefined>;
+
+    beforeAll(async () => {
+      const agy = await fakeAgy(`reply('no');`), imageService = await agy.service.status(never());
+      // Keep the shared stand-in alive across the block instead of respawning --version and login per case.
+      const index = roots.indexOf(agy.root);
+      if (index !== -1) roots.splice(index, 1);
+      sharedRoot = agy.root;
+      outcome = async (w, h, width = 1600, height = 1600, x = 100, y = 100) => {
+        const failure = await failureOf(agy.service.imageEdit({ ...plain(width, height, 'the red mark', { x, y, w, h }, crop), imageService }, never()));
+        return failure.dispatch === 'sent' ? 'sent' : failure.reason;
+      };
+    }, 30_000);
+
+    afterAll(async () => {
+      if (sharedRoot) await rm(sharedRoot, { recursive: true, force: true });
+      sharedRoot = null;
+    });
+
+    it('is monotone across square marked areas and flips between 850 and 900 px', async () => {
+      const squares: [number, unknown][] = [];
+      for (const side of [800, 850, 870, 890, 900, 950, 1000, 1020, 1024, 1025, 1030, 1100, 1300]) squares.push([side, await outcome(side, side)]);
+      const words = squares.map(([, said]) => said), from = words.indexOf('agy-too-soft');
+      expect({ outcomes: squares, ok: from > 0 && words.every((said, at) => said === (at < from ? 'sent' : 'agy-too-soft')) }).toEqual({ outcomes: squares, ok: true });
+      expect(new Map(squares).get(850)).toBe('sent');
+      expect(new Map(squares).get(900)).toBe('agy-too-soft');
+    }, 60_000); // Measured 9.9 s in taskpolicy -b; 60 s leaves headroom under heavy parallel load.
+
+    it('is monotone across wide marked areas', async () => {
+      const wide: [number, unknown][] = [];
+      for (const side of [1100, 1200, 1280, 1300, 1340, 1344, 1350, 1500]) wide.push([side, await outcome(side, 300, 2000, 1500)]);
+      const words = wide.map(([, said]) => said), from = words.indexOf('agy-too-soft');
+      expect({ outcomes: wide, ok: from > 0 && words.every((said, at) => said === (at < from ? 'sent' : 'agy-too-soft')) }).toEqual({ outcomes: wide, ok: true });
+    }, 60_000); // Measured 7.4 s in taskpolicy -b; 60 s leaves headroom under heavy parallel load.
+
     // Other shapes, places and photo sizes, some with the area filling most of the photo: a marked area is never told to be missing.
-    for (const [w, h, width, height, x, y] of [[1000, 1000, 1100, 1100, 50, 50], [1000, 1050, 1100, 1100, 50, 25], [1000, 1000, 1200, 1200, 0, 0], [880, 880, 1600, 1600, 0, 0], [940, 940, 1600, 1600, 0, 0], [960, 960, 1600, 1600, 640, 640],
-      [300, 1250, 1500, 2000, 600, 400], [1000, 700, 2000, 1500, 500, 400], [1080, 640, 2000, 1500, 400, 400], [1150, 620, 2000, 1500, 400, 400], [900, 760, 1600, 1200, 300, 200], [1180, 560, 1500, 700, 160, 70], [760, 900, 1200, 1600, 200, 300]] as const) {
+    it.each([
+      [1000, 1000, 1100, 1100, 50, 50], [1000, 1050, 1100, 1100, 50, 25], [1000, 1000, 1200, 1200, 0, 0],
+      [880, 880, 1600, 1600, 0, 0], [940, 940, 1600, 1600, 0, 0], [960, 960, 1600, 1600, 640, 640],
+      [300, 1250, 1500, 2000, 600, 400], [1000, 700, 2000, 1500, 500, 400], [1080, 640, 2000, 1500, 400, 400],
+      [1150, 620, 2000, 1500, 400, 400], [900, 760, 1600, 1200, 300, 200], [1180, 560, 1500, 700, 160, 70],
+      [760, 900, 1200, 1600, 200, 300],
+    ] as const)('never tells a marked %ix%i area in %ix%i at (%i,%i) that it is missing', async (w, h, width, height, x, y) => {
       expect({ w, h, width, height, x, y, said: ['sent', 'agy-too-soft'].includes(String(await outcome(w, h, width, height, x, y))) }).toEqual({ w, h, width, height, x, y, said: true });
-    }
-    // No area at all is still told as that.
-    expect(await outcome(0, 0)).toBe('local-mask-required');
-  }, 60_000);
+    });
+
+    it('still reports local-mask-required when no area is marked', async () => {
+      expect(await outcome(0, 0)).toBe('local-mask-required');
+    });
+  });
 
   it('refuses before anything is sent when agy is missing, changed or signed out, or the request is not for it', async () => {
     const { request } = photo();

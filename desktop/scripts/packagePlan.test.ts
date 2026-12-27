@@ -109,7 +109,7 @@ describe('desktop package plan', () => {
   it('builds the web app with Vite by package path, never through the shared `vite` bin rolldown-vite also claims', () => {
     const web = packagePlan({ root, desktopDir }).find(step => step.id === 'web-build');
     expect(web?.command).toBe('node');
-    expect(web?.args).toEqual([`${root}/node_modules/vite/bin/vite.js`, 'build']);
+    expect(web?.args).toEqual(['--max-old-space-size=8192', `${root}/node_modules/vite/bin/vite.js`, 'build']);
     expect(VITE_CLI).toBe('node_modules/vite/bin/vite.js');
     // The path is Vite's declared `vite` bin, so a Vite upgrade that moves it fails here, not in a package run.
     const manifest = JSON.parse(readFileSync(nodePath.join(root, 'node_modules/vite/package.json'), 'utf8')) as { name: string; bin: Record<string, string> };

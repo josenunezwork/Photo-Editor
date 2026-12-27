@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { Clapperboard, Music, Shuffle, X } from 'lucide-react';
 
 import { formatExportBytes } from '@/lib/export/exportByteText';
@@ -25,10 +25,12 @@ import {
   type FilmTitleStyle,
 } from '@/lib/movingPicture/photoFilmPlan';
 import { drawFilmFrame } from '@/lib/movingPicture/photoFilmRenderer';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MotionPlaybackBar, type MotionPlaybackBarHandle } from '@/ui/dialogs/MotionPlaybackBar';
 import { MotionFormatRow, MotionShapeRow } from '@/ui/dialogs/MotionShapeAndFormat';
 import { MultiPhotoPickStage } from '@/ui/dialogs/MultiPhotoPickStage';
+import { LEAVE_QUESTION_COPY, useLeaveQuestion } from '@/ui/dialogs/useLeaveQuestion';
 import {
   isPhotoFile,
   PHOTO_ACCEPT,
@@ -91,6 +93,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
   const titleInputId = useId();
   const chooseRef = useRef<HTMLButtonElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
   const addMoreInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
 
@@ -795,9 +798,41 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
   })), [photos]);
 
   const canSave = stage === 'studio' && hydratedProject && photos.length >= MIN_FILM_PHOTOS && mp4Supported !== null && !saving;
+  const projectPhotoCount = photos.filter((p) => p.projectRef !== undefined).length;
+  const autoPersistsToProject = Boolean(
+    launch.project
+    && hydratedProject
+    && projectCheckDone
+    && allowProjectPersist
+    && stage === 'studio'
+    && projectPhotoCount >= MIN_FILM_PHOTOS,
+  );
+  const hasUnstoredAudio = Boolean(audio && audio.blob.size > MAX_STORED_FILM_AUDIO_BYTES);
+  const unstoredDiskPhotos = autoPersistsToProject ? photos.length - projectPhotoCount : 0;
+  const leaveParts = autoPersistsToProject
+    ? [
+      ...(unstoredDiskPhotos > 0 ? [countNoun(unstoredDiskPhotos, 'photo')] : []),
+      ...(hasUnstoredAudio ? ['sound'] : []),
+    ]
+    : [
+      ...(photos.length > 0 ? [countNoun(photos.length, 'photo')] : []),
+      ...(audio ? ['sound'] : []),
+    ];
+  const leaveHasWork = !saving && dirty && (
+    autoPersistsToProject
+      ? (unstoredDiskPhotos > 0 || hasUnstoredAudio)
+      : (photos.length > 0 || Boolean(audio))
+  );
+  const leave = useLeaveQuestion({
+    open,
+    hasWork: leaveHasWork,
+    body: LEAVE_QUESTION_COPY.body(leaveParts, 'film changes'),
+    onLeave: handleCancelWork,
+  });
 
   return (
-    <Dialog
+    <>
+      <Dialog
       footer={
         stage === 'pick' ? (
           <>
@@ -862,6 +897,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
                 className={DIALOG_SUBMIT_BUTTON_CLASS}
                 data-photo-film-save=""
                 form={formId}
+                ref={saveRef}
                 type="submit"
                 {...busyRefusal(!canSave)}
               >
@@ -876,9 +912,12 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
         )
       }
       icon={Clapperboard}
+      initialFocusRef={(stage === 'pick' ? (photos.length >= MIN_FILM_PHOTOS ? startRef : chooseRef) : saveRef) as RefObject<HTMLElement>}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) handleCancelWork();
-        else onOpenChange(true);
+        if (!nextOpen) {
+          if (saving) handleCancelWork();
+          else leave.ask();
+        } else onOpenChange(true);
       }}
       open={open}
       subtitle={stage === 'studio' ? subtitle : undefined}
@@ -1136,6 +1175,8 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
           </div>
         </form>
       )}
-    </Dialog>
+      </Dialog>
+      {leave.question}
+    </>
   );
 }

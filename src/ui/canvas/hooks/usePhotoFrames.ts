@@ -20,7 +20,7 @@ import { useWindowFileDrop } from './useWindowFileDrop';
 interface PhotoFramePorts extends Pick<DocumentIOActions, 'handleCanvasDrop' | 'placeFiles'> {
   readonly compositorRef: RefObject<Compositor | null>;
   readonly containerRef: RefObject<HTMLElement | null>;
-  readonly createNewDocument: (request: { width: number; height: number; dpi: number; fill: 'transparent' }) => Promise<void>;
+  readonly createNewDocument: (request: { width: number; height: number; dpi: number; fill: 'transparent'; name?: string }) => Promise<void>;
   readonly dirtyRef?: MutableRefObject<boolean>;
   readonly otherPhotoPorts: OtherPhotoPorts;
   readonly placeFilePicker: () => void;
@@ -87,7 +87,7 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
       const before = useEditorStore.getState().document?.id;
       const beforeTabId = useDocumentTabsStore.getState().activeTabId;
       const loadModule = slots && (slots.length > 0 || photos.missed.length > 0) ? import('@/ui/canvas/collageLoad') : null;
-      await portsRef.current.createNewDocument({ width, height, dpi: dpi ?? 72, fill: 'transparent' });
+      await portsRef.current.createNewDocument({ width, height, dpi: dpi ?? 72, fill: 'transparent', name: layout.line ? 'Before and After' : 'Photo Collage' });
       const createdTabId = useDocumentTabsStore.getState().activeTabId;
       // Starting from the Hub populates its empty placeholder tab rather than adding one, so `!before` still owns it.
       const created = createdTabId && (createdTabId !== beforeTabId || !before) ? { tabId: createdTabId } : null;

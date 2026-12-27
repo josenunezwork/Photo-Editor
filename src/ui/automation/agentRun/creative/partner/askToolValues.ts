@@ -5,11 +5,16 @@ import { ADJUSTMENT_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues
 import { readSaidWords } from '@/lib/command/values/spokenWords';
 import { startValuesOf } from '@/lib/command/values/startValues';
 import { readCommandValues, type AskedExport, type CommandValues, type PhotoSize } from '@/lib/command/commandValues';
+import { readLayerCommandId } from '@/lib/command/layerNames';
+import { applyTextLayerPatch, readTextLayerValues } from '@/lib/command/values/textLayerWishes';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { loadLastExportPreset, QUICK_EXPORT_PRESETS, requestExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { WHOLE_LAYER_FILTER_COMMAND_IDS } from '@/lib/wholeLayerFilterParams';
 import type { Document } from '@/model/Document';
+import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCropSession } from '@/tools/cropSession';
 import { rememberedFilterDialogValues } from '@/ui/dialogs/filterDialogSessionMemory';
@@ -19,6 +24,12 @@ export interface AskTool { readonly command: PaletteCommand; readonly values: Co
 
 /** Figures go straight into a command only when nothing else has to be known: a filter starts with its window's own values, one value is all there is. */
 export function readToolValues(command: PaletteCommand, words: string, photo: PhotoSize, all: readonly PaletteCommand[]): CommandValues | null {
+  const { commandId, layerId } = readLayerCommandId(command.id);
+  if (commandId === 'editor.layer.change-text' && layerId !== null) {
+    const doc = useEditorStore.getState().document;
+    const textValues = doc ? readTextLayerValues(doc, layerId, words) : null;
+    if (textValues) return textValues;
+  }
   const { id, parameters = [] } = editorCommandDescriptor(command);
   const method = methodOf(id), start = method ? filterStartValues(method, 1) : startValuesOf(id, photo, readSaidWords(words, command.title).text);
   const isWhole = parameters.length === 1 || start !== null || parameters.every(spec => spec.default !== undefined);
@@ -69,6 +80,12 @@ function wholeParameters(id: string, said: EditorCommandParameters, document: Do
 /** Runs a command with the values on its button. A command that opens a window gets them as its start, and the person decides there. */
 export function runWithValues(command: PaletteCommand, values: CommandValues | null, document: Document | null): unknown {
   if (!values || !document) return command.run();
+  if (values.textPatch) {
+    if (openTextEditRefusesUndo()) return;
+    const layer = findLayerById(document.layers, document.activeLayerId);
+    if (!layer?.text || layer.locked || layerHasLockedAncestry(document, layer)) return;
+    return useEditorStore.getState().setTextContent(layer.id, applyTextLayerPatch(layer.text, values.textPatch));
+  }
   if (values.parameters) {
     const { id } = editorCommandDescriptor(command);
     // The press is the person's own yes; the values pass the same check as an assistant's.

@@ -12,7 +12,7 @@ import { shopReadyPort, type ShopReadyPort } from '@/lib/shell/shopReadyState';
 import { normalizeAddedLamp } from '@/model/AddedLight';
 import { activeLayerOf, createId } from '@/model/Layer';
 import type { Document } from '@/model/Document';
-import type { Selection, SelectionCombineMode } from '@/model/Selection';
+import { invertSelection, type Selection, type SelectionCombineMode } from '@/model/Selection';
 import { flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { doubtNeedsMending } from '@/tools/paint/cutoutMend';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -133,7 +133,9 @@ async function selectSky({ renderer, signal, source, values }: Job): Promise<Mad
   if (!sky.hasSky) throw new NothingFound(SKY_MOOD_COPY.noSky);
   const { applySelection, document } = useEditorStore.getState();
   if (document !== source) throw new Refusal(COPY.changed);
-  applySelection(subjectAlphaSelection(seen.width, seen.height, sky.alpha8), values.mode as SelectionCombineMode, 'Select sky');
+  const selection = subjectAlphaSelection(seen.width, seen.height, sky.alpha8);
+  // `turned` comes from Ask only: "select everything but the sky".
+  applySelection(values.turned ? invertSelection(selection, seen.width, seen.height) : selection, values.mode as SelectionCombineMode, 'Select sky');
   return { found: 1 };
 }
 

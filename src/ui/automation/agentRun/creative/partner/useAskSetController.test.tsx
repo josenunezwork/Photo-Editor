@@ -22,6 +22,7 @@ import { ASK_SET_COPY } from './askSetCopy';
 import { ASK_SET_INSTRUCTIONS_COPY } from './askSetInstructions';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { SET_MATCH_COPY } from '@/ui/projects/consistency/setMatchCopy';
 import { AskDocumentConversations, bindActiveAskDocumentConversations, bindAskPhotoLook } from './host/askDocumentConversations';
 import { replanSetToneAdjustments, useAskSetController, type AskSetReplanTileData } from './useAskSetController';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
@@ -1820,4 +1821,66 @@ it('inspectTile100 on an engineDraft tile encodes candidate pixels for After whi
   } finally {
     generalImageSessionSetup.clear();
   }
+});
+
+it('names a refused photo and its reason in Keep All’s reply, clears stale keepNote on whole-set follow-up, and reports single-tile Keep refusals', async () => {
+  storage.available = Infinity;
+  let calls = 0;
+  const actions = {
+    applyAskSetFullSize: vi.fn(async () => {
+      calls += 1;
+      if (calls >= 3) throw new Error(COPY.noteCropRefused);
+      return createBlankDocument(20, 20, `Kept ${calls}`);
+    }),
+    withTransientLibrarySnapshotDocument: vi.fn(async (_id: string, run: () => Promise<unknown>) => run()),
+  } as unknown as CanvasActions;
+  const reply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions, onReply: reply }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  await act(() => result.current.keepAll());
+  expect(result.current.view.tiles[2]).toMatchObject({ status: 'ready', note: COPY.noteCropRefused, keepNote: COPY.noteCropRefused });
+  expect(reply).toHaveBeenLastCalledWith(
+    `Kept 2 of 3 photos. Photo 3 was not kept: ${COPY.noteCropRefused}`,
+    false,
+    expect.any(String),
+    project.documents.slice(0, 2).map(ref => ({ projectId: project.id, photoId: ref.id })),
+  );
+  // Single-photo Keep refusal also replies with the reason, without a redundant "Kept 0 of 1 photo." prefix.
+  await act(() => result.current.keepTile(result.current.view.tiles[2]!.id));
+  expect(reply).toHaveBeenLastCalledWith(
+    `Photo 3 was not kept: ${COPY.noteCropRefused}`,
+    false,
+    expect.any(String),
+  );
+  // A whole-set follow-up redrafts the unkept tile and clears its old Keep refusal.
+  await act(() => result.current.handleFollowUp('make them brighter', reply));
+  expect(result.current.view.tiles[2]?.keepNote).toBeUndefined();
+  expect(result.current.view.tiles[2]?.note).not.toBe(COPY.noteCropRefused);
+
+  // When all are kept, the reply stays unchanged; duplicate names get #N and >3 distinct reasons cap cleanly.
+  expect(COPY.replyKeptSet(3, 3)).toBe('Kept 3 of 3 photos.');
+  expect(COPY.replyKeptSet(1, 3, [
+    { name: 'IMG_0001', ordinal: 1, note: COPY.noteAlreadyShape },
+    { name: 'IMG_0001', ordinal: 3, note: COPY.noteAlreadyShape },
+  ])).toBe(`Kept 1 of 3 photos. IMG_0001 (#1) and IMG_0001 (#3) were not kept: ${COPY.noteAlreadyShape}`);
+  expect(COPY.replyKeptSet(0, 5, [
+    { name: 'A', note: 'Reason 1.' },
+    { name: 'B', note: 'Reason 2.' },
+    { name: 'C', note: 'Reason 3.' },
+    { name: 'D', note: 'Reason 4.' },
+    { name: 'E', note: 'Reason 5.' },
+  ])).toBe('Kept 0 of 5 photos. A was not kept: Reason 1. B was not kept: Reason 2. C was not kept: Reason 3. 2 more photos were not kept.');
+});
+
+it('refuses an out-of-range reference photo match with the project count instead of clamping to the last photo', async () => {
+  const reply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  const openTiles = result.current.view.tiles;
+  await act(() => result.current.startSetDraft(compile('match them to photo 9'), undefined, reply));
+  expect(reply).toHaveBeenLastCalledWith(SET_MATCH_COPY.noPattern(3), false);
+  expect(result.current.view.tiles).toBe(openTiles);
+  await act(() => result.current.startSetDraft(compile('match them to photo 0'), undefined, reply));
+  expect(reply).toHaveBeenLastCalledWith(SET_MATCH_COPY.noPattern(3), false);
+  expect(result.current.view.tiles).toBe(openTiles);
 });

@@ -13,6 +13,7 @@ Press ⌘K, type a word, press Enter.
 - When something is not built in, it says so and offers the closest command.
 - **A number works too:** "blur 12" prepares that blur for you to look at.
 - Rows marked **Applies** change the photo at once. ⌘Z takes it back.
+- **Words that name a result apply right away:** "brighten", "warmer", "more contrast" or "sharper" measure the photo and add one editable adjustment layer; the window with sliders sits second.
 - A gray row says why it cannot run now, such as "Make a selection first".
 - **⌥S** pins a command, so that it stands at the top next time.
 - If you describe a whole change, such as "make the photo warmer", the list offers to go on in [Ask](ask.md).

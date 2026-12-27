@@ -34,7 +34,7 @@ photo filters always work on the whole layer, and their window says so.
 | You want | Take |
 | --- | --- |
 | Power lines, cables and wires | **Filter ▸ Clean Up ▸ Find Cables and Wires…** — click a line to leave it out, drag along a missed one, then **Remove** |
-| Detail back in a photo that is a little out of focus or shaken | **Filter ▸ Sharp and Soft ▸ Recover Detail…** (or tell **Ask** "make it sharp"); it reads how the photo is blurred and undoes that |
+| Detail back in a photo that is a little out of focus or shaken | **Filter ▸ Sharp and Soft ▸ Recover Detail…**, or tell **Ask** "make it sharp"; it reads how the photo is blurred and undoes that. In a grainy photo it quiets the grain first |
 | Less grain in a dark photo | **Filter ▸ Clean Up ▸ Denoise…**; start with **Light** |
 | Smooth out noise on flat surfaces | **Filter ▸ Clean Up ▸ Smooth Out Noise…** |
 | Skin that looks rested, with its pores | **Filter ▸ Clean Up ▸ Smooth Skin** |
@@ -67,7 +67,7 @@ touch-up is a layer you can fade or delete later.
 | One quick sharpening | **Filter ▸ Sharp and Soft ▸ Sharpen** |
 | Only the edges | **Filter ▸ Sharp and Soft ▸ High Pass**, with the layer set to **Overlay** |
 
-Sharpen last, at 100% zoom, after you have made the photo its final size. Halos along edges mean it was too much.
+Sharpen brings out edges while leaving flat walls, skies, and smooth skin quiet. Sharpen last, at 100% zoom, after you have made the photo its final size. Halos along edges mean it was too much.
 
 ### Blur
 
@@ -86,7 +86,7 @@ and the photo is sharp there again.
 
 - **Light and mood** (**Filter ▸ Light**): Vignette, Glow, Light Leak, Lens Flare.
 - **Print and drawing** (**Filter ▸ Make It Art**): Halftone, Color Halftone, Comic, Sketch, Ink Sketch, Crosshatch, Pen Dots.
-  Paint by Numbers turns a photo into numbered fields with their list of colors, and saves an A4 or Letter PDF.
+  Paint by Numbers turns a photo into numbered fields with their list of colors, and saves an A4 or Letter PDF. On portraits, small dark details such as eyes, nostrils and the mouth line are filled in dark gray instead of cramped with tiny numbers.
 - **Painting** (**Filter ▸ Make It Art**): Oil Paint, or Brush Painting to follow the shapes in the photo.
 - **Shapes and graphic** (**Filter ▸ Make It Art**): Low Poly, Cell Mosaic, Fewer Colors, Posterize, Threshold, Solarize.
 - **Grain, screen and pixels** (**Filter ▸ Texture & Pixels**): Film Grain, RGB Noise, HSV Noise, Spread, Pixelize, Pixel Art, Pixel Sort, Dither, CRT Scanlines, Glitch.
@@ -95,7 +95,7 @@ and the photo is sharp there again.
 ### Bend it
 
 **Filter ▸ Distort** holds Twirl, Ripple, Waves, Pinch / Bulge, Kaleidoscope, Polar Coordinates, Lens Distortion and Chromatic Aberration. **Filter ▸ Clean Up ▸ Lens Correction** takes out what a real lens
-does: curved walls (**Curvature**, **Edge curvature**), dark corners (**Brighten**) and color rims. Set it by eye along a straight line in the
+does: curved walls (**Curvature**, **Edge curvature**), dark corners (**Brighten**) and color rims. Choose **Auto** to measure the bend from straight edges on opposite sides of the photo, or set it by eye along a straight line in the
 photo. **Lens Distortion** adds or removes the curve only.
 To push one place around by hand, use [Liquify](painting.md#push-and-pull-liquify).
 

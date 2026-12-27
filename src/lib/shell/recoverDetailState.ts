@@ -2,11 +2,10 @@ import { create } from 'zustand';
 
 import type { PhotoBlur } from '@/lib/photoBlurShape';
 
-export interface RepeatRecoverDetailStep {
-  readonly blur: PhotoBlur;
-  readonly amount: number;
-  readonly strength: number;
-}
+/** The blur that was read in a photo. `grain`: the photo is grainy, so its grain is quieted first. */
+export type FoundBlur = Readonly<{ blur: PhotoBlur; amount: number; grain: boolean }>;
+
+export type RepeatRecoverDetailStep = Readonly<{ found: FoundBlur; strength: number }>;
 
 export interface RecoverDetailRepeatingWork {
   readonly cancel: () => void;

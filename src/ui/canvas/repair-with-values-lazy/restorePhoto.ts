@@ -3,7 +3,7 @@ import { applyHomography, homographyFromRect } from '@/lib/homography';
 import { transferableRgbaBuffer } from '@/lib/pixelOps/rgbaImage';
 import { RESTORE_FAULTS } from '@/lib/repairChoices';
 import type { Rect } from '@/lib/restoreOldPhoto/patches';
-import { isRepaired, RESTORE_NAMES, usualSettings, type OldPhoto, type RestoreFaultId, type RestoreSettings } from '@/lib/restoreOldPhoto/restoreTypes';
+import { hasRepairFor, isRepaired, RESTORE_NAMES, usualSettings, type OldPhoto, type RestoreFaultId, type RestoreSettings } from '@/lib/restoreOldPhoto/restoreTypes';
 import type { Point } from '@/model/types';
 import { keepRestoredPhoto } from '@/ui/canvas/restore-old-photo-lazy/keepRestoredPhoto';
 import { cropMovesOnlyLayers, readWhole } from '@/ui/canvas/restore-old-photo-lazy/photoAsSeen';
@@ -22,6 +22,7 @@ function placesOf(old: OldPhoto, id: RestoreFaultId, isStraight: boolean): Repai
   return [
     ...(marks?.spots ?? []).map(({ x, y, radius }) => place([{ x: x * page.width, y: y * page.height }], Math.max(1, radius * page.width))),
     ...(marks?.lines ?? []).map((line) => place(line.map(({ x, y }) => ({ x: x * page.width, y: y * page.height })), 2)),
+    ...(marks?.areas ?? []).map((area) => place(area.map(({ x, y }) => ({ x: x * page.width, y: y * page.height })), 2)),
   ];
 }
 
@@ -41,15 +42,16 @@ export async function restorePhoto(values: Readonly<Record<RestoreFaultId, numbe
   };
   const isStraight = old.corners !== null && isRepaired(settings, 'angle');
   const said = ({ id, count, isSure }: OldPhoto['faults'][number]) => ({ fault: id, name: RESTORE_NAMES[id], isSure, ...(count === undefined ? {} : { count }), ...boxesOf(placesOf(old, id, isStraight)) });
-  const taken = faults.filter(({ id }) => isRepaired(settings, id)), left = faults.filter((fault) => !taken.includes(fault));
+  const taken = faults.filter(({ id }) => isRepaired(settings, id) && hasRepairFor(old, id)), left = faults.filter((fault) => !taken.includes(fault));
   // Asked for, and not on this photo: said, so that nobody takes it for repaired.
   const notFound = RESTORE_FAULTS.filter((id) => values[id] > 0 && !faults.some((fault) => fault.id === id));
   const details = { repaired: taken.map(said), left: left.map(said), notFound };
   if (!taken.length) {
     const names = left.map(({ id }) => RESTORE_NAMES[id]).join(', ');
     const reason = !left.length ? COPY.noneNeeded
-      : left.some(({ isSure }) => isSure) ? `Found and left alone, because their values are 0 or false: ${names}.`
-        : `${COPY.noneNeeded} These may belong to it: ${names}. Run it again with unsure true to repair them too.`;
+      : left.some(({ id, isSure }) => isSure && !hasRepairFor(old, id)) ? `Found, but there is not enough nearby photo to fill it: ${names}.`
+        : left.some(({ isSure }) => isSure) ? `Found and left alone, because their values are 0 or false: ${names}.`
+          : `${COPY.noneNeeded} These may belong to it: ${names}. Run it again with unsure true to repair them too.`;
     return { kind: 'nothing', found: faults.length, reason, details };
   }
   // The window's switch for a print at an angle has no strength; keeping goes by the switch alone.

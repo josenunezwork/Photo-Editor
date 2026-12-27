@@ -50,7 +50,7 @@ export async function nativeSegment(
 }
 
 /**
- * The editor's object model with IS-Net run natively when the shell offers it. `segmentPeople` is always the web
+ * The editor's object model with IS-Net run natively when the shell offers it. What reads people is always the web
  * path's. A native plane of any other size than the model's own is ignored.
  */
 export function withNativeObjectModel(web: LocalObjectModelPorts, options: { readonly host?: PlatformHost; readonly signal?: AbortSignal; readonly timeoutMs?: number } = {}): LocalObjectModelPorts {
@@ -63,5 +63,6 @@ export function withNativeObjectModel(web: LocalObjectModelPorts, options: { rea
       return web.segmentObject(source);
     },
     segmentPeople: working => web.segmentPeople(working),
+    readBodyShare: web.readBodyShare,
   };
 }

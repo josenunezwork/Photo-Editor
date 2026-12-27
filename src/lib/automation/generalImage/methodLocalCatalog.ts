@@ -32,6 +32,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalPixels.ts',
   'src/lib/automation/generalImage/methodLocalFraming.ts',
   'src/lib/automation/generalImage/methodLocalCastShadow.ts',
+  'src/lib/automation/generalImage/methodLocalContactShadow.ts',
   'src/lib/automation/generalImage/methodSmallPhoto.ts',
   'src/lib/automation/generalImage/methodLocalOperations.ts',
   'src/lib/automation/generalImage/methodRecipeProtocol.ts',
@@ -113,6 +114,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
   'src/lib/segmentation/localObjectSubject.ts',
+  'src/lib/automation/generalImage/methodLocalPaperSubject.ts',
+  'src/lib/segmentation/thingOrPerson.ts',
   'src/lib/segmentation/objectSegmentationPort.ts',
   'src/lib/segmentation/salientObjectModel.ts',
   'src/lib/segmentation/salientObjectModelFacts.ts',
@@ -202,12 +205,14 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/morphology.ts',
   'src/lib/marketplace/outlineSpecks.ts',
   'src/lib/marketplace/outlineFromPhoto.ts',
+  'src/lib/marketplace/plainPaper.ts',
   'src/lib/pixelOps/connectedComponents.ts',
   'src/lib/pixelOps/filtersWasm.ts',
   'src/lib/marketplace/resample.ts',
   'src/lib/marketplace/toneMatch.ts',
   'src/lib/marketplace/toneSampling.ts',
   'src/lib/marketplace/types.ts',
+  'src/lib/marketplace/wordsAndPictures.ts',
   'src/lib/color/color.ts',
   'src/lib/color/toneCurveEnds.ts',
   'src/lib/mathUtils.ts',
@@ -297,10 +302,10 @@ const SPLIT_BASELINE_DIGEST = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d
  */
 const SAME_LOOK_CODE_DIGESTS = ['68db006600507d1f11cd82c89d893e5d1a01aa1ac1dd419b539dc8e1b2f73785'] as const;
 // Written only by `scripts/methodLocalDigest/cli.ts --settle`; scripts/methodLocalDigest/codeParts.ts says what each covers.
-const LOCAL_METHOD_LOOK_DIGEST: string = 'c93ea985d7fad95f1fc627ef06f57871e1e67de064fedc6bca2226de38889ccd';
-const LOCAL_METHOD_TONE_DIGEST: string = 'f9819a53c6b27023d2e0381288f45c8f20723e5449d7af3a77b3361824626d31';
+const LOCAL_METHOD_LOOK_DIGEST: string = 'dfd09e8ca854d327fc4ec9756ccb4a5f2f714e625dd4b297488d3e75606b0aaa';
+const LOCAL_METHOD_TONE_DIGEST: string = '42aed47d7ca902f528ff6b47df2d250ff6c1f94cf078566b65bfdee9507e3c6b';
 /** For what is stored per photo file (prepared photos, result basis): the code any Look binds. */
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = 'f9819a53c6b27023d2e0381288f45c8f20723e5449d7af3a77b3361824626d31';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = '42aed47d7ca902f528ff6b47df2d250ff6c1f94cf078566b65bfdee9507e3c6b';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

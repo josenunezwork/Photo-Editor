@@ -21,6 +21,7 @@ export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouRea
   'outline-uncertain': { label: 'Product unclear', glyph: 'outline' },
   'no-product-found': { label: 'No product found', glyph: 'outline' },
   'multiple-products': { label: 'Several products', glyph: 'several' },
+  'words-and-pictures': { label: 'Words and pictures', glyph: 'text' },
   'overlay-text': { label: 'Text over product', glyph: 'text' },
   'possible-overlay-text': { label: 'Possible text over product', glyph: 'text' },
   'margin-text': { label: 'Text beside product', glyph: 'text' },

@@ -1,5 +1,11 @@
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { STORAGE_FULL_LEAD } from '@/lib/platform/storageFullCopy';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { ASK_SET_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { canKeepSetTile, canKeepSetTileInBatch, isReadySetDraft } from './askSetProgress';
+import { isPhotoWriteRefusalNote } from './askSetTilePure';
 import type { AskSetSessionView } from './useAskSetController';
 import {
   publishAskSetGridResults,
@@ -20,6 +26,29 @@ export {
  * keep rules; the bridge (@/ui/projects/askSetGridBridge) carries the live set and its results to the project page,
  * which never imports this file.
  */
+
+const SHORT_KEEP_REFUSALS: ReadonlyMap<string, string> = new Map([
+  [COPY.noteCropRefused, 'Open to crop'],
+  [COPY.noteAlreadyShape, 'Already this shape'],
+  [ASK_PROJECT_COPY.briefBlocked, 'Instructions'],
+  [ASK_PROJECT_COPY.whiteBlocked, 'White locked'],
+  [COPY.noteCapacityFull, 'Version limit'],
+  [COPY.noteSaveFailed, 'Couldn’t save'],
+  [COPY.noteKeepUnconfirmed, 'Check photo'],
+  [COPY.noteLayersLeftOut, 'Extra layers'],
+  [ASK_SET_COPY.changed, 'Photo changed'],
+  [PROJECT_LINKED_COPY.unreadableProject, 'Couldn’t read'],
+]);
+
+/** Short tile caption for a Keep refusal; the full sentence stays in the tile's tooltip and spoken name. */
+function shortKeepRefusal(note: string): string {
+  const exact = SHORT_KEEP_REFUSALS.get(note);
+  if (exact) return exact;
+  if (note.startsWith(STORAGE_FULL_LEAD)) return 'No room left';
+  if (note.startsWith(COPY.deviceSizeLimit)) return 'Too large';
+  if (isPhotoWriteRefusalNote(note)) return 'Photo is open';
+  return 'Not kept';
+}
 
 function tileState(tile: GridTile): ProjectPhotoResolvedLookState {
   if (tile.status === 'kept') return 'kept';
@@ -46,6 +75,8 @@ export function askSetGridResults(tiles: readonly GridTile[], preparing = true):
     const included = state === 'ready' && canKeepSetTileInBatch(tile);
     if (included) keepAllTileIds.push(tile.id);
     if (state === 'ready' && canKeepSetTile(tile) && !tile.smallerVersionAvailable) keepableTileIds.push(tile.id);
+    const keepNote = tile.keepNote && tile.keepNote === tile.note
+      ? { short: shortKeepRefusal(tile.keepNote), full: tile.keepNote } : null;
     byRef.set(tile.projectRefId, {
       tileId: tile.id, refId: tile.projectRefId, name: tile.name, number: tiles.length > 1 ? tile.ordinal : null,
       afterUrl: state === 'ready' ? tile.afterUrl : null,
@@ -53,6 +84,7 @@ export function askSetGridResults(tiles: readonly GridTile[], preparing = true):
       note: state !== 'none' ? null : tile.skipped ? 'skipped' : tile.status === 'error' ? 'failed'
         // One photo being tried again; while the whole set is drafted the bar's count says it.
         : tile.status === 'preparing' && !preparing ? 'making' : tile.noLine ? 'no-line' : tile.noChange ? 'unchanged' : null,
+      ...(keepNote ? { keepNote } : {}),
       crop: state === 'ready' ? tile.cropPlacement ?? null : null,
     });
     if (state !== 'none') states.set(tile.projectRefId, state);

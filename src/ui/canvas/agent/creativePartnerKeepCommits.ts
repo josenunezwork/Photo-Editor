@@ -3,7 +3,7 @@
 // another download: the person may be offline, or a deploy may have replaced the files.
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { BLUR_UNDONE_BY } from '@/lib/automation/agent/creativePartner/photoSharpness';
+import { BLUR_UNDONE_BY } from '@/lib/photoBlurShape';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 /** For the adapter's crop Keep, which names its geometry step through this lazy module rather than loading replyLine eagerly. */
 export { creativeAssignmentHistoryLabelV1 };
@@ -180,24 +180,29 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
 
   const output = await computeFullSizeDenoiseV1(sourcePixels, denoisePermille, signal, runDenoise, deblur);
   if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
-  if (!output || output.byteLength !== sourcePixels.data.byteLength) {
+  if (!output || output.byteLength !== sourcePixels.width * sourcePixels.height * 4) {
     return { code: 'refused', reason: 'publication-refused' };
   }
 
   if (lookMasks && !(lookMasks.prepareAsync ? await lookMasks.prepareAsync(signal) : lookMasks.prepare())) {
     return lookMasks.isBlocked() ? { code: 'uncertain' } : { code: 'refused', reason: signal.aborted ? 'cancelled' : 'publication-refused' };
   }
-  const refuse = (reason: 'cancelled' | 'stale-source' | 'publication-refused') =>
-    !lookMasks || lookMasks.rollbackUnpublished() ? { code: 'refused' as const, reason } : { code: 'uncertain' as const };
+  const backupId = createId('op-backup');
+  const finalId = createId('op-final');
+  // As the filter window does: sent and checked beforehand, so that the step itself only copies on the graphics card.
+  const prepared = await renderer.prepareWholeLayerPixelsAsync(backupId, finalId, sourcePixels.width, sourcePixels.height, output, signal);
+  const refuse = (reason: 'cancelled' | 'stale-source' | 'publication-refused') => {
+    if (prepared) for (const id of [finalId, backupId]) try { bridge.disposeBackup(id); } catch { /* best-effort cleanup */ }
+    return !lookMasks || lookMasks.rollbackUnpublished() ? { code: 'refused' as const, reason } : { code: 'uncertain' as const };
+  };
 
+  if (signal.aborted) return refuse('cancelled');
   if (!guard.current()) {
     return refuse('stale-source');
   }
 
   const label = hasModelAdjustments || deblur ? input.label : WHOLE_LAYER_FILTER_CATALOG.denoiseImage.label;
-  const backupId = createId('op-backup');
-  const finalId = createId('op-final');
-  const copies = keepCopiesV1(finalId, copyLayerChecked);
+  const copies = keepCopiesV1(finalId, (from, to) => prepared && to === finalId || copyLayerChecked(from, to));
   const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
 
   let witness;
@@ -213,7 +218,9 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
       copyLayer: copies.copyLayer,
       upload: () => renderer.uploadPixelsToLayer(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
       readback: () => renderer.readLayerPixelsSrgb(baseLayer),
-      uploadAndVerify: () => renderer.uploadAndVerifyPixelsToLayerChecked(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
+      uploadAndVerify: () => (prepared
+        ? renderer.installPreparedWholeLayerPixelsChecked(baseLayer.id, finalId, sourcePixels.width, sourcePixels.height) && renderer.verifyLayerMatchesBackupBitExact(baseLayer.id, finalId)
+        : renderer.uploadAndVerifyPixelsToLayerChecked(baseLayer.id, sourcePixels.width, sourcePixels.height, output)),
       verifyRollback: () => renderer.verifyLayerMatchesBackupBitExact(baseLayer.id, backupId),
       restoreLayer: restoreLayerChecked,
       disposeBackup: bridge.disposeBackup,

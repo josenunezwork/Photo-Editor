@@ -14,7 +14,7 @@ export const SURE_STRAIGHTEN_SAMPLE_EDGE = 512;
 export const straightenTenths = (angle: number): number => Math.round(angle * 1800 / Math.PI) || 0;
 
 /** A straight line in the photo. Lengths and places are shares of the photo's shorter side. */
-interface PhotoLine {
+export interface PhotoLine {
   /** Radians away from level (or from upright), positive clockwise on screen. */
   readonly lean: number;
   /** How much of the line is seen; gaps behind a product are not counted. */
@@ -77,7 +77,7 @@ function fit(points: readonly number[]): { at: number; slope: number } {
 }
 
 /** The nearly level lines of a picture given as rows. For the upright ones the caller hands in the picture transposed. */
-function levelLines(soft: Float32Array, width: number, height: number, shorter: number): PhotoLine[] {
+function levelLines(soft: Float32Array, width: number, height: number, shorter: number, maxSlope = MAX_SLOPE): PhotoLine[] {
   // The change down each column, averaged over three columns; and how strong a change must be to stand out from grain.
   const change = new Float32Array(width * height);
   const counts = new Uint32Array(512);
@@ -130,7 +130,7 @@ function levelLines(soft: Float32Array, width: number, height: number, shorter: 
       const middle = Math.max(2, Math.min(points.length - 2, where));
       cut(points.slice(0, middle), sign);
       cut(points.slice(middle), sign);
-    } else if (Math.abs(line.slope) <= MAX_SLOPE) {
+    } else if (Math.abs(line.slope) <= maxSlope) {
       pieces.push({ ...line, sign, points, from: points[0]!, to: points[points.length - 2]! });
     }
   };
@@ -172,12 +172,12 @@ function levelLines(soft: Float32Array, width: number, height: number, shorter: 
   return lines;
 }
 
-const total = (lines: readonly PhotoLine[]) => lines.reduce((sum, line) => sum + line.seen, 0);
-const mean = (lines: readonly PhotoLine[]) => lines.reduce((sum, line) => sum + line.seen * line.lean, 0) / total(lines);
+export const total = (lines: readonly PhotoLine[]) => lines.reduce((sum, line) => sum + line.seen, 0);
+export const mean = (lines: readonly PhotoLine[]) => lines.reduce((sum, line) => sum + line.seen * line.lean, 0) / total(lines);
 const near = (lines: readonly PhotoLine[], lean: number) => lines.filter(line => Math.abs(line.lean - lean) <= SAME);
 
 /** The largest group of lines that lean alike. */
-function agreeing(lines: readonly PhotoLine[]): PhotoLine[] {
+export function agreeing(lines: readonly PhotoLine[]): PhotoLine[] {
   let best: PhotoLine[] = [];
   for (const line of lines) {
     const group = near(lines, line.lean);
@@ -187,10 +187,10 @@ function agreeing(lines: readonly PhotoLine[]): PhotoLine[] {
 }
 
 /** Lines at places of their own: the two edges of one pen are one witness. */
-function witnesses(lines: readonly PhotoLine[]): number[] {
+export function witnesses(lines: readonly PhotoLine[], gap = 0.05): number[] {
   const kept: number[] = [];
   // Each against the last one counted: against its neighbour, the close ribs of a vase would all be one.
-  for (const place of lines.map(line => line.place).sort((a, b) => a - b)) if (!kept.length || place - kept[kept.length - 1]! > 0.05) kept.push(place);
+  for (const place of lines.map(line => line.place).sort((a, b) => a - b)) if (!kept.length || place - kept[kept.length - 1]! > gap) kept.push(place);
   return kept;
 }
 
@@ -228,26 +228,30 @@ function fanAtMiddle(lines: readonly PhotoLine[], middle: number): number {
   return spread / all > 0.0004 ? Math.abs(together / spread * (middle - place)) : 0;
 }
 
-function photoLines(sample: StraightenSample): { readonly level: PhotoLine[]; readonly upright: PhotoLine[] } {
+export function photoLines(
+  sample: StraightenSample,
+  options?: { readonly maxUprightSlope?: number },
+): { readonly level: PhotoLine[]; readonly upright: PhotoLine[] } {
   const { width, height } = sample, shorter = Math.min(width, height);
   const turned = transpose(luminance(sample), width, height);
   const soft = blurRows(transpose(blurRows(turned, height, width), height, width), width, height);
   return {
     level: levelLines(soft, width, height, shorter),
-    upright: levelLines(transpose(soft, width, height), height, width, shorter).map(line => ({ ...line, lean: -line.lean })),
+    upright: levelLines(transpose(soft, width, height), height, width, shorter, options?.maxUprightSlope).map(line => ({ ...line, lean: -line.lean })),
   };
 }
 
-export function proposeSureStraighten(sample: StraightenSample): { readonly angle: number } | null {
-  if (Math.min(sample.width, sample.height) < 32) return null;
-  const { level, upright } = photoLines(sample);
+export function proposeSureStraightenFromLines(
+  { level, upright }: { readonly level: readonly PhotoLine[]; readonly upright: readonly PhotoLine[] },
+  size: { readonly width: number; readonly height: number },
+): { readonly angle: number } | null {
   const levelGroup = agreeing(level), uprightGroup = agreeing(upright);
   const turn = (lines: readonly PhotoLine[]) => ({ angle: -mean(lines) || 0 });
   // The grain of a table top runs across the photo too, much fainter than the table's edge.
   const edge = Math.max(0, ...level.filter(line => line.crosses).map(line => line.contrast)) * TEXTURE;
   const crossing = level.filter(line => line.crosses && line.contrast >= edge);
 
-  const middle = sample.width / 2 / Math.min(sample.width, sample.height);
+  const middle = size.width / 2 / Math.min(size.width, size.height);
   const longest = Math.max(0, ...upright.map(line => line.seen));
   const solid = upright.filter(line => line.seen > longest / 2 && Math.abs(line.lean - mean(uprightGroup)) < 5 * DEGREE);
   const fans = solid.length > 1 && fanAtMiddle(solid, middle) > FAN;
@@ -271,7 +275,7 @@ export function proposeSureStraighten(sample: StraightenSample): { readonly angl
   if (long) return turn(long);
   if (crossing.length > 0) {
     const lean = mean(crossing), same = near(level, lean), strongest = Math.max(...crossing.map(line => line.seen));
-    if (Math.abs(lean) > HALF_HIDDEN && total(same) < 0.6 * sample.width / Math.min(sample.width, sample.height)) return null;
+    if (Math.abs(lean) > HALF_HIDDEN && total(same) < 0.6 * size.width / Math.min(size.width, size.height)) return null;
     if (level.some(line => !same.includes(line) && line.contrast >= edge && (line.crosses || line.seen > 0.65 * strongest))) return null;
     // Uprights that lean another way: a table edge or a floor running away from the camera, not a crooked photo. The two
     // sides of a vase lean apart, and even out; a side whose twin would lean too far to be seen here proves nothing.
@@ -282,4 +286,9 @@ export function proposeSureStraighten(sample: StraightenSample): { readonly angl
   }
   if (isRow(levelGroup, level) && total(uprightGroup) < 0.3) return turn(levelGroup);
   return null;
+}
+
+export function proposeSureStraighten(sample: StraightenSample): { readonly angle: number } | null {
+  if (Math.min(sample.width, sample.height) < 32) return null;
+  return proposeSureStraightenFromLines(photoLines(sample), sample);
 }

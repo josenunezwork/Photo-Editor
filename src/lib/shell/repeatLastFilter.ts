@@ -3,7 +3,6 @@ import { useSyncExternalStore } from 'react';
 import { cloneParamValue, createNewAdjustmentNode, getOpDefinition, hasOp, type OpCategory, opDisplayLabel, opFindsItsArea } from '@/engine/ops/registry';
 import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import type { PhotoBlur } from '@/lib/photoBlurShape';
 import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -11,7 +10,7 @@ import { addAdjustments } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { hasPhotoLayer, NO_PHOTO_LAYER_REASON, requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
-import { requestRepeatRecoverDetail } from '@/lib/shell/recoverDetailState';
+import { requestRepeatRecoverDetail, type FoundBlur } from '@/lib/shell/recoverDetailState';
 import { useEditorStore } from '@/state/editorStore';
 
 /** The Filter menu's categories: the effects Filter ▸ Repeat (Cmd/Ctrl+F) can repeat, beside the filter dialogs. */
@@ -40,8 +39,7 @@ interface LastAppliedPhotoActionV1 {
 interface LastAppliedRecoverDetailV1 {
   readonly kind: 'recover-detail';
   readonly label: string;
-  readonly blur: PhotoBlur;
-  readonly amount: number;
+  readonly found: FoundBlur;
   readonly strength: number;
 }
 
@@ -121,12 +119,11 @@ export function recordAppliedPhotoAction(method: string, label: string, params: 
 }
 
 /** Call once Recover Detail has changed the photo; carries the blur it was made with so repeating gives the same result. */
-export function recordAppliedRecoverDetail(blur: PhotoBlur, amount: number, strength: number): void {
+export function recordAppliedRecoverDetail(found: FoundBlur, strength: number): void {
   remember({
     kind: 'recover-detail',
     label: 'Recover Detail',
-    blur: Object.freeze({ ...blur }),
-    amount,
+    found,
     strength,
   });
 }
@@ -207,7 +204,7 @@ export function repeatLastFilter(actions?: RepeatFilterCanvasActions, filter: La
     return false;
   }
   if (filter.kind === 'recover-detail') {
-    return requestRepeatRecoverDetail({ blur: filter.blur, amount: filter.amount, strength: filter.strength });
+    return requestRepeatRecoverDetail({ found: filter.found, strength: filter.strength });
   }
   if (filter.kind === 'photo-action') {
     const run = (actions as Readonly<Record<string, unknown>> | null | undefined)?.[filter.method] as PhotoActionRunner | undefined;

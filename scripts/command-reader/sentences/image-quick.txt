@@ -1,0 +1,377 @@
+# editor.image.make-it-brighter
+brighten
+make it brighter
+brighter
+lighter
+make it lighter
+too dark
+this photo is too dark
+the picture came out too dark
+brighten up the photo
+brighten this picture please
+make the photo a bit brighter
+can you lighten this image
+this shot is underexposed and gloomy
+bring up the light in this photo
+it looks way too dark in here
+make the whole photo lighter
+could you brighten this up for me
+my indoor picture is too dim
+lighten the image without washing it out
+brighten my photo a little
+the evening shot is too dark to see clearly
+please make this picture brighter
+lift the overall brightness of the shot
+this photo needs more light right away
+brighten it up without blowing the highlights
+make the whole frame brighter
+can you brighten this dark snapshot
+it turned out underexposed, make it lighter
+brighten this portrait gently
+the room looks too dark, lighten it
+make the picture easier to see, it is too dark
+brighter please
+lighten this up
+brighten photo
+too dark, fix it
+make photo brighter
+can we brighten this up a touch
+the scene is too dim, make it lighter
+brighten the whole image in one step
+give this dark shot a brighter exposure
+
+# editor.image.make-it-darker
+darken
+make it darker
+darker
+too bright
+this photo is too bright
+the picture is way too light
+darken the photo a bit
+make the image darker please
+it came out overexposed
+bring down the light in this picture
+too bright outside, darken it
+could you darken this shot for me
+make the whole photo darker
+pull back the brightness a touch
+this picture looks blown out and too bright
+darken the scene gently
+the midday sun made it too bright
+make this photo less bright right away
+can you darken this washed out shot
+turn down the overall light in the image
+it is too bright, darken it slightly
+please make this picture darker
+bring the exposure down so it is darker
+darken my photo without crushing the blacks
+the window glare makes it too bright
+darken it
+darker please
+too bright, bring it down
+darken photo
+make photo darker
+it looks overexposed, darken it
+take the light down a notch
+make the whole frame darker
+can you tone down how bright this is
+darken this bright beach picture
+the white reflection is too bright, darken it
+make this image a little darker
+pull the overall light down gently
+darken the picture in one go
+this shot is too light, make it darker
+
+# editor.image.make-it-warmer
+warmer
+make it warmer
+too cold
+this photo feels too cold
+the picture looks too cool
+warm up the photo
+make the image warmer please
+give this photo a warmer tone
+the light looks cold and chilly
+make the whole photo warmer
+could you warm this shot up for me
+it came out too cold in the shade
+add some warmth to this picture
+make the colors feel warmer
+this winter shot looks too cold
+warm it up gently
+please make this picture warmer
+shift the photo slightly warmer
+the daylight looks chilly, make it warmer
+make this portrait look warmer and friendlier
+warm up the whole frame
+this room feels cold, warm it up
+warmer please
+too cold, warm it up
+warm photo
+make photo warmer
+it looks too cool, add warmth
+can you give this a warmer look
+warm this picture up a touch
+the blue shade makes it feel too cold
+make the scene feel warmer
+add a gentle warm shift to the photo
+bring more warmth into this picture
+the light is too cold, make it warmer
+make this image look a bit warmer
+warm up the tones in one step
+it feels sterile and cold, warm it up
+give the whole picture a warmer feel
+turn the tone warmer
+make it feel warmer right away
+
+# editor.image.make-it-cooler
+cooler
+make it cooler
+too warm
+this photo is too warm
+the picture looks overly warm
+cool down the photo
+make the image cooler please
+give this photo a cooler tone
+the indoor lamp made it too warm
+make the whole photo cooler
+could you cool this shot down for me
+it came out way too warm inside
+take some warmth out of this picture
+make the colors feel cooler
+this tungsten shot looks too warm
+cool it down gently
+please make this picture cooler
+shift the photo slightly cooler
+the lamp light is too warm, make it cooler
+make this portrait look cooler and cleaner
+cool down the whole frame
+this room feels too warm, cool it down
+cooler please
+too warm, cool it down
+cool photo
+make photo cooler
+it looks too orange and warm, cool it
+can you give this a cooler look
+cool this picture down a touch
+the evening bulb made it too warm
+make the scene feel cooler
+add a gentle cool shift to the photo
+tone down the warmth in this picture
+the light is too warm, make it cooler
+make this image look a bit cooler
+cool down the tones in one step
+it feels overly warm, cool it down
+give the whole picture a cooler feel
+turn the tone cooler
+make it feel cooler right away
+
+# editor.image.more-color
+more color
+add more color
+make the colors richer
+give this photo more color
+more color please
+the picture needs more color
+boost the color in this photo
+make it more colorful right away
+bring out more color in the shot
+this photo looks pale, add more color
+could you give this image more color
+make the whole photo have more color
+the tones look muted, more color please
+turn up the color gently
+add color to this dull snapshot
+this landscape wants more color
+increase the color in the picture
+make the colors fuller without clipping
+give the frame more color
+can you boost the color a bit
+more color in this picture
+the autumn leaves need more color
+bring more color into the whole photo
+make the image look more colorful
+this shot is under-saturated, more color
+please add more color to the photo
+give my photo a bit more color
+the colors look weak, boost them
+more color on the whole image
+enrich the color in this picture
+make the picture livelier with more color
+push the color up gently
+it needs more color to feel alive
+add a touch more color to the shot
+more color here
+give it more color
+boost photo color
+make colors stronger
+put more color into this image
+lift the color intensity in one step
+
+# editor.image.less-color
+less color
+reduce color
+tone down the color
+give this photo less color
+less color please
+the picture has too much color
+lower the color in this photo
+make it less colorful right away
+pull back the color in the shot
+this photo looks garish, less color
+could you give this image less color
+make the whole photo have less color
+the tones look loud, less color please
+turn down the color gently
+calm the color in this bright snapshot
+this neon scene needs less color
+decrease the color in the picture
+make the colors quieter and calmer
+give the frame less color
+can you dial back the color a bit
+less color in this picture
+the flowers are too loud, less color
+take some color out of the whole photo
+make the image look less colorful
+this shot is oversaturated, less color
+please take down the color in the photo
+give my photo a bit less color
+the colors look harsh, tone them down
+less color on the whole image
+mute the color in this picture slightly
+make the picture calmer with less color
+pull the color down gently
+it has too much color, ease it off
+take a touch of color out of the shot
+less color here
+give it less color
+reduce photo color
+make colors quieter
+dial down the color in this image
+soften the color intensity in one step
+
+# editor.image.more-contrast
+more contrast
+add contrast
+flat
+this photo looks flat
+the picture feels flat
+give this photo more contrast
+more contrast please
+boost the contrast in this photo
+make it less flat right away
+the shot is flat and washed out
+could you add more contrast to this image
+make the whole photo have more contrast
+the grays look flat, more contrast please
+increase contrast gently without clipping
+give this flat snapshot more contrast
+this misty scene looks too flat
+add depth and contrast to the picture
+make the darks and lights separate better
+give the frame more contrast
+can you bump the contrast a bit
+more contrast in this picture
+this portrait looks flat, add contrast
+bring more contrast into the whole photo
+make the image look less flat
+the lighting is flat, give it more contrast
+please add more contrast to the photo
+give my photo a bit more contrast
+the tones run together, more contrast
+more contrast on the whole image
+lift the contrast in this flat picture
+make the picture punchier with more contrast
+push the contrast up gently
+it looks flat and lifeless, add contrast
+add a touch more contrast to the shot
+more contrast here
+fix flat photo
+boost photo contrast
+less flat
+put more contrast into this image
+raise the contrast in one step
+
+# editor.image.make-it-sharper
+sharper
+crisper
+make it sharper
+make it crisper
+sharper please
+crisper please
+make this photo sharper
+make the picture crisper
+give this photo a sharper look
+the details need to be crisper
+make the whole photo sharper
+could you make this shot crisper for me
+make the edges a bit sharper
+this landscape looks slightly soft, make it sharper
+make the texture crisper without halos
+please make this picture sharper
+give the details a crisper finish
+make this portrait slightly sharper
+the fur looks a bit soft, make it crisper
+sharper details across the whole frame
+can you make this image crisper
+make the whole picture sharper
+give my photo a crisper edge
+this product shot needs to be sharper
+make the fabric look crisper
+sharper look
+crisper look
+make photo sharper
+make photo crisper
+it looks slightly soft, sharpen it up
+bring out crisper detail in the image
+make the lines look sharper
+give the photo more crispness
+make the shot look crisper right away
+sharpen the overall picture gently
+make every detail a bit sharper
+it needs to feel crisper
+give the whole image a sharper bite
+tighten up the detail so it looks crisper
+make it look sharper in one step
+
+# editor.image.make-it-softer
+softer
+make it softer
+softer please
+make this photo softer
+make the picture softer
+give this photo a softer look
+the image feels harsh, make it softer
+make the whole photo softer
+could you make this shot softer for me
+soften the harsh contrast and edges
+this portrait looks too harsh, make it softer
+give the picture a gentler, softer finish
+please make this picture softer
+ease off the harshness and make it softer
+make the whole frame softer
+the midday light looks harsh, soften it
+can you make this image softer
+make the lighting feel softer and smoother
+give my photo a softer touch
+this close-up looks too crispy, make it softer
+soften the overall feel of the photo
+softer look
+make photo softer
+it looks too harsh, soften it up
+take the hard edge off the picture
+make the tones feel softer
+give the photo a gentler look
+make the shot look softer right away
+soften the picture slightly without blurring it away
+make the texture look a bit softer
+it needs to feel softer and gentler
+give the whole image a softer tone
+tone down the crunch so it looks softer
+make it feel softer in one step
+soften the whole photo gently
+give it a smoother, softer look
+less harsh and softer please
+make this picture gentler and softer
+soften the look of the shot
+give the scene a softer feel

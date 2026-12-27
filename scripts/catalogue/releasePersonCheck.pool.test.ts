@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
-import { forkReleasePersonReader, RELEASE_PERSON_WORKER_EXITS, runReleasePersonPool, samSeesPersonOrAnimal,
+import { forkReleasePersonReader, readReleasePerson, RELEASE_PERSON_WORKER_EXITS, runReleasePersonPool, samSeesPersonOrAnimal,
   type ReleasePersonReader, type ReleasePersonReading } from './releasePersonCheck';
 
 const reading = (source: string): ReleasePersonReading =>
@@ -93,5 +93,21 @@ describe('an animal in the photo', () => {
     ['there is a person too', { person: [seen(0, 32)], toy: [seen(0, 32)] }],
   ])('still holds the photo when %s', async (_, others) => {
     expect(await sees({ animal: [seen(0, 32)], ...others })).toBe(true);
+  });
+});
+
+describe('something taken for a person, with no second model', () => {
+  const SIZE = 100, thing = (x0: number) => Uint8Array.from({ length: SIZE * SIZE }, (_, i) => (i % SIZE >= x0 && i % SIZE < 60 && i > 20 * SIZE && i < 80 * SIZE ? 255 : 0));
+  const source = { width: SIZE, height: SIZE, rgba: new Uint8Array(SIZE * SIZE * 4).fill(255) };
+  /** `bodies`: hair and skin in the photo, then in the cut-out alone. */
+  const verdict = async (x0: number, ...bodies: number[]) => (await readReleasePerson(source, {
+    segmentPeople: async () => thing(x0), segmentObject: async () => ({ width: SIZE, height: SIZE, alpha: thing(x0) }), readBodyShare: async () => bodies.shift()! })).verdict;
+
+  it('is a thing when it stands free and shows no hair and no skin', async () => {
+    expect(await verdict(30, 0.02, 0.01)).toBe('set-aside');
+  });
+
+  it.each([['shows skin', 30, [0.4]], ['shows a face when it is read alone', 30, [0, 0.3]], ['runs out of the photo', 0, [0, 0]]] as const)('stays a person when it %s', async (_, x0, bodies) => {
+    expect(await verdict(x0, ...bodies)).toBe('person');
   });
 });

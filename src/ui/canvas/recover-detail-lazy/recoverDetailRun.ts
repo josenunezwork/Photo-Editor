@@ -2,9 +2,8 @@
  * Headless command and Repeat Last Filter entry points for Recover Detail.
  * Both share the exact worker pipeline and atomic History commit with `RecoverDetailDialog`.
  */
-import type { PhotoBlur } from '@/lib/photoBlurShape';
 import type { ShowNotification } from '@/lib/platform/notifications';
-import { setRecoverDetailRepeating } from '@/lib/shell/recoverDetailState';
+import { setRecoverDetailRepeating, type RepeatRecoverDetailStep } from '@/lib/shell/recoverDetailState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -52,12 +51,10 @@ export async function runRecoverDetailCommand(
     const loaded = await engine.loadSource(sourcePixels.data, sourcePixels.width, sourcePixels.height, signal);
     if (!loaded || signal.aborted) return { kind: 'refused', reason: COPY.unread };
     const computed = await engine.compute({
-      blur: found.blur,
-      baseAmount: found.amount,
+      found,
       strength,
       coverage: 'whole',
       preserveAlpha: layer.transparencyLocked === true,
-      wantPreview: false,
       signal,
     });
     if (!computed || signal.aborted) return { kind: 'refused', reason: COPY.failed };
@@ -67,10 +64,9 @@ export async function runRecoverDetailCommand(
       layer,
       width: sourcePixels.width,
       height: sourcePixels.height,
-      output: computed.output,
+      output: computed,
       coverage: 'whole',
-      blur: found.blur,
-      amount: found.amount,
+      found,
       strength,
       signal,
       showToast,
@@ -92,7 +88,7 @@ let activeRepeat: AbortController | null = null;
  * layer changes.
  */
 export async function repeatRecoverDetail(
-  step: Readonly<{ blur: PhotoBlur; amount: number; strength: number }>,
+  step: RepeatRecoverDetailStep,
   showToast?: ShowNotification,
   engineDeps?: RecoverDetailEngineDeps,
 ): Promise<boolean> {
@@ -178,12 +174,10 @@ export async function repeatRecoverDetail(
       return false;
     }
     const computed = await engine.compute({
-      blur: step.blur,
-      baseAmount: step.amount,
+      found: step.found,
       strength: step.strength,
       coverage,
       preserveAlpha: layer.transparencyLocked === true,
-      wantPreview: false,
       signal: stop.signal,
     });
     if (stop.signal.aborted) {
@@ -201,10 +195,9 @@ export async function repeatRecoverDetail(
       layer,
       width: sourcePixels.width,
       height: sourcePixels.height,
-      output: computed.output,
+      output: computed,
       coverage,
-      blur: step.blur,
-      amount: step.amount,
+      found: step.found,
       strength: step.strength,
       signal: stop.signal,
       showToast: notify,

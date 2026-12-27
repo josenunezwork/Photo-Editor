@@ -90,7 +90,7 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   'color-range': COLOR_FIELDS.map(pm),
   recolor: [['redByte', 0, 255], ['greenByte', 0, 255], ['blueByte', 0, 255], ['referenceLumaPermille', 1, 1000], ['amountPermille', 0, 1000]],
   'split-tone': [pm('splitTonePermille')],
-  crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535], ['outputSquarePixels', 0, MAX_PROJECT_DIMENSION]],
+  crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535], ['outputSquarePixels', 0, MAX_PROJECT_DIMENSION], ['outputHeightPixels', 0, MAX_PROJECT_DIMENSION]],
   straighten: [['angleMillidegrees', -45000, 45000]],
   denoise: [['denoisePermille', 0, 1000]],
   'frame-subject': [['marginPermille', 20, 350], ['square', 0, 1]],
@@ -117,14 +117,16 @@ export function creativeAssignmentFieldRangesV1(origin: CreativeAssignmentAttemp
   return origin === 'model' ? MODEL_PARAMS : OP_PARAMS;
 }
 const OP_ORDER = Object.keys(OP_PARAMS);
+/** A crop without them keeps the pixels it cuts. */
+const OUTPUT_SIZE_FIELDS: ReadonlySet<string> = new Set(['outputSquarePixels', 'outputHeightPixels']);
 function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PARAMS): boolean {
   if (!isExactDataRecord(value) || typeof value.kind !== 'string' || !Object.prototype.hasOwnProperty.call(ranges, value.kind)) return false;
   const params = ranges[value.kind]!;
-  const requiredParams = params.map(([key]) => key).filter(key => key !== 'outputSquarePixels');
+  const requiredParams = params.map(([key]) => key).filter(key => !OUTPUT_SIZE_FIELDS.has(key));
   const optional = value.kind === 'invert' ? 'enabled' : ranges !== OP_PARAMS ? ''
     : value.kind === 'vignette' ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille'
       : value.kind === 'frame-subject' ? 'squarePixels' : value.kind === 'floor-shadow' ? 'softnessPermille'
-        : value.kind === 'crop' ? 'outputSquarePixels' : value.kind === 'recolor' ? 'sourceFinishRgb24 finishLayers'
+        : value.kind === 'crop' ? 'outputSquarePixels outputHeightPixels' : value.kind === 'recolor' ? 'sourceFinishRgb24 finishLayers'
           : value.kind === 'sharpen' ? 'blurMilliPixels blurDegrees blurHeldBack' : '';
   return fields(value, ['kind', ...requiredParams, ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), optional)
     && (!Object.hasOwn(value, 'squarePixels') || value.square === 1 && integer(value.squarePixels, 1, PRODUCT_FRAME_MAX_SIDE_V1))
@@ -137,7 +139,7 @@ function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PAR
     && (value.kind !== 'invert' || value.enabled === undefined || typeof value.enabled === 'boolean')
     && (value.kind !== 'vignette' || !Object.hasOwn(value, 'centerXPermille') && !Object.hasOwn(value, 'centerYPermille') && !Object.hasOwn(value, 'radiusXPermille') && !Object.hasOwn(value, 'radiusYPermille')
       || integer(value.centerXPermille, 0, 1000) && integer(value.centerYPermille, 0, 1000) && integer(value.radiusXPermille, 1, 2000) && integer(value.radiusYPermille, 1, 2000))
-    && params.every(([key, min, max]) => key === 'outputSquarePixels' && !Object.hasOwn(value, key) || integer(value[key], min, max))
+    && params.every(([key, min, max]) => OUTPUT_SIZE_FIELDS.has(key) && !Object.hasOwn(value, key) || integer(value[key], min, max))
     && (!scoped || id(value.instanceId) && scope(value.scope));
 }
 function region(value: unknown): boolean {

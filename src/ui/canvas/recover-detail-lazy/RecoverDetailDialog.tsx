@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Focus } from 'lucide-react';
 
 import type { Compositor } from '@/engine/Compositor';
-import type { BlurToUndo } from '@/lib/pixelOps/photoBlurTrial';
-import { useRecoverDetailRequests } from '@/lib/shell/recoverDetailState';
+import { useRecoverDetailRequests, type FoundBlur } from '@/lib/shell/recoverDetailState';
 import { openToneAdjustmentOfType } from '@/lib/shell/toneAdjustmentEntry';
 import type { Document } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
@@ -27,14 +26,13 @@ import {
   RECOVER_DETAIL_DEFAULT_STRENGTH,
   RECOVER_DETAIL_MAX_STRENGTH,
   RECOVER_DETAIL_MIN_STRENGTH,
-} from './recoverDetailMath';
+} from './recoverDetailStrength';
 import {
   commitRecoverDetailPixels,
   prepareRecoverDetailTarget,
   readActiveLayerBlur,
   recoverDetailCoverage,
   RecoverDetailEngine,
-  type RecoverDetailComputed,
 } from './recoverDetailSession';
 
 /** Work finishing sooner than this does not flash a busy line under the slider. */
@@ -46,7 +44,7 @@ interface OpenedSession {
   readonly compositor: Compositor;
   readonly document: Document;
   readonly layer: Layer;
-  readonly found: BlurToUndo;
+  readonly found: FoundBlur;
   readonly width: number;
   readonly height: number;
 }
@@ -71,7 +69,7 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
   const [backdropBefore, setBackdropBefore] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
   const [notice, setNotice] = useState<HeldClampNotice | null>(null);
-  const [readyFor, setReadyFor] = useState<{ readonly strength: number; readonly computed: RecoverDetailComputed } | null>(null);
+  const [readyFor, setReadyFor] = useState<{ readonly strength: number; readonly frame: Readonly<{ width: number; height: number; data: Uint8ClampedArray }> } | null>(null);
   const [isApplying, setIsApplying] = useState(false);
   const [saysWorking, setSaysWorking] = useState(false);
 
@@ -190,12 +188,10 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
       const engine = engineRef.current;
       if (!engine || stop.signal.aborted) return;
       void engine.compute({
-        blur: session.found.blur,
-        baseAmount: session.found.amount,
+        found: session.found,
         strength,
         coverage,
         preserveAlpha: session.layer.transparencyLocked === true,
-        wantPreview: true,
         signal: stop.signal,
       }).then((computed) => {
         if (stop.signal.aborted) return;
@@ -204,7 +200,7 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
           return;
         }
         setTrouble(null);
-        setReadyFor({ strength, computed });
+        setReadyFor({ strength, frame: { width: session.width, height: session.height, data: computed } });
       }, () => {
         if (!stop.signal.aborted) setTrouble(COPY.failed);
       });
@@ -227,7 +223,7 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
       preview.hide();
       return;
     }
-    const ok = preview.show(readyFor.computed.preview);
+    const ok = preview.show(readyFor.frame);
     if (!ok && useEditorStore.getState().compareEffectsEnabled) setTrouble(COPY.occupied);
   }, [effectiveBefore, readyFor, strength]);
 
@@ -295,7 +291,7 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
     setTrouble(null);
     const restorePreview = () => {
       if (!effectiveBeforeRef.current && strength > 0) {
-        previewRef.current?.show(readyFor.computed.preview);
+        previewRef.current?.show(readyFor.frame);
       }
     };
 
@@ -305,10 +301,9 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
       layer: session.layer,
       width: session.width,
       height: session.height,
-      output: readyFor.computed.output,
+      output: readyFor.frame.data,
       coverage,
-      blur: session.found.blur,
-      amount: session.found.amount,
+      found: session.found,
       strength,
       signal: stop.signal,
       beforeCommit: () => previewRef.current?.hide(),
@@ -469,7 +464,7 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
           onCompareOff={() => {
             setTrouble(null);
             if (readyFor && !effectiveBefore && strength > 0) {
-              previewRef.current?.show(readyFor.computed.preview);
+              previewRef.current?.show(readyFor.frame);
             }
           }}
           trouble={trouble}

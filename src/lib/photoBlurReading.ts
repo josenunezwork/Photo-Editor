@@ -9,6 +9,39 @@ import { readSpectrum, spectrumMiss } from './photoBlurSpectrum';
 
 type Pixels = Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
 
+/** For `readPhotoSharpness`: a step between two pixels counts as an edge from here on, a whole edge from there on, in steps of 255. */
+const CLEAR_STEP = 6, CLEAR_EDGE = 25, CLEAR_EDGES = 60;
+
+/**
+ * How sharp the sharpest things in the photo are: the share of a whole edge that its steepest pixel step makes, read from
+ * parts of the photo at full size. A blurred background does not count against a photo, because only the best tenth of
+ * the strong edges speaks. Null without edges to read.
+ */
+export function readPhotoSharpness(parts: readonly Pixels[]): number | null {
+  const edges: { share: number; whole: number }[] = [];
+  for (const { width, height, data } of parts) {
+    const tone = Float32Array.from({ length: width * height }, (_, i) => 0.299 * data[i * 4]! + 0.587 * data[i * 4 + 1]! + 0.114 * data[i * 4 + 2]!);
+    for (const [step, line, lines, length] of [[1, width, height, width], [width, 1, width, height]] as const) {
+      for (let l = 1; l < lines - 1; l += 2) {
+        for (let t = 5; t < length - 5; t += 1) {
+          const i = l * line + t * step, at = (offset: number) => tone[i + offset * step]!;
+          const own = at(1) - at(0), size = Math.abs(own);
+          if (size < CLEAR_STEP || size < Math.abs(at(0) - at(-1)) || size <= Math.abs(at(2) - at(1))) continue;
+          let from = 0, to = 1;
+          while (from > -4 && (at(from) - at(from - 1)) * own > 0) from -= 1;
+          while (to < 5 && (at(to + 1) - at(to)) * own > 0) to += 1;
+          const whole = Math.abs(at(to) - at(from));
+          if (whole > CLEAR_EDGE) edges.push({ share: size / whole, whole });
+        }
+      }
+    }
+  }
+  if (edges.length < CLEAR_EDGES) return null;
+  edges.sort((a, b) => b.whole - a.whole);
+  const strong = edges.slice(0, Math.max(CLEAR_EDGES, Math.floor(edges.length * 0.4))).map(({ share }) => share).sort((a, b) => a - b);
+  return strong[Math.floor(strong.length * 0.9)]!;
+}
+
 const DIRECTIONS = 12;
 /** Farthest an edge is followed to either side, in pixels. */
 const REACH = 11;
@@ -92,15 +125,11 @@ const NEARLY = 0.2;
  * What softened the photo, or null when it is sharp enough or cannot be told. `parts` are the ones with the strongest edges,
  * strongest first; `sharpness` is the steepest step in them, as a share of a whole edge. A good photo of candles and soft
  * cloth has few edges, and wide ones: unless its frequencies say otherwise, one crisp rim is proof that nothing blurred it.
- * `pause` lets the window breathe.
  */
-export async function readBlur(parts: readonly Pixels[], sharpness: number | null, pause: () => Promise<void>): Promise<BlurReading | null> {
+export function readBlur(parts: readonly Pixels[], sharpness: number | null): BlurReading | null {
   const widths = edgeWidths(parts);
-  await pause();
   const seen = readSpectrum(parts.slice(0, SPECTRUM_PARTS));
-  await pause();
   const spectrum = seen && spectrumMiss(seen), [blur, other] = fitBlur(widths, spectrum);
-  await pause();
   if (!blur) return null;
   const sure = spectrum !== null && spectrum(null) - spectrum(blur) > SURELY_BLURRED;
   return sure || blur.kind === 'smear' || sharpness !== null && sharpness * Math.hypot(OWN_WIDTH, DISK_WIDTH * blur.radius) < 1.2 ? { blur, sure, other: sure ? null : other } : null;

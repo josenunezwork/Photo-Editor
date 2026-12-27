@@ -512,7 +512,7 @@ describe('useDocumentIO', () => {
     expect(Object.isFrozen(outcome)).toBe(true);
     expect(Object.getPrototypeOf(outcome)).toBeNull();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage({ name: 'notes.txt', type: 'text/plain' }), 'error');
+    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage({ name: 'notes.txt', type: 'text/plain' }), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
   });
 
   it('names the GIMP export route when a single .xcf is opened', async () => {
@@ -527,7 +527,7 @@ describe('useDocumentIO', () => {
     const file = new File(['gimp xcf v011'], 'edit.xcf', { type: '' });
     await expect(result.current.openFileByMode(file, 'open')).resolves.toEqual({ opened: false });
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage(file), 'error');
+    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage(file), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
   });
 
   it.each(['picker', 'drop'] as const)('names the GIMP export route for a single .xcf from the %s', async (route) => {
@@ -561,7 +561,7 @@ describe('useDocumentIO', () => {
     await result.current.openPickedFiles([new File(['x'], 'notes.txt', { type: 'text/plain' })], 'open');
 
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage({ name: 'notes.txt', type: 'text/plain' }), 'error');
+    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage({ name: 'notes.txt', type: 'text/plain' }), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
     expect(showToast.mock.lastCall?.[0]).toMatch(/\bJPEG\b.*\bPNG\b.*\bWebP\b/u);
   });
 
@@ -1175,7 +1175,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     try {
       await expect(result.current.openPhotoshopInDocumentTab(new File(['psd'], 'offline.psd'))).resolves.toBe(false);
-      expect(showToast).toHaveBeenCalledWith(photoshopSupportCopy.unavailable, 'error', expect.objectContaining({ label: photoshopSupportCopy.retry }));
+      expect(showToast).toHaveBeenCalledWith(photoshopSupportCopy.unavailable, 'error', expect.objectContaining({ label: photoshopSupportCopy.retry }), undefined, OPEN_BATCH_NOTICE_POLICY);
       expect(useEditorStore.getState().document).toBe(source);
       expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
       expect(ports.tabOperationBusyRef.current).toBe(false);
@@ -1934,7 +1934,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(rememberRecentFile).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(IO_COPY.openNamed('opened.png'), 'error');
+    expect(showToast).toHaveBeenCalledWith(IO_COPY.openNamed('opened.png'), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
     rememberRecentFile.mockRestore();
   });
 

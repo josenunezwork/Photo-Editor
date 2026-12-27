@@ -1,25 +1,14 @@
 /**
- * Session and commit machinery for Filter ▸ Sharp and Soft ▸ Recover Detail….
- *
- * Reads the active raster layer's blur off the main thread (`recoverDetailRead.worker.ts`), runs
- * `PHOTO_DEBLUR_METHOD` (and the noisy-photo clean-delta pass matching Ask) through the multi-worker
- * `WholeLayerFilterWorkerHost`, previews live via `openFilterCanvasPreview`, and commits as a single
- * Undo step named "Recover Detail".
+ * What Filter ▸ Sharp and Soft ▸ Recover Detail… does with the photo: reads its blur, undoes it in the filter workers, and
+ * puts the result in place as one step of Undo. Reading, numbers and kernel are Ask's own.
  */
-import type { Compositor } from '@/engine/Compositor';
+import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
-import { PHOTO_DEBLUR_METHOD, photoDeblurParams, type PhotoBlur } from '@/lib/photoBlurShape';
-import {
-  BLUR_SMALL_EDGE,
-  BLUR_UNDONE_BY,
-  NOISY_DEBLUR_AMOUNT_SCALE,
-  noisyDeblurDenoiseParams,
-  sharpestCellRects,
-} from '@/lib/photoBlurSharpness';
-import { decodeNoiseProfile, isGrainyPhoto, isNoisyPhoto } from '@/lib/photoNoise';
-import type { BlurToUndo } from '@/lib/pixelOps/photoBlurTrial';
+import { BLUR_UNDONE_BY, blurFromSteps, blurInSteps, PHOTO_MEND_METHOD } from '@/lib/photoBlurShape';
+import type { PhotoSoftness } from '@/lib/pixelOps/photoBlurTrial';
 import type { ShowNotification } from '@/lib/platform/notifications';
+import type { FoundBlur } from '@/lib/shell/recoverDetailState';
 import { recordAppliedRecoverDetail } from '@/lib/shell/repeatLastFilter';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
@@ -40,6 +29,7 @@ import {
   commitBoundedRegionPixelOpTransaction,
 } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 import { eraseCoverageForTarget } from '@/ui/canvas/pixelOps/coverage';
+import { readLayerSoftness, SMALL_EDGE, type readSoftnessInWorker } from '@/ui/canvas/pixelOps/photoSoftnessParts';
 import {
   createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
@@ -49,25 +39,15 @@ import { type WholeLayerFilterCoverage, type WholeLayerFilterSelectionScope } fr
 import { planWholeLayerFilterUpload } from '@/ui/canvas/pixelOps/wholeLayerFilterUploadPlan';
 import { createWholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerFactory';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
-import type { WholeLayerFilterWorkerCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
 import { wholeLayerPixelOpReadbackMatches } from '@/ui/canvas/pixelOps/wholeLayerPixelOpReadback';
 import {
   commitWholeLayerPixelOpTransaction,
   WholeLayerPixelOpIntegrityError,
   wholeLayerPixelOpPublicationIsExact,
 } from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
-import type { PreviewFrame } from '@/ui/dialogs/filterDialogPreviewParams';
 
 import { RECOVER_DETAIL_COPY as COPY } from './recoverDetailCopy';
-import {
-  RECOVER_DETAIL_FULL_PREVIEW_EDGE,
-  RECOVER_DETAIL_PREVIEW_MAX_EDGE,
-  recoverDetailAmount,
-} from './recoverDetailMath';
-import type { RecoverDetailPatchInput, RecoverDetailWorkerReply, RecoverDetailWorkerRequest } from './recoverDetailRead.worker';
-
-/** Yields one task between large buffer copies so the browser keeps painting smoothly. */
-const pause = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+import { recoverDetailParams } from './recoverDetailStrength';
 
 /** Active raster layer eligibility check matching Reduce Noise and its neighbors. */
 export function activeRecoverDetailLayer(document: Document | null): { readonly layer: Layer } | { readonly refusal: string } {
@@ -93,332 +73,79 @@ export function recoverDetailCoverage(
   return !bytes && rect.w === size.width && rect.h === size.height ? 'whole' : coverage;
 }
 
-function serializeWorkerCoverage(coverage: WholeLayerFilterCoverage): {
-  readonly payload?: WholeLayerFilterWorkerCoverage;
-  readonly transfer: Transferable[];
-} {
-  if (coverage === 'whole' || coverage === 'none') return { transfer: [] };
-  const bytes = coverage.bytes ? (coverage.bytes.slice().buffer as ArrayBuffer) : null;
-  return {
-    payload: { rect: { ...coverage.rect }, bytes },
-    transfer: bytes ? [bytes] : [],
-  };
-}
-
-/** Computed full-size output plus optional downsampled preview for >2560 px photos. */
-export interface RecoverDetailComputed {
-  readonly output: Uint8ClampedArray;
-  readonly preview: PreviewFrame;
-}
-
 export interface RecoverDetailEngineDeps {
-  readonly createHelper?: () => Worker;
   readonly createFilterHost?: () => WholeLayerFilterWorkerHost;
+  readonly readSoftness?: typeof readSoftnessInWorker;
 }
 
-/**
- * Worker-backed compute engine for Recover Detail. Keeps the source buffer and (for noisy photos)
- * the one-time denoised copy resident without detaching them, so slider adjustments never repeat
- * noise reduction and aborting mid-flight never loses source pixels.
- */
+/** Works the photo out in the filter workers and keeps its pixels, so that a new strength starts from them again and a stopped one loses nothing. */
 export class RecoverDetailEngine {
-  readonly #createHelper: () => Worker;
-  readonly #createFilterHost: () => WholeLayerFilterWorkerHost;
-  #filterHost: WholeLayerFilterWorkerHost | null = null;
-  #helperWorker: Worker | null = null;
-  #helperHasOriginal = false;
-  #helperHasClean = false;
-  #nextId = 0;
+  readonly #deps: RecoverDetailEngineDeps;
+  #host: WholeLayerFilterWorkerHost | null = null;
   #disposed = false;
+  #source: Readonly<{ width: number; height: number; data: Uint8ClampedArray; noise: string }> | null = null;
 
-  #width = 0;
-  #height = 0;
-  #original: Uint8ClampedArray | null = null;
-  #noiseEncoded: string | null = null;
-  #grainStays = false;
-  #grainy = false;
-  #clean: Uint8ClampedArray | null = null;
+  constructor(deps: RecoverDetailEngineDeps = {}) { this.#deps = deps; }
 
-  constructor(deps?: RecoverDetailEngineDeps) {
-    this.#createHelper = deps?.createHelper
-      ?? (() => new Worker(new URL('./recoverDetailRead.worker.ts', import.meta.url), { type: 'module' }));
-    this.#createFilterHost = deps?.createFilterHost ?? createWholeLayerFilterWorkerHost;
+  // As many workers as Ask takes: where the photo is cut into bands is the same then, and so is every pixel.
+  #ensureHost(): WholeLayerFilterWorkerHost {
+    return this.#host ??= this.#deps.createFilterHost?.() ?? createWholeLayerFilterWorkerHost({ maxBandWorkers: 16 });
   }
 
-  #ensureHelper(): Worker {
-    if (!this.#helperWorker) {
-      this.#helperWorker = this.#createHelper();
-      this.#helperHasOriginal = false;
-      this.#helperHasClean = false;
-    }
-    return this.#helperWorker;
+  /** A copy to hand to the workers, which take it away. The window may draw before and after. */
+  async #copy(data: Uint8ClampedArray): Promise<Uint8ClampedArray> {
+    const copy = new Uint8ClampedArray(data);
+    if (copy.length > 4_000_000) await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+    return copy;
   }
 
-  #ensureFilterHost(): WholeLayerFilterWorkerHost {
-    if (!this.#filterHost) {
-      this.#filterHost = this.#createFilterHost();
-    }
-    return this.#filterHost;
+  /** Reads how the layer is blurred, as Ask does. */
+  readSoftness(compositor: Compositor, layer: Layer, size: Readonly<{ width: number; height: number }>, small: ReadbackPixels, signal: AbortSignal): Promise<PhotoSoftness | null> {
+    return readLayerSoftness(compositor, layer, size, small, signal, this.#deps.readSoftness);
   }
 
-  #callHelper<K extends RecoverDetailWorkerReply['kind']>(
-    build: (id: number) => { readonly request: RecoverDetailWorkerRequest; readonly transfer?: Transferable[] },
-    expectedKind: K,
-    signal: AbortSignal,
-    options?: Readonly<{ terminateOnAbort?: boolean }>,
-  ): Promise<Extract<RecoverDetailWorkerReply, { kind: K }> | null> {
-    if (this.#disposed || signal.aborted) return Promise.resolve(null);
-    const worker = this.#ensureHelper();
-    const id = ++this.#nextId;
-    const { request, transfer } = build(id);
-    const terminateOnAbort = options?.terminateOnAbort ?? true;
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (value: Extract<RecoverDetailWorkerReply, { kind: K }> | null) => {
-        if (settled) return;
-        settled = true;
-        worker.removeEventListener('message', onMessage);
-        worker.removeEventListener('error', onError);
-        worker.removeEventListener('messageerror', onError);
-        signal.removeEventListener('abort', onAbort);
-        resolve(value);
-      };
-      const onMessage = (event: MessageEvent<RecoverDetailWorkerReply>) => {
-        const reply = event.data;
-        if (reply.id !== id) return;
-        finish(reply.kind === expectedKind ? (reply as Extract<RecoverDetailWorkerReply, { kind: K }>) : null);
-      };
-      const onError = () => {
-        this.#dropHelper();
-        finish(null);
-      };
-      const onAbort = () => {
-        if (terminateOnAbort) this.#dropHelper();
-        finish(null);
-      };
-      worker.addEventListener('message', onMessage);
-      worker.addEventListener('error', onError);
-      worker.addEventListener('messageerror', onError);
-      signal.addEventListener('abort', onAbort, { once: true });
-      try {
-        worker.postMessage(request, transfer ?? []);
-      } catch {
-        this.#dropHelper();
-        finish(null);
-      }
-    });
-  }
-
-  #dropHelper(): void {
-    this.#helperWorker?.terminate();
-    this.#helperWorker = null;
-    this.#helperHasOriginal = false;
-    this.#helperHasClean = false;
-  }
-
-  /** Runs `readPhotoSharpness` + `findBlurToUndo` in the helper worker (0 ms main-thread block). */
-  async readBlur(parts: readonly RecoverDetailPatchInput[], signal: AbortSignal): Promise<BlurToUndo | 'sharp' | 'rims' | null> {
-    const transfer = parts.map((part) => part.pixels);
-    const reply = await this.#callHelper(
-      (id) => ({ request: { id, kind: 'read-blur', parts }, transfer }),
-      'blur',
-      signal,
-      { terminateOnAbort: true },
-    );
-    return reply ? reply.result : null;
-  }
-
-  /**
-   * Takes ownership of the layer's freshly read full-res pixels once (avoiding a redundant 96 MB
-   * main-thread copy) and measures whole-photo noise off-thread.
-   */
-  async loadSource(
-    pixels: Uint8Array | Uint8ClampedArray,
-    width: number,
-    height: number,
-    signal: AbortSignal,
-  ): Promise<boolean> {
+  /** Takes over the layer's freshly read pixels and measures their noise once, for every strength that follows. */
+  async loadSource(pixels: Uint8Array | Uint8ClampedArray, width: number, height: number, signal: AbortSignal): Promise<boolean> {
+    const data = new Uint8ClampedArray(pixels.buffer as ArrayBuffer, pixels.byteOffset, pixels.byteLength), copy = await this.#copy(data);
     if (this.#disposed || signal.aborted) return false;
-    if (this.#original && this.#original.byteLength > 0 && this.#width === width && this.#height === height && this.#noiseEncoded !== null) {
-      return true;
-    }
-    const owned = pixels.byteOffset === 0 && pixels.byteLength === pixels.buffer.byteLength
-      ? new Uint8ClampedArray(pixels.buffer, 0, pixels.byteLength)
-      : new Uint8ClampedArray(pixels);
-    const buffer = owned.buffer as ArrayBuffer;
-    const reply = await this.#callHelper(
-      (id) => ({ request: { id, kind: 'measure-noise', width, height, pixels: buffer }, transfer: [buffer] }),
-      'noise',
-      signal,
-      { terminateOnAbort: true },
-    );
-    if (!reply || this.#disposed || signal.aborted) return false;
-    const decoded = decodeNoiseProfile(reply.noise);
-    this.#width = width;
-    this.#height = height;
-    this.#original = new Uint8ClampedArray(reply.pixels);
-    this.#noiseEncoded = reply.noise;
-    this.#grainStays = decoded !== null && isNoisyPhoto(decoded);
-    this.#grainy = decoded !== null && isGrainyPhoto(decoded);
-    this.#clean = null;
-    this.#helperHasOriginal = reply.hasCachedOriginal;
-    this.#helperHasClean = false;
+    const host = this.#ensureHost(), stop = () => { host.cancel('Recover Detail canceled.'); };
+    signal.addEventListener('abort', stop, { once: true });
+    const noise = await host.measureNoise({ identity: host.nextIdentity('recover-detail', 'noise', 0), width, height, pixels: copy });
+    signal.removeEventListener('abort', stop);
+    if (noise === null || this.#isStopped(signal)) return false;
+    this.#source = { width, height, data, noise };
     return true;
   }
 
-  get original(): Uint8ClampedArray | null {
-    return this.#original && this.#original.byteLength > 0 ? this.#original : null;
-  }
-
-  /**
-   * Computes full-size deblurred pixels matching Ask byte-for-byte at 100%, plus a viewport-sized
-   * preview frame when the photo is larger than `RECOVER_DETAIL_FULL_PREVIEW_EDGE`.
-   */
-  async compute(input: Readonly<{
-    blur: PhotoBlur;
-    baseAmount: number;
-    strength: number;
-    coverage: WholeLayerFilterCoverage;
-    preserveAlpha: boolean;
-    wantPreview: boolean;
-    signal: AbortSignal;
-  }>): Promise<RecoverDetailComputed | null> {
-    const { blur, baseAmount, strength, coverage, preserveAlpha, wantPreview, signal } = input;
-    const original = this.original;
-    if (this.#disposed || signal.aborted || !original || this.#noiseEncoded === null) return null;
-    if (coverage === 'none') return null;
-    const width = this.#width;
-    const height = this.#height;
-    if (strength <= 0) {
-      return {
-        output: original,
-        preview: { width, height, data: original },
-      };
-    }
-
-    const effectiveAmount = recoverDetailAmount(baseAmount, strength);
-    const host = this.#ensureFilterHost();
+  /** The whole layer, mended. Null when it was stopped or failed. */
+  async compute({ found, strength, coverage, preserveAlpha, signal }: Readonly<{
+    found: FoundBlur; strength: number; coverage: WholeLayerFilterCoverage; preserveAlpha: boolean; signal: AbortSignal;
+  }>): Promise<Uint8ClampedArray | null> {
+    const source = this.#source;
+    if (!source || strength <= 0 || coverage === 'none' || this.#isStopped(signal)) return null;
+    const { width, height, noise } = source, pixels = await this.#copy(source.data);
+    if (this.#isStopped(signal)) return null;
+    const host = this.#ensureHost();
     if (host.busy) host.cancel('Superseded Recover Detail computation.');
-
-    if (!this.#grainStays) {
-      const copy = new Uint8ClampedArray(original.length);
-      copy.set(original);
-      if (copy.length > 4_000_000) await pause();
-      if (this.#disposed || signal.aborted) return null;
-      const outcome = await host.run({
-        identity: host.nextIdentity('recover-detail', 'layer', 0),
-        method: PHOTO_DEBLUR_METHOD,
-        params: photoDeblurParams(blur, effectiveAmount),
-        width,
-        height,
-        pixels: copy,
-        coverage,
-        preserveAlpha,
-      }, signal);
-      if (outcome.kind !== 'ok' || this.#disposed || signal.aborted) return null;
-      const output = outcome.data;
-      if (wantPreview && Math.max(width, height) > RECOVER_DETAIL_FULL_PREVIEW_EDGE) {
-        const buffer = output.buffer as ArrayBuffer;
-        const small = await this.#callHelper(
-          (id) => ({ request: { id, kind: 'downsample', width, height, pixels: buffer, maxEdge: RECOVER_DETAIL_PREVIEW_MAX_EDGE }, transfer: [buffer] }),
-          'downsampled',
-          signal,
-          { terminateOnAbort: false },
-        );
-        if (!small || this.#disposed || signal.aborted) return null;
-        return {
-          output: new Uint8ClampedArray(small.source),
-          preview: { width: small.width, height: small.height, data: new Uint8ClampedArray(small.pixels) },
-        };
-      }
-      return { output, preview: { width, height, data: output } };
-    }
-
-    // Noisy photo: exact same 2-step grain-preserving pipeline as Ask (denoise once -> deblur clean -> delta onto original).
-    if (!this.#clean) {
-      const denoiseCopy = new Uint8ClampedArray(original.length);
-      denoiseCopy.set(original);
-      if (denoiseCopy.length > 4_000_000) await pause();
-      if (this.#disposed || signal.aborted) return null;
-      const cleaned = await host.run({
-        identity: host.nextIdentity('recover-detail', 'denoise', 0),
-        method: 'denoiseImage',
-        params: { ...noisyDeblurDenoiseParams(this.#grainy), noise: this.#noiseEncoded },
-        width,
-        height,
-        pixels: denoiseCopy,
-      }, signal);
-      if (cleaned.kind !== 'ok' || this.#disposed || signal.aborted) return null;
-      this.#clean = cleaned.data;
-      this.#helperHasClean = false;
-    }
-
-    const cleanCopy = new Uint8ClampedArray(this.#clean.length);
-    cleanCopy.set(this.#clean);
-    if (cleanCopy.length > 4_000_000) await pause();
-    if (this.#disposed || signal.aborted) return null;
-
-    const deblurred = await host.run({
-      identity: host.nextIdentity('recover-detail', 'deblur', 0),
-      method: PHOTO_DEBLUR_METHOD,
-      params: { ...photoDeblurParams(blur, effectiveAmount * NOISY_DEBLUR_AMOUNT_SCALE), noise: this.#noiseEncoded },
-      width,
-      height,
-      pixels: cleanCopy,
+    const outcome = await host.run({
+      identity: host.nextIdentity('recover-detail', 'layer', 0), method: PHOTO_MEND_METHOD, params: { ...recoverDetailParams(found, strength), noise }, width, height, pixels, coverage, preserveAlpha,
     }, signal);
-    if (deblurred.kind !== 'ok' || this.#disposed || signal.aborted) return null;
-
-    // Never transfer `this.#original` or `this.#clean`: keep them intact on the main thread and
-    // upload into `#helperWorker` once (structured clone on first use or after worker error).
-    const deblurBuffer = deblurred.data.buffer as ArrayBuffer;
-    const cov = serializeWorkerCoverage(coverage);
-    const sendOriginal = !this.#helperHasOriginal ? original : undefined;
-    const sendClean = !this.#helperHasClean ? this.#clean : undefined;
-    const blended = await this.#callHelper(
-      (id) => ({
-        request: {
-          id,
-          kind: 'blend-grain',
-          width,
-          height,
-          original: sendOriginal,
-          clean: sendClean,
-          deblurred: deblurBuffer,
-          coverage: cov.payload,
-          preserveAlpha,
-          previewEdge: wantPreview ? RECOVER_DETAIL_PREVIEW_MAX_EDGE : undefined,
-        },
-        transfer: [deblurBuffer, ...cov.transfer],
-      }),
-      'blended',
-      signal,
-      { terminateOnAbort: false },
-    );
-    if (!blended || this.#disposed || signal.aborted) return null;
-    this.#helperHasOriginal = true;
-    this.#helperHasClean = true;
-    const output = new Uint8ClampedArray(blended.output);
-    const preview: PreviewFrame = blended.preview
-      ? { width: blended.preview.width, height: blended.preview.height, data: new Uint8ClampedArray(blended.preview.pixels) }
-      : { width, height, data: output };
-    return { output, preview };
+    return outcome.kind === 'ok' && !this.#isStopped(signal) ? outcome.data : null;
   }
 
-  cancelWork(): void {
-    this.#filterHost?.cancel('Recover Detail canceled.');
-  }
+  #isStopped(signal: AbortSignal): boolean { return this.#disposed || signal.aborted; }
+
+  cancelWork(): void { this.#host?.cancel('Recover Detail canceled.'); }
 
   dispose(): void {
     this.#disposed = true;
-    this.#filterHost?.dispose();
-    this.#filterHost = null;
-    this.#dropHelper();
-    this.#original = null;
-    this.#clean = null;
+    this.#host?.dispose();
+    this.#host = null;
+    this.#source = null;
   }
 }
 
-/** Reads the twelve sharpest 256 px patches of `layer` and runs `findBlurToUndo` in the worker. */
+/** The blur of `layer` as Ask would undo it, or null when the layer cannot be read. */
 export async function readActiveLayerBlur(
   compositor: Compositor,
   document: Document,
@@ -426,52 +153,25 @@ export async function readActiveLayerBlur(
   engine: RecoverDetailEngine,
   signal: AbortSignal,
   coverage: WholeLayerFilterCoverage = 'whole',
-): Promise<BlurToUndo | 'sharp' | 'rims' | null> {
-  if (coverage === 'whole' && useEditorStore.getState().history.undoStack.some((step) => BLUR_UNDONE_BY.has(step))) {
-    return 'rims';
-  }
+): Promise<FoundBlur | 'sharp' | 'rims' | null> {
+  if (coverage === 'whole' && useEditorStore.getState().history.undoStack.some((step) => BLUR_UNDONE_BY.has(step))) return 'rims';
   const { w: width, h: height } = layerSourceSize(layer);
   if (width < 1 || height < 1) return 'sharp';
-  const plainLayerDoc: Document = {
-    ...document,
-    width,
-    height,
-    selection: null,
+  // The layer's own pixels alone. A clipped layer without what it is clipped to would come out empty.
+  const alone: Document = {
+    ...document, width, height, selection: null,
     layers: [{
-      ...layer,
-      effects: [],
-      styles: [],
-      hasMask: false,
-      maskEnabled: false,
-      clipToBelow: false,
-      blendIf: undefined,
-      visible: true,
-      opacity: 1,
-      blendMode: 'normal',
-      offset: { x: 0, y: 0 },
-      size: { w: width, h: height },
-      rotation: 0,
-      quad: undefined,
-      parentId: null,
+      ...layer, effects: [], styles: [], hasMask: false, maskEnabled: false, clipToBelow: false, blendIf: undefined, visible: true, opacity: 1,
+      blendMode: 'normal', offset: { x: 0, y: 0 }, size: { w: width, h: height }, rotation: 0, quad: undefined, parentId: null,
     }],
   };
-  const small = await compositor.captureCompositeSampleAsync(plainLayerDoc, BLUR_SMALL_EDGE, signal);
+  const small = await compositor.captureCompositeSampleAsync(alone, SMALL_EDGE, signal);
   if (!small || signal.aborted) return null;
-  const rects = sharpestCellRects(small, width, height);
-  const parts: RecoverDetailPatchInput[] = [];
-  for (const rect of rects) {
-    if (signal.aborted) return null;
-    const patch = await compositor.readLayerRegionPixelsSrgbAsync(layer, {
-      x: rect.x,
-      y: rect.y,
-      w: rect.width,
-      h: rect.height,
-    });
-    if (!patch || signal.aborted) return null;
-    const copy = new Uint8ClampedArray(patch.data);
-    parts.push({ width: patch.width, height: patch.height, pixels: copy.buffer });
-  }
-  return engine.readBlur(parts, signal);
+  const softness = await engine.readSoftness(compositor, layer, { width, height }, small, signal);
+  if (!softness || signal.aborted) return null;
+  if (typeof softness.blur !== 'object') return softness.blur;
+  const undo = blurFromSteps(blurInSteps(softness.blur));
+  return undo ? { blur: undo.blur, amount: undo.amount, grain: softness.grain } : 'sharp';
 }
 
 /** Waits for pending upgrades and graphics catch-up, returning the ready active raster layer or a refusal. */
@@ -514,14 +214,13 @@ export async function commitRecoverDetailPixels(input: Readonly<{
   height: number;
   output: Uint8ClampedArray;
   coverage: WholeLayerFilterCoverage;
-  blur: PhotoBlur;
-  amount: number;
+  found: FoundBlur;
   strength: number;
   signal: AbortSignal;
   beforeCommit?: () => void;
   showToast?: ShowNotification;
 }>): Promise<{ readonly ok: true; readonly revisionAfter: number } | { readonly ok: false; readonly reason: string }> {
-  const { compositor, document, layer, width, height, output, coverage, blur, amount, strength, signal, beforeCommit, showToast } = input;
+  const { compositor, document, layer, width, height, output, coverage, found, strength, signal, beforeCommit, showToast } = input;
   const { resourceBridge, commitCompletedResourceCommand } = useEditorStore.getState();
   const copyLayerChecked = resourceBridge?.copyLayerChecked;
   const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
@@ -667,7 +366,7 @@ export async function commitRecoverDetailPixels(input: Readonly<{
     }
 
     if (coverage === 'whole') BLUR_UNDONE_BY.add(publication.publishedCommand);
-    recordAppliedRecoverDetail(blur, amount, strength);
+    recordAppliedRecoverDetail(found, strength);
     shopReadyPort()?.markDirty();
     showDocumentEditSuccess(showToast ?? shopReadyPort()?.notify, COPY.applied, commitWitness);
     return { ok: true, revisionAfter: commitWitness.revision };
