@@ -1,7 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { Compositor } from '@/engine/Compositor';
 import { readPhotoSharpness, type PhotoSoftness } from '@/lib/automation/agent/creativePartner/photoSharpness';
-import { blurFitsSharpness, edgeWidths, fitBlur } from '@/lib/photoBlurReading';
+import { blurFitsSharpness, edgeWidths, fitBlur, isBlurSlight } from '@/lib/photoBlurReading';
 
 /** Six parts say how sharp the photo is; which way it is blurred takes edges in every direction, so more of them. */
 const PART = 256, PARTS = 6, BLUR_PARTS = 12, SMALL_EDGE = 256;
@@ -37,6 +37,6 @@ export function askPhotoSoftness(document: Document, renderer: Compositor): Phot
   try {
     const parts = sharpestParts(document, renderer, renderer.captureCompositeSample(document, SMALL_EDGE));
     const sharpness = readPhotoSharpness(parts.slice(0, PARTS)), blur = isPlainPhoto(document) ? fitBlur(edgeWidths(parts)) : null;
-    return { sharpness, blur: blur && blurFitsSharpness(blur, sharpness) ? blur : null };
+    return { sharpness, blur: blur && isBlurSlight(blur) && blurFitsSharpness(blur, sharpness) ? blur : null };
   } catch { return null; }
 }
