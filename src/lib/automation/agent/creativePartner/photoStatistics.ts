@@ -1,6 +1,7 @@
 import { lightWitnesses } from '@/lib/color/lightWitnesses';
 import { standsOnWhite } from '@/lib/color/whiteGround';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import { lightestColor } from './colorOfLight';
 
 /** Local composite estimates, never provider input or preservation evidence (ADR 0103). */
 export interface PhotoStatistics {
@@ -23,6 +24,8 @@ export interface PhotoStatistics {
   readonly lightColor?: readonly [number, number];
   /** The same from the brightest things alone. In a faded print each dye has lost its own share of contrast, and edges mislead. */
   readonly brightColor?: readonly [number, number];
+  /** The same from the lightest things, where one channel may be cut off: see `lightestColor`. */
+  readonly lightestColor?: readonly [number | null, number | null];
   readonly conflictingWhiteBalance?: boolean;
   /** Light the open draft already adds: the other numbers are of the photo under it. */
   readonly draftExposureMilliEv?: number;
@@ -48,7 +51,17 @@ export interface PhotoStatistics {
   readonly gamutEdgeShadowFraction?: number;
   /** Only the photo open in Ask carries this (`withExposureEvidence`); a batch's numbers never do. */
   readonly exposureEvidence?: ExposureEvidence;
+  /** What tells a fault nobody named from a photo that is meant so. Only the whole photo open in Ask carries it. */
+  readonly faultEvidence?: FaultEvidence;
 }
+export type FaultEvidence = Readonly<{
+  /** How much of what is neither black nor cut off is gray to within three hundredths. */
+  grayShare: number;
+  /** The light a fifth of the photo reaches, against its lightest things. */
+  upperLight: number;
+  /** How much of the photo has a channel that is cut off. */
+  cutOffShare: number;
+}>;
 export type ExposureEvidence = Readonly<{
   /** The backdrop may be white paper photographed dark. A lit grey wall measures the same, so nothing here says which it is. */
   maybeWhitePaper: boolean;
@@ -111,11 +124,11 @@ export function safeTemperaturePermille(stats: PhotoStatistics, wantedTemperatur
 }
 
 /** Both witnesses of the light's color, equally heard, and the brightest things alone. */
-function lightColorOf(rgba: Uint8Array | Uint8ClampedArray, { width }: PhotoSampleDimensions): Pick<PhotoStatistics, 'lightColor' | 'brightColor'> {
-  const seen = lightWitnesses(rgba, width);
+function lightColorOf(rgba: Uint8Array | Uint8ClampedArray, { width }: PhotoSampleDimensions): Pick<PhotoStatistics, 'lightColor' | 'brightColor' | 'lightestColor'> {
+  const seen = lightWitnesses(rgba, width), lightest = lightestColor(rgba);
   if (!seen) return {};
   const both = (c: 0 | 1) => Math.sqrt(seen.edges[c] * seen.brightest[c]);
-  return { lightColor: Object.freeze([both(0), both(1)] as const), brightColor: seen.brightest };
+  return { lightColor: Object.freeze([both(0), both(1)] as const), brightColor: seen.brightest, ...(lightest ? { lightestColor: lightest } : {}) };
 }
 
 export interface SafeContrastBounds {

@@ -1,5 +1,5 @@
 import { noirCurveEndpoints, subjectVignettePlacement } from './lookPhotoAnalysis';
-import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish, readPhotoComplaint, readPhotoStatement } from './namedProblems';
+import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish, readPhotoComplaint, readPhotoStatement, saysThingIsDark } from './namedProblems';
 import { measuredEnhancement } from './measuredEnhancement';
 import { MARK_REMOVAL_INITIAL_PERMILLE, readMarkRemovalRequest } from './markRemovalRequest';
 import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
@@ -40,9 +40,9 @@ import {
   safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv,
   solveSafeContrast,
-  autoCorrection,
   estimateWhiteBalance,
 } from './photoCorrection';
+import { enhancePhoto } from './unnamedFaults';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
@@ -473,6 +473,11 @@ const valuesOf = (operation: CreativeAssignmentOperationValueV1 | CreativeAssign
   return { ...rest } as Values;
 };
 type Origin = CreativeAssignmentStageRequestV1['attempt']['origin'];
+/** The light the draft already gives this thing, so that the same words twice do not give all of it twice. */
+function withThingsLight(statistics: PhotoStatistics, program: Parameters<typeof findOperation>[0], scope: CreativeAssignmentScopeV1): PhotoStatistics {
+  const drafted = findOperation(program, 'exposure', scope);
+  return drafted?.kind === 'exposure' ? { ...statistics, draftExposureMilliEv: drafted.exposureMilliEv } : statistics;
+}
 /** Measured on the photo under the draft: `once`, what the draft holds in the same direction already counts toward it. */
 const withMeasured = (held: number, measured: number, once: boolean | undefined): number =>
   once && held * measured > 0 ? Math.sign(held) * Math.max(Math.abs(held), Math.abs(measured)) : held + measured;
@@ -1807,13 +1812,13 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     if (scope.kind === 'whole-photo' && isOldPhotoRequest(stripConversationalEdgesV1(repairAskSpellingV1(wording).text))) return failure('unsupported');
     const cast = readColourCastRequest(wording);
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
-    const wish = readMeasuredWish(wording, statistics);
+    const wish = readMeasuredWish(wording, statistics) ?? (scope.kind === 'region' && saysThingIsDark(wording) ? 'light' : null);
     if (statistics && (cast || wish)) {
       const existingTemp = findOperation(request.program, 'temperature', scope);
       const existingWb = existingTemp?.kind === 'temperature'
         ? { temperaturePermille: existingTemp.temperaturePermille, tintPermille: existingTemp.tintPermille }
         : undefined;
-      const corrections = cast ? colourCastOperations(statistics, cast, existingWb) : measuredEnhancement(statistics, wish!);
+      const corrections = cast ? colourCastOperations(statistics, cast, existingWb) : measuredEnhancement(scope.kind === 'region' ? withThingsLight(statistics, request.program, scope) : statistics, wish!);
       return corrections.map(correction => {
         const current = valuesOf(findOperation(request.program, correction.kind, scope)) ?? NEUTRAL[correction.kind];
         const values = { ...current };
@@ -1857,14 +1862,14 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       corrections = [balance.operation];
     } else {
       if (!statistics) return failure('unsupported');
-      corrections = autoCorrection(statistics, correctionKind);
+      corrections = enhancePhoto(statistics, correctionKind);
     }
     if (correctionKind !== 'colour' && scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supportAt(request, operation, scope) !== 'executable'))) {
       // A marquee supplies a hard edit boundary even when its statistics cannot support an automatic correction.
       if (request.requireRegionalAdjustment) return failure('guided');
       target = { kind: 'whole-photo' };
       if (!request.photoStatistics) return one({ operation: null, scope: target, support: 'unsupported' });
-      corrections = autoCorrection(request.photoStatistics, correctionKind);
+      corrections = enhancePhoto(request.photoStatistics, correctionKind);
     }
     if (corrections.length === 0) return one({ operation: null, scope: target, support: 'already-satisfied' });
     return corrections.map(correction => {

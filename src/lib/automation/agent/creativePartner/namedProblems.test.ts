@@ -2,16 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { measuredEnhancement } from './measuredEnhancement';
 import { colourCastOperations, readMeasuredWish } from './namedProblems';
 import { analysePhotoStatistics } from './photoStatistics';
+import { withExposureEvidence } from './photoStatisticsExposure';
 import { sideInShade } from './sideShade';
+import { enhancePhoto } from './unnamedFaults';
 
 const toLight = (v: number) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 const toByte = (v: number) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
 /** Gray and white things, and a plain orange wall that takes a third of the photo, seen in this light. */
-function roomPhoto(light: readonly [number, number, number], { haze = 0 } = {}) {
+function roomPhoto(light: readonly [number, number, number], { haze = 0, ground = 150 } = {}) {
   const width = 96, height = 96, data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const wall = x < width / 3, thing = !wall && Math.floor(x / 12) % 2 && Math.floor(y / 12) % 2 ? [40, 238, 90][Math.floor(x / 12) % 3]! : 0;
-    const paint = thing ? [thing, thing, thing] : wall ? [190, 130, 90] : [150, 150, 150];
+    const paint = thing ? [thing, thing, thing] : wall ? [190, 130, 90] : [ground, ground, ground];
     data.set([...paint.map((v, c) => toByte(Math.min(1, toLight(v / 255) * light[c]! * (1 - haze) + haze))), 255], (y * width + x) * 4);
   }
   return { width, height, data };
@@ -25,6 +27,21 @@ describe('what a person says is wrong is measured on the photo', () => {
     const t = operation.temperaturePermille / 1000, tint = operation.tintPermille / 1000;
     const gray = [1 + 0.3 * t + 0.06 * tint, 1 - 0.12 * tint, 1 - 0.3 * t + 0.06 * tint].map((gain, c) => gain * light[c]! ** (1 / 2.3));
     expect(Math.max(...gray) / Math.min(...gray)).toBeLessThan(1.1);
+  });
+
+  it('finds the fault itself for “fix this photo”, and leaves a good photo and a sunset alone', () => {
+    const fix = (light: readonly [number, number, number], haze = 0) => {
+      const photo = roomPhoto(light, { haze, ground: 200 });
+      return enhancePhoto(withExposureEvidence(analysePhotoStatistics(photo.data, undefined, photo), photo.data, undefined, photo)!, 'all');
+    };
+    const [exposure] = fix([0.3, 0.3, 0.3]);
+    expect(exposure?.kind).toBe('exposure');
+    expect(Math.abs((exposure as { exposureMilliEv: number }).exposureMilliEv - 1740)).toBeLessThan(300);
+    expect(fix([1.2, 1, 0.55])).toMatchObject([{ kind: 'temperature' }]);
+    expect(fix([0.36, 0.3, 0.165]).map(op => op.kind)).toEqual(['exposure', 'temperature']);
+    expect(fix([0.7, 0.7, 0.7], 0.15)[0]).toMatchObject({ kind: 'curves' });
+    expect(fix([1, 1, 1])).toEqual([]);
+    expect(fix([1.05, 1, 0.85])).toEqual([]);
   });
 
   it('gives a dark photo the light it lacks, and a second request only one more step', () => {
