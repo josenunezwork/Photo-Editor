@@ -29,7 +29,8 @@ For product photos in a project on the screen, with no commands, see [Projects](
 | --- | --- | --- |
 | Finished pictures and a list of sizes | Every picture at every exact size, whole and on white | `graphics:prepare`, then [`graphics:pack`](GRAPHICS_PACK.md) |
 | Photos that must become square, wide and tall | Crops that always keep the part you marked | `studio:crops` |
-| Finished PNGs that are too heavy for a web page | JPEGs of the same size under a limit in bytes, and a page to compare them | `web:delivery` |
+| Photos or finished pictures for a website or an upload | JPEGs at most as wide and as heavy as you say, with names that work in a web address. Also turns the PNGs of `method` and `catalogue:release` into JPEGs with the old names | `photos:web` |
+| Finished PNGs that are too heavy for a web page | JPEGs of the same size under a limit in bytes, and a page to compare them before you approve | `web:delivery` |
 | Camera JPEGs, some lying on their side | Upright PNGs in standard color | `studio:camera` |
 
 ### Cards and campaigns from a list

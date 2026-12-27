@@ -2,7 +2,7 @@
 import type { Compositor } from '@/engine/Compositor';
 import { refineFullSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutFull';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
-import { BOX_EDGE, cutOutInBox, type PixelBox } from '@/lib/selection/boxCutout';
+import { BOX_EDGE, cutOutInBox, OUTLINE_EDGE, sharpenCut, type PixelBox } from '@/lib/selection/boxCutout';
 import { downscaleRgbaIfNeeded } from '@/lib/vector/traceColor';
 import type { Document } from '@/model/Document';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
@@ -64,7 +64,8 @@ async function byGround(cutting: Cutting, box: PixelBox, signal: AbortSignal): P
   const { data, height, width } = cutting, small = sampleOf(cutting, BOX_EDGE), scale = small.width / width;
   const thing = await cutOutInBox(small, { x: Math.round(box.x * scale), y: Math.round(box.y * scale), width: Math.round(box.width * scale), height: Math.round(box.height * scale) });
   if (!thing || signal.aborted) return null;
-  const alpha = await refineFullSubjectCutout(width, height, data.slice(), thing.map((value) => value * 255), { width: small.width, height: small.height }, signal);
+  const larger = sampleOf(cutting, OUTLINE_EDGE), sharp = sharpenCut(larger, thing, small.width, small.height);
+  const alpha = await refineFullSubjectCutout(width, height, data.slice(), sharp.map((value) => value * 255), { width: larger.width, height: larger.height }, signal);
   return alpha && Float32Array.from(alpha, (value) => value / 255);
 }
 

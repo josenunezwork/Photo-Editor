@@ -6,7 +6,8 @@ import { useEditorStore } from '@/state/editorStore';
 const EDGE = 256;
 /** A step of a point's value from 0 to 255 that counts as changed: one step alone is rounding. */
 const ONE_STEP = 1;
-/** Light and color that moved less than this, on points of which none moved far, is a change people do not see. */
+/** Light that moved less than this, on points of which none moved far, is a change people do not see. Color as a share says
+ * little here: a twentieth of the color of a pale wall is nothing. */
 const HARDLY = 0.015;
 const HARDLY_ANYWHERE = 0.03;
 
@@ -56,6 +57,6 @@ export function pictureChange(before: PixelBuffer, after: PixelBuffer): PictureC
     lightTimes: times(lightAfter, lightBefore), mostChanged: rounded(most / 255),
   };
   if (most === 0) return { ...change, note: 'The picture looks the same as before.' };
-  if (Math.abs(change.lightTimes - 1) >= HARDLY || Math.abs(change.colorTimes - 1) >= HARDLY || change.mostChanged >= HARDLY_ANYWHERE) return change;
+  if (Math.abs(change.lightTimes - 1) >= HARDLY || change.mostChanged >= HARDLY_ANYWHERE) return change;
   return { ...change, note: 'The picture hardly changed; a person may not see it. Sharpness and grain do not show in these numbers.' };
 }
