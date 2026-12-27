@@ -49,6 +49,8 @@ export interface PhotoStatistics {
   readonly safeVibrancePermille?: number;
   readonly safeVibranceFloorPermille?: number;
   readonly gamutEdgeShadowFraction?: number;
+  /** Of a chosen thing in the photo open in Ask: a tenth of it is lighter than this, in its brightest channel. A lit rim is less than that. */
+  readonly thingsLight?: number;
   /** Only the photo open in Ask carries this (`withExposureEvidence`); a batch's numbers never do. */
   readonly exposureEvidence?: ExposureEvidence;
   /** What tells a fault nobody named from a photo that is meant so. Only the whole photo open in Ask carries it. */

@@ -18,7 +18,7 @@ const isProductEdit = (operation: CreativeAssignmentOperationValueV1): operation
   operation.kind === 'frame-subject' || operation.kind === 'floor-shadow';
 
 export type PhotoStepRequest = Parameters<CreativeAssignmentStagePortsV1['interpret']>[0]
-  & Readonly<{ conversation?: CreativeAssignmentConversationV1 | null }>;
+  & Readonly<{ conversation?: CreativeAssignmentConversationV1 | null; placeLight?: Readonly<{ thingsLight: number; draftExposureMilliEv: number }> }>;
 type Interpreted = ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 

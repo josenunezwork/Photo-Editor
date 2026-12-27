@@ -17,6 +17,10 @@ export function withDraftExposure(stats: PhotoStatistics | null, draft: Creative
     ...(whole.some(operation => operation.kind === 'curves' && (operation.blackPermille < 0 || operation.whitePermille < 0 || operation.midPermille < 0)) ? { draftBendsTones: true } : {}) };
 }
 
+/** For a step that lights one thing: the numbers of that thing instead of the photo's. */
+export const withPlaceLight = (stats: PhotoStatistics | null, { placeLight }: Readonly<{ placeLight?: Pick<PhotoStatistics, 'thingsLight' | 'draftExposureMilliEv'> }>): PhotoStatistics | null =>
+  stats && placeLight ? { ...stats, ...placeLight } : stats;
+
 type Source = Readonly<{ document: Document; renderer: Compositor }>;
 type Sample = ReturnType<Compositor['captureCompositeSample']>;
 type Snapshot = Readonly<{ source: Source; sample: Sample; whole: PhotoStatistics | null; selected: PhotoStatistics | null }>;
@@ -28,6 +32,8 @@ type CachedVersionEntry = Readonly<{
 }>;
 
 export const PHOTO_STATISTICS_MAX_EDGE = 256;
+/** A chosen part with fewer points is a spot on a thing, not the thing: it gets the ordinary step, not one measured on it. */
+const LEAST_POINTS = 200;
 /** On a busy computer the numbers take a second or two; answering without them would give a fixed step, or a question, instead. */
 export const PHOTO_STATISTICS_WAIT_MS = 2500;
 const MAX_CACHED_VERSIONS_PER_RENDERER = 16;
@@ -206,20 +212,12 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
       snapshot = rebindSnapshot(snapshot, live);
       return snapshot;
     },
-    region(sample: Snapshot, key: string, readCoverage: () => Readonly<{ width: number; height: number; alpha8: Uint8Array }> | null): PhotoStatistics | null {
+    region(sample: Snapshot, key: string, readCoverage: (width: number, height: number) => Uint8Array | null): PhotoStatistics | null {
       const cached = regions.get(sample) ?? new Map<string, PhotoStatistics | null>();
       if (cached.has(key)) return cached.get(key)!;
-      const mask = readCoverage();
-      let result: PhotoStatistics | null = null;
-      if (mask && mask.width > 0 && mask.height > 0 && mask.alpha8.length === mask.width * mask.height) {
-        const coverage = new Uint8Array(sample.sample.width * sample.sample.height);
-        for (let y = 0; y < sample.sample.height; y++) for (let x = 0; x < sample.sample.width; x++) {
-          const mx = Math.min(mask.width - 1, Math.floor((x + 0.5) * mask.width / sample.sample.width));
-          const my = Math.min(mask.height - 1, Math.floor((y + 0.5) * mask.height / sample.sample.height));
-          coverage[y * sample.sample.width + x] = mask.alpha8[my * mask.width + mx]!;
-        }
-        result = withExposureEvidence(analysePhotoStatistics(sample.sample.data, coverage), sample.sample.data, coverage);
-      }
+      const { width, height, data } = sample.sample, coverage = readCoverage(width, height);
+      const measured = coverage && analysePhotoStatistics(data, coverage);
+      const result = measured && measured.sampleCount >= LEAST_POINTS ? withExposureEvidence(measured, data, coverage) : null;
       cached.set(key, result); regions.set(sample, cached);
       return result;
     },

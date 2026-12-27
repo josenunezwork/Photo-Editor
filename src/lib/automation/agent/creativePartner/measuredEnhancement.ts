@@ -16,13 +16,21 @@ export function isBrightEnough(stats: PhotoStatistics): boolean {
 /** So many stops brighter, and the brightest things of a photo are as white as in a well lit one. */
 export const stopsToWhite = (brightest: number): number => Math.log2(0.92 / Math.max(0.01, linear(brightest)));
 
+/** How light a well lit thing is where it is light, in linear light; the most that one is lifted; and below this it is black by nature, or may be. */
+const LIT_THING = 0.6, MOST_FOR_A_THING = 2.2, BLACK_THING = 0.06;
+/** "The mug is too dark": a thing has seldom something white, but most of it tells how much light it lacks, not a lit rim. */
+function thingLacks(lightest: number): number {
+  const light = Math.max(0.001, linear(lightest));
+  return Math.min(MOST_FOR_A_THING, Math.log2(LIT_THING / light)) * Math.min(1, light / BLACK_THING);
+}
+
 /**
  * "It's too dark": nearly every well lit photo, and every well lit face or thing in one, has something close to white, so the
  * brightest things say how much light is missing. Where they are bright already only the rest is lifted.
  */
 function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
   const drafted = stats.draftExposureMilliEv ?? 0;
-  const missing = Math.round(stopsToWhite(stats.highlightChannel) * 1000) - drafted;
+  const missing = Math.round((stats.thingsLight === undefined ? stopsToWhite(stats.highlightChannel) : thingLacks(stats.thingsLight)) * 1000) - drafted;
   if (missing >= LIGHT_STEP) return [{ kind: 'exposure', exposureMilliEv: Math.min(4000, missing) }];
   // The draft has given it already, and the person wants more.
   if (drafted > 0) return [{ kind: 'exposure', exposureMilliEv: LIGHT_STEP }];

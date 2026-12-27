@@ -21,7 +21,15 @@ export function withExposureEvidence(
   const backdrop = whole ? measureBackdrop(rgba, dimensions) : NO_BACKDROP, { lowLuminance: low, medianLuminance: mid } = stats;
   const clear = whole && (isStudioLightBackground(stats) ? low < 0.04 && stats.highlightChannel < 1
     : backdrop.maybeWhitePaper && (low < 0.2 * mid || mid > 0.32 && stats.colourfulFraction > 0.02));
-  return Object.freeze({ ...stats, exposureEvidence: Object.freeze({ ...backdrop, clear }), ...(whole ? { faultEvidence: measureFaults(rgba) } : {}) });
+  return Object.freeze({ ...stats, exposureEvidence: Object.freeze({ ...backdrop, clear }), ...(whole ? { faultEvidence: measureFaults(rgba) } : {}), ...(coverage ? { thingsLight: thingsLight(rgba, coverage) } : {}) });
+}
+
+function thingsLight(rgba: Uint8Array | Uint8ClampedArray, coverage: Uint8Array): number {
+  const tops = new Uint32Array(256);
+  let seen = 0, top = 255;
+  for (let i = 0; i < coverage.length; i++) if (coverage[i]! > 127 && rgba[i * 4 + 3] !== 0) { tops[Math.max(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!)]!++; seen++; }
+  for (let sum = tops[top]!; top > 0 && sum < seen * 0.1; sum += tops[top]!) top--;
+  return top / 255;
 }
 
 function measureFaults(rgba: Uint8Array | Uint8ClampedArray): FaultEvidence {

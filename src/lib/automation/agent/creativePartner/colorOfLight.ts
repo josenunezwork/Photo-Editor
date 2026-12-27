@@ -67,8 +67,8 @@ export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly 
   return [mean(red, seen.edges[0]), mean(blue, seen.edges[1])];
 }
 
-/** More gray than this between the darks and the lights, and the light cannot have a color. In shade warm things turn gray. */
-const GRAY_LEFT = 0.03, GRAY_IN_SHADE = 0.1;
+/** More gray than this between the darks and the lights, and the light cannot have a color. In shade warm things turn gray; under green tubes nothing does, but beside a green wall some white is left. */
+const GRAY_LEFT = 0.03, GRAY_IN_SHADE = 0.1, GRAY_UNDER_TUBES = 0.005;
 
 /**
  * Whether the light itself has a color, though nobody said so. A colored wall, wood or a sunset leaves something gray, or
@@ -85,7 +85,7 @@ export function castNobodyNamed(stats: PhotoStatistics): LightCast | null {
   // Skin, wood and an evening sky are redder for their yellow than any lamp, unless a lamp shines on them too.
   const redder = seen.bright[0] / Math.max(0.01, -seen.bright[1]);
   if (colder < -0.12 && (both < -0.38 && redder < 0.53 || both < -0.9)) return 'yellow';
-  if (lessGreen < -0.125 && edgesLessGreen < -0.07 && both < 0.4) return 'green';
+  if (stats.faultEvidence.grayShare < GRAY_UNDER_TUBES && lessGreen < -0.125 && edgesLessGreen < -0.07 && both < 0.4) return 'green';
   return blueish && both > 0.25 ? 'blue' : null;
 }
 
