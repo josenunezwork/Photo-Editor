@@ -171,16 +171,6 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
   };
 }
 
-/** Soft highlight shoulder above linear 0.65 (~sRGB 210) so lifting bright textures never hard-clips to flat white. */
-export function rollHighlight(v: number, k: number): number {
-  if (!(k > 1) || v * k <= 0.65) return Math.min(1, v * k);
-  const knee = 0.65, head = 0.35;
-  if (v < knee) { const extra = v * k - knee; return knee + head * (extra / (extra + head)); }
-  if (v >= 1) return 1;
-  const t = (v - knee) / (1 - v) + v * (k - 1) / head;
-  return knee + head * (t / (1 + t));
-}
-
 /** Gives the light back, in place, on straight-alpha sRGB bytes. `amount` 1 is all of it. */
 export function applyLight(photo: { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }, light: MatchedLight, amount = 1): void {
   const { rect, from, cell, gridWidth: w, gridHeight: h, gain, sign } = light, times = Float32Array.from({ length: 4097 }, (_, v) => 2 ** ((v - 2048) / 512));
@@ -193,8 +183,7 @@ export function applyLight(photo: { readonly width: number; readonly height: num
       for (let c = 0; c < 3; c++) {
         const plane = gain[c]!, a = (plane[y0 * w + x0]! * (1 - tx) + plane[y0 * w + x1]! * tx) * (1 - ty) + (plane[y1 * w + x0]! * (1 - tx) + plane[y1 * w + x1]! * tx) * ty;
         if (Math.abs(a) < 0.004) continue;
-        const k = times[Math.min(4096, Math.max(0, Math.round(a * sign * amount * 512 + 2048)))]!;
-        photo.data[p + c] = Math.round(Math.min(255, encode(rollHighlight(LINEAR[photo.data[p + c]!]!, k))));
+        photo.data[p + c] = Math.round(Math.min(255, encode(Math.min(1, LINEAR[photo.data[p + c]!]! * times[Math.min(4096, Math.max(0, Math.round(a * sign * amount * 512 + 2048)))]!))));
       }
     }
   }

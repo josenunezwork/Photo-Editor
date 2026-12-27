@@ -1,4 +1,4 @@
-import { applyLight, matchLight, rollHighlight } from './matchLight';
+import { applyLight, matchLight } from './matchLight';
 import { changedPatch, cutOut, LINEAR, toByte, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { healBurnt } from './playHeal';
@@ -49,6 +49,15 @@ function burntShare(photo: HandPhoto, { rect, data }: HandCover): number {
   return all && burnt / all;
 }
 
+/** Up to here lightened values rise as asked; above it they lean towards white and never reach it. */
+const KNEE = 0.65;
+/** `v` (linear) lightened `k` times, its brightest parts rolled off: wool, wax and skin in the light keep their threads and pores. */
+function lifted(v: number, k: number): number {
+  if (k <= 1 || v * k <= KNEE || v >= 1) return Math.min(1, v * k);
+  const head = 1 - KNEE, over = v < KNEE ? (v * k - KNEE) / head : (v - KNEE) / (1 - v) + v * (k - 1) / head;
+  return KNEE + head * over / (1 + over);
+}
+
 export async function playLight(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke } = task, { tool, area, soft, amount } = stroke, up = tool === 'lighten', { line, cover, mix, note, numbers } = strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
@@ -70,13 +79,10 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
     if (patch) numbers.lighterAfter = rounded(lighterThanAround(photo, cover, patch));
     return { say: `Evened out the light.${lost > WORTH_SAYING ? ' Part of it has burnt out and stays flat: heal that part.' : ''}${note}`, patch, path: line, numbers };
   }
-  // Preserve hue while rolling off highlights above linear 0.65 so sunlit wool, wax and skin never clip flat white.
+  // One factor for all three colors, from the brightest of them, so that no color shifts.
   const scaled = (r: number, g: number, b: number, k: number): readonly [number, number, number] => {
-    if (!(k > 1)) return [r * k, g * k, b * k];
-    const peak = Math.max(r, g, b);
-    if (!(peak > 0) || peak * k <= 0.65) return [r * k, g * k, b * k];
-    const ratio = rollHighlight(peak, k) / peak;
-    return [r * ratio, g * ratio, b * ratio];
+    const peak = Math.max(r, g, b), by = peak > 0 ? lifted(peak, k) / peak : k;
+    return [r * by, g * by, b * by];
   };
   const data = new Uint8ClampedArray(rect.w * rect.h * 4), most = up ? amount : -amount, all = 2 ** most;
   let any = false;
@@ -96,6 +102,7 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
     data[i * 4 + 3] = alpha; any = true;
   }
   if (!any) return { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
-  numbers.lighterAfter = rounded(numbers.lighterBefore + most);
-  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${note}`, patch: { rect, data }, path: line, numbers };
+  const patch = { rect, data };
+  numbers.lighterAfter = rounded(up ? lighterThanAround(photo, cover, patch) : numbers.lighterBefore + most);
+  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${note}`, patch, path: line, numbers };
 }
