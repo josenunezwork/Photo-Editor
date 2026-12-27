@@ -29,8 +29,8 @@ export function askRequestParts(words: string): readonly string[] | null {
   return parts.length < 2 ? null : parts;
 }
 
-/** "Unsharp mask 120%, radius 1.5" is one wish, and so is "export webp quality 82, 1600 wide". */
-const isPartOfWishBefore = (before: string, piece: string): boolean => saysOnlyAnAmount(piece) || /^(?:save|export|download)\b/u.test(before) && /^\d[\d,.]*k? ?(?:px |pixels? )?(?:wide|high|tall|across)$/u.test(piece);
+/** "Unsharp mask 120%, radius 1.5" is one wish, and so are "export webp quality 82, 1600 wide" and "a black border, 50 px wide". */
+const isPartOfWishBefore = (before: string, piece: string): boolean => saysOnlyAnAmount(piece) || /^(?:save|export|download)\b|\b(?:borders?|frame|margins?|outline|padding)\b/u.test(before.toLowerCase()) && /^\d[\d,.]*k? ?(?:px |pixels? )?(?:wide|high|tall|across)$/u.test(piece);
 
 const JOB_JOINERS = /\s*(?:[,;]\s+|[.!?]\s+|\s(?:and|then|plus|also|after that)\s)(?:(?:and|then|also|plus|after that)\s+)*/iu;
 const OBJECT = /\b(?:it|them|the copy)\b/u;

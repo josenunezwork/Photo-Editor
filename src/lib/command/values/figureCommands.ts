@@ -1,4 +1,4 @@
-import type { PaletteCommand } from '../commandPaletteCore';
+import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { readPlace } from './places';
 import { saysWordsToWrite } from './spokenWords';
 import { readColor } from './tableValues';
@@ -32,7 +32,8 @@ const RULES: readonly Rule[] = [
   { needs: [SHARE, /\bcontrast\b/u], words: 'contrast', id: 'editor.image.brightness-contrast' },
   { needs: [SHARE, /\b(?:warm|cool|cold)/u], words: 'warm|warmer|warmth|cool|cooler|cold|colder', id: 'editor.image.color-temperature' },
   { needs: [SHARE, /\b(?:shadows|highlights)\b/u], words: `shadows|highlights|lift|${LIGHT}`, id: 'editor.image.shadows-highlights' },
-  { needs: [/\d% (?:as|smaller|bigger|larger|(?:of )?(?:the|its) (?:original )?size|size)\b/u], words: 'size|big|large|smaller|bigger|larger|resize|scale|shrink|enlarge|original|high|wide|tall', id: 'editor.image.image-size' },
+  // "Make it twice as big" may mean the chosen layer; the photo or its size has to be named.
+  { needs: [/\d% (?:as|smaller|bigger|larger|(?:of )?(?:the|its) (?:original )?size|size)\b/u, /\b(?:photo|photograph|picture|image|pic|shot|size|resize|scale|shrink|enlarge)\b|^(?!.*\bit\b)/u], words: 'size|big|large|smaller|bigger|larger|resize|scale|shrink|enlarge|original|high|wide|tall', id: 'editor.image.image-size' },
   { needs: [/\d/u, /\bskin\b/u, /\b(?:soft|smooth)/u], words: 'skin|soft|soften|smooth|softer|smoother|strength', id: 'editor.filter.smooth-skin' },
   { needs: [/\bdither/u, /\d+ colors\b/u], words: 'dither|dithered|dithering|colors', id: 'editor.image.dither-floyd-steinberg' },
   { needs: [SHARE, /\bvignette\b/u], words: 'vignette|stronger|weaker|softer|good|deal|strong', id: 'editor.filter.vignette' },

@@ -39,6 +39,20 @@ describe('the figures of a sentence', () => {
     expect(['put it on soft light', 'color burn please', 'blend it better'].map(mode)).toEqual(['soft-light', 'color-burn', undefined]);
   });
 
+  it('go into the values a command declares, within their limits, and what is left out is said', () => {
+    const rectangle = command('editor.select.rectangle', 'Rectangle');
+    const blur = (words: string) => readCommandValues(command('editor.filter.gaussian-blur', 'Gaussian Blur'), words, photo, [...all, rectangle],
+      { specs: [{ kind: 'number', name: 'stdDevX', unit: 'px', min: 0, max: 300, default: 5 }, { kind: 'number', name: 'stdDevY', unit: 'px', min: 0, max: 300, default: 5 }], staysInSelection: true });
+    expect(blur('gaussian blur, twelve and a half pixels')?.parameters).toEqual({ stdDevX: 12.5, stdDevY: 12.5 });
+    for (const words of ['gaussian blur 900 px', 'gaussian blur 40%']) {
+      expect(blur(words)?.parameters).toBeUndefined();
+      expect(blur(words)?.note).toBeTruthy();
+    }
+    expect(blur('blur the top third by 40 px')).toMatchObject({ parameters: { stdDevX: 40 }, besideValues: { parameters: { x: 0, y: 0, width: 4000, height: 1000 } } });
+    const turned = read(command('tool-options:crop:straighten', 'Straighten'), 'rotate it three and a half degrees, only the sky');
+    expect(turned).toMatchObject({ turn: 3.5, note: 'Left out: only the sky.' });
+  });
+
   it('choose the command: ratios Crop, sizes Image Size, space around it Canvas Size', () => {
     expect(commandForFigures(all, '4 by 5')).toBe(portrait);
     expect(commandForFigures(all, '1200 wide')).toBe(size);

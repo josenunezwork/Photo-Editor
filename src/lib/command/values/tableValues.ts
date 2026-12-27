@@ -1,5 +1,6 @@
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import { readPlace, type Place } from './places';
+import { amountsInFigures } from './spokenFigures';
 import type { SaidWords } from './spokenWords';
 
 /**
@@ -112,15 +113,16 @@ const suffix = (kind: Kind, unit: string, spec: Spec): string => (kind === 'leng
 /** The scale as a person sees it. */
 const onScale = (kind: Kind, value: number): number => (kind === 'share' ? value * 100 : kind === 'half-turn' ? Math.round(value * 1800) / 10 : kind === 'level' ? Math.round(value * 255) : value);
 
-export function readColor(text: string): Readonly<{ hex: string; said: string }> | null {
+/** `name` is what a button shows: the person's own word, or their #1a2b3c. */
+export function readColor(text: string): Readonly<{ hex: string; said: string; name: string }> | null {
   const hex = /#([0-9a-f]{6}|[0-9a-f]{3})\b/u.exec(text)?.[1];
-  if (hex) { const full = hex.length === 3 ? [...hex].map(digit => digit + digit).join('') : hex; return { hex: `#${full}`, said: full }; }
+  if (hex) { const full = hex.length === 3 ? [...hex].map(digit => digit + digit).join('') : hex; return { hex: `#${full}`, said: full, name: `#${full}` }; }
   const words = text.replace(/gr[ae]y/gu, 'gray').replace(/[- ]colou?red\b/gu, '').match(/[a-z]+/gu) ?? [];
   for (const length of [2, 1]) for (let at = 0; at + length <= words.length; at += 1) {
     const name = words.slice(at, at + length).join(' ');
-    // Plain names of a wall, not of a color somebody asks for.
-    const known = /^(?:plain|studio|clean studio|transparent)$/u.test(name) ? null : resolveBackgroundColourName(name);
-    if (known?.kind === 'solid') { const found = NAMED[name] ?? `#${known.rgb.map(byte => byte.toString(16).padStart(2, '0')).join('')}`; return { hex: found, said: /^(?:white|black|red|blue|green|gray|orange|yellow)$/u.test(name) ? name : found.slice(1) }; }
+    // Plain names of a wall, not of a color somebody asks for; and "a black" is black.
+    const known = /^(?:plain|studio|clean studio|transparent|(?:an?|the|in|with) .+)$/u.test(name) ? null : resolveBackgroundColourName(name);
+    if (known?.kind === 'solid') { const found = NAMED[name] ?? `#${known.rgb.map(byte => byte.toString(16).padStart(2, '0')).join('')}`; return { hex: found, said: /^(?:white|black|red|blue|green|gray|orange|yellow)$/u.test(name) ? name : found.slice(1), name }; }
   }
   return null;
 }
@@ -139,7 +141,6 @@ export function readTableValues(specs: readonly Spec[], start: Start, title: str
   const parameters: TableValues['parameters'] = {}, said: TableValues['said'] = {}, labels: string[] = [], limits: string[] = [];
   const slots = slotsOf(specs, title), name = title.toLowerCase(), main = slots.find(({ primary }) => primary);
   const startOf = ({ spec }: Slot): number => Number(spec.default ?? start[spec.name] ?? 0);
-  let rest = text;
   const titled: readonly string[] = title.match(/\d+/gu) ?? [];
 
   for (const spec of specs) if (spec.kind === 'text' && words[spec.name] !== undefined && labels.length === 0) {
@@ -147,7 +148,10 @@ export function readTableValues(specs: readonly Spec[], start: Start, title: str
     parameters[spec.name] = value; said.text = value.toLowerCase(); labels.push(`“${value.length > 28 ? `${value.slice(0, 27).trimEnd()}…` : value}”`);
   }
 
-  for (const figure of figuresOf(text)) {
+  // "30% OFF" on a badge is what it says, no strength of it.
+  const told = said.text === undefined ? text : amountsInFigures(words.around);
+  let rest = told;
+  for (const figure of figuresOf(told)) {
     if (titled.includes(String(figure.value))) continue;
     const times = figure.unit === '%' && /^ ?as\b/u.test(figure.after);
     const rated = slots.filter(({ names }) => !(names[0]! in parameters)).flatMap(slot => {
@@ -166,10 +170,11 @@ export function readTableValues(specs: readonly Spec[], start: Start, title: str
       const { kind, spec, names } = slot, { min = -Infinity, max = Infinity } = spec, begun = startOf(slot);
       const isLess = figure.sign === '-' || figure.sign !== '+' && (kind === 'angle' ? /\b(?:left|ccw|counter-?clockwise|anti-?clockwise)\b/u : LESS).test(figure.clause);
       // A vignette starts below zero, because dark edges are what the word means; "vignette 30" stays on that side.
-      const way = min < 0 && (isLess || figure.sign === '' && begun < 0) ? -1 : 1;
+      const way = figure.sign === '-' || min < 0 && (isLess || figure.sign === '' && begun < 0) ? -1 : 1;
       const value = times ? begun * figure.value / 100 : own! * way;
       if (times && begun === 0) continue;
-      const tidy = Math.round(value * 10_000) / 10_000;
+      // Adding 0 turns −0 into 0.
+      const tidy = Math.round(value * 10_000) / 10_000 + 0;
       if (tidy < min || tidy > max || spec.integer && !Number.isInteger(tidy)) {
         limit ||= Number.isInteger(tidy) || tidy < min || tidy > max ? `${spoken(names[0]!).replace(/^./u, first => first.toUpperCase())} goes from ${shownFigure(onScale(kind, min))} to ${shownFigure(onScale(kind, max))}${kind === 'count' ? '' : suffix(kind, figure.unit, spec)}.` : '';
         continue;
@@ -212,7 +217,7 @@ export function readTableValues(specs: readonly Spec[], start: Start, title: str
   const colors = specs.filter(({ kind }) => kind === 'color'), color = colors.length === 1 || colors.some(({ name: one }) => one === 'color') ? readColor(words.text === undefined ? text : words.around) : null;
   if (color) {
     parameters[(colors.find(({ name: one }) => one === 'color') ?? colors[0]!).name] = color.hex; said.color = color.said;
-    labels.push(/^[0-9a-f]{6}$/u.test(color.said) ? readableColor(text) ?? color.hex : color.said);
+    labels.push(color.name);
   }
 
   for (const spec of specs) if (spec.kind === 'enum' && !(spec.name in parameters)) {
@@ -222,12 +227,6 @@ export function readTableValues(specs: readonly Spec[], start: Start, title: str
   }
 
   const place = readPlace(words.around), isPlaced = place !== null && takePlace(specs, place, parameters);
-  if (isPlaced) { said.area = place.name; labels.push(place.name); }
+  if (isPlaced) { said.area = place.name; if (!labels.includes(place.name)) labels.push(place.name); }
   return { parameters, said, labels, limits, rest, place: isPlaced ? null : place };
 }
-
-const readableColor = (text: string): string | null => {
-  const names = text.replace(/gr[ae]y/gu, 'gray').match(/[a-z]+/gu) ?? [];
-  const two = names.map((word, at) => `${word} ${names[at + 1] ?? ''}`.trim()).find(name => name.includes(' ') && resolveBackgroundColourName(name)?.kind === 'solid');
-  return /#[0-9a-f]{3}/u.test(text) ? null : two ?? names.find(name => resolveBackgroundColourName(name)?.kind === 'solid') ?? null;
-};

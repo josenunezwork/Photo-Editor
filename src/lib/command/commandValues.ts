@@ -135,8 +135,7 @@ function imageSize(text: string, photo: PhotoSize, commands: readonly PaletteCom
 
 function canvasSize(text: string, photo: PhotoSize): CommandValues | null {
   const color = readColor(text), white = color?.said === 'white';
-  const named = color ? /^[0-9a-f]{6}$/u.test(color.said) ? color.hex : color.said : null;
-  const filled = named ? `, ${named}` : '';
+  const filled = color ? `, ${color.name}` : '';
   // The window fills with white or with the background color, evenly; another color or a single side is done at once.
   const result = (size: { width: number; height: number } | null, margin: number | null, unit: Unit, figures: Record<string, number>, label: string, anchor: string | null = null): CommandValues => {
     const all = size ?? { width: photo.width + 2 * (margin ?? 0), height: photo.height + 2 * (margin ?? 0) };
@@ -208,9 +207,9 @@ function exportAs(text: string, photo: PhotoSize): CommandValues | null {
 function guide(text: string, photo: PhotoSize): CommandValues | null {
   const found = read(LENGTH, text) ?? (/\b\d+(?:\.\d+)?\b/u.test(text) ? lengthOf(/\b\d+(?:\.\d+)?\b/u.exec(text)![0], undefined) : null);
   if (!found) return null;
-  const lies = /\bhorizontal|from the (?:top|bottom)\b/u.test(text), side = lies ? photo.height : photo.width, from = pixels(found, side, photo.dpi), position = /\bfrom the (?:bottom|right)\b/u.test(text) ? side - from : from;
+  const lies = /\bhorizontal|from the (?:top|bottom)\b/u.test(text), side = lies ? photo.height : photo.width, from = pixels(found, side, photo.dpi), far = /\bfrom the (bottom|right)\b/u.exec(text)?.[1], position = far ? side - from : from;
   if (position < 0 || position > side) return { said: {}, note: `The photo is ${shown(side)} px ${lies ? 'high' : 'wide'}.` };
-  return { said: { [found.unit === '%' ? 'percent' : 'pixels']: found.value }, parameters: { direction: lies ? 'horizontal' : 'vertical', position }, label: `${said(found)} from the ${lies ? 'top' : 'left'}` };
+  return { said: { [found.unit === '%' ? 'percent' : 'pixels']: found.value }, parameters: { direction: lies ? 'horizontal' : 'vertical', position }, label: `${said(found)} from the ${far ?? (lies ? 'top' : 'left')}` };
 }
 
 /** "A red brush, 20 pixels": the tool as it is taken up. */
@@ -218,7 +217,7 @@ function takenUp(id: string, text: string): CommandValues | null {
   const color = readColor(text), found = /^tool:(?:brush|pencil)$/u.test(id) ? /\b(\d+(?:\.\d+)?)(?! ?(?:%|°))/u.exec(text) : null, size = found ? Number(found[1]) : undefined, fits = size !== undefined && size >= 1 && size <= 1000;
   if (!color && !fits) return null;
   return { said: { ...(fits ? { radius: size } : {}), ...(color ? { color: color.said } : {}) }, tool: { ...(fits ? { size } : {}), ...(color ? { color: color.hex } : {}) },
-    label: `(${[color && (/^[0-9a-f]{6}$/u.test(color.said) ? color.hex : color.said), fits && `${shown(size)} px`].filter(Boolean).join(', ')})` };
+    label: `(${[color?.name, fits && `${shown(size)} px`].filter(Boolean).join(', ')})` };
 }
 
 /** The half or the corner itself for a selection; for a cut, everything but it. */
@@ -278,8 +277,16 @@ function leftover(text: string, title: string): string | null {
   return `Set ${words.join(' and ')} there.`;
 }
 
+const OF_THE_WHOLE_PHOTO = /^(?:tool-options:crop:straighten|editor\.image\.(?:image-size|canvas-size|(?:rotate|flip).*))$/u;
+
 /** What `command` can do with the figures in `sentence`; null when it names none. */
-export function readCommandValues(command: PaletteCommand, sentence: string, photo: PhotoSize, commands: readonly PaletteCommand[], table: CommandTable = { specs: [] }): CommandValues | null {
+export function readCommandValues(command: PaletteCommand, sentence: string, photo: PhotoSize, commands: readonly PaletteCommand[], table?: CommandTable): CommandValues | null {
+  const values = valuesOf(command, sentence, photo, commands, table), only = OF_THE_WHOLE_PHOTO.test(command.id) ? ONLY.exec(plain(sentence))?.[1] : undefined;
+  if (!only || /\b(?:photo|picture|image|width|height)$/u.test(only)) return values;
+  return { said: {}, ...values, note: [values?.note, `Left out: only ${only}.`].filter(Boolean).join(' ') };
+}
+
+function valuesOf(command: PaletteCommand, sentence: string, photo: PhotoSize, commands: readonly PaletteCommand[], table: CommandTable = { specs: [] }): CommandValues | null {
   const text = plain(sentence), id = readLayerCommandId(command.id).commandId;
   if (id === 'editor.image.image-size') return imageSize(text, photo, commands);
   if (id === 'editor.image.canvas-size') return canvasSize(text, photo);

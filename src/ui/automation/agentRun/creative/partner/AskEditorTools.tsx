@@ -44,10 +44,11 @@ export function AskEditorTools({
   const documentId = useEditorStore(state => state.document?.id ?? null);
   const layerId = useEditorStore(state => state.activeLayerId);
   const undo = useInspectorEffectUndo({ active: true, documentId, layerId, rootRef });
-  const [receipt, setApplied] = useState<{ title: string; /** The photo as the button for a named layer left it. */ onLayer: WeakRef<object> | null } | null>(null);
+  const [receipt, setApplied] = useState<{ title: string; /** What was asked for; under the next message the line would answer that one. */ words?: string; /** The photo as the button for a named layer left it. */ onLayer: WeakRef<object> | null } | null>(null);
   // Undone or edited since, “Delete “Logo” applied” would no longer be true.
   const isReceiptCurrent = useEditorStore(state => !receipt?.onLayer || receipt.onLayer.deref() === state.document);
-  const applied = isReceiptCurrent ? receipt : null;
+  const isOfThisMessage = !receipt?.words || !commandWords || [...commandWords.values()].includes(receipt.words);
+  const applied = isReceiptCurrent && isOfThisMessage ? receipt : null;
   /** What the command did not take, still to be done by hand after it ran. */
   const [appliedNote, setAppliedNote] = useState<string | null>(null);
   /** An edit that took its time, so its Undo cannot be watched for at the press. */
@@ -113,8 +114,9 @@ export function AskEditorTools({
     const title = commands.find(entry => entry.id === id)?.title ?? command.title;
     setFailed(false);
     setAppliedLater(null);
-    setAppliedNote(values?.note ?? null);
-    rememberPressedCommand(command, commandWords?.get(id) ?? command.title);
+    setAppliedNote(values?.besideValues ? null : values?.note ?? null);
+    const words = commandWords?.get(id);
+    rememberPressedCommand(command, words ?? command.title);
     persistRecentCommands(recentCommandsWith(loadRecentCommands(), commandId));
     try {
       let invoked = false;
@@ -124,7 +126,7 @@ export function AskEditorTools({
         const result = runWithValues(command, values, useEditorStore.getState().document);
         if (result instanceof Promise) void result.then(() => {
           const newest = useEditorStore.getState().history.undoStack.at(-1);
-          if (values?.parameters && newest && newest !== newestBefore) { setApplied({ title, onLayer: null }); setAppliedLater(newest); }
+          if (values?.parameters && newest && newest !== newestBefore) { setApplied({ title, words, onLayer: null }); setAppliedLater(newest); }
         }, () => setFailed(true));
       };
       const before = useEditorStore.getState().document;
@@ -132,7 +134,7 @@ export function AskEditorTools({
       if (!invoked) invoke();
       // Showing and hiding are no Undo step, and still have to be said.
       const after = useEditorStore.getState().document;
-      if (changed || named && after !== before) setApplied({ title, onLayer: named && after ? new WeakRef(after) : null });
+      if (changed || named && after !== before) setApplied({ title, words, onLayer: named && after ? new WeakRef(after) : null });
       // The person changed the photo from here, so the next sentence need not wait for Continue From This Photo.
       if (named) spotCompleteRef.current?.();
       if (!command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
@@ -192,7 +194,8 @@ export function AskEditorTools({
         }}>{ASK_COPY.discard}</button>
       </div>
     </> : uniqueCommands.length > 0 ? <>
-      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : numbered ? ASK_COPY.editorToolsInOrder : ASK_COPY.editorTools}</p> : null}
+      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : numbered || tools[0]?.command.id !== uniqueCommands[0]?.id && tools[0]?.values?.parameters ? ASK_COPY.editorToolsInOrder
+        : tools.length === 1 && tools[0]!.values?.parameters ? ASK_COPY.editorToolAtOnce : ASK_COPY.editorTools}</p> : null}
       {note ? <p className="text-[12px] leading-5 text-primary" data-ask-tool-note="true">{note}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
         {tools.map(({ command, values }, index) => <div key={command.id} className="grid max-w-full gap-1">
