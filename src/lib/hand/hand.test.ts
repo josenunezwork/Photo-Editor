@@ -246,6 +246,15 @@ describe('the hand plays strokes', () => {
     let outsideChanged = 0;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.abs(x + 0.5 - 160) / 130 + Math.abs(y + 0.5 - 100) / 80 > 1 && diagOut.data[(y * W + x) * 4] !== wall.data[(y * W + x) * 4]) outsideChanged += 1;
     expect(outsideChanged).toBe(0);
+    // A tall narrow outline across a smooth side-lit 1-stop gradient is accepted instead of falsely refused as two materials.
+    const tallGrad = { width: 120, height: 600, data: new Uint8ClampedArray(120 * 600 * 4) };
+    for (let y = 0; y < 600; y++) for (let x = 0; x < 120; x++) {
+      const v = Math.round((100 + (x / 120) * 65) * (1 - 0.22 * Math.exp(-((x - 60) ** 2 + (y - 300) ** 2) / 1200)));
+      tallGrad.data.set([v, v, v, 255], (y * 120 + x) * 4);
+    }
+    const { works: wTall } = await playHand(tallGrad, plan([{ tool: 'level', area: true, corners: true, soft: 14, amount: 0.7, path: [[25, 80], [95, 80], [95, 520], [25, 520]] }], tallGrad), ports);
+    expect(wTall[0]!.report.done).toBe(true);
+    expect(wTall[0]!.report.numbers.unevenAfter).toBeLessThan(wTall[0]!.report.numbers.unevenBefore!);
   });
 
   it('grows a rough outline over a clipped rim and cast shadow while leaving a nearby button and a staying shadow alone', async () => {
