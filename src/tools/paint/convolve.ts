@@ -110,7 +110,7 @@ export function convolveRegion(
     || source.x > needed.x || source.y > needed.y
     || source.x + source.width < needed.x + needed.w || source.y + source.height < needed.y + needed.h
     || source.data.length < source.width * source.height * 4 || coverage.length < rw * rh) {
-    throw new Error('Convolve region lies outside its source window.');
+    throw new Error('Convolve: outside its source window.');
   }
 
   const src = source.data;
@@ -121,7 +121,7 @@ export function convolveRegion(
     output.set(src.subarray(srcStart, srcStart + rowBytes), row * rowBytes);
   }
   const clampedOpacity = Math.min(1, Math.max(0, opacity));
-  if (clampedOpacity <= 0 || gain === 0) return output;
+  if (!clampedOpacity || !gain) return output;
 
   const weights = kernelWeights(kernel);
   const tapCount = radius * 2 + 1;
@@ -131,7 +131,8 @@ export function convolveRegion(
   const stride = edgeMask ? 5 : 4;
   const blockSize = Math.max(rw, rh) <= 128 ? 128 : 64;
   let maskWin: Float32Array | null = null;
-  let across: Float32Array | null = null;
+  let across: Float32Array = new Float32Array(0);
+  const roomFor = (kept: Float32Array | null, length: number): Float32Array => (kept && kept.length >= length ? kept : new Float32Array(length));
 
   for (let by0 = 0; by0 < rh; by0 += blockSize) {
     const by1 = Math.min(rh, by0 + blockSize);
@@ -158,19 +159,16 @@ export function convolveRegion(
       const { x: nx0, y: ny0, w: nw, h: nh } = convolveSourceRect({ x: rx + cx0, y: ry + cy0, w: bw, h: cy1 - cy0 }, width, height, radius);
 
       if (edgeMask) {
-        const maskLen = nw * nh;
-        if (!maskWin || maskWin.length < maskLen) maskWin = new Float32Array(maskLen);
+        maskWin = roomFor(maskWin, nw * nh);
         for (let row = 0; row < nh; row += 1) {
           const y = ny0 + row;
-          const rowOffset = row * nw;
           for (let col = 0; col < nw; col += 1) {
-            maskWin[rowOffset + col] = Math.min(1, Math.max(0, edgeMask(nx0 + col, y)));
+            maskWin[row * nw + col] = Math.min(1, Math.max(0, edgeMask(nx0 + col, y)));
           }
         }
       }
 
-      const acrossLen = bw * nh * stride;
-      if (!across || across.length < acrossLen) across = new Float32Array(acrossLen);
+      across = roomFor(across, bw * nh * stride);
 
       // Across: alpha-weighted colour and alpha (plus edge-mask weight when edge-kept), for the rows the vertical pass reads.
       for (let row = 0; row < nh; row += 1) {
@@ -183,7 +181,6 @@ export function convolveRegion(
           for (let t = 0; t < tapCount; t += 1) {
             const tx = Math.min(width - 1, Math.max(0, x + t - radius));
             const m = maskWin ? maskWin[maskRow + tx]! : 1;
-            if (m === 0) continue;
             const tap = start + tx * 4;
             const base = fullWeights[t]! * m;
             const weight = base * (src[tap + 3]! / 255);
@@ -191,7 +188,7 @@ export function convolveRegion(
             g += src[tap + 1]! * weight;
             b += src[tap + 2]! * weight;
             a += weight;
-            if (maskWin) mSum += base;
+            mSum += base;
           }
           const target = acrossRowOffset + col * stride;
           across[target] = r;
@@ -203,10 +200,9 @@ export function convolveRegion(
       }
 
       for (let row = cy0; row < cy1; row += 1) {
-        const y = ry + row;
+
         const covRow = row * rw;
-        const outRow = row * rowBytes;
-        const srcRow = srcAt(rx, y);
+        const srcRow = srcAt(rx, ry + row);
         for (let col = cx0; col < cx1; col += 1) {
           const amount = Math.min(1, coverage[covRow + col] ?? 0) * clampedOpacity;
           const self = srcRow + col * 4;
@@ -214,7 +210,7 @@ export function convolveRegion(
           if (!(amount > 0) || src[self + 3] === 0) continue;
           let r = 0, g = 0, b = 0, a = 0, mSum = 0;
           for (let t = 0; t < tapCount; t += 1) {
-            const tap = ((Math.min(height - 1, Math.max(0, y + t - radius)) - ny0) * bw + col - cx0) * stride;
+            const tap = ((Math.min(height - 1, Math.max(0, ry + row + t - radius)) - ny0) * bw + col - cx0) * stride;
             const weight = fullWeights[t]!;
             r += across[tap]! * weight;
             g += across[tap + 1]! * weight;
@@ -224,7 +220,7 @@ export function convolveRegion(
           }
           const invM = maskWin ? (mSum > 1e-4 ? 1 / mSum : 0) : 1;
           const alphaNorm = a * invM;
-          const target = outRow + col * 4;
+          const target = (covRow + col) * 4;
           const mixed = (channel: number, blurred: number): number => {
             const own = src[self + channel]!;
             const filtered = Math.min(255, Math.max(0, own + gain * (blurred * invM - own * alphaNorm)));

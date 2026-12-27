@@ -8,13 +8,12 @@ import { useEditorStore } from '@/state/editorStore';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import {
   clearProjectGoThrough,
-  finishPhotoInProjectGoThrough,
   goThroughProjectShopReady,
   isInProjectGoThrough,
   rememberProjectGoThrough,
-  stepProjectGoThrough,
 } from './projectGoThrough';
 import { nextProjectPhoto } from '@/ui/automation/agentRun/creative/partner/host/nextProjectPhoto';
+import { finishPhotoInProjectGoThrough, stepProjectGoThrough } from '@/ui/automation/agentRun/creative/partner/host/projectGoThroughSteps';
 import { rememberProjectShownOrder } from './projectShownOrder';
 
 const shopReadyMock = vi.hoisted(() => ({ requestShopReady: vi.fn() }));

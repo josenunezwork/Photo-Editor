@@ -19,7 +19,7 @@ import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
-import { finishPhotoInProjectGoThrough, stepProjectGoThrough, useProjectGoThroughVersion } from '@/ui/projects/projectGoThrough';
+import { finishPhotoInProjectGoThrough, stepProjectGoThrough, useProjectGoThroughVersion } from './projectGoThroughSteps';
 import { nextProjectPhoto } from './nextProjectPhoto';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';

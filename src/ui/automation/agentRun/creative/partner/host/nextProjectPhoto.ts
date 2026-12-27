@@ -4,7 +4,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { sortDocuments } from '@/ui/projects/browserModel';
 import { projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
-import { goThroughAfter, matchingGoThrough } from '@/ui/projects/projectGoThrough';
+import { matchingGoThrough } from '@/ui/projects/projectGoThrough';
+import { goThroughAfter } from './projectGoThroughSteps';
 import { lastShownOrder } from '@/ui/projects/projectShownOrder';
 
 /**
