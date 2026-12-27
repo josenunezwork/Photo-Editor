@@ -1,0 +1,1363 @@
+# editor.window.agent-run
+open ask
+show the ask box
+let me tell it what I want
+open the assistant
+bring up ask
+start asking for an edit
+where do I type my request
+open the chat helper
+I'd rather describe the change in my own words than hunt through menus
+is there somewhere I can just write what should happen to the photo
+I want to talk to the thing that does edits for me
+show the side box where I explain what's wrong with the picture
+get me the helper that makes a draft from a sentence
+I don't know which tool to use, I just want to say it
+open the place where the AI takes instructions
+I want the little conversation window next to my image
+let me have the app work it out from what I tell it
+could you please open Ask, I have a list of things to change on this portrait
+hello, would you mind bringing up the assistant so I can explain what I need
+I'm not very technical and would like to describe the edit in plain words, please
+please open the panel where I can ask for help with this picture
+when you have a moment, I'd like to request a change in writing
+thanks, now open the helper again, I have another wish
+opne ask
+asck pls
+asistant open
+wher to tpye request
+ai helper shwo
+please open the place for ask to the computer
+I want speak with the assistant of edit
+open the box for write what I need
+how I can tell to the program my wish
+open assistant
+ask box
+AI chat
+open Ask beside photo 2
+bring up Ask for this picture of the garage
+open Ask so I can request a warmer look
+
+# editor.window.project-hub
+go to my projects
+open project hub
+show all my projects
+back to the projects screen
+leave the editor for my library
+take me to the project page
+open the projects overview
+exit to my projects
+I want the screen with a card for every photo shoot I've saved
+where's the home page where my jobs are listed with their thumbnails
+I'm done with this one picture, show me the big view of all my work
+get me out of the editor to where the folders of client photos live
+I need to start something new from the library screen
+show the place where each shoot says what still needs doing
+back to where I started before opening this image
+I want to manage a whole batch of shop pictures, not this single one
+the screen where I can rename or copy a whole project
+could you please take me to Projects, I need the wedding set now
+hello, would you mind opening the hub so I can pick another job
+I've finished retouching and would like to return to my collection of projects
+please leave this photo open and show me the projects screen
+when you have a moment, go to the main library page
+thanks, now back to the overview of all the shoots
+projct hub
+my projets
+go to porjects
+projecthub pls
+back to libary
+please go to the screen of projects
+I want see all my works saved
+return to the page principal of projects
+open the center of project
+project hub
+projects screen
+my library
+show the hub with my 12 client jobs
+go back to the projects page for the bakery shoot
+leave the canvas and open Projects
+
+# editor.window.open-documents
+list my open documents
+find an open photo
+show what's open
+switch to another open file
+search the open tabs
+open documents list
+which pictures do I have open
+pick from the open ones
+there are so many tabs across the top that I can't find the one with the horse
+I want to search by name among the things I'm working on right now
+show a list of everything open and which ones aren't saved
+I lost track of which image is which, give me them as a list
+let me jump to the invoice scan I opened an hour ago and left open
+the tab names are cut off, I need to read them in full
+which of my current files still have unsaved changes
+I want to save all the ones I'm working on from one window
+show the finder for files already loaded
+could you please bring up the list of open documents so I can switch
+hello, would you mind showing me every picture I currently have loaded
+I've got twenty photos up and need to search for the one of the fountain, please
+please open the window that lists the current tabs
+when you have a moment, I'd like to review the tabs before closing some
+thanks, now let me choose a different one of the open files
+open docuemnts
+opendocs
+whch files open
+find opne tab
+list of tabs pls
+please show the documents which are opened
+I want search between my open photos
+where is the list of files open now
+show me all the archives open
+open files
+tab list
+document finder
+find the open file named beach 07
+show all 24 open pictures in one list
+search the open documents for the menu poster
+
+# editor.window.creative-studio
+open creative studio
+go to the design studio
+start the creative studio
+studio mode for layouts
+open the studio
+make campaign design options
+try the creative studio
+launch the design workspace for posts
+I want to write a short brief and get a few layout directions for this photo
+I need an ad made around this product shot, with audience and headline
+where do I enter my brand colors and font to see design ideas
+give me the place where I say what the image should communicate and compare concepts
+I'd like several rendered directions to review and approve one
+help me plan a social campaign graphic from this picture
+I have supporting copy and want layouts proposed around it
+take me to where designs are drafted from a brief, all on this device
+I want to art-direct this: message, audience, deliverable
+could you please open Creative Studio, I'm preparing a flyer concept
+hello, would you mind launching the studio so I can describe my campaign
+I'd like to explore a few design directions before touching the canvas, please
+please open the planning space for marketing layouts
+when you have a moment, I want to set up a creative brief for this image
+thanks, now let's try the studio for the launch announcement
+creativ studio
+studio open pls
+creatve stuido
+design studoi
+creativestudio
+please open the studio of creation
+I want make publicity design from my photo
+open the place for create campaign
+study creative open for proposals of design
+creative studio
+design brief
+layout studio
+draft 3 poster directions for the coffee mug
+open the studio with my green brand color in mind
+make a brief for a summer sale picture
+
+# editor.window.collapse-all-panels
+collapse all panels
+fold up every panel
+minimize the panels
+close all the panel sections
+roll up the side panels
+shrink every panel to its header
+collapse everything on the right
+fold them all
+the stacked boxes are all open and it's a long scroll, fold every one shut
+I only want the panel titles showing, not their contents
+tuck each section into its small header without removing the column
+too much is unfolded at the side, close them all up
+make layers, history, scopes and the rest all go compact
+I want to start from everything folded and open just what I need
+squash the right hand sections down
+all those open drawers, shut them
+keep the panel names but hide their insides
+could you please collapse every panel so the column is less busy
+hello, would you mind folding all the sections for me
+my sidebar is overflowing, please roll everything up
+please minimize each panel but leave the dock where it is
+when you have a moment, close up all the panel bodies
+thanks, now fold the whole stack
+colapse all
+fold al panels
+minimise panles
+collaps everyting
+rollup panels pls
+please close all the panels to small
+I want fold all the tables of the side
+make every panel plegated
+reduce all the windows of panel
+collapse all
+fold panels
+minimize sections
+collapse all 9 panels in Pro
+fold the whole right column down to titles
+roll up every panel before I screen record
+
+# editor.window.expand-all-panels
+expand all panels
+unfold every panel
+open up all the sections
+maximize the panels
+unroll the side panels
+show every panel's contents
+expand everything on the right
+open them all
+the column is just a list of titles, open each so I can see inside
+all my sections are folded shut, unfold the lot
+I want to see the controls in every panel at once
+the headers are there but their contents are hidden, reveal them all
+spread out layers, history, color and the others fully
+stop making me click each arrow, open all of them
+drop down every collapsed box at the side
+I'd like all the drawers pulled out
+bring every folded section back to full height
+could you please expand all the panels, I keep clicking them one by one
+hello, would you mind unfolding every section for me
+I folded things earlier and now want all of them open again, please
+please open the body of each panel in the dock
+when you have a moment, spread all the panels out
+thanks, now unfold the whole stack
+expnad all
+unfold al panels
+expand panles
+open evrything panels
+unrol pls
+please open all the panels complete
+I want unfold all the tables of the side
+make every panel deployed
+extend all the windows of panel
+expand all
+unfold panels
+open sections
+expand all 9 panels in Pro
+unfold every section of the right column
+pull open all the folded panels for a screenshot
+
+# editor.window.toggle-layers-panel
+open the layers panel
+show the layer list
+turn on the layers panel
+close the layers panel
+hide the layers box
+bring up layers
+switch the layers panel on
+add the layers panel to the side
+the stack of my picture's pieces isn't anywhere, make it appear
+I don't want the list of layers taking up space, put it away
+where's the box with the little thumbnails and eye icons, display it
+I accidentally closed the list of stacked parts, get it back
+I want the panel that shows what sits on top of what
+the layer rows are missing from the right side
+dismiss just the box of layers, leave the others
+I need the list where I can drag things above or below
+remove only the layer stack from view
+could you please display the Layers panel, I've added several stickers
+hello, would you mind hiding the layer list while I look at the colors
+I seem to have lost my layers column section, please restore it
+please switch the visibility of the panel that lists layers
+when you have a moment, I'd like the layer panel showing
+thanks, now you can close the layers section
+layrs panel open
+show laeyrs
+hide layer panle
+layerspanel pls
+open teh layers
+please put visible the panel of layers
+I want open the window of capas
+make disappear the list of layers panel
+activate the table of the layers
+layers panel
+show layers
+close layers
+open the panel with all 8 layers listed
+show the layers box on the right
+hide the Layers section but keep History
+
+# editor.window.go-to-layers-panel
+go to layers
+jump to the layers panel
+take me to the layer list
+switch over to layers
+go to the layers tab
+head to the layer stack
+scroll to the layers panel
+move me to layers
+I'm in the color tab now, bring me across to where the layer thumbnails are
+the layer list is somewhere down the column, take me there
+I want to get to my stack of parts to reorder them
+I'm finished adjusting, back to the list of layers
+navigate to the box with the eye icons
+lead me to where I can rename that pasted piece
+I've been in history, flip back to the layers
+get me over to the stacking list
+bring me to the section where layers live
+could you please take me to the Layers panel so I can pick the text
+hello, would you mind jumping to the layer list for me
+I can't find it among all these panels, please go to Layers
+please navigate to the panel of layers
+when you have a moment, switch my side view to Layers
+thanks, now let's go to the layers
+goto layrs
+jump to leyers
+go too layer panel
+take me laeyrs pls
+gotolayers
+please go until the panel of layers
+I want pass to the section of capas
+move me at the list of layers
+travel to layers window
+over to the Layers section now
+jump to layers
+layers tab, go
+go to the layers list to find layer 14
+jump down to Layers past the scopes
+switch my tab from Color to Layers
+
+# editor.window.focus-layers-panel
+focus the layers panel
+put focus on layers
+make layers the active panel
+keyboard focus to the layer list
+focus on layers
+give the layers panel focus
+set focus on the layer stack
+activate layers for the keyboard
+I want my arrow keys to move through the layer rows
+the typing cursor should land in the layer list
+I work without a mouse, put me inside the layers box
+make the layer panel the one that receives my key presses
+highlight the layers section as the current one for tabbing
+direct the keyboard at the stack of thumbnails
+I need the focus ring around the layer area
+let Enter and the arrows act on the list of layers
+move the focus outline onto layers
+could you please give keyboard focus to the Layers panel
+hello, would you mind focusing the layer list for my screen reader
+my hands stay on the keys, so please put the focus in Layers
+please set the Layers panel as focused
+when you have a moment, move input focus into the layers
+thanks, now focus back on the layer rows
+focus layrs
+fcous layers panel
+focuslayers
+keybord to layers pls
+focs on layer list
+please focalize the panel of layers
+I want the focus is in the capas window
+put the attention of keyboard in layers
+concentrate the focus at layers
+focus layers
+layers focus
+keyboard into layers
+tab focus to Layers without touching the mouse
+F6 style, land the focus on the 3rd area, the layers
+screen reader focus to the Layers section
+
+# editor.window.toggle-color-panel
+open the color panel
+show the color picker panel
+close the color panel
+turn on the color box
+hide the color section
+bring up the color panel
+add the color panel to the side
+switch the swatches panel on
+the area with sliders for mixing a paint color is gone, make it appear
+I don't need the color mixer box at the side, put it away
+where are my swatches and recent colors, display them
+I shut the box where I type the hex code, get it back
+the rainbow square for choosing shades isn't on screen
+remove just the color section from the column
+I want a permanent place at the side to mix my paint
+free the space the color mixer occupies
+let the palette box show up in the dock
+could you please display the Color panel, I'm about to paint
+hello, would you mind hiding the color section, I'm only cropping
+I closed the color mixing box by mistake, please restore it
+please switch the visibility of the panel for colors
+when you have a moment, I'd like the color box showing
+thanks, you can close the color section now
+colr panel open
+show colour panle
+hide color pannel
+colorpanel pls
+open teh color box
+please put visible the panel of color
+I want open the window of the colours
+make disappear the color mixer panel
+activate the table of colors on side
+color panel
+show swatches
+close color box
+open the Color panel so I can type #FF7F66
+show the color box next to my logo
+hide the Color section and keep Layers
+
+# editor.window.go-to-color-panel
+go to color
+jump to the color panel
+take me to the swatches
+switch over to the color tab
+head to the color mixer
+scroll to the color panel
+move me to the color section
+go to the paint colors
+I'm looking at layers, bring me across to where I mix a shade
+the mixer is further down the column, take me there
+I want to get to where I can type a hex value
+navigate to the rainbow square
+lead me to my recent colors
+done with history, flip to the color box
+get me over to the sliders for red green and blue paint
+bring me where the two big swatches can be tuned in the side column
+send my view to the palette area
+could you please take me to the Color panel to choose a nicer red
+hello, would you mind jumping to the swatches for me
+I can't spot it among the panels, please go to Color
+please navigate to the panel of colors
+when you have a moment, switch the side view to Color
+thanks, now let's go to the color section
+goto colr
+jump to colour
+go too color panel
+take me swatchs pls
+gotocolor
+please go until the panel of color
+I want pass to the section of colours
+move me at the mixer of color
+travel to color window
+Color section, take me
+jump to swatches
+color tab, go
+go to Color to enter a 6 digit hex
+jump from Adjust over to the Color tab
+take me to the color area for the sky paint
+
+# editor.window.focus-color-panel
+focus the color panel
+put focus on color
+make color the active panel
+keyboard focus to the swatches
+focus on the color mixer
+give the color panel focus
+set focus on the color section
+activate the color box for the keyboard
+I want my arrow keys to move among the swatches
+the typing cursor should land inside the color mixer
+I don't use a mouse, place me inside the color box
+make the color section the one receiving my keystrokes
+highlight the color area as current for tabbing
+direct the keyboard at the shade sliders
+I need the focus ring around the palette area
+let the keys nudge the values in the mixer
+move the focus outline onto the color section
+could you please give keyboard focus to the Color panel
+hello, would you mind focusing the swatches for my screen reader
+my hand is injured so I use keys only, please put the focus in Color
+please set the Color panel as focused
+when you have a moment, move input focus into the mixer
+thanks, now focus on the color controls again
+focus colr
+fcous color panel
+focuscolor
+keybord to swatches pls
+focs on colour
+please focalize the panel of color
+I want the focus is in the colours window
+put the attention of keyboard in color
+concentrate the focus at mixer
+focus color
+color focus
+keyboard into swatches
+tab focus to Color without the mouse
+land the focus ring on the hex field's panel, Color
+screen reader focus to the Color section
+
+# editor.window.toggle-history-panel
+open the history panel
+show my step list
+close the history panel
+turn on history
+hide the history box
+bring up the history section
+add the history panel to the side
+switch the list of steps on
+I want to see everything I've done written out, but there's no list
+the record of my actions is hogging space, put it away
+where's the box that lets me click back to an earlier step, display it
+I closed the trail of edits, get it back
+show the timeline of changes as a section at the side
+drop just the steps list from the column
+I'd like a visible log while I experiment
+the past actions box is missing
+remove the edit log from my view without erasing anything
+could you please display the History panel, I want to keep an eye on my steps
+hello, would you mind hiding the history list, it distracts me
+I shut the undo list by mistake, please restore it
+please switch the visibility of the panel with previous steps
+when you have a moment, I'd like the history box showing
+thanks, you can close the history section now
+histroy panel open
+show histry
+hide history panle
+historypanel pls
+open teh step list
+please put visible the panel of history
+I want open the window of the historial
+make disappear the list of actions panel
+activate the table of the past steps
+history panel
+show history
+close history
+open the History panel before I try 10 filters
+show the steps box beside the portrait
+hide the History section and keep Color
+
+# editor.window.go-to-history-panel
+go to history
+jump to the history panel
+take me to my steps
+switch over to history
+go to the history tab
+head to the list of actions
+scroll to history
+move me to the steps list
+I'm in layers, bring me across to where my earlier steps are listed
+the edit log is lower in the column, take me there
+I want to get to the trail of changes and pick an old state
+navigate to where I can choose Show as Before on a step
+lead me to what I did ten minutes ago in the list
+done with color, flip to the step record
+get me over to the timeline of edits
+bring me to the section that remembers each brush stroke
+send my view to the action log
+could you please take me to the History panel so I can go back a few steps
+hello, would you mind jumping to my list of edits
+I can't find it among the panels, please go to History
+please navigate to the panel of past steps
+when you have a moment, switch the side view to History
+thanks, now let's go to the history
+goto histroy
+jump to hisotry
+go too history panel
+take me histry pls
+gotohistory
+please go until the panel of history
+I want pass to the section of historial
+move me at the list of steps
+travel to history window
+over to the History list
+jump to steps
+history tab, go
+go to History and find the step before the 5th crop
+jump from Layers to the History tab
+take me to the history for the cake photo
+
+# editor.window.focus-history-panel
+focus the history panel
+put focus on history
+make history the active panel
+keyboard focus to the step list
+focus on the history list
+give history the focus
+set focus on the edit log
+activate history for the keyboard
+I want my arrow keys to walk up and down my past steps
+the keyboard should land inside the list of actions
+mouse is dead, put me inside the history box
+make the steps section the one that takes my key presses
+highlight the history area as current for tabbing
+direct the keys at the record of edits
+I need the focus ring around the step log
+let Enter pick a state from the list without clicking
+move the focus outline onto history
+could you please give keyboard focus to the History panel
+hello, would you mind focusing the step list for my screen reader
+I navigate by keys, so please put the focus in History
+please set the History panel as focused
+when you have a moment, move input focus into the steps
+thanks, now focus on the history rows again
+focus histry
+fcous history panel
+focushistory
+keybord to steps pls
+focs on history
+please focalize the panel of history
+I want the focus is in the historial window
+put the attention of keyboard in history
+concentrate the focus at the steps
+focus history
+history focus
+keyboard into history
+tab focus to History without the mouse
+put the focus ring on the list of 30 steps
+screen reader focus to the History section
+
+# editor.window.toggle-properties-panel
+open the adjust panel
+show the adjustments panel
+close the adjust panel
+turn on the adjust box
+hide the adjust section
+bring up adjust
+add the adjust panel to the side
+switch the sliders panel on
+the column with brightness and contrast sliders has vanished, make it appear
+I'm not correcting anything, put the slider box away
+where are the exposure and warmth controls, display them at the side
+I closed the thing with the histogram and sliders, get it back
+I want the correction controls permanently visible
+remove just the adjustment section from the column
+the tone sliders take too much room
+let the light and color correction box show up in the dock
+dismiss the box of fine-tuning controls
+could you please display the Adjust panel, this photo is too dark
+hello, would you mind hiding the adjust section while I paint
+I shut the correction sliders by mistake, please restore them
+please switch the visibility of the panel for adjustments
+when you have a moment, I'd like the Adjust box showing
+thanks, you can close the adjust section now
+ajust panel open
+show adjsut
+hide adjust panle
+adjustpanel pls
+open teh sliders box
+please put visible the panel of adjust
+I want open the window of the adjustments
+make disappear the panel of corrections
+activate the table of light controls
+adjust panel
+show sliders panel
+close adjust
+open the Adjust panel to fix these 2 dim shots
+show the adjustment box beside the kitchen photo
+hide the Adjust section and keep Layers
+
+# editor.window.go-to-properties-panel
+go to adjust
+jump to the adjustments
+take me to the sliders
+switch over to adjust
+go to the adjust tab
+head to the correction controls
+scroll to the adjust panel
+move me to adjustments
+I'm in layers, bring me across to the brightness controls
+the exposure sliders are further down the column, take me there
+I want to get to where the histogram of my layer is, with its sliders
+navigate to the warmth and tint controls
+lead me to the shadows slider area
+done with history, flip to the tone controls
+get me over to Digital layout at the end of the corrections
+bring me to the section where I fine-tune light
+send my view to the adjustment controls
+could you please take me to the Adjust panel, the faces are too dim
+hello, would you mind jumping to the correction sliders
+I can't see it among the panels, please go to Adjust
+please navigate to the panel of adjustments
+when you have a moment, switch the side view to Adjust
+thanks, now let's go to the adjust section
+goto adjsut
+jump to ajust
+go too adjust panel
+take me sliders pls
+gotoadjust
+please go until the panel of adjust
+I want pass to the section of adjustments
+move me at the controls of light
+travel to adjust window
+Adjust section, take me
+jump to sliders
+adjust tab, go
+go to Adjust to set exposure up by 1
+jump from Color across to the Adjust tab
+take me to the adjust area for this snowy street
+
+# editor.window.focus-properties-panel
+focus the adjust panel
+put focus on adjust
+make adjust the active panel
+keyboard focus to the sliders
+focus on adjustments
+give the adjust panel focus
+set focus on the correction controls
+activate adjust for the keyboard
+I want my arrow keys to nudge the sliders there
+the keyboard should land inside the correction box
+I tab through everything, put me inside the Adjust area
+make the adjustment section receive my key presses
+highlight the adjust area as current for tabbing
+direct the keys at the tone controls
+I need the focus ring around the exposure controls
+let me type numbers into the correction fields without clicking first
+move the focus outline onto adjust
+could you please give keyboard focus to the Adjust panel
+hello, would you mind focusing the sliders for my screen reader
+a trackpad is hard for me, so please put the focus in Adjust
+please set the Adjust panel as focused
+when you have a moment, move input focus into the adjustments
+thanks, now focus on the adjust controls again
+focus adjsut
+fcous adjust panel
+focusadjust
+keybord to sliders pls
+focs on ajust
+please focalize the panel of adjust
+I want the focus is in the adjustments window
+put the attention of keyboard in adjust
+concentrate the focus at sliders
+focus Adjust
+adjust focus
+keyboard into adjust
+tab focus to Adjust without the mouse
+put the focus ring on the 12 sliders
+screen reader focus to the Adjust section
+
+# editor.window.toggle-automation-panel
+open the automation panel
+show automations
+close the automation panel
+turn on the recipes panel
+hide the automation box
+bring up automation
+add the automation section
+switch the recipe box on
+I want the place where my saved sequences of steps are kept, make it appear
+the recipe section is taking up room, put it away
+where are my repeatable step lists, display that box
+I closed the panel for replaying edits on other photos, get it back
+show the recipes area in the column
+remove just the automation section from the side
+I need the recipe tools visible while I work through this batch
+the box for recorded routines is missing
+dismiss the panel with the saved workflows
+could you please display the Automation panel, I want to run a recipe
+hello, would you mind hiding the automation section, I'm editing by hand today
+I shut the recipes box by mistake, please restore it
+please switch the visibility of the panel for automations
+when you have a moment, I'd like the Automation box showing
+thanks, you can close the automation section now
+automaton panel open
+show automaiton
+hide automation panle
+automationpanel pls
+open teh recipies box
+please put visible the panel of automation
+I want open the window of the automatic recipes
+make disappear the panel of automatize
+activate the table of repeated actions
+automation panel
+show recipes panel
+close automation
+open the Automation panel to replay 5 steps
+show the recipe box next to the product shot
+hide the Automation section and keep History
+
+# editor.window.focus-automation-panel
+focus ask
+put focus on the ask box
+move the cursor into ask
+keyboard to the ask field
+focus the assistant input
+jump my typing into ask
+give ask the focus
+set the focus in the request box
+Ask is already open but my typing goes to the photo, put the cursor in it
+I want to start typing to the helper without clicking its box
+the keys should go into the field where I describe edits
+send my keystrokes to the assistant's text line
+I need the blinking caret in the box beside the photo where requests are written
+shortcuts keep firing when I type, get me inside the Ask field first
+let my next words land in the AI request line
+move the focus ring onto Ask
+my keyboard belongs in the assistant now
+could you please give keyboard focus to Ask
+hello, would you mind placing the cursor in the Ask box for me
+I use a screen reader, please move focus to the assistant
+please set Ask as the focused area
+when you have a moment, move input focus into Ask
+thanks, now put me back in the ask field to type more
+focus aks
+fcous ask box
+focusask
+cursor in asistant pls
+keybord to ask
+please focalize the box of ask
+I want the focus is in the assistant for write
+put the writing point in ask
+concentrate the keyboard at the helper
+Ask box focus
+Ask focus
+cursor to Ask
+put the caret in Ask so I can type 3 requests
+keyboard focus on the assistant for this family photo
+focus the Ask line under the picture list
+
+# editor.window.toggle-channels-panel
+open the channels panel
+show the channels
+close the channels panel
+turn on the channel list
+hide the channels box
+bring up channels
+add the channels section
+switch the channel box on
+I want the box that splits the picture into red, green and blue, make it appear
+the gray previews of each primary color are taking space, put them away
+where can I see the see-through part listed on its own, display that box
+I closed the RGB rows at the side, get them back
+show the panel with separate color plates
+remove just the red-green-blue section from the column
+I need the individual color layers of the image listed while I mask
+the RGB list is missing from my setup
+dismiss the panel of color components
+could you please display the Channels panel, I want to check the blue one
+hello, would you mind hiding the channels section
+I shut the RGB box by mistake, please restore it
+please switch the visibility of the panel for channels
+when you have a moment, I'd like the Channels box showing
+thanks, you can close the channel section now
+chanels panel open
+show chanels
+hide channel panle
+channelspanel pls
+open teh rgb box
+please put visible the panel of channels
+I want open the window of the canals
+make disappear the panel of channels of color
+activate the table of RGB
+channels panel
+show RGB panel
+close channels
+open the Channels panel to paint on red only
+show the channel box for these 3 color plates
+hide the Channels section and keep Color
+
+# editor.window.go-to-channels-panel
+go to channels
+jump to the channels panel
+take me to the RGB list
+switch over to channels
+head to the channel rows
+scroll to channels
+move me to the channels section
+go to the red green blue list
+I'm in layers, bring me across to the color plates
+the channel rows are far down the column, take me there
+I want to get to where I can click the blue one alone
+navigate to the gray previews of each primary
+lead me to the transparency row under RGB
+done with scopes, flip to the channel list
+get me over to where the brush can be limited to one primary
+bring me to the section of color components
+send my view to the RGB stack
+could you please take me to the Channels panel to inspect the noise
+hello, would you mind jumping to the channel list
+I can't pick it out among the panels, please go to Channels
+please navigate to the panel of channels
+when you have a moment, switch the side view to Channels
+thanks, now let's go to the channels
+goto chanels
+jump to chanel list
+go too channels panel
+take me rgb pls
+gotochannels
+please go until the panel of channels
+I want pass to the section of canals
+move me at the list of RGB
+travel to channels window
+over to the Channels rows
+jump to RGB
+channels, take me
+go to Channels and check all 3 colors
+jump from History down to Channels
+take me to the channels for the green fence
+
+# editor.window.focus-channels-panel
+focus the channels panel
+put focus on channels
+make channels the active panel
+keyboard focus to the RGB list
+focus on the channel rows
+give channels the focus
+set focus on the channel list
+activate channels for the keyboard
+I want my arrow keys to step through red, green and blue
+the keyboard should land inside the channel box
+no mouse here, put me inside the RGB rows
+make the channels section take my key presses
+highlight the channel area as current for tabbing
+direct the keys at the color plates
+I need the focus ring around the RGB stack
+let Enter choose a primary color from the list without a click
+move the focus outline onto channels
+could you please give keyboard focus to the Channels panel
+hello, would you mind focusing the RGB list for my screen reader
+I work from the keyboard, so please put the focus in Channels
+please set the Channels panel as focused
+when you have a moment, move input focus into the channel rows
+thanks, now focus on the channels again
+focus chanels
+fcous channel panel
+focuschannels
+keybord to rgb pls
+focs on chanels
+please focalize the panel of channels
+I want the focus is in the canals window
+put the attention of keyboard in channels
+concentrate the focus at RGB
+focus channels
+channels focus
+keyboard into channels
+tab focus to Channels without the mouse
+put the focus ring on the 3 color rows
+screen reader focus to the Channels section
+
+# editor.window.toggle-navigator-panel
+open the navigator panel
+show the navigator
+close the navigator panel
+turn on the mini map panel
+hide the navigator box
+bring up navigator
+add the overview map section
+switch the navigator on
+I want a little picture of my whole image at the side with a frame on it, make it appear
+the small overview thumbnail in the column wastes space, put it away
+where's the box with the tiny map and a zoom slider, display it
+I closed the thumbnail map at the side, get it back
+keep a miniature of the photo visible while I work zoomed in
+remove just the little map section from the column
+I need that side preview with the movable rectangle
+the small map box is missing from my panels
+dismiss the panel with the miniature view
+could you please display the Navigator panel, I'm lost when zoomed in
+hello, would you mind hiding the navigator section
+I shut the mini map box by mistake, please restore it
+please switch the visibility of the panel with the overview map
+when you have a moment, I'd like the Navigator box showing
+thanks, you can close the navigator section now
+navigater panel open
+show navgator
+hide navigator panle
+navigatorpanel pls
+open teh mini map box
+please put visible the panel of navigator
+I want open the window of the small map
+make disappear the panel of navigation
+activate the table with little photo
+navigator panel
+mini map panel
+close navigator
+open the Navigator panel while I retouch at 400%
+show the little map box for this huge panorama
+hide the Navigator section and keep Scopes
+
+# editor.window.go-to-navigator-panel
+go to the navigator
+jump to the navigator panel
+take me to the mini map
+switch over to navigator
+head to the little map in the column
+scroll to the navigator
+move me to the overview section
+go to the zoom map panel
+I'm in layers, bring me across to the thumbnail with the frame
+the tiny preview is somewhere down the column, take me there
+I want to get to where I can drag the rectangle around the miniature
+navigate to the panel's zoom slider under the small picture
+lead me to the small overview at the side
+done with history, flip to the map box
+get me over to where the whole photo is shown in miniature
+bring me to the section for moving around by thumbnail
+send my view to the overview panel
+could you please take me to the Navigator panel to find the corner
+hello, would you mind jumping to the mini map section
+I can't find it among the panels, please go to Navigator
+please navigate to the panel of the overview
+when you have a moment, switch the side view to Navigator
+thanks, now let's go to the navigator
+goto navgator
+jump to navigater
+go too navigator panel
+take me minimap pls
+gotonavigator
+please go until the panel of navigator
+I want pass to the section of small map
+move me at the panel of navigation
+travel to navigator window
+go to Navigator
+jump to mini map
+navigator, take me
+go to Navigator and use its slider for 200%
+jump from Color down to Navigator
+take me to the navigator for the mural photo
+
+# editor.window.focus-navigator-panel
+focus the navigator panel
+put focus on the navigator
+make navigator the active panel
+keyboard focus to the mini map
+focus on the overview map
+give the navigator focus
+set focus on the navigator section
+activate navigator for the keyboard
+I want my arrow keys to work inside the little map box
+the keyboard should land in the thumbnail panel
+I can only type, put me inside the navigator box
+make the map section receive my key presses
+highlight the navigator area as current for tabbing
+direct the keys at the miniature view's controls
+I need the focus ring around the small overview
+let me reach the map's zoom slider with keys only
+move the focus outline onto the navigator
+could you please give keyboard focus to the Navigator panel
+hello, would you mind focusing the mini map for my screen reader
+clicking is painful for me, so please put the focus in Navigator
+please set the Navigator panel as focused
+when you have a moment, move input focus into the overview
+thanks, now focus on the navigator again
+focus navgator
+fcous navigator panel
+focusnavigator
+keybord to minimap pls
+focs on navigater
+please focalize the panel of navigator
+I want the focus is in the small map window
+put the attention of keyboard in navigator
+concentrate the focus at the overview
+focus navigator
+navigator focus
+keyboard into mini map
+tab focus to Navigator without the mouse
+put the focus ring on the map with its 1 slider
+screen reader focus to the Navigator section
+
+# editor.window.toggle-project-panel
+open the project panel
+show the project box
+close the project panel
+turn on the projects side panel
+hide the project section
+bring up the project panel
+add the project section to the column
+switch the project box on
+I want my saved projects listed beside the photo, make that box appear
+the list of saved jobs at the side is crowding me, put it away
+where's the little section for saving this as a project next to the canvas, display it
+I closed the saved-work list in the column, get it back
+keep my projects within reach at the side while editing
+remove just the project list section, not the projects themselves
+I need the side box where I can reopen saved work without leaving the editor
+the saved projects box is missing from my panels
+dismiss the panel listing my projects
+could you please display the Project panel, I want to save this one
+hello, would you mind hiding the project section
+I shut the projects box by mistake, please restore it
+please switch the visibility of the panel for projects
+when you have a moment, I'd like the Project box showing
+thanks, you can close the project section now
+projct panel open
+show porject panel
+hide project panle
+projectpanel pls
+open teh projects box
+please put visible the panel of project
+I want open the little window of projects on side
+make disappear the panel of my projects
+activate the table of saved works
+project panel
+side project list
+close project box
+open the Project panel to see my 6 saved jobs
+show the project box next to the wedding photo
+hide the Project section and keep Layers
+
+# editor.window.go-to-project-panel
+go to the project panel
+jump to the project section
+take me to the saved list in the sidebar
+switch over to the project panel
+head to the projects box at the side
+scroll to the project panel
+move me to the project section
+go down to the project box
+I'm in layers, bring me across to the saved projects in the column
+the project list is at the bottom of the side panels, take me there
+I want to get to the sidebar spot where I save under a project name
+navigate within the editor to the panel of saved work
+lead me to the side list so I can reopen yesterday's job
+done with scopes, flip to the project box
+get me over to the column section that holds my saved jobs
+bring me to where the panel offers to delete an old project
+send my sidebar view to the projects area
+could you please take me to the Project panel without leaving the photo
+hello, would you mind jumping to the project section at the side
+I can't see it among the panels, please go to Project
+please navigate to the panel of projects in the column
+when you have a moment, switch the side view to Project
+thanks, now let's go to the project panel
+goto projct panel
+jump to porject section
+go too project panel
+take me projectbox pls
+gotoprojectpanel
+please go until the panel of project
+I want pass to the section of projects on side
+move me at the list saved of sidebar
+travel to project panel window
+go to Project panel
+jump to project box
+project section, take me
+go to the Project panel and find job number 4
+jump from Color down to the Project section
+take me to the side project list for the florist
+
+# editor.window.focus-project-panel
+focus the project panel
+put focus on the project section
+make the project panel active
+keyboard focus to the saved list
+focus on the project box
+give the project panel focus
+set focus on the side project list
+activate the project panel for the keyboard
+I want my arrow keys to move through the saved entries at the side
+the keyboard should land inside the project box
+I drive this by keys, put me inside the project section
+make the sidebar project list receive my key presses
+highlight the project area as current for tabbing
+direct the keys at the save and reopen controls in the column
+I need the focus ring around the saved jobs section
+let me type a project name in that box without clicking into it
+move the focus outline onto the project panel
+could you please give keyboard focus to the Project panel
+hello, would you mind focusing the project list for my screen reader
+using the mouse hurts, so please put the focus in Project
+please set the Project panel as focused
+when you have a moment, move input focus into the project box
+thanks, now focus on the project section again
+focus projct
+fcous project panel
+focusprojectpanel
+keybord to project box pls
+focs on porject
+please focalize the panel of project
+I want the focus is in the projects side window
+put the attention of keyboard in project panel
+concentrate the focus at the saved list
+focus project panel
+project box focus
+keyboard into Project
+tab focus to the Project panel without the mouse
+put the focus ring on the list of 8 saved projects
+screen reader focus to the Project section
+
+# editor.window.toggle-scopes-panel
+open the scopes panel
+show the scopes
+close the scopes panel
+turn on the waveform panel
+hide the scopes box
+bring up scopes
+add the scopes section
+switch the measurement graphs on
+I want the graphs that show whether my picture is too dark or clipped, make them appear
+those waveform charts are eating my sidebar, put them away
+where are the four little graphs of tones and color, display that box
+I closed the vectorscope and friends, get them back
+keep exposure graphs visible while I grade
+remove just the graph section from the column
+I need the broadcast-style readouts of brightness at the side
+the box with the waveform is missing
+dismiss the panel of tone charts
+could you please display the Scopes panel, my screen may be lying about the colors
+hello, would you mind hiding the scopes section
+I shut the graphs box by mistake, please restore it
+please switch the visibility of the panel with the scopes
+when you have a moment, I'd like the Scopes box showing
+thanks, you can close the scopes section now
+scoops panel open
+show scpoes
+hide scope panle
+scopespanel pls
+open teh waveform box
+please put visible the panel of scopes
+I want open the window of the graphics of light
+make disappear the panel of the charts
+activate the table of histogram and wave
+scopes panel
+waveform panel
+close scopes
+open the Scopes panel with its 4 graphs
+show the scopes next to the sunset shot
+hide the Scopes section and keep Adjust
+
+# editor.window.go-to-scopes-panel
+go to scopes
+jump to the scopes panel
+take me to the waveform
+switch over to scopes
+head to the graphs panel
+scroll to the scopes
+move me to the scopes section
+go to the vectorscope
+I'm in layers, bring me across to the exposure graphs
+the charts are further down the column, take me there
+I want to get to where I can check the skin tones on the round color graph
+navigate to the four tone readouts in the sidebar
+lead me to the graph that shows clipping
+done with adjust, flip to the measurement charts
+get me over to the parade of red green and blue traces
+bring me to the section that measures the light
+send my view to the scopes area
+could you please take me to the Scopes panel to verify the whites
+hello, would you mind jumping to the waveform section
+I can't find it among the panels, please go to Scopes
+please navigate to the panel of graphs
+when you have a moment, switch the side view to Scopes
+thanks, now let's go to the scopes
+goto scoeps
+jump to scops
+go too scopes panel
+take me wavefrom pls
+gotoscopes
+please go until the panel of scopes
+I want pass to the section of graphics
+move me at the panel of waveform
+travel to scopes window
+over to the Scopes graphs
+jump to waveform
+scopes, take me
+go to Scopes and check nothing passes 100
+jump from Color down to Scopes
+take me to the scopes for the night market photo
+
+# editor.window.focus-scopes-panel
+focus the scopes panel
+put focus on scopes
+make scopes the active panel
+keyboard focus to the graphs
+focus on the waveform section
+give the scopes focus
+set focus on the scopes box
+activate scopes for the keyboard
+I want my arrow keys to switch things inside the graph box
+the keyboard should land in the waveform panel
+mouseless here, put me inside the scopes area
+make the charts section receive my key presses
+highlight the scopes area as current for tabbing
+direct the keys at the graph selector
+I need the focus ring around the tone charts
+let me pick which graph to view using keys only
+move the focus outline onto scopes
+could you please give keyboard focus to the Scopes panel
+hello, would you mind focusing the graphs for my screen reader
+I rely on tabbing, so please put the focus in Scopes
+please set the Scopes panel as focused
+when you have a moment, move input focus into the waveform box
+thanks, now focus on the scopes again
+focus scoeps
+fcous scopes panel
+focusscopes
+keybord to graphs pls
+focs on scops
+please focalize the panel of scopes
+I want the focus is in the graphics window
+put the attention of keyboard in scopes
+concentrate the focus at waveform
+focus scopes
+scopes focus
+keyboard into scopes
+tab focus to Scopes without the mouse
+put the focus ring on the box with 4 graphs
+screen reader focus to the Scopes section
+
+# editor.window.copy-workspace-summary
+copy the workspace summary
+copy my panel setup as text
+put the workspace details on the clipboard
+grab a report of my layout
+copy which panels are open
+get the interface setup as text
+copy workspace info
+clipboard the screen arrangement
+i want to paste how my editor is laid out into a support message
+write down which panels and guides i have switched on, for pasting
+a friend wants to set theirs up like mine, give me the list
+i need a text description of my working area, not of the picture
+the arrangement of rulers, panels and mode as words
+document my setup so i can rebuild it on another computer
+help desk asks what my screen configuration is, let me send it
+essentials or pro and what is showing, hold that for pasting
+note my current workbench settings on the clipboard
+tell them how i have arranged the app by copying it
+the summary of my desk layout in the editor, please
+could you copy the workspace summary, please
+hi, can you put a description of my panel layout on the clipboard
+would you mind copying how my interface is configured
+i am writing a training note, please copy my workspace setup
+please copy the report of which panels i am using
+could you give me my layout as text, thank you
+copy workpsace summary
+cpy panel layout info
+copyworkspacesummary
+get my layuot text pls
+workspace sumary copy
+please copy the information of my work area
+i want text of the panels that are open
+how copy my configuration of screen
+copy resume of the workspace
+workspace summary
+layout report
+panel setup text
+copy the setup with 4 panels open
+paste my pro layout details into the email
+copy the workspace state on this 1440 screen
+
+# editor.window.reset-workspace
+reset the workspace
+restore the default layout
+put the panels back
+reset the interface
+default panel arrangement
+start the layout over
+undo my panel changes
+reset the screen setup
+the panels are a mess, put everything where it was at the start
+i moved things around and now i cannot find anything
+my rulers, guides and side boxes are all over, bring back the original look of the app
+forget how i arranged the window and give me the factory one
+i closed something on the side and want it all as on day one
+the editor looks strange since my kid clicked around, tidy it
+throw out my custom layout, photos can stay as they are
+make the toolbars and panels like a fresh install
+the screen is crowded with things i opened, go back to normal
+i want the clean standard view of the app again
+drop my saved arrangement of the work area
+could you reset the workspace for me, please
+hi, i lost the layers panel somewhere, can you restore the default layout
+would you mind putting the interface back to how it began
+i am lending the computer, please reset my panel arrangement
+please return all the panels to their original places
+could you clear my layout changes, thank you
+reset workpsace
+restor default panles
+resetworkspace
+put pannels bak pls
+rest the layuot
+please to restore the screen as the beginning
+i want the panels like original
+how return the workspace to default
+reorder my work area to initial
+reset layout
+default panels
+restore workspace
+reset the 6 panels i dragged around
+get the right side column back to normal
+reset rulers and guides to the start setup

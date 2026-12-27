@@ -43,8 +43,12 @@ const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|eras
  * `wholeSentence` also looks for a command in the middle of a sentence; `askToolsFor` says when that is allowed.
  */
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string, wholeSentence = false, page: LayerPage | null = useEditorStore.getState().document): PaletteCommand[] {
-  const found = matchedCommands(commands, words, wholeSentence, page), wanted = turnsOnOrOff(stripConversationalEdgesV1(words));
-  // "Hide the rulers" with no rulers in view: the row now reads Show Rulers, which would do the opposite.
+  return withoutOppositeSwitch(matchedCommands(commands, words, wholeSentence, page), words);
+}
+
+/** "Hide the rulers" with no rulers in view: the row now reads Show Rulers, which would do the opposite. */
+export function withoutOppositeSwitch(found: PaletteCommand[], words: string): PaletteCommand[] {
+  const wanted = turnsOnOrOff(stripConversationalEdgesV1(words));
   const isOpposite = (command: PaletteCommand) => wanted !== null && (turnsOnOrOff(command.title.toLowerCase()) ?? wanted) !== wanted;
   return found[0] && isOpposite(found[0]) ? [] : found.filter(command => !isOpposite(command));
 }

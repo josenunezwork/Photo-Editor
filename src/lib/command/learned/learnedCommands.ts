@@ -1,0 +1,113 @@
+import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { commandPhraseRank } from '@/lib/command/commandAliases';
+import { guessCommands, type CommandGuess, type CommandReader } from './commandReader';
+
+let reader: CommandReader | null = null;
+/** Until this is called, and when the file cannot be read, Ask knows only the words of its tables. */
+export function setCommandReader(opened: CommandReader | null): void { reader = opened; known = new Map(); }
+
+/** Reads with the tables alone: for words Ask put together itself ("center the text" for "center it"), which nobody typed. */
+export function withoutLearnedReader<T>(read: () => T): T {
+  const kept = reader;
+  reader = null;
+  try { return read(); } finally { reader = kept; }
+}
+
+/** Set on the held-back sentences (`scripts/command-reader`), so that few offers are wrong; the unseen list of `scripts/ask-exam` is the proof. */
+export const LIMITS = {
+  /** One button: this share of the certainty, and this lead before the second. */
+  sure: 0.55, lead: 0.2,
+  /** Two or three buttons, when together they hold this much and each at least the second number. */
+  together: 0.7, each: 0.2,
+  /** More than this for "no command", and Ask stays quiet. */
+  quiet: 0.35,
+  /** So sure that the tables' words, which name another command, only sounded alike. */
+  overrules: 0.65,
+  /** A clause that speaks for the whole sentence. */
+  clause: 0.45,
+  /** Likely enough to stand beside what the tables found. */
+  beside: 0.3,
+  /** So surely no wish at all that the tables' words were only mentioned. */
+  surelyNone: 0.8,
+  /** The same for words that tell or ask something: "the edges look jagged", but not "where are my photos saved". */
+  told: 0.65,
+  /** For words that rather say what should stay: "keep it like this", but also "keep this selection for later". */
+  kept: 0.9,
+  /** So sure that a wish which reads like one for a new picture is a job of the app after all. */
+  noPicture: 0.8,
+};
+
+/** Tools and presets carry no catalog id of their own; it is their id, spelled the catalog's way. */
+const catalogId = (command: PaletteCommand): string => command.automation?.id ?? `editor.${command.id.replaceAll(':', '.').toLowerCase()}`;
+const isNone = (id: string): boolean => id.startsWith('none.');
+
+/** A sentence is read once, though Ask asks about it on every render. */
+let known = new Map<string, readonly CommandGuess[]>();
+
+/** Where one clause of a message ends and the next begins: "I'd be glad if you could | flip it | so she looks to the left". */
+const CLAUSE_ENDS = /[.!?;,]+\s+|\s+(?:because|since|but|so (?:that|i|it|we|they|he|she))\s+|\b(?:(?:if|whether|that) (?:you|we)(?:'d| could| can| would| will)?|(?:ask|like|love|want|need) you to|(?:possible|okay|ok|nice|great|able|like|love|want|need|trying|how) to|would you mind|(?:can|could|would|will) you)\s+/iu;
+/** It gives the reason or tells the story; an order beside it is the wish. */
+const TELLS_WHY = /^(?:i|it|it's|they|he|she|we|this|that|there|my|our|she's|he's|i'm|i've)\b/iu;
+
+/**
+ * The clearest reading: of all the words, or of one clause, since a greeting, a reason or a thank-you around the wish says
+ * nothing about it. Empty when two clauses clearly name two jobs; those are read one by one.
+ */
+function clearestReading(opened: CommandReader, sentence: string): readonly CommandGuess[] {
+  const read = (words: string): readonly CommandGuess[] => {
+    let guesses = known.get(words);
+    if (!guesses) { if (known.size > 200) known.clear(); known.set(words, guesses = guessCommands(opened, words)); }
+    return guesses;
+  };
+  const whole = read(sentence);
+  const clauses = sentence.split(CLAUSE_ENDS).filter(clause => clause.trim().split(/\s+/u).length > 1 && clause !== sentence).map(words => ({ words, guesses: read(words) }));
+  if (clauses.some(({ guesses: [first] }) => first?.id === 'none.picture' && first.share >= LIMITS.clause)) return whole;
+  const clear = clauses.filter(({ guesses: [first] }) => first && !isNone(first.id) && first.share >= LIMITS.clause);
+  const orders = clear.filter(({ words }) => !TELLS_WHY.test(words));
+  const wishes = orders.length > 0 ? orders : clear;
+  if (new Set(wishes.map(({ guesses }) => guesses[0]!.id)).size > 1) return [];
+  return wishes.reduce((best, { guesses }) => isNone(best[0]?.id ?? 'none.') || guesses[0]!.share > best[0]!.share ? guesses : best, whole);
+}
+
+/** How surely the whole message means one of the app's own jobs: 0 when it means none, or two of them. */
+export function commandCertainty(sentence: string): number {
+  const first = reader && clearestReading(reader, sentence)[0];
+  return first && !isNone(first.id) ? first.share : 0;
+}
+/** One job of the app, whatever joins its words ("mix the red and blue channels"). */
+export const meansOneCommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.sure;
+/** Beyond doubt a job of the app, though it may read like a wish for a new picture ("get rid of the fog"). */
+export const surelyMeansACommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.noPicture;
+
+/**
+ * A second look at what the search for command names found: "put the logo in the middle" holds the words of another command.
+ * A command called by its own name, or by a phrase written down for it, stays.
+ */
+export function settleOffer(commands: readonly PaletteCommand[], sentence: string, offered: PaletteCommand[]): PaletteCommand[] {
+  const said = sentence.trim().toLowerCase().replace(/[.!?]+$/u, '');
+  return !reader || offered.length === 0 || offered.some(command => command.title.toLowerCase() === said || commandPhraseRank(command.title, said) !== null) ? offered : offerWithLearned(commands, sentence, sentence, offered);
+}
+
+/** What the tables found and what the learned reader makes of the sentence, in one answer. `plain`: the same words without greeting and reason. `told`: they are no order. */
+export function offerWithLearned(commands: readonly PaletteCommand[], sentence: string, plain: string, named: PaletteCommand[], told = false): PaletteCommand[] {
+  if (!reader) return named;
+  const [whole, bare] = [sentence, plain].map(words => clearestReading(reader!, words));
+  const guesses = whole!.length > 0 && bare![0]!.share > whole![0]!.share ? bare! : whole!;
+  const none = guesses.reduce((sum, { id, share }) => isNone(id) ? sum + share : sum, 0);
+  const meant = guesses.filter(({ id }) => !isNone(id)).slice(0, 3).flatMap(({ id, share }) => {
+    const command = commands.find(one => catalogId(one) === id);
+    return command ? [{ command, share }] : [];
+  });
+  const [first, second] = meant;
+  if (!first) return named;
+  if (named.length > 0) {
+    if (none > LIMITS.surelyNone) return [];
+    // Among commands the tables found, theirs is the usual order: Flip Horizontal before Flip Vertical.
+    if (named.includes(first.command) || first.share < LIMITS.beside) return named;
+    return first.share >= LIMITS.overrules ? [first.command] : [named[0]!, first.command];
+  }
+  if (none > LIMITS.quiet || told && first.share < LIMITS.told) return [];
+  if (first.share >= LIMITS.sure && first.share - (second?.share ?? 0) >= LIMITS.lead) return [first.command];
+  const likely = meant.filter(({ share }) => share >= LIMITS.each);
+  return likely.length > 1 && likely.reduce((sum, { share }) => sum + share, 0) >= LIMITS.together ? likely.map(({ command }) => command) : [];
+}

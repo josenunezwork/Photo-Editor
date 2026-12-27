@@ -11,11 +11,12 @@ import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/m
 import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { asksForNewPicture, continuesRequest, namesAColorLast } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
-import { askEditorCommands } from '@/lib/command/askEditorCommands';
+import { askEditorCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
 import { commandForFigures } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
+import { meansOneCommand, settleOffer, surelyMeansACommand, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { isAskEditStep } from './askEditStep';
@@ -94,17 +95,24 @@ export function isNonPhotoRequest(text: string): boolean {
 export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
   if (!asksForNoChange(words)) return null;
   if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
-  return ordersTheAppItself(words) && (askEditorCommands(commands, words, true).length > 0 || readAskToolOffer(commands, [words], words, false, null).complete) ? 'tool' : 'nothing';
+  return (ordersTheAppItself(words) || surelyMeansACommand(words)) && (askEditorCommands(commands, words, true).length > 0 || readAskToolOffer(commands, [words], words, false, null).complete) ? 'tool' : 'nothing';
 }
 
 /**
  * The editor's tools for one part of a message. A wish for a new picture ("open the door", "a new sofa") only gets the
- * tool it names outright: any tool offered here keeps the image engine's Send card from opening.
+ * tool it names outright: any tool offered here keeps the image engine's Send card from opening. `job`: the words that
+ * belong to one job, when the message names several.
  */
-export function askToolsFor(commands: readonly PaletteCommand[], part: string, message: string): PaletteCommand[] {
+export function askToolsFor(commands: readonly PaletteCommand[], part: string, message: string, job = message): PaletteCommand[] {
   const byFigures = commandForFigures(commands, part);
   if (byFigures) return [byFigures];
-  return askEditorCommandsByName(commands, part, ![part, message].some(said => asksForNewPicture(said) || continuesRequest(said)));
+  const picture = [part, message].some(said => asksForNewPicture(said) || continuesRequest(said));
+  const byName = (words: string, wholeSentence: boolean) => askEditorCommandsByName(commands, words, wholeSentence);
+  // What the learned reader makes of it has the last word, but not over a layer called by its name.
+  const settle = (words: string, found: PaletteCommand[]) => (found.some(isForNamedLayer) ? found : withoutOppositeSwitch(settleOffer(commands, words, found), words));
+  if (!meansOneCommand(job)) return settle(part, byName(part, !picture));
+  const offered = byName(job, !picture || surelyMeansACommand(job));
+  return settle(job, offered.length > 0 ? offered : byName(part, !picture));
 }
 
 const isForNamedLayer = ({ id }: PaletteCommand): boolean => readLayerCommandId(id).layerId !== null;
@@ -154,9 +162,9 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], open: read
   const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
     commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed });
   const ofMessage = !drafted && message.length > 0 && wordingsOfLatest(open, message).length > 0;
-  const followed = ofMessage && last ? readCommandFollowUp(commands, message, last, words => askEditorCommandsByName(commands, words, true)) : null;
+  const followed = ofMessage && last ? withoutLearnedReader(() => readCommandFollowUp(commands, message, last, words => askEditorCommandsByName(commands, words, true))) : null;
   if (followed) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
-  const several = ofMessage || drafted && open.length > 0 ? readAskJobs(message, read, (command, words) => isForNamedLayer(command) || commandKnowsAWord(commands, command, words), drafted ? open : null) : null;
+  const several = ofMessage || drafted && open.length > 0 ? readAskJobs(message, words => askToolsFor(commands, words, message, words), (command, words) => isForNamedLayer(command) || commandKnowsAWord(commands, command, words), drafted ? open : null) : null;
   const jobs = several?.jobs.map(job => [job.command, job.words] as const) ?? [];
   if (several && jobs.length > 1 && several.missed.length === 0) return offer(jobs, true, several.ordered);
   const whole = ofMessage ? read(message).slice(0, 3) : [];

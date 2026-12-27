@@ -4,6 +4,7 @@ import { normalizeMindGerundV1, stripConversationalEdgesV1, stripRequestReason }
 import { PHOTO_REGIONS } from './searchWords';
 import { readSpokenShape } from './spokenNumbers';
 import { searchPhraseKey, searchPhraseTargets } from './searchWishes';
+import { LIMITS, commandCertainty, offerWithLearned } from './learned/learnedCommands';
 
 /**
  * Which commands a sentence names. The words belong to the commands: titles, menu keywords, `commandAliases` and
@@ -36,7 +37,11 @@ const SAID_LONGER: readonly (readonly [RegExp, string])[] = [
 ];
 /** Openings only a button may read past: elsewhere "thanks, that looks great" keeps a picture and "if the sky is gray, …" is a condition. */
 const ASKING = /^(?:(?:thank you|thanks)[\s,!.]+(?:and |but )?|(?:please )?let me |(?:if|when) [^,]+, |help me(?: to)? )/u;
-const REFUSES = /^(?:(?:no|nope),? )?(?:don'?t|do not|never|not|no|stop|without|leave|keep)\b/u;
+const FORBIDS = /^(?:(?:no|nope),? )?(?:don'?t|do not|never|not|no|without)\b/u;
+/** Asks to be told something; "which photos are open" and "what are the shortcuts" may still name a list of the app. */
+const QUESTION = /^(?:did|does|do|is|are|was|were|has|have|who|why|when|where|how)\b/u;
+/** "Leave the sky as it is", but "keep this selection for later" is a job. */
+const REFUSES = /^(?:stop|leave|keep)\b/u;
 /** "Make a new one" is about the picture Ask made last. */
 const ONE_MORE = /\b(?:another|new|better|different|second|next)(?: (?:one|picture|image|photo|shot|try))?$/u;
 const FILE_NAME = /_|\.(?:jpe?g|png|webp|heic|gif|tiff?|psd|pdf)\b/u;
@@ -151,12 +156,19 @@ const NEARLY_AS_GOOD = 0.94;
 /** A word no command knows cannot tell two commands apart; it only says that something is asked besides. */
 const UNHEARD = 2.5;
 
-/** The commands these words name, likeliest first, at most three; none when they only sound alike. */
+/** The commands a sentence means, likeliest first, at most three; none when they only sound alike. */
 export function readCommandSentence(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
   let plain = stripConversationalEdgesV1(sentence);
   for (let before = ''; before !== plain;) { before = plain; plain = stripConversationalEdgesV1(plain.replace(ASKING, '')); }
   plain = readSpokenShape(normalizeMindGerundV1(stripRequestReason(plain)));
-  if (!plain || REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain) || TELLS.test(plain) && (/^(?:the|this|that)\b/u.test(plain) || !VERBS.has(wordsIn(plain)[0] ?? '')) || plain.length > 160) return [];
+  if (wordsIn(plain).length === 0 || QUESTION.test(plain) || FORBIDS.test(plain) || FORBIDS.test(sentence.trim().toLowerCase())) return [];
+  if ((REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain)) && commandCertainty(sentence) < LIMITS.kept) return [];
+  return offerWithLearned(commands, sentence, plain, readNamedCommands(commands, plain), TELLS.test(plain));
+}
+
+/** The commands these words name in the tables. */
+function readNamedCommands(commands: readonly PaletteCommand[], plain: string): PaletteCommand[] {
+  if (TELLS.test(plain) && (/^(?:the|this|that)\b/u.test(plain) || !VERBS.has(wordsIn(plain)[0] ?? '')) || plain.length > 160) return [];
   const { names, namesWith, known, all: everyWord, titled, weightOf, vocabulary } = commandWords(commands);
   const isKnown = (word: string) => SAME_WORD.has(word) || everyWord.has(word);
   let slips = 0;
