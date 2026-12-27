@@ -1,5 +1,5 @@
 import type { PeoplePhoto, PersonPieces, PersonView, PersonWish } from '@/lib/automation/agent/creativePartner/regions/personPieces';
-import { runChunkedAskRange, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
+import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { LightBackgroundMask, LightBackgroundReference } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -48,6 +48,29 @@ for (let i = 0; i < 256; i += 1) {
 
 export function askPreparationWorkerAvailable(): boolean {
   return typeof Worker !== 'undefined';
+}
+
+/** Runs `work(start, end)` across `[0, total)` in bounded chunks, yielding whenever input is due. */
+async function runChunkedAskRange(
+  total: number,
+  chunkSize: number,
+  work: (start: number, end: number) => void,
+  options?: { readonly signal?: AbortSignal },
+): Promise<boolean> {
+  if (options?.signal?.aborted) return false;
+  const step = Math.max(1, Math.trunc(chunkSize));
+  let sliceStart = performance.now();
+  for (let start = 0; start < total; start += step) {
+    if (options?.signal?.aborted) return false;
+    const end = Math.min(total, start + step);
+    work(start, end);
+    if (end < total && shouldYieldAskSlice(sliceStart)) {
+      const ok = await yieldToAskInput(options?.signal);
+      if (!ok) return false;
+      sliceStart = performance.now();
+    }
+  }
+  return !options?.signal?.aborted;
 }
 
 async function chunkedAlpha8Digest(

@@ -44,7 +44,7 @@ export const LOOK_LABELS = {
   kept: COPY.keptLook, ready: COPY.readyLook, held: COPY.heldLook, 'needs-check': COPY.needsCheckLook, fixed: COPY.fixedLook,
   none: COPY.noLookYet, 'left-alone': COPY.leftAloneLook, 'usual-choice': COPY.usualChoiceLook, 'changed-since-export': COPY.changedSinceExport,
   'stage-chosen': PROJECT_STAGE_LABELS.chosen, 'stage-edited': PROJECT_STAGE_LABELS.edited, 'stage-checked': PROJECT_STAGE_LABELS.checked,
-  'stage-delivered': PROJECT_STAGE_LABELS.delivered, 'stage-blocked': COPY.stageBlocked,
+  'stage-delivered': PROJECT_STAGE_LABELS.delivered, 'stage-blocked': COPY.stageBlocked, 'stage-todo': COPY.stageTodo,
   destination: COPY.destinationPhotos,
 } as const;
 const FLAG_LABELS = { pick: COPY.picks, reject: COPY.rejects, unflagged: COPY.unflagged } as const;
