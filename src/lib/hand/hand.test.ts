@@ -255,6 +255,22 @@ describe('the hand plays strokes', () => {
     expect(Math.min(...rows)).toBeGreaterThan(133);
     expect(Math.max(...rows.slice(1).map((v, i) => Math.abs(v - rows[i]!)))).toBeLessThan(2.4);
   });
+  it('levels a red blotch on a round forehead and leaves the forehead round, but not a shining spot in its middle', async () => {
+    const round = (x: number, y: number) => Math.max(0, 1 - ((x - 160) / 100) ** 2) * Math.max(0, 1 - ((y - 100) / 64) ** 2);
+    const skin = (more: (x: number, y: number) => readonly [number, number, number]) => picture((x, y) => {
+      const k = 1 + 0.22 * round(x, y), own = more(x, y);
+      return [176 * k * own[0], 128 * k * own[1], 104 * k * own[2]];
+    });
+    const oval = Array.from({ length: 20 }, (_, i) => [160 + 100 * Math.cos(i * Math.PI / 10), 100 + 64 * Math.sin(i * Math.PI / 10)]);
+    const mean = (p: HandPhoto, cx: number, cy: number, c: number) => { let sum = 0; for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) sum += p.data[(y * W + x) * 4 + c]!; return sum / 81; };
+    const level = async (p: HandPhoto) => (await playHand(p, plan([{ tool: 'level', area: true, soft: 12, amount: 1, path: oval }]), ports)).photo;
+    const clean = skin(() => [1, 1, 1]), blotch = (x: number, y: number) => Math.exp(-(((x - 190) / 16) ** 2) - ((y - 96) / 14) ** 2);
+    const same = await level(clean), healed = await level(skin((x, y) => [1, 1 - 0.2 * blotch(x, y), 1 - 0.2 * blotch(x, y)]));
+    const shining = skin((x, y) => { const s = 1 + 0.3 * Math.exp(-(((x - 160) / 14) ** 2) - ((y - 100) / 12) ** 2); return [s, s, s]; }), dull = await level(shining);
+    expect(Math.abs(mean(same, 160, 100, 1) - mean(clean, 160, 100, 1))).toBeLessThan(6);
+    expect(Math.abs(mean(healed, 190, 96, 1) - mean(clean, 190, 96, 1))).toBeLessThan(8);
+    expect(mean(shining, 160, 100, 1) - mean(dull, 160, 100, 1)).toBeGreaterThan(24);
+  });
   it('levels blotches on a grainy wall down to a third while keeping its grain, ignores a dark thing on the rim, and refuses mixed materials', async () => {
     const box = [[60, 36], [260, 36], [260, 164], [60, 164]];
     const blotch = (x: number, y: number) => {
