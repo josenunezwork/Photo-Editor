@@ -9,7 +9,10 @@ import { createHistoryState } from '@/state/history';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
 import { historyCopiesNotice } from './documentHistoryCopies';
 import { copyLayersIntoOpenPhoto } from './copyLayersBetweenPhotos';
-import { captureDocumentTabPreview, acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes } from './documentTabPaging';
+import {
+  acquireDocumentResourceVisit, canKeepLeavingPhotoLoaded, captureDocumentTabPreview, DEFERRED_PAGING_DELAY_MS,
+  hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes, scheduleDeferredPaging,
+} from './documentTabPaging';
 
 function renderer() {
   const resident = new Set<string>();
@@ -429,5 +432,122 @@ describe('a History copy that cannot be stored or loaded', () => {
     await pageTransitionDocument(fake.renderer, document, history, () => true);
     expect(fake.cold.has(layerId)).toBe(true);
     expect(history.undoStack).toEqual([command]);
+  });
+});
+
+describe('deferred paging on new-tab open', () => {
+  it('keeps the leaving photo loaded only when it fits half the budget and every other photo’s layers are paged', async () => {
+    const fake = renderer();
+    const leaving = createBlankDocument(6000, 4000, 'Leaving');
+    const other = createBlankDocument(6000, 4000, 'Other');
+    other.layers.push(createGroupLayer({ name: 'Unmasked group', width: 6000, height: 4000 }));
+    const tabOf = (id: string, doc: typeof leaving, historyBytes = 0) => {
+      useEditorStore.getState().setDocument(doc);
+      const session = useEditorStore.getState().captureDocumentSession();
+      return { ...createEmptyDocumentTab(id), kind: 'document' as const, session: { ...session, history: { ...session.history, estimatedMemoryBytes: historyBytes } } };
+    };
+    const leavingTab = tabOf('leaving', leaving);
+    const otherTab = tabOf('other', other, 64 * 1024 * 1024);
+    expect(canKeepLeavingPhotoLoaded(fake.renderer, leavingTab, [leavingTab])).toBe(true);
+    // Another unpaged photo refuses.
+    expect(canKeepLeavingPhotoLoaded(fake.renderer, leavingTab, [otherTab, leavingTab])).toBe(false);
+    // Once the other photo's raster layers are paged, its retained History bytes and unmasked groups do not block.
+    fake.cold.add(other.layers[0]!.id);
+    expect(canKeepLeavingPhotoLoaded(fake.renderer, leavingTab, [otherTab, leavingTab])).toBe(true);
+    // A leaving photo over half of MAX_DOCUMENT_TABS_SESSION_BYTES (512 MiB) refuses.
+    const oversized = tabOf('big', leaving, 400 * 1024 * 1024);
+    expect(canKeepLeavingPhotoLoaded(fake.renderer, oversized, [otherTab, oversized])).toBe(false);
+    // A previously failed background page refuses even if its layers were paged before another resource failed.
+    const failedDoc = createBlankDocument(8, 8, 'Failed');
+    useEditorStore.getState().setDocument(leaving);
+    vi.mocked(fake.renderer.resources.pageLayerResource).mockRejectedValueOnce(new Error('quota'));
+    await expect(pageInactiveDocument(fake.renderer, failedDoc)).rejects.toThrow('quota');
+    fake.cold.add(failedDoc.layers[0]!.id);
+    expect(canKeepLeavingPhotoLoaded(fake.renderer, leavingTab, [tabOf('failed', failedDoc), leavingTab])).toBe(false);
+  });
+
+  it('retries failed pages on transition and active hydrate, skipping them only for rollback', async () => {
+    const fake = renderer();
+    const failedDoc = createBlankDocument(6000, 4000, 'Failed');
+    const activeDoc = createBlankDocument(8, 8, 'Active');
+    useEditorStore.getState().setDocument(activeDoc);
+    const page = vi.mocked(fake.renderer.resources.pageLayerResource);
+    page.mockImplementation(async id => {
+      if (id === failedDoc.layers[0]!.id) throw new DOMException('full', 'QuotaExceededError');
+      fake.cold.add(id);
+      return true;
+    });
+    await expect(pageInactiveDocument(fake.renderer, failedDoc)).rejects.toThrow('full');
+    // Forward active hydrate still retries failedPages.
+    await expect(hydrateDocumentResources(fake.renderer, activeDoc)).rejects.toThrow('full');
+    // Explicit rollback skips failedPages cleanly.
+    await expect(hydrateDocumentResources(fake.renderer, activeDoc, { skipFailedPages: true })).resolves.toEqual([]);
+    // Forward transition retries failedPages and wraps the failure in DocumentPagingStorageError even when activeDoc itself fits.
+    await expect(pageTransitionDocument(fake.renderer, activeDoc, createHistoryState(), () => true)).rejects.toThrow(/local storage/);
+    expect(fake.cold.has(activeDoc.layers[0]!.id)).toBe(false);
+  });
+
+  it('waits a full rest window after pointer, wheel, busy, or stale-pointer recovery, fires once, and stops on cancel', async () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, Set<(event: unknown) => void>>();
+    const prevWindow = globalThis.window;
+    vi.stubGlobal('window', {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        const set = listeners.get(type) ?? new Set();
+        set.add(fn);
+        listeners.set(type, set);
+      },
+      removeEventListener: (type: string, fn: (event: unknown) => void) => { listeners.get(type)?.delete(fn); },
+    });
+    const emit = (type: string, event: unknown) => { for (const fn of [...(listeners.get(type) ?? [])]) fn(event); };
+    try {
+      const run = vi.fn().mockResolvedValue(undefined);
+      let busy = false;
+      const first = scheduleDeferredPaging(run, () => busy);
+      // Pointer down cancels the timer; pointer up starts a fresh full rest window (never fires between strokes).
+      emit('pointerdown', { pointerId: 1, pointerType: 'mouse' });
+      await vi.advanceTimersByTimeAsync(DEFERRED_PAGING_DELAY_MS + 500);
+      expect(run).not.toHaveBeenCalled();
+      emit('pointerup', { pointerId: 1, pointerType: 'mouse' });
+      await vi.advanceTimersByTimeAsync(DEFERRED_PAGING_DELAY_MS - 100);
+      expect(run).not.toHaveBeenCalled();
+      // Wheel zoom resets the rest window.
+      emit('wheel', {});
+      await vi.advanceTimersByTimeAsync(DEFERRED_PAGING_DELAY_MS - 100);
+      expect(run).not.toHaveBeenCalled();
+      // Busy at expiration polls until idle, then waits a fresh rest window.
+      busy = true;
+      await vi.advanceTimersByTimeAsync(200);
+      expect(run).not.toHaveBeenCalled();
+      busy = false;
+      await vi.advanceTimersByTimeAsync(300);
+      expect(run).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(DEFERRED_PAGING_DELAY_MS);
+      expect(run).toHaveBeenCalledTimes(1);
+      first.cancel();
+
+      // Out-of-window mouse release recovers via pointermove with buttons === 0 instead of polling forever.
+      const second = scheduleDeferredPaging(run, () => false);
+      emit('pointerdown', { pointerId: 2, pointerType: 'mouse' });
+      await vi.advanceTimersByTimeAsync(DEFERRED_PAGING_DELAY_MS + 1000);
+      expect(run).toHaveBeenCalledTimes(1);
+      emit('pointermove', { pointerId: 2, pointerType: 'mouse', buttons: 0 });
+      await vi.advanceTimersByTimeAsync(DEFERRED_PAGING_DELAY_MS - 100);
+      expect(run).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(150);
+      expect(run).toHaveBeenCalledTimes(2);
+      second.cancel();
+
+      const third = scheduleDeferredPaging(run, () => false);
+      third.cancel();
+      await vi.advanceTimersByTimeAsync(DEFERRED_PAGING_DELAY_MS + 500);
+      expect(run).toHaveBeenCalledTimes(2);
+    } finally {
+      if (prevWindow === undefined) vi.unstubAllGlobals();
+      else vi.stubGlobal('window', prevWindow);
+      vi.useRealTimers();
+    }
   });
 });
