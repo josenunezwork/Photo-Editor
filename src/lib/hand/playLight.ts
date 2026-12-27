@@ -116,8 +116,8 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
   // Burned-in light ends where it ends, not at the edge of a thing nor where a rough outline says.
   // Where much of it is pure white, darkening all alike would lay gray paint over a window.
   const white = stroke.keep === 'white' || (!up && area && !stroke.drawn && !task.thing && isWashedOut(photo, stroke.path)), glare = white && area ? settleGlare(photo, stroke.path, stroke.longSide / 16) : null;
-  // Darkened where no light burned in, pale walls turn a dirty gray.
-  if (stroke.keep === 'white' && area && !glare) return { say: 'No burned-in light ends near this outline, so nothing was darkened and the photo is as it was. Outline all that looks too pale once more, out over the border of the photo, or leave it to Ask with the paid card.', patch: null, path: stroke.path };
+  // Darkened where no light burned in, pale walls turn a dirty gray. Around the whole photo there is no rim to go by.
+  if (stroke.keep === 'white' && area && !glare && stroke.path.some((p) => p.x > 0 && p.y > 0 && p.x < photo.width && p.y < photo.height)) return { say: 'No burned-in light ends near this outline, so nothing was darkened and the photo is as it was. Outline all that looks too pale once more, out over the border of the photo, or leave it to Ask with the paid card.', patch: null, path: stroke.path };
   if (glare) amount = glare.stops;
   const { line, cover, mix, hasRim, note, numbers } = await strokeCover(white && area ? { ...task, stroke: { ...stroke, hold: 'none', ...(glare ? { path: glare.path.map((p) => ({ ...p, press: 1 })), soft: glare.soft, corners: true } : {}) } } : task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };

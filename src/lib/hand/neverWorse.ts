@@ -12,16 +12,19 @@ import type { HandPhoto } from './snapPath';
 const CELLS = 200, AROUND = 0.3;
 /** So many stops the step across the rim may grow at one point of it, and on such a share of the rim. */
 const STEP = 0.2, MUCH_RIM = 0.2;
-/** What is left of the grain around the place, and of its own, where it went flat; and ground that has no grain to lose. */
+/** What is left of the grain around the place, and of its own, where it went flat; and ground that has no grain to lose. Only for outlined places: a healed spot or line brings its grain along, and its own slope would pass for grain it lost. */
 const FLAT = 0.5, NO_GRAIN = 0.012;
 /** How much farther than before the color may end up from the one all around. */
 const ASTRAY = 0.15;
 
 export type Spoiling = 'edge' | 'flat' | 'color';
 
-/** Light and color that a stroke takes from the surroundings can be held against them; what is drawn, dyed or lit on purpose cannot. */
+/** Pure white stays white beside what gets darker, in a window as it should: no edge of the stroke's own. */
+const WHITE = -0.06;
+
+/** Light and color that a stroke takes from the surroundings can be held against them; what is drawn, dyed, lit or darkened on purpose cannot. */
 const evens = ({ tool, even }: HandStroke): boolean => even || tool === 'heal' || tool === 'level';
-const takesGlare = ({ tool, area, even, lightFrom, drawn }: HandStroke): boolean => tool === 'darken' && area && !even && !lightFrom && !drawn;
+const takesGlare = ({ area, keep }: HandStroke): boolean => area && keep === 'white';
 
 /** What a stroke spoiled, or null when its place is no worse for it. */
 export function spoiledBy(photo: HandPhoto, patch: HandPatch, stroke: HandStroke): Spoiling | null {
@@ -58,7 +61,7 @@ export function spoiledBy(photo: HandPhoto, patch: HandPatch, stroke: HandStroke
       return -1;
     };
     const inner = walk(1, (v) => v > 0.8), outer = walk(-1, (v) => v < 0.08);
-    if (inner < 0 || outer < 0) continue;
+    if (inner < 0 || outer < 0 || (takesGlare(stroke) && was.light[outer]! > WHITE)) continue;
     const before = was.light[inner]! - was.light[outer]!, after = is.light[inner]! - is.light[outer]!;
     rim += 1;
     if (Math.abs(after) > Math.abs(before) + STEP) { stepped += 1; if (after < 0) darker += 1; }
@@ -67,7 +70,7 @@ export function spoiledBy(photo: HandPhoto, patch: HandPatch, stroke: HandStroke
   const isOneStuff = middleOfList(ring.map((i) => Math.abs(was.light[i]! - usual[0]))) < 0.4 && middleOfList(ring.map((i) => Math.hypot(was.warm[i]! - usual[1], was.cold[i]! - usual[2]))) < 0.12;
   if (rim > 20 && (takesGlare(stroke) ? darker : isOneStuff ? stepped : 0) > MUCH_RIM * rim) return 'edge';
   const grain = middle(is.rough, core), around = ring.map((i) => was.rough[i]!).sort((a, b) => a - b)[ring.length >> 2]!;
-  if (around > NO_GRAIN && grain < FLAT * around && grain < FLAT * middle(was.rough, core)) return 'flat';
+  if (stroke.area && around > NO_GRAIN && grain < FLAT * around && grain < FLAT * middle(was.rough, core)) return 'flat';
   const hue = (c: typeof was) => Math.hypot(middle(c.warm, core) - usual[1], middle(c.cold, core) - usual[2]);
   return evens(stroke) && isOneStuff && hue(is) > hue(was) + ASTRAY ? 'color' : null;
 }

@@ -263,7 +263,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   // The points of a program lie beside the line as often as on it: the line itself is found first, then healed closely.
   // But where a path lies on a line already, as one the app has numbered does, nothing farther away is it: busy ground is full of others.
   const asked = { hold: 'line', area: false, path, corners: stroke.corners } as const, on = feelFor(photo, asked, scale, ON_IT);
-  let felt = on.sure >= PLAIN ? on : feelFor(photo, asked, scale), aside = false;
+  let felt = on.sure >= PLAIN && on.moved <= ON_IT / 2 * scale ? on : feelFor(photo, asked, scale), aside = false;
   if (felt.sure < LEAST_SURE) {
     const beside = besideLine(photo, stroke.corners ? path : curveThrough(path, false, 4), stroke), again = beside && feelFor(photo, { hold: 'line', area: false, path: beside, corners: false }, scale);
     if (again && again.sure >= LEAST_SURE) { felt = again; aside = true; }
