@@ -38,5 +38,5 @@ export async function startSetMatch(input: {
   input.onDraft({
     kind: 'set', needsConsent: false, projectId: project.id, jobId: '', reason: 'unknown', words: input.words,
     refIds: answer.refIds, count: answer.refIds.length, intent: answer.intent,
-  }, withMatchNote(reply, answer.note));
+  }, withMatchNote(reply, [SET_MATCH_COPY.changes(input.match.wants), answer.note].filter(Boolean).join(' ')));
 }

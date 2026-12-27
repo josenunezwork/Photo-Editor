@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, ScanSearch, TriangleAlert } from 'lucide-react';
 
+import type { SetMatchTrait } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import { loadBrandKitColors, type BrandKitColor } from '@/lib/library/brandKitColors';
 import {
   DEFAULT_CONSISTENCY_SETTINGS, readConsistencySettings, writeConsistencySettings, type ConsistencySettings,
@@ -24,6 +25,7 @@ import { SET_MATCH_COPY } from './setMatchCopy';
 import { consistencyCheckState, startConsistencyCheck, stopConsistencyCheck, subscribeConsistencyCheck } from './consistencySession';
 
 const THUMBS = 9;
+const EVERY_TRAIT: ReadonlySet<SetMatchTrait> = new Set(['light', 'background', 'size']);
 /** The whole project's match before the last fix pressed here, so the next look can say what it did. This session only. */
 const scoreBeforeFix = new Map<string, number>();
 
@@ -127,7 +129,7 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
   const everything = useMemo(() => {
     if (running || !askAvailable || !openGroups.length) return null;
     const fine = new Set([...current.leftAlone.values()].flatMap(ids => [...ids]));
-    const match = matchSet(check.photos.filter(photo => !fine.has(photo.refId) || (target.kind === 'photo' && target.refId === photo.refId)), target, new Set(['light', 'background', 'size']), SET_MATCH_COPY.label, SET_MATCH_COPY.label);
+    const match = matchSet(check.photos.filter(photo => !fine.has(photo.refId) || (target.kind === 'photo' && target.refId === photo.refId)), target, EVERY_TRAIT, SET_MATCH_COPY.label, SET_MATCH_COPY.label);
     return 'none' in match ? null : match;
   }, [running, askAvailable, openGroups.length, current.leftAlone, check.photos, target]);
   const startFix = (fix: Pick<AskSetFixRequest, 'refIds' | 'intent'> | null) => {
@@ -154,7 +156,7 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
     onOpenChange={open => { if (!open) onClose(); }} initialFocusRef={top}
     surfaceWidthClass="w-[min(920px,calc(100vw-2rem))]" surfaceClassName="max-h-[min(800px,calc(100vh-64px))]"
     footer={<div className="flex w-full items-center justify-between gap-4">
-      <p className="min-w-0 text-[12px] text-secondary">{openGroups.length && !choosing ? blocked ?? [COPY.fixNote, everything ? matchNote(project, everything) : ''].filter(Boolean).join(' ') : ''}</p>
+      <p className="min-w-0 text-[12px] text-secondary">{openGroups.length && !choosing ? blocked ?? [everything ? SET_MATCH_COPY.changes(EVERY_TRAIT) : '', COPY.fixNote, everything ? matchNote(project, everything) : ''].filter(Boolean).join(' ') : ''}</p>
       <div className="flex shrink-0 items-center gap-2">
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose}>{COPY.close}</button>
         {everything && !choosing ? <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={blocked !== null} title={blocked ?? undefined}

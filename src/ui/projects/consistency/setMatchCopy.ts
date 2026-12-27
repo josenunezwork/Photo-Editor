@@ -1,3 +1,4 @@
+import type { SetMatchTrait } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { ConsistencyKind } from './consistencyFindings';
 
@@ -12,6 +13,11 @@ export const SET_MATCH_COPY = {
   /** The drafts' name on the grid and in History. */
   label: 'Match the set',
   button: (count: number) => `Match ${count === 1 ? '1 Photo' : `All ${count.toLocaleString('en-US')}`}`,
+  /** What a match may change, said before anything is pressed or kept: more than the light a person may think of. */
+  changes: (wants: ReadonlySet<SetMatchTrait>) => {
+    const parts = [...wants.has('light') ? ['light', 'color'] : [], ...wants.has('background') ? ['background'] : [], ...wants.has('size') ? ['size', 'position'] : []];
+    return `This can change each photo’s ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}` : parts[0]!}.`;
+  },
   /** Which photos were not matched, and why; empty when none was left out. */
   leftOut: (photos: readonly { readonly title: string; readonly kind: ConsistencyKind }[]) => [...new Set(photos.map(photo => WHY[photo.kind] ? photo.kind : null))].map(kind => {
     const titles = photos.filter(photo => (WHY[photo.kind] ? photo.kind : null) === kind).map(photo => photo.title), many = titles.length > 1;
