@@ -1,15 +1,14 @@
 /** Calendar project persistence, WebGL2 Compositor rendering, cross-page design apply + Undo, and PDF/pictures export. */
 
-import { zipSync } from 'fflate';
-
 import { formatCalendarYearSpan } from '@/lib/document/calendar/calendarDates';
 import {
-  buildCalendarPageDocument, buildCalendarPrintPdfBytes, CALENDAR_PHOTO_MIN_LONG_EDGE, CENTER_FOCUS, decodeFittedCalendarPhoto,
-  extractCalendarPhotoFocus, findCalendarPhotoLayer, type CalendarCompositeRenderer, type CalendarPagePhotoSource,
+  buildCalendarPageDocument, buildCalendarPrintPdf, CALENDAR_PHOTO_MIN_LONG_EDGE, CENTER_FOCUS, decodeFittedCalendarPhoto,
+  extractCalendarPhotoFocus, findCalendarPhotoLayer, isWholeArrayBuffer, releaseOwnedPixels, type CalendarCompositeRenderer, type CalendarPagePhotoSource,
 } from '@/lib/document/calendar/calendarDocument';
 import { calendarPageCount, calendarPagePixels, computeCalendarPageLayout, type CalendarProjectRecord, type CalendarSpec } from '@/lib/document/calendar/calendarLayout';
 import { downloadBlob, encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { FOLDER_EXPORT_LOCK, folderNameKey, writeFolderFile } from '@/lib/export/folderConflictWriter';
+import { createStoredZip } from '@/lib/export/storedZip';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import {
   discardFreshProjectDocumentSnapshotV1, loadProjectDocumentComposite, loadProjectDocumentSnapshotHeader,
@@ -356,55 +355,55 @@ export async function openCalendarPage(record: CalendarProjectRecord, pageIndex:
   return Boolean(project && ref && await openAndLink(project, ref, actions, activeId?.calendarId === record.calendarId));
 }
 
-async function collectPages(record: CalendarProjectRecord, actions: CanvasActions | null, onProgress?: (p: CalendarBuildProgress) => void, signal?: AbortSignal) {
+const checkAbort = (signal?: AbortSignal) => { if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError'); };
+
+async function planPages(record: CalendarProjectRecord, actions: CanvasActions | null, signal?: AbortSignal) {
   if (!await saveActivePageIfDirty(record, actions)) throw new Error('Could not save the current page before exporting.');
   const project = await resolveProject(record.projectId);
+  checkAbort(signal);
   if (!project) throw new Error('The calendar project could not be found.');
-  const out: { pageIndex: number; title: string; dpi: number; pixels: PixelBuffer; foldLineY?: number }[] = [];
-  for (let i = 0; i < record.pages.length; i += 1) {
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    const link = record.pages[i]!; onProgress?.({ completed: i, total: record.pages.length, label: link.title });
+  if (!record.pages.length) throw new Error('Calendar has no pages to export.');
+  return record.pages.map((link) => {
     const layout = computeCalendarPageLayout(record.spec, link.pageIndex), ref = project.documents.find((d) => d.id === link.refId);
     if (!ref || ref.source.kind !== 'snapshot') throw new Error(`Page "${link.title}" is missing.`);
-    const [header, pixels] = await Promise.all([loadProjectDocumentSnapshotHeader(ref.source.tileDocumentId), loadProjectDocumentComposite(ref.source.tileDocumentId)]);
-    if (!pixels) throw new Error(`Page "${link.title}" could not be loaded.`);
-    out.push({ pageIndex: link.pageIndex, title: link.title, dpi: header?.document.dpi || layout.dpi, pixels, ...(layout.foldLineY !== undefined ? { foldLineY: layout.foldLineY } : {}) });
-  }
-  return out;
+    return { pageIndex: link.pageIndex, title: link.title, dpi: layout.dpi, tileDocumentId: ref.source.tileDocumentId, ...(layout.foldLineY !== undefined ? { foldLineY: layout.foldLineY } : {}) };
+  });
+}
+
+async function loadPage(plan: { readonly title: string; readonly dpi: number; readonly tileDocumentId: string }) {
+  const [header, pixels] = await Promise.all([loadProjectDocumentSnapshotHeader(plan.tileDocumentId), loadProjectDocumentComposite(plan.tileDocumentId)]);
+  if (!pixels) throw new Error(`Page "${plan.title}" could not be loaded.`);
+  return { dpi: header?.document.dpi || plan.dpi, pixels };
 }
 
 export async function exportCalendarPdf(params: { readonly record: CalendarProjectRecord; readonly options: { readonly bleedMm: number; readonly cropMarks: boolean }; readonly actions: CanvasActions | null; readonly onProgress?: (p: CalendarBuildProgress) => void; readonly signal?: AbortSignal }) {
-  const { record, options, actions, onProgress, signal } = params;
-  const pages = await collectPages(record, actions, onProgress, signal), first = computeCalendarPageLayout(record.spec, record.pages[0]?.pageIndex ?? 0);
-  const bytes = await buildCalendarPrintPdfBytes({ pages, options: { ...options, targetWidth: first.width, targetHeight: first.height, paperColor: record.spec.colors.paper }, onProgress, signal });
-  const fileName = `${formatCalendarYearSpan(record.spec.year, record.spec.startMonth)}-calendar-print.pdf`;
-  downloadBlob(new Blob([bytes.slice()], { type: 'application/pdf' }), fileName);
-  return { fileName, pageCount: pages.length };
+  const { record, options, actions, onProgress, signal } = params, plans = await planPages(record, actions, signal);
+  const first = computeCalendarPageLayout(record.spec, plans[0]?.pageIndex ?? 0), fileName = `${formatCalendarYearSpan(record.spec.year, record.spec.startMonth)}-calendar-print.pdf`;
+  const blob = await buildCalendarPrintPdf({ pages: plans, load: (i) => loadPage(plans[i]!), ownedPixels: true, options: { ...options, targetWidth: first.width, targetHeight: first.height, paperColor: record.spec.colors.paper }, onProgress, signal });
+  checkAbort(signal); downloadBlob(blob, fileName); return { fileName, pageCount: plans.length };
 }
 
 export async function exportCalendarPictures(params: { readonly record: CalendarProjectRecord; readonly options: { readonly format: 'png' | 'jpeg'; readonly destination: 'zip' | 'folder' }; readonly actions: CanvasActions | null; readonly onProgress?: (p: CalendarBuildProgress) => void; readonly signal?: AbortSignal }) {
   const { record, options, actions, onProgress, signal } = params, ext = options.format === 'jpeg' ? 'jpg' : 'png', span = formatCalendarYearSpan(record.spec.year, record.spec.startMonth);
   const dir = options.destination === 'folder' && supportsDirectoryPicker() ? await pickDirectory() : null;
   if (options.destination === 'folder' && supportsDirectoryPicker() && !dir) throw new DOMException('Cancelled', 'AbortError');
-  const pages = await collectPages(record, actions, onProgress, signal), files: Record<string, Uint8Array> = {};
-  const current = () => !signal?.aborted, folderNames = new Set<string>();
-  const plannedNames = dir ? new Set(pages.map((p) => folderNameKey(pictureFileName(p, ext)))) : null;
-  for (let i = 0; i < pages.length; i += 1) {
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    const p = pages[i]!; onProgress?.({ completed: i, total: pages.length, label: `Saving ${p.title}` });
-    const blob = await encodePixelsToBlob(p.pixels, { format: options.format, quality: 0.92, resolution: p.dpi }, false, signal);
-    const name = pictureFileName(p, ext);
+  const plans = await planPages(record, actions, signal), current = () => !signal?.aborted, folderNames = new Set<string>();
+  const plannedNames = dir ? new Set(plans.map((p) => folderNameKey(pictureFileName(p, ext)))) : null, parts: BlobPart[] = [], append = async (part: BlobPart) => { parts.push(part); };
+  const zip = dir || plans.length === 1 ? null : createStoredZip({ write: append, writeBlob: append, rewind: async () => undefined }, { writeFailed: 'Could not write calendar pictures archive.', fileNameTooLong: 'A calendar page file name is too long for a ZIP archive.' });
+  for (let i = 0; i < plans.length; i += 1) {
+    checkAbort(signal);
+    const plan = plans[i]!; onProgress?.({ completed: i, total: plans.length, label: `Saving ${plan.title}` });
+    const blob = await loadPage(plan).then((p) => { if (signal?.aborted) { releaseOwnedPixels(p.pixels); checkAbort(signal); } return encodePixelsToBlob(p.pixels, { format: options.format, quality: 0.92, resolution: p.dpi }, isWholeArrayBuffer(p.pixels), signal).catch((e) => { checkAbort(signal); throw e; }); });
+    checkAbort(signal);
+    const name = pictureFileName(plan, ext);
     if (dir && plannedNames) {
-      const file = new File([blob], name, { type: blob.type });
-      const written = await withFolderExportLock(() => writeFolderFile(dir, file, name, { policy: 'keep-both', current, names: folderNames, plannedNames }));
-      if (written.status === 'stopped') throw new DOMException('Cancelled', 'AbortError');
-    } else if (pages.length === 1) { const single = `${span}-calendar.${ext}`; downloadBlob(blob, single); return { count: 1, fileName: single }; }
-    else files[name] = new Uint8Array(await blob.arrayBuffer());
+      if ((await withFolderExportLock(() => writeFolderFile(dir, new File([blob], name, { type: blob.type }), name, { policy: 'keep-both', current, names: folderNames, plannedNames }))).status === 'stopped') throw new DOMException('Cancelled', 'AbortError');
+    } else if (plans.length === 1) { const single = `${span}-calendar.${ext}`; downloadBlob(blob, single); return { count: 1, fileName: single }; }
+    else if (!await zip!.add(name, blob, current)) throw new DOMException('Cancelled', 'AbortError');
   }
-  if (dir) return { count: pages.length, fileName: dir.name };
-  const zipName = `${span}-calendar-pictures.zip`;
-  downloadBlob(new Blob([zipSync(files, { level: 0 }).slice()], { type: 'application/zip' }), zipName);
-  return { count: pages.length, fileName: zipName };
+  if (dir) return { count: plans.length, fileName: dir.name };
+  checkAbort(signal); await zip!.finish(); checkAbort(signal);
+  const zipName = `${span}-calendar-pictures.zip`; downloadBlob(new Blob(parts, { type: 'application/zip' }), zipName); return { count: plans.length, fileName: zipName };
 }
 
 export async function loadCalendarProjectPreviewSlots(record: CalendarProjectRecord, options?: { readonly priorityPageIndex?: number; readonly signal?: AbortSignal; readonly onThumbnail?: (pageIndex: number, url: string) => void }) {
