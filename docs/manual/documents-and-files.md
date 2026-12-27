@@ -68,6 +68,8 @@ color. Each photo stays its own layer in its own frame, so you can replace or mo
 
 **File ▸ Make from Photos ▸ Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture. In a project, choose the photos first and find it under **More**.
 
+Once you have added photos or dates in any of these windows, pressing Escape or clicking outside asks before closing so work is not lost; **Cancel** still closes at once.
+
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 
 ## Put one photo into another

@@ -5,6 +5,7 @@ import { holdLibraryThumbnailUrl, loadLibraryThumbnailUrl } from '@/lib/library/
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { PanoramaFound, PanoramaPhotoInput, PanoramaView } from '@/lib/panorama/panoramaProtocol';
 import { PanoramaWorkerClient, type PanoramaPicture, type PanoramaProgress } from '@/lib/panorama/panoramaWorkerClient';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Panorama } from '@/ui/icons/glyphs/file';
 import { Checkbox, Dialog, Slider } from '@/ui/primitives';
@@ -15,6 +16,7 @@ import { drawRgbaToCanvas, isAbortError, isPhotoFile, readOpenTabPhotos, shortNa
 import { PANORAMA_COPY as COPY } from './panoramaCopy';
 import { createPanoramaDocument, readPanoramaLimits, readPanoramaPhoto, type PanoramaPhoto } from './panoramaDocument';
 import { useDialogVisit } from './useDialogVisit';
+import { LEAVE_QUESTION_COPY, useLeaveQuestion } from './useLeaveQuestion';
 
 const MIN_PHOTOS = 2;
 const MAX_PHOTOS = 8;
@@ -227,42 +229,49 @@ function PanoramaVisit({ chosen, onClose, open }: {
 
   const shown = joined && picture ? { ...joined, picture, size: picture.sizeInfo } : null;
   const working = progress !== null;
+  const leave = useLeaveQuestion({
+    open,
+    hasWork: photos.length > 0 && !working,
+    body: LEAVE_QUESTION_COPY.body([countNoun(photos.length, 'photo')]),
+    onLeave: onClose,
+  });
   const missing = [
     ...(joined?.unreadableNames.length ? [COPY.unreadable(joined.unreadableNames)] : []),
     ...(joined?.excludedNames.length ? [COPY.leftOut(joined.excludedNames)] : []),
   ];
   const cancel = <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.cancel}</button>;
   return (
-    <Dialog
-      dismissable={photos.length === 0}
-      escapeDismissable
-      footer={shown ? (
-        <>
-          <button
-            className={`${DIALOG_CANCEL_BUTTON_CLASS} mr-auto`}
-            disabled={working}
-            onClick={() => { stop(); setJoined(null); setNotice(null); }}
-            type="button"
-          >
-            {COPY.changePhotos}
-          </button>
-          {cancel}
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-create="" disabled={working} form={formId} type="submit">
-            {COPY.create}
-          </button>
-        </>
-      ) : working ? cancel : (
-        <>
-          {cancel}
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-join="" disabled={photos.length < MIN_PHOTOS} form={formId} ref={submitRef} type="submit">
-            {COPY.join}
-          </button>
-        </>
-      )}
-      icon={Panorama}
-      initialFocusRef={start as RefObject<HTMLElement>}
-      onOpenChange={(next) => { if (!next) onClose(); }}
-      open={open}
+    <>
+      <Dialog
+        dismissable={photos.length === 0}
+        escapeDismissable
+        footer={shown ? (
+          <>
+            <button
+              className={`${DIALOG_CANCEL_BUTTON_CLASS} mr-auto`}
+              disabled={working}
+              onClick={() => { stop(); setJoined(null); setNotice(null); }}
+              type="button"
+            >
+              {COPY.changePhotos}
+            </button>
+            {cancel}
+            <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-create="" disabled={working} form={formId} type="submit">
+              {COPY.create}
+            </button>
+          </>
+        ) : working ? cancel : (
+          <>
+            {cancel}
+            <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-join="" disabled={photos.length < MIN_PHOTOS} form={formId} ref={submitRef} type="submit">
+              {COPY.join}
+            </button>
+          </>
+        )}
+        icon={Panorama}
+        initialFocusRef={start as RefObject<HTMLElement>}
+        onOpenChange={(next) => { if (!next) { if (working) onClose(); else leave.ask(); } }}
+        open={open}
       subtitle={shown ? COPY.subtitlePreview(shown.matchedCount, shown.size.finalWidth, shown.size.finalHeight) : COPY.subtitlePick(photos.length)}
       surfaceWidthClass={shown ? 'w-[min(1040px,calc(100vw-32px))]' : 'w-[min(680px,calc(100vw-32px))]'}
       title={COPY.title}
@@ -334,7 +343,9 @@ function PanoramaVisit({ chosen, onClose, open }: {
           />
         </form>
       )}
-    </Dialog>
+      </Dialog>
+      {leave.question}
+    </>
   );
 }
 

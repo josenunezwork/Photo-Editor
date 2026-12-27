@@ -1251,7 +1251,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const createNewDocument = useCallback(
-    async ({ width, height, dpi, fill }: NewDocumentRequest, transitionToken?: DocumentTransitionToken) => {
+    async ({ width, height, dpi, fill, name }: NewDocumentRequest, transitionToken?: DocumentTransitionToken) => {
       const compositor = compositorRef.current;
 
       if (!compositor) {
@@ -1280,7 +1280,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
       const nextDocument = createDocument({
-        name: 'Untitled',
+        name: name?.trim() || 'Untitled',
         width: safeWidth,
         height: safeHeight,
         dpi: Math.max(1, Math.round(dpi)),
@@ -2265,7 +2265,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   }, [openPhotoshop, runAsNewDocumentTab]);
 
   const createNewDocumentInTab = useCallback(async (request: NewDocumentRequest) => {
-    await runAsNewDocumentTab('Untitled', async (transitionToken) => {
+    await runAsNewDocumentTab(request.name?.trim() || 'Untitled', async (transitionToken) => {
       await createNewDocument(request, transitionToken);
     });
   }, [createNewDocument, runAsNewDocumentTab]);
