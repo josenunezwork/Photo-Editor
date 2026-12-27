@@ -15,6 +15,7 @@ import { withSynchronouslyOwnedEditorExecutionGate } from '@/lib/automation/reci
 import {
   EditorCommandRefusalError,
   executePreparedEditorCommand,
+  isNoneFound,
   prepareEditorCommandExecution,
 } from '@/lib/automation/recipe/editorCommandExecution';
 import { type AutomationRunResult, type AutomationRuntime, type AutomationRuntimeSession, type AutomationVariantRunResult, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
@@ -165,7 +166,8 @@ export class AutomationMutationExecutor {
     const documentChanged = status.document?.id !== statusBefore.document?.id
       || status.document?.revision !== statusBefore.document?.revision;
     const receipt = execution.result;
-    if (prepared.parameters !== null && (!documentChanged
+    const noneFound = isNoneFound(receipt) && !documentChanged;
+    if (prepared.parameters !== null && !noneFound && (!documentChanged
       || !isRecord(receipt)
       || receipt.documentRevisionBefore !== statusBefore.document?.revision
       || receipt.documentRevisionAfter !== status.document?.revision
@@ -176,6 +178,7 @@ export class AutomationMutationExecutor {
     const changed = JSON.stringify(statusBefore) !== JSON.stringify(status);
     const mutationExpected = prepared.descriptor.sideEffect === 'reversible-edit' || prepared.descriptor.sideEffect === 'destructive';
     const outcome: EditorCommandOutcomeV1 = openedUi ? 'opened-ui'
+      : noneFound ? 'unverified'
       : prepared.parameters !== null || documentChanged ? 'completed'
         : changed && !mutationExpected ? execution.awaited ? 'completed' : 'invoked'
           : 'unverified';

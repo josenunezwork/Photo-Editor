@@ -33,6 +33,7 @@ import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { cutSelectionToLayer } from '@/ui/layout/fillAndCut';
 import { stampSelectedRow, transparencyLockRow } from '@/ui/layout/menuBar/handRows';
 import { layerMaskRows } from '@/ui/layout/menuBar/layerMaskRows';
+import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
 import { photoFrameRows } from '@/ui/layout/menuBar/photoFrameRows';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { LAYER_TRANSFORM_COPY } from '@/ui/layout/menuBarCopy';
@@ -801,7 +802,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
             sideEffect: 'reversible-edit',
             disabled: !hasDocument,
             disabledReason: !hasDocument ? noDocumentReason : undefined,
-            onSelect: () => openTurnIntoShapes(),
+            onSelect: lookCommand('turn-into-shapes', actions, openTurnIntoShapes),
           },
           { label: '-' },
           ...frameLeafRows,

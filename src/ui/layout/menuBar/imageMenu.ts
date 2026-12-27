@@ -6,6 +6,7 @@ import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { geometryEditNotReadyMessage, geometryEditRotate180Label } from '@/ui/canvas/geometryEditCopy';
+import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
@@ -64,7 +65,7 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
     label: 'Image',
     items: [
       { label: 'Make Shop-Ready', commandId: 'editor.image.make-shop-ready', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: requestShopReady },
-      { label: 'Screenshot…', commandId: 'editor.image.screenshot', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: menuCommandsCopy.openOrCreateDocument, onSelect: openScreenshotStudio },
+      { label: 'Screenshot…', commandId: 'editor.image.screenshot', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: menuCommandsCopy.openOrCreateDocument, onSelect: lookCommand('screenshot', actions, openScreenshotStudio) },
       { label: '-' },
       { label: 'Image Size…', opensDialog: true, shortcut: SHORTCUTS.imageSize, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
       { label: 'Canvas Size…', opensDialog: true, shortcut: SHORTCUTS.canvasSize, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },

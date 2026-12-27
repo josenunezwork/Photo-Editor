@@ -194,6 +194,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/recipe/automationPanelReports.ts',
     'src/lib/automation/recipe/automationRunReports.ts',
     'src/lib/automation/recipe/briefs.ts',
+    'src/lib/automation/recipe/commandValues/look.ts',
     'src/lib/automation/recipe/commands.ts',
     'src/lib/automation/recipe/creativeBriefPlan.ts',
     'src/lib/automation/recipe/designerLoopTaskPacks.ts',

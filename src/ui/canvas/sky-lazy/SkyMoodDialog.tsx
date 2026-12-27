@@ -9,7 +9,6 @@ import { transientLayerIdIsUncommitted } from '@/lib/shell/transientResourcePlan
 import { SkyMaskCancelledError, type SkyMaskResult } from '@/lib/sky/skyMask';
 import {
   FIRST_SKY_MOOD,
-  SKY_MOOD_OPTIONS,
   alpha8ToBottomUpFloatMask,
   alpha8ToFloatMask,
   buildSkyMoodPlan,
@@ -17,9 +16,9 @@ import {
   keptSkyMood,
   landMask8,
   type KeptSkyMood,
-  type SkyMoodId,
   type SkyMoodLayerIds,
 } from '@/lib/sky/skyMood';
+import { SKY_MOOD_OPTIONS, type SkyMoodId } from '@/lib/sky/skyMoods';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createId } from '@/model/Layer';
 import {

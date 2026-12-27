@@ -17,7 +17,7 @@ import {
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { lookWithFinder } from '@/ui/canvas/put-behind-lazy/lookWithFinder';
-import { lookAhead, reachesSides, thingInPicture, type PressedPicture, type PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
+import { lookAhead, thingInPicture, type PressedPicture, type PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
 import { isOverCanvas, isPhotoSheetBackdrop, photoPointAt, PHOTO_SHEET_OVERLAY_CLASS, PHOTO_TOOL_SURFACE_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
 import { PhotoSheetFooter, PhotoSheetSlider, PhotoSheetTrouble } from '@/ui/dialogs/PhotoSheetParts';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
@@ -43,8 +43,8 @@ import {
   type QuietPhotoSample,
   type QuietThingAnalysis,
 } from './quietThingMath';
+import { isSurroundings, QUIET_SAMPLE_EDGE } from './quietThingRules';
 
-const SAMPLE_MAX_EDGE = 1024;
 const DEFAULT_SLIDER = 75;
 const SLOW_PROGRESS_MS = 900;
 
@@ -232,7 +232,7 @@ function QuietThingSheet() {
           return;
         }
         const bare: Document = { ...currentDoc, selection: null };
-        const captured = await renderer.captureCompositeSampleAsync(bare, SAMPLE_MAX_EDGE, abort.signal);
+        const captured = await renderer.captureCompositeSampleAsync(bare, QUIET_SAMPLE_EDGE, abort.signal);
         port.markDirty();
         if (abort.signal.aborted) return;
         if (!captured || useEditorStore.getState().document !== currentDoc) {
@@ -425,10 +425,7 @@ function QuietThingSheet() {
 
       if (!answer || signal.aborted) return;
       let thing = answer.thing;
-      // The wall or the floor is what things are made quiet by, not a thing.
-      const isGround = thing !== null && thing.reduce((sum, v) => sum + (v >= 0.5 ? 1 : 0), 0) > thing.length * 0.25
-        && reachesSides(thing, sample.width, sample.height, 2);
-      if (!thing || isGround) {
+      if (!thing || isSurroundings(thing, sample.width, sample.height)) {
         setFindingPoint(null);
         setNote(COPY.nothing);
         return;

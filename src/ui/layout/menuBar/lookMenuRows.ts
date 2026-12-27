@@ -21,6 +21,7 @@ import { openFindCables } from '@/ui/canvas/findSpecksState';
 import type { WholeLayerFilterMethod } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { hasPhotoColors } from '@/ui/layout/menuBar/hasPhotoColors';
+import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
 import { menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
 import { menuFilterCommand } from '@/ui/layout/menuFilterCommand';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
@@ -164,7 +165,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           opensDialog: true,
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: () => openAddLight(),
+          onSelect: lookCommand('add-light', actions, () => openAddLight()),
         }),
         fromImage({
           label: 'Sky…',
@@ -173,7 +174,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           opensDialog: true,
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openSkyMood,
+          onSelect: lookCommand('sky', actions, openSkyMood),
         }),
         fromImage({ label: 'Equalize', ...bakedFilterAvailability, onSelect: () => actions?.equalizeImage() }),
         sep,
@@ -202,7 +203,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           opensDialog: true,
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openQuietThing,
+          onSelect: lookCommand('quiet-a-thing', actions, openQuietThing),
         }),
         fromImage({
           label: MATCH_COLOR_COPY.menu,
@@ -211,7 +212,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           opensDialog: true,
           disabled: !canCutPixels || !hasMatchColorReference,
           disabledReason: !canCutPixels ? paletteDisabledReason('Image', 'Match Color to Layer Below') : !hasMatchColorReference ? MATCH_COLOR_COPY.needsReference : undefined,
-          onSelect: () => actions?.openMatchColorReference(),
+          onSelect: lookCommand('match-color', actions, () => actions?.openMatchColorReference()),
         }),
         fromImage({
           label: 'Match Color to Layer Below',
@@ -248,7 +249,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           sideEffect: 'reversible-edit',
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openBackgroundBlur,
+          onSelect: lookCommand('background-blur', actions, openBackgroundBlur),
         },
         sep,
         bakedRow('Surface Blur…', 'surfaceBlur', 'Surface Blur'),

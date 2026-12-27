@@ -11,6 +11,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { openTransformSelection } from '@/ui/canvas/transformSelectionState';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
+import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
 import { menuFamily } from '@/ui/layout/menuBar/menuFamilies';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
@@ -236,7 +237,7 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
         // It finds the photo's own layer, so any layer may be selected.
         disabled: !hasDocument,
         disabledReason: noDocumentReason,
-        onSelect: () => actions?.openBackgroundReplacement(),
+        onSelect: lookCommand('replace-background', actions, () => actions?.openBackgroundReplacement()),
       },
     ],
   };

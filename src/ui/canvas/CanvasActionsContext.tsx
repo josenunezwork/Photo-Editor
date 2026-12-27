@@ -38,6 +38,9 @@ import type {
   DisplayedTransientFrameInspectionRequestV1,
   DisplayedTransientFrameV1,
 } from './agent/agentDisplayedTransientFrameInspection';
+import type { MatchColorSampler } from '@/ui/canvas/hooks/matchColorLook';
+import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
+import type { LutAsset } from '@/model/LutAsset';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { DocumentTabTransitionObserver } from '@/lib/document/documentTabTransitionOutcome';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
@@ -546,6 +549,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   equalizeImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   matchColorToBelow: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   openMatchColorReference: () => void;
+  /** What the Match Color window reads and keeps with, for a command that brings its values along. */
+  matchColorTo: { readonly sample: (...args: [...Parameters<MatchColorSampler>, byAutomation?: boolean]) => ReturnType<MatchColorSampler>; readonly keep: (review: MatchColorReview, reference: MatchColorReference, asset: LutAsset, opacity: number, automation?: CanvasMutationOptions) => boolean };
   extractImagePalette: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   previewLayerBlendMode: (request: LayerBlendModePreviewRequest) => boolean;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;

@@ -1,3 +1,4 @@
+import { LOOK_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/look';
 import {
   type AutomationEditorCommand,
   type AutomationEditorCommandCatalog,
@@ -23,6 +24,9 @@ function isSatisfied(source: EditorCommandSource): boolean {
   return !source.enabled && source.alreadySatisfied === true;
 }
 
+/** A command with values looked for something in the photo and there is none: no failure, and nothing changed. */
+export const isNoneFound = (result: unknown): boolean => isRecord(result) && result.status === 'none-found';
+
 export async function executePreparedEditorCommand(prepared: PreparedEditorCommandExecution): Promise<ExecutedEditorCommand> {
   if (!prepared.command || !prepared.descriptor) {
     // The prepare ladder already named the reason; carry its first code so the
@@ -45,6 +49,8 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
   const pending = prepared.parameters === null ? prepared.command.run() : prepared.command.run(prepared.parameters);
   const awaited = isRecord(pending) && typeof pending.then === 'function';
   const result = await pending;
+
+  if (isNoneFound(result)) return { awaited, result };
 
   const explicitNoOp = isRecord(result) && result.status === 'no-op';
   const unchangedDocument = isRecord(result)
@@ -279,6 +285,7 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   // needs `allowUi` and a human; with them, the Color Range contract applies unchanged — supply
   // every declared parameter, and an out-of-range value is refused rather than clamped.
   ...photoActionCommandParameters(),
+  ...LOOK_COMMAND_VALUES,
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
   // `src/lib/color/colorRange.ts`; here they refuse instead of clamping.
