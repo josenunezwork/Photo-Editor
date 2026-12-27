@@ -75,6 +75,12 @@ const ROUNDS: readonly Round[] = [{
     mixed: 'portrait-day+ brunch*+ green-sofa cat-vase*',
   },
 }, {
+  half: 'count', good: '', damaged: {
+    'fine scratches': 'cat-basket+ cat-candle cat-lamp* coral-shoe dark-headphones floor-backpack+ linen-lamp watch-desk*',
+    'deep scratches': 'portrait-day+ candle-fur cat-bowl* cat-vase green-mug+ watch-desk knit-sneaker* navy-backpack',
+    mixed: 'city-rain+ cat-sneaker cat-bowl* sneaker steel-bottle+ candle-amber* desk-lamp3 mug-spoon',
+  },
+}, {
   half: 'count', good: 'portrait-day+ blue-candle knit-sneaker* cat-lamp cream-headphones/wire', damaged: {
     'fine scratches': 'portrait-day+ green-sofa* knit-sneaker blue-candle~ desk-lamp2+~',
     'deep scratches': 'city-rain cat-cushion+ clay-mug* cat-basket~ linen-lamp+~',
@@ -90,7 +96,7 @@ const ROUNDS: readonly Round[] = [{
 
 export function oldCases(): OldCase[] {
   const cases: OldCase[] = [];
-  for (const { half, damaged, good } of ROUNDS) for (const [kind, photos] of [...Object.entries(damaged), ['nothing wrong', good]] as [OldKind, string][]) for (const word of photos.split(' ')) {
+  for (const { half, damaged, good } of ROUNDS) for (const [kind, photos] of [...Object.entries(damaged), ['nothing wrong', good]] as [OldKind, string][]) for (const word of photos.split(' ').filter(Boolean)) {
     const own = /\/(caption|wire)/u.exec(word)?.[1] as 'caption' | 'wire' | undefined, photo = word.replace(/\/(?:caption|wire)|[+*~]/gu, ''), index = cases.length;
     cases.push({
       key: `${String(index).padStart(2, '0')}-${kind.replace(' ', '-')}-${photo.split('/').at(-1)!}`, half, photo, kind,
