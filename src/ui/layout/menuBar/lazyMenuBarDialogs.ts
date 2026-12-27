@@ -1,6 +1,7 @@
 /** The dialogs and hosts the menu bar opens, each loaded on first use. One copy only: each constant holds its own retry state. */
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { requirePhotoMenus } from '@/ui/layout/menuBar/lazyPhotoMenus';
 import { OPEN_DOCUMENTS_COPY } from '@/ui/layout/openDocumentsCopy';
 import { DIALOG_WIDTH_LG, DIALOG_WIDTH_MD, DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
 
@@ -19,7 +20,8 @@ export const LayeredExportDialog = retryableSurface(async () => ({ default: (awa
 // palette-only ranking, favorites, agent-offer work, and dialog presentation
 // from cold boot. `recentCommands.ts` intentionally remains eager because the
 // next-steps strip shares its MRU persistence contract.
-export const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Search Commands', 'dialog', { frameClass: 'fixed left-1/2 top-[12vh] z-dialog flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 8, title: null });
+// Its list comes with the photo menus: both files are asked for at once, and the panel's outline shows meanwhile.
+export const CommandPalette = retryableSurface(async () => ({ default: (await Promise.all([import('@/ui/layout/CommandPalette'), requirePhotoMenus()]))[0].CommandPalette }), 'Search Commands', 'dialog', { frameClass: 'fixed left-1/2 top-[12vh] z-dialog flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 8, title: null });
 export const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'dialog', { widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 6 });
 export const OpenDocumentsHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/OpenDocumentsHost')).OpenDocumentsHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: OPEN_DOCUMENTS_COPY.title });
 

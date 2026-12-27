@@ -12,6 +12,12 @@ vi.mock('@/ui/canvas/lazyCanvasEditing', async (importOriginal) => {
   await editing.loadCanvasEditing();
   return editing;
 });
+// The same for the menus of an open photo, which come right after the first screen.
+vi.mock('@/ui/layout/menuBar/lazyPhotoMenus', async (importOriginal) => {
+  const doorway = await importOriginal<typeof import('@/ui/layout/menuBar/lazyPhotoMenus')>();
+  await doorway.loadPhotoMenus();
+  return doorway;
+});
 
 // Vitest's common fork/thread bootstrap populates this before setup. The PID
 // separates processes, and the worker id separates fresh threads within one.
