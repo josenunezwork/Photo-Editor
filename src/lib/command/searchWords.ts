@@ -313,6 +313,8 @@ export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly stri
   inverse: 'Select > Invert',
   'select inverse': 'Select > Invert',
   'inverse selection': 'Select > Invert',
+  'select sky': 'Select > Sky',
+  'replace sky': 'Image > Sky',
   'dark mode': 'View > Dark',
   'dark theme': 'View > Dark',
   'night mode': 'View > Dark',
