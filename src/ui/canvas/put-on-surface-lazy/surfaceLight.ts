@@ -89,7 +89,7 @@ export function buildSurfaceLightMaps(
       ? clamp(0.75 + 0.25 * ((pA + pBx * (x / Math.max(1, width)) + pBy * ny + eps) / (Math.max(0.05, medLuma) + eps)), 0.86, 1.06)
       : clamp((foldL[i]! + eps) / (refLuma + eps), 0.16, 1.38);
     const weave = options.planarFrameOnly ? 0 : clamp((clean[i]! - fineL[i]!) / (refLuma + 0.05), -0.26, 0.26);
-    const lb = encodeLinearToSrgb8(clamp(Math.min(1, ratio) * (1 + weave * 0.44), 0.14, 1.0));
+    const lb = encodeLinearToSrgb8(clamp(Math.min(options.planarFrameOnly ? 1 : 0.96, ratio) * (1 + weave * 1.1), 0.14, 1.0));
     lightRgba[p] = lb; lightRgba[p + 1] = lb; lightRgba[p + 2] = lb; lightRgba[p + 3] = 255;
     if (shineRgba) {
       const ex = Math.max(0, luma[i]! - refLuma * 1.03);

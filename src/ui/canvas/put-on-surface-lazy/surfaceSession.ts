@@ -7,6 +7,7 @@ import { renderTextToPixels } from '@/lib/text/text';
 import { replaceLayers, type Document } from '@/model/Document';
 import { createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { planUniformTextScale } from '@/state/textUniformScale';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { commitWithPixels, dropPixels, installPixels, noRoomFor, type KeptPixels } from '@/ui/canvas/restore-old-photo-lazy/keptPixels';
 import { readOpenPhoto } from '@/ui/canvas/restore-old-photo-lazy/readOpenPhoto';
@@ -36,6 +37,19 @@ export interface SurfaceSession {
   readonly showCylinder: (light: number, showsBefore: boolean) => void; readonly keep: (state: SurfacePickState, light: number) => string | null;
 }
 
+/** Finer than the surface is looked for at, so that the weave of a cloth lies on the print. */
+const LIGHT_EDGE = 1280, FIND_EDGE = 640;
+/** How much of the photo's longer side words are set for: corners rarely reach further. */
+const TEXT_SHARE = 0.6, TEXT_EDGE_MAX = 3000;
+
+/** Words set again as large as they may lie on the surface, still text; null when they are large enough or can only be stretched. */
+function sharpText(target: Layer, document: Document): Layer | null {
+  const src = layerSourceSize(target), scale = Math.min(TEXT_EDGE_MAX, TEXT_SHARE * Math.max(document.width, document.height)) / Math.max(src.w, src.h);
+  if (!target.text || target.styles.length > 0 || scale < 1.15) return null;
+  const plan = planUniformTextScale({ ...target, quad: undefined, rotation: 0, size: src }, scale, { x: 0, y: 0 }, true);
+  return plan && { ...target, ...plan, id: createId('layer') };
+}
+
 export async function openSurfaceSession(
   actions: CanvasActions, request: PutOnSurfaceRequest, signal: AbortSignal,
   callbacks: { readonly onPicked: (next: SurfacePickState) => void; readonly onWarpReady: (ready: boolean) => void; readonly onTrouble: (reason: string) => void },
@@ -50,20 +64,24 @@ export async function openSurfaceSession(
       if (l.name === PUT_ON_SURFACE_COPY.lightLayer || l.name === PUT_ON_SURFACE_COPY.shineLayer) oldSiblings.push(l.id);
     }
     const excluded = new Set([target.id, ...oldSiblings]);
-    const backdrop = await readPixelOnlyDocumentOutput('editor-composite-readback', { ...document, layers: document.layers.filter((l) => !excluded.has(l.id)) },
-      (t) => compositor.captureCompositeSampleAsync(t, 640, signal, undefined, true));
-    if (!backdrop) return null;
-    const src = layerSourceSize(target), srcW = Math.max(1, Math.round(src.w)), srcH = Math.max(1, Math.round(src.h));
-    const solo: Document = { ...document, width: srcW, height: srcH, layers: [{ ...target, parentId: null, offset: { x: 0, y: 0 }, size: { w: srcW, h: srcH }, rotation: 0, quad: undefined, opacity: 1, blendMode: 'normal', visible: true, effects: [], styles: [], clipToBelow: false }] };
+    const below: Document = { ...document, layers: document.layers.filter((l) => !excluded.has(l.id)) };
+    const seen = (edge: number) => readPixelOnlyDocumentOutput('editor-composite-readback', below, (t) => compositor.captureCompositeSampleAsync(t, edge, signal, undefined, true));
+    const backdrop = await seen(LIGHT_EDGE), small = backdrop && await seen(FIND_EDGE);
+    if (!backdrop || !small) return null;
+    const sharp = sharpText(target, document), src = layerSourceSize(sharp ?? target), srcW = Math.max(1, Math.round(src.w)), srcH = Math.max(1, Math.round(src.h));
+    const solo: Document = { ...document, width: srcW, height: srcH, layers: [{ ...(sharp ?? target), parentId: null, offset: { x: 0, y: 0 }, size: { w: srcW, h: srcH }, rotation: 0, quad: undefined, opacity: 1, blendMode: 'normal', visible: true, effects: [], styles: [], clipToBelow: false }] };
     const art = target.text && !(target.hasMask && target.maskEnabled)
-      ? { width: srcW, height: srcH, data: renderTextToPixels(target.text, srcW, srcH) }
+      ? { width: srcW, height: srcH, data: renderTextToPixels((sharp ?? target).text!, srcW, srcH) }
       : await readPixelOnlyDocumentOutput('editor-composite-readback', solo, (t) => compositor.captureCompositeSampleAsync(t, 1280, signal, undefined, true));
-    return art ? { document, target, oldSiblings, backdrop, art, srcW, srcH } : null;
+    return art ? { document, target, sharp, oldSiblings, backdrop, small, art, srcW, srcH } : null;
   }).catch(() => PUT_ON_SURFACE_COPY.unread);
   const bridge = useEditorStore.getState().resourceBridge;
   if (typeof read === 'string' || !bridge || signal.aborted) return typeof read === 'string' ? read : PUT_ON_SURFACE_COPY.unread;
 
-  const { art, backdrop, document, oldSiblings, srcH, srcW, target } = read;
+  const { art, backdrop, small, document, oldSiblings, sharp, srcH, srcW, target } = read;
+  const flat = sharp ?? target;
+  let sharpKept: KeptPixels | null = sharp && { layer: sharp, columns: srcW, rows: srcH, bytes: 1024, lay: () => renderTextToPixels(sharp.text!, srcW, srcH) };
+  if (sharpKept && !await installPixels(sharpKept, bridge, signal)) return PUT_ON_SURFACE_COPY.unread;
   const worker = new Worker(new URL('./surface.worker.ts', import.meta.url), { type: 'module' });
   const ownerToken = createId('surface-preview'), oldSet = new Set(oldSiblings);
   let lease: string | null = null, previewTurn = 0, pickSeq = 0, warpSeq = 0;
@@ -95,15 +113,15 @@ export async function openSurfaceSession(
   });
   const showPick = () => { inCylinder = false; showDoc(replaceLayers(document, document.layers.map((l) => (l === target || oldSet.has(l.id) ? { ...l, visible: false } : l)), document.activeLayerId)); };
   const ask = (req: SurfaceWorkerRequest, transfer: Transferable[] = []) => worker.postMessage(req, transfer);
-  const bgBytes = new Uint8Array(backdrop.data), artBytes = new Uint8Array(art.data);
+  const bgBytes = new Uint8Array(backdrop.data), smallBytes = new Uint8Array(small.data), artBytes = new Uint8Array(art.data);
   const inited = await new Promise<{ readonly crop: SurfaceArtworkCrop; readonly artAspect: number } | null>((resolve) => {
     const stop = () => resolve(null);
     signal.addEventListener('abort', stop, { once: true });
     worker.onerror = stop;
     worker.onmessage = ({ data }: MessageEvent<SurfaceWorkerReply>) => { if (data.kind === 'inited') resolve({ crop: data.crop, artAspect: data.artAspect }); else if (data.kind === 'error') stop(); };
-    ask({ kind: 'init', backdrop: { width: backdrop.width, height: backdrop.height, data: bgBytes }, rawArtwork: { width: art.width, height: art.height, data: artBytes }, artOrigW: srcW, artOrigH: srcH, docWidth: document.width, docHeight: document.height }, [bgBytes.buffer, artBytes.buffer]);
+    ask({ kind: 'init', backdrop: { width: backdrop.width, height: backdrop.height, data: bgBytes }, small: { width: small.width, height: small.height, data: smallBytes }, rawArtwork: { width: art.width, height: art.height, data: artBytes }, artOrigW: srcW, artOrigH: srcH, docWidth: document.width, docHeight: document.height }, [bgBytes.buffer, smallBytes.buffer, artBytes.buffer]);
   });
-  if (!inited || signal.aborted) { worker.terminate(); return PUT_ON_SURFACE_COPY.unread; }
+  if (!inited || signal.aborted) { worker.terminate(); drop([sharpKept]); return PUT_ON_SURFACE_COPY.unread; }
   const { artAspect, crop } = inited;
 
   worker.onerror = () => { if (!signal.aborted) callbacks.onTrouble(PUT_ON_SURFACE_COPY.failed); };
@@ -135,7 +153,7 @@ export async function openSurfaceSession(
       });
     }
   };
-  signal.addEventListener('abort', () => { worker.terminate(); clearPreview(); drop([lightKept, shineKept, warpedKept]); lightKept = shineKept = warpedKept = null; }, { once: true });
+  signal.addEventListener('abort', () => { worker.terminate(); clearPreview(); drop([sharpKept, lightKept, shineKept, warpedKept]); sharpKept = lightKept = shineKept = warpedKept = null; }, { once: true });
   showPick();
 
   return {
@@ -145,7 +163,7 @@ export async function openSurfaceSession(
       inCylinder = false; lastLight = light; lastBefore = showsBefore;
       if (showsBefore) { clearPreview(); return; }
       const src = projectTrimmedQuadToSourceQuad(crop, corners), quad = src ? layerQuadFromCorners(src) : null;
-      if (quad) showDoc(buildAfterDoc({ ...target, quad, rotation: 0 }, light / 100));
+      if (quad) showDoc(buildAfterDoc({ ...flat, quad, rotation: 0 }, light / 100));
     },
     updateCylinder(cylinder, placement, fullRes) { warpSeq += 1; warpedWhole = false; callbacks.onWarpReady(false); ask({ kind: 'warp', id: warpSeq, cylinder, placement, fullRes }); },
     showCylinder(light, showsBefore) { lastLight = light; lastBefore = showsBefore; inCylinder = true; if (showsBefore) clearPreview(); else if (warpedKept) showDoc(buildAfterDoc(warpedKept.layer, light / 100)); },
@@ -155,18 +173,18 @@ export async function openSurfaceSession(
       const kept: KeptPixels[] = [{ ...lightKept, layer: { ...lightKept.layer, opacity: light / 100 } }, ...(shineKept ? [{ ...shineKept, layer: { ...shineKept.layer, opacity: light / 100 } }] : [])];
       let design: Layer;
       if (pickState.mode === 'cylinder') { if (!warpedKept || !warpedWhole) return PUT_ON_SURFACE_COPY.failed; design = warpedKept.layer; kept.unshift(warpedKept); }
-      else { const src = projectTrimmedQuadToSourceQuad(crop, pickState.corners), quad = src ? layerQuadFromCorners(src) : null; if (!quad) return PUT_ON_SURFACE_COPY.failed; design = { ...target, quad, rotation: 0 }; }
+      else { const src = projectTrimmedQuadToSourceQuad(crop, pickState.corners), quad = src ? layerQuadFromCorners(src) : null; if (!quad) return PUT_ON_SURFACE_COPY.failed; design = { ...flat, quad, rotation: 0 }; if (sharpKept) kept.unshift({ ...sharpKept, layer: design }); }
       const after = buildAfterDoc(design, light / 100), refusal = noRoomFor(document, after, kept);
       if (refusal) return refusal;
       clearPreview();
-      const retired = [...oldSiblings, ...(pickState.mode === 'cylinder' ? [target.id] : [])];
+      const retired = [...oldSiblings, ...(design.id !== target.id ? [target.id] : [])];
       const ok = commitWithPixels(PUT_ON_SURFACE_COPY.title, document, after, kept, {
         selectedLayerIdsAfter: [design.id],
         onRetire: () => { const cur = useEditorStore.getState(); if (cur.document?.id === document.id) for (const id of retired) if (!findLayerById(cur.document.layers, id)) cur.resourceBridge?.disposeLayer(id); },
       });
       if (!ok) return PUT_ON_SURFACE_COPY.changed;
-      if (pickState.mode === 'quad' && warpedKept) drop([warpedKept]);
-      lightKept = shineKept = warpedKept = null;
+      drop([pickState.mode === 'quad' ? warpedKept : sharpKept]);
+      sharpKept = lightKept = shineKept = warpedKept = null;
       shopReadyPort()?.markDirty();
       return null;
     },
