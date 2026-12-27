@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T06:02:07.120Z",
+  "generatedAt": "2026-12-27T06:05:50.425Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -15464,7 +15464,8 @@
             "kind": "number",
             "max": 16384,
             "min": 1,
-            "name": "width"
+            "name": "width",
+            "about": "in the photo's own pixels; nothing is scaled. For an exact final size, crop to that shape first, then run editor.image.image-size"
           },
           {
             "integer": true,
