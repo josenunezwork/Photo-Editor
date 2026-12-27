@@ -2,13 +2,14 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import type { NotificationAction } from '@/lib/platform/notifications';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { isFeatheredCoverage, SOFT_RIM_MAX_REACH, softRim } from '@/lib/fill/softRim';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/textureFill';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 
-import { canvasRows, selectionSourceRect, selectionValue } from './coverage';
+import { canvasRows, selectionSourceRect, selectionValue, type SelectionEditCoverage } from './coverage';
 import { SOLID_ALPHA, selectionFillMargin, type SelectionFillKind } from './selectionFillWorkerProtocol';
 
 /** Less coverage than this cannot change a byte. */
@@ -36,6 +37,15 @@ export interface PreparedSelectionFill {
   readonly seen?: ReadbackPixels;
   /** The layer's transparent pixels are locked: colors change, transparency does not. */
   readonly keepsAlpha?: boolean;
+  /** True when `softRim` grew the hole beyond the selection on calm ground. */
+  readonly rimGrown?: boolean;
+}
+
+export interface PrepareSelectionFillOptions {
+  /** Allow `softRim` to clear a soft outer stain rim on calm ground (default true). */
+  readonly growSoftRim?: boolean;
+  /** Preview downsample ratio (`<= 1`) so downsampled live previews match full-size rim clearing. */
+  readonly rimScale?: number;
 }
 
 /** Reads the picture as it shows up to the layer, in document pixels. */
@@ -108,6 +118,28 @@ function seenOnLayer(layer: Layer, region: RectShape, photo: Pick<Selection, 'wi
   return { data, width: region.w, height: region.h };
 }
 
+function sliceRegionPixels(src: ReadbackPixels, from: RectShape, to: RectShape): ReadbackPixels {
+  if (from.x === to.x && from.y === to.y && from.w === to.w && from.h === to.h) return src;
+  const data = new Uint8Array(to.w * to.h * 4);
+  const ox = to.x - from.x, oy = to.y - from.y;
+  for (let y = 0; y < to.h; y += 1) {
+    const start = ((oy + y) * from.w + ox) * 4;
+    data.set(src.data.subarray(start, start + to.w * 4), y * to.w * 4);
+  }
+  return { data, width: to.w, height: to.h };
+}
+
+function sliceRegionState(src: Uint8Array<ArrayBuffer>, from: RectShape, to: RectShape): Uint8Array<ArrayBuffer> {
+  if (from.x === to.x && from.y === to.y && from.w === to.w && from.h === to.h) return src;
+  const out = new Uint8Array(to.w * to.h);
+  const ox = to.x - from.x, oy = to.y - from.y;
+  for (let y = 0; y < to.h; y += 1) {
+    const start = (oy + y) * from.w + ox;
+    out.set(src.subarray(start, start + to.w), y * to.w);
+  }
+  return out;
+}
+
 /**
  * Reads only the selection plus its surround from the layer and marks what each pixel is to the fill. Every pixel the
  * selection touches at all is filled, so nothing the person is removing is ever copied from; a feathered edge then
@@ -118,7 +150,13 @@ function seenOnLayer(layer: Layer, region: RectShape, photo: Pick<Selection, 'wi
  * `lockedClear` is the answer when nothing but clear pixels is selected on a layer that keeps its clear pixels.
  */
 export function prepareSelectionFill(
-  layer: Layer, source: SelectionFillSource, selection: Selection, kind: SelectionFillKind, seenPixels?: SeenPixels, lockedClear?: SelectionFillSkip,
+  layer: Layer,
+  source: SelectionFillSource,
+  selection: Selection,
+  kind: SelectionFillKind,
+  seenPixels?: SeenPixels,
+  lockedClear?: SelectionFillSkip,
+  options?: PrepareSelectionFillOptions,
 ): PreparedSelectionFill | SelectionFillSkip {
   const skip = (message: string): SelectionFillSkip => ({ skip: { message, tone: 'info' } });
   if (!selection.bounds) return skip('Make a selection first.');
@@ -139,58 +177,160 @@ export function prepareSelectionFill(
   }
   if (x1 < x0) return skip('No selected pixels on the active layer.');
 
-  const changed = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
-  const margin = selectionFillMargin(kind, changed.w, changed.h);
-  // A crop keeps what it cut away on the layer. Nobody sees it, so the fill does not take from it either.
-  const canvas = selectionSourceRect(layer, width, height, { x: 0, y: 0, w: selection.width, h: selection.height }, 0.5)
-    ?? { x: 0, y: 0, w: width, h: height };
-  const rx = Math.max(canvas.x, x0 - margin), ry = Math.max(canvas.y, y0 - margin);
-  const region = {
-    x: rx, y: ry,
-    w: Math.min(canvas.x + canvas.w, x1 + 1 + margin) - rx,
-    h: Math.min(canvas.y + canvas.h, y1 + 1 + margin) - ry,
-  };
-  const original = regionPixels(source, region, width, height);
-  if (!original) return { skip: { message: pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable), tone: 'error' } };
-  // Every selected pixel lies in `changed`, inside the region just read.
-  let opaque = 0;
-  for (let y = 0; y < changed.h; y += 1) for (let x = 0; x < changed.w; x += 1) {
-    if (strength[(changed.y - scan.y + y) * scan.w + changed.x - scan.x + x]! > 0
-      && original.data[((changed.y - ry + y) * region.w + changed.x - rx + x) * 4 + 3]! > 0) opaque += 1;
-  }
-  if (opaque === 0 && lockedClear) return lockedClear;
-  if (region.w < 3 || region.h < 3) return skip('Selection is too small for this fill.');
-  const coverage = new Float32Array(changed.w * changed.h);
+  let changed: RectShape = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  let coverage = new Float32Array(changed.w * changed.h);
   for (let y = 0; y < changed.h; y += 1) {
     const from = (changed.y - scan.y + y) * scan.w + changed.x - scan.x;
     coverage.set(strength.subarray(from, from + changed.w), y * changed.w);
   }
+  // A crop keeps what it cut away on the layer. Nobody sees it, so the fill does not take from it either.
+  const canvas = selectionSourceRect(layer, width, height, { x: 0, y: 0, w: selection.width, h: selection.height }, 0.5)
+    ?? { x: 0, y: 0, w: width, h: height };
+  const regionFor = (box: RectShape): RectShape => {
+    const m = selectionFillMargin(kind, box.w, box.h);
+    const x = Math.max(canvas.x, box.x - m), y = Math.max(canvas.y, box.y - m);
+    return { x, y, w: Math.min(canvas.x + canvas.w, box.x + box.w + m) - x, h: Math.min(canvas.y + canvas.h, box.y + box.h + m) - y };
+  };
+  const baseRegion = regionFor(changed);
+  if (baseRegion.w < 3 || baseRegion.h < 3) return skip('Selection is too small for this fill.');
+  const rimScale = options?.rimScale ?? 1;
+  const rimCap = rimScale < 0.9 ? Math.max(2, Math.round(SOFT_RIM_MAX_REACH * Math.max(0.1, rimScale))) : SOFT_RIM_MAX_REACH;
+  const maxGrow = options?.growSoftRim !== false && (kind === 'texture' || kind === 'healing')
+    && !(selection.feather > 0) && !isFeatheredCoverage(coverage, changed.w, changed.h)
+    ? Math.min(rimCap, Math.floor(Math.min(changed.w, changed.h) * 0.15))
+    : 0;
+  // Pre-pad one eligible read by the soft-rim cap so growing a rim never triggers a second GPU readback.
+  const canGrowRim = maxGrow >= (rimScale <= 0.65 ? 2 : 4);
+  const readRegion = canGrowRim
+    ? regionFor({ x: changed.x - maxGrow, y: changed.y - maxGrow, w: changed.w + maxGrow * 2, h: changed.h + maxGrow * 2 })
+    : baseRegion;
+  const readOriginal = regionPixels(source, readRegion, width, height);
+  if (!readOriginal) return { skip: { message: pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable), tone: 'error' } };
+  // Every selected pixel lies in `changed`, inside the region just read.
+  let opaque = 0;
+  for (let y = 0; y < changed.h; y += 1) for (let x = 0; x < changed.w; x += 1) {
+    if (coverage[y * changed.w + x]! > 0
+      && readOriginal.data[((changed.y - readRegion.y + y) * readRegion.w + changed.x - readRegion.x + x) * 4 + 3]! > 0) opaque += 1;
+  }
+  if (opaque === 0 && lockedClear) return lockedClear;
   let seen: ReadbackPixels | undefined;
-  if (seenPixels && (opaque === 0 || (solidRim(original.data, region, changed, coverage) ?? 1) <= 1 - MOSTLY)) {
-    const picture = seenOnLayer(layer, region, selection, seenPixels);
-    if (picture && (solidRim(picture.data, region, changed, coverage) ?? 0) >= MOSTLY) seen = picture;
+  if (seenPixels && (opaque === 0 || (solidRim(readOriginal.data, readRegion, changed, coverage) ?? 1) <= 1 - MOSTLY)) {
+    const picture = seenOnLayer(layer, baseRegion, selection, seenPixels);
+    if (picture && (solidRim(picture.data, baseRegion, changed, coverage) ?? 0) >= MOSTLY) seen = picture;
   }
   if (opaque === 0 && !seen) return skip('The selected area is transparent, so there is nothing to fill.');
 
-  const pixels = new Uint8ClampedArray((seen ?? original).data);
-  const state = new Uint8Array(region.w * region.h);
-  const onCanvas = canvasRows(layer, region, selection);
-  const mark = (least: number): number => {
-    let known = 0;
-    for (let y = 0, p = 0; y < region.h; y += 1) for (let x = 0; x < region.w; x += 1, p += 1) {
+  const markRegion = (pix: Uint8Array | Uint8ClampedArray, reg: RectShape, box: RectShape, cov: Float32Array, least: number): Uint8Array<ArrayBuffer> => {
+    const st = new Uint8Array(reg.w * reg.h);
+    const onCanvas = canvasRows(layer, reg, selection);
+    for (let y = 0, p = 0; y < reg.h; y += 1) for (let x = 0; x < reg.w; x += 1, p += 1) {
       const shown = !onCanvas || (x >= onCanvas[y * 2]! && x < onCanvas[y * 2 + 1]!);
-      state[p] = shown && pixels[p * 4 + 3]! >= least ? FILL_KNOWN : FILL_IGNORED;
+      st[p] = shown && pix[p * 4 + 3]! >= least ? FILL_KNOWN : FILL_IGNORED;
     }
-    for (let y = 0; y < changed.h; y += 1) for (let x = 0; x < changed.w; x += 1) {
-      if (coverage[y * changed.w + x] === 0) continue;
-      const p = (changed.y - ry + y) * region.w + changed.x - rx + x;
-      state[p] = pixels[p * 4 + 3] === 0 ? FILL_IGNORED : FILL_HOLE;
+    for (let y = 0; y < box.h; y += 1) for (let x = 0; x < box.w; x += 1) {
+      if (cov[y * box.w + x] === 0) continue;
+      const p = (box.y - reg.y + y) * reg.w + box.x - reg.x + x;
+      st[p] = pix[p * 4 + 3] === 0 ? FILL_IGNORED : FILL_HOLE;
     }
-    for (const value of state) if (value === FILL_KNOWN) known += 1;
-    return known;
+    return st;
   };
-  if (mark(SOLID_ALPHA) === 0 && mark(1) === 0) return skip('This fill needs surrounding pixels to sample from.');
-  return { kind, region, original, pixels, state, coverage, changed, ...(seen ? { seen } : {}), ...(layer.transparencyLocked ? { keepsAlpha: true } : {}) };
+
+  let region = baseRegion;
+  let original: ReadbackPixels;
+  let state: Uint8Array<ArrayBuffer>;
+  let rimGrown = false;
+
+  if (seen) {
+    original = sliceRegionPixels(readOriginal, readRegion, baseRegion);
+    state = markRegion(seen.data, baseRegion, changed, coverage, SOLID_ALPHA);
+    if (!state.includes(FILL_KNOWN)) state = markRegion(seen.data, baseRegion, changed, coverage, 1);
+  } else {
+    const readState = markRegion(readOriginal.data, readRegion, changed, coverage, SOLID_ALPHA);
+    if (canGrowRim && readState.includes(FILL_KNOWN)) {
+      const rim = softRim(readOriginal.data, readState, readRegion, rimScale);
+      if (rim.grow > 0 && rim.pixels.length > 0) {
+        const rx0 = Math.min(changed.x, readRegion.x + rim.box.x), ry0 = Math.min(changed.y, readRegion.y + rim.box.y);
+        const rx1 = Math.max(changed.x + changed.w, readRegion.x + rim.box.x + rim.box.w), ry1 = Math.max(changed.y + changed.h, readRegion.y + rim.box.y + rim.box.h);
+        const grown: RectShape = { x: rx0, y: ry0, w: rx1 - rx0, h: ry1 - ry0 };
+        const nextRegion = regionFor(grown);
+        const insideRead = nextRegion.x >= readRegion.x && nextRegion.y >= readRegion.y
+          && nextRegion.x + nextRegion.w <= readRegion.x + readRegion.w && nextRegion.y + nextRegion.h <= readRegion.y + readRegion.h;
+        if (insideRead) {
+          const nextState = sliceRegionState(readState, readRegion, nextRegion);
+          const ox = readRegion.x - nextRegion.x, oy = readRegion.y - nextRegion.y;
+          for (let i = 0; i < rim.pixels.length; i += 1) {
+            const rp = rim.pixels[i]!, ry = (rp / readRegion.w) | 0, rx = rp - ry * readRegion.w;
+            nextState[(ry + oy) * nextRegion.w + rx + ox] = readOriginal.data[rp * 4 + 3] === 0 ? FILL_IGNORED : FILL_HOLE;
+          }
+          if (nextState.includes(FILL_KNOWN)) {
+            const nextCoverage = new Float32Array(grown.w * grown.h);
+            for (let y = 0; y < changed.h; y += 1) {
+              nextCoverage.set(coverage.subarray(y * changed.w, (y + 1) * changed.w), (changed.y - grown.y + y) * grown.w + changed.x - grown.x);
+            }
+            const gx = readRegion.x - grown.x, gy = readRegion.y - grown.y;
+            for (let i = 0; i < rim.pixels.length; i += 1) {
+              const rp = rim.pixels[i]!, ry = (rp / readRegion.w) | 0, rx = rp - ry * readRegion.w;
+              const ci = (ry + gy) * grown.w + rx + gx, s = rim.strength[i]!;
+              if (s > nextCoverage[ci]!) nextCoverage[ci] = s;
+            }
+            changed = grown; coverage = nextCoverage; region = nextRegion;
+            state = nextState; rimGrown = true;
+          }
+        }
+      }
+    }
+    original = sliceRegionPixels(readOriginal, readRegion, region);
+    if (!rimGrown) {
+      state = sliceRegionState(readState, readRegion, baseRegion);
+      if (!state.includes(FILL_KNOWN)) state = markRegion(original.data, baseRegion, changed, coverage, 1);
+    }
+  }
+  if (!state!.includes(FILL_KNOWN)) return skip('This fill needs surrounding pixels to sample from.');
+  const pixels = new Uint8ClampedArray((seen ?? original).data);
+  return {
+    kind, region, original, pixels, state: state!, coverage, changed,
+    ...(seen ? { seen } : {}), ...(layer.transparencyLocked ? { keepsAlpha: true } : {}), ...(rimGrown ? { rimGrown: true } : {}),
+  };
+}
+
+/** Scales a grown fill's coverage from a downsampled preview copy back onto the full-size target. */
+export function enlargedFillCoverage(
+  prepared: Pick<PreparedSelectionFill, 'changed' | 'coverage' | 'rimGrown'>,
+  small: { readonly width: number; readonly height: number },
+  target: { readonly width: number; readonly height: number },
+  base: SelectionEditCoverage,
+): SelectionEditCoverage {
+  if (!prepared.rimGrown) return base;
+  const { changed, coverage } = prepared;
+  const x0 = Math.max(0, Math.min(base.rect.x, Math.floor((changed.x * target.width) / small.width)));
+  const y0 = Math.max(0, Math.min(base.rect.y, Math.floor((changed.y * target.height) / small.height)));
+  const x1 = Math.min(target.width, Math.max(base.rect.x + base.rect.w, Math.ceil(((changed.x + changed.w) * target.width) / small.width)));
+  const y1 = Math.min(target.height, Math.max(base.rect.y + base.rect.h, Math.ceil(((changed.y + changed.h) * target.height) / small.height)));
+  const rect: RectShape = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  const bytes = new Uint8Array(rect.w * rect.h);
+  const sx = small.width / target.width, sy = small.height / target.height;
+  for (let y = 0; y < rect.h; y += 1) {
+    const ty = y0 + y, v = (ty + 0.5) * sy - 0.5 - changed.y;
+    const r0 = Math.floor(v), dv = v - r0, r1 = r0 + 1;
+    const inBaseY = ty >= base.rect.y && ty < base.rect.y + base.rect.h;
+    const baseRow = (ty - base.rect.y) * base.rect.w;
+    for (let x = 0; x < rect.w; x += 1) {
+      const tx = x0 + x;
+      let orig = 0;
+      if (inBaseY && tx >= base.rect.x && tx < base.rect.x + base.rect.w) orig = base.bytes ? base.bytes[baseRow + tx - base.rect.x]! : 255;
+      let sampled = 0;
+      if (v > -1 && v < changed.h) {
+        const u = (tx + 0.5) * sx - 0.5 - changed.x;
+        if (u > -1 && u < changed.w) {
+          const c0 = Math.floor(u), du = u - c0, c1 = c0 + 1;
+          const at = (r: number, c: number): number => (r >= 0 && r < changed.h && c >= 0 && c < changed.w ? coverage[r * changed.w + c]! : 0);
+          sampled = Math.round(((at(r0, c0) * (1 - du) + at(r0, c1) * du) * (1 - dv) + (at(r1, c0) * (1 - du) + at(r1, c1) * du) * dv) * 255);
+        }
+      }
+      bytes[y * rect.w + x] = sampled > orig ? sampled : orig;
+    }
+  }
+  return { bytes, rect };
 }
 
 /**

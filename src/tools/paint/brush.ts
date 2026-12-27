@@ -571,12 +571,16 @@ function backingForEachAllocatedTile(
   }
 }
 
-/** Attach or clear an edge-keep multiplier read by `strokeCoverageSource` without altering raw dabs. */
+/** Attach or clear an edge-keep multiplier read by `strokeCoverageSource` and `readStrokeCoverageRegion` without altering raw dabs. */
 export function setStrokeCoverageMask(stroke: BrushStroke, mask: ((x: number, y: number) => number) | null): void {
   const backing = strokeCoverageBackings.get(stroke);
   if (!backing) return;
   backing.coverageMask = mask;
   if (mask) backing.subtileBoundsAuthoritative = false;
+}
+
+export function strokeCoverageMask(stroke: BrushStroke): ((x: number, y: number) => number) | null {
+  return strokeCoverageBackings.get(stroke)?.coverageMask ?? null;
 }
 
 export function strokeCoverageSource(stroke: BrushStroke): Float32Array | StrokeCoverageReader {
@@ -1104,14 +1108,26 @@ export function readStrokeCoverageRegion(stroke: BrushStroke, rect: StrokeDirtyR
         x += span;
       }
     }
-    return out;
+  } else {
+    const flat = backing ? backing.flat : stroke.coverage;
+    if (!flat) return out;
+    for (let y = y0; y < y1; y += 1) {
+      const start = y * width + x0;
+      out.set(flat.subarray(start, start + (x1 - x0)), (y - rect.y) * rect.w + (x0 - rect.x));
+    }
   }
-
-  const flat = backing ? backing.flat : stroke.coverage;
-  if (!flat) return out;
-  for (let y = y0; y < y1; y += 1) {
-    const start = y * width + x0;
-    out.set(flat.subarray(start, start + (x1 - x0)), (y - rect.y) * rect.w + (x0 - rect.x));
+  const mask = backing?.coverageMask;
+  if (mask) {
+    for (let y = y0; y < y1; y += 1) {
+      const destRow = (y - rect.y) * rect.w - rect.x;
+      for (let x = x0; x < x1; x += 1) {
+        const idx = destRow + x;
+        const raw = out[idx]!;
+        if (raw <= 0) continue;
+        const m = mask(x, y);
+        out[idx] = m <= 0 ? 0 : m >= 1 ? raw : raw * m;
+      }
+    }
   }
   return out;
 }

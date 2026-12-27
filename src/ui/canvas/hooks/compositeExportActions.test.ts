@@ -163,4 +163,54 @@ describe('browser toast preview action', () => {
       useEditorStore.setState({ document: null });
     }
   });
+
+  it('fits lossy quality per file when fitQualityToLimit and maxBytes are set, never transferring owned pixels during search', async () => {
+    const doc = createBlankDocument(4, 3, 'Detailed');
+    useEditorStore.getState().setDocument(doc);
+    const compositor = {
+      readCompositePixelsSrgbAsync: vi.fn(async () => ({ width: 4, height: 3, data: new Uint8Array(4 * 3 * 4) })),
+    } as unknown as Compositor;
+    const actions = createCompositeExportActions({
+      compositeSnapshotIdentityMatches: () => true,
+      compositorRef: { current: compositor },
+      consumedReviewedExportsRef: { current: new Set<string>() },
+      hasInlineTextDraft: () => false,
+      rememberRecentFile: vi.fn(),
+      reviewedExportSourceFitsBound: () => true,
+      reviewedExportsRef: { current: new Map<string, ReviewedExportRecord>() },
+      showToast: vi.fn(),
+    });
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockImplementation(async (_pixels, options, transfer) => {
+      expect(transfer).toBe(false);
+      const q = Math.round((options.quality ?? 0.92) * 100);
+      return new Blob([new Uint8Array(q * 100)], { type: 'image/jpeg' });
+    });
+    downloadBlob.mockReset();
+    try {
+      // Detailed photo: 82% -> 8200 B > 5000 B, lowers to 50% -> 5000 B.
+      const fitted = await actions.exportCompositeWithMetadata({
+        format: 'jpeg', fileName: 'detailed.jpg', quality: 0.82, maxBytes: 5000, fitQualityToLimit: true,
+      });
+      expect(fitted).toMatchObject({ status: 'download-requested', byteSize: 5000, fittedQuality: 0.5 });
+
+      // Simple photo: already fits at 82% in one encode (no lowering).
+      encode.mockClear();
+      const simple = await actions.exportCompositeWithMetadata({
+        format: 'jpeg', fileName: 'simple.jpg', quality: 0.82, maxBytes: 10_000, fitQualityToLimit: true,
+      });
+      expect(simple).toMatchObject({ status: 'download-requested', byteSize: 8200 });
+      expect(simple.fittedQuality).toBeUndefined();
+      expect(encode).toHaveBeenCalledTimes(1);
+
+      // Impossible limit: even quality 10 (1000 B) > 500 B -> refused cleanly.
+      const impossible = await actions.exportCompositeWithMetadata({
+        format: 'jpeg', fileName: 'impossible.jpg', quality: 0.82, maxBytes: 500, fitQualityToLimit: true,
+      });
+      expect(impossible.status).toBe('not-requested');
+      expect(impossible.reason).toContain('limit');
+    } finally {
+      encode.mockRestore();
+      useEditorStore.setState({ document: null });
+    }
+  });
 });

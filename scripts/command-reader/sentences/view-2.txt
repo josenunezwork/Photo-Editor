@@ -1,0 +1,1251 @@
+# editor.view.actual-size
+show me every single pixel at true one-to-one magnification so i can judge sharpness honestly
+stop scaling the preview down and let me inspect the raw native pixels
+the photo looks slightly striped at 33 percent so snap my zoom straight to true pixel scale
+i need to check real noise and grain without browser downscaling hiding it
+jump straight to unscaled native magnification so i can inspect the cutout rim accurately
+let me see each image pixel mapped directly onto one screen pixel
+snap the viewport zoom to exact native resolution to judge my sharpening pass
+i cant tell if her eyes are truly in focus while its zoomed out, show native pixel scale
+take my view straight to true one-to-one detail without me typing a zoom number
+show the photograph at exact unscaled pixel size so i can check aliasing
+reset zoom to pure one-for-one pixel inspection right now
+i want to judge this subtle film grain at its real native magnification
+bring the canvas view to exact pixel-for-pixel scale so i can check the edge halo
+zoom directly to native 100 percent detail to verify focus crispness
+let me inspect the fine fabric weave at true unscaled screen size
+set the viewport to exact full-pixel fidelity rather than shrunk to the window
+i need honest unscaled pixel view before i decide how much denoise to add
+jump to true pixel-for-pixel zoom so moire artifacts disappear
+show the image at raw native zoom level so i can evaluate skin texture
+snap zoom straight to one-to-one so every pixel shows as it really is
+100% zoom
+1:1 pixel view
+native resolution view
+true pixel scale
+full pixel zoom
+unscaled view
+one-to-one magnification
+pixel-for-pixel zoom
+100 percent view
+exact native zoom
+actual size
+100 percent
+1:1 view
+true size
+full pixels
+native zoom
+zoom 100%
+one to one
+real pixels
+exact 100%
+okay so the shirt fabric looks weirdly moire-striped because im zoomed out to 33 percent, jump my view straight to 100 percent true pixel size
+wait dont resize the image file itself, just snap my viewport magnification to actual one-to-one pixel size so i can judge if the sharpening is too strong
+um how do i quickly see every pixel at native 100 percent scale without clicking the zoom dropdown and typing it in
+hold on i read in the manual you can only judge noise and cutout edges at true pixel scale, switch my view straight to actual size
+so i am zoomed way in at 600 percent and want to hop right back to normal 100 percent pixel view, take me there
+actually before i export, let me check her eyelashes at exact one-to-one magnification so i know they are truly sharp
+yeah jump the canvas zoom straight to 100 percent native resolution so i can inspect the grain honestly
+wait snap my zoom back to true pixel-for-pixel scale right now
+actul size pls
+zom to 100 percnt
+show 1 to 1 pixl view
+actal size veiw
+nativ pixel zoom 100%
+true 1:1 veiw
+zoom straght to 100
+snap the viewport zoom directly to 100 percent to check noise in the dark corner
+show true 1:1 native pixel scale so i can judge sharpening on the left eye
+jump from 33 percent straight to 100 percent exact pixel view
+switch to unscaled 1:1 magnification to inspect the cutout edge along the red coat
+set the viewport to exact 100 percent scale for a 12 megapixel sharpness check
+
+# editor.view.clear-guides
+get rid of every alignment line on this canvas permanently so i can start fresh
+wipe out all the layout lines i dragged onto the photo
+delete every single horizontal and vertical alignment line in one go
+i am done with this old grid setup, remove all the layout lines for good
+strip away every leftover alignment line from the document completely
+nuke all the cyan layout lines on the canvas so none remain
+erase every guide line i placed earlier instead of dragging them off one by one
+remove all the margin and column lines from this project permanently
+i dont want to just hide them, wipe every layout line out of the file completely
+clean the slate by deleting all existing alignment lines at once
+throw away every single layout line across the whole canvas
+purge all the old alignment lines before i set up a new grid
+flush every vertical and horizontal line i added to the layout
+get rid of this messy web of twenty layout lines all at once
+remove every single positioning line from the document for good
+delete all the margin lines i put on the poster so the list is empty
+discard every alignment line on this sheet in a single step
+clear out all the old layout lines permanently rather than just toggling visibility
+wipe the entire set of alignment lines off the photo completely
+drop every guide line from the canvas so i can lay down new ones cleanly
+delete all guides
+remove all guides
+wipe layout guides
+purge all guidelines
+trash every guide
+strip all guides
+drop all layout lines
+clear all alignment lines
+reset guides to none
+delete guides
+wipe guides
+purge guides
+trash guides
+no more guides
+erase guides
+drop guides
+kill guides
+okay so i dragged like twelve alignment lines onto this flyer and now i changed the layout completely, dont just hide them, delete every single guide for good
+wait i dont want to drag each line back into the ruler one by one, is there a command to wipe out all the guides from the canvas at once
+um i am starting a brand new layout on this copy of the file and want all the old guides permanently removed, clear them all out
+hold on hiding guides still leaves them saved in the file, i actually want to erase every guide on the document completely
+so there is a messy grid of old margin lines all over the photo, go ahead and purge every guide from the canvas
+actually i changed my mind about the three-column grid, delete all the guides permanently so the guide list is empty
+yeah strip every single alignment line out of this document in one step so i can build a clean new set
+wait before i add fresh margins, wipe out every existing guide line on the canvas
+cler gudes pls
+delet all guids permanently
+wipe out evry guide line
+remve all layout gudes
+purg all guides from canvs
+clear all gides at once
+trash evry guide line
+delete all six cyan guide lines from the canvas permanently
+wipe out every horizontal and vertical guide across the whole poster
+remove all the old column guides from the document so zero remain
+purge the four margin guides permanently before starting a new grid
+erase every existing guide line on the canvas in one step
+
+# editor.view.copy-navigator-view-summary
+put my current zoom level, pan coordinates, and canvas dimensions onto the clipboard as text
+i need to paste a text readout of where my viewport is currently framed into a bug ticket
+grab a plain-text snapshot of the current camera zoom and visible viewport rect to my clipboard
+copy the diagnostic summary of my active viewport magnification and scroll position
+i want to send a teammate the exact text readout of my current zoom percentage and visible bounds
+copy the navigator status details so i can paste them into my review notes
+grab the text summary showing document size, viewport size, and current pan offset
+put the current viewport framing diagnostics onto my clipboard right now
+i need to paste the exact zoom and visible area coordinates into a report
+copy a concise text dump of my navigator framing state for troubleshooting
+grab the current canvas viewport readout onto the clipboard as plain text
+copy the diagnostic view stats showing where the navigator rectangle sits
+put a copyable text summary of my current magnification and viewport bounds on the clipboard
+i want to paste my exact current viewport zoom and pan numbers into a chat message
+copy the navigator readout so i can log the exact framing i am looking at
+grab the diagnostic text listing document dimensions and current viewport box
+put the navigator camera framing summary onto my clipboard without taking a screenshot
+copy the plain-text viewport diagnostics from the navigator state
+i need the current zoom and pan summary text copied so i can attach it to an issue
+grab the exact text readout of the navigator's visible region onto my clipboard
+copy viewport diagnostics
+copy zoom and pan readout
+copy navigator status text
+clipboard viewport summary
+export navigator framing text
+copy view coordinates summary
+grab viewport stats to clipboard
+copy camera framing diagnostics
+copy navigator rect readout
+copy zoom state summary
+copy view summary
+copy viewport stats
+navigator readout
+copy framing info
+copy zoom summary
+viewport diagnostics
+navigator text copy
+copy pan summary
+copy view readout
+okay so i found a weird rendering glitch at this exact zoom and pan spot and want to paste the navigator view summary into my bug notes, copy it to my clipboard
+wait dont copy the pixels of the photo, i want to copy that diagnostic text summary of my current navigator zoom, pan, and canvas size to the clipboard
+um there is a diagnostics command under the view menu that puts the navigator framing stats on your clipboard, run that one for me
+hold on i dont need the workspace panel layout summary, i specifically want to copy the navigator view summary with the current zoom and visible box
+so i want to record the exact magnification and scroll position i am inspecting right now, copy the navigator view summary text
+actually let me paste the exact document size and viewport coordinates into my QA log, grab the navigator view summary onto the clipboard
+yeah copy the navigator view summary to my clipboard so i can share where i am zoomed in
+wait run that diagnostics helper that copies the current navigator view summary as text
+copy navgator view sumary pls
+copy viwport zoom and pan sumary
+grab navgator stats to clipbord
+copy navgator readout text
+copy veiw summary diagnostcs
+navigator veiw summary copy
+copy curent viewport sumary
+copy the navigator view summary with the current 200 percent zoom and pan coordinates
+grab the plain-text navigator framing readout for this 4000x3000 document onto my clipboard
+copy the diagnostic viewport summary showing the exact visible rectangle on the left side
+put the navigator view summary text on my clipboard so i can paste it into ticket 42
+copy the current navigator view coordinates and magnification readout as plain text
+
+# editor.view.fit-active-layer
+zoom straight in on this tiny logo layer so it fills my whole window cleanly
+frame my viewport tightly around the current text layer without changing its size
+i lost track of where the selected sticker sits on this huge poster, jump my view right onto it
+fill my screen with just the single layer i have highlighted in the panel
+center and magnify the canvas so the active badge takes up the whole view
+bring the currently chosen layer right up to full screen height for close editing
+snap the camera view tightly around the one cutout layer i am working on
+i want to inspect only the highlighted layer up close without manually zooming and panning
+zoom the viewport directly to the exact bounds of the layer selected right now
+jump straight onto the active layer so its edges fill the workspace window
+frame the single selected element tightly in my viewport so i can retouch it
+find and zoom straight to the small icon layer currently active in the stack
+magnify my view just enough to wrap cleanly around the current layer's contents
+bring the active watermark layer dead center and fill the screen with it
+reframe the canvas view onto the currently picked layer alone
+zoom directly into the boundaries of the layer i have active right now
+fill the viewing area with the active layer's artwork so i can check its alignment
+snap my viewport onto the chosen foreground cutout instead of the whole photo
+jump the camera straight to the active layer and size the zoom to match it
+center my screen tightly on the single layer currently highlighted
+zoom to layer
+frame current layer
+fit view to layer
+focus active layer
+fill screen with layer
+center view on layer
+magnify to active layer
+zoom to selected element
+frame chosen layer
+viewport fit layer
+fit active layer
+frame active layer
+focus layer
+fit current layer
+show this layer
+zoom active layer
+layer fit view
+fit chosen layer
+okay so this is a giant 6000-pixel poster and i selected a tiny signature layer in the list but cant even spot it, zoom my view straight onto the active layer
+wait dont resize the layer itself to fill the canvas, i only want to zoom my camera viewport so it frames the currently active layer tightly
+um i want to inspect just this one highlighted sticker layer up close without dragging the zoom tool, frame the active layer in my view
+hold on dont fit the whole photo on screen, i only want my viewport to zoom in tight on the single layer i have selected right now
+so i clicked the badge layer in the layers list and want my screen to jump right to it and fill the window with it, fit the view to the active layer
+actually instead of panning around looking for the small text layer, snap the viewport straight onto the active layer
+yeah fill my viewing area with the bounds of the currently chosen layer so i can edit its edges closely
+wait zoom the camera tightly around the active layer i just picked
+fit activ layr pls
+zom to curent layer
+frame the actve layer in veiw
+fit veiw to this layr
+zoom straght to selected layr
+focus on actve layer
+fit actve layr on screen
+zoom the viewport tightly around the small white badge layer i have selected
+frame the active red arrow layer so it fills the whole viewing window
+jump my view straight to the currently highlighted text layer in the bottom corner
+center and magnify the viewport onto the single active cutout layer
+fit my screen tightly around the chosen logo layer without changing its pixel size
+
+# editor.view.fit-on-screen
+pull the camera back so the entire photograph sits neatly inside my window
+i am zoomed way too far in and just want to see the whole picture at once again
+my photo drifted off the side of the screen, bring the whole canvas back into view
+reset my framing so all four borders of the image are visible together
+zoom out just enough that the complete poster fits cleanly without scrollbars
+i lost the canvas after panning too far, center the whole document in front of me
+show the entire sheet from edge to edge inside the workspace area
+step back to see the full composition all at once
+bring the whole picture back dead center at the best zoom for my monitor
+shrink the preview magnification until the entire photo fits comfortably in view
+let me see the whole photograph again instead of just one corner
+reframe the viewport so the full canvas fits neatly between the panels
+pull back so i can judge the overall balance of the entire image
+snap the zoom so the complete document fills the window without clipping any edge
+get me back to seeing the whole photo in one glance
+center the entire artwork inside the viewport with a tidy margin around it
+zoom to show the full photograph from top border to bottom border
+bring the whole lost canvas right back into the middle of my window
+adjust magnification automatically so the whole picture fits on my screen
+let me step back and look at the entire photo at once
+zoom to fit
+fit canvas in window
+show whole image
+fit document to viewport
+reset view to full canvas
+fit page in window
+fill window with full photo
+zoom full view
+whole canvas view
+fit image to screen
+fit on screen
+fit window
+fit canvas
+zoom fit
+full view
+see all
+fit photo
+reset view
+okay so i zoomed in to 800 percent to fix a tiny speck and now i am completely lost on the canvas, pull the view back so the whole photo fits on screen
+wait dont zoom to 100 percent because this image is huge and gets cut off, just fit the entire photograph neatly inside my window
+um i accidentally scrolled way off into the gray void and my picture disappeared, bring the whole photo back centered on screen
+hold on i dont want to fit just one layer or a selection, i want to step back and see the entire canvas from corner to corner
+so before i export this poster let me look at the overall composition all at once, fit the whole document on screen
+actually my screen only shows her cheek right now, zoom back out cleanly so the full portrait fits inside the workspace
+yeah reset my zoom and pan so the entire picture sits comfortably in the middle of the window
+wait show me the whole photograph edge to edge in one view right now
+fit on scren pls
+zom to fit whole phto
+show the entre image in windw
+fit canvs to screen
+bring bak the whole pic
+fit to windw pls
+see whole phto at once
+zoom out so the entire 12 megapixel landscape fits cleanly inside the window
+bring the whole vertical portrait back dead center so all four sides show
+pull back from 400 percent zoom to fit the whole poster on screen
+reframe the viewport so the entire blue banner is visible without cropping
+show the complete photo from left edge to right edge inside my monitor
+
+# editor.view.fit-selection
+zoom straight into the area inside the marching ants so it fills my window
+frame my viewport tightly around the region i just outlined
+magnify the screen to wrap closely around my current dashed boundary
+bring the selected patch right up to full viewport size so i can inspect its edges
+jump my camera straight onto the highlighted area without changing the image
+fill the viewing window with just the portion i have selected right now
+center and zoom the canvas closely onto the active marquee box
+i want to check the fine edge around my outlined region up close, fit the view to it
+snap my viewport tightly around the selected zone so i can refine it cleanly
+zoom directly to the exact bounds of my active cutout outline
+reframe the view so the selected object fills the whole screen comfortably
+pull the camera right onto the outlined patch instead of the whole canvas
+magnify my viewport just enough to show the entire selection border edge to edge
+focus the screen tightly on the region inside the dashed line
+jump straight to the active selection area so i can paint inside it precisely
+bring the selected part of the photo front and center at maximum fitting zoom
+zoom my view snugly around the area i marked off with the lasso
+fit the viewport tightly onto the current selection bounds right now
+center the selected snippet in my window and zoom in so it fills the view
+snap magnification to wrap neatly around the highlighted selection region
+zoom to selection
+frame active selection
+fit marquee to screen
+focus selected area
+viewport fit selection
+magnify selection bounds
+fill window with selection
+zoom to marching ants
+center view on selection
+fit outlined region
+fit selection
+frame selection
+focus selection
+show selection
+fit marquee
+zoom to ants
+selection fit
+fit selected
+center selection
+okay so i drew a tight lasso around the tiny ring on her finger and now i want to inspect the edge closely, zoom my view straight to the selection
+wait dont crop the photo to the selection, i only want to zoom my camera viewport so the selected area fills my screen
+um i have a small rectangular marquee active in the corner and want to jump right onto it at full window size, fit the view to my selection
+hold on dont fit the whole active layer, i only want to frame the little outlined region inside the dashed line
+so i selected the license plate and want to check if my border is clean, snap my viewport tightly around the selection
+actually before i feather the edge let me look closely at just the selected area, fit the selection to the screen
+yeah magnify the canvas view right onto my current marching-ants boundary so i can refine it cleanly
+wait bring the selected patch dead center and fill the viewport with it
+fit selction pls
+zom to my selcted area
+frame the marchng ants in veiw
+fit veiw to selction
+zoom straght to marquee box
+focus on selcted region
+fit selction on screen
+zoom the viewport tightly around the oval selection over her face
+frame the small rectangular selection in the bottom right corner so it fills the screen
+jump my view straight to the selected red shoe outline to check its edge
+magnify the viewport snugly around the active selection bounds on the left side
+fit the screen closely around the lassoed teacup without cropping anything
+
+# editor.view.new-guide
+open the dialog to drop an exact alignment line at a typed pixel or percentage coordinate
+i want to place a precise horizontal or vertical reference line by entering its exact position
+set up even margins on all four sides of this poster using layout lines
+add a clean multi-column and row layout grid of alignment lines onto the canvas
+let me type an exact number to create a vertical layout line instead of dragging from the ruler
+open the setup box to lay down a new layout line at the exact center
+i need to add a fresh reference line with exact numeric placement
+create a precise set of margin lines around the border of my print layout
+open the prompt to insert a new alignment line or column layout onto the sheet
+let me place a fresh vertical split line at an exact percentage across the banner
+bring up the box to generate a neat grid of alignment lines with gutters
+i want to add a single layout line at an exact pixel distance from the top edge
+open the guide-creation prompt so i can set up balanced page margins
+add a new precision layout line without having to turn on rulers and drag
+let me enter exact coordinates for a fresh horizontal layout line on the flyer
+bring up the menu to lay down a new reference line or column structure
+i need to insert an exact centerline layout line by typing 50 percent
+open the tool to create fresh margin or column alignment lines
+add a precise layout line at a specific numeric offset on the canvas
+let me generate a new layout line or clean grid of lines via the dialog
+insert guide dialog
+add reference line
+create layout guide
+place exact guide
+add margin guides
+new guideline prompt
+make column guides
+add alignment line
+create grid of guides
+set up new guide
+new guide
+place guide
+insert guide
+make guide
+create guide
+guide dialog
+add margin lines
+drop guide
+exact guide
+okay so dragging from the ruler is too twitchy and i cant land on exact 50 percent, open the dialog so i can type a new guide position directly
+wait i dont want to hide or clear my existing guides, i want to add a brand new guide line at an exact coordinate
+um i read in the manual that the new guide box can also lay down even margins on all four sides or a grid of columns, open that for me
+hold on let me insert a precise horizontal layout line by typing the exact pixel offset, bring up the new guide dialog
+so i am laying out a three-column brochure and want to create clean column and margin guides all at once, open the new guide prompt
+actually instead of eyeballing the middle of the banner, let me type an exact value to place a new vertical guide
+yeah open the dialog to add a new guide line onto the canvas
+wait let me drop a fresh exact guide line at a typed coordinate, bring up that dialog
+nw guide pls
+ad a new gude line
+open new gude dialog
+plac exact guide at 50%
+creat new layout gude
+insrt a vertical gude
+new gude prompt pls
+open the new guide dialog to place a vertical line at exactly 50 percent
+add a new horizontal guide line 120 pixels down from the top border
+bring up the new guide setup to create 1 inch margins on all four sides
+insert a fresh layout guide grid with 3 columns across the poster
+open the dialog to drop a new guide right at the 640 pixel mark on the left
+
+# editor.view.toggle-before-after-compare
+split the photo down the middle so i can drag a line between the untouched original and my edits
+let me compare how the photograph looked when i opened it right next to how it looks now
+show the original shot on one side and my edited version on the other with a slider bar
+i want to see if i went too far with the color grade by putting original and edited side by side
+turn on the split comparison curtain so i can wipe back and forth across my retouching
+put a draggable divider across the picture showing raw versus adjusted
+let me visually check my edits against the starting photo with a split wipe
+toggle the side-by-side original and edited comparison overlay on the canvas
+i want to wipe a vertical bar across the portrait to see how much cleaner the skin looks
+turn off that split comparison line now so i just see my finished photo again
+switch on the before-versus-after split view to judge my lighting fixes honestly
+let me drag a comparison curtain across the landscape to check the sky recovery
+hide the split original-and-edited divider and go back to the normal single view
+show the original version next to my current adjustments with a movable seam
+i need to eyeball whether my color changes actually improved the shot using the split wipe
+toggle the live comparison split screen for my adjustments on this photo
+bring up the draggable original-versus-current divider across the image
+close the split comparison curtain now that i have checked my retouching
+let me wipe back and forth between the unedited opening photo and my current work
+flip the split comparison mode on or off to inspect my edit progress
+split compare view
+before and after wipe
+original vs edited split
+comparison curtain
+toggle edit comparison
+split-screen compare
+wipe compare mode
+before/after slider view
+compare adjustments view
+divider compare mode
+before and after
+split compare
+show original
+compare edits
+toggle compare
+wipe view
+split view
+compare mode
+original vs edited
+okay so i have been tweaking exposure and warmth for ten minutes and lost all perspective, turn on that split view with the draggable line so i can see the original next to my edits
+wait i dont want to style a text layer and i dont want to open a second photo side by side, i want the split wipe comparing this photo before and after my edits
+um how do i get that vertical divider line back off my screen now that i finished checking my color grade, toggle before and after compare off
+hold on let me wipe back and forth between the raw imported portrait and my retouched version to see if the skin looks natural
+so i want to show my friend how much cleaner the old scanned print looks now, switch on the split before and after comparison
+actually let me toggle the comparison curtain so i can judge whether the shadows look better edited or untouched
+yeah turn on the split before and after view so i can slide the seam across the sky
+wait close that before and after comparison split so i can get back to painting
+befor and after compare pls
+togle split comparsion view
+show orginal vs edited split
+befor after wipe line
+hide the split comparson bar
+compar effects split veiw
+togle before aftr slider
+turn on the split before and after divider so i can wipe across her red dress
+toggle the comparison curtain to check the blue sky before and after my three edits
+hide the split before and after line down the middle of the portrait now
+compare the unedited left side against my retouched right side with the wipe bar
+switch on the before and after split view to judge the dark shadows in the corner
+
+# editor.view.toggle-guides
+temporarily hide all those cyan layout lines so i can admire the clean photo without deleting them
+make my alignment lines disappear for a second while keeping them saved for later
+those layout lines are cluttering my view while i judge the portrait, tuck them out of sight
+bring my hidden layout lines back onto the screen so i can line up the next box
+switch the visibility of my alignment lines off without throwing them away
+i cant see the fine border under these bright layout lines, turn their display off briefly
+show my saved layout lines again so i can check if the headline still lines up
+turn off the overlay of layout lines for a clean preview, but keep every line intact
+hide those vertical and horizontal reference lines visually without erasing them
+bring the reference lines back into view so i can align the bottom logo
+my layout lines vanished and i need them visible again to position the icons
+toggle the display of my alignment lines so i can check the clean composition
+duck the layout lines out of sight for a moment without losing my grid
+make the cyan margin lines invisible right now so i can judge the colors cleanly
+turn the layout line overlay back on so i can see my column boundaries
+hide the positioning lines temporarily while i retouch the edge right behind one
+flip the visibility of all canvas reference lines on or off
+stop showing the layout lines on screen without deleting them from the project
+reveal my hidden alignment lines again so i can place the last caption
+keep all my margin lines saved, just hide them from view while i inspect the shot
+toggle guide visibility
+hide layout lines
+show hidden guides
+switch guides display
+turn off guide overlay
+turn on guide overlay
+hide reference lines temporarily
+show alignment lines
+flip guides display
+view guides toggle
+hide guides
+toggle guides
+guides off
+guides on
+hide lines
+show lines
+guides display
+no guides view
+peek without guides
+okay so i spent ages setting up these margin lines and definitely do not want to delete them, just hide the guides from view for a second so i can look at the clean poster
+wait my cyan column lines disappeared and i need to align the price tag, can you toggle guides back on so i can see them again
+um one of my vertical alignment lines is sitting right over the scratch i am trying to heal, temporarily hide the guides without clearing them
+hold on dont clear or delete my guides, i only want to switch their visibility off while i judge the overall balance
+so i want to peek at the finished card without all these layout lines cutting across her face, toggle guides off right now
+actually bring my saved reference lines back on screen so i can double-check the margins before export
+yeah flip the visibility of the guides so i can inspect the artwork cleanly and turn them right back on later
+wait hide those layout lines visually while keeping every single one saved in the file
+togle gudes pls
+hde guides without deletng
+shw my hidden gudes again
+turn of guide lines view
+gudes visibility togle
+hid the cyan layot lines
+show gudes back on scren
+temporarily hide the four cyan margin guides so i can check the white border cleanly
+bring my hidden column guides back into view across the blue poster
+toggle the vertical centerline guide off for a moment while i retouch her left eye
+hide the layout guides visually without deleting any of the six lines i placed
+show the saved horizontal guides again so i can align the bottom caption
+
+# editor.view.toggle-panels
+tuck all the sidebars and tool inspector boxes away so i have more room to see the photo
+my small laptop screen feels cramped by all these side docks, hide them for a moment
+bring all my side inspector drawers back onto the screen, everything vanished
+clear the side clutter of layers and adjust boxes so the canvas can breathe
+collapse all the floating and docked side drawers out of sight at once
+i accidentally hid my layers and properties sidebars, pop them all back open
+get the right and left side panels out of my way while i inspect the wide panorama
+toggle all the workspace drawers on or off in one press
+hide every side drawer so my photo gets the full width of the monitor
+bring back all the docked palettes and side panels right now
+sweep the inspector and layer sidebars out of view so i can focus on the image
+i want all the side toolboxes back on screen so i can adjust the opacity
+declutter the workspace by hiding all side panels together
+put all the sidebars away temporarily while i show the client this draft
+restore all the hidden side panels so i can get back to my layers list
+turn off all the docked side windows to open up extra canvas space
+pop all the workspace sidebars back into view right now
+hide the inspector and layers docks so nothing crowds the edges of my picture
+flip every side panel hidden or visible at once
+give me back my sidebars and docks, the whole right side is empty
+hide all palettes
+show all palettes
+toggle sidebars
+hide side docks
+restore side panels
+toggle workspace panels
+hide inspector docks
+show all sidebars
+tab hide panels
+show panels
+toggle panels
+hide sidebars
+show sidebars
+panels on
+hide docks
+show palettes
+toggle palettes
+okay so i am working on a tiny laptop screen and the layers and adjust sidebars are eating half the window, hide all the panels so i can see the whole photo bigger
+wait i must have hit a key by mistake and all my sidebars and inspector panels vanished, bring all the panels back right now
+um i want to show my coworker this draft without all the side docks cluttering the edges, tuck the panels away for a second
+hold on dont hide the top menu bar in full zen mode, just toggle the side panels out of the way so the canvas gets wider
+so my layers dock and properties box are gone and i cant pick another layer, switch all the panels back on
+actually let me clear away all the side palettes at once so i have room to paint wide strokes across the panorama
+yeah toggle the side panels off so i can judge the composition without UI clutter around the borders
+wait pop all the hidden side panels back open so i can tweak the text settings
+togle panls pls
+hde all side panls
+shw my sidebars agin
+panels vanisd bring them bak
+hid inspector and layr panels
+togle all paletes
+show panls pls
+hide all the side panels so this wide blue panorama fills the 13 inch laptop width
+bring back the hidden right and left panels so i can reach the three layers
+tuck away all the workspace panels while i inspect the dark border edges
+toggle the side panels back on so i can adjust the white headline settings
+collapse all docked panels out of sight to give the photo extra breathing room
+
+# editor.view.toggle-performance-hud
+show me the live frame rate and render timing readout on screen while i paint
+this huge file feels sluggish and i want to see the live GPU frame-time overlay
+turn on the diagnostic framerate and memory meter in the corner of the canvas
+hide that nerdy FPS and render timing stats box sitting over my photo
+i want to watch real-time rendering speed and frame drops while dragging sliders
+pop up the live performance telemetry overlay so i can benchmark this brush lag
+get that floating frame-counter diagnostics widget off my canvas right now
+display the live graphics timing and FPS counter overlay on the viewport
+check if the canvas is actually hitting sixty frames per second with the live stats overlay
+turn off the live render-timing diagnostics readout now that i checked the lag
+show the real-time compositor speed and frame-rate HUD on screen
+i need to see live frame milliseconds while testing this heavy blur filter
+switch off that technical performance stats overlay in the upper corner
+put the live GPU and framerate diagnostic meter up over the workspace
+let me monitor real-time redraw speed on screen while zooming a giant image
+hide the floating performance monitor overlay so i can see the corner of my photo
+bring up the live rendering diagnostics readout to spot stutter while panning
+toggle the on-screen frame-rate and compositor timing meter
+show live redraw timing numbers on the canvas to diagnose slowness
+close the diagnostic FPS and render-time overlay right now
+FPS counter overlay
+frame rate monitor
+render stats HUD
+GPU timing overlay
+performance telemetry box
+diagnostics FPS meter
+compositor stats HUD
+framerate readout
+live perf monitor
+redraw speed HUD
+hide FPS
+perf HUD
+frame counter
+toggle HUD
+FPS overlay
+perf monitor
+timing HUD
+okay so painting with a huge brush feels a bit stuttery on this giant canvas, can you turn on that live performance HUD so i can see the frame rate and render time
+wait there is a little technical box showing FPS and milliseconds stuck over the top corner of my photo, turn the performance HUD off please
+um i want to check whether this filter is dropping frames while i drag the slider, show the live performance diagnostics HUD on screen
+hold on i dont want to copy text to the clipboard, i want that on-screen live performance HUD overlay showing real-time redraw speed
+so i am testing how fast this browser renders a 24 megapixel file, pop up the performance HUD so i can watch the frame timings
+actually i finished benchmarking the brush lag, hide the performance HUD overlay now so my view is clean
+yeah toggle the live performance HUD on so i can see if my viewport is staying smooth while panning
+wait turn off that floating FPS and render timing readout in the corner
+perfomance hud pls
+show fps countr overlay
+togle perfomance stats hud
+hide the fps box in cornr
+rendr timing hud on scren
+live perf hud pls
+show fram rate diagnostcs
+turn on the performance HUD to see if panning stays at 60 fps on this 24 megapixel file
+hide the diagnostic performance HUD box covering the top right corner of the portrait
+show the live frame-time performance HUD while i test the three heavy blur layers
+toggle the performance HUD off now that frame times dropped below 16 milliseconds
+bring up the live GPU and FPS performance HUD over the dark canvas
+
+# editor.view.toggle-pixel-grid
+draw thin dividing lines between every single square pixel while i am zoomed way in
+i am editing a tiny sprite and need visible cell borders around each individual pixel
+hide those distracting tiny grid lines covering my zoomed-in retouching area
+show me the exact boundaries of every pixel at high magnification so i can count them cleanly
+turn on the fine single-pixel checkerboard divider lines when zoomed past 800 percent
+those tiny boxes around every pixel are making it hard to judge skin texture up close, turn them off
+i need crisp one-pixel cell outlines to align this miniature icon dot by dot
+switch off the individual pixel border lines while i inspect this closeup edge
+let me see the exact grid separating each raw pixel so i can place a one-pixel stroke accurately
+get rid of the fine mesh drawn around every magnified pixel right now
+show the microscopic pixel-boundary grid so i can count exact dot widths on this sprite
+turn off the single-pixel outline overlay so zoomed-in colors look smooth again
+put faint hairline borders around every square pixel when zoomed in tight
+i cant tell where one pixel ends and the next begins on this flat patch, show their boundaries
+hide the zoomed-in pixel mesh so i can judge edge contrast cleanly
+display the fine cell grid around each individual image pixel at close zoom
+switch on the one-pixel boundary lines for precise bitmap sprite work
+clear away those tiny white lines framing every single zoomed pixel
+let me count individual pixels across this button border by showing the pixel boundary grid
+toggle the hairline grid outlining every individual pixel at high zoom
+pixel boundaries overlay
+1px cell grid
+bitmap pixel grid
+sprite grid lines
+zoomed pixel borders
+individual pixel mesh
+pixel-cell divider overlay
+single-pixel outlines
+close-up pixel grid
+show pixel cells
+show pixel grid
+hide pixel grid
+toggle pixel grid
+pixel borders
+1px grid
+pixel mesh
+sprite grid
+pixel lines
+grid off
+okay so i zoomed in to 1600 percent on a tiny 32 by 32 icon and all the black squares blend together, turn on the pixel grid so i can see the border around every single pixel
+wait when i zoom really close into her iris these thin lines appear around every single pixel and distract me, hide the pixel grid please
+um i am touching up pixel art dot by dot and want faint dividing lines between every individual pixel, switch the pixel grid on
+hold on dont add layout margin guides, i want that close-up hairline mesh that outlines every individual pixel when zoomed way in
+so i need to count whether this tiny border is two pixels or three pixels wide, show the pixel grid while i am zoomed in tight
+actually those tiny pixel cell boxes make it hard to judge soft anti-aliasing up close, toggle the pixel grid off
+yeah turn on the pixel grid so every magnified pixel has a clean outline around it
+wait hide the single-pixel boundary grid right now so the zoomed texture looks clean
+pixl grid pls
+show indivdual pixel grd
+hide the tiny pixl borders
+togle pixel grd overlay
+turn on 1px cell grd
+pixl mesh when zomed in
+hide pixl grid lines
+turn on the pixel grid at 1200 percent zoom so i can count the 4 black pixels on the icon
+hide the faint white pixel grid lines while i retouch the left eye up close
+show individual pixel borders around the tiny red dot in the 16x16 sprite
+toggle the pixel grid off so the dark blue gradient looks clean at 800 percent
+display the hairline pixel grid to line up the 2-pixel border on the right side
+
+# editor.view.toggle-rulers
+show the numbered measurement strips along the top and left edges of the canvas
+get those graduated tick-mark bars off the top and left borders so i have more room
+bring up the edge measurement bars so i can drag a guide line straight out of them
+hide the top and left coordinate bars while i admire the finished photograph
+i need the numbered margin scales visible along the frame edges to check alignment
+tuck away the edge tick-mark strips so the canvas looks cleaner
+turn on the horizontal and vertical edge scales along the workspace window
+remove the numbered coordinate strips from the top and left borders for now
+show the edge measurement tracks so i can pull down a quick horizontal guide
+switch off those tick-mark border scales along the sides of the viewport
+put the top and left measuring scales back on screen so i can read pixel positions
+hide the perimeter measuring bars to free up a few extra pixels of canvas space
+display the graduated ruler strips along the upper and left window edges
+get rid of the tick-mark bars framing the canvas right now
+turn on the edge coordinate scales so i can see where zero starts on both axes
+clear the numbered edge strips off the top and left margins of the viewport
+bring back the measuring strips along the border so i can drag out column guides
+hide the graduated scales running along the top and left of my photo
+flip the visibility of the top and left edge measurement bars on or off
+show the canvas-edge coordinate scales along the upper and left sides
+canvas rulers
+measurement bars
+coordinate strips
+tick-mark scales
+top and left scales
+workspace rulers
+margin rulers
+pixel scales
+toggle ruler bars
+hide rulers
+edge scales
+ruler bars
+no rulers
+turn on rulers
+hide scales
+okay so i want to drag a quick guide line down from the top edge of the window, turn on the rulers along the top and left borders so i can pull one out
+wait those numbered tick-mark strips along the top and left edges are eating space on my small screen, hide the rulers please
+um i dont want the cursor tool that measures angles, i want the permanent graduated ruler bars running along the top and left edges of the canvas
+hold on my top and left measurement strips vanished and i want to check where the 500 pixel mark is, show the rulers again
+so i am finished lining up the flyer and want a clean border around the artwork, toggle the edge rulers off
+actually bring up the graduated coordinate strips along the top and left of the viewport so i can eyeball the margins
+yeah hide the rulers for now so the photograph sits cleanly without tick marks around two sides
+wait turn the top and left ruler bars back on so i can drag out two guides
+rullers pls
+hde top and left rulrs
+shw the edge rullers
+togle rulrs on canvas
+turn of measurment bars
+rulrs off pls
+shw coordinate rullers
+show the top and left rulers so i can drag a guide down to the 200 pixel mark
+hide the graduated ruler bars along the top and left borders of the portrait
+bring back the pixel rulers on the upper and left edges to check the 1 inch margin
+toggle the edge rulers off while i inspect the white frame around the photo
+turn on the workspace rulers so i can pull two vertical guides from the left side
+
+# editor.view.toggle-selection-edges
+hide that flickering dashed outline so i can judge the color change cleanly without losing my selection
+the animated marching ants right along her cheek are distracting me while i tweak brightness, hide them visually
+bring back the dashed selection border so i can actually see which part of the photo is currently selected
+keep my selection active in the background, just turn off the crawling outline around it
+i cant tell if my adjustment left a hard seam because the moving dashed line sits right over the border
+stop showing the flickering outline around my selected region while keeping the selection intact
+make the hidden selection outline visible again so i stop wondering why my brush wont paint outside
+temporarily conceal the moving dotted boundary so i can judge edge blending honestly
+turn off the shimmering dashed border around the cutout without deselecting it
+show the crawling selection outline again, i forgot i had hidden it
+keep the mask area selected, just hide the distracting animated line around its perimeter
+i need to check whether the sky darkening blends seamlessly without dashed lines sitting right on the horizon
+switch the visual marching-ants line off for a second while i adjust exposure inside the selection
+reveal the dashed selection boundary again so i can see where the active zone ends
+hide the animated selection outline so it stops shimmering right over the edge i am retouching
+turn the visible selection outline back on right now
+keep everything selected exactly as it is, just make the flashing dashed rim invisible
+i want to evaluate the feathering cleanly without a moving dotted border blocking my eyes
+flip the visibility of the dashed selection outline on or off without clearing the selection
+show the selection boundary line again so i know why only one corner is painting
+hide marching ants
+toggle selection outline
+hide selection border
+show dashed outline
+conceal selection ants
+toggle crawling outline
+hide active marquee line
+show selection boundary
+extras hide selection line
+show ants
+hide outline
+show outline
+toggle ants
+marching ants
+hide selection line
+show selection line
+toggle edges
+okay so i selected the sky and am darkening it, but the moving dashed line sits right on the horizon and makes it impossible to judge if the blend looks natural, hide the selection edges without deselecting
+wait i am trying to paint on the left side and nothing happens, did i hide the marching ants earlier, toggle selection edges back on so i can see what is selected
+um dont hit deselect because i spent five minutes making this outline, just hide the flickering selection edges visually while i adjust the color
+hold on i want to keep this exact area selected and active, only turn off the shimmering dashed border so my eyes can check the seam cleanly
+so i hid the selection outline a minute ago to judge the feathering and now i cant see where the border is, show the selection edges again
+actually those crawling ants around her hair are super distracting while i tweak exposure, temporarily hide the selection edges
+yeah toggle the visibility of the selection edges without dropping the selection itself
+wait bring the dashed selection outline back on screen right now
+selction edgs pls
+hde the marchng ants
+shw selection outlne agin
+togle marchng ants no deselect
+hid dashed selction border
+turn of flickring ants
+shw selection edgs
+hide the moving dashed selection edges around her red coat without deselecting it
+bring back the hidden marching-ants selection outline along the blue horizon
+temporarily hide the selection edges so i can judge the 3-pixel feather seamlessly
+toggle the visible selection edges back on so i can see the small selected box on the left
+conceal the crawling selection border while i brighten the dark shadow inside it
+
+# editor.view.toggle-snap-to-guides
+stop my logo from magnetically jerking onto the cyan alignment line when i try to nudge it one pixel away
+turn off magnetic sticking to layout lines so i can place this sticker freely wherever i want
+my text keeps jumping onto the nearby guide instead of sitting where i drop it, disable guide sticking
+make layers lock cleanly onto my alignment lines again when i drag them close
+i want free unrestricted dragging right next to a layout line without getting pulled onto it
+re-enable magnetic locking to layout lines so this badge aligns flush with the margin
+every time i move the icon near the centerline it snaps back onto the line, turn that magnet off
+turn guide magnetism back on so my three photos line up dead even along the border
+let me position this element two pixels off the layout line without it snapping straight back
+disable automatic sticking to alignment lines while i make fine manual placement tweaks
+switch magnetic guide alignment back on so boxes lock crisply to my column lines
+stop layers from locking onto nearby horizontal and vertical reference lines as i drag
+i want smooth un-snapped movement right beside my margin lines without holding a modifier key
+turn on automatic locking to layout lines so i can align all four corners effortlessly
+my caption keeps getting yanked onto the middle guide line, switch off guide snapping
+restore magnetic sticking to my layout lines so elements align flush automatically
+let me slide this frame freely past a reference line without any magnetic pull
+disable the sticky lock between dragged layers and layout lines for now
+turn back on sticky alignment to reference lines across the canvas
+flip magnetic guide locking on or off while arranging layers
+toggle guide snapping
+disable guide magnet
+enable guide magnet
+turn off sticky guides
+turn on sticky guides
+stop snapping to guides
+snap layers to guides
+free drag past guides
+guide magnetism toggle
+auto-align to guides
+snap to guides
+no guide snap
+disable snapping
+enable snapping
+guides snap off
+guides snap on
+stop snapping
+toggle snapping
+unstick guides
+magnet guides
+okay so i am trying to nudge this tiny icon just two pixels away from the cyan margin line and it keeps magnetically yanking back onto the line, disable snap to guides
+wait i dont want to hide or delete the guides, i still want to see them, just turn off snap to guides so layers stop sticking to them when i drag
+um my layers arent locking onto my column guides anymore when i drag them close, can you enable snap to guides again
+hold on instead of holding down a key every single time i drag near a line, just toggle snap to guides off so i can place things freely
+so i laid out a clean grid of guides and want every card to click flush against them automatically, turn snap to guides back on
+actually this badge needs to sit slightly off-center beside the vertical line, turn off snapping to guides for a minute
+yeah flip snap to guides off so dragging near the layout lines feels completely smooth and free
+wait re-enable snap to guides now so the rest of the buttons align dead straight on the margin
+snap to gudes pls
+disabl snap to gudes
+enabl snaping to guides
+stop layrs snping to gudes
+turn of guide magnitism
+togle snap to gudes
+unstick from gude lines
+disable snap to guides so i can nudge the white logo 2 pixels left of the cyan line
+turn snap to guides back on so all four cards lock flush against the left margin guide
+stop the red badge from magnetically jumping onto the 50 percent vertical guide
+enable snap to guides again so the bottom caption snaps right onto the horizontal line
+turn off guide snapping while i place the small black arrow right beside the column guide
+
+# editor.view.toggle-theme
+the bright white borders around my photo are hurting my eyes late at night
+this charcoal background makes it hard to judge shadows in a sunlit room
+my screen feels way too harsh in a dim studio can we flip the app look
+everything around the canvas is pitch black and I can barely read the menus
+sitting by a sunny window and the gloomy chrome is causing glare on the glass
+I want the menus and toolbars to match a bright daytime desk setup
+the pale frame around the picture is throwing off my sense of contrast
+working past midnight and the glowing white bars are giving me a headache
+can the surrounding interface go from moody to crisp paper white
+all these bright panels are blinding me while I retouch a night portrait
+the whole app shell feels too somber for daytime catalog work
+flip the window colors so the borders stop fighting with my eyes
+I prefer a bright airy surrounding frame when editing wedding prints
+turn the chrome around the picture into the opposite brightness
+my eyes are tired from staring at dark toolbars all afternoon
+the app surround is too glaring next to this low-key studio shot
+change the overall UI brightness to the other setting
+I edit in a sunny cafe and need bright readable menus instead of black ones
+stop the white toolbars from washing out my perception of midtones
+give the editor chrome its alternate bright or dim look
+night mode
+day mode
+invert app appearance
+flip UI color scheme
+dark interface
+bright skin
+daylight palette
+obsidian skin
+slate look
+lightweight bright chrome
+dark mode
+flip theme
+swap ui
+brighter menus
+dimmer chrome
+night skin
+day ui
+opposite look
+theme flip
+um so I just turned off the lamps in my office and suddenly the whole border around my picture is way too bright can we switch the app appearance over
+I was editing outside on the porch earlier so I had the bright interface on and now it is evening and honestly I just need the opposite app colors
+wait no I do not want to brighten the photograph itself I just mean the menus and sidebars around it are too dim to read in this sunlight
+hey sorry if this sounds weird but my eyes are really straining against the pale window frame right now could you flip the editor appearance
+I thought I liked the gloomy workspace look when I started this morning but after an hour I really want the bright white interface back
+my partner is asleep next to me and the glowing screen border is lighting up the whole bedroom so please change the app colors to the dim one
+actually before I touch the exposure on this portrait let us swap the surrounding app brightness so I can see the true blacks better
+every time I sit near the office window the black menus vanish in the reflection so could you switch the interface color over
+swtich to ligth theme
+toggel darkmode
+flip app theem
+chang ui brighness
+mak menus wite
+darkmod pls
+swp interface colr
+make the gray sidebars flip to bright white right now
+turn the black top bar into a bright white one
+change the pale cream border to charcoal black
+swap the left toolbar and right dock from white to dark gray
+flip the whole window frame from white to black
+
+# editor.view.toggle-zen-mode
+all these buttons and menus around the edges are distracting me from the composition
+I want nothing on my screen except the photograph itself
+get every bar and dock out of my sight so I can judge the framing cleanly
+I am presenting this portrait to a client on my monitor and need a clean full view
+clear away the whole interface for a moment so the picture can breathe
+my laptop screen is tiny and the toolbars are eating half the space
+hide the menus, tools, and sidebars all at once so only the image remains
+let me stare at the final edit without any buttons cluttering the edges
+bring back all the menus and toolbars I hid when I went distraction free
+I need total visual quiet around the frame to check the balance of the shot
+strip the entire window down to pure canvas and nothing else
+put the photo alone on stage without a single control showing
+I finished my retouching and want to inspect the picture without UI noise
+wipe every surrounding strip off the display so I can admire the shot
+exit the clean frameless view and restore the normal editor bars
+turn off all surrounding chrome while I check how the crop feels
+I just want edge-to-edge photograph with zero distractions around it
+hide the top bar, left tools, and right dock in one sweep
+give me a gallery-style clean canvas without a single button in sight
+stop showing any controls around the photo until I ask for them back
+full screen canvas
+presentation view
+clean screen
+hide all chrome
+immersive canvas
+cinema view
+frameless preview
+lights out mode
+canvas only
+pure photo
+no ui
+clean view
+only picture
+hide chrome
+quiet screen
+bare canvas
+all clear
+okay I think the portrait is basically finished and before I export it I just want to clear away every single menu and button so I can really look at it
+hold on I pressed something earlier and now there are no menus or toolbars anywhere can we flip back out of the clean photo-only view
+my client is standing right behind my chair to approve the hero shot so could you hide the entire interface and show just the photograph
+there is just way too much visual clutter around the edges of this landscape and I cannot tell if the horizon feels balanced unless everything disappears
+wait I do not only want the side panels folded I mean hide the top bar and the tools too so it is literally nothing but the picture
+I love checking my final color grade on a completely blank screen with no bars or icons fighting for attention so let us enter that quiet view
+um is there a way to make every single control vanish for ten seconds so I can see the photo by itself and then bring it all back
+my screen feels cramped with all these strips on every side so clear the whole workspace off the monitor for a second
+toggel zen mod
+distracton fre mode
+hid all menus and toolbars
+ful scren canvas only
+zenmode pls
+clen screen view
+show ony the photo
+hide the top bar, left toolbar, and right dock all together
+show only the photograph from edge to edge with zero controls
+clear all four sides of the window so nothing frames the shot
+bring back the top menu, side tools, and right panels from clean mode
+switch the entire screen between bare photo and full editor chrome
+
+# editor.view.use-essentials-workspace
+there are way too many buttons and panels here and I only do simple photo fixes
+this screen feels overwhelming for a quick crop and brighten
+I am new to photo editing and want the simpler layout with fewer controls
+hide the advanced docks and give me the streamlined everyday setup
+too many specialist tools are cluttering my view for basic retouching
+put the editor into its beginner-friendly clean arrangement
+I only need the four basic tabs on the right and the common tools on the left
+simplify the whole interface so I stop getting lost in extra panels
+switch out of the heavy advanced layout to the lighter everyday one
+my mom is using my computer to fix family pictures and needs the easy layout
+I want the next-steps bar below the photo and the simpler tabbed side dock
+cut back the crowded toolbar to just the everyday tools most people use
+give me the uncluttered layout meant for quick photo touch-ups
+move back from the full specialist interface to the compact basic setup
+I do not need histograms or channel docks right now just the simple screen
+make the workspace calm and minimal with one panel open at a time
+go back to the friendly default layout for everyday edits
+strip down the interface to the core tools and four tabbed panels
+I prefer the streamlined mode where rare tools stay tucked away
+change the whole layout to the simpler edition for quick work
+beginner workspace
+easy interface
+lightweight layout
+standard mode
+compact studio
+starter layout
+everyday setup
+streamlined UI
+essentials mode
+simple layout
+basic setup
+easy view
+less clutter
+starter mode
+core layout
+go essentials
+simple workspace
+honestly there are so many panels stacked on the right that I am getting overwhelmed can we switch to the simpler layout with just the main tools
+I switched to the heavy advanced view earlier to check a scope and now I just want to go back to the clean everyday setup with the four tabs
+wait I do not want to reset my custom guides or anything I just want to move from the complex workspace over to the basic beginner-friendly one
+I am only brightening a few vacation snapshots today so could you put the app in the lighter layout where extra tools stay tucked out of sight
+my coworker barely knows how to crop a picture so before I hand over the laptop let us switch to the simple streamlined workspace
+I really miss that little suggestion bar underneath the photo and the single-tab side dock so please put me back in the basic workspace
+um this layout has way too many tiny icons on the left edge for what I am doing can we use the simpler setup instead
+every time I open the full advanced layout my small laptop feels jammed so let us change over to the compact everyday mode
+use esentials workspce
+swich to simple layout
+esentials mode pls
+basic workpace
+essentals view
+go to esential workspace
+simplifiy workspace to esentials
+switch the right side back to the four single tabs instead of stacked docks
+give me the simplified layout with the four core tabs on the right
+move from the full layout down to the basic four-tab workspace
+turn on the beginner layout with only the main tools on the left edge
+set the editor back to the everyday four-tab layout
+
+# editor.view.use-pro-workspace
+I need all the advanced tools visible at once instead of tucked behind a menu
+show me the full studio layout with stacked docks and specialist panels
+the simple four-tab sidebar is too limiting for heavy compositing work
+give me access to scopes, channels, and the full tool strip right away
+I want to see multiple panels open stacked on top of each other at the right
+switch out of the basic beginner setup into the full power-user layout
+bring out every tool and every technical dock for serious retouching
+the streamlined view hides too many controls I rely on every minute
+I am doing color grading and need the full multi-panel workstation
+turn off the simplified mode and unlock the complete desktop arrangement
+put the editor into its full-featured layout for complex layered work
+I want all my panels stacked vertically rather than one tab at a time
+stop hiding the specialist tools behind the more button on the left
+upgrade the interface from the starter setup to the complete workstation
+I need the full layout so I can keep layers, history, and scopes open together
+switch the screen into the advanced mode for deep photo production
+the easy layout feels cramped when I am juggling masks and channels
+give me the full-bore editing layout with every dock available
+move from the basic interface to the heavy-duty studio arrangement
+open up the complete toolset and multi-panel right column
+expert layout
+advanced mode
+power user UI
+full workstation
+studio mode
+complete toolbar
+stacked dock layout
+specialist interface
+master layout
+heavy-duty mode
+pro mode
+advanced layout
+full tools
+go pro
+pro view
+full layout
+studio setup
+use pro
+I keep having to click the little dots at the bottom of the toolbar to find my tools so can we just switch over to the full advanced layout
+wait I am trying to check my scopes and channels side by side with layers and the simple four-tab view will not let me stack them so put me in the full workspace
+actually I know this app pretty well and I do not need the beginner suggestion strip at the bottom let us move to the complete workstation layout
+I am about to do a big batch of color-critical product retouching and I need every tool and technical panel visible at once so switch me to the advanced workspace
+um earlier someone put this computer in the simplified mode and I cannot see my stacked docks on the right can you turn the full layout back on
+I want to see layers and history stacked one under the other without flipping tabs every two seconds so let us switch to the expert workspace
+honestly the compact layout is great for quick edits but for this composite I need the full tool strip and all the specialist panels right now
+could you move me out of the starter view and into the complete studio arrangement so I have everything on screen
+use pro workspce
+swich to pro mode
+advnced workspace pls
+pro layot
+go to pro workpace
+turn on pro ui
+pro wrokspace
+switch the right dock from four single tabs to the full stacked workstation
+give me the full layout with all nine panels available on the right
+unlock the complete left toolbar and stacked right column
+turn on the advanced layout so I can see multiple right-side panels at once
+move from the four-tab view into the full multi-panel studio layout
+
+# editor.view.zoom-in
+I cannot see the tiny stray hairs around her ear well enough to retouch them
+let me get much closer to the eye so I can check if the iris is sharp
+the details on the wristwatch dial are too small to inspect from back here
+bring the picture closer so I can paint along the edge of the jacket cleanly
+I need a tighter look at the pixel edge of this cut-out without resizing the file
+move my view in closer to check for dust spots on the product label
+the text on that sign is way too tiny to read at this viewing distance
+step the magnification up a notch so I can trace the collar carefully
+I want to inspect the grain and noise up close without changing the image size
+pull the canvas toward me so I can see individual brushstrokes clearly
+get closer on the subject's face so I can spot blemishes accurately
+the mask boundary looks fuzzy from far away let me look right into it
+increase how closely I am viewing the photo on screen
+step closer into the picture so I can place this pin accurately
+I am squinting at the screen trying to see the seam on the sleeve
+magnify the viewport one step without altering the photo dimensions
+bring the view in tighter so I can judge the sharpening halo
+let me peer closer at the texture of the fabric
+push the camera view closer to the pixels
+make the picture appear larger on my monitor just for viewing
+loupe in
+blow up view
+closer look
+step in
+increase magnification
+tighter view
+punch in
+viewport closer
+enlarge display
+more zoom
+magnify
+in closer
+bigger view
+move closer
+zoom up
+hey I am trying to clean up a tiny speck right by the corner of the bottle and I am way too far back can you bring the view closer
+wait no do not scale the image up or change its pixel dimensions I just want to magnify my view on screen so I can see better
+um I can barely tell if this cut-out edge has a fringe around her hair could you step the viewing magnification up a notch
+my eyes are squinting at this small necklace clasp so please bring the canvas closer so I can paint a neat mask around it
+I am checking whether the sharpening looks too crunchy on the eyelashes and I need to get in much closer right now
+sorry I mean just look closer at the photo on the monitor not crop it or resize the file just magnify the viewport
+I think there is a tiny sensor dust spot near the top corner but it is too small from out here so pull the view in closer
+every time I trace a fine edge I forget the shortcut so just step the view closer for me
+get clser
+magnfy view
+zomm in more
+closr view
+bump the viewing magnification up one step right now
+magnify the canvas view one level closer
+step the viewport one notch closer to the pixels
+increase the screen view scale by one step without resizing the image
+bring the on-screen view one click closer to the center
+
+# editor.view.zoom-out
+I am way too close to the pixels and lost track of where I am in the shot
+pull the view back so I can see more of the scene around the subject
+back away from the face so I can judge how the lighting looks across the whole frame
+I magnified way too far in and now all I see is a wall of blurry squares
+step the viewing distance back a notch without shrinking the actual photo
+let me get a wider look at the composition from farther away
+recede from the canvas so I can see the background and foreground together
+the picture is filling way too much of the screen right now pull back
+decrease the viewing magnification one step so I can check the overall balance
+move back from the pixels so I can see how the shadow falls across the floor
+I finished painting that tiny corner and need to back out to see the rest
+shrink how big the image looks on my monitor without changing its resolution
+pull back a little so the edges of the frame are easier to judge
+I am zoomed right into her nose and need to step back out
+widen my view of the canvas without altering the file size
+reduce the on-screen magnification by a step
+back the camera view away from the detail so I can see the bigger picture
+give me some breathing room around the image in the viewport
+step outward from the close-up view
+make the display view smaller so more of the photo fits in front of me
+demagnify view
+pull back
+wider view
+back away
+reduce viewport scale
+shrink display
+recede view
+zoom out
+move back
+farther back
+less zoom
+step out
+back out
+farther
+out more
+whoa I scrolled way too far in by accident and now I am staring at six giant pixels can you pull the view back for me
+wait do not resize the actual photograph or make the file smaller I just want to back my viewing distance out a step
+um I just finished fixing that little scratch on the fender and now I want to step back so I can see how the whole car looks
+I am stuck way too close to the middle of the portrait and I cannot tell if the crop feels balanced so pull the view back a notch
+sorry I always mix up the keys for moving back from the canvas could you decrease the viewing magnification for me
+I can only see one eye right now and I need to back away from the photo so I can check the lighting on both sides of the face
+honestly I cannot judge whether this contrast looks natural when I am pressed right up against the pixels so step back out a bit
+let us back the screen view away from the image one step without changing the actual dimensions
+zoomout pls
+pul back
+step bak
+zomm out
+les zoom
+zooom out
+drop the viewing magnification down by one step
+pull the viewport one notch farther back from the pixels
+step the screen view one level smaller without resizing the photo
+reduce the canvas display scale by one click
+back the view out one step from the center

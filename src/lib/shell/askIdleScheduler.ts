@@ -158,30 +158,3 @@ export async function yieldToAskInput(
     }, 0);
   });
 }
-
-export interface ChunkedAskRangeOptions extends AskSliceBudgetOptions, YieldToAskInputOptions {
-  readonly signal?: AbortSignal;
-}
-
-/** Runs `work(start, end)` across `[0, total)` in bounded chunks, yielding whenever input is due. */
-export async function runChunkedAskRange(
-  total: number,
-  chunkSize: number,
-  work: (start: number, end: number) => void,
-  options?: ChunkedAskRangeOptions,
-): Promise<boolean> {
-  if (options?.signal?.aborted) return false;
-  const step = Math.max(1, Math.trunc(chunkSize));
-  let sliceStart = nowMs();
-  for (let start = 0; start < total; start += step) {
-    if (options?.signal?.aborted) return false;
-    const end = Math.min(total, start + step);
-    work(start, end);
-    if (end < total && shouldYieldAskSlice(sliceStart, options)) {
-      const ok = await yieldToAskInput(options?.signal, options);
-      if (!ok) return false;
-      sliceStart = nowMs();
-    }
-  }
-  return !options?.signal?.aborted;
-}
