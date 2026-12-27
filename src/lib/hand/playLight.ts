@@ -4,6 +4,7 @@ import { feelFor, LEAST_SURE } from './feel';
 import { changedPatch, cutOut, LINEAR, toByte, toByteFast, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { healBurnt } from './playHeal';
+import { settleGlare } from './settleGlare';
 import { coverAlong, coverInside, fadeOver, thinEnds, type HandCover } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
@@ -99,7 +100,9 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
     return { say: `Evened out the light.${lost > WORTH_SAYING ? ' Part of it has burnt out and stays flat: heal that part.' : ''}${note}`, patch, path: line, numbers };
   }
 
-  const { line, cover, mix, hasRim, note, numbers } = await strokeCover(task), white = stroke.keep === 'white';
+  // Burned-in light ends where it ends, not at the edge of a thing nor where a rough outline says.
+  const white = stroke.keep === 'white', glare = white && area ? settleGlare(photo, stroke.path, stroke.longSide / 16, amount) : null;
+  const { line, cover, mix, hasRim, note, numbers } = await strokeCover(white && area ? { ...task, stroke: { ...stroke, hold: 'none', ...(glare ? { path: glare.path.map((p) => ({ ...p, press: 1 })), soft: glare.soft, corners: true } : {}) } } : task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   const { rect } = cover, rw = rect.w, rh = rect.h, rx = rect.x, ry = rect.y, cov = cover.data, src = photo.data, pw = photo.width;
   numbers.lighterBefore = rounded(lighterThanAround(photo, cover));
@@ -131,5 +134,5 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
   if (!any) return { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
   const patch = { rect, data };
   numbers.lighterAfter = rounded(up || white ? lighterThanAround(photo, cover, patch) : numbers.lighterBefore + most);
-  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${white ? ' What was pure white stays white, as it should: do not darken it again.' : !up && grayed > inside * MUCH_GRAY ? ' Much pure white turned gray. If light had washed the place out, do it again with "keep": "white" and "amount": 1.8.' : ''}${note}`, patch, path: line, numbers };
+  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${white ? `${glare ? ' The outline was moved to where the light ends.' : ''} What was pure white stays white, as it should: do not darken it again.` : !up && grayed > inside * MUCH_GRAY ? ' Much pure white turned gray. If light had washed the place out, do it again with "keep": "white" and "amount": 1.8.' : ''}${note}`, patch, path: line, numbers };
 }

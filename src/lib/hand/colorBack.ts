@@ -16,7 +16,7 @@ const DARK = 0.004;
 const APART = 0.15, RIM = 0.07;
 
 /** What lacks color in a place and hangs together, and the rim over which its color fades in: a gray wall behind the thing is no part of it. */
-function around(place: Uint8Array, lacks: (i: number) => boolean, w: number, h: number, rim: number): Uint8Array {
+function around(place: Uint8Array, lacks: (i: number) => boolean, w: number, h: number, rim: number): Uint8Array<ArrayBuffer> {
   const n = w * h, seen = new Uint8Array(n), parts: number[][] = [], near = (i: number) => { const x = i % w; return [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w].filter((j) => j >= 0 && j < n); };
   for (let at = 0; at < n; at += 1) {
     if (seen[at] || !place[at] || !lacks(at)) continue;

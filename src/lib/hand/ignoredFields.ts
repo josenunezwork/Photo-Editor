@@ -56,6 +56,7 @@ export function ignoredStrokeFields(
   if (has('amount') && (tool === 'heal' || tool === 'push')) {
     ignored.push({ field: 'amount', why: `not used on ${tool}` });
   }
+  if (has('hold') && stroke.hold !== 'none' && stroke.keep === 'white' && area) ignored.push({ field: 'hold', why: 'burned-in light has no edge to hold to' });
   if (stroke.lightFrom) for (const field of ['size', 'soft', 'taper']) if (has(field)) ignored.push({ field, why: 'a shadow sets its own' });
   if (has('soft') && tool === 'heal' && !area) {
     ignored.push({ field: 'soft', why: 'heal spots and lines set their own fade' });

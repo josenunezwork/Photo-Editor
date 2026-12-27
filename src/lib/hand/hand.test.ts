@@ -773,6 +773,13 @@ describe('what a program may ask', () => {
     expect(after.data[(Math.round(line(160)) * W + 160) * 4]).toBeGreaterThan(170);
   });
 
+  it('takes burned-in light back up to where it ends, not to a rough outline', async () => {
+    const share = (x: number) => 1 / (1 + Math.exp((x - 120) / 4)), odds = 2 ** 1.8, wall = (x: number, y: number) => 0.18 + 0.05 * Math.sin(x / 40 + y / 30), byte = (v: number) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+    const burnt = picture((x, y) => { const v = wall(x, y), k = 1 + (odds - 1) * share(x), lit = byte(v * k / (1 - v + v * k)); return [lit, lit, lit]; });
+    const { photo: after } = await playHand(burnt, plan([{ tool: 'darken', area: true, corners: true, keep: 'white', amount: 1.8, soft: 20, path: [[-40, -40], [96, -40], [96, 240], [-40, 240]] }]), ports), off = (x: number) => Math.abs(after.data[(100 * W + x) * 4]! - byte(wall(x, 100)));
+    expect(Math.max(off(60), off(108), off(135), off(200))).toBeLessThan(14);
+  });
+
   it('says what still stands out after a stroke, and nothing after a good one', async () => {
     const stain = (x: number, y: number) => 180 - 90 * Math.min(1, Math.max(0, (33 - Math.hypot(x - 160, y - 100)) / 8)), photo = picture((x, y) => [stain(x, y), stain(x, y), stain(x, y)]);
     const ring = (r: number, x = 160) => Array.from({ length: 20 }, (_, i) => [x + r * Math.cos(i / 10 * Math.PI), 100 + r * Math.sin(i / 10 * Math.PI)]);
