@@ -142,6 +142,12 @@ export function sayFollowUpInFull(sentence: string, wish: string): string | null
   return null;
 }
 
+/** The same through a whole conversation: "make it 600 pixels wide", "twice that", "a bit less". */
+export function sayThreadInFull(earlier: readonly string[], sentence: string): string | null {
+  const wish = earlier.reduce<string | null>((last, said) => (last && sayFollowUpInFull(said, last)) ?? said, null);
+  return wish && sayFollowUpInFull(sentence, wish);
+}
+
 /** Points at something said before and nothing else, so without it there is nothing to do. */
 export function onlyGoesOn(sentence: string): boolean {
   const said = stripConversationalEdgesV1(sentence).replace(CHATTER, '');

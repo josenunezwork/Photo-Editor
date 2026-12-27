@@ -1,3 +1,4 @@
+import { lastCommand } from '@/lib/command/commandFollowUp';
 import { isSizedProductFrameV1, readProductCropIntentV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
@@ -1950,7 +1951,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     getOrigin: (text, graph) => readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(resolveActiveAskArea(bound?.document ?? read()?.document ?? null)) })
       || graph.operations.some(op => op.kind === 'mark-removal')
       ? 'local' : provider.composition.getOrigin(),
-    getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
+    getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(), lastCommand,
     targetForSubjectBackgroundRegion: region => subjectRecolors.has(region.acceptanceId) ? recolorTarget(subjectRecolors.get(region.acceptanceId))
       : [...subjectBackgroundRegions].find(([, binding]) =>
         binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,

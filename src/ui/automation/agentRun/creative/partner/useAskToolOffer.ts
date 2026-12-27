@@ -1,7 +1,8 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { readLayerCommandId } from '@/lib/command/layerNames';
-import type { PressedCommand } from '@/lib/command/commandFollowUp';
+import { rememberOfferedCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
+import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
 import { askToolsFor, readAskToolOffer, type AskToolOffer } from './askEnginePrompt';
 import type { AskExperienceProps } from './askPresentationTypes';
@@ -23,6 +24,10 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
  * (`takenUp`); the buttons then stay for the second press, as the menus have them now: enabled or not, under present titles.
  */
 export function useAskToolOffer(read: AskToolOffer | null, messageId: string | undefined, takenUp: boolean, commands: readonly PaletteCommand[]): Readonly<{ offer: AskToolOffer | null; held: boolean }> {
+  useEffect(() => {
+    const [first] = read?.commands ?? [], command = first && commands.find(({ id }) => id === readLayerCommandId(first.id).commandId);
+    if (messageId !== undefined && command) rememberOfferedCommand(`${useEditorStore.getState().document?.id ?? ''}:${messageId}`, command, read!.words.get(first.id) ?? command.title);
+  }, [read, messageId, commands]);
   const shown = useRef<{ messageId: string | undefined; offer: AskToolOffer } | null>(null);
   if (read && read.commands.length > 0) shown.current = { messageId, offer: read };
   else if (takenUp && messageId !== undefined && shown.current?.messageId === messageId) {

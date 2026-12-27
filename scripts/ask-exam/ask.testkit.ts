@@ -2,7 +2,6 @@
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readLayerCommandId } from '@/lib/command/layerNames';
-import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { resolveAskBackReferenceV1 } from '@/lib/automation/agent/creativePartner/backReference';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
@@ -126,8 +125,8 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   if (isNonPhotoRequest(text)) return { steps: [], offers: [], offered: [], asks: false };
   // The runtime says out in full what only points back at the sentence before.
   const pressedFirst = after === undefined || readDevice(after, null, null)?.steps.length ? null : readAskToolOffer(commands, [after], after, false, null);
-  const words = pressedFirst?.commands[0] && pressedFirst.words.get(pressedFirst.commands[0].id);
-  text = words ? sayFollowUpInFull(text, words) ?? text : resolveAskBackReferenceV1(text, after === undefined ? [] : [after]);
+  const typed = text, words = pressedFirst?.commands[0] && pressedFirst.words.get(pressedFirst.commands[0].id);
+  text = resolveAskBackReferenceV1(text, after === undefined ? [] : [words ?? after]);
   const before = after === undefined ? null : interpret(after, null, null);
   const device = readDevice(text, before, after ?? null) ?? { steps: [], unmet: [text], asks: true };
   const menuCommand = (id: string) => commands.find(command => command.id === readLayerCommandId(id).commandId)!;
@@ -140,7 +139,7 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   const first = pressedFirst;
   const pressed = first?.commands[0], ran = pressed && menuCommand(pressed.id);
   const last = pressed && ran ? { id: ran.id, title: ran.title, group: ran.group, words: first!.words.get(pressed.id)! } : null;
-  const followUp = last && device.steps.length === 0 ? readAskToolOffer(commands, [text], text, false, last) : null;
+  const followUp = last && device.steps.length === 0 ? readAskToolOffer(commands, [typed], typed, false, last) : null;
   if (followUp?.followsUp) return answer(followUp, false);
   if (device.steps.length === 0 && answerWithoutAnEdit(text, null, commands) === 'nothing') return nothing;
   const drafted = device.steps.length > 0;
