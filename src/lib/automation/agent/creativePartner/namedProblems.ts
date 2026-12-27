@@ -12,7 +12,7 @@ const wordsOf = (text: string) => text.toLowerCase().replace(/[’‘]/gu, "'").
 const PHOTO_FAULTS: Readonly<Record<string, string>> = Object.freeze({
   flat: 'more contrast', dull: 'more contrast', 'washed out': 'more contrast', lifeless: 'more contrast',
   grey: 'more contrast', gray: 'more contrast', drab: 'more contrast',
-  hazy: 'more clarity', foggy: 'more clarity', muddy: 'more clarity',
+  hazy: 'more clarity', foggy: 'more clarity', faded: 'more colorful', muddy: 'more clarity',
   soft: 'sharper', blurry: 'sharper', blurred: 'sharper', fuzzy: 'sharper', unfocused: 'sharper', unsharp: 'sharper', 'out of focus': 'sharper',
   harsh: 'softer', noisy: 'too noisy', grainy: 'too grainy',
   underexposed: 'too dark', dark: 'too dark', dim: 'too dark', gloomy: 'too dark',
@@ -80,7 +80,7 @@ export interface ExistingWhiteBalance {
 }
 
 /** Temperature and tint, in permille, that bring a gray with these amounts of red and blue against green back to gray. */
-function balanceOf(red: number, blue: number): readonly [number, number] {
+export function whiteBalanceOf(red: number, blue: number): readonly [number, number] {
   const r = 1 / red, b = 1 / blue, tint = (r + b - 2) / (0.12 * (1 + r + b));
   return [(r - b) * (1 - 0.12 * tint) / 0.6 * 1000, tint * 1000];
 }
@@ -97,7 +97,7 @@ export function measuredColourCastCorrection(
 ): CreativeAssignmentOperationValueV1 {
   const [r, g, b] = stats.neutralMean, light = stats.lightColor;
   const weight = light ? 1 : stats.hasCleanNeutralReference === true ? 0.85 : 0.45;
-  const [temperature, tint] = (light ? balanceOf(...light) : stats.neutralCount >= 8 && r > 0 && g > 0 && b > 0 ? balanceOf(r / g, b / g) : [0, 0])
+  const [temperature, tint] = (light ? whiteBalanceOf(...light) : stats.neutralCount >= 8 && r > 0 && g > 0 && b > 0 ? whiteBalanceOf(r / g, b / g) : [0, 0])
     .map(value => value * weight) as [number, number];
   const maxTemperature = light ? 1000 : CAST_MAX_TEMPERATURE, maxTint = light ? 1000 : CAST_MAX_TINT;
   const curTemp = existing?.temperaturePermille ?? 0, curTint = existing?.tintPermille ?? 0;
@@ -126,12 +126,14 @@ export function measuredColourCastCorrection(
   return { kind: 'temperature', temperaturePermille: t, tintPermille: ti };
 }
 
-export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light';
+export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light' | 'faded';
+const FADED_RE = /^(?:(?:bring|get|give me) (?:back )?(?:the |its |my )?(?:original |old |lost )?colou?rs?(?: back)?|restore (?:the |its )?(?:original |old |lost |faded )?colou?rs?|(?:fix|repair) the (?:faded colou?rs?|fading)|(?:the |its )?colou?rs? (?:(?:has|have) faded|(?:is|are|looks?) (?:so |too |all |very )?faded)|(?:it|this|the (?:photo|picture|print)) has faded)$/u;
 const HAZE_RE = /^(?:(?:remove|clear|take away|get rid of|reduce) (?:the |this |that )?(?:haze|fog)|dehaze(?: (?:it|this|the photo))?|(?:make it )?less (?:hazy|foggy|washed out))$/u;
 export function readMeasuredWish(text: string): MeasuredWish | null {
   const words = wordsOf(text);
   const complaint = readPhotoComplaint(words);
   if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab|hazy|foggy)$/u.test(complaint) || HAZE_RE.test(words)) return 'vitality';
+  if (complaint === 'faded' && !/\bstill\b/u.test(words) || FADED_RE.test(words)) return 'faded';
   // "A bit dark" and "still too dark" ask for one more small step, not for the whole way.
   if (complaint && PHOTO_FAULTS[complaint] === 'too dark' && readPhotoStatement(words)!.degree !== 'small' && !/\bstill\b/u.test(words)) return 'light';
   if (/^(?:make it (?:look )?)?(?:pop|punchy|punchier)$/u.test(words)) return 'pop';

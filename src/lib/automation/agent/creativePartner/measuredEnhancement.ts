@@ -1,5 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import type { MeasuredWish } from './namedProblems';
+import { whiteBalanceOf, type MeasuredWish } from './namedProblems';
 import { linear, type PhotoStatistics } from './photoStatistics';
 import { linearToSrgbUnit, isStudioLightBackground, solveSafeContrast, autoCorrection, safePositiveExposureMilliEv } from './photoCorrection';
 
@@ -35,17 +35,36 @@ function veilOf(stats: PhotoStatistics, most: number): number {
 /** Less than this is an ordinary photo's black. */
 const LEAST_VEIL = 0.02;
 /** Takes the veil away and lets the brightest things be white again. A photo with nothing near white in it is stretched only so far. */
-function withoutVeil(stats: PhotoStatistics, veil: number): CreativeAssignmentOperationValueV1 {
+function withoutVeil(stats: PhotoStatistics, veil: number, middle = 0): CreativeAssignmentOperationValueV1 {
   const white = Math.max(0.72, Math.min(1, linear(stats.highlightChannel) / 0.92));
-  return { kind: 'curves', blackPermille: Math.round(veil * -1000) || 0, toePermille: 0, midPermille: 0,
-    shoulderPermille: 0, whitePermille: Math.round((1 - white) * 1000) };
+  return { kind: 'curves', blackPermille: Math.round(veil * -1000) || 0, toePermille: Math.round(middle * 0.7), midPermille: middle,
+    shoulderPermille: Math.round(middle * 0.6), whitePermille: Math.round((1 - white) * 1000) };
+}
+
+/** Yellowed paper is no yellower than this; a brighter color belongs to the thing itself, a wall or skin. */
+const YELLOWED = 0.07;
+/** "Bring back the color": the dyes of a print fade unevenly, so its darks turn gray and red and its whites yellow. */
+function withoutFading(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
+  const veil = veilOf(stats, 0.06), bright = stats.brightColor;
+  // Nothing has faded, or the draft has mended it already: then the words ask for more color.
+  if (veil < LEAST_VEIL * 0.6 || !bright || stats.draftTakesVeilAway) {
+    const vibrance = Math.min(300, stats.safeVibrancePermille ?? 300);
+    return [{ kind: 'vibrance', vibrancePermille: Math.max(150, vibrance), saturationPermille: 0 }];
+  }
+  const curve = withoutVeil(stats, veil, -70);
+  // A black-and-white print must not get a tint.
+  if ((stats.meanChroma ?? 0) < 0.015) return [curve];
+  const [temperature, tint] = whiteBalanceOf(Math.min(1 + YELLOWED, Math.max(1 / (1 + YELLOWED), bright[0])), Math.min(1 + YELLOWED, Math.max(1 / (1 + 2 * YELLOWED), bright[1])));
+  // The whites show little of the red that has crept into the middle tones.
+  return [curve, { kind: 'temperature', temperaturePermille: Math.round(temperature * 0.9 - 135), tintPermille: Math.round(tint * 0.5) }];
 }
 
 /** Tone and colour adapt independently, so a vivid night scene never gets a flat portrait's recipe. */
 export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish): readonly CreativeAssignmentOperationValueV1[] {
   if (wish === 'light') return missingLight(stats);
-  // Curves are for whole photos, and only they have a `lightColor`.
-  if (wish === 'vitality' && stats.lightColor && !stats.draftTakesVeilAway) {
+  if (wish === 'faded') return withoutFading(stats);
+  // Curves and `brightColor` are for whole photos.
+  if (wish === 'vitality' && stats.brightColor && !stats.draftTakesVeilAway) {
     const veil = veilOf(stats, 0.22);
     if (veil >= LEAST_VEIL) return [withoutVeil(stats, veil)];
   }
